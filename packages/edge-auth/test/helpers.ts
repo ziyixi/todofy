@@ -28,7 +28,11 @@ export async function rsaPair(bits = 2048): Promise<CryptoKeyPair> {
   return (await crypto.subtle.generateKey(RSA(bits), true, ['sign', 'verify'])) as CryptoKeyPair;
 }
 
-export async function publicJwk(pair: CryptoKeyPair, kid: string, extra: Record<string, unknown> = {}): Promise<Record<string, unknown>> {
+export async function publicJwk(
+  pair: CryptoKeyPair,
+  kid: string,
+  extra: Record<string, unknown> = {},
+): Promise<Record<string, unknown>> {
   const jwk = (await crypto.subtle.exportKey('jwk', pair.publicKey)) as unknown as Record<string, unknown>;
   // What Access publishes: {kid, kty, alg, use, e, n}; exportKey also adds key_ops and ext.
   return { ...jwk, kid, alg: 'RS256', use: 'sig', ...extra };
@@ -73,15 +77,20 @@ export type CertsFetch = ReturnType<typeof certsEndpoint>;
 
 /** A fake certs endpoint serving `{keys: current()}`; override one answer with mockImplementationOnce. */
 export function certsEndpoint(current: () => unknown[]) {
-  return vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() => Promise.resolve(Response.json({ keys: current() })));
+  return vi.fn<(url: string, init: RequestInit) => Promise<Response>>(() =>
+    Promise.resolve(Response.json({ keys: current() })),
+  );
 }
 
 export function get(url: string, headers: Record<string, string> = {}): Request {
   return new Request(url, { headers });
 }
 
-export const withToken = (jwt: string, url = 'https://mail.example.org/api/v1/overview', extra: Record<string, string> = {}): Request =>
-  get(url, { 'cf-access-jwt-assertion': jwt, ...extra });
+export const withToken = (
+  jwt: string,
+  url = 'https://mail.example.org/api/v1/overview',
+  extra: Record<string, string> = {},
+): Request => get(url, { 'cf-access-jwt-assertion': jwt, ...extra });
 
 type Overrides = Partial<{ -readonly [K in keyof AccessPolicy]: AccessPolicy[K] }>;
 
@@ -96,13 +105,21 @@ export function mailHeroPolicy(overrides: Overrides = {}, env: { DEV_AUTH_BYPASS
     nbfLeewaySeconds: 0,
     tokenSource: { emptyHeader: 'missing', cookie: 'first' },
     jwks: { ttlMs: 600_000, refreshCooldownMs: 30_000 },
-    devBypass: { enabled: env.DEV_AUTH_BYPASS === 'true', hosts: 'loopback-http', principal: 'local-development', whenNotLocal: 'refuse' },
+    devBypass: {
+      enabled: env.DEV_AUTH_BYPASS === 'true',
+      hosts: 'loopback-http',
+      principal: 'local-development',
+      whenNotLocal: 'refuse',
+    },
     ...overrides,
   };
 }
 
 /** Todofy's adapter (SPEC.md §5.4); its test env writes the owner and aliases in mixed case. */
-export function todofyPolicy(overrides: Overrides = {}, env: { localDev?: boolean; bypass?: boolean; loopback?: boolean } = {}): AccessPolicy {
+export function todofyPolicy(
+  overrides: Overrides = {},
+  env: { localDev?: boolean; bypass?: boolean; loopback?: boolean } = {},
+): AccessPolicy {
   const owner = ' Owner@Example.com ';
   return {
     issuer: `${ISSUER}/`,

@@ -12,18 +12,48 @@ import { FakeBackupObjects } from '@ziyixi/backup-copy/testing';
 import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  BACKUP_FORMAT, BACKUP_KEY, CONTINUE_MS, LATEST, MANIFEST, SCHEMA_VERSION, SECOND_COPY_KEY, sha256Hex, storeIsEmpty, type BackupState,
+  BACKUP_FORMAT,
+  BACKUP_KEY,
+  CONTINUE_MS,
+  LATEST,
+  MANIFEST,
+  SCHEMA_VERSION,
+  SECOND_COPY_KEY,
+  sha256Hex,
+  storeIsEmpty,
+  type BackupState,
 } from '../src/backup.ts';
 import type { Env } from '../src/env.ts';
 import {
-  ATTENTION_SEQUENCE_GAP, DRILL_OBJECT, ITEM_NUMBER_GAP, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_RUNNING, backupStatusView, drillRecord,
-  restoreState, restoreStep, restoreUnfinished, startRestore, type DrillRecord,
+  ATTENTION_SEQUENCE_GAP,
+  DRILL_OBJECT,
+  ITEM_NUMBER_GAP,
+  RESTORE_MAX_ERRORS,
+  RESTORE_RETRY_MS,
+  RESTORE_RUNNING,
+  backupStatusView,
+  drillRecord,
+  restoreState,
+  restoreStep,
+  restoreUnfinished,
+  startRestore,
+  type DrillRecord,
 } from '../src/restore.ts';
 import { DRILL_KEY, DRILL_POLL_MS } from '@ziyixi/backup-kit';
 import { drillConditions } from '../src/backup.ts';
 import { runSecondCopy, secondCopyFacts } from '../src/second-copy.ts';
 import { HOME_OBJECT, HomeState, SCHEMA } from '../src/state.ts';
-import { MemoryBucket, backupJob, closeStores, dump, homeStore, json, seed, type Manifest, type SqliteStore } from './backup-fixture.ts';
+import {
+  MemoryBucket,
+  backupJob,
+  closeStores,
+  dump,
+  homeStore,
+  json,
+  seed,
+  type Manifest,
+  type SqliteStore,
+} from './backup-fixture.ts';
 import { expectWire } from './wire-conformance.ts';
 
 const SLOT = Date.parse('2026-11-28T05:47:00Z');
@@ -33,7 +63,10 @@ const AUDIT = 'CREATE TABLE audit (id INTEGER PRIMARY KEY AUTOINCREMENT, note TE
 afterEach(closeStores);
 
 /** A seeded store with its backup in a bucket. */
-async function backedUp(runs = 50, extra: readonly string[] = []): Promise<{ source: SqliteStore; bucket: MemoryBucket }> {
+async function backedUp(
+  runs = 50,
+  extra: readonly string[] = [],
+): Promise<{ source: SqliteStore; bucket: MemoryBucket }> {
   const source = homeStore(extra);
   seed(source.database, runs);
   const bucket = new MemoryBucket();
@@ -44,7 +77,8 @@ async function backedUp(runs = 50, extra: readonly string[] = []): Promise<{ sou
 
 /** Steps the restore until it ends; answers the number of steps. */
 async function restoreAll(store: SqliteStore, bucket: MemoryBucket): Promise<number> {
-  for (let index = 1; index <= 20; index++) if (await restoreStep(store.storage, bucket.bucket, SLOT) === null) return index;
+  for (let index = 1; index <= 20; index++)
+    if ((await restoreStep(store.storage, bucket.bucket, SLOT)) === null) return index;
   throw new Error('The restore did not end');
 }
 
@@ -52,34 +86,58 @@ describe('refusals', () => {
   it('needs a valid name, an empty store, a bucket and a complete backup of a schema this release has', async () => {
     const { source, bucket } = await backedUp();
     const target = homeStore();
-    expect(await startRestore(target.storage, bucket.bucket, '../escape/', SLOT)).toEqual({ ok: false, code: 'invalid_backup' });
+    expect(await startRestore(target.storage, bucket.bucket, '../escape/', SLOT)).toEqual({
+      ok: false,
+      code: 'invalid_backup',
+    });
     expect(await startRestore(target.storage, undefined, '', SLOT)).toEqual({ ok: false, code: 'backup_not_found' });
-    expect(await startRestore(source.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: false, code: 'store_not_empty' });
-    expect(await startRestore(target.storage, bucket.bucket, 'backups/2020-01-01T000000Z/', SLOT)).toEqual({ ok: false, code: 'backup_not_found' });
-    expect(await startRestore(target.storage, new MemoryBucket().bucket, '', SLOT)).toEqual({ ok: false, code: 'backup_not_found' });
+    expect(await startRestore(source.storage, bucket.bucket, PREFIX, SLOT)).toEqual({
+      ok: false,
+      code: 'store_not_empty',
+    });
+    expect(await startRestore(target.storage, bucket.bucket, 'backups/2020-01-01T000000Z/', SLOT)).toEqual({
+      ok: false,
+      code: 'backup_not_found',
+    });
+    expect(await startRestore(target.storage, new MemoryBucket().bucket, '', SLOT)).toEqual({
+      ok: false,
+      code: 'backup_not_found',
+    });
     const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
     const variants: [string, unknown][] = [
       ['2020-01-02T000000Z', { ...manifest, schema_version: SCHEMA_VERSION + 1 }],
       ['2020-01-03T000000Z', { ...manifest, format: 'personal-mcp-backup-v1' }],
       ['2020-01-04T000000Z', { ...manifest, tables: [{ ...manifest.tables[0], name: 'unknown_table' }] }],
-      ['2020-01-05T000000Z', { ...manifest, tables: [{ ...manifest.tables[0], columns: ['rowid', 'unknown_column'] }] }],
+      [
+        '2020-01-05T000000Z',
+        { ...manifest, tables: [{ ...manifest.tables[0], columns: ['rowid', 'unknown_column'] }] },
+      ],
       // A part outside its own backup.
       ['2020-01-06T000000Z', manifest],
       ['2020-01-07T000000Z', { ...manifest, created_at: 'yesterday' }],
     ];
     for (const [at, changed] of variants) {
       await bucket.put(`backups/${at}/${MANIFEST}`, JSON.stringify(changed));
-      expect(await startRestore(target.storage, bucket.bucket, `backups/${at}/`, SLOT), at).toEqual({ ok: false, code: 'backup_unsupported' });
+      expect(await startRestore(target.storage, bucket.bucket, `backups/${at}/`, SLOT), at).toEqual({
+        ok: false,
+        code: 'backup_unsupported',
+      });
     }
     await bucket.put(`backups/2020-01-08T000000Z/${MANIFEST}`, 'not json');
-    expect(await startRestore(target.storage, bucket.bucket, 'backups/2020-01-08T000000Z/', SLOT)).toEqual({ ok: false, code: 'backup_unsupported' });
+    expect(await startRestore(target.storage, bucket.bucket, 'backups/2020-01-08T000000Z/', SLOT)).toEqual({
+      ok: false,
+      code: 'backup_unsupported',
+    });
     // Another call that writes while the manifest is read wins: the store is no longer empty, and nothing starts.
     const racing = Object.create(bucket) as MemoryBucket;
     racing.get = (key: string) => {
       target.database.prepare("INSERT OR IGNORE INTO item_since (key, since) VALUES ('racing', 1)").run();
       return bucket.get(key);
     };
-    expect(await startRestore(target.storage, racing.bucket, PREFIX, SLOT)).toEqual({ ok: false, code: 'store_not_empty' });
+    expect(await startRestore(target.storage, racing.bucket, PREFIX, SLOT)).toEqual({
+      ok: false,
+      code: 'store_not_empty',
+    });
     expect(restoreState(target.storage)).toBeUndefined();
   });
 
@@ -87,12 +145,28 @@ describe('refusals', () => {
     const { bucket } = await backedUp();
     const target = homeStore();
     // Registered on the new store before its restore: the store is still empty.
-    target.database.exec(`INSERT INTO passkeys (credential_id, public_key, sign_count, label, created_at) VALUES ('dGFyZ2V0', '${'A'.repeat(87)}', 0, 'phone', 1)`);
+    target.database.exec(
+      `INSERT INTO passkeys (credential_id, public_key, sign_count, label, created_at) VALUES ('dGFyZ2V0', '${'A'.repeat(87)}', 0, 'phone', 1)`,
+    );
     const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
     const crafted: [string, string[]][] = [
       ['passkeys', ['rowid', 'credential_id', 'public_key', 'sign_count', 'label', 'created_at', 'last_used_at']],
-      ['passkey_challenges', ['rowid', 'challenge_hash', 'ceremony', 'purpose', 'issued_at', 'expires_at', 'used_at', 'credential_id', 'proof_hash',
-        'proof_expires_at', 'proof_used_at']],
+      [
+        'passkey_challenges',
+        [
+          'rowid',
+          'challenge_hash',
+          'ceremony',
+          'purpose',
+          'issued_at',
+          'expires_at',
+          'used_at',
+          'credential_id',
+          'proof_hash',
+          'proof_expires_at',
+          'proof_used_at',
+        ],
+      ],
       ['unknown_table', ['rowid', 'note']],
     ];
     // Each manifest stays under the backup's own prefix with every part inside it, so only the table check can refuse it.
@@ -100,10 +174,15 @@ describe('refusals', () => {
       const part = { key: `${PREFIX}${name}-00000.ndjson.gz`, rows: 1, bytes: 64, sha256: '0'.repeat(64) };
       const table = { name, sql: '', columns, max_rowid: 1, sequence: null, rows: 1, bytes: 64, parts: [part] };
       await bucket.put(`${PREFIX}${MANIFEST}`, JSON.stringify({ ...manifest, tables: [...manifest.tables, table] }));
-      expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT), name).toEqual({ ok: false, code: 'backup_unsupported' });
+      expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT), name).toEqual({
+        ok: false,
+        code: 'backup_unsupported',
+      });
     }
     expect(restoreState(target.storage)).toBeUndefined();
-    expect(target.database.prepare('SELECT credential_id FROM passkeys').all()).toEqual([{ credential_id: 'dGFyZ2V0' }]);
+    expect(target.database.prepare('SELECT credential_id FROM passkeys').all()).toEqual([
+      { credential_id: 'dGFyZ2V0' },
+    ]);
     // The manifest as the backup wrote it starts.
     await bucket.put(`${PREFIX}${MANIFEST}`, JSON.stringify(manifest));
     expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
@@ -112,7 +191,8 @@ describe('refusals', () => {
 
 describe('a restore', () => {
   it('leaves the VPS signing key out: the target keeps its own, and no backup brings one in', async () => {
-    const key = (keyId: string) => `INSERT INTO platform_ops_key (slot, key_id, public_key, private_key, created_at) VALUES (1, '${keyId}', '${'A'.repeat(43)}', 'c3ludGhldGlj', 1)`;
+    const key = (keyId: string) =>
+      `INSERT INTO platform_ops_key (slot, key_id, public_key, private_key, created_at) VALUES (1, '${keyId}', '${'A'.repeat(43)}', 'c3ludGhldGlj', 1)`;
     const source = homeStore();
     seed(source.database, 50);
     source.database.exec(key('home_00000000000a'));
@@ -126,18 +206,43 @@ describe('a restore', () => {
     target.database.exec(key('home_00000000000b'));
     // A manifest that names the table anyway is refused, its part inside the backup's own prefix.
     const crafted = 'backups/2020-01-09T000000Z/';
-    const part = { key: `${crafted}tables/platform_ops_key/00000.ndjson.gz`, rows: 1, bytes: 1, sha256: '0'.repeat(64) };
-    await bucket.put(`${crafted}${MANIFEST}`, JSON.stringify({ ...manifest, tables: [...manifest.tables.map((table) => ({ ...table, parts: [] })),
-      { name: 'platform_ops_key', columns: ['rowid', 'slot', 'key_id', 'public_key', 'private_key', 'created_at'], rows: 1, sequence: null, parts: [part] }] }));
-    expect(await startRestore(target.storage, bucket.bucket, crafted, SLOT)).toEqual({ ok: false, code: 'backup_unsupported' });
+    const part = {
+      key: `${crafted}tables/platform_ops_key/00000.ndjson.gz`,
+      rows: 1,
+      bytes: 1,
+      sha256: '0'.repeat(64),
+    };
+    await bucket.put(
+      `${crafted}${MANIFEST}`,
+      JSON.stringify({
+        ...manifest,
+        tables: [
+          ...manifest.tables.map((table) => ({ ...table, parts: [] })),
+          {
+            name: 'platform_ops_key',
+            columns: ['rowid', 'slot', 'key_id', 'public_key', 'private_key', 'created_at'],
+            rows: 1,
+            sequence: null,
+            parts: [part],
+          },
+        ],
+      }),
+    );
+    expect(await startRestore(target.storage, bucket.bucket, crafted, SLOT)).toEqual({
+      ok: false,
+      code: 'backup_unsupported',
+    });
     expect(await startRestore(target.storage, bucket.bucket, prefix, SLOT)).toEqual({ ok: true });
     await restoreAll(target, bucket);
     expect(restoreState(target.storage)?.phase).toBe('done');
-    expect(target.database.prepare('SELECT key_id FROM platform_ops_key').all()).toEqual([{ key_id: 'home_00000000000b' }]);
+    expect(target.database.prepare('SELECT key_id FROM platform_ops_key').all()).toEqual([
+      { key_id: 'home_00000000000b' },
+    ]);
   });
 
   it('leaves the passkeys out: the target keeps its own, and no backup brings one back', async () => {
-    const passkey = (id: string) => `INSERT INTO passkeys (credential_id, public_key, sign_count, label, created_at) VALUES ('${id}', '${'A'.repeat(87)}', 0, 'phone', 1)`;
+    const passkey = (id: string) =>
+      `INSERT INTO passkeys (credential_id, public_key, sign_count, label, created_at) VALUES ('${id}', '${'A'.repeat(87)}', 0, 'phone', 1)`;
     const source = homeStore();
     seed(source.database, 50);
     // A passkey the owner may have removed since this backup.
@@ -152,13 +257,17 @@ describe('a restore', () => {
     expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: true });
     await restoreAll(target, bucket);
     expect(restoreState(target.storage)?.phase).toBe('done');
-    expect(target.database.prepare('SELECT credential_id FROM passkeys').all()).toEqual([{ credential_id: 'dGFyZ2V0' }]);
+    expect(target.database.prepare('SELECT credential_id FROM passkeys').all()).toEqual([
+      { credential_id: 'dGFyZ2V0' },
+    ]);
   });
 
   it('fills an empty store row for row from the newest backup, and moves the attention sequence past the backup', async () => {
     const { source, bucket } = await backedUp(1200, [AUDIT]);
     // Not part of the seed: an AUTOINCREMENT table whose sequence is past its last row.
-    source.database.exec("INSERT INTO audit (note) VALUES ('a'), ('b'); UPDATE sqlite_sequence SET seq = 41 WHERE name = 'audit'");
+    source.database.exec(
+      "INSERT INTO audit (note) VALUES ('a'), ('b'); UPDATE sqlite_sequence SET seq = 41 WHERE name = 'audit'",
+    );
     // An occurrence numbered past the stored head, as a defensive check of the bump.
     source.database.exec("UPDATE attention_occurrences SET occurrence_seq = 9 WHERE key = 'key-7'");
     const steps = await backupJob(source, bucket, SLOT + 86_400_000);
@@ -169,11 +278,18 @@ describe('a restore', () => {
     const target = homeStore([AUDIT]);
     expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: true });
     expect(restoreUnfinished(target.storage)).toBe(true);
-    expect(restoreState(target.storage)).toMatchObject({ backup: prefix, phase: 'running', next: { table: 0, part: 0 } });
+    expect(restoreState(target.storage)).toMatchObject({
+      backup: prefix,
+      phase: 'running',
+      next: { table: 0, part: 0 },
+    });
     // Repeating the call resumes the same restore; another backup is refused while it is unfinished.
     expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: true });
     expect(await startRestore(target.storage, bucket.bucket, prefix, SLOT)).toEqual({ ok: true });
-    expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: false, code: 'restore_running' });
+    expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({
+      ok: false,
+      code: 'restore_running',
+    });
 
     expect(await restoreAll(target, bucket)).toBeGreaterThan(1);
     const state = restoreState(target.storage);
@@ -186,13 +302,19 @@ describe('a restore', () => {
     const restored = dump(target.database);
     const head = 9 + ATTENTION_SEQUENCE_GAP;
     const sequenceRow = (rows: unknown[][] | undefined) => rows?.find((row) => row[1] === 'attention_sequence');
-    expect(sequenceRow(restored.state)?.slice(0, 3)).toEqual([sequenceRow(expected.state)?.[0], 'attention_sequence', String(head)]);
+    expect(sequenceRow(restored.state)?.slice(0, 3)).toEqual([
+      sequenceRow(expected.state)?.[0],
+      'attention_sequence',
+      String(head),
+    ]);
     expect(sequenceRow(restored.state)?.[3]).toBe(SLOT);
     const others = (rows: unknown[][] | undefined) => rows?.filter((row) => row[1] !== 'attention_sequence');
     expect({ ...restored, state: others(restored.state) }).toEqual({ ...expected, state: others(expected.state) });
     expect(target.database.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'audit'").get()).toEqual({ seq: 41 });
     // The item numbers move past the backup's by their gap: no M-<n> the lost store handed out comes back.
-    expect(target.database.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'ops_items'").get()).toEqual({ seq: 5 + ITEM_NUMBER_GAP });
+    expect(target.database.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'ops_items'").get()).toEqual({
+      seq: 5 + ITEM_NUMBER_GAP,
+    });
   });
 
   it('moves the item numbers past the gap even when the backup holds no item', async () => {
@@ -205,8 +327,12 @@ describe('a restore', () => {
     expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: true });
     await restoreAll(target, bucket);
     expect(restoreState(target.storage)?.phase).toBe('done');
-    const next = target.database.prepare(`INSERT INTO ops_items (app, code, object, severity, state, etag, signature, active, first_seen, opened_at,
-      last_seen, state_at, attempts, evidence) VALUES ('watch', 'backup_stale', '', 'critical', 'new', 'i1', '[]', 1, 0, 0, 0, 0, '[]', '{}') RETURNING number`).get();
+    const next = target.database
+      .prepare(
+        `INSERT INTO ops_items (app, code, object, severity, state, etag, signature, active, first_seen, opened_at,
+      last_seen, state_at, attempts, evidence) VALUES ('watch', 'backup_stale', '', 'critical', 'new', 'i1', '[]', 1, 0, 0, 0, 0, '[]', '{}') RETURNING number`,
+      )
+      .get();
     expect(next).toEqual({ number: ITEM_NUMBER_GAP + 1 });
   });
 
@@ -214,7 +340,14 @@ describe('a restore', () => {
     const { source, bucket } = await backedUp(5);
     const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
     const inbox = ['ops_items', 'ops_audit'];
-    await bucket.put(`${PREFIX}${MANIFEST}`, JSON.stringify({ ...manifest, schema_version: 1, tables: manifest.tables.filter((table) => !inbox.includes(table.name)) }));
+    await bucket.put(
+      `${PREFIX}${MANIFEST}`,
+      JSON.stringify({
+        ...manifest,
+        schema_version: 1,
+        tables: manifest.tables.filter((table) => !inbox.includes(table.name)),
+      }),
+    );
     const target = homeStore();
     expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
     await restoreAll(target, bucket);
@@ -226,14 +359,23 @@ describe('a restore', () => {
     expect(restored.ops_items).toEqual([]);
     expect(restored.ops_audit).toEqual([]);
     expect(restored.canary_runs).toEqual(expected.canary_runs);
-    expect(target.database.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'ops_items'").get()).toEqual({ seq: ITEM_NUMBER_GAP });
+    expect(target.database.prepare("SELECT seq FROM sqlite_sequence WHERE name = 'ops_items'").get()).toEqual({
+      seq: ITEM_NUMBER_GAP,
+    });
   });
 
-  it("restores a version-2 backup, made before the guardrails, with their tables empty", async () => {
+  it('restores a version-2 backup, made before the guardrails, with their tables empty', async () => {
     const { source, bucket } = await backedUp(5);
     const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
     const guardrails = ['ops_rounds', 'ops_runs', 'ops_requests', 'ops_fix_locks'];
-    await bucket.put(`${PREFIX}${MANIFEST}`, JSON.stringify({ ...manifest, schema_version: 2, tables: manifest.tables.filter((table) => !guardrails.includes(table.name)) }));
+    await bucket.put(
+      `${PREFIX}${MANIFEST}`,
+      JSON.stringify({
+        ...manifest,
+        schema_version: 2,
+        tables: manifest.tables.filter((table) => !guardrails.includes(table.name)),
+      }),
+    );
     const target = homeStore();
     expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
     await restoreAll(target, bucket);
@@ -255,7 +397,11 @@ describe('a restore', () => {
     seed(source.database, 5);
     const bucket = new MemoryBucket();
     expect((await backupJob(source, bucket, SLOT)).at(-1)?.state?.status).toBe('ok');
-    expect(json<Manifest>(bucket, `${PREFIX}${MANIFEST}`).tables.find((table) => table.name === 'canary_runs')?.columns.at(-1)).toBe('canary_id');
+    expect(
+      json<Manifest>(bucket, `${PREFIX}${MANIFEST}`)
+        .tables.find((table) => table.name === 'canary_runs')
+        ?.columns.at(-1),
+    ).toBe('canary_id');
     // A new store has the column too, so every backup of such a store restores into it.
     const target = homeStore();
     expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
@@ -268,10 +414,16 @@ describe('a restore', () => {
   it("ends the operation queue's unfinished runs lost: the lost store may have sent or ended them since", async () => {
     const source = homeStore();
     seed(source.database, 5);
-    const insert = source.database.prepare(`INSERT INTO ops_runs (run_id, at, via, lease_id, kind, app, op, tier, undo, params, state, next_at, finished_at)
+    const insert = source.database
+      .prepare(`INSERT INTO ops_runs (run_id, at, via, lease_id, kind, app, op, tier, undo, params, state, next_at, finished_at)
       VALUES (?, ?, 'ops', 'l-1', 'run', 'mail-hero', 'backup_now', 'T1', 'idempotent', '{}', ?, ?, ?)`);
     const at = Date.parse('2026-11-20T00:00:00Z');
-    for (const [id, state] of [['op-queued', 'queued'], ['op-sent', 'sent'], ['op-running', 'running']] as const) insert.run(id, at, state, at, null);
+    for (const [id, state] of [
+      ['op-queued', 'queued'],
+      ['op-sent', 'sent'],
+      ['op-running', 'running'],
+    ] as const)
+      insert.run(id, at, state, at, null);
     insert.run('op-done', at, 'succeeded', null, at + 5000);
     const bucket = new MemoryBucket();
     expect((await backupJob(source, bucket, SLOT)).at(-1)?.state?.status).toBe('ok');
@@ -279,9 +431,17 @@ describe('a restore', () => {
     expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
     await restoreAll(target, bucket);
     expect(restoreState(target.storage)).toMatchObject({ phase: 'done' });
-    expect(target.database.prepare('SELECT run_id, state, code, next_at, finished_at FROM ops_runs ORDER BY run_id').all()).toEqual([
+    expect(
+      target.database.prepare('SELECT run_id, state, code, next_at, finished_at FROM ops_runs ORDER BY run_id').all(),
+    ).toEqual([
       { run_id: 'op-done', state: 'succeeded', code: null, next_at: null, finished_at: at + 5000 },
-      ...['op-queued', 'op-running', 'op-sent'].map((run_id) => ({ run_id, state: 'lost', code: 'restored', next_at: null, finished_at: SLOT })),
+      ...['op-queued', 'op-running', 'op-sent'].map((run_id) => ({
+        run_id,
+        state: 'lost',
+        code: 'restored',
+        next_at: null,
+        finished_at: SLOT,
+      })),
     ]);
   });
 
@@ -291,10 +451,19 @@ describe('a restore', () => {
     const target = homeStore();
     expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
     // A row in the way of the first table's seventh: the part's first six rows roll back with it.
-    target.database.prepare(`INSERT INTO attention_occurrences (rowid, key, name, source, code, target, signature, etag, occurrence_seq)
-      VALUES (7, 'blocking', 'attentionItems/blocking', 'newsletter', 'code', '{}', '[]', 'a1-blocking', 0)`).run();
+    target.database
+      .prepare(
+        `INSERT INTO attention_occurrences (rowid, key, name, source, code, target, signature, etag, occurrence_seq)
+      VALUES (7, 'blocking', 'attentionItems/blocking', 'newsletter', 'code', '{}', '[]', 'a1-blocking', 0)`,
+      )
+      .run();
     expect(await restoreStep(target.storage, bucket.bucket, SLOT)).toBe(SLOT + RESTORE_RETRY_MS);
-    expect(restoreState(target.storage)).toMatchObject({ phase: 'running', errors: 1, error_code: 'insert_failed', next: { table: 0, part: 0 } });
+    expect(restoreState(target.storage)).toMatchObject({
+      phase: 'running',
+      errors: 1,
+      error_code: 'insert_failed',
+      next: { table: 0, part: 0 },
+    });
     expect(target.database.prepare('SELECT count(*) AS n FROM attention_occurrences').get()).toEqual({ n: 1 });
     target.database.exec("DELETE FROM attention_occurrences WHERE key = 'blocking'");
     // A part whose bytes changed, then a missing part: the third failure in a row fails the restore.
@@ -307,11 +476,19 @@ describe('a restore', () => {
     expect(restoreState(target.storage)).toMatchObject({ errors: 2, error_code: 'part_hash_mismatch' });
     bucket.objects.delete(first);
     expect(await restoreStep(target.storage, bucket.bucket, SLOT)).toBeNull();
-    expect(restoreState(target.storage)).toMatchObject({ phase: 'failed', errors: RESTORE_MAX_ERRORS, error_code: 'part_missing', finished_at: SLOT });
+    expect(restoreState(target.storage)).toMatchObject({
+      phase: 'failed',
+      errors: RESTORE_MAX_ERRORS,
+      error_code: 'part_missing',
+      finished_at: SLOT,
+    });
     expect(restoreUnfinished(target.storage)).toBe(true);
     expect(await restoreStep(target.storage, bucket.bucket, SLOT)).toBeNull();
     // Another backup is refused; the same one (or none named) resumes where it stopped.
-    expect(await startRestore(target.storage, bucket.bucket, 'backups/2020-01-01T000000Z/', SLOT)).toEqual({ ok: false, code: 'restore_running' });
+    expect(await startRestore(target.storage, bucket.bucket, 'backups/2020-01-01T000000Z/', SLOT)).toEqual({
+      ok: false,
+      code: 'restore_running',
+    });
     bucket.objects.set(first, original);
     expect(await startRestore(target.storage, bucket.bucket, '', SLOT)).toEqual({ ok: true });
     expect(restoreState(target.storage)).toMatchObject({ phase: 'running', errors: 0, error_code: '' });
@@ -326,16 +503,26 @@ describe('a restore', () => {
     const lines = '[1,"dashboard:tick_stale",1]\n';
     const part = new Uint8Array(gzipSync(lines));
     const key = `${PREFIX}tables/item_since/00001.ndjson.gz`;
-    const manifest = (rows: number, partRows: number, sha256: string) => JSON.stringify({ format: BACKUP_FORMAT, schema_version: SCHEMA_VERSION,
-      created_at: '2026-11-28T05:47:01Z', tables: [{ name: 'item_since', columns: ['rowid', 'key', 'since'], rows, parts: [{ key, rows: partRows, sha256 }] }] });
+    const manifest = (rows: number, partRows: number, sha256: string) =>
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        schema_version: SCHEMA_VERSION,
+        created_at: '2026-11-28T05:47:01Z',
+        tables: [
+          { name: 'item_since', columns: ['rowid', 'key', 'since'], rows, parts: [{ key, rows: partRows, sha256 }] },
+        ],
+      });
     const bucket = new MemoryBucket();
     await bucket.put(key, part);
     await bucket.put(`${PREFIX}${MANIFEST}`, manifest(2, 1, await sha256Hex(part)));
     const target = homeStore();
     expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
     expect(await restoreStep(target.storage, bucket.bucket, SLOT)).toBeNull();
-    expect(restoreState(target.storage)).toMatchObject({ phase: 'failed', error_code: 'verification_failed',
-      verification: [{ name: 'item_since', expected: 2, restored: 1, ok: false }] });
+    expect(restoreState(target.storage)).toMatchObject({
+      phase: 'failed',
+      error_code: 'verification_failed',
+      verification: [{ name: 'item_since', expected: 2, restored: 1, ok: false }],
+    });
 
     const other = homeStore();
     await bucket.put(`${PREFIX}${MANIFEST}`, manifest(2, 2, await sha256Hex(part)));
@@ -366,19 +553,36 @@ class Objects {
 }
 
 /** A HomeState on `store` with its Alarm in memory; with `objects`, named `name` in that namespace. */
-function homeOn(store: SqliteStore, bucket: MemoryBucket, copies?: BackupObjects, objects?: { namespace: Objects; name: string }):
-  { home: HomeState; alarm: { at: number | null } } {
+function homeOn(
+  store: SqliteStore,
+  bucket: MemoryBucket,
+  copies?: BackupObjects,
+  objects?: { namespace: Objects; name: string },
+): { home: HomeState; alarm: { at: number | null } } {
   const alarm = { at: null as number | null };
   const storage = {
     ...store.storage,
     getAlarm: () => Promise.resolve(alarm.at),
-    setAlarm: (at: number) => { alarm.at = at; return Promise.resolve(); },
-    deleteAlarm: () => { alarm.at = null; return Promise.resolve(); },
+    setAlarm: (at: number) => {
+      alarm.at = at;
+      return Promise.resolve();
+    },
+    deleteAlarm: () => {
+      alarm.at = null;
+      return Promise.resolve();
+    },
   } as unknown as DurableObjectStorage;
-  const ctx = { storage, blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn(),
-    ...(objects ? { id: objects.namespace.idFromName(objects.name) } : {}) } as unknown as DurableObjectState;
+  const ctx = {
+    storage,
+    blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn(),
+    ...(objects ? { id: objects.namespace.idFromName(objects.name) } : {}),
+  } as unknown as DurableObjectState;
   const env = {
-    ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'unittest', HOME_BACKUPS: bucket.bucket, ...(copies ? { BACKUP_COPIES: copies } : {}),
+    ACCOUNT_ID: '0'.repeat(32),
+    CF_ANALYTICS_TOKEN: '',
+    BUILD_SHA: 'unittest',
+    HOME_BACKUPS: bucket.bucket,
+    ...(copies ? { BACKUP_COPIES: copies } : {}),
     ...(objects ? { HOME: objects.namespace } : {}),
   } as unknown as Env;
   const home = new HomeState(ctx, env);
@@ -394,17 +598,32 @@ describe('HomeState while a restore is unfinished', () => {
     vi.useFakeTimers({ now: SLOT, toFake: ['Date'] });
     try {
       const started = await home.restoreBackup('');
-      expect(started).toMatchObject({ ok: true, status: { state: 'never', restore: { backup: PREFIX, state: 'running' } } });
+      expect(started).toMatchObject({
+        ok: true,
+        status: { state: 'never', restore: { backup: PREFIX, state: 'running' } },
+      });
       expect(alarm.at).toBe(SLOT);
       const request = '00000000-0000-4000-8000-000000000002';
-      for (const call of [() => home.readHome(0, SLOT), () => home.readUsage(SLOT), () => home.view('home', false, null, SLOT),
-        () => home.view('home', true, null, SLOT), () => home.view('cloudflare', true, null, SLOT),
-        () => home.startCanary(SLOT), () => home.setGuardOverride('mail-hero', 'shed', SLOT), () => home.switchQuotaPlan('free', SLOT),
-        () => home.requestWebsiteSync(request, SLOT), () => home.dismissAttention('attentionItems/k2', 'a1-2', request, SLOT),
-        () => home.restoreAttention('attentionItems/k2', 'a1-2', request, SLOT), () => home.platformOpsKey(SLOT),
-        () => home.rotatePlatformOpsKey(undefined, request, SLOT), () => home.passkeyStatus(SLOT),
-        () => home.startPasskeyRegistration(SLOT), () => home.startPasskeyAssertion({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' }, SLOT),
-        () => home.removePasskey('passkeys/AAAA', '', SLOT)]) await expect(call()).rejects.toThrow(RESTORE_RUNNING);
+      for (const call of [
+        () => home.readHome(0, SLOT),
+        () => home.readUsage(SLOT),
+        () => home.view('home', false, null, SLOT),
+        () => home.view('home', true, null, SLOT),
+        () => home.view('cloudflare', true, null, SLOT),
+        () => home.startCanary(SLOT),
+        () => home.setGuardOverride('mail-hero', 'shed', SLOT),
+        () => home.switchQuotaPlan('free', SLOT),
+        () => home.requestWebsiteSync(request, SLOT),
+        () => home.dismissAttention('attentionItems/k2', 'a1-2', request, SLOT),
+        () => home.restoreAttention('attentionItems/k2', 'a1-2', request, SLOT),
+        () => home.platformOpsKey(SLOT),
+        () => home.rotatePlatformOpsKey(undefined, request, SLOT),
+        () => home.passkeyStatus(SLOT),
+        () => home.startPasskeyRegistration(SLOT),
+        () => home.startPasskeyAssertion({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' }, SLOT),
+        () => home.removePasskey('passkeys/AAAA', '', SLOT),
+      ])
+        await expect(call()).rejects.toThrow(RESTORE_RUNNING);
       // A tick does nothing but arm a lost Alarm for the restore's next step.
       alarm.at = null;
       expect(await home.tick(SLOT)).toEqual({ ran: false });
@@ -495,8 +714,12 @@ describe('HomeState ticks', () => {
       return alarm.at;
     };
     // This month's restore drill passed (restore.ts): not due here.
-    target.storage.kv.put(DRILL_KEY, { since: SLOT, running: null, last_passed_at: SLOT,
-      last: { started_at: SLOT, finished_at: SLOT, backup: PREFIX, code: '', rows: 1 } } satisfies DrillRecord);
+    target.storage.kv.put(DRILL_KEY, {
+      since: SLOT,
+      running: null,
+      last_passed_at: SLOT,
+      last: { started_at: SLOT, finished_at: SLOT, backup: PREFIX, code: '', rows: 1 },
+    } satisfies DrillRecord);
     try {
       // As the release that binds BACKUP_COPIES finds the object: rows (a tick wrote them), no copy state yet, and the
       // Alarm armed for the next daily slot. A tick arms it for the pull-back's check a second later, which lists the
@@ -604,27 +827,63 @@ describe('GetBackupStatus', () => {
 
   it('answers the job and the last restore as common.backup.v1 says, and no job without the bucket', async () => {
     const store = homeStore();
-    expect(expectWire(BackupStatusSchema, statusOf(store.storage, undefined)))
-      .toEqual({ name: 'backupStatus', state: 'unconfigured', second_copy: NO_COPY });
+    expect(expectWire(BackupStatusSchema, statusOf(store.storage, undefined))).toEqual({
+      name: 'backupStatus',
+      state: 'unconfigured',
+      second_copy: NO_COPY,
+    });
     const bucket = new MemoryBucket();
-    expect(statusOf(store.storage, bucket.bucket)).toEqual({ name: 'backupStatus', state: 'never', second_copy: NO_COPY });
+    expect(statusOf(store.storage, bucket.bucket)).toEqual({
+      name: 'backupStatus',
+      state: 'never',
+      second_copy: NO_COPY,
+    });
 
     const backed = await backedUp(5);
     expect(expectWire(BackupStatusSchema, statusOf(backed.source.storage, backed.bucket.bucket))).toEqual({
-      name: 'backupStatus', state: 'succeeded', last_backup_time: wire(SLOT + 1000), last_backup: PREFIX, second_copy: NO_COPY,
+      name: 'backupStatus',
+      state: 'succeeded',
+      last_backup_time: wire(SLOT + 1000),
+      last_backup: PREFIX,
+      second_copy: NO_COPY,
     });
     // The backup overview's entry: the same without the restore.
     const target = homeStore();
     await startRestore(target.storage, backed.bucket.bucket, '', SLOT);
-    expect(backupStatusView(target.storage, backed.bucket.bucket, null, SLOT, { restore: false })).toEqual({ name: 'backupStatus', state: 'never' });
+    expect(backupStatusView(target.storage, backed.bucket.bucket, null, SLOT, { restore: false })).toEqual({
+      name: 'backupStatus',
+      state: 'never',
+    });
     const running = expectWire(BackupStatusSchema, statusOf(target.storage, backed.bucket.bucket));
-    expect(running.restore).toEqual({ backup: PREFIX, state: 'running', start_time: wire(SLOT), backup_time: '2026-11-28T05:47:01Z', part_count: 8 });
+    expect(running.restore).toEqual({
+      backup: PREFIX,
+      state: 'running',
+      start_time: wire(SLOT),
+      backup_time: '2026-11-28T05:47:01Z',
+      part_count: 8,
+    });
     await restoreAll(target, backed.bucket);
     const done = expectWire(BackupStatusSchema, statusOf(target.storage, backed.bucket.bucket));
-    expect(done).toMatchObject({ state: 'never', restore: { state: 'succeeded', loaded_part_count: 8, part_count: 8, end_time: wire(SLOT) } });
-    expect(done.restore?.tables?.map((table) => [table.table, table.expected_row_count === table.restored_row_count])).toEqual([
-      ['attention_occurrences', true], ['canary_runs', true], ['guard_applied', true], ['item_since', true], ['ops_audit', true], ['ops_fix_locks', true],
-      ['ops_items', true], ['ops_requests', true], ['ops_rounds', true], ['ops_runs', true], ['state', true], ['usage_days', true], ['usage_windows', true],
+    expect(done).toMatchObject({
+      state: 'never',
+      restore: { state: 'succeeded', loaded_part_count: 8, part_count: 8, end_time: wire(SLOT) },
+    });
+    expect(
+      done.restore?.tables?.map((table) => [table.table, table.expected_row_count === table.restored_row_count]),
+    ).toEqual([
+      ['attention_occurrences', true],
+      ['canary_runs', true],
+      ['guard_applied', true],
+      ['item_since', true],
+      ['ops_audit', true],
+      ['ops_fix_locks', true],
+      ['ops_items', true],
+      ['ops_requests', true],
+      ['ops_rounds', true],
+      ['ops_runs', true],
+      ['state', true],
+      ['usage_days', true],
+      ['usage_windows', true],
       ['website_sync_requests', true],
     ]);
   });

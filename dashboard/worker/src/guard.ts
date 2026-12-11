@@ -7,7 +7,13 @@
  */
 import type { GuardLevel, GuardState, SetGuardInput } from '@ziyixi/proto/ops/v1/ops_wire';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
-import { GUARD_CLEAR_PERCENT, GUARD_SHED_PERCENT, type AppErrorCode, type GuardSource, type QuotaRow } from './api-types.ts';
+import {
+  GUARD_CLEAR_PERCENT,
+  GUARD_SHED_PERCENT,
+  type AppErrorCode,
+  type GuardSource,
+  type QuotaRow,
+} from './api-types.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS, iso, nextUtcMidnight, utcDay, utcMonthStart } from './time.ts';
 
 /** Usage older than this (or of another UTC day) is not fresh. */
@@ -57,7 +63,12 @@ export interface DesiredGuard {
 }
 
 function recent(usage: UsageSnapshot | null, now: number): usage is UsageSnapshot & { readonly fetched_at: number } {
-  return usage !== null && usage.fetched_at !== null && now - usage.fetched_at <= USAGE_FRESH_MS && now >= usage.fetched_at - 5 * MINUTE_MS;
+  return (
+    usage !== null &&
+    usage.fetched_at !== null &&
+    now - usage.fetched_at <= USAGE_FRESH_MS &&
+    now >= usage.fetched_at - 5 * MINUTE_MS
+  );
 }
 
 export function usageFresh(usage: UsageSnapshot | null, now: number): boolean {
@@ -72,7 +83,8 @@ export function usageFresh(usage: UsageSnapshot | null, now: number): boolean {
 export function usableTriggerRows(usage: UsageSnapshot | null, now: number): readonly QuotaRow[] | null {
   if (usage === null) return null;
   if (usageFresh(usage, now)) return usage.rows;
-  if (recent(usage, now) && usage.month === utcMonthStart(now)) return usage.rows.filter((row) => row.period === 'monthly');
+  if (recent(usage, now) && usage.month === utcMonthStart(now))
+    return usage.rows.filter((row) => row.period === 'monthly');
   return null;
 }
 
@@ -98,7 +110,13 @@ export function shedUntil(now: number): number {
   return nextUtcMidnight(now) + SHED_MARGIN_MS;
 }
 
-export const AUTO_NORMAL: AutoGuard = { level: 'normal', reason: 'quota_normal', until: null, entered_day: null, entered_at: null };
+export const AUTO_NORMAL: AutoGuard = {
+  level: 'normal',
+  reason: 'quota_normal',
+  until: null,
+  entered_day: null,
+  entered_at: null,
+};
 /** Normal because there is no usable usage (no token, or GraphQL failing): nothing is known, nothing is shed. */
 export const AUTO_UNKNOWN: AutoGuard = { ...AUTO_NORMAL, reason: 'usage_unknown' };
 
@@ -136,7 +154,12 @@ export function desiredGuard(now: number, auto: AutoGuard | null, override: Guar
   if (auto.level === 'shed' && auto.until !== null && now < auto.until) {
     return { level: 'shed', reason: auto.reason, until: auto.until, source: 'auto' };
   }
-  return { level: 'normal', reason: auto.level === 'normal' ? auto.reason : 'quota_normal', until: null, source: 'auto' };
+  return {
+    level: 'normal',
+    reason: auto.level === 'normal' ? auto.reason : 'quota_normal',
+    until: null,
+    source: 'auto',
+  };
 }
 
 /** The owner's override for `level` set at `now`: shed for 24 h, or clear until the next UTC midnight. */
@@ -163,7 +186,13 @@ export interface AppliedGuard {
   readonly consecutive_failures: number;
 }
 
-export const NO_APPLIED: AppliedGuard = { input: null, state: null, last_call_at: null, last_error: null, consecutive_failures: 0 };
+export const NO_APPLIED: AppliedGuard = {
+  input: null,
+  state: null,
+  last_call_at: null,
+  last_error: null,
+  consecutive_failures: 0,
+};
 
 function sameUntil(a: string | null, b: string | null): boolean {
   if (a === null || b === null) return a === b;
@@ -180,7 +209,8 @@ export function needsApply(input: SetGuardInput, applied: AppliedGuard, observed
     return observed?.level === 'shed' || applied.input?.level === 'shed';
   }
   const last = applied.input;
-  const sameAsLast = last !== null && last.level === 'shed' && last.reason === input.reason && sameUntil(last.until, input.until);
+  const sameAsLast =
+    last !== null && last.level === 'shed' && last.reason === input.reason && sameUntil(last.until, input.until);
   if (!sameAsLast || applied.consecutive_failures > 0) return true;
   // The app lost its state or it expired: re-apply.
   return observed !== null && !(observed.level === 'shed' && sameUntil(observed.until, input.until));
@@ -192,7 +222,9 @@ export function needsApply(input: SetGuardInput, applied: AppliedGuard, observed
  * clears it (`guard_apply_failed` then disappears).
  */
 export function settled(applied: AppliedGuard): AppliedGuard {
-  return applied.consecutive_failures === 0 && applied.last_error === null ? applied : { ...applied, last_error: null, consecutive_failures: 0 };
+  return applied.consecutive_failures === 0 && applied.last_error === null
+    ? applied
+    : { ...applied, last_error: null, consecutive_failures: 0 };
 }
 
 /** Hours left of a shed, one decimal (digest metric). */

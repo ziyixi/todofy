@@ -28,7 +28,15 @@ const SAMPLES: readonly (readonly [DescMessage, Record<string, unknown>])[] = [
       receive_time: AT,
       etag: '1',
       allowed_actions: ['dismiss'],
-      transitions: [{ transition_time: AT, prior_state: 'pending', state: 'summarized', error_code: 'summary_failed', actor: 'worker' }],
+      transitions: [
+        {
+          transition_time: AT,
+          prior_state: 'pending',
+          state: 'summarized',
+          error_code: 'summary_failed',
+          actor: 'worker',
+        },
+      ],
       legacy_text: 'legacyTexts/00000000-0000-4000-8000-000000000000',
     },
   ],

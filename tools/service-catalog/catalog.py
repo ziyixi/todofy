@@ -821,9 +821,15 @@ VAULT_REPORT_EXEMPT = {
 }
 
 
+# Generated TypeScript keeps the generator's layout: each top-level statement of a region says so to Prettier, and the
+# declaration around a region inside a literal carries the same comment in the hand-written file.
+PRETTIER_IGNORE = "// prettier-ignore"
+
+
 def vault_credentials_region(app: str, names: list[str]) -> str:
     rows = "".join(f"    '{name}',\n" for name in names)
-    return f"export const VAULT_CREDENTIALS = {{\n  app: '{app}',\n  names: [\n{rows}  ],\n}} as const;"
+    return (f"{PRETTIER_IGNORE}\nexport const VAULT_CREDENTIALS = {{\n  app: '{app}',\n  names: [\n{rows}  ],\n}}"
+            " as const;")
 
 
 def vault_credentials_files(catalog: Catalog) -> dict[str, str]:
@@ -1100,8 +1106,9 @@ def ops_apps_region(catalog: Catalog) -> str:
     """Home's OpsApp and OpsBinding types (dashboard/worker/src/api-types.ts): every ops_v1 entry and its binding, in
     entry order."""
     bindings = list(dict.fromkeys(binding["binding"] for binding in catalog.ops_bindings.values()))
-    return ("export type OpsApp = " + " | ".join(f"'{entry}'" for entry in catalog.ops_bindings) + ";\n"
-            + "export type OpsBinding = " + " | ".join(f"'{binding}'" for binding in bindings) + ";")
+    return (f"{PRETTIER_IGNORE}\nexport type OpsApp = " + " | ".join(f"'{entry}'" for entry in catalog.ops_bindings)
+            + f";\n{PRETTIER_IGNORE}\nexport type OpsBinding = " + " | ".join(f"'{binding}'" for binding in bindings)
+            + ";")
 
 
 def generated_files(catalog: Catalog) -> dict[str, str]:

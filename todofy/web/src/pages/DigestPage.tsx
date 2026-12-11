@@ -1,18 +1,18 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Newspaper, RefreshCw, Sparkles } from 'lucide-react'
-import { useId, useState } from 'react'
-import { RecommendationReportSchema, SummaryReportSchema } from '@ziyixi/proto/todofy/report/v1/report_pb'
-import { toWire } from '@ziyixi/proto/wire-json'
-import { todofy } from '../api/client'
-import { keys, useReports } from '../api/queries'
-import { ReportKind, reportStatuses, type RecommendationReport, type SummaryReport } from '../api/types'
-import { useRequestId } from '../api/useAction'
-import { Modal } from '../components/Modal'
-import { Badge, Button, EmptyState, ErrorPanel, Facts, Loading, PageHeader, Section, Time } from '../components/ui'
-import { RECOMMENDATION_STATUS, SUMMARY_STATUS } from '../lib/labels'
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { Newspaper, RefreshCw, Sparkles } from 'lucide-react';
+import { useId, useState } from 'react';
+import { RecommendationReportSchema, SummaryReportSchema } from '@ziyixi/proto/todofy/report/v1/report_pb';
+import { toWire } from '@ziyixi/proto/wire-json';
+import { todofy } from '../api/client';
+import { keys, useReports } from '../api/queries';
+import { ReportKind, reportStatuses, type RecommendationReport, type SummaryReport } from '../api/types';
+import { useRequestId } from '../api/useAction';
+import { Modal } from '../components/Modal';
+import { Badge, Button, EmptyState, ErrorPanel, Facts, Loading, PageHeader, Section, Time } from '../components/ui';
+import { RECOMMENDATION_STATUS, SUMMARY_STATUS } from '../lib/labels';
 
 function Window({ report }: { report: SummaryReport | RecommendationReport }) {
-  const carried = report.$typeName === 'todofy.report.v1.RecommendationReport' ? report.carryoverCount : undefined
+  const carried = report.$typeName === 'todofy.report.v1.RecommendationReport' ? report.carryoverCount : undefined;
   return (
     <Facts
       items={[
@@ -24,10 +24,19 @@ function Window({ report }: { report: SummaryReport | RecommendationReport }) {
           </span>,
         ],
         ['邮件摘要数', carried ? `${report.taskCount}（其中 ${carried} 条是前几天仍待处理的邮件）` : report.taskCount],
-        ['模型', report.model ? <code key="m">{report.model}</code> : <span key="m" className="muted">未调用</span>],
+        [
+          '模型',
+          report.model ? (
+            <code key="m">{report.model}</code>
+          ) : (
+            <span key="m" className="muted">
+              未调用
+            </span>
+          ),
+        ],
       ]}
     />
-  )
+  );
 }
 
 /** What the newsletter receives: the report in the wire JSON profile, the bytes /api/summary and /api/recommendation send. */
@@ -37,26 +46,26 @@ function RawJson({ value }: { value: unknown }) {
       <summary>newsletter 收到的原始 JSON</summary>
       <pre className="pre">{JSON.stringify(value, null, 2)}</pre>
     </details>
-  )
+  );
 }
 
-const UNKNOWN_STATUS = { label: '未知状态', tone: 'neutral' } as const
+const UNKNOWN_STATUS = { label: '未知状态', tone: 'neutral' } as const;
 
 function SummaryCard({ report }: { report: SummaryReport }) {
-  const name = reportStatuses.name(report.status)
-  const status = name === null || name === 'model_output_invalid' ? UNKNOWN_STATUS : SUMMARY_STATUS[name]
+  const name = reportStatuses.name(report.status);
+  const status = name === null || name === 'model_output_invalid' ? UNKNOWN_STATUS : SUMMARY_STATUS[name];
   return (
     <Section title="每日摘要" aside={<Badge tone={status.tone}>{status.label}</Badge>}>
       <Window report={report} />
       <p className="pre report-text">{report.summary}</p>
       <RawJson value={toWire(SummaryReportSchema, report)} />
     </Section>
-  )
+  );
 }
 
 function RecommendationCard({ report }: { report: RecommendationReport }) {
-  const name = reportStatuses.name(report.status)
-  const status = name === null ? UNKNOWN_STATUS : RECOMMENDATION_STATUS[name]
+  const name = reportStatuses.name(report.status);
+  const status = name === null ? UNKNOWN_STATUS : RECOMMENDATION_STATUS[name];
   return (
     <Section title={`推荐任务 · 前 ${report.topN} 项`} aside={<Badge tone={status.tone}>{status.label}</Badge>}>
       <Window report={report} />
@@ -79,27 +88,28 @@ function RecommendationCard({ report }: { report: RecommendationReport }) {
       )}
       <RawJson value={toWire(RecommendationReportSchema, report)} />
     </Section>
-  )
+  );
 }
 
-type Kind = 'summary' | 'recommendation'
+type Kind = 'summary' | 'recommendation';
 
 /** The newsletter always asks for ?top=10 (api/recommendation-v1.schema.json). */
-const NEWSLETTER_TOP = 10
+const NEWSLETTER_TOP = 10;
 
 /** What a recompute changes for the newsletter, which reads only the `top` it asks for. */
 function newsletterEffect(kind: Kind, top: string): string {
-  if (kind === 'summary') return '成功后，newsletter 下次读取的就是新结果。'
-  if (!top) return '成功后，newsletter 下次读取的就是新结果（前提是 REPORT_DEFAULT_TOP 等于 newsletter 请求的数量 10）。'
-  const read = top === String(NEWSLETTER_TOP) ? '就是这一份' : '不会读到这一份'
-  return `只重新生成并保存「前 ${top} 项」的结果；newsletter 只读取它请求的 ?top=${NEWSLETTER_TOP} 对应的结果，${read}。`
+  if (kind === 'summary') return '成功后，newsletter 下次读取的就是新结果。';
+  if (!top)
+    return '成功后，newsletter 下次读取的就是新结果（前提是 REPORT_DEFAULT_TOP 等于 newsletter 请求的数量 10）。';
+  const read = top === String(NEWSLETTER_TOP) ? '就是这一份' : '不会读到这一份';
+  return `只重新生成并保存「前 ${top} 项」的结果；newsletter 只读取它请求的 ?top=${NEWSLETTER_TOP} 对应的结果，${read}。`;
 }
 
 function RecomputeDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) {
-  const client = useQueryClient()
-  const { idFor } = useRequestId()
-  const selectId = useId()
-  const [top, setTop] = useState('')
+  const client = useQueryClient();
+  const { idFor } = useRequestId();
+  const selectId = useId();
+  const [top, setTop] = useState('');
   const mutation = useMutation({
     mutationFn: (request: { topN: number; requestId: string }) =>
       todofy.recomputeReport({
@@ -108,15 +118,15 @@ function RecomputeDialog({ kind, onClose }: { kind: Kind; onClose: () => void })
         ...request,
       }),
     onSuccess: () => {
-      void client.invalidateQueries({ queryKey: keys.reports })
-      onClose()
+      void client.invalidateQueries({ queryKey: keys.reports });
+      onClose();
     },
-  })
+  });
 
   function submit() {
     // 0 is REPORT_DEFAULT_TOP (RecomputeReportRequest.top_n).
-    const request = { topN: kind === 'recommendation' && top ? Number(top) : 0 }
-    mutation.mutate({ ...request, requestId: idFor({ kind, ...request }) })
+    const request = { topN: kind === 'recommendation' && top ? Number(top) : 0 };
+    mutation.mutate({ ...request, requestId: idFor({ kind, ...request }) });
   }
 
   return (
@@ -156,12 +166,12 @@ function RecomputeDialog({ kind, onClose }: { kind: Kind; onClose: () => void })
         {mutation.isError ? <ErrorPanel error={mutation.error} /> : null}
       </div>
     </Modal>
-  )
+  );
 }
 
 export function DigestPage() {
-  const reports = useReports()
-  const [recompute, setRecompute] = useState<Kind | null>(null)
+  const reports = useReports();
+  const [recompute, setRecompute] = useState<Kind | null>(null);
 
   return (
     <>
@@ -203,5 +213,5 @@ export function DigestPage() {
       )}
       {recompute ? <RecomputeDialog kind={recompute} onClose={() => setRecompute(null)} /> : null}
     </>
-  )
+  );
 }

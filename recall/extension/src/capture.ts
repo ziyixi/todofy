@@ -30,7 +30,12 @@ export interface CaptureJob {
 }
 
 export type ReadOutcome =
-  | { readonly kind: 'text'; readonly text: PageText; readonly screenshot?: Screenshot; readonly screenshotFailed?: boolean }
+  | {
+      readonly kind: 'text';
+      readonly text: PageText;
+      readonly screenshot?: Screenshot;
+      readonly screenshotFailed?: boolean;
+    }
   | { readonly kind: 'not_scriptable' }
   | { readonly kind: 'failed' };
 
@@ -57,22 +62,45 @@ export async function captureDue(ctx: Context, at: number): Promise<CaptureJob |
   const current = await focusedVisit(ctx, at);
   if (current === null || current.focus < CAPTURE_FOCUS_MS) return null;
   const { open, windowId, visit } = current;
-  if (visit.lastAttemptAt !== undefined && Math.floor(at / CAPTURE_INTERVAL_MS) <= Math.floor(visit.lastAttemptAt / CAPTURE_INTERVAL_MS)) return null;
+  if (
+    visit.lastAttemptAt !== undefined &&
+    Math.floor(at / CAPTURE_INTERVAL_MS) <= Math.floor(visit.lastAttemptAt / CAPTURE_INTERVAL_MS)
+  )
+    return null;
   visit.lastAttemptAt = at;
   await saveVisit(ctx.db, visit);
   if ((await ctx.storageUsage()) > CAPTURE_STORAGE_MAX_BYTES) {
     await lastError.set(ctx.chrome, 'outbox_full', at);
     return null;
   }
-  return { visitId: visit.id, tabId: open.tabId, windowId, documentId: open.documentId, focusStart: open.start, page: visit.page };
+  return {
+    visitId: visit.id,
+    tabId: open.tabId,
+    windowId,
+    documentId: open.documentId,
+    focusStart: open.start,
+    page: visit.page,
+  };
 }
 
 /** The same foreground span must still own the visible tab, even if a tab was switched away and back. */
 async function sameFocus(ctx: Context, job: CaptureJob): Promise<boolean> {
   try {
     if (ctx.mobile) {
-      const [state, tab, probe] = await Promise.all([focusState.get(ctx.chrome), getTab(ctx, job.tabId), probePage(ctx, job.tabId, job.documentId)]);
-      if (state?.open?.visitId !== job.visitId || state.open.start !== job.focusStart || !tab.active || tab.incognito || !probe?.visible || probe.documentId !== job.documentId) return false;
+      const [state, tab, probe] = await Promise.all([
+        focusState.get(ctx.chrome),
+        getTab(ctx, job.tabId),
+        probePage(ctx, job.tabId, job.documentId),
+      ]);
+      if (
+        state?.open?.visitId !== job.visitId ||
+        state.open.start !== job.focusStart ||
+        !tab.active ||
+        tab.incognito ||
+        !probe?.visible ||
+        probe.documentId !== job.documentId
+      )
+        return false;
       const page = await pageOf(probe.url, await currentDenylist(ctx));
       return page?.pageId === job.page.pageId && page.level === 'record';
     }
@@ -82,8 +110,15 @@ async function sameFocus(ctx: Context, job: CaptureJob): Promise<boolean> {
       ctx.chrome.tabs.get(job.tabId),
       ctx.chrome.webNavigation.getFrame({ tabId: job.tabId, frameId: 0 }),
     ]);
-    if (state?.idle !== 'active' || state.windowId !== job.windowId || state.open?.visitId !== job.visitId || state.open.start !== job.focusStart) return false;
-    if (!window.focused || window.id !== job.windowId || !tab.active || tab.windowId !== job.windowId || tab.incognito) return false;
+    if (
+      state?.idle !== 'active' ||
+      state.windowId !== job.windowId ||
+      state.open?.visitId !== job.visitId ||
+      state.open.start !== job.focusStart
+    )
+      return false;
+    if (!window.focused || window.id !== job.windowId || !tab.active || tab.windowId !== job.windowId || tab.incognito)
+      return false;
     if (frame?.documentId !== job.documentId || frame.documentLifecycle !== 'active') return false;
     const page = await pageOf(tab.url ?? frame.url, await currentDenylist(ctx));
     return page?.pageId === job.page.pageId && page.level === 'record';
@@ -101,12 +136,22 @@ async function readPage(ctx: Context, job: CaptureJob): Promise<PageText | null>
   if (probe === null || !probe.visible) return null;
   const page = await pageOf(probe.url, await currentDenylist(ctx));
   if (page?.pageId !== job.page.pageId || page.level !== 'record') return null;
-  const value = await readInstalledPage(ctx, job.tabId, { type: 'recall-capture-current', expectedDocumentId: job.documentId, url: probe.url, build: ctx.build });
+  const value = await readInstalledPage(ctx, job.tabId, {
+    type: 'recall-capture-current',
+    expectedDocumentId: job.documentId,
+    url: probe.url,
+    build: ctx.build,
+  });
   return isPageText(value) ? value : null;
 }
 
 async function allowedPage(ctx: Context, job: CaptureJob, text: PageText): Promise<boolean> {
-  if (text.build !== ctx.build || text.hasPasswordField || (ctx.mobile && (text.documentId !== job.documentId || text.visible !== true))) return false;
+  if (
+    text.build !== ctx.build ||
+    text.hasPasswordField ||
+    (ctx.mobile && (text.documentId !== job.documentId || text.visible !== true))
+  )
+    return false;
   const page = await pageOf(text.url, await currentDenylist(ctx));
   return page?.pageId === job.page.pageId && page.level === 'record';
 }
@@ -117,7 +162,9 @@ export async function readTab(ctx: Context, job: CaptureJob): Promise<ReadOutcom
   try {
     text = await readPage(ctx, job);
   } catch (error) {
-    return error instanceof Error && NOT_SCRIPTABLE.test(error.message) ? { kind: 'not_scriptable' } : { kind: 'failed' };
+    return error instanceof Error && NOT_SCRIPTABLE.test(error.message)
+      ? { kind: 'not_scriptable' }
+      : { kind: 'failed' };
   }
   if (text === null) return { kind: 'failed' };
   if (!(await allowedPage(ctx, job, text)) || !(await sameFocus(ctx, job))) return { kind: 'text', text };
@@ -155,7 +202,7 @@ export async function storeCapture(ctx: Context, job: CaptureJob, outcome: ReadO
     return false;
   }
   if (outcome.screenshotFailed) await lastError.set(ctx.chrome, 'screenshot_failed', at);
-  const screenshot = outcome.screenshot !== undefined && await sameFocus(ctx, job) ? outcome.screenshot : undefined;
+  const screenshot = outcome.screenshot !== undefined && (await sameFocus(ctx, job)) ? outcome.screenshot : undefined;
   const body = cutUtf8(scrubText(text.text), DOCUMENT_MAX_BYTES);
   let imageStatus: 'webp' | 'jpeg' | 'failed' | 'none' = outcome.screenshotFailed ? 'failed' : 'none';
   if (screenshot !== undefined) imageStatus = screenshot.mediaType === 'image/jpeg' ? 'jpeg' : 'webp';
@@ -167,7 +214,10 @@ export async function storeCapture(ctx: Context, job: CaptureJob, outcome: ReadO
   const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(body.text)));
   const snapshotTextHash = Array.from(hash, (byte) => byte.toString(16).padStart(2, '0')).join('');
   const visit = await getVisit(ctx.db, job.visitId);
-  if (visit?.snapshotTextHash === snapshotTextHash && (screenshot === undefined || !visiblyChanged(visit.screenshotPreview, screenshot.preview))) {
+  if (
+    visit?.snapshotTextHash === snapshotTextHash &&
+    (screenshot === undefined || !visiblyChanged(visit.screenshotPreview, screenshot.preview))
+  ) {
     await observe(ctx, { stage: 'capture_store', state: 'returned', result: 'unchanged' }, job.tabId);
     await captureStatus.set(ctx.chrome, { at, text: 'unchanged', screenshot: imageStatus });
     return false;
@@ -186,12 +236,29 @@ export async function storeCapture(ctx: Context, job: CaptureJob, outcome: ReadO
       capture_time: isoTime(at),
       text: body.text,
       ...(text.textTruncated || body.truncated ? { text_truncated: true } : {}),
-      ...(screenshot === undefined ? {} : { ...(screenshot.mediaType === 'image/jpeg' ? { screenshot_jpeg_base64: screenshot.base64 } : { screenshot_webp_base64: screenshot.base64 }), screenshot_width: screenshot.width, screenshot_height: screenshot.height }),
+      ...(screenshot === undefined
+        ? {}
+        : {
+            ...(screenshot.mediaType === 'image/jpeg'
+              ? { screenshot_jpeg_base64: screenshot.base64 }
+              : { screenshot_webp_base64: screenshot.base64 }),
+            screenshot_width: screenshot.width,
+            screenshot_height: screenshot.height,
+          }),
     },
   };
   await queueItem(ctx.db, { id, kind: 'document', json: JSON.stringify(item), version: 1 }, at);
   await observe(ctx, { stage: 'capture_store', state: 'returned', result: 'saved' }, job.tabId);
-  await captureStatus.set(ctx.chrome, { at, text: body.text.trim() === '' ? 'empty' : 'saved', screenshot: imageStatus });
-  if (visit !== undefined) await saveVisit(ctx.db, { ...visit, snapshotTextHash, ...(screenshot === undefined ? {} : { screenshotPreview: screenshot.preview }) });
+  await captureStatus.set(ctx.chrome, {
+    at,
+    text: body.text.trim() === '' ? 'empty' : 'saved',
+    screenshot: imageStatus,
+  });
+  if (visit !== undefined)
+    await saveVisit(ctx.db, {
+      ...visit,
+      snapshotTextHash,
+      ...(screenshot === undefined ? {} : { screenshotPreview: screenshot.preview }),
+    });
   return true;
 }

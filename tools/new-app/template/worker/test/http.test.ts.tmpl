@@ -7,8 +7,10 @@ import type { Env } from '../src/env.ts';
 import { handleRequest } from '../src/http.ts';
 
 const env = (change: Partial<Env> = {}): Env => ({
-  PUBLIC_HOST: '{{app}}.example.test', ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com',
-  ACCESS_OWNER: 'owner@example.com', ...change,
+  PUBLIC_HOST: '{{app}}.example.test',
+  ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com',
+  ACCESS_OWNER: 'owner@example.com',
+  ...change,
 });
 
 describe('the owner surface', () => {

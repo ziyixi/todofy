@@ -307,7 +307,9 @@ describe('a verification', () => {
     expect(await checkPart(bucket as unknown as R2Bucket, entry)).toBe('sha256_mismatch');
     expect(bucket.buffered).toEqual([]);
     // A part of the manifest's size is read and hashed.
-    expect(await checkPart(bucket as unknown as R2Bucket, { ...entry, bytes: entry.bytes + 4096 })).toBe('sha256_mismatch');
+    expect(await checkPart(bucket as unknown as R2Bucket, { ...entry, bytes: entry.bytes + 4096 })).toBe(
+      'sha256_mismatch',
+    );
     expect(bucket.buffered).toEqual([entry.key]);
   });
 

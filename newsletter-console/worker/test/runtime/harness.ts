@@ -52,31 +52,50 @@ export async function startHarness(jwks: unknown, options: HarnessOptions = {}):
   const outbound: Outbound[] = [];
   const newsletter = options.newsletter ?? (() => new Response('down', { status: 503 }));
   const deployed: Readonly<Record<string, string | null>> = {
-    PUBLIC_HOST: HOST, ACCESS_ISSUER: ISSUER, ACCESS_AUDIENCE: AUDIENCE, ACCESS_OWNER: 'owner@example.com',
-    ACCESS_OWNER_ALIASES: ' ', NEWSLETTER_ORIGIN: UPSTREAM, ...options.vars,
+    PUBLIC_HOST: HOST,
+    ACCESS_ISSUER: ISSUER,
+    ACCESS_AUDIENCE: AUDIENCE,
+    ACCESS_OWNER: 'owner@example.com',
+    ACCESS_OWNER_ALIASES: ' ',
+    NEWSLETTER_ORIGIN: UPSTREAM,
+    ...options.vars,
   };
-  const vars = Object.fromEntries(Object.entries(deployed).filter((entry): entry is [string, string] => entry[1] !== null));
-  const assets = options.assets ?? (() => new Response(PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
-  const mf = new Miniflare(convertV4MiniflareOptions({
-    host: '127.0.0.1', port: 0,
-    ...(options.inspectorPort === undefined ? {} : { inspectorPort: options.inspectorPort }),
-    workers: [{
-      name: 'newsletter-console', modules: true, script, compatibilityDate: '2026-09-29',
-      bindings: vars,
-      serviceBindings: { ASSETS: (request: Request) => assets(request) },
-      outboundService: (request: Request) => {
-        outbound.push({ url: request.url, method: request.method, headers: Object.fromEntries(request.headers) });
-        if (request.url === `${ISSUER}/cdn-cgi/access/certs`) return Response.json(jwks);
-        if (request.url.startsWith(`${UPSTREAM}/`)) return newsletter(request);
-        return new Response('unexpected network', { status: 503 });
-      },
-    }, {
-      // Home's view: GET / answers Ops.status(), GET /guard its setGuard, through the entrypoint.
-      name: 'console-ops', modules: true, compatibilityDate: '2026-09-29',
-      script: `export default {async fetch(request,env){try{return Response.json(await (new URL(request.url).pathname==='/guard'?env.OPS.setGuard({level:'shed'}):env.OPS.status()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
-      serviceBindings: { OPS: { name: 'newsletter-console', entrypoint: 'Ops' } },
-    }],
-  }));
+  const vars = Object.fromEntries(
+    Object.entries(deployed).filter((entry): entry is [string, string] => entry[1] !== null),
+  );
+  const assets =
+    options.assets ?? (() => new Response(PAGE, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      host: '127.0.0.1',
+      port: 0,
+      ...(options.inspectorPort === undefined ? {} : { inspectorPort: options.inspectorPort }),
+      workers: [
+        {
+          name: 'newsletter-console',
+          modules: true,
+          script,
+          compatibilityDate: '2026-09-29',
+          bindings: vars,
+          serviceBindings: { ASSETS: (request: Request) => assets(request) },
+          outboundService: (request: Request) => {
+            outbound.push({ url: request.url, method: request.method, headers: Object.fromEntries(request.headers) });
+            if (request.url === `${ISSUER}/cdn-cgi/access/certs`) return Response.json(jwks);
+            if (request.url.startsWith(`${UPSTREAM}/`)) return newsletter(request);
+            return new Response('unexpected network', { status: 503 });
+          },
+        },
+        {
+          // Home's view: GET / answers Ops.status(), GET /guard its setGuard, through the entrypoint.
+          name: 'console-ops',
+          modules: true,
+          compatibilityDate: '2026-09-29',
+          script: `export default {async fetch(request,env){try{return Response.json(await (new URL(request.url).pathname==='/guard'?env.OPS.setGuard({level:'shed'}):env.OPS.status()));}catch(error){return Response.json({error:error.message},{status:400});}}}`,
+          serviceBindings: { OPS: { name: 'newsletter-console', entrypoint: 'Ops' } },
+        },
+      ],
+    }),
+  );
   await mf.ready;
   return {
     mf,

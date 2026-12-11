@@ -8,7 +8,12 @@ import { fileURLToPath } from 'node:url';
 import { normalizeUrl, pageIdOf } from '../../../shared/url.ts';
 import { T0 } from './harness.ts';
 
-export const DEVICE = { device_id: '5d0c3b52-8a5e-4f8e-9b8e-2d7c1a6f4e10', label: 'MacBook · 工作', extension_version: '2026.1010.900', queued_count: 0 };
+export const DEVICE = {
+  device_id: '5d0c3b52-8a5e-4f8e-9b8e-2d7c1a6f4e10',
+  label: 'MacBook · 工作',
+  extension_version: '2026.1010.900',
+  queued_count: 0,
+};
 
 /** A deterministic lower-case UUID (version 4 shape) for item `n`. */
 export function uuid(n: number, kind = 0): string {
@@ -17,7 +22,14 @@ export function uuid(n: number, kind = 0): string {
 
 export const iso = (ms: number) => new Date(ms).toISOString();
 
-export function batch(items: readonly unknown[], options: { sentMs?: number; device?: Partial<typeof DEVICE> & { last_error_code?: string; mobile?: boolean }; batchId?: string } = {}): unknown {
+export function batch(
+  items: readonly unknown[],
+  options: {
+    sentMs?: number;
+    device?: Partial<typeof DEVICE> & { last_error_code?: string; mobile?: boolean };
+    batchId?: string;
+  } = {},
+): unknown {
   return {
     version: 'recall-ingest-v1',
     batch_id: options.batchId ?? crypto.randomUUID(),
@@ -47,7 +59,8 @@ export interface VisitInput {
 }
 
 export async function visit(input: VisitInput): Promise<unknown> {
-  const normalized = input.rawUrl === true ? { url: input.url, pageId: input.pageId ?? '0'.repeat(32) } : await page(input.url);
+  const normalized =
+    input.rawUrl === true ? { url: input.url, pageId: input.pageId ?? '0'.repeat(32) } : await page(input.url);
   return {
     kind: 'visit',
     visit: {
@@ -87,7 +100,14 @@ export async function document(input: DocumentInput): Promise<unknown> {
       description: input.description ?? '',
       capture_time: iso(input.captureMs),
       text: input.text,
-      ...(input.screenshot === undefined ? {} : { [input.screenshotMediaType === 'image/jpeg' ? 'screenshot_jpeg_base64' : 'screenshot_webp_base64']: input.screenshot, screenshot_width: 1, screenshot_height: 1 }),
+      ...(input.screenshot === undefined
+        ? {}
+        : {
+            [input.screenshotMediaType === 'image/jpeg' ? 'screenshot_jpeg_base64' : 'screenshot_webp_base64']:
+              input.screenshot,
+            screenshot_width: 1,
+            screenshot_height: 1,
+          }),
       ...(input.truncated === true ? { text_truncated: true } : {}),
     },
   };
@@ -105,7 +125,13 @@ export interface Change {
   readonly id: string;
   readonly kind: string;
   readonly page_id?: string;
-  readonly blobs: readonly { readonly path: string; readonly sha256: string; readonly size_bytes: number; readonly role?: string; readonly media_type?: string }[];
+  readonly blobs: readonly {
+    readonly path: string;
+    readonly sha256: string;
+    readonly size_bytes: number;
+    readonly role?: string;
+    readonly media_type?: string;
+  }[];
   readonly visit?: Record<string, unknown>;
   readonly document?: Record<string, unknown>;
   readonly tombstone?: { readonly target: string };
@@ -137,4 +163,6 @@ export function text(bytes: number, seed = 0): string {
 export const WEBP = 'UklGRiIAAABXRUJQVlA4IBYAAAAwAQCdASoBAAEADsD+JaQAA3AAAAAA';
 
 /** Native-encoded solid one-pixel fixture; never browser content. */
-export const JPEG = btoa(String.fromCharCode(...readFileSync(fileURLToPath(new URL('../fixtures/screenshot-1x1.jpg', import.meta.url).href))));
+export const JPEG = btoa(
+  String.fromCharCode(...readFileSync(fileURLToPath(new URL('../fixtures/screenshot-1x1.jpg', import.meta.url).href))),
+);

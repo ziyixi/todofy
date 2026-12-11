@@ -6,7 +6,13 @@
 import { describe, expect, it, vi } from 'vitest';
 import { PreEncoded } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
-import { forward, MAX_ANSWER_BYTES, UPSTREAM_TIMEOUT_MS, upstreamOrigin, type UpstreamOutcome } from '../src/upstream.ts';
+import {
+  forward,
+  MAX_ANSWER_BYTES,
+  UPSTREAM_TIMEOUT_MS,
+  upstreamOrigin,
+  type UpstreamOutcome,
+} from '../src/upstream.ts';
 
 const ORIGIN = 'https://runtime.example.test';
 const ASSERTION = 'header.claims.signature';
@@ -16,7 +22,10 @@ interface Sent {
   readonly request: Request;
 }
 
-function exchange(answer: (request: Request) => Response | Promise<Response>, url = 'https://news.example.test/api/v1/runs?month=2026-10') {
+function exchange(
+  answer: (request: Request) => Response | Promise<Response>,
+  url = 'https://news.example.test/api/v1/runs?month=2026-10',
+) {
   const sent: Sent[] = [];
   const outcomes: UpstreamOutcome[] = [];
   const result = forward({
@@ -69,14 +78,20 @@ describe('what is sent', () => {
     expect(request?.method).toBe('GET');
     expect(request?.redirect).toBe('manual');
     expect(request?.signal).toBeInstanceOf(AbortSignal);
-    expect([...(request?.headers.entries() ?? [])].sort()).toEqual([['accept', 'application/json'], ['cf-access-token', ASSERTION]]);
+    expect([...(request?.headers.entries() ?? [])].sort()).toEqual([
+      ['accept', 'application/json'],
+      ['cf-access-token', ASSERTION],
+    ]);
     expect(outcomes).toEqual(['2xx']);
   });
 
   it('keeps resource names and custom methods as the transcoder matched them', async () => {
     for (const [path, target] of [
       ['/api/v1/overview', '/api/newsletter/v1/overview'],
-      ['/api/v1/runs/00000000-0000-4000-8000-000000002800/modelCalls?page_size=7', '/api/newsletter/v1/runs/00000000-0000-4000-8000-000000002800/modelCalls?page_size=7'],
+      [
+        '/api/v1/runs/00000000-0000-4000-8000-000000002800/modelCalls?page_size=7',
+        '/api/newsletter/v1/runs/00000000-0000-4000-8000-000000002800/modelCalls?page_size=7',
+      ],
       ['/api/v1/runs:summarizeModelUsage?day_count=30', '/api/newsletter/v1/runs:summarizeModelUsage?day_count=30'],
       ['/api/v1/editions/e1/rendering', '/api/newsletter/v1/editions/e1/rendering'],
     ] as const) {
@@ -92,11 +107,16 @@ describe('what is sent', () => {
     const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
     const outcomes: UpstreamOutcome[] = [];
     const result = forward({
-      url: new URL('https://news.example.test/api/v1/overview'), assertion: ASSERTION, origin: ORIGIN,
+      url: new URL('https://news.example.test/api/v1/overview'),
+      assertion: ASSERTION,
+      origin: ORIGIN,
       report: (outcome) => outcomes.push(outcome),
-      fetch: (request) => new Promise((_resolve, reject) => {
-        request.signal.addEventListener('abort', () => { reject(request.signal.reason as Error); });
-      }),
+      fetch: (request) =>
+        new Promise((_resolve, reject) => {
+          request.signal.addEventListener('abort', () => {
+            reject(request.signal.reason as Error);
+          });
+        }),
     });
     expect(timeout).toHaveBeenCalledWith(UPSTREAM_TIMEOUT_MS);
     deadline.abort(new DOMException('The operation timed out.', 'TimeoutError'));
@@ -115,8 +135,13 @@ describe('what is answered', () => {
   });
 
   it('maps 404 to NOT_FOUND and 400 to BAD_REQUEST, without the body', async () => {
-    for (const [status, code, reason] of [[404, Code.NOT_FOUND, 'NOT_FOUND'], [400, Code.INVALID_ARGUMENT, 'BAD_REQUEST']] as const) {
-      const { result, outcomes } = exchange(() => new Response(`{"error":"${SECRET}"}`, { status, statusText: SECRET, headers: { 'x-detail': SECRET } }));
+    for (const [status, code, reason] of [
+      [404, Code.NOT_FOUND, 'NOT_FOUND'],
+      [400, Code.INVALID_ARGUMENT, 'BAD_REQUEST'],
+    ] as const) {
+      const { result, outcomes } = exchange(
+        () => new Response(`{"error":"${SECRET}"}`, { status, statusText: SECRET, headers: { 'x-detail': SECRET } }),
+      );
       const error = await failure(result);
       expect([error.code, error.reason], String(status)).toEqual([code, reason]);
       expectNoEcho(error);
@@ -126,16 +151,28 @@ describe('what is answered', () => {
 
   it('answers UNAVAILABLE for a redirect, Access refusing, a server error, another type, an oversized or unreadable body', async () => {
     const cases: [string, () => Response, UpstreamOutcome][] = [
-      ['redirect to the Access login', () => new Response(null, { status: 302, headers: { location: `https://login.example.test/${SECRET}` } }), '3xx'],
+      [
+        'redirect to the Access login',
+        () => new Response(null, { status: 302, headers: { location: `https://login.example.test/${SECRET}` } }),
+        '3xx',
+      ],
       ['Access refusing', () => new Response(SECRET, { status: 403 }), '4xx'],
       ['unauthorized', () => new Response(SECRET, { status: 401 }), '4xx'],
       ['server error', () => new Response(SECRET, { status: 502 }), '5xx'],
       ['service unavailable', () => json(`{"error":{"message":"${SECRET}"}}`, { status: 503 }), '5xx'],
       ['another 2xx', () => json('{}', { status: 201 }), '2xx'],
-      ['an HTML page', () => new Response(`<html>${SECRET}</html>`, { headers: { 'content-type': 'text/html' } }), 'not_json'],
+      [
+        'an HTML page',
+        () => new Response(`<html>${SECRET}</html>`, { headers: { 'content-type': 'text/html' } }),
+        'not_json',
+      ],
       ['no type', () => new Response('{}'), 'not_json'],
       ['one byte over the cap', () => json('x'.repeat(MAX_ANSWER_BYTES + 1)), 'too_large'],
-      ['not UTF-8', () => new Response(new Uint8Array([0x7b, 0xff, 0x7d]), { headers: { 'content-type': 'application/json' } }), 'not_json'],
+      [
+        'not UTF-8',
+        () => new Response(new Uint8Array([0x7b, 0xff, 0x7d]), { headers: { 'content-type': 'application/json' } }),
+        'not_json',
+      ],
     ];
     for (const [name, answer, outcome] of cases) {
       const { result, outcomes } = exchange(answer);
@@ -155,7 +192,9 @@ describe('what is answered', () => {
         controller.enqueue(chunk);
       },
     });
-    const { result, outcomes } = exchange(() => new Response(endless, { headers: { 'content-type': 'application/json', 'content-length': '2' } }));
+    const { result, outcomes } = exchange(
+      () => new Response(endless, { headers: { 'content-type': 'application/json', 'content-length': '2' } }),
+    );
     expect((await failure(result)).reason).toBe('UNAVAILABLE');
     expect(outcomes).toEqual(['too_large']);
     expect(pulled).toBeLessThanOrEqual(MAX_ANSWER_BYTES / chunk.byteLength + 2);
@@ -163,11 +202,15 @@ describe('what is answered', () => {
 
   it('answers UNAVAILABLE when the network fails', async () => {
     const outcomes: UpstreamOutcome[] = [];
-    const error = await failure(forward({
-      url: new URL('https://news.example.test/api/v1/overview'), assertion: ASSERTION, origin: ORIGIN,
-      report: (outcome) => outcomes.push(outcome),
-      fetch: () => Promise.reject(new TypeError(`connect failed ${SECRET}`)),
-    }));
+    const error = await failure(
+      forward({
+        url: new URL('https://news.example.test/api/v1/overview'),
+        assertion: ASSERTION,
+        origin: ORIGIN,
+        report: (outcome) => outcomes.push(outcome),
+        fetch: () => Promise.reject(new TypeError(`connect failed ${SECRET}`)),
+      }),
+    );
     expect([error.code, error.reason]).toEqual([Code.UNAVAILABLE, 'UNAVAILABLE']);
     expectNoEcho(error);
     expect(outcomes).toEqual(['network']);
@@ -177,17 +220,30 @@ describe('what is answered', () => {
 describe('configuration', () => {
   it('is NOT_CONFIGURED, sending nothing, without an exact https origin or an assertion to forward', async () => {
     for (const [origin, assertion] of [
-      [undefined, ASSERTION], ['', ASSERTION], ['http://runtime.example.test', ASSERTION], ['https://runtime.example.test/', ASSERTION],
-      ['https://runtime.example.test/api', ASSERTION], ['https://runtime.example.test:8443', ASSERTION],
-      ['https://user:pass@runtime.example.test', ASSERTION], ['https://runtime.example.test?x=1', ASSERTION], [ORIGIN, null],
+      [undefined, ASSERTION],
+      ['', ASSERTION],
+      ['http://runtime.example.test', ASSERTION],
+      ['https://runtime.example.test/', ASSERTION],
+      ['https://runtime.example.test/api', ASSERTION],
+      ['https://runtime.example.test:8443', ASSERTION],
+      ['https://user:pass@runtime.example.test', ASSERTION],
+      ['https://runtime.example.test?x=1', ASSERTION],
+      [ORIGIN, null],
     ] as const) {
       const sent: Request[] = [];
       const outcomes: UpstreamOutcome[] = [];
-      const error = await failure(forward({
-        url: new URL('https://news.example.test/api/v1/overview'), assertion, origin,
-        report: (outcome) => outcomes.push(outcome),
-        fetch: (request) => { sent.push(request); return Promise.resolve(json('{}')); },
-      }));
+      const error = await failure(
+        forward({
+          url: new URL('https://news.example.test/api/v1/overview'),
+          assertion,
+          origin,
+          report: (outcome) => outcomes.push(outcome),
+          fetch: (request) => {
+            sent.push(request);
+            return Promise.resolve(json('{}'));
+          },
+        }),
+      );
       expect([error.code, error.reason], String(origin)).toEqual([Code.UNAVAILABLE, 'NOT_CONFIGURED']);
       expect(sent).toEqual([]);
       expect(outcomes).toEqual(['not_configured']);

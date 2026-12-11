@@ -6,9 +6,20 @@
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
-  CONTINUE_MS, COPY_KEY, copyDue, FAILED_RETRY_MS, LIST_PAGE, MAX_ERRORS, MAX_FAILED_JOBS, MAX_OBJECTS, OBJECTS_PER_STEP,
-  RETRY_MS, runCopy,
-  type CopyDeps, type CopyState, type Newest,
+  CONTINUE_MS,
+  COPY_KEY,
+  copyDue,
+  FAILED_RETRY_MS,
+  LIST_PAGE,
+  MAX_ERRORS,
+  MAX_FAILED_JOBS,
+  MAX_OBJECTS,
+  OBJECTS_PER_STEP,
+  RETRY_MS,
+  runCopy,
+  type CopyDeps,
+  type CopyState,
+  type Newest,
 } from '../src/index.ts';
 import { FakeBackupObjects, MemoryKv } from '../src/testing.ts';
 import { dropboxHash, MemoryBucket, putBackup, putSnapshot, snapshotSource, source, synthetic } from './helpers.ts';
@@ -27,7 +38,13 @@ beforeEach(() => {
 });
 
 const newest = (prefix: string, at = T0): Newest => ({ prefix, backup_at: at });
-const deps = (latest: Newest | null, overrides: Partial<CopyDeps> = {}): CopyDeps => ({ kv, copies, source: source(bucket), newest: latest, ...overrides });
+const deps = (latest: Newest | null, overrides: Partial<CopyDeps> = {}): CopyDeps => ({
+  kv,
+  copies,
+  source: source(bucket),
+  newest: latest,
+  ...overrides,
+});
 const state = () => kv.get<CopyState>(COPY_KEY);
 const creates = () => copies.calls.filter((call) => call.method === 'create').map((call) => call.key);
 
@@ -52,7 +69,11 @@ it('without the binding or the bucket it does nothing and stores nothing', async
 });
 
 it('copies the parts in order, then the manifest, byte for byte, OBJECTS_PER_STEP a step', async () => {
-  const manifest = putBackup(bucket, FIRST, Array.from({ length: 23 }, (_, index) => 100 + index));
+  const manifest = putBackup(
+    bucket,
+    FIRST,
+    Array.from({ length: 23 }, (_, index) => 100 + index),
+  );
   // The first call starts the job; its first step comes a second later.
   expect(await runCopy(deps(newest(FIRST)), T0)).toBe(T0 + CONTINUE_MS);
   expect(state()?.job).toMatchObject({ prefix: FIRST, offset: 0 });
@@ -128,8 +149,15 @@ it('after a create whose answer was lost, the next step finds the object by its 
   expect(state()?.job).toMatchObject({ offset: 0, errors: 1, stat_first: true });
   await drive(newest(FIRST), failed);
   // The first part was sent once (it landed); the retry read its metadata, then went on.
-  expect(creates()).toEqual([`${FIRST}t/00001.ndjson.gz`, `${FIRST}t/00002.ndjson.gz`, `${FIRST}t/00003.ndjson.gz`, `${FIRST}manifest.json`]);
-  expect(copies.calls.filter((call) => call.method === 'stat').map((call) => call.key)).toEqual([`${FIRST}t/00001.ndjson.gz`]);
+  expect(creates()).toEqual([
+    `${FIRST}t/00001.ndjson.gz`,
+    `${FIRST}t/00002.ndjson.gz`,
+    `${FIRST}t/00003.ndjson.gz`,
+    `${FIRST}manifest.json`,
+  ]);
+  expect(copies.calls.filter((call) => call.method === 'stat').map((call) => call.key)).toEqual([
+    `${FIRST}t/00001.ndjson.gz`,
+  ]);
   expect(state()?.copied).toMatchObject({ prefix: FIRST });
   expect(state()?.job).toBeNull();
 });
@@ -150,7 +178,11 @@ it('an existing key with the same bytes is that object copied before; a differen
   await copies.preload(`${FIRST}t/00001.ndjson.gz`, same);
   await copies.preload(`${FIRST}t/00002.ndjson.gz`, synthetic(20, 99));
   await drive(newest(FIRST));
-  expect(state()).toMatchObject({ job: null, copied: null, failed: { prefix: FIRST, code: 'copy_conflict', jobs: 1, offset: 1 } });
+  expect(state()).toMatchObject({
+    job: null,
+    copied: null,
+    failed: { prefix: FIRST, code: 'copy_conflict', jobs: 1, offset: 1 },
+  });
   expect(copies.objects.get(`${FIRST}t/00002.ndjson.gz`)?.bytes).toEqual(synthetic(20, 99));
   expect(copies.objects.has(`${FIRST}manifest.json`)).toBe(false);
 });
@@ -189,8 +221,10 @@ it('three failed steps in a row end the job with storage_error', async () => {
 
 it("ends at once on Storage's refusals, and on a key, size or object the backup cannot hold", async () => {
   const cases: [string, string][] = [
-    ['CALLER_NOT_ALLOWED', 'caller_not_allowed'], ['QUOTA_EXCEEDED', 'quota_exceeded'],
-    ['UPLOAD_TOO_LARGE', 'object_too_large'], ['BAD_REQUEST', 'bad_request'],
+    ['CALLER_NOT_ALLOWED', 'caller_not_allowed'],
+    ['QUOTA_EXCEEDED', 'quota_exceeded'],
+    ['UPLOAD_TOO_LARGE', 'object_too_large'],
+    ['BAD_REQUEST', 'bad_request'],
   ];
   for (const [reason, code] of cases) {
     bucket = new MemoryBucket();
@@ -211,21 +245,36 @@ it("ends at once on Storage's refusals, and on a key, size or object the backup 
     expect(state()?.failed?.code).toBe(code);
     expect(copies.objects.has(`${FIRST}manifest.json`)).toBe(false);
   };
-  await ending(() => { bucket.objects.delete(`${FIRST}t/00002.ndjson.gz`); }, 'part_missing');
-  await ending(() => { bucket.put(`${FIRST}t/00002.ndjson.gz`, synthetic(21)); }, 'part_mismatch');
-  await ending(() => { bucket.put(`${FIRST}manifest.json`, '{"parts": "no"}'); }, 'manifest_invalid');
-  await ending(() => { bucket.put(`${FIRST}manifest.json`, 'not json'); }, 'manifest_invalid');
-  await ending(() => { bucket.objects.delete(`${FIRST}manifest.json`); }, 'manifest_missing');
+  await ending(() => {
+    bucket.objects.delete(`${FIRST}t/00002.ndjson.gz`);
+  }, 'part_missing');
+  await ending(() => {
+    bucket.put(`${FIRST}t/00002.ndjson.gz`, synthetic(21));
+  }, 'part_mismatch');
+  await ending(() => {
+    bucket.put(`${FIRST}manifest.json`, '{"parts": "no"}');
+  }, 'manifest_invalid');
+  await ending(() => {
+    bucket.put(`${FIRST}manifest.json`, 'not json');
+  }, 'manifest_invalid');
+  await ending(() => {
+    bucket.objects.delete(`${FIRST}manifest.json`);
+  }, 'manifest_missing');
   await ending(() => {
     bucket.put(`${FIRST}manifest.json`, JSON.stringify({ parts: [{ key: `${FIRST}../escape`, bytes: 1 }] }));
   }, 'key_invalid');
   await ending(() => {
     bucket.put(`${FIRST}manifest.json`, JSON.stringify({ parts: [{ key: `${FIRST}huge`, bytes: (32 << 20) + 1 }] }));
   }, 'object_too_large');
-  const named = (length: number) => JSON.stringify({ parts: Array.from({ length }, (_, index) => ({ key: `${FIRST}p${String(index)}`, bytes: 1 })) });
-  await ending(() => { bucket.put(`${FIRST}manifest.json`, named(MAX_OBJECTS + 1)); }, 'too_many_objects');
+  const named = (length: number) =>
+    JSON.stringify({ parts: Array.from({ length }, (_, index) => ({ key: `${FIRST}p${String(index)}`, bytes: 1 })) });
+  await ending(() => {
+    bucket.put(`${FIRST}manifest.json`, named(MAX_OBJECTS + 1));
+  }, 'too_many_objects');
   // Exactly MAX_OBJECTS named objects (the apps' own verification accepts as many) pass the cap: here none is there.
-  await ending(() => { bucket.put(`${FIRST}manifest.json`, named(MAX_OBJECTS)); }, 'part_missing');
+  await ending(() => {
+    bucket.put(`${FIRST}manifest.json`, named(MAX_OBJECTS));
+  }, 'part_missing');
 });
 
 it('a backup deleted for a newer one is left for it, without a failure', async () => {
@@ -248,7 +297,11 @@ it('copies a shared object once: a later backup skips what the last complete cop
   await drive(newest(FIRST));
   putBackup(bucket, SECOND, [10], ['a.json', 'b.json', 'c.json'], 2);
   await drive(newest(SECOND, T0 + 86_400_000), T0 + 86_400_000);
-  expect(creates().filter((key) => key.startsWith('shared/'))).toEqual(['shared/a.json', 'shared/b.json', 'shared/c.json']);
+  expect(creates().filter((key) => key.startsWith('shared/'))).toEqual([
+    'shared/a.json',
+    'shared/b.json',
+    'shared/c.json',
+  ]);
   expect(state()?.copied).toMatchObject({ prefix: SECOND, objects: 5 });
   // Without the last copy's manifest (deleted from the bucket), a shared object already there is found by its create.
   bucket.objects.delete(`${SECOND}manifest.json`);
@@ -288,7 +341,12 @@ describe('a snapshot whose object files the namespace keeps once (a source with 
   const SNAP2 = 'snapshots/2026-11-29/two/';
   const SNAP3 = 'snapshots/2026-11-30/three/';
   const DAY = 86_400_000;
-  const snapDeps = (latest: Newest | null): CopyDeps => ({ kv, copies, source: snapshotSource(bucket), newest: latest });
+  const snapDeps = (latest: Newest | null): CopyDeps => ({
+    kv,
+    copies,
+    source: snapshotSource(bucket),
+    newest: latest,
+  });
   async function driveSnap(latest: Newest, now: number, limit = 400): Promise<number> {
     let at = now;
     for (let calls = 0; calls < limit; calls++) {
@@ -300,7 +358,7 @@ describe('a snapshot whose object files the namespace keeps once (a source with 
   }
   const lists = () => copies.calls.filter((call) => call.method === 'list');
 
-  it('creates each object file once under its target: the first copy lists, a later one reads the last copy\'s manifest', async () => {
+  it("creates each object file once under its target: the first copy lists, a later one reads the last copy's manifest", async () => {
     putSnapshot(bucket, SNAP1, ['a.bin', 'b.bin']);
     await driveSnap(newest(SNAP1), T0);
     // An empty namespace: one listing page, then the object files under objects/, the control file and the manifest.
@@ -330,11 +388,17 @@ describe('a snapshot whose object files the namespace keeps once (a source with 
   async function crowded(): Promise<string[]> {
     const names = Array.from({ length: 30 }, (_, index) => `n${String(index).padStart(3, '0')}.bin`);
     putSnapshot(bucket, SNAP1, names);
-    for (const name of names.slice(0, 20)) await copies.preload(`objects/${name}`, bucket.objects.get(`${SNAP1}objects/${name}`)?.bytes ?? new Uint8Array());
-    for (let index = 0; index < 1480; index++) await copies.preload(`objects/old-${String(index).padStart(4, '0')}.bin`, synthetic(8, index));
+    for (const name of names.slice(0, 20))
+      await copies.preload(`objects/${name}`, bucket.objects.get(`${SNAP1}objects/${name}`)?.bytes ?? new Uint8Array());
+    for (let index = 0; index < 1480; index++)
+      await copies.preload(`objects/old-${String(index).padStart(4, '0')}.bin`, synthetic(8, index));
     return names;
   }
-  const lacked = (names: string[]) => [...names.slice(20).map((name) => `objects/${name}`), `${SNAP1}control-1.json`, `${SNAP1}manifest.json`];
+  const lacked = (names: string[]) => [
+    ...names.slice(20).map((name) => `objects/${name}`),
+    `${SNAP1}control-1.json`,
+    `${SNAP1}manifest.json`,
+  ];
 
   it('lists OBJECTS_PER_STEP pages a step, and a failed call is tried again from the page it stopped at', async () => {
     const names = await crowded();
@@ -349,7 +413,11 @@ describe('a snapshot whose object files the namespace keeps once (a source with 
     // The next step's first call fails: the cursor stays, and the step a minute later lists only the five pages left.
     copies.fault = { list: 1 };
     expect(await runCopy(snapDeps(newest(SNAP1)), at)).toBe(at + RETRY_MS);
-    expect(state()?.job).toMatchObject({ errors: 1, stat_first: false, listing: { cursor: 'page:1000', pages: OBJECTS_PER_STEP } });
+    expect(state()?.job).toMatchObject({
+      errors: 1,
+      stat_first: false,
+      listing: { cursor: 'page:1000', pages: OBJECTS_PER_STEP },
+    });
     at = await runCopy(snapDeps(newest(SNAP1)), at + RETRY_MS);
     expect(state()?.job?.listing).toMatchObject({ cursor: '', done: true, pages: 15 });
     expect(creates()).toEqual([]);
@@ -380,13 +448,16 @@ describe('a snapshot whose object files the namespace keeps once (a source with 
     expect(state()).toMatchObject({ failed: null, copied: { prefix: SNAP1, objects: 32 } });
   });
 
-  it('a failed job\'s unfinished listing starts again from the first page when the job is tried again', async () => {
+  it("a failed job's unfinished listing starts again from the first page when the job is tried again", async () => {
     const names = await crowded();
     await runCopy(snapDeps(newest(SNAP1)), T0);
     let at = await runCopy(snapDeps(newest(SNAP1)), T0 + CONTINUE_MS);
     copies.fault = { list: MAX_ERRORS };
     for (let errors = 0; errors < MAX_ERRORS; errors++) at = await runCopy(snapDeps(newest(SNAP1)), at);
-    expect(state()).toMatchObject({ job: null, failed: { code: 'storage_error', jobs: 1, listing: { cursor: 'page:1000', done: false } } });
+    expect(state()).toMatchObject({
+      job: null,
+      failed: { code: 'storage_error', jobs: 1, listing: { cursor: 'page:1000', done: false } },
+    });
     expect(lists()).toHaveLength(OBJECTS_PER_STEP + MAX_ERRORS);
     await driveSnap(newest(SNAP1), at);
     expect(lists()).toHaveLength(OBJECTS_PER_STEP + MAX_ERRORS + 15);
@@ -398,7 +469,11 @@ describe('a snapshot whose object files the namespace keeps once (a source with 
     putSnapshot(bucket, SNAP1, ['a.bin', 'b.bin']);
     await copies.preload('objects/b.bin', synthetic(5, 9));
     const now = await driveSnap(newest(SNAP1), T0);
-    expect(state()).toMatchObject({ job: null, copied: null, failed: { prefix: SNAP1, code: 'copy_conflict', jobs: 1, offset: 0 } });
+    expect(state()).toMatchObject({
+      job: null,
+      copied: null,
+      failed: { prefix: SNAP1, code: 'copy_conflict', jobs: 1, offset: 0 },
+    });
     expect(creates()).toEqual([]);
     expect(copies.objects.get('objects/b.bin')?.bytes).toEqual(synthetic(5, 9));
     // A create refused after a complete listing: the next job for that backup goes on without listing again.
@@ -415,7 +490,7 @@ describe('a snapshot whose object files the namespace keeps once (a source with 
     expect(creates().filter((key) => key === 'objects/a.bin')).toHaveLength(2);
   });
 
-  it('a key or target outside Storage\'s keys is key_invalid', async () => {
+  it("a key or target outside Storage's keys is key_invalid", async () => {
     bucket.put(`${SNAP1}manifest.json`, JSON.stringify({ objects: [{ path: '../escape', bytes: 1 }], controls: [] }));
     bucket.put(`${SNAP1}../escape`, synthetic(1));
     await driveSnap(newest(SNAP1), T0);

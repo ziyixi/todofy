@@ -50,8 +50,13 @@ describe('time chart', () => {
   });
   it('shows the peak of a coarse step on hover', () => {
     const { container } = render(
-      <TimeChart title="内存" unit="percent" range="week" grid={{ ...GRID, stepSeconds: 3600 }}
-        lines={[{ ...CPU, max: [15, 12, null, 14, null, null, 30, 25] }]} />,
+      <TimeChart
+        title="内存"
+        unit="percent"
+        range="week"
+        grid={{ ...GRID, stepSeconds: 3600 }}
+        lines={[{ ...CPU, max: [15, 12, null, 14, null, null, 30, 25] }]}
+      />,
     );
     const svg = container.querySelector('svg') as SVGSVGElement;
     fireEvent.pointerMove(svg, { clientX: 640 });

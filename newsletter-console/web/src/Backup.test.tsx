@@ -10,7 +10,9 @@ describe('备份', () => {
     serve(world());
     show('#/backup');
     expect(await screen.findByRole('note')).toHaveTextContent(AUTHORITY);
-    expect(AUTHORITY).toBe('权威记录：Newsletter 的 SQLite。Notion：异步副本，便于阅读与检索；在 Notion 中的修改不会回写。');
+    expect(AUTHORITY).toBe(
+      '权威记录：Newsletter 的 SQLite。Notion：异步副本，便于阅读与检索；在 Notion 中的修改不会回写。',
+    );
     expect(screen.getByText(/读取这一页不会访问 Notion/)).toBeVisible();
     expect(screen.getByText('个人事项（Todofy）不写入备份，只在这里与邮件中可见。')).toBeVisible();
   });
@@ -19,7 +21,9 @@ describe('备份', () => {
     serve(world());
     show('#/backup');
     const editions = await section('简报库');
-    const counts = within(editions.getByRole('list')).getAllByRole('listitem').map((item) => item.textContent);
+    const counts = within(editions.getByRole('list'))
+      .getAllByRole('listitem')
+      .map((item) => item.textContent);
     expect(counts).toEqual(['1●已同步', '2◆同步中', '1▲副本较旧', '1▲等待重试', '1◆待核对', '1■有冲突']);
     expect(editions.getByText('最早待同步').nextElementSibling).toHaveTextContent(/起，已等 5 天$/);
     const materials = await section('材料库');
@@ -33,8 +37,14 @@ describe('备份', () => {
     expect(rows).toHaveLength(5);
     expect(rows[0]).toHaveTextContent('简报库10月25日合成期刊 10/25▲等待重试');
     expect(rows[0]).toHaveTextContent('已尝试 3 次');
-    expect(within(rows[0]!).getByRole('link', { name: '合成期刊 10/25' })).toHaveAttribute('href', '#/issues/00000000-0000-4000-8000-000000000025');
-    expect(within(rows[0]!).getByRole('link', { name: '在 Notion 中打开' })).toHaveAttribute('rel', 'noopener noreferrer');
+    expect(within(rows[0]!).getByRole('link', { name: '合成期刊 10/25' })).toHaveAttribute(
+      'href',
+      '#/issues/00000000-0000-4000-8000-000000000025',
+    );
+    expect(within(rows[0]!).getByRole('link', { name: '在 Notion 中打开' })).toHaveAttribute(
+      'rel',
+      'noopener noreferrer',
+    );
     expect(rows[1]).toHaveTextContent('自动写入暂停');
     expect(within(rows[1]!).getByText(/^reason=notion_remote_body_conflict /)).toHaveTextContent(
       'reason=notion_remote_body_conflict state=unknown observed=3 expected=0+3 first=2 kind=paragraph link_query len=24/22 at=9 char=U+0025/U+003A',

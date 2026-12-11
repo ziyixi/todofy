@@ -16,7 +16,9 @@ describe('the conformance check', () => {
   });
 
   it('refuses a field the IDL does not have', () => {
-    expect(nonConformance(VIEW_SCHEMAS.registry, JSON.stringify({ ...value, version: 'home-v2' }))).toMatch(/does not know version/);
+    expect(nonConformance(VIEW_SCHEMAS.registry, JSON.stringify({ ...value, version: 'home-v2' }))).toMatch(
+      /does not know version/,
+    );
   });
 
   it('refuses a missing REQUIRED field and a wrong type', () => {
@@ -40,7 +42,13 @@ describe('the conformance check', () => {
   });
 
   it('keeps timestamps as written, whole seconds and milliseconds alike (the format Timestamp is a string)', () => {
-    const refresh = { last_tick_at: '2026-10-01T11:59:00.000Z', next_tick_at: '2026-10-01T12:30:00Z', last_refresh_at: null, next_refresh_at: '2026-10-01T12:00:00.500Z', refreshed: false };
+    const refresh = {
+      last_tick_at: '2026-10-01T11:59:00.000Z',
+      next_tick_at: '2026-10-01T12:30:00Z',
+      last_refresh_at: null,
+      next_refresh_at: '2026-10-01T12:00:00.500Z',
+      refreshed: false,
+    };
     const view = {
       name: 'flowsView',
       generated_at: '2026-10-01T12:00:00.000Z',
@@ -52,6 +60,8 @@ describe('the conformance check', () => {
       flows: [],
     };
     expect(nonConformance(VIEW_SCHEMAS.flows, JSON.stringify(view))).toBeNull();
-    expect(nonConformance(VIEW_SCHEMAS.flows, JSON.stringify({ ...view, generated_at: '2026-10-01 12:00' }))).toMatch(/refuses/);
+    expect(nonConformance(VIEW_SCHEMAS.flows, JSON.stringify({ ...view, generated_at: '2026-10-01 12:00' }))).toMatch(
+      /refuses/,
+    );
   });
 });

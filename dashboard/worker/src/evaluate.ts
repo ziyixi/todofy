@@ -5,7 +5,24 @@
  * so the digest's items are unchanged.
  */
 import { CANARY_DISABLED_ITEM, type OpsSignal, type OpsStatus } from './api-types.ts';
-import { LEVEL_RANK, type AttentionItem, type Attention, type Badges, type CanaryBadge, type EntryState, type FlowState, type FlowSummary, type Freshness, type HeldItem, type Level, type RollupLevel, type StageState, type Target, type TileMetric, type ViewId } from './api-types.ts';
+import {
+  LEVEL_RANK,
+  type AttentionItem,
+  type Attention,
+  type Badges,
+  type CanaryBadge,
+  type EntryState,
+  type FlowState,
+  type FlowSummary,
+  type Freshness,
+  type HeldItem,
+  type Level,
+  type RollupLevel,
+  type StageState,
+  type Target,
+  type TileMetric,
+  type ViewId,
+} from './api-types.ts';
 import { TOP_SIGNALS_MAX } from './idl.ts';
 import type { EntryDef, FlowDef, PublicProbe, RegistryDef, StageDef } from './registry-types.ts';
 import type { CanaryRecord } from './canary.ts';
@@ -62,13 +79,15 @@ export function rollup(levels: readonly Level[]): RollupLevel | null {
   return best;
 }
 
-const severityLevel = (severity: OpsSignal['severity']): RollupLevel => (severity === 'critical' ? 'critical' : 'warning');
+const severityLevel = (severity: OpsSignal['severity']): RollupLevel =>
+  severity === 'critical' ? 'critical' : 'warning';
 
 // ---- registry helpers ------------------------------------------------------------------------------
 
 /** Flows in display order: group order, then flow order. */
 export function orderedFlows(registry: RegistryDef = REGISTRY): FlowDef[] {
-  const groupOrder = (flow: FlowDef): number => registry.flow_groups.find((group) => group.id === flow.group)?.order ?? 99;
+  const groupOrder = (flow: FlowDef): number =>
+    registry.flow_groups.find((group) => group.id === flow.group)?.order ?? 99;
   return [...registry.flows].sort((a, b) => groupOrder(a) - groupOrder(b) || a.order - b.order);
 }
 
@@ -76,7 +95,8 @@ export function orderedFlows(registry: RegistryDef = REGISTRY): FlowDef[] {
 export function holdCodes(entry: string, registry: RegistryDef = REGISTRY): Set<string> {
   const codes = new Set<string>();
   for (const flow of registry.flows) {
-    for (const stage of flow.stages) if (stage.entry === entry) for (const code of stage.hold_signals ?? []) codes.add(code);
+    for (const stage of flow.stages)
+      if (stage.entry === entry) for (const code of stage.hold_signals ?? []) codes.add(code);
   }
   return codes;
 }
@@ -84,7 +104,8 @@ export function holdCodes(entry: string, registry: RegistryDef = REGISTRY): Set<
 /** Every code of `entry` some stage, the entry's detail or the platform places. */
 function placedCodes(entry: EntryDef, registry: RegistryDef): Set<string> {
   const codes = new Set<string>([...entry.app_only_signals, ...PLATFORM_SIGNALS]);
-  for (const flow of registry.flows) for (const stage of flow.stages) if (stage.entry === entry.id) for (const code of stage.signals) codes.add(code);
+  for (const flow of registry.flows)
+    for (const stage of flow.stages) if (stage.entry === entry.id) for (const code of stage.signals) codes.add(code);
   return codes;
 }
 
@@ -111,8 +132,12 @@ function reachability(doc: StatusDoc | undefined, now: number): Verdict {
   else if (doc.consecutive_failures === 1) verdict = { level: 'warning', reason: 'unreachable' };
   const status = freshStatus(doc, now);
   // No usable status: a failed last poll says more than "stale" (an app never read successfully has no old status at all).
-  if (status === null) return worse(verdict, { level: 'unknown', reason: doc.consecutive_failures > 0 ? 'unreachable' : 'stale' });
-  if (status.app === 'notion-publish' && status.signals.some((signal) => signal.code === 'website_sync_provider_unavailable')) {
+  if (status === null)
+    return worse(verdict, { level: 'unknown', reason: doc.consecutive_failures > 0 ? 'unreachable' : 'stale' });
+  if (
+    status.app === 'notion-publish' &&
+    status.signals.some((signal) => signal.code === 'website_sync_provider_unavailable')
+  ) {
     return worse(verdict, { level: 'unknown', reason: 'website_sync_provider_unavailable' });
   }
   if (status.health === 'down') {
@@ -148,7 +173,8 @@ function activityOf(scripts: readonly string[], doc: CfScriptsDoc | null, now: n
     const today = todayOf(record, now);
     requests += today.requests;
     errors += today.errors;
-    if (record.last_active_hour !== null && (last === null || record.last_active_hour > last)) last = record.last_active_hour;
+    if (record.last_active_hour !== null && (last === null || record.last_active_hour > last))
+      last = record.last_active_hour;
   }
   return { requests, errors, last_active_hour: last };
 }
@@ -171,7 +197,10 @@ function probeVerdict(entry: EntryDef, probe: PublicProbe, input: EvalInput, reg
   if (!recent(doc.checked_at, now)) return { level: 'unknown', reason: 'stale' };
   let verdict: Verdict = doc.ok
     ? OK
-    : { level: doc.consecutive_failures >= 2 ? 'critical' : 'warning', reason: doc.reason ?? doc.error ?? 'http_status' };
+    : {
+        level: doc.consecutive_failures >= 2 ? 'critical' : 'warning',
+        reason: doc.reason ?? doc.error ?? 'http_status',
+      };
   if (probe.error_rate === true && scriptsFresh(input.scripts, now)) {
     const activity = activityOf(entryScripts(entry.id, registry), input.scripts, now);
     const errors = errorLevel(activity.requests, activity.errors);
@@ -184,7 +213,11 @@ function probeVerdict(entry: EntryDef, probe: PublicProbe, input: EvalInput, reg
  * The entry's own level and reason (the tile; design-v2 §4, Q2: never the worst of its flows). For
  * link_only `link`, for none and a disabled probe `unmonitored`: never a made-up ok.
  */
-function entryVerdict(entry: EntryDef, input: EvalInput, registry: RegistryDef): { level: Level; reason: string | null } {
+function entryVerdict(
+  entry: EntryDef,
+  input: EvalInput,
+  registry: RegistryDef,
+): { level: Level; reason: string | null } {
   const { now } = input;
   const status = entry.status;
   switch (status.type) {
@@ -200,7 +233,9 @@ function entryVerdict(entry: EntryDef, input: EvalInput, registry: RegistryDef):
       if (!status.enabled) return { level: 'unmonitored', reason: null };
       const verdict = probeVerdict(entry, status, input, registry);
       // An answer that is an OpsStatus (`body: 'ops_v1'`): its signals judge the tile as an ops_v1 entry's do.
-      return status.body === 'ops_v1' ? statusVerdict(entry.id, input.statuses[entry.id], verdict, now, registry) : verdict;
+      return status.body === 'ops_v1'
+        ? statusVerdict(entry.id, input.statuses[entry.id], verdict, now, registry)
+        : verdict;
     }
     case 'analytics': {
       const doc = input.scripts;
@@ -213,7 +248,10 @@ function entryVerdict(entry: EntryDef, input: EvalInput, registry: RegistryDef):
       const idleMs = status.max_idle_hours * HOUR_MS;
       if (activity.last_active_hour === null) {
         // Nothing seen since discovery started: judged only once discovery has watched long enough.
-        verdict = worse(verdict, now - doc.since > idleMs ? { level: 'warning', reason: 'idle' } : { level: 'unknown', reason: 'never_seen' });
+        verdict = worse(
+          verdict,
+          now - doc.since > idleMs ? { level: 'warning', reason: 'idle' } : { level: 'unknown', reason: 'never_seen' },
+        );
       } else if (now - (activity.last_active_hour + HOUR_MS) > idleMs) {
         verdict = worse(verdict, { level: 'warning', reason: 'idle' });
       }
@@ -229,7 +267,13 @@ function entryVerdict(entry: EntryDef, input: EvalInput, registry: RegistryDef):
 }
 
 /** `base` made worse by an app status's signals (fresh only), as an ops_v1 entry's: its holds, `degraded` alone. */
-function statusVerdict(id: string, doc: StatusDoc | undefined, base: Verdict, now: number, registry: RegistryDef): Verdict {
+function statusVerdict(
+  id: string,
+  doc: StatusDoc | undefined,
+  base: Verdict,
+  now: number,
+  registry: RegistryDef,
+): Verdict {
   let verdict = base;
   const fresh = freshStatus(doc, now);
   if (fresh === null) return verdict;
@@ -244,7 +288,8 @@ function statusVerdict(id: string, doc: StatusDoc | undefined, base: Verdict, no
     verdict = worse(verdict, v);
   }
   // `degraded` without a signal to show (or only holds): the app still says something is off.
-  if (fresh.health === 'degraded' && !alarm && !held) verdict = worse(verdict, { level: 'warning', reason: 'app_degraded' });
+  if (fresh.health === 'degraded' && !alarm && !held)
+    verdict = worse(verdict, { level: 'warning', reason: 'app_degraded' });
   return verdict;
 }
 
@@ -259,7 +304,9 @@ function tileMetric(entry: EntryDef, level: Level, input: EvalInput, registry: R
     case 'latency': {
       // Only while the tile is ok: a probe that passed next to a high error rate shows that reason instead.
       const probe = input.probes[entry.id];
-      return level === 'ok' && probe?.ok === true && probe.latency_ms !== null ? { kind: 'latency', ms: probe.latency_ms } : null;
+      return level === 'ok' && probe?.ok === true && probe.latency_ms !== null
+        ? { kind: 'latency', ms: probe.latency_ms }
+        : null;
     }
     case 'last_active': {
       const hour = activityOf(entryScripts(entry.id, registry), input.scripts, input.now).last_active_hour;
@@ -271,7 +318,12 @@ function tileMetric(entry: EntryDef, level: Level, input: EvalInput, registry: R
 const SEVERITY_RANK = { critical: 0, warning: 1, info: 2 } as const;
 
 /** The tile's signals from an app status (fresh only): warning and critical, and info ones the registry holds. */
-function topSignalsOf(id: string, doc: StatusDoc | undefined, now: number, registry: RegistryDef): EntryState['top_signals'] {
+function topSignalsOf(
+  id: string,
+  doc: StatusDoc | undefined,
+  now: number,
+  registry: RegistryDef,
+): EntryState['top_signals'] {
   const holds = holdCodes(id, registry);
   return (freshStatus(doc, now)?.signals ?? [])
     .filter((signal) => signal.severity !== 'info' || holds.has(signal.code))
@@ -289,7 +341,10 @@ export function entryState(entry: EntryDef, input: EvalInput, registry: Registry
     case 'ops_v1': {
       const doc = input.statuses[entry.id];
       checkedAt = doc?.checked_at ?? null;
-      failures = Math.max(doc?.consecutive_failures ?? 0, entry.status.probe === undefined ? 0 : (input.probes[entry.id]?.consecutive_failures ?? 0));
+      failures = Math.max(
+        doc?.consecutive_failures ?? 0,
+        entry.status.probe === undefined ? 0 : (input.probes[entry.id]?.consecutive_failures ?? 0),
+      );
       topSignals = topSignalsOf(entry.id, doc, input.now, registry);
       break;
     }
@@ -297,7 +352,8 @@ export function entryState(entry: EntryDef, input: EvalInput, registry: Registry
       const probe = input.probes[entry.id];
       checkedAt = probe?.checked_at ?? null;
       failures = probe?.consecutive_failures ?? 0;
-      if (entry.status.body === 'ops_v1') topSignals = topSignalsOf(entry.id, input.statuses[entry.id], input.now, registry);
+      if (entry.status.body === 'ops_v1')
+        topSignals = topSignalsOf(entry.id, input.statuses[entry.id], input.now, registry);
       break;
     }
     case 'analytics':
@@ -371,10 +427,26 @@ function canaryMarks(flow: FlowDef, input: EvalInput): Map<string, CanaryMark> {
 }
 
 function unmonitoredStage(stage: StageDef): StageState {
-  return { id: stage.id, level: 'unmonitored', reason: null, held: false, signals: [], counters: [], canary: null, analytics: null, probe: null, checked_at: null };
+  return {
+    id: stage.id,
+    level: 'unmonitored',
+    reason: null,
+    held: false,
+    signals: [],
+    counters: [],
+    canary: null,
+    analytics: null,
+    probe: null,
+    checked_at: null,
+  };
 }
 
-function stageState(stage: StageDef, input: EvalInput, marks: Map<string, CanaryMark>, registry: RegistryDef): StageState {
+function stageState(
+  stage: StageDef,
+  input: EvalInput,
+  marks: Map<string, CanaryMark>,
+  registry: RegistryDef,
+): StageState {
   const { now } = input;
   const entry = stage.entry === null ? undefined : registry.entries.find((e) => e.id === stage.entry);
   if (entry === undefined) return unmonitoredStage(stage);
@@ -398,7 +470,12 @@ function stageState(stage: StageDef, input: EvalInput, marks: Map<string, Canary
       if (v.level === 'held') held = true;
       verdict = worse(verdict, v);
     }
-    signals = claimed.map((signal) => ({ code: signal.code, severity: signal.severity, since: signal.since ?? null, metrics: signal.metrics }));
+    signals = claimed.map((signal) => ({
+      code: signal.code,
+      severity: signal.severity,
+      since: signal.since ?? null,
+      metrics: signal.metrics,
+    }));
     counters = (stage.counters ?? []).flatMap((name) => {
       const value = status?.counters[name];
       return typeof value === 'number' ? [{ name, value }] : [];
@@ -417,19 +494,30 @@ function stageState(stage: StageDef, input: EvalInput, marks: Map<string, Canary
       last_active_hour: isoOrNull(activity.last_active_hour),
     };
     const errors = errorLevel(activity.requests, activity.errors);
-    if (scriptsFresh(input.scripts, now) && errors !== 'ok') verdict = worse(verdict, { level: errors, reason: 'error_rate' });
+    if (scriptsFresh(input.scripts, now) && errors !== 'ok')
+      verdict = worse(verdict, { level: errors, reason: 'error_rate' });
   }
 
   let probe: StageState['probe'] = null;
   if (entryProbe(entry) !== null) {
     const doc = input.probes[entry.id];
-    probe = { checked_at: isoOrNull(doc?.checked_at), ok: doc?.ok ?? null, http_status: doc?.http_status ?? null, latency_ms: doc?.latency_ms ?? null };
+    probe = {
+      checked_at: isoOrNull(doc?.checked_at),
+      ok: doc?.ok ?? null,
+      http_status: doc?.http_status ?? null,
+      latency_ms: doc?.latency_ms ?? null,
+    };
   }
 
   const mark = marks.get(stage.id);
   if (mark?.failed === true) verdict = worse(verdict, { level: 'critical', reason: 'canary_failed' });
 
-  const checkedAt = entry.status.type === 'ops_v1' ? (input.statuses[entry.id]?.checked_at ?? null) : entry.status.type === 'self' ? input.lastTickAt : null;
+  const checkedAt =
+    entry.status.type === 'ops_v1'
+      ? (input.statuses[entry.id]?.checked_at ?? null)
+      : entry.status.type === 'self'
+        ? input.lastTickAt
+        : null;
 
   return {
     id: stage.id,
@@ -449,12 +537,18 @@ function freshness(flow: FlowDef, stages: readonly StageState[], input: EvalInpu
   if (flow.canary !== null) {
     const done = input.canaryRecent.filter((run) => run.phase === 'done');
     const okRuns = done.filter((run) => run.outcome === 'ok');
-    const lastOk = okRuns.reduce<number | null>((best, run) => (run.finished_at !== null && (best === null || run.finished_at > best) ? run.finished_at : best), null);
+    const lastOk = okRuns.reduce<number | null>(
+      (best, run) => (run.finished_at !== null && (best === null || run.finished_at > best) ? run.finished_at : best),
+      null,
+    );
     return { kind: 'canary', at: isoOrNull(lastOk), ok_runs: okRuns.length, runs: done.length };
   }
-  const website = flow.stages.find(stage => stage.entry === 'notion-publish');
+  const website = flow.stages.find((stage) => stage.entry === 'notion-publish');
   if (website !== undefined) {
-    return { kind: 'content_check', at: input.statuses['notion-publish']?.website_sync?.last_check?.checked_at ?? null };
+    return {
+      kind: 'content_check',
+      at: input.statuses['notion-publish']?.website_sync?.last_check?.checked_at ?? null,
+    };
   }
   let last: string | null = null;
   let any = false;
@@ -472,7 +566,9 @@ export function flowStates(input: EvalInput, registry: RegistryDef = REGISTRY): 
   const flows = orderedFlows(registry);
   // An unplaced code of an entry is listed once, on the first flow (display order) that has the entry.
   const firstFlowOf = new Map<string, string>();
-  for (const flow of flows) for (const stage of flow.stages) if (stage.entry !== null && !firstFlowOf.has(stage.entry)) firstFlowOf.set(stage.entry, flow.id);
+  for (const flow of flows)
+    for (const stage of flow.stages)
+      if (stage.entry !== null && !firstFlowOf.has(stage.entry)) firstFlowOf.set(stage.entry, flow.id);
 
   return flows.map((flow) => {
     const marks = canaryMarks(flow, input);
@@ -488,7 +584,8 @@ export function flowStates(input: EvalInput, registry: RegistryDef = REGISTRY): 
       if (entry?.status.type !== 'ops_v1') continue;
       const placed = placedCodes(entry, registry);
       for (const signal of freshStatus(input.statuses[entryId], input.now)?.signals ?? []) {
-        if (!placed.has(signal.code)) unclassified.push({ entry: entryId, code: signal.code, severity: signal.severity });
+        if (!placed.has(signal.code))
+          unclassified.push({ entry: entryId, code: signal.code, severity: signal.severity });
       }
     }
     return {
@@ -530,7 +627,8 @@ export function targetOf(source: string, code: string, registry: RegistryDef = R
   const flows = orderedFlows(registry);
   const entry = registry.entries.find((e) => e.id === source);
   if (entry !== undefined) {
-    if (code === 'app_unreachable' || code === 'app_down' || code === 'status_unavailable') return { view: 'home', entry: entry.id };
+    if (code === 'app_unreachable' || code === 'app_down' || code === 'status_unavailable')
+      return { view: 'home', entry: entry.id };
     for (const flow of flows) {
       const stage = flow.stages.find((s) => s.entry === entry.id && s.signals.includes(code));
       if (stage !== undefined) return { view: 'flows', flow: flow.id, stage: stage.id, entry: entry.id };
@@ -542,7 +640,9 @@ export function targetOf(source: string, code: string, registry: RegistryDef = R
     const flow = flows.find((f) => f.canary !== null);
     if (flow?.canary == null) return { view: 'ops' };
     const runnerStage = CANARY_ITEM_STAGE[code];
-    return runnerStage == null ? { view: 'flows', flow: flow.id } : { view: 'flows', flow: flow.id, stage: flow.canary.stage_map[runnerStage] };
+    return runnerStage == null
+      ? { view: 'flows', flow: flow.id }
+      : { view: 'flows', flow: flow.id, stage: flow.canary.stage_map[runnerStage] };
   }
   if (code === 'usage_not_configured' || code === 'usage_unavailable') return { view: 'cloudflare' };
   if (code === 'config_drift' || code === 'drift_unavailable') return { view: 'cloudflare' };
@@ -572,13 +672,23 @@ export const NO_BADGES: Badges = { home: 0, flows: 0, cloudflare: 0, ops: 0 };
 
 type ObservedLevel = NonNullable<AttentionItem['observed']>;
 
-const isObservedLevel = (level: Level): level is ObservedLevel => level === 'warning' || level === 'critical' || level === 'unknown';
+const isObservedLevel = (level: Level): level is ObservedLevel =>
+  level === 'warning' || level === 'critical' || level === 'unknown';
 
 /** Codes that say the same thing about an entry: the view's `unreachable` is the digest's `app_unreachable`. */
-const sameCode = (a: string, b: string): boolean => a === b || (a === 'unreachable' && b === 'app_unreachable') || (a === 'app_unreachable' && b === 'unreachable');
+const sameCode = (a: string, b: string): boolean =>
+  a === b || (a === 'unreachable' && b === 'app_unreachable') || (a === 'app_unreachable' && b === 'unreachable');
 
 function observedItem(source: string, code: string, level: ObservedLevel, target: Target): AttentionItem {
-  return { source, code, severity: level === 'critical' ? 'critical' : 'warning', since: null, metrics: {}, target, observed: level };
+  return {
+    source,
+    code,
+    severity: level === 'critical' ? 'critical' : 'warning',
+    since: null,
+    metrics: {},
+    target,
+    observed: level,
+  };
 }
 
 /**
@@ -593,10 +703,15 @@ function observedItem(source: string, code: string, level: ObservedLevel, target
  *    the error rate decides it; a probe failure at least as severe keeps the tile, and the row lists the rate.
  * This dashboard's own entry is left out: `tick_stale` (digest) already says the ticks stopped.
  */
-function observedItems(existing: readonly AttentionItem[], evaluation: EvalInput, registry: RegistryDef): AttentionItem[] {
+function observedItems(
+  existing: readonly AttentionItem[],
+  evaluation: EvalInput,
+  registry: RegistryDef,
+): AttentionItem[] {
   const out: AttentionItem[] = [];
   const all = (): AttentionItem[] => [...existing, ...out];
-  const explained = (source: string, code: string): boolean => all().some((item) => item.source === source && sameCode(item.code, code));
+  const explained = (source: string, code: string): boolean =>
+    all().some((item) => item.source === source && sameCode(item.code, code));
 
   for (const entry of registry.entries) {
     if (entry.status.type === 'self') continue;
@@ -614,7 +729,14 @@ function observedItems(existing: readonly AttentionItem[], evaluation: EvalInput
       if (registry.entries.find((e) => e.id === entryId)?.status.type === 'self') continue;
       if (explained(entryId, stage.reason)) continue;
       if (all().some((item) => item.target.flow === flow.id && item.target.stage === stage.id)) continue;
-      out.push(observedItem(entryId, stage.reason, stage.level, { view: 'flows', flow: flow.id, stage: stage.id, entry: entryId }));
+      out.push(
+        observedItem(entryId, stage.reason, stage.level, {
+          view: 'flows',
+          flow: flow.id,
+          stage: stage.id,
+          entry: entryId,
+        }),
+      );
     }
   }
 
@@ -622,7 +744,9 @@ function observedItems(existing: readonly AttentionItem[], evaluation: EvalInput
     for (const row of workerRows(evaluation.scripts, evaluation.now, registry)) {
       if (!isObservedLevel(row.level)) continue;
       if (row.entry !== null && explained(row.entry, 'error_rate')) continue;
-      out.push(observedItem(row.entry ?? 'cloudflare', 'error_rate', row.level, { view: 'cloudflare', script: row.script }));
+      out.push(
+        observedItem(row.entry ?? 'cloudflare', 'error_rate', row.level, { view: 'cloudflare', script: row.script }),
+      );
     }
   }
   return out;
@@ -635,7 +759,10 @@ function observedItems(existing: readonly AttentionItem[], evaluation: EvalInput
  * in the level or the badges); maintenance stays critical. Badges count the warning, critical and
  * unknown items per target view.
  */
-export function attentionView(input: AttentionInput, registry: RegistryDef = REGISTRY): { attention: Attention; badges: Badges } {
+export function attentionView(
+  input: AttentionInput,
+  registry: RegistryDef = REGISTRY,
+): { attention: Attention; badges: Badges } {
   const held: HeldItem[] = [];
   const heldKeys = new Set<string>();
   const addHeld = (entry: string, code: string, target: Target): void => {
@@ -671,11 +798,19 @@ export function attentionView(input: AttentionInput, registry: RegistryDef = REG
     if (ownerShed && item.source === 'dashboard' && item.code === 'guard_shed') continue;
     items.push({ ...item, target });
   }
-  if (!input.neverRan && input.evaluation !== undefined) items.push(...observedItems(items, input.evaluation, registry));
+  if (!input.neverRan && input.evaluation !== undefined)
+    items.push(...observedItems(items, input.evaluation, registry));
   sortAttention(items);
   const info: AttentionItem[] = input.canaryEnabled
     ? []
-    : [{ ...CANARY_DISABLED_ITEM, since: null, metrics: {}, target: targetOf(CANARY_DISABLED_ITEM.source, CANARY_DISABLED_ITEM.code, registry) }];
+    : [
+        {
+          ...CANARY_DISABLED_ITEM,
+          since: null,
+          metrics: {},
+          target: targetOf(CANARY_DISABLED_ITEM.source, CANARY_DISABLED_ITEM.code, registry),
+        },
+      ];
   const level = rollupAttention(items, input.neverRan);
   const badges: Record<ViewId, number> = { ...NO_BADGES };
   for (const item of items) badges[item.target.view] += 1;

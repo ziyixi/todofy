@@ -66,9 +66,13 @@ async function refusal(response: Response): Promise<string> {
   return ((await response.json()) as { error: { status: string } }).error.status;
 }
 async function task(title: string, extra: Record<string, unknown> = {}): Promise<WireTask> {
-  return ok(await harness.mutate('POST', `/api/tasks/v1/tasks?request_id=${randomUUID()}`, {
-    title, planning_flags: ['task'], ...extra,
-  }));
+  return ok(
+    await harness.mutate('POST', `/api/tasks/v1/tasks?request_id=${randomUUID()}`, {
+      title,
+      planning_flags: ['task'],
+      ...extra,
+    }),
+  );
 }
 function move(body: Record<string, unknown>, requestId = randomUUID()) {
   return harness.mutate('POST', '/api/tasks/v1/focusDays:moveStep', { request_id: requestId, ...body });
@@ -284,9 +288,7 @@ test('a deleted task leaves the queues and its records stay', async () => {
       .slice(1)
       .map((other, index) =>
         harness.db
-          .prepare(
-            "INSERT INTO day_steps(day,task_id,position,created_at,updated_at) VALUES('2026-10-01',?,?,1,1)",
-          )
+          .prepare("INSERT INTO day_steps(day,task_id,position,created_at,updated_at) VALUES('2026-10-01',?,?,1,1)")
           .bind(other.id, index + 1),
       ),
   );
@@ -300,10 +302,7 @@ test("a deleted project's or section's steps leave the queues too", async () => 
     ok<WireTask>(await harness.mutate('POST', `/api/tasks/v1/${kind}?request_id=${randomUUID()}`, body));
   const remove = async (resource: WireTask) =>
     ok(
-      await harness.mutate(
-        'DELETE',
-        `/api/tasks/v1/${resource.name}?etag=${resource.etag}&request_id=${randomUUID()}`,
-      ),
+      await harness.mutate('DELETE', `/api/tasks/v1/${resource.name}?etag=${resource.etag}&request_id=${randomUUID()}`),
     );
   const project = await make('projects', { title: 'Synthetic deleted project' });
   const kept = await make('projects', { title: 'Synthetic kept project' });
@@ -715,9 +714,9 @@ test('new queue writes reject ordinary outcomes and accept Steps, Standalone act
     }),
   );
   await refusedPrecondition(await move({ task_id: outcome.id, destination_day: '2030-10-21' }));
-  expect((await harness.db.prepare('SELECT task_id FROM day_steps WHERE task_id=?').bind(outcome.id).all()).results).toEqual(
-    [],
-  );
+  expect(
+    (await harness.db.prepare('SELECT task_id FROM day_steps WHERE task_id=?').bind(outcome.id).all()).results,
+  ).toEqual([]);
   const step = await ok<WireTask>(
     await harness.mutate('POST', `/api/tasks/v1/tasks?request_id=${randomUUID()}`, {
       title: 'Synthetic executable Step',
@@ -773,8 +772,12 @@ test('a successful exact receipt replays after reclassification and deletion wit
   );
   expect(await ok(await move(request, requestId))).toEqual(first);
   expect(
-    (await harness.db.prepare('SELECT task_id FROM day_steps WHERE task_id=? AND deleted_at IS NULL').bind(item.id).all())
-      .results,
+    (
+      await harness.db
+        .prepare('SELECT task_id FROM day_steps WHERE task_id=? AND deleted_at IS NULL')
+        .bind(item.id)
+        .all()
+    ).results,
   ).toEqual([]);
 });
 
@@ -790,8 +793,11 @@ test('an old queue entry can still be removed after it loses executable classifi
     .run();
   await ok(await move({ task_id: item.id, source_day: '2030-10-23' }));
   expect(
-    (await harness.db.prepare('SELECT task_id FROM day_steps WHERE task_id=? AND deleted_at IS NULL').bind(item.id).all())
-      .results,
+    (
+      await harness.db
+        .prepare('SELECT task_id FROM day_steps WHERE task_id=? AND deleted_at IS NULL')
+        .bind(item.id)
+        .all()
+    ).results,
   ).toEqual([]);
 });
-

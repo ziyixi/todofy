@@ -42,7 +42,11 @@ const encoded = (text: string): number => new TextEncoder().encode(text).byteLen
 /** A rendering of `bytes`: CJK text in its HTML and plain text, then a base64 image filling the rest. */
 function rendering(bytes: number, cjkCharacters: number): string {
   const prose = '合成正文。'.repeat(cjkCharacters / 5);
-  const base = JSON.stringify({ name: `${EDITION}/rendering`, html: `<!doctype html><p>${prose}</p><img src="data:image/png;base64,">`, text: prose });
+  const base = JSON.stringify({
+    name: `${EDITION}/rendering`,
+    html: `<!doctype html><p>${prose}</p><img src="data:image/png;base64,">`,
+    text: prose,
+  });
   return JSON.stringify({
     name: `${EDITION}/rendering`,
     html: `<!doctype html><p>${prose}</p><img src="data:image/png;base64,${'A'.repeat(bytes - encoded(base))}">`,
@@ -86,9 +90,10 @@ interface ConsoleIsolate extends Isolate {
 async function startIsolate(): Promise<ConsoleIsolate> {
   const h = await startHarness(jwks, {
     inspectorPort: 0,
-    newsletter: (request) => new Response(request.url.endsWith('/rendering') ? WORST : request.url.includes('/editions/') ? LARGE : OVERVIEW, {
-      headers: { 'content-type': 'application/json' },
-    }),
+    newsletter: (request) =>
+      new Response(request.url.endsWith('/rendering') ? WORST : request.url.includes('/editions/') ? LARGE : OVERVIEW, {
+        headers: { 'content-type': 'application/json' },
+      }),
   });
   try {
     const meter = await connectCpuMeter(h.mf, 'newsletter-console');
@@ -126,22 +131,28 @@ async function session({ h, meter }: ConsoleIsolate, index: number): Promise<Mea
 }
 
 describe('CPU (Workers Free: 10 ms per request)', () => {
-  it('stays far below 10 ms on the first request and on real answers, and below it at the cap', { timeout: CPU_TEST_TIMEOUT_MS }, async () => {
-    expect([encoded(LARGE), encoded(WORST)]).toEqual([256 * 1024, MAX_ANSWER_BYTES]);
-    const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
-    const get = (label: string): Measurement => {
-      const measurement = reference.get(label);
-      if (measurement === undefined) throw new Error(`not measured: ${label}`);
-      return measurement;
-    };
-    console.log(`cpu bounds (reference ms): first request < ${COLD_BOUND_MS.toFixed(1)}, reads < ${READ_BOUND_MS.toFixed(1)}, at the cap < ${WORST_BOUND_MS.toFixed(1)}`);
-    expect(get(COLD).first, COLD).toBeLessThan(COLD_BOUND_MS);
-    for (const label of READS) {
-      expect(get(label).first, `${label}, first run`).toBeLessThan(READ_BOUND_MS);
-      expect(get(label).median, `${label}, warm median`).toBeLessThan(READ_BOUND_MS);
-    }
-    expect(get(WORST_LABEL).first, WORST_LABEL).toBeLessThan(WORST_BOUND_MS);
-    expect(get(WORST_LABEL).median, WORST_LABEL).toBeLessThan(WORST_BOUND_MS);
-    expect(reference.size).toBe(4);
-  });
+  it(
+    'stays far below 10 ms on the first request and on real answers, and below it at the cap',
+    { timeout: CPU_TEST_TIMEOUT_MS },
+    async () => {
+      expect([encoded(LARGE), encoded(WORST)]).toEqual([256 * 1024, MAX_ANSWER_BYTES]);
+      const { reference } = await measureInIsolates(COLD_ISOLATES, startIsolate, session);
+      const get = (label: string): Measurement => {
+        const measurement = reference.get(label);
+        if (measurement === undefined) throw new Error(`not measured: ${label}`);
+        return measurement;
+      };
+      console.log(
+        `cpu bounds (reference ms): first request < ${COLD_BOUND_MS.toFixed(1)}, reads < ${READ_BOUND_MS.toFixed(1)}, at the cap < ${WORST_BOUND_MS.toFixed(1)}`,
+      );
+      expect(get(COLD).first, COLD).toBeLessThan(COLD_BOUND_MS);
+      for (const label of READS) {
+        expect(get(label).first, `${label}, first run`).toBeLessThan(READ_BOUND_MS);
+        expect(get(label).median, `${label}, warm median`).toBeLessThan(READ_BOUND_MS);
+      }
+      expect(get(WORST_LABEL).first, WORST_LABEL).toBeLessThan(WORST_BOUND_MS);
+      expect(get(WORST_LABEL).median, WORST_LABEL).toBeLessThan(WORST_BOUND_MS);
+      expect(reference.size).toBe(4);
+    },
+  );
 });

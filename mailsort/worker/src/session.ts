@@ -36,19 +36,26 @@ export class Budget {
 export type AuthState = 'not_configured' | 'ok' | 'failed' | 'unknown';
 
 async function fingerprint(token: string): Promise<string> {
-  const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mailsort-grant:${token}`)));
+  const digest = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mailsort-grant:${token}`)),
+  );
   return Array.from(digest.slice(0, 8), (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
 
 /** The auth state as stored (`unknown` before the first refresh of this grant). */
-export function authState(store: Store, env: Pick<Env, 'GMAIL_CLIENT_ID' | 'GMAIL_CLIENT_SECRET' | 'GMAIL_REFRESH_TOKEN'>): AuthState {
+export function authState(
+  store: Store,
+  env: Pick<Env, 'GMAIL_CLIENT_ID' | 'GMAIL_CLIENT_SECRET' | 'GMAIL_REFRESH_TOKEN'>,
+): AuthState {
   if (!configured(env)) return 'not_configured';
   const state = store.getMeta('auth_state');
   return state === 'ok' || state === 'failed' ? state : 'unknown';
 }
 
 export function configured(env: Pick<Env, 'GMAIL_CLIENT_ID' | 'GMAIL_CLIENT_SECRET' | 'GMAIL_REFRESH_TOKEN'>): boolean {
-  return [env.GMAIL_CLIENT_ID, env.GMAIL_CLIENT_SECRET, env.GMAIL_REFRESH_TOKEN].every((value) => typeof value === 'string' && value.trim() !== '');
+  return [env.GMAIL_CLIENT_ID, env.GMAIL_CLIENT_SECRET, env.GMAIL_REFRESH_TOKEN].every(
+    (value) => typeof value === 'string' && value.trim() !== '',
+  );
 }
 
 export interface SessionOptions {
@@ -65,7 +72,9 @@ export interface SessionOptions {
  * A GmailClient for this invocation, or the reason there is none: `not_configured` (no secrets), `stopped` (the grant
  * failed and has not changed).
  */
-export async function openSession(options: SessionOptions): Promise<{ client: GmailClient } | { reason: 'not_configured' | 'stopped' }> {
+export async function openSession(
+  options: SessionOptions,
+): Promise<{ client: GmailClient } | { reason: 'not_configured' | 'stopped' }> {
   const { store, env } = options;
   if (!configured(env)) return { reason: 'not_configured' };
   const print = await fingerprint(env.GMAIL_REFRESH_TOKEN ?? '');
@@ -86,12 +95,22 @@ export async function openSession(options: SessionOptions): Promise<{ client: Gm
       if (row === undefined) return null;
       const priorities = priorityGmailIds(store);
       const base = JSON.parse(row.base_labels) as string[];
-      return { state: row.state, archived: row.archived === 1, baseInbox: row.base_inbox === 1, replaceLabels: base.filter(id => id !== labelId && priorities.has(id)), ...(base.includes('SPAM') ? { baseSpam: true } : {}) };
+      return {
+        state: row.state,
+        archived: row.archived === 1,
+        baseInbox: row.base_inbox === 1,
+        replaceLabels: base.filter((id) => id !== labelId && priorities.has(id)),
+        ...(base.includes('SPAM') ? { baseSpam: true } : {}),
+      };
     },
   };
   const client = new GmailClient({
     fetch: options.fetch,
-    credentials: { clientId: env.GMAIL_CLIENT_ID ?? '', clientSecret: env.GMAIL_CLIENT_SECRET ?? '', refreshToken: env.GMAIL_REFRESH_TOKEN ?? '' },
+    credentials: {
+      clientId: env.GMAIL_CLIENT_ID ?? '',
+      clientSecret: env.GMAIL_CLIENT_SECRET ?? '',
+      refreshToken: env.GMAIL_REFRESH_TOKEN ?? '',
+    },
     ownership,
     now: options.now,
     token: options.token,

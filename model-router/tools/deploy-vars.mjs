@@ -14,7 +14,7 @@
 // each input of that mode (Actions sets GITHUB_* itself).
 // deploy-vars-inputs exec: GITHUB_SHA MODEL_ROUTER_MAINTENANCE_MODE
 // deploy-vars-inputs secrets: MODEL_ROUTER_WORKER_SECRETS
-import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs'
+import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs';
 
 const deploy = workerDeploy(import.meta.url, {
   worker: 'model-router',
@@ -24,10 +24,19 @@ const deploy = workerDeploy(import.meta.url, {
   ],
   owner: null,
   guard: { database_id: 'required', ACCESS_AUDIENCE: 'required' },
-})
+});
 
 export const {
-  CONFIG, INJECTED, SettingError, injectedVars, wranglerArgs, generateSecrets, placeholderIn, writeSecrets, refusal, run,
-} = deploy
+  CONFIG,
+  INJECTED,
+  SettingError,
+  injectedVars,
+  wranglerArgs,
+  generateSecrets,
+  placeholderIn,
+  writeSecrets,
+  refusal,
+  run,
+} = deploy;
 
-deploy.main()
+deploy.main();

@@ -43,7 +43,11 @@ export function namedTokenId(name: string): string | null {
 }
 
 export function namedTokenMessage(stored: NamedToken): MachineToken {
-  return create(MachineTokenSchema, { name: `machineTokens/${stored.id}`, label: stored.label, createTime: time(stored.created_ms) });
+  return create(MachineTokenSchema, {
+    name: `machineTokens/${stored.id}`,
+    label: stored.label,
+    createTime: time(stored.created_ms),
+  });
 }
 
 export function addNamedToken(store: Store, label: string, digest: string, now: number): MachineToken | null {
@@ -84,9 +88,23 @@ export function tokenRoute(name: string): TokenRoute | null {
 function readToken(store: Store, route: TokenRoute): StoredToken | null {
   try {
     const value = JSON.parse(store.getMeta(`token_${route}`) ?? 'null') as Partial<StoredToken> | null;
-    if (value === null || typeof value.digest !== 'string' || !DIGEST.test(value.digest) || typeof value.created_ms !== 'number') return null;
-    const previous = typeof value.previous === 'string' && DIGEST.test(value.previous) && typeof value.previous_until_ms === 'number' ? value.previous : null;
-    return { digest: value.digest, created_ms: value.created_ms, previous, previous_until_ms: previous === null ? null : (value.previous_until_ms ?? null) };
+    if (
+      value === null ||
+      typeof value.digest !== 'string' ||
+      !DIGEST.test(value.digest) ||
+      typeof value.created_ms !== 'number'
+    )
+      return null;
+    const previous =
+      typeof value.previous === 'string' && DIGEST.test(value.previous) && typeof value.previous_until_ms === 'number'
+        ? value.previous
+        : null;
+    return {
+      digest: value.digest,
+      created_ms: value.created_ms,
+      previous,
+      previous_until_ms: previous === null ? null : (value.previous_until_ms ?? null),
+    };
   } catch {
     // A value this code did not write: no token.
     return null;
@@ -112,10 +130,21 @@ export function tokenDigest(token: string): Promise<string> {
  * Stores a new token's digest (inside the caller's transaction): the current one becomes the previous, accepted until
  * TOKEN_GRACE_MS from now, unless `revokePrevious` (a leak), which drops it and any older previous.
  */
-export function storeToken(store: Store, route: TokenRoute, digest: string, now: number, revokePrevious: boolean): void {
+export function storeToken(
+  store: Store,
+  route: TokenRoute,
+  digest: string,
+  now: number,
+  revokePrevious: boolean,
+): void {
   const current = readToken(store, route);
   const keep = !revokePrevious && current !== null;
-  const stored: StoredToken = { digest, created_ms: now, previous: keep ? current.digest : null, previous_until_ms: keep ? now + TOKEN_GRACE_MS : null };
+  const stored: StoredToken = {
+    digest,
+    created_ms: now,
+    previous: keep ? current.digest : null,
+    previous_until_ms: keep ? now + TOKEN_GRACE_MS : null,
+  };
   store.setMeta(`token_${route}`, JSON.stringify(stored));
 }
 
@@ -130,7 +159,10 @@ export function renameToken(store: Store, name: string, label: string): boolean 
   if (id === null) return false;
   const current = namedTokens(store);
   if (!current.some((token) => token.id === id)) return false;
-  store.setMeta(NAMED_TOKEN_KEY, JSON.stringify(current.map((token) => token.id === id ? { ...token, label } : token)));
+  store.setMeta(
+    NAMED_TOKEN_KEY,
+    JSON.stringify(current.map((token) => (token.id === id ? { ...token, label } : token))),
+  );
   return true;
 }
 
@@ -146,7 +178,10 @@ export function pruneTokens(store: Store, now: number): void {
   for (const route of TOKEN_ROUTES) {
     const token = readToken(store, route);
     if (token === null || token.previous === null || (token.previous_until_ms ?? 0) > now) continue;
-    store.setMeta(`token_${route}`, JSON.stringify({ digest: token.digest, created_ms: token.created_ms, previous: null, previous_until_ms: null }));
+    store.setMeta(
+      `token_${route}`,
+      JSON.stringify({ digest: token.digest, created_ms: token.created_ms, previous: null, previous_until_ms: null }),
+    );
   }
 }
 
@@ -155,24 +190,45 @@ export function heldDigests(store: Store, now: number): RouteDigests {
   const of = (route: TokenRoute): string[] => {
     const token = readToken(store, route);
     if (token === null) return [];
-    return token.previous !== null && (token.previous_until_ms ?? 0) > now ? [token.digest, token.previous] : [token.digest];
+    return token.previous !== null && (token.previous_until_ms ?? 0) > now
+      ? [token.digest, token.previous]
+      : [token.digest];
   };
   return { ingest: [...of('ingest'), ...namedTokens(store).map((token) => token.digest)], export: of('export') };
 }
 
 /** The configured Worker-secret digests of a route (current, then previous), lower-case hex only. */
 export function secretDigests(
-  env: Readonly<Partial<Record<'INGEST_TOKEN_SHA256' | 'INGEST_TOKEN_SHA256_PREVIOUS' | 'EXPORT_TOKEN_SHA256' | 'EXPORT_TOKEN_SHA256_PREVIOUS', string>>>,
+  env: Readonly<
+    Partial<
+      Record<
+        'INGEST_TOKEN_SHA256' | 'INGEST_TOKEN_SHA256_PREVIOUS' | 'EXPORT_TOKEN_SHA256' | 'EXPORT_TOKEN_SHA256_PREVIOUS',
+        string
+      >
+    >
+  >,
   route: TokenRoute,
 ): string[] {
-  const values = route === 'ingest' ? [env.INGEST_TOKEN_SHA256, env.INGEST_TOKEN_SHA256_PREVIOUS] : [env.EXPORT_TOKEN_SHA256, env.EXPORT_TOKEN_SHA256_PREVIOUS];
+  const values =
+    route === 'ingest'
+      ? [env.INGEST_TOKEN_SHA256, env.INGEST_TOKEN_SHA256_PREVIOUS]
+      : [env.EXPORT_TOKEN_SHA256, env.EXPORT_TOKEN_SHA256_PREVIOUS];
   return values.map((value) => (value ?? '').trim().toLowerCase()).filter((value) => DIGEST.test(value));
 }
 
 /** A route's MachineToken; `token` only in RegenerateMachineToken's response. */
-export function tokenMessage(store: Store, route: TokenRoute, now: number, workerSecret: boolean, token = ''): MachineToken {
+export function tokenMessage(
+  store: Store,
+  route: TokenRoute,
+  now: number,
+  workerSecret: boolean,
+  token = '',
+): MachineToken {
   const stored = readToken(store, route);
-  const grace = stored !== null && stored.previous !== null && (stored.previous_until_ms ?? 0) > now ? stored.previous_until_ms : null;
+  const grace =
+    stored !== null && stored.previous !== null && (stored.previous_until_ms ?? 0) > now
+      ? stored.previous_until_ms
+      : null;
   return create(MachineTokenSchema, {
     name: `machineTokens/${route}`,
     label: store.getMeta(`token_label_${route}`) ?? '',

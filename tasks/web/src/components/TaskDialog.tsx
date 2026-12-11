@@ -1,39 +1,39 @@
-import { useRef, useState, type ClipboardEvent, type FormEvent } from "react";
-import { Check, Trash2 } from "lucide-react";
-import type { Catalog, Task, TaskDraft } from "../api";
-import { api, describeError } from "../api";
-import { Dialog } from "./Dialog";
-import { TaskFields } from "./TaskFields";
-import { TaskChildren } from "./TaskChildren";
-import { TaskPlanningFields } from "./TaskPlanningFields";
-import { TaskDependencyFields } from "./TaskDependencyFields";
-import { useTaskPlanning } from "../useTaskPlanning";
-import { planningChanges, planningDraft } from "../task-planning";
-import { scheduledDate, scheduledTime } from "../task-schedule";
-import { GoalPicker } from "./GoalPicker";
-import { useDeleteConfirmation } from "../useDeleteConfirmation";
-import { PASTE_MAX, pastedTitles } from "../pasted-tasks";
-import "./color-detail.css";
-import "./task-dialog.css";
+import { useRef, useState, type ClipboardEvent, type FormEvent } from 'react';
+import { Check, Trash2 } from 'lucide-react';
+import type { Catalog, Task, TaskDraft } from '../api';
+import { api, describeError } from '../api';
+import { Dialog } from './Dialog';
+import { TaskFields } from './TaskFields';
+import { TaskChildren } from './TaskChildren';
+import { TaskPlanningFields } from './TaskPlanningFields';
+import { TaskDependencyFields } from './TaskDependencyFields';
+import { useTaskPlanning } from '../useTaskPlanning';
+import { planningChanges, planningDraft } from '../task-planning';
+import { scheduledDate, scheduledTime } from '../task-schedule';
+import { GoalPicker } from './GoalPicker';
+import { useDeleteConfirmation } from '../useDeleteConfirmation';
+import { PASTE_MAX, pastedTitles } from '../pasted-tasks';
+import './color-detail.css';
+import './task-dialog.css';
 
 function taskDraft(task?: Task, defaults?: Partial<TaskDraft>): TaskDraft {
   return {
-    title: task?.title ?? "",
-    description: task?.description ?? "",
-    projectId: task?.projectId ?? "",
-    sectionId: task?.sectionId ?? "",
-    parentId: task?.parentId ?? "",
+    title: task?.title ?? '',
+    description: task?.description ?? '',
+    projectId: task?.projectId ?? '',
+    sectionId: task?.sectionId ?? '',
+    parentId: task?.parentId ?? '',
     labelIds: task?.labelIds ?? [],
     priority: task?.priority ?? 4,
-    dueDate: task?.dueDate ?? "",
-    dueDatetime: task?.dueDatetime ?? "",
-    dueTimezone: task?.dueTimezone || "",
-    deadline: task?.deadline ?? "",
+    dueDate: task?.dueDate ?? '',
+    dueDatetime: task?.dueDatetime ?? '',
+    dueTimezone: task?.dueTimezone || '',
+    deadline: task?.deadline ?? '',
     durationMinutes: task?.durationMinutes ?? 0,
-    recurrence: task?.recurrence ?? "",
-    kind: task?.kind || "task",
-    effort: task?.effort || "",
-    ...(task?.kind !== "step" && { keyResultId: task?.keyResultId ?? "" }),
+    recurrence: task?.recurrence ?? '',
+    kind: task?.kind || 'task',
+    effort: task?.effort || '',
+    ...(task?.kind !== 'step' && { keyResultId: task?.keyResultId ?? '' }),
     ...defaults,
   };
 }
@@ -42,7 +42,7 @@ export function TaskDialog({
   task,
   catalog,
   defaults,
-  goalTitle: defaultGoalTitle = "",
+  goalTitle: defaultGoalTitle = '',
   onClose,
   onSaveComplete = onClose,
   onSave,
@@ -82,14 +82,10 @@ export function TaskDialog({
   ) => Promise<void>;
 }) {
   const [currentTask, setCurrentTask] = useState(task);
-  const [goalTitle, setGoalTitle] = useState(
-    task?.keyResultTitle ?? defaultGoalTitle,
-  );
+  const [goalTitle, setGoalTitle] = useState(task?.keyResultTitle ?? defaultGoalTitle);
   // A create closes once saved; keep its form compact until then.
   const displayTask = task ? currentTask : undefined;
-  const [draft, setDraft] = useState<TaskDraft>(() =>
-    taskDraft(task, defaults),
-  );
+  const [draft, setDraft] = useState<TaskDraft>(() => taskDraft(task, defaults));
   const planning = useTaskPlanning(task);
   const [busy, setBusy] = useState(false);
   const [savedDraft, setSavedDraft] = useState<{
@@ -97,20 +93,16 @@ export function TaskDialog({
     planning: ReturnType<typeof planningDraft>;
   }>();
   // Track draft changes so viewing a property keeps the save confirmation.
-  const saveComplete =
-    savedDraft?.content === draft && savedDraft?.planning === planning.draft;
+  const saveComplete = savedDraft?.content === draft && savedDraft?.planning === planning.draft;
   const saveRequestId = useRef(crypto.randomUUID());
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const deletion = useDeleteConfirmation(confirmDelete, busy, () =>
-    setConfirmDelete(false),
-  );
-  const [preview, setPreview] = useState("");
+  const deletion = useDeleteConfirmation(confirmDelete, busy, () => setConfirmDelete(false));
+  const [preview, setPreview] = useState('');
   // Lines pasted into a new task's name, waiting for the owner's choice; each keeps its request ID for a retry.
-  const [pasted, setPasted] =
-    useState<{ title: string; requestId: string }[]>();
-  const [dateText, setDateText] = useState("");
-  const isStep = draft.kind === "step";
+  const [pasted, setPasted] = useState<{ title: string; requestId: string }[]>();
+  const [dateText, setDateText] = useState('');
+  const isStep = draft.kind === 'step';
   const executable = isStep || planning.draft.singleAction;
   const patch = <K extends keyof TaskDraft>(key: K, value: TaskDraft[K]) =>
     setDraft((current) => ({ ...current, [key]: value }));
@@ -118,7 +110,7 @@ export function TaskDialog({
     if (!draft.title.trim() || busy) return false;
     setBusy(true);
     setSavedDraft(undefined);
-    setError("");
+    setError('');
     try {
       if (closeAfterSave && saveComplete) {
         await onSaveComplete();
@@ -129,9 +121,7 @@ export function TaskDialog({
         {
           ...draft,
           title: draft.title.trim(),
-          dueTimezone: draft.dueDatetime
-            ? draft.dueTimezone || catalog.timeZone
-            : "",
+          dueTimezone: draft.dueDatetime ? draft.dueTimezone || catalog.timeZone : '',
         },
         currentTask,
         saveRequestId.current,
@@ -161,22 +151,20 @@ export function TaskDialog({
   }
   function pasteTitles(event: ClipboardEvent<HTMLTextAreaElement>) {
     if (task || !onSaveMany) return;
-    const titles = pastedTitles(event.clipboardData.getData("text/plain"));
+    const titles = pastedTitles(event.clipboardData.getData('text/plain'));
     if (titles.length < 2) return;
     event.preventDefault();
     if (titles.length > PASTE_MAX) {
       setError(`Paste at most ${PASTE_MAX} lines at once.`);
       return;
     }
-    setError("");
-    setPasted(
-      titles.map((title) => ({ title, requestId: crypto.randomUUID() })),
-    );
+    setError('');
+    setPasted(titles.map((title) => ({ title, requestId: crypto.randomUUID() })));
   }
   async function addPasted() {
     if (!pasted || !onSaveMany || busy) return;
     setBusy(true);
-    setError("");
+    setError('');
     try {
       await onSaveMany(
         pasted.map(({ title, requestId }) => ({
@@ -184,9 +172,7 @@ export function TaskDialog({
           draft: {
             ...draft,
             title,
-            dueTimezone: draft.dueDatetime
-              ? draft.dueTimezone || catalog.timeZone
-              : "",
+            dueTimezone: draft.dueDatetime ? draft.dueTimezone || catalog.timeZone : '',
           },
         })),
         planningChanges(planning.draft, planningDraft(undefined)),
@@ -199,19 +185,13 @@ export function TaskDialog({
   }
   function pasteAsOne() {
     if (!pasted) return;
-    patch(
-      "title",
-      [draft.title.trim(), ...pasted.map((line) => line.title)]
-        .filter(Boolean)
-        .join(" ")
-        .slice(0, 500),
-    );
+    patch('title', [draft.title.trim(), ...pasted.map((line) => line.title)].filter(Boolean).join(' ').slice(0, 500));
     setPasted(undefined);
   }
   async function previewDate() {
     if (!dateText.trim()) return;
     setBusy(true);
-    setError("");
+    setError('');
     try {
       const result = await api.previewDate({
         text: dateText,
@@ -220,8 +200,8 @@ export function TaskDialog({
       setDraft((current) => ({
         ...current,
         dueDate: result.dueDate,
-        dueDatetime: executable ? result.dueDatetime : "",
-        dueTimezone: executable ? result.dueTimezone : "",
+        dueDatetime: executable ? result.dueDatetime : '',
+        dueTimezone: executable ? result.dueTimezone : '',
         recurrence: result.recurrence,
       }));
       setPreview(`Next: ${result.dueDate}`);
@@ -236,19 +216,15 @@ export function TaskDialog({
       setDraft((current) => ({
         ...current,
         dueDate: date,
-        dueDatetime: "",
-        dueTimezone: "",
+        dueDatetime: '',
+        dueTimezone: '',
       }));
       return;
     }
     setBusy(true);
-    setError("");
+    setError('');
     try {
-      const result = await scheduledDate(
-        date,
-        time,
-        draft.dueTimezone || catalog.timeZone,
-      );
+      const result = await scheduledDate(date, time, draft.dueTimezone || catalog.timeZone);
       setDraft((current) => ({
         ...current,
         dueDate: result.dueDate,
@@ -262,20 +238,12 @@ export function TaskDialog({
     }
   }
   const setDate = (value: string) =>
-    setSchedule(
-      value,
-      executable
-        ? scheduledTime(
-            draft.dueDatetime,
-            draft.dueTimezone || catalog.timeZone,
-          )
-        : "",
-    );
+    setSchedule(value, executable ? scheduledTime(draft.dueDatetime, draft.dueTimezone || catalog.timeZone) : '');
   const setTime = (value: string) => setSchedule(draft.dueDate, value);
   async function finish() {
     if (!currentTask) return;
     setBusy(true);
-    setError("");
+    setError('');
     try {
       const message = await onComplete(currentTask);
       if (message) setError(message);
@@ -287,7 +255,7 @@ export function TaskDialog({
   async function remove() {
     if (!currentTask || busy) return;
     setBusy(true);
-    setError("");
+    setError('');
     try {
       await onDelete(currentTask);
       onClose();
@@ -298,15 +266,9 @@ export function TaskDialog({
   }
   return (
     <Dialog
-      title={
-        displayTask ? (isStep ? "Step details" : "Task details") : "Add task"
-      }
+      title={displayTask ? (isStep ? 'Step details' : 'Task details') : 'Add task'}
       onClose={onClose}
-      className={
-        displayTask
-          ? "task-dialog task-detail-dialog"
-          : "task-dialog quick-add-dialog"
-      }
+      className={displayTask ? 'task-dialog task-detail-dialog' : 'task-dialog quick-add-dialog'}
     >
       {error && (
         <p className="error-message" role="alert">
@@ -316,11 +278,7 @@ export function TaskDialog({
       <form
         onSubmit={submit}
         onKeyDown={(event) => {
-          if (
-            event.key === "Enter" &&
-            (event.metaKey || event.ctrlKey) &&
-            !event.nativeEvent.isComposing
-          ) {
+          if (event.key === 'Enter' && (event.metaKey || event.ctrlKey) && !event.nativeEvent.isComposing) {
             event.preventDefault();
             event.currentTarget.requestSubmit();
           }
@@ -346,7 +304,7 @@ export function TaskDialog({
           onTitlePaste={pasteTitles}
           executable={executable}
           leadDays={planning.draft.leadDays}
-          onLeadChange={(value) => planning.patch("leadDays", value)}
+          onLeadChange={(value) => planning.patch('leadDays', value)}
         >
           {!isStep && (
             <TaskPlanningFields
@@ -356,12 +314,12 @@ export function TaskDialog({
               disabled={busy || Boolean(currentTask?.completed)}
               goal={
                 <GoalPicker
-                  value={draft.keyResultId ?? ""}
+                  value={draft.keyResultId ?? ''}
                   title={goalTitle}
                   onOpenGoal={onClose}
                   disabled={busy || Boolean(currentTask?.completed)}
                   onChange={(id, title) => {
-                    patch("keyResultId", id);
+                    patch('keyResultId', id);
                     setGoalTitle(title);
                   }}
                 />
@@ -371,11 +329,8 @@ export function TaskDialog({
           {isStep && currentTask?.effectiveKeyResultId && (
             <p className="task-inherited-goal">
               Goal from parent:
-              <a
-                href={`#/goals/${encodeURIComponent(currentTask.effectiveKeyResultId)}`}
-                onClick={onClose}
-              >
-                {currentTask.keyResultTitle || "Linked goal"}
+              <a href={`#/goals/${encodeURIComponent(currentTask.effectiveKeyResultId)}`} onClick={onClose}>
+                {currentTask.keyResultTitle || 'Linked goal'}
               </a>
             </p>
           )}
@@ -409,44 +364,33 @@ export function TaskDialog({
         </TaskFields>
         <footer className="dialog-footer">
           {displayTask && (
-            <button
-              type="button"
-              className="text-button danger"
-              disabled={busy}
-              onClick={() => setConfirmDelete(true)}
-            >
+            <button type="button" className="text-button danger" disabled={busy} onClick={() => setConfirmDelete(true)}>
               <Trash2 size={15} />
               Delete
             </button>
           )}
-          <span
-            className="spacer task-save-status"
-            role="status"
-            aria-live="polite"
-          >
-            <span className="visually-hidden">
-              {saveComplete ? "Saved" : ""}
-            </span>
+          <span className="spacer task-save-status" role="status" aria-live="polite">
+            <span className="visually-hidden">{saveComplete ? 'Saved' : ''}</span>
           </span>
           <button type="button" className="secondary-button" onClick={onClose}>
-            {task ? "Close" : "Cancel"}
+            {task ? 'Close' : 'Cancel'}
           </button>
           <button
             className="primary-button task-save-button"
-            aria-label={currentTask ? "Save changes" : undefined}
+            aria-label={currentTask ? 'Save changes' : undefined}
             disabled={busy || !draft.title.trim()}
           >
             {busy ? (
-              "Saving…"
+              'Saving…'
             ) : saveComplete ? (
               <>
                 <Check size={14} />
                 Saved
               </>
             ) : currentTask ? (
-              "Save changes"
+              'Save changes'
             ) : (
-              "Add task"
+              'Add task'
             )}
           </button>
         </footer>
@@ -454,39 +398,21 @@ export function TaskDialog({
       {pasted && (
         <div className="paste-confirm" role="alert">
           <p>
-            Add {pasted.length} tasks, one for each pasted line? Each gets this
-            form&apos;s project, date, labels and priority.
+            Add {pasted.length} tasks, one for each pasted line? Each gets this form&apos;s project, date, labels and
+            priority.
           </p>
-          <button
-            type="button"
-            className="secondary-button"
-            disabled={busy}
-            onClick={pasteAsOne}
-          >
+          <button type="button" className="secondary-button" disabled={busy} onClick={pasteAsOne}>
             Paste as one
           </button>
-          <button
-            type="button"
-            className="primary-button"
-            disabled={busy}
-            onClick={() => void addPasted()}
-          >
+          <button type="button" className="primary-button" disabled={busy} onClick={() => void addPasted()}>
             Add {pasted.length} tasks
           </button>
         </div>
       )}
       {confirmDelete && (
-        <div
-          className="delete-confirm"
-          role="alert"
-          onKeyDown={deletion.onKeyDown}
-        >
-          <p>Delete this {isStep ? "step" : "task and its children"}?</p>
-          <button
-            type="button"
-            className="secondary-button"
-            onClick={() => setConfirmDelete(false)}
-          >
+        <div className="delete-confirm" role="alert" onKeyDown={deletion.onKeyDown}>
+          <p>Delete this {isStep ? 'step' : 'task and its children'}?</p>
+          <button type="button" className="secondary-button" onClick={() => setConfirmDelete(false)}>
             Keep task
           </button>
           <button

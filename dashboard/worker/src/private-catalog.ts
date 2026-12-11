@@ -15,8 +15,14 @@ export const PRIVATE_CATALOG_CHUNK_BYTES = 4096;
  * registration had while it was one secret.
  */
 export const PRIVATE_CATALOG_CHUNK_NAMES = [
-  'PRIVATE_CATALOG', 'PRIVATE_CATALOG_01', 'PRIVATE_CATALOG_02', 'PRIVATE_CATALOG_03', 'PRIVATE_CATALOG_04',
-  'PRIVATE_CATALOG_05', 'PRIVATE_CATALOG_06', 'PRIVATE_CATALOG_07',
+  'PRIVATE_CATALOG',
+  'PRIVATE_CATALOG_01',
+  'PRIVATE_CATALOG_02',
+  'PRIVATE_CATALOG_03',
+  'PRIVATE_CATALOG_04',
+  'PRIVATE_CATALOG_05',
+  'PRIVATE_CATALOG_06',
+  'PRIVATE_CATALOG_07',
 ] as const;
 export type PrivateCatalogChunkName = (typeof PRIVATE_CATALOG_CHUNK_NAMES)[number];
 /** The registration's secrets as the Worker gets them. */
@@ -61,19 +67,32 @@ function record(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function fields(value: unknown, required: readonly string[], optional: readonly string[] = []): asserts value is Record<string, unknown> {
-  requireCatalog(record(value) && required.every((key) => Object.hasOwn(value, key))
-    && Object.keys(value).every((key) => required.includes(key) || optional.includes(key)));
+function fields(
+  value: unknown,
+  required: readonly string[],
+  optional: readonly string[] = [],
+): asserts value is Record<string, unknown> {
+  requireCatalog(
+    record(value) &&
+      required.every((key) => Object.hasOwn(value, key)) &&
+      Object.keys(value).every((key) => required.includes(key) || optional.includes(key)),
+  );
 }
 
 function strings(value: unknown, max: number): value is string[] {
-  return Array.isArray(value) && value.length <= max && value.every((item) => typeof item === 'string' && item.length <= 256)
-    && new Set(value).size === value.length;
+  return (
+    Array.isArray(value) &&
+    value.length <= max &&
+    value.every((item) => typeof item === 'string' && item.length <= 256) &&
+    new Set(value).size === value.length
+  );
 }
 
 function ownerHost(host: string): boolean {
-  return /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9-]+$/.test(host)
-    && (host === OWNER_ZONE || host.endsWith(`.${OWNER_ZONE}`));
+  return (
+    /^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9-]+$/.test(host) &&
+    (host === OWNER_ZONE || host.endsWith(`.${OWNER_ZONE}`))
+  );
 }
 
 /** Validates the attachment before merging; diagnostics never contain supplied values. */
@@ -84,18 +103,44 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
     fields(value, ['registry', 'desired'], ['capabilities']);
     fields(value.registry, ['entries', 'workers', 'resources']);
     const registration = value.registry;
-    requireCatalog(Array.isArray(registration.entries) && registration.entries.length <= PRIVATE_CATALOG_ENTRIES_MAX
-      && Array.isArray(registration.workers) && registration.workers.length <= 8
-      && Array.isArray(registration.resources) && registration.resources.length <= 24);
+    requireCatalog(
+      Array.isArray(registration.entries) &&
+        registration.entries.length <= PRIVATE_CATALOG_ENTRIES_MAX &&
+        Array.isArray(registration.workers) &&
+        registration.workers.length <= 8 &&
+        Array.isArray(registration.resources) &&
+        registration.resources.length <= 24,
+    );
     for (const entry of registration.entries) {
-      fields(entry, ['id', 'name', 'description', 'group', 'icon', 'accent', 'url', 'access', 'status', 'tile_metric', 'app_only_signals', 'order']);
-      requireCatalog(typeof entry.id === 'string' && typeof entry.access === 'boolean' && Number.isInteger(entry.order));
-      fields(entry.status, ['type'], ['enabled', 'url', 'expect', 'content_type', 'outside_access', 'error_rate', 'body']);
+      fields(entry, [
+        'id',
+        'name',
+        'description',
+        'group',
+        'icon',
+        'accent',
+        'url',
+        'access',
+        'status',
+        'tile_metric',
+        'app_only_signals',
+        'order',
+      ]);
+      requireCatalog(
+        typeof entry.id === 'string' && typeof entry.access === 'boolean' && Number.isInteger(entry.order),
+      );
+      fields(
+        entry.status,
+        ['type'],
+        ['enabled', 'url', 'expect', 'content_type', 'outside_access', 'error_rate', 'body'],
+      );
       const status = entry.status;
       requireCatalog(status.type === 'public_http' || status.type === 'link_only');
       if (status.type === 'link_only') requireCatalog(Object.keys(status).length === 1);
       else {
-        requireCatalog(typeof status.enabled === 'boolean' && typeof status.url === 'string' && Array.isArray(status.expect));
+        requireCatalog(
+          typeof status.enabled === 'boolean' && typeof status.url === 'string' && Array.isArray(status.expect),
+        );
         requireCatalog(status.outside_access === undefined || status.outside_access === true);
         requireCatalog(status.error_rate === undefined || status.error_rate === true);
         requireCatalog(status.body === undefined || status.body === 'ops_v1');
@@ -103,68 +148,122 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
       requireCatalog(!REGISTRY.entries.some((publicEntry) => publicEntry.id === entry.id));
     }
     const entryIds = new Set(registration.entries.map((entry: Record<string, unknown>) => entry.id));
-    const reporters = new Set(registration.entries.filter((entry: Record<string, unknown>) =>
-      record(entry.status) && entry.status.body === 'ops_v1').map((entry: Record<string, unknown>) => entry.id));
+    const reporters = new Set(
+      registration.entries
+        .filter((entry: Record<string, unknown>) => record(entry.status) && entry.status.body === 'ops_v1')
+        .map((entry: Record<string, unknown>) => entry.id),
+    );
     if (value.capabilities !== undefined) {
       requireCatalog(Array.isArray(value.capabilities) && value.capabilities.length <= PRIVATE_CAPABILITY_REPORTS_MAX);
       const keys: string[] = [];
       for (const report of value.capabilities) {
         fields(report, ['source', 'capability', 'from', 'counter']);
-        requireCatalog(entryIds.has(report.source) && reporters.has(report.from)
-          && REPORTED_CAPABILITIES.includes(report.capability as CapabilityReport['capability'])
-          && (report.counter === null || (typeof report.counter === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(report.counter))));
+        requireCatalog(
+          entryIds.has(report.source) &&
+            reporters.has(report.from) &&
+            REPORTED_CAPABILITIES.includes(report.capability as CapabilityReport['capability']) &&
+            (report.counter === null ||
+              (typeof report.counter === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(report.counter))),
+        );
         keys.push(`${String(report.source)}:${String(report.capability)}`);
       }
       requireCatalog(new Set(keys).size === keys.length);
     }
     for (const worker of registration.workers) {
       fields(worker, ['script', 'entry', 'role']);
-      requireCatalog(entryIds.has(worker.entry) && !REGISTRY.workers.some((publicWorker) => publicWorker.script === worker.script));
+      requireCatalog(
+        entryIds.has(worker.entry) && !REGISTRY.workers.some((publicWorker) => publicWorker.script === worker.script),
+      );
     }
     for (const resource of registration.resources) {
       fields(resource, ['id', 'kind', 'name', 'entry', 'match'], ['script']);
-      requireCatalog(entryIds.has(resource.entry) && resource.match !== null && ['d1', 'do', 'r2'].includes(String(resource.kind)));
-      requireCatalog(!REGISTRY.resources.some((publicResource) => publicResource.id === resource.id
-        || (publicResource.kind === resource.kind && publicResource.match === resource.match)));
+      requireCatalog(
+        entryIds.has(resource.entry) && resource.match !== null && ['d1', 'do', 'r2'].includes(String(resource.kind)),
+      );
+      requireCatalog(
+        !REGISTRY.resources.some(
+          (publicResource) =>
+            publicResource.id === resource.id ||
+            (publicResource.kind === resource.kind && publicResource.match === resource.match),
+        ),
+      );
     }
     fields(value.desired, ['version', 'zones', 'workers']);
     const desired = value.desired;
-    requireCatalog(desired.version === DESIRED.version && strings(desired.zones, 1) && desired.zones.length === 1
-      && desired.zones[0] === OWNER_ZONE && record(desired.workers));
+    requireCatalog(
+      desired.version === DESIRED.version &&
+        strings(desired.zones, 1) &&
+        desired.zones.length === 1 &&
+        desired.zones[0] === OWNER_ZONE &&
+        record(desired.workers),
+    );
     const scripts = registration.workers.map((worker: Record<string, unknown>) => worker.script);
-    requireCatalog(Object.keys(desired.workers).length === scripts.length
-      && Object.keys(desired.workers).every((script) => scripts.includes(script) && !Object.hasOwn(DESIRED.workers, script)));
+    requireCatalog(
+      Object.keys(desired.workers).length === scripts.length &&
+        Object.keys(desired.workers).every(
+          (script) => scripts.includes(script) && !Object.hasOwn(DESIRED.workers, script),
+        ),
+    );
     const publicHosts = new Set(Object.values(DESIRED.workers).flatMap((worker) => worker.custom_domains));
     const supplementalHosts: string[] = [];
     const supplementalRoutes: string[] = [];
     for (const worker of Object.values(desired.workers)) {
-      fields(worker, ['config', 'workers_dev', 'preview_urls', 'custom_domains', 'routes', 'crons', 'bindings', 'personal']);
-      requireCatalog(typeof worker.config === 'string' && /^[a-zA-Z0-9_./-]{1,256}$/.test(worker.config)
-        && !worker.config.startsWith('/') && !worker.config.split('/').includes('..'));
+      fields(worker, [
+        'config',
+        'workers_dev',
+        'preview_urls',
+        'custom_domains',
+        'routes',
+        'crons',
+        'bindings',
+        'personal',
+      ]);
+      requireCatalog(
+        typeof worker.config === 'string' &&
+          /^[a-zA-Z0-9_./-]{1,256}$/.test(worker.config) &&
+          !worker.config.startsWith('/') &&
+          !worker.config.split('/').includes('..'),
+      );
       requireCatalog(worker.workers_dev === false && worker.preview_urls === false);
-      requireCatalog(strings(worker.custom_domains, 8) && worker.custom_domains.every((host) => ownerHost(host) && !publicHosts.has(host)));
-      requireCatalog(strings(worker.routes, 8) && worker.routes.every((route) => {
-        const [host] = route.split('/');
-        return host !== undefined && ownerHost(host) && !publicHosts.has(host)
-          && /^[a-z0-9.-]+\/[a-z0-9._/*-]*$/.test(route);
-      }));
+      requireCatalog(
+        strings(worker.custom_domains, 8) &&
+          worker.custom_domains.every((host) => ownerHost(host) && !publicHosts.has(host)),
+      );
+      requireCatalog(
+        strings(worker.routes, 8) &&
+          worker.routes.every((route) => {
+            const [host] = route.split('/');
+            return (
+              host !== undefined &&
+              ownerHost(host) &&
+              !publicHosts.has(host) &&
+              /^[a-z0-9.-]+\/[a-z0-9._/*-]*$/.test(route)
+            );
+          }),
+      );
       requireCatalog(strings(worker.crons, 10) && worker.crons.every((cron) => /^[0-9*,/ -]{9,128}$/.test(cron)));
       requireCatalog(strings(worker.personal, 100) && Array.isArray(worker.bindings) && worker.bindings.length <= 100);
       const names: string[] = [];
       for (const binding of worker.bindings) {
         fields(binding, ['name', 'type', 'source'], ['optional']);
-        requireCatalog(typeof binding.name === 'string' && /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(binding.name)
-          && typeof binding.type === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(binding.type)
-          && ['config', 'deploy', 'manual'].includes(String(binding.source))
-          && (binding.optional === undefined || typeof binding.optional === 'boolean'));
+        requireCatalog(
+          typeof binding.name === 'string' &&
+            /^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(binding.name) &&
+            typeof binding.type === 'string' &&
+            /^[a-z][a-z0-9_]{0,63}$/.test(binding.type) &&
+            ['config', 'deploy', 'manual'].includes(String(binding.source)) &&
+            (binding.optional === undefined || typeof binding.optional === 'boolean'),
+        );
         names.push(binding.name);
       }
       requireCatalog(new Set(names).size === names.length && worker.personal.every((name) => names.includes(name)));
       supplementalHosts.push(...worker.custom_domains);
       supplementalRoutes.push(...worker.routes);
     }
-    requireCatalog(new Set(supplementalHosts).size === supplementalHosts.length
-      && new Set(supplementalRoutes).size === supplementalRoutes.length);
+    requireCatalog(
+      new Set(supplementalHosts).size === supplementalHosts.length &&
+        new Set(supplementalRoutes).size === supplementalRoutes.length,
+    );
     const catalog = value as unknown as PrivateCatalog;
     const registry = mergeRegistry(catalog.registry);
     requireCatalog(validateRegistry(registry).length === 0);
@@ -177,8 +276,12 @@ export function parsePrivateCatalog(raw: string): PrivateCatalog {
 }
 
 function mergeRegistry(extra: PrivateCatalog['registry']): RegistryDef {
-  return { ...REGISTRY, entries: [...REGISTRY.entries, ...extra.entries], workers: [...REGISTRY.workers, ...extra.workers],
-    resources: [...REGISTRY.resources, ...extra.resources] };
+  return {
+    ...REGISTRY,
+    entries: [...REGISTRY.entries, ...extra.entries],
+    workers: [...REGISTRY.workers, ...extra.workers],
+    resources: [...REGISTRY.resources, ...extra.resources],
+  };
 }
 
 function utf8Size(codePoint: number): number {
@@ -206,8 +309,9 @@ export function splitPrivateCatalog(raw: string): Record<PrivateCatalogChunkName
   }
   if (part !== '') parts.push(part);
   requireCatalog(parts.length >= 1 && parts.length <= PRIVATE_CATALOG_CHUNK_NAMES.length);
-  return Object.fromEntries(PRIVATE_CATALOG_CHUNK_NAMES.map((name, index) => [name, parts[index] ?? PRIVATE_CATALOG_UNUSED])) as
-    Record<PrivateCatalogChunkName, string>;
+  return Object.fromEntries(
+    PRIVATE_CATALOG_CHUNK_NAMES.map((name, index) => [name, parts[index] ?? PRIVATE_CATALOG_UNUSED]),
+  ) as Record<PrivateCatalogChunkName, string>;
 }
 
 /**
@@ -216,7 +320,10 @@ export function splitPrivateCatalog(raw: string): Record<PrivateCatalogChunkName
  * `partBytes` (PRIVATE_CATALOG_CHUNK_BYTES; a release reading a carried map allows a whole Worker secret). A part
  * missing at the end fails the registration's own parse.
  */
-export function joinPrivateCatalog(secrets: PrivateCatalogSecrets, partBytes: number = PRIVATE_CATALOG_CHUNK_BYTES): string | undefined {
+export function joinPrivateCatalog(
+  secrets: PrivateCatalogSecrets,
+  partBytes: number = PRIVATE_CATALOG_CHUNK_BYTES,
+): string | undefined {
   const parts: string[] = [];
   let ended = false;
   for (const name of PRIVATE_CATALOG_CHUNK_NAMES) {
@@ -236,7 +343,8 @@ let cachedCatalog: HomeCatalog | undefined;
 
 /** Empty means the public catalog. A malformed nonempty attachment always refuses configuration. */
 export function homeCatalog(raw?: string): HomeCatalog {
-  if (raw === undefined || raw === '') return { registry: REGISTRY, desired: DESIRED, capabilities: CAPABILITY_REPORTS };
+  if (raw === undefined || raw === '')
+    return { registry: REGISTRY, desired: DESIRED, capabilities: CAPABILITY_REPORTS };
   if (raw === cachedRaw && cachedCatalog !== undefined) return cachedCatalog;
   const extra = parsePrivateCatalog(raw);
   const catalog = {

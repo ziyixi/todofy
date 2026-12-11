@@ -170,7 +170,9 @@ export const SCHEMA_V2: readonly string[] = [
  * (migrate): a rollback to version 2's code writes version 2 back, and the next deploy migrates again.
  */
 export const SCHEMA_V3_COLUMN = `ALTER TABLE documents ADD COLUMN archived_ms INTEGER`;
-export const SCHEMA_V3: readonly string[] = [`CREATE INDEX IF NOT EXISTS documents_retention ON documents (capture_ms) WHERE archived_ms IS NULL`];
+export const SCHEMA_V3: readonly string[] = [
+  `CREATE INDEX IF NOT EXISTS documents_retention ON documents (capture_ms) WHERE archived_ms IS NULL`,
+];
 
 /** Version 4: activity snapshots and seven-day hot storage; the existing text index remains independent. */
 export const SCHEMA_V4: readonly string[] = [
@@ -193,9 +195,7 @@ export const SCHEMA_V5: readonly string[] = [
 ];
 
 /** Version 6: bounded presence checks for historical snapshots on a device connection. */
-export const SCHEMA_V6: readonly string[] = [
-  `CREATE INDEX IF NOT EXISTS documents_device ON documents (device_id)`,
-];
+export const SCHEMA_V6: readonly string[] = [`CREATE INDEX IF NOT EXISTS documents_device ON documents (device_id)`];
 
 /**
  * Version 7: the run ledger of ops.catalog.v1 (ops-catalog.ts), the runs Home starts on the Ops entrypoint. A row per
@@ -352,7 +352,8 @@ export type UsageCounter = 'batches' | 'items' | 'visits' | 'long_visits' | 'cap
  * The running totals kept in meta, so the status never counts a large table. `archived_count`: live documents whose
  * text is only in the Dropbox archive (retention.ts); `blob_bytes` counts the texts R2 still holds.
  */
-export type Counter = 'page_count' | 'visit_count' | 'document_count' | 'blob_bytes' | 'indexed_text_bytes' | 'archived_count';
+export type Counter =
+  'page_count' | 'visit_count' | 'document_count' | 'blob_bytes' | 'indexed_text_bytes' | 'archived_count';
 
 /** Changes to the running totals, gathered over a transaction and written once (addCounters). */
 export type CounterDeltas = Partial<Record<Counter, number>>;
@@ -426,19 +427,35 @@ export class Store {
       for (const statement of SCHEMA_V3) this.sql.exec(statement);
     }
     if (version < 4) {
-      const columns = new Set(this.sql.exec<{ name: string }>(`PRAGMA table_info(documents)`).toArray().map((row) => row.name));
+      const columns = new Set(
+        this.sql
+          .exec<{ name: string }>(`PRAGMA table_info(documents)`)
+          .toArray()
+          .map((row) => row.name),
+      );
       for (const statement of SCHEMA_V4) {
         const column = /ALTER TABLE documents ADD COLUMN (\w+)/.exec(statement)?.[1];
         if (column !== undefined && columns.has(column)) continue;
-        if (statement.startsWith('ALTER TABLE pages') && this.sql.exec<{ name: string }>(`PRAGMA table_info(pages)`).toArray().some((row) => row.name === 'latest_text_document')) continue;
+        if (
+          statement.startsWith('ALTER TABLE pages') &&
+          this.sql
+            .exec<{ name: string }>(`PRAGMA table_info(pages)`)
+            .toArray()
+            .some((row) => row.name === 'latest_text_document')
+        )
+          continue;
         this.sql.exec(statement);
       }
       this.setMeta('text_retention_days', '7');
       this.setMeta('denylist_etag', crypto.randomUUID());
     }
     if (version < 5) {
-      const hasMobile = this.sql.exec<{ name: string }>(`PRAGMA table_info(devices)`).toArray().some((row) => row.name === 'mobile');
-      for (const statement of SCHEMA_V5) if (!statement.startsWith('ALTER TABLE') || !hasMobile) this.sql.exec(statement);
+      const hasMobile = this.sql
+        .exec<{ name: string }>(`PRAGMA table_info(devices)`)
+        .toArray()
+        .some((row) => row.name === 'mobile');
+      for (const statement of SCHEMA_V5)
+        if (!statement.startsWith('ALTER TABLE') || !hasMobile) this.sql.exec(statement);
     }
     if (version < 6) for (const statement of SCHEMA_V6) this.sql.exec(statement);
     if (version < 7) for (const statement of SCHEMA_V7) this.sql.exec(statement);
@@ -455,7 +472,12 @@ export class Store {
 
   /** Runs `fn` outside every meter and the budgets (the workerd suite's seeding and reads). */
   unmetered<T>(fn: () => T): T {
-    const saved = { meter: { ...this.meter }, unbilled: this.unbilled, unbilledReads: this.unbilledReads, writtenTotal: this.writtenTotal };
+    const saved = {
+      meter: { ...this.meter },
+      unbilled: this.unbilled,
+      unbilledReads: this.unbilledReads,
+      writtenTotal: this.writtenTotal,
+    };
     try {
       return fn();
     } finally {
@@ -478,7 +500,10 @@ export class Store {
   }
 
   // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters
-  private exec<T extends Record<string, SqlStorageValue>>(query: string, params: readonly Value[]): { rows: T[]; written: number } {
+  private exec<T extends Record<string, SqlStorageValue>>(
+    query: string,
+    params: readonly Value[],
+  ): { rows: T[]; written: number } {
     const cursor = this.sql.exec<T>(query, ...params);
     const rows = cursor.toArray();
     this.meter.read += cursor.rowsRead;
@@ -497,7 +522,10 @@ export class Store {
   /** Inserts a row whose keys are the table's column names. */
   insert(table: string, row: Readonly<Record<string, Value>>): void {
     const columns = Object.keys(row);
-    this.run(`INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`, ...columns.map((column) => row[column] ?? null));
+    this.run(
+      `INSERT INTO ${table} (${columns.join(', ')}) VALUES (${columns.map(() => '?').join(', ')})`,
+      ...columns.map((column) => row[column] ?? null),
+    );
   }
 
   /**
@@ -508,7 +536,11 @@ export class Store {
   update(table: string, key: string, value: Value, changes: Readonly<Record<string, Value>>): void {
     const columns = Object.keys(changes);
     if (columns.length === 0) return;
-    this.run(`UPDATE ${table} SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE ${key} = ?`, ...columns.map((column) => changes[column] ?? null), value);
+    this.run(
+      `UPDATE ${table} SET ${columns.map((column) => `${column} = ?`).join(', ')} WHERE ${key} = ?`,
+      ...columns.map((column) => changes[column] ?? null),
+      value,
+    );
   }
 
   all<T extends Record<string, SqlStorageValue>>(query: string, ...params: Value[]): T[] {
@@ -535,7 +567,11 @@ export class Store {
   }
 
   setMeta(key: string, value: string): void {
-    this.run(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, value);
+    this.run(
+      `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      key,
+      value,
+    );
   }
 
   deleteMeta(...keys: string[]): void {
@@ -575,7 +611,12 @@ export class Store {
 
   addCounter(name: Counter, delta: number): void {
     if (delta === 0) return;
-    this.run(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + ? AS TEXT)`, name, String(delta), delta);
+    this.run(
+      `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = CAST(CAST(value AS INTEGER) + ? AS TEXT)`,
+      name,
+      String(delta),
+      delta,
+    );
   }
 
   /** Writes a transaction's gathered changes to the running totals, one row per total that changed. */
@@ -630,7 +671,11 @@ export class Store {
     if (reasons.length === 0) return;
     const refused: Record<string, Refusal> = { ...this.usage(day).refused };
     for (const reason of reasons) refused[reason] = { count: (refused[reason]?.count ?? 0) + 1, last_ms: now };
-    this.run(`INSERT INTO usage (day, refused) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET refused = excluded.refused`, day, JSON.stringify(refused));
+    this.run(
+      `INSERT INTO usage (day, refused) VALUES (?, ?) ON CONFLICT (day) DO UPDATE SET refused = excluded.refused`,
+      day,
+      JSON.stringify(refused),
+    );
   }
 
   markOverBudget(day: string): void {
@@ -670,7 +715,14 @@ export class Store {
   }
 
   putRequest(requestId: string, method: string, resource: string, answer: string, now: number): void {
-    this.run(`INSERT OR REPLACE INTO requests (request_id, method, resource, answer, time_ms) VALUES (?, ?, ?, ?, ?)`, requestId, method, resource, answer, now);
+    this.run(
+      `INSERT OR REPLACE INTO requests (request_id, method, resource, answer, time_ms) VALUES (?, ?, ?, ?, ?)`,
+      requestId,
+      method,
+      resource,
+      answer,
+      now,
+    );
   }
 
   // ---- retention -----------------------------------------------------------------------------------------------------

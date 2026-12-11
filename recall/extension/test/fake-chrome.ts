@@ -108,9 +108,15 @@ export class FakeBrowser {
     removed: new FakeEvent<[number]>(),
     focusChanged: new FakeEvent<[number]>(),
     idleChanged: new FakeEvent<['active' | 'idle' | 'locked']>(),
-    committed: new FakeEvent<[{ tabId: number; frameType: string; documentLifecycle: string; documentId: string; url: string }]>(),
-    historyUpdated: new FakeEvent<[{ tabId: number; frameType: string; documentLifecycle: string; documentId: string; url: string }]>(),
-    fragmentUpdated: new FakeEvent<[{ tabId: number; frameType: string; documentLifecycle: string; documentId: string; url: string }]>(),
+    committed: new FakeEvent<
+      [{ tabId: number; frameType: string; documentLifecycle: string; documentId: string; url: string }]
+    >(),
+    historyUpdated: new FakeEvent<
+      [{ tabId: number; frameType: string; documentLifecycle: string; documentId: string; url: string }]
+    >(),
+    fragmentUpdated: new FakeEvent<
+      [{ tabId: number; frameType: string; documentLifecycle: string; documentId: string; url: string }]
+    >(),
     alarm: new FakeEvent<[{ name: string }]>(),
     startup: new FakeEvent<[]>(),
     installed: new FakeEvent<[{ reason: string }]>(),
@@ -119,7 +125,10 @@ export class FakeBrowser {
   };
 
   /** Opens a tab on `url` in a window; it becomes that window's active tab when `active`. */
-  open(url: string, options: { title?: string; windowId?: number; active?: boolean; incognito?: boolean } = {}): FakeTab {
+  open(
+    url: string,
+    options: { title?: string; windowId?: number; active?: boolean; incognito?: boolean } = {},
+  ): FakeTab {
     const windowId = options.windowId ?? 1;
     const tab: FakeTab = {
       id: this.nextTab++,
@@ -177,14 +186,26 @@ export class FakeBrowser {
       },
       get: (tabId: number) => Promise.resolve().then(() => ({ ...this.tab(tabId) })),
       query: ({ active, windowId }: { active?: boolean; windowId?: number }) =>
-        Promise.resolve([...this.tabs.values()].filter((tab) => (active === undefined || tab.active === active) && (windowId === undefined || tab.windowId === windowId)).map((tab) => ({ ...tab }))),
+        Promise.resolve(
+          [...this.tabs.values()]
+            .filter(
+              (tab) =>
+                (active === undefined || tab.active === active) &&
+                (windowId === undefined || tab.windowId === windowId),
+            )
+            .map((tab) => ({ ...tab })),
+        ),
       onActivated: this.events.activated,
       onUpdated: this.events.updated,
       onRemoved: this.events.removed,
     },
     windows: {
       WINDOW_ID_NONE,
-      getLastFocused: () => Promise.resolve({ id: this.focusedWindow === WINDOW_ID_NONE ? 1 : this.focusedWindow, focused: this.focusedWindow !== WINDOW_ID_NONE }),
+      getLastFocused: () =>
+        Promise.resolve({
+          id: this.focusedWindow === WINDOW_ID_NONE ? 1 : this.focusedWindow,
+          focused: this.focusedWindow !== WINDOW_ID_NONE,
+        }),
       onFocusChanged: this.events.focusChanged,
     },
     idle: {
@@ -195,7 +216,18 @@ export class FakeBrowser {
     webNavigation: {
       getFrame: ({ tabId }: { tabId: number }) => {
         const tab = this.tabs.get(tabId);
-        return Promise.resolve(tab === undefined ? null : { documentId: tab.documentId, url: tab.url, documentLifecycle: tab.lifecycle, frameType: 'outermost_frame', errorOccurred: false, parentFrameId: -1 });
+        return Promise.resolve(
+          tab === undefined
+            ? null
+            : {
+                documentId: tab.documentId,
+                url: tab.url,
+                documentLifecycle: tab.lifecycle,
+                frameType: 'outermost_frame',
+                errorOccurred: false,
+                parentFrameId: -1,
+              },
+        );
       },
       onCommitted: this.events.committed,
       onHistoryStateUpdated: this.events.historyUpdated,
@@ -212,10 +244,19 @@ export class FakeBrowser {
     },
     scripting: {
       executeScript: async (injection: { target: { tabId: number; documentIds?: string[] }; files?: string[] }) => {
-        this.scriptCalls.push({ ...injection.target, ...(injection.files === undefined ? {} : { files: injection.files }) });
+        this.scriptCalls.push({
+          ...injection.target,
+          ...(injection.files === undefined ? {} : { files: injection.files }),
+        });
         await Promise.resolve();
-        const answer = this.script({ ...injection.target, ...(injection.files === undefined ? {} : { files: injection.files }) });
-        const result = typeof answer === 'object' && answer !== null ? { url: this.tabs.get(injection.target.tabId)?.url ?? '', ...answer } : answer;
+        const answer = this.script({
+          ...injection.target,
+          ...(injection.files === undefined ? {} : { files: injection.files }),
+        });
+        const result =
+          typeof answer === 'object' && answer !== null
+            ? { url: this.tabs.get(injection.target.tabId)?.url ?? '', ...answer }
+            : answer;
         return [{ frameId: 0, documentId: injection.target.documentIds?.[0] ?? '', result }];
       },
     },

@@ -23,13 +23,18 @@ export function xmlText(raw: string): string {
   const unwrapped = raw.replace(/<!\[CDATA\[([\s\S]*?)\]\]>/g, '$1');
   // Decoded once for the XML escaping; an escaped HTML summary (`&lt;p&gt;`) then becomes tags, which are dropped.
   const decoded = decodeEntities(unwrapped.replace(/<[^>]*>/g, ' '));
-  return decodeEntities(decoded.replace(/<[^>]*>/g, ' ')).replace(/\s+/g, ' ').trim();
+  return decodeEntities(decoded.replace(/<[^>]*>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim();
 }
 
 /** The first `<name ...>...</name>` inside `block` (namespace prefixes allowed), as raw text, or null. */
 function element(block: string, names: readonly string[]): string | null {
   for (const name of names) {
-    const match = new RegExp(`<(?:[A-Za-z0-9_-]+:)?${name}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[A-Za-z0-9_-]+:)?${name}\\s*>`, 'i').exec(block);
+    const match = new RegExp(
+      `<(?:[A-Za-z0-9_-]+:)?${name}(?:\\s[^>]*)?>([\\s\\S]*?)</(?:[A-Za-z0-9_-]+:)?${name}\\s*>`,
+      'i',
+    ).exec(block);
     if (match?.[1] !== undefined) return match[1];
   }
   return null;
@@ -49,7 +54,8 @@ function atomLink(block: string): string | null {
 function line(title: string, link: string, summary: string | null): string {
   const parts = [title === '' ? '(无标题)' : title];
   if (link !== '') parts.push(link);
-  if (summary !== null && summary !== '') parts.push(summary.length > SUMMARY_MAX ? `${summary.slice(0, SUMMARY_MAX)}…` : summary);
+  if (summary !== null && summary !== '')
+    parts.push(summary.length > SUMMARY_MAX ? `${summary.slice(0, SUMMARY_MAX)}…` : summary);
   const text = parts.join(' — ');
   return text.length > LINE_MAX ? text.slice(0, LINE_MAX) : text;
 }
@@ -58,7 +64,9 @@ function line(title: string, link: string, summary: string | null): string {
 function xmlFeed(text: string, includeSummaries: boolean): FeedItem[] | null {
   if (!/<(?:[A-Za-z0-9_-]+:)?(?:rss|RDF|feed)\b/i.test(text.slice(0, 4096))) return null;
   const items: FeedItem[] = [];
-  for (const match of text.matchAll(/<(?:[A-Za-z0-9_-]+:)?(item|entry)\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?\1\s*>/gi)) {
+  for (const match of text.matchAll(
+    /<(?:[A-Za-z0-9_-]+:)?(item|entry)\b[^>]*>([\s\S]*?)<\/(?:[A-Za-z0-9_-]+:)?\1\s*>/gi,
+  )) {
     if (items.length >= ITEMS_MAX) break;
     const block = match[2] ?? '';
     const title = xmlText(element(block, ['title']) ?? '');
@@ -83,7 +91,8 @@ function jsonFeed(text: string, includeSummaries: boolean): FeedItem[] | null {
   }
   if (typeof document !== 'object' || document === null) return null;
   const { version, items } = document as { version?: unknown; items?: unknown };
-  if (typeof version !== 'string' || !version.startsWith('https://jsonfeed.org/version/1') || !Array.isArray(items)) return null;
+  if (typeof version !== 'string' || !version.startsWith('https://jsonfeed.org/version/1') || !Array.isArray(items))
+    return null;
   const out: FeedItem[] = [];
   for (const item of items.slice(0, ITEMS_MAX) as unknown[]) {
     if (typeof item !== 'object' || item === null) continue;

@@ -14,8 +14,13 @@ export interface Totals {
   recentBytes: number;
 }
 
-export interface FolderTotals extends Totals { readonly name: string }
-export interface NamespaceTotals extends Totals { readonly name: string; readonly folders: FolderTotals[] }
+export interface FolderTotals extends Totals {
+  readonly name: string;
+}
+export interface NamespaceTotals extends Totals {
+  readonly name: string;
+  readonly folders: FolderTotals[];
+}
 
 /** The owner's object scan: one metadata value, rewritten with each page's totals and continuation. */
 export interface Scan {
@@ -57,15 +62,31 @@ const RETRY_MS = 30_000;
 const MAX_RETRY_MS = 5 * 60_000;
 const KEY = 'object_scan';
 
-export function storedScan(store: Pick<Store, 'get'>): Scan | null { return store.get(KEY) as Scan | null; }
+export function storedScan(store: Pick<Store, 'get'>): Scan | null {
+  return store.get(KEY) as Scan | null;
+}
 
 /** A new scan, or the running one; the caller schedules the first run of a new scan. */
-export function startScan(store: Pick<Store, 'get' | 'set'>, now = Date.now()): { readonly scan: Scan; readonly started: boolean } {
+export function startScan(
+  store: Pick<Store, 'get' | 'set'>,
+  now = Date.now(),
+): { readonly scan: Scan; readonly started: boolean } {
   const current = storedScan(store);
   if (current?.state === 'running' && now - current.update < SCAN_STALE_MS) return { scan: current, started: false };
   const scan: Scan = {
-    id: crypto.randomUUID(), state: 'running', start: now, update: now, end: 0, cursor: '', pages: 0, runs: 0, retries: 0,
-    reason: '', objects: 0, bytes: 0, namespaces: [],
+    id: crypto.randomUUID(),
+    state: 'running',
+    start: now,
+    update: now,
+    end: 0,
+    cursor: '',
+    pages: 0,
+    runs: 0,
+    retries: 0,
+    reason: '',
+    objects: 0,
+    bytes: 0,
+    namespaces: [],
   };
   store.set(KEY, scan);
   return { scan, started: true };
@@ -75,7 +96,11 @@ export function startScan(store: Pick<Store, 'get' | 'set'>, now = Date.now()): 
  * The owner's or an operation's scan: refused with NOT_CONFIGURED while disconnected, else startScan's answer. `started`
  * runs, synchronously, for a new scan only (state.ts records it for the quota and schedules its first run).
  */
-export function beginScan(store: Pick<Store, 'get' | 'set' | 'connection'>, started: (scan: Scan) => void, now = Date.now()): { readonly scan: Scan; readonly started: boolean } {
+export function beginScan(
+  store: Pick<Store, 'get' | 'set' | 'connection'>,
+  started: (scan: Scan) => void,
+  now = Date.now(),
+): { readonly scan: Scan; readonly started: boolean } {
   if (store.connection() === null) throw failure(Code.FAILED_PRECONDITION, 'NOT_CONFIGURED');
   const begun = startScan(store, now);
   if (begun.started) started(begun.scan);
@@ -85,7 +110,10 @@ export function beginScan(store: Pick<Store, 'get' | 'set' | 'connection'>, star
 function add(totals: Totals, size: number, recent: boolean): void {
   totals.objects++;
   totals.bytes += size;
-  if (recent) { totals.recentObjects++; totals.recentBytes += size; }
+  if (recent) {
+    totals.recentObjects++;
+    totals.recentBytes += size;
+  }
 }
 
 /** The named totals in a list, added while the list holds fewer than `limit`; null once it is full. */
@@ -108,10 +136,16 @@ export function addPage(scan: Scan, entries: unknown): void {
   if (!Array.isArray(entries)) throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
   const files: { readonly path: string; readonly size: number; readonly recent: boolean }[] = [];
   for (const value of entries as unknown[]) {
-    if (typeof value !== 'object' || value === null || Array.isArray(value)) throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
+    if (typeof value !== 'object' || value === null || Array.isArray(value))
+      throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
     const item = value as Record<string, unknown>;
     if (item['.tag'] !== 'file') continue;
-    if (typeof item.path_lower !== 'string' || typeof item.size !== 'number' || !Number.isSafeInteger(item.size) || item.size < 0) {
+    if (
+      typeof item.path_lower !== 'string' ||
+      typeof item.size !== 'number' ||
+      !Number.isSafeInteger(item.size) ||
+      item.size < 0
+    ) {
       throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
     }
     const modified = typeof item.server_modified === 'string' ? Date.parse(item.server_modified) : Number.NaN;
@@ -120,14 +154,16 @@ export function addPage(scan: Scan, entries: unknown): void {
   for (const file of files) {
     scan.objects++;
     scan.bytes += file.size;
-    const parts = file.path.startsWith(NAMESPACES_ROOT + '/') ? file.path.slice(NAMESPACES_ROOT.length + 1).split('/') : [];
+    const parts = file.path.startsWith(NAMESPACES_ROOT + '/')
+      ? file.path.slice(NAMESPACES_ROOT.length + 1).split('/')
+      : [];
     const name = parts[0] ?? '';
     if (parts.length < 2 || !formatMatches(ClientSchema.file, 'Namespace', name)) continue;
     const namespace = entry(scan.namespaces, name, MAX_NAMESPACES, () => ({ name, ...zero(), folders: [] }));
     if (namespace === null) continue;
     add(namespace, file.size, file.recent);
     // An object at the namespace's root has the folder ''.
-    const folderName = parts.length > 2 ? parts[1] ?? '' : '';
+    const folderName = parts.length > 2 ? (parts[1] ?? '') : '';
     const folder = entry(namespace.folders, folderName, MAX_FOLDERS, () => ({ name: folderName, ...zero() }));
     if (folder !== null) add(folder, file.size, file.recent);
   }
@@ -143,7 +179,11 @@ function retryDelay(error: RpcError): number {
  * continuation, so an interrupted run repeats at most one page. Answers when the next run should start, or null
  * once the scan ended or another replaced it. Never throws: a failure ends the scan with its reason.
  */
-export async function runScan(store: Pick<Store, 'get' | 'set'>, dropbox: Pick<Dropbox, 'scanPage'>, now = (): number => Date.now()): Promise<number | null> {
+export async function runScan(
+  store: Pick<Store, 'get' | 'set'>,
+  dropbox: Pick<Dropbox, 'scanPage'>,
+  now = (): number => Date.now(),
+): Promise<number | null> {
   const scan = storedScan(store);
   if (scan?.state !== 'running') return null;
   const begun = now();
@@ -160,13 +200,22 @@ export async function runScan(store: Pick<Store, 'get' | 'set'>, dropbox: Pick<D
     if (scan.pages >= SCAN_MAX_PAGES) return end('failed', 'SCAN_PAGE_LIMIT');
     let next: { readonly more: boolean; readonly cursor: string };
     try {
-      const answer = scan.cursor === ''
-        ? await dropbox.scanPage('files/list_folder', {
-          path: NAMESPACES_ROOT, recursive: true, include_deleted: false, include_non_downloadable_files: false, limit: SCAN_PAGE_LIMIT,
-        })
-        : await dropbox.scanPage('files/list_folder/continue', { cursor: scan.cursor });
+      const answer =
+        scan.cursor === ''
+          ? await dropbox.scanPage('files/list_folder', {
+              path: NAMESPACES_ROOT,
+              recursive: true,
+              include_deleted: false,
+              include_non_downloadable_files: false,
+              limit: SCAN_PAGE_LIMIT,
+            })
+          : await dropbox.scanPage('files/list_folder/continue', { cursor: scan.cursor });
       if (storedScan(store)?.id !== scan.id) return null;
-      if (typeof answer.has_more !== 'boolean' || typeof answer.cursor !== 'string' || (answer.has_more && answer.cursor === '')) {
+      if (
+        typeof answer.has_more !== 'boolean' ||
+        typeof answer.cursor !== 'string' ||
+        (answer.has_more && answer.cursor === '')
+      ) {
         throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
       }
       addPage(scan, answer.entries);

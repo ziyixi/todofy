@@ -76,7 +76,9 @@ describe('while the keys cannot be fetched', () => {
     const response = await h.fetch('/priv', { headers: { cookie: `CF_Authorization=${await jwt()}` } });
     expect(response.status).toBe(302);
     expect(response.headers.get('location')).toBe('/_/k/priv');
-    expect((await h.fetch('/pub', { headers: { cookie: `CF_Authorization=${await jwt()}` } })).headers.get('location')).toBe('https://public.example.org/');
+    expect(
+      (await h.fetch('/pub', { headers: { cookie: `CF_Authorization=${await jwt()}` } })).headers.get('location'),
+    ).toBe('https://public.example.org/');
   });
 });
 
@@ -87,8 +89,14 @@ describe('the owner half (/_/)', () => {
       expect(response.status, path).toBe(401);
       expect(reasonOf(await response.json())).toBe('UNAUTHORIZED');
     }
-    expect((await h.fetch('/_/api/v1/links', { headers: { 'cf-access-jwt-assertion': await jwt('someone@example.com') } })).status).toBe(401);
-    expect((await h.fetch('/_/api/v1/links', { headers: { 'cf-access-jwt-assertion': await jwt('OWNER@example.com') } })).status).toBe(200);
+    expect(
+      (await h.fetch('/_/api/v1/links', { headers: { 'cf-access-jwt-assertion': await jwt('someone@example.com') } }))
+        .status,
+    ).toBe(401);
+    expect(
+      (await h.fetch('/_/api/v1/links', { headers: { 'cf-access-jwt-assertion': await jwt('OWNER@example.com') } }))
+        .status,
+    ).toBe(200);
     expect((await h.fetch('/_/', { headers: { cookie: `CF_Authorization=${await jwt()}` } })).status).toBe(200);
   });
 });
@@ -100,12 +108,18 @@ describe('short links', () => {
   });
 
   it('read any other token as anonymous', async () => {
-    for (const cookie of [`CF_Authorization=${await jwt('someone@example.com')}`, 'CF_Authorization=garbage', 'CF_Authorization=']) {
+    for (const cookie of [
+      `CF_Authorization=${await jwt('someone@example.com')}`,
+      'CF_Authorization=garbage',
+      'CF_Authorization=',
+    ]) {
       const response = await h.fetch('/priv', { headers: { cookie } });
       expect(response.status, cookie).toBe(302);
       expect(response.headers.get('location'), cookie).toBe('/_/k/priv');
     }
-    expect((await h.fetch('/pub', { headers: { cookie: 'CF_Authorization=garbage' } })).headers.get('location')).toBe('https://public.example.org/');
+    expect((await h.fetch('/pub', { headers: { cookie: 'CF_Authorization=garbage' } })).headers.get('location')).toBe(
+      'https://public.example.org/',
+    );
   });
 
   it('never fetch the keys for an anonymous request', async () => {
@@ -117,7 +131,8 @@ describe('short links', () => {
 
 describe('a forged token on a short link', () => {
   /** base64url of a JSON value (a JWT segment). */
-  const segment = (value: unknown) => btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  const segment = (value: unknown) =>
+    btoa(JSON.stringify(value)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
   // Well-formed enough to make the verifier look for its key: RS256 with a key ID the issuer never had.
   const forged = `CF_Authorization=${segment({ alg: 'RS256', kid: 'attacker-kid', typ: 'JWT' })}.${segment({ a: 1 })}.AAAA`;
 

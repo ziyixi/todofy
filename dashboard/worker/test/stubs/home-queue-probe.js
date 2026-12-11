@@ -2,63 +2,67 @@
 // Worker, routes and object, whose wall-clock Alarm stays off. The tests record ledger rows as the guardrails do
 // (src/guardrails/ledger.ts), run one Alarm at a pinned instant (HomeState.runAlarm: src/op-queue.ts) and read the
 // object's tables. Nothing here is in the release bundle.
-import worker, { HomeApi, HomeState, OpsAgentApi, OpsReportApi } from '../../src/index.ts'
-import { Ledger } from '../../src/guardrails/ledger.ts'
-import { observedAfter } from '../../src/guardrails/verify.ts'
-import { ItemStore } from '../../src/items/store.ts'
-import { REGISTRY } from '../../src/registry.ts'
+import worker, { HomeApi, HomeState, OpsAgentApi, OpsReportApi } from '../../src/index.ts';
+import { Ledger } from '../../src/guardrails/ledger.ts';
+import { observedAfter } from '../../src/guardrails/verify.ts';
+import { ItemStore } from '../../src/items/store.ts';
+import { REGISTRY } from '../../src/registry.ts';
 
-export { HomeApi, OpsAgentApi, OpsReportApi }
-export default worker
+export { HomeApi, OpsAgentApi, OpsReportApi };
+export default worker;
 
 export class HomeQueueProbe extends HomeState {
   /** The wall clock never runs an Alarm here: the tests run it at their own instants (probeAlarm). */
   async alarm() {}
 
   #rows(query, ...bindings) {
-    return this.ctx.storage.sql.exec(query, ...bindings).toArray()
+    return this.ctx.storage.sql.exec(query, ...bindings).toArray();
   }
 
   /** Records ledger rows as the guardrails do. */
   probeRecord(rows) {
-    const ledger = new Ledger(this.ctx.storage.sql, (query, ...bindings) => this.#rows(query, ...bindings))
-    for (const row of rows) ledger.record(row)
+    const ledger = new Ledger(this.ctx.storage.sql, (query, ...bindings) => this.#rows(query, ...bindings));
+    for (const row of rows) ledger.record(row);
   }
 
   /** A new item of the inbox (`fields` as ItemStore.create takes them). */
   probeItem(fields, now) {
-    return new ItemStore(this.ctx.storage, (query, ...bindings) => this.#rows(query, ...bindings), () => null).create(fields, now)
+    return new ItemStore(
+      this.ctx.storage,
+      (query, ...bindings) => this.#rows(query, ...bindings),
+      () => null,
+    ).create(fields, now);
   }
 
   /** One Alarm at `now`, through the object's serialized chain. */
   probeAlarm(now) {
-    return this.runAlarm(now)
+    return this.runAlarm(now);
   }
 
   /** When the object's Alarm is armed, or null. */
   probeArmed() {
-    return this.ctx.storage.getAlarm()
+    return this.ctx.storage.getAlarm();
   }
 
   /** The rows of a read of the object's tables. */
   probeSelect(query, ...bindings) {
-    return this.#rows(query, ...bindings)
+    return this.#rows(query, ...bindings);
   }
 
   /** A `state` document, parsed, or null. */
   probeDoc(key) {
-    const row = this.#rows('SELECT doc FROM state WHERE key = ?', key)[0]
-    return row === undefined ? null : JSON.parse(row.doc)
+    const row = this.#rows('SELECT doc FROM state WHERE key = ?', key)[0];
+    return row === undefined ? null : JSON.parse(row.doc);
   }
 
   /** Whether Home read condition `code` of `source` again after `at` (src/guardrails/verify.ts), on the object's documents. */
   probeObserved(source, code, at) {
-    return observedAfter({ doc: (key) => this.probeDoc(key), putDoc: () => {} }, REGISTRY, source, code, at)
+    return observedAfter({ doc: (key) => this.probeDoc(key), putDoc: () => {} }, REGISTRY, source, code, at);
   }
 
   /** Writes a key of the object's KV (a restore's state, say). */
   probeKv(key, value) {
-    if (value === null) this.ctx.storage.kv.delete(key)
-    else this.ctx.storage.kv.put(key, value)
+    if (value === null) this.ctx.storage.kv.delete(key);
+    else this.ctx.storage.kv.put(key, value);
   }
 }

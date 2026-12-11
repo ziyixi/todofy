@@ -87,7 +87,8 @@ const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
  * (.github/scripts/test_wrangler_configs.py refuses DEV_ vars in a committed config).
  */
 export function devFetch(env: Pick<Env, 'DEV_FAKE_UPSTREAM' | 'DEV_AUTH_BYPASS'>): FetchFn | null {
-  if (env.DEV_AUTH_BYPASS !== 'true' || env.DEV_FAKE_UPSTREAM === undefined || env.DEV_FAKE_UPSTREAM === '') return null;
+  if (env.DEV_AUTH_BYPASS !== 'true' || env.DEV_FAKE_UPSTREAM === undefined || env.DEV_FAKE_UPSTREAM === '')
+    return null;
   let origin: URL;
   try {
     origin = new URL(env.DEV_FAKE_UPSTREAM);
@@ -99,6 +100,13 @@ export function devFetch(env: Pick<Env, 'DEV_FAKE_UPSTREAM' | 'DEV_AUTH_BYPASS'>
     const target = new URL(request.url);
     const headers = new Headers(request.headers);
     headers.set('x-watch-original-url', request.url);
-    return fetch(new Request(`${origin.origin}${target.pathname}${target.search}`, { method: request.method, headers, redirect: 'manual', signal: request.signal }));
+    return fetch(
+      new Request(`${origin.origin}${target.pathname}${target.search}`, {
+        method: request.method,
+        headers,
+        redirect: 'manual',
+        signal: request.signal,
+      }),
+    );
   };
 }

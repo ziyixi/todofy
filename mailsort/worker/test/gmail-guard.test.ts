@@ -10,7 +10,14 @@
  *    forbidden label.
  */
 import { describe, expect, it } from 'vitest';
-import { checkRequest, GmailClient, GmailRefused, MESSAGE_FIELDS, type LedgerView, type Ownership } from '../src/gmail.ts';
+import {
+  checkRequest,
+  GmailClient,
+  GmailRefused,
+  MESSAGE_FIELDS,
+  type LedgerView,
+  type Ownership,
+} from '../src/gmail.ts';
 import { allowedOperation, FORBIDDEN_LABELS } from './fakes/table.ts';
 
 const BASE = 'https://gmail.googleapis.com/gmail/v1/users/me';
@@ -20,7 +27,10 @@ const MESSAGE = '18c0ffee0000aaaa';
 const PLANNED = new Set(['Digests', 'Development', 'Home & Auto']);
 const OWNED_PATH = 'Digests';
 
-function ownership(rows: Record<string, LedgerView> = {}, ownedPath = OWNED_PATH): Ownership & { readonly rows: Record<string, LedgerView> } {
+function ownership(
+  rows: Record<string, LedgerView> = {},
+  ownedPath = OWNED_PATH,
+): Ownership & { readonly rows: Record<string, LedgerView> } {
   return {
     rows,
     ownedLabelIds: () => new Set([OWNED]),
@@ -79,12 +89,17 @@ describe('the closed table refuses everything outside it', () => {
     const url = `${BASE}/messages/${MESSAGE}/modify`;
     for (const label of [...FORBIDDEN_LABELS, 'INBOX', 'Label_8']) {
       expect(refused('POST', url, JSON.stringify({ addLabelIds: [label] }), own)).not.toBe('accepted');
-      if (label !== 'INBOX') expect(refused('POST', url, JSON.stringify({ addLabelIds: [OWNED], removeLabelIds: [label] }), own)).not.toBe('accepted');
+      if (label !== 'INBOX')
+        expect(refused('POST', url, JSON.stringify({ addLabelIds: [OWNED], removeLabelIds: [label] }), own)).not.toBe(
+          'accepted',
+        );
     }
     // Marking read is removing UNREAD: never.
     expect(refused('POST', url, JSON.stringify({ removeLabelIds: ['UNREAD'] }), own)).not.toBe('accepted');
     expect(refused('POST', url, JSON.stringify({ addLabelIds: [OWNED, 'Label_8'] }), own)).toBe('modify_shape');
-    expect(refused('POST', url, JSON.stringify({ addLabelIds: [OWNED], removeLabelIds: [OWNED] }), own)).not.toBe('accepted');
+    expect(refused('POST', url, JSON.stringify({ addLabelIds: [OWNED], removeLabelIds: [OWNED] }), own)).not.toBe(
+      'accepted',
+    );
   });
 
   it('checks the text that is sent: a duplicate key or any non-canonical spelling is refused', () => {
@@ -94,10 +109,22 @@ describe('the closed table refuses everything outside it', () => {
     const duplicate = `{"addLabelIds":["${OWNED}"],"removeLabelIds":["UNREAD"],"removeLabelIds":["INBOX"]}`;
     expect(JSON.parse(duplicate)).toEqual({ addLabelIds: [OWNED], removeLabelIds: ['INBOX'] });
     expect(refused('POST', url, duplicate, own)).toBe('body_not_canonical');
-    expect(refused('POST', url, `{"addLabelIds":["${OWNED}"],"addLabelIds":["${OWNED}"],"removeLabelIds":["INBOX"]}`, own)).toBe('body_not_canonical');
-    expect(refused('POST', url, `{ "addLabelIds": ["${OWNED}"], "removeLabelIds": ["INBOX"] }`, own)).toBe('body_not_canonical');
-    expect(refused('POST', url, `{"addLabelIds":["\\u004cabel_7"],"removeLabelIds":["INBOX"]}`, own)).toBe('body_not_canonical');
-    expect(refused('POST', `${BASE}/labels`, '{"name":"订阅","name":"Work","labelListVisibility":"labelShow","messageListVisibility":"show"}')).toBe('body_not_canonical');
+    expect(
+      refused('POST', url, `{"addLabelIds":["${OWNED}"],"addLabelIds":["${OWNED}"],"removeLabelIds":["INBOX"]}`, own),
+    ).toBe('body_not_canonical');
+    expect(refused('POST', url, `{ "addLabelIds": ["${OWNED}"], "removeLabelIds": ["INBOX"] }`, own)).toBe(
+      'body_not_canonical',
+    );
+    expect(refused('POST', url, `{"addLabelIds":["\\u004cabel_7"],"removeLabelIds":["INBOX"]}`, own)).toBe(
+      'body_not_canonical',
+    );
+    expect(
+      refused(
+        'POST',
+        `${BASE}/labels`,
+        '{"name":"订阅","name":"Work","labelListVisibility":"labelShow","messageListVisibility":"show"}',
+      ),
+    ).toBe('body_not_canonical');
     expect(refused('PATCH', `${BASE}/labels/${OWNED}`, '{"name":"Work","name":"订阅"}')).toBe('body_not_canonical');
     // The canonical text of the same value passes, and the independent table agrees on both.
     const canonical = JSON.stringify({ addLabelIds: [OWNED], removeLabelIds: ['INBOX'] });
@@ -111,49 +138,72 @@ describe('the closed table refuses everything outside it', () => {
     const url = `${BASE}/messages/${MESSAGE}/modify`;
     const archive = JSON.stringify({ addLabelIds: [OWNED], removeLabelIds: ['INBOX'] });
     expect(refused('POST', url, archive)).toBe('no_intent');
-    expect(refused('POST', url, archive, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'intended', archived: true } }))).toBe('accepted');
-    expect(refused('POST', url, archive, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'applied', archived: true } }))).toBe('accepted');
-    expect(refused('POST', url, archive, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'intended', archived: false } }))).toBe('archive_mismatch');
-    expect(refused('POST', url, archive, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'undone', archived: true } }))).toBe('no_intent');
+    expect(
+      refused('POST', url, archive, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'intended', archived: true } })),
+    ).toBe('accepted');
+    expect(
+      refused('POST', url, archive, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'applied', archived: true } })),
+    ).toBe('accepted');
+    expect(
+      refused('POST', url, archive, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'intended', archived: false } })),
+    ).toBe('archive_mismatch');
+    expect(
+      refused('POST', url, archive, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'undone', archived: true } })),
+    ).toBe('no_intent');
   });
 
   it('accepts an undo only for a row in undo_intended, restoring INBOX exactly when it archived', () => {
     const url = `${BASE}/messages/${MESSAGE}/modify`;
     const undo = JSON.stringify({ removeLabelIds: [OWNED], addLabelIds: ['INBOX'] });
-    expect(refused('POST', url, undo, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'applied', archived: true } }))).toBe('no_undo_intent');
-    expect(refused('POST', url, undo, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'undo_intended', archived: true } }))).toBe('accepted');
-    expect(refused('POST', url, JSON.stringify({ removeLabelIds: [OWNED] }), ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'undo_intended', archived: true } }))).toBe('archive_mismatch');
+    expect(
+      refused('POST', url, undo, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'applied', archived: true } })),
+    ).toBe('no_undo_intent');
+    expect(
+      refused('POST', url, undo, ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'undo_intended', archived: true } })),
+    ).toBe('accepted');
+    expect(
+      refused(
+        'POST',
+        url,
+        JSON.stringify({ removeLabelIds: [OWNED] }),
+        ownership({ [`${MESSAGE}:${OWNED}`]: { state: 'undo_intended', archived: true } }),
+      ),
+    ).toBe('archive_mismatch');
   });
 
-  it.each([false, true])('requires the recorded Inbox delta for an originally archived message, archive=%s', archive => {
-    const url = `${BASE}/messages/${MESSAGE}/modify`;
-    let row: LedgerView = { state: 'intended', archived: archive, baseInbox: false };
-    const own = ownership({ [`${MESSAGE}:${OWNED}`]: row });
-    const ctx = { owned: new Set([OWNED]), planned: PLANNED, ledger: () => row };
-    const classify = JSON.stringify({ addLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])] });
-    expect(refused('POST', url, classify, own)).toBe('accepted');
-    expect(allowedOperation('POST', url, classify, ctx)).toBe('classify');
-    const wrongClassify = JSON.stringify({ addLabelIds: [OWNED, ...(archive ? ['INBOX'] : [])] });
-    expect(refused('POST', url, wrongClassify, own)).toBe('archive_mismatch');
-    expect(allowedOperation('POST', url, wrongClassify, ctx)).toBeNull();
+  it.each([false, true])(
+    'requires the recorded Inbox delta for an originally archived message, archive=%s',
+    (archive) => {
+      const url = `${BASE}/messages/${MESSAGE}/modify`;
+      let row: LedgerView = { state: 'intended', archived: archive, baseInbox: false };
+      const own = ownership({ [`${MESSAGE}:${OWNED}`]: row });
+      const ctx = { owned: new Set([OWNED]), planned: PLANNED, ledger: () => row };
+      const classify = JSON.stringify({ addLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])] });
+      expect(refused('POST', url, classify, own)).toBe('accepted');
+      expect(allowedOperation('POST', url, classify, ctx)).toBe('classify');
+      const wrongClassify = JSON.stringify({ addLabelIds: [OWNED, ...(archive ? ['INBOX'] : [])] });
+      expect(refused('POST', url, wrongClassify, own)).toBe('archive_mismatch');
+      expect(allowedOperation('POST', url, wrongClassify, ctx)).toBeNull();
 
-    row = { ...row, state: 'undo_intended' };
-    own.rows[`${MESSAGE}:${OWNED}`] = row;
-    const undo = JSON.stringify({ removeLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])] });
-    expect(refused('POST', url, undo, own)).toBe('accepted');
-    expect(allowedOperation('POST', url, undo, ctx)).toBe('undo');
-    for (const wrongUndo of [
-      JSON.stringify({ removeLabelIds: [OWNED], addLabelIds: ['INBOX'] }),
-      JSON.stringify({ removeLabelIds: [OWNED, ...(archive ? ['INBOX'] : [])] }),
-      JSON.stringify({ removeLabelIds: [OWNED, 'UNREAD'] }),
-    ]) {
-      expect(refused('POST', url, wrongUndo, own)).not.toBe('accepted');
-      expect(allowedOperation('POST', url, wrongUndo, ctx)).toBeNull();
-    }
-  });
+      row = { ...row, state: 'undo_intended' };
+      own.rows[`${MESSAGE}:${OWNED}`] = row;
+      const undo = JSON.stringify({ removeLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])] });
+      expect(refused('POST', url, undo, own)).toBe('accepted');
+      expect(allowedOperation('POST', url, undo, ctx)).toBe('undo');
+      for (const wrongUndo of [
+        JSON.stringify({ removeLabelIds: [OWNED], addLabelIds: ['INBOX'] }),
+        JSON.stringify({ removeLabelIds: [OWNED, ...(archive ? ['INBOX'] : [])] }),
+        JSON.stringify({ removeLabelIds: [OWNED, 'UNREAD'] }),
+      ]) {
+        expect(refused('POST', url, wrongUndo, own)).not.toBe('accepted');
+        expect(allowedOperation('POST', url, wrongUndo, ctx)).toBeNull();
+      }
+    },
+  );
 
   it('creates only exact planned single-level English names', () => {
-    const create = (name: string) => JSON.stringify({ name, labelListVisibility: 'labelShow', messageListVisibility: 'show' });
+    const create = (name: string) =>
+      JSON.stringify({ name, labelListVisibility: 'labelShow', messageListVisibility: 'show' });
     const ctx = { owned: new Set([OWNED]), planned: PLANNED, ledger: () => null };
     for (const name of ['Digests', 'Development', 'Home & Auto']) {
       expect(refused('POST', `${BASE}/labels`, create(name)), name).toBe('accepted');
@@ -165,28 +215,63 @@ describe('the closed table refuses everything outside it', () => {
       expect(allowedOperation('POST', `${BASE}/labels`, create(name), ctx), name).toBeNull();
     }
     // Not a path at all.
-    for (const name of ['', '/', '订阅/', '/订阅', '开发//CI通知', '订阅 ', ' 订阅', '开发/ CI通知', 'a/b/c/d', '订阅\u0007']) {
+    for (const name of [
+      '',
+      '/',
+      '订阅/',
+      '/订阅',
+      '开发//CI通知',
+      '订阅 ',
+      ' 订阅',
+      '开发/ CI通知',
+      'a/b/c/d',
+      '订阅\u0007',
+    ]) {
       expect(refused('POST', `${BASE}/labels`, create(name)), JSON.stringify(name)).toBe('labels_create');
       expect(allowedOperation('POST', `${BASE}/labels`, create(name), ctx), JSON.stringify(name)).toBeNull();
     }
-    expect(refused('POST', `${BASE}/labels`, JSON.stringify({ name: '订阅', color: { textColor: '#000000' } }))).toBe('body_key');
-    expect(refused('POST', `${BASE}/labels`, JSON.stringify({ name: '订阅', labelListVisibility: 'labelHide', messageListVisibility: 'show' }))).toBe('labels_create');
+    expect(refused('POST', `${BASE}/labels`, JSON.stringify({ name: '订阅', color: { textColor: '#000000' } }))).toBe(
+      'body_key',
+    );
+    expect(
+      refused(
+        'POST',
+        `${BASE}/labels`,
+        JSON.stringify({ name: '订阅', labelListVisibility: 'labelHide', messageListVisibility: 'show' }),
+      ),
+    ).toBe('labels_create');
   });
 
   it('renames an owned label only to the path its store plans for it', () => {
     // A rename: the store holds the new path first (api.ts renameInGmail).
     const renaming = ownership({}, 'Newsletters');
-    expect(refused('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: 'Newsletters' }), renaming)).toBe('accepted');
-    expect(allowedOperation('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: 'Newsletters' }), { owned: new Set([OWNED]), planned: renaming.plannedPaths(), ledger: () => null })).toBe('labels_patch');
+    expect(refused('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: 'Newsletters' }), renaming)).toBe(
+      'accepted',
+    );
+    expect(
+      allowedOperation('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: 'Newsletters' }), {
+        owned: new Set([OWNED]),
+        planned: renaming.plannedPaths(),
+        ledger: () => null,
+      }),
+    ).toBe('labels_patch');
     expect(refused('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: OWNED_PATH }))).toBe('accepted');
     // Another label's path, a parent, a name nobody planned, the legacy prefix: never.
     for (const name of ['开发/CI通知', '开发', 'Work', '分拣/订阅', '分拣', 'Inbox', '订阅 ']) {
-      expect(refused('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name }), renaming), name).toBe('labels_patch');
+      expect(refused('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name }), renaming), name).toBe(
+        'labels_patch',
+      );
     }
     // Only an owned label: never the owner's, never a system one, whatever the name.
     expect(refused('PATCH', `${BASE}/labels/Label_8`, JSON.stringify({ name: OWNED_PATH }))).toBe('label_not_owned');
     expect(refused('PATCH', `${BASE}/labels/INBOX`, JSON.stringify({ name: OWNED_PATH }))).toBe('label_not_owned');
-    expect(refused('PATCH', `${BASE}/labels/${OWNED}`, JSON.stringify({ name: OWNED_PATH, labelListVisibility: 'labelShow' }))).toBe('body_key');
+    expect(
+      refused(
+        'PATCH',
+        `${BASE}/labels/${OWNED}`,
+        JSON.stringify({ name: OWNED_PATH, labelListVisibility: 'labelShow' }),
+      ),
+    ).toBe('body_key');
   });
 
   it('lists Spam only as the bounded rescue window', () => {
@@ -210,46 +295,67 @@ describe('the closed table refuses everything outside it', () => {
     }
   });
 
-  it.each([false, true])('takes a rescued mail out of Spam only with a row recorded in Spam, and an undo puts it back, archive=%s', archive => {
-    const url = `${BASE}/messages/${MESSAGE}/modify`;
-    let row: LedgerView = { state: 'intended', archived: archive, baseInbox: false, baseSpam: true };
-    const own = ownership({ [`${MESSAGE}:${OWNED}`]: row });
-    const ctx = { owned: new Set([OWNED]), planned: PLANNED, ledger: () => row };
-    const classify = JSON.stringify({ addLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])], removeLabelIds: ['SPAM'] });
-    expect(refused('POST', url, classify, own)).toBe('accepted');
-    expect(allowedOperation('POST', url, classify, ctx)).toBe('classify');
-    // Leaving the mail in Spam with its label, or a row not recorded in Spam: refused.
-    const stays = JSON.stringify({ addLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])] });
-    expect(refused('POST', url, stays, own)).toBe('spam_mismatch');
-    expect(allowedOperation('POST', url, stays, ctx)).toBeNull();
-    const plain = ownership({ [`${MESSAGE}:${OWNED}`]: { ...row, baseSpam: false } });
-    expect(refused('POST', url, classify, plain)).toBe('spam_mismatch');
-    expect(allowedOperation('POST', url, classify, { ...ctx, ledger: () => ({ ...row, baseSpam: false }) })).toBeNull();
-    // Never into Spam on a classify, never out of it on an undo.
-    expect(refused('POST', url, JSON.stringify({ addLabelIds: [OWNED, 'SPAM'] }), own)).not.toBe('accepted');
+  it.each([false, true])(
+    'takes a rescued mail out of Spam only with a row recorded in Spam, and an undo puts it back, archive=%s',
+    (archive) => {
+      const url = `${BASE}/messages/${MESSAGE}/modify`;
+      let row: LedgerView = { state: 'intended', archived: archive, baseInbox: false, baseSpam: true };
+      const own = ownership({ [`${MESSAGE}:${OWNED}`]: row });
+      const ctx = { owned: new Set([OWNED]), planned: PLANNED, ledger: () => row };
+      const classify = JSON.stringify({
+        addLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])],
+        removeLabelIds: ['SPAM'],
+      });
+      expect(refused('POST', url, classify, own)).toBe('accepted');
+      expect(allowedOperation('POST', url, classify, ctx)).toBe('classify');
+      // Leaving the mail in Spam with its label, or a row not recorded in Spam: refused.
+      const stays = JSON.stringify({ addLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])] });
+      expect(refused('POST', url, stays, own)).toBe('spam_mismatch');
+      expect(allowedOperation('POST', url, stays, ctx)).toBeNull();
+      const plain = ownership({ [`${MESSAGE}:${OWNED}`]: { ...row, baseSpam: false } });
+      expect(refused('POST', url, classify, plain)).toBe('spam_mismatch');
+      expect(
+        allowedOperation('POST', url, classify, { ...ctx, ledger: () => ({ ...row, baseSpam: false }) }),
+      ).toBeNull();
+      // Never into Spam on a classify, never out of it on an undo.
+      expect(refused('POST', url, JSON.stringify({ addLabelIds: [OWNED, 'SPAM'] }), own)).not.toBe('accepted');
 
-    row = { ...row, state: 'undo_intended' };
-    own.rows[`${MESSAGE}:${OWNED}`] = row;
-    const undo = JSON.stringify({ removeLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])], addLabelIds: ['SPAM'] });
-    expect(refused('POST', url, undo, own)).toBe('accepted');
-    expect(allowedOperation('POST', url, undo, ctx)).toBe('undo');
-    const noSpam = JSON.stringify({ removeLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])] });
-    expect(refused('POST', url, noSpam, own)).toBe('spam_mismatch');
-    expect(allowedOperation('POST', url, noSpam, ctx)).toBeNull();
-    expect(refused('POST', url, JSON.stringify({ removeLabelIds: [OWNED, 'SPAM'] }), own)).not.toBe('accepted');
-  });
+      row = { ...row, state: 'undo_intended' };
+      own.rows[`${MESSAGE}:${OWNED}`] = row;
+      const undo = JSON.stringify({ removeLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])], addLabelIds: ['SPAM'] });
+      expect(refused('POST', url, undo, own)).toBe('accepted');
+      expect(allowedOperation('POST', url, undo, ctx)).toBe('undo');
+      const noSpam = JSON.stringify({ removeLabelIds: [OWNED, ...(archive ? [] : ['INBOX'])] });
+      expect(refused('POST', url, noSpam, own)).toBe('spam_mismatch');
+      expect(allowedOperation('POST', url, noSpam, ctx)).toBeNull();
+      expect(refused('POST', url, JSON.stringify({ removeLabelIds: [OWNED, 'SPAM'] }), own)).not.toBe('accepted');
+    },
+  );
 
   it('reads only the fixed shapes', () => {
     expect(refused('GET', `${BASE}/profile?fields=historyId`)).toBe('accepted');
     expect(refused('GET', `${BASE}/profile`)).toBe('profile_fields');
-    expect(refused('GET', `${BASE}/history?startHistoryId=10&historyTypes=messageAdded&maxResults=100`)).toBe('accepted');
-    expect(refused('GET', `${BASE}/history?startHistoryId=10&historyTypes=messageDeleted&maxResults=100`)).toBe('history_types');
-    expect(refused('GET', `${BASE}/history?startHistoryId=10&historyTypes=messageAdded&maxResults=100&labelId=SENT`)).toBe('history_label');
+    expect(refused('GET', `${BASE}/history?startHistoryId=10&historyTypes=messageAdded&maxResults=100`)).toBe(
+      'accepted',
+    );
+    expect(refused('GET', `${BASE}/history?startHistoryId=10&historyTypes=messageDeleted&maxResults=100`)).toBe(
+      'history_types',
+    );
+    expect(
+      refused('GET', `${BASE}/history?startHistoryId=10&historyTypes=messageAdded&maxResults=100&labelId=SENT`),
+    ).toBe('history_label');
     expect(refused('GET', `${BASE}/messages?labelIds=INBOX&q=newer_than%3A2d&maxResults=100`)).toBe('accepted');
-    expect(refused('GET', `${BASE}/messages?labelIds=INBOX&q=${encodeURIComponent('newer_than:2d -label:P1 -label:P2 -label:P3 -label:P4 -in:sent')}&maxResults=100`)).toBe('accepted');
+    expect(
+      refused(
+        'GET',
+        `${BASE}/messages?labelIds=INBOX&q=${encodeURIComponent('newer_than:2d -label:P1 -label:P2 -label:P3 -label:P4 -in:sent')}&maxResults=100`,
+      ),
+    ).toBe('accepted');
     expect(refused('GET', `${BASE}/messages?labelIds=INBOX&q=from%3Abank&maxResults=100`)).toBe('list_query');
     expect(refused('GET', `${BASE}/messages?labelIds=SPAM&q=newer_than%3A2d&maxResults=100`)).toBe('spam_list');
-    expect(refused('GET', `${BASE}/messages/${MESSAGE}?format=full&fields=${encodeURIComponent(MESSAGE_FIELDS)}`)).toBe('accepted');
+    expect(refused('GET', `${BASE}/messages/${MESSAGE}?format=full&fields=${encodeURIComponent(MESSAGE_FIELDS)}`)).toBe(
+      'accepted',
+    );
     expect(refused('GET', `${BASE}/messages/${MESSAGE}?format=full`)).toBe('message_fields');
     expect(refused('GET', `${BASE}/labels`)).toBe('accepted');
   });
@@ -263,7 +369,8 @@ describe('the closed table refuses everything outside it', () => {
       `labelIds=INBOX&q=${encodeURIComponent('newer_than:7d -label:P1 -label:P2 -label:P3 -label:P4')}&maxResults=100`,
       `labelIds=INBOX&q=${q}&maxResults=101`,
       `labelIds=INBOX&q=${q}&maxResults=100&includeSpamTrash=true`,
-    ]) expect(refused('GET', `${BASE}/messages?${query}`)).not.toBe('accepted');
+    ])
+      expect(refused('GET', `${BASE}/messages?${query}`)).not.toBe('accepted');
   });
 
   it('allows only the bounded unread query without a search or Spam/Trash override', () => {
@@ -275,11 +382,22 @@ describe('the closed table refuses everything outside it', () => {
       expect(allowedOperation('GET', url, '', ctx)).toBe('unread_list');
     }
     for (const badQuery of [
-      'labelIds=UNREAD', 'labelIds=UNREAD&maxResults=0', 'labelIds=UNREAD&maxResults=99',
-      'labelIds=UNREAD&maxResults=101', 'labelIds=UNREAD&maxResults=0100', 'labelIds=UNREAD&maxResults=100.0',
-      `${query}&labelIds=INBOX`, `${query}&maxResults=100`, `${query}&q=is%3Aunread`,
-      `${query}&includeSpamTrash=true`, `${query}&includeSpamTrash=false`, `${query}&fields=messages%2Fid`,
-      `${query}&pageToken=`, `${query}&pageToken=a%20b`, `${query}&pageToken=a&pageToken=b`, `${query}&pageToken=${'a'.repeat(257)}`,
+      'labelIds=UNREAD',
+      'labelIds=UNREAD&maxResults=0',
+      'labelIds=UNREAD&maxResults=99',
+      'labelIds=UNREAD&maxResults=101',
+      'labelIds=UNREAD&maxResults=0100',
+      'labelIds=UNREAD&maxResults=100.0',
+      `${query}&labelIds=INBOX`,
+      `${query}&maxResults=100`,
+      `${query}&q=is%3Aunread`,
+      `${query}&includeSpamTrash=true`,
+      `${query}&includeSpamTrash=false`,
+      `${query}&fields=messages%2Fid`,
+      `${query}&pageToken=`,
+      `${query}&pageToken=a%20b`,
+      `${query}&pageToken=a&pageToken=b`,
+      `${query}&pageToken=${'a'.repeat(257)}`,
     ]) {
       const url = `${BASE}/messages?${badQuery}`;
       expect(refused('GET', url), badQuery).not.toBe('accepted');
@@ -298,18 +416,34 @@ describe('every request the client makes is in the table', () => {
       const request = new Request(input, init);
       const body = request.method === 'GET' ? '' : await request.text();
       // The independent table's verdict with the ledger as it is when the request leaves.
-      const op = allowedOperation(request.method, request.url, body, { owned: own.ownedLabelIds(), planned: own.plannedPaths(), ledger: (m, l) => own.ledger(m, l) });
+      const op = allowedOperation(request.method, request.url, body, {
+        owned: own.ownedLabelIds(),
+        planned: own.plannedPaths(),
+        ledger: (m, l) => own.ledger(m, l),
+      });
       recorded.push({ method: request.method, url: request.url, body, op });
-      if (request.url.startsWith('https://oauth2')) return Response.json({ access_token: 't', expires_in: 3600, scope: 'https://www.googleapis.com/auth/gmail.modify' });
+      if (request.url.startsWith('https://oauth2'))
+        return Response.json({
+          access_token: 't',
+          expires_in: 3600,
+          scope: 'https://www.googleapis.com/auth/gmail.modify',
+        });
       if (request.url.endsWith('/profile?fields=historyId')) return Response.json({ historyId: '42' });
-      if (request.url.includes('/labels') && request.method === 'POST') return Response.json({ id: 'Label_9', name: 'Development' });
+      if (request.url.includes('/labels') && request.method === 'POST')
+        return Response.json({ id: 'Label_9', name: 'Development' });
       if (request.url.endsWith('/labels')) return Response.json({ labels: [] });
       if (request.url.includes('/messages?')) return Response.json({ messages: [{ id: MESSAGE }] });
       if (request.url.includes('/history?')) return Response.json({ historyId: '43' });
       return Response.json({ id: MESSAGE, labelIds: ['INBOX'] });
     };
     const calls: string[] = [];
-    const client = new GmailClient({ fetch: fake, credentials: { clientId: 'c', clientSecret: 's', refreshToken: 'r' }, ownership: own, onCall: (op) => calls.push(op), now: () => 0 });
+    const client = new GmailClient({
+      fetch: fake,
+      credentials: { clientId: 'c', clientSecret: 's', refreshToken: 'r' },
+      ownership: own,
+      onCall: (op) => calls.push(op),
+      now: () => 0,
+    });
     await client.currentHistoryId();
     await client.history('42', null, 100);
     await client.history('42', '7', 100);
@@ -340,13 +474,28 @@ describe('every request the client makes is in the table', () => {
     await expect(client.undo(MESSAGE, OWNED, true)).rejects.toBeInstanceOf(GmailRefused);
     await expect(client.classify(MESSAGE, 'Label_8', false)).rejects.toBeInstanceOf(GmailRefused);
     expect(recorded.length).toBe(calls.length);
-    const rescue = recorded.filter(call => call.body.includes('"SPAM"'));
-    expect(rescue.map(call => call.op)).toEqual(['classify', 'undo']);
+    const rescue = recorded.filter((call) => call.body.includes('"SPAM"'));
+    expect(rescue.map((call) => call.op)).toEqual(['classify', 'undo']);
     for (const call of recorded) {
       expect(call.op, `${call.method} ${call.url}`).not.toBeNull();
-      for (const label of FORBIDDEN_LABELS) if (!(label === 'SPAM' && rescue.includes(call))) expect(call.body).not.toContain(`"${label}"`);
+      for (const label of FORBIDDEN_LABELS)
+        if (!(label === 'SPAM' && rescue.includes(call))) expect(call.body).not.toContain(`"${label}"`);
     }
-    expect(new Set(calls)).toEqual(new Set(['token', 'profile', 'history', 'messages_list', 'unread_list', 'spam_list', 'message_get', 'labels_list', 'labels_create', 'labels_patch', 'message_modify']));
+    expect(new Set(calls)).toEqual(
+      new Set([
+        'token',
+        'profile',
+        'history',
+        'messages_list',
+        'unread_list',
+        'spam_list',
+        'message_get',
+        'labels_list',
+        'labels_create',
+        'labels_patch',
+        'message_modify',
+      ]),
+    );
   });
 });
 
@@ -365,18 +514,64 @@ describe('fuzz: random operations never pass the guard unless the independent ta
 
   it('20,000 random requests', () => {
     const random = rng(20261006);
-    const labels = ['INBOX', 'UNREAD', 'STARRED', 'TRASH', 'SPAM', 'IMPORTANT', 'CATEGORY_SOCIAL', OWNED, 'Label_8', ''];
+    const labels = [
+      'INBOX',
+      'UNREAD',
+      'STARRED',
+      'TRASH',
+      'SPAM',
+      'IMPORTANT',
+      'CATEGORY_SOCIAL',
+      OWNED,
+      'Label_8',
+      '',
+    ];
     const states = ['intended', 'applied', 'failed', 'undo_intended', 'undone'] as const;
     let accepted = 0;
     for (let i = 0; i < 20_000; i++) {
       const method = pick(random, ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
-      const host = pick(random, ['gmail.googleapis.com', 'gmail.googleapis.com', 'oauth2.googleapis.com', 'www.googleapis.com']);
-      const tail = pick(random, [
-        'profile', 'history', 'messages', `messages/${MESSAGE}`, `messages/${MESSAGE}/modify`, `messages/${MESSAGE}/trash`, 'messages/batchModify', 'messages/batchDelete',
-        'messages/send', 'drafts', 'labels', `labels/${OWNED}`, 'labels/Label_8', 'labels/UNREAD', 'settings/filters', 'threads/abc/modify', 'token',
+      const host = pick(random, [
+        'gmail.googleapis.com',
+        'gmail.googleapis.com',
+        'oauth2.googleapis.com',
+        'www.googleapis.com',
       ]);
-      const query = pick(random, ['', '?fields=historyId', '?startHistoryId=5&historyTypes=messageAdded&maxResults=10', '?labelIds=INBOX&q=newer_than%3A2d&maxResults=5', '?labelIds=UNREAD&maxResults=100', '?labelIds=UNREAD&maxResults=100&pageToken=next_100', '?labelIds=UNREAD&maxResults=100&includeSpamTrash=true', `?format=full&fields=${encodeURIComponent(MESSAGE_FIELDS)}`, '?format=raw', '?q=in%3Aspam', `?labelIds=SPAM&q=${encodeURIComponent('newer_than:2d -label:P1 -label:P2 -label:P3 -label:P4')}&maxResults=25`]);
-      const url = host === 'oauth2.googleapis.com' ? `https://${host}/${tail}` : `https://${host}/gmail/v1/users/me/${tail}${query}`;
+      const tail = pick(random, [
+        'profile',
+        'history',
+        'messages',
+        `messages/${MESSAGE}`,
+        `messages/${MESSAGE}/modify`,
+        `messages/${MESSAGE}/trash`,
+        'messages/batchModify',
+        'messages/batchDelete',
+        'messages/send',
+        'drafts',
+        'labels',
+        `labels/${OWNED}`,
+        'labels/Label_8',
+        'labels/UNREAD',
+        'settings/filters',
+        'threads/abc/modify',
+        'token',
+      ]);
+      const query = pick(random, [
+        '',
+        '?fields=historyId',
+        '?startHistoryId=5&historyTypes=messageAdded&maxResults=10',
+        '?labelIds=INBOX&q=newer_than%3A2d&maxResults=5',
+        '?labelIds=UNREAD&maxResults=100',
+        '?labelIds=UNREAD&maxResults=100&pageToken=next_100',
+        '?labelIds=UNREAD&maxResults=100&includeSpamTrash=true',
+        `?format=full&fields=${encodeURIComponent(MESSAGE_FIELDS)}`,
+        '?format=raw',
+        '?q=in%3Aspam',
+        `?labelIds=SPAM&q=${encodeURIComponent('newer_than:2d -label:P1 -label:P2 -label:P3 -label:P4')}&maxResults=25`,
+      ]);
+      const url =
+        host === 'oauth2.googleapis.com'
+          ? `https://${host}/${tail}`
+          : `https://${host}/gmail/v1/users/me/${tail}${query}`;
       const addSize = Math.floor(random() * 3);
       const removeSize = Math.floor(random() * 3);
       const bodyKind = pick(random, ['modify', 'label', 'form', 'none']);
@@ -384,18 +579,50 @@ describe('fuzz: random operations never pass the guard unless the independent ta
         bodyKind === 'modify'
           ? JSON.stringify({
               ...(addSize > 0 ? { addLabelIds: Array.from({ length: addSize }, () => pick(random, labels)) } : {}),
-              ...(removeSize > 0 ? { removeLabelIds: Array.from({ length: removeSize }, () => pick(random, labels)) } : {}),
+              ...(removeSize > 0
+                ? { removeLabelIds: Array.from({ length: removeSize }, () => pick(random, labels)) }
+                : {}),
             })
           : bodyKind === 'label'
-            ? JSON.stringify({ name: pick(random, [OWNED_PATH, '开发', '开发/CI通知', '出行', 'Work', '分拣', '分拣/订阅', 'a/b/c/d', '订阅 ', '']), labelListVisibility: 'labelShow', messageListVisibility: 'show' })
+            ? JSON.stringify({
+                name: pick(random, [
+                  OWNED_PATH,
+                  '开发',
+                  '开发/CI通知',
+                  '出行',
+                  'Work',
+                  '分拣',
+                  '分拣/订阅',
+                  'a/b/c/d',
+                  '订阅 ',
+                  '',
+                ]),
+                labelListVisibility: 'labelShow',
+                messageListVisibility: 'show',
+              })
             : bodyKind === 'form'
               ? 'client_id=a&client_secret=b&refresh_token=c&grant_type=refresh_token'
               : undefined;
       // Now and then the same body with one key written twice (a different value first): never accepted.
-      const body = plain !== undefined && plain.startsWith('{"') && random() < 0.2 ? `{"${pick(random, ['addLabelIds', 'removeLabelIds', 'name'])}":["UNREAD"],${plain.slice(1)}` : plain;
-      const row = random() < 0.7 ? { state: pick(random, states), archived: random() < 0.5, baseInbox: random() < 0.5, ...(random() < 0.3 ? { baseSpam: true } : {}) } : null;
+      const body =
+        plain !== undefined && plain.startsWith('{"') && random() < 0.2
+          ? `{"${pick(random, ['addLabelIds', 'removeLabelIds', 'name'])}":["UNREAD"],${plain.slice(1)}`
+          : plain;
+      const row =
+        random() < 0.7
+          ? {
+              state: pick(random, states),
+              archived: random() < 0.5,
+              baseInbox: random() < 0.5,
+              ...(random() < 0.3 ? { baseSpam: true } : {}),
+            }
+          : null;
       const priorityDeletes = random() < 0.5 ? new Set([OWNED]) : new Set<string>();
-      const own: Ownership = { ...ownership(), priorityDelete: id => priorityDeletes.has(id), ledger: (m, l) => (m === MESSAGE && l === OWNED ? row : null) };
+      const own: Ownership = {
+        ...ownership(),
+        priorityDelete: (id) => priorityDeletes.has(id),
+        ledger: (m, l) => (m === MESSAGE && l === OWNED ? row : null),
+      };
       let passed = true;
       try {
         checkRequest({ method, url, ...(body === undefined ? {} : { body }) }, own);
@@ -405,10 +632,16 @@ describe('fuzz: random operations never pass the guard unless the independent ta
       }
       if (!passed) continue;
       accepted++;
-      const op = allowedOperation(method, url, body ?? '', { owned: new Set([OWNED]), planned: PLANNED, priorityDeletes, ledger: (m, l) => (m === MESSAGE && l === OWNED ? row : null) });
+      const op = allowedOperation(method, url, body ?? '', {
+        owned: new Set([OWNED]),
+        planned: PLANNED,
+        priorityDeletes,
+        ledger: (m, l) => (m === MESSAGE && l === OWNED ? row : null),
+      });
       expect(op, `${method} ${url} ${body ?? ''}`).not.toBeNull();
       // SPAM appears only in a rescue row's own classify (removed) or undo (restored).
-      for (const label of FORBIDDEN_LABELS) if (label !== 'SPAM' || row?.baseSpam !== true) expect(body ?? '').not.toContain(`"${label}"`);
+      for (const label of FORBIDDEN_LABELS)
+        if (label !== 'SPAM' || row?.baseSpam !== true) expect(body ?? '').not.toContain(`"${label}"`);
     }
     // The fuzz reaches the accepting branches too.
     expect(accepted).toBeGreaterThan(20);

@@ -1,36 +1,52 @@
-import { ChevronLeft, ExternalLink } from 'lucide-react'
-import type { CloudflareView, HomeView, OpsView, RegistryEntry } from '../../../worker/src/api-types.ts'
-import type { AppRecord } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire'
-import { useAppRecord, useBackupOverview, useBackupStatus } from '../api/queries'
-import { AppGrid } from '../components/AppCard'
+import { ChevronLeft, ExternalLink } from 'lucide-react';
+import type { CloudflareView, HomeView, OpsView, RegistryEntry } from '../../../worker/src/api-types.ts';
+import type { AppRecord } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
+import { useAppRecord, useBackupOverview, useBackupStatus } from '../api/queries';
+import { AppGrid } from '../components/AppCard';
 import {
-  AboutSection, BackupSection, EntryLevel, healthOf, ItemsSection, OperationsSection, SignalsSection, StatusNotices, UsageSection, WebsiteSyncSection,
-} from '../components/AppSections'
-import { PasskeysPanel } from '../components/PasskeysPanel'
-import { PlatformKeyPanel } from '../components/PlatformKeyPanel'
-import { EntryIcon } from '../components/status'
-import { Column, Columns, Empty, Pill, Section, Stats, Time, type StatItem } from '../components/ui'
-import { appBackup, homeBackup, NO_STATUS, NOT_REPORTED, type BackupState } from '../lib/backup'
-import { entryStates, metricLabel, metricValue, selfState, statusLine } from '../lib/entry-status'
-import { formatNumber, formatRelative } from '../lib/format'
-import { appGroups, entryOf, readIn, readsStatus, type Reg } from '../lib/registry'
-import { httpsUrl } from '../lib/url'
-import { routeHash } from '../router'
+  AboutSection,
+  BackupSection,
+  EntryLevel,
+  healthOf,
+  ItemsSection,
+  OperationsSection,
+  SignalsSection,
+  StatusNotices,
+  UsageSection,
+  WebsiteSyncSection,
+} from '../components/AppSections';
+import { PasskeysPanel } from '../components/PasskeysPanel';
+import { PlatformKeyPanel } from '../components/PlatformKeyPanel';
+import { EntryIcon } from '../components/status';
+import { Column, Columns, Empty, Pill, Section, Stats, Time, type StatItem } from '../components/ui';
+import { appBackup, homeBackup, NO_STATUS, NOT_REPORTED, type BackupState } from '../lib/backup';
+import { entryStates, metricLabel, metricValue, selfState, statusLine } from '../lib/entry-status';
+import { formatNumber, formatRelative } from '../lib/format';
+import { appGroups, entryOf, readIn, readsStatus, type Reg } from '../lib/registry';
+import { httpsUrl } from '../lib/url';
+import { routeHash } from '../router';
 
 /**
  * 应用 `#/apps` (DESIGN 4.10; docs/design.md "Home's pages"): every app as a card by launcher group, and one page per app
  * at `#/apps/<entry>`, which the strip's reminders and the items link to.
  */
-export function AppsView({ registry, app, home, ops, cloudflare, now }: {
-  registry: Reg
-  app: string | null
-  home: HomeView | undefined
-  ops: OpsView | undefined
-  cloudflare: CloudflareView | undefined
-  now: Date
+export function AppsView({
+  registry,
+  app,
+  home,
+  ops,
+  cloudflare,
+  now,
+}: {
+  registry: Reg;
+  app: string | null;
+  home: HomeView | undefined;
+  ops: OpsView | undefined;
+  cloudflare: CloudflareView | undefined;
+  now: Date;
 }) {
-  if (app === null) return <AppsIndex reg={registry} home={home} now={now} />
-  const entry = entryOf(registry, app)
+  if (app === null) return <AppsIndex reg={registry} home={home} now={now} />;
+  const entry = entryOf(registry, app);
   if (entry === undefined) {
     return (
       <div className="view">
@@ -40,13 +56,15 @@ export function AppsView({ registry, app, home, ops, cloudflare, now }: {
         </a>
         <Empty>找不到应用「{app}」：注册表里没有它。</Empty>
       </div>
-    )
+    );
   }
-  return <AppPage key={entry.id} reg={registry} entry={entry} home={home} ops={ops} cloudflare={cloudflare} now={now} />
+  return (
+    <AppPage key={entry.id} reg={registry} entry={entry} home={home} ops={ops} cloudflare={cloudflare} now={now} />
+  );
 }
 
 function AppsIndex({ reg, home, now }: { reg: Reg; home: HomeView | undefined; now: Date }) {
-  const states = entryStates(reg.entries, home)
+  const states = entryStates(reg.entries, home);
   return (
     <div className="view">
       <div className="view-head">
@@ -59,7 +77,7 @@ function AppsIndex({ reg, home, now }: { reg: Reg; home: HomeView | undefined; n
         </Section>
       ))}
     </div>
-  )
+  );
 }
 
 /**
@@ -68,61 +86,94 @@ function AppsIndex({ reg, home, now }: { reg: Reg; home: HomeView | undefined; n
  * app, so the band does not reshuffle while it loads (a value not read yet is a dash); the one exception is 上次备份,
  * left out once the app's first status shows that it reports no backup.
  */
-function headline(entry: RegistryEntry, home: HomeView | undefined, ops: OpsView | undefined, cloudflare: CloudflareView | undefined,
-  record: AppRecord | undefined, backup: BackupState, now: Date): StatItem[] {
-  const out: StatItem[] = []
-  const state = home?.entries.find((candidate) => candidate.id === entry.id)
+function headline(
+  entry: RegistryEntry,
+  home: HomeView | undefined,
+  ops: OpsView | undefined,
+  cloudflare: CloudflareView | undefined,
+  record: AppRecord | undefined,
+  backup: BackupState,
+  now: Date,
+): StatItem[] {
+  const out: StatItem[] = [];
+  const state = home?.entries.find((candidate) => candidate.id === entry.id);
   if (entry.tile_metric !== null) {
-    out.push({ label: metricLabel(entry.tile_metric), value: state?.metric ? metricValue(state.metric, now) : '—' })
+    out.push({ label: metricLabel(entry.tile_metric), value: state?.metric ? metricValue(state.metric, now) : '—' });
   }
   if (entry.scripts.length > 0) {
-    const workers = cloudflare?.workers.filter((row) => entry.scripts.includes(row.script))
-    out.push({ label: '今日请求', value: workers === undefined ? '—' : formatNumber(workers.reduce((sum, row) => sum + row.requests, 0)), hint: 'UTC 今天' })
+    const workers = cloudflare?.workers.filter((row) => entry.scripts.includes(row.script));
+    out.push({
+      label: '今日请求',
+      value: workers === undefined ? '—' : formatNumber(workers.reduce((sum, row) => sum + row.requests, 0)),
+      hint: 'UTC 今天',
+    });
   }
-  const open = record?.items.filter((item) => item.state !== 'closed').length
+  const open = record?.items.filter((item) => item.state !== 'closed').length;
   out.push({
-    label: '未关闭事项', value: open === undefined ? '—' : formatNumber(open),
+    label: '未关闭事项',
+    value: open === undefined ? '—' : formatNumber(open),
     ...(record !== undefined && record.items_omitted > 0 ? { hint: `只数最近 ${String(record.items.length)} 条` } : {}),
-  })
+  });
   if ((entry.status_type === 'self' || readsStatus(entry, ops)) && backup.label !== NOT_REPORTED) {
-    out.push({ label: '上次备份', value: backup.at === null ? '—' : formatRelative(backup.at, now), hint: backup.label })
+    out.push({
+      label: '上次备份',
+      value: backup.at === null ? '—' : formatRelative(backup.at, now),
+      hint: backup.label,
+    });
   }
   if (readsStatus(entry, ops)) {
-    const card = ops?.apps.find((candidate) => candidate.entry === entry.id)
-    out.push({ label: '活动信号', value: card?.status ? formatNumber(card.status.signals.filter((signal) => signal.severity !== 'info').length) : '—' })
+    const card = ops?.apps.find((candidate) => candidate.entry === entry.id);
+    out.push({
+      label: '活动信号',
+      value: card?.status
+        ? formatNumber(card.status.signals.filter((signal) => signal.severity !== 'info').length)
+        : '—',
+    });
   }
-  return out.slice(0, 3)
+  return out.slice(0, 3);
 }
 
 /**
  * One app's page: its status and three numbers on top; then, two columns on a wide screen, 信号 and 操作 on the left,
  * 备份, 用量, 历史事项 and what the registry says about it on the right (one column on a phone, in that order).
  */
-function AppPage({ reg, entry, home, ops, cloudflare, now }: {
-  reg: Reg
-  entry: RegistryEntry
-  home: HomeView | undefined
-  ops: OpsView | undefined
-  cloudflare: CloudflareView | undefined
-  now: Date
+function AppPage({
+  reg,
+  entry,
+  home,
+  ops,
+  cloudflare,
+  now,
+}: {
+  reg: Reg;
+  entry: RegistryEntry;
+  home: HomeView | undefined;
+  ops: OpsView | undefined;
+  cloudflare: CloudflareView | undefined;
+  now: Date;
 }) {
-  const record = useAppRecord(entry.id)
-  const self = entry.status_type === 'self'
-  const ownBackup = useBackupStatus(self)
+  const record = useAppRecord(entry.id);
+  const self = entry.status_type === 'self';
+  const ownBackup = useBackupStatus(self);
   // Its second copy and newest verification: Home's own and an ops-v1 app's (GetBackupOverview, shared with 备份).
-  const overview = useBackupOverview(self || readsStatus(entry, ops))
-  const card = ops?.apps.find((candidate) => candidate.entry === entry.id)
+  const overview = useBackupOverview(self || readsStatus(entry, ops));
+  const card = ops?.apps.find((candidate) => candidate.entry === entry.id);
   // Home's own entry is not in the home view: its level is judged from the view's tick, its signals are the strip's own.
-  const state = self ? selfState(entry, home) : home?.entries.find((candidate) => candidate.id === entry.id)
-  const own = self && home !== undefined ? [...home.attention.items, ...(home.attention.dismissed_items ?? [])].filter((item) => item.source === 'dashboard') : undefined
-  const backup = self ? homeBackup(ownBackup.data) : readsStatus(entry, ops) ? appBackup(card) : NO_STATUS
+  const state = self ? selfState(entry, home) : home?.entries.find((candidate) => candidate.id === entry.id);
+  const own =
+    self && home !== undefined
+      ? [...home.attention.items, ...(home.attention.dismissed_items ?? [])].filter(
+          (item) => item.source === 'dashboard',
+        )
+      : undefined;
+  const backup = self ? homeBackup(ownBackup.data) : readsStatus(entry, ops) ? appBackup(card) : NO_STATUS;
   // The app's own word, only where it says something the entry's level does not (a probe failing beside an ok app).
-  const health = card?.status ? healthOf(card.status) : null
-  const word = statusLine(entry, state, now)?.word
-  const checked = state?.checked_at ?? card?.checked_at ?? null
-  const url = httpsUrl(entry.url)
-  const reader = readIn(reg, entry)
-  const stats = headline(entry, home, ops, cloudflare, record.data, backup, now)
+  const health = card?.status ? healthOf(card.status) : null;
+  const word = statusLine(entry, state, now)?.word;
+  const checked = state?.checked_at ?? card?.checked_at ?? null;
+  const url = httpsUrl(entry.url);
+  const reader = readIn(reg, entry);
+  const stats = headline(entry, home, ops, cloudflare, record.data, backup, now);
   return (
     <article className="view" aria-labelledby="app-title">
       <a className="back" href={routeHash({ view: 'apps' })}>
@@ -138,7 +189,12 @@ function AppPage({ reg, entry, home, ops, cloudflare, now }: {
         </div>
         <p className="small muted">
           {entry.description}
-          {checked !== null ? <> · 检查于 <Time iso={checked} now={now} /></> : null}
+          {checked !== null ? (
+            <>
+              {' '}
+              · 检查于 <Time iso={checked} now={now} />
+            </>
+          ) : null}
         </p>
         {url || reader ? (
           <div className="cluster small">
@@ -177,5 +233,5 @@ function AppPage({ reg, entry, home, ops, cloudflare, now }: {
         </Column>
       </Columns>
     </article>
-  )
+  );
 }

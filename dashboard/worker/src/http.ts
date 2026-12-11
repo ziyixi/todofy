@@ -169,8 +169,12 @@ const API_OPTIONS: TranscoderOptions<OwnerContext> = {
   domain: API_DOMAIN,
   maxBodyBytes: MAX_BODY_BYTES,
   authorize,
-  localize: (reason) => (isReason(reason) ? { locale: 'zh-CN', message: REASONS[reason].zh }
-    : reason === PRIVATE_CATALOG_ERROR ? { locale: 'zh-CN', message: '私人服务清单配置无效，请检查 PRIVATE_CATALOG' } : undefined),
+  localize: (reason) =>
+    isReason(reason)
+      ? { locale: 'zh-CN', message: REASONS[reason].zh }
+      : reason === PRIVATE_CATALOG_ERROR
+        ? { locale: 'zh-CN', message: '私人服务清单配置无效，请检查 PRIVATE_CATALOG' }
+        : undefined,
   // A bug (api.ts wraps its HomeState calls as UNAVAILABLE itself): never answered as retryable.
   onUnexpected: () => dashboardError('INTERNAL'),
 };
@@ -188,7 +192,13 @@ function methodNotAllowed(allow: string): RpcError {
 
 /** A path of the UI's API before dashboard.ui.v1 (/api/v2/..., anything under /api but /api/v1 and /api/csrf). */
 export function legacyApi(pathname: string): boolean {
-  return pathname === '/api' || (pathname.startsWith('/api/') && !pathname.startsWith(API_PREFIX) && pathname !== '/api/v1' && pathname !== '/api/csrf');
+  return (
+    pathname === '/api' ||
+    (pathname.startsWith('/api/') &&
+      !pathname.startsWith(API_PREFIX) &&
+      pathname !== '/api/v1' &&
+      pathname !== '/api/csrf')
+  );
 }
 
 /** A reason as an old-UI code: its lower-case name when the old UI knows it, else `unavailable` (INTERNAL). */
@@ -214,7 +224,11 @@ interface Routed {
 async function route(base: Context): Promise<Routed> {
   const { request, url, env } = base;
   const head = request.method === 'HEAD';
-  const fail = (error: RpcError): Routed => ({ response: api.errorResponse(error, base.requestId, head), asset: false, reason: error.reason });
+  const fail = (error: RpcError): Routed => ({
+    response: api.errorResponse(error, base.requestId, head),
+    asset: false,
+    reason: error.reason,
+  });
   if (url.pathname === '/health') {
     if (request.method !== 'GET' && !head) return fail(methodNotAllowed('GET, HEAD'));
     const body: HealthResponse = { service: 'home', status: 'ok', build: buildSha(env) };
@@ -231,15 +245,29 @@ async function route(base: Context): Promise<Routed> {
       if (relogin !== null) return { response: relogin, asset: false, reason: 'UNAUTHORIZED', detail };
     }
     // edge-auth reports a failed key fetch as `keys_unavailable` (UNAVAILABLE): anything it throws is a bug.
-    const rpc = error instanceof AccessRefused ? dashboardError('UNAUTHORIZED') : error instanceof RpcError ? error : dashboardError('INTERNAL');
+    const rpc =
+      error instanceof AccessRefused
+        ? dashboardError('UNAUTHORIZED')
+        : error instanceof RpcError
+          ? error
+          : dashboardError('INTERNAL');
     if (legacyApi(url.pathname)) {
       const message = isReason(rpc.reason) ? REASONS[rpc.reason].zh : REASONS.UNAVAILABLE.zh;
-      return { response: legacyError(base, rpc.httpStatus, legacyCode(rpc.reason), message), asset: false, reason: rpc.reason, detail };
+      return {
+        response: legacyError(base, rpc.httpStatus, legacyCode(rpc.reason), message),
+        asset: false,
+        reason: rpc.reason,
+        detail,
+      };
     }
     return { ...fail(rpc), detail };
   }
   if (legacyApi(url.pathname)) {
-    return { response: legacyError(ctx, 410, LEGACY_RELOAD_CODE, RELOAD_MESSAGE), asset: false, reason: 'RELOAD_REQUIRED' };
+    return {
+      response: legacyError(ctx, 410, LEGACY_RELOAD_CODE, RELOAD_MESSAGE),
+      asset: false,
+      reason: 'RELOAD_REQUIRED',
+    };
   }
   if (url.pathname === '/api/csrf') {
     // GET only, as before; the static token needs no key and sets no cookie.
@@ -247,10 +275,19 @@ async function route(base: Context): Promise<Routed> {
     return { response: csrfResponse(), asset: false };
   }
   if (url.pathname === '/api/v1' || url.pathname.startsWith(API_PREFIX)) {
-    try { homeCatalog(joinPrivateCatalog(env)); } catch {
-      return fail(new RpcError(Code.FAILED_PRECONDITION, PRIVATE_CATALOG_ERROR, 'private service catalog configuration is invalid; check PRIVATE_CATALOG'));
+    try {
+      homeCatalog(joinPrivateCatalog(env));
+    } catch {
+      return fail(
+        new RpcError(
+          Code.FAILED_PRECONDITION,
+          PRIVATE_CATALOG_ERROR,
+          'private service catalog configuration is invalid; check PRIVATE_CATALOG',
+        ),
+      );
     }
-    const result = await backupApi.handle(request, ctx, ctx.requestId) ?? await api.handle(request, ctx, ctx.requestId);
+    const result =
+      (await backupApi.handle(request, ctx, ctx.requestId)) ?? (await api.handle(request, ctx, ctx.requestId));
     if (result === null) return fail(dashboardError('NOT_FOUND'));
     return { response: result.response, asset: false, reason: result.error?.reason };
   }
@@ -272,7 +309,11 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
   } catch {
     // Anything that escaped the routes (an asset fetch that threw): unavailable, as before.
     const error = dashboardError('UNAVAILABLE');
-    result = { response: api.errorResponse(error, ctx.requestId, request.method === 'HEAD'), asset: false, reason: error.reason };
+    result = {
+      response: api.errorResponse(error, ctx.requestId, request.method === 'HEAD'),
+      asset: false,
+      reason: error.reason,
+    };
   }
   if (result.reason !== undefined) {
     // One line per refused request: the request ID, status and reason only (never a path, query or body), plus which

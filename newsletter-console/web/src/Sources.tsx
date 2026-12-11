@@ -1,10 +1,29 @@
 import { useQuery } from '@tanstack/react-query';
 import type { SourceOutcome } from '@ziyixi/proto/newsletter/ui/v1/run_wire';
-import type { ConfigRevision, Direction, FeedSource, NodeBudget, SourceCatalog } from '@ziyixi/proto/newsletter/ui/v1/source_catalog_wire';
+import type {
+  ConfigRevision,
+  Direction,
+  FeedSource,
+  NodeBudget,
+  SourceCatalog,
+} from '@ziyixi/proto/newsletter/ui/v1/source_catalog_wire';
 import { read } from './api.ts';
 import {
-  SHAPES, budgetSeconds, count, editorialLimit, editorialOrder, issueDate, nodeNameById, nodeState, short, sourceCode, sourceKind,
-  time, webUrl, wholeSeconds, type Word,
+  SHAPES,
+  budgetSeconds,
+  count,
+  editorialLimit,
+  editorialOrder,
+  issueDate,
+  nodeNameById,
+  nodeState,
+  short,
+  sourceCode,
+  sourceKind,
+  time,
+  webUrl,
+  wholeSeconds,
+  type Word,
 } from './format.ts';
 import { Mark } from './Mark.tsx';
 import { ConfigCard } from './Overview.tsx';
@@ -26,7 +45,10 @@ export function outcomeText(outcome: SourceOutcome | undefined, reference = fals
   if (reference) return `正常 · 参照 ${String(outcome.entry_count ?? 0)} 条事件，不产生线索`;
   if (outcome.seed_count === undefined) return '正常 · 线索数上线前未记录';
   if (outcome.seed_count === 0) return '正常 · 没有新线索';
-  const found = outcome.entry_count === undefined ? '' : `（${String(outcome.entry_count)} 条中 ${String(outcome.accepted_count ?? 0)} 条可用）`;
+  const found =
+    outcome.entry_count === undefined
+      ? ''
+      : `（${String(outcome.entry_count)} 条中 ${String(outcome.accepted_count ?? 0)} 条可用）`;
   return `${String(outcome.seed_count)} 条线索${found}`;
 }
 
@@ -39,7 +61,11 @@ function Recent({ recent }: { recent: readonly SourceOutcome[] }) {
     <span className="recent" role="img" aria-label={label} title={label}>
       {ordered.map((item, index) => {
         const word = sourceCode(item.code);
-        return <span key={index} className={`shape ${word.tone}`} aria-hidden="true">{SHAPES[word.tone]}</span>;
+        return (
+          <span key={index} className={`shape ${word.tone}`} aria-hidden="true">
+            {SHAPES[word.tone]}
+          </span>
+        );
       })}
     </span>
   );
@@ -49,10 +75,14 @@ function SourceRow({ source }: { source: FeedSource }) {
   const latest = source.recent?.[0];
   const href = webUrl(source.url);
   const reference = source.kind === 'current_events';
-  const limits = reference ? '前一天（UTC）的事件，只用来核对运行' : [
-    source.max_seeds ? `每次最多 ${String(source.max_seeds)} 条线索` : null,
-    source.max_age_days ? `只看 ${String(source.max_age_days)} 天内` : null,
-  ].filter(Boolean).join(' · ');
+  const limits = reference
+    ? '前一天（UTC）的事件，只用来核对运行'
+    : [
+        source.max_seeds ? `每次最多 ${String(source.max_seeds)} 条线索` : null,
+        source.max_age_days ? `只看 ${String(source.max_age_days)} 天内` : null,
+      ]
+        .filter(Boolean)
+        .join(' · ');
   return (
     <li className={source.enabled ? undefined : 'paused'}>
       <div className="source-name">
@@ -68,7 +98,13 @@ function SourceRow({ source }: { source: FeedSource }) {
       </div>
       <div className="source-meta">
         {limits ? <span>{limits}</span> : null}
-        {href ? <a href={href} target="_blank" rel="noopener noreferrer">{source.id}</a> : <code>{source.id}</code>}
+        {href ? (
+          <a href={href} target="_blank" rel="noopener noreferrer">
+            {source.id}
+          </a>
+        ) : (
+          <code>{source.id}</code>
+        )}
       </div>
     </li>
   );
@@ -77,11 +113,17 @@ function SourceRow({ source }: { source: FeedSource }) {
 function DirectionCard({ direction, sources }: { direction: Direction | null; sources: readonly FeedSource[] }) {
   const id = `direction-${direction?.id ?? 'other'}`;
   const number = /^(\d{2})-/.exec(direction?.id ?? '')?.[1];
-  const word = direction?.latest_state ? nodeState(direction.latest_state) : { label: '最近一次未运行', tone: 'none' } as Word;
+  const word = direction?.latest_state
+    ? nodeState(direction.latest_state)
+    : ({ label: '最近一次未运行', tone: 'none' } as Word);
   return (
     <section className="card direction" aria-labelledby={id}>
       <header className="direction-head">
-        {number ? <span className="direction-number" aria-hidden="true">{number}</span> : null}
+        {number ? (
+          <span className="direction-number" aria-hidden="true">
+            {number}
+          </span>
+        ) : null}
         <h3 id={id}>{direction ? direction.title || direction.id : '未归入方向的订阅源'}</h3>
         {direction ? (
           <p className="direction-state">
@@ -90,9 +132,15 @@ function DirectionCard({ direction, sources }: { direction: Direction | null; so
           </p>
         ) : null}
       </header>
-      {sources.length > 0
-        ? <ul className="source-rows">{sources.map((source) => <SourceRow key={source.id} source={source} />)}</ul>
-        : <p className="muted small">没有订阅源，只由模型检索。</p>}
+      {sources.length > 0 ? (
+        <ul className="source-rows">
+          {sources.map((source) => (
+            <SourceRow key={source.id} source={source} />
+          ))}
+        </ul>
+      ) : (
+        <p className="muted small">没有订阅源，只由模型检索。</p>
+      )}
       {direction?.instructions ? (
         <details className="twin">
           <summary>检索说明</summary>
@@ -106,8 +154,14 @@ function DirectionCard({ direction, sources }: { direction: Direction | null; so
 function Inputs({ catalog }: { catalog: SourceCatalog }) {
   const sources = catalog.sources ?? [];
   const enabled = sources.filter((source) => source.enabled);
-  const newest = enabled.map((source) => source.recent?.[0]?.issue_date ?? '').sort().at(-1) ?? '';
-  const latest = enabled.map((source) => source.recent?.[0]).filter((item) => item !== undefined && item.issue_date === newest);
+  const newest =
+    enabled
+      .map((source) => source.recent?.[0]?.issue_date ?? '')
+      .sort()
+      .at(-1) ?? '';
+  const latest = enabled
+    .map((source) => source.recent?.[0])
+    .filter((item) => item !== undefined && item.issue_date === newest);
   const failed = latest.filter((item) => item?.code !== 'ok').length;
   const directions = catalog.directions ?? [];
   const candidates = directions.reduce((sum, direction) => sum + (direction.latest_candidate_count ?? 0), 0);
@@ -121,25 +175,42 @@ function Inputs({ catalog }: { catalog: SourceCatalog }) {
       <dl className="tiles four">
         <div>
           <dt>订阅源 · 研究员</dt>
-          <dd className="value">{enabled.length}<span className="unit"> / {sources.length} 启用</span></dd>
-          <dd>{newest ? `${issueDate(newest)}：${String(latest.length - failed)} 个正常，${String(failed)} 个失败` : '尚无运行记录'}</dd>
+          <dd className="value">
+            {enabled.length}
+            <span className="unit"> / {sources.length} 启用</span>
+          </dd>
+          <dd>
+            {newest
+              ? `${issueDate(newest)}：${String(latest.length - failed)} 个正常，${String(failed)} 个失败`
+              : '尚无运行记录'}
+          </dd>
         </div>
         <div>
           <dt>搜集方向 · 模型检索</dt>
-          <dd className="value">{directions.length}<span className="unit"> 个方向</span></dd>
+          <dd className="value">
+            {directions.length}
+            <span className="unit"> 个方向</span>
+          </dd>
           <dd>最近一次每日运行找到 {candidates} 个候选</dd>
         </div>
         <div>
           <dt>个人事项 · Todofy，可选</dt>
           <dd className="value">{personal?.enabled ? '已启用' : '未启用'}</dd>
           <dd>
-            {personal?.last_error_code ? <><code>{personal.last_error_code}</code> · </> : null}
+            {personal?.last_error_code ? (
+              <>
+                <code>{personal.last_error_code}</code> ·{' '}
+              </>
+            ) : null}
             {personal?.last_fetch_time ? `最近读取 ${time(personal.last_fetch_time, true)}` : '尚无读取'} · 仅你可见
           </dd>
         </div>
         <div>
           <dt>历史去重</dt>
-          <dd className="value">{count(catalog.history_candidate_count ?? 0)}<span className="unit"> 条</span></dd>
+          <dd className="value">
+            {count(catalog.history_candidate_count ?? 0)}
+            <span className="unit"> 条</span>
+          </dd>
           <dd>记住的候选，搜集时跳过</dd>
         </div>
       </dl>
@@ -151,15 +222,21 @@ function History({ history, active }: { history: readonly ConfigRevision[]; acti
   return (
     <section className="card history" aria-labelledby="history-title">
       <h2 id="history-title">最近运行冻结的版本</h2>
-      {history.length === 0 ? <p className="muted">还没有运行冻结过配置。</p> : (
+      {history.length === 0 ? (
+        <p className="muted">还没有运行冻结过配置。</p>
+      ) : (
         <ol className="history-rows">
           {history.map((revision) => (
             <li key={revision.revision}>
-              <span><code title={revision.revision}>{short(revision.revision)}</code>{revision.revision === active ? <span className="chip">生效中</span> : null}</span>
+              <span>
+                <code title={revision.revision}>{short(revision.revision)}</code>
+                {revision.revision === active ? <span className="chip">生效中</span> : null}
+              </span>
               <span className="muted">
                 {revision.first_issue_date === revision.last_issue_date
                   ? issueDate(revision.first_issue_date)
-                  : `${issueDate(revision.first_issue_date)} – ${issueDate(revision.last_issue_date)}`} · {revision.run_count ?? 0} 次运行
+                  : `${issueDate(revision.first_issue_date)} – ${issueDate(revision.last_issue_date)}`}{' '}
+                · {revision.run_count ?? 0} 次运行
               </span>
             </li>
           ))}
@@ -196,8 +273,20 @@ function Budgets({ budgets }: { budgets: readonly NodeBudget[] }) {
         <table>
           <thead>
             <tr>
-              <th scope="col">节点</th><th scope="col" className="num">预算</th><th scope="col" className="num">中位用时</th>
-              <th scope="col" className="num">最长用时</th><th scope="col" className="num">运行</th><th scope="col">状态</th>
+              <th scope="col">节点</th>
+              <th scope="col" className="num">
+                预算
+              </th>
+              <th scope="col" className="num">
+                中位用时
+              </th>
+              <th scope="col" className="num">
+                最长用时
+              </th>
+              <th scope="col" className="num">
+                运行
+              </th>
+              <th scope="col">状态</th>
             </tr>
           </thead>
           <tbody>
@@ -208,7 +297,9 @@ function Budgets({ budgets }: { budgets: readonly NodeBudget[] }) {
                 <td className="num">{seconds(budget.recent_median_seconds)}</td>
                 <td className="num">{seconds(budget.recent_max_seconds)}</td>
                 <td className="num">{budget.recent_run_count ?? 0} 次</td>
-                <td><Mark word={budgetMark(budget)} /></td>
+                <td>
+                  <Mark word={budgetMark(budget)} />
+                </td>
               </tr>
             ))}
           </tbody>
@@ -223,9 +314,16 @@ function Rules({ limits }: { limits: Readonly<Record<string, number>> }) {
   return (
     <section className="card rules" aria-labelledby="rules-title">
       <h2 id="rules-title">编辑规则</h2>
-      {entries.length === 0 ? <p className="muted">配置没有编辑规则。</p> : (
+      {entries.length === 0 ? (
+        <p className="muted">配置没有编辑规则。</p>
+      ) : (
         <dl className="facts compact">
-          {entries.map(([key, value]) => <div key={key}><dt>{editorialLimit(key)}</dt><dd>{value}</dd></div>)}
+          {entries.map(([key, value]) => (
+            <div key={key}>
+              <dt>{editorialLimit(key)}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
         </dl>
       )}
     </section>
@@ -246,7 +344,9 @@ export function SourcesPage() {
       <header className="page-head">
         <div>
           <h2>来源</h2>
-          <p className="muted">下一次运行会读取的输入，以及它们在最近几次每日运行中的结果。读取于 {time(data.generate_time, true)}。</p>
+          <p className="muted">
+            下一次运行会读取的输入，以及它们在最近几次每日运行中的结果。读取于 {time(data.generate_time, true)}。
+          </p>
         </div>
       </header>
       <div className="pair">
@@ -256,7 +356,11 @@ export function SourcesPage() {
       <Inputs catalog={data} />
       <div className="directions">
         {directions.map((direction) => (
-          <DirectionCard key={direction.id} direction={direction} sources={sources.filter((source) => source.direction_id === direction.id)} />
+          <DirectionCard
+            key={direction.id}
+            direction={direction}
+            sources={sources.filter((source) => source.direction_id === direction.id)}
+          />
         ))}
         {unrouted.length > 0 ? <DirectionCard direction={null} sources={unrouted} /> : null}
       </div>

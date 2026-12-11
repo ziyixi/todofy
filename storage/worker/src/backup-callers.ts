@@ -10,7 +10,10 @@ export const MAX_CALLERS = 16;
 const APP = /^[a-z][a-z0-9-]{0,31}$/;
 
 /** What a caller's binding props say about it. */
-export interface CallerProps { readonly app?: unknown; readonly namespace?: unknown }
+export interface CallerProps {
+  readonly app?: unknown;
+  readonly namespace?: unknown;
+}
 
 /**
  * The allowlist from BACKUP_OBJECT_CALLERS: app name to namespace, one namespace per app and one app per namespace. A
@@ -22,8 +25,14 @@ export function callers(value: string | undefined): ReadonlyMap<string, string> 
     const parsed = JSON.parse(value) as unknown;
     if (typeof parsed !== 'object' || parsed === null || Array.isArray(parsed)) throw new Error('not an object');
     const entries = Object.entries(parsed as Record<string, unknown>);
-    if (entries.length > MAX_CALLERS || new Set(entries.map(([, namespace]) => namespace)).size !== entries.length
-      || !entries.every(([app, namespace]) => APP.test(app) && typeof namespace === 'string' && formatMatches(ClientSchema.file, 'Namespace', namespace))) {
+    if (
+      entries.length > MAX_CALLERS ||
+      new Set(entries.map(([, namespace]) => namespace)).size !== entries.length ||
+      !entries.every(
+        ([app, namespace]) =>
+          APP.test(app) && typeof namespace === 'string' && formatMatches(ClientSchema.file, 'Namespace', namespace),
+      )
+    ) {
       throw new Error('not an allowlist');
     }
     return new Map(entries as [string, string][]);
@@ -35,7 +44,8 @@ export function callers(value: string | undefined): ReadonlyMap<string, string> 
 
 /** The caller's namespace: its props' app and namespace exactly as the allowlist pairs them; null otherwise. */
 export function callerNamespace(allowlist: ReadonlyMap<string, string>, props: CallerProps | undefined): string | null {
-  const app = props?.app, namespace = props?.namespace;
+  const app = props?.app,
+    namespace = props?.namespace;
   if (typeof app !== 'string' || typeof namespace !== 'string') return null;
   return allowlist.get(app) === namespace ? namespace : null;
 }
@@ -46,13 +56,21 @@ export function callerNamespace(allowlist: ReadonlyMap<string, string>, props: C
  * Hero's copy (docs/backup-second-copies.md "Rolling retention"); the batch still waits its grace period in the trash.
  * A value that is not exactly that admits none.
  */
-export function retentionNamespaces(value: string | undefined, allowlist: ReadonlyMap<string, string>): ReadonlySet<string> {
+export function retentionNamespaces(
+  value: string | undefined,
+  allowlist: ReadonlyMap<string, string>,
+): ReadonlySet<string> {
   if (value === undefined || value === '') return new Set();
   try {
     const parsed = JSON.parse(value) as unknown;
     const given = new Set(allowlist.values());
-    if (!Array.isArray(parsed) || parsed.length > MAX_CALLERS || new Set(parsed).size !== parsed.length
-      || !parsed.every((namespace) => typeof namespace === 'string' && given.has(namespace))) throw new Error('not a list');
+    if (
+      !Array.isArray(parsed) ||
+      parsed.length > MAX_CALLERS ||
+      new Set(parsed).size !== parsed.length ||
+      !parsed.every((namespace) => typeof namespace === 'string' && given.has(namespace))
+    )
+      throw new Error('not a list');
     return new Set(parsed as string[]);
   } catch {
     console.error(JSON.stringify({ event: 'backup_objects_retention_invalid' }));

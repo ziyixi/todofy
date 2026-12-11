@@ -1,14 +1,14 @@
-import { useId } from "react";
-import { Play, Repeat2 } from "lucide-react";
-import { words } from "./i18n";
-import type { Language } from "./model";
-import "./execution-fields.css";
+import { useId } from 'react';
+import { Play, Repeat2 } from 'lucide-react';
+import { words } from './i18n';
+import type { Language } from './model';
+import './execution-fields.css';
 
-export type ExecutionMode = "steps" | "standalone" | "quick";
+export type ExecutionMode = 'steps' | 'standalone' | 'quick';
 
 /** The planning flags a mode sets; routine and the task's other flags stay as they are. */
 export function executionFlags(mode: ExecutionMode) {
-  return { singleAction: mode !== "steps", quick: mode === "quick" };
+  return { singleAction: mode !== 'steps', quick: mode === 'quick' };
 }
 
 export interface ExecutionFieldsProps {
@@ -26,14 +26,14 @@ export function ExecutionFields({
   onModeChange,
   onRoutineChange,
   disabled,
-  language = "en",
+  language = 'en',
 }: ExecutionFieldsProps) {
   const id = useId();
   const text = words(language);
   const modes = [
-    ["steps", text.executionSteps, text.executionStepsHint],
-    ["standalone", text.executionStandalone, text.executionStandaloneHint],
-    ["quick", text.executionQuick, text.executionQuickHint],
+    ['steps', text.executionSteps, text.executionStepsHint],
+    ['standalone', text.executionStandalone, text.executionStandaloneHint],
+    ['quick', text.executionQuick, text.executionQuickHint],
   ] as const;
   return (
     <section className="task-execution">

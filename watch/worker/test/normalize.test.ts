@@ -42,7 +42,9 @@ describe('the default masks', () => {
     expect(masked('id 123e4567-e89b-42d3-a456-426614174000')).toBe(`id ${MASK.token}`);
     expect(masked('build 9fa2c3d4e5f60718a')).toBe(`build ${MASK.token}`);
     expect(masked('nonce aGVsbG8gd29ybGQgdGhpcyBpcyBiYXNl')).toBe(`nonce ${MASK.token}`);
-    expect(masked('https://x.example.com/a.js?v=12345&token=abc')).toBe(`https://x.example.com/a.js?v=${MASK.token}&token=${MASK.token}`);
+    expect(masked('https://x.example.com/a.js?v=12345&token=abc')).toBe(
+      `https://x.example.com/a.js?v=${MASK.token}&token=${MASK.token}`,
+    );
     expect(masked('ts 1790812800000')).toBe(`ts ${MASK.token}`);
   });
 
@@ -53,7 +55,15 @@ describe('the default masks', () => {
   });
 
   it('keeps absolute dates, prices, versions and times of day without seconds', () => {
-    for (const line of ['Price ¥1,299.00', 'Version 1.2.3', 'Open 09:00-18:00', 'Due 2026-10-15', '库存 42 件', 'abcdefabcdefabcd']) expect(masked(line)).toBe(cleanLine(line));
+    for (const line of [
+      'Price ¥1,299.00',
+      'Version 1.2.3',
+      'Open 09:00-18:00',
+      'Due 2026-10-15',
+      '库存 42 件',
+      'abcdefabcdefabcd',
+    ])
+      expect(masked(line)).toBe(cleanLine(line));
   });
 
   // A date followed by 前 ("before") and a promised duration are what an owner watches: a changed deadline must diff.
@@ -102,12 +112,17 @@ describe('the masks on hostile text', () => {
 
 describe('normalizeLines', () => {
   it('drops empty and ignored lines (after masking), counts masks and ignored lines', () => {
-    const result = normalizeLines(['  ', 'Updated 3 minutes ago', 'keep me', 'Updated 5 minutes ago'], { ...defaults, ignoredLines: [`Updated ${MASK.relativeTime}`] });
+    const result = normalizeLines(['  ', 'Updated 3 minutes ago', 'keep me', 'Updated 5 minutes ago'], {
+      ...defaults,
+      ignoredLines: [`Updated ${MASK.relativeTime}`],
+    });
     expect(result).toEqual({ lines: ['keep me'], masked: 2, ignored: 2 });
   });
 
   it('disable_default_masks keeps the text as it is', () => {
-    expect(normalizeLines(['Updated 3 minutes ago'], { ...defaults, defaultMasks: false }).lines).toEqual(['Updated 3 minutes ago']);
+    expect(normalizeLines(['Updated 3 minutes ago'], { ...defaults, defaultMasks: false }).lines).toEqual([
+      'Updated 3 minutes ago',
+    ]);
   });
 
   it('is deterministic: the same input gives the same output', () => {

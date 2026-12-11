@@ -33,7 +33,9 @@ function sameLines(a: readonly string[], b: readonly string[]): boolean {
 }
 
 /** The stored bytes of `content`, and how many lines they keep. */
-export async function encodeSnapshot(content: Content): Promise<{ readonly bytes: Uint8Array; readonly lines: number }> {
+export async function encodeSnapshot(
+  content: Content,
+): Promise<{ readonly bytes: Uint8Array; readonly lines: number }> {
   const keysAreLines = sameLines(content.lines, content.keys);
   let lines = content.lines.length;
   for (;;) {
@@ -54,5 +56,11 @@ export async function encodeSnapshot(content: Content): Promise<{ readonly bytes
 export async function decodeSnapshot(body: ArrayBuffer | Uint8Array): Promise<Content> {
   const bytes = body instanceof Uint8Array ? body : new Uint8Array(body);
   const stored = JSON.parse(new TextDecoder().decode(await gunzip(bytes))) as Stored;
-  return { lines: stored.l, keys: stored.k ?? stored.l, number: stored.n, availability: stored.a, truncated: stored.t ?? true };
+  return {
+    lines: stored.l,
+    keys: stored.k ?? stored.l,
+    number: stored.n,
+    availability: stored.a,
+    truncated: stored.t ?? true,
+  };
 }

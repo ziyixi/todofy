@@ -57,8 +57,7 @@ export async function ownerRequest(request: Request, env: Env): Promise<Response
       return secure(Response.json({ token: '1' }), build);
     }
     if (path.startsWith('/api/mail/')) {
-      if (request.method !== 'GET' && request.method !== 'HEAD')
-        await checkCsrf(request, env, auth.bypassed);
+      if (request.method !== 'GET' && request.method !== 'HEAD') await checkCsrf(request, env, auth.bypassed);
       return secure(await mailRequest(request, env, requestId), build);
     }
     if (path.startsWith('/api/')) {
@@ -94,7 +93,5 @@ export async function serviceRequest(request: Request, env: Env): Promise<Respon
     internal: true,
   };
   const result = await api.handle(request, context, requestId);
-  return (
-    result?.response ?? api.errorResponse(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', UNKNOWN_ROUTE), requestId)
-  );
+  return result?.response ?? api.errorResponse(new RpcError(Code.NOT_FOUND, 'NOT_FOUND', UNKNOWN_ROUTE), requestId);
 }

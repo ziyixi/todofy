@@ -4,8 +4,11 @@ import { datesBetween, MAX_BAR, OTHER, scaleOf, segmentRect, stackByModel } from
 import { labelled } from './Models.tsx';
 import { fixture } from './test/world.tsx';
 
-const day = (date: string, model: string, input: number, output = 0): ModelUsageDay =>
-  ({ issue_date: date, model, usage: { call_count: 1, input_tokens: input, output_tokens: output } });
+const day = (date: string, model: string, input: number, output = 0): ModelUsageDay => ({
+  issue_date: date,
+  model,
+  usage: { call_count: 1, input_tokens: input, output_tokens: output },
+});
 
 describe('the daily columns', () => {
   it('has one column per calendar date of the range, a date without calls included', () => {
@@ -17,7 +20,9 @@ describe('the daily columns', () => {
   });
 
   it('stacks the 30-day fixture by model, the same order in every column, input plus output', () => {
-    const usage = fixture<{ days: ModelUsageDay[]; first_issue_date: string; last_issue_date: string }>('model-usage-30d');
+    const usage = fixture<{ days: ModelUsageDay[]; first_issue_date: string; last_issue_date: string }>(
+      'model-usage-30d',
+    );
     const stacked = stackByModel(usage.days, usage.first_issue_date, usage.last_issue_date);
     expect(stacked.columns).toHaveLength(30);
     expect(stacked.models).toEqual(['gpt-6.1-sol-2026-10-01', 'gpt-6.1-sol']);
@@ -34,8 +39,18 @@ describe('the daily columns', () => {
     const stacked = stackByModel(days, '2026-10-29', '2026-10-29');
     expect(stacked.models).toEqual(['a', 'b', 'c', OTHER]);
     const segments = stacked.columns[0]?.segments ?? [];
-    expect(segments.map((segment) => [segment.model, segment.value])).toEqual([['a', 100], ['b', 90], ['c', 80], [OTHER, 70 + 60]]);
-    expect(segments.map((segment) => [segment.from, segment.to])).toEqual([[0, 100], [100, 190], [190, 270], [270, 400]]);
+    expect(segments.map((segment) => [segment.model, segment.value])).toEqual([
+      ['a', 100],
+      ['b', 90],
+      ['c', 80],
+      [OTHER, 70 + 60],
+    ]);
+    expect(segments.map((segment) => [segment.from, segment.to])).toEqual([
+      [0, 100],
+      [100, 190],
+      [190, 270],
+      [270, 400],
+    ]);
   });
 
   it('draws a zero-based scale in clean steps, and a scale for no calls at all', () => {
@@ -45,7 +60,11 @@ describe('the daily columns', () => {
 });
 
 describe('the bar geometry', () => {
-  const stacked = stackByModel([day('2026-10-27', 'a', 300), day('2026-10-27', 'b', 100), day('2026-10-29', 'a', 150)], '2026-10-27', '2026-10-29');
+  const stacked = stackByModel(
+    [day('2026-10-27', 'a', 300), day('2026-10-27', 'b', 100), day('2026-10-29', 'a', 150)],
+    '2026-10-27',
+    '2026-10-29',
+  );
 
   it('stacks segments from the bottom edge, in proportion to the scale', () => {
     expect(stacked.top).toBe(400);
@@ -62,8 +81,13 @@ describe('the bar geometry', () => {
     const third = segmentRect(stacked, 2, stacked.columns[2]!.segments[0]!, 600, 100);
     expect(third.width).toBe(MAX_BAR);
     expect(third.x + third.width / 2).toBeCloseTo(500);
-    const narrow = segmentRect(stackByModel([day('2026-10-29', 'a', 1)], '2026-08-01', '2026-10-29'), 89,
-      { model: 'a', value: 1, from: 0, to: 1 }, 720, 160);
+    const narrow = segmentRect(
+      stackByModel([day('2026-10-29', 'a', 1)], '2026-08-01', '2026-10-29'),
+      89,
+      { model: 'a', value: 1, from: 0, to: 1 },
+      720,
+      160,
+    );
     expect(narrow.width).toBeCloseTo(0.64 * 8);
     expect(narrow.x + narrow.width).toBeLessThanOrEqual(720);
   });

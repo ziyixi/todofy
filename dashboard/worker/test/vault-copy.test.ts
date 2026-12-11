@@ -1,7 +1,13 @@
 /** The offline copy's check (src/vault-copy.ts): VAULT_FINGERPRINTS read strictly, Home's own fingerprints, the conditions. */
 import { credentialFingerprint } from '@ziyixi/ops-kit';
 import { describe, expect, it } from 'vitest';
-import { homeCredentials, MAX_VAULT_FINGERPRINTS, VAULT_CREDENTIALS, vaultCopy, vaultCopyConditions } from '../src/vault-copy.ts';
+import {
+  homeCredentials,
+  MAX_VAULT_FINGERPRINTS,
+  VAULT_CREDENTIALS,
+  vaultCopy,
+  vaultCopyConditions,
+} from '../src/vault-copy.ts';
 
 const A = '0123456789abcdef';
 const B = 'fedcba9876543210';
@@ -15,8 +21,16 @@ describe('vaultCopy', () => {
   it('is unset without the secret and invalid for anything but fingerprints', () => {
     expect(vaultCopy(undefined)).toBe('unset');
     expect(vaultCopy(' ')).toBe('unset');
-    for (const text of ['{', '{}', '"0123456789abcdef"', '["0123456789ABCDEF"]', '["0123456789abcde"]', '[1]', '[null]',
-      JSON.stringify(Array.from({ length: MAX_VAULT_FINGERPRINTS + 1 }, () => A))]) {
+    for (const text of [
+      '{',
+      '{}',
+      '"0123456789abcdef"',
+      '["0123456789ABCDEF"]',
+      '["0123456789abcde"]',
+      '[1]',
+      '[null]',
+      JSON.stringify(Array.from({ length: MAX_VAULT_FINGERPRINTS + 1 }, () => A)),
+    ]) {
       expect(vaultCopy(text), text).toBe('invalid');
     }
   });
@@ -36,7 +50,13 @@ describe('homeCredentials', () => {
 describe('vaultCopyConditions', () => {
   const reports = [
     { source: 'dashboard', credentials: [{ name: 'EXAMPLE_TOKEN', fingerprint: A }] },
-    { source: 'mailsort', credentials: [{ name: 'EXAMPLE_TOKEN', fingerprint: A }, { name: 'EXAMPLE_KEY', fingerprint: B }] },
+    {
+      source: 'mailsort',
+      credentials: [
+        { name: 'EXAMPLE_TOKEN', fingerprint: A },
+        { name: 'EXAMPLE_KEY', fingerprint: B },
+      ],
+    },
     { source: 'links', credentials: [] },
   ];
 
@@ -46,7 +66,12 @@ describe('vaultCopyConditions', () => {
 
   it("warns once, as Home's, without a readable copy", () => {
     expect(vaultCopyConditions('unset', reports)).toEqual([
-      { source: 'dashboard', code: 'vault_copy_unchecked', severity: 'warning', metrics: { credentials_reported: 3, fingerprints_invalid: 0 } },
+      {
+        source: 'dashboard',
+        code: 'vault_copy_unchecked',
+        severity: 'warning',
+        metrics: { credentials_reported: 3, fingerprints_invalid: 0 },
+      },
     ]);
     expect(vaultCopyConditions('invalid', reports)[0]?.metrics.fingerprints_invalid).toBe(1);
   });
@@ -54,8 +79,16 @@ describe('vaultCopyConditions', () => {
   it('warns per source for each held credential the copy lacks', () => {
     expect(vaultCopyConditions(new Set([A, B]), reports)).toEqual([]);
     expect(vaultCopyConditions(new Set([A]), reports)).toEqual([
-      { source: 'mailsort', code: 'vault_copy_stale', severity: 'warning', metrics: { credentials_unmatched: 1, credentials_reported: 2 } },
+      {
+        source: 'mailsort',
+        code: 'vault_copy_stale',
+        severity: 'warning',
+        metrics: { credentials_unmatched: 1, credentials_reported: 2 },
+      },
     ]);
-    expect(vaultCopyConditions(new Set(), reports).map((condition) => condition.source)).toEqual(['dashboard', 'mailsort']);
+    expect(vaultCopyConditions(new Set(), reports).map((condition) => condition.source)).toEqual([
+      'dashboard',
+      'mailsort',
+    ]);
   });
 });

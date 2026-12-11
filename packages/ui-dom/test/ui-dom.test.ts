@@ -1,90 +1,103 @@
 // @vitest-environment jsdom
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { TOAST_MS, button, card, el, emptyState, fill, kpi, meter, segmented, toast, typing } from '../src/index.ts'
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { TOAST_MS, button, card, el, emptyState, fill, kpi, meter, segmented, toast, typing } from '../src/index.ts';
 
 afterEach(() => {
-  vi.useRealTimers()
-  document.body.replaceChildren()
-})
+  vi.useRealTimers();
+  document.body.replaceChildren();
+});
 
 describe('elements', () => {
   it('sets attributes and appends children as text, skipping null and false', () => {
-    const node = el('p', { class: 'note', hidden: true, title: false }, '<b>x</b>', null, false, el('span', {}, 'y'))
-    expect(node.outerHTML).toBe('<p class="note" hidden="">&lt;b&gt;x&lt;/b&gt;<span>y</span></p>')
-    fill(node, 'z', null)
-    expect(node.textContent).toBe('z')
-  })
+    const node = el('p', { class: 'note', hidden: true, title: false }, '<b>x</b>', null, false, el('span', {}, 'y'));
+    expect(node.outerHTML).toBe('<p class="note" hidden="">&lt;b&gt;x&lt;/b&gt;<span>y</span></p>');
+    fill(node, 'z', null);
+    expect(node.textContent).toBe('z');
+  });
 
   it('makes typed buttons that run their action, with a text or node label', () => {
-    const run = vi.fn()
-    const plain = button('保存', run, { class: 'primary' })
-    plain.click()
-    expect(run).toHaveBeenCalledOnce()
-    expect(plain.outerHTML).toBe('<button type="button" class="primary">保存</button>')
-    expect(button(el('span', {}, '⋯'), run).innerHTML).toBe('<span>⋯</span>')
-  })
+    const run = vi.fn();
+    const plain = button('保存', run, { class: 'primary' });
+    plain.click();
+    expect(run).toHaveBeenCalledOnce();
+    expect(plain.outerHTML).toBe('<button type="button" class="primary">保存</button>');
+    expect(button(el('span', {}, '⋯'), run).innerHTML).toBe('<span>⋯</span>');
+  });
 
   it('tells typing in a field from a shortcut', () => {
-    const input = el('input')
-    document.body.append(input, el('main'))
+    const input = el('input');
+    document.body.append(input, el('main'));
     const event = (target: EventTarget) => {
-      const key = new KeyboardEvent('keydown', { key: 'j', bubbles: true })
-      Object.defineProperty(key, 'target', { value: target })
-      return key
-    }
-    expect(typing(event(input))).toBe(true)
-    expect(typing(event(document.body))).toBe(false)
-  })
-})
+      const key = new KeyboardEvent('keydown', { key: 'j', bubbles: true });
+      Object.defineProperty(key, 'target', { value: target });
+      return key;
+    };
+    expect(typing(event(input))).toBe(true);
+    expect(typing(event(document.body))).toBe(false);
+  });
+});
 
 describe('the toast', () => {
   it('shows a message with an optional action and hides after TOAST_MS', () => {
-    vi.useFakeTimers()
-    const box = el('div', { id: 'toast', hidden: true })
-    document.body.append(box)
-    const undo = vi.fn()
-    toast('已删除', { label: '撤销', run: undo })
-    expect(box.hidden).toBe(false)
-    expect(box.textContent).toBe('已删除撤销')
-    box.querySelector('button')?.click()
-    expect(undo).toHaveBeenCalledOnce()
-    expect(box.hidden).toBe(true)
-    toast('已保存')
-    expect(box.querySelector('button')).toBeNull()
-    vi.advanceTimersByTime(TOAST_MS)
-    expect(box.hidden).toBe(true)
-  })
+    vi.useFakeTimers();
+    const box = el('div', { id: 'toast', hidden: true });
+    document.body.append(box);
+    const undo = vi.fn();
+    toast('已删除', { label: '撤销', run: undo });
+    expect(box.hidden).toBe(false);
+    expect(box.textContent).toBe('已删除撤销');
+    box.querySelector('button')?.click();
+    expect(undo).toHaveBeenCalledOnce();
+    expect(box.hidden).toBe(true);
+    toast('已保存');
+    expect(box.querySelector('button')).toBeNull();
+    vi.advanceTimersByTime(TOAST_MS);
+    expect(box.hidden).toBe(true);
+  });
 
   it('does nothing on a page without #toast', () => {
-    expect(() => toast('x')).not.toThrow()
-  })
-})
+    expect(() => toast('x')).not.toThrow();
+  });
+});
 
 describe('components', () => {
   it('draws a card, a KPI and an empty state', () => {
-    expect(card('今天', '3 封', el('p', {}, 'x')).outerHTML).toBe('<section class="card"><div class="card-head"><h2>今天</h2><span class="meta">3 封</span></div><p>x</p></section>')
-    expect(card('今天', '').querySelector('.meta')).toBeNull()
-    expect(kpi('分级', 12, '近 7 天').textContent).toBe('分级12近 7 天')
-    expect(kpi('占用', '1.2 MB').querySelector('.kpi-sub')).toBeNull()
-    expect(emptyState('没有邮件', '稍后再来').textContent).toBe('没有邮件稍后再来')
-  })
+    expect(card('今天', '3 封', el('p', {}, 'x')).outerHTML).toBe(
+      '<section class="card"><div class="card-head"><h2>今天</h2><span class="meta">3 封</span></div><p>x</p></section>',
+    );
+    expect(card('今天', '').querySelector('.meta')).toBeNull();
+    expect(kpi('分级', 12, '近 7 天').textContent).toBe('分级12近 7 天');
+    expect(kpi('占用', '1.2 MB').querySelector('.kpi-sub')).toBeNull();
+    expect(emptyState('没有邮件', '稍后再来').textContent).toBe('没有邮件稍后再来');
+  });
 
   it('draws a bounded, named meter', () => {
-    const full = meter(150, 100, '额度', 'warn')
-    expect(full.className).toBe('meter warn')
-    expect(full.getAttribute('aria-valuenow')).toBe('150')
-    expect((full.firstChild as HTMLElement).style.width).toBe('100%')
-    expect((meter(1.4, 0, '空').firstChild as HTMLElement).style.width).toBe('0%')
-    expect(meter(0.5234, 10, '费用').getAttribute('aria-valuenow')).toBe('0.5234')
-    expect(meter(1.4, 10, 'x', '', '1').getAttribute('aria-valuenow')).toBe('1')
-  })
+    const full = meter(150, 100, '额度', 'warn');
+    expect(full.className).toBe('meter warn');
+    expect(full.getAttribute('aria-valuenow')).toBe('150');
+    expect((full.firstChild as HTMLElement).style.width).toBe('100%');
+    expect((meter(1.4, 0, '空').firstChild as HTMLElement).style.width).toBe('0%');
+    expect(meter(0.5234, 10, '费用').getAttribute('aria-valuenow')).toBe('0.5234');
+    expect(meter(1.4, 10, 'x', '', '1').getAttribute('aria-valuenow')).toBe('1');
+  });
 
   it('presses the current choice of a segmented control, or none', () => {
-    const choose = vi.fn()
-    const group = segmented('范围', [['day', '日'], ['week', '周']] as const, 'week', choose)
-    expect([...group.querySelectorAll('button')].map((node) => node.getAttribute('aria-pressed'))).toEqual(['false', 'true'])
-    group.querySelector('button')?.click()
-    expect(choose).toHaveBeenCalledWith('day')
-    expect(segmented('范围', [['day', '日']] as const, null, choose).querySelector('[aria-pressed="true"]')).toBeNull()
-  })
-})
+    const choose = vi.fn();
+    const group = segmented(
+      '范围',
+      [
+        ['day', '日'],
+        ['week', '周'],
+      ] as const,
+      'week',
+      choose,
+    );
+    expect([...group.querySelectorAll('button')].map((node) => node.getAttribute('aria-pressed'))).toEqual([
+      'false',
+      'true',
+    ]);
+    group.querySelector('button')?.click();
+    expect(choose).toHaveBeenCalledWith('day');
+    expect(segmented('范围', [['day', '日']] as const, null, choose).querySelector('[aria-pressed="true"]')).toBeNull();
+  });
+});

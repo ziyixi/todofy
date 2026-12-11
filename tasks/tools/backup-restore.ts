@@ -141,15 +141,23 @@ export function readBackup(root: string): Backup {
   const names = section.tables.map((table) => table.name);
   const given = [...names].sort().join();
   const generations = ADDED.map((_, index) => ADDED.slice(index).flatMap((added) => added.tables));
-  if (![[], ...generations].some((later) => given === RESTORE_ORDER.filter((name) => !later.includes(name)).sort().join()))
+  if (
+    ![[], ...generations].some(
+      (later) =>
+        given ===
+        RESTORE_ORDER.filter((name) => !later.includes(name))
+          .sort()
+          .join(),
+    )
+  )
     throw new RestoreError(`unexpected Tasks tables: ${names.join(', ')}`);
   section.tables.sort((a, b) => RESTORE_ORDER.indexOf(a.name) - RESTORE_ORDER.indexOf(b.name));
   const rows = new Map<string, Row[]>();
   for (const table of section.tables) {
     if (!table.columns.every((column) => /^[a-z_][a-z0-9_]*$/.test(column)))
       throw new RestoreError(`${table.name}: invalid column name`);
-    const values = familyRows(root, { ...table, width: table.columns.length }).map(
-      (row): Row => Object.fromEntries(table.columns.map((column, index) => [column, row[index]])),
+    const values = familyRows(root, { ...table, width: table.columns.length }).map((row): Row =>
+      Object.fromEntries(table.columns.map((column, index) => [column, row[index]])),
     );
     rows.set(table.name, values);
   }
@@ -193,16 +201,22 @@ function missingReferences(rows: Map<string, Row[]>): string[] {
   const results = live('key_results');
   const missing: string[] = [];
   for (const [id, result] of results)
-    if (!objectives.has(result.objective_id as string)) missing.push(`keyResults/${id}: objective ${result.objective_id as string}`);
+    if (!objectives.has(result.objective_id as string))
+      missing.push(`keyResults/${id}: objective ${result.objective_id as string}`);
   for (const [id, progress] of live('goal_progress'))
-    if (!results.has(progress.key_result_id as string)) missing.push(`goalProgress/${id}: Key Result ${progress.key_result_id as string}`);
+    if (!results.has(progress.key_result_id as string))
+      missing.push(`goalProgress/${id}: Key Result ${progress.key_result_id as string}`);
   for (const bet of rows.get('weekly_bets') ?? [])
-    if (bet.key_result_id && !results.has(bet.key_result_id as string)) missing.push(`weeklyBets/${bet.week_start as string}-${bet.area as string}: Key Result ${bet.key_result_id as string}`);
+    if (bet.key_result_id && !results.has(bet.key_result_id as string))
+      missing.push(
+        `weeklyBets/${bet.week_start as string}-${bet.area as string}: Key Result ${bet.key_result_id as string}`,
+      );
   for (const [id, project] of projects)
     if (project.parent_id && !projects.has(project.parent_id as string))
       missing.push(`projects/${id}: parent ${project.parent_id as string}`);
   for (const [id, task] of tasks) {
-    if (task.key_result_id && !results.has(task.key_result_id as string)) missing.push(`tasks/${id}: Key Result ${task.key_result_id as string}`);
+    if (task.key_result_id && !results.has(task.key_result_id as string))
+      missing.push(`tasks/${id}: Key Result ${task.key_result_id as string}`);
     const project = task.project_id as string;
     if (project && !projects.has(project)) missing.push(`tasks/${id}: project ${project}`);
     const section = task.section_id as string;
@@ -219,9 +233,7 @@ function missingReferences(rows: Map<string, Row[]>): string[] {
 export function missingTables(section: TasksSection): { name: string; rows: number; migration: string }[] {
   const names = new Set(section.tables.map((table) => table.name));
   return ADDED.flatMap(({ migration, tables }) =>
-    tables
-      .filter((name) => !names.has(name))
-      .map((name) => ({ name, rows: SEEDED.includes(name) ? 1 : 0, migration })),
+    tables.filter((name) => !names.has(name)).map((name) => ({ name, rows: SEEDED.includes(name) ? 1 : 0, migration })),
   );
 }
 

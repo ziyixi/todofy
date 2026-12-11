@@ -1,55 +1,23 @@
-import {
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type CSSProperties,
-} from "react";
-import {
-  DragDropProvider,
-  DragOverlay,
-  useDragOperation,
-  useDroppable,
-} from "@dnd-kit/react";
-import { useSortable } from "@dnd-kit/react/sortable";
-import { SortableKeyboardPlugin } from "@dnd-kit/dom/sortable";
-import { pointerIntersection } from "@dnd-kit/collision";
-import { Flag, GripVertical } from "lucide-react";
-import { addDays, displayedTitle, effectiveArea } from "./domain";
-import { deadlineTitle, spokenDeadline } from "./deadlines";
-import { dependencyIndex } from "./dependencies";
-import {
-  dragHandle,
-  dragInstructions,
-  spokenDrags,
-} from "./drag-announcements";
-import {
-  areaColor,
-  isParked,
-  outcomeArea,
-  outcomeSteps,
-  PARKED_LABEL,
-  reviewLanes,
-} from "./planning-outcomes";
-import { pendingTask, predictStage, withStage } from "./plan-updates";
-import { useLaneReorder } from "./lane-reorder";
-import { planningSensors } from "./row-drag";
-import {
-  boardLanes,
-  cardState,
-  cardStatus,
-  statusLine,
-  type BoardLanes,
-} from "./review-lanes";
-import {
-  CompleteTaskButton,
-  type CompletePlanningTask,
-} from "./CompleteTaskButton";
-import { PendingMark } from "./StatusMarks";
-import { FullTitle, markCut } from "./FullTitle";
-import { untouchedText } from "./weekly-review";
-import { words } from "./i18n";
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { DragDropProvider, DragOverlay, useDragOperation, useDroppable } from '@dnd-kit/react';
+import { useSortable } from '@dnd-kit/react/sortable';
+import { SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
+import { pointerIntersection } from '@dnd-kit/collision';
+import { Flag, GripVertical } from 'lucide-react';
+import { addDays, displayedTitle, effectiveArea } from './domain';
+import { deadlineTitle, spokenDeadline } from './deadlines';
+import { dependencyIndex } from './dependencies';
+import { dragHandle, dragInstructions, spokenDrags } from './drag-announcements';
+import { areaColor, isParked, outcomeArea, outcomeSteps, PARKED_LABEL, reviewLanes } from './planning-outcomes';
+import { pendingTask, predictStage, withStage } from './plan-updates';
+import { useLaneReorder } from './lane-reorder';
+import { planningSensors } from './row-drag';
+import { boardLanes, cardState, cardStatus, statusLine, type BoardLanes } from './review-lanes';
+import { CompleteTaskButton, type CompletePlanningTask } from './CompleteTaskButton';
+import { PendingMark } from './StatusMarks';
+import { FullTitle, markCut } from './FullTitle';
+import { untouchedText } from './weekly-review';
+import { words } from './i18n';
 import type {
   Area,
   DayPlan,
@@ -60,7 +28,7 @@ import type {
   PlusActions,
   RunOperation,
   Stage,
-} from "./model";
+} from './model';
 
 export interface OutcomeCardProps {
   task: PlanningTask;
@@ -108,19 +76,11 @@ export function OutcomeCard({
 }: OutcomeCardProps) {
   const steps = outcomeSteps(task, tasks);
   const planned = steps.filter((step) => scheduledIds.has(step.id)).length;
-  const priority =
-    task.priority > 1
-      ? `P${5 - task.priority}`
-      : language === "zh"
-        ? "未设优先级"
-        : "No priority";
+  const priority = task.priority > 1 ? `P${5 - task.priority}` : language === 'zh' ? '未设优先级' : 'No priority';
   const title = displayedTitle(task.title);
-  const state = today
-    ? cardState(task, today, waitsFor, dependenciesDone)
-    : undefined;
+  const state = today ? cardState(task, today, waitsFor, dependenciesDone) : undefined;
   // A parked card that waits still says so; otherwise its untouched days, when Todoist says.
-  const untouchedLine =
-    untouched && !state ? untouchedText(task, language) : "";
+  const untouchedLine = untouched && !state ? untouchedText(task, language) : '';
   const status =
     today && state
       ? cardStatus(task, state, today, language, waitsFor)
@@ -131,31 +91,24 @@ export function OutcomeCard({
   const dated = Boolean(task.deadline && state);
   const line = statusLine(status);
   // Screen readers hear the status with the part of the deadline it does not already say.
-  const spoken = line
-    ? `, ${line}${dated ? spokenDeadline({ text: line }, task.deadline, language) : ""}`
-    : "";
+  const spoken = line ? `, ${line}${dated ? spokenDeadline({ text: line }, task.deadline, language) : ''}` : '';
   // The deadline part first: the line ends in an ellipsis where the card is narrow.
   const shownStatus = status.length > 1 ? [status[1]!, status[0]!] : status;
   const area = outcomeArea(task, tasks, language);
   return (
     <button
       type="button"
-      className={`planning-outcome-card ${selected ? "is-selected" : ""}`}
-      style={{ "--area-color": areaColor(task, tasks) } as CSSProperties}
+      className={`planning-outcome-card ${selected ? 'is-selected' : ''}`}
+      style={{ '--area-color': areaColor(task, tasks) } as CSSProperties}
       data-outcome-id={task.id}
       onClick={onClick}
       onDoubleClick={onOpen}
       onPointerEnter={markCut}
       onFocus={markCut}
       // The name replaces the content, so it carries the area, status and pending state too.
-      aria-label={`${title}, ${area}, ${priority}${spoken}${pending ? `, ${words(language).updating}` : ""}`}
+      aria-label={`${title}, ${area}, ${priority}${spoken}${pending ? `, ${words(language).updating}` : ''}`}
     >
-      <Flag
-        size={14}
-        className="planning-priority-mark"
-        data-priority={task.priority}
-        aria-hidden="true"
-      >
+      <Flag size={14} className="planning-priority-mark" data-priority={task.priority} aria-hidden="true">
         <title>{priority}</title>
       </Flag>
       <span className="planning-outcome-content">
@@ -168,9 +121,9 @@ export function OutcomeCard({
         <span className="planning-outcome-meta">
           {!hasStatus ? (
             <span className="planning-outcome-counts">
-              {language === "zh"
+              {language === 'zh'
                 ? `${steps.length} 个步骤 · 已安排 ${planned}`
-                : `${steps.length} ${steps.length === 1 ? "step" : "steps"} · ${planned} planned`}
+                : `${steps.length} ${steps.length === 1 ? 'step' : 'steps'} · ${planned} planned`}
             </span>
           ) : (
             <span
@@ -178,28 +131,18 @@ export function OutcomeCard({
               title={dated ? deadlineTitle(task.deadline, language) : undefined}
             >
               {shownStatus.map((part, index) => (
-                <span
-                  key={index}
-                  className={part.quoted ? "has-quoted" : undefined}
-                >
-                  {index > 0 && (
-                    <span className="planning-outcome-separator"> · </span>
-                  )}
+                <span key={index} className={part.quoted ? 'has-quoted' : undefined}>
+                  {index > 0 && <span className="planning-outcome-separator"> · </span>}
                   {part.text}
                   {part.quoted && (
                     <>
-                      <span
-                        className="planning-outcome-quoted"
-                        title={part.quoted.title}
-                      >
+                      <span className="planning-outcome-quoted" title={part.quoted.title}>
                         {part.quoted.title}
                       </span>
                       {part.quoted.close}
                     </>
                   )}
-                  {part.danger && (
-                    <span className="planning-danger-text">{part.danger}</span>
-                  )}
+                  {part.danger && <span className="planning-danger-text">{part.danger}</span>}
                 </span>
               ))}
             </span>
@@ -215,7 +158,7 @@ interface Props {
   /** Each task's one lane, from boardLanes. */
   lanes: BoardLanes;
   days: DayPlan[];
-  area: Area | "all";
+  area: Area | 'all';
   currentDate: string;
   language: Language;
   busy: boolean;
@@ -254,7 +197,7 @@ export function ReviewBoard({
 }: Props) {
   const text = words(language);
   const board = useRef<HTMLDivElement>(null);
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setAnnouncement] = useState('');
   // After a confirmed Start, focus moves on to the next card that can start, or to the board.
   const [focusAfter, setFocusAfter] = useState<{ id: string; next: string }>();
   // A card reordered in its lane keeps keyboard focus on its handle, though React moves its node.
@@ -266,37 +209,26 @@ export function ReviewBoard({
   const plugins = useMemo(() => {
     const laneTitles: Record<string, string> = {
       parked: words(language).parked,
-      ...Object.fromEntries(
-        reviewLanes(language).map((lane) => [lane.stage, lane.title]),
-      ),
+      ...Object.fromEntries(reviewLanes(language).map((lane) => [lane.stage, lane.title])),
     };
     return spokenDrags(language, (data, as) => {
       const lane = laneTitles[String(data?.lane)];
       const task = data?.task as PlanningTask | undefined;
-      if (task && as === "source") return displayedTitle(task.title);
-      if (typeof data?.position !== "number") return lane;
-      return language === "zh"
-        ? `${lane}第 ${data.position + 1} 项`
-        : `${lane}, position ${data.position + 1}`;
+      if (task && as === 'source') return displayedTitle(task.title);
+      if (typeof data?.position !== 'number') return lane;
+      return language === 'zh' ? `${lane}第 ${data.position + 1} 项` : `${lane}, position ${data.position + 1}`;
     });
   }, [language]);
-  const scheduledIds = new Set(
-    days.flatMap((day) =>
-      day.taskIds.filter((id) => !day.completedTaskIds.includes(id)),
-    ),
-  );
-  const shown = (id: LaneId) =>
-    lanes[id].filter(
-      (task) => area === "all" || effectiveArea(task, plan.tasks) === area,
-    );
+  const scheduledIds = new Set(days.flatMap((day) => day.taskIds.filter((id) => !day.completedTaskIds.includes(id))));
+  const shown = (id: LaneId) => lanes[id].filter((task) => area === 'all' || effectiveArea(task, plan.tasks) === area);
   // Stage and Parked lanes accept a planning change.
   const columns: {
     id: LaneId;
     title: string;
-    stage?: Exclude<Stage, "none">;
+    stage?: Exclude<Stage, 'none'>;
     label?: string;
   }[] = [
-    { id: "parked" as const, title: text.parked, label: PARKED_LABEL },
+    { id: 'parked' as const, title: text.parked, label: PARKED_LABEL },
     ...reviewLanes(language).map((lane) => ({
       id: lane.stage,
       title: lane.title,
@@ -307,12 +239,8 @@ export function ReviewBoard({
   // where it stays (in its stage lane) or the first card.
   useEffect(() => {
     if (!focusAfter || busy || !board.current) return;
-    const starts = [
-      ...board.current.querySelectorAll<HTMLElement>(".review-card-action"),
-    ];
-    const cards = [
-      ...board.current.querySelectorAll<HTMLElement>(".planning-outcome-card"),
-    ];
+    const starts = [...board.current.querySelectorAll<HTMLElement>('.review-card-action')];
+    const cards = [...board.current.querySelectorAll<HTMLElement>('.planning-outcome-card')];
     (
       starts.find((start) => start.dataset.startId === focusAfter.next) ??
       starts[0] ??
@@ -325,23 +253,20 @@ export function ReviewBoard({
     if (!focusMoved || !board.current) return;
     setFocusMoved(undefined);
     // Only where focus was lost or is still on the board; never pulled back from elsewhere.
-    const active = (board.current.getRootNode() as Document | ShadowRoot)
-      .activeElement;
-    if (active && active !== document.body && !board.current.contains(active))
-      return;
-    [...board.current.querySelectorAll<HTMLElement>(".planning-outcome-card")]
+    const active = (board.current.getRootNode() as Document | ShadowRoot).activeElement;
+    if (active && active !== document.body && !board.current.contains(active)) return;
+    [...board.current.querySelectorAll<HTMLElement>('.planning-outcome-card')]
       .find((card) => card.dataset.outcomeId === focusMoved)
-      ?.parentElement?.querySelector<HTMLElement>(".review-drag-handle")
+      ?.parentElement?.querySelector<HTMLElement>('.review-drag-handle')
       ?.focus();
   }, [focusMoved]);
 
   async function start(task: PlanningTask) {
     // The next card that can start, in the board's order now.
-    const ids = [
-      ...(board.current?.querySelectorAll<HTMLElement>(".review-card-action") ??
-        []),
-    ].map((element) => element.dataset.startId);
-    const next = ids[ids.indexOf(task.id) + 1] ?? "";
+    const ids = [...(board.current?.querySelectorAll<HTMLElement>('.review-card-action') ?? [])].map(
+      (element) => element.dataset.startId,
+    );
+    const next = ids[ids.indexOf(task.id) + 1] ?? '';
     if (await run(() => actions.updateTask(task, { active: true }))) {
       setAnnouncement(`${text.markedActive}: ${displayedTitle(task.title)}`);
       setFocusAfter({ id: task.id, next });
@@ -362,44 +287,27 @@ export function ReviewBoard({
         if (from === to) {
           const start = operation.source?.data?.position as number | undefined;
           const end = operation.target?.data?.position as number | undefined;
-          if (
-            start !== undefined &&
-            end !== undefined &&
-            reorderLane(task, from, lanes[from], start, end)
-          )
+          if (start !== undefined && end !== undefined && reorderLane(task, from, lanes[from], start, end))
             setFocusMoved(task.id);
           return;
         }
         const column = columns.find((item) => item.id === to);
-        if (!column || (!column.stage && to !== "parked")) return;
-        const parking = to === "parked";
-        const stage: Stage = column.stage ?? "none";
+        if (!column || (!column.stage && to !== 'parked')) return;
+        const parking = to === 'parked';
+        const stage: Stage = column.stage ?? 'none';
         // Moving a ready card acknowledges it in the existing stage write: one surfaced in Parked,
         // committed work in its start window, or a manually parked one whose start window has
         // opened or whose prerequisites are done. Otherwise it would come straight back as ready.
         const index = dependencyIndex(plan);
-        const state = cardState(
-          task,
-          currentDate,
-          index.waitingFor.get(task.id),
-          index.done.has(task.id),
-        );
+        const state = cardState(task, currentDate, index.waitingFor.get(task.id), index.done.has(task.id));
         const opens =
           Boolean(task.deadline) &&
-          (task.deadline < currentDate ||
-            (task.leadDays > 0 &&
-              addDays(task.deadline, -task.leadDays) <= currentDate));
+          (task.deadline < currentDate || (task.leadDays > 0 && addDays(task.deadline, -task.leadDays) <= currentDate));
         const active =
           !parking &&
-          (state === "start" ||
-            state === "ready" ||
-            (isParked(task) && (index.done.has(task.id) || opens)));
+          (state === 'start' || state === 'ready' || (isParked(task) && (index.done.has(task.id) || opens)));
         // Only manual parking owns a parked flag; automatic readiness is read-derived.
-        const parked = parking
-          ? true
-          : from === "parked" && isParked(task)
-            ? false
-            : undefined;
+        const parked = parking ? true : from === 'parked' && isParked(task) ? false : undefined;
         const update = parking
           ? { parked: true }
           : {
@@ -407,12 +315,8 @@ export function ReviewBoard({
               ...(active ? { active } : {}),
               ...(parked === false ? { parked } : {}),
             };
-        const after = boardLanes(
-          withStage(plan, task.id, stage, active, parked),
-          currentDate,
-        );
-        const onBoard = (lane: LaneId) =>
-          after[lane].some((item) => item.id === task.id);
+        const after = boardLanes(withStage(plan, task.id, stage, active, parked), currentDate);
+        const onBoard = (lane: LaneId) => after[lane].some((item) => item.id === task.id);
         // Acknowledged, a ready card may leave the board, but not come straight back to Parked. Any
         // other card must land in the lane it was dropped on: one that would come straight back, or
         // be only a step of its outcome's card again, writes nothing.
@@ -438,9 +342,7 @@ export function ReviewBoard({
               title={column.title}
               label={column.label}
               tasks={shown(column.id)}
-              positions={
-                new Map(lanes[column.id].map((task, index) => [task.id, index]))
-              }
+              positions={new Map(lanes[column.id].map((task, index) => [task.id, index]))}
               plan={plan}
               scheduledIds={scheduledIds}
               today={currentDate}
@@ -459,10 +361,7 @@ export function ReviewBoard({
         </p>
       </div>
       {/* Finish preview cleanup immediately, retaining dnd-kit's keyboard focus restoration. */}
-      <DragOverlay
-        style={{ pointerEvents: "none" }}
-        dropAnimation={() => undefined}
-      >
+      <DragOverlay style={{ pointerEvents: 'none' }} dropAnimation={() => undefined}>
         {(source) => {
           const task = source.data?.task as PlanningTask | undefined;
           return task ? (
@@ -509,7 +408,7 @@ function ReviewLane({
 }: {
   lane: LaneId;
   /** A stage lane's stage. */
-  stage?: Exclude<Stage, "none">;
+  stage?: Exclude<Stage, 'none'>;
   title: string;
   /** The label a drop writes. */
   label?: string;
@@ -525,13 +424,13 @@ function ReviewLane({
   pending?: ReadonlySet<string>;
   /** The ID of the drag instructions, which every handle names. */
   dragHint: string;
-  editTask: Props["editTask"];
+  editTask: Props['editTask'];
   completeTask: CompletePlanningTask;
   onStart?: (task: PlanningTask) => void;
 }) {
   const { ref } = useDroppable({
     id: `review-lane:${lane}`,
-    accept: "review-outcome",
+    accept: 'review-outcome',
     disabled: busy,
     // Below its cards, which are the targets wherever the pointer is on one.
     collisionPriority: 1,
@@ -542,7 +441,7 @@ function ReviewLane({
   const { source, target } = useDragOperation();
   const over = target?.data?.lane === lane;
   const ownCard = source?.data?.lane === lane;
-  const lit = over && !ownCard && Boolean(stage || lane === "parked");
+  const lit = over && !ownCard && Boolean(stage || lane === 'parked');
   const from = source?.data?.position as number | undefined;
   const to = target?.data?.position as number | undefined;
   const insert = (task: PlanningTask) =>
@@ -550,22 +449,19 @@ function ReviewLane({
       ? positions.get(task.id) !== to
         ? undefined
         : to! < from
-          ? "before"
-          : "after"
+          ? 'before'
+          : 'after'
       : undefined;
   const text = words(language);
   // Every ready card is visible; only the manual backlog folds after its first three.
   const [expanded, setExpanded] = useState(false);
-  const visible =
-    lane === "parked"
-      ? tasks.filter((task) => !isParked(task)).length + PARKED_SHOWN
-      : tasks.length;
+  const visible = lane === 'parked' ? tasks.filter((task) => !isParked(task)).length + PARKED_SHOWN : tasks.length;
   const cards = !expanded ? tasks.slice(0, visible) : tasks;
   const hidden = tasks.length - visible;
   return (
     <section
       ref={ref}
-      className={`review-lane ${lit ? "is-over" : ""}`}
+      className={`review-lane ${lit ? 'is-over' : ''}`}
       aria-label={title}
       data-lane={lane}
       // A jump from Focus or the weekly review focuses the lane.
@@ -598,14 +494,10 @@ function ReviewLane({
         ))}
         {!tasks.length && label && (
           <p className="review-lane-empty">
-            {lane === "parked"
-              ? text.dropToPark
-              : language === "zh"
-                ? "拖入事项"
-                : "Drop an outcome here"}
+            {lane === 'parked' ? text.dropToPark : language === 'zh' ? '拖入事项' : 'Drop an outcome here'}
           </p>
         )}
-        {lane === "parked" && hidden > 0 && (
+        {lane === 'parked' && hidden > 0 && (
           <button
             type="button"
             className="review-lane-more"
@@ -644,7 +536,7 @@ function DraggableOutcome({
   /** Its place in the whole lane. */
   position: number;
   /** Where a card of this lane dragged over it would land. */
-  insert?: "before" | "after";
+  insert?: 'before' | 'after';
   plan: PlanState;
   scheduledIds: Set<string>;
   today: string;
@@ -652,7 +544,7 @@ function DraggableOutcome({
   busy: boolean;
   pending: boolean;
   dragHint: string;
-  editTask: Props["editTask"];
+  editTask: Props['editTask'];
   completeTask: CompletePlanningTask;
   onStart?: (task: PlanningTask) => void;
 }) {
@@ -660,8 +552,8 @@ function DraggableOutcome({
     id: `review-outcome:${task.id}`,
     index,
     group: lane,
-    type: "review-outcome",
-    accept: "review-outcome",
+    type: 'review-outcome',
+    accept: 'review-outcome',
     // The arrow keys step from card to card. Without dnd-kit's optimistic sorting nothing moves
     // the DOM during a drag: the order on screen is the data's, so a drop that writes nothing
     // leaves it as it was.
@@ -678,11 +570,11 @@ function DraggableOutcome({
   const dependenciesDone = dependencyIndex(plan).done.has(task.id);
   const state = cardState(task, today, waitsFor, dependenciesDone);
   // Start marks the task in progress.
-  const startable = (state === "start" || state === "ready") && onStart;
+  const startable = (state === 'start' || state === 'ready') && onStart;
   return (
     <div
       ref={ref}
-      className={`review-draggable ${isDragSource ? "is-dragging" : ""} ${pending ? "is-pending" : ""} ${insert ? `is-insert-${insert}` : ""}`}
+      className={`review-draggable ${isDragSource ? 'is-dragging' : ''} ${pending ? 'is-pending' : ''} ${insert ? `is-insert-${insert}` : ''}`}
       data-state={state}
       aria-busy={pending || undefined}
     >
@@ -694,7 +586,7 @@ function DraggableOutcome({
         // A waiting handle stays focusable, so a keyboard drop keeps focus on the moved card.
         disabled={busy}
         aria-disabled={pending || undefined}
-        aria-label={`${language === "zh" ? "移动事项" : "Move outcome"}: ${title}${pending ? `, ${text.updating}` : ""}`}
+        aria-label={`${language === 'zh' ? '移动事项' : 'Move outcome'}: ${title}${pending ? `, ${text.updating}` : ''}`}
       >
         <GripVertical size={14} />
       </button>
@@ -707,7 +599,7 @@ function DraggableOutcome({
         pending={pending}
         waitsFor={waitsFor}
         dependenciesDone={dependenciesDone}
-        untouched={lane === "parked"}
+        untouched={lane === 'parked'}
         onClick={() => editTask(task)}
       />
       <CompleteTaskButton

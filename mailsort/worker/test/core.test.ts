@@ -3,7 +3,15 @@
  * auth.ts, http.ts, reasons.ts, classification-result.ts, label-identity.ts, feedback.ts, session.ts, and writes.ts.
  */
 import { describe, expect, it } from 'vitest';
-import { accessPolicy, allowedOrigins, authenticate, checkCsrf, JWKS_REFRESH_COOLDOWN_MS, JWKS_TTL_MS, NBF_LEEWAY_SECONDS } from '../src/auth.ts';
+import {
+  accessPolicy,
+  allowedOrigins,
+  authenticate,
+  checkCsrf,
+  JWKS_REFRESH_COOLDOWN_MS,
+  JWKS_TTL_MS,
+  NBF_LEEWAY_SECONDS,
+} from '../src/auth.ts';
 import { classificationItems, type ClassificationItem } from '../src/classification-result.ts';
 import { COMPARISON_KEY, comparisonCounters, comparisonModel, recordComparison } from '../src/comparison.ts';
 import type { Env } from '../src/env.ts';
@@ -14,7 +22,15 @@ import { canonicalDecision, canonicalReview, effectiveLedgerRow, isMergeFeedback
 import { AUTH_FAILURES_STOP, MAX_BODY_BYTES, WRITE_ATTEMPTS_MAX } from '../src/limits.ts';
 import { PRIORITY_LABELS } from '../src/priority.ts';
 import { API_DOMAIN, errorResponse, isReason, localize, REASONS, sortError } from '../src/reasons.ts';
-import { authState, Budget, configured, noteGoogleError, noteTokenOk, openSession, writeScope } from '../src/session.ts';
+import {
+  authState,
+  Budget,
+  configured,
+  noteGoogleError,
+  noteTokenOk,
+  openSession,
+  writeScope,
+} from '../src/session.ts';
 import { Store } from '../src/store.ts';
 import {
   abandonInFlight,
@@ -83,7 +99,9 @@ describe('reasons.ts and classification-result.ts', () => {
     expect(getResp.status).toBe(err.httpStatus);
     expect(getResp.headers.get('allow')).toBe('GET, HEAD');
     expect(getResp.headers.get('cache-control')).toBe('no-store');
-    const body = await getResp.json<{ error: { details: { domain?: string; reason?: string; request_id?: string }[] } }>();
+    const body = await getResp.json<{
+      error: { details: { domain?: string; reason?: string; request_id?: string }[] };
+    }>();
     expect(body.error.details).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ domain: API_DOMAIN, reason: 'METHOD_NOT_ALLOWED' }),
@@ -113,12 +131,42 @@ describe('reasons.ts and classification-result.ts', () => {
       { items: 'not-array' },
       { items: [{ id: 'm1', bucket: 'P1', reason: 'Only one' }] },
       { items: [null, { id: 'm2', bucket: 'P4', reason: 'ok' }] },
-      { items: [{ id: 'm1', bucket: 'P1', reason: 'ok', extra: true }, { id: 'm2', bucket: 'P4', reason: 'ok' }] },
-      { items: [{ id: 'm1', bucket: 'P1', reason: 'dup' }, { id: 'm1', bucket: 'P4', reason: 'dup' }] },
-      { items: [{ id: 'm1', bucket: 'P1', reason: 'ok' }, { id: 'm3', bucket: 'P4', reason: 'unknown id' }] },
-      { items: [{ id: 'm1', bucket: 'P5', reason: 'bad bucket' }, { id: 'm2', bucket: 'P4', reason: 'ok' }] },
-      { items: [{ id: 'm1', bucket: 'P1', reason: '   ' }, { id: 'm2', bucket: 'P4', reason: 'ok' }] },
-      { items: [{ id: 'm1', bucket: 'P1', reason: 'x'.repeat(1001) }, { id: 'm2', bucket: 'P4', reason: 'ok' }] },
+      {
+        items: [
+          { id: 'm1', bucket: 'P1', reason: 'ok', extra: true },
+          { id: 'm2', bucket: 'P4', reason: 'ok' },
+        ],
+      },
+      {
+        items: [
+          { id: 'm1', bucket: 'P1', reason: 'dup' },
+          { id: 'm1', bucket: 'P4', reason: 'dup' },
+        ],
+      },
+      {
+        items: [
+          { id: 'm1', bucket: 'P1', reason: 'ok' },
+          { id: 'm3', bucket: 'P4', reason: 'unknown id' },
+        ],
+      },
+      {
+        items: [
+          { id: 'm1', bucket: 'P5', reason: 'bad bucket' },
+          { id: 'm2', bucket: 'P4', reason: 'ok' },
+        ],
+      },
+      {
+        items: [
+          { id: 'm1', bucket: 'P1', reason: '   ' },
+          { id: 'm2', bucket: 'P4', reason: 'ok' },
+        ],
+      },
+      {
+        items: [
+          { id: 'm1', bucket: 'P1', reason: 'x'.repeat(1001) },
+          { id: 'm2', bucket: 'P4', reason: 'ok' },
+        ],
+      },
     ]) {
       expect(classificationItems(invalid, ids)).toBeNull();
     }
@@ -128,7 +176,10 @@ describe('reasons.ts and classification-result.ts', () => {
 describe('auth.ts and http.ts', () => {
   function fakeEnv(overrides: Partial<Env> = {}): Env {
     const stub = {
-      fetch: (req: Request) => Promise.resolve(Response.json({ forwarded: new URL(req.url).pathname, reqId: req.headers.get('x-mailsort-request-id') })),
+      fetch: (req: Request) =>
+        Promise.resolve(
+          Response.json({ forwarded: new URL(req.url).pathname, reqId: req.headers.get('x-mailsort-request-id') }),
+        ),
       setClock: () => Promise.resolve(),
       step: (now: number) => Promise.resolve({ next: now + 1000, code: 'ok' }),
     };
@@ -148,9 +199,13 @@ describe('auth.ts and http.ts', () => {
         fetch: (req: Request) => {
           const url = new URL(req.url);
           if (url.pathname.startsWith('/assets/')) {
-            return Promise.resolve(new Response('console.log(1)', { status: 200, headers: { 'content-type': 'application/javascript' } }));
+            return Promise.resolve(
+              new Response('console.log(1)', { status: 200, headers: { 'content-type': 'application/javascript' } }),
+            );
           }
-          return Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }));
+          return Promise.resolve(
+            new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html; charset=utf-8' } }),
+          );
         },
       } as unknown as Fetcher,
       ...overrides,
@@ -171,7 +226,10 @@ describe('auth.ts and http.ts', () => {
     const authOk = await authenticate(new Request('http://127.0.0.1/api/v2/settings'), env);
     expect(authOk).toEqual({ ok: true, owner: 'owner@example.com', bypassed: true });
 
-    const authFail = await authenticate(new Request('https://sort.example.com/api/v2/settings'), { ...env, DEV_AUTH_BYPASS: 'false' });
+    const authFail = await authenticate(new Request('https://sort.example.com/api/v2/settings'), {
+      ...env,
+      DEV_AUTH_BYPASS: 'false',
+    });
     expect(authFail).toEqual({ ok: false, failure: 'missing_token', detail: 'no_token' });
 
     const validMutation = new Request('http://127.0.0.1/api/v2/settings', {
@@ -201,9 +259,16 @@ describe('auth.ts and http.ts', () => {
     expect(healthPost.headers.get('allow')).toBe('GET, HEAD');
 
     // Unauthenticated / unconfigured Access
-    const unauth = await handleRequest(new Request('https://sort.example.com/api/csrf'), { ...env, DEV_AUTH_BYPASS: 'false' });
+    const unauth = await handleRequest(new Request('https://sort.example.com/api/csrf'), {
+      ...env,
+      DEV_AUTH_BYPASS: 'false',
+    });
     expect(unauth.status).toBe(401);
-    const unconf = await handleRequest(new Request('https://sort.example.com/api/csrf'), { ...env, DEV_AUTH_BYPASS: 'false', ACCESS_ISSUER: '' });
+    const unconf = await handleRequest(new Request('https://sort.example.com/api/csrf'), {
+      ...env,
+      DEV_AUTH_BYPASS: 'false',
+      ACCESS_ISSUER: '',
+    });
     expect(unconf.status).toBe(503);
 
     // /api/csrf GET and POST (405)
@@ -239,7 +304,10 @@ describe('auth.ts and http.ts', () => {
     const throwingDoEnv = fakeEnv({
       MAILSORT: {
         idFromName: () => ({}) as DurableObjectId,
-        get: () => ({ fetch: () => Promise.reject(new Error('DO down')) }) as unknown as DurableObjectStub<import('../src/state.ts').MailsortState>,
+        get: () =>
+          ({ fetch: () => Promise.reject(new Error('DO down')) }) as unknown as DurableObjectStub<
+            import('../src/state.ts').MailsortState
+          >,
       } as unknown as DurableObjectNamespace<import('../src/state.ts').MailsortState>,
     });
     expect((await handleRequest(new Request('http://127.0.0.1/api/v2/settings'), throwingDoEnv)).status).toBe(503);
@@ -249,10 +317,21 @@ describe('auth.ts and http.ts', () => {
 
     // /__dev/clock and /__dev/step controls
     expect((await handleRequest(new Request('http://127.0.0.1/__dev/clock'), env)).status).toBe(405);
-    expect((await handleRequest(new Request('http://127.0.0.1/__dev/clock?now=0', { method: 'POST' }), env)).status).toBe(400);
-    expect((await handleRequest(new Request(`http://127.0.0.1/__dev/clock?now=${String(T0)}`, { method: 'POST' }), env)).status).toBe(200);
-    expect((await handleRequest(new Request(`http://127.0.0.1/__dev/step?now=${String(T0)}`, { method: 'POST' }), env)).status).toBe(200);
-    expect((await handleRequest(new Request(`http://127.0.0.1/__dev/other?now=${String(T0)}`, { method: 'POST' }), env)).status).toBe(404);
+    expect(
+      (await handleRequest(new Request('http://127.0.0.1/__dev/clock?now=0', { method: 'POST' }), env)).status,
+    ).toBe(400);
+    expect(
+      (await handleRequest(new Request(`http://127.0.0.1/__dev/clock?now=${String(T0)}`, { method: 'POST' }), env))
+        .status,
+    ).toBe(200);
+    expect(
+      (await handleRequest(new Request(`http://127.0.0.1/__dev/step?now=${String(T0)}`, { method: 'POST' }), env))
+        .status,
+    ).toBe(200);
+    expect(
+      (await handleRequest(new Request(`http://127.0.0.1/__dev/other?now=${String(T0)}`, { method: 'POST' }), env))
+        .status,
+    ).toBe(404);
 
     // Non-GET/HEAD on UI path -> 405; hashed asset gets immutable cache-control; asset failure -> 503
     expect((await handleRequest(new Request('http://127.0.0.1/overview', { method: 'POST' }), env)).status).toBe(405);
@@ -271,7 +350,11 @@ describe('auth.ts and http.ts', () => {
 describe('label-identity.ts and feedback.ts', () => {
   it('maps merged label aliases across decisions, reviews, ledger entries, and merge history windows', () => {
     const { store } = seedPriorityStore();
-    store.run(`INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES ('old-p2', 5, 'OldP2', 'pending', ?, ?, 'e')`, T0, T0);
+    store.run(
+      `INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES ('old-p2', 5, 'OldP2', 'pending', ?, ?, 'e')`,
+      T0,
+      T0,
+    );
     store.run(
       `INSERT INTO decisions (message_id, thread_id, received_at, decided_at, subject, sender, sender_domain, dmarc, outcome, label_id, top_label, confidence, probabilities, probabilities2, decider, model, current_labels, verdict_label)
        VALUES ('m1', 't1', ?, ?, 'Sub', 's@example.com', 'example.com', 1, 'applied', 'old-p2', 'old-p2', 0.8, '{"old-p2":0.6,"p2":0.2}', '{"old-p2":0.5}', 'claude', 'claude-opus-5-5', '["old-p2","p1"]', 'old-p2')`,
@@ -360,14 +443,21 @@ describe('label-identity.ts and feedback.ts', () => {
       ['Label_1', 'p1'],
       ['Label_2', 'p2'],
     ]);
-    store.run(`INSERT INTO feedback (key, message_id, change, gmail_label_id, seq) VALUES ('k1', 'm1', 'removed', 'Label_2', 1), ('k2', 'm1', 'added', 'Label_1', 2)`);
+    store.run(
+      `INSERT INTO feedback (key, message_id, change, gmail_label_id, seq) VALUES ('k1', 'm1', 'removed', 'Label_2', 1), ('k2', 'm1', 'added', 'Label_1', 2)`,
+    );
     expect(applyFeedback(store, owned, T0 + 1000)).toBe(2);
     expect(store.decision('m1')).toMatchObject({ verdict: 'corrected', verdict_label: 'p1', verdict_source: 'gmail' });
     expect(store.ledgerRow('l1')?.superseded).toBe(1);
-    expect(store.one(`SELECT state, resolved_label FROM review WHERE id = 'r1'`)).toEqual({ state: 'corrected', resolved_label: 'p1' });
+    expect(store.one(`SELECT state, resolved_label FROM review WHERE id = 'r1'`)).toEqual({
+      state: 'corrected',
+      resolved_label: 'p1',
+    });
 
     // Owner restores original p2 label in Gmail -> withdraws Gmail verdict and un-supersedes ledger
-    store.run(`INSERT INTO feedback (key, message_id, change, gmail_label_id, seq) VALUES ('k3', 'm1', 'removed', 'Label_1', 3), ('k4', 'm1', 'added', 'Label_2', 4)`);
+    store.run(
+      `INSERT INTO feedback (key, message_id, change, gmail_label_id, seq) VALUES ('k3', 'm1', 'removed', 'Label_1', 3), ('k4', 'm1', 'added', 'Label_2', 4)`,
+    );
     expect(applyFeedback(store, owned, T0 + 2000)).toBe(2);
     expect(store.decision('m1')).toMatchObject({ verdict: null, verdict_label: null, verdict_source: null });
     expect(store.ledgerRow('l1')?.superseded).toBe(0);
@@ -390,7 +480,9 @@ describe('session.ts and writes.ts', () => {
 
     expect(configured({})).toBe(false);
     expect(authState(store, {})).toBe('not_configured');
-    expect(await openSession({ store, env: {}, fetch, now: () => T0, budget: new Budget(5), token: null })).toEqual({ reason: 'not_configured' });
+    expect(await openSession({ store, env: {}, fetch, now: () => T0, budget: new Budget(5), token: null })).toEqual({
+      reason: 'not_configured',
+    });
 
     const env = { GMAIL_CLIENT_ID: 'cid', GMAIL_CLIENT_SECRET: 'csec', GMAIL_REFRESH_TOKEN: 'rt-1' };
     expect(authState(store, env)).toBe('unknown');
@@ -408,7 +500,9 @@ describe('session.ts and writes.ts', () => {
       expect(noteGoogleError(store, new GoogleError('auth', 'token_401'))).toBe(true);
     }
     expect(authState(store, env)).toBe('failed');
-    expect(await openSession({ store, env, fetch, now: () => T0, budget: new Budget(5), token: null })).toEqual({ reason: 'stopped' });
+    expect(await openSession({ store, env, fetch, now: () => T0, budget: new Budget(5), token: null })).toEqual({
+      reason: 'stopped',
+    });
 
     // Rotating the refresh token resets the failed state
     const rotated = await openSession({
@@ -453,7 +547,11 @@ describe('session.ts and writes.ts', () => {
     expect(hasSublabels(map, 'Other')).toBe(false);
 
     // Ensure pending label creation and name-taken detection
-    store.run(`INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES ('custom', 5, 'Custom', 'pending', ?, ?, 'e')`, T0, T0);
+    store.run(
+      `INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES ('custom', 5, 'Custom', 'pending', ?, ?, 'e')`,
+      T0,
+      T0,
+    );
     const gateResult: string | null = null;
     const ctx: WriteContext = {
       store,
@@ -469,7 +567,11 @@ describe('session.ts and writes.ts', () => {
 
     // Taken label name in Gmail (not own parent)
     const takenGmailId = gmail.createUserLabel('Taken');
-    store.run(`INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES ('taken', 6, 'Taken', 'pending', ?, ?, 'e')`, T0, T0);
+    store.run(
+      `INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES ('taken', 6, 'Taken', 'pending', ?, ?, 'e')`,
+      T0,
+      T0,
+    );
     expect(await ensureGmailLabel(ctx, must(store.label('taken')))).toBeNull();
     expect(store.label('taken')?.gmail_name_taken).toBe(1);
 
@@ -535,7 +637,12 @@ describe('session.ts and writes.ts', () => {
         classify: () => Promise.reject(new GoogleError('rate', 'message_modify_429')),
       } as unknown as GmailClient,
     };
-    expect(await executeWrites(rateLimitCtx, [retryId], 10)).toEqual({ applied: 0, undone: 0, failed: 1, stopped: true });
+    expect(await executeWrites(rateLimitCtx, [retryId], 10)).toEqual({
+      applied: 0,
+      undone: 0,
+      failed: 1,
+      stopped: true,
+    });
     expect(store.ledgerRow(retryId)).toMatchObject({ state: 'failed', last_code: 'attempts' });
   });
 });
@@ -545,30 +652,61 @@ describe('comparison run', () => {
   const AT = Date.UTC(2026, 11, 7, 20);
   const meta = () => {
     const values = new Map<string, string>();
-    return { values, getMeta: (key: string) => values.get(key) ?? null, setMeta: (key: string, value: string) => { values.set(key, value); } };
+    return {
+      values,
+      getMeta: (key: string) => values.get(key) ?? null,
+      setMeta: (key: string, value: string) => {
+        values.set(key, value);
+      },
+    };
   };
-  const item = (id: string, bucket: ClassificationItem['bucket']): ClassificationItem => ({ id, bucket, reason: 'Synthetic.' });
+  const item = (id: string, bucket: ClassificationItem['bucket']): ClassificationItem => ({
+    id,
+    bucket,
+    reason: 'Synthetic.',
+  });
 
   it('reads only a plain Router model id from the deployment', () => {
-    expect([comparisonModel(undefined), comparisonModel(' '), comparisonModel('claude-haiku-5-5'), comparisonModel('a b')])
-      .toEqual(['', '', 'claude-haiku-5-5', '']);
+    expect([
+      comparisonModel(undefined),
+      comparisonModel(' '),
+      comparisonModel('claude-haiku-5-5'),
+      comparisonModel('a b'),
+    ]).toEqual(['', '', 'claude-haiku-5-5', '']);
   });
 
   it('counts agreement, P1 either way and failures per day, keeps no message ids, and starts over for a new model', () => {
     const store = meta();
     const primary = [item('a', 'P1'), item('b', 'P2'), item('c', 'P3'), item('d', 'P4'), item('e', 'P2')];
-    recordComparison(store, AT, 'claude-haiku-5-5', primary, [item('a', 'P2'), item('b', 'P2'), item('c', 'P1'), item('d', 'P3')]);
+    recordComparison(store, AT, 'claude-haiku-5-5', primary, [
+      item('a', 'P2'),
+      item('b', 'P2'),
+      item('c', 'P1'),
+      item('d', 'P3'),
+    ]);
     recordComparison(store, AT, 'claude-haiku-5-5', [item('f', 'P4')], null);
-    expect(comparisonCounters(store, AT)).toEqual({ comparison_7d_total: 6, comparison_7d_agree: 1, comparison_7d_p1_missed: 1,
-      comparison_7d_p1_extra: 1, comparison_7d_failed: 2 });
+    expect(comparisonCounters(store, AT)).toEqual({
+      comparison_7d_total: 6,
+      comparison_7d_agree: 1,
+      comparison_7d_p1_missed: 1,
+      comparison_7d_p1_extra: 1,
+      comparison_7d_failed: 2,
+    });
     expect(store.values.get(COMPARISON_KEY)).not.toMatch(/"[a-f]"/);
     recordComparison(store, AT + 8 * DAY, 'claude-haiku-5-5', [item('g', 'P2')], [item('g', 'P2')]);
     expect(comparisonCounters(store, AT + 8 * DAY)).toMatchObject({ comparison_7d_total: 1, comparison_7d_agree: 1 });
     recordComparison(store, AT + 25 * DAY, 'claude-haiku-5-5', [item('h', 'P2')], [item('h', 'P2')]);
-    expect(Object.keys((JSON.parse(store.values.get(COMPARISON_KEY) ?? '{}') as { days: object }).days)).toHaveLength(1);
+    expect(Object.keys((JSON.parse(store.values.get(COMPARISON_KEY) ?? '{}') as { days: object }).days)).toHaveLength(
+      1,
+    );
     recordComparison(store, AT + 25 * DAY, 'other-model', [item('i', 'P3')], [item('i', 'P4')]);
-    expect(comparisonCounters(store, AT + 25 * DAY)).toEqual({ comparison_7d_total: 1, comparison_7d_agree: 0,
-      comparison_7d_p1_missed: 0, comparison_7d_p1_extra: 0, comparison_7d_failed: 0 });
+    expect(comparisonCounters(store, AT + 25 * DAY)).toEqual({
+      comparison_7d_total: 1,
+      comparison_7d_agree: 0,
+      comparison_7d_p1_missed: 0,
+      comparison_7d_p1_extra: 0,
+      comparison_7d_failed: 0,
+    });
     expect(comparisonCounters(meta(), AT)).toEqual({});
   });
 });

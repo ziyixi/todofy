@@ -39,7 +39,8 @@ export function routeOf(hash: string): Route {
       if (parts.length === 2 && ID.test(parts[1] ?? '')) return { page: 'run', id: parts[1] ?? '' };
       return { page: 'runs', month: MONTH.test(month) ? month : '' };
     case 'issues':
-      if (parts.length === 2 && ID.test(parts[1] ?? '')) return { page: 'issue', id: parts[1] ?? '', view: oneOf(VIEWS, params.get('view')) };
+      if (parts.length === 2 && ID.test(parts[1] ?? ''))
+        return { page: 'issue', id: parts[1] ?? '', view: oneOf(VIEWS, params.get('view')) };
       return { page: 'issues', month: MONTH.test(month) ? month : '', filter: oneOf(FILTERS, params.get('show')) };
     case 'sources':
       return { page: 'sources' };

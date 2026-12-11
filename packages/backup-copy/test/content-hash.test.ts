@@ -14,12 +14,15 @@ it('hashes each 4 MiB block, then the digests, in memory and from a stream in an
     const bytes = synthetic(size, size);
     const expected = dropboxHash(bytes);
     expect(await contentHashOf(bytes), String(size)).toBe(expected);
-    for (const chunk of [1 << 20, 999_983, 3 << 20, 5 << 20]) expect(await contentHash(chunked(bytes, chunk)), `${String(size)}/${String(chunk)}`).toBe(expected);
+    for (const chunk of [1 << 20, 999_983, 3 << 20, 5 << 20])
+      expect(await contentHash(chunked(bytes, chunk)), `${String(size)}/${String(chunk)}`).toBe(expected);
   }
 });
 
 it('is not the plain SHA-256 of the content', async () => {
   const bytes = synthetic(100);
-  const plain = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) => byte.toString(16).padStart(2, '0')).join('');
+  const plain = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
   expect(await contentHashOf(bytes)).not.toBe(plain);
 });

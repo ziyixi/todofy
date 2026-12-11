@@ -71,8 +71,22 @@ export type PageAnswer =
       readonly body: Uint8Array;
       readonly requests: number;
     }
-  | { readonly kind: 'failed'; readonly failure: TransportFailure; readonly status: number; readonly finalUrl: string; readonly redirects: number; readonly requests: number }
-  | { readonly kind: 'refused'; readonly refusal: HopRefusal; readonly status: number; readonly finalUrl: string; readonly redirects: number; readonly requests: number };
+  | {
+      readonly kind: 'failed';
+      readonly failure: TransportFailure;
+      readonly status: number;
+      readonly finalUrl: string;
+      readonly redirects: number;
+      readonly requests: number;
+    }
+  | {
+      readonly kind: 'refused';
+      readonly refusal: HopRefusal;
+      readonly status: number;
+      readonly finalUrl: string;
+      readonly redirects: number;
+      readonly requests: number;
+    };
 
 const REDIRECTS = new Set([301, 302, 303, 307, 308]);
 
@@ -124,13 +138,18 @@ async function oneRequest(
   headers: Headers,
   timeoutMs: number,
   read: (response: Response) => Promise<Uint8Array | null>,
-): Promise<{ readonly response: Response; readonly body: Uint8Array | null; readonly redirect: boolean } | { readonly failure: 'TIMEOUT' | 'NETWORK_ERROR' }> {
+): Promise<
+  | { readonly response: Response; readonly body: Uint8Array | null; readonly redirect: boolean }
+  | { readonly failure: 'TIMEOUT' | 'NETWORK_ERROR' }
+> {
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
   }, timeoutMs);
   try {
-    const response = await fetchFn(new Request(url.href, { method: 'GET', headers, redirect: 'manual', signal: controller.signal }));
+    const response = await fetchFn(
+      new Request(url.href, { method: 'GET', headers, redirect: 'manual', signal: controller.signal }),
+    );
     if (REDIRECTS.has(response.status)) {
       await response.body?.cancel();
       return { response, body: null, redirect: true };
@@ -154,7 +173,14 @@ export async function fetchPage(fetchFn: FetchFn, page: PageRequest): Promise<Pa
   let redirects = 0;
   let requests = 0;
   let status = 0;
-  const failed = (failure: TransportFailure): PageAnswer => ({ kind: 'failed', failure, status, finalUrl: url.href, redirects, requests });
+  const failed = (failure: TransportFailure): PageAnswer => ({
+    kind: 'failed',
+    failure,
+    status,
+    finalUrl: url.href,
+    redirects,
+    requests,
+  });
   for (;;) {
     if (requests >= maxRequests) return failed('REDIRECT_REFUSED');
     const refusal = page.gate === undefined ? null : await page.gate.enter(url, redirects, previous);
@@ -162,8 +188,14 @@ export async function fetchPage(fetchFn: FetchFn, page: PageRequest): Promise<Pa
     requests += 1;
     // Validators only on the first request: a redirect's target is another resource.
     const headers = requestHeaders({ ...page, conditional: redirects === 0 ? page.conditional : null });
-    const result = await oneRequest(fetchFn, url, headers, timeoutMs, (response) => readCapped(response, maxBytes, page.truncate === true));
-    page.gate?.leave(url, 'failure' in result ? 0 : result.response.status, 'failure' in result ? null : result.response.headers);
+    const result = await oneRequest(fetchFn, url, headers, timeoutMs, (response) =>
+      readCapped(response, maxBytes, page.truncate === true),
+    );
+    page.gate?.leave(
+      url,
+      'failure' in result ? 0 : result.response.status,
+      'failure' in result ? null : result.response.headers,
+    );
     if ('failure' in result) return failed(result.failure);
     status = result.response.status;
     if (result.redirect) {
@@ -176,6 +208,14 @@ export async function fetchPage(fetchFn: FetchFn, page: PageRequest): Promise<Pa
       continue;
     }
     if (result.body === null) return failed('TOO_LARGE');
-    return { kind: 'answer', status, finalUrl: url.href, redirects, headers: result.response.headers, body: result.body, requests };
+    return {
+      kind: 'answer',
+      status,
+      finalUrl: url.href,
+      redirects,
+      headers: result.response.headers,
+      body: result.body,
+      requests,
+    };
   }
 }

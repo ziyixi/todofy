@@ -1,8 +1,8 @@
-import { useMemo, useRef, useState } from "react";
-import { Combobox } from "@base-ui/react/combobox";
-import { Check, ChevronDown, Hash, Inbox, List, Search } from "lucide-react";
-import type { Catalog } from "../api";
-import "./property-pickers.css";
+import { useMemo, useRef, useState } from 'react';
+import { Combobox } from '@base-ui/react/combobox';
+import { Check, ChevronDown, Hash, Inbox, List, Search } from 'lucide-react';
+import type { Catalog } from '../api';
+import './property-pickers.css';
 
 interface Destination {
   value: string;
@@ -21,21 +21,15 @@ function destinations(catalog: Catalog): Destination[] {
   const rows: Destination[] = [];
   function append(parentId: string, depth: number, path: string) {
     for (const project of projects
-      .filter(
-        (item) =>
-          (projectIds.has(item.parentId) ? item.parentId : "") === parentId,
-      )
-      .sort(
-        (a, b) =>
-          Number(b.inbox) - Number(a.inbox) || a.sortOrder - b.sortOrder,
-      )) {
+      .filter((item) => (projectIds.has(item.parentId) ? item.parentId : '') === parentId)
+      .sort((a, b) => Number(b.inbox) - Number(a.inbox) || a.sortOrder - b.sortOrder)) {
       const fullPath = path ? `${path} / ${project.title}` : project.title;
       rows.push({
         value: `project:${project.id}`,
         label: project.title,
         path: fullPath,
         projectId: project.id,
-        sectionId: "",
+        sectionId: '',
         color: project.color,
         depth,
         inbox: project.inbox,
@@ -57,15 +51,15 @@ function destinations(catalog: Catalog): Destination[] {
       append(project.id, depth + 1, fullPath);
     }
   }
-  append("", 0, "");
+  append('', 0, '');
   if (!projects.some((project) => project.inbox)) {
     rows.unshift({
-      value: "project:",
-      label: "Inbox",
-      path: "Inbox",
-      projectId: "",
-      sectionId: "",
-      color: "",
+      value: 'project:',
+      label: 'Inbox',
+      path: 'Inbox',
+      projectId: '',
+      sectionId: '',
+      color: '',
       depth: 0,
       inbox: true,
     });
@@ -74,10 +68,9 @@ function destinations(catalog: Catalog): Destination[] {
 }
 
 function DestinationIcon({ item }: { item: Destination }) {
-  if (item.sectionId)
-    return <List size={16} style={{ color: item.color || "#808080" }} />;
+  if (item.sectionId) return <List size={16} style={{ color: item.color || '#808080' }} />;
   if (item.inbox) return <Inbox size={16} className="destination-inbox" />;
-  return <Hash size={17} style={{ color: item.color || "#808080" }} />;
+  return <Hash size={17} style={{ color: item.color || '#808080' }} />;
 }
 
 export function ProjectPicker({
@@ -100,25 +93,17 @@ export function ProjectPicker({
   anchor?: HTMLElement;
 }) {
   const items = useMemo(() => destinations(catalog), [catalog]);
-  const currentProject = catalog.projects.find(
-    (project) => project.id === projectId,
-  );
-  const currentSection = catalog.sections.find(
-    (section) => section.id === sectionId,
-  );
+  const currentProject = catalog.projects.find((project) => project.id === projectId);
+  const currentSection = catalog.sections.find((section) => section.id === sectionId);
   const selected =
     items.find((item) =>
-      sectionId
-        ? item.sectionId === sectionId
-        : !item.sectionId && item.projectId === projectId,
+      sectionId ? item.sectionId === sectionId : !item.sectionId && item.projectId === projectId,
     ) ??
     (currentProject
       ? {
           value: sectionId ? `section:${sectionId}` : `project:${projectId}`,
           label: currentSection?.title || currentProject.title,
-          path: [currentProject.title, currentSection?.title]
-            .filter(Boolean)
-            .join(" / "),
+          path: [currentProject.title, currentSection?.title].filter(Boolean).join(' / '),
           projectId,
           sectionId,
           color: currentProject.color,
@@ -128,7 +113,7 @@ export function ProjectPicker({
       : items.find((item) => item.inbox));
   const portal = useRef<HTMLElement | null>(null);
   const input = useRef<HTMLInputElement>(null);
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState('');
   return (
     <div className="task-property">
       {!anchor && <span className="property-heading">Project</span>}
@@ -136,7 +121,7 @@ export function ProjectPicker({
         items={items}
         open={open}
         onOpenChange={(next) => {
-          if (next) setQuery("");
+          if (next) setQuery('');
           onOpenChange(next);
         }}
         inputValue={query}
@@ -144,9 +129,7 @@ export function ProjectPicker({
         value={selected ?? null}
         itemToStringLabel={(item) => item.path}
         isItemEqualToValue={(a, b) => a.value === b.value}
-        filter={(item, query) =>
-          item.path.toLocaleLowerCase().includes(query.toLocaleLowerCase())
-        }
+        filter={(item, query) => item.path.toLocaleLowerCase().includes(query.toLocaleLowerCase())}
         onValueChange={(item) => {
           if (item) onChange(item.projectId, item.sectionId);
         }}
@@ -157,23 +140,18 @@ export function ProjectPicker({
             aria-label="Project"
             disabled={disabled}
             ref={(element) => {
-              portal.current = element?.closest("dialog") ?? null;
+              portal.current = element?.closest('dialog') ?? null;
             }}
           >
             {selected && <DestinationIcon item={selected} />}
             <span className="property-value" title={selected?.path}>
-              {selected?.path || "Inbox"}
+              {selected?.path || 'Inbox'}
             </span>
             <ChevronDown size={12} className="property-chevron" />
           </Combobox.Trigger>
         )}
-        <Combobox.Portal container={anchor?.closest("dialog") ?? portal}>
-          <Combobox.Positioner
-            anchor={anchor}
-            align="start"
-            sideOffset={5}
-            className="property-positioner"
-          >
+        <Combobox.Portal container={anchor?.closest('dialog') ?? portal}>
+          <Combobox.Positioner anchor={anchor} align="start" sideOffset={5} className="property-positioner">
             <Combobox.Popup
               className="property-popup destination-popup"
               initialFocus={input}
@@ -187,9 +165,7 @@ export function ProjectPicker({
                   placeholder="Search projects and sections"
                 />
               </div>
-              <Combobox.Empty className="property-empty">
-                No matching projects or sections
-              </Combobox.Empty>
+              <Combobox.Empty className="property-empty">No matching projects or sections</Combobox.Empty>
               <Combobox.List className="property-options">
                 {(item: Destination) => (
                   <Combobox.Item
@@ -202,9 +178,7 @@ export function ProjectPicker({
                     <span className="property-value">
                       {item.label}
                       {query && item.path !== item.label && (
-                        <small className="destination-context">
-                          {item.path.slice(0, -item.label.length - 3)}
-                        </small>
+                        <small className="destination-context">{item.path.slice(0, -item.label.length - 3)}</small>
                       )}
                     </span>
                     <Combobox.ItemIndicator>

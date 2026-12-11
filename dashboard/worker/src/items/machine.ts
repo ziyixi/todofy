@@ -10,7 +10,17 @@
  * approval is decided only on Home's self-test items (`policy_draft`).
  */
 import {
-  checkNote, checkPlan, isCode, isSelftest, type Approval, type FixPlan, type InboxPolicy, type Item, type ItemState, type OwnerNote, type PlanOption,
+  checkNote,
+  checkPlan,
+  isCode,
+  isSelftest,
+  type Approval,
+  type FixPlan,
+  type InboxPolicy,
+  type Item,
+  type ItemState,
+  type OwnerNote,
+  type PlanOption,
   type Via,
 } from './schema.ts';
 
@@ -108,7 +118,8 @@ export interface ItemChanges {
   readonly owner_note?: OwnerNote;
 }
 
-export type Decision = { readonly ok: true; readonly changes: ItemChanges } | { readonly ok: false; readonly code: Refusal };
+export type Decision =
+  { readonly ok: true; readonly changes: ItemChanges } | { readonly ok: false; readonly code: Refusal };
 
 /**
  * What an event is judged by besides the item: the ops policy's bounds (null without a valid one), the rule it cites,
@@ -137,7 +148,11 @@ const refuse = (code: Refusal): Decision => ({ ok: false, code });
  * each must be one of its `<app>:<op>`: `target_mismatch` for a target that is neither `app` nor one an allowed
  * operation acts on, `op_not_allowed` otherwise.
  */
-function runtimeRefusal(options: readonly PlanOption[], app: string, allowed: ReadonlySet<string> | undefined): Refusal | null {
+function runtimeRefusal(
+  options: readonly PlanOption[],
+  app: string,
+  allowed: ReadonlySet<string> | undefined,
+): Refusal | null {
   for (const option of options) {
     if (option.type !== 'runtime_op') continue;
     if (allowed === undefined) {
@@ -194,28 +209,43 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
       if (context.policy === null) return refuse('policy_unavailable');
       // A draft policy is for trying the flow end to end: only Home's synthetic self-test items take an approval.
       if (context.policy.status === 'draft' && !isSelftest(item)) return refuse('policy_draft');
-      const option = item.plan === null ? undefined : [item.plan.recommendation, ...item.plan.alternatives].find((entry) => entry.plan_id === event.plan_id);
+      const option =
+        item.plan === null
+          ? undefined
+          : [item.plan.recommendation, ...item.plan.alternatives].find((entry) => entry.plan_id === event.plan_id);
       if (option === undefined) return refuse('plan_not_found');
       if (option.fingerprint !== event.fingerprint) return refuse('plan_changed');
       if (option.type === 'owner_only') return refuse('not_approvable');
       const to: ItemState = option.type === 'runtime_op' ? 'in_progress' : 'approved_pending_fix';
-      const approved: Approval = { plan_id: option.plan_id, version: option.version, fingerprint: option.fingerprint, type: option.type, at: now };
+      const approved: Approval = {
+        plan_id: option.plan_id,
+        version: option.version,
+        fingerprint: option.fingerprint,
+        type: option.type,
+        at: now,
+      };
       return { ok: true, changes: { state: to, state_at: now, approved } };
     }
     case 'reject': {
       if (event.note === undefined) return { ok: true, changes: { ...base, approved: null } };
       const note = checkNote(event.note, now);
-      return note === null ? refuse('invalid_input') : { ok: true, changes: { ...base, approved: null, owner_note: note } };
+      return note === null
+        ? refuse('invalid_input')
+        : { ok: true, changes: { ...base, approved: null, owner_note: note } };
     }
     case 'shelve':
       if (context.policy === null) return refuse('policy_unavailable');
-      if (!Number.isSafeInteger(event.until) || event.until <= now || event.until > now + context.policy.shelve_max_ms) return refuse('invalid_input');
+      if (!Number.isSafeInteger(event.until) || event.until <= now || event.until > now + context.policy.shelve_max_ms)
+        return refuse('invalid_input');
       return { ok: true, changes: { ...base, shelved_until: event.until } };
     case 'unshelve':
       if (item.shelved_until !== null && item.shelved_until > now) return refuse('invalid_transition');
       return { ok: true, changes: { ...base, shelved_until: null } };
     case 'reopen':
-      return { ok: true, changes: { ...base, opened_at: now, approved: null, harmless_until: null, shelved_until: null, reason: null } };
+      return {
+        ok: true,
+        changes: { ...base, opened_at: now, approved: null, harmless_until: null, shelved_until: null, reason: null },
+      };
     case 'recovered':
       // The plan and any approval stay on the closed item as a record, as after `verified`.
       return item.active ? refuse('condition_present') : { ok: true, changes: { ...base, reason: RECOVERED_REASON } };

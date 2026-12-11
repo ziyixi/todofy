@@ -15,11 +15,22 @@ const UNSENT = new Set(['not_requested', 'rejected', 'simulated']);
  * The month's filters. 未发出 is an issue that is not a test and whose delivery certainly left no mail; an unconfirmed
  * result is never counted, since the mail may have gone out (it is checked first, never resent).
  */
-export const FILTERS: readonly { value: IssueFilter; name: string; test: (edition: Edition) => boolean; empty: string }[] = [
+export const FILTERS: readonly {
+  value: IssueFilter;
+  name: string;
+  test: (edition: Edition) => boolean;
+  empty: string;
+}[] = [
   { value: 'all', name: '全部', test: () => true, empty: '这个月没有期刊。' },
-  { value: 'delivered', name: '已投递', test: (edition) => edition.delivery?.state === 'provider_accepted', empty: '这个月没有交给邮件服务的期刊。' },
   {
-    value: 'unsent', name: '未发出',
+    value: 'delivered',
+    name: '已投递',
+    test: (edition) => edition.delivery?.state === 'provider_accepted',
+    empty: '这个月没有交给邮件服务的期刊。',
+  },
+  {
+    value: 'unsent',
+    name: '未发出',
     test: (edition) => edition.kind !== 'test' && UNSENT.has(edition.delivery?.state ?? ''),
     empty: '这个月没有生成后未发出的期刊。运行停止、没有生成期刊的日子见「运行」。',
   },
@@ -38,10 +49,18 @@ function IssueCard({ edition }: { edition: Edition }) {
         </span>
         <span className="issue-title">{edition.title || edition.subject || '未命名期刊'}</span>
         {edition.introduction ? <span className="issue-intro">{edition.introduction}</span> : null}
-        <span className="issue-topics">{sections} 个栏目{topics.length ? ` · ${topics.join('、')}` : ''}</span>
+        <span className="issue-topics">
+          {sections} 个栏目{topics.length ? ` · ${topics.join('、')}` : ''}
+        </span>
         <span className="issue-marks">
-          <span><span className="issue-mark-label">投递</span><Mark word={deliveryState(edition.delivery?.state, EDITION_DELIVERY)} /></span>
-          <span><span className="issue-mark-label">Notion 备份</span><Mark word={replicaState(edition.backup?.state)} /></span>
+          <span>
+            <span className="issue-mark-label">投递</span>
+            <Mark word={deliveryState(edition.delivery?.state, EDITION_DELIVERY)} />
+          </span>
+          <span>
+            <span className="issue-mark-label">Notion 备份</span>
+            <Mark word={replicaState(edition.backup?.state)} />
+          </span>
         </span>
       </a>
     </li>
@@ -62,17 +81,28 @@ export function IssuesPage({ month: wanted, filter }: { month: string; filter: I
           <p className="muted">每期的正文、投递与备份，都来自 Newsletter 的记录；Notion 备份只是它的副本。</p>
         </div>
         <nav className="month-nav" aria-label="其他月份">
-          {list.data?.earlier_month ? <a href={issuesHref(list.data.earlier_month, filter)}>‹ {month(list.data.earlier_month)}</a> : <span className="muted">‹ 没有更早的期刊</span>}
-          {list.data?.later_month ? <a href={issuesHref(list.data.later_month, filter)}>{month(list.data.later_month)} ›</a> : null}
+          {list.data?.earlier_month ? (
+            <a href={issuesHref(list.data.earlier_month, filter)}>‹ {month(list.data.earlier_month)}</a>
+          ) : (
+            <span className="muted">‹ 没有更早的期刊</span>
+          )}
+          {list.data?.later_month ? (
+            <a href={issuesHref(list.data.later_month, filter)}>{month(list.data.later_month)} ›</a>
+          ) : null}
         </nav>
       </header>
       <nav className="segmented" aria-label="筛选期刊">
         {FILTERS.map((item) => {
           const n = list.isSuccess ? editions.filter(item.test).length : null;
           return (
-            <a key={item.value} href={issuesHref(shown, item.value)} aria-current={item.value === current.value ? 'page' : undefined}
-              aria-label={n === null ? undefined : `${item.name} ${String(n)} 期`}>
-              {item.name}{n === null ? null : <span className="segment-count">{n}</span>}
+            <a
+              key={item.value}
+              href={issuesHref(shown, item.value)}
+              aria-current={item.value === current.value ? 'page' : undefined}
+              aria-label={n === null ? undefined : `${item.name} ${String(n)} 期`}
+            >
+              {item.name}
+              {n === null ? null : <span className="segment-count">{n}</span>}
             </a>
           );
         })}
@@ -82,12 +112,19 @@ export function IssuesPage({ month: wanted, filter }: { month: string; filter: I
       {list.isSuccess && visible.length === 0 ? (
         <p className="card empty">
           {current.empty}
-          {current.value === 'unsent' ? <> <a href={runsHref(shown)}>查看这个月的运行 →</a></> : null}
+          {current.value === 'unsent' ? (
+            <>
+              {' '}
+              <a href={runsHref(shown)}>查看这个月的运行 →</a>
+            </>
+          ) : null}
         </p>
       ) : null}
       {visible.length > 0 ? (
         <ol className="issue-grid" aria-label={`${month(shown)}的期刊`}>
-          {visible.map((edition) => <IssueCard key={edition.name} edition={edition} />)}
+          {visible.map((edition) => (
+            <IssueCard key={edition.name} edition={edition} />
+          ))}
         </ol>
       ) : null}
     </div>

@@ -46,7 +46,14 @@ let pages = 0;
 function page(store: Store, title = 'Guide'): number {
   pages += 1;
   const url = `https://docs.example.com/p/${String(pages)}`;
-  store.insert('pages', { id: pages.toString(16).padStart(32, '0'), url, title, host_key: hostKey('docs.example.com'), first_visit_ms: 0, last_visit_ms: 0 });
+  store.insert('pages', {
+    id: pages.toString(16).padStart(32, '0'),
+    url,
+    title,
+    host_key: hostKey('docs.example.com'),
+    first_visit_ms: 0,
+    last_visit_ms: 0,
+  });
   const rowid = Number(store.one<{ rowid: number }>(`SELECT rowid FROM pages WHERE url = ?`, url)?.rowid);
   writeIndexRow(store, rowid, title, url, '', false);
   return rowid;
@@ -92,7 +99,12 @@ function doc(store: Store, pageRowid: number, options: DocOptions): string {
   });
   store.addCounters({ document_count: 1, blob_bytes: 1000 });
   const blob = options.blob ?? 'confirmed';
-  if (blob !== 'none') store.insert('archive_blobs', { path, target: blob === 'other_target' ? 'dbid:other otherappkey2' : TARGET, content_hash: blob === 'conflict' ? '' : 'b'.repeat(64) });
+  if (blob !== 'none')
+    store.insert('archive_blobs', {
+      path,
+      target: blob === 'other_target' ? 'dbid:other otherappkey2' : TARGET,
+      content_hash: blob === 'conflict' ? '' : 'b'.repeat(64),
+    });
   const day = utcDay(seqMs);
   const state = options.day ?? 'written';
   store.run(
@@ -107,15 +119,24 @@ function doc(store: Store, pageRowid: number, options: DocOptions): string {
   if (options.latest !== undefined) {
     const row = store.one<{ title: string; url: string }>(`SELECT title, url FROM pages WHERE rowid = ?`, pageRowid);
     writeIndexRow(store, pageRowid, row?.title ?? '', row?.url ?? '', options.latest, true);
-    store.run(`UPDATE pages SET latest_document = ?, latest_capture_ms = ?, latest_text_sha256 = ?, text_indexed = ?, document_count = document_count + 1 WHERE rowid = ?`, id, options.captureMs, `digest-${id}`, 500, pageRowid);
+    store.run(
+      `UPDATE pages SET latest_document = ?, latest_capture_ms = ?, latest_text_sha256 = ?, text_indexed = ?, document_count = document_count + 1 WHERE rowid = ?`,
+      id,
+      options.captureMs,
+      `digest-${id}`,
+      500,
+      pageRowid,
+    );
     store.addCounter('indexed_text_bytes', 500);
   }
   return id;
 }
 
 const old = NOW - (TEXT_RETENTION_DEFAULT_DAYS + 10) * DAY;
-const archived = (store: Store, id: string) => store.one<{ archived_ms: number | null }>(`SELECT archived_ms FROM documents WHERE id = ?`, id)?.archived_ms ?? null;
-const matches = (store: Store, word: string) => store.all<{ rowid: number }>(`SELECT rowid FROM fts WHERE fts MATCH ?`, `"${word}"`).map((row) => row.rowid);
+const archived = (store: Store, id: string) =>
+  store.one<{ archived_ms: number | null }>(`SELECT archived_ms FROM documents WHERE id = ?`, id)?.archived_ms ?? null;
+const matches = (store: Store, word: string) =>
+  store.all<{ rowid: number }>(`SELECT rowid FROM fts WHERE fts MATCH ?`, `"${word}"`).map((row) => row.rowid);
 
 describe('schema 3', () => {
   it('migrates again after a rollback wrote version 2 back, keeping what retention recorded', () => {
@@ -206,7 +227,7 @@ describe('a retention step', () => {
     expect([archived(store, edge), archived(store, older)]).toEqual([null, NOW]);
   });
 
-  it("keeps the search index and text digest while removing archived files; no tombstone, no seq", async () => {
+  it('keeps the search index and text digest while removing archived files; no tombstone, no seq', async () => {
     const store = connectedStore(50);
     const rowid = page(store, 'Durable guide');
     const earlier = doc(store, rowid, { captureMs: old - DAY, seq: 1 });
@@ -221,8 +242,15 @@ describe('a retention step', () => {
     expect(matches(store, 'storage')).toEqual([rowid]);
     expect(matches(store, 'alarm')).toEqual([rowid, other]);
     expect(matches(store, 'durable')).toEqual([rowid]);
-    expect(store.one(`SELECT text_indexed, latest_text_sha256, latest_document FROM pages WHERE rowid = ?`, rowid)).toEqual({ text_indexed: 500, latest_text_sha256: `digest-${latest}`, latest_document: latest });
-    expect([store.counter('archived_count'), store.counter('document_count'), store.counter('blob_bytes'), store.counter('indexed_text_bytes')]).toEqual([2, 3, 1000, 1000]);
+    expect(
+      store.one(`SELECT text_indexed, latest_text_sha256, latest_document FROM pages WHERE rowid = ?`, rowid),
+    ).toEqual({ text_indexed: 500, latest_text_sha256: `digest-${latest}`, latest_document: latest });
+    expect([
+      store.counter('archived_count'),
+      store.counter('document_count'),
+      store.counter('blob_bytes'),
+      store.counter('indexed_text_bytes'),
+    ]).toEqual([2, 3, 1000, 1000]);
     expect(store.count(`SELECT count(*) AS n FROM tombstones`)).toBe(0);
     expect(store.headSeq()).toBe(head);
     expect(store.all(`SELECT seq FROM documents ORDER BY seq`)).toEqual([{ seq: 1 }, { seq: 2 }, { seq: 3 }]);
@@ -243,7 +271,9 @@ describe('a retention step', () => {
     expect(await retentionStep(store, r2.bucket, transact, NOW)).toBe(false);
     expect(r2.calls.map((keys) => keys.length)).toEqual([RETENTION_BATCH, RETENTION_BATCH, 50]);
     // The oldest capture went first.
-    expect(r2.calls[0]?.[0]).toBe(`blobs/2026/10/${store.one<{ id: string }>(`SELECT id FROM documents ORDER BY capture_ms LIMIT 1`)?.id ?? ''}.txt.gz`);
+    expect(r2.calls[0]?.[0]).toBe(
+      `blobs/2026/10/${store.one<{ id: string }>(`SELECT id FROM documents ORDER BY capture_ms LIMIT 1`)?.id ?? ''}.txt.gz`,
+    );
     expect(store.counter('archived_count')).toBe(total);
   });
 });

@@ -11,7 +11,9 @@ import { WatchState as ProductionState } from '../../src/state.ts';
 
 export { default, Ops, WatchApi } from '../../src/index.ts';
 
-const JPEG = Uint8Array.from([0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 2, 0, 3, 1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0, 0xff, 0xd9]);
+const JPEG = Uint8Array.from([
+  0xff, 0xd8, 0xff, 0xc0, 0, 11, 8, 0, 2, 0, 3, 1, 1, 0x11, 0, 0xff, 0xda, 0, 8, 1, 1, 0, 0, 0x3f, 0, 0, 0xff, 0xd9,
+]);
 
 /** One session: `goto` asks the metered binding for the page, then navigates to it (and to its final URL, if moved). */
 const launch: BrowserLauncher = (metered) => {
@@ -21,29 +23,50 @@ const launch: BrowserLauncher = (metered) => {
   let current = '';
   const navigate = async (target: string, status: number): Promise<HTTPResponse | null> => {
     let decide: (allowed: boolean) => void = () => undefined;
-    const decision = new Promise<boolean>((resolve) => { decide = resolve; });
+    const decision = new Promise<boolean>((resolve) => {
+      decide = resolve;
+    });
     const request = {
-      url: () => target, isNavigationRequest: () => true, frame: () => frame,
-      continue: () => { decide(true); return Promise.resolve(); },
-      abort: () => { decide(false); return Promise.resolve(); },
+      url: () => target,
+      isNavigationRequest: () => true,
+      frame: () => frame,
+      continue: () => {
+        decide(true);
+        return Promise.resolve();
+      },
+      abort: () => {
+        decide(false);
+        return Promise.resolve();
+      },
     } as unknown as HTTPRequest;
     listeners.get('request')?.(request);
-    if (!await decision) {
+    if (!(await decision)) {
       listeners.get('requestfailed')?.(request);
       return null;
     }
-    const response = { request: () => request, status: () => status, headers: () => ({ 'content-type': 'text/html' }) } as unknown as HTTPResponse;
+    const response = {
+      request: () => request,
+      status: () => status,
+      headers: () => ({ 'content-type': 'text/html' }),
+    } as unknown as HTTPResponse;
     listeners.get('response')?.(response);
     current = target;
     return response;
   };
   const page = {
-    setViewport: () => Promise.resolve(), setExtraHTTPHeaders: () => Promise.resolve(),
-    setUserAgent: () => Promise.resolve(), setRequestInterception: () => Promise.resolve(),
-    on: (event: string, listener: (value: unknown) => void) => { listeners.set(event, listener); },
+    setViewport: () => Promise.resolve(),
+    setExtraHTTPHeaders: () => Promise.resolve(),
+    setUserAgent: () => Promise.resolve(),
+    setRequestInterception: () => Promise.resolve(),
+    on: (event: string, listener: (value: unknown) => void) => {
+      listeners.set(event, listener);
+    },
     mainFrame: () => frame,
     async goto(url: string) {
-      const answer = await metered.fetch('https://browser.invalid/session', { method: 'POST', body: JSON.stringify({ url }) });
+      const answer = await metered.fetch('https://browser.invalid/session', {
+        method: 'POST',
+        body: JSON.stringify({ url }),
+      });
       if (answer.status === 429) throw new Error('synthetic_quota');
       html = await answer.text();
       const status = Number(answer.headers.get('x-page-status') ?? '200');
@@ -57,7 +80,10 @@ const launch: BrowserLauncher = (metered) => {
     evaluate: () => Promise.resolve(html),
     screenshot: () => Promise.resolve(JPEG),
   } as unknown as Page;
-  return Promise.resolve({ newPage: () => Promise.resolve(page), close: () => Promise.resolve() } as unknown as Browser);
+  return Promise.resolve({
+    newPage: () => Promise.resolve(page),
+    close: () => Promise.resolve(),
+  } as unknown as Browser);
 };
 
 export class WatchState extends ProductionState {

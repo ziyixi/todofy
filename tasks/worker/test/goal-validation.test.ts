@@ -57,9 +57,7 @@ test('goalPaths validates explicit masks and allowed field names', () => {
   expect(() => goalPaths(undefined, ['title'])).toThrow('An explicit update_mask is required');
   expect(() => goalPaths({ paths: [] }, ['title'])).toThrow('An explicit update_mask is required');
   expect(() => goalPaths({ paths: ['*'] }, ['title'])).toThrow('Unsupported goal update field');
-  expect(() => goalPaths({ paths: ['title', 'unknown_field'] }, ['title'])).toThrow(
-    'Unsupported goal update field',
-  );
+  expect(() => goalPaths({ paths: ['title', 'unknown_field'] }, ['title'])).toThrow('Unsupported goal update field');
   expect(goalPaths({ paths: ['title', 'source_url'] }, ['title', 'source_url', 'notes'])).toEqual([
     'title',
     'source_url',

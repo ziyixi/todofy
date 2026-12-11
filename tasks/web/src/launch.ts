@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from 'react';
 
 /** What a launched URL asks of Tasks. */
 export interface Launch {
@@ -33,14 +33,14 @@ const loadedUrl = window.location.href;
 export function readLaunch(target: string, origin: string): Launch | undefined {
   const url = URL.parse(target);
   if (url?.origin !== origin) return undefined;
-  const review = url.searchParams.get("review") === "1";
+  const review = url.searchParams.get('review') === '1';
   return {
     // A review link without a route opens Plan, where the checklist is.
-    hash: url.hash || (review ? "#/plan" : ""),
-    taskId: url.searchParams.get("task") ?? "",
+    hash: url.hash || (review ? '#/plan' : ''),
+    taskId: url.searchParams.get('task') ?? '',
     review,
-    mailId: url.searchParams.get("mail") ?? "",
-    quickAdd: url.searchParams.get("add") === "1",
+    mailId: url.searchParams.get('mail') ?? '',
+    quickAdd: url.searchParams.get('add') === '1',
   };
 }
 
@@ -57,8 +57,7 @@ export function launchConsumer(
   return ({ targetURL }) => {
     const opened = first && targetURL === initialUrl;
     first = false;
-    const launch =
-      targetURL && !opened ? readLaunch(targetURL, origin) : undefined;
+    const launch = targetURL && !opened ? readLaunch(targetURL, origin) : undefined;
     if (launch) act(launch);
   };
 }
@@ -75,9 +74,7 @@ export function useLaunchQueue(onLaunch: (launch: Launch) => void): void {
   });
   // One consumer for the page's life, so StrictMode's second effect does not see the first launch again.
   const [consume] = useState(() =>
-    launchConsumer(loadedUrl, window.location.origin, (launch) =>
-      latest.current(launch),
-    ),
+    launchConsumer(loadedUrl, window.location.origin, (launch) => latest.current(launch)),
   );
   useEffect(() => window.launchQueue?.setConsumer(consume), [consume]);
 }

@@ -44,11 +44,19 @@ export async function credentialFingerprints<N extends string>(
     const value = values[name];
     return typeof value === 'string' && value !== '' ? [[name, value] as const] : [];
   });
-  return Promise.all(held.map(async ([name, value]) => ({ name, fingerprint: await credentialFingerprint(credentials.app, name, value) })));
+  return Promise.all(
+    held.map(async ([name, value]) => ({
+      name,
+      fingerprint: await credentialFingerprint(credentials.app, name, value),
+    })),
+  );
 }
 
 /** The named Worker secrets from an app's env (each name must be one its Env declares); one that is not a string is unset. */
-export function heldSecrets<E extends object, N extends keyof E & string>(env: E, names: readonly N[]): Record<N, string | undefined> {
+export function heldSecrets<E extends object, N extends keyof E & string>(
+  env: E,
+  names: readonly N[],
+): Record<N, string | undefined> {
   const values = {} as Record<N, string | undefined>;
   for (const name of names) {
     const value: unknown = env[name];
@@ -58,7 +66,10 @@ export function heldSecrets<E extends object, N extends keyof E & string>(env: E
 }
 
 /** The status (wire JSON) with OpsStatus.credentials; as it is when the app holds none of them. */
-export function withCredentials(status: OpsStatus, credentials: readonly Pick<CredentialFingerprint, 'name' | 'fingerprint'>[]): OpsStatus {
+export function withCredentials(
+  status: OpsStatus,
+  credentials: readonly Pick<CredentialFingerprint, 'name' | 'fingerprint'>[],
+): OpsStatus {
   if (credentials.length === 0) return status;
   return { ...status, credentials: credentials.map(({ name, fingerprint }) => ({ name, fingerprint })) };
 }

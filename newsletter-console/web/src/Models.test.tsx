@@ -38,8 +38,11 @@ describe('模型', () => {
     serve(world());
     show('#/models?days=30');
     const chart = await section('每日 tokens');
-    expect(within(chart.getByRole('list', { name: '模型' })).getAllByRole('listitem').map((item) => item.textContent))
-      .toEqual(['gpt-6.1-sol-2026-10-01', 'gpt-6.1-sol']);
+    expect(
+      within(chart.getByRole('list', { name: '模型' }))
+        .getAllByRole('listitem')
+        .map((item) => item.textContent),
+    ).toEqual(['gpt-6.1-sol-2026-10-01', 'gpt-6.1-sol']);
     const plot = chart.getByRole('img');
     expect(plot.querySelectorAll('g')).toHaveLength(30);
     expect(plot.querySelectorAll('rect')).toHaveLength(5);
@@ -70,7 +73,13 @@ describe('模型', () => {
   });
 
   it('says 没有调用 for a range without calls, never that every call was complete', async () => {
-    const empty = { ...fixture<Record<string, unknown>>('model-usage-30d'), totals: {}, days: [], nodes: [], timed_call_count: 0 };
+    const empty = {
+      ...fixture<Record<string, unknown>>('model-usage-30d'),
+      totals: {},
+      days: [],
+      nodes: [],
+      timed_call_count: 0,
+    };
     serve(world({ [USAGE]: empty }));
     show('#/models');
     const tiles = within(await screen.findByLabelText('用量'));

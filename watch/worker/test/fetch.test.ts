@@ -11,7 +11,10 @@ import { HostLocks } from '../src/host-locks.ts';
 import { BROWSER_DAILY_MS, BROWSER_RESERVE_MS } from '../src/limits.ts';
 
 /** A stream of `chunk` repeated up to `total` bytes, counting what was pulled. */
-function counted(total: number, chunkBytes = 16 * 1024): { readonly stream: ReadableStream<Uint8Array>; readonly pulled: () => number } {
+function counted(
+  total: number,
+  chunkBytes = 16 * 1024,
+): { readonly stream: ReadableStream<Uint8Array>; readonly pulled: () => number } {
   let pulled = 0;
   const chunk = new Uint8Array(chunkBytes).fill(0x61);
   const stream = new ReadableStream<Uint8Array>({
@@ -53,13 +56,27 @@ describe('fetchPage and its gate', () => {
     };
     const fetchFn = (request: Request) => {
       requested.push(request.url);
-      if (request.url === 'https://start.example.com/') return Promise.resolve(new Response(null, { status: 302, headers: { location: 'https://blocked.example.net/x' } }));
+      if (request.url === 'https://start.example.com/')
+        return Promise.resolve(
+          new Response(null, { status: 302, headers: { location: 'https://blocked.example.net/x' } }),
+        );
       return Promise.resolve(new Response('page'));
     };
-    const answer = await fetchPage(fetchFn, { url: 'https://start.example.com/', accept: 'text/html', locale: 'en', allowHttp: false, conditional: null, gate });
+    const answer = await fetchPage(fetchFn, {
+      url: 'https://start.example.com/',
+      accept: 'text/html',
+      locale: 'en',
+      allowHttp: false,
+      conditional: null,
+      gate,
+    });
     expect(answer).toMatchObject({ kind: 'refused', refusal: { kind: 'robots' }, redirects: 1, requests: 1 });
     expect(requested).toEqual(['https://start.example.com/']);
-    expect(seen).toEqual(['enter 0 https://start.example.com/ from -', 'leave https://start.example.com/ 302', 'enter 1 https://blocked.example.net/x from https://start.example.com/']);
+    expect(seen).toEqual([
+      'enter 0 https://start.example.com/ from -',
+      'leave https://start.example.com/ 302',
+      'enter 1 https://blocked.example.net/x from https://start.example.com/',
+    ]);
   });
 
   it('gives every request its own timer, always cleared, and reports a timeout to the gate as no answer', async () => {
@@ -79,7 +96,15 @@ describe('fetchPage and its gate', () => {
           });
         });
       };
-      const answer = fetchPage(fetchFn, { url: 'https://start.example.com/', accept: 'text/html', locale: 'en', allowHttp: false, conditional: null, timeoutMs: 20, gate });
+      const answer = fetchPage(fetchFn, {
+        url: 'https://start.example.com/',
+        accept: 'text/html',
+        locale: 'en',
+        allowHttp: false,
+        conditional: null,
+        timeoutMs: 20,
+        gate,
+      });
       await vi.advanceTimersByTimeAsync(19);
       expect(requests).toHaveLength(1);
       expect(vi.getTimerCount()).toBe(1);

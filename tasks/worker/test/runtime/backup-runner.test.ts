@@ -178,7 +178,9 @@ test('a job plans, writes one part per table and step, then its manifest and lat
   expect(manifest.tasks.change_sequence.start).toBe(manifest.tasks.change_sequence.end);
   expect(manifest.tasks.tables.map((table) => table.name)).toEqual(BACKUP_TABLES.map((table) => table.name));
   for (const table of manifest.tasks.tables) {
-    const stored = await harness.db.prepare(`SELECT ${table.columns.join(',')} FROM ${table.name} ORDER BY rowid`).raw();
+    const stored = await harness.db
+      .prepare(`SELECT ${table.columns.join(',')} FROM ${table.name} ORDER BY rowid`)
+      .raw();
     expect(await partRows(table.parts), table.name).toEqual(stored);
     expect(table.rows, table.name).toBe(stored.length);
   }
@@ -272,7 +274,10 @@ test('the newest seven complete backups and the newest of six ISO weeks stay; ot
 
 test('the retention keeps two backups of a day among the newest, and a week by the ISO week of its start', () => {
   const days = (count: number, from: string) =>
-    Array.from({ length: count }, (_, index) => `backups/${new Date(Date.parse(from) - index * DAY).toISOString().slice(0, 10)}T100000Z/`);
+    Array.from(
+      { length: count },
+      (_, index) => `backups/${new Date(Date.parse(from) - index * DAY).toISOString().slice(0, 10)}T100000Z/`,
+    );
   // Daily for 60 days: the last seven, then each ISO week's Sunday (its newest day) back to the sixth week.
   const daily = days(60, '2026-11-25T00:00:00Z');
   expect([...retainedBackups(daily)].sort()).toEqual(
@@ -291,9 +296,15 @@ test('the retention keeps two backups of a day among the newest, and a week by t
   );
   // Past the seven, a week is its ISO week: 2026's week 53 runs from 28 December to 3 January, and 2027's week 1
   // starts on 4 January, so 4 January shares a week with the ones kept and 28 December one with 3 January.
-  expect([...retainedBackups([...days(8, '2027-01-11T00:00:00Z'), 'backups/2027-01-03T100000Z/', 'backups/2026-12-28T100000Z/'])].sort()).toEqual(
-    [...days(7, '2027-01-11T00:00:00Z'), 'backups/2027-01-03T100000Z/'].sort(),
-  );
+  expect(
+    [
+      ...retainedBackups([
+        ...days(8, '2027-01-11T00:00:00Z'),
+        'backups/2027-01-03T100000Z/',
+        'backups/2026-12-28T100000Z/',
+      ]),
+    ].sort(),
+  ).toEqual([...days(7, '2027-01-11T00:00:00Z'), 'backups/2027-01-03T100000Z/'].sort());
   expect(KEEP_RECENT).toBe(7);
   expect(KEEP_WEEKS).toBe(6);
   expect(retainedBackups([]).size).toBe(0);
@@ -378,7 +389,9 @@ test('a manual job stores under manual/, keeps only the newest manual backup, se
   });
   expect(await runBackup(env(), store, at + 1000)).toBe(next);
   expect(backupNowRefusal(env(), {}, store.state, 0, at + 1000)).toBe('recent_backup');
-  expect((await bucket.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes).toEqual(daily.delimitedPrefixes);
+  expect((await bucket.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes).toEqual(
+    daily.delimitedPrefixes,
+  );
 
   // A later manual backup replaces it.
   store.values.set('backup', startManualBackup(store.state, 'op-2026-11-09-00000002', at + 2 * hour));
@@ -411,8 +424,15 @@ test('a manual job stores under manual/, keeps only the newest manual backup, se
     manual: null,
   });
   expect(await signals(at + 4 * hour)).toEqual(['backup_failed']);
-  expect(store.state.manual).toMatchObject({ run_id: 'op-2026-11-09-00000003', outcome: 'failed', code: 'storage_error' });
-  expect(manualProgress(store.state, 'op-2026-11-09-00000003')).toMatchObject({ state: 'failed', code: 'storage_error' });
+  expect(store.state.manual).toMatchObject({
+    run_id: 'op-2026-11-09-00000003',
+    outcome: 'failed',
+    code: 'storage_error',
+  });
+  expect(manualProgress(store.state, 'op-2026-11-09-00000003')).toMatchObject({
+    state: 'failed',
+    code: 'storage_error',
+  });
   expect(manualProgress(store.state, 'op-2026-11-09-00000002')).toEqual({ state: 'failed', code: 'run_lost' });
   expect(await manual()).toEqual([`${MANUAL_ROOT}2026-11-09T120000Z/`, `${MANUAL_ROOT}2026-11-09T140000Z/`]);
 
@@ -540,19 +560,30 @@ test("the jobs object runs the first backup from Home's status, Ops reports it, 
   const work = await mkdtemp(join(tmpdir(), 'tasks-restore-'));
   try {
     const tool = (command: string, ...args: string[]) => {
-      const executable = process.env.BAZEL_WRANGLER && ['download', 'verify'].includes(command)
-        ? ['--wrangler', WRANGLER] : [];
+      const executable =
+        process.env.BAZEL_WRANGLER && ['download', 'verify'].includes(command) ? ['--wrangler', WRANGLER] : [];
       return spawnSync('node', [TOOL, command, ...args, ...executable], { encoding: 'utf8' });
     };
     const wrangler = (...args: string[]) =>
-      execFileSync(WRANGLER, args, { env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' }, stdio: 'pipe' });
+      execFileSync(WRANGLER, args, {
+        env: { ...process.env, CI: 'true', WRANGLER_SEND_METRICS: 'false' },
+        stdio: 'pipe',
+      });
     const restore = join(work, 'restore');
     const downloaded = tool('download', '--out', restore, '--local', '--persist-to', harness.persistTo);
     expect(downloaded.status, downloaded.stderr).toBe(0);
     expect(downloaded.stdout).toContain(`backup ${latest.key}\n`);
     expect(downloaded.stdout).toMatch(new RegExp(`\\nPASS tasks rows=${String(taskRows)} parts=\\d+\\n`));
     const config = join(work, 'restore.toml');
-    const configured = tool('config', '--database-name', 'tasks-restore', '--database-id', randomUUID(), '--out', config);
+    const configured = tool(
+      'config',
+      '--database-name',
+      'tasks-restore',
+      '--database-id',
+      randomUUID(),
+      '--out',
+      config,
+    );
     expect(configured.status, configured.stderr).toBe(0);
     const target = ['--local', '--persist-to', join(work, 'd1'), '--config', config];
     wrangler('d1', 'migrations', 'apply', 'DB', ...target);

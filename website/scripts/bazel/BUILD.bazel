@@ -118,6 +118,8 @@ eslint_test(
         "//website:typescript_config",
         "//website/content:data",
     ],
+    # The website's own :format_test checks its files with website/prettier.config.mjs.
+    format = False,
     project = "website",
     runner = eslint.eslint_binary,
     sources = [

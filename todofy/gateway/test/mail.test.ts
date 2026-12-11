@@ -69,7 +69,9 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
     expect((await mail.dismissMailItems({ eventIds: [EVENT] })).dismissedEventIds).toEqual([EVENT]);
     expect((await mail.getMailInbox({ name: 'mailInbox' })).pendingCount).toBe(3);
     expect((await mail.pollMailReady({ baseline: true })).cursor).toBe('7');
-    expect(core.map((call) => [call.instance, call.method, call.args[0], JSON.parse(String(call.args[1])) as unknown])).toEqual([
+    expect(
+      core.map((call) => [call.instance, call.method, call.args[0], JSON.parse(String(call.args[1])) as unknown]),
+    ).toEqual([
       ['inbox-v1', 'mail', 'ListMailItems', { page_size: 10 }],
       ['inbox-v1', 'mail', 'GetMailItem', { name: `mailItems/${EVENT}` }],
       ['inbox-v1', 'mail', 'MarkMailConverted', { name: `mailItems/${EVENT}`, etag: 'e1', task_id: 'task-1' }],
@@ -99,7 +101,9 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
       '/api/mail/v1/mailItems:deleteSummaries',
       '/api/mail/v1/mailItems:dismiss',
     ]) {
-      const refused = await mail.fetch(new Request(`https://mail.internal${path}`, { method: 'POST', body: 'not json' }));
+      const refused = await mail.fetch(
+        new Request(`https://mail.internal${path}`, { method: 'POST', body: 'not json' }),
+      );
       expect(refused.status).toBe(403);
       expect(await statusReason(refused)).toBe('FORBIDDEN');
     }
@@ -110,13 +114,17 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
     const { env, core } = fakes({}, () => mailOk({}));
     const mail = entry(env, 'triage');
     expect((await mail.fetch(request('/api/mail/v1/mailItems?needs_action_only=true'))).status).toBe(200);
-    expect((await mail.fetch(request('/api/mail/v1/mailItems:dismiss', 'POST', { event_ids: [EVENT] }))).status).toBe(200);
+    expect((await mail.fetch(request('/api/mail/v1/mailItems:dismiss', 'POST', { event_ids: [EVENT] }))).status).toBe(
+      200,
+    );
     for (const path of [
       `/api/mail/v1/mailItems/${EVENT}:markConverted`,
       '/api/mail/v1/mailItems:deleteSummaries',
       '/api/mail/v1/mailItems:dismissX',
     ]) {
-      const refused = await mail.fetch(new Request(`https://mail.internal${path}`, { method: 'POST', body: 'not json' }));
+      const refused = await mail.fetch(
+        new Request(`https://mail.internal${path}`, { method: 'POST', body: 'not json' }),
+      );
       expect(refused.status).toBe(403);
       expect(await statusReason(refused)).toBe('FORBIDDEN');
     }
@@ -126,13 +134,16 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
     ]);
   });
 
-  it.each([undefined, 'write', 'READ', 'Triage', true])('refuses everything to a binding granting %s', async (access) => {
-    const { env, core } = fakes({}, () => mailOk({}));
-    const response = await entry(env, access).fetch(request('/api/mail/v1/mailItems'));
-    expect(response.status).toBe(403);
-    expect(await statusReason(response)).toBe('FORBIDDEN');
-    expect(core).toHaveLength(0);
-  });
+  it.each([undefined, 'write', 'READ', 'Triage', true])(
+    'refuses everything to a binding granting %s',
+    async (access) => {
+      const { env, core } = fakes({}, () => mailOk({}));
+      const response = await entry(env, access).fetch(request('/api/mail/v1/mailItems'));
+      expect(response.status).toBe(403);
+      expect(await statusReason(response)).toBe('FORBIDDEN');
+      expect(core).toHaveLength(0);
+    },
+  );
 
   it('holds the writes in maintenance and still answers the reads', async () => {
     const { env, core } = fakes({ MAINTENANCE_MODE: 'true' }, () => mailOk({ mail_items: [ITEM] }));
@@ -140,7 +151,9 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
     expect((await mail.listMailItems({})).mailItems).toHaveLength(1);
     const held = await refusal(mail.deleteMailSummaries({ eventIds: [EVENT] }));
     expect([held.status.status, held.status.reason]).toEqual(['UNAVAILABLE', 'MAINTENANCE']);
-    const response = await entry(env, 'read-write').fetch(request('/api/mail/v1/mailItems:deleteSummaries', 'POST', { event_ids: [EVENT] }));
+    const response = await entry(env, 'read-write').fetch(
+      request('/api/mail/v1/mailItems:deleteSummaries', 'POST', { event_ids: [EVENT] }),
+    );
     expect([response.status, response.headers.get('retry-after')]).toEqual([503, '300']);
     expect(core.map((call) => call.args[0])).toEqual(['ListMailItems']);
   });
@@ -157,14 +170,18 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
   ])('answers the core reason %s as %s', async (reason, status) => {
     const reply: CoreReply = () => ({ error: reason, retry_after: null });
     const { env } = fakes({}, reply);
-    const failed = await refusal(client(env).markMailConverted({ name: `mailItems/${EVENT}`, etag: 'e1', taskId: 't' }));
+    const failed = await refusal(
+      client(env).markMailConverted({ name: `mailItems/${EVENT}`, etag: 'e1', taskId: 't' }),
+    );
     expect(failed.status.status).toBe(status);
     expect(failed.status.reason).toBe(reason === 'SOMETHING_ELSE' ? 'INTERNAL' : reason);
   });
 
   it("passes the core's Retry-After on, and answers a failed core call as UNAVAILABLE", async () => {
     const { env } = fakes({}, () => ({ error: 'UNAVAILABLE', retry_after: 30 }));
-    const held = await entry(env, 'read-write').fetch(request(`/api/mail/v1/mailItems/${EVENT}:markConverted`, 'POST', { etag: 'e1', task_id: 't' }));
+    const held = await entry(env, 'read-write').fetch(
+      request(`/api/mail/v1/mailItems/${EVENT}:markConverted`, 'POST', { etag: 'e1', task_id: 't' }),
+    );
     expect([held.status, held.headers.get('retry-after')]).toEqual([503, '30']);
     const down = fakes({}, () => {
       throw new Error('object down');
@@ -187,7 +204,11 @@ describe('the Mail entrypoint (todofy.mail.v1)', () => {
 
   it('is served on neither the owner host nor the hooks hosts', async () => {
     const { env, core } = fakes({}, () => mailOk({}));
-    for (const path of ['/api/mail/v1/mailItems', '/api/mail/v1/mailItems:pollReady?baseline=true', '/api/mail/v1/mailInbox']) {
+    for (const path of [
+      '/api/mail/v1/mailItems',
+      '/api/mail/v1/mailItems:pollReady?baseline=true',
+      '/api/mail/v1/mailInbox',
+    ]) {
       expect((await hooks(env, path)).status, path).toBe(404);
       expect((await owner(env, path)).status, path).toBe(404);
     }

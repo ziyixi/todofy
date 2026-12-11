@@ -1,14 +1,14 @@
-import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
-import { Check, Pause, Play, Square } from "lucide-react";
-import { duration, elapsed, formattedMinutes } from "./domain";
-import { words } from "./i18n";
-import type { FocusState, Language } from "./model";
+import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
+import { Check, Pause, Play, Square } from 'lucide-react';
+import { duration, elapsed, formattedMinutes } from './domain';
+import { words } from './i18n';
+import type { FocusState, Language } from './model';
 
-type Timer = NonNullable<FocusState["timer"]>;
+type Timer = NonNullable<FocusState['timer']>;
 
 /** The rule under the time: how far along (0 to 1), its band, and its label. */
 export interface MiniRule {
-  band: "none" | "on" | "near" | "over";
+  band: 'none' | 'on' | 'near' | 'over';
   progress: number;
   /** Near or past the estimate, the minutes left or over; otherwise empty, and the ratio shows. */
   label: string;
@@ -27,24 +27,24 @@ export function miniRule(
   language: Language,
 ): MiniRule {
   const text = words(language);
-  if (timer.mode === "pomodoro" && timer.targetSeconds)
-    return { band: "on", progress: seconds / timer.targetSeconds, label: "" };
-  if (!estimate) return { band: "none", progress: 0, label: "" };
+  if (timer.mode === 'pomodoro' && timer.targetSeconds)
+    return { band: 'on', progress: seconds / timer.targetSeconds, label: '' };
+  if (!estimate) return { band: 'none', progress: 0, label: '' };
   const target = estimate * 60;
   if (logged > target)
     return {
-      band: "over",
+      band: 'over',
       progress: target / logged,
       label: text.over(Math.ceil((logged - target) / 60)),
     };
   const progress = logged / target;
   return progress >= 0.9
     ? {
-        band: "near",
+        band: 'near',
         progress,
         label: text.left(Math.ceil((target - logged) / 60)),
       }
-    : { band: "on", progress, label: "" };
+    : { band: 'on', progress, label: '' };
 }
 
 function Control({
@@ -65,7 +65,7 @@ function Control({
   return (
     <button
       type="button"
-      className={primary ? "mini-primary" : undefined}
+      className={primary ? 'mini-primary' : undefined}
       aria-label={`${label}: ${title}`}
       title={label}
       disabled={busy}
@@ -97,7 +97,7 @@ export interface MiniTimerProps {
   busy: boolean;
   /** The last write failed: one line in the rule's place, until the next write. */
   failed: boolean;
-  onTimer: (action: "pause" | "resume" | "stop") => void;
+  onTimer: (action: 'pause' | 'resume' | 'stop') => void;
   /** Completes the step; absent when Plan does not list it. */
   onComplete?: () => void;
   /** Pause when away's question, while it waits: it fills the window, with Keep and Discard in the controls' place. */
@@ -124,16 +124,14 @@ export function MiniTimer({
 }: MiniTimerProps) {
   const [, tick] = useState(0);
   const timer = focus.timer;
-  const running = timer.status === "running";
+  const running = timer.status === 'running';
   useEffect(() => {
     if (!running) return;
     const started = Date.parse(timer.startedAt);
     let id = 0;
     // Each tick lands just after the session's next whole second, so the shown second never lags.
     const schedule = () => {
-      const into = Number.isNaN(started)
-        ? 0
-        : (((Date.now() - started) % 1000) + 1000) % 1000;
+      const into = Number.isNaN(started) ? 0 : (((Date.now() - started) % 1000) + 1000) % 1000;
       id = clock.setTimeout(() => {
         tick((value) => value + 1);
         schedule();
@@ -145,20 +143,14 @@ export function MiniTimer({
   const text = words(language);
   const seconds = elapsed(focus);
   // A pomodoro shows the time left.
-  const time = duration(
-    timer.mode === "pomodoro" && timer.targetSeconds
-      ? timer.targetSeconds - seconds
-      : seconds,
-  );
+  const time = duration(timer.mode === 'pomodoro' && timer.targetSeconds ? timer.targetSeconds - seconds : seconds);
   const rule = miniRule(timer, seconds, recorded + seconds, estimate, language);
   const name = title ?? text.focus;
-  const pomodoro = timer.mode === "pomodoro" && Boolean(timer.targetSeconds);
+  const pomodoro = timer.mode === 'pomodoro' && Boolean(timer.targetSeconds);
   const total = pomodoro ? seconds : recorded + seconds;
   const target = pomodoro ? (timer.targetSeconds ?? 0) / 60 : estimate;
   const clockLabel = pomodoro ? text.miniRemaining : text.miniSession;
-  const ratio = target
-    ? `${formattedMinutes(Math.floor(total / 60))} / ${formattedMinutes(target)}`
-    : "";
+  const ratio = target ? `${formattedMinutes(Math.floor(total / 60))} / ${formattedMinutes(target)}` : '';
   const progressLabel = rule.label || ratio;
   return (
     <div
@@ -166,16 +158,16 @@ export function MiniTimer({
       lang={language}
       data-status={timer.status}
       data-progress={rule.band}
-      data-away={away ? "" : undefined}
-      data-failed={failed ? "" : undefined}
+      data-away={away ? '' : undefined}
+      data-failed={failed ? '' : undefined}
       aria-busy={busy}
       style={
         {
           // Work and Personal fill in their colour; an unassigned step in the muted tone.
-          ...(timer.area !== "unassigned" && {
-            "--area-color": `var(--plus-area-${timer.area})`,
+          ...(timer.area !== 'unassigned' && {
+            '--area-color': `var(--plus-area-${timer.area})`,
           }),
-          "--progress": Math.max(0, Math.min(1, rule.progress)),
+          '--progress': Math.max(0, Math.min(1, rule.progress)),
         } as CSSProperties
       }
     >
@@ -192,15 +184,13 @@ export function MiniTimer({
         ) : (
           <>
             <p
-              className={`mini-title${title ? "" : " is-fallback"}`}
+              className={`mini-title${title ? '' : ' is-fallback'}`}
               title={title && outcome ? `${outcome} / ${title}` : title}
             >
               {name}
             </p>
             <span className="mini-status">
-              <span className="mini-mode">
-                {running ? clockLabel : text.paused}
-              </span>
+              <span className="mini-mode">{running ? clockLabel : text.paused}</span>
               {running && ratio && (
                 <span className="mini-compact-label" aria-hidden="true">
                   {ratio}
@@ -230,25 +220,15 @@ export function MiniTimer({
               label={running ? text.pause : text.resume}
               title={name}
               busy={busy}
-              onClick={() => onTimer(running ? "pause" : "resume")}
+              onClick={() => onTimer(running ? 'pause' : 'resume')}
             >
               {running ? <Pause /> : <Play />}
             </Control>
-            <Control
-              label={text.stop}
-              title={name}
-              busy={busy}
-              onClick={() => onTimer("stop")}
-            >
+            <Control label={text.stop} title={name} busy={busy} onClick={() => onTimer('stop')}>
               <Square />
             </Control>
             {onComplete && (
-              <Control
-                label={text.complete}
-                title={name}
-                busy={busy}
-                onClick={onComplete}
-              >
+              <Control label={text.complete} title={name} busy={busy} onClick={onComplete}>
                 <Check />
               </Control>
             )}
@@ -274,10 +254,7 @@ export function MiniTimer({
               <i className="mini-fill" />
             </div>
           )}
-          <span
-            className="mini-label"
-            title={target ? text.miniProgress : undefined}
-          >
+          <span className="mini-label" title={target ? text.miniProgress : undefined}>
             {progressLabel || text.unknown}
           </span>
         </div>

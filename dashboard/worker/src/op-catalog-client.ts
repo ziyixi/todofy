@@ -15,7 +15,16 @@ import { OpCatalogService, OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_c
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
 import type { OpsApp } from './api-types.ts';
-import { callOps, conform, encode, missing, opsBinding, type Bindings, type Conformer, type OpsCall } from './ops-client.ts';
+import {
+  callOps,
+  conform,
+  encode,
+  missing,
+  opsBinding,
+  type Bindings,
+  type Conformer,
+  type OpsCall,
+} from './ops-client.ts';
 import { REGISTRY } from './registry.ts';
 import type { OperationDef, RegistryDef } from './registry-types.ts';
 
@@ -108,10 +117,16 @@ export async function getOpRun(
   status: CapabilityStatus | null,
   registry: RegistryDef = REGISTRY,
 ): Promise<OpCatalogCall<catalog.OpRun>> {
-  if (!registry.operations.some((operation) => operation.entry === app && operation.method === 'run_op')) return { ok: false, code: 'not_offered' };
+  if (!registry.operations.some((operation) => operation.entry === app && operation.method === 'run_op'))
+    return { ok: false, code: 'not_offered' };
   if (!hasOpCatalog(status)) return { ok: false, code: 'no_capability' };
   const args = encode(OpCatalogService.method.getOpRun, [runId]);
   if (args === null) return { ok: false, code: 'invalid_input' };
   const sent = args[0] as string;
-  return callOps(() => catalogBinding(env, app)?.getOpRun?.(sent) ?? missing(), asOpRun(sent, null), undefined, GET_OP_RUN_CODES);
+  return callOps(
+    () => catalogBinding(env, app)?.getOpRun?.(sent) ?? missing(),
+    asOpRun(sent, null),
+    undefined,
+    GET_OP_RUN_CODES,
+  );
 }

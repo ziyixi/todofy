@@ -1,4 +1,4 @@
-import { useRef, useState, type MouseEvent, type PointerEvent } from "react";
+import { useRef, useState, type MouseEvent, type PointerEvent } from 'react';
 
 /** How far a finger must travel sideways before a released swipe acts. */
 export const SWIPE_ACT = 80;
@@ -6,7 +6,7 @@ export const SWIPE_ACT = 80;
 const SWIPE_START = 12;
 const SWIPE_MAX = 120;
 
-export type SwipeSide = "complete" | "schedule";
+export type SwipeSide = 'complete' | 'schedule';
 
 /**
  * A finger's sideways swipe on a task row: to the right completes, to the left opens the date chooser. Only touch
@@ -14,10 +14,7 @@ export type SwipeSide = "complete" | "schedule";
  * follows the finger until release; a release short of `SWIPE_ACT` does nothing. The click that ends a swipe is
  * swallowed so it does not also open the task.
  */
-export function useRowSwipe(
-  enabled: boolean,
-  onSwipe: (side: SwipeSide, x: number, y: number) => void,
-) {
+export function useRowSwipe(enabled: boolean, onSwipe: (side: SwipeSide, x: number, y: number) => void) {
   const start = useRef<{
     x: number;
     y: number;
@@ -36,20 +33,16 @@ export function useRowSwipe(
   }
   return {
     offset,
-    side: (offset > 0 ? "complete" : offset < 0 ? "schedule" : undefined) as
-      | SwipeSide
-      | undefined,
+    side: (offset > 0 ? 'complete' : offset < 0 ? 'schedule' : undefined) as SwipeSide | undefined,
     ready: Math.abs(offset) >= SWIPE_ACT,
     height,
     handlers: {
       onPointerDown(event: PointerEvent<HTMLElement>) {
         // A click that a swipe ended came before this touch, or never came.
         swallowClick.current = false;
-        if (!enabled || event.pointerType !== "touch" || !event.isPrimary)
-          return;
+        if (!enabled || event.pointerType !== 'touch' || !event.isPrimary) return;
         const target = event.target as Element;
-        if (target.closest("input, select, textarea, .task-more-button"))
-          return;
+        if (target.closest('input, select, textarea, .task-more-button')) return;
         start.current = {
           x: event.clientX,
           y: event.clientY,
@@ -68,8 +61,7 @@ export function useRowSwipe(
             start.current = null;
             return;
           }
-          if (Math.abs(dx) < SWIPE_START || Math.abs(dx) < 1.5 * Math.abs(dy))
-            return;
+          if (Math.abs(dx) < SWIPE_START || Math.abs(dx) < 1.5 * Math.abs(dy)) return;
           claimed.current = true;
           setHeight(from.height);
         }
@@ -82,12 +74,7 @@ export function useRowSwipe(
         const acted = claimed.current && Math.abs(dx) >= SWIPE_ACT;
         if (claimed.current) swallowClick.current = true;
         reset();
-        if (acted)
-          onSwipe(
-            dx > 0 ? "complete" : "schedule",
-            event.clientX,
-            event.clientY,
-          );
+        if (acted) onSwipe(dx > 0 ? 'complete' : 'schedule', event.clientX, event.clientY);
       },
       onPointerCancel() {
         reset();

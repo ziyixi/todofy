@@ -22,19 +22,33 @@
 // each input of that mode (Actions sets GITHUB_* itself).
 // deploy-vars-inputs exec: GITHUB_SHA
 // deploy-vars-inputs secrets: RECALL_ACCESS_OWNER RECALL_ACCESS_OWNER_ALIASES
-import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs'
+import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs';
 
 const deploy = workerDeploy(import.meta.url, {
   worker: 'recall',
   injected: [BUILD_SHA],
   owner: 'RECALL_ACCESS_OWNER',
-  ownerOnly: ['INGEST_TOKEN_SHA256', 'INGEST_TOKEN_SHA256_PREVIOUS', 'EXPORT_TOKEN_SHA256', 'EXPORT_TOKEN_SHA256_PREVIOUS'],
+  ownerOnly: [
+    'INGEST_TOKEN_SHA256',
+    'INGEST_TOKEN_SHA256_PREVIOUS',
+    'EXPORT_TOKEN_SHA256',
+    'EXPORT_TOKEN_SHA256_PREVIOUS',
+  ],
   guard: { ACCESS_AUDIENCE: 'required' },
-})
+});
 
 export const {
-  CONFIG, INJECTED, OWNER_ONLY_SECRETS, SettingError, injectedVars, wranglerArgs, generateSecrets, placeholderIn,
-  writeSecrets, refusal, run,
-} = deploy
+  CONFIG,
+  INJECTED,
+  OWNER_ONLY_SECRETS,
+  SettingError,
+  injectedVars,
+  wranglerArgs,
+  generateSecrets,
+  placeholderIn,
+  writeSecrets,
+  refusal,
+  run,
+} = deploy;
 
-deploy.main()
+deploy.main();

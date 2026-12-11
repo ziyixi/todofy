@@ -82,9 +82,7 @@ test('runJobs schedules RETRY_MS when collectDay fails, advances when it succeed
   vi.mocked(gtdModule.collectDay).mockResolvedValueOnce('2030-04-14');
   const env = fakeEnv(false, 'UTC');
   const nextMondayCollect = await runJobs(env, sundayNow);
-  expect(nextMondayCollect).toBe(
-    Date.parse(`2030-04-15T${String(COLLECT_HOUR).padStart(2, '0')}:00:00Z`),
-  );
+  expect(nextMondayCollect).toBe(Date.parse(`2030-04-15T${String(COLLECT_HOUR).padStart(2, '0')}:00:00Z`));
   expect((env as unknown as { queries: string[] }).queries.join('\n')).not.toContain('weekly_reviews');
 
   // 3. Already counted -> tomorrow's 06:00, without collecting again.

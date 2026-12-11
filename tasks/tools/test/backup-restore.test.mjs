@@ -146,7 +146,9 @@ function backupOf(
     return { name, columns: names, key: ['id'], max_rowid: 0, rows: rows.length, bytes: 0, parts };
   });
   const tasks = { schema_version: FILES.at(-1), change_sequence: change, tables };
-  const manifest = todofy ? { format: 'todofy-d1-backup-v1', tables: [], tasks } : { format: 'tasks-d1-backup-v1', tasks };
+  const manifest = todofy
+    ? { format: 'todofy-d1-backup-v1', tables: [], tasks }
+    : { format: 'tasks-d1-backup-v1', tasks };
   writeFileSync(join(root, 'manifest.json'), JSON.stringify(manifest));
 }
 
@@ -198,7 +200,10 @@ test('a backup round-trips with its ids, revisions, sequences and labels, and a 
     const { sql, statements } = restoreSql(readBackup(root));
     // Every row, and one DELETE of the migration's idle timer, its empty board and its empty mail categories before
     // the backed-up ones.
-    const rowCount = RESTORE_ORDER.reduce((count, table) => count + source.prepare(`SELECT count(*) AS n FROM ${table}`).get().n, 0);
+    const rowCount = RESTORE_ORDER.reduce(
+      (count, table) => count + source.prepare(`SELECT count(*) AS n FROM ${table}`).get().n,
+      0,
+    );
     assert.equal(statements, rowCount + 4);
     const lines = sql.split('\n');
     const at = (id) => lines.findIndex((line) => line.startsWith('INSERT INTO tasks(') && line.includes(`'${id}'`));
@@ -225,27 +230,30 @@ const BEFORE_PLANNING = BEFORE_MAIL_GTD.filter((name) => !PLANNING_TABLES.includ
 const BEFORE_FOCUS = BEFORE_PLANNING.filter((name) => !FOCUS_TABLES.includes(name));
 
 test('a backup made before Goals restores empty goal tables and unset task and Bet links', () =>
-  withBackup((root, source) => {
-    const backup = readBackup(root);
-    const tasks = backup.section.tables.find((table) => table.name === 'tasks');
-    const bets = backup.section.tables.find((table) => table.name === 'weekly_bets');
-    assert.ok(tasks && bets);
-    const strip = (table) => {
-      const index = table.columns.indexOf('key_result_id');
-      table.columns.splice(index, 1);
-      for (const row of backup.rows.get(table.name)) delete row.key_result_id;
-    };
-    strip(tasks);
-    strip(bets);
-    const target = migrated();
-    target.exec(restoreSql(backup).sql);
-    for (const name of GOAL_TABLES) assert.equal(target.prepare(`SELECT count(*) AS n FROM ${name}`).get().n, 0);
-    assert.equal(target.prepare("SELECT count(*) AS n FROM tasks WHERE key_result_id<>''").get().n, 0);
-    assert.equal(target.prepare("SELECT count(*) AS n FROM weekly_bets WHERE key_result_id<>''").get().n, 0);
-    for (const table of BEFORE_GTD_REPORT) assert.deepEqual(dump(target)[table], dump(source)[table], table);
-    assert.equal(target.prepare('SELECT count(*) AS n FROM gtd_week_commitments').get().n, 0);
-    assert.ok(target.prepare('SELECT started_at FROM gtd_reporting').get().started_at > 1);
-  }, { tables: BEFORE_GOALS }));
+  withBackup(
+    (root, source) => {
+      const backup = readBackup(root);
+      const tasks = backup.section.tables.find((table) => table.name === 'tasks');
+      const bets = backup.section.tables.find((table) => table.name === 'weekly_bets');
+      assert.ok(tasks && bets);
+      const strip = (table) => {
+        const index = table.columns.indexOf('key_result_id');
+        table.columns.splice(index, 1);
+        for (const row of backup.rows.get(table.name)) delete row.key_result_id;
+      };
+      strip(tasks);
+      strip(bets);
+      const target = migrated();
+      target.exec(restoreSql(backup).sql);
+      for (const name of GOAL_TABLES) assert.equal(target.prepare(`SELECT count(*) AS n FROM ${name}`).get().n, 0);
+      assert.equal(target.prepare("SELECT count(*) AS n FROM tasks WHERE key_result_id<>''").get().n, 0);
+      assert.equal(target.prepare("SELECT count(*) AS n FROM weekly_bets WHERE key_result_id<>''").get().n, 0);
+      for (const table of BEFORE_GTD_REPORT) assert.deepEqual(dump(target)[table], dump(source)[table], table);
+      assert.equal(target.prepare('SELECT count(*) AS n FROM gtd_week_commitments').get().n, 0);
+      assert.ok(target.prepare('SELECT started_at FROM gtd_reporting').get().started_at > 1);
+    },
+    { tables: BEFORE_GOALS },
+  ));
 
 test('archived goals, milestone timestamps, progress and task/Bet links round-trip together', () =>
   withBackup((root, source) => {
@@ -454,10 +462,14 @@ const db = new DatabaseSync(process.env.TASKS_TARGET);
 console.log(JSON.stringify([{ results: db.prepare(args[args.indexOf('--command') + 1]).all(), success: true }]));`,
   );
   const verify = () =>
-    spawnSync('node', [TOOL, 'verify', '--in', root, '--config', 'unused.toml', '--local', '--wrangler', `node ${wrangler}`], {
-      encoding: 'utf8',
-      env: { ...process.env, TASKS_TARGET: file },
-    });
+    spawnSync(
+      'node',
+      [TOOL, 'verify', '--in', root, '--config', 'unused.toml', '--local', '--wrangler', `node ${wrangler}`],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, TASKS_TARGET: file },
+      },
+    );
   return { file, verify };
 }
 
@@ -467,10 +479,7 @@ test('the CLI restores and verifies a backup made before the Focus tables', () =
       const out = join(root, 'restore.sql');
       const written = execFileSync('node', [TOOL, 'sql', '--in', root, '--out', out], { encoding: 'utf8' });
       assert.match(written, /\nNOTE day_steps, focus_entries, focus_timer: not in this backup \(made before 0005/);
-      assert.match(
-        written,
-        /\nNOTE task_dependencies, weekly_bets, plan_board: not in this backup \(made before 0006/,
-      );
+      assert.match(written, /\nNOTE task_dependencies, weekly_bets, plan_board: not in this backup \(made before 0006/);
       assert.match(
         written,
         /\nNOTE mail_settings, gtd_days, weekly_reviews, task_inbox_routes, task_inbox_days: not in this backup \(made before 0008/,
@@ -546,10 +555,14 @@ catch { process.exit(1); }`,
   return {
     store,
     download: (out, ...extra) =>
-      spawnSync('node', [TOOL, 'download', '--out', out, '--local', '--persist-to', '/unused', '--wrangler', `node ${stub}`, ...extra], {
-        encoding: 'utf8',
-        env: { ...process.env, TASKS_BUCKET: store, TASKS_CALLS: join(store, 'calls.jsonl') },
-      }),
+      spawnSync(
+        'node',
+        [TOOL, 'download', '--out', out, '--local', '--persist-to', '/unused', '--wrangler', `node ${stub}`, ...extra],
+        {
+          encoding: 'utf8',
+          env: { ...process.env, TASKS_BUCKET: store, TASKS_CALLS: join(store, 'calls.jsonl') },
+        },
+      ),
     calls: () =>
       readFileSync(join(store, 'calls.jsonl'), 'utf8')
         .split('\n')
@@ -581,7 +594,7 @@ test("download fetches the newest backup's manifest and parts, checks them, and 
     }
   }));
 
-test("download reads an older backup Todofy made of Tasks by its prefix, and refuses a damaged one", () =>
+test('download reads an older backup Todofy made of Tasks by its prefix, and refuses a damaged one', () =>
   withBackup(
     (made) => {
       const bucket = bucketOf(made, 'todofy-backups', false);
@@ -593,12 +606,20 @@ test("download reads an older backup Todofy made of Tasks by its prefix, and ref
         assert.ok(bucket.calls().every((call) => call[3].startsWith(`todofy-backups/${BACKUP}`)));
         assert.equal(readBackup(out).section.tables.length, RESTORE_ORDER.length);
 
-        const key = JSON.parse(readFileSync(join(made, 'manifest.json'), 'utf8')).tasks.tables.find((table) => table.name === 'tasks').parts[0].key;
+        const key = JSON.parse(readFileSync(join(made, 'manifest.json'), 'utf8')).tasks.tables.find(
+          (table) => table.name === 'tasks',
+        ).parts[0].key;
         const stored = join(bucket.store, 'todofy-backups', key);
         const data = readFileSync(stored);
         data[data.length >> 1] ^= 1;
         writeFileSync(stored, data);
-        const damaged = bucket.download(join(bucket.store, 'damaged'), '--bucket', 'todofy-backups', '--backup', BACKUP);
+        const damaged = bucket.download(
+          join(bucket.store, 'damaged'),
+          '--bucket',
+          'todofy-backups',
+          '--backup',
+          BACKUP,
+        );
         assert.equal(damaged.status, 1);
         assert.match(damaged.stderr, /tasks\/00001\.ndjson\.gz: SHA-256 differs/);
         const missing = bucket.download(join(bucket.store, 'missing'), '--bucket', 'todofy-backups');
@@ -643,11 +664,13 @@ test('download stays outside the repository and inside the backup it names', () 
     }
   }));
 
-
 test('a backup made before GTD reporting starts with no fabricated weekly membership', () =>
-  withBackup((root) => {
-    const target = migrated();
-    target.exec(restoreSql(readBackup(root)).sql);
-    assert.equal(target.prepare('SELECT count(*) AS n FROM gtd_week_commitments').get().n, 0);
-    assert.ok(target.prepare('SELECT started_at FROM gtd_reporting').get().started_at > 1);
-  }, { tables: BEFORE_GTD_REPORT }));
+  withBackup(
+    (root) => {
+      const target = migrated();
+      target.exec(restoreSql(readBackup(root)).sql);
+      assert.equal(target.prepare('SELECT count(*) AS n FROM gtd_week_commitments').get().n, 0);
+      assert.ok(target.prepare('SELECT started_at FROM gtd_reporting').get().started_at > 1);
+    },
+    { tables: BEFORE_GTD_REPORT },
+  ));

@@ -24,13 +24,29 @@
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import {
-  CONTINUE_MS, manifestParts as kitManifestParts, readParts, startProgress, verifyEnd, verifyOps as kitVerifyOps,
-  VERIFY_ERRORS, VERIFY_RETRY_MS, verifyStep, type CheckedPart, type VerifyCounters,
+  CONTINUE_MS,
+  manifestParts as kitManifestParts,
+  readParts,
+  startProgress,
+  verifyEnd,
+  verifyOps as kitVerifyOps,
+  VERIFY_ERRORS,
+  VERIFY_RETRY_MS,
+  verifyStep,
+  type CheckedPart,
+  type VerifyCounters,
 } from '@ziyixi/backup-kit';
 import { BACKUP_FORMAT, BACKUP_KEY, VERIFY_KEY, type BackupState, type BackupStorage } from './backup.ts';
 
 export {
-  checkPart, CONTINUE_MS, MAX_MANIFEST_BYTES, MAX_PARTS, PARTS_PER_STEP, STEP_BYTES, VERIFY_ERRORS, VERIFY_RETRY_MS,
+  checkPart,
+  CONTINUE_MS,
+  MAX_MANIFEST_BYTES,
+  MAX_PARTS,
+  PARTS_PER_STEP,
+  STEP_BYTES,
+  VERIFY_ERRORS,
+  VERIFY_RETRY_MS,
   type VerifyCounters,
 } from '@ziyixi/backup-kit';
 export type ManifestPart = CheckedPart;
@@ -80,7 +96,7 @@ function log(fields: Record<string, unknown>): void {
 
 /** The families of a manifest: its tables, then its KV keys. */
 const families = (manifest: Record<string, unknown>) =>
-  Array.isArray(manifest.tables) ? [...manifest.tables as unknown[], manifest.kv] : undefined;
+  Array.isArray(manifest.tables) ? [...(manifest.tables as unknown[]), manifest.kv] : undefined;
 
 /** The parts of a manifest under `prefix`, its tables' then its KV family's, or the code of what is wrong with it. */
 export function manifestParts(text: string, prefix: string): ManifestPart[] | string {
@@ -119,8 +135,14 @@ export function startVerify(storage: BackupStorage, runId: string, now: number):
   storage.kv.put(VERIFY_KEY, {
     last: state?.last ?? null,
     job: {
-      run_id: runId, prefix: backup.last_key, backup_at: backup.last_backup_at, started_at: now,
-      ...startProgress(), next_at: now, errors: 0, stepped: false,
+      run_id: runId,
+      prefix: backup.last_key,
+      backup_at: backup.last_backup_at,
+      started_at: now,
+      ...startProgress(),
+      next_at: now,
+      errors: 0,
+      stepped: false,
     },
   } satisfies VerifyState);
 }
@@ -134,12 +156,25 @@ export function verifyProgress(storage: BackupStorage, runId: string): 'queued' 
 
 /** Ends the run of `job`: with `code` (a problem that stopped it), or as its parts were found when null. */
 function end(state: VerifyState, job: VerifyJob, code: string | null, now: number): VerifyEnd {
-  const last: VerifyResult = { run_id: job.run_id, prefix: job.prefix, backup_at: job.backup_at, started_at: job.started_at,
-    counters: job.counters, ...verifyEnd(job, code), finished_at: now };
+  const last: VerifyResult = {
+    run_id: job.run_id,
+    prefix: job.prefix,
+    backup_at: job.backup_at,
+    started_at: job.started_at,
+    counters: job.counters,
+    ...verifyEnd(job, code),
+    finished_at: now,
+  };
   state.last = last;
   state.job = null;
   log({ verified: job.prefix, code: last.code, parts: job.counters.parts, failed: job.counters.failed_parts });
-  return { runId: job.run_id, succeeded: last.code === null, code: last.code, counters: { ...job.counters }, countsOnFailure: true };
+  return {
+    runId: job.run_id,
+    succeeded: last.code === null,
+    code: last.code,
+    counters: { ...job.counters },
+    countsOnFailure: true,
+  };
 }
 
 /**
@@ -147,8 +182,13 @@ function end(state: VerifyState, job: VerifyJob, code: string | null, now: numbe
  * `held` (a backup job runs) takes no step: the backup's own steps keep the Alarm coming. The caller arms the Alarm for
  * verifyDue().
  */
-export async function runVerify(storage: BackupStorage, bucket: R2Bucket | undefined, now: number, held = false,
-  ended?: (end: VerifyEnd) => void): Promise<void> {
+export async function runVerify(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  now: number,
+  held = false,
+  ended?: (end: VerifyEnd) => void,
+): Promise<void> {
   const state = storage.kv.get<VerifyState>(VERIFY_KEY);
   const job = state?.job;
   if (!state || !job || held || (bucket && job.next_at > now)) return;
@@ -187,7 +227,7 @@ export function verifyDue(storage: BackupStorage, bucket: R2Bucket | undefined):
 
 /** The last verification status and Ops report: null before one ends, or without the binding. */
 export function lastVerify(storage: BackupStorage, bucket: R2Bucket | undefined): VerifyResult | null {
-  return bucket ? storage.kv.get<VerifyState>(VERIFY_KEY)?.last ?? null : null;
+  return bucket ? (storage.kv.get<VerifyState>(VERIFY_KEY)?.last ?? null) : null;
 }
 
 /**

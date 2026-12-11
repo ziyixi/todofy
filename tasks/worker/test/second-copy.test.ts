@@ -36,7 +36,15 @@ function backup(prefix: string, tables: number, parts = 1) {
           keys.push(key);
           return { key, rows: 1, bytes: data.byteLength, sha256: sha(data) };
         });
-        return { name: `t${String(table)}`, columns: ['id'], key: ['id'], max_rowid: parts, rows: parts, bytes: entries.reduce((sum, entry) => sum + entry.bytes, 0), parts: entries };
+        return {
+          name: `t${String(table)}`,
+          columns: ['id'],
+          key: ['id'],
+          max_rowid: parts,
+          rows: parts,
+          bytes: entries.reduce((sum, entry) => sum + entry.bytes, 0),
+          parts: entries,
+        };
       }),
     },
   };
@@ -72,7 +80,7 @@ function bucketOf(...backups: { objects: Map<string, Uint8Array> }[]): R2Bucket 
 /** Steps the copy from `at` while it has a step due; answers the objects each step called for. */
 async function drive(env: Parameters<typeof runSecondCopy>[0], kv: MemoryKv, copies: FakeBackupObjects, at: number) {
   const perStep: number[] = [];
-  for (let due = await runSecondCopy(env, kv, at, false); Number.isFinite(due); ) {
+  for (let due = await runSecondCopy(env, kv, at, false); Number.isFinite(due);) {
     const before = copies.calls.length;
     at = due;
     due = await runSecondCopy(env, kv, at, false);
@@ -112,7 +120,13 @@ test('copies the newest backup, daily or manual, a bounded number a step and the
   expect(first.perStep).toEqual([0, OBJECTS_PER_STEP, daily.keys.length - OBJECTS_PER_STEP]);
   expect(copies.calls.map((call) => call.key)).toEqual([BACKUP_ROOT, ...daily.keys]);
   expect(kv.get<PullState>(PULL_KEY)).toMatchObject({ phase: 'done', outcome: 'none' });
-  expect(secondCopyFacts(env, kv)).toEqual({ status: 'ok', copied_at: first.at, backup_at: NOW, code: null, since: NOW });
+  expect(secondCopyFacts(env, kv)).toEqual({
+    status: 'ok',
+    copied_at: first.at,
+    backup_at: NOW,
+    code: null,
+    since: NOW,
+  });
   // A manual backup completes: it is the newest, and is copied under manual/.
   kv.put(STATE_KEY, { last_key: MANUAL, last_backup_at: NOW + 4 * 3_600_000, job: null });
   expect(secondCopyFacts(env, kv).status).toBe('waiting');
@@ -139,7 +153,11 @@ test('finds a create whose answer was lost by its metadata, takes an existing ke
   await drive(env, kv, copies, started + RETRY_MS);
   expect(copies.calls.filter((call) => call.key === first).map((call) => call.method)).toEqual(['create', 'stat']);
   expect(copies.calls.filter((call) => call.key === second).map((call) => call.method)).toEqual(['create', 'stat']);
-  expect(kv.get<CopyState>(COPY_KEY)).toMatchObject({ job: null, copied: null, failed: { prefix: DAILY, code: 'copy_conflict' } });
+  expect(kv.get<CopyState>(COPY_KEY)).toMatchObject({
+    job: null,
+    copied: null,
+    failed: { prefix: DAILY, code: 'copy_conflict' },
+  });
   expect(secondCopyFacts(env, kv)).toMatchObject({ status: 'failed', code: 'copy_conflict' });
   expect(new TextDecoder().decode(copies.objects.get(manifest)?.bytes)).toBe('{"synthetic": "other"}');
 });

@@ -17,7 +17,10 @@ describe('model settings', () => {
     const { calls } = mockApi({
       'GET /api/v1/integration': setup(),
       'GET /api/v1/modelSettings': () => ({ settings, models }),
-      'PATCH /api/v1/modelSettings': (call) => { settings = { ...settings, ...call.body as object, etag: '2' }; return settings; },
+      'PATCH /api/v1/modelSettings': (call) => {
+        settings = { ...settings, ...(call.body as object), etag: '2' };
+        return settings;
+      },
     });
     const view = renderApp('/setup');
     const mail = await screen.findByLabelText('逐封邮件摘要');

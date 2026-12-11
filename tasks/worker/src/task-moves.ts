@@ -24,14 +24,22 @@ export async function moveTaskDescendants(
   // Each depth runs after its parents, regardless of the tasks' insertion order.
   for (let depth = 1; depth <= (family?.depth ?? 0); depth++) {
     writes.push(
-      db.prepare(`${taskFamily} UPDATE tasks SET project_id=?,section_id='',revision=revision+1,updated_at=?
-        WHERE id IN (SELECT id FROM family WHERE depth=?)`).bind(taskId, projectId, now, depth),
+      db
+        .prepare(
+          `${taskFamily} UPDATE tasks SET project_id=?,section_id='',revision=revision+1,updated_at=?
+        WHERE id IN (SELECT id FROM family WHERE depth=?)`,
+        )
+        .bind(taskId, projectId, now, depth),
     );
   }
   // A child added after the depth read must abort the batch instead of being left behind.
   writes.push(
-    db.prepare(`${taskFamily} UPDATE tasks SET parent_id=parent_id
-      WHERE id IN (SELECT id FROM family) AND project_id<>?`).bind(taskId, projectId),
+    db
+      .prepare(
+        `${taskFamily} UPDATE tasks SET parent_id=parent_id
+      WHERE id IN (SELECT id FROM family) AND project_id<>?`,
+      )
+      .bind(taskId, projectId),
   );
   return writes;
 }
@@ -43,26 +51,35 @@ export async function moveSectionTasks(
   now: number,
 ): Promise<D1PreparedStatement[]> {
   const family = await storage(() =>
-    db.prepare(`${sectionFamilies} SELECT MAX(depth) AS depth,
+    db
+      .prepare(
+        `${sectionFamilies} SELECT MAX(depth) AS depth,
       EXISTS(SELECT 1 FROM tasks WHERE section_id=? AND deleted_at IS NULL
-        AND id NOT IN (SELECT id FROM family)) AS outside_parent FROM family`)
-      .bind(sectionId, sectionId).first<{ depth: number | null; outside_parent: number }>(),
+        AND id NOT IN (SELECT id FROM family)) AS outside_parent FROM family`,
+      )
+      .bind(sectionId, sectionId)
+      .first<{ depth: number | null; outside_parent: number }>(),
   );
-  if (family?.outside_parent)
-    precondition('Move the outside parent into this section before moving the section');
+  if (family?.outside_parent) precondition('Move the outside parent into this section before moving the section');
   const writes: D1PreparedStatement[] = [];
   for (let depth = 0; depth <= (family?.depth ?? -1); depth++) {
     writes.push(
-      db.prepare(`${sectionFamilies} UPDATE tasks SET project_id=?,
+      db
+        .prepare(
+          `${sectionFamilies} UPDATE tasks SET project_id=?,
         section_id=CASE WHEN section_id=? THEN ? ELSE '' END,revision=revision+1,updated_at=?
-        WHERE id IN (SELECT id FROM family WHERE depth=?)`)
+        WHERE id IN (SELECT id FROM family WHERE depth=?)`,
+        )
         .bind(sectionId, projectId, sectionId, sectionId, now, depth),
     );
   }
   // Existing reference triggers validate any concurrent additions before the batch commits.
   writes.push(
-    db.prepare(`${sectionFamilies} UPDATE tasks SET section_id=section_id
-      WHERE project_id<>? AND deleted_at IS NULL AND (section_id=? OR id IN (SELECT id FROM family))`)
+    db
+      .prepare(
+        `${sectionFamilies} UPDATE tasks SET section_id=section_id
+      WHERE project_id<>? AND deleted_at IS NULL AND (section_id=? OR id IN (SELECT id FROM family))`,
+      )
       .bind(sectionId, projectId, sectionId),
   );
   return writes;

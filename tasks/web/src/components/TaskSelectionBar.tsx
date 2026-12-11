@@ -1,19 +1,11 @@
-import { useState } from "react";
-import {
-  CalendarDays,
-  CalendarRange,
-  Check,
-  CheckCheck,
-  Copy,
-  Trash2,
-  X,
-} from "lucide-react";
-import { api, type Catalog } from "../api";
-import type { BatchAction } from "../useTaskActions";
-import { useDeleteConfirmation } from "../useDeleteConfirmation";
-import { Dialog } from "./Dialog";
-import { SchedulePicker } from "./SchedulePicker";
-import "./task-selection.css";
+import { useState } from 'react';
+import { CalendarDays, CalendarRange, Check, CheckCheck, Copy, Trash2, X } from 'lucide-react';
+import { api, type Catalog } from '../api';
+import type { BatchAction } from '../useTaskActions';
+import { useDeleteConfirmation } from '../useDeleteConfirmation';
+import { Dialog } from './Dialog';
+import { SchedulePicker } from './SchedulePicker';
+import './task-selection.css';
 
 /**
  * The bulk actions over the selected tasks: complete, date, deadline, priority, label, move, duplicate and delete.
@@ -38,20 +30,18 @@ export function TaskSelectionBar({
   // The open date chooser: the task date or the deadline, at its button.
   const [picker, setPicker] = useState<{
     anchor: HTMLElement;
-    kind: "date" | "deadline";
+    kind: 'date' | 'deadline';
   }>();
-  const [dateText, setDateText] = useState("");
+  const [dateText, setDateText] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const deletion = useDeleteConfirmation(confirmDelete, deleting, () =>
-    setConfirmDelete(false),
-  );
+  const deletion = useDeleteConfirmation(confirmDelete, deleting, () => setConfirmDelete(false));
   const none = count === 0;
   const disabled = busy || none;
   async function remove() {
     setDeleting(true);
     try {
-      await onBatch("delete");
+      await onBatch('delete');
       setConfirmDelete(false);
     } finally {
       setDeleting(false);
@@ -60,24 +50,14 @@ export function TaskSelectionBar({
   return (
     <div className="selection-bar" role="toolbar" aria-label="Selected tasks">
       <span className="selection-count" aria-live="polite">
-        {none ? "Select tasks" : `${count} selected`}
+        {none ? 'Select tasks' : `${count} selected`}
       </span>
-      <button
-        type="button"
-        className="text-button"
-        disabled={busy}
-        onClick={onSelectAll}
-      >
+      <button type="button" className="text-button" disabled={busy} onClick={onSelectAll}>
         <CheckCheck size={15} />
         Select all
       </button>
       <span className="selection-divider" aria-hidden />
-      <button
-        type="button"
-        className="text-button"
-        disabled={disabled}
-        onClick={() => void onBatch("complete")}
-      >
+      <button type="button" className="text-button" disabled={disabled} onClick={() => void onBatch('complete')}>
         <Check size={15} />
         Complete
       </button>
@@ -85,11 +65,11 @@ export function TaskSelectionBar({
         type="button"
         className="text-button"
         aria-haspopup="dialog"
-        aria-expanded={picker?.kind === "date"}
+        aria-expanded={picker?.kind === 'date'}
         disabled={disabled}
         onClick={(event) => {
-          setDateText("");
-          setPicker({ anchor: event.currentTarget, kind: "date" });
+          setDateText('');
+          setPicker({ anchor: event.currentTarget, kind: 'date' });
         }}
       >
         <CalendarDays size={15} />
@@ -99,16 +79,14 @@ export function TaskSelectionBar({
         type="button"
         className="text-button"
         aria-haspopup="dialog"
-        aria-expanded={picker?.kind === "deadline"}
+        aria-expanded={picker?.kind === 'deadline'}
         disabled={disabled}
-        onClick={(event) =>
-          setPicker({ anchor: event.currentTarget, kind: "deadline" })
-        }
+        onClick={(event) => setPicker({ anchor: event.currentTarget, kind: 'deadline' })}
       >
         <CalendarRange size={15} />
         Deadline
       </button>
-      {picker?.kind === "date" && (
+      {picker?.kind === 'date' && (
         <SchedulePicker
           anchor={picker.anchor}
           label="Date"
@@ -119,7 +97,7 @@ export function TaskSelectionBar({
           value=""
           disabled={busy}
           timeZone={catalog.timeZone}
-          onChange={(date) => onBatch("date", date)}
+          onChange={(date) => onBatch('date', date)}
           text={dateText}
           onTextChange={setDateText}
           onParse={async () => {
@@ -128,12 +106,12 @@ export function TaskSelectionBar({
               text: dateText,
               timeZone: catalog.timeZone,
             });
-            await onBatch("date", result.dueDate);
+            await onBatch('date', result.dueDate);
             setPicker(undefined);
           }}
         />
       )}
-      {picker?.kind === "deadline" && (
+      {picker?.kind === 'deadline' && (
         <SchedulePicker
           anchor={picker.anchor}
           label="Deadline"
@@ -144,7 +122,7 @@ export function TaskSelectionBar({
           value=""
           disabled={busy}
           timeZone={catalog.timeZone}
-          onChange={(date) => onBatch("deadline", date)}
+          onChange={(date) => onBatch('deadline', date)}
         />
       )}
       <select
@@ -152,8 +130,7 @@ export function TaskSelectionBar({
         value=""
         disabled={disabled}
         onChange={(event) => {
-          if (event.target.value)
-            void onBatch("priority", Number(event.target.value));
+          if (event.target.value) void onBatch('priority', Number(event.target.value));
         }}
       >
         <option value="">Priority…</option>
@@ -169,7 +146,7 @@ export function TaskSelectionBar({
           value=""
           disabled={disabled}
           onChange={(event) => {
-            if (event.target.value) void onBatch("label", event.target.value);
+            if (event.target.value) void onBatch('label', event.target.value);
           }}
         >
           <option value="">Add label…</option>
@@ -185,11 +162,7 @@ export function TaskSelectionBar({
         value=""
         disabled={disabled}
         onChange={(event) => {
-          if (event.target.value)
-            void onBatch(
-              "move",
-              event.target.value === "__inbox" ? "" : event.target.value,
-            );
+          if (event.target.value) void onBatch('move', event.target.value === '__inbox' ? '' : event.target.value);
         }}
       >
         <option value="">Move to…</option>
@@ -202,51 +175,26 @@ export function TaskSelectionBar({
             </option>
           ))}
       </select>
-      <button
-        type="button"
-        className="text-button"
-        disabled={disabled}
-        onClick={() => void onBatch("duplicate")}
-      >
+      <button type="button" className="text-button" disabled={disabled} onClick={() => void onBatch('duplicate')}>
         <Copy size={15} />
         Duplicate
       </button>
-      <button
-        type="button"
-        className="text-button danger"
-        disabled={disabled}
-        onClick={() => setConfirmDelete(true)}
-      >
+      <button type="button" className="text-button danger" disabled={disabled} onClick={() => setConfirmDelete(true)}>
         <Trash2 size={15} />
         Delete
       </button>
       <span className="spacer" />
-      <button
-        type="button"
-        className="icon-button"
-        aria-label="Done selecting"
-        title="Done (Esc)"
-        onClick={onDone}
-      >
+      <button type="button" className="icon-button" aria-label="Done selecting" title="Done (Esc)" onClick={onDone}>
         <X size={16} />
       </button>
       {confirmDelete && (
-        <Dialog
-          title="Delete tasks"
-          onClose={() => setConfirmDelete(false)}
-          className="catalog-dialog"
-        >
+        <Dialog title="Delete tasks" onClose={() => setConfirmDelete(false)} className="catalog-dialog">
           <p className="task-delete-copy">
-            Delete <strong>{count}</strong> selected{" "}
-            {count === 1 ? "task" : "tasks"} and their subtasks?
+            Delete <strong>{count}</strong> selected {count === 1 ? 'task' : 'tasks'} and their subtasks?
           </p>
           <footer className="dialog-footer" onKeyDown={deletion.onKeyDown}>
             <span className="spacer" />
-            <button
-              type="button"
-              className="secondary-button"
-              onClick={() => setConfirmDelete(false)}
-            >
+            <button type="button" className="secondary-button" onClick={() => setConfirmDelete(false)}>
               Cancel
             </button>
             <button
@@ -256,7 +204,7 @@ export function TaskSelectionBar({
               disabled={deleting}
               onClick={() => void remove()}
             >
-              Delete {count === 1 ? "task" : "tasks"}
+              Delete {count === 1 ? 'task' : 'tasks'}
             </button>
           </footer>
         </Dialog>

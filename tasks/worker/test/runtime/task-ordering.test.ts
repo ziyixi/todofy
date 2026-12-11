@@ -121,9 +121,7 @@ describe('batch task reorder', () => {
     expect(answer.tasks.every((task) => task.description === undefined)).toBe(true);
     const after = await stored('hundred');
     expect(after.map((row) => row.id)).toEqual([...rows].reverse().map((row) => row.id));
-    expect(after.every((row) => row.revision === 2 && row.description === 'Keep full stored description')).toBe(
-      true,
-    );
+    expect(after.every((row) => row.revision === 2 && row.description === 'Keep full stored description')).toBe(true);
     expect(await stored('outside')).toEqual([
       {
         id: outside[0]?.id,
@@ -220,9 +218,7 @@ describe('batch task reorder', () => {
     const after = await stored('raced');
     expect(after.map((row) => row.sort_order)).toEqual(rows.map((row) => row.position));
     expect(after.map((row) => row.revision)).toEqual([1, 1, 2]);
-    expect(
-      await harness.db.prepare('SELECT id FROM requests WHERE id=?').bind(input.requestId).first(),
-    ).toBeNull();
+    expect(await harness.db.prepare('SELECT id FROM requests WHERE id=?').bind(input.requestId).first()).toBeNull();
   });
 });
 

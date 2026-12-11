@@ -116,10 +116,31 @@ export interface HomeOperationFacts {
  */
 export const HOME_OPERATIONS = {
   refresh: { tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: null, via: null },
-  canary_run: { tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: CANARY_MANUAL_PER_DAY, via: null },
+  canary_run: {
+    tier: 'T1',
+    undo: 'idempotent',
+    until_max_hours: null,
+    target: null,
+    per_utc_day: CANARY_MANUAL_PER_DAY,
+    via: null,
+  },
   website_sync: { tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: null, via: null },
-  switch_quota_plan: { tier: 'T2', undo: 'manual', until_max_hours: null, target: null, per_utc_day: null, via: ['owner_home'] },
-  usage_window: { tier: 'T1', undo: 'expires', until_max_hours: USAGE_WINDOW_MAX_HOURS, target: null, per_utc_day: null, via: null },
+  switch_quota_plan: {
+    tier: 'T2',
+    undo: 'manual',
+    until_max_hours: null,
+    target: null,
+    per_utc_day: null,
+    via: ['owner_home'],
+  },
+  usage_window: {
+    tier: 'T1',
+    undo: 'expires',
+    until_max_hours: USAGE_WINDOW_MAX_HOURS,
+    target: null,
+    per_utc_day: null,
+    via: null,
+  },
   backup_verify: BACKUP_VERIFY_OPERATION,
 } as const satisfies Readonly<Record<string, HomeOperationFacts>>;
 export type HomeOperation = keyof typeof HOME_OPERATIONS;
@@ -149,11 +170,20 @@ export function homeOperationCalls(op: HomeOperation, registry: RegistryDef = RE
 }
 
 /** The calls a resumed run of Home's operation `op` makes: a website request is read again; the others read Home's own state. */
-const RESUME_CALLS: Readonly<Record<HomeOperation, number>> = { refresh: 0, canary_run: 0, website_sync: 1, switch_quota_plan: 0, usage_window: 0, backup_verify: 0 };
+const RESUME_CALLS: Readonly<Record<HomeOperation, number>> = {
+  refresh: 0,
+  canary_run: 0,
+  website_sync: 1,
+  switch_quota_plan: 0,
+  usage_window: 0,
+  backup_verify: 0,
+};
 
 /** The outbound calls one Alarm's queue step makes at most. */
 export function queueOutboundPerAlarm(registry: RegistryDef = REGISTRY): number {
-  const home = Math.max(...(Object.keys(HOME_OPERATIONS) as HomeOperation[]).map((op) => homeOperationCalls(op, registry)));
+  const home = Math.max(
+    ...(Object.keys(HOME_OPERATIONS) as HomeOperation[]).map((op) => homeOperationCalls(op, registry)),
+  );
   return QUEUE_CALLS_PER_ALARM + HOME_OPS_PER_ALARM * home;
 }
 
@@ -162,7 +192,11 @@ export function queueOutboundPerAlarm(registry: RegistryDef = REGISTRY): number 
  * setGuard, and a Home operation's calls but a refresh's probes, which are fetches.
  */
 export function queueWorkerCallsPerAlarm(registry: RegistryDef = REGISTRY): number {
-  const home = Math.max(...(Object.keys(HOME_OPERATIONS) as HomeOperation[]).map((op) => (op === 'refresh' ? workerCallsPerRefresh(registry) : homeOperationCalls(op, registry))));
+  const home = Math.max(
+    ...(Object.keys(HOME_OPERATIONS) as HomeOperation[]).map((op) =>
+      op === 'refresh' ? workerCallsPerRefresh(registry) : homeOperationCalls(op, registry),
+    ),
+  );
   return QUEUE_CALLS_PER_ALARM + HOME_OPS_PER_ALARM * home;
 }
 
@@ -288,13 +322,16 @@ export class OpQueue {
 
   private advance(row: LedgerRow, now: number, budget: Budget): Promise<Did> | Did {
     if (isSelftestOp(row.app, row.op)) return this.selftestStep(row, now);
-    const def = this.deps.registry.operations.find((operation) => operation.entry === row.app && operation.id === row.op);
+    const def = this.deps.registry.operations.find(
+      (operation) => operation.entry === row.app && operation.id === row.op,
+    );
     if (def === undefined) return this.end(row, { state: 'refused', code: 'not_offered' }, now);
     if (row.state === 'queued') {
       // Undone before it was ever sent (the owner's undo of a shed queues behind it): nothing to start, nothing to undo.
       if (row.undone_at !== null) return this.end(row, { state: 'refused', code: 'undone' }, now);
       if (now - row.at > DISPATCH_MAX_AGE_MS) return this.end(row, { state: 'refused', code: 'dispatch_expired' }, now);
-      if (def.via !== null && !def.via.includes(VIA_OF[row.via])) return this.end(row, { state: 'refused', code: 'via_refused' }, now);
+      if (def.via !== null && !def.via.includes(VIA_OF[row.via]))
+        return this.end(row, { state: 'refused', code: 'via_refused' }, now);
       const refusal = this.agentRefusal(row);
       if (refusal !== null) return this.end(row, { state: 'refused', code: refusal }, now);
     }
@@ -314,13 +351,29 @@ export class OpQueue {
   // ---- an app's run over ops.catalog.v1, or the daemon's over its signed method -----------------------------
 
   private input(row: LedgerRow): catalog.RunOpInput {
-    return { run_id: row.run_id, op: row.op, target: row.target, until: row.until === null ? null : iso(row.until), reason: reasonOf(row), via: VIA_OF[row.via] };
+    return {
+      run_id: row.run_id,
+      op: row.op,
+      target: row.target,
+      until: row.until === null ? null : iso(row.until),
+      reason: reasonOf(row),
+      via: VIA_OF[row.via],
+    };
   }
 
   /** ops.catalog.v1 over the app's Ops binding (op-catalog-client.ts). */
   private readonly catalog: Channel = {
-    send: (row, now) => runOp(this.deps.env, row.app as OpsApp, this.input(row), this.deps.status(row.app as OpsApp), now, this.deps.registry),
-    read: (row) => getOpRun(this.deps.env, row.app as OpsApp, row.run_id, this.deps.status(row.app as OpsApp), this.deps.registry),
+    send: (row, now) =>
+      runOp(
+        this.deps.env,
+        row.app as OpsApp,
+        this.input(row),
+        this.deps.status(row.app as OpsApp),
+        now,
+        this.deps.registry,
+      ),
+    read: (row) =>
+      getOpRun(this.deps.env, row.app as OpsApp, row.run_id, this.deps.status(row.app as OpsApp), this.deps.registry),
     transient: TRANSIENT,
   };
 
@@ -332,7 +385,8 @@ export class OpQueue {
   };
 
   private async callStep(row: LedgerRow, now: number, budget: Budget, channel: Channel): Promise<Did> {
-    if (row.state === 'queued' || (row.state === 'sent' && row.code === SEND_AGAIN)) return this.send(row, now, budget, 'deferred', channel);
+    if (row.state === 'queued' || (row.state === 'sent' && row.code === SEND_AGAIN))
+      return this.send(row, now, budget, 'deferred', channel);
     if (budget.calls === 0) return 'deferred';
     budget.calls--;
     const read = this.write(row, { calls: row.calls + 1, next_at: now + pollDelay(row.calls + 1) });
@@ -375,7 +429,13 @@ export class OpQueue {
     }
     if (budget.calls === 0) return full;
     budget.calls--;
-    const sent = this.write(row, { state: 'sent', calls: row.calls + 1, sends: row.sends + 1, code: null, next_at: now + pollDelay(row.calls + 1) });
+    const sent = this.write(row, {
+      state: 'sent',
+      calls: row.calls + 1,
+      sends: row.sends + 1,
+      code: null,
+      next_at: now + pollDelay(row.calls + 1),
+    });
     const answer = await channel.send(sent, now);
     if (answer.ok) return this.fromRun(sent, answer.value, now);
     if (channel.transient.has(answer.code)) return this.waitOrLose(sent, now);
@@ -386,7 +446,11 @@ export class OpQueue {
 
   /** The app's run, or the daemon's operation, as it answered it. */
   private fromRun(row: LedgerRow, run: Partial<RunAnswer>, now: number): Did {
-    const times = { started_at: parseTimestamp(run.started_at), effect_until: parseTimestamp(run.effect_until), counters: numbers(run.counters ?? {}) };
+    const times = {
+      started_at: parseTimestamp(run.started_at),
+      effect_until: parseTimestamp(run.effect_until),
+      counters: numbers(run.counters ?? {}),
+    };
     const finished = parseTimestamp(run.finished_at) ?? now;
     switch (run.state) {
       case 'succeeded':
@@ -405,10 +469,16 @@ export class OpQueue {
   private async guardStep(row: LedgerRow, now: number, budget: Budget): Promise<Did> {
     // An interrupted start (`sent`) undone or replaced since is never applied again: its undo, the owner's override on
     // Home or a longer shed took its place (read afresh: a shed earlier in this step may have replaced it).
-    if (row.state !== 'queued' && (this.ledger.get(row.run_id)?.undone_at ?? row.undone_at) !== null) return this.end(row, { state: 'lost', code: 'undone' }, now);
+    if (row.state !== 'queued' && (this.ledger.get(row.run_id)?.undone_at ?? row.undone_at) !== null)
+      return this.end(row, { state: 'lost', code: 'undone' }, now);
     if (budget.calls === 0) return 'deferred';
     budget.calls--;
-    const marked = this.write(row, { state: 'sent', calls: row.calls + 1, sends: row.sends + 1, next_at: now + pollDelay(row.calls + 1) });
+    const marked = this.write(row, {
+      state: 'sent',
+      calls: row.calls + 1,
+      sends: row.sends + 1,
+      next_at: now + pollDelay(row.calls + 1),
+    });
     return this.apply(marked, await this.deps.home.shed(marked, now), now);
   }
 
@@ -416,8 +486,17 @@ export class OpQueue {
     if (def.method !== 'set_guard') return this.end(row, { state: 'refused', code: 'undo_not_offered' }, now);
     if (budget.calls === 0) return 'deferred';
     budget.calls--;
-    const marked = this.write(row, { state: 'sent', calls: row.calls + 1, sends: row.sends + 1, next_at: now + pollDelay(row.calls + 1) });
-    return this.apply(marked, await this.deps.home.unshed(marked, row.undo_of === null ? null : this.ledger.get(row.undo_of), now), now);
+    const marked = this.write(row, {
+      state: 'sent',
+      calls: row.calls + 1,
+      sends: row.sends + 1,
+      next_at: now + pollDelay(row.calls + 1),
+    });
+    return this.apply(
+      marked,
+      await this.deps.home.unshed(marked, row.undo_of === null ? null : this.ledger.get(row.undo_of), now),
+      now,
+    );
   }
 
   private async homeStep(row: LedgerRow, now: number, budget: Budget): Promise<Did> {
@@ -426,7 +505,12 @@ export class OpQueue {
     if (row.state === 'queued') {
       if (budget.home === 0) return 'deferred';
       budget.home--;
-      const marked = this.write(row, { state: 'sent', calls: row.calls + 1, sends: row.sends + 1, next_at: now + pollDelay(row.calls + 1) });
+      const marked = this.write(row, {
+        state: 'sent',
+        calls: row.calls + 1,
+        sends: row.sends + 1,
+        next_at: now + pollDelay(row.calls + 1),
+      });
       return this.apply(marked, await this.deps.home.start(op, marked, now), now);
     }
     if (RESUME_CALLS[op] > budget.calls) return 'deferred';
@@ -438,10 +522,16 @@ export class OpQueue {
   private apply(row: LedgerRow, outcome: RunOutcome, now: number): Did {
     if (outcome.state !== 'running') return this.end(row, outcome, now);
     const code = outcome.code !== undefined && outcome.code !== null && isCode(outcome.code) ? outcome.code : null;
-    return this.waitOrLose(this.write(row, {
-      state: 'running', code, started_at: outcome.started_at ?? row.started_at ?? now,
-      effect_until: outcome.effect_until ?? row.effect_until, counters: outcome.counters ?? row.counters,
-    }), now);
+    return this.waitOrLose(
+      this.write(row, {
+        state: 'running',
+        code,
+        started_at: outcome.started_at ?? row.started_at ?? now,
+        effect_until: outcome.effect_until ?? row.effect_until,
+        counters: outcome.counters ?? row.counters,
+      }),
+      now,
+    );
   }
 
   /**
@@ -450,7 +540,8 @@ export class OpQueue {
    */
   private selftestStep(row: LedgerRow, now: number): Did {
     if (row.kind === 'undo') return this.end(row, { state: 'refused', code: 'undo_not_offered' }, now);
-    if (row.via === 'ops' && this.deps.switches.effective('agent_mode', this.deps.policy()) === 'off') return this.end(row, { state: 'refused', code: 'agent_off' }, now);
+    if (row.via === 'ops' && this.deps.switches.effective('agent_mode', this.deps.policy()) === 'off')
+      return this.end(row, { state: 'refused', code: 'agent_off' }, now);
     return this.end(row, { state: 'succeeded', started_at: now, finished_at: now }, now);
   }
 
@@ -475,22 +566,34 @@ export class OpQueue {
   private end(row: LedgerRow, outcome: RunOutcome, now: number): Did {
     const state = outcome.state === 'running' ? 'lost' : outcome.state;
     // Every code is kept only as an ops-v1 Code (an app's own may be another format's, e.g. the website relay's longer one).
-    const code = outcome.code === undefined || outcome.code === null ? null : isCode(outcome.code) ? outcome.code : 'unknown_code';
+    const code =
+      outcome.code === undefined || outcome.code === null ? null : isCode(outcome.code) ? outcome.code : 'unknown_code';
     this.deps.storage.transactionSync(() => {
       const ended = this.write(row, {
-        state, code, next_at: null, started_at: outcome.started_at ?? row.started_at, finished_at: outcome.finished_at ?? now,
-        effect_until: outcome.effect_until ?? row.effect_until, counters: outcome.counters ?? row.counters,
+        state,
+        code,
+        next_at: null,
+        started_at: outcome.started_at ?? row.started_at,
+        finished_at: outcome.finished_at ?? now,
+        effect_until: outcome.effect_until ?? row.effect_until,
+        counters: outcome.counters ?? row.counters,
       });
       recordAudit(this.deps.storage.sql, {
-        at: now, ref: refOf(row), item: row.item, op: 'run_result', params: { run_id: row.run_id, op: row.op },
-        result: state === 'succeeded' ? 'ok' : ended.code ?? state, verify: null,
+        at: now,
+        ref: refOf(row),
+        item: row.item,
+        op: 'run_result',
+        params: { run_id: row.run_id, op: row.op },
+        result: state === 'succeeded' ? 'ok' : (ended.code ?? state),
+        verify: null,
       });
       // An undo that was refused or failed leaves its change in effect.
-      if (row.kind === 'undo' && row.undo_of !== null && (state === 'refused' || state === 'failed')) this.ledger.markNotUndone(row.undo_of);
+      if (row.kind === 'undo' && row.undo_of !== null && (state === 'refused' || state === 'failed'))
+        this.ledger.markNotUndone(row.undo_of);
       if (row.item === null || state === 'lost') return;
       const end = ended.finished_at ?? now;
       const timed = state === 'succeeded' && row.undo === 'expires' ? effectEnd(ended) : null;
-      this.deps.inbox.retime(row.item, row.run_id, state === 'refused' ? null : timed ?? end + EXPECT_AFTER_MS, now);
+      this.deps.inbox.retime(row.item, row.run_id, state === 'refused' ? null : (timed ?? end + EXPECT_AFTER_MS), now);
     });
     return 'ended';
   }

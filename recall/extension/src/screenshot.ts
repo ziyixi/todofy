@@ -21,15 +21,21 @@ function makeCanvas(width: number, height: number): CaptureCanvas {
 
 function encode(canvas: CaptureCanvas, type: string): Promise<Blob | null> {
   if ('convertToBlob' in canvas) return canvas.convertToBlob({ type, quality: SCREENSHOT_QUALITY });
-  return new Promise((resolve) => { canvas.toBlob(resolve, type, SCREENSHOT_QUALITY); });
+  return new Promise((resolve) => {
+    canvas.toBlob(resolve, type, SCREENSHOT_QUALITY);
+  });
 }
 
 async function decode(png: string): Promise<ImageBitmap | HTMLImageElement> {
   if (typeof createImageBitmap !== 'undefined') return createImageBitmap(await (await fetch(png)).blob());
   const image = new Image();
   await new Promise<void>((resolve, reject) => {
-    image.onload = () => { resolve(); };
-    image.onerror = () => { reject(new Error('screenshot_decode')); };
+    image.onload = () => {
+      resolve();
+    };
+    image.onerror = () => {
+      reject(new Error('screenshot_decode'));
+    };
     image.src = png;
   });
   return image;
@@ -50,7 +56,13 @@ export async function compressScreenshot(png: string): Promise<Screenshot | null
     context.drawImage(bitmap, 0, 0, width, height);
     let blob = await encode(canvas, 'image/webp');
     if (blob?.type !== 'image/webp') blob = await encode(canvas, 'image/jpeg');
-    if (blob === null || (blob.type !== 'image/webp' && blob.type !== 'image/jpeg') || blob.size === 0 || blob.size > SCREENSHOT_MAX_BYTES) return null;
+    if (
+      blob === null ||
+      (blob.type !== 'image/webp' && blob.type !== 'image/jpeg') ||
+      blob.size === 0 ||
+      blob.size > SCREENSHOT_MAX_BYTES
+    )
+      return null;
     const bytes = new Uint8Array(await blob.arrayBuffer());
     let binary = '';
     for (const byte of bytes) binary += String.fromCharCode(byte);
@@ -78,7 +90,8 @@ export function visiblyChanged(previous: string | undefined, current: string): b
   if (before.length !== 4096 || after.length !== 4096) return true;
   let changed = 0;
   for (let i = 0; i < before.length; i += 4) {
-    if ([0, 1, 2].some((channel) => Math.abs(before.charCodeAt(i + channel) - after.charCodeAt(i + channel)) >= 24)) changed += 1;
+    if ([0, 1, 2].some((channel) => Math.abs(before.charCodeAt(i + channel) - after.charCodeAt(i + channel)) >= 24))
+      changed += 1;
   }
   return changed >= 82;
 }

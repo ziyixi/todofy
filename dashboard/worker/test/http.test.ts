@@ -8,12 +8,24 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { BackupStatusSchema } from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import {
-  BackupOverviewSchema, OverrideGuardResponseSchema, PlatformOpsKeySchema, RequestWebsiteSyncResponseSchema, RunCanaryResponseSchema,
+  BackupOverviewSchema,
+  OverrideGuardResponseSchema,
+  PlatformOpsKeySchema,
+  RequestWebsiteSyncResponseSchema,
+  RunCanaryResponseSchema,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
-import type { AttentionItem, CanaryRun, CsrfResponse, GuardView, HealthResponse, LegacyApiError, Registry } from '../src/api-types.ts';
+import type {
+  AttentionItem,
+  CanaryRun,
+  CsrfResponse,
+  GuardView,
+  HealthResponse,
+  LegacyApiError,
+  Registry,
+} from '../src/api-types.ts';
 import { runView, newRun } from '../src/canary.ts';
 import type { Env } from '../src/env.ts';
 import worker from '../src/index.ts';
@@ -57,8 +69,13 @@ const PATHS = {
 const BACKUP_STATUS: BackupStatus = {
   name: 'backupStatus',
   state: 'never',
-  restore: { backup: 'backups/2026-11-28T054700Z/', state: 'running', start_time: '2026-11-28T06:00:00Z', backup_time: '2026-11-28T05:47:01Z',
-    part_count: 6 },
+  restore: {
+    backup: 'backups/2026-11-28T054700Z/',
+    state: 'running',
+    start_time: '2026-11-28T06:00:00Z',
+    backup_time: '2026-11-28T05:47:01Z',
+    part_count: 6,
+  },
   second_copy: { state: 'not_configured' },
 };
 
@@ -66,17 +83,37 @@ const BACKUP_STATUS: BackupStatus = {
 const BACKUP_OVERVIEW: BackupOverview = {
   name: 'backupOverview',
   apps: [
-    { entry: 'mail-hero', status_at: '2026-11-28T06:00:00.000Z',
-      backup: { name: 'backupStatus', last_backup_time: '2026-11-28T03:00:00Z', second_copy: { error_code: 'quota_exceeded' } } },
-    { entry: 'home', status_at: null,
-      backup: { name: 'backupStatus', state: 'succeeded', last_backup_time: '2026-11-28T05:47:01Z', last_backup: 'backups/2026-11-28T054700Z/',
+    {
+      entry: 'mail-hero',
+      status_at: '2026-11-28T06:00:00.000Z',
+      backup: {
+        name: 'backupStatus',
+        last_backup_time: '2026-11-28T03:00:00Z',
+        second_copy: { error_code: 'quota_exceeded' },
+      },
+    },
+    {
+      entry: 'home',
+      status_at: null,
+      backup: {
+        name: 'backupStatus',
+        state: 'succeeded',
+        last_backup_time: '2026-11-28T05:47:01Z',
+        last_backup: 'backups/2026-11-28T054700Z/',
         second_copy: { state: 'succeeded', copy_time: '2026-11-28T05:47:09Z', backup_time: '2026-11-28T05:47:01Z' },
-        verification: { result: 'passed', end_time: '2026-11-28T06:10:00Z', backup_time: '2026-11-28T05:47:01Z' } } },
+        verification: { result: 'passed', end_time: '2026-11-28T06:10:00Z', backup_time: '2026-11-28T05:47:01Z' },
+      },
+    },
   ],
 };
 
 /** The public part of a synthetic signing key (a valid dashboard.ui.v1 PlatformOpsKey). */
-const PLATFORM_OPS_KEY = { name: 'platformOpsKey', key_id: 'home_0123456789ab', public_key: 'A'.repeat(43), created_at: '2026-11-28T06:00:00.000Z' };
+const PLATFORM_OPS_KEY = {
+  name: 'platformOpsKey',
+  key_id: 'home_0123456789ab',
+  public_key: 'A'.repeat(43),
+  created_at: '2026-11-28T06:00:00.000Z',
+};
 
 const ATTENTION_ITEM: AttentionItem = {
   name: 'attentionItems/item-1',
@@ -101,7 +138,13 @@ function guardOf(level: 'normal' | 'shed'): GuardView {
     desired: { level, reason: level === 'shed' ? 'owner_shed' : 'owner_clear', until: null, source: 'owner' },
     override: null,
     thresholds: { shed_percent: 80, clear_percent: 70 },
-    apps: { 'mail-hero': { state: { level, reason: null, until: null, set_at: null, deferred: [] }, last_call_at: null, last_error: null } },
+    apps: {
+      'mail-hero': {
+        state: { level, reason: null, until: null, set_at: null, deferred: [] },
+        last_call_at: null,
+        last_error: null,
+      },
+    },
   };
 }
 
@@ -162,18 +205,27 @@ function makeEnv(
       return Promise.resolve(
         answers.websiteSync ?? {
           ok: true,
-          request: { request_id: requestId, state: 'accepted', run_id: '123', run_url: 'https://github.com/ziyixi/website/actions/runs/123' },
+          request: {
+            request_id: requestId,
+            state: 'accepted',
+            run_id: '123',
+            run_url: 'https://github.com/ziyixi/website/actions/runs/123',
+          },
         },
       );
     }),
     dismissAttention: vi.fn((_name: string, _etag: string, _requestId: string, at: number | null) => {
       calls.at.push(at);
-      if (typeof answers.dismissAttention === 'function') return Promise.resolve((answers.dismissAttention as () => unknown)());
-      return Promise.resolve(answers.dismissAttention ?? { ok: true, item: { ...ATTENTION_ITEM, dismissed_at: '2026-09-29T16:00:00Z' } });
+      if (typeof answers.dismissAttention === 'function')
+        return Promise.resolve((answers.dismissAttention as () => unknown)());
+      return Promise.resolve(
+        answers.dismissAttention ?? { ok: true, item: { ...ATTENTION_ITEM, dismissed_at: '2026-09-29T16:00:00Z' } },
+      );
     }),
     restoreAttention: vi.fn((_name: string, _etag: string, _requestId: string, at: number | null) => {
       calls.at.push(at);
-      if (typeof answers.restoreAttention === 'function') return Promise.resolve((answers.restoreAttention as () => unknown)());
+      if (typeof answers.restoreAttention === 'function')
+        return Promise.resolve((answers.restoreAttention as () => unknown)());
       return Promise.resolve(answers.restoreAttention ?? { ok: true, item: ATTENTION_ITEM });
     }),
     backupStatus: vi.fn((at: number | null) => {
@@ -195,7 +247,9 @@ function makeEnv(
       calls.views.push(`${view}:${String(refresh)}`);
       calls.at.push(at);
       if (answers.view) return Promise.resolve(answers.view());
-      return Promise.resolve(ifNoneMatch === '"7"' ? { etag: '"7"', body: null } : { etag: '"7"', body: JSON.stringify({ view, refresh }) });
+      return Promise.resolve(
+        ifNoneMatch === '"7"' ? { etag: '"7"', body: null } : { etag: '"7"', body: JSON.stringify({ view, refresh }) },
+      );
     }),
   };
   const assets: string[] = [];
@@ -274,7 +328,11 @@ async function mutate(
   options: { origin?: string; csrf?: { token: string; cookie: string } | null; headers?: Record<string, string> } = {},
 ): Promise<Response> {
   const pair = options.csrf === undefined ? { token: '1', cookie: '' } : options.csrf;
-  const headers: Record<string, string> = { 'content-type': 'application/json', origin: options.origin ?? ORIGIN, ...options.headers };
+  const headers: Record<string, string> = {
+    'content-type': 'application/json',
+    origin: options.origin ?? ORIGIN,
+    ...options.headers,
+  };
   if (pair !== null) {
     headers['x-csrf-token'] = pair.token;
     headers.cookie = pair.cookie;
@@ -342,14 +400,20 @@ describe('Access', () => {
     expect(cookies.some((cookie) => cookie.startsWith('__Host-access-relogin=1;'))).toBe(true);
     expectPrivate(first);
     // The same refusal while the marker is set: a page that says why, not the JSON, and no third redirect.
-    const again = await call(env, '/?tab=ops', { jwt: expired, headers: { ...page, cookie: '__Host-access-relogin=1' } });
+    const again = await call(env, '/?tab=ops', {
+      jwt: expired,
+      headers: { ...page, cookie: '__Host-access-relogin=1' },
+    });
     expect(again.status).toBe(401);
     expect(again.headers.get('content-type')).toBe('text/html; charset=utf-8');
     expect(await again.text()).toContain('Access 登录凭据已过期（expired）');
     expectPrivate(again);
     expect(assets).toEqual([]);
     // The UI's own API calls keep the JSON answer, and so does a client that sends no Fetch Metadata.
-    const api = await call(env, PATHS.home, { jwt: expired, headers: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' } });
+    const api = await call(env, PATHS.home, {
+      jwt: expired,
+      headers: { 'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty' },
+    });
     expect(api.status).toBe(401);
     expect(await reasonOf(api)).toBe('UNAUTHORIZED');
     expect((await call(env, '/', { jwt: null })).status).toBe(401);
@@ -375,7 +439,9 @@ describe('Access', () => {
     const noOwner = makeEnv({ ACCESS_OWNER: undefined } as unknown as Partial<Env>);
     expect(await reasonOf(await call(noOwner.env, '/'))).toBe('ACCESS_NOT_CONFIGURED');
     const other = makeEnv({ ACCESS_ISSUER: 'https://unreachable.cloudflareaccess.com' });
-    const keys = await call(other.env, PATHS.home, { jwt: await issuer.sign(accessClaims('https://unreachable.cloudflareaccess.com', AUDIENCE, 'owner@example.com')) });
+    const keys = await call(other.env, PATHS.home, {
+      jwt: await issuer.sign(accessClaims('https://unreachable.cloudflareaccess.com', AUDIENCE, 'owner@example.com')),
+    });
     expect(keys.status).toBe(503);
     expect(await reasonOf(keys)).toBe('UNAVAILABLE');
   });
@@ -384,7 +450,10 @@ describe('Access', () => {
     const { env } = makeEnv({ DEV_AUTH_BYPASS: 'true' });
     const local = await worker.fetch(incoming(`http://127.0.0.1:8787${PATHS.home}`), env);
     expect(local.status).toBe(200);
-    const viaEdge = await worker.fetch(incoming(`http://127.0.0.1:8787${PATHS.home}`, { headers: { 'cf-ray': 'x' } }), env);
+    const viaEdge = await worker.fetch(
+      incoming(`http://127.0.0.1:8787${PATHS.home}`, { headers: { 'cf-ray': 'x' } }),
+      env,
+    );
     expect(viaEdge.status).toBe(503);
     const production = await call(env, PATHS.home);
     expect(production.status).toBe(503);
@@ -399,7 +468,12 @@ describe('Access', () => {
       const issued = await worker.fetch(incoming(`http://127.0.0.1:8787${PATHS.csrf}`), env);
       const { token: csrfToken } = await issued.json<CsrfResponse>();
       const cookie = (issued.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
-      const headers = { origin: 'http://127.0.0.1:8787', 'x-csrf-token': csrfToken, cookie, 'content-type': 'application/json' };
+      const headers = {
+        origin: 'http://127.0.0.1:8787',
+        'x-csrf-token': csrfToken,
+        cookie,
+        'content-type': 'application/json',
+      };
       return worker.fetch(incoming(url, { method: 'POST', headers, body: JSON.stringify(body) }), env);
     };
 
@@ -479,7 +553,12 @@ describe('CSRF and mutations', () => {
 
   it('accepts a cached opaque header without signing configuration or cookies', async () => {
     const { env, calls } = makeEnv();
-    const response = await mutate(env, PATHS.guard, { level: 'normal', app: 'mail-hero' }, { csrf: { token: 'cached.opaque', cookie: '' } });
+    const response = await mutate(
+      env,
+      PATHS.guard,
+      { level: 'normal', app: 'mail-hero' },
+      { csrf: { token: 'cached.opaque', cookie: '' } },
+    );
     expect(response.status).toBe(200);
     expect(calls.guard).toEqual(['mail-hero:normal:null']);
   });
@@ -532,11 +611,21 @@ describe('CSRF and mutations', () => {
       expect(response.status).toBe(status);
       expect(await reasonOf(response)).toBe(reason);
     }
-    const reused = await mutate(makeEnv({}, { guard: { ok: false, code: 'request_id_reused' } }).env, PATHS.guard, { level: 'shed', app: 'mail-hero', request_id: REQUEST_ID });
+    const reused = await mutate(makeEnv({}, { guard: { ok: false, code: 'request_id_reused' } }).env, PATHS.guard, {
+      level: 'shed',
+      app: 'mail-hero',
+      request_id: REQUEST_ID,
+    });
     expect(await reasonOf(reused)).toBe('BAD_REQUEST');
     // The switch names the variable that turns it back on.
-    const disabled = await mutate(makeEnv({}, { startCanary: { ok: false, code: 'canary_disabled' } }).env, PATHS.canary, {});
-    expect(parseStatus(400, await disabled.json())?.localizedMessage?.message).toBe('金丝雀已关闭（DASHBOARD_CANARY_ENABLED=false）');
+    const disabled = await mutate(
+      makeEnv({}, { startCanary: { ok: false, code: 'canary_disabled' } }).env,
+      PATHS.canary,
+      {},
+    );
+    expect(parseStatus(400, await disabled.json())?.localizedMessage?.message).toBe(
+      '金丝雀已关闭（DASHBOARD_CANARY_ENABLED=false）',
+    );
     const { env, stub, calls } = makeEnv();
     const unknown = await mutate(env, '/api/v1/canaries/other:run', {});
     expect(unknown.status).toBe(404);
@@ -544,7 +633,10 @@ describe('CSRF and mutations', () => {
     expect(calls.startCanary).toEqual([]);
     stub.startCanary = () => Promise.reject(new Error('object reset'));
     stub.setGuardOverride = () => Promise.reject(new Error('object reset'));
-    for (const [path, body] of [[PATHS.canary, {}], [PATHS.guard, { level: 'shed', app: 'mail-hero' }]] as const) {
+    for (const [path, body] of [
+      [PATHS.canary, {}],
+      [PATHS.guard, { level: 'shed', app: 'mail-hero' }],
+    ] as const) {
       const response = await mutate(env, path, body);
       expect(response.status).toBe(503);
       expect(await reasonOf(response)).toBe('UNAVAILABLE');
@@ -575,8 +667,19 @@ describe('CSRF and mutations', () => {
         cancelled = true;
       },
     });
-    const headers = { 'cf-access-jwt-assertion': await token(), origin: ORIGIN, 'x-csrf-token': pair.token, cookie: pair.cookie, 'content-type': 'application/json' };
-    const request = incoming(`https://${HOST}${PATHS.guard}`, { method: 'POST', headers, body: endless, duplex: 'half' } as RequestInit);
+    const headers = {
+      'cf-access-jwt-assertion': await token(),
+      origin: ORIGIN,
+      'x-csrf-token': pair.token,
+      cookie: pair.cookie,
+      'content-type': 'application/json',
+    };
+    const request = incoming(`https://${HOST}${PATHS.guard}`, {
+      method: 'POST',
+      headers,
+      body: endless,
+      duplex: 'half',
+    } as RequestInit);
     expect(request.headers.get('content-length')).toBeNull();
     const response = await worker.fetch(request, env);
     expect(response.status).toBe(400);
@@ -593,12 +696,25 @@ describe('CSRF and mutations', () => {
         controller.close();
       },
     });
-    const ok = await worker.fetch(incoming(`https://${HOST}${PATHS.guard}`, { method: 'POST', headers, body: small, duplex: 'half' } as RequestInit), env);
+    const ok = await worker.fetch(
+      incoming(`https://${HOST}${PATHS.guard}`, {
+        method: 'POST',
+        headers,
+        body: small,
+        duplex: 'half',
+      } as RequestInit),
+      env,
+    );
     expect(ok.status).toBe(200);
     expect(calls.guard).toEqual(['mail-hero:shed:null']);
     // A declared length above the limit or a malformed one is refused before reading.
     for (const length of ['2049', 'abc', '-1']) {
-      const refused = await mutate(env, PATHS.guard, { level: 'shed', app: 'mail-hero' }, { csrf: pair, headers: { 'content-length': length } });
+      const refused = await mutate(
+        env,
+        PATHS.guard,
+        { level: 'shed', app: 'mail-hero' },
+        { csrf: pair, headers: { 'content-length': length } },
+      );
       expect(refused.status, length).toBe(400);
     }
     expect(calls.guard).toEqual(['mail-hero:shed:null']);
@@ -620,7 +736,13 @@ describe('routing', () => {
 
   it('answers unknown API paths NOT_FOUND and wrong methods METHOD_NOT_ALLOWED with Allow', async () => {
     const { env } = makeEnv();
-    for (const path of ['/api/v1/nothing', '/api/v1/overview', '/api/v1', '/api/v1/canaries', '/api/v1/flowsView:refresh']) {
+    for (const path of [
+      '/api/v1/nothing',
+      '/api/v1/overview',
+      '/api/v1',
+      '/api/v1/canaries',
+      '/api/v1/flowsView:refresh',
+    ]) {
       const missing = await call(env, path);
       expect(missing.status, path).toBe(404);
       expect(await reasonOf(missing)).toBe('NOT_FOUND');
@@ -636,11 +758,14 @@ describe('routing', () => {
   });
 
   it('turns a failing Durable Object into UNAVAILABLE without its message', async () => {
-    const { env } = makeEnv({}, {
-      view: () => {
-        throw new Error('storage exploded with detail');
+    const { env } = makeEnv(
+      {},
+      {
+        view: () => {
+          throw new Error('storage exploded with detail');
+        },
       },
-    });
+    );
     const response = await call(env, PATHS.home);
     expect(response.status).toBe(503);
     const text = await response.text();
@@ -696,7 +821,11 @@ async function oldUiError(response: Response): Promise<{ status: number; code: s
   } catch {
     // An HTML answer, as from the Access edge.
   }
-  return { status: response.status, code: 'bad_response', message: `服务返回了无法识别的响应（HTTP ${String(response.status)}）` };
+  return {
+    status: response.status,
+    code: 'bad_response',
+    message: `服务返回了无法识别的响应（HTTP ${String(response.status)}）`,
+  };
 }
 
 describe('the retired /api/v2 routes', () => {
@@ -725,7 +854,10 @@ describe('the retired /api/v2 routes', () => {
       expect(response.status, path).toBe(410);
       expectPrivate(response);
       const body = await response.clone().json<LegacyApiError>();
-      expect({ code: body.error.code, message: body.error.message }).toEqual({ code: LEGACY_RELOAD_CODE, message: RELOAD_MESSAGE });
+      expect({ code: body.error.code, message: body.error.message }).toEqual({
+        code: LEGACY_RELOAD_CODE,
+        message: RELOAD_MESSAGE,
+      });
       expect(body.error.request_id).toMatch(/^[0-9a-f]{16}$/);
       expect(await oldUiError(response), path).toEqual({ status: 410, code: 'not_found', message: RELOAD_MESSAGE });
     }
@@ -823,10 +955,21 @@ describe('DashboardUiService', () => {
     expect(stub.requestWebsiteSync).toHaveBeenCalledWith(REQUEST_ID, null);
 
     const syncReused = makeEnv({}, { websiteSync: { ok: false, code: 'request_id_reused' } });
-    expect(await reasonOf(await mutate(syncReused.env, PATHS.websiteSync, { request_id: REQUEST_ID }))).toBe('BAD_REQUEST');
+    expect(await reasonOf(await mutate(syncReused.env, PATHS.websiteSync, { request_id: REQUEST_ID }))).toBe(
+      'BAD_REQUEST',
+    );
 
-    const syncDown = makeEnv({}, { websiteSync: () => { throw new Error('do down'); } });
-    expect(await reasonOf(await mutate(syncDown.env, PATHS.websiteSync, { request_id: REQUEST_ID }))).toBe('UNAVAILABLE');
+    const syncDown = makeEnv(
+      {},
+      {
+        websiteSync: () => {
+          throw new Error('do down');
+        },
+      },
+    );
+    expect(await reasonOf(await mutate(syncDown.env, PATHS.websiteSync, { request_id: REQUEST_ID }))).toBe(
+      'UNAVAILABLE',
+    );
 
     const body = { etag: ATTENTION_ITEM.etag, request_id: REQUEST_ID };
     const dismissed = await mutate(env, PATHS.dismissAttention, body);
@@ -837,26 +980,39 @@ describe('DashboardUiService', () => {
     expectWire(AttentionItemSchema, await restored.text());
 
     for (const path of [PATHS.dismissAttention, PATHS.restoreAttention] as const) {
-      const reused = makeEnv({}, {
-        dismissAttention: { ok: false, code: 'request_id_reused' },
-        restoreAttention: { ok: false, code: 'request_id_reused' },
-      });
+      const reused = makeEnv(
+        {},
+        {
+          dismissAttention: { ok: false, code: 'request_id_reused' },
+          restoreAttention: { ok: false, code: 'request_id_reused' },
+        },
+      );
       const r1 = await mutate(reused.env, path, body);
       expect(r1.status).toBe(400);
       expect(await reasonOf(r1)).toBe('BAD_REQUEST');
 
-      const changed = makeEnv({}, {
-        dismissAttention: { ok: false, code: 'attention_changed' },
-        restoreAttention: { ok: false, code: 'attention_changed' },
-      });
+      const changed = makeEnv(
+        {},
+        {
+          dismissAttention: { ok: false, code: 'attention_changed' },
+          restoreAttention: { ok: false, code: 'attention_changed' },
+        },
+      );
       const r2 = await mutate(changed.env, path, body);
       expect(r2.status).toBe(409);
       expect(await reasonOf(r2)).toBe('ATTENTION_CHANGED');
 
-      const down = makeEnv({}, {
-        dismissAttention: () => { throw new Error('do down'); },
-        restoreAttention: () => { throw new Error('do down'); },
-      });
+      const down = makeEnv(
+        {},
+        {
+          dismissAttention: () => {
+            throw new Error('do down');
+          },
+          restoreAttention: () => {
+            throw new Error('do down');
+          },
+        },
+      );
       const r3 = await mutate(down.env, path, body);
       expect(r3.status).toBe(503);
       expect(await reasonOf(r3)).toBe('UNAVAILABLE');
@@ -886,12 +1042,21 @@ describe('HomeState backup', () => {
       ['store_not_empty', 400, 'STORE_NOT_EMPTY'],
       ['restore_running', 400, 'RESTORE_RUNNING'],
     ] as const) {
-      const refused = await mutate(makeEnv({}, { restoreBackup: { ok: false, code } }).env, PATHS.restoreBackup, { backup: 'backups/2026-11-28T054700Z/' });
+      const refused = await mutate(makeEnv({}, { restoreBackup: { ok: false, code } }).env, PATHS.restoreBackup, {
+        backup: 'backups/2026-11-28T054700Z/',
+      });
       expect(refused.status, code).toBe(httpStatus);
       expect(await reasonOf(refused)).toBe(reason);
     }
     // While a restore is unfinished HomeState refuses the views and the writes: RESTORE_RUNNING, never UNAVAILABLE.
-    const restoring = makeEnv({}, { view: () => { throw new Error(RESTORE_RUNNING); } });
+    const restoring = makeEnv(
+      {},
+      {
+        view: () => {
+          throw new Error(RESTORE_RUNNING);
+        },
+      },
+    );
     const view = await call(restoring.env, PATHS.home);
     expect(view.status).toBe(400);
     expect(await reasonOf(view)).toBe('RESTORE_RUNNING');
@@ -906,7 +1071,14 @@ describe('HomeState backup', () => {
     expect(stub.backupOverview).toHaveBeenCalledTimes(1);
     // Another name is not this singleton.
     expect((await call(env, '/api/v1/backupOverviews')).status).toBe(404);
-    const restoring = makeEnv({}, { view: () => { throw new Error(RESTORE_RUNNING); } });
+    const restoring = makeEnv(
+      {},
+      {
+        view: () => {
+          throw new Error(RESTORE_RUNNING);
+        },
+      },
+    );
     const refused = await call(restoring.env, PATHS.backupOverview);
     expect(refused.status).toBe(400);
     expect(await reasonOf(refused)).toBe('RESTORE_RUNNING');
@@ -921,7 +1093,12 @@ describe('the VPS operations signing key', () => {
     expectPrivate(key);
     expect(JSON.parse(expectWire(PlatformOpsKeySchema, await key.text()))).toEqual(PLATFORM_OPS_KEY);
     // A write like every other: Origin and the custom header first, then its request id, then HomeState.
-    const forged = await mutate(env, PATHS.rotatePlatformOpsKey, { request_id: REQUEST_ID }, { origin: 'https://elsewhere.example.com' });
+    const forged = await mutate(
+      env,
+      PATHS.rotatePlatformOpsKey,
+      { request_id: REQUEST_ID },
+      { origin: 'https://elsewhere.example.com' },
+    );
     expect(await reasonOf(forged)).toBe('CSRF_FAILED');
     expect(await reasonOf(await mutate(env, PATHS.rotatePlatformOpsKey, {}))).toBe('BAD_REQUEST');
     expect(stub.rotatePlatformOpsKey).not.toHaveBeenCalled();
@@ -986,7 +1163,12 @@ describe('website-sync client', () => {
       { request_id: REQUEST_ID, state: 'accepted' },
       { request_id: REQUEST_ID, state: 'accepted', run_id: '42' },
       { request_id: REQUEST_ID, state: 'accepted', run_url: 'https://github.com/ziyixi/website/actions/runs/42' },
-      { request_id: '11111111-2222-4333-8444-555555555555', state: 'accepted', run_id: '42', run_url: 'https://github.com/ziyixi/website/actions/runs/42' },
+      {
+        request_id: '11111111-2222-4333-8444-555555555555',
+        state: 'accepted',
+        run_id: '42',
+        run_url: 'https://github.com/ziyixi/website/actions/runs/42',
+      },
     ]) {
       requestSync.mockResolvedValueOnce(invalidAccepted);
       expect(await callWebsiteRequest(syncEnv, REQUEST_ID, false)).toEqual({ ok: false, code: 'invalid_output' });
@@ -1008,4 +1190,3 @@ describe('the cron handler', () => {
     expect(stub.tick).toHaveBeenCalledWith(1_790_000_000_000);
   });
 });
-

@@ -1,16 +1,13 @@
 // The Focus mini timer's window: Document Picture-in-Picture (Chrome 116+), which floats above other windows,
 // closes with its opener and cannot be navigated. TypeScript's DOM library does not declare it yet.
-import css from "./mini-timer.css?inline";
-import { words } from "./i18n";
-import type { Language } from "./model";
+import css from './mini-timer.css?inline';
+import { words } from './i18n';
+import type { Language } from './model';
 
 declare global {
   interface DocumentPictureInPicture extends EventTarget {
     /** Opens the page's one window, closing an earlier one; needs a user gesture. */
-    requestWindow(options?: {
-      width?: number;
-      height?: number;
-    }): Promise<Window>;
+    requestWindow(options?: { width?: number; height?: number }): Promise<Window>;
   }
   interface Window {
     documentPictureInPicture?: DocumentPictureInPicture;
@@ -28,19 +25,19 @@ export interface MiniWindow {
  * overrides (Tasks sets its own --plus-accent) carry over without copying the app's stylesheets.
  */
 const TOKENS = [
-  "--plus-bg",
-  "--plus-text",
-  "--plus-muted",
-  "--plus-line",
-  "--plus-accent",
-  "--plus-area-work",
-  "--plus-area-personal",
-  "--plus-warning",
-  "--plus-danger",
+  '--plus-bg',
+  '--plus-text',
+  '--plus-muted',
+  '--plus-line',
+  '--plus-accent',
+  '--plus-area-work',
+  '--plus-area-personal',
+  '--plus-warning',
+  '--plus-danger',
 ];
 
 export function canOpenMiniWindow(): boolean {
-  return "documentPictureInPicture" in window;
+  return 'documentPictureInPicture' in window;
 }
 
 /**
@@ -48,10 +45,7 @@ export function canOpenMiniWindow(): boolean {
  * with its stylesheet and `source`'s tokens and font. Call it from a click: without a user gesture, or when
  * Chrome refuses, there is no window and the answer is undefined.
  */
-export async function openMiniWindow(
-  source: Element,
-  language: Language,
-): Promise<MiniWindow | undefined> {
+export async function openMiniWindow(source: Element, language: Language): Promise<MiniWindow | undefined> {
   let pip: Window;
   try {
     pip = await window.documentPictureInPicture!.requestWindow({
@@ -62,17 +56,16 @@ export async function openMiniWindow(
     return undefined;
   }
   const page = pip.document;
-  const style = page.createElement("style");
+  const style = page.createElement('style');
   style.textContent = css;
   page.head.append(style);
   const computed = getComputedStyle(source);
   const root = page.documentElement;
-  for (const token of TOKENS)
-    root.style.setProperty(token, computed.getPropertyValue(token).trim());
+  for (const token of TOKENS) root.style.setProperty(token, computed.getPropertyValue(token).trim());
   root.style.fontFamily = computed.fontFamily;
   root.lang = language;
   page.title = words(language).focus;
-  const container = page.createElement("div");
+  const container = page.createElement('div');
   page.body.append(container);
   return { window: pip, container };
 }

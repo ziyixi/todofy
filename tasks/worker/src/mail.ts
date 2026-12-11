@@ -192,7 +192,12 @@ export async function updateMailCategories(
     return categoriesMessage(saved);
   if (!input.etag) invalid('An etag is required');
   if (input.etag !== String(saved.revision)) conflict();
-  if (!(await labelsLive(db, requested.map((category) => category.label_id))))
+  if (
+    !(await labelsLive(
+      db,
+      requested.map((category) => category.label_id),
+    ))
+  )
     precondition('A category label no longer exists');
   let next = saved.next_category_id;
   const categories = requested.map((category) => ({
@@ -242,7 +247,13 @@ async function openLinkedTask(db: D1Database, taskId: string): Promise<TaskRow |
   return task;
 }
 /** The linked task moves to the Inbox and takes the category; a retry moves it again, which changes nothing. */
-function moveLinkedTask(db: D1Database, task: TaskRow, category: StoredCategory | undefined, now: number, zone: string) {
+function moveLinkedTask(
+  db: D1Database,
+  task: TaskRow,
+  category: StoredCategory | undefined,
+  now: number,
+  zone: string,
+) {
   const labels = JSON.parse(task.label_ids) as string[];
   return updateTask(
     db,
@@ -301,7 +312,12 @@ function markConverted(env: Env, input: ConvertMailItemRequest, task: Task) {
  * ConvertMailItem: the owner's request_id answers its first answer again, after making sure the mail is marked. A
  * mail that is no longer pending answers its task while Tasks has it, so a second tab's conversion sees the first's.
  */
-export async function convertMailItem(env: Env, input: ConvertMailItemRequest, now: number, zone: string): Promise<Task> {
+export async function convertMailItem(
+  env: Env,
+  input: ConvertMailItemRequest,
+  now: number,
+  zone: string,
+): Promise<Task> {
   if (!MAIL_ID.test(input.eventId) || input.eventId.startsWith('tmp-') || !input.etag) invalid();
   if (Boolean(input.categoryId) !== Boolean(input.categoriesEtag)) invalid('A category needs the categories etag');
   const hash = await fingerprint('convertMailItem', input);
@@ -325,7 +341,11 @@ export async function convertMailItem(env: Env, input: ConvertMailItemRequest, n
     : await mailTask(env, item, category, now, zone);
   // The answer for this request_id, while the task exists; then the mail leaves Todofy's inbox.
   const response = JSON.stringify(toWire(TaskSchema, task));
-  await commit(env.DB, { requestId: input.requestId, hash, table: 'tasks', id: task.id, revision: 'live', response, now }, []);
+  await commit(
+    env.DB,
+    { requestId: input.requestId, hash, table: 'tasks', id: task.id, revision: 'live', response, now },
+    [],
+  );
   await markConverted(env, input, task);
   return task;
 }

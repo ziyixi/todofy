@@ -32,7 +32,10 @@ async function post<T = Answer>(kind: string, body: unknown): Promise<T> {
   expect(response.status, await response.clone().text()).toBe(200);
   return response.json() as Promise<T>;
 }
-async function categories(): Promise<{ categories?: { id: string; label_id: string; priority: number }[]; etag: string }> {
+async function categories(): Promise<{
+  categories?: { id: string; label_id: string; priority: number }[];
+  etag: string;
+}> {
   return (await harness.fetch('/api/tasks/v1/mailCategories')).json();
 }
 function saveCategories(etag: string, items: { label_id: string; priority: number }[]) {
@@ -92,7 +95,9 @@ test('the categories start empty, save by etag with stable IDs, and the saved se
       { id: '3', label_id: label.id, priority: 3 },
     ],
   });
-  const five = [1, 2, 3, 4].map((priority) => ({ label_id: label.id, priority })).concat({ label_id: other.id, priority: 1 });
+  const five = [1, 2, 3, 4]
+    .map((priority) => ({ label_id: label.id, priority }))
+    .concat({ label_id: other.id, priority: 1 });
   expect((await saveCategories('3', five)).status).toBe(400);
   expect((await saveCategories('3', [{ label_id: label.id, priority: 5 }])).status).toBe(400);
   expect((await saveCategories('3', [{ label_id: 'no-such-label', priority: 1 }])).status).toBe(400);
@@ -201,7 +206,11 @@ test('a mail an older Todofy linked to an open task moves that task to the Inbox
   });
   expect(completed.status).toBe(200);
   todofy.mail.push({ id: 'evt-done-link', title: 'Synthetic done link', taskId: done.id });
-  const fresh = await convert({ event_id: 'evt-done-link', etag: await etagOf('evt-done-link'), request_id: randomUUID() });
+  const fresh = await convert({
+    event_id: 'evt-done-link',
+    etag: await etagOf('evt-done-link'),
+    request_id: randomUUID(),
+  });
   expect(((await fresh.json()) as Answer).id).toBe((await mailTaskIds('evt-done-link'))[0]);
 });
 
@@ -232,7 +241,9 @@ test("the owner's Mail reads and deletes reach Todofy without credentials; nothi
   const calls = todofy.calls.length;
   const list = await harness.fetch('/api/mail/v1/mailItems?page_size=10');
   expect(list.status).toBe(200);
-  expect(((await list.json()) as { mail_items: { id: string }[] }).mail_items.map((item) => item.id)).toContain('evt-proxy');
+  expect(((await list.json()) as { mail_items: { id: string }[] }).mail_items.map((item) => item.id)).toContain(
+    'evt-proxy',
+  );
   const refused = await harness.fetch('/api/mail/v1/mailItems:deleteSummaries', {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: harness.url.origin },
@@ -242,7 +253,10 @@ test("the owner's Mail reads and deletes reach Todofy without credentials; nothi
   const deleted = await harness.mutate('POST', '/api/mail/v1/mailItems:deleteSummaries', { event_ids: ['evt-proxy'] });
   expect(await deleted.json()).toEqual({ deleted_event_ids: ['evt-proxy'] });
   // Marking is Tasks' own conversion's; the old Plus routes are gone.
-  const mark = await harness.mutate('POST', '/api/mail/v1/mailItems/evt-proxy:markConverted', { etag: 'x', task_id: 'x' });
+  const mark = await harness.mutate('POST', '/api/mail/v1/mailItems/evt-proxy:markConverted', {
+    etag: 'x',
+    task_id: 'x',
+  });
   expect(mark.status).toBe(404);
   const plus = await harness.fetch('/api/plus/v1/mailItems');
   expect(plus.status).toBe(404);

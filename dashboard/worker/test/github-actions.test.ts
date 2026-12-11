@@ -29,7 +29,10 @@ const MIN = 60_000;
 const HOUR = 3_600_000;
 const ENV = { GITHUB_REPOSITORY: 'example-owner/example-repo', GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789' };
 
-interface Call { readonly url: string; readonly init: RequestInit }
+interface Call {
+  readonly url: string;
+  readonly init: RequestInit;
+}
 
 /** A fake fetch answering `answers` in turn (the last one repeats) and recording each request. */
 function fake(...answers: (() => Response | Promise<Response>)[]): { fetch: ActionsFetch; calls: Call[] } {
@@ -49,29 +52,53 @@ let created = 0;
  * A listed run as GitHub answers it, with the fields Home must never keep: by default one a push started. Its id grows
  * with its time, as GitHub's do (runs of the same time by creation).
  */
-function run(conclusion: string, at: number, patch: Record<string, unknown> = {}): Record<string, unknown> & { readonly id: number } {
+function run(
+  conclusion: string,
+  at: number,
+  patch: Record<string, unknown> = {},
+): Record<string, unknown> & { readonly id: number } {
   created += 1;
   return {
-    id: Math.floor(at / 1000) * 100 + (created % 100), name: 'Synthetic workflow', display_title: 'A synthetic commit title', event: 'push', head_branch: 'main', status: 'completed',
-    conclusion, workflow_id: 70_000_001, updated_at: new Date(at).toISOString(), run_started_at: new Date(at - 5 * MIN).toISOString(),
-    html_url: 'https://github.com/example-owner/example-repo/actions/runs/1', logs_url: 'https://api.github.com/logs',
-    head_commit: { message: 'synthetic message' }, ...patch,
+    id: Math.floor(at / 1000) * 100 + (created % 100),
+    name: 'Synthetic workflow',
+    display_title: 'A synthetic commit title',
+    event: 'push',
+    head_branch: 'main',
+    status: 'completed',
+    conclusion,
+    workflow_id: 70_000_001,
+    updated_at: new Date(at).toISOString(),
+    run_started_at: new Date(at - 5 * MIN).toISOString(),
+    html_url: 'https://github.com/example-owner/example-repo/actions/runs/1',
+    logs_url: 'https://api.github.com/logs',
+    head_commit: { message: 'synthetic message' },
+    ...patch,
   };
 }
 
-const listing = (...runs: Record<string, unknown>[]) => () => Response.json({ total_count: runs.length, workflow_runs: runs });
+const listing =
+  (...runs: Record<string, unknown>[]) =>
+  () =>
+    Response.json({ total_count: runs.length, workflow_runs: runs });
 
 /** Reads every workflow once, each answering `answer`. */
 async function readAll(doc: ActionsDoc, at: number, answer: () => Response): Promise<ActionsDoc> {
   let current = doc;
-  for (let i = 0; i < ACTIONS_WORKFLOWS.length; i++) current = (await pollActions(ENV, current, at + i, fake(answer).fetch)).doc;
+  for (let i = 0; i < ACTIONS_WORKFLOWS.length; i++)
+    current = (await pollActions(ENV, current, at + i, fake(answer).fetch)).doc;
   return current;
 }
 
 describe('without the token', () => {
   it('reads nothing, keeps nothing and reports nothing', async () => {
-    for (const env of [{}, { GITHUB_REPOSITORY: ENV.GITHUB_REPOSITORY }, { ...ENV, GITHUB_ACTIONS_TOKEN: '  ' }, { ...ENV, GITHUB_REPOSITORY: 'no-slash' },
-      { ...ENV, GITHUB_REPOSITORY: 'owner/../x' }, { ...ENV, GITHUB_ACTIONS_TOKEN: 'token with space' }]) {
+    for (const env of [
+      {},
+      { GITHUB_REPOSITORY: ENV.GITHUB_REPOSITORY },
+      { ...ENV, GITHUB_ACTIONS_TOKEN: '  ' },
+      { ...ENV, GITHUB_REPOSITORY: 'no-slash' },
+      { ...ENV, GITHUB_REPOSITORY: 'owner/../x' },
+      { ...ENV, GITHUB_ACTIONS_TOKEN: 'token with space' },
+    ]) {
       const { fetch, calls } = fake(listing());
       const result = await pollActions(env, NO_ACTIONS, NOW, fetch);
       expect(result).toEqual({ doc: NO_ACTIONS, calls: 0, outcome: 'not_configured' });
@@ -83,7 +110,12 @@ describe('without the token', () => {
   it('drops what an earlier token read: a failure is no longer reported, but nothing says it recovered', async () => {
     const failing = (await pollActions(ENV, NO_ACTIONS, NOW, fake(listing(run('failure', NOW - HOUR))).fetch)).doc;
     expect(actionsConditions(failing).map((c) => c.code)).toEqual(['actions_ci_failed']);
-    const removed = await pollActions({ GITHUB_REPOSITORY: ENV.GITHUB_REPOSITORY }, failing, NOW + 30 * MIN, fake().fetch);
+    const removed = await pollActions(
+      { GITHUB_REPOSITORY: ENV.GITHUB_REPOSITORY },
+      failing,
+      NOW + 30 * MIN,
+      fake().fetch,
+    );
     expect(removed).toEqual({ doc: NO_ACTIONS, calls: 0, outcome: 'not_configured' });
     expect(actionsConditions(removed.doc)).toEqual([]);
     expect(actionsResolved(removed.doc, 'actions_ci_failed')).toBe(false);
@@ -92,7 +124,7 @@ describe('without the token', () => {
 });
 
 describe('a read', () => {
-  it('is one GET of the next workflow\'s completed runs on main, with the token, no redirect and a timeout', async () => {
+  it("is one GET of the next workflow's completed runs on main, with the token, no redirect and a timeout", async () => {
     const { fetch, calls } = fake(listing(run('success', NOW - HOUR)));
     const result = await pollActions(ENV, NO_ACTIONS, NOW, fetch);
     expect(result.calls).toBe(1);
@@ -100,12 +132,17 @@ describe('a read', () => {
     expect(result.outcome).toBe('ok');
     expect(calls).toHaveLength(1);
     const [call] = calls;
-    expect(call?.url).toBe('https://api.github.com/repos/example-owner/example-repo/actions/workflows/ci.yml/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=10');
+    expect(call?.url).toBe(
+      'https://api.github.com/repos/example-owner/example-repo/actions/workflows/ci.yml/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=10',
+    );
     expect(call?.init.method).toBe('GET');
     expect(call?.init.redirect).toBe('manual');
     expect(call?.init.signal).toBeInstanceOf(AbortSignal);
     expect(call?.init.headers).toEqual({
-      accept: 'application/vnd.github+json', authorization: 'Bearer synthetic_token_0123456789', 'x-github-api-version': '2026-03-10', 'user-agent': 'home',
+      accept: 'application/vnd.github+json',
+      authorization: 'Bearer synthetic_token_0123456789',
+      'x-github-api-version': '2026-03-10',
+      'user-agent': 'home',
     });
   });
 
@@ -113,22 +150,36 @@ describe('a read', () => {
     const { fetch, calls } = fake(listing(run('success', NOW - HOUR)));
     let doc = NO_ACTIONS;
     for (let tick = 0; tick < 5; tick++) doc = (await pollActions(ENV, doc, NOW + tick * 30 * MIN, fetch)).doc;
-    expect(calls.map((call) => new URL(call.url).pathname.split('/')[6])).toEqual(['ci.yml', 'personal-cloud-reconcile.yml', 'content-config.yml', 'vps-drill.yml', 'ci.yml']);
+    expect(calls.map((call) => new URL(call.url).pathname.split('/')[6])).toEqual([
+      'ci.yml',
+      'personal-cloud-reconcile.yml',
+      'content-config.yml',
+      'vps-drill.yml',
+      'ci.yml',
+    ]);
   });
 
   it('keeps only ids, the conclusion and the time, never text, titles or URLs of the answer', async () => {
-    const doc = (await pollActions(ENV, NO_ACTIONS, NOW, fake(listing(run('failure', NOW - HOUR, { id: 12_345_678_901 }))).fetch)).doc;
+    const doc = (
+      await pollActions(ENV, NO_ACTIONS, NOW, fake(listing(run('failure', NOW - HOUR, { id: 12_345_678_901 }))).fetch)
+    ).doc;
     expect(doc.workflows['ci.yml']).toEqual({
-      workflow_id: 70_000_001, checked_at: NOW, run: { run_id: 12_345_678_901, conclusion: 'failure', completed_at: NOW - HOUR }, failing_since: NOW - HOUR,
+      workflow_id: 70_000_001,
+      checked_at: NOW,
+      run: { run_id: 12_345_678_901, conclusion: 'failure', completed_at: NOW - HOUR },
+      failing_since: NOW - HOUR,
     });
     const text = JSON.stringify(doc);
-    for (const word of ['https:', 'github.com', 'synthetic', 'title', 'message', 'Synthetic']) expect(text).not.toContain(word);
+    for (const word of ['https:', 'github.com', 'synthetic', 'title', 'message', 'Synthetic'])
+      expect(text).not.toContain(word);
   });
 
   it('reads a full page as GitHub sends it, larger than the old 256 KiB bound', async () => {
     // A page of ten runs measured about 150 KiB; long head commit messages make one larger.
     const message = 'A long synthetic commit description. '.repeat(800);
-    const runs = Array.from({ length: ACTIONS_RUNS_PER_PAGE }, (_unused, n) => run('success', NOW - (n + 1) * MIN, { head_commit: { message } }));
+    const runs = Array.from({ length: ACTIONS_RUNS_PER_PAGE }, (_unused, n) =>
+      run('success', NOW - (n + 1) * MIN, { head_commit: { message } }),
+    );
     const size = JSON.stringify({ total_count: runs.length, workflow_runs: runs }).length;
     expect(size).toBeGreaterThan(256 * 1024);
     expect(size).toBeLessThan(ACTIONS_MAX_RESPONSE_BYTES);
@@ -140,16 +191,33 @@ describe('a read', () => {
   it('takes the newest decisive run, passing over cancelled, skipped and other conclusions, and rows that are not completed runs on main', async () => {
     const decisive = run('success', NOW - 3 * HOUR);
     const page = listing(
-      run('cancelled', NOW - HOUR), run('skipped', NOW - HOUR), run('failure', NOW - HOUR, { head_branch: 'feature' }),
-      run('failure', NOW - HOUR, { status: 'in_progress' }), decisive,
+      run('cancelled', NOW - HOUR),
+      run('skipped', NOW - HOUR),
+      run('failure', NOW - HOUR, { head_branch: 'feature' }),
+      run('failure', NOW - HOUR, { status: 'in_progress' }),
+      decisive,
     );
     const doc = (await pollActions(ENV, NO_ACTIONS, NOW, fake(page).fetch)).doc;
-    expect(doc.workflows['ci.yml']?.run).toEqual({ run_id: decisive.id, conclusion: 'success', completed_at: NOW - 3 * HOUR });
+    expect(doc.workflows['ci.yml']?.run).toEqual({
+      run_id: decisive.id,
+      conclusion: 'success',
+      completed_at: NOW - 3 * HOUR,
+    });
     // Malformed rows are passed over too: a bad id, an unknown conclusion, a time that is not one.
-    const odd = listing(run('failure', NOW - HOUR, { id: -1 }), run('mystery', NOW - HOUR), run('failure', NOW - HOUR, { updated_at: 'yesterday' }), run('failure', NOW - HOUR, { workflow_id: '7' }));
+    const odd = listing(
+      run('failure', NOW - HOUR, { id: -1 }),
+      run('mystery', NOW - HOUR),
+      run('failure', NOW - HOUR, { updated_at: 'yesterday' }),
+      run('failure', NOW - HOUR, { workflow_id: '7' }),
+    );
     const kept = (await pollActions(ENV, doc, NOW + 2 * HOUR, fake(odd).fetch)).doc;
     // ci.yml was read last, so this read is the next workflow's: it found no decisive run and keeps none.
-    expect(kept.workflows['personal-cloud-reconcile.yml']).toEqual({ workflow_id: null, checked_at: NOW + 2 * HOUR, run: null, failing_since: null });
+    expect(kept.workflows['personal-cloud-reconcile.yml']).toEqual({
+      workflow_id: null,
+      checked_at: NOW + 2 * HOUR,
+      run: null,
+      failing_since: null,
+    });
     expect(kept.workflows['ci.yml']).toEqual(doc.workflows['ci.yml']);
   });
 });
@@ -159,28 +227,52 @@ describe('a failed run', () => {
     const failed = run('timed_out', NOW - 2 * HOUR);
     const doc = await readAll(NO_ACTIONS, NOW, listing(failed, run('success', NOW - 5 * HOUR)));
     const conditions = actionsConditions(doc);
-    expect(conditions).toEqual(ACTIONS_WORKFLOWS.map(({ code }) => ({
-      source: 'dashboard', code, severity: 'warning', metrics: { timed_out: 1, run_id: failed.id, workflow_id: 70_000_001 }, since: new Date(NOW - 2 * HOUR).toISOString(),
-    })));
+    expect(conditions).toEqual(
+      ACTIONS_WORKFLOWS.map(({ code }) => ({
+        source: 'dashboard',
+        code,
+        severity: 'warning',
+        metrics: { timed_out: 1, run_id: failed.id, workflow_id: 70_000_001 },
+        since: new Date(NOW - 2 * HOUR).toISOString(),
+      })),
+    );
     for (const { code } of ACTIONS_WORKFLOWS) expect(actionsResolved(doc, code)).toBe(false);
     // A later success of one workflow resolves that one only.
-    const recovered = (await pollActions(ENV, doc, NOW + HOUR, fake(listing(run('success', NOW + 30 * MIN), failed)).fetch)).doc;
-    expect(actionsConditions(recovered).map((c) => c.code)).toEqual(['actions_reconcile_failed', 'actions_content_config_failed', 'actions_vps_drill_failed']);
+    const recovered = (
+      await pollActions(ENV, doc, NOW + HOUR, fake(listing(run('success', NOW + 30 * MIN), failed)).fetch)
+    ).doc;
+    expect(actionsConditions(recovered).map((c) => c.code)).toEqual([
+      'actions_reconcile_failed',
+      'actions_content_config_failed',
+      'actions_vps_drill_failed',
+    ]);
     expect(actionsResolved(recovered, 'actions_ci_failed')).toBe(true);
     expect(actionsResolved(recovered, 'actions_reconcile_failed')).toBe(false);
     expect(actionsResolved(recovered, 'actions_unknown_failed')).toBe(false);
   });
 
   it('dates its item from the first failure after the last success, also across reads', async () => {
-    const page = listing(run('failure', NOW - HOUR), run('startup_failure', NOW - 3 * HOUR), run('success', NOW - 6 * HOUR));
+    const page = listing(
+      run('failure', NOW - HOUR),
+      run('startup_failure', NOW - 3 * HOUR),
+      run('success', NOW - 6 * HOUR),
+    );
     const first = (await pollActions(ENV, NO_ACTIONS, NOW, fake(page).fetch)).doc;
     expect(first.workflows['ci.yml']?.failing_since).toBe(NOW - 3 * HOUR);
     // A later page of failures only: the start stays the earlier one.
-    const later = await readAll(first, NOW + HOUR, listing(run('failure', NOW + 30 * MIN), run('failure', NOW - 10 * MIN)));
+    const later = await readAll(
+      first,
+      NOW + HOUR,
+      listing(run('failure', NOW + 30 * MIN), run('failure', NOW - 10 * MIN)),
+    );
     expect(later.workflows['ci.yml']?.failing_since).toBe(NOW - 3 * HOUR);
     expect(actionsConditions(later)[0]?.since).toBe(new Date(NOW - 3 * HOUR).toISOString());
     // A success the reads missed: the failures that followed it are a new start, so a new occurrence.
-    const restarted = await readAll(later, NOW + 3 * HOUR, listing(run('failure', NOW + 2 * HOUR), run('success', NOW + 90 * MIN)));
+    const restarted = await readAll(
+      later,
+      NOW + 3 * HOUR,
+      listing(run('failure', NOW + 2 * HOUR), run('success', NOW + 90 * MIN)),
+    );
     expect(restarted.workflows['ci.yml']?.failing_since).toBe(NOW + 2 * HOUR);
     const [before, after] = [actionsConditions(later)[0], actionsConditions(restarted)[0]];
     if (before === undefined || after === undefined) throw new Error('missing condition');
@@ -194,16 +286,31 @@ describe('a failed run', () => {
     const failing = await readAll(NO_ACTIONS, NOW, listing(failed, run('success', NOW - 5 * HOUR)));
     expect(actionsConditions(failing).map((c) => c.code)).toEqual(ACTIONS_WORKFLOWS.map(({ code }) => code));
     // One app's deploy or a reconcile `record` dispatched on main succeeds later: the failure stays.
-    const dispatched = await readAll(failing, NOW + HOUR, listing(run('success', NOW + 30 * MIN, { event: 'workflow_dispatch' }), failed));
+    const dispatched = await readAll(
+      failing,
+      NOW + HOUR,
+      listing(run('success', NOW + 30 * MIN, { event: 'workflow_dispatch' }), failed),
+    );
     expect(dispatched.workflows['ci.yml']).toEqual({ ...failing.workflows['ci.yml'], checked_at: NOW + HOUR });
     expect(actionsConditions(dispatched)).toEqual(actionsConditions(failing));
     for (const { code } of ACTIONS_WORKFLOWS) expect(actionsResolved(dispatched, code)).toBe(false);
     // A dispatched failure after a success opens nothing, nor does a run of another event or of none.
     const ok = run('success', NOW - 3 * HOUR, { event: 'workflow_run' });
-    const quiet = await readAll(NO_ACTIONS, NOW, listing(
-      run('failure', NOW - HOUR, { event: 'workflow_dispatch' }), run('failure', NOW - HOUR, { event: 'repository_dispatch' }), run('failure', NOW - HOUR, { event: undefined }), ok,
-    ));
-    expect(quiet.workflows['ci.yml']?.run).toEqual({ run_id: ok.id, conclusion: 'success', completed_at: NOW - 3 * HOUR });
+    const quiet = await readAll(
+      NO_ACTIONS,
+      NOW,
+      listing(
+        run('failure', NOW - HOUR, { event: 'workflow_dispatch' }),
+        run('failure', NOW - HOUR, { event: 'repository_dispatch' }),
+        run('failure', NOW - HOUR, { event: undefined }),
+        ok,
+      ),
+    );
+    expect(quiet.workflows['ci.yml']?.run).toEqual({
+      run_id: ok.id,
+      conclusion: 'success',
+      completed_at: NOW - 3 * HOUR,
+    });
     expect(actionsConditions(quiet)).toEqual([]);
   });
 
@@ -219,7 +326,11 @@ describe('a failed run', () => {
     expect(actionsConditions(rerunning)).toEqual(actionsConditions(failing));
     expect(actionsResolved(rerunning, 'actions_ci_failed')).toBe(false);
     // It fails again, the same run with a later time: the item keeps its start, so its occurrence.
-    const again = await readAll(rerunning, NOW + 2 * HOUR, listing(run('failure', NOW + 90 * MIN, { id: failed.id }), before));
+    const again = await readAll(
+      rerunning,
+      NOW + 2 * HOUR,
+      listing(run('failure', NOW + 90 * MIN, { id: failed.id }), before),
+    );
     expect(again.workflows['ci.yml']?.failing_since).toBe(NOW - 2 * HOUR);
     const [second] = actionsConditions(again);
     if (second === undefined) throw new Error('missing condition');
@@ -228,7 +339,11 @@ describe('a failed run', () => {
     const newer = await readAll(failing, NOW + 2 * HOUR, listing(run('failure', NOW + 90 * MIN), before));
     expect(newer.workflows['ci.yml']?.failing_since).toBe(NOW - 2 * HOUR);
     // The re-run's success recovers.
-    const fixed = await readAll(again, NOW + 3 * HOUR, listing(run('success', NOW + 150 * MIN, { id: failed.id }), before));
+    const fixed = await readAll(
+      again,
+      NOW + 3 * HOUR,
+      listing(run('success', NOW + 150 * MIN, { id: failed.id }), before),
+    );
     expect(actionsConditions(fixed)).toEqual([]);
     expect(actionsResolved(fixed, 'actions_ci_failed')).toBe(true);
   });
@@ -243,18 +358,36 @@ describe('a failed run', () => {
     expect(actionsConditions(rerunning)).toEqual([]);
   });
 
-  it('reaches the digest as Home\'s own warning', async () => {
+  it("reaches the digest as Home's own warning", async () => {
     const failed = run('failure', NOW - HOUR);
     const doc = (await pollActions(ENV, NO_ACTIONS, NOW, fake(listing(failed)).fetch)).doc;
     const input: DigestInput = {
-      now: NOW, usage: { configured: true, fresh: true, rows: [], fetched_at: NOW, consecutive_failures: 0, last_http_status: 200 },
-      desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' }, latestFinished: null, lastTickAt: NOW,
+      now: NOW,
+      usage: {
+        configured: true,
+        fresh: true,
+        rows: [],
+        fetched_at: NOW,
+        consecutive_failures: 0,
+        last_http_status: 200,
+      },
+      desired: { level: 'normal', reason: 'quota_normal', until: null, source: 'auto' },
+      latestFinished: null,
+      lastTickAt: NOW,
       guardFailures: Object.fromEntries(OPS_APPS.map((app) => [app, 0])) as DigestInput['guardFailures'],
-      apps: Object.fromEntries(OPS_APPS.map((app) => [app, { consecutive_failures: 0, status: null, status_at: null }])) as DigestInput['apps'],
+      apps: Object.fromEntries(
+        OPS_APPS.map((app) => [app, { consecutive_failures: 0, status: null, status_at: null }]),
+      ) as DigestInput['apps'],
       actions: doc,
     };
     expect(finalizeItems(candidates(input), new Map(), NOW)).toEqual([
-      { source: 'dashboard', code: 'actions_ci_failed', severity: 'warning', since: new Date(NOW - HOUR).toISOString(), metrics: { failure: 1, run_id: failed.id, workflow_id: 70_000_001 } },
+      {
+        source: 'dashboard',
+        code: 'actions_ci_failed',
+        severity: 'warning',
+        since: new Date(NOW - HOUR).toISOString(),
+        metrics: { failure: 1, run_id: failed.id, workflow_id: 70_000_001 },
+      },
     ]);
     // Without the document (a test that predates it), nothing.
     expect(candidates({ ...input, actions: NO_ACTIONS }).filter((c) => c.code.startsWith('actions_'))).toEqual([]);
@@ -264,9 +397,24 @@ describe('a failed run', () => {
 describe('failed reads', () => {
   it('warn once they keep failing, wait longer each time, and recover with the next good read', async () => {
     let bodyRead = false;
-    const error = () => new Response(new ReadableStream({ pull() { bodyRead = true; } }, { highWaterMark: 0 }), { status: 500 });
+    const error = () =>
+      new Response(
+        new ReadableStream(
+          {
+            pull() {
+              bodyRead = true;
+            },
+          },
+          { highWaterMark: 0 },
+        ),
+        { status: 500 },
+      );
     let result = await pollActions(ENV, NO_ACTIONS, NOW, fake(error).fetch);
-    expect(result).toMatchObject({ calls: 1, outcome: 'http_500', doc: { consecutive_failures: 1, next_read_at: NOW + 30 * MIN, last_http_status: 500, unavailable_since: NOW } });
+    expect(result).toMatchObject({
+      calls: 1,
+      outcome: 'http_500',
+      doc: { consecutive_failures: 1, next_read_at: NOW + 30 * MIN, last_http_status: 500, unavailable_since: NOW },
+    });
     expect(bodyRead).toBe(false);
     expect(actionsConditions(result.doc)).toEqual([]);
     // Before its time no request goes out.
@@ -274,9 +422,15 @@ describe('failed reads', () => {
     expect(waiting).toEqual({ doc: result.doc, calls: 0, outcome: 'backoff' });
     result = await pollActions(ENV, result.doc, NOW + 30 * MIN, fake(error).fetch);
     expect(result.doc).toMatchObject({ consecutive_failures: 2, next_read_at: NOW + 90 * MIN });
-    expect(actionsConditions(result.doc)).toEqual([{
-      source: 'dashboard', code: ACTIONS_UNAVAILABLE_CODE, severity: 'warning', metrics: { consecutive_failures: 2, http_status: 500, rate_limited: 0 }, since: new Date(NOW).toISOString(),
-    }]);
+    expect(actionsConditions(result.doc)).toEqual([
+      {
+        source: 'dashboard',
+        code: ACTIONS_UNAVAILABLE_CODE,
+        severity: 'warning',
+        metrics: { consecutive_failures: 2, http_status: 500, rate_limited: 0 },
+        since: new Date(NOW).toISOString(),
+      },
+    ]);
     expect(actionsResolved(result.doc, ACTIONS_UNAVAILABLE_CODE)).toBe(false);
     let doc = result.doc;
     for (let i = 0; i < 8; i++) doc = (await pollActions(ENV, doc, doc.next_read_at, fake(error).fetch)).doc;
@@ -285,46 +439,102 @@ describe('failed reads', () => {
     // The warning keeps its start, so the occurrence is the same however many reads fail.
     expect(actionsConditions(last)[0]?.since).toBe(new Date(NOW).toISOString());
     const good = (await pollActions(ENV, last, last.next_read_at, fake(listing(run('success', NOW))).fetch)).doc;
-    expect(good).toMatchObject({ consecutive_failures: 0, next_read_at: 0, unavailable_since: null, last_http_status: 0, rate_limited: false });
+    expect(good).toMatchObject({
+      consecutive_failures: 0,
+      next_read_at: 0,
+      unavailable_since: null,
+      last_http_status: 0,
+      rate_limited: false,
+    });
     expect(actionsConditions(good)).toEqual([]);
     expect(actionsResolved(good, ACTIONS_UNAVAILABLE_CODE)).toBe(true);
   });
 
   it('wait at least as long as a rate limit asks, at most the cap', async () => {
     const reset = String(Math.floor((NOW + 3 * HOUR) / 1000));
-    const limited = () => new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset } });
+    const limited = () =>
+      new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '0', 'x-ratelimit-reset': reset } });
     const first = await pollActions(ENV, NO_ACTIONS, NOW, fake(limited).fetch);
-    expect(first).toMatchObject({ outcome: 'rate_limited', doc: { next_read_at: NOW + 3 * HOUR, rate_limited: true, last_http_status: 403 } });
+    expect(first).toMatchObject({
+      outcome: 'rate_limited',
+      doc: { next_read_at: NOW + 3 * HOUR, rate_limited: true, last_http_status: 403 },
+    });
     const retry = () => new Response('', { status: 429, headers: { 'retry-after': '120' } });
-    expect((await pollActions(ENV, NO_ACTIONS, NOW, fake(retry).fetch)).doc).toMatchObject({ next_read_at: NOW + 30 * MIN, rate_limited: true, last_http_status: 429 });
+    expect((await pollActions(ENV, NO_ACTIONS, NOW, fake(retry).fetch)).doc).toMatchObject({
+      next_read_at: NOW + 30 * MIN,
+      rate_limited: true,
+      last_http_status: 429,
+    });
     const far = () => new Response('', { status: 429, headers: { 'retry-after': String(48 * 3600) } });
-    expect((await pollActions(ENV, NO_ACTIONS, NOW, fake(far).fetch)).doc.next_read_at).toBe(NOW + ACTIONS_BACKOFF_MAX_MS);
+    expect((await pollActions(ENV, NO_ACTIONS, NOW, fake(far).fetch)).doc.next_read_at).toBe(
+      NOW + ACTIONS_BACKOFF_MAX_MS,
+    );
     // A 403 that is no rate limit (a token without access) is a plain failure.
     const denied = () => new Response('', { status: 403, headers: { 'x-ratelimit-remaining': '4999' } });
-    expect(await pollActions(ENV, NO_ACTIONS, NOW, fake(denied).fetch)).toMatchObject({ outcome: 'http_403', doc: { rate_limited: false, next_read_at: NOW + 30 * MIN } });
+    expect(await pollActions(ENV, NO_ACTIONS, NOW, fake(denied).fetch)).toMatchObject({
+      outcome: 'http_403',
+      doc: { rate_limited: false, next_read_at: NOW + 30 * MIN },
+    });
   });
 
   it('include a redirect, which is not followed, a network error and a timeout', async () => {
     const moved = () => new Response(null, { status: 301, headers: { location: 'https://elsewhere.example/' } });
-    expect(await pollActions(ENV, NO_ACTIONS, NOW, fake(moved).fetch)).toMatchObject({ calls: 1, outcome: 'http_301', doc: { last_http_status: 301 } });
+    expect(await pollActions(ENV, NO_ACTIONS, NOW, fake(moved).fetch)).toMatchObject({
+      calls: 1,
+      outcome: 'http_301',
+      doc: { last_http_status: 301 },
+    });
     const down: ActionsFetch = () => Promise.reject(new TypeError('network down'));
-    expect(await pollActions(ENV, NO_ACTIONS, NOW, down)).toMatchObject({ outcome: 'network_error', doc: { last_http_status: 0, consecutive_failures: 1 } });
+    expect(await pollActions(ENV, NO_ACTIONS, NOW, down)).toMatchObject({
+      outcome: 'network_error',
+      doc: { last_http_status: 0, consecutive_failures: 1 },
+    });
     const slow: ActionsFetch = () => Promise.reject(new DOMException('timed out', 'TimeoutError'));
-    expect(await pollActions(ENV, NO_ACTIONS, NOW, slow)).toMatchObject({ outcome: 'timeout', doc: { last_http_status: 0 } });
+    expect(await pollActions(ENV, NO_ACTIONS, NOW, slow)).toMatchObject({
+      outcome: 'timeout',
+      doc: { last_http_status: 0 },
+    });
   });
 
   it('include an answer over the bound, declared or streamed, or one that is not a listing', async () => {
     let cancelled = false;
-    const declared = () => new Response(new ReadableStream({ cancel() { cancelled = true; } }), { headers: { 'content-length': String(ACTIONS_MAX_RESPONSE_BYTES + 1) } });
-    expect(await pollActions(ENV, NO_ACTIONS, NOW, fake(declared).fetch)).toMatchObject({ outcome: 'too_large', doc: { last_http_status: 200 } });
+    const declared = () =>
+      new Response(
+        new ReadableStream({
+          cancel() {
+            cancelled = true;
+          },
+        }),
+        { headers: { 'content-length': String(ACTIONS_MAX_RESPONSE_BYTES + 1) } },
+      );
+    expect(await pollActions(ENV, NO_ACTIONS, NOW, fake(declared).fetch)).toMatchObject({
+      outcome: 'too_large',
+      doc: { last_http_status: 200 },
+    });
     expect(cancelled).toBe(true);
     const chunk = new Uint8Array(64 * 1024).fill(32);
     let sent = 0;
-    const streamed = () => new Response(new ReadableStream({ pull(controller) { sent += 1; controller.enqueue(chunk); } }));
+    const streamed = () =>
+      new Response(
+        new ReadableStream({
+          pull(controller) {
+            sent += 1;
+            controller.enqueue(chunk);
+          },
+        }),
+      );
     expect((await pollActions(ENV, NO_ACTIONS, NOW, fake(streamed).fetch)).outcome).toBe('too_large');
     expect(sent).toBeLessThanOrEqual(ACTIONS_MAX_RESPONSE_BYTES / chunk.byteLength + 2);
-    for (const body of ['not json', '[]', '{"workflow_runs": {}}', JSON.stringify({ workflow_runs: Array.from({ length: ACTIONS_RUNS_PER_PAGE + 1 }, () => run('success', NOW)) })]) {
-      expect((await pollActions(ENV, NO_ACTIONS, NOW, fake(() => new Response(body)).fetch)).outcome, body.slice(0, 20)).toBe('invalid_response');
+    for (const body of [
+      'not json',
+      '[]',
+      '{"workflow_runs": {}}',
+      JSON.stringify({ workflow_runs: Array.from({ length: ACTIONS_RUNS_PER_PAGE + 1 }, () => run('success', NOW)) }),
+    ]) {
+      expect(
+        (await pollActions(ENV, NO_ACTIONS, NOW, fake(() => new Response(body)).fetch)).outcome,
+        body.slice(0, 20),
+      ).toBe('invalid_response');
     }
   });
 });

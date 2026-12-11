@@ -1,7 +1,7 @@
-import { displayedTitle, taskAncestors, taskIndex } from "./domain";
-import { waits } from "./weekly-review";
-import type { StatusText } from "./deadlines";
-import type { Language, PlanningTask, TaskDependency } from "./model";
+import { displayedTitle, taskAncestors, taskIndex } from './domain';
+import { waits } from './weekly-review';
+import type { StatusText } from './deadlines';
+import type { Language, PlanningTask, TaskDependency } from './model';
 
 /**
  * Dependencies between tasks, kept by Tasks on the task that waits. Everything here is derived from a
@@ -20,10 +20,7 @@ export const MAX_DEPENDENCIES = 5;
 export const MAX_ALL_DEPENDENCIES = 300;
 
 /** Whether a dependency still holds back its task: a prerequisite missing from a complete read is done. */
-export function holds(
-  dependency: TaskDependency,
-  prerequisite: PlanningTask | undefined,
-): boolean {
+export function holds(dependency: TaskDependency, prerequisite: PlanningTask | undefined): boolean {
   return Boolean(prerequisite) && !dependency.done;
 }
 
@@ -44,10 +41,7 @@ export interface DependencyIndex {
   holding: TaskDependency[];
 }
 
-const indexes = new WeakMap<
-  readonly TaskDependency[],
-  WeakMap<readonly PlanningTask[], DependencyIndex>
->();
+const indexes = new WeakMap<readonly TaskDependency[], WeakMap<readonly PlanningTask[], DependencyIndex>>();
 /** Built once per pair of lists: every read and confirmed write replaces them instead of changing them. */
 export function dependencyIndex(plan: DependencyView): DependencyIndex {
   let byTasks = indexes.get(plan.dependencies);
@@ -71,16 +65,9 @@ export function dependencyIndex(plan: DependencyView): DependencyIndex {
     const prerequisite = byId.get(dependency.prerequisiteId);
     if (prerequisite && holds(dependency, prerequisite)) {
       index.holding.push(dependency);
-      index.waitingFor.set(task.id, [
-        ...(index.waitingFor.get(task.id) ?? []),
-        prerequisite,
-      ]);
-      index.waiters.set(prerequisite.id, [
-        ...(index.waiters.get(prerequisite.id) ?? []),
-        task,
-      ]);
-    } else
-      index.done.set(task.id, [...(index.done.get(task.id) ?? []), dependency]);
+      index.waitingFor.set(task.id, [...(index.waitingFor.get(task.id) ?? []), prerequisite]);
+      index.waiters.set(prerequisite.id, [...(index.waiters.get(prerequisite.id) ?? []), task]);
+    } else index.done.set(task.id, [...(index.done.get(task.id) ?? []), dependency]);
   }
   byTasks.set(plan.tasks, index);
   return index;
@@ -92,11 +79,7 @@ export function isWaiting(task: PlanningTask, index: DependencyIndex): boolean {
 }
 
 /** Whether `taskId` already waits for `prerequisiteId`, directly or through others (core/plan.py waits_for). */
-export function waitsThrough(
-  dependencies: readonly TaskDependency[],
-  taskId: string,
-  prerequisiteId: string,
-): boolean {
+export function waitsThrough(dependencies: readonly TaskDependency[], taskId: string, prerequisiteId: string): boolean {
   const seen = new Set([taskId]);
   const pending = [taskId];
   while (pending.length) {
@@ -114,7 +97,7 @@ export function waitsThrough(
 }
 
 /** Why a task cannot be chosen, shown greyed in the picker; undefined when it can. */
-export type Refusal = "cycle";
+export type Refusal = 'cycle';
 
 export interface Candidate {
   task: PlanningTask;
@@ -130,104 +113,65 @@ export interface Candidate {
  * next. One that would wait for it in turn, by dependencies that hold, is greyed (Tasks refuses it
  * too).
  */
-export function candidates(
-  plan: DependencyView,
-  task: PlanningTask,
-  query: string,
-  limit = 6,
-): Candidate[] {
+export function candidates(plan: DependencyView, task: PlanningTask, query: string, limit = 6): Candidate[] {
   const needle = query.trim().toLocaleLowerCase();
   if (!needle) return [];
   const index = dependencyIndex(plan);
   const excluded = new Set([
     task.id,
     ...taskAncestors(task, plan.tasks).map((parent) => parent.id),
-    ...(index.waitingFor.get(task.id) ?? []).map(
-      (prerequisite) => prerequisite.id,
-    ),
+    ...(index.waitingFor.get(task.id) ?? []).map((prerequisite) => prerequisite.id),
   ]);
   const result: Candidate[] = [];
   for (const candidate of plan.tasks) {
     if (result.length >= limit) break;
     const ancestors = taskAncestors(candidate, plan.tasks);
-    if (
-      excluded.has(candidate.id) ||
-      ancestors.some((parent) => parent.id === task.id)
-    )
-      continue;
-    const parents = ancestors
-      .map((parent) => displayedTitle(parent.title))
-      .join(" › ");
-    if (
-      !`${displayedTitle(candidate.title)} ${parents}`
-        .toLocaleLowerCase()
-        .includes(needle)
-    )
-      continue;
-    const refusal: Refusal | undefined = waitsThrough(
-      index.holding,
-      candidate.id,
-      task.id,
-    )
-      ? "cycle"
-      : undefined;
+    if (excluded.has(candidate.id) || ancestors.some((parent) => parent.id === task.id)) continue;
+    const parents = ancestors.map((parent) => displayedTitle(parent.title)).join(' › ');
+    if (!`${displayedTitle(candidate.title)} ${parents}`.toLocaleLowerCase().includes(needle)) continue;
+    const refusal: Refusal | undefined = waitsThrough(index.holding, candidate.id, task.id) ? 'cycle' : undefined;
     result.push({ task: candidate, path: parents, refusal });
   }
   return result;
 }
 
 const quoted = (task: PlanningTask, language: Language) =>
-  language === "zh"
-    ? `「${displayedTitle(task.title)}」`
-    : `“${displayedTitle(task.title)}”`;
+  language === 'zh' ? `「${displayedTitle(task.title)}」` : `“${displayedTitle(task.title)}”`;
 
 /**
  * A card's quiet status: 「等「订场地」」 or 「等 2 项」; “Waiting for “Book venue”” or “Waiting for 2
  * tasks”. The one title is `quoted`, which a narrow card cuts with an ellipsis inside the marks.
  */
-export function waitingForStatus(
-  prerequisites: readonly PlanningTask[],
-  language: Language,
-): StatusText {
+export function waitingForStatus(prerequisites: readonly PlanningTask[], language: Language): StatusText {
   const [first] = prerequisites;
   if (prerequisites.length === 1 && first)
-    return language === "zh"
+    return language === 'zh'
       ? {
-          text: "等「",
-          quoted: { title: displayedTitle(first.title), close: "」" },
+          text: '等「',
+          quoted: { title: displayedTitle(first.title), close: '」' },
         }
       : {
-          text: "Waiting for “",
-          quoted: { title: displayedTitle(first.title), close: "”" },
+          text: 'Waiting for “',
+          quoted: { title: displayedTitle(first.title), close: '”' },
         };
   return {
-    text:
-      language === "zh"
-        ? `等 ${prerequisites.length} 项`
-        : `Waiting for ${prerequisites.length} tasks`,
+    text: language === 'zh' ? `等 ${prerequisites.length} 项` : `Waiting for ${prerequisites.length} tasks`,
   };
 }
 
 /** The details' line under what is still open: 「另有 1 项已完成」, or that all of it is done. */
 export function doneText(done: number, open: number, language: Language) {
   if (!open)
-    return language === "zh"
-      ? "所等的任务都已完成，可以开始了"
-      : "Everything it waits for is done — ready to start";
-  return language === "zh"
-    ? `另有 ${done} 项已完成`
-    : `${done} more ${done === 1 ? "is" : "are"} done`;
+    return language === 'zh' ? '所等的任务都已完成，可以开始了' : 'Everything it waits for is done — ready to start';
+  return language === 'zh' ? `另有 ${done} 项已完成` : `${done} more ${done === 1 ? 'is' : 'are'} done`;
 }
 
 /** 「「发邀请函」在等它」, or 「「发邀请函」等 2 项在等它」. */
-export function waitersText(
-  waiters: readonly PlanningTask[],
-  language: Language,
-): string {
+export function waitersText(waiters: readonly PlanningTask[], language: Language): string {
   const [first] = waiters;
-  if (!first) return "";
-  if (language === "zh")
-    return `${quoted(first, language)}${waiters.length > 1 ? `等 ${waiters.length} 项` : ""}在等它`;
+  if (!first) return '';
+  if (language === 'zh')
+    return `${quoted(first, language)}${waiters.length > 1 ? `等 ${waiters.length} 项` : ''}在等它`;
   return waiters.length > 1
     ? `${quoted(first, language)} and ${waiters.length - 1} more are waiting for this`
     : `${quoted(first, language)} is waiting for this`;

@@ -88,7 +88,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-test('Ops.status emits gtd_stale when GTD_STALE_MS is exceeded, with the newest day\'s counters', async () => {
+test("Ops.status emits gtd_stale when GTD_STALE_MS is exceeded, with the newest day's counters", async () => {
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
 
@@ -207,15 +207,30 @@ test('Ops.status reports the second copy: its two counters, second_copy_failed a
         second_copy,
       },
     }).status();
-  const copied = { status: 'ok', copied_at: NOW - 3_600_000, backup_at: NOW - 2 * 3_600_000, code: null, since: NOW - 5 * DAY_MS } as const;
+  const copied = {
+    status: 'ok',
+    copied_at: NOW - 3_600_000,
+    backup_at: NOW - 2 * 3_600_000,
+    code: null,
+    since: NOW - 5 * DAY_MS,
+  } as const;
   const ok = await status(copied);
   expect(ok.health).toBe('ok');
-  expect(ok.counters).toMatchObject({ second_copy_at_ms: NOW - 3_600_000, second_copy_backup_at_ms: NOW - 2 * 3_600_000 });
+  expect(ok.counters).toMatchObject({
+    second_copy_at_ms: NOW - 3_600_000,
+    second_copy_backup_at_ms: NOW - 2 * 3_600_000,
+  });
   const failed = await status({ ...copied, status: 'failed', code: 'quota_exceeded' });
   expect(failed.health).toBe('degraded');
   expect(failed.signals).toEqual([{ code: 'second_copy_failed', severity: 'warning', metrics: { quota_exceeded: 1 } }]);
   // No copy three days after the copy found its binding.
-  const never = await status({ status: 'waiting', copied_at: null, backup_at: null, code: null, since: NOW - 4 * DAY_MS });
+  const never = await status({
+    status: 'waiting',
+    copied_at: null,
+    backup_at: null,
+    code: null,
+    since: NOW - 4 * DAY_MS,
+  });
   expect(never.signals).toEqual([{ code: 'second_copy_stale', severity: 'warning', metrics: { has_copy: 0 } }]);
   const unbound = await status(NO_COPY);
   expect(Object.keys(unbound.counters).filter((name) => name.startsWith('second_copy'))).toEqual([]);
@@ -232,7 +247,14 @@ test('Ops.status returns DOWN on D1 error and setGuard rejects with invalid_inpu
 });
 
 const RUN_ID = 'op-2026-11-28-3f9c1a2b';
-const RUN_INPUT = { run_id: RUN_ID, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' } as const;
+const RUN_INPUT = {
+  run_id: RUN_ID,
+  op: 'backup_now',
+  target: null,
+  until: null,
+  reason: 'backup_stale',
+  via: 'agent',
+} as const;
 const QUEUED: catalog.OpRun = {
   run_id: RUN_ID,
   op: 'backup_now',

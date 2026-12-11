@@ -298,7 +298,9 @@ test('a change cursor ahead of the database fails instead of reporting an empty,
 
 test('a change baseline skips history and preserves subsequent edits without accepting a cursor', async () => {
   const task = await createTask('Synthetic task before baseline');
-  const newest = await harness.db.prepare('SELECT max(sequence) AS sequence FROM changes').first<{ sequence: number }>();
+  const newest = await harness.db
+    .prepare('SELECT max(sequence) AS sequence FROM changes')
+    .first<{ sequence: number }>();
   const response = await harness.fetch('/api/tasks/v1/changes?baseline=true');
   expect(response.status, await response.clone().text()).toBe(200);
   interface ChangePage {
@@ -511,4 +513,3 @@ test('#Inbox matches tasks with no project and tasks in the Inbox project; !#Inb
   expect(await titles('@Synthetic inbox scope & !#inbox')).toEqual(['Work item']);
   expect(await titles('@Synthetic inbox scope & #Work')).toEqual(['Work item']);
 });
-

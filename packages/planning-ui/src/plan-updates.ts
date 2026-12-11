@@ -1,7 +1,7 @@
-import { withBets } from "./bets";
-import { taskIndex } from "./domain";
-import { PARKED_LABEL } from "./planning-outcomes";
-import { ACTIVE_LABEL, isLastDay } from "./weekly-review";
+import { withBets } from './bets';
+import { taskIndex } from './domain';
+import { PARKED_LABEL } from './planning-outcomes';
+import { ACTIVE_LABEL, isLastDay } from './weekly-review';
 import type {
   Area,
   Confirmed,
@@ -17,7 +17,7 @@ import type {
   ReorderResult,
   Stage,
   WeeklyBet,
-} from "./model";
+} from './model';
 
 /** Data at least this old is read again when the view comes back. */
 export const REREAD_AFTER_MS = 60_000;
@@ -26,10 +26,7 @@ export const REREAD_AFTER_MS = 60_000;
  * Another week's days, read on their own. The tasks they name join the ones named before, as a
  * complete read names the shown week's: Plan's list leaves out the steps done from their days.
  */
-export function withWeek(
-  data: PlusData,
-  week: Pick<FocusRange, "days" | "tasks">,
-): PlusData {
+export function withWeek(data: PlusData, week: Pick<FocusRange, 'days' | 'tasks'>): PlusData {
   return {
     ...data,
     days: week.days,
@@ -76,14 +73,9 @@ export function withRecord<Day extends DayPlan>(
   };
 }
 
-function withEntry(
-  data: PlusData,
-  entry: FocusEntry | undefined,
-  removed?: { id: string; date: string },
-): PlusData {
+function withEntry(data: PlusData, entry: FocusEntry | undefined, removed?: { id: string; date: string }): PlusData {
   if (!entry && !removed) return data;
-  const records = <Day extends DayPlan>(day: Day) =>
-    withRecord(day, entry, removed);
+  const records = <Day extends DayPlan>(day: Day) => withRecord(day, entry, removed);
   return { ...data, days: data.days.map(records), focus: records(data.focus) };
 }
 
@@ -93,9 +85,7 @@ function withTasks(data: PlusData, tasks: PlanningTask[]): PlusData {
     ...data,
     plan: {
       ...data.plan,
-      tasks: data.plan.tasks.map(
-        (task) => tasks.find((next) => next.id === task.id) ?? task,
-      ),
+      tasks: data.plan.tasks.map((task) => tasks.find((next) => next.id === task.id) ?? task),
     },
   };
 }
@@ -103,9 +93,7 @@ function withTasks(data: PlusData, tasks: PlanningTask[]): PlusData {
 /** One task's dependencies replace its old ones, and the task its saved self (its etag changed). */
 function withDependencies(data: PlusData, result: DependencyResult): PlusData {
   const dependencies = [
-    ...data.plan.dependencies.filter(
-      (dependency) => dependency.taskId !== result.forTask,
-    ),
+    ...data.plan.dependencies.filter((dependency) => dependency.taskId !== result.forTask),
     ...result.dependencies,
   ];
   const saved = { ...data, plan: { ...data.plan, dependencies } };
@@ -124,17 +112,10 @@ function withWeeklyBets(data: PlusData, bets: WeeklyBet[]): PlusData {
  * A lane's new order as Tasks saves it: its tasks leave every other lane's order, and a lane left
  * with none is removed.
  */
-export function withLaneOrder(
-  plan: PlanState,
-  lane: LaneId,
-  taskIds: readonly string[],
-): PlanState {
+export function withLaneOrder(plan: PlanState, lane: LaneId, taskIds: readonly string[]): PlanState {
   const ordered = new Set(taskIds);
-  const laneOrders: PlanState["laneOrders"] = {};
-  for (const [other, ids] of Object.entries(plan.laneOrders) as [
-    LaneId,
-    string[],
-  ][]) {
+  const laneOrders: PlanState['laneOrders'] = {};
+  for (const [other, ids] of Object.entries(plan.laneOrders) as [LaneId, string[]][]) {
     const kept = ids.filter((id) => !ordered.has(id));
     if (other !== lane && kept.length) laneOrders[other] = kept;
   }
@@ -164,9 +145,7 @@ function withReorder(data: PlusData, result: ReorderResult): PlusData {
   const plan = { ...data.plan, tasks };
   return {
     ...data,
-    plan: result.lane
-      ? withLaneOrder(plan, result.lane.lane, result.lane.taskIds)
-      : plan,
+    plan: result.lane ? withLaneOrder(plan, result.lane.lane, result.lane.taskIds) : plan,
   };
 }
 
@@ -175,12 +154,7 @@ function withReorder(data: PlusData, result: ReorderResult): PlusData {
  * it, which the task's next write needs. Focus reads its own copy of the estimates first, so that
  * copy changes too.
  */
-export function withEstimate(
-  data: PlusData,
-  taskId: string,
-  minutes: number,
-  etag?: string,
-): PlusData {
+export function withEstimate(data: PlusData, taskId: string, minutes: number, etag?: string): PlusData {
   return {
     ...data,
     plan: {
@@ -211,15 +185,15 @@ export function applyConfirmed(data: PlusData, confirmed: Confirmed): PlusData {
       withTasks(
         withDays(
           data,
-          items.filter((item): item is DayQueue => "date" in item),
+          items.filter((item): item is DayQueue => 'date' in item),
         ),
-        items.filter((item): item is PlanningTask => "id" in item),
+        items.filter((item): item is PlanningTask => 'id' in item),
       ),
-      items.filter((item): item is WeeklyBet => "weekStart" in item),
+      items.filter((item): item is WeeklyBet => 'weekStart' in item),
     );
   }
-  if ("weekStart" in confirmed) return withWeeklyBets(data, [confirmed]);
-  if ("timerEtag" in confirmed)
+  if ('weekStart' in confirmed) return withWeeklyBets(data, [confirmed]);
+  if ('timerEtag' in confirmed)
     return withEntry(
       {
         ...data,
@@ -232,18 +206,12 @@ export function applyConfirmed(data: PlusData, confirmed: Confirmed): PlusData {
       },
       confirmed.entry,
     );
-  if ("savedEntry" in confirmed) return withEntry(data, confirmed.savedEntry);
-  if ("deletedEntry" in confirmed)
-    return withEntry(data, undefined, confirmed.deletedEntry);
-  if ("reordered" in confirmed) return withReorder(data, confirmed);
-  if ("estimate" in confirmed)
-    return withEstimate(
-      data,
-      confirmed.estimate.taskId,
-      confirmed.estimate.minutes,
-      confirmed.etag,
-    );
-  if ("id" in confirmed) return withTasks(data, [confirmed]);
+  if ('savedEntry' in confirmed) return withEntry(data, confirmed.savedEntry);
+  if ('deletedEntry' in confirmed) return withEntry(data, undefined, confirmed.deletedEntry);
+  if ('reordered' in confirmed) return withReorder(data, confirmed);
+  if ('estimate' in confirmed)
+    return withEstimate(data, confirmed.estimate.taskId, confirmed.estimate.minutes, confirmed.etag);
+  if ('id' in confirmed) return withTasks(data, [confirmed]);
   return withDependencies(data, confirmed);
 }
 
@@ -260,8 +228,8 @@ export function withNextWeek(
   const { plan } = data;
   if (!isLastDay(plan.week, plan.today)) return data;
   const others = plan.nextWeekTaskIds.filter((id) => id !== saved.id);
-  const chosen = update.stage === "committed";
-  const marked = saved.stage === "committed";
+  const chosen = update.stage === 'committed';
+  const marked = saved.stage === 'committed';
   const kept = chosen || (marked && plan.nextWeekTaskIds.includes(saved.id));
   return {
     ...data,
@@ -292,15 +260,9 @@ export function pendingEntry(id: string): string {
  * and with `active` the in-progress flag, after which the task no longer needs to start. `parked`
  * comes last: true sets the task aside, with no stage and not in progress; false only clears it.
  */
-export function withStage(
-  plan: PlanState,
-  taskId: string,
-  stage: Stage,
-  active = false,
-  parked?: boolean,
-): PlanState {
+export function withStage(plan: PlanState, taskId: string, stage: Stage, active = false, parked?: boolean): PlanState {
   const predicted = (task: PlanningTask): PlanningTask => {
-    const nextStage = parked ? "none" : stage;
+    const nextStage = parked ? 'none' : stage;
     const flags = new Set(task.planningFlags);
     if (parked !== undefined) {
       if (parked) flags.add(PARKED_LABEL);
@@ -318,9 +280,7 @@ export function withStage(
   };
   return {
     ...plan,
-    tasks: plan.tasks.map((task) =>
-      task.id === taskId ? predicted(task) : task,
-    ),
+    tasks: plan.tasks.map((task) => (task.id === taskId ? predicted(task) : task)),
   };
 }
 
@@ -344,16 +304,11 @@ export function predictLaneOrder(lane: LaneId, ids: readonly string[]) {
  * first, in the new order, and their order keys likewise when every one has one. Undefined when a
  * position is missing or repeated, where the write changes nothing either.
  */
-export function predictChildOrder(
-  tasks: readonly PlanningTask[],
-  ids: readonly string[],
-) {
+export function predictChildOrder(tasks: readonly PlanningTask[], ids: readonly string[]) {
   const byId = taskIndex(tasks);
   const group = ids.flatMap((id) => byId.get(id) ?? []);
   const native = group.every((task) => task.sortOrder !== undefined);
-  const orders = group.map((task) =>
-    native ? task.sortOrder : task.childOrder,
-  );
+  const orders = group.map((task) => (native ? task.sortOrder : task.childOrder));
   if (
     group.length !== ids.length ||
     orders.some((order) => order === undefined) ||
@@ -368,9 +323,7 @@ export function predictChildOrder(
     ids.map((id, index) => [
       id,
       {
-        ...(native
-          ? { sortOrder: positions[index] }
-          : { childOrder: positions[index] }),
+        ...(native ? { sortOrder: positions[index] } : { childOrder: positions[index] }),
         ...(keys ? { orderKey: keys[index] } : {}),
       },
     ]),
@@ -393,12 +346,7 @@ export function predictEstimate(taskId: string, minutes: number) {
 }
 
 /** Shows a stage drag at once (withStage); the confirmed task (labels, etag) replaces it. */
-export function predictStage(
-  taskId: string,
-  stage: Stage,
-  active = false,
-  parked?: boolean,
-) {
+export function predictStage(taskId: string, stage: Stage, active = false, parked?: boolean) {
   return (data: PlusData): PlusData => ({
     ...data,
     plan: withStage(data.plan, taskId, stage, active, parked),
@@ -410,12 +358,7 @@ export function predictStage(
  * inserted before `beforeId` in the target day, or appended. A repeating step dropped on a day
  * it was done from is open there again, as Tasks reopens that day's mark.
  */
-export function predictMove(
-  taskId: string,
-  sourceDate: string | undefined,
-  targetDate: string,
-  beforeId?: string,
-) {
+export function predictMove(taskId: string, sourceDate: string | undefined, targetDate: string, beforeId?: string) {
   const move = <Day extends DayQueue>(day: Day): Day => {
     if (day.date === targetDate) {
       const taskIds = day.taskIds.filter((id) => id !== taskId);
@@ -427,8 +370,7 @@ export function predictMove(
         completedTaskIds: day.completedTaskIds.filter((id) => id !== taskId),
       };
     }
-    if (day.date === sourceDate)
-      return { ...day, taskIds: day.taskIds.filter((id) => id !== taskId) };
+    if (day.date === sourceDate) return { ...day, taskIds: day.taskIds.filter((id) => id !== taskId) };
     return day;
   };
   return (data: PlusData): PlusData => ({

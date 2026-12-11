@@ -1,16 +1,13 @@
-import {
-  ExecutionFields,
-  type ExecutionMode,
-} from "@ziyixi/planning-ui/ExecutionFields";
-import { ChevronDown, Folder, Target, X } from "lucide-react";
-import type { PlanningDraft } from "../task-planning";
-import type { ReactNode } from "react";
-import "./task-planning.css";
+import { ExecutionFields, type ExecutionMode } from '@ziyixi/planning-ui/ExecutionFields';
+import { ChevronDown, Folder, Target, X } from 'lucide-react';
+import type { PlanningDraft } from '../task-planning';
+import type { ReactNode } from 'react';
+import './task-planning.css';
 
 /** Flags that details offer no switch for: a saved one shows as a chip that can only clear it. */
 const CLEARABLE = [
-  ["waiting", "Waiting"],
-  ["onHold", "On hold"],
+  ['waiting', 'Waiting'],
+  ['onHold', 'On hold'],
 ] as const;
 
 export function SavedPlanningFlags({
@@ -52,19 +49,12 @@ export function TaskPlanningFields({
   goal,
 }: {
   value: PlanningDraft;
-  onChange: <K extends keyof PlanningDraft>(
-    field: K,
-    value: PlanningDraft[K],
-  ) => void;
+  onChange: <K extends keyof PlanningDraft>(field: K, value: PlanningDraft[K]) => void;
   onExecutionChange: (mode: ExecutionMode) => void;
   disabled: boolean;
   goal?: ReactNode;
 }) {
-  const mode = value.quick
-    ? "quick"
-    : value.singleAction
-      ? "standalone"
-      : "steps";
+  const mode = value.quick ? 'quick' : value.singleAction ? 'standalone' : 'steps';
   return (
     <section className="task-planning-fields" aria-label="Task planning">
       <div className="task-planning-selects">
@@ -78,7 +68,7 @@ export function TaskPlanningFields({
               aria-label="Planning stage"
               value={value.stage}
               disabled={disabled}
-              onChange={(event) => onChange("stage", event.target.value)}
+              onChange={(event) => onChange('stage', event.target.value)}
             >
               <option value="none">Not planned</option>
               <option value="quarterly">Quarter</option>
@@ -99,7 +89,7 @@ export function TaskPlanningFields({
               aria-label="Task context"
               value={value.area}
               disabled={disabled}
-              onChange={(event) => onChange("area", event.target.value)}
+              onChange={(event) => onChange('area', event.target.value)}
             >
               <option value="unassigned">Not set</option>
               <option value="work">Work</option>
@@ -109,17 +99,13 @@ export function TaskPlanningFields({
           </span>
         </label>
       </div>
-      <SavedPlanningFlags
-        value={value}
-        onClear={(field) => onChange(field, false)}
-        disabled={disabled}
-      />
+      <SavedPlanningFlags value={value} onClear={(field) => onChange(field, false)} disabled={disabled} />
       {goal && <div className="task-goal-field">{goal}</div>}
       <ExecutionFields
         mode={mode}
         routine={value.routine}
         onModeChange={onExecutionChange}
-        onRoutineChange={(checked) => onChange("routine", checked)}
+        onRoutineChange={(checked) => onChange('routine', checked)}
         disabled={disabled}
       />
     </section>

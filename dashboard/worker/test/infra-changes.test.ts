@@ -28,7 +28,10 @@ const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const ENV = { GITHUB_REPOSITORY: 'example-owner/example-repo', GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789' };
 
-interface Call { readonly url: string; readonly init: RequestInit }
+interface Call {
+  readonly url: string;
+  readonly init: RequestInit;
+}
 
 function fake(...answers: (() => Response)[]): { fetch: ActionsFetch; calls: Call[] } {
   const calls: Call[] = [];
@@ -44,18 +47,32 @@ function fake(...answers: (() => Response)[]): { fetch: ActionsFetch; calls: Cal
 
 const sha = (n: number): string => n.toString(16).padStart(40, '0');
 /** A listed commit as GitHub answers it, with the fields Home must never keep. */
-function commit(n: number, at: number, message = `ci: a synthetic change (#${String(200 + n)})\n\nA body that names #999.`): Record<string, unknown> {
+function commit(
+  n: number,
+  at: number,
+  message = `ci: a synthetic change (#${String(200 + n)})\n\nA body that names #999.`,
+): Record<string, unknown> {
   return {
-    sha: sha(n), url: 'https://api.github.com/repos/example-owner/example-repo/commits/x', html_url: 'https://github.com/x',
-    commit: { message, author: { name: 'Synthetic Author', email: 'author@example.com', date: new Date(at).toISOString() },
-      committer: { name: 'GitHub', email: 'noreply@example.com', date: new Date(at).toISOString() } },
-    author: { login: 'synthetic-login' }, parents: [{ sha: sha(1000 + n) }],
+    sha: sha(n),
+    url: 'https://api.github.com/repos/example-owner/example-repo/commits/x',
+    html_url: 'https://github.com/x',
+    commit: {
+      message,
+      author: { name: 'Synthetic Author', email: 'author@example.com', date: new Date(at).toISOString() },
+      committer: { name: 'GitHub', email: 'noreply@example.com', date: new Date(at).toISOString() },
+    },
+    author: { login: 'synthetic-login' },
+    parents: [{ sha: sha(1000 + n) }],
   };
 }
 const ok = (rows: unknown[]) => () => new Response(JSON.stringify(rows), { status: 200 });
 
 /** Read every watched path once, in order, each answering `rows[path]` (default none). */
-async function readAll(rows: Partial<Record<string, unknown[]>> = {}, start: ChangesDoc = NO_CHANGES, at = NOW): Promise<ChangesDoc> {
+async function readAll(
+  rows: Partial<Record<string, unknown[]>> = {},
+  start: ChangesDoc = NO_CHANGES,
+  at = NOW,
+): Promise<ChangesDoc> {
   let doc = start;
   for (const { path } of CHANGES_PATHS) {
     const result = await pollChanges(ENV, doc, at, fake(ok(rows[path] ?? [])).fetch);
@@ -69,12 +86,21 @@ describe('the reads', () => {
   it('make none without the token, and drop what an earlier token read', async () => {
     const { fetch, calls } = fake(ok([]));
     const configured = await readAll({ '.github/workflows': [commit(1, NOW - HOUR)] });
-    for (const env of [{}, { GITHUB_REPOSITORY: ENV.GITHUB_REPOSITORY }, { ...ENV, GITHUB_ACTIONS_TOKEN: 'not a token' }]) {
+    for (const env of [
+      {},
+      { GITHUB_REPOSITORY: ENV.GITHUB_REPOSITORY },
+      { ...ENV, GITHUB_ACTIONS_TOKEN: 'not a token' },
+    ]) {
       const result = await pollChanges(env, configured, NOW, fetch);
       expect(result).toEqual({ doc: NO_CHANGES, calls: 0, outcome: 'not_configured' });
     }
     expect(calls).toEqual([]);
-    expect(changesView(NO_CHANGES, NOW - DAY, NOW)).toEqual({ status: 'not_configured', entries: [], omitted: 0, truncated: false });
+    expect(changesView(NO_CHANGES, NOW - DAY, NOW)).toEqual({
+      status: 'not_configured',
+      entries: [],
+      omitted: 0,
+      truncated: false,
+    });
   });
 
   it("ask for one path's commits on main since the retention, without following redirects", async () => {
@@ -86,7 +112,10 @@ describe('the reads', () => {
     const url = new URL(calls[0]?.url ?? '');
     expect(`${url.origin}${url.pathname}`).toBe('https://api.github.com/repos/example-owner/example-repo/commits');
     expect(Object.fromEntries(url.searchParams)).toEqual({
-      sha: 'main', path: '.github/workflows', since: new Date(NOW - CHANGES_RETENTION_MS).toISOString(), per_page: String(CHANGES_PER_PAGE),
+      sha: 'main',
+      path: '.github/workflows',
+      since: new Date(NOW - CHANGES_RETENTION_MS).toISOString(),
+      per_page: String(CHANGES_PER_PAGE),
     });
     expect(calls[0]?.init).toMatchObject({ method: 'GET', redirect: 'manual' });
     expect((calls[0]?.init.headers as Record<string, string>).authorization).toBe(`Bearer ${ENV.GITHUB_ACTIONS_TOKEN}`);
@@ -102,7 +131,10 @@ describe('the reads', () => {
     }
     expect(asked).toEqual(CHANGES_PATHS.map((entry) => entry.path));
     const { fetch, calls } = fake(ok([]));
-    expect(await pollChanges(ENV, doc, NOW + CHANGES_READ_INTERVAL_MS - 1, fetch)).toMatchObject({ calls: 0, outcome: 'fresh' });
+    expect(await pollChanges(ENV, doc, NOW + CHANGES_READ_INTERVAL_MS - 1, fetch)).toMatchObject({
+      calls: 0,
+      outcome: 'fresh',
+    });
     expect(calls).toEqual([]);
     const again = fake(ok([]));
     await pollChanges(ENV, doc, NOW + CHANGES_READ_INTERVAL_MS, again.fetch);
@@ -110,13 +142,25 @@ describe('the reads', () => {
   });
 
   it('keep only the SHA, the time, the pull request number and the areas', async () => {
-    const doc = await readAll({ '.github/workflows': [commit(1, NOW - HOUR)], infra: [commit(1, NOW - HOUR), commit(2, NOW - 2 * HOUR, 'Merge pull request #77 from synthetic/branch')] });
+    const doc = await readAll({
+      '.github/workflows': [commit(1, NOW - HOUR)],
+      infra: [commit(1, NOW - HOUR), commit(2, NOW - 2 * HOUR, 'Merge pull request #77 from synthetic/branch')],
+    });
     expect(doc.commits).toEqual([
       { sha: sha(1), at: NOW - HOUR, pr: 201, areas: ['workflows', 'infra'] },
       { sha: sha(2), at: NOW - 2 * HOUR, pr: 77, areas: ['infra'] },
     ]);
     const stored = JSON.stringify(doc);
-    for (const text of ['synthetic change', 'Synthetic Author', 'author@example.com', 'synthetic-login', 'https://', '#999', sha(1001)]) expect(stored).not.toContain(text);
+    for (const text of [
+      'synthetic change',
+      'Synthetic Author',
+      'author@example.com',
+      'synthetic-login',
+      'https://',
+      '#999',
+      sha(1001),
+    ])
+      expect(stored).not.toContain(text);
   });
 
   it('move an area to exactly the listed commits, keeping older ones a full page did not reach, within the retention', () => {
@@ -126,9 +170,13 @@ describe('the reads', () => {
       { sha: sha(3), at: NOW - CHANGES_RETENTION_MS - 1, pr: 3, areas: ['infra'] as const },
     ];
     // A read of the workflows that no longer lists either: commit 1 keeps only infra, commit 2 goes, commit 3 is too old.
-    expect(readArea(before, 'workflows', [], false, NOW)).toEqual([{ sha: sha(1), at: NOW - HOUR, pr: 1, areas: ['infra'] }]);
+    expect(readArea(before, 'workflows', [], false, NOW)).toEqual([
+      { sha: sha(1), at: NOW - HOUR, pr: 1, areas: ['infra'] },
+    ]);
     // A full page listing only commit 1: commit 2 is older than the page reached, so it keeps its area.
-    expect(readArea(before, 'workflows', [{ sha: sha(1), at: NOW - HOUR, pr: 1 }], true, NOW).map((entry) => entry.sha)).toEqual([sha(1), sha(2)]);
+    expect(
+      readArea(before, 'workflows', [{ sha: sha(1), at: NOW - HOUR, pr: 1 }], true, NOW).map((entry) => entry.sha),
+    ).toEqual([sha(1), sha(2)]);
   });
 
   it('take the pull request from the first line only', () => {
@@ -145,20 +193,35 @@ describe('the reads', () => {
     const failing = fake(() => new Response('{}', { status: 500 }));
     const later = NOW + CHANGES_READ_INTERVAL_MS;
     const first = await pollChanges(ENV, read, later, failing.fetch);
-    expect(first).toMatchObject({ calls: 1, outcome: 'http_500', doc: { consecutive_failures: 1, next_read_at: later + 30 * MIN } });
+    expect(first).toMatchObject({
+      calls: 1,
+      outcome: 'http_500',
+      doc: { consecutive_failures: 1, next_read_at: later + 30 * MIN },
+    });
     expect(changesView(first.doc, NOW - DAY, later).status).toBe('ok');
-    expect(await pollChanges(ENV, first.doc, later + MIN, failing.fetch)).toMatchObject({ calls: 0, outcome: 'backoff' });
+    expect(await pollChanges(ENV, first.doc, later + MIN, failing.fetch)).toMatchObject({
+      calls: 0,
+      outcome: 'backoff',
+    });
     const second = await pollChanges(ENV, first.doc, later + 30 * MIN, failing.fetch);
     expect(second.doc.consecutive_failures).toBe(2);
     expect(changesView(second.doc, NOW - DAY, later + 30 * MIN).status).toBe('unavailable');
-    const limited = await pollChanges(ENV, read, later, fake(() => new Response('', { status: 429, headers: { 'retry-after': '7200' } })).fetch);
+    const limited = await pollChanges(
+      ENV,
+      read,
+      later,
+      fake(() => new Response('', { status: 429, headers: { 'retry-after': '7200' } })).fetch,
+    );
     expect(limited).toMatchObject({ outcome: 'rate_limited', doc: { next_read_at: later + 2 * HOUR } });
   });
 
   it('read a full page of long squash merge messages, as GitHub lists them', async () => {
     // Each listed commit carries its pull request's description: a page of the workflows measured about 330 KiB.
-    const body = (n: number) => `ci: a synthetic change (#${String(200 + n)})\n\n${'A long synthetic description. '.repeat(240)}`;
-    const rows = Array.from({ length: CHANGES_PER_PAGE }, (_unused, n) => commit(n + 1, NOW - (n + 1) * MIN, body(n + 1)));
+    const body = (n: number) =>
+      `ci: a synthetic change (#${String(200 + n)})\n\n${'A long synthetic description. '.repeat(240)}`;
+    const rows = Array.from({ length: CHANGES_PER_PAGE }, (_unused, n) =>
+      commit(n + 1, NOW - (n + 1) * MIN, body(n + 1)),
+    );
     const size = JSON.stringify(rows).length;
     expect(size).toBeGreaterThan(330 * 1024);
     expect(size).toBeLessThan(CHANGES_MAX_RESPONSE_BYTES);
@@ -186,11 +249,22 @@ describe('the reads', () => {
       statuses.push(changesView(doc, NOW - DAY, at).status);
       at = Math.max(at + 30 * MIN, doc.next_read_at);
     }
-    expect(asked).toEqual(['.github/workflows', '.github/actions', 'infra', 'platform/k3s', '.github/workflows', '.github/actions']);
+    expect(asked).toEqual([
+      '.github/workflows',
+      '.github/actions',
+      'infra',
+      'platform/k3s',
+      '.github/workflows',
+      '.github/actions',
+    ]);
     // The other paths' reads reset the run of failures, but the workflows' own count still says unavailable from its second failure.
     expect(statuses).toEqual(['ok', 'ok', 'ok', 'ok', 'unavailable', 'unavailable']);
     expect(doc.paths['.github/workflows']).toMatchObject({ checked_at: NOW, failures: 2 });
-    expect(changesView(doc, NOW - DAY, at).entries.map((entry) => entry.areas[0])).toEqual(['actions', 'cluster', 'infra']);
+    expect(changesView(doc, NOW - DAY, at).entries.map((entry) => entry.areas[0])).toEqual([
+      'actions',
+      'cluster',
+      'infra',
+    ]);
     // Once its read succeeds again (its turn comes within a few ticks), the list is ok.
     for (let tick = 0; tick < CHANGES_PATHS.length && (doc.paths['.github/workflows']?.failures ?? 0) > 0; tick += 1) {
       doc = (await pollChanges(ENV, doc, at, fake(ok([])).fetch)).doc;
@@ -199,18 +273,37 @@ describe('the reads', () => {
     expect(doc.paths['.github/workflows']).toMatchObject({ failures: 0 });
     expect(changesView(doc, NOW - DAY, at).status).toBe('ok');
     // A document stored before the tries were kept reads its paths by their last successful read.
-    const stored = storedChanges({ version: 1, configured: true, paths: { '.github/workflows': { checked_at: NOW, truncated: false } }, commits: [], next_read_at: 0, consecutive_failures: 0 });
+    const stored = storedChanges({
+      version: 1,
+      configured: true,
+      paths: { '.github/workflows': { checked_at: NOW, truncated: false } },
+      commits: [],
+      next_read_at: 0,
+      consecutive_failures: 0,
+    });
     const next = fake(ok([]));
     await pollChanges(ENV, stored, NOW + MIN, next.fetch);
     expect(new URL(next.calls[0]?.url ?? '').searchParams.get('path')).toBe('.github/actions');
   });
 
   it('refuse an answer that is too large or not a listing', async () => {
-    const large = await pollChanges(ENV, NO_CHANGES, NOW, fake(() => new Response('x'.repeat(CHANGES_MAX_RESPONSE_BYTES + 1), { status: 200 })).fetch);
+    const large = await pollChanges(
+      ENV,
+      NO_CHANGES,
+      NOW,
+      fake(() => new Response('x'.repeat(CHANGES_MAX_RESPONSE_BYTES + 1), { status: 200 })).fetch,
+    );
     expect(large.outcome).toBe('too_large');
-    const many = await pollChanges(ENV, NO_CHANGES, NOW, fake(ok(Array.from({ length: CHANGES_PER_PAGE + 1 }, (_unused, n) => commit(n, NOW)))).fetch);
+    const many = await pollChanges(
+      ENV,
+      NO_CHANGES,
+      NOW,
+      fake(ok(Array.from({ length: CHANGES_PER_PAGE + 1 }, (_unused, n) => commit(n, NOW)))).fetch,
+    );
     expect(many.outcome).toBe('invalid_response');
-    expect((await pollChanges(ENV, NO_CHANGES, NOW, fake(() => new Response('{}', { status: 200 })).fetch)).outcome).toBe('invalid_response');
+    expect(
+      (await pollChanges(ENV, NO_CHANGES, NOW, fake(() => new Response('{}', { status: 200 })).fetch)).outcome,
+    ).toBe('invalid_response');
   });
 
   it('read back a stored document, and anything else as none', () => {
@@ -227,9 +320,16 @@ describe("the brief's view", () => {
     const view = changesView(doc, NOW - DAY, NOW);
     expect(view).toMatchObject({ status: 'ok', omitted: 2, truncated: false });
     expect(view.entries).toHaveLength(CHANGES_ENTRIES_MAX);
-    expect(view.entries[0]).toEqual({ at: new Date(NOW - MIN).toISOString(), commit: sha(1), pull_request: 201, areas: ['actions'] });
+    expect(view.entries[0]).toEqual({
+      at: new Date(NOW - MIN).toISOString(),
+      commit: sha(1),
+      pull_request: 201,
+      areas: ['actions'],
+    });
     expect(changesView(doc, NOW - 3 * DAY, NOW).entries.at(-1)?.areas).toEqual(['actions']);
-    const full = await readAll({ infra: Array.from({ length: CHANGES_PER_PAGE }, (_unused, n) => commit(n + 1, NOW - (n + 1) * MIN)) });
+    const full = await readAll({
+      infra: Array.from({ length: CHANGES_PER_PAGE }, (_unused, n) => commit(n + 1, NOW - (n + 1) * MIN)),
+    });
     expect(changesView(full, NOW - DAY, NOW).truncated).toBe(true);
   });
 

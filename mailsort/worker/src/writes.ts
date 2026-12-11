@@ -60,7 +60,15 @@ export interface WriteContext {
  * decision read it; its user labels are kept for the later-pass check (mailChanged), and SPAM for a mail read in Spam
  * (spam rescue: the write takes it out of Spam, an undo puts it back). Run inside the caller's transaction.
  */
-export function intend(store: Store, messageId: string, label: LabelRow, archive: boolean, origin: 'auto' | 'owner', now: number, labelIds?: readonly string[]): string {
+export function intend(
+  store: Store,
+  messageId: string,
+  label: LabelRow,
+  archive: boolean,
+  origin: 'auto' | 'owner',
+  now: number,
+  labelIds?: readonly string[],
+): string {
   const id = timeId(now);
   store.run(
     `INSERT INTO ledger (id, message_id, label_id, gmail_label_id, archived, origin, state, create_time, base_labels, base_inbox) VALUES (?, ?, ?, ?, ?, ?, 'intended', ?, ?, ?)`,
@@ -84,7 +92,8 @@ export function intend(store: Store, messageId: string, label: LabelRow, archive
  */
 export function mailChanged(row: LedgerRow, labelIds: readonly string[]): boolean {
   const inbox = labelIds.includes('INBOX');
-  const ownWrite = row.gmail_label_id !== null && labelIds.includes(row.gmail_label_id) && inbox === (row.archived !== 1);
+  const ownWrite =
+    row.gmail_label_id !== null && labelIds.includes(row.gmail_label_id) && inbox === (row.archived !== 1);
   if (inbox !== (row.base_inbox === 1) && !ownWrite) return true;
   const base = new Set(JSON.parse(row.base_labels) as string[]);
   // A rescue whose mail already left Spam (the owner moved it) is the owner's choice now.
@@ -100,7 +109,7 @@ function inSpam(row: LedgerRow): boolean {
 /** Only other priority labels present when this message's write was intended may be replaced. */
 function replacedPriorities(store: Store, row: LedgerRow): string[] {
   const priorityIds = priorityGmailIds(store);
-  return (JSON.parse(row.base_labels) as string[]).filter(id => id !== row.gmail_label_id && priorityIds.has(id));
+  return (JSON.parse(row.base_labels) as string[]).filter((id) => id !== row.gmail_label_id && priorityIds.has(id));
 }
 
 /**
@@ -109,7 +118,12 @@ function replacedPriorities(store: Store, row: LedgerRow): string[] {
  * A label deleted here, or missing in Gmail, is no longer owned, so the guard would refuse its undo.
  */
 export function undoable(row: LedgerRow, owned: ReadonlySet<string>): boolean {
-  return (row.state === 'applied' || row.state === 'undo_intended') && row.superseded === 0 && row.gmail_label_id !== null && owned.has(row.gmail_label_id);
+  return (
+    (row.state === 'applied' || row.state === 'undo_intended') &&
+    row.superseded === 0 &&
+    row.gmail_label_id !== null &&
+    owned.has(row.gmail_label_id)
+  );
 }
 
 /** Marks an applied row for undo, restoring the original priority labels and Inbox position. */
@@ -127,7 +141,9 @@ export function labelCreationCost(label: Pick<LabelRow, 'display_name' | 'gmail_
  * CATEGORY_*, ...) is never adopted, whatever its name.
  */
 export function userLabelsByName(labels: readonly GmailLabel[]): Map<string, string> {
-  return new Map(labels.filter((item) => item.type !== 'system' && isUserLabelId(item.id)).map((item) => [item.name, item.id]));
+  return new Map(
+    labels.filter((item) => item.type !== 'system' && isUserLabelId(item.id)).map((item) => [item.name, item.id]),
+  );
 }
 
 /** Whether Gmail has user labels nested under `path` (`社团/活动` under `社团`): `path` is a parent there, never linked. */
@@ -161,15 +177,32 @@ export function isOwnParent(store: Store, gmailId: string): boolean {
 export function linkGmailLabel(store: Store, labelId: string, gmailId: string, created: boolean, now: number): void {
   const ownParent = isOwnParent(store, gmailId);
   store.run(`DELETE FROM gmail_parents WHERE gmail_id = ?`, gmailId);
-  store.run(`UPDATE labels SET gmail_id = ?, gmail_state = 'linked', gmail_adopted = ?, gmail_name_taken = 0 WHERE id = ?`, gmailId, created || ownParent ? 0 : 1, labelId);
+  store.run(
+    `UPDATE labels SET gmail_id = ?, gmail_state = 'linked', gmail_adopted = ?, gmail_name_taken = 0 WHERE id = ?`,
+    gmailId,
+    created || ownParent ? 0 : 1,
+    labelId,
+  );
   store.touchLabel(labelId, now);
-  store.run(`UPDATE ledger SET gmail_label_id = ? WHERE label_id = ? AND gmail_label_id IS NULL AND state = 'intended'`, gmailId, labelId);
+  store.run(
+    `UPDATE ledger SET gmail_label_id = ? WHERE label_id = ? AND gmail_label_id IS NULL AND state = 'intended'`,
+    gmailId,
+    labelId,
+  );
 }
 
 /** Records whether a pending label's path is the name of a Gmail label that is not its own. Run inside a transaction. */
 export function setNameTaken(store: Store, labelId: string, taken: boolean, now: number): void {
   const flag = taken ? 1 : 0;
-  if (store.run(`UPDATE labels SET gmail_name_taken = ? WHERE id = ? AND gmail_state = 'pending' AND gmail_name_taken != ?`, flag, labelId, flag) > 0) store.touchLabel(labelId, now);
+  if (
+    store.run(
+      `UPDATE labels SET gmail_name_taken = ? WHERE id = ? AND gmail_state = 'pending' AND gmail_name_taken != ?`,
+      flag,
+      labelId,
+      flag,
+    ) > 0
+  )
+    store.touchLabel(labelId, now);
 }
 
 /**
@@ -222,12 +255,25 @@ function fail(store: Store, row: LedgerRow, code: string): void {
   store.run(`UPDATE ledger SET state = 'failed', last_code = ? WHERE id = ?`, code, row.id);
   // An auto write that failed for good (in this pass or a later retry) leaves its decision only recorded, as in
   // shadow mode: the mail stays in the inbox as it is. The review queue holds uncertain mail only.
-  if (row.origin === 'auto' && store.run(`UPDATE decisions SET outcome = 'suggested' WHERE message_id = ? AND outcome = 'applied'`, row.message_id) > 0) {
+  if (
+    row.origin === 'auto' &&
+    store.run(
+      `UPDATE decisions SET outcome = 'suggested' WHERE message_id = ? AND outcome = 'applied'`,
+      row.message_id,
+    ) > 0
+  ) {
     // The flow counted the decision as written: it is only recorded now, on its own day.
     const decision = store.decision(row.message_id);
     if (decision !== undefined) {
       const stage = stageOf(decision.decider);
-      countFlow(store, decision.decided_at, stage, row.archived === 1 ? 'archived' : 'kept_in_inbox', decision.label_id, -1);
+      countFlow(
+        store,
+        decision.decided_at,
+        stage,
+        row.archived === 1 ? 'archived' : 'kept_in_inbox',
+        decision.label_id,
+        -1,
+      );
       countFlow(store, decision.decided_at, stage, 'suggested', decision.label_id, 1);
     }
   }
@@ -241,7 +287,9 @@ function fail(store: Store, row: LedgerRow, code: string): void {
 export function abandonInFlight(store: Store, code: string): number {
   const rows = store.all<LedgerRow>(`SELECT * FROM ledger WHERE state = 'intended' ORDER BY id`);
   for (const row of rows) fail(store, row, code);
-  return rows.length + store.run(`UPDATE ledger SET state = 'applied', last_code = ? WHERE state = 'undo_intended'`, code);
+  return (
+    rows.length + store.run(`UPDATE ledger SET state = 'applied', last_code = ? WHERE state = 'undo_intended'`, code)
+  );
 }
 
 /**
@@ -268,11 +316,18 @@ function keepIfLabelKeeps(store: Store, row: LedgerRow): LedgerRow {
  * while the budget lasts. `ids === null` is the alarm's retry of rows earlier passes left: an automatic one among them,
  * like any automatic row that already failed once, is first checked against the mail as it is now (mailChanged).
  */
-export async function executeWrites(ctx: WriteContext, ids: readonly string[] | null, limit: number): Promise<WriteOutcome> {
+export async function executeWrites(
+  ctx: WriteContext,
+  ids: readonly string[] | null,
+  limit: number,
+): Promise<WriteOutcome> {
   const { store } = ctx;
   const rows =
     ids === null
-      ? store.all<LedgerRow>(`SELECT * FROM ledger WHERE state IN ('intended', 'undo_intended') ORDER BY id LIMIT ?`, limit)
+      ? store.all<LedgerRow>(
+          `SELECT * FROM ledger WHERE state IN ('intended', 'undo_intended') ORDER BY id LIMIT ?`,
+          limit,
+        )
       : ids.flatMap((id) => {
           const row = store.ledgerRow(id);
           return row !== undefined && (row.state === 'intended' || row.state === 'undo_intended') ? [row] : [];
@@ -288,12 +343,15 @@ export async function executeWrites(ctx: WriteContext, ids: readonly string[] | 
     const adopted = row.state === 'intended' && label?.gmail_state === 'linked' && label.gmail_adopted === 1;
     // A modify, one read of the mail (a recheck, an adopted label), and the label's creation in Gmail (with its
     // parents) when it is still pending.
-    const creation = row.state === 'intended' && row.gmail_label_id === null && label !== undefined ? labelCreationCost(label) : 0;
+    const creation =
+      row.state === 'intended' && row.gmail_label_id === null && label !== undefined ? labelCreationCost(label) : 0;
     if (!ctx.budget.has(1 + (recheck || adopted ? 1 : 0) + creation)) break;
     try {
       if (row.state === 'intended') {
         if (label === undefined || label.problem !== '' || store.canonicalLabelId(row.label_id) !== row.label_id) {
-          ctx.transact(() => { fail(store, row, 'label_deleted'); });
+          ctx.transact(() => {
+            fail(store, row, 'label_deleted');
+          });
           failed++;
           continue;
         }
@@ -302,7 +360,9 @@ export async function executeWrites(ctx: WriteContext, ids: readonly string[] | 
         const labelsNow = recheck || adopted ? await ctx.gmail.labelIdsOf(row.message_id) : null;
         // Before the gate, so a mail that is not written does not use up a write of the run's cap.
         if (recheck && labelsNow !== null && mailChanged(row, labelsNow)) {
-          ctx.transact(() => { fail(store, row, 'mail_changed'); });
+          ctx.transact(() => {
+            fail(store, row, 'mail_changed');
+          });
           failed++;
           continue;
         }
@@ -319,12 +379,16 @@ export async function executeWrites(ctx: WriteContext, ids: readonly string[] | 
         }
         const gmailId = row.gmail_label_id ?? (await ensureGmailLabel(ctx, label));
         if (gmailId === null) {
-          ctx.transact(() => { fail(store, row, label.gmail_state === 'missing' ? 'label_missing' : 'label_name_taken'); });
+          ctx.transact(() => {
+            fail(store, row, label.gmail_state === 'missing' ? 'label_missing' : 'label_name_taken');
+          });
           failed++;
           continue;
         }
         if (alreadyLabelled(row, gmailId, adopted ? labelsNow : null)) {
-          ctx.transact(() => { fail(store, row, 'already_labelled'); });
+          ctx.transact(() => {
+            fail(store, row, 'already_labelled');
+          });
           failed++;
           continue;
         }
@@ -332,37 +396,61 @@ export async function executeWrites(ctx: WriteContext, ids: readonly string[] | 
           ctx.transact(() => store.run(`UPDATE ledger SET gmail_label_id = ? WHERE id = ?`, gmailId, row.id));
           row = { ...row, gmail_label_id: gmailId };
         }
-        await ctx.gmail.classify(row.message_id, gmailId, row.archived === 1, replacedPriorities(store, row), row.base_inbox === 1, inSpam(row));
+        await ctx.gmail.classify(
+          row.message_id,
+          gmailId,
+          row.archived === 1,
+          replacedPriorities(store, row),
+          row.base_inbox === 1,
+          inSpam(row),
+        );
         const now = ctx.now();
         ctx.transact(() => {
           store.run(`UPDATE ledger SET state = 'applied', apply_time = ?, last_code = NULL WHERE id = ?`, now, row.id);
           const decision = store.decision(row.message_id);
-          if (decision !== undefined) setCurrentLabels(store, row.message_id, [
-            ...(JSON.parse(decision.current_labels) as string[]).filter(id => !PRIORITY_IDS.has(id)), row.label_id,
-          ]);
+          if (decision !== undefined)
+            setCurrentLabels(store, row.message_id, [
+              ...(JSON.parse(decision.current_labels) as string[]).filter((id) => !PRIORITY_IDS.has(id)),
+              row.label_id,
+            ]);
           if (row.origin === 'auto') store.addUsage(utcDay(now), 'applied', 1);
         });
         applied++;
       } else {
         if (row.superseded === 1) {
-          ctx.transact(() => store.run(`UPDATE ledger SET state = 'applied', last_code = 'merge_undo_unsafe' WHERE id = ?`, row.id));
+          ctx.transact(() =>
+            store.run(`UPDATE ledger SET state = 'applied', last_code = 'merge_undo_unsafe' WHERE id = ?`, row.id),
+          );
           failed++;
           continue;
         }
         if (row.gmail_label_id === null) {
-          ctx.transact(() => store.run(`UPDATE ledger SET state = 'undone', undo_time = ? WHERE id = ?`, ctx.now(), row.id));
+          ctx.transact(() =>
+            store.run(`UPDATE ledger SET state = 'undone', undo_time = ? WHERE id = ?`, ctx.now(), row.id),
+          );
           continue;
         }
         const replaced = replacedPriorities(store, row);
-        await ctx.gmail.undo(row.message_id, row.gmail_label_id, row.archived === 1, replaced, row.base_inbox === 1, inSpam(row));
+        await ctx.gmail.undo(
+          row.message_id,
+          row.gmail_label_id,
+          row.archived === 1,
+          replaced,
+          row.base_inbox === 1,
+          inSpam(row),
+        );
         const now = ctx.now();
         ctx.transact(() => {
           store.run(`UPDATE ledger SET state = 'undone', undo_time = ?, last_code = NULL WHERE id = ?`, now, row.id);
           const decision = store.decision(row.message_id);
-          if (decision !== undefined) setCurrentLabels(store, row.message_id, [
-            ...(JSON.parse(decision.current_labels) as string[]).filter(item => item !== row.label_id),
-            ...replaced.flatMap(id => { const prior = store.labelByGmailId(id); return prior === undefined ? [] : [prior.id]; }),
-          ]);
+          if (decision !== undefined)
+            setCurrentLabels(store, row.message_id, [
+              ...(JSON.parse(decision.current_labels) as string[]).filter((item) => item !== row.label_id),
+              ...replaced.flatMap((id) => {
+                const prior = store.labelByGmailId(id);
+                return prior === undefined ? [] : [prior.id];
+              }),
+            ]);
         });
         undone++;
       }
@@ -372,15 +460,30 @@ export async function executeWrites(ctx: WriteContext, ids: readonly string[] | 
         // the guard refused it (its label is no longer owned: deleted here, or missing in Gmail). Retrying cannot
         // help, and the other rows are not affected, so the run goes on.
         const permanent =
-          error instanceof GmailRefused ? 'guard_refused' : error instanceof GoogleError && (error.kind === 'not_found' || error.kind === 'forbidden' || error.kind === 'bad_answer') ? error.code : null;
+          error instanceof GmailRefused
+            ? 'guard_refused'
+            : error instanceof GoogleError &&
+                (error.kind === 'not_found' || error.kind === 'forbidden' || error.kind === 'bad_answer')
+              ? error.code
+              : null;
         if (permanent !== null) {
           store.pushError(error instanceof GmailRefused ? 'gmail_guard_refused' : permanent);
-          if (row.state === 'intended') fail(store, row, error instanceof GoogleError && error.kind === 'forbidden' ? 'read_only_grant' : permanent);
+          if (row.state === 'intended')
+            fail(
+              store,
+              row,
+              error instanceof GoogleError && error.kind === 'forbidden' ? 'read_only_grant' : permanent,
+            );
           else store.run(`UPDATE ledger SET state = 'applied', last_code = ? WHERE id = ?`, permanent, row.id);
           return false;
         }
         const attempts = row.attempts + 1;
-        store.run(`UPDATE ledger SET attempts = ?, last_code = ? WHERE id = ?`, attempts, error instanceof GoogleError ? error.code : 'gmail_unexpected', row.id);
+        store.run(
+          `UPDATE ledger SET attempts = ?, last_code = ? WHERE id = ?`,
+          attempts,
+          error instanceof GoogleError ? error.code : 'gmail_unexpected',
+          row.id,
+        );
         if (attempts >= WRITE_ATTEMPTS_MAX) {
           if (row.state === 'intended') fail(store, row, 'attempts');
           else store.run(`UPDATE ledger SET state = 'applied' WHERE id = ?`, row.id);

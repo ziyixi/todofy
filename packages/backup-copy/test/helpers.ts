@@ -5,7 +5,12 @@ import type { CopySource, SourceObject } from '../src/index.ts';
 /** Dropbox's content hash, computed independently of src/content-hash.ts. */
 export function dropboxHash(bytes: Uint8Array): string {
   const hash = createHash('sha256');
-  for (let at = 0; at < bytes.byteLength; at += 4 << 20) hash.update(createHash('sha256').update(bytes.subarray(at, at + (4 << 20))).digest());
+  for (let at = 0; at < bytes.byteLength; at += 4 << 20)
+    hash.update(
+      createHash('sha256')
+        .update(bytes.subarray(at, at + (4 << 20)))
+        .digest(),
+    );
   return hash.digest('hex');
 }
 
@@ -44,7 +49,10 @@ export class MemoryBucket {
 
   put(key: string, value: Uint8Array<ArrayBuffer> | string): void {
     this.etags += 1;
-    this.objects.set(key, { bytes: typeof value === 'string' ? new Uint8Array(new TextEncoder().encode(value)) : value, etag: 'e' + String(this.etags) });
+    this.objects.set(key, {
+      bytes: typeof value === 'string' ? new Uint8Array(new TextEncoder().encode(value)) : value,
+      etag: 'e' + String(this.etags),
+    });
   }
 
   /** R2's head: the object's size and etag, or null. */
@@ -59,12 +67,13 @@ export class MemoryBucket {
     const object = this.objects.get(key);
     if (!object) return Promise.resolve(null);
     const head = { key, size: object.bytes.byteLength, etag: object.etag };
-    if (options?.onlyIf?.etagMatches !== undefined && options.onlyIf.etagMatches !== object.etag) return Promise.resolve(head);
+    if (options?.onlyIf?.etagMatches !== undefined && options.onlyIf.etagMatches !== object.etag)
+      return Promise.resolve(head);
     const body = chunked(object.bytes, 1 << 20);
     return Promise.resolve({
       ...head,
       body,
-      arrayBuffer: async () => (await new Response(body).arrayBuffer()),
+      arrayBuffer: async () => await new Response(body).arrayBuffer(),
       text: async () => await new Response(body).text(),
     });
   }
@@ -81,7 +90,13 @@ export interface Synthetic {
 }
 
 /** Puts a backup under `prefix` with `sizes` parts (and `shared` objects, kept apart from the prefix) and its manifest. */
-export function putBackup(bucket: MemoryBucket, prefix: string, sizes: number[], shared: string[] = [], seed = 1): Synthetic {
+export function putBackup(
+  bucket: MemoryBucket,
+  prefix: string,
+  sizes: number[],
+  shared: string[] = [],
+  seed = 1,
+): Synthetic {
   const parts = sizes.map((size, index) => {
     const key = `${prefix}t/${String(index + 1).padStart(5, '0')}.ndjson.gz`;
     bucket.put(key, synthetic(size, seed * 1000 + index));
@@ -98,8 +113,11 @@ export function putBackup(bucket: MemoryBucket, prefix: string, sizes: number[],
 }
 
 function readJson(text: string): Partial<Synthetic> | null {
-  try { return JSON.parse(text) as Partial<Synthetic>; }
-  catch { return null; }
+  try {
+    return JSON.parse(text) as Partial<Synthetic>;
+  } catch {
+    return null;
+  }
 }
 
 /** The source of putBackup's backups. */
@@ -125,7 +143,13 @@ export interface Snapshot {
  * Puts a snapshot under `prefix`, Mail Hero's layout: its object files under `<prefix>objects/<name>` (the same bytes
  * for a name in every snapshot), `controls` control files, and its manifest.
  */
-export function putSnapshot(bucket: MemoryBucket, prefix: string, names: string[], controls: number[] = [10], seed = 1): Snapshot {
+export function putSnapshot(
+  bucket: MemoryBucket,
+  prefix: string,
+  names: string[],
+  controls: number[] = [10],
+  seed = 1,
+): Snapshot {
   const objects = names.map((name) => {
     const path = `objects/${name}`;
     bucket.put(prefix + path, synthetic(32 + name.length, name.charCodeAt(0)));
@@ -142,8 +166,11 @@ export function putSnapshot(bucket: MemoryBucket, prefix: string, names: string[
 }
 
 function readSnapshot(text: string): Partial<Snapshot> | null {
-  try { return JSON.parse(text) as Partial<Snapshot>; }
-  catch { return null; }
+  try {
+    return JSON.parse(text) as Partial<Snapshot>;
+  } catch {
+    return null;
+  }
 }
 
 /** The source of putSnapshot's snapshots: object files to their target under `objects/`, listed there. */
@@ -154,7 +181,12 @@ export function snapshotSource(bucket: MemoryBucket): CopySource {
       const value = readSnapshot(manifest);
       if (value === null || !Array.isArray(value.objects) || !Array.isArray(value.controls)) return 'manifest_invalid';
       return [
-        ...value.objects.map((file): SourceObject => ({ key: prefix + file.path, target: file.path, bytes: file.bytes, shared: true })),
+        ...value.objects.map((file): SourceObject => ({
+          key: prefix + file.path,
+          target: file.path,
+          bytes: file.bytes,
+          shared: true,
+        })),
         ...value.controls.map((file): SourceObject => ({ key: prefix + file.path, bytes: file.bytes })),
       ];
     },

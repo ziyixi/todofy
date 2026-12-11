@@ -8,51 +8,27 @@ import {
   useState,
   type MouseEvent,
   type ReactNode,
-} from "react";
-import { createPortal } from "react-dom";
-import {
-  CalendarDays,
-  Check,
-  Pause,
-  PictureInPicture2,
-  Play,
-  RefreshCw,
-  Square,
-} from "lucide-react";
-import {
-  displayedTitle,
-  elapsed,
-  isSchedulable,
-  planningWeekStart,
-} from "./domain";
-import { words } from "./i18n";
-import { readableDate, weekLabel } from "./PlanningCalendar";
-import {
-  applyConfirmed,
-  pendingTask,
-  REREAD_AFTER_MS,
-  rereadsAfter,
-  withNextWeek,
-  withWeek,
-} from "./plan-updates";
-import { Elapsed } from "./StatusMarks";
-import { PlanView } from "./PlanView";
-import { FocusView } from "./FocusView";
-import { StepEditor } from "./StepEditor";
-import { TaskEditor } from "./TaskEditor";
-import { WeeklyGoals } from "./WeeklyGoals";
-import { localDate } from "./mail";
-import { MiniTimer } from "./MiniTimer";
-import { useAnnouncement } from "./announce";
-import type { IdleCommand } from "./idle-pause";
-import { useIdlePause } from "./useIdlePause";
-import {
-  canOpenMiniWindow,
-  openMiniWindow,
-  type MiniWindow,
-} from "./picture-in-picture";
-import { outcomeForTask } from "./planning-outcomes";
-import type { PlanViewPatch, PlanViewState } from "./plan-view-state";
+} from 'react';
+import { createPortal } from 'react-dom';
+import { CalendarDays, Check, Pause, PictureInPicture2, Play, RefreshCw, Square } from 'lucide-react';
+import { displayedTitle, elapsed, isSchedulable, planningWeekStart } from './domain';
+import { words } from './i18n';
+import { readableDate, weekLabel } from './PlanningCalendar';
+import { applyConfirmed, pendingTask, REREAD_AFTER_MS, rereadsAfter, withNextWeek, withWeek } from './plan-updates';
+import { Elapsed } from './StatusMarks';
+import { PlanView } from './PlanView';
+import { FocusView } from './FocusView';
+import { StepEditor } from './StepEditor';
+import { TaskEditor } from './TaskEditor';
+import { WeeklyGoals } from './WeeklyGoals';
+import { localDate } from './mail';
+import { MiniTimer } from './MiniTimer';
+import { useAnnouncement } from './announce';
+import type { IdleCommand } from './idle-pause';
+import { useIdlePause } from './useIdlePause';
+import { canOpenMiniWindow, openMiniWindow, type MiniWindow } from './picture-in-picture';
+import { outcomeForTask } from './planning-outcomes';
+import type { PlanViewPatch, PlanViewState } from './plan-view-state';
 import type {
   Area,
   Confirmed,
@@ -66,7 +42,7 @@ import type {
   RenderGoalPicker,
   TimerSnapshot,
   View,
-} from "./model";
+} from './model';
 
 export interface PlanningAppProps {
   actions: PlusActions;
@@ -83,7 +59,7 @@ export interface PlanningAppProps {
   /** The weekly review's mail line opens the host's Mail page. */
   onOpenMail?: () => void;
   /** Focus opens the host's GTD page at its Time tab; the weekly review at Overview, with no tab. */
-  onOpenGtd?: (tab?: "overview" | "time") => void;
+  onOpenGtd?: (tab?: 'overview' | 'time') => void;
   /** A selected statistics day opens Focus there; subsequent day navigation stays local. */
   focusDay?: string;
   /** Data from an earlier visit, shown at once while it is read again in the background. */
@@ -137,9 +113,7 @@ export function App({
   onIdlePause,
 }: PlanningAppProps) {
   // What the server confirmed, from reads and writes. Pending drags are drawn on top of it.
-  const [confirmed, setConfirmed] = useState<PlusData | undefined>(
-    snapshot?.data,
-  );
+  const [confirmed, setConfirmed] = useState<PlusData | undefined>(snapshot?.data);
   // The latest confirmed data for code that runs between renders: a write queued behind another (an away pause)
   // reads it when it runs. A confirmed write updates it at once; reads reach it as they render.
   const latestData = useRef(confirmed);
@@ -148,29 +122,20 @@ export function App({
   }, [confirmed]);
   const [pending, setPending] = useState<readonly PendingChange[]>([]);
   const data = useMemo(
-    () =>
-      confirmed &&
-      pending.reduce(
-        (shown, change) => change.predict?.(shown) ?? shown,
-        confirmed,
-      ),
+    () => confirmed && pending.reduce((shown, change) => change.predict?.(shown) ?? shown, confirmed),
     [confirmed, pending],
   );
-  const pendingCards = useMemo(
-    () => new Set(pending.flatMap((change) => change.pending)),
-    [pending],
-  );
+  const pendingCards = useMemo(() => new Set(pending.flatMap((change) => change.pending)), [pending]);
   // An empty week follows the server's current week, including a Sunday rollover while away.
   const displayedWeek = useRef(
-    snapshot &&
-      snapshot.data.days[0]?.date !== planningWeekStart(snapshot.data.plan.week)
-      ? (snapshot.data.days[0]?.date ?? "")
-      : "",
+    snapshot && snapshot.data.days[0]?.date !== planningWeekStart(snapshot.data.plan.week)
+      ? (snapshot.data.days[0]?.date ?? '')
+      : '',
   );
   const weekRequest = useRef(0);
   // Reads can overlap (Refresh, returning to the tab); an older one never replaces a newer.
   const reads = useRef({ started: 0, shown: 0 });
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   // The last write failed, rather than a read: the mini timer says so until the next write.
   const [writeFailed, setWriteFailed] = useState(false);
   // The open mini timer (Document Picture-in-Picture), one per page.
@@ -198,7 +163,7 @@ export function App({
       mounted.current = false;
     };
   }, []);
-  const [selectedId, setSelectedId] = useState(externalTaskId ?? "");
+  const [selectedId, setSelectedId] = useState(externalTaskId ?? '');
   const [selectedPanel, setSelectedPanel] = useState<{
     id: string;
     executable: boolean;
@@ -206,7 +171,7 @@ export function App({
   // Focus's quiet line opens Plan at Parked.
   const [showStart, setShowStart] = useState(false);
   // Focus opens today unless statistics chose a day. An empty date follows Tasks' today at midnight.
-  const [focusDate, setFocusDate] = useState(focusDay ?? "");
+  const [focusDate, setFocusDate] = useState(focusDay ?? '');
   const [requestedFocusDay, setRequestedFocusDay] = useState(focusDay);
   const [showCompleted, setShowCompleted] = useState(false);
   // Shown again after another page, Plan and Focus open as on a first visit; their dialog closed with them.
@@ -214,21 +179,19 @@ export function App({
   const [visited, setVisited] = useState(shownView);
   if (visited !== shownView) {
     setVisited(shownView);
-    setFocusDate(shownView === "focus" ? (focusDay ?? "") : "");
+    setFocusDate(shownView === 'focus' ? (focusDay ?? '') : '');
     setShowCompleted(false);
-    if (!shownView) setSelectedId("");
+    if (!shownView) setSelectedId('');
   }
   if (requestedFocusDay !== focusDay) {
     setRequestedFocusDay(focusDay);
-    if (shownView === "focus") setFocusDate(focusDay ?? "");
+    if (shownView === 'focus') setFocusDate(focusDay ?? '');
   }
   // Confirmed writes so far; Focus reads the other days it shows again after each.
   const [written, setWritten] = useState(0);
   // Each task's completion keeps its first request ID and Focus day until it is confirmed, so a
   // retry, from any view, resends both and a lost answer replays instead of completing again.
-  const completionIds = useRef(
-    new Map<string, { requestId: string; focusDay: string }>(),
-  );
+  const completionIds = useRef(new Map<string, { requestId: string; focusDay: string }>());
   // Confirmed completions stay visible but disabled until a re-read shows the result.
   const [completing, setCompleting] = useState<ReadonlySet<string>>(new Set());
   const dialog = useRef<HTMLDialogElement>(null);
@@ -244,9 +207,7 @@ export function App({
       ...actions,
       async updateTask(task, update) {
         const saved = await actions.updateTask(task, update);
-        setConfirmed(
-          (current) => current && withNextWeek(current, update, saved),
-        );
+        setConfirmed((current) => current && withNextWeek(current, update, saved));
         return saved;
       },
     }),
@@ -297,8 +258,7 @@ export function App({
         }
       }
     } catch (failure) {
-      const message =
-        failure instanceof Error ? failure.message : text.lastError;
+      const message = failure instanceof Error ? failure.message : text.lastError;
       // A remembered board only bridges this visit's first read, as with a first load.
       if (remembered.current) setConfirmed(undefined);
       // A failed write's error stays: it says what was not saved.
@@ -309,17 +269,13 @@ export function App({
   }, [load, text.lastError]);
   /** The RunOperation every view gets; `quiet` (a retry of a failed away pause) shows no error of its own. */
   const run = useCallback(
-    (
-      operation: () => Promise<Confirmed>,
-      change?: PendingChange,
-      quiet = false,
-    ) => {
+    (operation: () => Promise<Confirmed>, change?: PendingChange, quiet = false) => {
       const epoch = writes.current.epoch;
       writes.current.queued++;
       if (change) setPending((list) => [...list, change]);
       else setWaiting((count) => count + 1);
       const clearError = () => {
-        setError("");
+        setError('');
         setWriteFailed(false);
       };
       // A quiet retry leaves the error it retries until it succeeds.
@@ -330,8 +286,7 @@ export function App({
           // An earlier failure rolled back the changes this write was based on.
           if (epoch !== writes.current.epoch) return false;
           const result = await operation();
-          latestData.current =
-            latestData.current && applyConfirmed(latestData.current, result);
+          latestData.current = latestData.current && applyConfirmed(latestData.current, result);
           setConfirmed((current) => current && applyConfirmed(current, result));
           setWritten((count) => count + 1);
           if (quiet) clearError();
@@ -351,15 +306,14 @@ export function App({
                 dropped > 0 && `${text.notSent} ${dropped}`,
               ]
                 .filter(Boolean)
-                .join(" "),
+                .join(' '),
             );
           }
           // Another window may have changed the timer, queue or task. Show its current state.
           reread = true;
           return false;
         } finally {
-          if (change)
-            setPending((list) => list.filter((item) => item !== change));
+          if (change) setPending((list) => list.filter((item) => item !== change));
           else setWaiting((count) => count - 1);
           writes.current.queued--;
           writes.current.settled++;
@@ -395,11 +349,7 @@ export function App({
         setConfirmed((current) => current && applyConfirmed(current, timer));
     } catch (failure) {
       if (mounted.current)
-        setError(
-          (current) =>
-            current ||
-            (failure instanceof Error ? failure.message : text.lastError),
-        );
+        setError((current) => current || (failure instanceof Error ? failure.message : text.lastError));
     } finally {
       timerReads.current.settled++;
     }
@@ -415,10 +365,7 @@ export function App({
     inBackground.current = background;
     if (background) return;
     if (missedRead.current) setStale(true);
-    if (
-      missedRead.current ||
-      Date.now() - loadedAt.current >= REREAD_AFTER_MS
-    ) {
+    if (missedRead.current || Date.now() - loadedAt.current >= REREAD_AFTER_MS) {
       missedRead.current = false;
       void revalidate();
     }
@@ -439,75 +386,47 @@ export function App({
   useEffect(() => {
     const visible = () => {
       if (
-        document.visibilityState === "visible" &&
+        document.visibilityState === 'visible' &&
         !inBackground.current &&
         Date.now() - loadedAt.current >= REREAD_AFTER_MS
       ) {
-        setError("");
+        setError('');
         void revalidate();
       }
     };
-    document.addEventListener("visibilitychange", visible);
-    return () => document.removeEventListener("visibilitychange", visible);
+    document.addEventListener('visibilitychange', visible);
+    return () => document.removeEventListener('visibilitychange', visible);
   }, [revalidate]);
   useEffect(() => {
     if (!confirmed || !actions.readTimer) return;
     // The mini timer floats in view while the main window is often hidden.
-    const visible = () =>
-      document.visibilityState === "visible" ||
-      mini?.window.document.visibilityState === "visible";
+    const visible = () => document.visibilityState === 'visible' || mini?.window.document.visibilityState === 'visible';
     const refreshTimer = async () => {
-      if (
-        timerReads.current.started !== timerReads.current.settled ||
-        reading ||
-        writes.current.queued ||
-        !visible()
-      )
+      if (timerReads.current.started !== timerReads.current.settled || reading || writes.current.queued || !visible())
         return;
-      if (
-        localDate(new Date().toISOString(), confirmed.plan.timezone) !==
-        confirmed.plan.today
-      ) {
+      if (localDate(new Date().toISOString(), confirmed.plan.timezone) !== confirmed.plan.today) {
         await revalidate();
         return;
       }
       await readTimer();
     };
-    const interval = window.setInterval(
-      () => void refreshTimer(),
-      REREAD_AFTER_MS,
-    );
-    window.addEventListener("focus", refreshTimer);
-    mini?.window.addEventListener("focus", refreshTimer);
+    const interval = window.setInterval(() => void refreshTimer(), REREAD_AFTER_MS);
+    window.addEventListener('focus', refreshTimer);
+    mini?.window.addEventListener('focus', refreshTimer);
     return () => {
       clearInterval(interval);
-      window.removeEventListener("focus", refreshTimer);
-      mini?.window.removeEventListener("focus", refreshTimer);
+      window.removeEventListener('focus', refreshTimer);
+      mini?.window.removeEventListener('focus', refreshTimer);
     };
-  }, [
-    actions,
-    confirmed?.plan.timezone,
-    confirmed?.plan.today,
-    mini,
-    readTimer,
-    reading,
-    revalidate,
-  ]);
+  }, [actions, confirmed?.plan.timezone, confirmed?.plan.today, mini, readTimer, reading, revalidate]);
   useEffect(() => {
     const timer = confirmed?.focus.timer;
-    if (
-      !timer ||
-      timer.status !== "running" ||
-      timer.mode !== "pomodoro" ||
-      !timer.targetSeconds ||
-      busy ||
-      error
-    )
+    if (!timer || timer.status !== 'running' || timer.mode !== 'pomodoro' || !timer.targetSeconds || busy || error)
       return;
     const remaining = timer.targetSeconds - elapsed(confirmed.focus);
     const timeout = window.setTimeout(
       () => {
-        void run(() => actions.timer("finish", timer.taskId, confirmed.focus));
+        void run(() => actions.timer('finish', timer.taskId, confirmed.focus));
       },
       Math.max(0, remaining) * 1000 + 1000,
     );
@@ -532,9 +451,7 @@ export function App({
             focus,
             undefined,
             undefined,
-            command.at === undefined
-              ? undefined
-              : new Date(command.at).toISOString(),
+            command.at === undefined ? undefined : new Date(command.at).toISOString(),
           );
           return saved;
         },
@@ -551,8 +468,7 @@ export function App({
     onEnabled: onIdlePause,
     timer: confirmed?.focus.timer,
     send: sendIdle,
-    onAnswered: (kept) =>
-      announce(kept ? text.awayCounted : text.resumedFromNow),
+    onAnswered: (kept) => announce(kept ? text.awayCounted : text.resumedFromNow),
   });
   const question = away.question;
   const askedMinutes = question?.minutes;
@@ -568,9 +484,9 @@ export function App({
     miniOpen.current = Boolean(mini);
     if (!mini) return;
     const closed = () => setMini(undefined);
-    mini.window.addEventListener("pagehide", closed);
+    mini.window.addEventListener('pagehide', closed);
     return () => {
-      mini.window.removeEventListener("pagehide", closed);
+      mini.window.removeEventListener('pagehide', closed);
       mini.window.close();
     };
   }, [mini]);
@@ -582,10 +498,7 @@ export function App({
   useEffect(() => {
     if (selectedId && dialog.current && !dialog.current.open) {
       const focused = document.activeElement;
-      opener.current =
-        focused instanceof HTMLElement && focused !== document.body
-          ? focused
-          : null;
+      opener.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
       dialog.current.showModal();
       openedAt.current = performance.now();
     }
@@ -612,10 +525,7 @@ export function App({
   function changeWeek(week: string): Promise<void> {
     const request = ++weekRequest.current;
     const settled = writes.current.settled;
-    displayedWeek.current =
-      week === planningWeekStart(latestData.current?.plan.week ?? week)
-        ? ""
-        : week;
+    displayedWeek.current = week === planningWeekStart(latestData.current?.plan.week ?? week) ? '' : week;
     setWeekLoading(true);
     return actions.loadDays(week).then(
       (range) => {
@@ -634,22 +544,20 @@ export function App({
   }
   /** One timer command; Start also sends its pomodoro length (none counts up) and the task's area. */
   function commandTimer(
-    action: "start" | "pause" | "resume" | "stop" | "finish",
+    action: 'start' | 'pause' | 'resume' | 'stop' | 'finish',
     taskId: string,
     targetSeconds?: number,
     area?: Area,
   ) {
     if (!data) return;
-    void run(() =>
-      actions.timer(action, taskId, data.focus, targetSeconds, area),
-    );
+    void run(() => actions.timer(action, taskId, data.focus, targetSeconds, area));
   }
   /**
    * Completes in Tasks, which marks the task done in `focusDay`'s queue: Focus's day by default, a
    * calendar card's own day, and Tasks' today for an empty one (the weekly review task). A related
    * timer settles on its own day.
    */
-  function complete(task: PlanningTask, focusDay = data?.focus.date ?? "") {
+  function complete(task: PlanningTask, focusDay = data?.focus.date ?? '') {
     let completion = completionIds.current.get(task.id);
     if (!completion) {
       completion = { requestId: crypto.randomUUID(), focusDay };
@@ -674,12 +582,8 @@ export function App({
     });
   const selectedExecutable = selectedPanel?.executable;
   // A task whose stage drag waits still carries its old etag, so its editor waits too.
-  const selectedPending = Boolean(
-    selected && pendingCards.has(pendingTask(selected.id)),
-  );
-  const timerTask = data?.plan.tasks.find(
-    (task) => task.id === data.focus.timer?.taskId,
-  );
+  const selectedPending = Boolean(selected && pendingCards.has(pendingTask(selected.id)));
+  const timerTask = data?.plan.tasks.find((task) => task.id === data.focus.timer?.taskId);
   const timerSettling = Boolean(timerTask && completing.has(timerTask.id));
   // The mini timer closes as the session ends: stopped, finished, completed once confirmed, or gone on a read;
   // also when it ended while the window was opening.
@@ -698,7 +602,7 @@ export function App({
     else opened?.window.close();
   }
   function refresh() {
-    setError("");
+    setError('');
     void revalidate();
   }
   // Above every page's content: what failed.
@@ -712,21 +616,10 @@ export function App({
   // While the away question waits it takes a line of its own above the bar's row, in place of the status, and its
   // answers take Pause/Resume's place.
   const timerBar = data?.focus.timer && (
-    <aside
-      className={question ? "plus-timer-bar is-asking" : "plus-timer-bar"}
-      aria-label={text.focus}
-    >
-      {question && (
-        <small className="plus-away-question">
-          {text.away(question.minutes)}
-        </small>
-      )}
+    <aside className={question ? 'plus-timer-bar is-asking' : 'plus-timer-bar'} aria-label={text.focus}>
+      {question && <small className="plus-away-question">{text.away(question.minutes)}</small>}
       <div>
-        {!question && (
-          <small>
-            {data.focus.timer.status === "running" ? text.focus : text.paused}
-          </small>
-        )}
+        {!question && <small>{data.focus.timer.status === 'running' ? text.focus : text.paused}</small>}
         <strong>
           {timerTask
             ? displayedTitle(timerTask.title)
@@ -749,24 +642,13 @@ export function App({
         <button
           className="plus-icon"
           disabled={busy || timerSettling}
-          aria-label={
-            data.focus.timer.status === "running" ? text.pause : text.resume
-          }
-          title={
-            data.focus.timer.status === "running" ? text.pause : text.resume
-          }
+          aria-label={data.focus.timer.status === 'running' ? text.pause : text.resume}
+          title={data.focus.timer.status === 'running' ? text.pause : text.resume}
           onClick={() =>
-            commandTimer(
-              data.focus.timer?.status === "running" ? "pause" : "resume",
-              data.focus.timer!.taskId,
-            )
+            commandTimer(data.focus.timer?.status === 'running' ? 'pause' : 'resume', data.focus.timer!.taskId)
           }
         >
-          {data.focus.timer.status === "running" ? (
-            <Pause size={17} />
-          ) : (
-            <Play size={17} />
-          )}
+          {data.focus.timer.status === 'running' ? <Pause size={17} /> : <Play size={17} />}
         </button>
       )}
       <button
@@ -774,7 +656,7 @@ export function App({
         disabled={busy || timerSettling}
         aria-label={text.stop}
         title={text.stop}
-        onClick={() => commandTimer("stop", data.focus.timer!.taskId)}
+        onClick={() => commandTimer('stop', data.focus.timer!.taskId)}
       >
         <Square size={15} />
       </button>
@@ -809,31 +691,15 @@ export function App({
     const known = data.focus.tasks[timer.taskId];
     const outcome = timerTask && outcomeForTask(timerTask, data.plan.tasks);
     // The step's records on the session's day: today's, or that day's in the shown week.
-    const day =
-      timer.day === data.focus.date
-        ? data.focus
-        : data.days.find((item) => item.date === timer.day);
+    const day = timer.day === data.focus.date ? data.focus : data.days.find((item) => item.date === timer.day);
     miniTimer = createPortal(
       <MiniTimer
         clock={mini.window}
         language={language}
         focus={{ ...data.focus, timer }}
-        title={
-          timerTask
-            ? displayedTitle(timerTask.title)
-            : known && displayedTitle(known.title)
-        }
-        outcome={
-          outcome && outcome.id !== timer.taskId
-            ? displayedTitle(outcome.title)
-            : undefined
-        }
-        estimate={
-          data.focus.estimates[timer.taskId] ??
-          timerTask?.estimatedMinutes ??
-          known?.estimatedMinutes ??
-          0
-        }
+        title={timerTask ? displayedTitle(timerTask.title) : known && displayedTitle(known.title)}
+        outcome={outcome && outcome.id !== timer.taskId ? displayedTitle(outcome.title) : undefined}
+        estimate={data.focus.estimates[timer.taskId] ?? timerTask?.estimatedMinutes ?? known?.estimatedMinutes ?? 0}
         recorded={(day?.entries ?? [])
           .filter((entry) => entry.taskId === timer.taskId)
           .reduce((sum, entry) => sum + entry.seconds, 0)}
@@ -862,22 +728,19 @@ export function App({
         <div className={`plus-root plus-root-${view}`} ref={root}>
           <header className="plus-page-header">
             <div>
-              <h1>{view === "plan" ? text.plan : text.focus}</h1>
+              <h1>{view === 'plan' ? text.plan : text.focus}</h1>
               <div className="plus-subtitle">
                 <CalendarDays size={13} />
                 {data
-                  ? view === "plan"
-                    ? weekLabel(
-                        data.days[0]?.date ?? planningWeekStart(data.plan.week),
-                        language,
-                      )
+                  ? view === 'plan'
+                    ? weekLabel(data.days[0]?.date ?? planningWeekStart(data.plan.week), language)
                     : readableDate(focusDate || data.focus.date, language)
-                  : ""}
+                  : ''}
                 {data && <span> · {data.plan.timezone}</span>}
               </div>
             </div>
             <div className="plus-header-actions">
-              {view === "focus" && (
+              {view === 'focus' && (
                 <label className="plus-completed-toggle">
                   <input
                     type="checkbox"
@@ -893,12 +756,7 @@ export function App({
                 disabled={waiting > 0}
                 onClick={refresh}
               >
-                <RefreshCw
-                  size={17}
-                  className={
-                    waiting || weekLoading || reading ? "plus-spin" : ""
-                  }
-                />
+                <RefreshCw size={17} className={waiting || weekLoading || reading ? 'plus-spin' : ''} />
               </button>
             </div>
           </header>
@@ -910,7 +768,7 @@ export function App({
           )}
           {data && (
             <fieldset className="plus-content-fieldset">
-              {view === "plan" ? (
+              {view === 'plan' ? (
                 <>
                   <WeeklyGoals
                     plan={data.plan}
@@ -934,7 +792,7 @@ export function App({
                     actions={planActions}
                     renderGoalPicker={renderGoalPicker}
                     editTask={openTask}
-                    completeReview={(task) => complete(task, "")}
+                    completeReview={(task) => complete(task, '')}
                     completeTask={(task, day) => void complete(task, day)}
                     onOpenTask={onOpenTask}
                     onOpenMail={onOpenMail}
@@ -951,14 +809,10 @@ export function App({
                   plan={data.plan}
                   focus={data.focus}
                   // The quiet line looks at this week's queues; while Plan shows another week, at today's.
-                  days={
-                    data.days[0]?.date === planningWeekStart(data.plan.week)
-                      ? data.days
-                      : [data.focus]
-                  }
+                  days={data.days[0]?.date === planningWeekStart(data.plan.week) ? data.days : [data.focus]}
                   onShowStart={() => {
                     setShowStart(true);
-                    onViewChange?.("plan");
+                    onViewChange?.('plan');
                   }}
                   language={language}
                   busy={busy}
@@ -966,7 +820,7 @@ export function App({
                   completing={completing}
                   date={focusDate || data.focus.date}
                   onNavigate={(date) => {
-                    setFocusDate(date === data.focus.date ? "" : date);
+                    setFocusDate(date === data.focus.date ? '' : date);
                   }}
                   onOpenGtd={onOpenGtd}
                   actions={planActions}
@@ -976,7 +830,7 @@ export function App({
                   onOpenTask={onOpenTask}
                   editTask={openTask}
                   complete={(task) => void complete(task)}
-                  onOpenPlan={() => onViewChange?.("plan")}
+                  onOpenPlan={() => onViewChange?.('plan')}
                   onTimer={commandTimer}
                   idlePause={away.toggle}
                   away={question}
@@ -990,17 +844,17 @@ export function App({
             ref={dialog}
             aria-labelledby={selected && data ? dialogTitle : undefined}
             onClose={() => {
-              setSelectedId("");
+              setSelectedId('');
               if (opener.current?.isConnected) opener.current.focus();
               opener.current = null;
             }}
-            onCancel={() => setSelectedId("")}
+            onCancel={() => setSelectedId('')}
             onClickCapture={swallowSecondClick}
             onMouseDownCapture={swallowSecondClick}
             onClick={(event) => {
               if (event.target === event.currentTarget) {
                 dialog.current?.close();
-                setSelectedId("");
+                setSelectedId('');
               }
             }}
           >
@@ -1019,7 +873,7 @@ export function App({
                 titleId={dialogTitle}
                 onClose={() => {
                   dialog.current?.close();
-                  setSelectedId("");
+                  setSelectedId('');
                 }}
               />
             )}
@@ -1043,7 +897,7 @@ export function App({
                 onOpenDependency={setSelectedId}
                 onClose={() => {
                   dialog.current?.close();
-                  setSelectedId("");
+                  setSelectedId('');
                 }}
               />
             )}

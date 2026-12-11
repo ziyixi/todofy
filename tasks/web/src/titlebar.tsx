@@ -1,7 +1,7 @@
-import { useEffect, useLayoutEffect, useState, type RefObject } from "react";
-import { Search } from "lucide-react";
+import { useEffect, useLayoutEffect, useState, type RefObject } from 'react';
+import { Search } from 'lucide-react';
 
-const OVERLAY = "(display-mode: window-controls-overlay)";
+const OVERLAY = '(display-mode: window-controls-overlay)';
 
 /**
  * Whether the installed app draws its own title bar (Window Controls Overlay, which the owner toggles in
@@ -11,38 +11,32 @@ const OVERLAY = "(display-mode: window-controls-overlay)";
  * strip's colour.
  */
 export function useTitlebarOverlay(): boolean {
-  const [overlay, setOverlay] = useState(
-    () => window.matchMedia(OVERLAY).matches,
-  );
+  const [overlay, setOverlay] = useState(() => window.matchMedia(OVERLAY).matches);
   useEffect(() => {
     const query = window.matchMedia(OVERLAY);
     const change = () => setOverlay(query.matches);
     change();
-    query.addEventListener("change", change);
-    return () => query.removeEventListener("change", change);
+    query.addEventListener('change', change);
+    return () => query.removeEventListener('change', change);
   }, []);
   // Before paint, so the strip never shows over the normal layout.
   useLayoutEffect(() => {
     if (!overlay) return;
     const root = document.documentElement;
     // One theme colour by day and one at night (index.html); both take the paper the page shows now.
-    const themes = [
-      ...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]'),
-    ];
+    const themes = [...document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')];
     const colors = themes.map((theme) => theme.content);
-    const night = window.matchMedia("(prefers-color-scheme: dark)");
+    const night = window.matchMedia('(prefers-color-scheme: dark)');
     const paint = () => {
-      const paper = getComputedStyle(root)
-        .getPropertyValue("--pc-surface")
-        .trim();
+      const paper = getComputedStyle(root).getPropertyValue('--pc-surface').trim();
       if (paper) for (const theme of themes) theme.content = paper;
     };
-    root.classList.add("titlebar-overlay");
+    root.classList.add('titlebar-overlay');
     paint();
-    night.addEventListener("change", paint);
+    night.addEventListener('change', paint);
     return () => {
-      night.removeEventListener("change", paint);
-      root.classList.remove("titlebar-overlay");
+      night.removeEventListener('change', paint);
+      root.classList.remove('titlebar-overlay');
       themes.forEach((theme, index) => {
         theme.content = colors[index] ?? theme.content;
       });

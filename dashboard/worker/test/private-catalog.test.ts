@@ -4,8 +4,15 @@ import inventory from '../src/account-inventory.json';
 import { REGISTRY, registryView, outboundPerTick, outboundPerRefresh } from '../src/registry.ts';
 import { DESIRED, compareDrift } from '../src/drift.ts';
 import {
-  homeCatalog, joinPrivateCatalog, parsePrivateCatalog, PRIVATE_CATALOG_CHUNK_BYTES, PRIVATE_CATALOG_CHUNK_NAMES, PRIVATE_CATALOG_ERROR,
-  PRIVATE_CATALOG_MAX_BYTES, PRIVATE_CATALOG_UNUSED, splitPrivateCatalog,
+  homeCatalog,
+  joinPrivateCatalog,
+  parsePrivateCatalog,
+  PRIVATE_CATALOG_CHUNK_BYTES,
+  PRIVATE_CATALOG_CHUNK_NAMES,
+  PRIVATE_CATALOG_ERROR,
+  PRIVATE_CATALOG_MAX_BYTES,
+  PRIVATE_CATALOG_UNUSED,
+  splitPrivateCatalog,
 } from '../src/private-catalog.ts';
 import { resourceRows, workerRows, mergeScripts } from '../src/discovery.ts';
 import { CAPABILITY_REPORTS } from '../src/capability-report.ts';
@@ -14,7 +21,7 @@ const raw = JSON.stringify(fixture);
 
 function first<T>(items: readonly T[]): T {
   const item = items[0];
-  if (item === undefined) throw new Error("empty synthetic fixture");
+  if (item === undefined) throw new Error('empty synthetic fixture');
   return item;
 }
 
@@ -28,45 +35,126 @@ describe('optional private registration', () => {
     expect(outboundPerTick(catalog.registry)).toBe(outboundPerTick() + 1);
     expect(outboundPerRefresh(catalog.registry)).toBe(outboundPerRefresh() + 1);
     const view = registryView('test', catalog.registry);
-    expect(view.entries.find((entry) => entry.id === 'demo-one')).toMatchObject({ name: '演示one', scripts: ['demo-edge-one'] });
+    expect(view.entries.find((entry) => entry.id === 'demo-one')).toMatchObject({
+      name: '演示one',
+      scripts: ['demo-edge-one'],
+    });
     expect(JSON.stringify(view)).not.toContain('/healthz');
     expect(JSON.stringify(view)).not.toContain('private/demo');
     const now = Date.parse('2026-10-01T14:00:00Z');
-    const scripts = mergeScripts(null, ['demo-edge-one', 'unknown-extra'].map((script) => ({ script, requests: 10, errors: 0, subrequests: 0,
-      cpu_p50_us: null, cpu_p99_us: null, do_requests: 0, do_errors: 0 })), false, now);
-    expect(workerRows(scripts, now, catalog.registry).find((worker) => worker.script === 'demo-edge-one')?.entry).toBe('demo-one');
-    expect(workerRows(scripts, now, catalog.registry).find((worker) => worker.script === 'unknown-extra')?.entry).toBeNull();
-    expect(resourceRows({ d1: [], do: [], r2: [{ id: 'demo-store-one', size_bytes: 1, class_a: 0, class_b: 0 },
-      { id: 'unknown-extra', size_bytes: 1, class_a: 0, class_b: 0 }] }, scripts, now, catalog.registry)).toMatchObject([
-      { id: 'demo-store-one', resource: 'demo-store-one', entry: 'demo-one' }, { id: 'unknown-extra', resource: null, entry: null },
+    const scripts = mergeScripts(
+      null,
+      ['demo-edge-one', 'unknown-extra'].map((script) => ({
+        script,
+        requests: 10,
+        errors: 0,
+        subrequests: 0,
+        cpu_p50_us: null,
+        cpu_p99_us: null,
+        do_requests: 0,
+        do_errors: 0,
+      })),
+      false,
+      now,
+    );
+    expect(workerRows(scripts, now, catalog.registry).find((worker) => worker.script === 'demo-edge-one')?.entry).toBe(
+      'demo-one',
+    );
+    expect(
+      workerRows(scripts, now, catalog.registry).find((worker) => worker.script === 'unknown-extra')?.entry,
+    ).toBeNull();
+    expect(
+      resourceRows(
+        {
+          d1: [],
+          do: [],
+          r2: [
+            { id: 'demo-store-one', size_bytes: 1, class_a: 0, class_b: 0 },
+            { id: 'unknown-extra', size_bytes: 1, class_a: 0, class_b: 0 },
+          ],
+        },
+        scripts,
+        now,
+        catalog.registry,
+      ),
+    ).toMatchObject([
+      { id: 'demo-store-one', resource: 'demo-store-one', entry: 'demo-one' },
+      { id: 'unknown-extra', resource: null, entry: null },
     ]);
-    const findings = compareDrift(catalog.desired, { scripts: [...inventory.workers, 'demo-edge-one', 'demo-edge-two', 'unknown-extra'],
-      domains: [], routes: [], changes: [], zones_unchecked: 0, truncated: false }, {});
-    expect(findings.filter((finding) => finding.category === 'scripts')).toEqual([{ category: 'scripts', script: 'unknown-extra', name: 'unknown-extra', kind: 'extra' }]);
+    const findings = compareDrift(
+      catalog.desired,
+      {
+        scripts: [...inventory.workers, 'demo-edge-one', 'demo-edge-two', 'unknown-extra'],
+        domains: [],
+        routes: [],
+        changes: [],
+        zones_unchecked: 0,
+        truncated: false,
+      },
+      {},
+    );
+    expect(findings.filter((finding) => finding.category === 'scripts')).toEqual([
+      { category: 'scripts', script: 'unknown-extra', name: 'unknown-extra', kind: 'extra' },
+    ]);
   });
 
   it('rejects malformed attachments, public identity collisions, unsupported sources and probes outside the owner zone', () => {
-    const bad = (edit: (value: typeof fixture) => void): string => { const value = structuredClone(fixture); edit(value); return JSON.stringify(value); };
-    for (const input of [' ', '{}', raw.repeat(20),
-      bad((value) => { first(value.registry.entries).id = 'home'; }),
-      bad((value) => { first(value.registry.workers).script = 'home'; }),
-      bad((value) => { first(value.registry.resources).id = 'infra-state'; }),
-      bad((value) => { first(value.registry.resources).match = 'infra-state'; }),
-      bad((value) => { first(value.registry.entries).status.type = 'ops_v1'; }),
-      bad((value) => { first(value.registry.entries).status.url = 'https://other.example/healthz'; }),
-      bad((value) => { value.desired.workers['demo-edge-one'].custom_domains = ['home.ziyixi.science']; }),
-      bad((value) => { value.desired.zones = ['other.example']; }),
-      bad((value) => { value.desired.workers['demo-edge-one'].bindings.push({ name: 'STORE', type: 'r2_bucket', source: 'config' }); }),
-      bad((value) => { Object.assign(first(value.registry.entries).status, { body: 'other' }); }),
+    const bad = (edit: (value: typeof fixture) => void): string => {
+      const value = structuredClone(fixture);
+      edit(value);
+      return JSON.stringify(value);
+    };
+    for (const input of [
+      ' ',
+      '{}',
+      raw.repeat(20),
+      bad((value) => {
+        first(value.registry.entries).id = 'home';
+      }),
+      bad((value) => {
+        first(value.registry.workers).script = 'home';
+      }),
+      bad((value) => {
+        first(value.registry.resources).id = 'infra-state';
+      }),
+      bad((value) => {
+        first(value.registry.resources).match = 'infra-state';
+      }),
+      bad((value) => {
+        first(value.registry.entries).status.type = 'ops_v1';
+      }),
+      bad((value) => {
+        first(value.registry.entries).status.url = 'https://other.example/healthz';
+      }),
+      bad((value) => {
+        value.desired.workers['demo-edge-one'].custom_domains = ['home.ziyixi.science'];
+      }),
+      bad((value) => {
+        value.desired.zones = ['other.example'];
+      }),
+      bad((value) => {
+        value.desired.workers['demo-edge-one'].bindings.push({ name: 'STORE', type: 'r2_bucket', source: 'config' });
+      }),
+      bad((value) => {
+        Object.assign(first(value.registry.entries).status, { body: 'other' });
+      }),
       // An OpsStatus body is JSON and 200 only.
-      bad((value) => { Object.assign(first(value.registry.entries).status, { body: 'ops_v1' }); }),
-    ]) expect(() => parsePrivateCatalog(input)).toThrow(PRIVATE_CATALOG_ERROR);
+      bad((value) => {
+        Object.assign(first(value.registry.entries).status, { body: 'ops_v1' });
+      }),
+    ])
+      expect(() => parsePrivateCatalog(input)).toThrow(PRIVATE_CATALOG_ERROR);
     // A probe whose answer is the app's OpsStatus: its signals then count as an ops_v1 app's.
-    const ops = bad((value) => { Object.assign(first(value.registry.entries).status, { body: 'ops_v1', content_type: 'application/json' }); });
-    expect(homeCatalog(ops).registry.entries.find((entry) => entry.id === 'demo-one')?.status).toMatchObject({ type: 'public_http', body: 'ops_v1' });
+    const ops = bad((value) => {
+      Object.assign(first(value.registry.entries).status, { body: 'ops_v1', content_type: 'application/json' });
+    });
+    expect(homeCatalog(ops).registry.entries.find((entry) => entry.id === 'demo-one')?.status).toMatchObject({
+      type: 'public_http',
+      body: 'ops_v1',
+    });
   });
 
-  it('adds the private apps\' capability reports, each from one of its own entries read as an ops-v1 status', () => {
+  it("adds the private apps' capability reports, each from one of its own entries read as an ops-v1 status", () => {
     const edit = (change: (value: Record<string, unknown> & typeof fixture) => void): string => {
       const value = structuredClone(fixture) as Record<string, unknown> & typeof fixture;
       Object.assign(first(value.registry.entries).status, { body: 'ops_v1', content_type: 'application/json' });
@@ -79,7 +167,13 @@ describe('optional private registration', () => {
     ];
     // Without the field the registration adds none (a release that predates it).
     expect(homeCatalog(edit(() => undefined)).capabilities).toEqual(CAPABILITY_REPORTS);
-    expect(homeCatalog(edit((value) => { value.capabilities = reports; })).capabilities).toEqual([...CAPABILITY_REPORTS, ...reports]);
+    expect(
+      homeCatalog(
+        edit((value) => {
+          value.capabilities = reports;
+        }),
+      ).capabilities,
+    ).toEqual([...CAPABILITY_REPORTS, ...reports]);
     const one = reports[0];
     for (const capabilities of [
       'backup',
@@ -92,7 +186,14 @@ describe('optional private registration', () => {
       [{ ...one, extra: true }],
       [one, one],
       Array.from({ length: 25 }, (_, index) => ({ ...one, counter: `c${String(index)}` })),
-    ]) expect(() => parsePrivateCatalog(edit((value) => { value.capabilities = capabilities; }))).toThrow(PRIVATE_CATALOG_ERROR);
+    ])
+      expect(() =>
+        parsePrivateCatalog(
+          edit((value) => {
+            value.capabilities = capabilities;
+          }),
+        ),
+      ).toThrow(PRIVATE_CATALOG_ERROR);
   });
 
   it('travels as Worker secrets of at most 4 KiB each, cut between characters, and reads back whole', () => {
@@ -100,13 +201,18 @@ describe('optional private registration', () => {
     expect(PRIVATE_CATALOG_MAX_BYTES).toBe(32_768);
     const one = splitPrivateCatalog(raw);
     expect(one.PRIVATE_CATALOG).toBe(raw);
-    expect(PRIVATE_CATALOG_CHUNK_NAMES.slice(1).map((name) => one[name])).toEqual(Array(7).fill(PRIVATE_CATALOG_UNUSED));
+    expect(PRIVATE_CATALOG_CHUNK_NAMES.slice(1).map((name) => one[name])).toEqual(
+      Array(7).fill(PRIVATE_CATALOG_UNUSED),
+    );
     // A multi-byte text whose 4 KiB boundary falls inside a character keeps that character whole in the next part.
     const text = 'a' + '演'.repeat(3000);
     const parts = splitPrivateCatalog(text);
-    const used = PRIVATE_CATALOG_CHUNK_NAMES.map((name) => parts[name]).filter((part) => part !== PRIVATE_CATALOG_UNUSED);
+    const used = PRIVATE_CATALOG_CHUNK_NAMES.map((name) => parts[name]).filter(
+      (part) => part !== PRIVATE_CATALOG_UNUSED,
+    );
     expect(used).toHaveLength(3);
-    for (const part of used) expect(new TextEncoder().encode(part).byteLength).toBeLessThanOrEqual(PRIVATE_CATALOG_CHUNK_BYTES);
+    for (const part of used)
+      expect(new TextEncoder().encode(part).byteLength).toBeLessThanOrEqual(PRIVATE_CATALOG_CHUNK_BYTES);
     expect(joinPrivateCatalog(parts)).toBe(text);
     // The name the registration had as one secret still reads.
     expect(joinPrivateCatalog({ PRIVATE_CATALOG: raw })).toBe(raw);
@@ -117,10 +223,14 @@ describe('optional private registration', () => {
 
   it('refuses a part after an unused one, a part over 4 KiB, and a text no parts can hold', () => {
     expect(() => joinPrivateCatalog({ PRIVATE_CATALOG: 'a', PRIVATE_CATALOG_02: 'b' })).toThrow(PRIVATE_CATALOG_ERROR);
-    expect(() => joinPrivateCatalog({ PRIVATE_CATALOG: 'x'.repeat(PRIVATE_CATALOG_CHUNK_BYTES + 1) })).toThrow(PRIVATE_CATALOG_ERROR);
+    expect(() => joinPrivateCatalog({ PRIVATE_CATALOG: 'x'.repeat(PRIVATE_CATALOG_CHUNK_BYTES + 1) })).toThrow(
+      PRIVATE_CATALOG_ERROR,
+    );
     expect(joinPrivateCatalog({ PRIVATE_CATALOG: 'x'.repeat(5000) }, 5120)).toHaveLength(5000);
     expect(() => splitPrivateCatalog('')).toThrow(PRIVATE_CATALOG_ERROR);
     expect(() => splitPrivateCatalog('x'.repeat(PRIVATE_CATALOG_MAX_BYTES + 1))).toThrow(PRIVATE_CATALOG_ERROR);
-    expect(Object.keys(splitPrivateCatalog('x'.repeat(PRIVATE_CATALOG_MAX_BYTES)))).toEqual([...PRIVATE_CATALOG_CHUNK_NAMES]);
+    expect(Object.keys(splitPrivateCatalog('x'.repeat(PRIVATE_CATALOG_MAX_BYTES)))).toEqual([
+      ...PRIVATE_CATALOG_CHUNK_NAMES,
+    ]);
   });
 });

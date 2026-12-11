@@ -28,7 +28,14 @@ function format(zone: string): Intl.DateTimeFormat {
   let found = formats.get(zone);
   if (found === undefined) {
     found = new Intl.DateTimeFormat('en-US', {
-      timeZone: zone, hourCycle: 'h23', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', second: 'numeric',
+      timeZone: zone,
+      hourCycle: 'h23',
+      year: 'numeric',
+      month: 'numeric',
+      day: 'numeric',
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
     });
     formats.set(zone, found);
   }
@@ -39,7 +46,14 @@ function format(zone: string): Intl.DateTimeFormat {
 function wallClock(zone: string, ms: number): number {
   const parts: Record<string, number> = {};
   for (const part of format(zone).formatToParts(ms)) if (part.type !== 'literal') parts[part.type] = Number(part.value);
-  return Date.UTC(parts.year ?? 0, (parts.month ?? 1) - 1, parts.day ?? 1, parts.hour ?? 0, parts.minute ?? 0, parts.second ?? 0);
+  return Date.UTC(
+    parts.year ?? 0,
+    (parts.month ?? 1) - 1,
+    parts.day ?? 1,
+    parts.hour ?? 0,
+    parts.minute ?? 0,
+    parts.second ?? 0,
+  );
 }
 
 /** How far `zone`'s wall clock is ahead of UTC at `ms`. */
@@ -78,8 +92,14 @@ export function minutesOf(hhmm: string): number {
 
 /** The slots of `window` on `date`, by their scheduled instant. */
 export function slotsOn(window: CheckInWindow, zone: string, date: LocalDate): Slot[] {
-  return window.at.map((at) => zonedInstant(zone, date, minutesOf(at))).sort((a, b) => a - b)
-    .map((at) => ({ at, opens: at - window.open_before_minutes * MINUTE_MS, closes: at + window.close_after_minutes * MINUTE_MS }));
+  return window.at
+    .map((at) => zonedInstant(zone, date, minutesOf(at)))
+    .sort((a, b) => a - b)
+    .map((at) => ({
+      at,
+      opens: at - window.open_before_minutes * MINUTE_MS,
+      closes: at + window.close_after_minutes * MINUTE_MS,
+    }));
 }
 
 /** The slot whose window holds `now` (a window may reach into the next or the previous day); null outside them all. */
@@ -109,5 +129,7 @@ export function slotsBetween(window: CheckInWindow, zone: string, after: number,
 
 /** The start of the day the caps count in: 00:00 UTC, or the first instant of the local date in the policy's zone. */
 export function capDayStart(policy: Pick<PolicySection, 'cap_day' | 'time_zone'>, now: number): number {
-  return policy.cap_day === 'utc' ? startOfUtcDay(now) : zonedInstant(policy.time_zone, localDate(policy.time_zone, now), 0);
+  return policy.cap_day === 'utc'
+    ? startOfUtcDay(now)
+    : zonedInstant(policy.time_zone, localDate(policy.time_zone, now), 0);
 }

@@ -8,12 +8,27 @@ import { callerNamespace, callers, MAX_CALLERS, retentionNamespaces } from '../s
 
 describe('the BackupObjects allowlist', () => {
   it('pairs each app with one namespace, and admits no caller for anything else', () => {
-    expect([...callers('{"home":"home-copies","tasks":"tasks-copies"}')]).toEqual([['home', 'home-copies'], ['tasks', 'tasks-copies']]);
+    expect([...callers('{"home":"home-copies","tasks":"tasks-copies"}')]).toEqual([
+      ['home', 'home-copies'],
+      ['tasks', 'tasks-copies'],
+    ]);
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     for (const value of [
-      'not json', '[]', '"home"', 'null', '{"home":1}', '{"Home":"home-copies"}', '{"home":"Home"}', '{"home":"shared","tasks":"shared"}',
-      JSON.stringify(Object.fromEntries(Array.from({ length: MAX_CALLERS + 1 }, (_, index) => ['app' + String(index), 'ns' + String(index)]))),
-    ]) expect(callers(value).size, value).toBe(0);
+      'not json',
+      '[]',
+      '"home"',
+      'null',
+      '{"home":1}',
+      '{"Home":"home-copies"}',
+      '{"home":"Home"}',
+      '{"home":"shared","tasks":"shared"}',
+      JSON.stringify(
+        Object.fromEntries(
+          Array.from({ length: MAX_CALLERS + 1 }, (_, index) => ['app' + String(index), 'ns' + String(index)]),
+        ),
+      ),
+    ])
+      expect(callers(value).size, value).toBe(0);
     // Only the event name is logged, never the value.
     expect(error.mock.calls.every(([line]) => line === '{"event":"backup_objects_callers_invalid"}')).toBe(true);
     expect(callers(undefined).size).toBe(0);
@@ -23,8 +38,16 @@ describe('the BackupObjects allowlist', () => {
   it("answers a caller's namespace only for its exact pair", () => {
     const allowlist = callers('{"home":"home-copies"}');
     expect(callerNamespace(allowlist, { app: 'home', namespace: 'home-copies' })).toBe('home-copies');
-    for (const props of [{ app: 'home', namespace: 'quant' }, { app: 'tasks', namespace: 'home-copies' }, { app: 'home' }, { namespace: 'home-copies' }, {},
-      undefined, { app: ['home'], namespace: 'home-copies' }]) expect(callerNamespace(allowlist, props)).toBeNull();
+    for (const props of [
+      { app: 'home', namespace: 'quant' },
+      { app: 'tasks', namespace: 'home-copies' },
+      { app: 'home' },
+      { namespace: 'home-copies' },
+      {},
+      undefined,
+      { app: ['home'], namespace: 'home-copies' },
+    ])
+      expect(callerNamespace(allowlist, props)).toBeNull();
   });
 
   it('puts under rolling retention only namespaces the allowlist gives a caller', () => {
@@ -33,7 +56,14 @@ describe('the BackupObjects allowlist', () => {
     expect(retentionNamespaces(undefined, allowlist).size).toBe(0);
     expect(retentionNamespaces('', allowlist).size).toBe(0);
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    for (const value of ['not json', '{}', '"mail-hero-copies"', '["quant"]', '["mail-hero-copies","mail-hero-copies"]', '[1]']) {
+    for (const value of [
+      'not json',
+      '{}',
+      '"mail-hero-copies"',
+      '["quant"]',
+      '["mail-hero-copies","mail-hero-copies"]',
+      '[1]',
+    ]) {
       expect(retentionNamespaces(value, allowlist).size, value).toBe(0);
     }
     expect(error.mock.calls.every(([line]) => line === '{"event":"backup_objects_retention_invalid"}')).toBe(true);

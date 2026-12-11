@@ -43,7 +43,9 @@ describe('来源', () => {
     expect(sources[0]).toHaveTextContent('Synthetic ML NotesRSS');
     expect(sources[0]).toHaveTextContent('4 条线索（14 条中 6 条可用）');
     expect(sources[1]).toHaveTextContent('arXiv');
-    expect(within(sources[1]!).getByRole('img')).toHaveAccessibleName('最近 5 次：10月24日 正常；10月25日 正常；10月27日 正常；10月28日 超时；10月29日 正常');
+    expect(within(sources[1]!).getByRole('img')).toHaveAccessibleName(
+      '最近 5 次：10月24日 正常；10月25日 正常；10月27日 正常；10月28日 超时；10月29日 正常',
+    );
     expect(ai.getByRole('link', { name: 'synthetic-ml-feed' })).toHaveAttribute('rel', 'noopener noreferrer');
     const world3 = await section('世界简报');
     expect(world3.getByText('无法访问（http_error）')).toBeVisible();
@@ -65,7 +67,9 @@ describe('来源', () => {
 
   it('never links a source URL that is not http or https', async () => {
     const catalog = fixture<{ sources: Record<string, unknown>[] }>('source-catalog');
-    const sources = catalog.sources.map((source, index) => (index === 0 ? { ...source, url: 'javascript:alert(1)' } : source));
+    const sources = catalog.sources.map((source, index) =>
+      index === 0 ? { ...source, url: 'javascript:alert(1)' } : source,
+    );
     serve(world({ '/api/v1/sourceCatalog': { ...catalog, sources } }));
     show('#/sources');
     const ai = await section('AI / ML 候选发现');
@@ -84,7 +88,10 @@ describe('来源', () => {
     expect(row('历史')).toHaveTextContent('○无单独预算');
     expect(budgetMark({ budget_seconds: 100 })).toEqual({ label: '尚无记录', tone: 'none' });
     // A run that froze a larger budget ran past today's without an overrun: that is not merely close.
-    expect(budgetMark({ budget_seconds: 150, recent_max_seconds: 161 })).toEqual({ label: '超过当前预算', tone: 'warn' });
+    expect(budgetMark({ budget_seconds: 150, recent_max_seconds: 161 })).toEqual({
+      label: '超过当前预算',
+      tone: 'warn',
+    });
     expect(budgetMark({ budget_seconds: 150, recent_max_seconds: 121 })).toEqual({ label: '接近预算', tone: 'warn' });
     expect(budgetMark({ budget_seconds: 150, recent_max_seconds: 120 })).toEqual({ label: '在预算内', tone: 'ok' });
   });
@@ -93,6 +100,11 @@ describe('来源', () => {
     serve(world());
     show('#/sources');
     const rules = await section('编辑规则');
-    expect([...rules.getAllByRole('term')].map((term) => term.textContent)).toEqual(['每期条目上限', '其中研究条目上限', '每期深读上限', '研究候选上限']);
+    expect([...rules.getAllByRole('term')].map((term) => term.textContent)).toEqual([
+      '每期条目上限',
+      '其中研究条目上限',
+      '每期深读上限',
+      '研究候选上限',
+    ]);
   });
 });

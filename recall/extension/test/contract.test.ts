@@ -11,12 +11,23 @@ import { oldestItems, setToken } from '../src/db.ts';
 import { reconcile } from '../src/focus.ts';
 import { lastError } from '../src/store.ts';
 import { flush } from '../src/upload.ts';
-import { harness, INGEST_TOKEN, MINUTE, SECOND, T0, WINDOW_ID_NONE, type FakeRequest, type Harness } from './fake-chrome.ts';
+import {
+  harness,
+  INGEST_TOKEN,
+  MINUTE,
+  SECOND,
+  T0,
+  WINDOW_ID_NONE,
+  type FakeRequest,
+  type Harness,
+} from './fake-chrome.ts';
 
 async function sentJson(request: FakeRequest | undefined): Promise<Record<string, unknown>> {
   const body = request?.init.body;
   if (!(body instanceof ArrayBuffer)) throw new Error('no gzip body');
-  return JSON.parse(await new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream('gzip'))).text()) as Record<string, unknown>;
+  return JSON.parse(
+    await new Response(new Blob([body]).stream().pipeThrough(new DecompressionStream('gzip'))).text(),
+  ) as Record<string, unknown>;
 }
 
 /**
@@ -33,7 +44,10 @@ function readAsTheWorker(json: Record<string, unknown>) {
     const url = item.visit?.url ?? item.document?.url ?? '';
     expect(url).toMatch(/^https?:\/\/[!-~]+$/);
     if (item.document?.captureTime) expect(timestampMs(item.document.captureTime)).toBeLessThanOrEqual(latest);
-    const spans = (item.visit?.focusSpans ?? []).map((span) => [span.startTime ? timestampMs(span.startTime) : 0, span.endTime ? timestampMs(span.endTime) : 0] as const);
+    const spans = (item.visit?.focusSpans ?? []).map(
+      (span) =>
+        [span.startTime ? timestampMs(span.startTime) : 0, span.endTime ? timestampMs(span.endTime) : 0] as const,
+    );
     if (item.visit === undefined) continue;
     expect(spans.length).toBeGreaterThan(0);
     spans.forEach(([start, end], i) => {
@@ -49,7 +63,8 @@ function readAsTheWorker(json: Record<string, unknown>) {
 
 async function uploadEverything(h: Harness): Promise<Record<string, unknown>> {
   await setToken(h.ctx.db, INGEST_TOKEN);
-  h.net.answer = () => new Response(JSON.stringify({ accepted_count: 0, rejected: [], denylist_patterns: [], denylist_etag: '' }));
+  h.net.answer = () =>
+    new Response(JSON.stringify({ accepted_count: 0, rejected: [], denylist_patterns: [], denylist_etag: '' }));
   await flush(h.ctx, h.clock.time, 'manual');
   return sentJson(h.net.requests.at(-1));
 }
@@ -65,7 +80,9 @@ describe('recall.ingest.v1', () => {
       textTruncated: false,
       hasPasswordField: false,
     });
-    h.browser.open('https://news.example.org/2026/10/sqlite-fts5-chinese?utm_source=feed', { title: 'SQLite FTS5 与中文分词' });
+    h.browser.open('https://news.example.org/2026/10/sqlite-fts5-chinese?utm_source=feed', {
+      title: 'SQLite FTS5 与中文分词',
+    });
     await reconcile(h.ctx, T0);
     const job = await captureDue(h.ctx, T0 + 10 * SECOND);
     if (job === null) throw new Error('no capture');
@@ -83,9 +100,18 @@ describe('recall.ingest.v1', () => {
     expect(batch.version).toBe('recall-ingest-v1');
     expect(batch.device?.lastErrorCode).toBe('capture_failed');
     expect(batch.sentTime && timestampMs(batch.sentTime)).toBe(T0 + MINUTE);
-    expect(items.map((item) => item.kind)).toEqual([IngestItem_Kind.DOCUMENT, IngestItem_Kind.VISIT, IngestItem_Kind.VISIT, IngestItem_Kind.VISIT]);
+    expect(items.map((item) => item.kind)).toEqual([
+      IngestItem_Kind.DOCUMENT,
+      IngestItem_Kind.VISIT,
+      IngestItem_Kind.VISIT,
+      IngestItem_Kind.VISIT,
+    ]);
     const [document, article, map, mail] = items;
-    expect(document?.document).toMatchObject({ visitId: article?.visit?.id, pageId: article?.visit?.pageId, text: '数据库的全文检索。 api_key=[redacted] and more text.' });
+    expect(document?.document).toMatchObject({
+      visitId: article?.visit?.id,
+      pageId: article?.visit?.pageId,
+      text: '数据库的全文检索。 api_key=[redacted] and more text.',
+    });
     expect(map?.visit?.urlTruncated).toBe(true);
     expect(mail?.visit).toMatchObject({ url: 'https://mail.google.com/', title: '' });
     // Every item went: none is left behind.
@@ -94,7 +120,13 @@ describe('recall.ingest.v1', () => {
 
   it('reads the heartbeat (a batch without items) with a label of 64 characters', async () => {
     const h = await harness();
-    await h.ctx.chrome.storage.local.set({ device: { id: '5d0c3b52-8a5e-4f8e-9b8e-2d7c1a6f4e10', label: '工'.repeat(64), server: 'https://recall.ziyixi.science' } });
+    await h.ctx.chrome.storage.local.set({
+      device: {
+        id: '5d0c3b52-8a5e-4f8e-9b8e-2d7c1a6f4e10',
+        label: '工'.repeat(64),
+        server: 'https://recall.ziyixi.science',
+      },
+    });
     const { batch, items } = readAsTheWorker(await uploadEverything(h));
     expect(items).toEqual([]);
     expect(batch.device).toMatchObject({ label: '工'.repeat(64), queuedCount: 0, extensionVersion: '2026.1010.900' });

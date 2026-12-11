@@ -1,22 +1,9 @@
-import {
-  useEffect,
-  useId,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type KeyboardEvent,
-} from "react";
-import { Plus, X } from "lucide-react";
-import {
-  clockTime,
-  effectiveArea,
-  formattedMinutes,
-  taskIndex,
-  validMinutes,
-} from "./domain";
-import { words } from "./i18n";
-import { pendingEntry } from "./plan-updates";
-import { LoggedTime, PendingMark } from "./StatusMarks";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { Plus, X } from 'lucide-react';
+import { clockTime, effectiveArea, formattedMinutes, taskIndex, validMinutes } from './domain';
+import { words } from './i18n';
+import { pendingEntry } from './plan-updates';
+import { LoggedTime, PendingMark } from './StatusMarks';
 import type {
   Area,
   DeletedEntry,
@@ -27,16 +14,13 @@ import type {
   PlanState,
   PlusActions,
   SavedEntry,
-} from "./model";
+} from './model';
 
 /**
  * A record write through the App's write queue: `pending` names what waits, and the confirmed
  * record merges wherever the day's records are shown.
  */
-export type RecordWrite = (
-  pending: string,
-  write: () => Promise<SavedEntry | DeletedEntry>,
-) => Promise<boolean>;
+export type RecordWrite = (pending: string, write: () => Promise<SavedEntry | DeletedEntry>) => Promise<boolean>;
 
 /**
  * The area of time added by hand to `taskId`: its own (or inherited) area when Plan lists it; else
@@ -55,7 +39,7 @@ export function recordArea(
   const latest = records.filter((entry) => entry.taskId === taskId).at(-1);
   if (latest) return latest.area;
   const parent = info?.parentId ? byId.get(info.parentId) : undefined;
-  return parent ? effectiveArea(parent, plan.tasks) : "unassigned";
+  return parent ? effectiveArea(parent, plan.tasks) : 'unassigned';
 }
 
 /** The margin the popover keeps from the window's edges. */
@@ -78,7 +62,7 @@ interface Props {
   busy: boolean;
   /** Records whose write is not yet confirmed (pendingEntry). */
   pending?: ReadonlySet<string>;
-  actions: Pick<PlusActions, "addEntry" | "updateEntry" | "deleteEntry">;
+  actions: Pick<PlusActions, 'addEntry' | 'updateEntry' | 'deleteEntry'>;
   write: RecordWrite;
 }
 
@@ -116,18 +100,13 @@ export function FocusLogged(props: Props) {
       >
         <span id={timeId}>
           {saved || session ? (
-            <LoggedTime
-              seconds={saved}
-              session={session}
-              clock={Boolean(session)}
-              label={text.logged}
-            />
+            <LoggedTime seconds={saved} session={session} clock={Boolean(session)} label={text.logged} />
           ) : (
             text.logTime
           )}
         </span>
         <span id={titleId} hidden>
-          {language === "zh" ? `（${title}）` : `(${title})`}
+          {language === 'zh' ? `（${title}）` : `(${title})`}
         </span>
       </button>
       {open && <Records {...props} onClose={close} />}
@@ -159,7 +138,7 @@ function Records({
   const popover = useRef<HTMLDivElement>(null);
   const addButton = useRef<HTMLButtonElement>(null);
   const heading = useId();
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState('');
   const [adding, setAdding] = useState(false);
   // An added record closes its row; focus goes back to "Add time".
   const [added, setAdded] = useState(0);
@@ -195,7 +174,7 @@ function Records({
         onClose(false);
       }}
       onKeyDown={(event) => {
-        if (event.key !== "Escape" || event.defaultPrevented) return;
+        if (event.key !== 'Escape' || event.defaultPrevented) return;
         event.preventDefault();
         event.stopPropagation();
         onClose(true);
@@ -205,12 +184,7 @@ function Records({
         <h3 id={heading}>
           {text.timeRecords} · {title}
         </h3>
-        <button
-          type="button"
-          className="plus-icon"
-          aria-label={text.close}
-          onClick={() => onClose(true)}
-        >
+        <button type="button" className="plus-icon" aria-label={text.close} onClick={() => onClose(true)}>
           <X size={14} />
         </button>
       </header>
@@ -225,9 +199,7 @@ function Records({
               busy={busy}
               waiting={pending?.has(pendingEntry(entry.id)) ?? false}
               onSave={(seconds) =>
-                write(pendingEntry(entry.id), () =>
-                  actions.updateEntry(entry, seconds),
-                ).then((saved) => {
+                write(pendingEntry(entry.id), () => actions.updateEntry(entry, seconds)).then((saved) => {
                   if (saved) setStatus(text.saved);
                   return saved;
                 })
@@ -235,9 +207,7 @@ function Records({
               onDelete={() => {
                 // The row leaves once Tasks confirms; focus stays in the popover meanwhile.
                 popover.current?.focus({ preventScroll: true });
-                void write(pendingEntry(entry.id), () =>
-                  actions.deleteEntry(entry),
-                ).then((deleted) => {
+                void write(pendingEntry(entry.id), () => actions.deleteEntry(entry)).then((deleted) => {
                   if (deleted) setStatus(text.deleted);
                 });
               }}
@@ -255,9 +225,7 @@ function Records({
           <AddRecord
             language={language}
             busy={busy}
-            waiting={
-              pending?.has(pendingEntry(`new:${taskId}:${date}`)) ?? false
-            }
+            waiting={pending?.has(pendingEntry(`new:${taskId}:${date}`)) ?? false}
             onCancel={() => {
               setAdding(false);
               setAdded((count) => count + 1);
@@ -274,12 +242,7 @@ function Records({
             }
           />
         ) : (
-          <button
-            ref={addButton}
-            type="button"
-            className="plus-text-button"
-            onClick={() => setAdding(true)}
-          >
+          <button ref={addButton} type="button" className="plus-text-button" onClick={() => setAdding(true)}>
             <Plus size={13} />
             {text.addTime}
           </button>
@@ -299,10 +262,10 @@ function minutesKeys(
   submit: () => void,
   restore: () => void,
 ) {
-  if (event.key === "Enter") {
+  if (event.key === 'Enter') {
     event.preventDefault();
     submit();
-  } else if (event.key === "Escape" && changed) {
+  } else if (event.key === 'Escape' && changed) {
     // The first Escape only restores; the next one closes the popover.
     event.preventDefault();
     restore();
@@ -334,10 +297,7 @@ function RecordRow({
   useEffect(() => setDraft(saved), [saved]);
   const minutes = Number(draft);
   const valid = validMinutes(minutes);
-  const time =
-    entry.source === "timer" && entry.startedAt
-      ? clockTime(entry.startedAt, timezone, language)
-      : undefined;
+  const time = entry.source === 'timer' && entry.startedAt ? clockTime(entry.startedAt, timezone, language) : undefined;
   function save() {
     if (!valid || draft === saved || waiting) return;
     // A refused change puts the saved value back, as the error banner says.
@@ -346,8 +306,8 @@ function RecordRow({
     });
   }
   return (
-    <li className={waiting ? "is-pending" : undefined}>
-      <span className="plus-focus-entry-time">{time ?? "—"}</span>
+    <li className={waiting ? 'is-pending' : undefined}>
+      <span className="plus-focus-entry-time">{time ?? '—'}</span>
       <input
         className="plus-custom-minutes"
         type="number"
@@ -359,9 +319,7 @@ function RecordRow({
         aria-invalid={!valid || undefined}
         aria-label={time ? text.minutesAt(time) : text.minutesAdded}
         onChange={(event) => setDraft(event.target.value)}
-        onKeyDown={(event) =>
-          minutesKeys(event, draft !== saved, save, () => setDraft(saved))
-        }
+        onKeyDown={(event) => minutesKeys(event, draft !== saved, save, () => setDraft(saved))}
         onBlur={() => {
           if (valid && draft !== saved) save();
           else setDraft(saved);
@@ -396,7 +354,7 @@ function AddRecord({
   onCancel: () => void;
 }) {
   const text = words(language);
-  const [draft, setDraft] = useState("15");
+  const [draft, setDraft] = useState('15');
   const minutes = Number(draft);
   const valid = validMinutes(minutes);
   const add = () => {
@@ -417,10 +375,10 @@ function AddRecord({
         aria-label={text.addTime}
         onChange={(event) => setDraft(event.target.value)}
         onKeyDown={(event) => {
-          if (event.key === "Enter") {
+          if (event.key === 'Enter') {
             event.preventDefault();
             add();
-          } else if (event.key === "Escape") {
+          } else if (event.key === 'Escape') {
             // Closes this row; the next Escape closes the popover.
             event.preventDefault();
             onCancel();
@@ -429,12 +387,7 @@ function AddRecord({
       />
       <span className="plus-muted">{text.minutes}</span>
       {waiting && <PendingMark language={language} />}
-      <button
-        type="button"
-        className="plus-button"
-        disabled={!valid || busy || waiting}
-        onClick={add}
-      >
+      <button type="button" className="plus-button" disabled={!valid || busy || waiting} onClick={add}>
         {text.addRecord}
       </button>
     </span>

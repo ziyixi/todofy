@@ -10,10 +10,33 @@ import { captureDelay, captureDue, readTab, storeCapture } from './capture.ts';
 import type { Context } from './context.ts';
 import { browserFeatures } from './browser.ts';
 import { openDb } from './db.ts';
-import { beat, browserStarted, idleChanged, pageVisibility, reconcile, releaseFocus, tabChanged, tabRemoved } from './focus.ts';
+import {
+  beat,
+  browserStarted,
+  idleChanged,
+  pageVisibility,
+  reconcile,
+  releaseFocus,
+  tabChanged,
+  tabRemoved,
+} from './focus.ts';
 import { IDLE_SECONDS, TICK_MINUTES } from './limits.ts';
-import { isRequest, type DiagnosticAnswer, type Request, type SaveAnswer, type Status, type UpdateAnswer } from './messages.ts';
-import { diagnosticEvent, diagnosticStatus, observe, resultType, startDiagnostic, submitDiagnostic } from './diagnostic.ts';
+import {
+  isRequest,
+  type DiagnosticAnswer,
+  type Request,
+  type SaveAnswer,
+  type Status,
+  type UpdateAnswer,
+} from './messages.ts';
+import {
+  diagnosticEvent,
+  diagnosticStatus,
+  observe,
+  resultType,
+  startDiagnostic,
+  submitDiagnostic,
+} from './diagnostic.ts';
 import { saveSettings, status } from './settings.ts';
 import { getDevice, reloadedFor } from './store.ts';
 import { installedUpdate } from './update.ts';
@@ -132,20 +155,24 @@ async function ensureAlarm(): Promise<void> {
   const ctx = MOBILE ? await ready : null;
   const runId = ctx === null ? null : await observe(ctx, { stage: 'alarm_setup', state: 'pending' });
   // MV2 get answers through its callback; Orion returns null for a missing alarm.
-  const alarm = MOBILE ? await new Promise<chrome.alarms.Alarm | null | undefined>((resolve, reject) => {
-    chrome.alarms.get(TICK, (value) => {
-      const error = chrome.runtime.lastError;
-      if (error !== undefined) {
-        if (ctx !== null) void observe(ctx, { stage: 'alarm_setup', state: 'failed', result: 'api_error' }, undefined, runId);
-        reject(new Error(error.message ?? 'browser_api_failed'));
-      }
-      else resolve(value);
-    });
-  }) : await chrome.alarms.get(TICK);
-  if (ctx !== null) await observe(ctx, { stage: 'alarm_setup', state: 'returned', result: resultType(alarm) }, undefined, runId);
+  const alarm = MOBILE
+    ? await new Promise<chrome.alarms.Alarm | null | undefined>((resolve, reject) => {
+        chrome.alarms.get(TICK, (value) => {
+          const error = chrome.runtime.lastError;
+          if (error !== undefined) {
+            if (ctx !== null)
+              void observe(ctx, { stage: 'alarm_setup', state: 'failed', result: 'api_error' }, undefined, runId);
+            reject(new Error(error.message ?? 'browser_api_failed'));
+          } else resolve(value);
+        });
+      })
+    : await chrome.alarms.get(TICK);
+  if (ctx !== null)
+    await observe(ctx, { stage: 'alarm_setup', state: 'returned', result: resultType(alarm) }, undefined, runId);
   if (alarm === undefined || alarm === null) {
     await chrome.alarms.create(TICK, { periodInMinutes: TICK_MINUTES });
-    if (ctx !== null) await observe(ctx, { stage: 'alarm_setup', state: 'returned', result: 'created' }, undefined, runId);
+    if (ctx !== null)
+      await observe(ctx, { stage: 'alarm_setup', state: 'returned', result: 'created' }, undefined, runId);
   }
 }
 
@@ -174,7 +201,10 @@ async function answer(request: Request): Promise<Status | SaveAnswer | UpdateAns
       settingsWrites = write.catch(() => undefined);
       const saved = await write;
       // A saved setting is independent of the network and browser badge APIs.
-      if (saved.ok) void upload('manual').catch((error: unknown) => { report('save_upload', error); });
+      if (saved.ok)
+        void upload('manual').catch((error: unknown) => {
+          report('save_upload', error);
+        });
       return saved;
     }
     case 'flush':
@@ -198,9 +228,17 @@ async function answer(request: Request): Promise<Status | SaveAnswer | UpdateAns
 }
 
 /** A navigation of a tab's main document: not a prerender, a page from the back/forward cache or a frame's. */
-function navigated(details: { readonly tabId: number; readonly frameId?: number; readonly frameType?: string; readonly documentLifecycle?: string }): void {
+function navigated(details: {
+  readonly tabId: number;
+  readonly frameId?: number;
+  readonly frameType?: string;
+  readonly documentLifecycle?: string;
+}): void {
   if (MOBILE) void ready.then((ctx) => diagnosticEvent(ctx, 'tab')).catch(() => undefined);
-  if (MOBILE ? details.frameId !== 0 : details.frameType !== 'outermost_frame' || details.documentLifecycle !== 'active') return;
+  if (
+    MOBILE ? details.frameId !== 0 : details.frameType !== 'outermost_frame' || details.documentLifecycle !== 'active'
+  )
+    return;
   const at = Date.now();
   transition('navigation', (ctx) => tabChanged(ctx, details.tabId, at));
 }
@@ -269,7 +307,16 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
   if (sender.id !== chrome.runtime.id) return false;
   if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'page-visibility') {
     const value = message as Record<string, unknown>;
-    if ((sender.frameId !== 0 && !(MOBILE && sender.frameId === undefined)) || sender.tab?.id === undefined || sender.tab.incognito || typeof value['documentId'] !== 'string' || typeof value['visible'] !== 'boolean' || typeof value['at'] !== 'number' || !Number.isFinite(value['at'])) return false;
+    if (
+      (sender.frameId !== 0 && !(MOBILE && sender.frameId === undefined)) ||
+      sender.tab?.id === undefined ||
+      sender.tab.incognito ||
+      typeof value['documentId'] !== 'string' ||
+      typeof value['visible'] !== 'boolean' ||
+      typeof value['at'] !== 'number' ||
+      !Number.isFinite(value['at'])
+    )
+      return false;
     const tabId = sender.tab.id;
     const documentId = value['documentId'];
     const visible = value['visible'];
@@ -279,10 +326,15 @@ chrome.runtime.onMessage.addListener((message: unknown, sender, sendResponse) =>
         if (visible) await scheduleCapture();
         if ((await ready).mobile) await upload(visible ? 'startup' : 'capture');
       })
-      .then(() => { sendResponse({ ok: true }); }, (error: unknown) => {
-        report('page_visibility', error);
-        sendResponse({ ok: false });
-      });
+      .then(
+        () => {
+          sendResponse({ ok: true });
+        },
+        (error: unknown) => {
+          report('page_visibility', error);
+          sendResponse({ ok: false });
+        },
+      );
     return true;
   }
   if (!isRequest(message)) return false;

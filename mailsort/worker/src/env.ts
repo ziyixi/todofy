@@ -89,7 +89,8 @@ const LOOPBACK = new Set(['127.0.0.1', 'localhost', '[::1]']);
  * DEV_ vars in a production config).
  */
 export function devUpstream(env: Pick<Env, 'DEV_FAKE_UPSTREAM' | 'DEV_AUTH_BYPASS'>): string | null {
-  if (env.DEV_AUTH_BYPASS !== 'true' || env.DEV_FAKE_UPSTREAM === undefined || env.DEV_FAKE_UPSTREAM === '') return null;
+  if (env.DEV_AUTH_BYPASS !== 'true' || env.DEV_FAKE_UPSTREAM === undefined || env.DEV_FAKE_UPSTREAM === '')
+    return null;
   try {
     const origin = new URL(env.DEV_FAKE_UPSTREAM);
     return origin.protocol === 'http:' && LOOPBACK.has(origin.hostname) ? origin.origin : null;
@@ -99,11 +100,13 @@ export function devUpstream(env: Pick<Env, 'DEV_FAKE_UPSTREAM' | 'DEV_AUTH_BYPAS
 }
 
 /** Local smoke tests expose the same common Router API on the existing loopback fake. */
-export function modelRouterBinding(env: Pick<Env, 'MODEL_ROUTER' | 'DEV_FAKE_UPSTREAM' | 'DEV_AUTH_BYPASS'>): ModelBinding | undefined {
+export function modelRouterBinding(
+  env: Pick<Env, 'MODEL_ROUTER' | 'DEV_FAKE_UPSTREAM' | 'DEV_AUTH_BYPASS'>,
+): ModelBinding | undefined {
   if (env.MODEL_ROUTER) return env.MODEL_ROUTER;
   const origin = devUpstream(env);
   if (origin === null) return undefined;
-  return { fetch: request => fetch(new Request(`${origin}${new URL(request.url).pathname}`, request)) };
+  return { fetch: (request) => fetch(new Request(`${origin}${new URL(request.url).pathname}`, request)) };
 }
 
 /** The header that carries a redirected request's original URL to the local fake. */
@@ -122,6 +125,13 @@ export function upstreamFetch(env: Pick<Env, 'DEV_FAKE_UPSTREAM' | 'DEV_AUTH_BYP
     const target = new URL(request.url);
     const headers = new Headers(request.headers);
     headers.set(ORIGINAL_URL_HEADER, request.url);
-    return fetch(new Request(`${origin}${target.pathname}${target.search}`, { method: request.method, headers, body: request.body, redirect: 'manual' }));
+    return fetch(
+      new Request(`${origin}${target.pathname}${target.search}`, {
+        method: request.method,
+        headers,
+        body: request.body,
+        redirect: 'manual',
+      }),
+    );
   };
 }

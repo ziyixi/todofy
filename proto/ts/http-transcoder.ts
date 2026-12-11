@@ -58,7 +58,14 @@ import { reflect, type ReflectMessage } from '@bufbuild/protobuf/reflect';
 import { FieldMaskError, parseFieldMask, updatePaths } from './field-mask.ts';
 import { field_behavior, FieldBehavior } from './google/api/field_behavior_pb.ts';
 import { field_info, FieldInfo_Format } from './google/api/field_info_pb.ts';
-import { compareSpecificity, matchTemplate, PathTemplateError, sameShape, splitPath, type Bindings } from './http-path.ts';
+import {
+  compareSpecificity,
+  matchTemplate,
+  PathTemplateError,
+  sameShape,
+  splitPath,
+  type Bindings,
+} from './http-path.ts';
 import { httpBindings, isTextField, resolveField, type HttpBinding, type HttpMethod } from './http-rule.ts';
 import { Code, RpcError, statusBody, type StatusOptions } from './rpc-status.ts';
 import { fromWire, prepareWire, toWire, WireJsonError } from './wire-json.ts';
@@ -115,7 +122,10 @@ export class PreEncoded {
  * output message, or a PreEncoded answer.
  */
 export type ServiceHandlers<S extends GenServiceMethods, C> = {
-  readonly [K in keyof S]: (request: MessageOf<S[K]['input']>, context: C) => Promise<MessageOf<S[K]['output']> | PreEncoded>;
+  readonly [K in keyof S]: (
+    request: MessageOf<S[K]['input']>,
+    context: C,
+  ) => Promise<MessageOf<S[K]['output']> | PreEncoded>;
 };
 
 export interface Transcoded {
@@ -134,7 +144,11 @@ export const TRANSCODER_REASONS = {
   internal: 'INTERNAL',
 } as const;
 
-const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } as const;
+const JSON_HEADERS = {
+  'content-type': 'application/json; charset=utf-8',
+  'cache-control': 'no-store',
+  'x-content-type-options': 'nosniff',
+} as const;
 const METHOD_ORDER: readonly string[] = ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'];
 const UUID4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const INTEGER = /^-?(0|[1-9][0-9]*)$/;
@@ -169,11 +183,17 @@ function planOf(message: DescMessage): InputPlan {
         outputOnly.push(field);
         continue;
       }
-      if (field.fieldKind === 'scalar' && field.scalar === ScalarType.STRING && getOption(field, field_info).format === FieldInfo_Format.UUID4) {
+      if (
+        field.fieldKind === 'scalar' &&
+        field.scalar === ScalarType.STRING &&
+        getOption(field, field_info).format === FieldInfo_Format.UUID4
+      ) {
         uuid.push(field);
       }
       const target =
-        field.fieldKind === 'message' || (field.fieldKind === 'list' && field.listKind === 'message') || (field.fieldKind === 'map' && field.mapKind === 'message')
+        field.fieldKind === 'message' ||
+        (field.fieldKind === 'list' && field.listKind === 'message') ||
+        (field.fieldKind === 'map' && field.mapKind === 'message')
           ? field.message
           : undefined;
       if (target !== undefined && target.typeName !== TIMESTAMP && target.typeName !== FIELD_MASK) {
@@ -199,7 +219,8 @@ function normalizeInput(r: ReflectMessage): void {
     if (!r.isSet(field)) continue;
     const value = r.get(field);
     if (field.fieldKind === 'message') normalizeInput(value as ReflectMessage);
-    else if (field.fieldKind === 'map') for (const [, item] of value as Iterable<[unknown, ReflectMessage]>) normalizeInput(item);
+    else if (field.fieldKind === 'map')
+      for (const [, item] of value as Iterable<[unknown, ReflectMessage]>) normalizeInput(item);
     else for (const item of value as Iterable<ReflectMessage>) normalizeInput(item);
   }
 }
@@ -321,7 +342,8 @@ function checkMasked(resource: DescMessage, json: JsonValue | undefined, paths: 
       if (field === undefined) throw badRequest('the update_mask names an unknown field');
       const value = isObject(node) ? node[name] : undefined;
       if (i < names.length - 1) {
-        if (field.fieldKind !== 'message') throw badRequest('the update_mask leads through a field that is not a message');
+        if (field.fieldKind !== 'message')
+          throw badRequest('the update_mask leads through a field that is not a message');
         desc = field.message;
         node = value;
         continue;
@@ -373,7 +395,14 @@ async function readLimited(request: Request, limit: number): Promise<Uint8Array 
 function preEncodedResponse(answer: PreEncoded, route: RouteInfo, head: boolean): Response {
   if (answer.body === null) {
     if (!route.safe) throw new TypeError('only a GET answers 304');
-    return new Response(null, { status: 304, headers: { 'cache-control': JSON_HEADERS['cache-control'], 'x-content-type-options': 'nosniff', ...answer.headers } });
+    return new Response(null, {
+      status: 304,
+      headers: {
+        'cache-control': JSON_HEADERS['cache-control'],
+        'x-content-type-options': 'nosniff',
+        ...answer.headers,
+      },
+    });
   }
   return new Response(head ? null : answer.body, { status: 200, headers: { ...JSON_HEADERS, ...answer.headers } });
 }
@@ -410,7 +439,8 @@ export class HttpTranscoder<S extends GenServiceMethods, C> {
     if (this.#routes === undefined) {
       const routes = httpBindings(this.#service as never).sort((a, b) => compareSpecificity(a.template, b.template));
       for (const [i, a] of routes.entries()) {
-        if (typeof (this.#handlers as Record<string, unknown>)[a.method.localName] !== 'function') throw new TypeError(`no handler for ${a.method.name}`);
+        if (typeof (this.#handlers as Record<string, unknown>)[a.method.localName] !== 'function')
+          throw new TypeError(`no handler for ${a.method.name}`);
         for (const b of routes.slice(i + 1)) {
           if (a.httpMethod === b.httpMethod && sameShape(a.template, b.template)) {
             throw new TypeError(`${a.method.name} and ${b.method.name} bind the same ${a.httpMethod} paths`);
@@ -424,8 +454,15 @@ export class HttpTranscoder<S extends GenServiceMethods, C> {
 
   /** The Status response of `error` (also for the app's own failures, e.g. authentication). */
   errorResponse(error: RpcError, requestId?: string, head = false): Response {
-    const body = statusBody(error, { domain: this.#options.domain, requestId, localized: this.#options.localize?.(error.reason) });
-    const response = new Response(head ? null : JSON.stringify(body), { status: error.httpStatus, headers: JSON_HEADERS });
+    const body = statusBody(error, {
+      domain: this.#options.domain,
+      requestId,
+      localized: this.#options.localize?.(error.reason),
+    });
+    const response = new Response(head ? null : JSON.stringify(body), {
+      status: error.httpStatus,
+      headers: JSON_HEADERS,
+    });
     for (const [name, value] of Object.entries(error.headers)) response.headers.set(name, value);
     return response;
   }
@@ -457,28 +494,53 @@ export class HttpTranscoder<S extends GenServiceMethods, C> {
     allowed.add('OPTIONS');
     const allow = METHOD_ORDER.filter((m) => allowed.has(m)).join(', ');
     if (request.method === 'OPTIONS') {
-      return { response: new Response(null, { status: 204, headers: { allow, 'cache-control': 'no-store' } }), route: undefined, error: undefined };
+      return {
+        response: new Response(null, { status: 204, headers: { allow, 'cache-control': 'no-store' } }),
+        route: undefined,
+        error: undefined,
+      };
     }
     const match = matches.find((m) => m.route.httpMethod === (head ? 'GET' : request.method));
     if (match === undefined) {
-      const error = new RpcError(Code.UNIMPLEMENTED, TRANSCODER_REASONS.methodNotAllowed, 'this method is not allowed on this path', {
-        httpStatus: 405,
-        headers: { allow },
-      });
+      const error = new RpcError(
+        Code.UNIMPLEMENTED,
+        TRANSCODER_REASONS.methodNotAllowed,
+        'this method is not allowed on this path',
+        {
+          httpStatus: 405,
+          headers: { allow },
+        },
+      );
       return { response: this.errorResponse(error, requestId, head), route: undefined, error };
     }
-    const route: RouteInfo = { method: match.route.method, httpMethod: match.route.httpMethod, template: match.route.template.source, safe: match.route.httpMethod === 'GET' };
+    const route: RouteInfo = {
+      method: match.route.method,
+      httpMethod: match.route.httpMethod,
+      template: match.route.template.source,
+      safe: match.route.httpMethod === 'GET',
+    };
     try {
       await this.#options.authorize(request, route, context);
       const input = await this.#decode(match.route, request, url, match.bindings);
-      const handler = (this.#handlers as unknown as Record<string, ((request: Message, context: C) => Promise<Message>) | undefined>)[route.method.localName];
+      const handler = (
+        this.#handlers as unknown as Record<string, ((request: Message, context: C) => Promise<Message>) | undefined>
+      )[route.method.localName];
       if (handler === undefined) throw new TypeError(`no handler for ${route.method.name}`);
       const output = await handler(input, context);
-      if (output instanceof PreEncoded) return { response: preEncodedResponse(output, route, head), route, error: undefined };
+      if (output instanceof PreEncoded)
+        return { response: preEncodedResponse(output, route, head), route, error: undefined };
       const body = JSON.stringify(toWire(route.method.output, output as never));
-      return { response: new Response(head ? null : body, { status: 200, headers: JSON_HEADERS }), route, error: undefined };
+      return {
+        response: new Response(head ? null : body, { status: 200, headers: JSON_HEADERS }),
+        route,
+        error: undefined,
+      };
     } catch (thrown) {
-      const error = thrown instanceof RpcError ? thrown : (this.#options.onUnexpected?.(thrown) ?? new RpcError(Code.INTERNAL, TRANSCODER_REASONS.internal, 'internal error'));
+      const error =
+        thrown instanceof RpcError
+          ? thrown
+          : (this.#options.onUnexpected?.(thrown) ??
+            new RpcError(Code.INTERNAL, TRANSCODER_REASONS.internal, 'internal error'));
       return { response: this.errorResponse(error, requestId, head), route, error };
     }
   }
@@ -491,7 +553,8 @@ export class HttpTranscoder<S extends GenServiceMethods, C> {
     if (route.body === '') {
       if (bytes.byteLength > 0) throw badRequest('this method takes no request body');
     } else {
-      if (!MEDIA_TYPE.test((request.headers.get('content-type') ?? '').trim())) throw badRequest('the request body must be application/json');
+      if (!MEDIA_TYPE.test((request.headers.get('content-type') ?? '').trim()))
+        throw badRequest('the request body must be application/json');
       let json: unknown;
       try {
         json = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(bytes));
@@ -505,7 +568,11 @@ export class HttpTranscoder<S extends GenServiceMethods, C> {
     for (const [path, text] of bindings) {
       const fieldPath = path.split('.');
       // http-rule.ts checked, when the routes were built, that every variable is a singular text field.
-      setPath(wire, fieldPath, textValue(textKind(resolveField(input, fieldPath, input.typeName)) ?? ScalarType.STRING, text));
+      setPath(
+        wire,
+        fieldPath,
+        textValue(textKind(resolveField(input, fieldPath, input.typeName)) ?? ScalarType.STRING, text),
+      );
       bound.add(path);
     }
     if (route.body === '*') {
@@ -517,7 +584,10 @@ export class HttpTranscoder<S extends GenServiceMethods, C> {
     const partial = mask === undefined ? undefined : partialPaths(wire[mask.name]);
     let message: Message;
     try {
-      message = fromWire(input, wire, { strict: true, ...(partial === undefined ? {} : { partial: route.body }) }).message;
+      message = fromWire(input, wire, {
+        strict: true,
+        ...(partial === undefined ? {} : { partial: route.body }),
+      }).message;
     } catch (error) {
       if (error instanceof WireJsonError) throw badRequest(`the request is not a valid ${input.typeName}`);
       throw error;
@@ -547,7 +617,10 @@ export class HttpTranscoder<S extends GenServiceMethods, C> {
       if (kind === undefined) throw badRequest('this field cannot be a query parameter');
       const value = textValue(kind, text);
       if (field.fieldKind === 'list') {
-        const existing = fieldPath.reduce<JsonValue | undefined>((node, name) => (isObject(node) ? node[name] : undefined), wire);
+        const existing = fieldPath.reduce<JsonValue | undefined>(
+          (node, name) => (isObject(node) ? node[name] : undefined),
+          wire,
+        );
         if (Array.isArray(existing)) existing.push(value);
         else setPath(wire, fieldPath, [value]);
         continue;

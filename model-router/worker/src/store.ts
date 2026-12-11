@@ -82,22 +82,29 @@ interface RequestBody {
   observations?: unknown;
 }
 function metadata(value: RequestRecord): string {
-  return JSON.stringify(toWire(RequestRecordSchema, {
-    ...value,
-    request: undefined,
-    generation: value.generation && {
-      ...value.generation,
-      output: '',
-      observations: value.generation.observations && { ...value.generation.observations, openedUrls: [] },
-    },
-  }));
+  return JSON.stringify(
+    toWire(RequestRecordSchema, {
+      ...value,
+      request: undefined,
+      generation: value.generation && {
+        ...value.generation,
+        output: '',
+        observations: value.generation.observations && { ...value.generation.observations, openedUrls: [] },
+      },
+    }),
+  );
 }
 function record(row: RequestRow): RequestRecord {
   const raw = JSON.parse(row.generation_json) as Record<string, unknown>;
   if (raw.generation) {
     const value = fromWire(RequestRecordSchema, raw).message;
-    return { ...value, provider: value.provider === 'openai' && value.generation?.usage?.billingKind === 'subscription'
-      ? 'codex' : providerFor(row.model) || value.provider };
+    return {
+      ...value,
+      provider:
+        value.provider === 'openai' && value.generation?.usage?.billingKind === 'subscription'
+          ? 'codex'
+          : providerFor(row.model) || value.provider,
+    };
   }
   const generation = fromWire(GenerationSchema, { ...raw, model: row.model }).message;
   return create(RequestRecordSchema, {
@@ -162,7 +169,11 @@ export function monthlyCostSql(models: string): string {
 export function pendingPrivateCost(provider: SpendProvider, monthSuffix: string, app?: string): number {
   let sum = 0;
   for (const entry of privateRollups.values()) {
-    if (entry.month === monthSuffix && entry.model.startsWith(SPEND_PREFIX[provider]) && (app === undefined || entry.app === app))
+    if (
+      entry.month === monthSuffix &&
+      entry.model.startsWith(SPEND_PREFIX[provider]) &&
+      (app === undefined || entry.app === app)
+    )
       sum += entry.costMicrousd;
   }
   return sum;
@@ -179,25 +190,35 @@ export class Store {
     const date = new Date(now);
     const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
-    return await this.env.DB.prepare(MONTHLY_COST[provider]).bind(start, end).first<number>('cost') ?? 0;
+    return (await this.env.DB.prepare(MONTHLY_COST[provider]).bind(start, end).first<number>('cost')) ?? 0;
   }
   /** One caller's share of that estimate (the same partial index, then its app). */
   async monthlyCallerCost(app: string, provider: SpendProvider, now = Date.now()): Promise<number> {
     const date = new Date(now);
     const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
-    return await this.env.DB.prepare(`${MONTHLY_COST[provider]} AND app = ?`).bind(start, end, app).first<number>('cost') ?? 0;
+    return (
+      (await this.env.DB.prepare(`${MONTHLY_COST[provider]} AND app = ?`)
+        .bind(start, end, app)
+        .first<number>('cost')) ?? 0
+    );
   }
 
   async start(value: RequestRecord, request: GenerateRequest): Promise<void> {
     const generation = value.generation!;
     const id = generation.name.slice('requests/'.length);
     const key = `requests/${value.app}/${id}.json`;
-    await this.env.REQUEST_BODIES.put(key, JSON.stringify({ request: toWire(GenerateRequestSchema, request), output: '' }), {
-      httpMetadata: { contentType: 'application/json' },
-    });
+    await this.env.REQUEST_BODIES.put(
+      key,
+      JSON.stringify({ request: toWire(GenerateRequestSchema, request), output: '' }),
+      {
+        httpMetadata: { contentType: 'application/json' },
+      },
+    );
     // input_hash is an unused legacy column; no caller supplies a replay identity anymore.
-    await this.env.DB.prepare('INSERT INTO requests (id,app,model,state,started_ms,body_key,content_expire_ms,input_hash,generation_json) VALUES (?,?,?,?,?,?,?,\'\',?)')
+    await this.env.DB.prepare(
+      "INSERT INTO requests (id,app,model,state,started_ms,body_key,content_expire_ms,input_hash,generation_json) VALUES (?,?,?,?,?,?,?,'',?)",
+    )
       .bind(
         id,
         value.app,
@@ -214,16 +235,22 @@ export class Store {
     const generation = value.generation!;
     const id = generation.name.slice('requests/'.length);
     try {
-      await this.env.REQUEST_BODIES.put(`requests/${value.app}/${id}.json`, JSON.stringify({
-        request: toWire(GenerateRequestSchema, request),
-        output: generation.output,
-        ...(generation.observations ? { observations: toWire(ObservationsSchema, generation.observations) } : {}),
-      }), { httpMetadata: { contentType: 'application/json' } });
+      await this.env.REQUEST_BODIES.put(
+        `requests/${value.app}/${id}.json`,
+        JSON.stringify({
+          request: toWire(GenerateRequestSchema, request),
+          output: generation.output,
+          ...(generation.observations ? { observations: toWire(ObservationsSchema, generation.observations) } : {}),
+        }),
+        { httpMetadata: { contentType: 'application/json' } },
+      );
     } catch {
       value = { ...value, contentAvailable: false };
     }
     try {
-      await this.env.DB.prepare('UPDATE requests SET model = ?, state = ?, completed_ms = ?, generation_json = ? WHERE id = ?')
+      await this.env.DB.prepare(
+        'UPDATE requests SET model = ?, state = ?, completed_ms = ?, generation_json = ? WHERE id = ?',
+      )
         .bind(generation.model, value.state, millis(value.completedAt), metadata(value), id)
         .run();
     } catch {
@@ -241,8 +268,20 @@ export class Store {
     privateCallCount += 1;
     if (privateCallCount <= PRIVATE_DIRECT_LIMIT) {
       try {
-        await this.env.DB.prepare('INSERT INTO requests (id,app,model,state,started_ms,completed_ms,body_key,content_expire_ms,input_hash,generation_json) VALUES (?,?,?,?,?,?,?,?,\'\',?)')
-          .bind(id, stored.app, generation.model, stored.state, startedMs, completedMs, key, millis(stored.contentExpireTime), metadata(stored))
+        await this.env.DB.prepare(
+          "INSERT INTO requests (id,app,model,state,started_ms,completed_ms,body_key,content_expire_ms,input_hash,generation_json) VALUES (?,?,?,?,?,?,?,?,'',?)",
+        )
+          .bind(
+            id,
+            stored.app,
+            generation.model,
+            stored.state,
+            startedMs,
+            completedMs,
+            key,
+            millis(stored.contentExpireTime),
+            metadata(stored),
+          )
           .run();
         return true;
       } catch {
@@ -289,25 +328,27 @@ export class Store {
       return true;
     }
 
-    const seed = metadata(create(RequestRecordSchema, {
-      ...stored,
-      startedAt: timestamp(entry.hourMs),
-      completedAt: timestamp(entry.maxCompletedMs),
-      generation: {
-        ...generation,
-        name: `requests/${entry.id}`,
-        output: '',
-        usage: create(UsageSchema, {
-          available: usage?.available ?? true,
-          billingKind: usage?.billingKind ?? 'api',
-          inputTokens: entry.inputTokens,
-          outputTokens: entry.outputTokens,
-          cachedInputTokens: entry.cachedInputTokens,
-          cacheWriteTokens: entry.cacheWriteTokens,
-          estimatedCostMicrousd: entry.costMicrousd,
-        }),
-      },
-    }));
+    const seed = metadata(
+      create(RequestRecordSchema, {
+        ...stored,
+        startedAt: timestamp(entry.hourMs),
+        completedAt: timestamp(entry.maxCompletedMs),
+        generation: {
+          ...generation,
+          name: `requests/${entry.id}`,
+          output: '',
+          usage: create(UsageSchema, {
+            available: usage?.available ?? true,
+            billingKind: usage?.billingKind ?? 'api',
+            inputTokens: entry.inputTokens,
+            outputTokens: entry.outputTokens,
+            cachedInputTokens: entry.cachedInputTokens,
+            cacheWriteTokens: entry.cacheWriteTokens,
+            estimatedCostMicrousd: entry.costMicrousd,
+          }),
+        },
+      }),
+    );
     const dInput = entry.inputTokens;
     const dOutput = entry.outputTokens;
     const dCached = entry.cachedInputTokens;
@@ -338,9 +379,20 @@ export class Store {
            )`,
       )
         .bind(
-          rollupId, stored.app, generation.model, stored.state, hourMs, dCompleted,
-          `requests/${stored.app}/${rollupId}.json`, entry.expireMs, seed,
-          dInput, dOutput, dCached, dCacheWrite, dCost,
+          rollupId,
+          stored.app,
+          generation.model,
+          stored.state,
+          hourMs,
+          dCompleted,
+          `requests/${stored.app}/${rollupId}.json`,
+          entry.expireMs,
+          seed,
+          dInput,
+          dOutput,
+          dCached,
+          dCacheWrite,
+          dCost,
         )
         .run();
       return true;
@@ -356,23 +408,55 @@ export class Store {
     const id = generation.name.slice('requests/'.length);
     const startedMs = millis(value.startedAt);
     await this.env.DB.batch([
-      this.env.DB.prepare('INSERT INTO batches (id,app,provider_batch,entry_count,created_ms) VALUES (?,?,?,?,?)')
-        .bind(id, value.app, providerBatch, entryCount, startedMs),
-      this.env.DB.prepare('INSERT INTO requests (id,app,model,state,started_ms,body_key,content_expire_ms,input_hash,generation_json) VALUES (?,?,?,?,?,?,?,\'\',?)')
-        .bind(id, value.app, generation.model, value.state, startedMs, `requests/${value.app}/${id}.json`, millis(value.contentExpireTime), metadata(value)),
+      this.env.DB.prepare('INSERT INTO batches (id,app,provider_batch,entry_count,created_ms) VALUES (?,?,?,?,?)').bind(
+        id,
+        value.app,
+        providerBatch,
+        entryCount,
+        startedMs,
+      ),
+      this.env.DB.prepare(
+        "INSERT INTO requests (id,app,model,state,started_ms,body_key,content_expire_ms,input_hash,generation_json) VALUES (?,?,?,?,?,?,?,'',?)",
+      ).bind(
+        id,
+        value.app,
+        generation.model,
+        value.state,
+        startedMs,
+        `requests/${value.app}/${id}.json`,
+        millis(value.contentExpireTime),
+        metadata(value),
+      ),
     ]);
   }
   /** A private batch, or null when there is none under this ID. */
   async batch(id: string): Promise<BatchRow | null> {
-    const row = await this.env.DB.prepare(`SELECT b.app, b.provider_batch, b.entry_count, r.model, r.state, r.started_ms,
+    const row = await this.env.DB.prepare(
+      `SELECT b.app, b.provider_batch, b.entry_count, r.model, r.state, r.started_ms,
         json_extract(COALESCE(json_extract(r.generation_json,'$.generation'),r.generation_json),'$.usage.estimated_cost_microusd') AS cost
-        FROM batches b JOIN requests r ON r.id = b.id WHERE b.id = ?`)
+        FROM batches b JOIN requests r ON r.id = b.id WHERE b.id = ?`,
+    )
       .bind(id)
-      .first<{ app: string; provider_batch: string; entry_count: number; model: string; state: string; started_ms: number; cost: number | null }>();
-    return row ? {
-      app: row.app, providerBatch: row.provider_batch, entryCount: row.entry_count, model: row.model, state: row.state,
-      startedMs: row.started_ms, costMicrousd: row.cost ?? 0,
-    } : null;
+      .first<{
+        app: string;
+        provider_batch: string;
+        entry_count: number;
+        model: string;
+        state: string;
+        started_ms: number;
+        cost: number | null;
+      }>();
+    return row
+      ? {
+          app: row.app,
+          providerBatch: row.provider_batch,
+          entryCount: row.entry_count,
+          model: row.model,
+          state: row.state,
+          startedMs: row.started_ms,
+          costMicrousd: row.cost ?? 0,
+        }
+      : null;
   }
   /**
    * Settles a private batch's request row once: its final state and usage, from running (or from interrupted, when the
@@ -380,8 +464,10 @@ export class Store {
    */
   async settleBatch(value: RequestRecord): Promise<boolean> {
     const id = value.generation!.name.slice('requests/'.length);
-    const result = await this.env.DB.prepare(`UPDATE requests SET state = ?, completed_ms = ?, generation_json = ?
-        WHERE id = ? AND state IN ('running','interrupted')`)
+    const result = await this.env.DB.prepare(
+      `UPDATE requests SET state = ?, completed_ms = ?, generation_json = ?
+        WHERE id = ? AND state IN ('running','interrupted')`,
+    )
       .bind(value.state, millis(value.completedAt), metadata(value), id)
       .run();
     return (result.meta.changes ?? 0) > 0;
@@ -390,8 +476,10 @@ export class Store {
     const row = await this.env.DB.prepare('SELECT * FROM requests WHERE id = ?').bind(id).first<RequestRow>();
     if (!row) throw new RpcError(Code.NOT_FOUND, 'REQUEST_NOT_FOUND', 'Request metadata is no longer available.');
     const value = record(row);
-    const object = row.content_expire_ms > Date.now() && value.contentAvailable
-      ? await this.env.REQUEST_BODIES.get(row.body_key) : null;
+    const object =
+      row.content_expire_ms > Date.now() && value.contentAvailable
+        ? await this.env.REQUEST_BODIES.get(row.body_key)
+        : null;
     if (!object) return { ...value, contentAvailable: false };
     const body = await object.json<RequestBody>();
     const original = body.request ?? {
@@ -421,7 +509,11 @@ export class Store {
       where.push('started_ms < ?');
       values.push(millis(query.toTime));
     }
-    for (const [column, value] of [['app', query.app], ['model', query.model], ['state', query.state]]) {
+    for (const [column, value] of [
+      ['app', query.app],
+      ['model', query.model],
+      ['state', query.state],
+    ]) {
       if (value) {
         where.push(`${column} = ?`);
         values.push(value);
@@ -439,16 +531,17 @@ export class Store {
       where.push('(started_ms < ? OR (started_ms = ? AND id < ?))');
       values.push(cursor.time, cursor.time, cursor.id);
     }
-    const result = await this.env.DB.prepare(`SELECT * FROM requests WHERE ${where.join(' AND ')} ORDER BY started_ms DESC,id DESC LIMIT ?`)
+    const result = await this.env.DB.prepare(
+      `SELECT * FROM requests WHERE ${where.join(' AND ')} ORDER BY started_ms DESC,id DESC LIMIT ?`,
+    )
       .bind(...values, size + 1)
       .all<RequestRow>();
     const rows = result.results.slice(0, size);
     const last = rows.at(-1);
     return create(ListRequestsResponseSchema, {
       requests: rows.map((row) => ({ ...record(row), contentAvailable: false })),
-      nextPageToken: result.results.length > size && last
-        ? btoa(JSON.stringify({ time: last.started_ms, id: last.id }))
-        : '',
+      nextPageToken:
+        result.results.length > size && last ? btoa(JSON.stringify({ time: last.started_ms, id: last.id })) : '',
     });
   }
   async usage(query: GetUsageRequest) {
@@ -485,7 +578,8 @@ export class Store {
       usage_available_count: number;
       cost_available_count: number;
     }
-    const rows = await this.env.DB.prepare(`WITH selected AS (
+    const rows = await this.env.DB.prepare(
+      `WITH selected AS (
       SELECT *, COALESCE(json_extract(generation_json,'$.generation'),generation_json) AS result FROM requests WHERE ${where.join(' AND ')}
     ) SELECT (started_ms / ${unit}) * ${unit} AS time, model,
       COALESCE(json_extract(result,'$.usage.billing_kind'),'') AS billing_kind,
@@ -495,39 +589,50 @@ export class Store {
       CASE WHEN count(json_extract(result,'$.usage.estimated_cost_microusd')) > 0 THEN ${count('estimated_cost_microusd')} ELSE NULL END AS estimated_cost_microusd,
       count(json_extract(result,'$.usage.estimated_cost_microusd')) AS cost_available_count,
       ${count('available')} AS usage_available_count
-      FROM selected GROUP BY time,model,billing_kind ORDER BY time,model,billing_kind`).bind(...values).all<Bucket>();
+      FROM selected GROUP BY time,model,billing_kind ORDER BY time,model,billing_kind`,
+    )
+      .bind(...values)
+      .all<Bucket>();
     return create(UsageSummarySchema, {
-      buckets: rows.results.map((row) => create(UsageBucketSchema, {
-        time: timestamp(row.time),
-        model: row.model,
-        provider: providerFor(row.model),
-        billingKind: row.billing_kind,
-        requestCount: row.request_count,
-        successCount: row.success_count,
-        failureCount: row.failure_count,
-        inputTokens: row.input_tokens,
-        outputTokens: row.output_tokens,
-        cachedInputTokens: row.cached_input_tokens,
-        cacheWriteTokens: row.cache_write_tokens,
-        ...(row.estimated_cost_microusd !== null ? { estimatedCostMicrousd: row.estimated_cost_microusd } : {}),
-        usageAvailableCount: row.usage_available_count,
-        costAvailableCount: row.cost_available_count,
-      })),
+      buckets: rows.results.map((row) =>
+        create(UsageBucketSchema, {
+          time: timestamp(row.time),
+          model: row.model,
+          provider: providerFor(row.model),
+          billingKind: row.billing_kind,
+          requestCount: row.request_count,
+          successCount: row.success_count,
+          failureCount: row.failure_count,
+          inputTokens: row.input_tokens,
+          outputTokens: row.output_tokens,
+          cachedInputTokens: row.cached_input_tokens,
+          cacheWriteTokens: row.cache_write_tokens,
+          ...(row.estimated_cost_microusd !== null ? { estimatedCostMicrousd: row.estimated_cost_microusd } : {}),
+          usageAvailableCount: row.usage_available_count,
+          costAvailableCount: row.cost_available_count,
+        }),
+      ),
     });
   }
   async cleanup(now = Date.now()): Promise<void> {
     // A deploy or reset can cut a call off before finish(); its result is unknown, never retried.
-    await this.env.DB.prepare(`UPDATE requests SET state = 'interrupted', completed_ms = ?1,
+    await this.env.DB.prepare(
+      `UPDATE requests SET state = 'interrupted', completed_ms = ?1,
       generation_json = json_set(generation_json, '$.state', 'interrupted', '$.completed_at', ?2)
       WHERE id IN (SELECT id FROM requests WHERE state = 'running' AND started_ms < ?3
-        AND ${batchLostSql('?4', '?5')} LIMIT 1000)`)
+        AND ${batchLostSql('?4', '?5')} LIMIT 1000)`,
+    )
       .bind(now, new Date(now).toISOString(), now - STUCK_MS, now - BATCH_STUCK_MS, now - PRIVATE_BATCH_STUCK_MS)
       .run();
-    await this.env.DB.prepare('DELETE FROM requests WHERE id IN (SELECT id FROM requests WHERE started_ms < ? LIMIT 1000)')
+    await this.env.DB.prepare(
+      'DELETE FROM requests WHERE id IN (SELECT id FROM requests WHERE started_ms < ? LIMIT 1000)',
+    )
       .bind(now - METADATA_DAYS * DAY)
       .run();
     // A private batch's mapping goes with its request row's metadata.
-    await this.env.DB.prepare('DELETE FROM batches WHERE id IN (SELECT id FROM batches WHERE created_ms < ? LIMIT 1000)')
+    await this.env.DB.prepare(
+      'DELETE FROM batches WHERE id IN (SELECT id FROM batches WHERE created_ms < ? LIMIT 1000)',
+    )
       .bind(now - METADATA_DAYS * DAY)
       .run();
   }

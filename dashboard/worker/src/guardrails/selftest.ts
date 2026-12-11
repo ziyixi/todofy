@@ -38,33 +38,69 @@ const SELFTEST_RUNS_PER_DAY = 24;
 const SELFTEST_ATTEMPTS = 8;
 
 const synthetic = (op: string, tier: 'T1' | 'T2'): PolicyOp => ({
-  app: HOME_APP, op, tier, undo: 'idempotent', until_max_hours: null, agent_per_day: tier === 'T1' ? SELFTEST_RUNS_PER_DAY : 0, effects: [],
-  expected_signals: [], planned: false,
+  app: HOME_APP,
+  op,
+  tier,
+  undo: 'idempotent',
+  until_max_hours: null,
+  agent_per_day: tier === 'T1' ? SELFTEST_RUNS_PER_DAY : 0,
+  effects: [],
+  expected_signals: [],
+  planned: false,
 });
 
 export const SELFTEST_OPS: readonly PolicyOp[] = [synthetic(SELFTEST_RUN, 'T1'), synthetic(SELFTEST_CHANGE, 'T2')];
 
 const rule = (n: number, disposition: PolicyRule['disposition']): PolicyRule => ({
-  id: `R-selftest-${String(n)}`, app: HOME_APP, source: HOME_SOURCE, security: false, signals: [SELFTEST_CODE],
-  conditions: [{ metric: SELFTEST_METRIC, op: 'eq', value: n }], explained_by: [], disposition,
+  id: `R-selftest-${String(n)}`,
+  app: HOME_APP,
+  source: HOME_SOURCE,
+  security: false,
+  signals: [SELFTEST_CODE],
+  conditions: [{ metric: SELFTEST_METRIC, op: 'eq', value: n }],
+  explained_by: [],
+  disposition,
 });
 
 const HINT = 'Synthetic: the self-test item only.';
 
 export const SELFTEST_RULES: readonly PolicyRule[] = [
   rule(1, {
-    kind: 't1_op', op: SELFTEST_RUN, op_app: null, hours: null, verify: { expect: 'cleared', metric: null }, expected_signals: [],
-    max_attempts: SELFTEST_ATTEMPTS, then: { plan: 'runtime_op', hint: HINT, ops: [SELFTEST_CHANGE] },
+    kind: 't1_op',
+    op: SELFTEST_RUN,
+    op_app: null,
+    hours: null,
+    verify: { expect: 'cleared', metric: null },
+    expected_signals: [],
+    max_attempts: SELFTEST_ATTEMPTS,
+    then: { plan: 'runtime_op', hint: HINT, ops: [SELFTEST_CHANGE] },
   }),
-  rule(2, { kind: 't2_proposal', op: SELFTEST_CHANGE, op_app: null, hours: null, max_attempts: SELFTEST_ATTEMPTS, hint: HINT }),
+  rule(2, {
+    kind: 't2_proposal',
+    op: SELFTEST_CHANGE,
+    op_app: null,
+    hours: null,
+    max_attempts: SELFTEST_ATTEMPTS,
+    hint: HINT,
+  }),
   rule(3, { kind: 'harmless', criteria: ['selftest'], validity_days: 1 }),
   rule(4, { kind: 'needs_owner', plan: 'code_change', hint: HINT, ops: [] }),
 ];
 
 const definition = (op: PolicyOp): OperationDef => ({
-  entry: HOME_APP, id: op.op, title: '自检', description: '自检事项的合成操作：什么也不做，下一次 Alarm 记为成功。', method: 'home', tier: op.tier,
-  undo: op.undo, until_max_hours: null, target: null, per_utc_day: null, via: null,
-  cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 }, expected_signals: [],
+  entry: HOME_APP,
+  id: op.op,
+  title: '自检',
+  description: '自检事项的合成操作：什么也不做，下一次 Alarm 记为成功。',
+  method: 'home',
+  tier: op.tier,
+  undo: op.undo,
+  until_max_hours: null,
+  target: null,
+  per_utc_day: null,
+  via: null,
+  cost: { source_requests: 0, storage_requests: 0, model_microusd: 0 },
+  expected_signals: [],
 });
 
 /** Whether `app`'s `op` is one of the synthetic operations. */
@@ -79,7 +115,11 @@ export function isSelftestOp(app: string, op: string): boolean {
  */
 export function withSelftest(state: PolicyState): PolicyState {
   if (state.policy === null) return state;
-  const policy: OpsPolicy = { ...state.policy, ops: [...state.policy.ops, ...SELFTEST_OPS], rules: [...SELFTEST_RULES, ...state.policy.rules] };
+  const policy: OpsPolicy = {
+    ...state.policy,
+    ops: [...state.policy.ops, ...SELFTEST_OPS],
+    rules: [...SELFTEST_RULES, ...state.policy.rules],
+  };
   return { status: state.status, policy };
 }
 
@@ -96,4 +136,3 @@ export function selftestEvidence(scenario: SelftestScenario): Item['evidence'] {
 export function isSelftestScenario(value: unknown): value is SelftestScenario {
   return typeof value === 'string' && (SELFTEST_SCENARIOS as readonly string[]).includes(value);
 }
-

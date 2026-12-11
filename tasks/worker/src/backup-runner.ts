@@ -413,7 +413,10 @@ export function retainedBackups(complete: readonly string[]): Set<string> {
 /** Every complete backup `retainedBackups` does not keep (`current` counts) and every incomplete one older than `current`. */
 async function applyRetention(bucket: R2Bucket, current: string): Promise<void> {
   const listed = await bucket.list({ prefix: BACKUP_ROOT, delimiter: '/' });
-  const older = listed.delimitedPrefixes.filter((prefix) => prefix < current).sort().reverse();
+  const older = listed.delimitedPrefixes
+    .filter((prefix) => prefix < current)
+    .sort()
+    .reverse();
   const complete = [current];
   for (const prefix of older) if ((await bucket.head(prefix + MANIFEST)) !== null) complete.push(prefix);
   const kept = retainedBackups(complete);

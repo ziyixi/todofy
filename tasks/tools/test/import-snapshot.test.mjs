@@ -135,8 +135,13 @@ test('historical deleted label names get stable native IDs while current unknown
     const catalog = await (await harness.fetch('/api/tasks/v1/catalog')).json();
     assert.equal(catalog.labels.filter((label) => label.title.startsWith('Former')).length, 2);
     const task = await (await harness.fetch('/api/tasks/v1/tasks/former-task-one')).json();
-    assert.deepEqual(new Set(task.label_ids), new Set(plan.labels.filter((label) => label.title.startsWith('Former')).map((label) => label.id)));
-  } finally { await harness.dispose(); }
+    assert.deepEqual(
+      new Set(task.label_ids),
+      new Set(plan.labels.filter((label) => label.title.startsWith('Former')).map((label) => label.id)),
+    );
+  } finally {
+    await harness.dispose();
+  }
   const invalidCurrent = structuredClone(source);
   invalidCurrent.tasks[0].labels = ['Former Sprint'];
   assert.throws(() => prepareImport(invalidCurrent), /LABEL_IDENTITY_UNRESOLVED/);
@@ -150,16 +155,28 @@ test('shuffled imported history pages stay chronological without inflating lifet
     completed_at: new Date(Date.UTC(2026, 0, index + 1, 10)).toISOString(),
   }));
   // Emulate several provider windows, each returned newest first, then concatenated.
-  snapshot.completed = [completed.slice(80).reverse(), completed.slice(0, 40).reverse(), completed.slice(40, 80).reverse()].flat();
+  snapshot.completed = [
+    completed.slice(80).reverse(),
+    completed.slice(0, 40).reverse(),
+    completed.slice(40, 80).reverse(),
+  ].flat();
   snapshot.completion_events = [
     ...completed.map((row, index) => ({
-      id: 1234 + index, object_id: 'repeat', object_type: 'item', event_type: 'completed',
-      event_date: new Date(Date.parse(row.completed_at) - 60_000).toISOString(), parent_project_id: 'inbox',
+      id: 1234 + index,
+      object_id: 'repeat',
+      object_type: 'item',
+      event_type: 'completed',
+      event_date: new Date(Date.parse(row.completed_at) - 60_000).toISOString(),
+      parent_project_id: 'inbox',
       extra_data: { content: index ? row.content : 'Activity title for the same completion' },
     })),
     {
-      id: 9999, object_id: 'deleted-source-task', object_type: 'item', event_type: 'completed',
-      event_date: '2025-02-01T10:00:00Z', parent_project_id: 'old-unavailable-project',
+      id: 9999,
+      object_id: 'deleted-source-task',
+      object_type: 'item',
+      event_type: 'completed',
+      event_date: '2025-02-01T10:00:00Z',
+      parent_project_id: 'old-unavailable-project',
       extra_data: { content: 'Accessible historical task, now deleted' },
     },
   ];
@@ -168,7 +185,10 @@ test('shuffled imported history pages stay chronological without inflating lifet
     const plan = prepareImport(snapshot);
     assert.equal(plan.completions.length, 121);
     assert.ok(plan.completions.every((completion) => completion.imported === 1));
-    assert.equal(plan.tasks.some((task) => task.id === 'deleted-source-task'), false);
+    assert.equal(
+      plan.tasks.some((task) => task.id === 'deleted-source-task'),
+      false,
+    );
     for (const sql of importStatements(plan)) await harness.db.prepare(sql).run();
     const task = await (await harness.fetch('/api/tasks/v1/tasks/repeat')).json();
     assert.equal(task.completed_count, 6);
@@ -176,19 +196,26 @@ test('shuffled imported history pages stay chronological without inflating lifet
     assert.equal(first.completions.length, 100);
     assert.equal(first.completions[0].title, 'Synthetic completion 120');
     assert.equal(first.completions.at(-1).title, 'Synthetic completion 21');
-    const second = await (await harness.fetch(`/api/tasks/v1/completions?task_id=repeat&page_size=100&page_token=${encodeURIComponent(first.next_page_token)}`)).json();
+    const second = await (
+      await harness.fetch(
+        `/api/tasks/v1/completions?task_id=repeat&page_size=100&page_token=${encodeURIComponent(first.next_page_token)}`,
+      )
+    ).json();
     assert.equal(second.completions.length, 20);
     assert.equal(second.completions[0].title, 'Synthetic completion 20');
     assert.equal(second.completions.at(-1).title, 'Activity title for the same completion');
     const historical = await (await harness.fetch('/api/tasks/v1/completions?task_id=deleted-source-task')).json();
     assert.equal(historical.completions[0].title, 'Accessible historical task, now deleted');
     const response = await harness.mutate('POST', '/api/tasks/v1/tasks/repeat:complete', {
-      etag: task.etag, request_id: '8cb6e4f8-484f-46f4-91ab-2d5eae967c9c',
+      etag: task.etag,
+      request_id: '8cb6e4f8-484f-46f4-91ab-2d5eae967c9c',
     });
     assert.equal(response.status, 200);
     assert.equal((await response.json()).completed_count, 7);
     assert.equal((await (await harness.fetch('/api/tasks/v1/tasks/repeat')).json()).completed_count, 7);
-  } finally { await harness.dispose(); }
+  } finally {
+    await harness.dispose();
+  }
 });
 
 test('a recurring task without its authoritative completion count is an explicit coverage gap', () => {
@@ -202,8 +229,12 @@ test('a recurring task without its authoritative completion count is an explicit
 test('distinct source activity IDs survive the same timestamp while duplicate event IDs replay once', () => {
   const source = fixture();
   const event = {
-    id: 1, object_id: 'repeat', object_type: 'item', event_type: 'completed',
-    event_date: source.completed[0].completed_at, parent_project_id: 'inbox',
+    id: 1,
+    object_id: 'repeat',
+    object_type: 'item',
+    event_type: 'completed',
+    event_date: source.completed[0].completed_at,
+    parent_project_id: 'inbox',
     extra_data: { content: 'First source event' },
   };
   source.completion_events = [event, { ...event, id: 2, extra_data: { content: 'Second source event' } }, event];
@@ -220,15 +251,27 @@ test('activity occurrences replace task-state history by task ID without timesta
     { ...source.completed[0], id: 'closed-with-activity', description: 'Keep the complete closed-task description' },
     { ...source.completed[1], id: 'snapshot-only', content: 'Snapshot fallback for unavailable activity' },
   ];
-  source.completion_events = [{
-    id: 5001, object_id: 'closed-with-activity', object_type: 'item', event_type: 'completed',
-    event_date: '2026-10-06T10:12:00Z', parent_project_id: 'inbox',
-    extra_data: { content: 'Actual completion occurrence' },
-  }];
+  source.completion_events = [
+    {
+      id: 5001,
+      object_id: 'closed-with-activity',
+      object_type: 'item',
+      event_type: 'completed',
+      event_date: '2026-10-06T10:12:00Z',
+      parent_project_id: 'inbox',
+      extra_data: { content: 'Actual completion occurrence' },
+    },
+  ];
   const plan = prepareImport(source);
   assert.equal(plan.completions.length, 2);
-  assert.equal(plan.completions.find((row) => row.task_id === 'closed-with-activity').completed_at, Date.parse('2026-10-06T10:12:00Z'));
-  assert.equal(plan.completions.find((row) => row.task_id === 'snapshot-only').title, 'Snapshot fallback for unavailable activity');
+  assert.equal(
+    plan.completions.find((row) => row.task_id === 'closed-with-activity').completed_at,
+    Date.parse('2026-10-06T10:12:00Z'),
+  );
+  assert.equal(
+    plan.completions.find((row) => row.task_id === 'snapshot-only').title,
+    'Snapshot fallback for unavailable activity',
+  );
   const closed = plan.tasks.find((row) => row.id === 'closed-with-activity');
   assert.equal(closed.description, 'Keep the complete closed-task description');
   assert.equal(closed.completed_at, Date.parse('2026-10-06T10:00:00Z'));

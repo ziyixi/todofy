@@ -1,14 +1,25 @@
-import { useQueryClient } from '@tanstack/react-query'
-import { BarChart3, RefreshCw } from 'lucide-react'
-import { keys, METRICS_DAYS, useDailyMetrics, useOverview } from '../api/queries'
-import { idOf, iso, type MetricDay } from '../api/types'
-import { SERIES_COLORS, type SeriesColor, TrendChart, type TrendSeries } from '../components/TrendChart'
-import { Badge, Button, EmptyState, ErrorPanel, Facts, Loading, Meter, PageHeader, Section, Time } from '../components/ui'
-import { formatCompact, formatDuration, formatNumber, formatTime } from '../lib/format'
+import { useQueryClient } from '@tanstack/react-query';
+import { BarChart3, RefreshCw } from 'lucide-react';
+import { keys, METRICS_DAYS, useDailyMetrics, useOverview } from '../api/queries';
+import { idOf, iso, type MetricDay } from '../api/types';
+import { SERIES_COLORS, type SeriesColor, TrendChart, type TrendSeries } from '../components/TrendChart';
+import {
+  Badge,
+  Button,
+  EmptyState,
+  ErrorPanel,
+  Facts,
+  Loading,
+  Meter,
+  PageHeader,
+  Section,
+  Time,
+} from '../components/ui';
+import { formatCompact, formatDuration, formatNumber, formatTime } from '../lib/format';
 
 export function RefreshOverview() {
-  const client = useQueryClient()
-  const overview = useOverview()
+  const client = useQueryClient();
+  const overview = useOverview();
   return (
     <Button
       variant="ghost"
@@ -19,20 +30,20 @@ export function RefreshOverview() {
       <RefreshCw size={16} aria-hidden="true" className={overview.isFetching ? 'spin' : undefined} />
       <span className="hide-narrow">刷新</span>
     </Button>
-  )
+  );
 }
 
 export function UpdatedAt() {
-  const { dataUpdatedAt } = useOverview()
-  if (!dataUpdatedAt) return null
-  return <>每 5 分钟自动刷新，上次 {formatTime(new Date(dataUpdatedAt).toISOString())}。</>
+  const { dataUpdatedAt } = useOverview();
+  if (!dataUpdatedAt) return null;
+  return <>每 5 分钟自动刷新，上次 {formatTime(new Date(dataUpdatedAt).toISOString())}。</>;
 }
 
 /** The label of the series that folds every model beyond the chart's colours. */
-const OTHER_MODELS = '其他'
+const OTHER_MODELS = '其他';
 
 function counts(days: readonly MetricDay[], pick: (day: MetricDay) => number | null | undefined): (number | null)[] {
-  return days.map((day) => (day.recorded ? (pick(day) ?? null) : null))
+  return days.map((day) => (day.recorded ? (pick(day) ?? null) : null));
 }
 
 /**
@@ -40,47 +51,48 @@ function counts(days: readonly MetricDay[], pick: (day: MetricDay) => number | n
  * models than colours; the smallest are then folded into one '其他' series, so no two share a colour.
  */
 function tokenSeries(days: readonly MetricDay[]): TrendSeries[] {
-  const totals = new Map<string, number>()
+  const totals = new Map<string, number>();
   for (const day of days) {
-    for (const [model, tokens] of Object.entries(day.geminiTokens)) totals.set(model, (totals.get(model) ?? 0) + tokens)
+    for (const [model, tokens] of Object.entries(day.geminiTokens))
+      totals.set(model, (totals.get(model) ?? 0) + tokens);
   }
-  const models = [...totals].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).map(([model]) => model)
-  const shown = models.length > SERIES_COLORS ? models.slice(0, SERIES_COLORS - 1) : models
-  const rest = models.slice(shown.length)
+  const models = [...totals].sort(([a, x], [b, y]) => y - x || a.localeCompare(b)).map(([model]) => model);
+  const shown = models.length > SERIES_COLORS ? models.slice(0, SERIES_COLORS - 1) : models;
+  const rest = models.slice(shown.length);
   const series: TrendSeries[] = shown.map((model, index) => ({
     label: model,
     color: (index + 1) as SeriesColor,
     values: counts(days, (day) => day.geminiTokens[model] ?? 0),
-  }))
+  }));
   if (rest.length) {
     series.push({
       label: OTHER_MODELS,
       color: SERIES_COLORS,
       values: counts(days, (day) => rest.reduce((sum, model) => sum + (day.geminiTokens[model] ?? 0), 0)),
-    })
+    });
   }
-  return series
+  return series;
 }
 
 /** 30 finished UTC days from daily_metrics, written by the Worker a few minutes after each UTC midnight. */
 function DailyTrends() {
-  const metrics = useDailyMetrics()
-  const aside = <span className="muted small">UTC 日汇总</span>
+  const metrics = useDailyMetrics();
+  const aside = <span className="muted small">UTC 日汇总</span>;
   if (metrics.isPending) {
     return (
       <Section title={`近 ${METRICS_DAYS} 天趋势`} aside={aside}>
         <Loading />
       </Section>
-    )
+    );
   }
   if (metrics.isError) {
     return (
       <Section title={`近 ${METRICS_DAYS} 天趋势`} aside={aside}>
         <ErrorPanel error={metrics.error} onRetry={() => metrics.refetch()} />
       </Section>
-    )
+    );
   }
-  const days = metrics.data
+  const days = metrics.data;
   if (!days.some((day) => day.recorded)) {
     return (
       <Section title={`近 ${METRICS_DAYS} 天趋势`} aside={aside}>
@@ -88,12 +100,12 @@ function DailyTrends() {
           每天 UTC 00:05 后汇总前一天；开始统计后的第一个完整 UTC 日会在次日出现。
         </EmptyState>
       </Section>
-    )
+    );
   }
-  const labels = days.map((day) => idOf(day.name))
-  const recorded = days.map((day) => day.recorded)
-  const tokens = tokenSeries(days)
-  const chart = { days: labels, recorded }
+  const labels = days.map((day) => idOf(day.name));
+  const recorded = days.map((day) => day.recorded);
+  const tokens = tokenSeries(days);
+  const chart = { days: labels, recorded };
   return (
     <Section title={`近 ${METRICS_DAYS} 天趋势`} aside={aside}>
       <div className="trend-grid-layout">
@@ -137,11 +149,11 @@ function DailyTrends() {
         />
       </div>
     </Section>
-  )
+  );
 }
 
 function ModelOrder({ models }: { models: readonly string[] | undefined }) {
-  if (!models?.length) return <>未提供</>
+  if (!models?.length) return <>未提供</>;
   return (
     <ol className="model-order">
       {models.map((model, index) => (
@@ -151,12 +163,12 @@ function ModelOrder({ models }: { models: readonly string[] | undefined }) {
         </li>
       ))}
     </ol>
-  )
+  );
 }
 
 export function BudgetPage() {
-  const overview = useOverview()
-  const gemini = overview.data?.gemini
+  const overview = useOverview();
+  const gemini = overview.data?.gemini;
 
   return (
     <>
@@ -187,7 +199,10 @@ export function BudgetPage() {
               <Facts
                 items={[
                   ['下次唤醒', <Time key="a" value={iso(overview.data.nextAlarmTime)} empty="未排期" />],
-                  ['最久等待的到期事件', <Time key="d" value={iso(overview.data.oldestDueTime)} relative empty="没有到期事件" />],
+                  [
+                    '最久等待的到期事件',
+                    <Time key="d" value={iso(overview.data.oldestDueTime)} relative empty="没有到期事件" />,
+                  ],
                 ]}
               />
             </Section>
@@ -196,5 +211,5 @@ export function BudgetPage() {
         <DailyTrends />
       </div>
     </>
-  )
+  );
 }

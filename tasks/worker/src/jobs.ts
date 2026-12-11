@@ -16,7 +16,14 @@
 import { DurableObject } from 'cloudflare:workers';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
-import { backupNowHost, backupStatus, runBackup, STATE_KEY, type BackupFacts, type BackupState } from './backup-runner.ts';
+import {
+  backupNowHost,
+  backupStatus,
+  runBackup,
+  STATE_KEY,
+  type BackupFacts,
+  type BackupState,
+} from './backup-runner.ts';
 import { runVerify, verifyHost, verifying, verifyStatus, type VerifyResult } from './backup-verify.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import type { Env } from './env.ts';

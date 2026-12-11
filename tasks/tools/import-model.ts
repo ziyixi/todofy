@@ -105,7 +105,11 @@ function catalogRow(row: Source, table: CatalogTable, exportedAt: number): Catal
   if (table === 'labels')
     Object.assign(common, { color: color(row.color), favorite: Number(Boolean(row.is_favorite)) });
   if (table === 'filters')
-    Object.assign(common, { query: text(row.query), color: color(row.color), favorite: Number(Boolean(row.is_favorite)) });
+    Object.assign(common, {
+      query: text(row.query),
+      color: color(row.color),
+      favorite: Number(Boolean(row.is_favorite)),
+    });
   return common;
 }
 function topological<T extends { id: string; parent_id?: string }>(rows: T[]): T[] {
@@ -166,8 +170,8 @@ function taskRow(row: Source, labels: CatalogRow[], complete: boolean, zone: str
   const duration = row.duration ? object(row.duration) : {};
   if (duration.unit && duration.unit !== 'minute' && duration.unit !== 'day')
     throw new ImportError('DURATION_UNIT_UNSUPPORTED');
-  const completedCount=number(row.completed_count);
-  if(!Number.isInteger(completedCount)||completedCount<0)throw new ImportError('COMPLETION_COUNT_INVALID');
+  const completedCount = number(row.completed_count);
+  if (!Number.isInteger(completedCount) || completedCount < 0) throw new ImportError('COMPLETION_COUNT_INVALID');
   const labelValues = row.labels ?? [];
   if (!Array.isArray(labelValues)) throw new ImportError('TASK_LABELS_INVALID');
   const labelIds = labelValues.map((value) => {
@@ -242,13 +246,21 @@ export function prepareImport(value: unknown): ImportPlan {
       if (labels.some((label) => label.id === name || label.title === name)) continue;
       if (labels.some((label) => label.title.toLowerCase() === name.toLowerCase()))
         throw new ImportError('HISTORICAL_LABEL_NAME_CONFLICT');
-      const recovered = catalogRow({
-        id: `imported-label-${createHash('sha256').update(name).digest('hex')}`,
-        name, is_favorite: false,
-      }, 'labels', exportedAt);
+      const recovered = catalogRow(
+        {
+          id: `imported-label-${createHash('sha256').update(name).digest('hex')}`,
+          name,
+          is_favorite: false,
+        },
+        'labels',
+        exportedAt,
+      );
       recovered.sort_order = Math.max(0, ...labels.map((label) => label.sort_order)) + 1;
-      try { validateCatalogFields('labels', recovered); }
-      catch { issue('CATALOG_VALUE_INVALID', 'labels', recovered.id); }
+      try {
+        validateCatalogFields('labels', recovered);
+      } catch {
+        issue('CATALOG_VALUE_INVALID', 'labels', recovered.id);
+      }
       labels.push(recovered);
     }
   }
@@ -315,11 +327,12 @@ export function prepareImport(value: unknown): ImportPlan {
     const taskId = checkedId(text(event.object_id));
     const completedAt = timestamp(event.event_date);
     const identity = `${taskId}:${String(completedAt)}`;
-    const eventId = event.id === undefined || event.id === null
-      ? identity
-      : typeof event.id === 'number' && Number.isSafeInteger(event.id)
-        ? String(event.id)
-        : text(event.id);
+    const eventId =
+      event.id === undefined || event.id === null
+        ? identity
+        : typeof event.id === 'number' && Number.isSafeInteger(event.id)
+          ? String(event.id)
+          : text(event.id);
     const previous = eventIdentities.get(eventId);
     if (previous && previous !== identity) throw new ImportError('COMPLETION_EVENT_IDENTITY_CONFLICT');
     eventIdentities.set(eventId, identity);
@@ -337,8 +350,8 @@ export function prepareImport(value: unknown): ImportPlan {
       imported: 1,
     });
   }
-  const completions = [...completionRows.values()].sort((a, b) =>
-    a.completed_at - b.completed_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
+  const completions = [...completionRows.values()].sort(
+    (a, b) => a.completed_at - b.completed_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
   const occurrenceCounts = new Map<string, number>();
   for (const completion of completions)

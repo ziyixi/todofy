@@ -15,7 +15,8 @@ describe('the wire form', () => {
     for (const text of ['sendMode', 'a,,b', ',a', 'a ', 'a.', '.a', 'labels["x"]', 'a.*', '1a']) {
       expect(() => parseFieldMask(text), text).toThrow(FieldMaskError);
     }
-    for (const paths of [[''], ['Send'], ['a,b'], ['a', '']]) expect(() => formatFieldMask(paths), String(paths)).toThrow(FieldMaskError);
+    for (const paths of [[''], ['Send'], ['a,b'], ['a', '']])
+      expect(() => formatFieldMask(paths), String(paths)).toThrow(FieldMaskError);
   });
 });
 

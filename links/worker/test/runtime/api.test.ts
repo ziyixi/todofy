@@ -29,7 +29,14 @@ const keys = (answer: ListAnswer) => (answer.links ?? []).map((link) => link.nam
 describe('create and get', () => {
   it('stores the key in lower case with the defaults, as revision 1', async () => {
     const created = await createLink(h, 'GitHub', { target: 'https://github.com', tags: ['Dev', 'git'] });
-    expect(created).toMatchObject({ name: 'links/github', target: 'https://github.com/', path_mode: 'exact', visibility: 'private', tags: ['dev', 'git'], revision_id: '1' });
+    expect(created).toMatchObject({
+      name: 'links/github',
+      target: 'https://github.com/',
+      path_mode: 'exact',
+      visibility: 'private',
+      tags: ['dev', 'git'],
+      revision_id: '1',
+    });
     expect(created.etag).toMatch(/^[0-9a-f]{16}$/);
     const got = await h.get<WireLink>('/_/api/v1/links/GITHUB');
     expect(got.status).toBe(200);
@@ -38,14 +45,21 @@ describe('create and get', () => {
   });
 
   it('refuses invalid and reserved keys, bad targets and bad values', async () => {
-    const create = (key: string, link: unknown) => h.mutate('POST', `/_/api/v1/links?link_id=${encodeURIComponent(key)}`, link);
+    const create = (key: string, link: unknown) =>
+      h.mutate('POST', `/_/api/v1/links?link_id=${encodeURIComponent(key)}`, link);
     expect(reasonOf((await create('-x', { target: 'https://a.example/' })).body)).toBe('INVALID_KEY');
     expect(reasonOf((await create('api', { target: 'https://a.example/' })).body)).toBe('RESERVED_KEY');
     expect(reasonOf((await create('ok', { target: 'http://a.example/' })).body)).toBe('INVALID_TARGET');
     expect(reasonOf((await create('ok', { target: 'https://s.example.com/x' })).body)).toBe('INVALID_TARGET');
-    expect(reasonOf((await create('ok', { target: 'https://a.example/', path_mode: 'template' })).body)).toBe('INVALID_TARGET');
-    expect(reasonOf((await create('ok', { target: 'https://a.example/', tags: ['bad tag'] })).body)).toBe('BAD_REQUEST');
-    expect(reasonOf((await create('ok', { target: 'https://a.example/', description: 'x'.repeat(501) })).body)).toBe('BAD_REQUEST');
+    expect(reasonOf((await create('ok', { target: 'https://a.example/', path_mode: 'template' })).body)).toBe(
+      'INVALID_TARGET',
+    );
+    expect(reasonOf((await create('ok', { target: 'https://a.example/', tags: ['bad tag'] })).body)).toBe(
+      'BAD_REQUEST',
+    );
+    expect(reasonOf((await create('ok', { target: 'https://a.example/', description: 'x'.repeat(501) })).body)).toBe(
+      'BAD_REQUEST',
+    );
     expect(reasonOf((await create('ok', { target: 'https://a.example/', colour: 'red' })).body)).toBe('BAD_REQUEST');
     expect(reasonOf((await create('ok', {})).body)).toBe('BAD_REQUEST');
     expect(await h.sql('SELECT key FROM links')).toEqual([]);
@@ -72,7 +86,12 @@ describe('create and get', () => {
 
 describe('list', () => {
   it('pages in key order with tokens bound to the filter, and filters by literals', async () => {
-    for (const key of ['c', 'a', 'b', 'd']) await createLink(h, key, { target: `https://${key}.example/`, description: key === 'b' ? 'The Docs' : '' , tags: key === 'd' ? ['docs'] : [] });
+    for (const key of ['c', 'a', 'b', 'd'])
+      await createLink(h, key, {
+        target: `https://${key}.example/`,
+        description: key === 'b' ? 'The Docs' : '',
+        tags: key === 'd' ? ['docs'] : [],
+      });
     const first = await h.get<ListAnswer>('/_/api/v1/links?page_size=2');
     expect(keys(first.body)).toEqual(['links/a', 'links/b']);
     const token = first.body.next_page_token ?? '';
@@ -81,8 +100,13 @@ describe('list', () => {
     expect(keys(second.body)).toEqual(['links/c', 'links/d']);
     expect(second.body.next_page_token).toBeUndefined();
     expect(reasonOf((await h.get(`/_/api/v1/links?page_token=${token}&filter=docs`)).body)).toBe('BAD_REQUEST');
-    expect(keys((await h.get<ListAnswer>(`/_/api/v1/links?filter=${encodeURIComponent('DOCS')}`)).body)).toEqual(['links/b', 'links/d']);
-    expect(keys((await h.get<ListAnswer>(`/_/api/v1/links?filter=${encodeURIComponent('"c.example"')}`)).body)).toEqual(['links/c']);
+    expect(keys((await h.get<ListAnswer>(`/_/api/v1/links?filter=${encodeURIComponent('DOCS')}`)).body)).toEqual([
+      'links/b',
+      'links/d',
+    ]);
+    expect(keys((await h.get<ListAnswer>(`/_/api/v1/links?filter=${encodeURIComponent('"c.example"')}`)).body)).toEqual(
+      ['links/c'],
+    );
     expect(reasonOf((await h.get(`/_/api/v1/links?filter=${encodeURIComponent('a OR b')}`)).body)).toBe('BAD_REQUEST');
     expect(reasonOf((await h.get('/_/api/v1/links?page_size=-1')).body)).toBe('BAD_REQUEST');
   });
@@ -90,7 +114,8 @@ describe('list', () => {
   it('matches each tag on its own, never the JSON text the tags are stored in', async () => {
     await createLink(h, 'none', { target: 'https://none.example/' });
     await createLink(h, 'two', { target: 'https://two.example/', tags: ['ab', 'cd'] });
-    const listed = async (filter: string) => keys((await h.get<ListAnswer>(`/_/api/v1/links?filter=${encodeURIComponent(filter)}`)).body);
+    const listed = async (filter: string) =>
+      keys((await h.get<ListAnswer>(`/_/api/v1/links?filter=${encodeURIComponent(filter)}`)).body);
     expect(await listed('b')).toEqual(['links/two']);
     expect(await listed('"cd" AB')).toEqual(['links/two']);
     // The stored text is ["ab","cd"]: its brackets, quotes and commas, or a span across two tags, are no tag.
@@ -102,7 +127,9 @@ describe('list', () => {
     await createLink(h, 'b', { target: 'https://b.example/' });
     const deleted = await h.mutate<WireLink>('DELETE', `/_/api/v1/links/a?etag=${link.etag ?? ''}`);
     expect(deleted.body.delete_time).toBeDefined();
-    expect(Date.parse(deleted.body.purge_time ?? '') - Date.parse(deleted.body.delete_time ?? '')).toBe(30 * 86_400_000);
+    expect(Date.parse(deleted.body.purge_time ?? '') - Date.parse(deleted.body.delete_time ?? '')).toBe(
+      30 * 86_400_000,
+    );
     expect(keys((await h.get<ListAnswer>('/_/api/v1/links')).body)).toEqual(['links/b']);
     expect(keys((await h.get<ListAnswer>('/_/api/v1/links?show_deleted=true')).body)).toEqual(['links/a', 'links/b']);
     // Thirty days later (the purge time moved into the past): the next list purges it and its revisions.
@@ -119,27 +146,44 @@ describe('list', () => {
 describe('update', () => {
   it('replaces the masked fields only, as a new revision, and checks the etag', async () => {
     const link = await createLink(h, 'a', { target: 'https://a.example/', description: 'one', visibility: 'public' });
-    const updated = await h.mutate<WireLink>('PATCH', '/_/api/v1/links/a?update_mask=description', { description: 'two', target: 'https://ignored.example/' });
-    expect(updated.body).toMatchObject({ target: 'https://a.example/', description: 'two', visibility: 'public', revision_id: '2' });
+    const updated = await h.mutate<WireLink>('PATCH', '/_/api/v1/links/a?update_mask=description', {
+      description: 'two',
+      target: 'https://ignored.example/',
+    });
+    expect(updated.body).toMatchObject({
+      target: 'https://a.example/',
+      description: 'two',
+      visibility: 'public',
+      revision_id: '2',
+    });
     expect(updated.body.etag).not.toBe(link.etag);
     const stale = await h.mutate('PATCH', '/_/api/v1/links/a', { target: 'https://b.example/', etag: link.etag });
     expect(stale.status).toBe(409);
     expect(reasonOf(stale.body)).toBe('ETAG_MISMATCH');
     expect(JSON.stringify(stale.body)).toContain('"description":"two"');
     // A full replacement with the current etag: unset fields go back to their defaults.
-    const full = await h.mutate<WireLink>('PATCH', '/_/api/v1/links/a', { target: 'https://b.example/', etag: updated.body.etag });
+    const full = await h.mutate<WireLink>('PATCH', '/_/api/v1/links/a', {
+      target: 'https://b.example/',
+      etag: updated.body.etag,
+    });
     expect(full.body).toMatchObject({ target: 'https://b.example/', visibility: 'private', revision_id: '3' });
     expect(full.body.description).toBeUndefined();
   });
 
   it('writes nothing when nothing changes, and checks the target against the new mode', async () => {
     const link = await createLink(h, 'a', { target: 'https://a.example/' });
-    const same = await h.mutate<WireLink>('PATCH', '/_/api/v1/links/a?update_mask=target', { target: 'https://a.example' });
+    const same = await h.mutate<WireLink>('PATCH', '/_/api/v1/links/a?update_mask=target', {
+      target: 'https://a.example',
+    });
     expect(same.body.etag).toBe(link.etag);
     expect(same.body.revision_id).toBe('1');
-    expect(reasonOf((await h.mutate('PATCH', '/_/api/v1/links/a?update_mask=path_mode', { path_mode: 'template' })).body)).toBe('INVALID_TARGET');
+    expect(
+      reasonOf((await h.mutate('PATCH', '/_/api/v1/links/a?update_mask=path_mode', { path_mode: 'template' })).body),
+    ).toBe('INVALID_TARGET');
     expect(reasonOf((await h.mutate('PATCH', '/_/api/v1/links/a?update_mask=colour', {})).body)).toBe('BAD_REQUEST');
-    expect(reasonOf((await h.mutate('PATCH', '/_/api/v1/links/nope', { target: 'https://a.example/' })).body)).toBe('NOT_FOUND');
+    expect(reasonOf((await h.mutate('PATCH', '/_/api/v1/links/nope', { target: 'https://a.example/' })).body)).toBe(
+      'NOT_FOUND',
+    );
   });
 
   it('refuses to change a deleted link', async () => {
@@ -176,22 +220,35 @@ describe('delete, undelete, revisions and rollback (the launcher undo)', () => {
 
   it('rolls back only over the etag it was sent: an undo never reverts a later edit (AIP-154)', async () => {
     const created = await createLink(h, 'a', { target: 'https://example.com/1' });
-    const mine = await h.mutate<WireLink>('PATCH', '/_/api/v1/links/a?update_mask=target', { target: 'https://example.com/2', etag: created.etag });
+    const mine = await h.mutate<WireLink>('PATCH', '/_/api/v1/links/a?update_mask=target', {
+      target: 'https://example.com/2',
+      etag: created.etag,
+    });
     // Another tab edits after this one, before this one's undo.
-    const theirs = await h.mutate<WireLink>('PATCH', '/_/api/v1/links/a?update_mask=target', { target: 'https://example.com/3' });
+    const theirs = await h.mutate<WireLink>('PATCH', '/_/api/v1/links/a?update_mask=target', {
+      target: 'https://example.com/3',
+    });
     const before = await h.snapshot();
-    const undo = await h.mutate('POST', '/_/api/v1/links/a:rollback', { revision_id: created.revision_id, etag: mine.body.etag, request_id: op() });
+    const undo = await h.mutate('POST', '/_/api/v1/links/a:rollback', {
+      revision_id: created.revision_id,
+      etag: mine.body.etag,
+      request_id: op(),
+    });
     expect([undo.status, reasonOf(undo.body)]).toEqual([409, 'ETAG_MISMATCH']);
     expect(JSON.stringify(undo.body)).toContain(theirs.body.etag ?? 'no etag');
     expect(await h.snapshot()).toBe(before);
     // With the current etag the rollback applies.
-    const applied = await h.mutate<WireLink>('POST', '/_/api/v1/links/a:rollback', { revision_id: created.revision_id, etag: theirs.body.etag });
+    const applied = await h.mutate<WireLink>('POST', '/_/api/v1/links/a:rollback', {
+      revision_id: created.revision_id,
+      etag: theirs.body.etag,
+    });
     expect(applied.body).toMatchObject({ target: 'https://example.com/1', revision_id: '4' });
   });
 
   it('keeps the last 20 revisions newest first and rolls back to one as a new revision', async () => {
     await createLink(h, 'a', { target: 'https://example.com/0' });
-    for (let n = 1; n <= 22; n += 1) await h.mutate('PATCH', '/_/api/v1/links/a?update_mask=target', { target: `https://example.com/${String(n)}` });
+    for (let n = 1; n <= 22; n += 1)
+      await h.mutate('PATCH', '/_/api/v1/links/a?update_mask=target', { target: `https://example.com/${String(n)}` });
     const page = await h.get<ListAnswer & { links: WireLink[] }>('/_/api/v1/links/a:listRevisions?page_size=5');
     expect(page.body.links.map((link) => [link.revision_id, link.target])).toEqual([
       ['23', 'https://example.com/22'],
@@ -200,11 +257,19 @@ describe('delete, undelete, revisions and rollback (the launcher undo)', () => {
       ['20', 'https://example.com/19'],
       ['19', 'https://example.com/18'],
     ]);
-    const rest = await h.get<ListAnswer & { links: WireLink[] }>(`/_/api/v1/links/a:listRevisions?page_token=${page.body.next_page_token ?? ''}`);
-    expect(rest.body.links.map((link) => link.revision_id)).toEqual(Array.from({ length: 15 }, (_, i) => String(18 - i)));
+    const rest = await h.get<ListAnswer & { links: WireLink[] }>(
+      `/_/api/v1/links/a:listRevisions?page_token=${page.body.next_page_token ?? ''}`,
+    );
+    expect(rest.body.links.map((link) => link.revision_id)).toEqual(
+      Array.from({ length: 15 }, (_, i) => String(18 - i)),
+    );
     expect(rest.body.next_page_token).toBeUndefined();
-    expect(reasonOf((await h.mutate('POST', '/_/api/v1/links/a:rollback', { revision_id: '3' })).body)).toBe('REVISION_NOT_FOUND');
-    expect(reasonOf((await h.mutate('POST', '/_/api/v1/links/a:rollback', { revision_id: 'x' })).body)).toBe('REVISION_NOT_FOUND');
+    expect(reasonOf((await h.mutate('POST', '/_/api/v1/links/a:rollback', { revision_id: '3' })).body)).toBe(
+      'REVISION_NOT_FOUND',
+    );
+    expect(reasonOf((await h.mutate('POST', '/_/api/v1/links/a:rollback', { revision_id: 'x' })).body)).toBe(
+      'REVISION_NOT_FOUND',
+    );
     const rolled = await h.mutate<WireLink>('POST', '/_/api/v1/links/a:rollback', { revision_id: '22' });
     expect(rolled.body).toMatchObject({ target: 'https://example.com/21', revision_id: '24' });
     expect((await h.sql<{ n: number }>("SELECT COUNT(*) AS n FROM link_revisions WHERE key = 'a'"))[0]?.n).toBe(20);
@@ -214,9 +279,13 @@ describe('delete, undelete, revisions and rollback (the launcher undo)', () => {
 describe('request IDs (AIP-155)', () => {
   it('answer a repeated mutation with its first response and change nothing', async () => {
     const id = op();
-    const first = await h.mutate<WireLink>('POST', `/_/api/v1/links?link_id=a&request_id=${id}`, { target: 'https://a.example/' });
+    const first = await h.mutate<WireLink>('POST', `/_/api/v1/links?link_id=a&request_id=${id}`, {
+      target: 'https://a.example/',
+    });
     const before = await h.snapshot();
-    const again = await h.mutate<WireLink>('POST', `/_/api/v1/links?link_id=a&request_id=${id}`, { target: 'https://a.example/' });
+    const again = await h.mutate<WireLink>('POST', `/_/api/v1/links?link_id=a&request_id=${id}`, {
+      target: 'https://a.example/',
+    });
     expect(again.status).toBe(200);
     expect(again.body).toEqual(first.body);
     expect(await h.snapshot()).toBe(before);
@@ -224,12 +293,19 @@ describe('request IDs (AIP-155)', () => {
     const deleted = await h.mutate<WireLink>('DELETE', `/_/api/v1/links/a?request_id=${deleteId}`);
     const repeated = await h.mutate<WireLink>('DELETE', `/_/api/v1/links/a?request_id=${deleteId}`);
     expect(repeated.body).toEqual(deleted.body);
-    expect(reasonOf((await h.mutate('POST', '/_/api/v1/links?link_id=b&request_id=not-a-uuid', { target: 'https://a.example/' })).body)).toBe('BAD_REQUEST');
+    expect(
+      reasonOf(
+        (await h.mutate('POST', '/_/api/v1/links?link_id=b&request_id=not-a-uuid', { target: 'https://a.example/' }))
+          .body,
+      ),
+    ).toBe('BAD_REQUEST');
   });
 
   it('refuse an ID reused for another rpc or another link, and apply nothing', async () => {
     const id = op();
-    const created = await h.mutate<WireLink>('POST', `/_/api/v1/links?link_id=aa&request_id=${id}`, { target: 'https://a.example/' });
+    const created = await h.mutate<WireLink>('POST', `/_/api/v1/links?link_id=aa&request_id=${id}`, {
+      target: 'https://a.example/',
+    });
     expect(created.status).toBe(200);
     const other = await createLink(h, 'bb', { target: 'https://b.example/' });
     const before = await h.snapshot();
@@ -240,20 +316,30 @@ describe('request IDs (AIP-155)', () => {
       await h.mutate('DELETE', `/_/api/v1/links/aa?request_id=${id}`),
       await h.mutate('PATCH', `/_/api/v1/links/aa?request_id=${id}`, { target: 'https://z.example/' }),
       await h.mutate('POST', '/_/api/v1/links/aa:rollback', { revision_id: '1', request_id: id }),
-      await h.mutate('POST', '/_/api/v1/links:import', { content: '{"name":"links/dd","target":"https://d.example/"}', request_id: id }),
+      await h.mutate('POST', '/_/api/v1/links:import', {
+        content: '{"name":"links/dd","target":"https://d.example/"}',
+        request_id: id,
+      }),
     ];
     for (const answer of reused) expect([answer.status, reasonOf(answer.body)]).toEqual([400, 'BAD_REQUEST']);
     expect(JSON.stringify(reused[1]?.body)).toContain('request_id was used for another request');
     expect(await h.snapshot()).toBe(before);
     expect((await h.get<WireLink>('/_/api/v1/links/bb')).body).toEqual(other);
     // The same request again is still answered with its first response.
-    const again = await h.mutate<WireLink>('POST', `/_/api/v1/links?link_id=aa&request_id=${id}`, { target: 'https://a.example/' });
+    const again = await h.mutate<WireLink>('POST', `/_/api/v1/links?link_id=aa&request_id=${id}`, {
+      target: 'https://a.example/',
+    });
     expect(again.body).toEqual(created.body);
     // An import's ID likewise names only that import.
     const importId = op();
-    const imported = await h.mutate('POST', '/_/api/v1/links:import', { content: '{"name":"links/ee","target":"https://e.example/"}', request_id: importId });
+    const imported = await h.mutate('POST', '/_/api/v1/links:import', {
+      content: '{"name":"links/ee","target":"https://e.example/"}',
+      request_id: importId,
+    });
     expect(imported.body).toEqual({ created_count: 1 });
-    const misused = await h.mutate('POST', `/_/api/v1/links?link_id=ff&request_id=${importId}`, { target: 'https://f.example/' });
+    const misused = await h.mutate('POST', `/_/api/v1/links?link_id=ff&request_id=${importId}`, {
+      target: 'https://f.example/',
+    });
     expect([misused.status, reasonOf(misused.body)]).toEqual([400, 'BAD_REQUEST']);
     expect((await h.get('/_/api/v1/links/ff')).status).toBe(404);
   });
@@ -291,7 +377,14 @@ function racing(db: D1Database, n: number, race: () => Promise<unknown>): D1Data
 describe('import and export', () => {
   it('counts only the writes that landed when a concurrent create or edit wins a key, and logs that answer', async () => {
     await createLink(h, 'edited', { target: 'https://edited.example/' });
-    const content = (target: string): LinkContent => ({ target, path_mode: 'exact', visibility: 'private', description: '', tags: '[]', expire_time: null });
+    const content = (target: string): LinkContent => ({
+      target,
+      path_mode: 'exact',
+      visibility: 'private',
+      description: '',
+      tags: '[]',
+      expire_time: null,
+    });
     const items: store.ImportItem[] = [
       { line: 1, key: 'fresh', content: content('https://fresh.example/') },
       { line: 2, key: 'stolen', content: content('https://import.example/stolen') },
@@ -316,20 +409,38 @@ describe('import and export', () => {
     expect(outcome).toEqual({ kind: 'ok', value: expected });
     // The other writes stand, and the request ID replays the recounted answer.
     expect((await h.get<WireLink>('/_/api/v1/links/stolen')).body.target).toBe('https://other.example/');
-    expect((await h.get<WireLink>('/_/api/v1/links/edited')).body).toMatchObject({ target: 'https://edited.example/', description: 'theirs' });
-    expect(await h.sql('SELECT method, name, response FROM request_log WHERE request_id = ?', requestId)).toEqual([{ method: 'ImportLinks', name: '', response: respond(expected) }]);
-    expect(await store.importLinks({ db: h.db, now: Date.now(), requestId }, items, true, respond)).toEqual({ kind: 'replay', response: respond(expected) });
+    expect((await h.get<WireLink>('/_/api/v1/links/edited')).body).toMatchObject({
+      target: 'https://edited.example/',
+      description: 'theirs',
+    });
+    expect(await h.sql('SELECT method, name, response FROM request_log WHERE request_id = ?', requestId)).toEqual([
+      { method: 'ImportLinks', name: '', response: respond(expected) },
+    ]);
+    expect(await store.importLinks({ db: h.db, now: Date.now(), requestId }, items, true, respond)).toEqual({
+      kind: 'replay',
+      response: respond(expected),
+    });
   });
 
   it('logs the planned answer within the batch when every write lands', async () => {
     const requestId = op();
-    const imported = await h.mutate('POST', '/_/api/v1/links:import', { content: '{"name":"links/a","target":"https://a.example/"}', request_id: requestId });
+    const imported = await h.mutate('POST', '/_/api/v1/links:import', {
+      content: '{"name":"links/a","target":"https://a.example/"}',
+      request_id: requestId,
+    });
     expect(imported.body).toEqual({ created_count: 1 });
-    expect(await h.sql<{ response: string }>('SELECT response FROM request_log WHERE request_id = ?', requestId)).toEqual([{ response: '{"created_count":1}' }]);
+    expect(
+      await h.sql<{ response: string }>('SELECT response FROM request_log WHERE request_id = ?', requestId),
+    ).toEqual([{ response: '{"created_count":1}' }]);
   });
 
   it('round-trips every live link as JSON Lines', async () => {
-    await createLink(h, 'a', { target: 'https://a.example/', visibility: 'public', tags: ['x'], expire_time: '2030-01-01T00:00:00Z' });
+    await createLink(h, 'a', {
+      target: 'https://a.example/',
+      visibility: 'public',
+      tags: ['x'],
+      expire_time: '2030-01-01T00:00:00Z',
+    });
     await createLink(h, 'b', { target: 'https://b.example/{path}', path_mode: 'template', description: 'B' });
     const gone = await createLink(h, 'c', { target: 'https://c.example/' });
     await h.mutate('DELETE', `/_/api/v1/links/c?etag=${gone.etag ?? ''}`);
@@ -338,20 +449,27 @@ describe('import and export', () => {
     // Pages, as the launcher reads them for a large store.
     const first = await h.get<{ lines: string[]; next_page_token: string }>('/_/api/v1/links:export?page_size=1');
     expect(first.body.lines).toHaveLength(1);
-    const second = await h.get<{ lines: string[]; next_page_token?: string }>(`/_/api/v1/links:export?page_size=1&page_token=${first.body.next_page_token}`);
+    const second = await h.get<{ lines: string[]; next_page_token?: string }>(
+      `/_/api/v1/links:export?page_size=1&page_token=${first.body.next_page_token}`,
+    );
     expect(second.body.next_page_token).toBeUndefined();
     expect([...first.body.lines, ...second.body.lines]).toEqual(exported.body.lines);
     const content = exported.body.lines.map((line) => `${line}\n`).join('');
     const lines = exported.body.lines.map((line) => JSON.parse(line) as WireLink);
     expect(lines.map((link) => link.name)).toEqual(['links/a', 'links/b']);
     await h.reset();
-    const imported = await h.mutate<{ created_count?: number; skipped_count?: number }>('POST', '/_/api/v1/links:import', { content, request_id: op() });
+    const imported = await h.mutate<{ created_count?: number; skipped_count?: number }>(
+      'POST',
+      '/_/api/v1/links:import',
+      { content, request_id: op() },
+    );
     expect(imported.body).toEqual({ created_count: 2 });
     const again = await h.get<{ lines: string[] }>('/_/api/v1/links:export');
-    const strip = (all: string[]) => all.map((line) => {
-      const { target, path_mode, visibility, description, tags, expire_time, name } = JSON.parse(line) as WireLink;
-      return { name, target, path_mode, visibility, description, tags, expire_time };
-    });
+    const strip = (all: string[]) =>
+      all.map((line) => {
+        const { target, path_mode, visibility, description, tags, expire_time, name } = JSON.parse(line) as WireLink;
+        return { name, target, path_mode, visibility, description, tags, expire_time };
+      });
     expect(strip(again.body.lines)).toEqual(strip(exported.body.lines));
   });
 
@@ -371,11 +489,12 @@ describe('import and export', () => {
       '{"name":"links/http","target":"http://x.example/"}',
       '{"name":"links/odd","target":"https://x.example/","colour":"red"}',
     ].join('\n');
-    const answer = await h.mutate<{ created_count?: number; replaced_count?: number; skipped_count: number; problems: { line_number: number; reason: string }[] }>(
-      'POST',
-      '/_/api/v1/links:import',
-      { content },
-    );
+    const answer = await h.mutate<{
+      created_count?: number;
+      replaced_count?: number;
+      skipped_count: number;
+      problems: { line_number: number; reason: string }[];
+    }>('POST', '/_/api/v1/links:import', { content });
     expect(answer.body.created_count).toBe(1);
     expect(answer.body.problems).toEqual([
       { line_number: 3, reason: 'invalid_line' },
@@ -387,12 +506,21 @@ describe('import and export', () => {
       { line_number: 9, reason: 'invalid_value' },
       { line_number: 10, reason: 'invalid_line' },
     ]);
-    const overwrite = await h.mutate<{ replaced_count?: number }>('POST', '/_/api/v1/links:import', { content: '{"name":"links/live","target":"https://live2.example/"}', overwrite: true });
+    const overwrite = await h.mutate<{ replaced_count?: number }>('POST', '/_/api/v1/links:import', {
+      content: '{"name":"links/live","target":"https://live2.example/"}',
+      overwrite: true,
+    });
     expect(overwrite.body.replaced_count).toBe(1);
     const live = await h.get<WireLink>('/_/api/v1/links/live');
     expect(live.body).toMatchObject({ target: 'https://live2.example/', revision_id: '2' });
-    expect(await h.sql("SELECT revision FROM link_revisions WHERE key = 'live' ORDER BY revision")).toEqual([{ revision: 1 }, { revision: 2 }]);
-    const tooMany = Array.from({ length: 101 }, (_, n) => `{"name":"links/k${String(n)}","target":"https://x.example/"}`).join('\n');
+    expect(await h.sql("SELECT revision FROM link_revisions WHERE key = 'live' ORDER BY revision")).toEqual([
+      { revision: 1 },
+      { revision: 2 },
+    ]);
+    const tooMany = Array.from(
+      { length: 101 },
+      (_, n) => `{"name":"links/k${String(n)}","target":"https://x.example/"}`,
+    ).join('\n');
     expect(reasonOf((await h.mutate('POST', '/_/api/v1/links:import', { content: tooMany })).body)).toBe('BAD_REQUEST');
   });
 });
@@ -408,14 +536,20 @@ describe('the store bound', () => {
     const full = await h.mutate('POST', '/_/api/v1/links?link_id=one-more', { target: 'https://x.example/' });
     expect(full.status).toBe(400);
     expect(reasonOf(full.body)).toBe('LINKS_FULL');
-    const imported = await h.mutate<{ problems: { reason: string }[] }>('POST', '/_/api/v1/links:import', { content: '{"name":"links/one-more","target":"https://x.example/"}' });
+    const imported = await h.mutate<{ problems: { reason: string }[] }>('POST', '/_/api/v1/links:import', {
+      content: '{"name":"links/one-more","target":"https://x.example/"}',
+    });
     expect(imported.body.problems).toEqual([{ line_number: 1, reason: 'links_full' }]);
   });
 });
 
 describe('the transport', () => {
   it('needs the CSRF token and the same Origin for every mutation, checked before the body', async () => {
-    const noToken = await h.fetch('/_/api/v1/links?link_id=a', { method: 'POST', headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1' }, body: '{"target":"https://a.example/"}' });
+    const noToken = await h.fetch('/_/api/v1/links?link_id=a', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', origin: 'http://127.0.0.1' },
+      body: '{"target":"https://a.example/"}',
+    });
     expect(noToken.status).toBe(403);
     expect(reasonOf(await noToken.json())).toBe('CSRF_FAILED');
     const csrf = await h.fetch('/_/api/csrf');
@@ -437,8 +571,16 @@ describe('the transport', () => {
     const missing = await h.fetch('/_/api/v1/nothing');
     expect(missing.status).toBe(404);
     const body = await missing.json<{ error: { details: Record<string, string>[] } }>();
-    expect(body.error.details).toContainEqual({ '@type': 'type.googleapis.com/google.rpc.ErrorInfo', reason: 'NOT_FOUND', domain: 's.ziyixi.science' });
-    expect(body.error.details).toContainEqual({ '@type': 'type.googleapis.com/google.rpc.LocalizedMessage', locale: 'zh-CN', message: '找不到这个短链接' });
+    expect(body.error.details).toContainEqual({
+      '@type': 'type.googleapis.com/google.rpc.ErrorInfo',
+      reason: 'NOT_FOUND',
+      domain: 's.ziyixi.science',
+    });
+    expect(body.error.details).toContainEqual({
+      '@type': 'type.googleapis.com/google.rpc.LocalizedMessage',
+      locale: 'zh-CN',
+      message: '找不到这个短链接',
+    });
     const put = await h.fetch('/_/api/v1/links/a', { method: 'PUT' });
     expect(put.status).toBe(405);
     expect(put.headers.get('allow')).toBe('GET, HEAD, PATCH, DELETE, OPTIONS');
@@ -484,10 +626,14 @@ describe('the launcher pages', () => {
 
 describe('the schema', () => {
   it('has the three tables, WITHOUT ROWID, and one partial index', async () => {
-    const tables = await h.sql<{ name: string; sql: string }>("SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite%' AND name NOT LIKE 'd1_%' ORDER BY name");
+    const tables = await h.sql<{ name: string; sql: string }>(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'table' AND name NOT LIKE '\\_%' ESCAPE '\\' AND name NOT LIKE 'sqlite%' AND name NOT LIKE 'd1_%' ORDER BY name",
+    );
     expect(tables.map((table) => table.name)).toEqual(['link_revisions', 'links', 'request_log']);
     for (const table of tables) expect(table.sql, table.name).toMatch(/WITHOUT ROWID$/);
-    const indexes = await h.sql<{ name: string; sql: string | null }>("SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name");
+    const indexes = await h.sql<{ name: string; sql: string | null }>(
+      "SELECT name, sql FROM sqlite_master WHERE type = 'index' AND sql IS NOT NULL ORDER BY name",
+    );
     expect(indexes.map((index) => index.name)).toEqual(['links_purge']);
     expect(indexes[0]?.sql).toMatch(/WHERE purge_time IS NOT NULL/);
   });
@@ -513,7 +659,11 @@ describe('the schema', () => {
   it('logs a request ID with the rpc and resource it named, and only as a UUID', async () => {
     const columns = await h.sql<{ name: string }>('PRAGMA table_info(request_log)');
     expect(columns.map((column) => column.name)).toEqual(['request_id', 'method', 'name', 'response', 'create_time']);
-    const insert = (id: string) => h.sql("INSERT INTO request_log (request_id, method, name, response, create_time) VALUES (?, 'CreateLink', 'links/x', '{}', 0)", id);
+    const insert = (id: string) =>
+      h.sql(
+        "INSERT INTO request_log (request_id, method, name, response, create_time) VALUES (?, 'CreateLink', 'links/x', '{}', 0)",
+        id,
+      );
     await expect(insert('short')).rejects.toThrow();
     await insert('11111111-1111-4111-8111-111111111111');
     await h.sql('DELETE FROM request_log');
@@ -524,4 +674,3 @@ describe('the schema', () => {
     expect(plan.map((row) => row.detail).join('\n')).toMatch(/USING (COVERING )?INDEX links_purge/);
   });
 });
-

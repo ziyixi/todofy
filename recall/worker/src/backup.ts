@@ -32,7 +32,19 @@
 import { constantTimeEqual } from '@ziyixi/edge-auth';
 import { create } from '@ziyixi/proto/protobuf';
 import { DropboxBackupSchema, type DropboxBackup } from '@ziyixi/proto/recall/ui/v1/status_pb';
-import { ARCHIVE_KEEPER, anyDirty, dayPath, dirtyDays, renderDay, scannedSeq, scanStep, stateText, VERSION_TEXT, type DayBlob, type DayRow } from './archive.ts';
+import {
+  ARCHIVE_KEEPER,
+  anyDirty,
+  dayPath,
+  dirtyDays,
+  renderDay,
+  scannedSeq,
+  scanStep,
+  stateText,
+  VERSION_TEXT,
+  type DayBlob,
+  type DayRow,
+} from './archive.ts';
 import { blobKey, sha256Hex } from './blobs.ts';
 import {
   accountName,
@@ -186,7 +198,14 @@ interface Pending {
 function readPending(store: Store): Pending | null {
   try {
     const value = JSON.parse(store.getMeta(KEY.pending) ?? 'null') as Partial<Pending> | null;
-    if (value === null || typeof value.state_sha256 !== 'string' || typeof value.verifier !== 'string' || typeof value.app_key !== 'string' || typeof value.expires_ms !== 'number') return null;
+    if (
+      value === null ||
+      typeof value.state_sha256 !== 'string' ||
+      typeof value.verifier !== 'string' ||
+      typeof value.app_key !== 'string' ||
+      typeof value.expires_ms !== 'number'
+    )
+      return null;
     return value as Pending;
   } catch {
     return null;
@@ -201,11 +220,28 @@ export function startConnect(
   store: Store,
   endpoints: DropboxEndpoints,
   host: string,
-  input: { readonly appKey: string; readonly state: string; readonly stateSha256: string; readonly verifier: string; readonly challenge: string; readonly expiresMs: number },
+  input: {
+    readonly appKey: string;
+    readonly state: string;
+    readonly stateSha256: string;
+    readonly verifier: string;
+    readonly challenge: string;
+    readonly expiresMs: number;
+  },
 ): string {
-  const pending: Pending = { state_sha256: input.stateSha256, verifier: input.verifier, app_key: input.appKey, expires_ms: input.expiresMs };
+  const pending: Pending = {
+    state_sha256: input.stateSha256,
+    verifier: input.verifier,
+    app_key: input.appKey,
+    expires_ms: input.expiresMs,
+  };
   store.setMeta(KEY.pending, JSON.stringify(pending));
-  return authorizeUrl(endpoints, { appKey: input.appKey, challenge: input.challenge, redirectUri: redirectUri(host), state: input.state });
+  return authorizeUrl(endpoints, {
+    appKey: input.appKey,
+    challenge: input.challenge,
+    redirectUri: redirectUri(host),
+    state: input.state,
+  });
 }
 
 export type ConnectOutcome = 'connected' | 'denied' | 'expired' | 'failed';
@@ -241,9 +277,16 @@ export async function finishConnect(ctx: BackupContext, search: string): Promise
   if (code === '' || code.length > 1024) return 'failed';
   let exchanged: Awaited<ReturnType<typeof exchangeCode>>;
   try {
-    exchanged = await exchangeCode(ctx.fetch, ctx.endpoints, { appKey: pending.app_key, code, verifier: pending.verifier, redirectUri: redirectUri(ctx.host) });
+    exchanged = await exchangeCode(ctx.fetch, ctx.endpoints, {
+      appKey: pending.app_key,
+      code,
+      verifier: pending.verifier,
+      redirectUri: redirectUri(ctx.host),
+    });
   } catch (error) {
-    console.log(JSON.stringify({ event: 'dropbox_connect', code: error instanceof DropboxError ? error.code : 'dropbox_failed' }));
+    console.log(
+      JSON.stringify({ event: 'dropbox_connect', code: error instanceof DropboxError ? error.code : 'dropbox_failed' }),
+    );
     return 'failed';
   }
   let name = '';
@@ -295,7 +338,10 @@ async function accessToken(ctx: BackupContext, conn: Connection, budget: Budget)
   const { session } = ctx;
   if (session.token !== null && session.expiresAt - DROPBOX_TOKEN_MARGIN_MS > Date.now()) return session.token;
   budget.spend();
-  const access = await refreshAccess(ctx.fetch, ctx.endpoints, { appKey: conn.appKey, refreshToken: conn.refreshToken });
+  const access = await refreshAccess(ctx.fetch, ctx.endpoints, {
+    appKey: conn.appKey,
+    refreshToken: conn.refreshToken,
+  });
   session.token = access.token;
   session.expiresAt = Date.now() + access.expiresInMs;
   return access.token;
@@ -336,7 +382,14 @@ class PassFailure extends Error {
 
 const utf8 = (text: string) => new TextEncoder().encode(text);
 
-async function put(ctx: BackupContext, token: string, path: string, bytes: Uint8Array, mode: 'add' | 'overwrite', hash?: string): Promise<string> {
+async function put(
+  ctx: BackupContext,
+  token: string,
+  path: string,
+  bytes: Uint8Array,
+  mode: 'add' | 'overwrite',
+  hash?: string,
+): Promise<string> {
   const digest = hash ?? (await contentHash(bytes));
   await uploadFile(ctx.fetch, ctx.endpoints, token, { path: `/${path}`, bytes, mode, contentHash: digest });
   return digest;
@@ -360,10 +413,20 @@ async function checkFolder(ctx: BackupContext, token: string): Promise<void> {
  * deleted since the day was read (render it again). A live record whose object R2 lacks or holds with other bytes is
  * a loss recall reports (blob_missing, blob_corrupt) without holding the archive back.
  */
-async function writeBlobs(ctx: BackupContext, conn: Connection, token: string, blobs: readonly DayBlob[], budget: Budget, warn: (code: string) => void): Promise<'ok' | 'more' | 'again'> {
+async function writeBlobs(
+  ctx: BackupContext,
+  conn: Connection,
+  token: string,
+  blobs: readonly DayBlob[],
+  budget: Budget,
+  warn: (code: string) => void,
+): Promise<'ok' | 'more' | 'again'> {
   const { store } = ctx;
   for (const blob of blobs) {
-    if (store.one(`SELECT 1 AS x FROM archive_blobs WHERE path = ? AND target = ?`, blob.path, conn.target) !== undefined) continue;
+    if (
+      store.one(`SELECT 1 AS x FROM archive_blobs WHERE path = ? AND target = ?`, blob.path, conn.target) !== undefined
+    )
+      continue;
     // The blob's read and write, and its day's file after it.
     if (!budget.has(3)) return 'more';
     budget.spend();
@@ -375,7 +438,12 @@ async function writeBlobs(ctx: BackupContext, conn: Connection, token: string, b
       throw new PassFailure('r2_unavailable');
     }
     if (bytes === null || bytes.byteLength !== blob.size || (await sha256Hex(bytes)) !== blob.sha256) {
-      const live = store.one(`SELECT 1 AS x FROM documents d JOIN pages p ON p.rowid = d.page_rowid WHERE d.blob_path = ? OR d.screenshot_path = ?`, blob.path, blob.path) !== undefined;
+      const live =
+        store.one(
+          `SELECT 1 AS x FROM documents d JOIN pages p ON p.rowid = d.page_rowid WHERE d.blob_path = ? OR d.screenshot_path = ?`,
+          blob.path,
+          blob.path,
+        ) !== undefined;
       if (!live) return 'again';
       const code = bytes === null ? 'blob_missing' : 'blob_corrupt';
       ctx.transact(() => {
@@ -443,7 +511,8 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
   const scanned = scannedSeq(store);
   const needCheck = store.getMeta(KEY.checked) !== conn.target;
   const needVersion = store.getMeta(KEY.version) !== conn.target;
-  if (!needCheck && !needVersion && !anyDirty(store) && stateWritten(store) && syncedSeq(store) >= scanned) return { state: 'done', subrequests: 0 };
+  if (!needCheck && !needVersion && !anyDirty(store) && stateWritten(store) && syncedSeq(store) >= scanned)
+    return { state: 'done', subrequests: 0 };
   const budget = new Budget(ARCHIVE_SUBREQUESTS, ARCHIVE_PASS_MS);
   const warnings: string[] = [];
   const warn = (code: string) => {
@@ -487,7 +556,11 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
           await put(ctx, token, dayPath(day.day), bytes, 'overwrite', hash);
         }
         ctx.transact(() => {
-          store.run(`UPDATE archive_days SET dirty = 0, content_hash = ? WHERE day = ?`, upload ? hash : day.content_hash, day.day);
+          store.run(
+            `UPDATE archive_days SET dirty = 0, content_hash = ? WHERE day = ?`,
+            upload ? hash : day.content_hash,
+            day.day,
+          );
           if (upload) store.setMeta(KEY.upload, String(ctx.now));
         });
       }
@@ -495,7 +568,13 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
     if (!stateWritten(store) || syncedSeq(store) < scanned) {
       if (!budget.has(1)) return { state: 'more' };
       budget.spend();
-      await put(ctx, token, 'state.json', utf8(stateText(store.feedId(), `https://${ctx.host}`, scanned, ctx.now)), 'overwrite');
+      await put(
+        ctx,
+        token,
+        'state.json',
+        utf8(stateText(store.feedId(), `https://${ctx.host}`, scanned, ctx.now)),
+        'overwrite',
+      );
       ctx.transact(() => {
         store.setMeta(KEY.synced, String(scanned));
         store.setMeta(KEY.upload, String(ctx.now));
@@ -554,7 +633,10 @@ function drillDue(record: DrillRecord, now: number): boolean {
 }
 
 /** ops-v1's part of the read-back: its last finding (not `provider_error`), no pass for DRILL_STALE_MS, and its age. */
-export function drillReport(store: Store, now: number): { readonly failed: boolean; readonly stale: boolean; readonly passedAgeHours: number | null } {
+export function drillReport(
+  store: Store,
+  now: number,
+): { readonly failed: boolean; readonly stale: boolean; readonly passedAgeHours: number | null } {
   const record = readDrill(store);
   if (record === null) return { failed: false, stale: false, passedAgeHours: null };
   return {
@@ -606,14 +688,22 @@ async function readBack(ctx: BackupContext, conn: Connection, synced: number): P
   } catch {
     state = null;
   }
-  if (state?.version !== ARCHIVE_VERSION || state.feed_id !== store.feedId() || state.consumer !== ARCHIVE_KEEPER || state.synced_seq !== synced)
+  if (
+    state?.version !== ARCHIVE_VERSION ||
+    state.feed_id !== store.feedId() ||
+    state.consumer !== ARCHIVE_KEEPER ||
+    state.synced_seq !== synced
+  )
     throw new DrillFinding('state_mismatch');
 
   const written = `FROM archive_days WHERE dirty = 0 AND content_hash IS NOT NULL`;
   const days = store.all<DayRow>(`SELECT * ${written} ORDER BY day DESC LIMIT ?`, DRILL_NEWEST_DAYS);
   const older = store.count(`SELECT count(*) AS n ${written}`) - days.length;
   for (let i = 0; i < DRILL_SAMPLED_DAYS && older > 0; i++) {
-    const day = store.one<DayRow>(`SELECT * ${written} ORDER BY day DESC LIMIT 1 OFFSET ?`, DRILL_NEWEST_DAYS + randomBelow(older));
+    const day = store.one<DayRow>(
+      `SELECT * ${written} ORDER BY day DESC LIMIT 1 OFFSET ?`,
+      DRILL_NEWEST_DAYS + randomBelow(older),
+    );
     if (day !== undefined && !days.some((row) => row.day === day.day)) days.push(day);
   }
   let rendered = 0;
@@ -637,7 +727,8 @@ async function readBack(ctx: BackupContext, conn: Connection, synced: number): P
     );
     if (blob === undefined || seen.has(blob.path)) continue;
     seen.add(blob.path);
-    if ((await contentHash(await read(`blobs/${blob.path}`))) !== blob.content_hash) throw new DrillFinding('blob_mismatch');
+    if ((await contentHash(await read(`blobs/${blob.path}`))) !== blob.content_hash)
+      throw new DrillFinding('blob_mismatch');
   }
 }
 
@@ -655,7 +746,10 @@ export async function drillPass(ctx: BackupContext): Promise<'idle' | DrillOutco
   if (record === null) {
     // The archive's first complete pass arms it; the first read-back comes DRILL_FIRST_MS later.
     ctx.transact(() => {
-      store.setMeta(DRILL_KEY, JSON.stringify({ first_ms: ctx.now, last_ms: null, outcome: null, passed_ms: null } satisfies DrillRecord));
+      store.setMeta(
+        DRILL_KEY,
+        JSON.stringify({ first_ms: ctx.now, last_ms: null, outcome: null, passed_ms: null } satisfies DrillRecord),
+      );
     });
     return 'idle';
   }
@@ -665,9 +759,15 @@ export async function drillPass(ctx: BackupContext): Promise<'idle' | DrillOutco
     await readBack(ctx, conn, confirmed.syncedSeq);
   } catch (error) {
     outcome = error instanceof DrillFinding ? error.outcome : 'provider_error';
-    if (error instanceof DropboxError && (error.code === 'dropbox_token' || error.code === 'dropbox_refused')) ctx.session.token = null;
+    if (error instanceof DropboxError && (error.code === 'dropbox_token' || error.code === 'dropbox_refused'))
+      ctx.session.token = null;
   }
-  const next: DrillRecord = { first_ms: record.first_ms, last_ms: ctx.now, outcome, passed_ms: outcome === 'ok' ? ctx.now : record.passed_ms };
+  const next: DrillRecord = {
+    first_ms: record.first_ms,
+    last_ms: ctx.now,
+    outcome,
+    passed_ms: outcome === 'ok' ? ctx.now : record.passed_ms,
+  };
   ctx.transact(() => {
     store.setMeta(DRILL_KEY, JSON.stringify(next));
   });
@@ -680,7 +780,9 @@ export async function drillPass(ctx: BackupContext): Promise<'idle' | DrillOutco
 function readError(store: Store): { readonly code: string; readonly ms: number } | null {
   try {
     const value = JSON.parse(store.getMeta(KEY.error) ?? 'null') as { code?: unknown; ms?: unknown } | null;
-    return value !== null && typeof value.code === 'string' && typeof value.ms === 'number' ? { code: value.code, ms: value.ms } : null;
+    return value !== null && typeof value.code === 'string' && typeof value.ms === 'number'
+      ? { code: value.code, ms: value.ms }
+      : null;
   } catch {
     return null;
   }
@@ -723,13 +825,16 @@ export function backupMessage(store: Store): DropboxBackup {
 export async function readArchive(ctx: BackupContext, blob: DayBlob): Promise<Uint8Array> {
   const conn = connection(ctx.store);
   if (conn === null) throw new DropboxError('archive_not_connected');
-  const receipt = ctx.store.one<{ target: string; content_hash: string }>(`SELECT target, content_hash FROM archive_blobs WHERE path = ?`, blob.path);
+  const receipt = ctx.store.one<{ target: string; content_hash: string }>(
+    `SELECT target, content_hash FROM archive_blobs WHERE path = ?`,
+    blob.path,
+  );
   if (receipt === undefined || receipt.content_hash === '') throw new DropboxError('archive_missing');
   if (receipt.target !== conn.target) throw new DropboxError('archive_other_target');
   const token = await accessToken(ctx, conn, new Budget(2, 2 * DROPBOX_TIMEOUT_MS));
   const bytes = await downloadFile(ctx.fetch, ctx.endpoints, token, `/${blobKey(blob.path)}`, blob.size);
   if (bytes === null) throw new DropboxError('archive_missing');
-  if (bytes.length !== blob.size || await sha256Hex(bytes) !== blob.sha256) throw new DropboxError('archive_corrupt');
+  if (bytes.length !== blob.size || (await sha256Hex(bytes)) !== blob.sha256) throw new DropboxError('archive_corrupt');
   return bytes;
 }
 

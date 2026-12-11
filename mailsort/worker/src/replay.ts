@@ -85,14 +85,15 @@ export interface ReplayCase extends ReplayNumbers {
 export function replaySummary(store: Store): ReplaySummary | null {
   const job = store.one<ReplayRow>(`SELECT * FROM replay WHERE message_id = ''`);
   if (job === undefined) return null;
-  const counts = store.one<Record<string, number | null>>(
-    `SELECT count(*) AS total, sum(state = 'evaluated') AS evaluated, sum(state = 'skipped') AS skipped,
+  const counts =
+    store.one<Record<string, number | null>>(
+      `SELECT count(*) AS total, sum(state = 'evaluated') AS evaluated, sum(state = 'skipped') AS skipped,
        sum(outcome = 'label') AS auto, sum(outcome = 'label' AND coalesce((SELECT target_id FROM label_aliases WHERE source_id = replay.label), label) = coalesce((SELECT target_id FROM label_aliases WHERE source_id = replay.owner_label), owner_label)) AS auto_match,
        sum(outcome = 'none') AS none, sum(outcome = 'none' AND owner_label = '') AS none_match,
        sum(outcome = 'unsure') AS unsure, sum(outcome = 'unsure' AND shown = 1) AS shown
      FROM replay WHERE job_id = ? AND message_id != ''`,
-    job.job_id,
-  ) ?? {};
+      job.job_id,
+    ) ?? {};
   const mismatches = store.all<{ decided: string; owner: string; n: number }>(
     `SELECT CASE outcome WHEN 'label' THEN coalesce((SELECT target_id FROM label_aliases WHERE source_id = replay.label), label) ELSE '' END AS decided, coalesce((SELECT target_id FROM label_aliases WHERE source_id = replay.owner_label), owner_label) AS owner, count(*) AS n FROM replay
      WHERE job_id = ? AND message_id != '' AND state = 'evaluated' AND ((outcome = 'label' AND coalesce((SELECT target_id FROM label_aliases WHERE source_id = replay.label), label) != coalesce((SELECT target_id FROM label_aliases WHERE source_id = replay.owner_label), owner_label)) OR (outcome = 'none' AND owner_label != ''))

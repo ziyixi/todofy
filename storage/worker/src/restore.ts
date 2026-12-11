@@ -18,13 +18,32 @@
  * afterwards, and the application keys, tiers, the quota, the counters and the newest scan are as the backup holds them.
  */
 import {
-  DRILL_OBJECT, drillDue, drillRecord, drillTick, RESTORE_CONTINUE_MS, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES,
-  RESTORE_STEP_PARTS, sqlRestore, startDrill, type DrillRecord, type DrillScratch, type RestoreState, type Verification,
+  DRILL_OBJECT,
+  drillDue,
+  drillRecord,
+  drillTick,
+  RESTORE_CONTINUE_MS,
+  RESTORE_MAX_ERRORS,
+  RESTORE_RETRY_MS,
+  RESTORE_STEP_BYTES,
+  RESTORE_STEP_PARTS,
+  sqlRestore,
+  startDrill,
+  type DrillRecord,
+  type DrillScratch,
+  type RestoreState,
+  type Verification,
 } from '@ziyixi/backup-kit';
 import { backupJob, backupStatus, type BackupStorage } from './backup.ts';
 
 export {
-  RESTORE_CONTINUE_MS, RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, RESTORE_STEP_PARTS, type RestoreState, type Verification,
+  RESTORE_CONTINUE_MS,
+  RESTORE_MAX_ERRORS,
+  RESTORE_RETRY_MS,
+  RESTORE_STEP_BYTES,
+  RESTORE_STEP_PARTS,
+  type RestoreState,
+  type Verification,
 };
 /**
  * Storage's own monthly drill (@ziyixi/backup-kit drill.ts; docs/restore-drill.md "Storage's own backup"), under names
@@ -32,12 +51,16 @@ export {
  * the routed object's call to the scratch.
  */
 export {
-  DRILL_OBJECT as OWN_DRILL_OBJECT, drillRecord as ownDrillRecord, drillTick as ownDrillTick, type DrillRecord as OwnDrillRecord,
+  DRILL_OBJECT as OWN_DRILL_OBJECT,
+  drillRecord as ownDrillRecord,
+  drillTick as ownDrillTick,
+  type DrillRecord as OwnDrillRecord,
   type DrillScratch as OwnDrillScratch,
 };
 
 /** RestoreBackup's refusals; owner.ts maps each to its reason. */
-export type RestoreRefusal = 'invalid_backup' | 'backup_not_found' | 'backup_unsupported' | 'store_not_empty' | 'restore_running';
+export type RestoreRefusal =
+  'invalid_backup' | 'backup_not_found' | 'backup_unsupported' | 'store_not_empty' | 'restore_running';
 export type StartedRestore = { readonly ok: true } | { readonly ok: false; readonly code: RestoreRefusal };
 
 const restore = sqlRestore(backupJob);
@@ -53,7 +76,12 @@ export const { restoreState, restoreUnfinished, restoreDue, restoreProgress, res
  * one (latest.json) when it is empty: only into an empty store, from a complete backup whose tables, primary keys and
  * columns this release has. The caller arms the Alarm when it starts.
  */
-export async function startRestore(storage: BackupStorage, bucket: R2Bucket | undefined, named: string, now: number): Promise<StartedRestore> {
+export async function startRestore(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  named: string,
+  now: number,
+): Promise<StartedRestore> {
   const started = await restore.startRestore(storage, bucket, named, now);
   if (started.ok) return { ok: true };
   return { ok: false, code: started.code === 'backup_unreadable' ? 'backup_unsupported' : started.code };
@@ -63,7 +91,11 @@ export async function startRestore(storage: BackupStorage, bucket: R2Bucket | un
  * In the scratch object OWN_DRILL_OBJECT only: starts (or resumes) a drill of the newest complete backup, restored by
  * this same restore into that empty object; null, or the start's refusal. The caller arms the scratch's Alarm on null.
  */
-export function startOwnDrill(storage: BackupStorage, bucket: R2Bucket | undefined, now: number): Promise<string | null> {
+export function startOwnDrill(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  now: number,
+): Promise<string | null> {
   return startDrill(restore, storage, bucket, now);
 }
 

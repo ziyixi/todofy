@@ -51,8 +51,22 @@ test('creates one task with its subtasks in the Inbox, and a replay answers the 
     },
   ]);
   expect(await rows(created.subtask_ids)).toEqual([
-    { id: created.subtask_ids[0], title: 'First item', description: 'detail', project_id: '', parent_id: created.task_id, sort_order: 1 },
-    { id: created.subtask_ids[1], title: 'Second item', description: '', project_id: '', parent_id: created.task_id, sort_order: 2 },
+    {
+      id: created.subtask_ids[0],
+      title: 'First item',
+      description: 'detail',
+      project_id: '',
+      parent_id: created.task_id,
+      sort_order: 1,
+    },
+    {
+      id: created.subtask_ids[1],
+      title: 'Second item',
+      description: '',
+      project_id: '',
+      parent_id: created.task_id,
+      sort_order: 2,
+    },
   ]);
   const changes = await harness.db
     .prepare("SELECT count(*) AS n FROM changes WHERE resource='tasks' AND resource_id=?")
@@ -127,7 +141,11 @@ test("home's tasks go to its routed project while the project is live; watch's t
       .run();
   const id = await project('Synthetic routed project');
   await route(id);
-  const routed = await create('home', { request_id: randomUUID(), title: 'Routed', subtasks: [{ title: 'Routed child' }] });
+  const routed = await create('home', {
+    request_id: randomUUID(),
+    title: 'Routed',
+    subtasks: [{ title: 'Routed child' }],
+  });
   expect((await rows([routed.task_id, ...routed.subtask_ids])).map((row) => row.project_id)).toEqual([id, id]);
   const watched = await create('watch', { request_id: randomUUID(), title: 'Watched' });
   expect((await rows([watched.task_id]))[0]).toMatchObject({ project_id: '' });
@@ -157,16 +175,13 @@ test('each source creates at most 20 tasks per UTC day; a refused request writes
   expect(await harness.db.prepare("SELECT count(*) AS n FROM tasks WHERE title='Twenty-first'").first()).toEqual({
     n: 0,
   });
-  expect(await harness.db.prepare('SELECT count(*) AS n FROM requests WHERE id=?').bind(request.request_id).first()).toEqual(
-    { n: 0 },
-  );
+  expect(
+    await harness.db.prepare('SELECT count(*) AS n FROM requests WHERE id=?').bind(request.request_id).first(),
+  ).toEqual({ n: 0 });
   // Home has its own count, and the twentieth's replay still answers.
   expect((await create('home', { request_id: randomUUID(), title: 'Home is fine' })).replayed).toBe(false);
   expect((await create('watch', { request_id: randomUUID(), title: 'Twentieth' })).error).toBe('daily_limit');
   expect(
-    await harness.db
-      .prepare("SELECT requests FROM task_inbox_days WHERE source='watch' AND day=?")
-      .bind(day)
-      .first(),
+    await harness.db.prepare("SELECT requests FROM task_inbox_days WHERE source='watch' AND day=?").bind(day).first(),
   ).toEqual({ requests: 20 });
 });

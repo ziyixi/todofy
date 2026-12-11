@@ -18,8 +18,17 @@ const fixture = (name: string): unknown => JSON.parse(readFileSync(`${CONTRACT}f
 const NOW = Date.parse('2026-10-06T14:00:00.000Z');
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-const GRANT = { GMAIL_CLIENT_ID: 'synthetic.apps.googleusercontent.com', GMAIL_CLIENT_SECRET: 'synthetic', GMAIL_REFRESH_TOKEN: 'synthetic' };
-const env = { PUBLIC_HOST: 'sort.example.com', MODE: 'live', MODEL_ROUTER: { fetch: () => Promise.resolve(new Response()) }, ...GRANT };
+const GRANT = {
+  GMAIL_CLIENT_ID: 'synthetic.apps.googleusercontent.com',
+  GMAIL_CLIENT_SECRET: 'synthetic',
+  GMAIL_REFRESH_TOKEN: 'synthetic',
+};
+const env = {
+  PUBLIC_HOST: 'sort.example.com',
+  MODE: 'live',
+  MODEL_ROUTER: { fetch: () => Promise.resolve(new Response()) },
+  ...GRANT,
+};
 
 test('Ops reports only the selected provider failure and keeps Claude accounting historical under Codex', () => {
   const target = store();
@@ -28,14 +37,23 @@ test('Ops reports only the selected provider failure and keeps Claude accounting
   target.setMeta('last_sync_at', String(NOW));
   target.setMeta('claude_error', 'claude_spend_limit');
   target.setMeta('claude_limited_month', '2026-10');
-  target.addClaudeUsage('2026-10-06', { inputTokens: 0, outputTokens: 0, cacheWriteTokens: 0, cacheReadTokens: 0, thinkingTokens: 0, costMicros: 20_000_000 });
+  target.addClaudeUsage('2026-10-06', {
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
+    thinkingTokens: 0,
+    costMicros: 20_000_000,
+  });
   const configured = env;
   expect(sortStatus(target, configured, NOW).signals).toEqual([]);
   expect(sortStatus(target, configured, NOW).counters.claude_spent_usd).toBe(20);
   target.setMeta('codex_error', 'codex_auth');
   expect(sortStatus(target, configured, NOW).signals).toMatchObject([{ code: 'codex_auth', severity: 'warning' }]);
   writeSettings(target, { ...DEFAULTS, mode: 'live', classificationProvider: 'claude' }, NOW + 1);
-  expect(sortStatus(target, configured, NOW).signals).toMatchObject([{ code: 'claude_spend_limit', severity: 'warning' }]);
+  expect(sortStatus(target, configured, NOW).signals).toMatchObject([
+    { code: 'claude_spend_limit', severity: 'warning' },
+  ]);
 });
 
 function sqlStorage(): SqlStorage {
@@ -60,23 +78,57 @@ function store(): Store {
 }
 
 function usage(target: Store, decided: number, applied: number, unsure: number, neurons: number): void {
-  target.run(`INSERT INTO usage (day, gmail_calls, ai_calls, neurons, decided, applied, unsure) VALUES ('2026-10-06', 120, ?, ?, ?, ?, ?)`, decided, neurons, decided, applied, unsure);
+  target.run(
+    `INSERT INTO usage (day, gmail_calls, ai_calls, neurons, decided, applied, unsure) VALUES ('2026-10-06', 120, ?, ?, ?, ?, ?)`,
+    decided,
+    neurons,
+    decided,
+    applied,
+    unsure,
+  );
 }
 
 function cases(): Record<string, unknown> {
   const ok = store();
   writeSettings(ok, { ...DEFAULTS, mode: 'live' }, NOW - HOUR);
   usage(ok, 34, 21, 6, 1520.4);
-  ok.addClaudeUsage('2026-10-06', { inputTokens: 139_914, outputTokens: 5_476, cacheWriteTokens: 0, cacheReadTokens: 0, thinkingTokens: 1_303, costMicros: 669_176 });
-  ok.addClaudeUsage('2026-09-30', { inputTokens: 10, outputTokens: 5, cacheWriteTokens: 0, cacheReadTokens: 0, thinkingTokens: 0, costMicros: 140 });
+  ok.addClaudeUsage('2026-10-06', {
+    inputTokens: 139_914,
+    outputTokens: 5_476,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
+    thinkingTokens: 1_303,
+    costMicros: 669_176,
+  });
+  ok.addClaudeUsage('2026-09-30', {
+    inputTokens: 10,
+    outputTokens: 5,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
+    thinkingTokens: 0,
+    costMicros: 140,
+  });
   ok.setMeta('auth_state', 'ok');
   ok.setMeta('last_sync_at', String(NOW - 4 * MINUTE));
   ok.run(`INSERT INTO pending (message_id, added_at) VALUES ('a1', ?)`, NOW);
-  ok.run(`INSERT INTO review (id, message_id, kind, state, decider, subject, sender, receive_time, create_time) VALUES ('r1', 'a2', 'unsure', 'pending', 'clef', '合成主题', 'Sender <example.org>', ?, ?)`, NOW, NOW);
+  ok.run(
+    `INSERT INTO review (id, message_id, kind, state, decider, subject, sender, receive_time, create_time) VALUES ('r1', 'a2', 'unsure', 'pending', 'clef', '合成主题', 'Sender <example.org>', ?, ?)`,
+    NOW,
+    NOW,
+  );
 
   const degraded = store();
   // A breaker stored by an older release is neither a signal nor a mode any more.
-  degraded.setMeta('settings', JSON.stringify({ ...DEFAULTS, mode: 'live', classificationProvider: 'claude', breaker: 'daily_limit', etag: 'legacy' }));
+  degraded.setMeta(
+    'settings',
+    JSON.stringify({
+      ...DEFAULTS,
+      mode: 'live',
+      classificationProvider: 'claude',
+      breaker: 'daily_limit',
+      etag: 'legacy',
+    }),
+  );
   usage(degraded, 160, 150, 3, 8100);
   degraded.run(`UPDATE usage SET quota_exhausted = 1`);
   degraded.setMeta('auth_state', 'failed');
@@ -138,9 +190,23 @@ test("the frozen golden preserves the contract's Mailsort fixture bytes", () => 
 test('current status reports actual monthly Claude usage, operation runs and no guard capability', () => {
   const current = cases();
   expect(current['status/ok']).toMatchObject({
-    health: 'ok', capabilities: ['op_catalog'], guard: { level: 'normal', deferred: [] },
-    counters: { decided_today: 34, applied_today: 21, unsure_today: 6, review_pending: 1, pending: 1, gmail_calls_today: 120,
-      claude_spent_usd: 0.669176, claude_monthly_limit_usd: 20, claude_input_tokens: 139_914, claude_output_tokens: 5_476, claude_thinking_tokens: 1_303, last_sync_minutes: 4 },
+    health: 'ok',
+    capabilities: ['op_catalog'],
+    guard: { level: 'normal', deferred: [] },
+    counters: {
+      decided_today: 34,
+      applied_today: 21,
+      unsure_today: 6,
+      review_pending: 1,
+      pending: 1,
+      gmail_calls_today: 120,
+      claude_spent_usd: 0.669176,
+      claude_monthly_limit_usd: 20,
+      claude_input_tokens: 139_914,
+      claude_output_tokens: 5_476,
+      claude_thinking_tokens: 1_303,
+      last_sync_minutes: 4,
+    },
   });
   expect(current['status/forced-shadow']).toMatchObject({ modes: { live: false, mode_limited: true } });
   for (const [name, value] of Object.entries(current)) {
@@ -165,7 +231,11 @@ test('every answer passes the generated schema; a refusal is invalid_input', () 
 });
 
 test('the auth failure is critical (it reaches Home attention and the digest); the rest are warnings or information', () => {
-  const degraded = cases()['status/degraded'] as { health: string; signals: { code: string; severity: string }[]; modes: Record<string, boolean> };
+  const degraded = cases()['status/degraded'] as {
+    health: string;
+    signals: { code: string; severity: string }[];
+    modes: Record<string, boolean>;
+  };
   expect(degraded.health).toBe('degraded');
   expect(degraded.signals.map((s) => [s.code, s.severity])).toEqual([
     ['gmail_auth_failed', 'critical'],
@@ -179,14 +249,26 @@ test('model errors become safe configuration, capacity or availability signals f
   target.setMeta('auth_state', 'ok');
   target.setMeta('last_sync_at', String(NOW));
   writeSettings(target, { ...DEFAULTS, classificationProvider: 'claude' }, NOW);
-  for (const [code, expected] of [['claude_not_configured', 'claude_not_configured'], ['claude_auth', 'claude_auth'], ['claude_not_allowed', 'claude_auth'], ['claude_quota', 'claude_unavailable'],
-    ['claude_http_429', 'claude_unavailable'], ['claude_bad_items', 'claude_unavailable']]) {
+  for (const [code, expected] of [
+    ['claude_not_configured', 'claude_not_configured'],
+    ['claude_auth', 'claude_auth'],
+    ['claude_not_allowed', 'claude_auth'],
+    ['claude_quota', 'claude_unavailable'],
+    ['claude_http_429', 'claude_unavailable'],
+    ['claude_bad_items', 'claude_unavailable'],
+  ]) {
     target.setMeta('claude_error', code ?? '');
     expect(sortStatus(target, env, NOW).signals).toMatchObject([{ code: expected, severity: 'warning' }]);
   }
   writeSettings(target, { ...DEFAULTS, classificationProvider: 'codex' }, NOW);
-  for (const [code, expected] of [['codex_not_configured', 'codex_not_configured'], ['codex_not_allowed', 'codex_auth'], ['codex_quota', 'codex_quota'], ['codex_rate_limit', 'codex_quota'],
-    ['codex_unavailable', 'codex_unavailable'], ['codex_timeout', 'codex_unavailable']]) {
+  for (const [code, expected] of [
+    ['codex_not_configured', 'codex_not_configured'],
+    ['codex_not_allowed', 'codex_auth'],
+    ['codex_quota', 'codex_quota'],
+    ['codex_rate_limit', 'codex_quota'],
+    ['codex_unavailable', 'codex_unavailable'],
+    ['codex_timeout', 'codex_unavailable'],
+  ]) {
     target.setMeta('codex_error', code ?? '');
     expect(sortStatus(target, env, NOW).signals).toMatchObject([{ code: expected, severity: 'warning' }]);
   }
@@ -195,9 +277,20 @@ test('model errors become safe configuration, capacity or availability signals f
 
 test('an unavailable thinking breakdown stays absent from the current counters', () => {
   const target = store();
-  target.addClaudeUsage('2026-10-06', { inputTokens: 10, outputTokens: 5, cacheWriteTokens: 0, cacheReadTokens: 0, thinkingTokens: null, costMicros: 140 });
+  target.addClaudeUsage('2026-10-06', {
+    inputTokens: 10,
+    outputTokens: 5,
+    cacheWriteTokens: 0,
+    cacheReadTokens: 0,
+    thinkingTokens: null,
+    costMicros: 140,
+  });
   const status = sortStatus(target, { ...env, MODE: 'off' }, NOW);
-  expect(status.counters).toMatchObject({ claude_spent_usd: 0.00014, claude_input_tokens: 10, claude_output_tokens: 5 });
+  expect(status.counters).toMatchObject({
+    claude_spent_usd: 0.00014,
+    claude_input_tokens: 10,
+    claude_output_tokens: 5,
+  });
   expect(status.counters).not.toHaveProperty('claude_thinking_tokens');
 });
 
@@ -212,7 +305,12 @@ function backupStale(): unknown {
   writeSettings(target, { ...DEFAULTS, mode: 'live' }, NOW - HOUR);
   target.setMeta('auth_state', 'ok');
   target.setMeta('last_sync_at', String(NOW - 4 * MINUTE));
-  return sortStatus(target, env, NOW, { status: 'failed', last_backup_at: NOW - 4 * 24 * HOUR - MINUTE, last_key: 'backups/2026-10-01T000000Z/', since: NOW - 40 * 24 * HOUR });
+  return sortStatus(target, env, NOW, {
+    status: 'failed',
+    last_backup_at: NOW - 4 * 24 * HOUR - MINUTE,
+    last_key: 'backups/2026-10-01T000000Z/',
+    since: NOW - 40 * 24 * HOUR,
+  });
 }
 
 test("the daily backup's age, a stale backup (critical) and a failed job are the contract's fixture, byte for byte", () => {
@@ -221,7 +319,10 @@ test("the daily backup's age, a stale backup (critical) and a failed job are the
   expect(validate(SCHEMA, 'OpsStatus', answer)).toEqual([]);
   expect(answer).toMatchObject({
     health: 'degraded',
-    signals: [{ code: 'backup_stale', severity: 'critical', metrics: { age_seconds: 345_660, has_backup: 1 } }, { code: 'backup_failed', severity: 'warning', metrics: {} }],
+    signals: [
+      { code: 'backup_stale', severity: 'critical', metrics: { age_seconds: 345_660, has_backup: 1 } },
+      { code: 'backup_failed', severity: 'warning', metrics: {} },
+    ],
     counters: { backup_age_seconds: 345_660 },
     last_backup_at: '2026-10-02T13:59:00Z',
   });
@@ -234,14 +335,32 @@ test("the daily backup's age, a stale backup (critical) and a failed job are the
 test("the monthly restore drill: its age once one passed, a failed drill's code, and none passed for 35 days", () => {
   const target = store();
   writeSettings(target, { ...DEFAULTS, mode: 'off' }, NOW - HOUR);
-  const drill = { since: NOW - 40 * 24 * HOUR, running: null, last_passed_at: NOW - 3 * HOUR,
-    last: { started_at: NOW - 2 * HOUR, finished_at: NOW - HOUR, backup: 'backups/2026-10-06T114100Z/', code: 'part_sha256', rows: 0 } };
+  const drill = {
+    since: NOW - 40 * 24 * HOUR,
+    running: null,
+    last_passed_at: NOW - 3 * HOUR,
+    last: {
+      started_at: NOW - 2 * HOUR,
+      finished_at: NOW - HOUR,
+      backup: 'backups/2026-10-06T114100Z/',
+      code: 'part_sha256',
+      rows: 0,
+    },
+  };
   const failed = sortStatus(target, { ...env, MODE: 'off' }, NOW, null, null, drill);
   expect(validate(SCHEMA, 'OpsStatus', failed)).toEqual([]);
-  expect(failed.signals).toMatchObject([{ code: 'restore_drill_failed', severity: 'warning', metrics: { part_sha256: 1, age_hours: 1 } }]);
+  expect(failed.signals).toMatchObject([
+    { code: 'restore_drill_failed', severity: 'warning', metrics: { part_sha256: 1, age_hours: 1 } },
+  ]);
   expect(failed.counters.restore_drill_age_hours).toBe(3);
-  const never = sortStatus(target, { ...env, MODE: 'off' }, NOW, null, null, { ...drill, last: null, last_passed_at: null });
-  expect(never.signals).toMatchObject([{ code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } }]);
+  const never = sortStatus(target, { ...env, MODE: 'off' }, NOW, null, null, {
+    ...drill,
+    last: null,
+    last_passed_at: null,
+  });
+  expect(never.signals).toMatchObject([
+    { code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } },
+  ]);
   expect(never.counters).not.toHaveProperty('restore_drill_age_hours');
   // Before the first drill: nothing.
   expect(sortStatus(target, { ...env, MODE: 'off' }, NOW).signals).toEqual([]);

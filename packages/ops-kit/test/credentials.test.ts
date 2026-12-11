@@ -15,11 +15,19 @@ import type { OpsStatus } from '@ziyixi/proto/ops/v1/ops_wire';
 
 interface Golden {
   readonly label: string;
-  readonly cases: readonly { readonly app: string; readonly name: string; readonly value: string; readonly fingerprint: string }[];
+  readonly cases: readonly {
+    readonly app: string;
+    readonly name: string;
+    readonly value: string;
+    readonly fingerprint: string;
+  }[];
 }
 
 const GOLDEN = JSON.parse(
-  readFileSync(join(import.meta.dirname, '..', '..', '..', 'contracts', 'ops-v1', 'credential-fingerprints.json'), 'utf8'),
+  readFileSync(
+    join(import.meta.dirname, '..', '..', '..', 'contracts', 'ops-v1', 'credential-fingerprints.json'),
+    'utf8',
+  ),
 ) as Golden;
 
 describe('credentialFingerprint', () => {
@@ -27,7 +35,9 @@ describe('credentialFingerprint', () => {
     expect(GOLDEN.label).toBe(CREDENTIAL_FINGERPRINT_LABEL);
     expect(GOLDEN.cases.length).toBeGreaterThanOrEqual(4);
     for (const golden of GOLDEN.cases) {
-      expect(await credentialFingerprint(golden.app, golden.name, golden.value), `${golden.app}/${golden.name}`).toBe(golden.fingerprint);
+      expect(await credentialFingerprint(golden.app, golden.name, golden.value), `${golden.app}/${golden.name}`).toBe(
+        golden.fingerprint,
+      );
     }
   });
 
@@ -43,12 +53,22 @@ describe('credentialFingerprints', () => {
   const CREDENTIALS = { app: 'example-app', names: ['EXAMPLE_TOKEN', 'EXAMPLE_KEY', 'EXAMPLE_PREVIOUS'] } as const;
 
   it('fingerprints the held ones in the generated order and leaves out one without a value', async () => {
-    const answer = await credentialFingerprints(CREDENTIALS, { EXAMPLE_PREVIOUS: '', EXAMPLE_KEY: 'line-one\nline-two', EXAMPLE_TOKEN: 'synthetic-value' });
+    const answer = await credentialFingerprints(CREDENTIALS, {
+      EXAMPLE_PREVIOUS: '',
+      EXAMPLE_KEY: 'line-one\nline-two',
+      EXAMPLE_TOKEN: 'synthetic-value',
+    });
     expect(answer).toEqual([
       { name: 'EXAMPLE_TOKEN', fingerprint: '1d5b9068a61fb1c0' },
       { name: 'EXAMPLE_KEY', fingerprint: 'b4e1d720e1fefefd' },
     ]);
-    expect(await credentialFingerprints(CREDENTIALS, { EXAMPLE_TOKEN: undefined, EXAMPLE_KEY: null, EXAMPLE_PREVIOUS: undefined })).toEqual([]);
+    expect(
+      await credentialFingerprints(CREDENTIALS, {
+        EXAMPLE_TOKEN: undefined,
+        EXAMPLE_KEY: null,
+        EXAMPLE_PREVIOUS: undefined,
+      }),
+    ).toEqual([]);
   });
 
   it(`refuses more than ${String(MAX_CREDENTIALS)} names`, async () => {
@@ -59,7 +79,11 @@ describe('credentialFingerprints', () => {
 
 describe('heldSecrets', () => {
   it('reads the named env values, a value that is not a string as unset', () => {
-    const env = { EXAMPLE_TOKEN: 'synthetic-value', EXAMPLE_KEY: undefined as string | undefined, EXAMPLE_BINDING: { get: () => null } };
+    const env = {
+      EXAMPLE_TOKEN: 'synthetic-value',
+      EXAMPLE_KEY: undefined as string | undefined,
+      EXAMPLE_BINDING: { get: () => null },
+    };
     expect(heldSecrets(env, ['EXAMPLE_TOKEN', 'EXAMPLE_KEY', 'EXAMPLE_BINDING'])).toEqual({
       EXAMPLE_TOKEN: 'synthetic-value',
       EXAMPLE_KEY: undefined,
@@ -69,7 +93,12 @@ describe('heldSecrets', () => {
 });
 
 describe('withCredentials', () => {
-  const STATUS = { version: 'ops-v1', app: 'example-app', generatedAt: '2026-11-28T12:00:00Z', health: 'ok' } as unknown as OpsStatus;
+  const STATUS = {
+    version: 'ops-v1',
+    app: 'example-app',
+    generatedAt: '2026-11-28T12:00:00Z',
+    health: 'ok',
+  } as unknown as OpsStatus;
 
   it('adds the fingerprints, and leaves a status without any as it is', () => {
     expect(withCredentials(STATUS, [])).toBe(STATUS);
@@ -81,7 +110,9 @@ describe('withCredentials', () => {
   it('reads the named Worker secrets from the env', async () => {
     const credentials = { app: 'example-app', names: ['EXAMPLE_TOKEN', 'EXAMPLE_PREVIOUS'] } as const;
     const env = { EXAMPLE_TOKEN: 'synthetic-value', EXAMPLE_PREVIOUS: undefined as string | undefined, OTHER: 'x' };
-    expect((await withSecretFingerprints(STATUS, credentials, env)).credentials).toEqual([{ name: 'EXAMPLE_TOKEN', fingerprint: '1d5b9068a61fb1c0' }]);
+    expect((await withSecretFingerprints(STATUS, credentials, env)).credentials).toEqual([
+      { name: 'EXAMPLE_TOKEN', fingerprint: '1d5b9068a61fb1c0' },
+    ]);
     expect(await withSecretFingerprints(STATUS, credentials, { ...env, EXAMPLE_TOKEN: undefined })).toBe(STATUS);
   });
 });

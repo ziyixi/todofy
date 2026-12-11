@@ -1,15 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  CalendarDays,
-  Check,
-  ChevronDown,
-  Circle,
-  MoreHorizontal,
-  Plus,
-} from "lucide-react";
-import { planningWeekStart } from "@ziyixi/planning-ui/domain";
-import type { Plan } from "@ziyixi/proto/tasks/ui/v1/plan_pb";
-import { api, describeError, type Task } from "../api";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { CalendarDays, Check, ChevronDown, Circle, MoreHorizontal, Plus } from 'lucide-react';
+import { planningWeekStart } from '@ziyixi/planning-ui/domain';
+import type { Plan } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
+import { api, describeError, type Task } from '../api';
 
 type Completion = (task: Task) => Promise<string | undefined>;
 
@@ -31,18 +24,18 @@ export function GoalRelatedTasks({
   onCompleteTask: Completion;
 }) {
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [nextPage, setNextPage] = useState("");
+  const [nextPage, setNextPage] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const generation = useRef(0);
   const read = useCallback(
-    async (pageToken = "") => {
+    async (pageToken = '') => {
       const request = ++generation.current;
       setLoading(true);
-      setError("");
+      setError('');
       try {
         const listed = await api.listTasks({
-          view: "all",
+          view: 'all',
           keyResultId,
           pageSize: 30,
           pageToken,
@@ -51,12 +44,7 @@ export function GoalRelatedTasks({
         if (request !== generation.current) return;
         setTasks((current) =>
           pageToken
-            ? [
-                ...current,
-                ...listed.tasks.filter(
-                  (task) => !current.some((value) => value.id === task.id),
-                ),
-              ]
+            ? [...current, ...listed.tasks.filter((task) => !current.some((value) => value.id === task.id))]
             : listed.tasks,
         );
         setNextPage(listed.nextPageToken);
@@ -75,10 +63,7 @@ export function GoalRelatedTasks({
     };
   }, [read, refreshRevision]);
   const bets = plan?.weeklyBets.filter(
-    (bet) =>
-      bet.weekStart === plan.weekStart &&
-      bet.keyResultId === keyResultId &&
-      bet.text.trim(),
+    (bet) => bet.weekStart === plan.weekStart && bet.keyResultId === keyResultId && bet.text.trim(),
   );
   return (
     <aside className="goal-related" aria-labelledby="goal-week-heading">
@@ -86,36 +71,27 @@ export function GoalRelatedTasks({
         <h2 id="goal-week-heading">Moving this forward this week</h2>
         {plan && (
           <p className="goal-muted">
-            Week of{" "}
-            {new Intl.DateTimeFormat("en-US", {
-              month: "short",
-              day: "numeric",
-              timeZone: "UTC",
-            }).format(
-              new Date(`${planningWeekStart(plan.weekStart)}T12:00:00Z`),
-            )}
+            Week of{' '}
+            {new Intl.DateTimeFormat('en-US', {
+              month: 'short',
+              day: 'numeric',
+              timeZone: 'UTC',
+            }).format(new Date(`${planningWeekStart(plan.weekStart)}T12:00:00Z`))}
           </p>
         )}
         {bets?.length ? (
           bets.map((bet) => (
             <div className="goal-bet" key={bet.name}>
-              <p className="goal-bet-label">
-                Weekly Bet · {bet.area === "work" ? "Work" : "Personal"}
-              </p>
+              <p className="goal-bet-label">Weekly Bet · {bet.area === 'work' ? 'Work' : 'Personal'}</p>
               <h3>{bet.text}</h3>
               <span className="goal-link-badge">{keyResultTitle}</span>
             </div>
           ))
         ) : (
-          <p className="goal-muted goal-no-bet">
-            No weekly Bet linked to this result. Choose one in Plan.
-          </p>
+          <p className="goal-muted goal-no-bet">No weekly Bet linked to this result. Choose one in Plan.</p>
         )}
       </section>
-      <section
-        className="goal-related-list"
-        aria-labelledby="goal-tasks-heading"
-      >
+      <section className="goal-related-list" aria-labelledby="goal-tasks-heading">
         <div className="goal-section-heading">
           <h3 id="goal-tasks-heading">Tasks supporting this goal</h3>
           <button
@@ -139,9 +115,7 @@ export function GoalRelatedTasks({
             Loading tasks…
           </p>
         )}
-        {!loading && !tasks.length && !error && (
-          <p className="goal-muted goal-no-tasks">No linked tasks yet.</p>
-        )}
+        {!loading && !tasks.length && !error && <p className="goal-muted goal-no-tasks">No linked tasks yet.</p>}
         {tasks.map((task) => (
           <RelatedTask
             key={task.id}
@@ -152,12 +126,8 @@ export function GoalRelatedTasks({
           />
         ))}
         {nextPage && (
-          <button
-            className="text-button"
-            disabled={loading}
-            onClick={() => void read(nextPage)}
-          >
-            {loading ? "Loading…" : "More tasks"}
+          <button className="text-button" disabled={loading} onClick={() => void read(nextPage)}>
+            {loading ? 'Loading…' : 'More tasks'}
           </button>
         )}
       </section>
@@ -170,19 +140,13 @@ export function GoalRelatedTasks({
   );
 }
 
-function TaskCompletion({
-  task,
-  onComplete,
-}: {
-  task: Task;
-  onComplete: Completion;
-}) {
+function TaskCompletion({ task, onComplete }: { task: Task; onComplete: Completion }) {
   const [busy, setBusy] = useState(false);
   return (
     <button
       className={`complete-button priority-${task.priority}`}
       disabled={busy}
-      aria-label={`${task.completed ? "Reopen" : "Complete"} ${task.title}`}
+      aria-label={`${task.completed ? 'Reopen' : 'Complete'} ${task.title}`}
       onClick={() => {
         setBusy(true);
         void onComplete(task).finally(() => setBusy(false));
@@ -206,15 +170,15 @@ function RelatedTask({
 }) {
   const [expanded, setExpanded] = useState(false);
   const [steps, setSteps] = useState<Task[]>();
-  const [nextPage, setNextPage] = useState("");
+  const [nextPage, setNextPage] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const generation = useRef(0);
   const readSteps = useCallback(
-    async (pageToken = "") => {
+    async (pageToken = '') => {
       const request = ++generation.current;
       setLoading(true);
-      setError("");
+      setError('');
       try {
         const listed = await api.listTasks({
           parentId: task.id,
@@ -223,10 +187,8 @@ function RelatedTask({
           includeCompleted: true,
         });
         if (request !== generation.current) return;
-        const children = listed.tasks.filter((value) => value.kind === "step");
-        setSteps((current) =>
-          pageToken ? [...(current ?? []), ...children] : children,
-        );
+        const children = listed.tasks.filter((value) => value.kind === 'step');
+        setSteps((current) => (pageToken ? [...(current ?? []), ...children] : children));
         setNextPage(listed.nextPageToken);
       } catch (reason) {
         if (request === generation.current) setError(describeError(reason));
@@ -242,25 +204,16 @@ function RelatedTask({
       generation.current++;
     };
   }, [expanded, readSteps, refreshRevision]);
-  const stage =
-    task.stage === "committed"
-      ? "Committed"
-      : task.stage === "weekly"
-        ? "Weekly"
-        : "";
+  const stage = task.stage === 'committed' ? 'Committed' : task.stage === 'weekly' ? 'Weekly' : '';
   return (
-    <div className={`goal-task ${task.completed ? "is-completed" : ""}`}>
+    <div className={`goal-task ${task.completed ? 'is-completed' : ''}`}>
       <div className="goal-task-row">
         <TaskCompletion task={task} onComplete={onCompleteTask} />
         <button className="goal-task-title" onClick={() => onOpenTask(task.id)}>
           {task.title}
         </button>
         {stage && <span className="goal-stage">{stage}</span>}
-        <button
-          className="icon-button"
-          aria-label={`Open ${task.title}`}
-          onClick={() => onOpenTask(task.id)}
-        >
+        <button className="icon-button" aria-label={`Open ${task.title}`} onClick={() => onOpenTask(task.id)}>
           <MoreHorizontal size={16} />
         </button>
       </div>
@@ -270,7 +223,7 @@ function RelatedTask({
           aria-expanded={expanded}
           onClick={() => setExpanded((current) => !current)}
         >
-          <ChevronDown size={14} className={expanded ? "is-expanded" : ""} />
+          <ChevronDown size={14} className={expanded ? 'is-expanded' : ''} />
           Steps{expanded && <span> · inherit this goal</span>}
         </button>
       )}
@@ -287,35 +240,21 @@ function RelatedTask({
             </p>
           )}
           {steps?.map((step) => (
-            <div
-              className={`goal-step ${step.completed ? "is-completed" : ""}`}
-              key={step.id}
-            >
+            <div className={`goal-step ${step.completed ? 'is-completed' : ''}`} key={step.id}>
               <TaskCompletion task={step} onComplete={onCompleteTask} />
-              <button
-                className="goal-task-title"
-                onClick={() => onOpenTask(step.id)}
-              >
+              <button className="goal-task-title" onClick={() => onOpenTask(step.id)}>
                 {step.title}
               </button>
               <span className="goal-step-estimate">
-                {step.durationMinutes
-                  ? `${step.durationMinutes}m`
-                  : "No estimate"}
+                {step.durationMinutes ? `${step.durationMinutes}m` : 'No estimate'}
               </span>
             </div>
           ))}
           {steps?.length === 0 && !loading && (
-            <p className="goal-muted">
-              No Steps. Open the task to see its Subtasks.
-            </p>
+            <p className="goal-muted">No Steps. Open the task to see its Subtasks.</p>
           )}
           {nextPage && (
-            <button
-              className="text-button"
-              disabled={loading}
-              onClick={() => void readSteps(nextPage)}
-            >
+            <button className="text-button" disabled={loading} onClick={() => void readSteps(nextPage)}>
               More children
             </button>
           )}

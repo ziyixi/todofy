@@ -43,8 +43,8 @@
 // in the commit that needs it, saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)
-import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs'
+import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs';
 
-export const BUDGET_GZIP_BYTES = 295 * 1024
+export const BUDGET_GZIP_BYTES = 295 * 1024;
 
-if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The dashboard', process.argv[2], BUDGET_GZIP_BYTES)
+if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The dashboard', process.argv[2], BUDGET_GZIP_BYTES);

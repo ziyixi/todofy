@@ -7,29 +7,68 @@
  * regression, a bad signature, oversized input, and a proof's single use, expiry and purpose; and the deployment's
  * registration window variable. Synthetic values only.
  */
-import { FinishPasskeyRegistrationRequestSchema, PasskeyCreationOptionsSchema, PasskeyRequestOptionsSchema, PasskeyStatusSchema } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
+import {
+  FinishPasskeyRegistrationRequestSchema,
+  PasskeyCreationOptionsSchema,
+  PasskeyRequestOptionsSchema,
+  PasskeyStatusSchema,
+} from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_pb';
 import { fieldRules } from '@ziyixi/proto/wire-json';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  CHALLENGE_TTL_MS, MAX_CHALLENGES, MAX_PASSKEYS, PASSKEY_LABELS, PASSKEY_SCHEMA, PASSKEY_TABLES, PROOF_TTL_MS, Passkeys, USER_HANDLE, hashProof,
-  passkeyConfig, passkeyRegistrationUntil, purposeKey,
-  type AssertionInput, type PasskeyConfig, type PasskeyPurpose,
+  CHALLENGE_TTL_MS,
+  MAX_CHALLENGES,
+  MAX_PASSKEYS,
+  PASSKEY_LABELS,
+  PASSKEY_SCHEMA,
+  PASSKEY_TABLES,
+  PROOF_TTL_MS,
+  Passkeys,
+  USER_HANDLE,
+  hashProof,
+  passkeyConfig,
+  passkeyRegistrationUntil,
+  purposeKey,
+  type AssertionInput,
+  type PasskeyConfig,
+  type PasskeyPurpose,
 } from '../src/passkeys.ts';
 import { EXCLUDED_TABLES } from '../src/backup.ts';
 import { publicHost } from '../src/config.ts';
 import { SCHEMA } from '../src/state.ts';
 import {
-  CborError, checkAssertion, decodeCbor, derToRaw, fromBase64Url, MAX_CLIENT_DATA_BYTES, readAttestation, readClientData, toBase64Url,
+  CborError,
+  checkAssertion,
+  decodeCbor,
+  derToRaw,
+  fromBase64Url,
+  MAX_CLIENT_DATA_BYTES,
+  readAttestation,
+  readClientData,
+  toBase64Url,
 } from '../src/webauthn.ts';
 import { sqliteStore } from './backup-fixture.ts';
-import { cbor, clientData, FLAGS, rawToDer, SyntheticAuthenticator, type CborInput, type Registration } from './passkey-authenticator.ts';
+import {
+  cbor,
+  clientData,
+  FLAGS,
+  rawToDer,
+  SyntheticAuthenticator,
+  type CborInput,
+  type Registration,
+} from './passkey-authenticator.ts';
 
 const HOST = 'home.example.com';
 const ORIGIN = `https://${HOST}`;
 const NOW = Date.parse('2026-12-01T12:00:00Z');
 const MINUTE = 60_000;
 const OPEN: PasskeyConfig = { host: HOST, registrationUntil: NOW + 60 * MINUTE };
-const APPROVE: PasskeyPurpose = { kind: 'approve', item: 'M-17', plan_id: 'plan-synthetic-1', fingerprint: 'abcdef0123456789' };
+const APPROVE: PasskeyPurpose = {
+  kind: 'approve',
+  item: 'M-17',
+  plan_id: 'plan-synthetic-1',
+  fingerprint: 'abcdef0123456789',
+};
 
 type Store = ReturnType<typeof sqliteStore>;
 const opened: Store[] = [];
@@ -44,7 +83,10 @@ function passkeyStore(): Store {
   return created;
 }
 
-function store(config: PasskeyConfig = OPEN): { passkeys: Passkeys; rows: (table: string) => Record<string, unknown>[] } {
+function store(config: PasskeyConfig = OPEN): {
+  passkeys: Passkeys;
+  rows: (table: string) => Record<string, unknown>[];
+} {
   const { storage, database } = passkeyStore();
   return {
     passkeys: new Passkeys(storage, config),
@@ -57,7 +99,10 @@ async function registered(passkeys: Passkeys, at = NOW): Promise<SyntheticAuthen
   const authenticator = await SyntheticAuthenticator.create();
   const started = await passkeys.startRegistration(at);
   if (!started.ok) throw new Error(started.code);
-  const finished = await passkeys.finishRegistration({ ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'phone' }, at);
+  const finished = await passkeys.finishRegistration(
+    { ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'phone' },
+    at,
+  );
   if (!finished.ok) throw new Error(finished.code);
   return authenticator;
 }
@@ -74,12 +119,17 @@ describe('the WebAuthn building blocks', () => {
     expect(toBase64Url(bytes)).toBe('-_8Afw');
     expect(fromBase64Url('-_8Afw', 4)).toEqual(bytes);
     expect(fromBase64Url('-_8Afw', 3)).toBeNull();
-    for (const text of ['-_8Afw==', '+/8Afw', '-_8Af', 'a b', '-_8Afx']) expect(fromBase64Url(text, 16), text).toBeNull();
+    for (const text of ['-_8Afw==', '+/8Afw', '-_8Af', 'a b', '-_8Afx'])
+      expect(fromBase64Url(text, 16), text).toBeNull();
     expect(fromBase64Url('', 4)).toEqual(new Uint8Array(0));
   });
 
   it('decodes the CBOR subset and refuses the rest', () => {
-    const map = new Map<number | string, CborInput>([[1, 2], ['fmt', 'none'], [-7, new Uint8Array([1, 2])]]);
+    const map = new Map<number | string, CborInput>([
+      [1, 2],
+      ['fmt', 'none'],
+      [-7, new Uint8Array([1, 2])],
+    ]);
     expect(decodeCbor(cbor(map))).toEqual(map);
     expect(decodeCbor(cbor([1, [2, [3]], 'x', 70_000]))).toEqual([1, [2, [3]], 'x', 70_000]);
     const refused = [
@@ -116,18 +166,27 @@ describe('the WebAuthn building blocks', () => {
     const ok = readClientData(clientData('webauthn.get', challenge, ORIGIN), 'webauthn.get', ORIGIN);
     expect(ok).toEqual({ ok: true, challenge: new Uint8Array(32).fill(7) });
     // A refusal after the challenge was read names it, for the caller to spend.
-    expect(readClientData(clientData('webauthn.get', challenge, 'https://evil.example.com'), 'webauthn.get', ORIGIN))
-      .toEqual({ ok: false, code: 'origin_mismatch', challenge: new Uint8Array(32).fill(7) });
+    expect(
+      readClientData(clientData('webauthn.get', challenge, 'https://evil.example.com'), 'webauthn.get', ORIGIN),
+    ).toEqual({ ok: false, code: 'origin_mismatch', challenge: new Uint8Array(32).fill(7) });
     const code = (bytes: Uint8Array) => {
       const read = readClientData(bytes, 'webauthn.get', ORIGIN);
       return read.ok ? 'ok' : read.code;
     };
     expect(code(clientData('webauthn.create', challenge, ORIGIN))).toBe('client_data_type');
-    for (const origin of [`${ORIGIN}:443`, 'https://HOME.example.com', 'http://home.example.com', 'https://evil.example.com', `${ORIGIN}/`]) {
+    for (const origin of [
+      `${ORIGIN}:443`,
+      'https://HOME.example.com',
+      'http://home.example.com',
+      'https://evil.example.com',
+      `${ORIGIN}/`,
+    ]) {
       expect(code(clientData('webauthn.get', challenge, origin)), origin).toBe('origin_mismatch');
     }
     expect(code(clientData('webauthn.get', challenge, ORIGIN, { crossOrigin: true }))).toBe('cross_origin');
-    expect(code(clientData('webauthn.get', challenge, ORIGIN, { extra: { topOrigin: 'https://evil.example.com' } }))).toBe('cross_origin');
+    expect(
+      code(clientData('webauthn.get', challenge, ORIGIN, { extra: { topOrigin: 'https://evil.example.com' } })),
+    ).toBe('cross_origin');
     expect(code(clientData('webauthn.get', toBase64Url(new Uint8Array(16)), ORIGIN))).toBe('malformed');
     expect(code(new TextEncoder().encode('[1]'))).toBe('malformed');
     expect(code(new Uint8Array(MAX_CLIENT_DATA_BYTES + 1).fill(0x20))).toBe('input_too_large');
@@ -135,18 +194,35 @@ describe('the WebAuthn building blocks', () => {
 
   it('canonicalizes a purpose and refuses a malformed one', () => {
     expect(purposeKey(APPROVE)).toBe('["approve","M-17","plan-synthetic-1","abcdef0123456789"]');
-    expect(purposeKey({ kind: 'switch', setting: 'synthetic_switch', value: 'synthetic_level' })).toBe('["switch","synthetic_switch","synthetic_level"]');
+    expect(purposeKey({ kind: 'switch', setting: 'synthetic_switch', value: 'synthetic_level' })).toBe(
+      '["switch","synthetic_switch","synthetic_level"]',
+    );
     expect(purposeKey({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' })).toBe('["remove_passkey","passkeys/AAAA"]');
-    expect(purposeKey({ kind: 'clear_incident', incident: 'synthetic_incident' })).toBe('["clear_incident","synthetic_incident"]');
-    expect(purposeKey({ kind: 'rotate_platform_ops_key', key_id: 'home_0123456789ab' })).toBe('["rotate_platform_ops_key","home_0123456789ab"]');
+    expect(purposeKey({ kind: 'clear_incident', incident: 'synthetic_incident' })).toBe(
+      '["clear_incident","synthetic_incident"]',
+    );
+    expect(purposeKey({ kind: 'rotate_platform_ops_key', key_id: 'home_0123456789ab' })).toBe(
+      '["rotate_platform_ops_key","home_0123456789ab"]',
+    );
     for (const purpose of [
-      { ...APPROVE, item: '17' }, { ...APPROVE, fingerprint: 'XYZ' }, { ...APPROVE, plan_id: '' }, { ...APPROVE, extra: 1 },
-      { kind: 'switch', setting: 'Bad Name', value: 'x' }, { kind: 'switch', setting: 'synthetic_switch' }, { kind: 'remove_passkey', passkey: 'AAAA' },
-      { kind: 'remove_passkey', passkey: 'passkeys/AAAA', item: 'M-1' }, { kind: 'clear_incident', incident: 'Bad Name' },
-      { kind: 'clear_incident', incident: 'synthetic_incident', setting: 'x' }, { kind: 'rotate_platform_ops_key', key_id: '' },
-      { kind: 'rotate_platform_ops_key', key_id: 'home_0123' }, { kind: 'rotate_platform_ops_key', key_id: 'home_0123456789ab', passkey: 'passkeys/AAAA' },
-      { kind: 'other' }, null, [],
-    ]) expect(purposeKey(purpose), JSON.stringify(purpose)).toBeNull();
+      { ...APPROVE, item: '17' },
+      { ...APPROVE, fingerprint: 'XYZ' },
+      { ...APPROVE, plan_id: '' },
+      { ...APPROVE, extra: 1 },
+      { kind: 'switch', setting: 'Bad Name', value: 'x' },
+      { kind: 'switch', setting: 'synthetic_switch' },
+      { kind: 'remove_passkey', passkey: 'AAAA' },
+      { kind: 'remove_passkey', passkey: 'passkeys/AAAA', item: 'M-1' },
+      { kind: 'clear_incident', incident: 'Bad Name' },
+      { kind: 'clear_incident', incident: 'synthetic_incident', setting: 'x' },
+      { kind: 'rotate_platform_ops_key', key_id: '' },
+      { kind: 'rotate_platform_ops_key', key_id: 'home_0123' },
+      { kind: 'rotate_platform_ops_key', key_id: 'home_0123456789ab', passkey: 'passkeys/AAAA' },
+      { kind: 'other' },
+      null,
+      [],
+    ])
+      expect(purposeKey(purpose), JSON.stringify(purpose)).toBeNull();
   });
 });
 
@@ -172,55 +248,111 @@ describe('a known-answer vector', () => {
   const REGISTRATION_AUTH_DATA = `${RP_ID_HASH}45${'00'.repeat(4)}${'00'.repeat(16)}0010${CREDENTIAL_ID}${COSE_KEY}`;
   // {"fmt": "none", "attStmt": {}, "authData": h'…' (148 bytes)}: 178 bytes.
   const ATTESTATION_OBJECT = `a363666d74646e6f6e656761747453746d74a06861757468446174615894${REGISTRATION_AUTH_DATA}`;
-  const REGISTRATION_CLIENT_DATA = '{"type":"webauthn.create","challenge":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8","origin":"https://kat.example.org","crossOrigin":false}';
-  const ASSERTION_CLIENT_DATA = '{"type":"webauthn.get","challenge":"__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA","origin":"https://kat.example.org","crossOrigin":false}';
+  const REGISTRATION_CLIENT_DATA =
+    '{"type":"webauthn.create","challenge":"AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8","origin":"https://kat.example.org","crossOrigin":false}';
+  const ASSERTION_CLIENT_DATA =
+    '{"type":"webauthn.get","challenge":"__79_Pv6-fj39vX08_Lx8O_u7ezr6uno5-bl5OPi4eA","origin":"https://kat.example.org","crossOrigin":false}';
   // rpIdHash, flags UP|UV, sign count 7.
   const ASSERTION_AUTH_DATA = `${RP_ID_HASH}0500000007`;
-  const SIGNATURE_72 = '30460221008ae131644dea83dc5c609f076598819c49dd1d415a90110f71c68965aff27707022100cc36221879e5972c480342bca8ed83df611e1fab909991531ff2ba953d4d4dc2';
-  const SIGNATURE_70 = '3044022061ec998eba19f253c18cee109ee82cfd88beca9babe89840a19ba05a65143c6a0220423a665c62e9cfb8d3d07dff28a101486eee312368e0565f59a6b7bb3d701355';
+  const SIGNATURE_72 =
+    '30460221008ae131644dea83dc5c609f076598819c49dd1d415a90110f71c68965aff27707022100cc36221879e5972c480342bca8ed83df611e1fab909991531ff2ba953d4d4dc2';
+  const SIGNATURE_70 =
+    '3044022061ec998eba19f253c18cee109ee82cfd88beca9babe89840a19ba05a65143c6a0220423a665c62e9cfb8d3d07dff28a101486eee312368e0565f59a6b7bb3d701355';
 
   it('reads the registration: its client data, the key and the sign count', async () => {
     expect(bytes(ATTESTATION_OBJECT)).toHaveLength(178);
-    expect(readClientData(text(REGISTRATION_CLIENT_DATA), 'webauthn.create', KAT_ORIGIN))
-      .toEqual({ ok: true, challenge: Uint8Array.from({ length: 32 }, (_, index) => index) });
-    expect(await readAttestation(bytes(ATTESTATION_OBJECT), bytes(CREDENTIAL_ID), RP_ID)).toEqual({ ok: true, publicKey: bytes(`04${X}${Y}`), signCount: 0 });
-    expect(await readAttestation(bytes(ATTESTATION_OBJECT), bytes(CREDENTIAL_ID), HOST)).toEqual({ ok: false, code: 'rp_id_mismatch' });
+    expect(readClientData(text(REGISTRATION_CLIENT_DATA), 'webauthn.create', KAT_ORIGIN)).toEqual({
+      ok: true,
+      challenge: Uint8Array.from({ length: 32 }, (_, index) => index),
+    });
+    expect(await readAttestation(bytes(ATTESTATION_OBJECT), bytes(CREDENTIAL_ID), RP_ID)).toEqual({
+      ok: true,
+      publicKey: bytes(`04${X}${Y}`),
+      signCount: 0,
+    });
+    expect(await readAttestation(bytes(ATTESTATION_OBJECT), bytes(CREDENTIAL_ID), HOST)).toEqual({
+      ok: false,
+      code: 'rp_id_mismatch',
+    });
   });
 
   it('verifies both DER signatures of the assertion and refuses a changed byte', async () => {
     const publicKey = bytes(`04${X}${Y}`);
-    expect(readClientData(text(ASSERTION_CLIENT_DATA), 'webauthn.get', KAT_ORIGIN))
-      .toEqual({ ok: true, challenge: Uint8Array.from({ length: 32 }, (_, index) => 0xff - index) });
-    const assertion = (signature: Uint8Array, authenticatorData = ASSERTION_AUTH_DATA) =>
-      ({ authenticatorData: bytes(authenticatorData), clientDataJson: text(ASSERTION_CLIENT_DATA), signature });
-    for (const [hex, length] of [[SIGNATURE_72, 72], [SIGNATURE_70, 70]] as const) {
+    expect(readClientData(text(ASSERTION_CLIENT_DATA), 'webauthn.get', KAT_ORIGIN)).toEqual({
+      ok: true,
+      challenge: Uint8Array.from({ length: 32 }, (_, index) => 0xff - index),
+    });
+    const assertion = (signature: Uint8Array, authenticatorData = ASSERTION_AUTH_DATA) => ({
+      authenticatorData: bytes(authenticatorData),
+      clientDataJson: text(ASSERTION_CLIENT_DATA),
+      signature,
+    });
+    for (const [hex, length] of [
+      [SIGNATURE_72, 72],
+      [SIGNATURE_70, 70],
+    ] as const) {
       expect(bytes(hex)).toHaveLength(length);
       expect(await checkAssertion(assertion(bytes(hex)), publicKey, 0, RP_ID), hex).toEqual({ ok: true, signCount: 7 });
       const changed = bytes(hex);
       changed[changed.length - 1] = (changed[changed.length - 1] ?? 0) ^ 0x01;
-      expect(await checkAssertion(assertion(changed), publicKey, 0, RP_ID), hex).toEqual({ ok: false, code: 'signature_invalid' });
+      expect(await checkAssertion(assertion(changed), publicKey, 0, RP_ID), hex).toEqual({
+        ok: false,
+        code: 'signature_invalid',
+      });
     }
     // The signature does not cover another sign count; x and y swapped are off the curve; the stored count must grow.
-    expect(await checkAssertion(assertion(bytes(SIGNATURE_72), `${RP_ID_HASH}0500000008`), publicKey, 0, RP_ID)).toEqual({ ok: false, code: 'signature_invalid' });
-    expect(await checkAssertion(assertion(bytes(SIGNATURE_72)), bytes(`04${Y}${X}`), 0, RP_ID)).toEqual({ ok: false, code: 'key_unsupported' });
-    expect(await checkAssertion(assertion(bytes(SIGNATURE_72)), publicKey, 7, RP_ID)).toEqual({ ok: false, code: 'counter_regression' });
+    expect(
+      await checkAssertion(assertion(bytes(SIGNATURE_72), `${RP_ID_HASH}0500000008`), publicKey, 0, RP_ID),
+    ).toEqual({ ok: false, code: 'signature_invalid' });
+    expect(await checkAssertion(assertion(bytes(SIGNATURE_72)), bytes(`04${Y}${X}`), 0, RP_ID)).toEqual({
+      ok: false,
+      code: 'key_unsupported',
+    });
+    expect(await checkAssertion(assertion(bytes(SIGNATURE_72)), publicKey, 7, RP_ID)).toEqual({
+      ok: false,
+      code: 'counter_regression',
+    });
   });
 });
 
 describe('registration', () => {
   it('registers a passkey while the window is open and lists it', async () => {
     const { passkeys, rows } = store();
-    expect(passkeys.status(NOW)).toEqual({ name: 'passkeyStatus', registration_open_until: '2026-12-01T13:00:00.000Z', max_passkeys: MAX_PASSKEYS, passkeys: [] });
+    expect(passkeys.status(NOW)).toEqual({
+      name: 'passkeyStatus',
+      registration_open_until: '2026-12-01T13:00:00.000Z',
+      max_passkeys: MAX_PASSKEYS,
+      passkeys: [],
+    });
     const started = await passkeys.startRegistration(NOW);
     if (!started.ok) throw new Error(started.code);
-    expect(started.options).toMatchObject({ rp_id: HOST, user_handle: USER_HANDLE, timeout_ms: 120_000, exclude_credentials: [], expires_at: '2026-12-01T12:03:00.000Z' });
+    expect(started.options).toMatchObject({
+      rp_id: HOST,
+      user_handle: USER_HANDLE,
+      timeout_ms: 120_000,
+      exclude_credentials: [],
+      expires_at: '2026-12-01T12:03:00.000Z',
+    });
     expect(fromBase64Url(started.options.challenge, 32)).toHaveLength(32);
     // Only the challenge's hash is stored.
     expect(rows('passkey_challenges').map((row) => row['challenge_hash'])).not.toContain(started.options.challenge);
     const authenticator = await SyntheticAuthenticator.create();
-    const finished = await passkeys.finishRegistration({ ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'laptop' }, NOW + MINUTE);
-    expect(finished).toEqual({ ok: true, passkey: { name: `passkeys/${authenticator.id}`, label: 'laptop', created_at: '2026-12-01T12:01:00.000Z', last_used_at: null } });
-    expect(rows('passkeys')).toEqual([expect.objectContaining({ credential_id: authenticator.id, sign_count: 0, label: 'laptop' })]);
+    const finished = await passkeys.finishRegistration(
+      { ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'laptop' },
+      NOW + MINUTE,
+    );
+    expect(finished).toEqual({
+      ok: true,
+      passkey: {
+        name: `passkeys/${authenticator.id}`,
+        label: 'laptop',
+        created_at: '2026-12-01T12:01:00.000Z',
+        last_used_at: null,
+      },
+    });
+    expect(rows('passkeys')).toEqual([
+      expect.objectContaining({ credential_id: authenticator.id, sign_count: 0, label: 'laptop' }),
+    ]);
     const next = await passkeys.startRegistration(NOW);
     expect(next.ok && next.options.exclude_credentials).toEqual([authenticator.id]);
   });
@@ -231,7 +363,10 @@ describe('registration', () => {
     expect(closed.status(NOW).registration_open_until).toBeNull();
     const ended = store({ host: HOST, registrationUntil: NOW }).passkeys;
     expect(await ended.startRegistration(NOW)).toEqual({ ok: false, code: 'registration_closed' });
-    expect(await store({ host: null, registrationUntil: NOW + MINUTE }).passkeys.startRegistration(NOW)).toEqual({ ok: false, code: 'not_configured' });
+    expect(await store({ host: null, registrationUntil: NOW + MINUTE }).passkeys.startRegistration(NOW)).toEqual({
+      ok: false,
+      code: 'not_configured',
+    });
 
     // A challenge from an open window cannot finish after it closed.
     const { storage } = passkeyStore();
@@ -240,8 +375,12 @@ describe('registration', () => {
     if (!started.ok) throw new Error(started.code);
     const late = new Passkeys(storage, { host: HOST, registrationUntil: NOW + MINUTE });
     const authenticator = await SyntheticAuthenticator.create();
-    expect(await late.finishRegistration({ ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'phone' }, NOW + MINUTE))
-      .toEqual({ ok: false, code: 'registration_closed' });
+    expect(
+      await late.finishRegistration(
+        { ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'phone' },
+        NOW + MINUTE,
+      ),
+    ).toEqual({ ok: false, code: 'registration_closed' });
 
     const { passkeys } = store();
     const first = await registered(passkeys);
@@ -253,8 +392,12 @@ describe('registration', () => {
     await registeredAs(again, first);
     const challenge = await again.startRegistration(NOW);
     if (!challenge.ok) throw new Error(challenge.code);
-    expect(await again.finishRegistration({ ...(await first.register(challenge.options.challenge, ORIGIN, HOST)), label: 'phone' }, NOW))
-      .toEqual({ ok: false, code: 'passkey_exists' });
+    expect(
+      await again.finishRegistration(
+        { ...(await first.register(challenge.options.challenge, ORIGIN, HOST)), label: 'phone' },
+        NOW,
+      ),
+    ).toEqual({ ok: false, code: 'passkey_exists' });
   });
 
   it('refuses each defect of the attestation, and spends the challenge on the first attempt', async () => {
@@ -276,7 +419,10 @@ describe('registration', () => {
       ['attestation_unsupported', (c) => authenticator.register(c, ORIGIN, HOST, { fmt: 'packed' })],
       ['malformed', (c) => authenticator.register(c, ORIGIN, HOST, { attStmt: new Map([['sig', new Uint8Array(8)]]) })],
       ['key_unsupported', (c) => authenticator.register(c, ORIGIN, HOST, { alg: -8 })],
-      ['credential_mismatch', (c) => authenticator.register(c, ORIGIN, HOST, { attestedId: new Uint8Array(32).fill(1) })],
+      [
+        'credential_mismatch',
+        (c) => authenticator.register(c, ORIGIN, HOST, { attestedId: new Uint8Array(32).fill(1) }),
+      ],
       ['challenge_unknown', () => authenticator.register(toBase64Url(new Uint8Array(32)), ORIGIN, HOST)],
     ];
     for (const [expected, make] of cases) expect((await attempt(make)).code, expected).toBe(expected);
@@ -284,7 +430,10 @@ describe('registration', () => {
 
     // A failed attempt spends the challenge: the correct registration after it is a replay.
     const failed = await attempt((c) => authenticator.register(c, ORIGIN, 'evil.example.com'));
-    const retry = await failed.passkeys.finishRegistration({ ...(await authenticator.register(failed.challenge, ORIGIN, HOST)), label: 'phone' }, NOW);
+    const retry = await failed.passkeys.finishRegistration(
+      { ...(await authenticator.register(failed.challenge, ORIGIN, HOST)), label: 'phone' },
+      NOW,
+    );
     expect(retry).toEqual({ ok: false, code: 'challenge_used' });
   });
 
@@ -311,11 +460,17 @@ describe('registration', () => {
     const authenticator = await SyntheticAuthenticator.create();
     const started = await passkeys.startRegistration(NOW);
     if (!started.ok) throw new Error(started.code);
-    const late = await passkeys.finishRegistration({ ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'phone' }, NOW + CHALLENGE_TTL_MS);
+    const late = await passkeys.finishRegistration(
+      { ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'phone' },
+      NOW + CHALLENGE_TTL_MS,
+    );
     expect(late).toEqual({ ok: false, code: 'challenge_expired' });
     const owner = await registered(passkeys);
     const assertion = await challengeFor(passkeys);
-    const foreign = await passkeys.finishRegistration({ ...(await owner.register(assertion, ORIGIN, HOST)), label: 'phone' }, NOW);
+    const foreign = await passkeys.finishRegistration(
+      { ...(await owner.register(assertion, ORIGIN, HOST)), label: 'phone' },
+      NOW,
+    );
     expect(foreign).toEqual({ ok: false, code: 'challenge_unknown' });
   });
 });
@@ -324,7 +479,10 @@ describe('registration', () => {
 async function registeredAs(passkeys: Passkeys, authenticator: SyntheticAuthenticator): Promise<void> {
   const started = await passkeys.startRegistration(NOW);
   if (!started.ok) throw new Error(started.code);
-  const finished = await passkeys.finishRegistration({ ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'phone' }, NOW);
+  const finished = await passkeys.finishRegistration(
+    { ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'phone' },
+    NOW,
+  );
   if (!finished.ok) throw new Error(finished.code);
 }
 
@@ -334,8 +492,15 @@ describe('assertion and proof', () => {
     const authenticator = await registered(passkeys);
     const started = await passkeys.startAssertion(APPROVE, NOW);
     if (!started.ok) throw new Error(started.code);
-    expect(started.options).toMatchObject({ rp_id: HOST, allow_credentials: [authenticator.id], expires_at: '2026-12-01T12:03:00.000Z' });
-    const verified = await passkeys.verifyAssertion(await authenticator.assert(started.options.challenge, ORIGIN, HOST), NOW + MINUTE);
+    expect(started.options).toMatchObject({
+      rp_id: HOST,
+      allow_credentials: [authenticator.id],
+      expires_at: '2026-12-01T12:03:00.000Z',
+    });
+    const verified = await passkeys.verifyAssertion(
+      await authenticator.assert(started.options.challenge, ORIGIN, HOST),
+      NOW + MINUTE,
+    );
     if (!verified.ok) throw new Error(verified.code);
     expect(verified.proof).toMatchObject({ purpose: APPROVE, expires_at: '2026-12-01T12:03:00.000Z' });
     expect(rows('passkeys')[0]).toMatchObject({ sign_count: 1, last_used_at: NOW + MINUTE });
@@ -353,10 +518,16 @@ describe('assertion and proof', () => {
     const { passkeys } = store();
     const authenticator = await registered(passkeys);
     for (const purpose of [
-      APPROVE, { ...APPROVE, kind: 'home_op' as const }, { kind: 'switch' as const, setting: 'synthetic_switch', value: 'synthetic_level' },
-      { kind: 'remove_passkey' as const, passkey: `passkeys/${authenticator.id}` }, { kind: 'clear_incident' as const, incident: 'synthetic_incident' },
+      APPROVE,
+      { ...APPROVE, kind: 'home_op' as const },
+      { kind: 'switch' as const, setting: 'synthetic_switch', value: 'synthetic_level' },
+      { kind: 'remove_passkey' as const, passkey: `passkeys/${authenticator.id}` },
+      { kind: 'clear_incident' as const, incident: 'synthetic_incident' },
     ]) {
-      const verified = await passkeys.verifyAssertion(await authenticator.assert(await challengeFor(passkeys, purpose), ORIGIN, HOST), NOW);
+      const verified = await passkeys.verifyAssertion(
+        await authenticator.assert(await challengeFor(passkeys, purpose), ORIGIN, HOST),
+        NOW,
+      );
       if (!verified.ok) throw new Error(verified.code);
       expect(verified.proof.purpose).toEqual(purpose);
       expect(await passkeys.verifyProof(verified.proof.proof, purpose, NOW)).toBe('ok');
@@ -367,13 +538,20 @@ describe('assertion and proof', () => {
     const { passkeys } = store();
     const authenticator = await registered(passkeys);
     const proofOf = async (purpose: PasskeyPurpose) => {
-      const verified = await passkeys.verifyAssertion(await authenticator.assert(await challengeFor(passkeys, purpose), ORIGIN, HOST), NOW);
+      const verified = await passkeys.verifyAssertion(
+        await authenticator.assert(await challengeFor(passkeys, purpose), ORIGIN, HOST),
+        NOW,
+      );
       if (!verified.ok) throw new Error(verified.code);
       return verified.proof.proof;
     };
     for (const other of [
-      { ...APPROVE, fingerprint: 'abcdef0123456780' }, { ...APPROVE, plan_id: 'plan-synthetic-2' }, { ...APPROVE, item: 'M-18' }, { ...APPROVE, kind: 'home_op' as const },
-      { kind: 'switch' as const, setting: 'synthetic_switch', value: 'synthetic_level' }, { kind: 'clear_incident' as const, incident: 'synthetic_incident' },
+      { ...APPROVE, fingerprint: 'abcdef0123456780' },
+      { ...APPROVE, plan_id: 'plan-synthetic-2' },
+      { ...APPROVE, item: 'M-18' },
+      { ...APPROVE, kind: 'home_op' as const },
+      { kind: 'switch' as const, setting: 'synthetic_switch', value: 'synthetic_level' },
+      { kind: 'clear_incident' as const, incident: 'synthetic_incident' },
     ]) {
       const proof = await proofOf(APPROVE);
       expect(await passkeys.verifyProof(proof, other, NOW), JSON.stringify(other)).toBe('purpose_mismatch');
@@ -400,19 +578,37 @@ describe('assertion and proof', () => {
     expect(await code((c) => authenticator.assert(c, ORIGIN, HOST, { flags: FLAGS.UP }))).toBe('user_not_verified');
     expect(await code((c) => authenticator.assert(c, ORIGIN, HOST, { tamper: true }))).toBe('signature_invalid');
     expect(await code((c) => stranger.assert(c, ORIGIN, HOST))).toBe('passkey_unknown');
-    expect(await code((c) => authenticator.assert(c, ORIGIN, HOST, { userHandle: toBase64Url(new TextEncoder().encode('someone')) }))).toBe('passkey_unknown');
-    expect(await code(async (c) => ({ ...(await stranger.assert(c, ORIGIN, HOST)), credential_id: authenticator.id }))).toBe('signature_invalid');
-    expect(await code((c) => authenticator.assert(c, ORIGIN, HOST, { flags: FLAGS.UP | FLAGS.UV | FLAGS.AT }))).toBe('malformed');
-    expect(await code((c) => authenticator.assert(c, ORIGIN, HOST, { type: 'webauthn.create' }))).toBe('client_data_type');
+    expect(
+      await code((c) =>
+        authenticator.assert(c, ORIGIN, HOST, { userHandle: toBase64Url(new TextEncoder().encode('someone')) }),
+      ),
+    ).toBe('passkey_unknown');
+    expect(
+      await code(async (c) => ({ ...(await stranger.assert(c, ORIGIN, HOST)), credential_id: authenticator.id })),
+    ).toBe('signature_invalid');
+    expect(await code((c) => authenticator.assert(c, ORIGIN, HOST, { flags: FLAGS.UP | FLAGS.UV | FLAGS.AT }))).toBe(
+      'malformed',
+    );
+    expect(await code((c) => authenticator.assert(c, ORIGIN, HOST, { type: 'webauthn.create' }))).toBe(
+      'client_data_type',
+    );
     expect(await code((c) => authenticator.assert(c, ORIGIN, HOST, { crossOrigin: true }))).toBe('cross_origin');
-    expect(await code(async (c) => ({ ...(await authenticator.assert(c, ORIGIN, HOST)), signature: toBase64Url(new Uint8Array(70)) }))).toBe('signature_invalid');
+    expect(
+      await code(async (c) => ({
+        ...(await authenticator.assert(c, ORIGIN, HOST)),
+        signature: toBase64Url(new Uint8Array(70)),
+      })),
+    ).toBe('signature_invalid');
   });
 
   it('refuses a sign count that does not grow', async () => {
     const { passkeys } = store();
     const authenticator = await registered(passkeys);
     const code = async (signCount: number) => {
-      const result = await passkeys.verifyAssertion(await authenticator.assert(await challengeFor(passkeys), ORIGIN, HOST, { signCount }), NOW);
+      const result = await passkeys.verifyAssertion(
+        await authenticator.assert(await challengeFor(passkeys), ORIGIN, HOST, { signCount }),
+        NOW,
+      );
       return result.ok ? 'ok' : result.code;
     };
     expect(await code(5)).toBe('ok');
@@ -426,7 +622,10 @@ describe('assertion and proof', () => {
     const { passkeys } = store();
     const authenticator = await registered(passkeys);
     for (let i = 0; i < 2; i++) {
-      const verified = await passkeys.verifyAssertion(await authenticator.assert(await challengeFor(passkeys), ORIGIN, HOST, { signCount: 0 }), NOW);
+      const verified = await passkeys.verifyAssertion(
+        await authenticator.assert(await challengeFor(passkeys), ORIGIN, HOST, { signCount: 0 }),
+        NOW,
+      );
       expect(verified.ok).toBe(true);
     }
   });
@@ -435,15 +634,30 @@ describe('assertion and proof', () => {
     const { passkeys } = store();
     expect(await passkeys.startAssertion(APPROVE, NOW)).toEqual({ ok: false, code: 'no_passkeys' });
     const authenticator = await registered(passkeys);
-    expect(await passkeys.startAssertion({ ...APPROVE, item: 'X-1' }, NOW)).toEqual({ ok: false, code: 'purpose_invalid' });
+    expect(await passkeys.startAssertion({ ...APPROVE, item: 'X-1' }, NOW)).toEqual({
+      ok: false,
+      code: 'purpose_invalid',
+    });
     const challenge = await challengeFor(passkeys);
-    expect(await passkeys.verifyAssertion(await authenticator.assert(challenge, ORIGIN, HOST), NOW + CHALLENGE_TTL_MS)).toEqual({ ok: false, code: 'challenge_expired' });
+    expect(
+      await passkeys.verifyAssertion(await authenticator.assert(challenge, ORIGIN, HOST), NOW + CHALLENGE_TTL_MS),
+    ).toEqual({ ok: false, code: 'challenge_expired' });
     const registration = await passkeys.startRegistration(NOW);
     if (!registration.ok) throw new Error(registration.code);
-    expect(await passkeys.verifyAssertion(await authenticator.assert(registration.options.challenge, ORIGIN, HOST), NOW)).toEqual({ ok: false, code: 'challenge_unknown' });
+    expect(
+      await passkeys.verifyAssertion(await authenticator.assert(registration.options.challenge, ORIGIN, HOST), NOW),
+    ).toEqual({ ok: false, code: 'challenge_unknown' });
     const good = await authenticator.assert(await challengeFor(passkeys), ORIGIN, HOST);
-    for (const fields of [{ signature: 'A'.repeat(100) }, { authenticator_data: 'A'.repeat(400) }, { user_handle: 'A'.repeat(90) }, { client_data_json: 'A'.repeat(1400) }]) {
-      expect(await passkeys.verifyAssertion({ ...good, ...fields }, NOW), JSON.stringify(Object.keys(fields))).toEqual({ ok: false, code: 'input_too_large' });
+    for (const fields of [
+      { signature: 'A'.repeat(100) },
+      { authenticator_data: 'A'.repeat(400) },
+      { user_handle: 'A'.repeat(90) },
+      { client_data_json: 'A'.repeat(1400) },
+    ]) {
+      expect(await passkeys.verifyAssertion({ ...good, ...fields }, NOW), JSON.stringify(Object.keys(fields))).toEqual({
+        ok: false,
+        code: 'input_too_large',
+      });
     }
     // None of them spent the challenge: they were refused before it was read.
     expect(await passkeys.verifyAssertion(good, NOW)).toMatchObject({ ok: true });
@@ -455,7 +669,10 @@ describe('assertion and proof', () => {
     const first = await challengeFor(passkeys, APPROVE, NOW);
     for (let i = 1; i <= MAX_CHALLENGES; i++) await challengeFor(passkeys, APPROVE, NOW + i);
     expect(rows('passkey_challenges')).toHaveLength(MAX_CHALLENGES);
-    expect(await passkeys.verifyAssertion(await authenticator.assert(first, ORIGIN, HOST), NOW + 10)).toEqual({ ok: false, code: 'challenge_unknown' });
+    expect(await passkeys.verifyAssertion(await authenticator.assert(first, ORIGIN, HOST), NOW + 10)).toEqual({
+      ok: false,
+      code: 'challenge_unknown',
+    });
     await challengeFor(passkeys, APPROVE, NOW + CHALLENGE_TTL_MS + 100);
     expect(rows('passkey_challenges')).toHaveLength(1);
   });
@@ -472,21 +689,36 @@ describe('removal', () => {
     expect(await closed.remove(name, '', NOW)).toEqual({ ok: false, code: 'passkey_required' });
     expect(await closed.remove('passkeys/AAAA', '', NOW)).toEqual({ ok: false, code: 'passkey_unknown' });
     // A proof for another purpose, then the right one.
-    const approval = await closed.verifyAssertion(await authenticator.assert(await challengeFor(closed), ORIGIN, HOST), NOW);
+    const approval = await closed.verifyAssertion(
+      await authenticator.assert(await challengeFor(closed), ORIGIN, HOST),
+      NOW,
+    );
     if (!approval.ok) throw new Error(approval.code);
     expect(await closed.remove(name, approval.proof.proof, NOW)).toEqual({ ok: false, code: 'purpose_mismatch' });
-    const removal = await closed.verifyAssertion(await spare.assert(await challengeFor(closed, { kind: 'remove_passkey', passkey: name }), ORIGIN, HOST), NOW);
+    const removal = await closed.verifyAssertion(
+      await spare.assert(await challengeFor(closed, { kind: 'remove_passkey', passkey: name }), ORIGIN, HOST),
+      NOW,
+    );
     if (!removal.ok) throw new Error(removal.code);
     const removed = await closed.remove(name, removal.proof.proof, NOW);
     expect(removed.ok && removed.status.passkeys.map((passkey) => passkey.name)).toEqual([`passkeys/${spare.id}`]);
     // The proof is spent: it removes nothing else.
-    expect(await closed.remove(`passkeys/${spare.id}`, removal.proof.proof, NOW)).toEqual({ ok: false, code: 'proof_used' });
+    expect(await closed.remove(`passkeys/${spare.id}`, removal.proof.proof, NOW)).toEqual({
+      ok: false,
+      code: 'proof_used',
+    });
     // A passkey's own proof removes it, and an unusable proof is refused as unknown.
     const self = { kind: 'remove_passkey' as const, passkey: `passkeys/${spare.id}` };
-    expect(await closed.remove(`passkeys/${spare.id}`, 'not a proof', NOW)).toEqual({ ok: false, code: 'proof_unknown' });
+    expect(await closed.remove(`passkeys/${spare.id}`, 'not a proof', NOW)).toEqual({
+      ok: false,
+      code: 'proof_unknown',
+    });
     const own = await closed.verifyAssertion(await spare.assert(await challengeFor(closed, self), ORIGIN, HOST), NOW);
     if (!own.ok) throw new Error(own.code);
-    expect(await closed.remove(`passkeys/${spare.id}`, own.proof.proof, NOW)).toMatchObject({ ok: true, status: { passkeys: [] } });
+    expect(await closed.remove(`passkeys/${spare.id}`, own.proof.proof, NOW)).toMatchObject({
+      ok: true,
+      status: { passkeys: [] },
+    });
     // While the window is open no proof is needed.
     const third = await registered(open);
     expect(await open.remove(`passkeys/${third.id}`, '', NOW)).toMatchObject({ ok: true, status: { passkeys: [] } });
@@ -495,7 +727,10 @@ describe('removal', () => {
   it('voids the unused proofs of a removed passkey', async () => {
     const { passkeys, rows } = store();
     const authenticator = await registered(passkeys);
-    const verified = await passkeys.verifyAssertion(await authenticator.assert(await challengeFor(passkeys), ORIGIN, HOST), NOW);
+    const verified = await passkeys.verifyAssertion(
+      await authenticator.assert(await challengeFor(passkeys), ORIGIN, HOST),
+      NOW,
+    );
     if (!verified.ok) throw new Error(verified.code);
     expect(await passkeys.remove(`passkeys/${authenticator.id}`, '', NOW)).toMatchObject({ ok: true });
     expect(rows('passkey_challenges').filter((row) => row['credential_id'] === authenticator.id)).toEqual([]);
@@ -505,7 +740,11 @@ describe('removal', () => {
 
 describe('the IDL', () => {
   it('bounds the lists by MAX_PASSKEYS and names the same labels', () => {
-    for (const field of [PasskeyStatusSchema.field.passkeys, PasskeyCreationOptionsSchema.field.excludeCredentials, PasskeyRequestOptionsSchema.field.allowCredentials]) {
+    for (const field of [
+      PasskeyStatusSchema.field.passkeys,
+      PasskeyCreationOptionsSchema.field.excludeCredentials,
+      PasskeyRequestOptionsSchema.field.allowCredentials,
+    ]) {
       expect(fieldRules(field).maxItems, field.name).toBe(MAX_PASSKEYS);
     }
     expect(fieldRules(FinishPasskeyRegistrationRequestSchema.field.label).allowed).toEqual([...PASSKEY_LABELS]);
@@ -521,9 +760,14 @@ describe('HomeState’s schema and backup', () => {
 
 describe('PASSKEY_REGISTRATION_UNTIL', () => {
   it('reads the instant the registration window closes', () => {
-    expect(passkeyRegistrationUntil({ PASSKEY_REGISTRATION_UNTIL: '2026-12-01T13:00:00Z' })).toBe(Date.UTC(2026, 11, 1, 13));
+    expect(passkeyRegistrationUntil({ PASSKEY_REGISTRATION_UNTIL: '2026-12-01T13:00:00Z' })).toBe(
+      Date.UTC(2026, 11, 1, 13),
+    );
     const env = { PUBLIC_HOST: 'Home.Example.com', PASSKEY_REGISTRATION_UNTIL: ' 2026-12-01T13:00:00Z ' };
-    expect(passkeyConfig(publicHost(env), env)).toEqual({ host: 'home.example.com', registrationUntil: Date.UTC(2026, 11, 1, 13) });
+    expect(passkeyConfig(publicHost(env), env)).toEqual({
+      host: 'home.example.com',
+      registrationUntil: Date.UTC(2026, 11, 1, 13),
+    });
   });
 
   it('is no window when unset, closed or anything else, and no host without a plain domain', () => {
@@ -531,6 +775,9 @@ describe('PASSKEY_REGISTRATION_UNTIL', () => {
     for (const value of ['', 'closed', 'open', '2026-12-01', '2026-12-01T13:00:00+01:00', '1764594000000']) {
       expect(passkeyRegistrationUntil({ PASSKEY_REGISTRATION_UNTIL: value }), value).toBeNull();
     }
-    expect(passkeyConfig(publicHost({ PUBLIC_HOST: 'https://home.example.com' }), {})).toEqual({ host: null, registrationUntil: null });
+    expect(passkeyConfig(publicHost({ PUBLIC_HOST: 'https://home.example.com' }), {})).toEqual({
+      host: null,
+      registrationUntil: null,
+    });
   });
 });

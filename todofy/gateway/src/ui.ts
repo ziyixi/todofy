@@ -16,9 +16,22 @@
  * GetIntegration is composed here from the gateway's own facts and TodofyCore's setup().
  */
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
-import { HttpTranscoder, PreEncoded, type RouteInfo, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
+import {
+  HttpTranscoder,
+  PreEncoded,
+  type RouteInfo,
+  type ServiceHandlers,
+  type ShapeOf,
+} from '@ziyixi/proto/http-transcoder';
 import { decodePageToken, encodePageToken, PageTokenError, type PageParameters } from '@ziyixi/proto/page-token';
-import { create, type DescMessage, type DescMethod, type JsonObject, type JsonValue, type Message } from '@ziyixi/proto/protobuf';
+import {
+  create,
+  type DescMessage,
+  type DescMethod,
+  type JsonObject,
+  type JsonValue,
+  type Message,
+} from '@ziyixi/proto/protobuf';
 import { Code, errorDetail, RpcError, type ErrorDetail } from '@ziyixi/proto/rpc-status';
 import type { ErrorReason } from '@ziyixi/proto/todofy/ui/v1/errors_pb';
 import { MailEventSchema } from '@ziyixi/proto/todofy/ui/v1/mail_event_pb';
@@ -43,27 +56,64 @@ export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReaso
  * LocalizedMessage, from worker/todofy/core/api_errors.py where the reason was a code before). Exhaustive: a new
  * ErrorReason fails the typecheck until it is mapped here.
  */
-export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly message: string; readonly zh: string }>> = {
-  UNAUTHORIZED: { code: Code.UNAUTHENTICATED, message: 'no valid Cloudflare Access login for the owner', zh: '未登录或凭据无效' },
-  ACCESS_NOT_CONFIGURED: { code: Code.UNAVAILABLE, message: 'the Access settings are incomplete', zh: 'Cloudflare Access 配置不完整' },
-  NOT_CONFIGURED: { code: Code.UNAVAILABLE, message: 'a required secret is missing', zh: '服务缺少必需的密钥配置' },
-  CSRF_FAILED: { code: Code.PERMISSION_DENIED, message: 'the CSRF token or Origin is not valid', zh: '页面安全令牌已失效，请刷新后重试' },
-  BAD_REQUEST: { code: Code.INVALID_ARGUMENT, message: 'the request is not valid', zh: '请求参数无效' },
-  NOT_FOUND: { code: Code.NOT_FOUND, message: 'no such resource', zh: '找不到该资源' },
-  METHOD_NOT_ALLOWED: { code: Code.UNIMPLEMENTED, message: 'this method is not allowed on this path', zh: '不支持该请求方法' },
-  UNAVAILABLE: { code: Code.UNAVAILABLE, message: 'a dependency is unavailable; repeat the request', zh: '依赖服务暂时不可用，请稍后再试' },
-  INTERNAL: { code: Code.INTERNAL, message: 'internal error', zh: '服务内部错误' },
-  ETAG_MISMATCH: { code: Code.ABORTED, message: 'the event changed since its etag', zh: '事件已被更新，请刷新后重试' },
-  ACTION_NOT_ALLOWED: { code: Code.FAILED_PRECONDITION, message: 'the event does not allow this action now', zh: '该事件当前状态不允许此操作' },
-  RATE_LIMITED: { code: Code.RESOURCE_EXHAUSTED, message: "the hour's report computations are used up", zh: '请求过于频繁，请稍后再试' },
-  MAINTENANCE: { code: Code.UNAVAILABLE, message: 'maintenance mode: writes wait', zh: '服务维护中，请稍后再试' },
-};
+export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly message: string; readonly zh: string }>> =
+  {
+    UNAUTHORIZED: {
+      code: Code.UNAUTHENTICATED,
+      message: 'no valid Cloudflare Access login for the owner',
+      zh: '未登录或凭据无效',
+    },
+    ACCESS_NOT_CONFIGURED: {
+      code: Code.UNAVAILABLE,
+      message: 'the Access settings are incomplete',
+      zh: 'Cloudflare Access 配置不完整',
+    },
+    NOT_CONFIGURED: { code: Code.UNAVAILABLE, message: 'a required secret is missing', zh: '服务缺少必需的密钥配置' },
+    CSRF_FAILED: {
+      code: Code.PERMISSION_DENIED,
+      message: 'the CSRF token or Origin is not valid',
+      zh: '页面安全令牌已失效，请刷新后重试',
+    },
+    BAD_REQUEST: { code: Code.INVALID_ARGUMENT, message: 'the request is not valid', zh: '请求参数无效' },
+    NOT_FOUND: { code: Code.NOT_FOUND, message: 'no such resource', zh: '找不到该资源' },
+    METHOD_NOT_ALLOWED: {
+      code: Code.UNIMPLEMENTED,
+      message: 'this method is not allowed on this path',
+      zh: '不支持该请求方法',
+    },
+    UNAVAILABLE: {
+      code: Code.UNAVAILABLE,
+      message: 'a dependency is unavailable; repeat the request',
+      zh: '依赖服务暂时不可用，请稍后再试',
+    },
+    INTERNAL: { code: Code.INTERNAL, message: 'internal error', zh: '服务内部错误' },
+    ETAG_MISMATCH: {
+      code: Code.ABORTED,
+      message: 'the event changed since its etag',
+      zh: '事件已被更新，请刷新后重试',
+    },
+    ACTION_NOT_ALLOWED: {
+      code: Code.FAILED_PRECONDITION,
+      message: 'the event does not allow this action now',
+      zh: '该事件当前状态不允许此操作',
+    },
+    RATE_LIMITED: {
+      code: Code.RESOURCE_EXHAUSTED,
+      message: "the hour's report computations are used up",
+      zh: '请求过于频繁，请稍后再试',
+    },
+    MAINTENANCE: { code: Code.UNAVAILABLE, message: 'maintenance mode: writes wait', zh: '服务维护中，请稍后再试' },
+  };
 
 export function isReason(value: string): value is Reason {
   return Object.hasOwn(REASONS, value);
 }
 
-export function uiError(reason: Reason, details: readonly ErrorDetail[] = [], headers: Readonly<Record<string, string>> = {}): RpcError {
+export function uiError(
+  reason: Reason,
+  details: readonly ErrorDetail[] = [],
+  headers: Readonly<Record<string, string>> = {},
+): RpcError {
   const { code, message } = REASONS[reason];
   return new RpcError(code, reason, message, { details, headers });
 }
@@ -81,7 +131,11 @@ const PAGE_FIELDS = new Set(['page_size', 'page_token']);
 function pageParameters(wire: JsonObject): PageParameters {
   const parameters: Record<string, string | number | boolean> = {};
   for (const [name, value] of Object.entries(wire)) {
-    if (!PAGE_FIELDS.has(name) && (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')) parameters[name] = value;
+    if (
+      !PAGE_FIELDS.has(name) &&
+      (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean')
+    )
+      parameters[name] = value;
   }
   return parameters;
 }
@@ -89,8 +143,12 @@ function pageParameters(wire: JsonObject): PageParameters {
 /** A reason TodofyCore answered, with its MailEvent detail and Retry-After. */
 function coreRefusal(answer: UiRefusal): RpcError {
   const reason: Reason = isReason(answer.error) ? answer.error : 'INTERNAL';
-  const details = answer.detail === null ? [] : [errorDetail(MailEventSchema, fromWire(MailEventSchema, JSON.parse(answer.detail)).message)];
-  const headers: Record<string, string> = answer.retry_after === null ? {} : { 'retry-after': String(answer.retry_after) };
+  const details =
+    answer.detail === null
+      ? []
+      : [errorDetail(MailEventSchema, fromWire(MailEventSchema, JSON.parse(answer.detail)).message)];
+  const headers: Record<string, string> =
+    answer.retry_after === null ? {} : { 'retry-after': String(answer.retry_after) };
   return uiError(reason, details, headers);
 }
 
@@ -120,7 +178,12 @@ function forwarded(method: DescMethod): (request: Message, ctx: UiContext) => Pr
     if (idempotent && wire['request_id'] === undefined) wire['request_id'] = crypto.randomUUID();
     let answer: UiAnswer;
     try {
-      answer = await coordinator(ctx.env).owner_ui(ctx.owner, method.name, JSON.stringify(wire), cursor === null ? null : JSON.stringify(cursor));
+      answer = await coordinator(ctx.env).owner_ui(
+        ctx.owner,
+        method.name,
+        JSON.stringify(wire),
+        cursor === null ? null : JSON.stringify(cursor),
+      );
     } catch {
       throw uiError('UNAVAILABLE');
     }
@@ -129,7 +192,8 @@ function forwarded(method: DescMethod): (request: Message, ctx: UiContext) => Pr
     // of Free's 10 for the largest answers (a 1.9 MB legacy text, every stored report).
     if (!paged) return new PreEncoded(answer.ok);
     const message = fromWire(method.output, JSON.parse(answer.ok)).message as Message & { nextPageToken?: string };
-    if (answer.next_cursor !== null) message.nextPageToken = encodePageToken(JSON.parse(answer.next_cursor) as JsonValue, parameters);
+    if (answer.next_cursor !== null)
+      message.nextPageToken = encodePageToken(JSON.parse(answer.next_cursor) as JsonValue, parameters);
     return message;
   };
 }
@@ -162,14 +226,19 @@ async function getIntegration(_request: Message, ctx: UiContext): Promise<Messag
 type Handlers = ServiceHandlers<ShapeOf<typeof TodofyUiService>, UiContext>;
 
 const handlers = Object.fromEntries(
-  TodofyUiService.methods.map((method) => [method.localName, method.name === 'GetIntegration' ? getIntegration : forwarded(method)]),
+  TodofyUiService.methods.map((method) => [
+    method.localName,
+    method.name === 'GetIntegration' ? getIntegration : forwarded(method),
+  ]),
 ) as unknown as Handlers;
 
 /**
  * The transcoder, built at global scope so that reading the descriptors' options happens at startup, outside any
  * request's CPU time. `authorize` is owner.ts's CSRF and maintenance check.
  */
-export function transcoder(authorize: (request: Request, route: RouteInfo, ctx: UiContext) => Promise<void>): HttpTranscoder<ShapeOf<typeof TodofyUiService>, UiContext> {
+export function transcoder(
+  authorize: (request: Request, route: RouteInfo, ctx: UiContext) => Promise<void>,
+): HttpTranscoder<ShapeOf<typeof TodofyUiService>, UiContext> {
   return new HttpTranscoder(TodofyUiService, handlers, {
     domain: API_DOMAIN,
     maxBodyBytes: MAX_BODY_BYTES,
@@ -182,6 +251,7 @@ export function transcoder(authorize: (request: Request, route: RouteInfo, ctx: 
 
 /** MAINTENANCE_MODE refuses every write, with a Retry-After (TodofyCore refuses them too). */
 export function maintenance(env: Env): RpcError | null {
-  return flag(env, 'MAINTENANCE_MODE') ? uiError('MAINTENANCE', [], { 'retry-after': MAINTENANCE_RETRY_AFTER_S }) : null;
+  return flag(env, 'MAINTENANCE_MODE')
+    ? uiError('MAINTENANCE', [], { 'retry-after': MAINTENANCE_RETRY_AFTER_S })
+    : null;
 }
-

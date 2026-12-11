@@ -17,8 +17,10 @@ export class PrivateActionBridge extends WorkerEntrypoint<Env, PrivateActionBrid
     if (typeof source !== 'string' || !PRIVATE_ACTION_SOURCES.includes(source as PrivateActionSource)) {
       throw new Error('connection_not_allowed');
     }
-    return this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT))
-      .syncPrivateAction(source as PrivateActionSource, input);
+    return this.env.SUBSCRIPTIONS.get(this.env.SUBSCRIPTIONS.idFromName(STORE_OBJECT)).syncPrivateAction(
+      source as PrivateActionSource,
+      input,
+    );
   }
 }
 

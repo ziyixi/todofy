@@ -1,17 +1,14 @@
-import { useEffect, useRef, useState } from "react";
-import { Plus, X } from "lucide-react";
-import { mailWords, words } from "./i18n";
-import { categoryName, MAX_CATEGORIES } from "./mail";
-import type { Language, MailCategories, MailCategory } from "./model";
+import { useEffect, useRef, useState } from 'react';
+import { Plus, X } from 'lucide-react';
+import { mailWords, words } from './i18n';
+import { categoryName, MAX_CATEGORIES } from './mail';
+import type { Language, MailCategories, MailCategory } from './model';
 
 /** The mail categories Tasks keeps (GetMailCategories, UpdateMailCategories), through the host's transport. */
 export interface MailCategoryActions {
   readMailSettings(): Promise<MailCategories>;
   /** Replaces the categories saved with `etag`, none included; answers them as saved. */
-  updateMailCategories(
-    categories: Omit<MailCategory, "id">[],
-    etag: string,
-  ): Promise<MailCategories>;
+  updateMailCategories(categories: Omit<MailCategory, 'id'>[], etag: string): Promise<MailCategories>;
 }
 
 interface Props {
@@ -26,7 +23,7 @@ interface Props {
   onClose: () => void;
 }
 
-type Draft = Omit<MailCategory, "id"> & { key: number };
+type Draft = Omit<MailCategory, 'id'> & { key: number };
 const PRIORITIES = [1, 2, 3, 4];
 
 /**
@@ -34,21 +31,13 @@ const PRIORITIES = [1, 2, 3, 4];
  * names generated, none at all is fine). Converting a mail with a category adds them to its task.
  * It reads the categories when it opens; a save writes Tasks alone, and the dialog closes.
  */
-export function MailCategoriesDialog({
-  headingId,
-  labels,
-  language,
-  busy,
-  actions,
-  onSaved,
-  onClose,
-}: Props) {
+export function MailCategoriesDialog({ headingId, labels, language, busy, actions, onSaved, onClose }: Props) {
   const text = words(language);
   const mail = mailWords(language);
   const [saved, setSaved] = useState<MailCategories>();
   const [failed, setFailed] = useState(false);
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const keys = useRef(0);
   const mounted = useRef(true);
@@ -81,21 +70,15 @@ export function MailCategoriesDialog({
 
   const known = (id: string) => labels.some((label) => label.id === id);
   function change(key: number, update: Partial<Draft>) {
-    setDrafts((current) =>
-      current.map((draft) =>
-        draft.key === key ? { ...draft, ...update } : draft,
-      ),
-    );
-    setError("");
+    setDrafts((current) => current.map((draft) => (draft.key === key ? { ...draft, ...update } : draft)));
+    setError('');
   }
   function problem(): string {
     if (drafts.some((draft) => !draft.labelId)) return mail.needLabel;
     if (drafts.some((draft) => !known(draft.labelId))) return mail.labelGone;
-    const pairs = new Set(
-      drafts.map((draft) => `${draft.labelId}:${draft.priority}`),
-    );
+    const pairs = new Set(drafts.map((draft) => `${draft.labelId}:${draft.priority}`));
     if (pairs.size !== drafts.length) return mail.duplicate;
-    return "";
+    return '';
   }
   async function save() {
     if (!saved || saving) return;
@@ -109,8 +92,7 @@ export function MailCategoriesDialog({
       );
       if (mounted.current) onSaved(next);
     } catch (failure) {
-      if (mounted.current)
-        setError(failure instanceof Error ? failure.message : text.lastError);
+      if (mounted.current) setError(failure instanceof Error ? failure.message : text.lastError);
     } finally {
       if (mounted.current) setSaving(false);
     }
@@ -145,18 +127,14 @@ export function MailCategoriesDialog({
           <ul className="plus-mail-category-list">
             {drafts.map((draft, index) => {
               const gone = Boolean(draft.labelId) && !known(draft.labelId);
-              const name =
-                categoryName(draft, labels) ??
-                `${mail.chooseLabel} · P${draft.priority}`;
+              const name = categoryName(draft, labels) ?? `${mail.chooseLabel} · P${draft.priority}`;
               return (
                 <li key={draft.key}>
                   <select
                     aria-label={`${mail.label} ${index + 1}`}
-                    value={gone ? "" : draft.labelId}
+                    value={gone ? '' : draft.labelId}
                     disabled={saving}
-                    onChange={(event) =>
-                      change(draft.key, { labelId: event.target.value })
-                    }
+                    onChange={(event) => change(draft.key, { labelId: event.target.value })}
                   >
                     <option value="" disabled>
                       {mail.chooseLabel}
@@ -189,10 +167,8 @@ export function MailCategoriesDialog({
                     aria-label={mail.remove(name)}
                     disabled={saving}
                     onClick={() => {
-                      setDrafts((current) =>
-                        current.filter((item) => item.key !== draft.key),
-                      );
-                      setError("");
+                      setDrafts((current) => current.filter((item) => item.key !== draft.key));
+                      setError('');
                     }}
                   >
                     <X size={16} />
@@ -208,11 +184,8 @@ export function MailCategoriesDialog({
             disabled={saving || drafts.length >= MAX_CATEGORIES}
             title={drafts.length >= MAX_CATEGORIES ? mail.addLimit : undefined}
             onClick={() => {
-              setDrafts((current) => [
-                ...current,
-                { key: keys.current++, labelId: "", priority: 4 },
-              ]);
-              setError("");
+              setDrafts((current) => [...current, { key: keys.current++, labelId: '', priority: 4 }]);
+              setError('');
             }}
           >
             <Plus size={13} />
@@ -224,10 +197,7 @@ export function MailCategoriesDialog({
             </p>
           )}
           <footer>
-            <button
-              className="plus-button plus-primary"
-              disabled={busy || saving}
-            >
+            <button className="plus-button plus-primary" disabled={busy || saving}>
               {text.save}
             </button>
           </footer>

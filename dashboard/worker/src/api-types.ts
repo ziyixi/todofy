@@ -79,7 +79,13 @@ import type {
   WorkerRow,
 } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_wire';
 import type {
-  OverrideGuardRequest, OverrideGuardResponse, PlatformOpsKey, RequestWebsiteSyncResponse, RunCanaryRequest, RunCanaryResponse, SwitchQuotaPlanRequest,
+  OverrideGuardRequest,
+  OverrideGuardResponse,
+  PlatformOpsKey,
+  RequestWebsiteSyncResponse,
+  RunCanaryRequest,
+  RunCanaryResponse,
+  SwitchQuotaPlanRequest,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import type {
   CanaryBadge,
@@ -92,7 +98,14 @@ import type {
   StageState,
   UnclassifiedSignal,
 } from '@ziyixi/proto/dashboard/ui/v1/flows_view_wire';
-import type { GuardAppView, GuardDesired, GuardOverride, GuardSource, GuardThresholds, GuardView } from '@ziyixi/proto/dashboard/ui/v1/guard_wire';
+import type {
+  GuardAppView,
+  GuardDesired,
+  GuardOverride,
+  GuardSource,
+  GuardThresholds,
+  GuardView,
+} from '@ziyixi/proto/dashboard/ui/v1/guard_wire';
 import type {
   CloudflareSummary,
   Coverage,
@@ -137,7 +150,15 @@ import type {
   UsageWindow,
 } from '@ziyixi/proto/dashboard/ui/v1/usage_wire';
 import type { UsageHistory } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
-import type { GuardLevel, GuardState, OpsReportItem, OpsReportReceipt, OpsStatus, Severity, Signal } from '@ziyixi/proto/ops/v1/ops_wire';
+import type {
+  GuardLevel,
+  GuardState,
+  OpsReportItem,
+  OpsReportReceipt,
+  OpsStatus,
+  Severity,
+  Signal,
+} from '@ziyixi/proto/ops/v1/ops_wire';
 import type { WebsiteSyncRequestResult, WebsiteSyncStatus } from '@ziyixi/proto/website/sync/v1/sync_wire';
 
 // ---- the messages of dashboard.ui.v1 (generated) -------------------------------------------------------------
@@ -228,7 +249,15 @@ export type {
   UsageWindow,
   WorkerRow,
 };
-export type { GuardLevel, GuardState, OpsReportItem, OpsReportReceipt, OpsStatus, WebsiteSyncRequestResult, WebsiteSyncStatus };
+export type {
+  GuardLevel,
+  GuardState,
+  OpsReportItem,
+  OpsReportReceipt,
+  OpsStatus,
+  WebsiteSyncRequestResult,
+  WebsiteSyncStatus,
+};
 
 /** The state of the usage read (Usage.State). */
 export type UsageState = Usage_State;
@@ -270,7 +299,9 @@ export type CanaryState = Omit<CanaryView, 'id'>;
  * types every one at least as a plain Ops entrypoint).
  */
 // BEGIN service-catalog ops-apps
+// prettier-ignore
 export type OpsApp = 'mail-hero' | 'todofy' | 'links' | 'watch' | 'notion-publish' | 'newsletter' | 'fleet' | 'mailsort' | 'recall' | 'tasks' | 'personal-mcp' | 'codex-gateway' | 'model-router' | 'newsletter-console' | 'storage';
+// prettier-ignore
 export type OpsBinding = 'MAIL_HERO' | 'TODOFY' | 'LINKS' | 'WATCH' | 'NOTION_PUBLISH' | 'NEWSLETTER' | 'FLEET' | 'MAILSORT' | 'RECALL' | 'TASKS' | 'PERSONAL_MCP' | 'CODEX_GATEWAY' | 'MODEL_ROUTER' | 'NEWSLETTER_CONSOLE' | 'STORAGE';
 // END service-catalog ops-apps
 
@@ -380,7 +411,13 @@ export const VIEW_ROWS_READ_MAX = 320;
  * card measured 0.1 / 0.3 / 0.5 KiB on home / cloudflare / ops (2026-12-10), so a new app needs no budget edit.
  */
 export const VIEW_BUDGET_SOURCES = 17;
-export const VIEW_BODY_PER_SOURCE: Readonly<Record<keyof typeof VIEW_BODY_BUDGET, number>> = { registry: 1024, home: 256, flows: 0, cloudflare: 512, ops: 1024 };
+export const VIEW_BODY_PER_SOURCE: Readonly<Record<keyof typeof VIEW_BODY_BUDGET, number>> = {
+  registry: 1024,
+  home: 256,
+  flows: 0,
+  cloudflare: 512,
+  ops: 1024,
+};
 
 /**
  * Outbound calls one tick may make. Home ran within Workers Free's 50 subrequests until the owner chose, on 2026-12-10,
@@ -451,7 +488,13 @@ export const DRIFT_FINDINGS_MAX = 50;
 export const DRIFT_UNAVAILABLE_AFTER_DAYS = 2;
 
 /** Worst wins: critical > unknown > warning > held > ok (a silent check is never shown healthy). */
-export const LEVEL_RANK: Readonly<Record<RollupLevel, number>> = { ok: 0, held: 1, warning: 2, unknown: 3, critical: 4 };
+export const LEVEL_RANK: Readonly<Record<RollupLevel, number>> = {
+  ok: 0,
+  held: 1,
+  warning: 2,
+  unknown: 3,
+  critical: 4,
+};
 
 /**
  * The four mini bars of 首页 (Q3 keeps four, next to the four flow lines). `ai_neurons` replaced `do_requests` on
@@ -459,9 +502,19 @@ export const LEVEL_RANK: Readonly<Record<RollupLevel, number>> = { ok: 0, held: 
  * by the same app traffic, while the Workers AI headroom (a hard daily cap the guard does not act on) was otherwise
  * only on the Cloudflare view, where DO requests stay.
  */
-export const HOME_QUOTA_IDS: readonly QuotaResource[] = ['workers_requests', 'd1_rows_read', 'ai_neurons', 'r2_storage'];
+export const HOME_QUOTA_IDS: readonly QuotaResource[] = [
+  'workers_requests',
+  'd1_rows_read',
+  'ai_neurons',
+  'r2_storage',
+];
 /** The four mini bars of 首页 under Workers Paid (bounded by HOME_QUOTA_MAX = 4). */
-export const PAID_HOME_QUOTA_IDS: readonly QuotaResource[] = ['workers_requests', 'workers_cpu_ms', 'do_duration', 'd1_rows_read'];
+export const PAID_HOME_QUOTA_IDS: readonly QuotaResource[] = [
+  'workers_requests',
+  'workers_cpu_ms',
+  'do_duration',
+  'd1_rows_read',
+];
 // HOME_QUOTA_IDS.length is CloudflareSummary.quota's max_items (idl.ts HOME_QUOTA_MAX; test/idl.test.ts).
 
 /**
@@ -473,8 +526,17 @@ export const PAID_HOME_QUOTA_IDS: readonly QuotaResource[] = ['workers_requests'
 export const HISTORY_DAYS = 400;
 /** The quota lines Home keeps days of: every quota used per period (a storage row is a size, not a day's use). */
 export const HISTORY_LINES = [
-  'workers_requests', 'workers_cpu_ms', 'd1_rows_read', 'd1_rows_written', 'do_requests', 'do_duration', 'do_rows_read', 'do_rows_written',
-  'ai_neurons', 'r2_class_a', 'r2_class_b',
+  'workers_requests',
+  'workers_cpu_ms',
+  'd1_rows_read',
+  'd1_rows_written',
+  'do_requests',
+  'do_duration',
+  'do_rows_read',
+  'do_rows_written',
+  'ai_neurons',
+  'r2_class_a',
+  'r2_class_b',
 ] as const satisfies readonly QuotaResource[];
 /** The line the forecasts, the history's default and the brief's headline put first. */
 export const FIRST_LINE = 'do_requests' satisfies (typeof HISTORY_LINES)[number];
@@ -501,6 +563,8 @@ export const WINDOW_MAX_DAYS = 14;
 export const WINDOW_KEEP_DAYS = 35;
 
 /** The strip level of an item: the observed level, else the digest severity. */
-export function attentionLevel(item: Pick<AttentionItem, 'severity' | 'observed'>): 'info' | 'warning' | 'critical' | 'unknown' {
+export function attentionLevel(
+  item: Pick<AttentionItem, 'severity' | 'observed'>,
+): 'info' | 'warning' | 'critical' | 'unknown' {
   return item.observed ?? item.severity;
 }

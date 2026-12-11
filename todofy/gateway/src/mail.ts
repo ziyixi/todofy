@@ -28,7 +28,8 @@ const MAX_BODY_BYTES = 32 * 1024;
  * An ErrorInfo reason TodofyCore answers: one of todofy.mail.v1.ErrorReason, or of the common reasons (CommonReason)
  * runtime/mail.py uses.
  */
-type Reason = Exclude<keyof typeof ErrorReason, 'UNSPECIFIED'> | 'BAD_REQUEST' | 'NOT_FOUND' | 'UNAVAILABLE' | 'INTERNAL';
+type Reason =
+  Exclude<keyof typeof ErrorReason, 'UNSPECIFIED'> | 'BAD_REQUEST' | 'NOT_FOUND' | 'UNAVAILABLE' | 'INTERNAL';
 
 /**
  * Each reason's code (mail_service.proto lists the same) and its developer message. Exhaustive: a new ErrorReason fails
@@ -37,7 +38,10 @@ type Reason = Exclude<keyof typeof ErrorReason, 'UNSPECIFIED'> | 'BAD_REQUEST' |
 const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly message: string }>> = {
   BAD_REQUEST: { code: Code.INVALID_ARGUMENT, message: 'the request is not valid' },
   NOT_FOUND: { code: Code.NOT_FOUND, message: 'no such mail' },
-  UNAVAILABLE: { code: Code.UNAVAILABLE, message: 'Todofy is unavailable or its backup holds the mail; repeat the request' },
+  UNAVAILABLE: {
+    code: Code.UNAVAILABLE,
+    message: 'Todofy is unavailable or its backup holds the mail; repeat the request',
+  },
   INTERNAL: { code: Code.INTERNAL, message: 'internal error' },
   ETAG_MISMATCH: { code: Code.ABORTED, message: 'the mail changed since its etag; read it again' },
   NOT_PENDING: { code: Code.FAILED_PRECONDITION, message: 'the mail no longer awaits a decision' },
@@ -105,7 +109,11 @@ function grants(access: unknown, request: Request): boolean {
 export async function mailRequest(request: Request, env: Env, access: unknown): Promise<Response> {
   const requestId = newRequestId();
   if (!grants(access, request)) {
-    const refused = new RpcError(Code.PERMISSION_DENIED, 'FORBIDDEN', 'this binding does not grant this Mail operation');
+    const refused = new RpcError(
+      Code.PERMISSION_DENIED,
+      'FORBIDDEN',
+      'this binding does not grant this Mail operation',
+    );
     return api.errorResponse(refused, requestId);
   }
   const result = await api.handle(request, env, requestId);

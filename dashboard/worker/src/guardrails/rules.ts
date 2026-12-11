@@ -16,7 +16,15 @@
  * `*` any characters within one; it covers the files it matches and everything under them.
  */
 import type { Item } from '../items/schema.ts';
-import { applicableRule, isNotionReplicaOp, notionReplicaOnly, type OpsPolicy, type PolicyOp, type PolicyPlan, type PolicyRule } from '../ops-policy.ts';
+import {
+  applicableRule,
+  isNotionReplicaOp,
+  notionReplicaOnly,
+  type OpsPolicy,
+  type PolicyOp,
+  type PolicyPlan,
+  type PolicyRule,
+} from '../ops-policy.ts';
 import type { OperationDef, RegistryDef } from '../registry-types.ts';
 import type { GuardRefusal } from './schema.ts';
 
@@ -32,7 +40,9 @@ export interface Offered {
   readonly def: OperationDef;
 }
 
-export type OpLookup = { readonly ok: true; readonly op: Offered } | { readonly ok: false; readonly code: Extract<GuardRefusal, 'op_unknown' | 'not_available'> };
+export type OpLookup =
+  | { readonly ok: true; readonly op: Offered }
+  | { readonly ok: false; readonly code: Extract<GuardRefusal, 'op_unknown' | 'not_available'> };
 
 /** Operation `op` of `app`: offered, not yet available (planned or not declared), or unknown (outside the catalog). */
 export function lookupOp(policy: OpsPolicy, registry: RegistryDef, app: string, op: string): OpLookup {
@@ -80,7 +90,11 @@ export function touchesPath(pattern: string, path: string): boolean {
   const segments = pattern.split('/');
   const fixed = segments.indexOf('**') === -1 ? segments : segments.slice(0, segments.indexOf('**'));
   const parts = path.split('/');
-  return parts.length <= fixed.length && segments.length > parts.length && parts.every((part, index) => segmentMatches(fixed[index] ?? '', part));
+  return (
+    parts.length <= fixed.length &&
+    segments.length > parts.length &&
+    parts.every((part, index) => segmentMatches(fixed[index] ?? '', part))
+  );
 }
 
 /** Whether a code change's `scope` touches a guarded path of the policy (touchesPath). */
@@ -108,7 +122,11 @@ export function appOfSource(source: string): string {
 }
 
 /** The rule that applies to `item` now (`open`: the codes of its source's other open items). */
-export function ruleOf(policy: OpsPolicy, item: Pick<Item, 'app' | 'code' | 'evidence'>, open: ReadonlySet<string>): PolicyRule | null {
+export function ruleOf(
+  policy: OpsPolicy,
+  item: Pick<Item, 'app' | 'code' | 'evidence'>,
+  open: ReadonlySet<string>,
+): PolicyRule | null {
   return item.code === OWNER_QUESTION ? null : applicableRule(policy, item, open);
 }
 
@@ -124,7 +142,12 @@ export function citesRule(rule: PolicyRule | null, ruleId: string | undefined): 
  * app; none otherwise. Newsletter's Notion operations only on an item that holds Notion replica writes alone
  * (ops-policy.ts NOTION_REPLICA_OPS), an owner's question never.
  */
-export function runtimeOps(policy: OpsPolicy, registry: RegistryDef, item: Pick<Item, 'app' | 'code' | 'evidence'>, rule: PolicyRule | null): Set<string> {
+export function runtimeOps(
+  policy: OpsPolicy,
+  registry: RegistryDef,
+  item: Pick<Item, 'app' | 'code' | 'evidence'>,
+  rule: PolicyRule | null,
+): Set<string> {
   const allowed = new Set<string>();
   const add = (app: string, op: string): void => {
     if (isNotionReplicaOp(app, op) && !notionReplicaOnly(item)) return;

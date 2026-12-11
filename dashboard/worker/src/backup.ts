@@ -111,7 +111,11 @@ export const SECOND_COPY_KEY = 'second_copy';
  * challenges (passkeys.ts). A restored store has no passkey, so one the owner removed after the backup never comes
  * back; the owner registers again in a registration window (docs/backup.md).
  */
-export const EXCLUDED_TABLES: readonly string[] = [...GUARD_EXCLUDED_TABLES, ...PLATFORM_OPS_KEY_TABLES, ...PASSKEY_TABLES];
+export const EXCLUDED_TABLES: readonly string[] = [
+  ...GUARD_EXCLUDED_TABLES,
+  ...PLATFORM_OPS_KEY_TABLES,
+  ...PASSKEY_TABLES,
+];
 
 /** What the digest and GetBackupStatus report: none of it without the binding. */
 export interface BackupFacts extends JobFacts {
@@ -146,7 +150,10 @@ export const runBackup = (storage: BackupStorage, bucket: R2Bucket | undefined, 
   backupJob.runBackup(storage, bucket, now);
 
 /** The facts the digest and GetBackupStatus report, and when the next step is due: Infinity without the binding. */
-export function backupStatus(storage: BackupStorage, bucket: R2Bucket | undefined): { facts: BackupFacts | null; due: number } {
+export function backupStatus(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+): { facts: BackupFacts | null; due: number } {
   const { facts, due } = backupJob.backupStatus(storage, bucket);
   if (!facts) return { facts, due };
   const last = storage.kv.get<{ last: VerifyResult | null }>(VERIFY_KEY)?.last ?? null;
@@ -175,12 +182,16 @@ export function backupConditions(facts: BackupFacts | null, now: number): Backup
   const last = facts?.last_backup_at ?? null;
   const age = last === null ? null : Math.max(Math.floor((now - last) / 1000), 0);
   const since = last ?? facts?.since ?? null;
-  if (since !== null && now - since > BACKUP_STALE_MS) out.push({ code: 'backup_stale', severity: 'critical',
-    metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 } });
+  if (since !== null && now - since > BACKUP_STALE_MS)
+    out.push({
+      code: 'backup_stale',
+      severity: 'critical',
+      metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 },
+    });
   if ((facts?.failed_jobs ?? 0) > 0) out.push({ code: 'backup_failed', severity: 'warning', metrics: {} });
   // The last verification failed (backup-verify.ts): each problem's count by its code, until a later one passes.
   const verify = facts?.verify;
-  if (verify !== undefined && verify.code !== null) out.push({ code: 'backup_verify_failed', severity: 'warning', metrics: { ...verify.failures } });
+  if (verify !== undefined && verify.code !== null)
+    out.push({ code: 'backup_verify_failed', severity: 'warning', metrics: { ...verify.failures } });
   return out;
 }
-

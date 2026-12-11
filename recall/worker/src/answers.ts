@@ -14,11 +14,26 @@ export const MACHINE_REASONS = {
   METHOD_NOT_ALLOWED: { code: Code.UNIMPLEMENTED, message: 'this method is not allowed on this path', httpStatus: 405 },
   NOT_CONFIGURED: { code: Code.UNAVAILABLE, message: 'this route has no token configured' },
   PAYLOAD_TOO_LARGE: { code: Code.INVALID_ARGUMENT, message: 'the request body is too large', httpStatus: 413 },
-  UPLOAD_OVER_BUDGET: { code: Code.RESOURCE_EXHAUSTED, message: "today's write budget is used up; retry after Retry-After" },
-  FEED_OVER_BUDGET: { code: Code.RESOURCE_EXHAUSTED, message: "today's read budget for the feed is used up; retry after Retry-After" },
+  UPLOAD_OVER_BUDGET: {
+    code: Code.RESOURCE_EXHAUSTED,
+    message: "today's write budget is used up; retry after Retry-After",
+  },
+  FEED_OVER_BUDGET: {
+    code: Code.RESOURCE_EXHAUSTED,
+    message: "today's read budget for the feed is used up; retry after Retry-After",
+  },
   CURSOR_AHEAD: { code: Code.FAILED_PRECONDITION, message: 'after is above the head of the feed', httpStatus: 409 },
-  CURSOR_EXPIRED: { code: Code.FAILED_PRECONDITION, message: 'after is below the oldest kept tombstone', httpStatus: 410 },
-  BLOB_DELETED: { code: Code.NOT_FOUND, message: 'recall holds no copy of this blob: its record was deleted, or the retention window left it in the archive alone', httpStatus: 410 },
+  CURSOR_EXPIRED: {
+    code: Code.FAILED_PRECONDITION,
+    message: 'after is below the oldest kept tombstone',
+    httpStatus: 410,
+  },
+  BLOB_DELETED: {
+    code: Code.NOT_FOUND,
+    message:
+      'recall holds no copy of this blob: its record was deleted, or the retention window left it in the archive alone',
+    httpStatus: 410,
+  },
   BLOB_MISSING: { code: Code.DATA_LOSS, message: 'a live record holds this blob but the store has no object' },
   UNAVAILABLE: { code: Code.UNAVAILABLE, message: 'a dependency failed; retry after Retry-After' },
   INTERNAL: { code: Code.INTERNAL, message: 'internal error' },
@@ -35,13 +50,31 @@ export interface MachineAnswer {
   readonly reason?: string;
 }
 
-export const JSON_HEADERS = { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' } as const;
+export const JSON_HEADERS = {
+  'content-type': 'application/json; charset=utf-8',
+  'cache-control': 'no-store',
+  'x-content-type-options': 'nosniff',
+} as const;
 
 /** A refusal: its Status body, with extra headers (Allow, Retry-After). */
-export function machineError(reason: MachineReason, requestId: string, headers: Readonly<Record<string, string>> = {}): MachineAnswer {
+export function machineError(
+  reason: MachineReason,
+  requestId: string,
+  headers: Readonly<Record<string, string>> = {},
+): MachineAnswer {
   const entry: { code: Code; message: string; httpStatus?: number } = MACHINE_REASONS[reason];
-  const error = new RpcError(entry.code, reason, entry.message, entry.httpStatus === undefined ? {} : { httpStatus: entry.httpStatus });
-  return { status: error.httpStatus, body: JSON.stringify(statusBody(error, { domain: API_DOMAIN, requestId })), headers: { ...JSON_HEADERS, ...headers }, reason };
+  const error = new RpcError(
+    entry.code,
+    reason,
+    entry.message,
+    entry.httpStatus === undefined ? {} : { httpStatus: entry.httpStatus },
+  );
+  return {
+    status: error.httpStatus,
+    body: JSON.stringify(statusBody(error, { domain: API_DOMAIN, requestId })),
+    headers: { ...JSON_HEADERS, ...headers },
+    reason,
+  };
 }
 
 /** A JSON answer (200). */

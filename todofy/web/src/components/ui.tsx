@@ -1,24 +1,32 @@
-import { Check, Copy, RefreshCw } from 'lucide-react'
-import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react'
-import { ApiError } from '../api/client'
-import { formatFullTime, formatRelative, formatTime } from '../lib/format'
-import { errorHint, type Tone } from '../lib/labels'
+import { Check, Copy, RefreshCw } from 'lucide-react';
+import { useState, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { ApiError } from '../api/client';
+import { formatFullTime, formatRelative, formatTime } from '../lib/format';
+import { errorHint, type Tone } from '../lib/labels';
 
-type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost'
+type ButtonVariant = 'primary' | 'secondary' | 'danger' | 'ghost';
 
 export function Button({
   variant = 'secondary',
   className,
   ...props
 }: ButtonHTMLAttributes<HTMLButtonElement> & { variant?: ButtonVariant }) {
-  return <button type="button" className={['btn', `btn-${variant}`, className].filter(Boolean).join(' ')} {...props} />
+  return <button type="button" className={['btn', `btn-${variant}`, className].filter(Boolean).join(' ')} {...props} />;
 }
 
 export function Badge({ tone, children }: { tone: Tone; children: ReactNode }) {
-  return <span className={`badge tone-${tone}`}>{children}</span>
+  return <span className={`badge tone-${tone}`}>{children}</span>;
 }
 
-export function PageHeader({ title, description, actions }: { title: string; description?: ReactNode; actions?: ReactNode }) {
+export function PageHeader({
+  title,
+  description,
+  actions,
+}: {
+  title: string;
+  description?: ReactNode;
+  actions?: ReactNode;
+}) {
   return (
     <header className="page-header">
       <div>
@@ -27,7 +35,7 @@ export function PageHeader({ title, description, actions }: { title: string; des
       </div>
       {actions ? <div className="page-actions">{actions}</div> : null}
     </header>
-  )
+  );
 }
 
 export function Section({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
@@ -39,7 +47,7 @@ export function Section({ title, children, aside }: { title: string; children: R
       </div>
       {children}
     </section>
-  )
+  );
 }
 
 export function Loading({ label = '正在加载…' }: { label?: string }) {
@@ -48,7 +56,7 @@ export function Loading({ label = '正在加载…' }: { label?: string }) {
       <span className="spinner" aria-hidden="true" />
       {label}
     </div>
-  )
+  );
 }
 
 export function EmptyState({ icon, title, children }: { icon: ReactNode; title: string; children?: ReactNode }) {
@@ -60,13 +68,15 @@ export function EmptyState({ icon, title, children }: { icon: ReactNode; title: 
       <p className="empty-title">{title}</p>
       {children ? <p className="muted">{children}</p> : null}
     </div>
-  )
+  );
 }
 
 /** Every failure shows the error's reason and request ID so the owner can find it in the Worker logs. */
 export function ErrorPanel({ error, onRetry }: { error: unknown; onRetry?: () => void }) {
   const failure =
-    error instanceof ApiError ? error : new ApiError(0, 'BAD_RESPONSE', error instanceof Error ? error.message : String(error))
+    error instanceof ApiError
+      ? error
+      : new ApiError(0, 'BAD_RESPONSE', error instanceof Error ? error.message : String(error));
   return (
     <div className="error-panel" role="alert">
       <p className="error-message">{failure.message}</p>
@@ -91,16 +101,24 @@ export function ErrorPanel({ error, onRetry }: { error: unknown; onRetry?: () =>
         </Button>
       ) : null}
     </div>
-  )
+  );
 }
 
-export function Time({ value, relative = false, empty = '—' }: { value: string | null | undefined; relative?: boolean; empty?: string }) {
-  if (!value) return <span className="muted">{empty}</span>
+export function Time({
+  value,
+  relative = false,
+  empty = '—',
+}: {
+  value: string | null | undefined;
+  relative?: boolean;
+  empty?: string;
+}) {
+  if (!value) return <span className="muted">{empty}</span>;
   return (
     <time dateTime={value} title={formatFullTime(value)}>
       {relative ? formatRelative(value) : formatTime(value)}
     </time>
-  )
+  );
 }
 
 export function Facts({ items }: { items: [ReactNode, ReactNode][] }) {
@@ -113,12 +131,12 @@ export function Facts({ items }: { items: [ReactNode, ReactNode][] }) {
         </div>
       ))}
     </dl>
-  )
+  );
 }
 
 export function Meter({ label, value, max, detail }: { label: string; value: number; max: number; detail: ReactNode }) {
-  const ratio = max > 0 ? Math.min(value / max, 1) : 0
-  const tone: Tone = ratio >= 1 ? 'danger' : ratio >= 0.8 ? 'warn' : 'ok'
+  const ratio = max > 0 ? Math.min(value / max, 1) : 0;
+  const tone: Tone = ratio >= 1 ? 'danger' : ratio >= 0.8 ? 'warn' : 'ok';
   return (
     <div className="meter">
       <div className="meter-label">
@@ -136,23 +154,23 @@ export function Meter({ label, value, max, detail }: { label: string; value: num
         <div className="meter-fill" style={{ width: `${ratio * 100}%` }} />
       </div>
     </div>
-  )
+  );
 }
 
 export function CopyButton({ value, label }: { value: string; label: string }) {
-  const [copied, setCopied] = useState(false)
+  const [copied, setCopied] = useState(false);
   async function copy() {
     try {
-      await navigator.clipboard.writeText(value)
-      setCopied(true)
-      window.setTimeout(() => setCopied(false), 1500)
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1500);
     } catch {
-      setCopied(false)
+      setCopied(false);
     }
   }
   return (
     <Button variant="ghost" className="btn-icon" onClick={copy} aria-label={copied ? `已复制${label}` : `复制${label}`}>
       {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
     </Button>
-  )
+  );
 }

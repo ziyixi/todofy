@@ -55,7 +55,8 @@ const relatedTimer = `focus_timer WHERE id='timer' AND state<>'idle' AND task_id
 function recordCommitment(db: D1Database, row: TaskRow, now: number): D1PreparedStatement[] {
   if (row.stage !== 'committed' || !row.committed_week) return [];
   return [
-    db.prepare('INSERT OR IGNORE INTO gtd_week_commitments(week_start,task_id,created_at) VALUES(?,?,?)')
+    db
+      .prepare('INSERT OR IGNORE INTO gtd_week_commitments(week_start,task_id,created_at) VALUES(?,?,?)')
       .bind(row.committed_week, row.id, now),
   ];
 }
@@ -321,7 +322,16 @@ export async function undeleteTask(db: D1Database, input: UndeleteTaskRequest, n
     const ids = JSON.stringify(gone.results.map((row) => row.id));
     await commit(
       db,
-      { requestId: input.requestId, hash, table: 'tasks', id, revision: old.revision, deleted: true, response: '{}', now },
+      {
+        requestId: input.requestId,
+        hash,
+        table: 'tasks',
+        id,
+        revision: old.revision,
+        deleted: true,
+        response: '{}',
+        now,
+      },
       [
         ...levels.map((level) =>
           db

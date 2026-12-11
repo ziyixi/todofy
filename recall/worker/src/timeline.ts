@@ -45,7 +45,11 @@ export function listVisits(store: Store, query: VisitQuery): Joined[] {
   }
   if (query.after !== null) {
     const [startMs, id] = query.after;
-    conditions.push(query.descending ? '(v.start_ms < ? OR (v.start_ms = ? AND v.id < ?))' : '(v.start_ms > ? OR (v.start_ms = ? AND v.id > ?))');
+    conditions.push(
+      query.descending
+        ? '(v.start_ms < ? OR (v.start_ms = ? AND v.id < ?))'
+        : '(v.start_ms > ? OR (v.start_ms = ? AND v.id > ?))',
+    );
     params.push(startMs, startMs, id);
   }
   const direction = query.descending ? 'DESC' : 'ASC';

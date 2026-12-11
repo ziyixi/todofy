@@ -1,43 +1,29 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { RpcStatusError } from "@ziyixi/proto/http-client";
-import {
-  api,
-  describeError,
-  TASK_EDIT_FIELDS,
-  type Task,
-  type TaskDraft,
-} from "./api";
-import { isPlanning, type Route } from "./routes";
-import { scheduledDate, scheduledTime } from "./task-schedule";
-import { taskScheduleFromText } from "./task-date-actions";
-import type { planningChanges } from "./task-planning";
-import { todayDate } from "./dates";
-import { taskDropOrder } from "./task-order";
-import type { useTaskView } from "./useTaskView";
-import type { TaskDropTarget, TaskRowDrop } from "./task-drag";
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { RpcStatusError } from '@ziyixi/proto/http-client';
+import { api, describeError, TASK_EDIT_FIELDS, type Task, type TaskDraft } from './api';
+import { isPlanning, type Route } from './routes';
+import { scheduledDate, scheduledTime } from './task-schedule';
+import { taskScheduleFromText } from './task-date-actions';
+import type { planningChanges } from './task-planning';
+import { todayDate } from './dates';
+import { taskDropOrder } from './task-order';
+import type { useTaskView } from './useTaskView';
+import type { TaskDropTarget, TaskRowDrop } from './task-drag';
 
 /** What a completion writes: the task, by name, under its etag. */
-export type BatchAction =
-  | "complete"
-  | "move"
-  | "date"
-  | "deadline"
-  | "priority"
-  | "label"
-  | "duplicate"
-  | "delete";
+export type BatchAction = 'complete' | 'move' | 'date' | 'deadline' | 'priority' | 'label' | 'duplicate' | 'delete';
 const BATCH_NOTICES: Record<BatchAction, string> = {
-  complete: "Selected tasks completed",
-  move: "Selected tasks moved",
-  date: "Selected tasks rescheduled",
-  deadline: "Deadline set on selected tasks",
-  priority: "Selected tasks updated",
-  label: "Label added to selected tasks",
-  duplicate: "Selected tasks duplicated",
-  delete: "Selected tasks deleted",
+  complete: 'Selected tasks completed',
+  move: 'Selected tasks moved',
+  date: 'Selected tasks rescheduled',
+  deadline: 'Deadline set on selected tasks',
+  priority: 'Selected tasks updated',
+  label: 'Label added to selected tasks',
+  duplicate: 'Selected tasks duplicated',
+  delete: 'Selected tasks deleted',
 };
 
-export type CompletedTask = Pick<Task, "id" | "name" | "etag">;
+export type CompletedTask = Pick<Task, 'id' | 'name' | 'etag'>;
 
 /** How long the notice of a completion, edit or deletion offers Undo. */
 export const UNDO_MS = 10_000;
@@ -56,11 +42,8 @@ type TaskValues = Partial<TaskDraft> & {
  */
 function restoreWrite(before: Task, after: Task, values: TaskValues) {
   const keys = Object.keys(values) as (keyof TaskValues)[];
-  if (keys.includes("deadline") && !keys.includes("leadDays"))
-    keys.push("leadDays");
-  const paths = keys.map((key) =>
-    key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`),
-  );
+  if (keys.includes('deadline') && !keys.includes('leadDays')) keys.push('leadDays');
+  const paths = keys.map((key) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`));
   return () =>
     api
       .updateTask({
@@ -105,7 +88,7 @@ export function useTaskActions(
 ) {
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [notice, setNotice] = useState("");
+  const [notice, setNotice] = useState('');
   const [undoOffer, setUndoOffer] = useState<UndoOffer | null>(null);
   const undoTimer = useRef(0);
   // Every confirmed write, after which the sidebar's counts are read again.
@@ -117,12 +100,8 @@ export function useTaskActions(
   // a new finishTask would make Plan read again when the owner switches between Plan and Focus.
   const page = useRef(route.page);
   page.current = route.page;
-  const completionRequests = useRef(
-    new Map<string, { requestId: string; etag: string }>(),
-  );
-  const duplicateRequests = useRef(
-    new Map<string, { requestId: string; etag: string }>(),
-  );
+  const completionRequests = useRef(new Map<string, { requestId: string; etag: string }>());
+  const duplicateRequests = useRef(new Map<string, { requestId: string; etag: string }>());
   const taskChanged = useCallback(() => {
     setMutationRevision((revision) => revision + 1);
     setPlanRevision((revision) => revision + 1);
@@ -145,8 +124,8 @@ export function useTaskActions(
     if (!offer) return;
     window.clearTimeout(undoTimer.current);
     setUndoOffer(null);
-    setNotice("");
-    let message = "Undone";
+    setNotice('');
+    let message = 'Undone';
     try {
       await offer.run();
     } catch (reason) {
@@ -154,8 +133,7 @@ export function useTaskActions(
     }
     taskChanged();
     try {
-      if (!isPlanning(page.current) && page.current !== "catalog")
-        await list.refresh();
+      if (!isPlanning(page.current) && page.current !== 'catalog') await list.refresh();
     } catch {
       message = `${message}. The task list could not refresh. Refresh the view.`;
     }
@@ -172,11 +150,11 @@ export function useTaskActions(
     // Steps inherit their parent's goal. Never serialize a direct assignment for them.
     const { keyResultId, ...content } = draft;
     const writable =
-      draft.kind === "step"
+      draft.kind === 'step'
         ? content
         : {
             ...content,
-            keyResultId: keyResultId ?? original?.keyResultId ?? "",
+            keyResultId: keyResultId ?? original?.keyResultId ?? '',
           };
     if (
       original &&
@@ -190,7 +168,7 @@ export function useTaskActions(
           : value === current;
       })
     ) {
-      setNotice("Task saved");
+      setNotice('Task saved');
       return original;
     }
     const task = original
@@ -205,9 +183,7 @@ export function useTaskActions(
           },
           updateMask: {
             paths: [
-              ...TASK_EDIT_FIELDS.filter(
-                (field) => field !== "key_result_id" || draft.kind !== "step",
-              ),
+              ...TASK_EDIT_FIELDS.filter((field) => field !== 'key_result_id' || draft.kind !== 'step'),
               ...planned.paths,
             ],
           },
@@ -220,15 +196,11 @@ export function useTaskActions(
     taskChanged();
     if (original) list.replace(task);
     // Membership can change with date, labels or parent. Re-read this bounded view only.
-    if (!isPlanning(route.page) && route.page !== "catalog")
-      await list.refresh();
-    setNotice(original ? "Task saved" : "Task added");
+    if (!isPlanning(route.page) && route.page !== 'catalog') await list.refresh();
+    setNotice(original ? 'Task saved' : 'Task added');
     return task;
   }
-  async function deleteTask(
-    task: Task,
-    requestId: string = crypto.randomUUID(),
-  ) {
+  async function deleteTask(task: Task, requestId: string = crypto.randomUUID()) {
     await api.deleteTask({
       name: task.name,
       etag: task.etag,
@@ -236,14 +208,11 @@ export function useTaskActions(
     });
     taskChanged();
     list.remove(task.id);
-    offerUndo("Task deleted", () =>
-      api
-        .undeleteTask({ name: task.name, requestId: crypto.randomUUID() })
-        .then(() => undefined),
+    offerUndo('Task deleted', () =>
+      api.undeleteTask({ name: task.name, requestId: crypto.randomUUID() }).then(() => undefined),
     );
     // A deleted subtask or step changes its parent's counts, which only a re-read of the view shows.
-    if (task.parentId && !isPlanning(route.page) && route.page !== "catalog")
-      await list.refresh().catch(() => {});
+    if (task.parentId && !isPlanning(route.page) && route.page !== 'catalog') await list.refresh().catch(() => {});
   }
   /**
    * Tasks created together from pasted lines, each under the request ID its line keeps, so a retry after a failure
@@ -258,10 +227,7 @@ export function useTaskActions(
     try {
       for (const { draft, requestId } of drafts) {
         const { keyResultId, ...content } = draft;
-        const writable =
-          draft.kind === "step"
-            ? content
-            : { ...content, keyResultId: keyResultId ?? "" };
+        const writable = draft.kind === 'step' ? content : { ...content, keyResultId: keyResultId ?? '' };
         created.push(
           await api.createTask({
             requestId,
@@ -273,42 +239,32 @@ export function useTaskActions(
     } finally {
       if (created.length) {
         taskChanged();
-        offerUndo(
-          `${created.length} ${created.length === 1 ? "task" : "tasks"} added`,
-          async () => {
-            for (const task of created.toReversed())
-              await api.deleteTask({
-                name: task.name,
-                etag: task.etag,
-                requestId: crypto.randomUUID(),
-              });
-          },
-        );
-        if (!isPlanning(route.page) && route.page !== "catalog")
-          await list.refresh().catch(() => {});
+        offerUndo(`${created.length} ${created.length === 1 ? 'task' : 'tasks'} added`, async () => {
+          for (const task of created.toReversed())
+            await api.deleteTask({
+              name: task.name,
+              etag: task.etag,
+              requestId: crypto.randomUUID(),
+            });
+        });
+        if (!isPlanning(route.page) && route.page !== 'catalog') await list.refresh().catch(() => {});
       }
     }
   }
   /** A subtask or step added from a list's expanded branch: its parent's counts change. */
   function childAdded() {
     taskChanged();
-    setNotice("Task added");
-    if (!isPlanning(route.page) && route.page !== "catalog")
-      void list.refresh().catch(() => {});
+    setNotice('Task added');
+    if (!isPlanning(route.page) && route.page !== 'catalog') void list.refresh().catch(() => {});
   }
   /**
    * Completes or reopens the task. A completion from Plan or Focus brings its request ID and Focus day, whose
    * queue Tasks settles in the same write; the task list sends no day, which Tasks reads as its today.
    */
   const writeCompletion = useCallback(
-    async (
-      task: CompletedTask,
-      reopen = false,
-      requestId?: string,
-      focusDay?: string,
-    ) => {
-      const action = reopen ? "reopen" : "complete";
-      const key = `${requestId ? "queued" : action}:${task.id}`;
+    async (task: CompletedTask, reopen = false, requestId?: string, focusDay?: string) => {
+      const action = reopen ? 'reopen' : 'complete';
+      const key = `${requestId ? 'queued' : action}:${task.id}`;
       let completion = completionRequests.current.get(key);
       if (!completion || (requestId && completion.requestId !== requestId)) {
         completion = {
@@ -323,17 +279,12 @@ export function useTaskActions(
           etag: completion.etag,
           requestId: completion.requestId,
         };
-        const result = reopen
-          ? await api.reopenTask(write)
-          : await api.completeTask({ ...write, focusDay });
+        const result = reopen ? await api.reopenTask(write) : await api.completeTask({ ...write, focusDay });
         // Planning views supply one identity per queued operation; retain only the latest baseline per task.
         if (!requestId) completionRequests.current.delete(key);
         return result;
       } catch (error) {
-        if (
-          error instanceof RpcStatusError &&
-          [400, 409].includes(error.status.httpStatus)
-        )
+        if (error instanceof RpcStatusError && [400, 409].includes(error.status.httpStatus))
           completionRequests.current.delete(key);
         throw error;
       }
@@ -349,34 +300,26 @@ export function useTaskActions(
       original?: Task,
     ): Promise<string | undefined> => {
       setBusyIds((current) => new Set([...current, task.id]));
-      setNotice("");
+      setNotice('');
       try {
-        const result = await writeCompletion(
-          task,
-          reopen,
-          planned?.requestId,
-          planned?.focusDay,
-        );
+        const result = await writeCompletion(task, reopen, planned?.requestId, planned?.focusDay);
         if (planned) setMutationRevision((revision) => revision + 1);
         else taskChanged();
-        if (result.completed === (page.current === "completed"))
-          list.replace(result);
+        if (result.completed === (page.current === 'completed')) list.replace(result);
         else list.remove(task.id);
         const confirmedMessage = reopen
-          ? "Task reopened"
+          ? 'Task reopened'
           : result.recurrence
-            ? "Occurrence completed · next date scheduled"
-            : "Task completed";
+            ? 'Occurrence completed · next date scheduled'
+            : 'Task completed';
         let notice = confirmedMessage;
         try {
-          if (!isPlanning(page.current) && page.current !== "catalog")
-            await list.refresh();
+          if (!isPlanning(page.current) && page.current !== 'catalog') await list.refresh();
         } catch {
           notice = `${confirmedMessage}. The task list could not refresh. Refresh the view.`;
         }
         // A completion from the list can be undone; Plan and Focus keep their own flow.
-        if (original && !reopen)
-          offerUndo(notice, restoreCompletion(original, result));
+        if (original && !reopen) offerUndo(notice, restoreCompletion(original, result));
         else setNotice(notice);
         return undefined;
       } catch (reason) {
@@ -384,19 +327,10 @@ export function useTaskActions(
         setNotice(message);
         return message;
       } finally {
-        setBusyIds(
-          (current) => new Set([...current].filter((id) => id !== task.id)),
-        );
+        setBusyIds((current) => new Set([...current].filter((id) => id !== task.id)));
       }
     },
-    [
-      list.replace,
-      list.remove,
-      list.refresh,
-      taskChanged,
-      writeCompletion,
-      offerUndo,
-    ],
+    [list.replace, list.remove, list.refresh, taskChanged, writeCompletion, offerUndo],
   );
   function complete(task: Task) {
     return applyCompletion(task, task.completed, undefined, task);
@@ -407,14 +341,9 @@ export function useTaskActions(
     [applyCompletion],
   );
   /** One narrow write from the list; its notice (`message`) offers Undo. */
-  async function patchTask(
-    task: Task,
-    values: TaskValues,
-    fields: string[],
-    message = "Task updated",
-  ) {
+  async function patchTask(task: Task, values: TaskValues, fields: string[], message = 'Task updated') {
     setBusyIds((current) => new Set([...current, task.id]));
-    setNotice("");
+    setNotice('');
     try {
       const result = await api.updateTask({
         requestId: crypto.randomUUID(),
@@ -430,46 +359,34 @@ export function useTaskActions(
       setNotice(describeError(reason));
       throw reason;
     } finally {
-      setBusyIds(
-        (current) => new Set([...current].filter((id) => id !== task.id)),
-      );
+      setBusyIds((current) => new Set([...current].filter((id) => id !== task.id)));
     }
   }
   function setPriority(task: Task, priority: number) {
-    return patchTask(task, { priority }, ["priority"]);
+    return patchTask(task, { priority }, ['priority']);
   }
   async function scheduleTask(task: Task, date: string, timeZone: string) {
     const zone = task.dueTimezone || timeZone;
-    const schedule = await scheduledDate(
-      date,
-      scheduledTime(task.dueDatetime, zone),
-      zone,
-    );
-    return patchTask(
-      task,
-      { ...schedule, ...(!date ? { recurrence: "" } : {}) },
-      [
-        "due_date",
-        "due_datetime",
-        "due_timezone",
-        ...(!date ? ["recurrence"] : []),
-      ],
-    );
+    const schedule = await scheduledDate(date, scheduledTime(task.dueDatetime, zone), zone);
+    return patchTask(task, { ...schedule, ...(!date ? { recurrence: '' } : {}) }, [
+      'due_date',
+      'due_datetime',
+      'due_timezone',
+      ...(!date ? ['recurrence'] : []),
+    ]);
   }
   async function parseTaskSchedule(task: Task, text: string, timeZone: string) {
     const result = await taskScheduleFromText(task, text, timeZone);
     await patchTask(
       task,
       result.values,
-      ["due_date", "due_datetime", "due_timezone", "recurrence"],
-      result.ignoredClock
-        ? "Date saved. Set a time on a Step or Standalone action in task details."
-        : undefined,
+      ['due_date', 'due_datetime', 'due_timezone', 'recurrence'],
+      result.ignoredClock ? 'Date saved. Set a time on a Step or Standalone action in task details.' : undefined,
     );
   }
   /** Clearing the deadline clears its start-ahead days in the same write. */
   function setDeadline(task: Task, deadline: string) {
-    return patchTask(task, { deadline }, ["deadline"]);
+    return patchTask(task, { deadline }, ['deadline']);
   }
   function moveTask(task: Task, projectId: string, sectionId: string) {
     return patchTask(
@@ -477,44 +394,38 @@ export function useTaskActions(
       {
         projectId,
         sectionId,
-        parentId: task.projectId === projectId ? task.parentId : "",
+        parentId: task.projectId === projectId ? task.parentId : '',
       },
-      ["project_id", "section_id", "parent_id"],
+      ['project_id', 'section_id', 'parent_id'],
     );
   }
-  async function dropOnCategory(
-    id: string,
-    target: TaskDropTarget,
-    timeZone: string,
-  ) {
+  async function dropOnCategory(id: string, target: TaskDropTarget, timeZone: string) {
     // A selected row dragged with others selected carries the whole selection, as one batch.
     if (selected.has(id) && selected.size > 1) {
-      if (target.page === "today") await batch("date", today, timeZone);
-      else if (target.page === "label") await batch("label", target.id);
-      else await batch("move", target.page === "project" ? target.id : "");
+      if (target.page === 'today') await batch('date', today, timeZone);
+      else if (target.page === 'label') await batch('label', target.id);
+      else await batch('move', target.page === 'project' ? target.id : '');
       return;
     }
     try {
       const task = await api.getTask({ name: `tasks/${id}` });
-      if (target.page === "today") {
+      if (target.page === 'today') {
         await scheduleTask(task, today, timeZone);
-      } else if (target.page === "label") {
+      } else if (target.page === 'label') {
         if (task.labelIds.includes(target.id)) {
-          setNotice("Label already applied");
+          setNotice('Label already applied');
           return;
         }
-        await patchTask(task, { labelIds: [...task.labelIds, target.id] }, [
-          "label_ids",
-        ]);
+        await patchTask(task, { labelIds: [...task.labelIds, target.id] }, ['label_ids']);
       } else {
         await patchTask(
           task,
           {
-            projectId: target.page === "project" ? target.id : "",
-            sectionId: "",
-            parentId: "",
+            projectId: target.page === 'project' ? target.id : '',
+            sectionId: '',
+            parentId: '',
           },
-          ["project_id", "section_id", "parent_id"],
+          ['project_id', 'section_id', 'parent_id'],
         );
       }
     } catch (reason) {
@@ -523,7 +434,7 @@ export function useTaskActions(
   }
   async function duplicateTask(task: Task) {
     setBusyIds((current) => new Set([...current, task.id]));
-    setNotice("");
+    setNotice('');
     try {
       let request = duplicateRequests.current.get(task.id);
       if (!request) {
@@ -538,28 +449,21 @@ export function useTaskActions(
       duplicateRequests.current.delete(task.id);
       taskChanged();
       await list.refresh();
-      setNotice("Task duplicated");
+      setNotice('Task duplicated');
     } catch (reason) {
-      if (
-        reason instanceof RpcStatusError &&
-        [400, 409].includes(reason.status.httpStatus)
-      )
+      if (reason instanceof RpcStatusError && [400, 409].includes(reason.status.httpStatus))
         duplicateRequests.current.delete(task.id);
       setNotice(describeError(reason));
     } finally {
-      setBusyIds(
-        (current) => new Set([...current].filter((id) => id !== task.id)),
-      );
+      setBusyIds((current) => new Set([...current].filter((id) => id !== task.id)));
     }
   }
   async function copyTaskLink(task: Task) {
     try {
-      await navigator.clipboard.writeText(
-        `${window.location.origin}/?task=${encodeURIComponent(task.id)}`,
-      );
-      setNotice("Task link copied");
+      await navigator.clipboard.writeText(`${window.location.origin}/?task=${encodeURIComponent(task.id)}`);
+      setNotice('Task link copied');
     } catch {
-      setNotice("Could not copy the link. Open the task and copy its address.");
+      setNotice('Could not copy the link. Open the task and copy its address.');
     }
   }
   /**
@@ -568,7 +472,7 @@ export function useTaskActions(
    */
   async function dropOnDay(task: Task, date: string, timeZone: string) {
     if (selected.has(task.id) && selected.size > 1) {
-      await batch("date", date, timeZone);
+      await batch('date', date, timeZone);
       return true;
     }
     if ((task.dueDate || task.dueDatetime.slice(0, 10)) === date) return false;
@@ -577,15 +481,15 @@ export function useTaskActions(
   }
   async function dropInList(task: Task, target: TaskRowDrop) {
     if (task.id === target.task.id) return false;
-    const inside = target.position === "inside";
+    const inside = target.position === 'inside';
     const parentId = inside ? target.task.id : target.task.parentId;
     const sameGroup =
       task.parentId === parentId &&
       task.projectId === target.task.projectId &&
       task.sectionId === target.task.sectionId;
     if (inside && sameGroup) return false;
-    if (!inside && sameGroup && orderBy !== "sort_order") {
-      setNotice("Choose Custom order before dragging tasks.");
+    if (!inside && sameGroup && orderBy !== 'sort_order') {
+      setNotice('Choose Custom order before dragging tasks.');
       return false;
     }
     let sortOrder: number | undefined;
@@ -594,7 +498,7 @@ export function useTaskActions(
       const children = await api.listTasks({
         parentId: target.task.id,
         pageSize: 1,
-        orderBy: "sort_order",
+        orderBy: 'sort_order',
         includeCompleted: true,
       });
       sortOrder = (children.tasks[0]?.sortOrder ?? 0) - 1;
@@ -607,15 +511,9 @@ export function useTaskActions(
             item.projectId === target.task.projectId,
         )
         .sort((left, right) => (left.sortOrder ?? 0) - (right.sortOrder ?? 0));
-      sortOrder = taskDropOrder(
-        siblings,
-        task.id,
-        target.task.id,
-        target.position === "after",
-      );
+      sortOrder = taskDropOrder(siblings, task.id, target.task.id, target.position === 'after');
     }
-    if (sortOrder === undefined || (sameGroup && sortOrder === task.sortOrder))
-      return false;
+    if (sortOrder === undefined || (sameGroup && sortOrder === task.sortOrder)) return false;
     await patchTask(
       task,
       {
@@ -624,30 +522,22 @@ export function useTaskActions(
         sectionId: target.task.sectionId,
         sortOrder,
       },
-      ["parent_id", "project_id", "section_id", "sort_order"],
+      ['parent_id', 'project_id', 'section_id', 'sort_order'],
     );
     return true;
   }
   async function detach(task: Task) {
-    if (!task.parentId || task.kind === "step") return false;
+    if (!task.parentId || task.kind === 'step') return false;
     const sortOrder =
       Math.max(
         0,
         ...list.tasks
           .filter(
-            (other) =>
-              !other.parentId &&
-              other.projectId === task.projectId &&
-              other.sectionId === task.sectionId,
+            (other) => !other.parentId && other.projectId === task.projectId && other.sectionId === task.sectionId,
           )
           .map((other) => other.sortOrder ?? 0),
       ) + 1;
-    await patchTask(
-      task,
-      { parentId: "", sortOrder },
-      ["parent_id", "sort_order"],
-      "Task moved out of its parent",
-    );
+    await patchTask(task, { parentId: '', sortOrder }, ['parent_id', 'sort_order'], 'Task moved out of its parent');
     return true;
   }
   /**
@@ -655,22 +545,14 @@ export function useTaskActions(
    * deadline (deadline, "" clears it), priority (priority) or label (label); `timeZone` is the view's, for a timed
    * step's clock.
    */
-  async function batch(
-    action: BatchAction,
-    value: string | number = "",
-    timeZone = "",
-  ) {
+  async function batch(action: BatchAction, value: string | number = '', timeZone = '') {
     const ids = [...selected];
     if (!ids.length) return;
     setBusyIds(new Set(ids));
-    setNotice("");
+    setNotice('');
     // Completing, moving, duplicating or deleting a task changes or copies its descendants too; the other edits are
     // each task's own.
-    const subtree =
-      action === "complete" ||
-      action === "move" ||
-      action === "duplicate" ||
-      action === "delete";
+    const subtree = action === 'complete' || action === 'move' || action === 'duplicate' || action === 'delete';
     // Each confirmed write's reversal, so Undo also covers the part of a batch that ran before a failure.
     const reversals: (() => Promise<void>)[] = [];
     const undoAll = async () => {
@@ -679,15 +561,9 @@ export function useTaskActions(
     try {
       // A subtask selected in an expanded branch is not one of the list's rows, so it is read once.
       const chosen = await Promise.all(
-        ids.map(
-          (id) =>
-            list.tasks.find((task) => task.id === id) ??
-            api.getTask({ name: `tasks/${id}` }),
-        ),
+        ids.map((id) => list.tasks.find((task) => task.id === id) ?? api.getTask({ name: `tasks/${id}` })),
       );
-      const byId = new Map(
-        [...list.tasks, ...chosen].map((task) => [task.id, task]),
-      );
+      const byId = new Map([...list.tasks, ...chosen].map((task) => [task.id, task]));
       // A selected descendant is covered by its topmost selected ancestor; writing it again would only fail on
       // its now stale etag. An ancestor that is not one of the list's rows, such as Today's undated middle
       // parent, is read once per batch, before any write.
@@ -702,10 +578,7 @@ export function useTaskActions(
       const covered = new Map<string, string[]>();
       for (const task of chosen) {
         let root = task;
-        let parent =
-          subtree && chosen.length > 1
-            ? await ancestor(task.parentId)
-            : undefined;
+        let parent = subtree && chosen.length > 1 ? await ancestor(task.parentId) : undefined;
         for (let depth = 0; parent && depth < 32; depth++) {
           if (selected.has(parent.id)) root = parent;
           parent = await ancestor(parent.parentId);
@@ -718,16 +591,9 @@ export function useTaskActions(
         if (reverse) reversals.push(reverse);
         // Rescheduled, completed, moved, duplicated and deleted tasks leave the selection; a deadline, priority or
         // label change keeps it for the next edit.
-        if (
-          action === "deadline" ||
-          action === "priority" ||
-          action === "label"
-        )
-          continue;
+        if (action === 'deadline' || action === 'priority' || action === 'label') continue;
         const done = covered.get(task.id) ?? [task.id];
-        setSelected(
-          (current) => new Set([...current].filter((id) => !done.includes(id))),
-        );
+        setSelected((current) => new Set([...current].filter((id) => !done.includes(id))));
       }
       offerUndo(BATCH_NOTICES[action], undoAll);
     } catch (reason) {
@@ -738,9 +604,7 @@ export function useTaskActions(
       try {
         await list.refresh();
       } catch {
-        setNotice((current) =>
-          `${current} The task list could not refresh. Refresh the view.`.trim(),
-        );
+        setNotice((current) => `${current} The task list could not refresh. Refresh the view.`.trim());
       }
       // The bar stays busy until the rows carry their new etags, so a next bulk action on a kept selection never
       // writes over a stale one.
@@ -763,30 +627,24 @@ export function useTaskActions(
       });
       return restoreWrite(task, result, values);
     };
-    if (action === "complete")
-      return restoreCompletion(task, await writeCompletion(task));
-    if (action === "delete") {
+    if (action === 'complete') return restoreCompletion(task, await writeCompletion(task));
+    if (action === 'delete') {
       await api.deleteTask({
         name: task.name,
         etag: task.etag,
         requestId: crypto.randomUUID(),
       });
-      return () =>
-        api
-          .undeleteTask({ name: task.name, requestId: crypto.randomUUID() })
-          .then(() => undefined);
+      return () => api.undeleteTask({ name: task.name, requestId: crypto.randomUUID() }).then(() => undefined);
     }
-    if (action === "move")
-      return write({ projectId: String(value), sectionId: "", parentId: "" }, [
-        "project_id",
-        "section_id",
-        "parent_id",
+    if (action === 'move')
+      return write({ projectId: String(value), sectionId: '', parentId: '' }, [
+        'project_id',
+        'section_id',
+        'parent_id',
       ]);
-    if (action === "priority")
-      return write({ priority: Number(value) }, ["priority"]);
-    if (action === "deadline")
-      return write({ deadline: String(value) }, ["deadline"]);
-    if (action === "duplicate") {
+    if (action === 'priority') return write({ priority: Number(value) }, ['priority']);
+    if (action === 'deadline') return write({ deadline: String(value) }, ['deadline']);
+    if (action === 'duplicate') {
       // A copy goes in right after its source, which renumbers the siblings after it; an earlier copy in this batch
       // may have changed this task's etag, so the copy is made from a fresh read.
       const source = await api.getTask({ name: task.name });
@@ -805,25 +663,19 @@ export function useTaskActions(
         });
       };
     }
-    if (action === "label") {
+    if (action === 'label') {
       if (task.labelIds.includes(String(value))) return undefined;
-      return write({ labelIds: [...task.labelIds, String(value)] }, [
-        "label_ids",
-      ]);
+      return write({ labelIds: [...task.labelIds, String(value)] }, ['label_ids']);
     } else {
       // A timed step keeps its clock on the new day, as the row menu's date does; no date clears its repeat.
       const date = String(value);
       const zone = task.dueTimezone || timeZone;
-      const schedule = await scheduledDate(
-        date,
-        scheduledTime(task.dueDatetime, zone),
-        zone,
-      );
-      return write({ ...schedule, ...(!date ? { recurrence: "" } : {}) }, [
-        "due_date",
-        "due_datetime",
-        "due_timezone",
-        ...(!date ? ["recurrence"] : []),
+      const schedule = await scheduledDate(date, scheduledTime(task.dueDatetime, zone), zone);
+      return write({ ...schedule, ...(!date ? { recurrence: '' } : {}) }, [
+        'due_date',
+        'due_datetime',
+        'due_timezone',
+        ...(!date ? ['recurrence'] : []),
       ]);
     }
   }

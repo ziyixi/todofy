@@ -40,12 +40,20 @@ export interface Round {
 }
 
 interface RoundRow extends Record<string, SqlStorageValue> {
-  lease_id: string; token_hash: string; slot: number; started_at: number; expires_at: number; ended_at: number | null; outcome: string;
+  lease_id: string;
+  token_hash: string;
+  slot: number;
+  started_at: number;
+  expires_at: number;
+  ended_at: number | null;
+  outcome: string;
 }
 
 /** A round as of `now`: a running one past its lease is expired. */
 export function asOf(round: Round, now: number): Round {
-  return round.outcome === ROUND_RUNNING && round.expires_at <= now ? { ...round, outcome: ROUND_EXPIRED, ended_at: round.expires_at } : round;
+  return round.outcome === ROUND_RUNNING && round.expires_at <= now
+    ? { ...round, outcome: ROUND_EXPIRED, ended_at: round.expires_at }
+    : round;
 }
 
 export type LeaseCheck = 'ok' | 'lease_invalid' | 'lease_expired';
@@ -69,12 +77,23 @@ type FixLockRow = FixLock & Record<string, SqlStorageValue>;
  * mode's last change) and whose deadline (window close plus the lease maximum) passed. A function, so that HomeState's
  * digest reads it without the rest of the class.
  */
-export function missedSlots(readRows: ReadRows, policy: PolicySection, now: number, since: number | null): number | null {
+export function missedSlots(
+  readRows: ReadRows,
+  policy: PolicySection,
+  now: number,
+  since: number | null,
+): number | null {
   const window = policy.windows.ops_round;
-  const ok = readRows<{ started_at: number }>("SELECT started_at FROM ops_rounds WHERE outcome = 'ok' ORDER BY started_at DESC LIMIT 1")[0];
+  const ok = readRows<{ started_at: number }>(
+    "SELECT started_at FROM ops_rounds WHERE outcome = 'ok' ORDER BY started_at DESC LIMIT 1",
+  )[0];
   // Before any normal end the first round's slot counts too: start just before its window opened.
-  const first = ok === undefined ? readRows<{ slot: number }>('SELECT slot FROM ops_rounds ORDER BY started_at LIMIT 1')[0] : undefined;
-  const start = ok?.started_at ?? (first === undefined ? undefined : first.slot - window.open_before_minutes * MINUTE_MS - 1);
+  const first =
+    ok === undefined
+      ? readRows<{ slot: number }>('SELECT slot FROM ops_rounds ORDER BY started_at LIMIT 1')[0]
+      : undefined;
+  const start =
+    ok?.started_at ?? (first === undefined ? undefined : first.slot - window.open_before_minutes * MINUTE_MS - 1);
   if (start === undefined) return null;
   const base = Math.max(start, since ?? -Infinity);
   const grace = policy.lease.max_minutes * MINUTE_MS;
@@ -91,19 +110,34 @@ export class Leases {
   }
 
   private rounds(query: string, ...values: SqlStorageValue[]): Round[] {
-    return this.readRows<RoundRow>(query, ...values).map(({ lease_id, slot, started_at, expires_at, ended_at, outcome }) => ({
-      lease_id, slot, started_at, expires_at, ended_at, outcome,
-    }));
+    return this.readRows<RoundRow>(query, ...values).map(
+      ({ lease_id, slot, started_at, expires_at, ended_at, outcome }) => ({
+        lease_id,
+        slot,
+        started_at,
+        expires_at,
+        ended_at,
+        outcome,
+      }),
+    );
   }
 
   /** The round holding the lease at `now`, if any. */
   holder(now: number): Round | null {
-    return this.rounds("SELECT * FROM ops_rounds WHERE outcome = 'running' AND expires_at > ? ORDER BY started_at DESC LIMIT 1", now)[0] ?? null;
+    return (
+      this.rounds(
+        "SELECT * FROM ops_rounds WHERE outcome = 'running' AND expires_at > ? ORDER BY started_at DESC LIMIT 1",
+        now,
+      )[0] ?? null
+    );
   }
 
   /** Marks the running rounds past their lease expired: they failed. */
   expire(now: number): void {
-    this.sql.exec("UPDATE ops_rounds SET outcome = 'expired', ended_at = expires_at WHERE outcome = 'running' AND expires_at <= ?", now);
+    this.sql.exec(
+      "UPDATE ops_rounds SET outcome = 'expired', ended_at = expires_at WHERE outcome = 'running' AND expires_at <= ?",
+      now,
+    );
   }
 
   /** The slot whose `ops_round` window holds `now`, or null (a check-in then is refused). */
@@ -118,10 +152,27 @@ export class Leases {
 
   /** Starts a round of `slot` holding lease `leaseId` (token hash `tokenHash`) until the policy's lease maximum. */
   start(policy: PolicySection, leaseId: string, tokenHash: string, slot: number, now: number): Round {
-    this.sql.exec('DELETE FROM ops_rounds WHERE lease_id IN (SELECT lease_id FROM ops_rounds ORDER BY started_at DESC LIMIT -1 OFFSET ?)', ROUNDS_MAX - 1);
-    const round: Round = { lease_id: leaseId, slot, started_at: now, expires_at: now + policy.lease.max_minutes * MINUTE_MS, ended_at: null, outcome: ROUND_RUNNING };
-    this.sql.exec('INSERT INTO ops_rounds (lease_id, token_hash, slot, started_at, expires_at, ended_at, outcome) VALUES (?, ?, ?, ?, ?, NULL, ?)',
-      leaseId, tokenHash, slot, now, round.expires_at, ROUND_RUNNING);
+    this.sql.exec(
+      'DELETE FROM ops_rounds WHERE lease_id IN (SELECT lease_id FROM ops_rounds ORDER BY started_at DESC LIMIT -1 OFFSET ?)',
+      ROUNDS_MAX - 1,
+    );
+    const round: Round = {
+      lease_id: leaseId,
+      slot,
+      started_at: now,
+      expires_at: now + policy.lease.max_minutes * MINUTE_MS,
+      ended_at: null,
+      outcome: ROUND_RUNNING,
+    };
+    this.sql.exec(
+      'INSERT INTO ops_rounds (lease_id, token_hash, slot, started_at, expires_at, ended_at, outcome) VALUES (?, ?, ?, ?, ?, NULL, ?)',
+      leaseId,
+      tokenHash,
+      slot,
+      now,
+      round.expires_at,
+      ROUND_RUNNING,
+    );
     return round;
   }
 
@@ -135,7 +186,12 @@ export class Leases {
 
   /** Ends the running round `leaseId` at `now` with `outcome` (ROUND_OK: normally). */
   end(leaseId: string, outcome: string, now: number): void {
-    this.sql.exec("UPDATE ops_rounds SET outcome = ?, ended_at = ? WHERE lease_id = ? AND outcome = 'running'", outcome, now, leaseId);
+    this.sql.exec(
+      "UPDATE ops_rounds SET outcome = ?, ended_at = ? WHERE lease_id = ? AND outcome = 'running'",
+      outcome,
+      now,
+      leaseId,
+    );
   }
 
   /** Round `leaseId`, or null. */
@@ -145,7 +201,9 @@ export class Leases {
 
   /** The newest round that ended (normally or not) by `now`, with expiry applied. */
   lastFinished(now: number): Round | null {
-    const recent = this.rounds('SELECT * FROM ops_rounds ORDER BY started_at DESC LIMIT 2').map((round) => asOf(round, now));
+    const recent = this.rounds('SELECT * FROM ops_rounds ORDER BY started_at DESC LIMIT 2').map((round) =>
+      asOf(round, now),
+    );
     return recent.find((round) => round.outcome !== ROUND_RUNNING) ?? null;
   }
 
@@ -157,7 +215,11 @@ export class Leases {
 
   /** The items whose lock holds at `now`. */
   locked(now: number): Set<number> {
-    return new Set(this.readRows<{ item: number }>('SELECT item FROM ops_fix_locks WHERE expires_at > ?', now).map((row) => row.item));
+    return new Set(
+      this.readRows<{ item: number }>('SELECT item FROM ops_fix_locks WHERE expires_at > ?', now).map(
+        (row) => row.item,
+      ),
+    );
   }
 
   /**
@@ -167,10 +229,18 @@ export class Leases {
   takeLock(item: number, lockId: string, tokenHash: string, approval: string, now: number, until: number): void {
     const previous = this.lock(item);
     const failures = previous !== null && previous.approval === approval ? previous.ci_failures : 0;
-    this.sql.exec(`INSERT INTO ops_fix_locks (item, lock_id, token_hash, taken_at, expires_at, approval, ci_failures) VALUES (?, ?, ?, ?, ?, ?, ?)
+    this.sql.exec(
+      `INSERT INTO ops_fix_locks (item, lock_id, token_hash, taken_at, expires_at, approval, ci_failures) VALUES (?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT (item) DO UPDATE SET lock_id = excluded.lock_id, token_hash = excluded.token_hash, taken_at = excluded.taken_at,
       expires_at = excluded.expires_at, approval = excluded.approval, ci_failures = excluded.ci_failures`,
-    item, lockId, tokenHash, now, until, approval, failures);
+      item,
+      lockId,
+      tokenHash,
+      now,
+      until,
+      approval,
+      failures,
+    );
   }
 
   /**

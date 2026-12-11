@@ -16,7 +16,15 @@
  * Pure functions and one fetch: HomeState's tick runs pollChanges (state.ts) and the brief reads changesView.
  */
 import { CHANGES_CALLS_PER_TICK } from './api-types.ts';
-import { ACTIONS_TIMEOUT_MS, actionsConfig, askedWaitMs, backoffMs, boundedText, type ActionsEnv, type ActionsFetch } from './github-actions.ts';
+import {
+  ACTIONS_TIMEOUT_MS,
+  actionsConfig,
+  askedWaitMs,
+  backoffMs,
+  boundedText,
+  type ActionsEnv,
+  type ActionsFetch,
+} from './github-actions.ts';
 import { DAY_MS, HOUR_MS, iso, parseTimestamp } from './time.ts';
 
 /** The watched paths, each with the area code a commit that changed it carries, in the order areas are listed. */
@@ -86,7 +94,14 @@ export interface ChangesDoc {
   readonly consecutive_failures: number;
 }
 
-export const NO_CHANGES: ChangesDoc = { version: 1, configured: false, paths: {}, commits: [], next_read_at: 0, consecutive_failures: 0 };
+export const NO_CHANGES: ChangesDoc = {
+  version: 1,
+  configured: false,
+  paths: {},
+  commits: [],
+  next_read_at: 0,
+  consecutive_failures: 0,
+};
 
 /** A stored document as this version reads it; anything else (none yet, another shape) is NO_CHANGES. */
 export function storedChanges(doc: unknown): ChangesDoc {
@@ -144,7 +159,10 @@ export function listedCommits(answer: unknown): ListedCommit[] | null {
   const commits: ListedCommit[] = [];
   for (const row of answer as unknown[]) {
     if (typeof row !== 'object' || row === null) continue;
-    const entry = row as { sha?: unknown; commit?: { message?: unknown; committer?: { date?: unknown } | null } | null };
+    const entry = row as {
+      sha?: unknown;
+      commit?: { message?: unknown; committer?: { date?: unknown } | null } | null;
+    };
     const at = parseTimestamp(entry.commit?.committer?.date);
     if (typeof entry.sha !== 'string' || !SHA.test(entry.sha) || at === null) continue;
     commits.push({ sha: entry.sha, at, pr: pullRequestOf(entry.commit?.message) });
@@ -159,7 +177,13 @@ const byArea = (a: ChangesArea, b: ChangesArea): number => CHANGES_AREAS.indexOf
  * was full, only for commits at least as new as its oldest, since older ones were not listed), a commit left with no
  * area is dropped, and so is anything older than the retention; newest first, at most CHANGES_MAX_COMMITS.
  */
-export function readArea(previous: readonly ChangeCommit[], area: ChangesArea, listed: readonly ListedCommit[], truncated: boolean, now: number): ChangeCommit[] {
+export function readArea(
+  previous: readonly ChangeCommit[],
+  area: ChangesArea,
+  listed: readonly ListedCommit[],
+  truncated: boolean,
+  now: number,
+): ChangeCommit[] {
   const cutoff = now - CHANGES_RETENTION_MS;
   const floor = truncated && listed.length > 0 ? Math.min(...listed.map((commit) => commit.at)) : -Infinity;
   const commits = new Map<string, ChangeCommit>();
@@ -170,7 +194,12 @@ export function readArea(previous: readonly ChangeCommit[], area: ChangesArea, l
   for (const commit of listed) {
     const known = commits.get(commit.sha);
     const areas = known === undefined ? [area] : known.areas.includes(area) ? known.areas : [...known.areas, area];
-    commits.set(commit.sha, { sha: commit.sha, at: commit.at, pr: commit.pr ?? known?.pr ?? null, areas: [...areas].sort(byArea) });
+    commits.set(commit.sha, {
+      sha: commit.sha,
+      at: commit.at,
+      pr: commit.pr ?? known?.pr ?? null,
+      areas: [...areas].sort(byArea),
+    });
   }
   return [...commits.values()]
     .filter((commit) => commit.areas.length > 0 && commit.at >= cutoff)
@@ -186,10 +215,17 @@ export interface ChangesPoll {
   readonly outcome: string;
 }
 
-type ReadOutcome = { readonly ok: true; readonly commits: ListedCommit[] } | { readonly ok: false; readonly code: string; readonly asked: number | null };
+type ReadOutcome =
+  | { readonly ok: true; readonly commits: ListedCommit[] }
+  | { readonly ok: false; readonly code: string; readonly asked: number | null };
 
 /** One read of `path`'s commits; never throws. */
-async function readCommits(config: { repository: string; token: string }, path: string, now: number, fetcher: ActionsFetch): Promise<ReadOutcome> {
+async function readCommits(
+  config: { repository: string; token: string },
+  path: string,
+  now: number,
+  fetcher: ActionsFetch,
+): Promise<ReadOutcome> {
   let response: Response;
   try {
     response = await fetcher(commitsUrl(config.repository, path, now - CHANGES_RETENTION_MS), {
@@ -211,7 +247,11 @@ async function readCommits(config: { repository: string; token: string }, path: 
     const asked = response.status === 403 || response.status === 429 ? askedWaitMs(response, now) : null;
     // Never read: an error's text is not kept, and its links are not followed.
     await response.body?.cancel();
-    return { ok: false, code: response.status === 429 || asked !== null ? 'rate_limited' : `http_${String(response.status)}`, asked };
+    return {
+      ok: false,
+      code: response.status === 429 || asked !== null ? 'rate_limited' : `http_${String(response.status)}`,
+      asked,
+    };
   }
   let text: string | null;
   try {
@@ -233,7 +273,12 @@ async function readCommits(config: { repository: string; token: string }, path: 
  * The tick's read (at most one request): nothing without the token (the document is reset), nothing before
  * `next_read_at` or while every path is fresh, else the commits of the path nextPath picks. Never throws.
  */
-export async function pollChanges(env: ActionsEnv, previous: ChangesDoc, now: number, fetcher: ActionsFetch = (url, init) => globalThis.fetch(url, init)): Promise<ChangesPoll> {
+export async function pollChanges(
+  env: ActionsEnv,
+  previous: ChangesDoc,
+  now: number,
+  fetcher: ActionsFetch = (url, init) => globalThis.fetch(url, init),
+): Promise<ChangesPoll> {
   const config = actionsConfig(env);
   if (config === null) return { doc: NO_CHANGES, calls: 0, outcome: 'not_configured' };
   const doc: ChangesDoc = previous.configured ? previous : { ...NO_CHANGES, configured: true };
@@ -247,7 +292,15 @@ export async function pollChanges(env: ActionsEnv, previous: ChangesDoc, now: nu
     return {
       doc: {
         ...doc,
-        paths: { ...doc.paths, [next.path]: { checked_at: path?.checked_at ?? null, tried_at: now, failures: (path?.failures ?? 0) + 1, truncated: path?.truncated ?? false } },
+        paths: {
+          ...doc.paths,
+          [next.path]: {
+            checked_at: path?.checked_at ?? null,
+            tried_at: now,
+            failures: (path?.failures ?? 0) + 1,
+            truncated: path?.truncated ?? false,
+          },
+        },
         next_read_at: now + backoffMs(failures, read.asked),
         consecutive_failures: failures,
       },
@@ -286,7 +339,12 @@ export interface InfraChangesView {
   readonly truncated: boolean;
 }
 
-export const NO_CHANGES_VIEW: InfraChangesView = { status: 'not_configured', entries: [], omitted: 0, truncated: false };
+export const NO_CHANGES_VIEW: InfraChangesView = {
+  status: 'not_configured',
+  entries: [],
+  omitted: 0,
+  truncated: false,
+};
 
 /** The merges at or after `since`, newest first, at most CHANGES_ENTRIES_MAX, and whether the list is complete. */
 export function changesView(doc: ChangesDoc, since: number, now: number): InfraChangesView {
@@ -296,12 +354,15 @@ export function changesView(doc: ChangesDoc, since: number, now: number): InfraC
     return checked === null || now - checked > CHANGES_STALE_MS;
   });
   // Reads of the other paths succeed between a failing path's tries, so that path's own count says it keeps failing.
-  const failing = doc.consecutive_failures >= CHANGES_UNAVAILABLE_AFTER_FAILURES
-    || CHANGES_PATHS.some(({ path }) => (doc.paths[path]?.failures ?? 0) >= CHANGES_UNAVAILABLE_AFTER_FAILURES);
+  const failing =
+    doc.consecutive_failures >= CHANGES_UNAVAILABLE_AFTER_FAILURES ||
+    CHANGES_PATHS.some(({ path }) => (doc.paths[path]?.failures ?? 0) >= CHANGES_UNAVAILABLE_AFTER_FAILURES);
   const listed = doc.commits.filter((commit) => commit.at >= since && commit.at <= now);
   return {
     status: stale || failing ? 'unavailable' : 'ok',
-    entries: listed.slice(0, CHANGES_ENTRIES_MAX).map((commit) => ({ at: iso(commit.at), commit: commit.sha, pull_request: commit.pr, areas: commit.areas })),
+    entries: listed
+      .slice(0, CHANGES_ENTRIES_MAX)
+      .map((commit) => ({ at: iso(commit.at), commit: commit.sha, pull_request: commit.pr, areas: commit.areas })),
     omitted: Math.max(listed.length - CHANGES_ENTRIES_MAX, 0),
     truncated: CHANGES_PATHS.some(({ path }) => doc.paths[path]?.truncated === true),
   };

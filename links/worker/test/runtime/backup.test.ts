@@ -74,7 +74,9 @@ beforeAll(async () => {
     JSON.stringify(Array.from({ length: REQUESTS }, (_, n) => n)),
   );
   // A NUL inside a text value travels too.
-  await h.sql("UPDATE link_revisions SET description = 'nul' || char(0) || 'inside' WHERE key = 'k0001' AND revision = 2");
+  await h.sql(
+    "UPDATE link_revisions SET description = 'nul' || char(0) || 'inside' WHERE key = 'k0001' AND revision = 2",
+  );
 });
 afterAll(async () => {
   await h.dispose();
@@ -118,7 +120,17 @@ async function finish(now: number, environment = env(), manual: string | null = 
 }
 /** A state.json with no job, `fields` over a never-run backup. */
 async function putState(fields: Partial<BackupState>): Promise<void> {
-  const written: BackupState = { since: SLOT - 10 * DAY, next_run: 0, failed_jobs: 0, status: 'never', last_backup_at: null, last_key: '', error_code: '', job: null, ...fields };
+  const written: BackupState = {
+    since: SLOT - 10 * DAY,
+    next_run: 0,
+    failed_jobs: 0,
+    status: 'never',
+    last_backup_at: null,
+    last_key: '',
+    error_code: '',
+    job: null,
+    ...fields,
+  };
   await bucket.put(STATE, JSON.stringify(written));
 }
 
@@ -161,9 +173,15 @@ describe('what the backup reads', () => {
     expect(tables.map((table) => table.name)).toEqual(BACKUP_TABLES.map((table) => table.name).sort());
     for (const table of BACKUP_TABLES) {
       const info = await h.sql<{ name: string; pk: number }>(`PRAGMA table_info(${table.name})`);
-      expect(info.map((column) => column.name), table.name).toEqual(table.columns);
+      expect(
+        info.map((column) => column.name),
+        table.name,
+      ).toEqual(table.columns);
       const key = info.filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk);
-      expect(key.map((column) => column.name), table.name).toEqual(table.key);
+      expect(
+        key.map((column) => column.name),
+        table.name,
+      ).toEqual(table.key);
     }
     // The restore tool loads the same tables in the same order.
     expect(RESTORE_ORDER).toEqual(BACKUP_TABLES.map((table) => table.name));
@@ -193,10 +211,12 @@ describe('a daily job', () => {
       expect(step.metrics.statements).toBeLessThanOrEqual(QUERY_BUDGET);
       expect(step.metrics.rowsRead).toBeLessThanOrEqual(step.metrics.statements * (3 * PAGE_ROWS + 5));
       const after = await state();
-      const stored = (after.job?.cursors ?? []).flatMap((cursor) => cursor.parts).slice(
-        before.job.cursors.flatMap((cursor) => cursor.parts).length,
+      const stored = (after.job?.cursors ?? [])
+        .flatMap((cursor) => cursor.parts)
+        .slice(before.job.cursors.flatMap((cursor) => cursor.parts).length);
+      const read = await Promise.all(
+        stored.map(async (part) => (await partRows([part])).reduce((sum, row) => sum + JSON.stringify(row).length, 0)),
       );
-      const read = await Promise.all(stored.map(async (part) => (await partRows([part])).reduce((sum, row) => sum + JSON.stringify(row).length, 0)));
       // The JSON's characters are at most its bytes: a step stays under its bytes, plus at most one row.
       expect(read.reduce((sum, bytes) => sum + bytes, 0)).toBeLessThan(STEP_BYTES + 4096);
       steps += 1;
@@ -216,7 +236,11 @@ describe('a daily job', () => {
 
     expect(await json(LATEST)).toEqual({ key: 'backups/2026-10-28T052500Z/' });
     const manifest = await json<Manifest>(`backups/2026-10-28T052500Z/${MANIFEST}`);
-    expect(manifest).toMatchObject({ format: BACKUP_FORMAT, started_at: '2026-10-28T05:25:00Z', created_at: '2026-10-28T05:26:00Z' });
+    expect(manifest).toMatchObject({
+      format: BACKUP_FORMAT,
+      started_at: '2026-10-28T05:25:00Z',
+      created_at: '2026-10-28T05:26:00Z',
+    });
     expect(manifest.links.schema_version).toBe('0001_init.sql');
     expect(manifest.links.change_mark.start).toEqual(manifest.links.change_mark.end);
     expect(manifest.links.change_mark.start).toEqual({
@@ -258,7 +282,9 @@ describe('a daily job', () => {
     // The failed step runs again STEP_MS later.
     expect(await runBackup(env({ BACKUPS: flaky }), SLOT)).toEqual({ step: 'export', next: SLOT + STEP_MS });
     expect((await state()).job?.errors).toBe(1);
-    expect((await state()).job?.cursors.every((cursor) => cursor.parts.length === 0 && cursor.after === null)).toBe(true);
+    expect((await state()).job?.cursors.every((cursor) => cursor.parts.length === 0 && cursor.after === null)).toBe(
+      true,
+    );
     await finish(SLOT, env({ BACKUPS: flaky }));
     const done = await state();
     const manifest = await json<Manifest>(`${done.last_key}${MANIFEST}`);
@@ -269,9 +295,12 @@ describe('a daily job', () => {
     await clearBucket();
     const later = SLOT + 2 * DAY;
     await step(env(), later); // the plan
-    const broken = { prepare: () => ({ bind: () => ({ all: () => Promise.reject(new Error('Synthetic D1 failure')) }) }) };
+    const broken = {
+      prepare: () => ({ bind: () => ({ all: () => Promise.reject(new Error('Synthetic D1 failure')) }) }),
+    };
     let last = await runBackup(env({ DB: broken as unknown as D1Database }), later);
-    for (let failed = 2; failed <= MAX_ERRORS; failed++) last = await runBackup(env({ DB: broken as unknown as D1Database }), later);
+    for (let failed = 2; failed <= MAX_ERRORS; failed++)
+      last = await runBackup(env({ DB: broken as unknown as D1Database }), later);
     expect(last).toEqual({ step: 'export', next: later + FAILED_RETRY_MS });
     expect(await state()).toMatchObject({ status: 'failed', error_code: 'storage_error', failed_jobs: 1, job: null });
     expect((await state()).next_run).toBe(later + FAILED_RETRY_MS);
@@ -360,7 +389,14 @@ describe('a manual job (backup_now)', () => {
 
   it('starts at once for the queued run, before a due scheduled job, which it leaves due', async () => {
     // Two scheduled jobs failed; the retry of the next one is due at SLOT. backup_now's run is queued an hour later.
-    await putState({ next_run: SLOT, failed_jobs: 2, status: 'failed', last_backup_at: SLOT - 2 * DAY, last_key: 'backups/2026-10-26T052500Z/', error_code: 'storage_error' });
+    await putState({
+      next_run: SLOT,
+      failed_jobs: 2,
+      status: 'failed',
+      last_backup_at: SLOT - 2 * DAY,
+      last_key: 'backups/2026-10-26T052500Z/',
+      error_code: 'storage_error',
+    });
     const start = SLOT + HOUR;
     expect(await runBackup(env(), start, RUN)).toEqual({ step: 'plan', next: start + STEP_MS, manual_job: RUN });
     expect((await state()).job).toMatchObject({ prefix: 'backups/2026-10-28T062500Z/', run_id: RUN });
@@ -374,7 +410,15 @@ describe('a manual job (backup_now)', () => {
     const rows = manifest.links.tables.reduce((sum, table) => sum + table.rows, 0);
     const bytes = manifest.links.tables.reduce((sum, table) => sum + table.bytes, 0);
     // A complete backup: the failure is over, but the schedule and the scheduled job's retries are where they were.
-    expect(done).toMatchObject({ status: 'ok', error_code: '', last_backup_at: start, last_key: 'backups/2026-10-28T062500Z/', job: null, next_run: SLOT, failed_jobs: 2 });
+    expect(done).toMatchObject({
+      status: 'ok',
+      error_code: '',
+      last_backup_at: start,
+      last_key: 'backups/2026-10-28T062500Z/',
+      job: null,
+      next_run: SLOT,
+      failed_jobs: 2,
+    });
     expect(done.manual).toEqual({ run_id: RUN, outcome: 'succeeded', code: '', finished_at: start, rows, bytes });
     expect(rows).toBe(LINKS + LINKS * REVISIONS_PER_LINK + REQUESTS);
     expect(await json(LATEST)).toEqual({ key: done.last_key });
@@ -405,18 +449,43 @@ describe('a manual job (backup_now)', () => {
     const later = SLOT + 2 * HOUR;
     expect(await runBackup(env(), later, RUN)).toMatchObject({ step: 'plan', manual_job: RUN });
     await finish(later, env(), RUN);
-    expect(await runBackup(env(), later + HOUR)).toEqual({ step: 'idle', next: SLOT + DAY, manual_end: (await state()).manual });
+    expect(await runBackup(env(), later + HOUR)).toEqual({
+      step: 'idle',
+      next: SLOT + DAY,
+      manual_end: (await state()).manual,
+    });
   });
 
   it('fails after three failed steps in a row, keeping the schedule, and records its end', async () => {
-    await putState({ next_run: SLOT + DAY, status: 'ok', last_backup_at: SLOT - 2 * DAY, last_key: 'backups/2026-10-26T052500Z/' });
+    await putState({
+      next_run: SLOT + DAY,
+      status: 'ok',
+      last_backup_at: SLOT - 2 * DAY,
+      last_key: 'backups/2026-10-26T052500Z/',
+    });
     await runBackup(env(), SLOT + HOUR, RUN); // the plan
-    const broken = { prepare: () => ({ bind: () => ({ all: () => Promise.reject(new Error('Synthetic D1 failure')) }) }) } as unknown as D1Database;
+    const broken = {
+      prepare: () => ({ bind: () => ({ all: () => Promise.reject(new Error('Synthetic D1 failure')) }) }),
+    } as unknown as D1Database;
     let last = await runBackup(env({ DB: broken }), SLOT + HOUR, RUN);
     for (let failed = 2; failed <= MAX_ERRORS; failed++) last = await runBackup(env({ DB: broken }), SLOT + HOUR, RUN);
-    const ended = { run_id: RUN, outcome: 'failed', code: 'storage_error', finished_at: SLOT + HOUR, rows: 0, bytes: 0 };
+    const ended = {
+      run_id: RUN,
+      outcome: 'failed',
+      code: 'storage_error',
+      finished_at: SLOT + HOUR,
+      rows: 0,
+      bytes: 0,
+    };
     expect(last).toEqual({ step: 'export', next: SLOT + DAY, manual_end: ended });
-    expect(await state()).toMatchObject({ status: 'failed', error_code: 'storage_error', failed_jobs: 0, next_run: SLOT + DAY, job: null, manual: ended });
+    expect(await state()).toMatchObject({
+      status: 'failed',
+      error_code: 'storage_error',
+      failed_jobs: 0,
+      next_run: SLOT + DAY,
+      job: null,
+      manual: ended,
+    });
     expect(await state()).toMatchObject({ last_backup_at: SLOT - 2 * DAY, last_key: 'backups/2026-10-26T052500Z/' });
     expect(await bucket.head(LATEST)).toBeNull();
     // The daily job that starts next keeps reporting it until it succeeded.
@@ -429,18 +498,23 @@ describe('a manual job (backup_now)', () => {
     const scheduled = Array.from({ length: KEEP + 1 }, (_, n) => `backups/${day(n)}T052500Z/`);
     const manual = [`backups/${day(3)}T120000Z/`, `backups/${day(20)}T120000Z/`];
     for (const prefix of scheduled) await bucket.put(`${prefix}${MANIFEST}`, '{}');
-    for (const prefix of manual) await bucket.put(`${prefix}${MANIFEST}`, '{}', { customMetadata: { trigger: MANUAL_TRIGGER } });
+    for (const prefix of manual)
+      await bucket.put(`${prefix}${MANIFEST}`, '{}', { customMetadata: { trigger: MANUAL_TRIGGER } });
     const incomplete = `backups/${day(25)}T120000Z/`;
     await bucket.put(`${incomplete}links/00001.ndjson.gz`, 'x');
     const prefixes = async () => (await bucket.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes;
 
     // A scheduled job: this one and the newest KEEP - 1 scheduled ones, and the newest manual one beside them.
     await finish(SLOT);
-    expect(await prefixes()).toEqual([...scheduled.slice(-(KEEP - 1)), manual[1], 'backups/2026-10-28T052500Z/'].sort());
+    expect(await prefixes()).toEqual(
+      [...scheduled.slice(-(KEEP - 1)), manual[1], 'backups/2026-10-28T052500Z/'].sort(),
+    );
     // A manual job takes the manual place: the KEEP scheduled ones stay, the older manual one goes.
     await putState({ next_run: SLOT + DAY, status: 'ok', last_backup_at: SLOT });
     await finish(SLOT + 2 * HOUR, env(), RUN);
-    expect(await prefixes()).toEqual([...scheduled.slice(-(KEEP - 1)), 'backups/2026-10-28T052500Z/', 'backups/2026-10-28T072500Z/'].sort());
+    expect(await prefixes()).toEqual(
+      [...scheduled.slice(-(KEEP - 1)), 'backups/2026-10-28T052500Z/', 'backups/2026-10-28T072500Z/'].sort(),
+    );
   });
 });
 
@@ -471,7 +545,9 @@ describe('Ops', () => {
     const silent = { get: () => Promise.reject(new Error('Synthetic R2 failure')) } as unknown as R2Bucket;
     const facts = await backupFacts(env({ BACKUPS: silent }));
     expect(facts).toEqual({ status: 'failed', last_backup_at: null, since: null });
-    expect(backupOps(facts, SLOT).signals).toEqual([{ code: 'backup_failed', severity: Severity.WARNING, metrics: {} }]);
+    expect(backupOps(facts, SLOT).signals).toEqual([
+      { code: 'backup_failed', severity: Severity.WARNING, metrics: {} },
+    ]);
     // A run does not mistake it for a lost state: it starts no job and writes nothing (the Alarm tries again STEP_MS later).
     await expect(runBackup(env({ BACKUPS: silent }), SLOT)).rejects.toThrow('Synthetic R2 failure');
   });
@@ -494,7 +570,14 @@ async function opsStatus() {
 describe('the Alarm, Home and a restore', () => {
   it('starts the first backup as soon as Home finds no state, a step every STEP_MS, and restores row for row', async () => {
     // No state yet: Home's status arms the Alarm at once, and its run starts the job.
-    expect(await opsStatus()).toMatchObject({ app: 'links', health: 'ok', counters: { database_ready: 1 }, signals: [], last_backup_at: null, ui_url: 'https://s.example.com/_/' });
+    expect(await opsStatus()).toMatchObject({
+      app: 'links',
+      health: 'ok',
+      counters: { database_ready: 1 },
+      signals: [],
+      last_backup_at: null,
+      ui_url: 'https://s.example.com/_/',
+    });
     let before = Date.now();
     let run = await h.alarmRun(1);
     expect(run.step).toBe('plan');
@@ -548,7 +631,11 @@ describe('the Alarm, Home and a restore', () => {
     const failed = await opsStatus();
     expect(failed.health).toBe('degraded');
     expect(failed.signals).toEqual([
-      { code: 'backup_stale', severity: 'critical', metrics: { age_seconds: expect.any(Number) as number, has_backup: 1 } },
+      {
+        code: 'backup_stale',
+        severity: 'critical',
+        metrics: { age_seconds: expect.any(Number) as number, has_backup: 1 },
+      },
       { code: 'backup_failed', severity: 'warning', metrics: {} },
     ]);
     expect(failed.counters.backup_age_seconds).toBeGreaterThanOrEqual(4 * 86_400);

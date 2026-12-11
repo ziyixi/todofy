@@ -28,7 +28,9 @@ export interface Content {
   readonly availability: string | null;
 }
 
-export type Built = { readonly ok: true; readonly content: Content; readonly masked: number; readonly ignored: number } | { readonly ok: false; readonly failure: 'VALUE_MISSING' };
+export type Built =
+  | { readonly ok: true; readonly content: Content; readonly masked: number; readonly ignored: number }
+  | { readonly ok: false; readonly failure: 'VALUE_MISSING' };
 
 /** Stage 3 of a raw page for a watch's normalize options and trigger (the ignored lines kept: see `viewOf`). */
 export function buildContent(raw: RawPage, normalize: NormalizeConfig, trigger: TriggerConfig): Built {
@@ -44,21 +46,35 @@ export function buildContent(raw: RawPage, normalize: NormalizeConfig, trigger: 
   const keys =
     raw.items === null
       ? normalized.lines
-      : raw.items.map((item) => maskLine(cleanLine(item.key), false, normalize.defaultMasks).text).filter((key) => key !== '');
-  return { ok: true, content: { lines: normalized.lines, keys, number, availability: raw.availability, truncated: raw.truncated }, masked: normalized.masked, ignored: 0 };
+      : raw.items
+          .map((item) => maskLine(cleanLine(item.key), false, normalize.defaultMasks).text)
+          .filter((key) => key !== '');
+  return {
+    ok: true,
+    content: { lines: normalized.lines, keys, number, availability: raw.availability, truncated: raw.truncated },
+    masked: normalized.masked,
+    ignored: 0,
+  };
 }
 
 /**
  * A text as compared: without the owner's ignored lines (exact normalized lines), and without keys equal to one when
  * the keys are the lines (a page's). `ignored` counts the lines dropped.
  */
-export function viewOf(content: Content, ignoredLines: readonly string[]): { readonly content: Content; readonly ignored: number } {
+export function viewOf(
+  content: Content,
+  ignoredLines: readonly string[],
+): { readonly content: Content; readonly ignored: number } {
   if (ignoredLines.length === 0) return { content, ignored: 0 };
   const ignored = new Set(ignoredLines);
   const lines = content.lines.filter((line) => !ignored.has(line));
   if (lines.length === content.lines.length) return { content, ignored: 0 };
-  const keysAreLines = content.keys.length === content.lines.length && content.keys.every((key, index) => key === content.lines[index]);
-  return { content: { ...content, lines, keys: keysAreLines ? lines : content.keys }, ignored: content.lines.length - lines.length };
+  const keysAreLines =
+    content.keys.length === content.lines.length && content.keys.every((key, index) => key === content.lines[index]);
+  return {
+    content: { ...content, lines, keys: keysAreLines ? lines : content.keys },
+    ignored: content.lines.length - lines.length,
+  };
 }
 
 /** The hash a check compares (the "seen" and notified states). */

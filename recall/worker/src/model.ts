@@ -4,7 +4,17 @@
  */
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
-import { DocumentSchema, FocusSpanSchema, PageSchema, SiteSchema, VisitSchema, type Document, type Page, type Site, type Visit } from '@ziyixi/proto/recall/ui/v1/page_pb';
+import {
+  DocumentSchema,
+  FocusSpanSchema,
+  PageSchema,
+  SiteSchema,
+  VisitSchema,
+  type Document,
+  type Page,
+  type Site,
+  type Visit,
+} from '@ziyixi/proto/recall/ui/v1/page_pb';
 import { blobKey } from './blobs.ts';
 import { spansOf } from './feed.ts';
 import { INDEXED_TEXT_MAX_BYTES } from './limits.ts';
@@ -45,7 +55,9 @@ export function visitMessage(row: VisitRow & { readonly page_id: string; readonl
     startTime: timestampFromMs(row.start_ms),
     endTime: timestampFromMs(row.end_ms),
     focusSeconds: row.focus_seconds,
-    focusSpans: spansOf(row).map(([start, end]) => create(FocusSpanSchema, { startTime: timestampFromMs(start), endTime: timestampFromMs(end) })),
+    focusSpans: spansOf(row).map(([start, end]) =>
+      create(FocusSpanSchema, { startTime: timestampFromMs(start), endTime: timestampFromMs(end) }),
+    ),
   });
 }
 
@@ -53,7 +65,13 @@ export function visitMessage(row: VisitRow & { readonly page_id: string; readonl
  * A captured text's message: `text` is the text R2 holds, '' for one the retention window moved to the Dropbox archive
  * alone (then `archive_path` names where the archive keeps it: the same path as its R2 key).
  */
-export function documentMessage(row: DocumentRow, pageId: string, text = '', screenshot = '', contentError = ''): Document {
+export function documentMessage(
+  row: DocumentRow,
+  pageId: string,
+  text = '',
+  screenshot = '',
+  contentError = '',
+): Document {
   const archived = row.archived_ms !== null;
   return create(DocumentSchema, {
     name: `pages/${pageId}/documents/${row.id}`,

@@ -2,17 +2,44 @@ import { describe, expect, it } from 'vitest';
 import { BREAKDOWN_UNCLASSIFIED } from '../src/api-types.ts';
 import { CF_SCRIPTS_MAX } from '../src/api-types.ts';
 import type { RegistryDef } from '../src/registry-types.ts';
-import { withLiveInventory, historicalWorkerRows, errorLevel, errorPercent, mergeScripts, resourceRows, withBreakdownResources, workerRows, type CfScriptsDoc } from '../src/discovery.ts';
+import {
+  withLiveInventory,
+  historicalWorkerRows,
+  errorLevel,
+  errorPercent,
+  mergeScripts,
+  resourceRows,
+  withBreakdownResources,
+  workerRows,
+  type CfScriptsDoc,
+} from '../src/discovery.ts';
 import { REGISTRY } from '../src/registry.ts';
 import { parseUsage, type ScriptUsage } from '../src/usage.ts';
-import { REALISTIC_USAGE, SYNTHETIC_D1, SYNTHETIC_NS, aiNeurons, graphqlBody, usageWithScripts } from './graphql-fixture.ts';
+import {
+  REALISTIC_USAGE,
+  SYNTHETIC_D1,
+  SYNTHETIC_NS,
+  aiNeurons,
+  graphqlBody,
+  usageWithScripts,
+} from './graphql-fixture.ts';
 
 const T0 = Date.parse('2026-09-29T06:30:00Z');
 const MIN = 60_000;
 const DAY = 86_400_000;
 
 function usage(script: string, requests: number, extra: Partial<ScriptUsage> = {}): ScriptUsage {
-  return { script, requests, errors: 0, subrequests: 0, cpu_p50_us: 500, cpu_p99_us: 900, do_requests: null, do_errors: null, ...extra };
+  return {
+    script,
+    requests,
+    errors: 0,
+    subrequests: 0,
+    cpu_p50_us: 500,
+    cpu_p99_us: 900,
+    do_requests: null,
+    do_errors: null,
+    ...extra,
+  };
 }
 
 function scriptsAt(count: number, now: number): CfScriptsDoc {
@@ -33,7 +60,15 @@ describe('mergeScripts (the remembered cf_scripts set)', () => {
         // The requests happened before 06:30: the 06 hour (tick precision, never "N 分钟前").
         last_active_hour: Date.parse('2026-09-29T06:00:00Z'),
         day: '2026-09-29',
-        today: { requests: 3, errors: 0, subrequests: 0, cpu_p50_us: 500, cpu_p99_us: 900, do_requests: null, do_errors: null },
+        today: {
+          requests: 3,
+          errors: 0,
+          subrequests: 0,
+          cpu_p50_us: 500,
+          cpu_p99_us: 900,
+          do_requests: null,
+          do_errors: null,
+        },
       },
     ]);
   });
@@ -54,7 +89,12 @@ describe('mergeScripts (the remembered cf_scripts set)', () => {
     const nextDay = T0 + DAY;
     doc = mergeScripts(doc, [usage('api', 2)], false, nextDay);
     const cron = doc.scripts.find((r) => r.script === 'cron');
-    expect(cron).toMatchObject({ last_seen_day: '2026-09-29', day: '2026-09-30', today: { requests: 0, cpu_p99_us: null }, last_active_hour: Date.parse('2026-09-29T06:00:00Z') });
+    expect(cron).toMatchObject({
+      last_seen_day: '2026-09-29',
+      day: '2026-09-30',
+      today: { requests: 0, cpu_p99_us: null },
+      last_active_hour: Date.parse('2026-09-29T06:00:00Z'),
+    });
     // 2 requests on the new day is growth from 0, although fewer than yesterday's 90.
     expect(doc.scripts.find((r) => r.script === 'api')?.last_active_hour).toBe(Date.parse('2026-09-30T06:00:00Z'));
   });
@@ -107,8 +147,16 @@ describe('the Worker table', () => {
     const notion = rows.find((r) => r.script === 'ziyixi-notion-publish');
     // 1 error in 16 requests: too few to judge (样本太少，不判定).
     expect(notion).toMatchObject({ error_percent: null, level: 'ok', cpu_p99_us: 7402, do_requests: null });
-    expect(rows.find((r) => r.script === 'todofy-core')).toMatchObject({ do_requests: 632, cpu_p50_us: 1403, subrequests: 37 });
-    expect(rows.find((r) => r.script === 'todofy')).toMatchObject({ error_percent: 0.9, level: 'ok', do_requests: null });
+    expect(rows.find((r) => r.script === 'todofy-core')).toMatchObject({
+      do_requests: 632,
+      cpu_p50_us: 1403,
+      subrequests: 37,
+    });
+    expect(rows.find((r) => r.script === 'todofy')).toMatchObject({
+      error_percent: 0.9,
+      level: 'ok',
+      do_requests: null,
+    });
   });
 
   it.each([0, 5, 20])('lists %i scripts, the unregistered ones as 未登记 (entry null)', (count) => {
@@ -121,7 +169,7 @@ describe('the Worker table', () => {
     for (const row of rows) expect(['ok', 'warning', 'critical']).toContain(row.level);
   });
 
-  it('reads yesterday\'s record as no traffic today', () => {
+  it("reads yesterday's record as no traffic today", () => {
     const rows = workerRows(scriptsAt(5, T0), T0 + DAY);
     expect(rows.every((r) => r.requests === 0 && r.errors === 0 && r.cpu_p99_us === null)).toBe(true);
     expect(rows.every((r) => r.last_seen_day === '2026-09-29')).toBe(true);
@@ -138,8 +186,15 @@ describe('the resource table', () => {
       [SYNTHETIC_D1[0], null],
       [SYNTHETIC_D1[1], null],
     ]);
-    expect(rows.find((r) => r.kind === 'r2' && r.id === 'mail-hero-store')).toMatchObject({ resource: 'mail-hero-store', entry: 'mail-hero', class_a: 15_900 });
-    expect(rows.find((r) => r.kind === 'r2' && r.id === 'backup-synthetic')).toMatchObject({ resource: null, entry: null });
+    expect(rows.find((r) => r.kind === 'r2' && r.id === 'mail-hero-store')).toMatchObject({
+      resource: 'mail-hero-store',
+      entry: 'mail-hero',
+      class_a: 15_900,
+    });
+    expect(rows.find((r) => r.kind === 'r2' && r.id === 'backup-synthetic')).toMatchObject({
+      resource: null,
+      entry: null,
+    });
     // Namespaces are TODO placeholders in the registry: unmapped, so no requests.
     expect(rows.filter((r) => r.kind === 'do').every((r) => r.resource === null && r.requests === null)).toBe(true);
     expect(resourceRows(undefined, scripts, T0)).toEqual([]);
@@ -148,7 +203,16 @@ describe('the resource table', () => {
   it('names the backup bucket of the self-hosted servers, which belongs to no monorepo app', () => {
     const usage = { d1: [], do: [], r2: [{ id: 'vultr-backup', size_bytes: 790_000_000, class_a: 12, class_b: 3 }] };
     expect(resourceRows(usage, null, T0)).toEqual([
-      { kind: 'r2', id: 'vultr-backup', resource: 'vps-backup', entry: 'self-hosted', size_bytes: 790_000_000, requests: null, class_a: 12, class_b: 3 },
+      {
+        kind: 'r2',
+        id: 'vultr-backup',
+        resource: 'vps-backup',
+        entry: 'self-hosted',
+        size_bytes: 790_000_000,
+        requests: null,
+        class_a: 12,
+        class_b: 3,
+      },
     ]);
   });
 
@@ -177,7 +241,11 @@ describe('the quota breakdowns', () => {
   const registry: RegistryDef = {
     ...REGISTRY,
     resources: REGISTRY.resources.map((r) =>
-      r.id === 'mail-hero-db' ? { ...r, match: SYNTHETIC_D1[0] } : r.id === 'mail-coordinator' ? { ...r, match: SYNTHETIC_NS[0] } : r,
+      r.id === 'mail-hero-db'
+        ? { ...r, match: SYNTHETIC_D1[0] }
+        : r.id === 'mail-coordinator'
+          ? { ...r, match: SYNTHETIC_NS[0] }
+          : r,
     ),
   };
   const parsed = (extra = {}) => {
@@ -191,29 +259,46 @@ describe('the quota breakdowns', () => {
     const stored = parsed();
     const rows = withBreakdownResources(stored, registry);
     for (const id of ['d1_rows_read', 'd1_rows_written', 'd1_storage', 'd1_database_max']) {
-      expect(breakdown(rows, id)?.map((item) => [item.name, item.kind, item.resource]), id).toEqual([
+      expect(
+        breakdown(rows, id)?.map((item) => [item.name, item.kind, item.resource]),
+        id,
+      ).toEqual([
         [SYNTHETIC_D1[0], 'd1', 'mail-hero-db'],
         [SYNTHETIC_D1[1], 'd1', undefined],
       ]);
     }
     for (const id of ['do_duration', 'do_rows_read', 'do_rows_written']) {
-      expect(breakdown(rows, id)?.map((item) => [item.name, item.kind, item.resource]), id).toEqual([
+      expect(
+        breakdown(rows, id)?.map((item) => [item.name, item.kind, item.resource]),
+        id,
+      ).toEqual([
         [SYNTHETIC_NS[0], 'do', 'mail-coordinator'],
         [SYNTHETIC_NS[1], 'do', undefined],
         [SYNTHETIC_NS[2], 'do', undefined],
       ]);
     }
     for (const id of ['r2_class_a', 'r2_class_b', 'r2_storage']) {
-      expect(breakdown(rows, id)?.map((item) => [item.name, item.kind, item.resource]), id).toEqual([
+      expect(
+        breakdown(rows, id)?.map((item) => [item.name, item.kind, item.resource]),
+        id,
+      ).toEqual([
         ['mail-hero-store', 'r2', 'mail-hero-store'],
         ['backup-synthetic', 'r2', undefined],
       ]);
     }
-    expect(breakdown(rows, 'd1_rows_read')?.[0]).toEqual({ name: SYNTHETIC_D1[0], value: 5210, kind: 'd1', resource: 'mail-hero-db' });
+    expect(breakdown(rows, 'd1_rows_read')?.[0]).toEqual({
+      name: SYNTHETIC_D1[0],
+      value: 5210,
+      kind: 'd1',
+      resource: 'mail-hero-db',
+    });
     // The same answer for the same identifier as the resource table.
     const table = resourceRows(parseUsage(graphqlBody(REALISTIC_USAGE), T0)?.resources, scriptsAt(5, T0), T0, registry);
     for (const item of rows.flatMap((row) => row.breakdown)) {
-      if (item.kind !== undefined) expect(table.find((r) => r.kind === item.kind && r.id === item.name)?.resource, item.name).toBe(item.resource ?? null);
+      if (item.kind !== undefined)
+        expect(table.find((r) => r.kind === item.kind && r.id === item.name)?.resource, item.name).toBe(
+          item.resource ?? null,
+        );
     }
   });
 
@@ -224,7 +309,10 @@ describe('the quota breakdowns', () => {
     for (const id of ['workers_requests', 'do_requests', 'ai_neurons']) {
       expect(breakdown(rows, id), id).toEqual(breakdown(stored, id));
       expect(breakdown(rows, id)?.length, id).toBeGreaterThan(0);
-      expect(breakdown(rows, id)?.every((item) => !('kind' in item) && !('resource' in item)), id).toBe(true);
+      expect(
+        breakdown(rows, id)?.every((item) => !('kind' in item) && !('resource' in item)),
+        id,
+      ).toBe(true);
     }
     expect(breakdown(rows, 'do_storage')).toEqual([]);
     expect(stored).toEqual(before);
@@ -242,9 +330,19 @@ describe('the quota breakdowns', () => {
       { name: BREAKDOWN_UNCLASSIFIED, value: 4, kind: 'r2' },
     ]);
     // Even a registry entry whose match reads "unknown" is never joined to the dimension-less key.
-    const trap = { ...registry, resources: registry.resources.map((r) => (r.id === 'mail-hero-db' ? { ...r, match: BREAKDOWN_UNCLASSIFIED } : r)) };
-    const d1 = parsed({ d1Databases: [{ id: SYNTHETIC_D1[0], rowsRead: 50, rowsWritten: 2 }, { id: '', rowsRead: 7, rowsWritten: 1 }] });
-    expect(breakdown(withBreakdownResources(d1, trap), 'd1_rows_read')?.find((item) => item.name === BREAKDOWN_UNCLASSIFIED)).toEqual({
+    const trap = {
+      ...registry,
+      resources: registry.resources.map((r) => (r.id === 'mail-hero-db' ? { ...r, match: BREAKDOWN_UNCLASSIFIED } : r)),
+    };
+    const d1 = parsed({
+      d1Databases: [
+        { id: SYNTHETIC_D1[0], rowsRead: 50, rowsWritten: 2 },
+        { id: '', rowsRead: 7, rowsWritten: 1 },
+      ],
+    });
+    expect(
+      breakdown(withBreakdownResources(d1, trap), 'd1_rows_read')?.find((item) => item.name === BREAKDOWN_UNCLASSIFIED),
+    ).toEqual({
       name: BREAKDOWN_UNCLASSIFIED,
       value: 7,
       kind: 'd1',
@@ -253,10 +351,18 @@ describe('the quota breakdowns', () => {
 });
 
 it('uses actual live inventory, keeps retired traffic as history and excludes missing dimensions', () => {
-  const doc = withLiveInventory(mergeScripts(null, [usage('retired', 4), usage(BREAKDOWN_UNCLASSIFIED, 0), usage('home', 8)], false, T0), ['home', 'idle-new'], T0);
-  expect(workerRows(doc, T0).map(row => row.script).sort()).toEqual(['home', 'idle-new']);
-  expect(historicalWorkerRows(doc, T0).map(row => row.script)).toEqual(['retired']);
-  expect(workerRows(doc, T0).find(row => row.script === 'idle-new')?.entry).toBeNull();
+  const doc = withLiveInventory(
+    mergeScripts(null, [usage('retired', 4), usage(BREAKDOWN_UNCLASSIFIED, 0), usage('home', 8)], false, T0),
+    ['home', 'idle-new'],
+    T0,
+  );
+  expect(
+    workerRows(doc, T0)
+      .map((row) => row.script)
+      .sort(),
+  ).toEqual(['home', 'idle-new']);
+  expect(historicalWorkerRows(doc, T0).map((row) => row.script)).toEqual(['retired']);
+  expect(workerRows(doc, T0).find((row) => row.script === 'idle-new')?.entry).toBeNull();
 });
 
 it('keeps an authoritative live Worker after thirty idle days without inventing recent traffic', () => {
@@ -270,16 +376,27 @@ it('keeps an authoritative live Worker after thirty idle days without inventing 
 });
 
 it('bounds the combined live and historical set, retaining live identities before old analytics', () => {
-  const names = (prefix: string) => Array.from({ length: CF_SCRIPTS_MAX }, (_, i) => `${prefix}-${String(i).padStart(3, '0')}-${'x'.repeat(56)}`);
-  const retired = names('r').map((script) => usage(script, 100_000, {
-    errors: 1000, subrequests: 999_999, cpu_p50_us: 12_345, cpu_p99_us: 123_456,
-    do_requests: 100_000, do_errors: 99_999,
-  }));
+  const names = (prefix: string) =>
+    Array.from({ length: CF_SCRIPTS_MAX }, (_, i) => `${prefix}-${String(i).padStart(3, '0')}-${'x'.repeat(56)}`);
+  const retired = names('r').map((script) =>
+    usage(script, 100_000, {
+      errors: 1000,
+      subrequests: 999_999,
+      cpu_p50_us: 12_345,
+      cpu_p99_us: 123_456,
+      do_requests: 100_000,
+      do_errors: 99_999,
+    }),
+  );
   const live = names('n');
   const doc = withLiveInventory(mergeScripts(null, retired, false, T0), live, T0);
 
   expect(doc.scripts).toHaveLength(CF_SCRIPTS_MAX);
-  expect(workerRows(doc, T0).map((row) => row.script).sort()).toEqual([...live].sort());
+  expect(
+    workerRows(doc, T0)
+      .map((row) => row.script)
+      .sort(),
+  ).toEqual([...live].sort());
   expect(historicalWorkerRows(doc, T0)).toEqual([]);
   expect(JSON.stringify(doc).length).toBeLessThanOrEqual(65_536);
 });

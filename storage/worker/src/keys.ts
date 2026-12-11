@@ -53,7 +53,9 @@ export function matchedRevision(request: Request): string | null {
   return value === null ? null : revision(value);
 }
 
-export function writeMode(request: Request): { readonly '.tag': 'add' } | { readonly '.tag': 'update'; readonly update: string } {
+export function writeMode(
+  request: Request,
+): { readonly '.tag': 'add' } | { readonly '.tag': 'update'; readonly update: string } {
   const match = matchedRevision(request);
   const absent = request.headers.get('if-none-match');
   if (match !== null && absent === null) return { '.tag': 'update', update: match };
@@ -81,11 +83,25 @@ export async function encodeCursor(secret: string, cursor: ListCursor): Promise<
 }
 
 /** The provider cursor of a version 1 continuation; retired cached-page (version 2) cursors are refused. */
-export async function decodeCursor(secret: string, value: string, clientNamespace: string, prefix: string): Promise<string> {
+export async function decodeCursor(
+  secret: string,
+  value: string,
+  clientNamespace: string,
+  prefix: string,
+): Promise<string> {
   const cursor = await verifySignedClaims(await cursorKey(secret), value, 8192);
-  if (cursor === null || cursor.version !== 1 || cursor.namespace !== clientNamespace || cursor.prefix !== prefix
-    || typeof cursor.provider !== 'string' || cursor.provider.length === 0 || cursor.provider.length > 4096
-    || typeof cursor.expires !== 'number' || !Number.isSafeInteger(cursor.expires) || cursor.expires <= Date.now()) {
+  if (
+    cursor === null ||
+    cursor.version !== 1 ||
+    cursor.namespace !== clientNamespace ||
+    cursor.prefix !== prefix ||
+    typeof cursor.provider !== 'string' ||
+    cursor.provider.length === 0 ||
+    cursor.provider.length > 4096 ||
+    typeof cursor.expires !== 'number' ||
+    !Number.isSafeInteger(cursor.expires) ||
+    cursor.expires <= Date.now()
+  ) {
     throw failure(Code.INVALID_ARGUMENT, 'CURSOR_INVALID');
   }
   return cursor.provider;

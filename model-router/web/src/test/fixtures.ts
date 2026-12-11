@@ -1,7 +1,7 @@
-import { vi } from 'vitest'
-import type { Generation, Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire'
-import type { RequestRecord, UsageSummary } from '@ziyixi/proto/modelrouter/inference/v1/console_wire'
-import type { RouterApi } from '../api'
+import { vi } from 'vitest';
+import type { Generation, Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
+import type { RequestRecord, UsageSummary } from '@ziyixi/proto/modelrouter/inference/v1/console_wire';
+import type { RouterApi } from '../api';
 
 export const models: Model[] = [
   {
@@ -13,7 +13,14 @@ export const models: Model[] = [
     efforts: ['low', 'high'],
   },
   { id: 'gpt-6.1-sol', display_name: 'Sol 6.1', provider: 'codex', kind: 'text', configured: true },
-  { id: 'openai/gpt-6.1-sol', display_name: 'Sol 6.1', provider: 'openai', kind: 'text', configured: true, efforts: ['low', 'medium', 'high'] },
+  {
+    id: 'openai/gpt-6.1-sol',
+    display_name: 'Sol 6.1',
+    provider: 'openai',
+    kind: 'text',
+    configured: true,
+    efforts: ['low', 'medium', 'high'],
+  },
   {
     id: 'gemini-3.8-flash',
     display_name: 'Gemini 3.8 Flash',
@@ -28,7 +35,7 @@ export const models: Model[] = [
     kind: 'embedding',
     configured: true,
   },
-]
+];
 export const generation: Generation = {
   name: 'requests/00000000-0000-4000-8000-000000000001',
   model: 'claude-opus-5-5',
@@ -41,7 +48,7 @@ export const generation: Generation = {
     billing_kind: 'api',
     estimated_cost_microusd: 220,
   },
-}
+};
 export const record: RequestRecord = {
   generation,
   app: 'synthetic-app',
@@ -60,13 +67,13 @@ export const record: RequestRecord = {
     max_output_tokens: 100,
     output_schema_json: '{"type":"object"}',
   },
-}
+};
 export const summary: RequestRecord = {
   ...record,
   request: undefined,
   content_available: false,
   generation: { ...generation, output: undefined },
-}
+};
 export const usage: UsageSummary = {
   buckets: [
     {
@@ -93,7 +100,7 @@ export const usage: UsageSummary = {
       usage_available_count: 0,
     },
   ],
-}
+};
 export function mockApi(overrides: Partial<RouterApi> = {}): RouterApi {
   return {
     listModels: vi.fn().mockResolvedValue(models),
@@ -102,5 +109,5 @@ export function mockApi(overrides: Partial<RouterApi> = {}): RouterApi {
     getUsage: vi.fn().mockResolvedValue(usage),
     generate: vi.fn().mockResolvedValue(generation),
     ...overrides,
-  }
+  };
 }

@@ -96,11 +96,18 @@ export type Families = (manifest: Record<string, unknown>) => unknown;
  * The parts a manifest's `text` names under `prefix`, or what is wrong with it: `manifest_invalid` (not JSON of
  * `format`, or unsound), `too_many_parts`.
  */
-export function manifestParts(text: string, prefix: string, format: string, families: Families):
-  CheckedPart[] | 'manifest_invalid' | 'too_many_parts' {
+export function manifestParts(
+  text: string,
+  prefix: string,
+  format: string,
+  families: Families,
+): CheckedPart[] | 'manifest_invalid' | 'too_many_parts' {
   let manifest: unknown;
-  try { manifest = JSON.parse(text); }
-  catch { return 'manifest_invalid'; }
+  try {
+    manifest = JSON.parse(text);
+  } catch {
+    return 'manifest_invalid';
+  }
   if (!isRecord(manifest) || manifest.format !== format) return 'manifest_invalid';
   return checkedParts(families(manifest), prefix);
 }
@@ -110,8 +117,12 @@ export function manifestParts(text: string, prefix: string, format: string, fami
  * `manifest_missing`, `manifest_invalid` (too large, not JSON of `format`, or unsound), `too_many_parts`. A failed read
  * rejects.
  */
-export async function readParts(bucket: R2Bucket, prefix: string, format: string, families: Families):
-  Promise<CheckedPart[] | string> {
+export async function readParts(
+  bucket: R2Bucket,
+  prefix: string,
+  format: string,
+  families: Families,
+): Promise<CheckedPart[] | string> {
   const object = await bucket.get(prefix + MANIFEST);
   if (object === null) return 'manifest_missing';
   if (object.size > MAX_MANIFEST_BYTES) {
@@ -122,8 +133,9 @@ export async function readParts(bucket: R2Bucket, prefix: string, format: string
 }
 
 export async function sha256Hex(data: Uint8Array<ArrayBuffer>): Promise<string> {
-  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (byte) => byte.toString(16).padStart(2, '0'))
-    .join('');
+  return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', data)), (byte) =>
+    byte.toString(16).padStart(2, '0'),
+  ).join('');
 }
 
 /** The lines of a gzip part (one row each: a row's JSON never holds a raw newline). */
@@ -151,8 +163,11 @@ export async function checkPart(bucket: R2Bucket, part: CheckedPart): Promise<st
   }
   const data = new Uint8Array(await object.arrayBuffer());
   if ((await sha256Hex(data)) !== part.sha256) return 'sha256_mismatch';
-  try { return (await gzipLines(data)) === part.rows ? null : 'rows_mismatch'; }
-  catch { return 'rows_mismatch'; }
+  try {
+    return (await gzipLines(data)) === part.rows ? null : 'rows_mismatch';
+  } catch {
+    return 'rows_mismatch';
+  }
 }
 
 /**
@@ -160,8 +175,11 @@ export async function checkPart(bucket: R2Bucket, part: CheckedPart): Promise<st
  * counts them into `progress`. True once every part is checked. A failed read rejects, keeping the parts checked
  * before it.
  */
-export async function verifyStep(bucket: R2Bucket, parts: readonly CheckedPart[], progress: VerifyProgress):
-  Promise<boolean> {
+export async function verifyStep(
+  bucket: R2Bucket,
+  parts: readonly CheckedPart[],
+  progress: VerifyProgress,
+): Promise<boolean> {
   let budget = STEP_BYTES;
   for (let checked = 0; checked < PARTS_PER_STEP; checked += 1) {
     const part = parts[progress.offset];
@@ -186,9 +204,12 @@ export async function verifyStep(bucket: R2Bucket, parts: readonly CheckedPart[]
  * that ended it: the manifest's, `storage_error`, `backup_unconfigured`) counted too and the run's code unless a part
  * failed first.
  */
-export function verifyEnd(progress: VerifyProgress, stopped: string | null):
-  { failures: Record<string, number>; code: string | null } {
-  const failures = stopped === null ? progress.failures : { ...progress.failures, [stopped]: (progress.failures[stopped] ?? 0) + 1 };
+export function verifyEnd(
+  progress: VerifyProgress,
+  stopped: string | null,
+): { failures: Record<string, number>; code: string | null } {
+  const failures =
+    stopped === null ? progress.failures : { ...progress.failures, [stopped]: (progress.failures[stopped] ?? 0) + 1 };
   return { failures, code: progress.code ?? stopped };
 }
 

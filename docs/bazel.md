@@ -56,6 +56,14 @@ every current finding, only when a rule or a package is first turned on. Every l
 `tools/config/eslint.mjs` (which re-exports `tseslint` and `globals`); `test_lint_coverage.py` fails otherwise. Only
 the website keeps its own ESLint, for Next.js's configuration.
 
+Every lint test also checks its files' formatting: Prettier with the root `.prettierrc.yaml` (120 columns, single
+quotes, trailing commas, tagged templates left alone) must leave each file unchanged, except what the root
+`.prettierignore` names (files a generator checks byte for byte). `pnpm format` formats the repository;
+`PRETTIER=write bazel run //<package>:lint` formats one package. Regions a generator writes inside a hand-written file
+carry `// prettier-ignore` (catalog.py emits it before each top-level statement, and the declaration around a region
+inside a literal has it), so the generator's layout and Prettier never fight. `tools/new_app.py` formats the app it
+writes when the root's Prettier is installed. The website keeps its own `:format_test` and Prettier options.
+
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s
 `application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and `unit_tests` (and, with `scripts`,

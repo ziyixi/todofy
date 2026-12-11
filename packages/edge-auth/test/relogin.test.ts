@@ -1,10 +1,21 @@
 import { describe, expect, it } from 'vitest';
-import { accessRelogin, isPageLoad, privateHeaders, RELOGIN_COOKIE, RELOGIN_WINDOW_SECONDS, type AccessRefusal } from '../src/index.ts';
+import {
+  accessRelogin,
+  isPageLoad,
+  privateHeaders,
+  RELOGIN_COOKIE,
+  RELOGIN_WINDOW_SECONDS,
+  type AccessRefusal,
+} from '../src/index.ts';
 
 const PAGE = { 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' } as const;
 const EXPIRED: AccessRefusal = { failure: 'invalid_token', detail: 'expired' };
 
-function load(url = 'https://home.example.org/settings?tab=1', headers: Record<string, string> = PAGE, method = 'GET'): Request {
+function load(
+  url = 'https://home.example.org/settings?tab=1',
+  headers: Record<string, string> = PAGE,
+  method = 'GET',
+): Request {
   return new Request(url, { method, headers });
 }
 
@@ -62,7 +73,9 @@ describe('accessRelogin', () => {
     expect(response?.status).toBe(401);
     expect(response?.headers.get('content-type')).toBe('text/html; charset=utf-8');
     expect(response?.headers.get('location')).toBeNull();
-    expect(response?.headers.getSetCookie()).toEqual([`${RELOGIN_COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax`]);
+    expect(response?.headers.getSetCookie()).toEqual([
+      `${RELOGIN_COOKIE}=; Max-Age=0; Path=/; Secure; HttpOnly; SameSite=Lax`,
+    ]);
     expect(response?.headers.get('cache-control')).toBe('no-store');
     const html = (await response?.text()) ?? '';
     expect(html).toContain('需要重新登录');

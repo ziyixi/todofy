@@ -13,7 +13,7 @@ import { gzipSync } from 'node:zlib';
 import { FORMAT, readBackup } from '../backup-restore.ts';
 
 // CLI children keep their minimal environment and use the pinned interpreter directly.
-const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath
+const NODE_EXECUTABLE = process.env.JS_BINARY__NODE_BINARY ?? process.execPath;
 
 const TOOL = fileURLToPath(new URL('../backup-restore.ts', import.meta.url));
 const BACKUP = 'backups/2026-10-28T052300Z/';
@@ -27,19 +27,48 @@ function made(root) {
     writeFileSync(join(root, 'parts', key), data);
     return { key, rows: rows.length, bytes: data.length, sha256: createHash('sha256').update(data).digest('hex') };
   };
-  const work = [part(`${BACKUP}tables/work/00001.ndjson.gz`, [[1, 'w1', 'Synthetic “work” it\'s 汉字\n']]),
-    part(`${BACKUP}tables/work/00002.ndjson.gz`, [[2, 'w2', null]])];
+  const work = [
+    part(`${BACKUP}tables/work/00001.ndjson.gz`, [[1, 'w1', "Synthetic “work” it's 汉字\n"]]),
+    part(`${BACKUP}tables/work/00002.ndjson.gz`, [[2, 'w2', null]]),
+  ];
   const links = [part(`${BACKUP}tables/work_links/00001.ndjson.gz`, [[1, 'w1', { blob: 'AAH/' }]])];
-  const kv = [part(`${BACKUP}kv/00001.ndjson.gz`, [['last_tool_at', 1793000000000], ['last_subscription_request', { phase: 'accepted' }]])];
-  writeFileSync(join(root, 'manifest.json'), JSON.stringify({
-    format: FORMAT, started_at: '2026-10-28T05:23:00Z', created_at: '2026-10-28T05:23:02Z', schema_version: 1,
-    tables: [
-      { name: 'work', sql: 'CREATE TABLE work (id TEXT, title TEXT)', columns: ['rowid', 'id', 'title'], max_rowid: 2, rows: 2, bytes: 0, parts: work },
-      { name: 'work_links', sql: 'CREATE TABLE work_links (work_id TEXT, payload TEXT)', columns: ['rowid', 'work_id', 'payload'], max_rowid: 1, rows: 1, bytes: 0, parts: links },
-    ],
-    kv: { rows: 2, bytes: 0, parts: kv },
-    excluded: { tables: ['delivery_totals'], kv: ['backup', 'restore'] },
-  }));
+  const kv = [
+    part(`${BACKUP}kv/00001.ndjson.gz`, [
+      ['last_tool_at', 1793000000000],
+      ['last_subscription_request', { phase: 'accepted' }],
+    ]),
+  ];
+  writeFileSync(
+    join(root, 'manifest.json'),
+    JSON.stringify({
+      format: FORMAT,
+      started_at: '2026-10-28T05:23:00Z',
+      created_at: '2026-10-28T05:23:02Z',
+      schema_version: 1,
+      tables: [
+        {
+          name: 'work',
+          sql: 'CREATE TABLE work (id TEXT, title TEXT)',
+          columns: ['rowid', 'id', 'title'],
+          max_rowid: 2,
+          rows: 2,
+          bytes: 0,
+          parts: work,
+        },
+        {
+          name: 'work_links',
+          sql: 'CREATE TABLE work_links (work_id TEXT, payload TEXT)',
+          columns: ['rowid', 'work_id', 'payload'],
+          max_rowid: 1,
+          rows: 1,
+          bytes: 0,
+          parts: links,
+        },
+      ],
+      kv: { rows: 2, bytes: 0, parts: kv },
+      excluded: { tables: ['delivery_totals'], kv: ['backup', 'restore'] },
+    }),
+  );
   return { work, links, kv };
 }
 
@@ -55,7 +84,9 @@ function place(latest = true) {
     writeFileSync(join(store, BUCKET, key), data);
   };
   const stub = join(root, 'wrangler.mjs');
-  writeFileSync(stub, `import { appendFileSync, copyFileSync, mkdirSync } from 'node:fs';
+  writeFileSync(
+    stub,
+    `import { appendFileSync, copyFileSync, mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 const args = process.argv.slice(2);
 appendFileSync(process.env.MCP_CALLS, JSON.stringify(args) + '\\n');
@@ -64,18 +95,40 @@ const file = args[args.indexOf('--file') + 1];
 try {
   if (args[2] === 'get') copyFileSync(object, file);
   else { mkdirSync(dirname(object), { recursive: true }); copyFileSync(file, object); }
-} catch { process.exit(1); }`);
-  const run = (...args) => spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', TOOL, ...args, '--local', '--persist-to', '/unused', '--wrangler', `node ${stub}`], {
-    encoding: 'utf8', env: { ...process.env, MCP_BUCKET: store, MCP_CALLS: join(root, 'calls.jsonl') },
-  });
-  const calls = () => existsSync(join(root, 'calls.jsonl'))
-    ? readFileSync(join(root, 'calls.jsonl'), 'utf8').split('\n').filter(Boolean).map((line) => JSON.parse(line)) : [];
+} catch { process.exit(1); }`,
+  );
+  const run = (...args) =>
+    spawnSync(
+      NODE_EXECUTABLE,
+      ['--preserve-symlinks-main', TOOL, ...args, '--local', '--persist-to', '/unused', '--wrangler', `node ${stub}`],
+      {
+        encoding: 'utf8',
+        env: { ...process.env, MCP_BUCKET: store, MCP_CALLS: join(root, 'calls.jsonl') },
+      },
+    );
+  const calls = () =>
+    existsSync(join(root, 'calls.jsonl'))
+      ? readFileSync(join(root, 'calls.jsonl'), 'utf8')
+          .split('\n')
+          .filter(Boolean)
+          .map((line) => JSON.parse(line))
+      : [];
   const fill = () => {
     put(`${BACKUP}manifest.json`, readFileSync(join(source, 'manifest.json')));
-    for (const part of [...parts.work, ...parts.links, ...parts.kv]) put(part.key, readFileSync(join(source, 'parts', part.key)));
+    for (const part of [...parts.work, ...parts.links, ...parts.kv])
+      put(part.key, readFileSync(join(source, 'parts', part.key)));
     if (latest) put('latest.json', JSON.stringify({ key: BACKUP }));
   };
-  return { root, source, store, parts, run, calls, fill, cleanup: () => rmSync(root, { recursive: true, force: true }) };
+  return {
+    root,
+    source,
+    store,
+    parts,
+    run,
+    calls,
+    fill,
+    cleanup: () => rmSync(root, { recursive: true, force: true }),
+  };
 }
 
 test('verify reads every part against the manifest and counts each table and the KV keys', () => {
@@ -83,12 +136,23 @@ test('verify reads every part against the manifest and counts each table and the
   try {
     const backup = readBackup(p.source);
     assert.equal(backup.prefix, BACKUP);
-    assert.deepEqual(backup.families.map((family) => [family.name, family.rows, family.parts.length]),
-      [['work', 2, 2], ['work_links', 1, 1], ['kv', 2, 1]]);
-    const verified = spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', TOOL, 'verify', '--in', p.source], { encoding: 'utf8' });
+    assert.deepEqual(
+      backup.families.map((family) => [family.name, family.rows, family.parts.length]),
+      [
+        ['work', 2, 2],
+        ['work_links', 1, 1],
+        ['kv', 2, 1],
+      ],
+    );
+    const verified = spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', TOOL, 'verify', '--in', p.source], {
+      encoding: 'utf8',
+    });
     assert.equal(verified.status, 0, verified.stderr);
-    assert.equal(verified.stdout, `backup ${BACKUP} schema_version=1 created_at=2026-10-28T05:23:02Z\n` +
-      'PASS work rows=2\nPASS work_links rows=1\nPASS kv rows=2\nverify PASS\n');
+    assert.equal(
+      verified.stdout,
+      `backup ${BACKUP} schema_version=1 created_at=2026-10-28T05:23:02Z\n` +
+        'PASS work rows=2\nPASS work_links rows=1\nPASS kv rows=2\nverify PASS\n',
+    );
     assert.doesNotMatch(verified.stdout, /Synthetic|last_tool_at/);
   } finally {
     p.cleanup();
@@ -111,7 +175,9 @@ test('verify refuses a changed part, a wrong row count or width, and another for
     const data = readFileSync(file);
     data[data.length >> 1] ^= 1;
     writeFileSync(file, data);
-    const failed = spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', TOOL, 'verify', '--in', p.source], { encoding: 'utf8' });
+    const failed = spawnSync(NODE_EXECUTABLE, ['--preserve-symlinks-main', TOOL, 'verify', '--in', p.source], {
+      encoding: 'utf8',
+    });
     assert.equal(failed.status, 1);
     assert.match(failed.stderr, /work_links\/00001\.ndjson\.gz: SHA-256 differs from the manifest/);
   } finally {
@@ -126,15 +192,27 @@ test('download fetches the newest backup, checks every part and writes owner-onl
     const out = join(p.root, 'restore');
     const downloaded = p.run('download', '--out', out);
     assert.equal(downloaded.status, 0, downloaded.stderr);
-    assert.equal(downloaded.stdout, `backup ${BACKUP}\nPASS work rows=2 parts=2\nPASS work_links rows=1 parts=1\nPASS kv rows=2 parts=1\ndownload PASS\n`);
+    assert.equal(
+      downloaded.stdout,
+      `backup ${BACKUP}\nPASS work rows=2 parts=2\nPASS work_links rows=1 parts=1\nPASS kv rows=2 parts=1\ndownload PASS\n`,
+    );
     assert.equal(statSync(out).mode & 0o777, 0o700);
     assert.equal(statSync(join(out, 'manifest.json')).mode & 0o777, 0o600);
     assert.equal(statSync(join(out, 'parts', p.parts.kv[0].key)).mode & 0o777, 0o600);
     const calls = p.calls();
-    assert.deepEqual(calls.map((call) => call.slice(0, 4)), [
-      ['r2', 'object', 'get', `${BUCKET}/latest.json`], ['r2', 'object', 'get', `${BUCKET}/${BACKUP}manifest.json`],
-      ...[...p.parts.work, ...p.parts.links, ...p.parts.kv].map((part) => ['r2', 'object', 'get', `${BUCKET}/${part.key}`]),
-    ]);
+    assert.deepEqual(
+      calls.map((call) => call.slice(0, 4)),
+      [
+        ['r2', 'object', 'get', `${BUCKET}/latest.json`],
+        ['r2', 'object', 'get', `${BUCKET}/${BACKUP}manifest.json`],
+        ...[...p.parts.work, ...p.parts.links, ...p.parts.kv].map((part) => [
+          'r2',
+          'object',
+          'get',
+          `${BUCKET}/${part.key}`,
+        ]),
+      ],
+    );
     assert.ok(calls.every((call) => call.slice(-3).join(' ') === '--local --persist-to /unused'));
     assert.deepEqual(readBackup(out).families, readBackup(p.source).families);
   } finally {
@@ -159,7 +237,13 @@ test('download takes a named backup, and refuses a damaged one, a missing latest
     const damaged = p.run('download', '--out', join(p.root, 'damaged'), '--backup', BACKUP);
     assert.equal(damaged.status, 1);
     assert.match(damaged.stderr, /work\/00002\.ndjson\.gz: SHA-256 differs from the manifest/);
-    const inside = p.run('download', '--out', fileURLToPath(new URL('../do-not-create', import.meta.url)), '--backup', BACKUP);
+    const inside = p.run(
+      'download',
+      '--out',
+      fileURLToPath(new URL('../do-not-create', import.meta.url)),
+      '--backup',
+      BACKUP,
+    );
     assert.equal(inside.status, 1);
     assert.match(inside.stderr, /inside the repository/);
     assert.equal(existsSync(fileURLToPath(new URL('../do-not-create', import.meta.url))), false);
@@ -186,11 +270,17 @@ test('upload puts a checked backup into a bucket, parts first and the manifest l
     const calls = p.calls();
     assert.deepEqual(calls[0].slice(0, 4), ['r2', 'object', 'get', `${BUCKET}/${BACKUP}manifest.json`]);
     const puts = calls.slice(1);
-    assert.deepEqual(puts.map((call) => call[3]), [...[...p.parts.work, ...p.parts.links, ...p.parts.kv].map((part) => `${BUCKET}/${part.key}`),
-      `${BUCKET}/${BACKUP}manifest.json`]);
+    assert.deepEqual(
+      puts.map((call) => call[3]),
+      [
+        ...[...p.parts.work, ...p.parts.links, ...p.parts.kv].map((part) => `${BUCKET}/${part.key}`),
+        `${BUCKET}/${BACKUP}manifest.json`,
+      ],
+    );
     assert.ok(puts.every((call) => call[2] === 'put'));
     assert.deepEqual(puts.at(-1).slice(6, 8), ['--content-type', 'application/json']);
-    for (const part of p.parts.work) assert.deepEqual(readFileSync(join(p.store, BUCKET, part.key)), readFileSync(join(p.source, 'parts', part.key)));
+    for (const part of p.parts.work)
+      assert.deepEqual(readFileSync(join(p.store, BUCKET, part.key)), readFileSync(join(p.source, 'parts', part.key)));
     assert.equal(existsSync(join(p.store, BUCKET, 'latest.json')), false);
     const again = p.run('upload', '--in', p.source);
     assert.equal(again.status, 1);

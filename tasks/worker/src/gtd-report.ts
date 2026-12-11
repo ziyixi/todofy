@@ -1,25 +1,14 @@
 /** Bounded GTD reporting. Activity is historical; classification and estimates use current task properties. */
-import { create } from "@ziyixi/proto/protobuf";
-import {
-  GtdReportSchema,
-  GtdReportDaySchema,
-  GtdTaskProgressSchema,
-} from "@ziyixi/proto/tasks/ui/v1/gtd_pb";
-import type { GetGtdReportRequest } from "@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb";
-import {
-  addDays,
-  daysBetween,
-  localDate,
-  zonedInstant,
-} from "@ziyixi/task-dates";
-import { checkedArea, checkedDay } from "./focus.ts";
-import { invalid, storage } from "./errors.ts";
-import { planningWeekId, planningWeekStart } from "./planning.ts";
+import { create } from '@ziyixi/proto/protobuf';
+import { GtdReportSchema, GtdReportDaySchema, GtdTaskProgressSchema } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
+import type { GetGtdReportRequest } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
+import { addDays, daysBetween, localDate, zonedInstant } from '@ziyixi/task-dates';
+import { checkedArea, checkedDay } from './focus.ts';
+import { invalid, storage } from './errors.ts';
+import { planningWeekId, planningWeekStart } from './planning.ts';
 
 export const REPORT_TASKS = 100;
-const routine = (
-  alias: string,
-) => `(EXISTS(SELECT 1 FROM json_each(${alias}.planning_flags) WHERE value='routine')
+const routine = (alias: string) => `(EXISTS(SELECT 1 FROM json_each(${alias}.planning_flags) WHERE value='routine')
   OR (${alias}.kind='step' AND EXISTS(SELECT 1 FROM tasks routine_parent WHERE routine_parent.id=${alias}.parent_id
     AND EXISTS(SELECT 1 FROM json_each(routine_parent.planning_flags) WHERE value='routine'))))`;
 /** Match planning-ui's nearest assigned ancestor; each step of the walk is a task primary-key lookup. */
@@ -40,9 +29,9 @@ const recordArea = `(?7='' OR f.area=?7)`;
  */
 const planned = `planned AS (
   SELECT DISTINCT m.task_id FROM gtd_week_commitments m JOIN tasks t ON t.id=m.task_id
-    WHERE m.week_start BETWEEN ?5 AND ?6 AND t.kind='task' AND NOT ${routine("t")} AND ${taskArea}
+    WHERE m.week_start BETWEEN ?5 AND ?6 AND t.kind='task' AND NOT ${routine('t')} AND ${taskArea}
   UNION SELECT DISTINCT s.task_id FROM day_steps s JOIN tasks t ON t.id=s.task_id
-    WHERE s.day BETWEEN ?3 AND ?4 AND t.kind='step' AND NOT ${routine("t")} AND ${taskArea})`;
+    WHERE s.day BETWEEN ?3 AND ?4 AND t.kind='step' AND NOT ${routine('t')} AND ${taskArea})`;
 const completed = `completed AS (
   SELECT c.task_id,count(*) AS completion_count,max(c.completed_at) AS last_completed_at
   FROM completions c JOIN tasks t ON t.id=c.task_id
@@ -85,30 +74,17 @@ interface TaskProgressRow {
   completed_step_count: number;
 }
 
-export async function getGtdReport(
-  db: D1Database,
-  input: GetGtdReportRequest,
-  zone: string,
-  now: number,
-) {
-  if (input.name !== "gtdReport") invalid("The report is named gtdReport");
-  const defaultWeek =
-    !input.startDay && !input.endDay
-      ? planningWeekStart(localDate(now, zone))
-      : "";
-  const start = defaultWeek || checkedDay(input.startDay, "start_day");
-  const end = defaultWeek
-    ? addDays(defaultWeek, 6)
-    : checkedDay(input.endDay, "end_day");
+export async function getGtdReport(db: D1Database, input: GetGtdReportRequest, zone: string, now: number) {
+  if (input.name !== 'gtdReport') invalid('The report is named gtdReport');
+  const defaultWeek = !input.startDay && !input.endDay ? planningWeekStart(localDate(now, zone)) : '';
+  const start = defaultWeek || checkedDay(input.startDay, 'start_day');
+  const end = defaultWeek ? addDays(defaultWeek, 6) : checkedDay(input.endDay, 'end_day');
   const span = daysBetween(start, end);
-  if (span < 0 || span > 30) invalid("Read 1 to 31 days");
+  if (span < 0 || span > 30) invalid('Read 1 to 31 days');
   const area = checkedArea(input.area);
-  const days = Array.from({ length: span + 1 }, (_, index) =>
-    addDays(start, index),
-  );
+  const days = Array.from({ length: span + 1 }, (_, index) => addDays(start, index));
   // Each midnight is resolved in the account's zone, including 23/25-hour DST days.
-  const midnight = (day: string) =>
-    Date.parse(zonedInstant(`${day}T00:00:00`, zone));
+  const midnight = (day: string) => Date.parse(zonedInstant(`${day}T00:00:00`, zone));
   const startAt = midnight(start);
   const endAt = midnight(addDays(end, 1));
   // The weeks whose Sunday is in the dates, by their Monday IDs; none when the dates hold no Sunday.
@@ -120,62 +96,49 @@ export async function getGtdReport(
     start: boundaries[index],
     end: boundaries[index + 1],
   }));
-  const values = [
-    startAt,
-    endAt,
-    start,
-    end,
-    firstWeek,
-    lastWeek,
-    area,
-  ];
-  const [marker, completionDays, timeDays, planCounts, progress] =
-    await storage(() =>
-      db.batch([
-        db.prepare("SELECT started_at FROM gtd_reporting WHERE id='report'"),
-        db
-          .prepare(
-            `SELECT d.value->>'day' AS day,
-      sum(t.kind='task' AND NOT ${routine("t")}) AS task_count,
-      sum(t.kind='step' AND NOT ${routine("t")}) AS step_count,
-      sum(${routine("t")}) AS routine_count,sum(t.id IS NULL) AS unclassified_count
+  const values = [startAt, endAt, start, end, firstWeek, lastWeek, area];
+  const [marker, completionDays, timeDays, planCounts, progress] = await storage(() =>
+    db.batch([
+      db.prepare("SELECT started_at FROM gtd_reporting WHERE id='report'"),
+      db
+        .prepare(
+          `SELECT d.value->>'day' AS day,
+      sum(t.kind='task' AND NOT ${routine('t')}) AS task_count,
+      sum(t.kind='step' AND NOT ${routine('t')}) AS step_count,
+      sum(${routine('t')}) AS routine_count,sum(t.id IS NULL) AS unclassified_count
       FROM json_each(?8) d JOIN completions c INDEXED BY completions_report_time
         ON c.completed_at>=d.value->>'start' AND c.completed_at<d.value->>'end'
       LEFT JOIN tasks t ON t.id=c.task_id WHERE ${taskArea} GROUP BY d.value->>'day'`,
-          )
-          .bind(...values, JSON.stringify(ranges)),
-        db
-          .prepare(
-            `SELECT f.day,sum(f.seconds) AS seconds,
+        )
+        .bind(...values, JSON.stringify(ranges)),
+      db
+        .prepare(
+          `SELECT f.day,sum(f.seconds) AS seconds,
       sum(CASE WHEN f.area='work' THEN f.seconds ELSE 0 END) AS work_seconds,
       sum(CASE WHEN f.area='personal' THEN f.seconds ELSE 0 END) AS personal_seconds,
       sum(CASE WHEN f.area='' THEN f.seconds ELSE 0 END) AS unassigned_seconds,
-      sum(CASE WHEN ${routine("t")} THEN f.seconds ELSE 0 END) AS routine_seconds
+      sum(CASE WHEN ${routine('t')} THEN f.seconds ELSE 0 END) AS routine_seconds
       FROM focus_entries f LEFT JOIN tasks t ON t.id=f.task_id
       WHERE f.day BETWEEN ?3 AND ?4 AND f.deleted_at IS NULL AND ${recordArea} GROUP BY f.day`,
-          )
-          .bind(...values),
-        db
-          .prepare(
-            `WITH ${planned} SELECT
+        )
+        .bind(...values),
+      db
+        .prepare(
+          `WITH ${planned} SELECT
       coalesce(sum(t.kind='task'),0) AS task_count,coalesce(sum(t.kind='step'),0) AS step_count,
       coalesce(sum(t.kind='task' AND EXISTS(SELECT 1 FROM completions c INDEXED BY completions_task_time
         WHERE c.task_id=p.task_id AND c.completed_at>=?8 AND c.completed_at<?9)),0) AS task_done,
       coalesce(sum(t.kind='step' AND EXISTS(SELECT 1 FROM completions c INDEXED BY completions_task_time
         WHERE c.task_id=p.task_id AND c.completed_at>=?1 AND c.completed_at<?2)),0) AS step_done
       FROM planned p JOIN tasks t ON t.id=p.task_id`,
-          )
-          .bind(
-            ...values,
-            midnight(addDays(firstWeek, -1)),
-            midnight(addDays(lastWeek, 6)),
-          ),
-        db
-          .prepare(
-            `WITH ${planned},${completed},${timed}, named AS (
+        )
+        .bind(...values, midnight(addDays(firstWeek, -1)), midnight(addDays(lastWeek, 6))),
+      db
+        .prepare(
+          `WITH ${planned},${completed},${timed}, named AS (
       SELECT task_id FROM planned UNION SELECT task_id FROM completed UNION SELECT task_id FROM timed)
       SELECT t.id,t.title,t.kind,t.parent_id,coalesce(p.title,'') AS parent_title,
-        coalesce(p.duration_minutes,0) AS parent_duration_minutes,${effectiveArea} AS area,${routine("t")} AS routine,
+        coalesce(p.duration_minutes,0) AS parent_duration_minutes,${effectiveArea} AS area,${routine('t')} AS routine,
         t.duration_minutes,coalesce(c.completion_count,0) AS completion_count,c.last_completed_at,
         coalesce(f.recorded_seconds,0) AS recorded_seconds,m.task_id IS NOT NULL AS planned,t.completed,
         (SELECT count(*) FROM tasks s WHERE s.parent_id=t.id AND s.kind='step' AND s.deleted_at IS NULL) AS step_count,
@@ -184,19 +147,12 @@ export async function getGtdReport(
         LEFT JOIN completed c ON c.task_id=t.id LEFT JOIN timed f ON f.task_id=t.id
         LEFT JOIN planned m ON m.task_id=t.id
       ORDER BY recorded_seconds DESC,completion_count DESC,planned DESC,t.id LIMIT ${String(REPORT_TASKS + 1)}`,
-          )
-          .bind(...values),
-      ]),
-    );
-  const counts = new Map(
-    (completionDays?.results as unknown as DayCounts[]).map((row) => [
-      row.day,
-      row,
+        )
+        .bind(...values),
     ]),
   );
-  const times = new Map(
-    (timeDays?.results as unknown as DayTime[]).map((row) => [row.day, row]),
-  );
+  const counts = new Map((completionDays?.results as unknown as DayCounts[]).map((row) => [row.day, row]));
+  const times = new Map((timeDays?.results as unknown as DayTime[]).map((row) => [row.day, row]));
   const dayMessages = days.map((day) => {
     const count = counts.get(day);
     const time = times.get(day);
@@ -212,11 +168,9 @@ export async function getGtdReport(
       unassignedSeconds: time?.unassigned_seconds ?? 0,
     });
   });
-  const startedAt = (marker?.results[0] as { started_at: number } | undefined)
-    ?.started_at;
+  const startedAt = (marker?.results[0] as { started_at: number } | undefined)?.started_at;
   const completeHistory =
-    startedAt !== undefined &&
-    firstWeek >= addDays(planningWeekId(localDate(startedAt, zone)), 7);
+    startedAt !== undefined && firstWeek >= addDays(planningWeekId(localDate(startedAt, zone)), 7);
   const plan = planCounts?.results[0] as {
     task_count: number;
     step_count: number;
@@ -226,26 +180,26 @@ export async function getGtdReport(
   const taskRows = progress?.results as unknown as TaskProgressRow[];
   const sum = (
     key:
-      | "taskCompletionCount"
-      | "stepCompletionCount"
-      | "routineCompletionCount"
-      | "unclassifiedCompletionCount"
-      | "recordedSeconds"
-      | "workSeconds"
-      | "personalSeconds"
-      | "unassignedSeconds",
+      | 'taskCompletionCount'
+      | 'stepCompletionCount'
+      | 'routineCompletionCount'
+      | 'unclassifiedCompletionCount'
+      | 'recordedSeconds'
+      | 'workSeconds'
+      | 'personalSeconds'
+      | 'unassignedSeconds',
   ) => dayMessages.reduce((total, day) => total + day[key], 0);
   return create(GtdReportSchema, {
-    name: "gtdReport",
+    name: 'gtdReport',
     startDay: start,
     endDay: end,
     today: localDate(now, zone),
     timeZone: zone,
     area,
-    taskCompletionCount: sum("taskCompletionCount"),
-    stepCompletionCount: sum("stepCompletionCount"),
-    routineCompletionCount: sum("routineCompletionCount"),
-    unclassifiedCompletionCount: sum("unclassifiedCompletionCount"),
+    taskCompletionCount: sum('taskCompletionCount'),
+    stepCompletionCount: sum('stepCompletionCount'),
+    routineCompletionCount: sum('routineCompletionCount'),
+    unclassifiedCompletionCount: sum('unclassifiedCompletionCount'),
     taskPlanHistoryComplete: completeHistory,
     ...(completeHistory
       ? {
@@ -255,14 +209,11 @@ export async function getGtdReport(
       : {}),
     plannedStepCount: plan.step_count,
     completedPlannedStepCount: plan.step_done,
-    recordedSeconds: sum("recordedSeconds"),
-    workSeconds: sum("workSeconds"),
-    personalSeconds: sum("personalSeconds"),
-    unassignedSeconds: sum("unassignedSeconds"),
-    routineRecordedSeconds: [...times.values()].reduce(
-      (total, day) => total + day.routine_seconds,
-      0,
-    ),
+    recordedSeconds: sum('recordedSeconds'),
+    workSeconds: sum('workSeconds'),
+    personalSeconds: sum('personalSeconds'),
+    unassignedSeconds: sum('unassignedSeconds'),
+    routineRecordedSeconds: [...times.values()].reduce((total, day) => total + day.routine_seconds, 0),
     days: dayMessages,
     tasksTruncated: taskRows.length > REPORT_TASKS,
     tasks: taskRows.slice(0, REPORT_TASKS).map((row) =>
@@ -282,10 +233,7 @@ export async function getGtdReport(
         completed: row.completed === 1,
         stepCount: row.step_count,
         completedStepCount: row.completed_step_count,
-        lastCompletedDay:
-          row.last_completed_at === null
-            ? ""
-            : localDate(row.last_completed_at, zone),
+        lastCompletedDay: row.last_completed_at === null ? '' : localDate(row.last_completed_at, zone),
       }),
     ),
   });

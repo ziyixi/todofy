@@ -25,7 +25,11 @@ describe('the alarm', () => {
       const status = await h.api.getServiceStatus({ name: 'serviceStatus' });
       expect(status.nextAlarmTime).toBeDefined();
       h.sites.html('https://alarm.example.com/p', page('P', '<p>Checked by a real alarm within a few seconds.</p>'));
-      await h.api.createWatch({ watchId: 'real', requestId: op(), watch: { displayName: 'real', uri: 'https://alarm.example.com/p' } });
+      await h.api.createWatch({
+        watchId: 'real',
+        requestId: op(),
+        watch: { displayName: 'real', uri: 'https://alarm.example.com/p' },
+      });
       const checked = await until(
         () => h.api.getWatch({ name: 'watches/real' }),
         (watch) => watch.health?.lastCheckTime !== undefined,
@@ -47,13 +51,25 @@ describe('the alarm', () => {
     try {
       h.sites.html('https://broken.example.com/p', page('P', '<p>A page whose stored settings get corrupted.</p>'));
       h.sites.html('https://fine.example.com/p', page('P', '<p>A page next to it that is checked as usual.</p>'));
-      await h.api.createWatch({ watchId: 'corrupt', requestId: op(), watch: { displayName: 'c', uri: 'https://broken.example.com/p' } });
-      await h.api.createWatch({ watchId: 'fine', requestId: op(), watch: { displayName: 'f', uri: 'https://fine.example.com/p' } });
+      await h.api.createWatch({
+        watchId: 'corrupt',
+        requestId: op(),
+        watch: { displayName: 'c', uri: 'https://broken.example.com/p' },
+      });
+      await h.api.createWatch({
+        watchId: 'fine',
+        requestId: op(),
+        watch: { displayName: 'f', uri: 'https://fine.example.com/p' },
+      });
       await h.sql("UPDATE watches SET settings = '{' WHERE id = 'corrupt'");
       const checked = await h.step(T0);
       expect(checked.outcomes).toEqual({ error: 1, unchanged: 1 });
-      expect(await h.sql("SELECT next_check_at FROM watches WHERE id = 'corrupt'")).toEqual([{ next_check_at: T0 + 5 * MINUTE }]);
-      expect(h.logs.filter((line) => line.startsWith('{"event":"check_failed"'))).toEqual(['{"event":"check_failed","watch":"corrupt","code":"SyntaxError"}']);
+      expect(await h.sql("SELECT next_check_at FROM watches WHERE id = 'corrupt'")).toEqual([
+        { next_check_at: T0 + 5 * MINUTE },
+      ]);
+      expect(h.logs.filter((line) => line.startsWith('{"event":"check_failed"'))).toEqual([
+        '{"event":"check_failed","watch":"corrupt","code":"SyntaxError"}',
+      ]);
       // The pass itself fails (its storage is gone): caught, logged as a code, and the next pass in 5 minutes.
       await h.sql('DROP TABLE ledger');
       const result = await h.step(T0 + DAY);
@@ -71,9 +87,19 @@ describe('storage bounds', () => {
     const h = await startHarness();
     try {
       const url = 'https://bounds.example.com/p';
-      const text = (n: number) => page('P', `<p>Counter ${String(n)} on a synthetic page with a floor.</p><p>Stable line.</p>`);
+      const text = (n: number) =>
+        page('P', `<p>Counter ${String(n)} on a synthetic page with a floor.</p><p>Stable line.</p>`);
       h.sites.html(url, text(0));
-      await h.api.createWatch({ watchId: 'bounds', requestId: op(), watch: { displayName: 'b', uri: url, checkIntervalMinutes: 60, trigger: { anyChange: { minChangedLines: 100 } } } });
+      await h.api.createWatch({
+        watchId: 'bounds',
+        requestId: op(),
+        watch: {
+          displayName: 'b',
+          uri: url,
+          checkIntervalMinutes: 60,
+          trigger: { anyChange: { minChangedLines: 100 } },
+        },
+      });
       let clock = T0;
       await h.run(clock);
       for (let n = 1; n <= 60; n++) {
@@ -81,9 +107,14 @@ describe('storage bounds', () => {
         clock += 2 * 60 * MINUTE;
         await h.run(clock);
       }
-      const [{ snapshots } = { snapshots: 0 }] = await h.sql<{ snapshots: number }>('SELECT count(*) AS snapshots FROM snapshots WHERE watch_id = ?', 'bounds');
+      const [{ snapshots } = { snapshots: 0 }] = await h.sql<{ snapshots: number }>(
+        'SELECT count(*) AS snapshots FROM snapshots WHERE watch_id = ?',
+        'bounds',
+      );
       expect(snapshots).toBeLessThanOrEqual(22);
-      const [{ suppressed } = { suppressed: 0 }] = await h.sql<{ suppressed: number }>("SELECT count(*) AS suppressed FROM changes WHERE state = 'suppressed'");
+      const [{ suppressed } = { suppressed: 0 }] = await h.sql<{ suppressed: number }>(
+        "SELECT count(*) AS suppressed FROM changes WHERE state = 'suppressed'",
+      );
       expect(suppressed).toBe(50);
       const [row] = await h.sql<{ baseline_id: number }>('SELECT baseline_id FROM watches');
       expect(await h.sql('SELECT id FROM snapshots WHERE id = ?', row?.baseline_id ?? 0)).toHaveLength(1);

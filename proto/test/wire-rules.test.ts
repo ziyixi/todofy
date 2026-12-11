@@ -20,7 +20,16 @@ import {
   Priority,
   TrackRequestSchema,
 } from '../ts/prototest/v1/rules_pb.ts';
-import { fieldRules, formatMatches, fromWire, fromWireArguments, prepareWire, toWire, toWireArguments, WireJsonError } from '../ts/wire-json.ts';
+import {
+  fieldRules,
+  formatMatches,
+  fromWire,
+  fromWireArguments,
+  prepareWire,
+  toWire,
+  toWireArguments,
+  WireJsonError,
+} from '../ts/wire-json.ts';
 import { isRuleless } from '../ts/wire-rules.ts';
 
 const sent = {
@@ -46,7 +55,11 @@ describe('a write checks the rules', () => {
     ['a format', { code: 'Box 1' }, 'code: does not match Code'],
     ['a case presence', { trackingId: undefined }, 'tracking_id: required when the discriminator is sent'],
     ['a case bound', { attempts: 0 }, 'attempts: below the minimum'],
-    ['an open list (a producer keeps to it)', { status: Parcel_Status.LOST, trackingId: undefined, reason: 'burnt' }, 'reason: not an allowed value'],
+    [
+      'an open list (a producer keeps to it)',
+      { status: Parcel_Status.LOST, trackingId: undefined, reason: 'burnt' },
+      'reason: not an allowed value',
+    ],
     ['a map key', { weights: { base: 1, 'owner@example.com': 2 } }, 'weights{}: a key does not match Code'],
     ['a nested message', { lines: [{ sku: 'pen', quantity: 100 }] }, 'lines[0].quantity: above the maximum'],
     [
@@ -70,19 +83,37 @@ describe('a write checks the rules', () => {
   });
 
   test('a consumer passes on a value of an open list it read (lenient write), never a broken format', () => {
-    const read = fromWire(ParcelSchema, { status: 'lost', code: 'box_1', tracking_id: null, attempts: 2, reason: 'burnt', weights: { base: 1 } });
+    const read = fromWire(ParcelSchema, {
+      status: 'lost',
+      code: 'box_1',
+      tracking_id: null,
+      attempts: 2,
+      reason: 'burnt',
+      weights: { base: 1 },
+    });
     expect(toWire(ParcelSchema, read.message, { lenient: true }).reason).toBe('burnt');
     expect(() => toWire(ParcelSchema, read.message)).toThrow(WireJsonError);
-    expect(() => toWire(ParcelSchema, create(ParcelSchema, { ...read.message, reason: 'Burnt' }), { lenient: true })).toThrow(WireJsonError);
+    expect(() =>
+      toWire(ParcelSchema, create(ParcelSchema, { ...read.message, reason: 'Burnt' }), { lenient: true }),
+    ).toThrow(WireJsonError);
   });
 });
 
 describe('non_null fields and closed enums', () => {
-  const label = { priority: Priority.HIGH, status: Parcel_Status.SENT, line: create(ParcelLineSchema, { sku: 'pen', quantity: 2 }) };
+  const label = {
+    priority: Priority.HIGH,
+    status: Parcel_Status.SENT,
+    line: create(ParcelLineSchema, { sku: 'pen', quantity: 2 }),
+  };
   const waiting = { status: 'waiting', code: 'box_1', tracking_id: null, attempts: 0, weights: { base: 1 } };
 
   test('a write refuses a non_null field without a value, a lenient one too', () => {
-    expect(toWire(LabelSchema, create(LabelSchema, label))).toEqual({ priority: 'high', status: 'sent', line: { sku: 'pen', quantity: 2 }, previous: null });
+    expect(toWire(LabelSchema, create(LabelSchema, label))).toEqual({
+      priority: 'high',
+      status: 'sent',
+      line: { sku: 'pen', quantity: 2 },
+      previous: null,
+    });
     for (const [change, error] of [
       [{ priority: Priority.UNSPECIFIED }, 'priority: required'],
       [{ status: Parcel_Status.UNSPECIFIED }, 'status: required'],
@@ -97,7 +128,9 @@ describe('non_null fields and closed enums', () => {
   test('a lenient read refuses null where non_null, and names the path', () => {
     const wire = toWire(LabelSchema, create(LabelSchema, label));
     for (const name of ['priority', 'status', 'line']) {
-      expect(() => fromWire(LabelSchema, { ...wire, [name]: null }), name).toThrow(new WireJsonError(`${name}: required`));
+      expect(() => fromWire(LabelSchema, { ...wire, [name]: null }), name).toThrow(
+        new WireJsonError(`${name}: required`),
+      );
     }
   });
 
@@ -111,15 +144,19 @@ describe('non_null fields and closed enums', () => {
 
   test('a closed enum refuses an unknown name on every read', () => {
     for (const strict of [false, true]) {
-      expect(() => fromWire(LabelSchema, { ...toWire(LabelSchema, create(LabelSchema, label)), priority: 'urgent' }, { strict })).toThrow(
-        new WireJsonError('priority: unknown enum value'),
-      );
+      expect(() =>
+        fromWire(LabelSchema, { ...toWire(LabelSchema, create(LabelSchema, label)), priority: 'urgent' }, { strict }),
+      ).toThrow(new WireJsonError('priority: unknown enum value'));
     }
   });
 
   test('a list item after a dropped enum name is checked at its own index', () => {
-    expect(() => fromWire(ParcelSchema, { ...waiting, next: ['zzz_new', 'waiting'] })).toThrow(new WireJsonError('next[1]: not an allowed value'));
-    expect(() => fromWire(ParcelSchema, { ...waiting, next: ['sent', 'zzz_a', 'zzz_b', 'waiting'] })).toThrow(new WireJsonError('next[3]: not an allowed value'));
+    expect(() => fromWire(ParcelSchema, { ...waiting, next: ['zzz_new', 'waiting'] })).toThrow(
+      new WireJsonError('next[1]: not an allowed value'),
+    );
+    expect(() => fromWire(ParcelSchema, { ...waiting, next: ['sent', 'zzz_a', 'zzz_b', 'waiting'] })).toThrow(
+      new WireJsonError('next[3]: not an allowed value'),
+    );
     const read = fromWire(ParcelSchema, { ...waiting, next: ['zzz_new', 'sent'] });
     expect([read.message.next, read.unrecognized]).toEqual([[Parcel_Status.SENT], ['next[0]']]);
   });
@@ -141,8 +178,12 @@ describe('the relations between fields and write_empty', () => {
   });
 
   test('a lenient read checks the relations too', () => {
-    expect(() => fromWire(NoteSchema, { title: '', body: ' ', newer: 1 })).toThrow(new WireJsonError('$: no value of title, body matches Visible'));
-    expect(() => fromWire(NoteSchema, { title: 't', cut: true, newer: 1 })).toThrow(new WireJsonError('length: required when cut is true'));
+    expect(() => fromWire(NoteSchema, { title: '', body: ' ', newer: 1 })).toThrow(
+      new WireJsonError('$: no value of title, body matches Visible'),
+    );
+    expect(() => fromWire(NoteSchema, { title: 't', cut: true, newer: 1 })).toThrow(
+      new WireJsonError('length: required when cut is true'),
+    );
   });
 
   test('write_empty writes an empty list, and a read takes its absence', () => {
@@ -152,11 +193,16 @@ describe('the relations between fields and write_empty', () => {
   });
 
   test('a field named like a Python keyword is an ordinary field here', () => {
-    expect(toWire(NoteSchema, create(NoteSchema, { ...note, from: ['a@example.org'] }))).toEqual({ title: 't', flags: [], from: ['a@example.org'] });
+    expect(toWire(NoteSchema, create(NoteSchema, { ...note, from: ['a@example.org'] }))).toEqual({
+      title: 't',
+      flags: [],
+      from: ['a@example.org'],
+    });
   });
 
   test('[\\s\\S] matches every character after the first visible one, above U+FFFF and lone surrogates included', () => {
-    for (const text of [' \u{10ffff}', ' \u{1f600}', ' \ud800', ' \uffff\n', '\u{1f600}', 'a\u{1f600}b\u2028']) expect(formatMatches(file_prototest_v1_rules, 'Visible', text), text).toBe(true);
+    for (const text of [' \u{10ffff}', ' \u{1f600}', ' \ud800', ' \uffff\n', '\u{1f600}', 'a\u{1f600}b\u2028'])
+      expect(formatMatches(file_prototest_v1_rules, 'Visible', text), text).toBe(true);
     expect(formatMatches(file_prototest_v1_rules, 'Visible', '   ')).toBe(false);
   });
 });
@@ -175,7 +221,14 @@ describe('a message type no rule reaches is not walked', () => {
           name: 'Wrapper',
           field: [
             { name: 'lines', number: 1, type: 11, label: 3, typeName: '.prototest.v1.ParcelLine', jsonName: 'lines' },
-            { name: 'by_sku', number: 2, type: 11, label: 3, typeName: '.fixture.v1.Wrapper.BySkuEntry', jsonName: 'bySku' },
+            {
+              name: 'by_sku',
+              number: 2,
+              type: 11,
+              label: 3,
+              typeName: '.fixture.v1.Wrapper.BySkuEntry',
+              jsonName: 'bySku',
+            },
             { name: 'inner', number: 3, type: 11, label: 1, typeName: '.fixture.v1.Wrapper', jsonName: 'inner' },
           ],
           nestedType: [
@@ -184,7 +237,14 @@ describe('a message type no rule reaches is not walked', () => {
               options: { mapEntry: true },
               field: [
                 { name: 'key', number: 1, type: 9, label: 1, jsonName: 'key' },
-                { name: 'value', number: 2, type: 11, label: 1, typeName: '.prototest.v1.ParcelLine', jsonName: 'value' },
+                {
+                  name: 'value',
+                  number: 2,
+                  type: 11,
+                  label: 1,
+                  typeName: '.prototest.v1.ParcelLine',
+                  jsonName: 'value',
+                },
               ],
             },
           ],
@@ -199,7 +259,12 @@ describe('a message type no rule reaches is not walked', () => {
 
   test('only a type that reaches no rule counts as ruleless', () => {
     expect([BookSchema, ShelfSchema].map(isRuleless)).toEqual([true, true]);
-    expect([ParcelSchema, ParcelLineSchema, LabelSchema, wrapper].map(isRuleless)).toEqual([false, false, false, false]);
+    expect([ParcelSchema, ParcelLineSchema, LabelSchema, wrapper].map(isRuleless)).toEqual([
+      false,
+      false,
+      false,
+      false,
+    ]);
   });
 
   test('rules are checked through a type without rules of its own: a list, a map and a cycle', () => {
@@ -207,7 +272,11 @@ describe('a message type no rule reaches is not walked', () => {
     for (const [value, wire, error] of [
       [{ lines: [line] }, { lines: [line] }, 'lines[0].quantity: above the maximum'],
       [{ bySku: { pen: line } }, { by_sku: { pen: line } }, 'by_sku{}.quantity: above the maximum'],
-      [{ inner: { inner: { lines: [line] } } }, { inner: { inner: { lines: [line] } } }, 'inner.inner.lines[0].quantity: above the maximum'],
+      [
+        { inner: { inner: { lines: [line] } } },
+        { inner: { inner: { lines: [line] } } },
+        'inner.inner.lines[0].quantity: above the maximum',
+      ],
     ] as const) {
       expect(() => toWire(wrapper, create(wrapper, value)), error).toThrow(new WireJsonError(error));
       expect(() => fromWire(wrapper, wire), error).toThrow(new WireJsonError(error));
@@ -227,9 +296,10 @@ describe('producers read bounds from the descriptors', () => {
     expect(fieldRules(ParcelSchema.field.counts).maxItems).toBe(0);
   });
 
-  test('formatMatches checks a value against a file\'s format, anchored, with its length', () => {
+  test("formatMatches checks a value against a file's format, anchored, with its length", () => {
     expect(formatMatches(file_prototest_v1_rules, 'Code', 'box_1')).toBe(true);
-    for (const value of ['Box', 'box\n', '', 'a'.repeat(17)]) expect(formatMatches(file_prototest_v1_rules, 'Code', value), value).toBe(false);
+    for (const value of ['Box', 'box\n', '', 'a'.repeat(17)])
+      expect(formatMatches(file_prototest_v1_rules, 'Code', value), value).toBe(false);
     expect(formatMatches(file_prototest_v1_rules, 'Tracking', 'AB123456')).toBe(true);
     expect(formatMatches(file_prototest_v1_rules, 'Tracking', 'AB1234567')).toBe(false);
     expect(() => formatMatches(file_prototest_v1_rules, 'Nope', 'x')).toThrow(/no format Nope/);
@@ -239,13 +309,20 @@ describe('producers read bounds from the descriptors', () => {
 describe('service binding arguments', () => {
   test('a positional method passes its fields, an empty one nothing', () => {
     expect(toWireArguments(ParcelService.method.ping, create(ParcelService.method.ping.input))).toEqual([]);
-    expect(toWireArguments(ParcelService.method.track, create(TrackRequestSchema, { trackingId: 'AB1234', attempts: 2 }))).toEqual(['AB1234', 2]);
+    expect(
+      toWireArguments(ParcelService.method.track, create(TrackRequestSchema, { trackingId: 'AB1234', attempts: 2 })),
+    ).toEqual(['AB1234', 2]);
     // An implicit field at its default is omitted on the wire: an absent (undefined) argument.
-    expect(toWireArguments(ParcelService.method.track, create(TrackRequestSchema, { trackingId: 'AB1234' }))).toEqual(['AB1234', undefined]);
+    expect(toWireArguments(ParcelService.method.track, create(TrackRequestSchema, { trackingId: 'AB1234' }))).toEqual([
+      'AB1234',
+      undefined,
+    ]);
   });
 
   test('any other method passes its request as one wire object', () => {
-    expect(toWireArguments(ParcelService.method.send, create(ParcelSchema, sent))).toEqual([toWire(ParcelSchema, create(ParcelSchema, sent))]);
+    expect(toWireArguments(ParcelService.method.send, create(ParcelSchema, sent))).toEqual([
+      toWire(ParcelSchema, create(ParcelSchema, sent)),
+    ]);
   });
 
   test('a receiver reads the arguments strictly, with the rules', () => {
@@ -256,8 +333,12 @@ describe('service binding arguments', () => {
       expect(() => fromWireArguments(ParcelService.method.track, args), JSON.stringify(args)).toThrow(WireJsonError);
     }
     expect(() => fromWireArguments(ParcelService.method.ping, ['x'])).toThrow(WireJsonError);
-    expect(fromWireArguments(ParcelService.method.send, [toWire(ParcelSchema, create(ParcelSchema, sent))]).code).toBe('box_1');
+    expect(fromWireArguments(ParcelService.method.send, [toWire(ParcelSchema, create(ParcelSchema, sent))]).code).toBe(
+      'box_1',
+    );
     expect(() => fromWireArguments(ParcelService.method.send, [])).toThrow(WireJsonError);
-    expect(() => fromWireArguments(ParcelService.method.send, [{ ...toWire(ParcelSchema, create(ParcelSchema, sent)), extra: 1 }])).toThrow(WireJsonError);
+    expect(() =>
+      fromWireArguments(ParcelService.method.send, [{ ...toWire(ParcelSchema, create(ParcelSchema, sent)), extra: 1 }]),
+    ).toThrow(WireJsonError);
   });
 });

@@ -1,12 +1,12 @@
-import { useState } from 'react'
-import type { WebsiteSyncRequestResult, WebsiteSyncStatus } from '../../../worker/src/api-types.ts'
-import { newRequestId } from '../api/client'
-import { useRequestWebsiteSync } from '../api/queries'
-import { httpsUrl } from '../lib/url'
-import { Button, Fact, Facts, Notice, Time } from './ui'
+import { useState } from 'react';
+import type { WebsiteSyncRequestResult, WebsiteSyncStatus } from '../../../worker/src/api-types.ts';
+import { newRequestId } from '../api/client';
+import { useRequestWebsiteSync } from '../api/queries';
+import { httpsUrl } from '../lib/url';
+import { Button, Fact, Facts, Notice, Time } from './ui';
 
-const CHECK_STALE_MS = 26 * 60 * 60_000
-const OBSERVATION_STALE_MS = 60 * 60_000
+const CHECK_STALE_MS = 26 * 60 * 60_000;
+const OBSERVATION_STALE_MS = 60 * 60_000;
 const PHASE = {
   queued: '排队中',
   checking: '检查内容中',
@@ -16,7 +16,7 @@ const PHASE = {
   failed: '同步失败',
   blocked: '同步被阻止',
   unconfirmed: '同步结果尚未确认',
-} as const
+} as const;
 const ERROR_GUIDANCE: Record<string, string> = {
   sync_check_failed: '读取或核对 Notion 内容失败。请打开本次 Actions，检查 Notion 权限和内容配置，修复后立即同步。',
   sync_build_failed: '网站构建失败。请打开本次 Actions，修复构建错误后立即同步。',
@@ -32,108 +32,143 @@ const ERROR_GUIDANCE: Record<string, string> = {
   github_dispatch_failed: 'GitHub 没有接受同步请求。请核对仓库、工作流和发布凭据后重试。',
   not_configured: '网站同步凭据尚未配置。请按重建手册设置发布凭据后重试。',
   invalid_configuration: '网站同步配置无效。请核对仓库、工作流和每日检查时间后重新发布。',
-}
+};
 
 /** A code without its own guidance, shown as sent (the only clue there is); a known one is said by its guidance alone. */
 function UnknownCode({ code }: { code: string | undefined }) {
-  return code && !Object.hasOwn(ERROR_GUIDANCE, code) ? <code> {code}</code> : null
+  return code && !Object.hasOwn(ERROR_GUIDANCE, code) ? <code> {code}</code> : null;
 }
 
 function errorGuidance(code: string | undefined, fallback: string): string {
-  return code ? ERROR_GUIDANCE[code] ?? fallback : fallback
+  return code ? (ERROR_GUIDANCE[code] ?? fallback) : fallback;
 }
 
 function RunLink({ url }: { url: string | undefined }) {
-  const safe = httpsUrl(url)
-  return safe ? <a href={safe} target="_blank" rel="noreferrer noopener">查看本次 Actions</a> : null
+  const safe = httpsUrl(url);
+  return safe ? (
+    <a href={safe} target="_blank" rel="noreferrer noopener">
+      查看本次 Actions
+    </a>
+  ) : null;
 }
 
 function RequestNotice({ request }: { request: WebsiteSyncRequestResult }) {
   switch (request.state) {
     case 'accepted':
-      return <Notice tone="info">请求已加入发布队列。执行结果见上方状态或 Actions。 <RunLink url={request.run_url} /></Notice>
+      return (
+        <Notice tone="info">
+          请求已加入发布队列。执行结果见上方状态或 Actions。 <RunLink url={request.run_url} />
+        </Notice>
+      );
     case 'failed':
-      return <Notice tone="danger">
-        {errorGuidance(request.error_code, 'GitHub 未接受本次同步，请查看发布配置后重试。')}
-        <UnknownCode code={request.error_code} />
-      </Notice>
+      return (
+        <Notice tone="danger">
+          {errorGuidance(request.error_code, 'GitHub 未接受本次同步，请查看发布配置后重试。')}
+          <UnknownCode code={request.error_code} />
+        </Notice>
+      );
     case 'unconfirmed':
-      return <Notice tone="warn">
-        本次请求可能已到达 GitHub。点击“核对本次请求”查找结果，不会重复发送。
-      </Notice>
+      return <Notice tone="warn">本次请求可能已到达 GitHub。点击“核对本次请求”查找结果，不会重复发送。</Notice>;
   }
 }
 
 function ObservationNotice({ status, now }: { status: WebsiteSyncStatus | undefined; now: Date }) {
-  if (status === undefined) return <Notice tone="neutral">还没有读取到内容同步记录。网站可访问不代表内容已检查。</Notice>
+  if (status === undefined)
+    return <Notice tone="neutral">还没有读取到内容同步记录。网站可访问不代表内容已检查。</Notice>;
   if (status.error_code || now.getTime() - Date.parse(status.observed_at) > OBSERVATION_STALE_MS) {
-    const retained = status.last_check || status.last_publish || status.latest_attempt
-    return <Notice tone="warn">
-      同步记录当前无法确认。{retained ? '下方保留上次读取的记录。' : ''}
-      {errorGuidance(status.error_code, '请查看 Actions 并刷新控制台。')}
-      <UnknownCode code={status.error_code} />
-    </Notice>
+    const retained = status.last_check || status.last_publish || status.latest_attempt;
+    return (
+      <Notice tone="warn">
+        同步记录当前无法确认。{retained ? '下方保留上次读取的记录。' : ''}
+        {errorGuidance(status.error_code, '请查看 Actions 并刷新控制台。')}
+        <UnknownCode code={status.error_code} />
+      </Notice>
+    );
   }
   if (status.last_check && now.getTime() - Date.parse(status.last_check.checked_at) > CHECK_STALE_MS) {
-    return <Notice tone="warn">超过 26 小时没有完成内容检查。可立即同步，并查看 Actions 的失败原因。</Notice>
+    return <Notice tone="warn">超过 26 小时没有完成内容检查。可立即同步，并查看 Actions 的失败原因。</Notice>;
   }
-  return null
+  return null;
 }
 
 /** Content checks and verified publications have separate clocks; accepting a request advances neither. */
 export function WebsiteSyncDetails({ status, now }: { status: WebsiteSyncStatus | undefined; now: Date }) {
-  const sync = useRequestWebsiteSync()
-  const [requestId, setRequestId] = useState<string | null>(null)
-  const [receipt, setReceipt] = useState<WebsiteSyncRequestResult | null>(null)
-  const uncertain = requestId !== null && (receipt?.state === 'unconfirmed' || sync.isError)
-  const attempt = status?.active_run ?? status?.latest_attempt
-  const failed = attempt !== undefined && ['failed', 'blocked', 'unconfirmed'].includes(attempt.state)
-  const check = status?.last_check
-  const publication = status?.last_publish
-  let buttonText = uncertain ? '核对本次请求' : '立即同步'
-  if (sync.isPending) buttonText = '正在提交…'
+  const sync = useRequestWebsiteSync();
+  const [requestId, setRequestId] = useState<string | null>(null);
+  const [receipt, setReceipt] = useState<WebsiteSyncRequestResult | null>(null);
+  const uncertain = requestId !== null && (receipt?.state === 'unconfirmed' || sync.isError);
+  const attempt = status?.active_run ?? status?.latest_attempt;
+  const failed = attempt !== undefined && ['failed', 'blocked', 'unconfirmed'].includes(attempt.state);
+  const check = status?.last_check;
+  const publication = status?.last_publish;
+  let buttonText = uncertain ? '核对本次请求' : '立即同步';
+  if (sync.isPending) buttonText = '正在提交…';
 
   function requestSync() {
-    const id = uncertain ? requestId : newRequestId()
-    if (id === null) return
-    setRequestId(id)
-    setReceipt(null)
-    sync.mutate(id, { onSuccess: result => setReceipt(result.request) })
+    const id = uncertain ? requestId : newRequestId();
+    if (id === null) return;
+    setRequestId(id);
+    setReceipt(null);
+    sync.mutate(id, { onSuccess: (result) => setReceipt(result.request) });
   }
 
-  return <>
-    <p className="small muted">每天自动检查 Notion 内容，有变化就发布。Draft 内容保持草稿。</p>
-    <ObservationNotice status={status} now={now} />
-    {failed ? <Notice tone="warn">
-      {errorGuidance(attempt.error_code, `${PHASE[attempt.state]}。请查看本次 Actions，处理错误后立即同步。`)} <RunLink url={attempt.run_url} />
-      <UnknownCode code={attempt.error_code} />
-    </Notice> : null}
-    <Facts>
-      <Fact label="最近完成内容检查">
-        {check ? <>
-          <Time iso={check.checked_at} now={now} /> · {check.decision === 'unchanged' ? '内容没有变化' : '发现内容变化'}
-        </> : '无完整检查记录'}
-      </Fact>
-      <Fact label="本次任务">
-        {attempt ? <>{PHASE[attempt.state]} · <RunLink url={attempt.run_url} /></> : '没有任务记录'}
-      </Fact>
-      <Fact label="最近验证发布">
-        {publication ? <>
-          <Time iso={publication.verified_at} now={now} /> · <RunLink url={publication.run_url} />
-          <br />
-          <span className="small muted">
-            版本 <code title={publication.worker_version_id}>{publication.worker_version_id.slice(0, 8)}</code>
-            {' · '}代码 <code title={publication.code_sha}>{publication.code_sha.slice(0, 7)}</code>
-          </span>
-        </> : '无验证发布记录'}
-      </Fact>
-      <Fact label="下次自动检查">{status ? <Time iso={status.next_check_at} now={now} /> : '尚未读取'}</Fact>
-    </Facts>
-    <div className="cluster">
-      <Button onClick={requestSync} disabled={sync.isPending}>{buttonText}</Button>
-      <span className="small muted">有任务在执行时，新请求会排队。</span>
-    </div>
-    {receipt ? <RequestNotice request={receipt} /> : null}
-    {sync.isError ? <Notice tone="warn">没有收到请求回执。点击“核对本次请求”查找同一请求，避免重复提交。</Notice> : null}
-  </>
+  return (
+    <>
+      <p className="small muted">每天自动检查 Notion 内容，有变化就发布。Draft 内容保持草稿。</p>
+      <ObservationNotice status={status} now={now} />
+      {failed ? (
+        <Notice tone="warn">
+          {errorGuidance(attempt.error_code, `${PHASE[attempt.state]}。请查看本次 Actions，处理错误后立即同步。`)}{' '}
+          <RunLink url={attempt.run_url} />
+          <UnknownCode code={attempt.error_code} />
+        </Notice>
+      ) : null}
+      <Facts>
+        <Fact label="最近完成内容检查">
+          {check ? (
+            <>
+              <Time iso={check.checked_at} now={now} /> ·{' '}
+              {check.decision === 'unchanged' ? '内容没有变化' : '发现内容变化'}
+            </>
+          ) : (
+            '无完整检查记录'
+          )}
+        </Fact>
+        <Fact label="本次任务">
+          {attempt ? (
+            <>
+              {PHASE[attempt.state]} · <RunLink url={attempt.run_url} />
+            </>
+          ) : (
+            '没有任务记录'
+          )}
+        </Fact>
+        <Fact label="最近验证发布">
+          {publication ? (
+            <>
+              <Time iso={publication.verified_at} now={now} /> · <RunLink url={publication.run_url} />
+              <br />
+              <span className="small muted">
+                版本 <code title={publication.worker_version_id}>{publication.worker_version_id.slice(0, 8)}</code>
+                {' · '}代码 <code title={publication.code_sha}>{publication.code_sha.slice(0, 7)}</code>
+              </span>
+            </>
+          ) : (
+            '无验证发布记录'
+          )}
+        </Fact>
+        <Fact label="下次自动检查">{status ? <Time iso={status.next_check_at} now={now} /> : '尚未读取'}</Fact>
+      </Facts>
+      <div className="cluster">
+        <Button onClick={requestSync} disabled={sync.isPending}>
+          {buttonText}
+        </Button>
+        <span className="small muted">有任务在执行时，新请求会排队。</span>
+      </div>
+      {receipt ? <RequestNotice request={receipt} /> : null}
+      {sync.isError ? (
+        <Notice tone="warn">没有收到请求回执。点击“核对本次请求”查找同一请求，避免重复提交。</Notice>
+      ) : null}
+    </>
+  );
 }

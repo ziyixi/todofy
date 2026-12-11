@@ -90,8 +90,10 @@ const MAX_LIST_PAGES = 10;
 
 /** The tables never backed up, and why (docs/backup.md "What is not backed up"). */
 export const EXCLUDED_TABLES: Readonly<Record<string, string>> = {
-  previews: "PreviewWatch's 15-minute store of a page fetched for the block picker: a cache of the site, never read after 15 minutes",
-  backup_evidence: "the backup's own record of the evidence it copied into watch-backups; a restore rebuilds it from the manifest",
+  previews:
+    "PreviewWatch's 15-minute store of a page fetched for the block picker: a cache of the site, never read after 15 minutes",
+  backup_evidence:
+    "the backup's own record of the evidence it copied into watch-backups; a restore rebuilds it from the manifest",
 };
 /** The meta rows that are the store's own bookkeeping of a backup, a restore or its schema, never data. */
 export const OWN_META = ['backup', 'restore', 'schema_version'] as const;
@@ -213,7 +215,11 @@ export function encodeCell(value: SqlStorageValue): Cell {
 
 export function decodeCell(cell: unknown): string | number | null | ArrayBuffer {
   if (cell === null || typeof cell === 'string' || (typeof cell === 'number' && Number.isFinite(cell))) return cell;
-  if (typeof cell === 'object' && Object.keys(cell).length === 1 && typeof (cell as { base64?: unknown }).base64 === 'string') {
+  if (
+    typeof cell === 'object' &&
+    Object.keys(cell).length === 1 &&
+    typeof (cell as { base64?: unknown }).base64 === 'string'
+  ) {
     const binary = atob((cell as { base64: string }).base64);
     const bytes = new Uint8Array(binary.length);
     for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -237,8 +243,12 @@ export function backupTables(store: Store): { name: string; columns: string[] }[
     .all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
     .map((row) => row.name)
     .filter((name) => !/^(sqlite_|_cf_|__cf_)/i.test(name) && !Object.hasOwn(EXCLUDED_TABLES, name));
-  const tables = names.map((name) => ({ name, columns: store.all<{ name: string }>(`PRAGMA table_info(${quoted(name)})`).map((row) => row.name) }));
-  if (store.one(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'`)) tables.push({ name: 'sqlite_sequence', columns: ['name', 'seq'] });
+  const tables = names.map((name) => ({
+    name,
+    columns: store.all<{ name: string }>(`PRAGMA table_info(${quoted(name)})`).map((row) => row.name),
+  }));
+  if (store.one(`SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'`))
+    tables.push({ name: 'sqlite_sequence', columns: ['name', 'seq'] });
   return tables;
 }
 
@@ -286,7 +296,17 @@ function commit(deps: BackupDeps, state: BackupState, end: ManualEnd | null): vo
 }
 
 function newState(now: number): BackupState {
-  return { since: now, next_run: 0, failed_jobs: 0, status: 'never', last_backup_at: null, last_key: '', error_code: '', manual: null, job: null };
+  return {
+    since: now,
+    next_run: 0,
+    failed_jobs: 0,
+    status: 'never',
+    last_backup_at: null,
+    last_key: '',
+    error_code: '',
+    manual: null,
+    job: null,
+  };
 }
 
 /** Whether a job is copying the store: the scheduler and every write wait until it ends. */
@@ -318,13 +338,22 @@ export function backupSoon(store: Store): void {
 export function backupFacts(store: Store): BackupFacts {
   const state = backupState(store);
   if (state === null) return { status: 'never', last_backup_at: null, last_key: '', since: null };
-  return { status: state.job && state.status !== 'failed' ? 'running' : state.status, last_backup_at: state.last_backup_at, last_key: state.last_key, since: state.since };
+  return {
+    status: state.job && state.status !== 'failed' ? 'running' : state.status,
+    last_backup_at: state.last_backup_at,
+    last_key: state.last_key,
+    since: state.since,
+  };
 }
 
 // ---- backup_now (op-runs.ts) ---------------------------------------------------------------------------------------
 
 /** What backup_now decides by, at `now` (op-runs.ts BackupNowFacts). */
-export function manualFacts(store: Store, configured: boolean, now: number): { configured: boolean; empty: boolean; active: boolean; lastComplete: number | null } {
+export function manualFacts(
+  store: Store,
+  configured: boolean,
+  now: number,
+): { configured: boolean; empty: boolean; active: boolean; lastComplete: number | null } {
   const state = backupState(store);
   // The scheduled job is due (or there is no state yet: the first one starts at once): the next alarm starts it anyway.
   const active = state === null || state.job != null || (state.manual ?? null) !== null || state.next_run <= now;
@@ -359,7 +388,10 @@ export function dropManual(store: Store, runId: string): void {
  * one, the signals backup_stale (critical) and backup_failed (warning: the last job failed). Nothing without the binding.
  */
 export function backupOps(facts: BackupFacts | null, now: number) {
-  const { counters, signals } = kitBackupOps<Severity>(facts, now, { critical: Severity.CRITICAL, warning: Severity.WARNING });
+  const { counters, signals } = kitBackupOps<Severity>(facts, now, {
+    critical: Severity.CRITICAL,
+    warning: Severity.WARNING,
+  });
   const last = facts?.last_backup_at ?? null;
   return { counters, signals, lastBackupAt: last === null ? null : timestamp(last) };
 }
@@ -392,13 +424,23 @@ export async function runBackup(deps: BackupDeps, now: number): Promise<{ ran: b
     if (storeIsEmpty(store)) {
       // Nothing to keep: a manual run fails (its store emptied since it was accepted), the schedule moves to tomorrow.
       if (manual === undefined) state.next_run = nextRun(now);
-      commit(deps, state, manual === undefined ? null : { runId: manual, succeeded: false, code: 'store_empty', counters: {} });
+      commit(
+        deps,
+        state,
+        manual === undefined ? null : { runId: manual, succeeded: false, code: 'store_empty', counters: {} },
+      );
       log({ skipped: 'empty_store', trigger: manual === undefined ? 'scheduled' : 'manual' });
       return { ran: false, next: state.next_run };
     }
     let tables: Cursor[];
     try {
-      tables = backupTables(store).map((table) => ({ table: table.name, columns: table.columns, last: 0, done: false, parts: [] }));
+      tables = backupTables(store).map((table) => ({
+        table: table.name,
+        columns: table.columns,
+        last: 0,
+        done: false,
+        parts: [],
+      }));
     } catch (error) {
       // A table this code cannot name (a bug): the job fails and the scheduler goes on, never starved by the backup.
       log({ failed: failureCode(error) });
@@ -406,7 +448,16 @@ export async function runBackup(deps: BackupDeps, now: number): Promise<{ ran: b
       return { ran: false, next: state.next_run };
     }
     const second = timestamp(now).replaceAll(':', '');
-    state.job = { ...(manual === undefined ? {} : { manual }), prefix: `${BACKUP_ROOT}${second}/`, started_at: now, phase: 'tables', errors: 0, tables, evidence_after: '', missing: [] };
+    state.job = {
+      ...(manual === undefined ? {} : { manual }),
+      prefix: `${BACKUP_ROOT}${second}/`,
+      started_at: now,
+      phase: 'tables',
+      errors: 0,
+      tables,
+      evidence_after: '',
+      missing: [],
+    };
     // Saved before anything is read: from here on the scheduler and every write wait (state.ts).
     saveState(store, state);
   }
@@ -429,7 +480,11 @@ export async function runBackup(deps: BackupDeps, now: number): Promise<{ ran: b
     retry = ERROR_RETRY_MS;
     log({ error: failureCode(error), step, errors: job.errors });
     if (job.errors >= MAX_ERRORS) {
-      log({ failed: failureCode(error), prefix: job.prefix, trigger: job.manual === undefined ? 'scheduled' : 'manual' });
+      log({
+        failed: failureCode(error),
+        prefix: job.prefix,
+        trigger: job.manual === undefined ? 'scheduled' : 'manual',
+      });
       state.job = null;
       end = failJob(state, job.manual, failureCode(error), now);
     }
@@ -473,7 +528,8 @@ async function tablesStep({ store, bucket }: BackupDeps, job: Job): Promise<void
         if (read === rows.length && rows.length < PAGE_ROWS) done = true;
       }
       // The cursor moves only once its part is stored: a failed put repeats this part under the same key.
-      if (lines.length) cursor.parts.push(await storePart(bucket, partKey(job.prefix, cursor.table, cursor.parts.length + 1), lines));
+      if (lines.length)
+        cursor.parts.push(await storePart(bucket, partKey(job.prefix, cursor.table, cursor.parts.length + 1), lines));
       cursor.last = last;
       cursor.done = done;
       budget -= bytes;
@@ -510,7 +566,12 @@ async function evidenceStep({ store, bucket, evidence }: BackupDeps, job: Job): 
           httpMetadata: { contentType: object.httpMetadata?.contentType ?? 'application/octet-stream' },
           customMetadata: { sha256 },
         });
-        store.run(`INSERT OR REPLACE INTO backup_evidence (key, sha256, bytes) VALUES (?, ?, ?)`, key, sha256, data.byteLength);
+        store.run(
+          `INSERT OR REPLACE INTO backup_evidence (key, sha256, bytes) VALUES (?, ?, ?)`,
+          key,
+          sha256,
+          data.byteLength,
+        );
         bytes += data.byteLength;
       }
     }
@@ -520,14 +581,26 @@ async function evidenceStep({ store, bucket, evidence }: BackupDeps, job: Job): 
 }
 
 /** Writes the manifest (it marks the backup complete) and latest.json, and ends the job; answers a manual job's end. */
-async function finish({ store, bucket }: BackupDeps, state: BackupState, job: Job, now: number): Promise<ManualEnd | null> {
+async function finish(
+  { store, bucket }: BackupDeps,
+  state: BackupState,
+  job: Job,
+  now: number,
+): Promise<ManualEnd | null> {
   const missing = new Set(job.missing);
   const objects: EvidenceCopy[] = [];
-  for (let after = '', keys = referencedEvidence(store, '', EVIDENCE_SCAN); keys.length > 0; keys = referencedEvidence(store, after, EVIDENCE_SCAN)) {
+  for (
+    let after = '', keys = referencedEvidence(store, '', EVIDENCE_SCAN);
+    keys.length > 0;
+    keys = referencedEvidence(store, after, EVIDENCE_SCAN)
+  ) {
     for (const key of keys) {
       after = key;
       if (missing.has(key)) continue;
-      const copy = store.one<{ sha256: string; bytes: number }>(`SELECT sha256, bytes FROM backup_evidence WHERE key = ?`, key);
+      const copy = store.one<{ sha256: string; bytes: number }>(
+        `SELECT sha256, bytes FROM backup_evidence WHERE key = ?`,
+        key,
+      );
       if (copy === undefined) throw new Error('evidence_not_copied');
       objects.push({ key, sha256: copy.sha256, bytes: copy.bytes });
     }
@@ -572,7 +645,13 @@ async function finish({ store, bucket }: BackupDeps, state: BackupState, job: Jo
     runId: job.manual,
     succeeded: true,
     code: null,
-    counters: { rows, parts: parts.length, bytes: parts.reduce((sum, part) => sum + part.bytes, 0), evidence_objects: objects.length, evidence_missing: missing.size },
+    counters: {
+      rows,
+      parts: parts.length,
+      bytes: parts.reduce((sum, part) => sum + part.bytes, 0),
+      evidence_objects: objects.length,
+      evidence_missing: missing.size,
+    },
   };
 }
 
@@ -587,7 +666,11 @@ async function backupPrefixes(bucket: R2Bucket): Promise<string[]> {
   const prefixes: string[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_LIST_PAGES; page++) {
-    const listed = await bucket.list({ prefix: BACKUP_ROOT, delimiter: '/', ...(cursor === undefined ? {} : { cursor }) });
+    const listed = await bucket.list({
+      prefix: BACKUP_ROOT,
+      delimiter: '/',
+      ...(cursor === undefined ? {} : { cursor }),
+    });
     prefixes.push(...listed.delimitedPrefixes);
     if (!listed.truncated) return prefixes;
     cursor = listed.cursor;
@@ -607,7 +690,11 @@ async function deleteKeys(bucket: R2Bucket, keys: string[]): Promise<void> {
  * kept whatever its age: only a newer manual one retires it. A manifest without a trigger is a scheduled backup's. The
  * copies go first, then each deleted backup's manifest and its parts.
  */
-export async function applyRetention(store: Store, bucket: R2Bucket, current: string): Promise<{ deleted: string[]; evidence: number }> {
+export async function applyRetention(
+  store: Store,
+  bucket: R2Bucket,
+  current: string,
+): Promise<{ deleted: string[]; evidence: number }> {
   const prefixes = (await backupPrefixes(bucket)).sort().reverse();
   const kept = new Set<string>();
   const retired: { prefix: string; manifest: Manifest | null }[] = [];
@@ -630,12 +717,18 @@ export async function applyRetention(store: Store, bucket: R2Bucket, current: st
   // The records first: a copy deleted while its record stayed would be named by a later manifest (a screenshot's key is
   // its hash, so it may come back) without being in the bucket; a record gone with its copy left is only copied again.
   for (const key of doomed) store.run(`DELETE FROM backup_evidence WHERE key = ?`, key);
-  await deleteKeys(bucket, doomed.map((key) => `${EVIDENCE_ROOT}${key}`));
+  await deleteKeys(
+    bucket,
+    doomed.map((key) => `${EVIDENCE_ROOT}${key}`),
+  );
   for (const { prefix, manifest } of retired) {
     if (manifest !== null) {
       // The manifest first: from then on the prefix is incomplete, never a backup missing parts.
       await bucket.delete(prefix + MANIFEST);
-      await deleteKeys(bucket, manifest.tables.flatMap((table) => table.parts.map((part) => part.key)).filter((key) => key.startsWith(prefix)));
+      await deleteKeys(
+        bucket,
+        manifest.tables.flatMap((table) => table.parts.map((part) => part.key)).filter((key) => key.startsWith(prefix)),
+      );
     } else {
       // An incomplete prefix (a failed job's parts): its objects are known only by listing it.
       for (let page = 0; page < MAX_LIST_PAGES; page++) {

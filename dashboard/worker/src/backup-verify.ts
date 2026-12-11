@@ -24,13 +24,28 @@
  * code (backup.ts backupConditions).
  */
 import {
-  CONTINUE_MS, manifestParts as kitManifestParts, readParts, startProgress, verifyEnd, VERIFY_ERRORS, VERIFY_RETRY_MS, verifyStep,
-  type CheckedPart, type VerifyCounters,
+  CONTINUE_MS,
+  manifestParts as kitManifestParts,
+  readParts,
+  startProgress,
+  verifyEnd,
+  VERIFY_ERRORS,
+  VERIFY_RETRY_MS,
+  verifyStep,
+  type CheckedPart,
+  type VerifyCounters,
 } from '@ziyixi/backup-kit';
 import { BACKUP_FORMAT, BACKUP_KEY, VERIFY_KEY, type BackupState, type BackupStorage } from './backup.ts';
 
 export {
-  checkPart, CONTINUE_MS, MAX_MANIFEST_BYTES, MAX_PARTS, PARTS_PER_STEP, STEP_BYTES, VERIFY_ERRORS, VERIFY_RETRY_MS,
+  checkPart,
+  CONTINUE_MS,
+  MAX_MANIFEST_BYTES,
+  MAX_PARTS,
+  PARTS_PER_STEP,
+  STEP_BYTES,
+  VERIFY_ERRORS,
+  VERIFY_RETRY_MS,
   type VerifyCounters,
 } from '@ziyixi/backup-kit';
 export type ManifestPart = CheckedPart;
@@ -39,7 +54,12 @@ export type ManifestPart = CheckedPart;
  * T1, idempotent (it changes nothing), no target or until, once a UTC day, any caller.
  */
 export const BACKUP_VERIFY_OPERATION = {
-  tier: 'T1', undo: 'idempotent', until_max_hours: null, target: null, per_utc_day: 1, via: null,
+  tier: 'T1',
+  undo: 'idempotent',
+  until_max_hours: null,
+  target: null,
+  per_utc_day: 1,
+  via: null,
 } as const;
 
 /** The backup a run checks, fixed when it starts. */
@@ -110,23 +130,38 @@ export function verifying(storage: BackupStorage): boolean {
  * started this UTC day), `busy` (a backup job, a restore or a verification runs; `restoring` says whether a restore is
  * unfinished). The same run id answers its run again. The caller arms the Alarm for a started run.
  */
-export function startBackupVerify(storage: BackupStorage, bucket: R2Bucket | undefined, runId: string, now: number,
-  restoring = false): VerifyOutcome {
+export function startBackupVerify(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  runId: string,
+  now: number,
+  restoring = false,
+): VerifyOutcome {
   const state = verifyState(storage);
   if (state.job?.run_id === runId || state.last?.run_id === runId) return backupVerifyOutcome(storage, runId);
   const backup = storage.kv.get<BackupState>(BACKUP_KEY);
-  const refusal = !bucket ? 'backup_unconfigured'
-    : !backup?.last_key || backup.last_backup_at === null ? 'backup_missing'
-    : state.started_on === utcDay(now) ? 'daily_cap'
-    : backup.job || restoring || state.job ? 'busy'
-    : null;
-  if (refusal !== null || !backup) return { state: 'refused', code: refusal ?? 'backup_missing', counters: {}, started_at: now, finished_at: now };
+  const refusal = !bucket
+    ? 'backup_unconfigured'
+    : !backup?.last_key || backup.last_backup_at === null
+      ? 'backup_missing'
+      : state.started_on === utcDay(now)
+        ? 'daily_cap'
+        : backup.job || restoring || state.job
+          ? 'busy'
+          : null;
+  if (refusal !== null || !backup)
+    return { state: 'refused', code: refusal ?? 'backup_missing', counters: {}, started_at: now, finished_at: now };
   storage.kv.put(VERIFY_KEY, {
     last: state.last,
     started_on: utcDay(now),
     job: {
-      run_id: runId, prefix: backup.last_key, backup_at: backup.last_backup_at ?? 0, started_at: now,
-      ...startProgress(), next_at: now, errors: 0,
+      run_id: runId,
+      prefix: backup.last_key,
+      backup_at: backup.last_backup_at ?? 0,
+      started_at: now,
+      ...startProgress(),
+      next_at: now,
+      errors: 0,
     },
   } satisfies VerifyState);
   return { state: 'running', code: null, counters: {}, started_at: now, finished_at: null };
@@ -135,17 +170,31 @@ export function startBackupVerify(storage: BackupStorage, bucket: R2Bucket | und
 /** The run `runId` now: running, how it ended, or lost (neither the current run nor the newest that ended). */
 export function backupVerifyOutcome(storage: BackupStorage, runId: string): VerifyOutcome {
   const state = verifyState(storage);
-  if (state.job?.run_id === runId) return { state: 'running', code: null, counters: {}, started_at: state.job.started_at, finished_at: null };
+  if (state.job?.run_id === runId)
+    return { state: 'running', code: null, counters: {}, started_at: state.job.started_at, finished_at: null };
   const last = state.last;
-  if (last?.run_id !== runId) return { state: 'lost', code: 'run_lost', counters: {}, started_at: null, finished_at: null };
-  return { state: last.code === null ? 'succeeded' : 'failed', code: last.code, counters: { ...last.counters }, started_at: last.started_at,
-    finished_at: last.finished_at };
+  if (last?.run_id !== runId)
+    return { state: 'lost', code: 'run_lost', counters: {}, started_at: null, finished_at: null };
+  return {
+    state: last.code === null ? 'succeeded' : 'failed',
+    code: last.code,
+    counters: { ...last.counters },
+    started_at: last.started_at,
+    finished_at: last.finished_at,
+  };
 }
 
 /** Ends the run of `job`: with `code` (a problem that stopped it), or as its parts were found when null. */
 function end(state: VerifyState, job: VerifyJob, code: string | null, now: number): void {
-  state.last = { run_id: job.run_id, prefix: job.prefix, backup_at: job.backup_at, started_at: job.started_at, counters: job.counters,
-    ...verifyEnd(job, code), finished_at: now };
+  state.last = {
+    run_id: job.run_id,
+    prefix: job.prefix,
+    backup_at: job.backup_at,
+    started_at: job.started_at,
+    counters: job.counters,
+    ...verifyEnd(job, code),
+    finished_at: now,
+  };
   state.job = null;
   log({ verified: job.prefix, code: state.last.code, parts: job.counters.parts, failed: job.counters.failed_parts });
 }

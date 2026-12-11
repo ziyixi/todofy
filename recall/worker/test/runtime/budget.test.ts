@@ -10,7 +10,9 @@ import { MINUTE, startHarness, T0, type Harness } from './harness.ts';
 /** About `bytes` bytes of synthetic Chinese text. */
 function chinese(bytes: number): string {
   const sentence = '这是一段为测试写的中文正文，讲的是持久对象、全文检索和二元分词的索引大小。';
-  return sentence.repeat(Math.ceil(bytes / new TextEncoder().encode(sentence).byteLength)).slice(0, Math.floor(bytes / 3));
+  return sentence
+    .repeat(Math.ceil(bytes / new TextEncoder().encode(sentence).byteLength))
+    .slice(0, Math.floor(bytes / 3));
 }
 
 describe('rows written', () => {
@@ -34,13 +36,30 @@ describe('rows written', () => {
     const spans = (minutes: number): [number, number][] => [[T0 - 20 * MINUTE, T0 - (20 - minutes) * MINUTE]];
     const newVisit = await written([await visit({ id: uuid(1), url, title: '文章', spans: spans(1) })]);
     const revision = await written([await visit({ id: uuid(1), url, title: '文章', revision: 2, spans: spans(2) })]);
-    const secondRevision = await written([await visit({ id: uuid(1), url, title: '文章', revision: 3, spans: spans(3) })]);
-    const text = await written([await document({ id: uuid(2), visitId: uuid(1), url, captureMs: T0 - 17 * MINUTE, text: chinese(32 * 1024) })]);
+    const secondRevision = await written([
+      await visit({ id: uuid(1), url, title: '文章', revision: 3, spans: spans(3) }),
+    ]);
+    const text = await written([
+      await document({ id: uuid(2), visitId: uuid(1), url, captureMs: T0 - 17 * MINUTE, text: chinese(32 * 1024) }),
+    ]);
     const heartbeat = await written([]);
     // Ten revisions of ten visits of one site in one upload: the cost of a revision without its upload's own rows.
-    const others = await Promise.all(Array.from({ length: 10 }, (_, i) => visit({ id: uuid(10 + i), url: `https://reader.example.com/articles/${String(10 + i)}`, spans: spans(1) })));
+    const others = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        visit({ id: uuid(10 + i), url: `https://reader.example.com/articles/${String(10 + i)}`, spans: spans(1) }),
+      ),
+    );
     await written(others);
-    const revisions = await Promise.all(Array.from({ length: 10 }, (_, i) => visit({ id: uuid(10 + i), url: `https://reader.example.com/articles/${String(10 + i)}`, revision: 2, spans: spans(2) })));
+    const revisions = await Promise.all(
+      Array.from({ length: 10 }, (_, i) =>
+        visit({
+          id: uuid(10 + i),
+          url: `https://reader.example.com/articles/${String(10 + i)}`,
+          revision: 2,
+          spans: spans(2),
+        }),
+      ),
+    );
     const perRevision = (await written(revisions)) / 10;
     const day = 600 * perRevision + 60 * text + 300 * heartbeat;
     console.log(

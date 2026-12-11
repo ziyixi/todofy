@@ -6,30 +6,31 @@
  * subdomain is stored: a page builds the link from its own zone (appUrl), so no absolute URL enters a bundle (the apps'
  * same-origin dist checks).
  */
-import type { Hue } from '@ziyixi/ui-tokens'
-import type { IconName } from './icon-paths.ts'
+import type { Hue } from '@ziyixi/ui-tokens';
+import type { IconName } from './icon-paths.ts';
 
-export type AppGroup = 'daily' | 'research' | 'ops'
+export type AppGroup = 'daily' | 'research' | 'ops';
 
 export interface ShellApp {
   /** The app.toml entry id. */
-  readonly id: string
-  readonly name: string
-  readonly group: AppGroup
-  readonly icon: IconName
-  readonly hue: Hue
+  readonly id: string;
+  readonly name: string;
+  readonly group: AppGroup;
+  readonly icon: IconName;
+  readonly hue: Hue;
   /** The app's subdomain in the owner zone. */
-  readonly host: string
+  readonly host: string;
   /** Its owner page on that host. */
-  readonly path: string
+  readonly path: string;
 }
 
 export const GROUPS: readonly { readonly id: AppGroup; readonly name: string }[] = [
   { id: 'daily', name: '日常' },
   { id: 'research', name: '研究' },
   { id: 'ops', name: '运维' },
-]
+];
 
+// prettier-ignore
 export const APPS: readonly ShellApp[] = [
   // BEGIN service-catalog switcher
   { id: 'tasks', name: '任务', group: 'daily', icon: 'list-checks', hue: 'green', host: 'tasks', path: '/' },
@@ -53,14 +54,14 @@ export const APPS: readonly ShellApp[] = [
  * of the app other than its owner page.
  */
 export function appUrl(app: ShellApp, here: { readonly hostname: string }, path: string = app.path): string {
-  const labels = here.hostname.split('.')
-  const zone = labels.length > 2 ? labels.slice(1).join('.') : here.hostname
-  return `https://${app.host}.${zone}${path}`
+  const labels = here.hostname.split('.');
+  const zone = labels.length > 2 ? labels.slice(1).join('.') : here.hostname;
+  return `https://${app.host}.${zone}${path}`;
 }
 
 /** An app's one name, for its bar and its tab title (`页 · 应用`). */
 export function appName(id: string, extra: readonly ShellApp[] = []): string {
-  const app = [...APPS, ...extra].find((candidate) => candidate.id === id)
-  if (app === undefined) throw new Error(`unknown app ${id}`)
-  return app.name
+  const app = [...APPS, ...extra].find((candidate) => candidate.id === id);
+  if (app === undefined) throw new Error(`unknown app ${id}`);
+  return app.name;
 }

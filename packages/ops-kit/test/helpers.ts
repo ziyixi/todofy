@@ -11,7 +11,11 @@ export function database(): { sql: LedgerSql; transact: <T>(fn: () => T) => T; d
   const db = new DatabaseSync(':memory:');
   for (const statement of OP_RUNS_SCHEMA) db.exec(statement);
   const sql: LedgerSql = {
-    all: (query, ...params) => db.prepare(query).all(...(params as SQLInputValue[])).map((row) => ({ ...row })),
+    all: (query, ...params) =>
+      db
+        .prepare(query)
+        .all(...(params as SQLInputValue[]))
+        .map((row) => ({ ...row })),
     run: (query, ...params) => db.prepare(query).run(...(params as SQLInputValue[])),
   };
   let savepoint = 0;

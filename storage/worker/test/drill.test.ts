@@ -9,9 +9,30 @@ import { gzipSync } from 'node:zlib';
 import { Code } from '@ziyixi/proto/rpc-status';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  backupPrefix, CONTINUE_MS, DRILL_INTERVAL_MS, DRILL_KEY, DRILL_RETRY_MS, DRILL_STALE_MS, drillDue, drilledApps,
-  drillOps, drillState, drillStep, dropboxSource, ERROR_RETRY_MS, MAX_PARTS, MAX_WIDTH, planOf, rowOf, STEP_PARTS,
-  type DrillDeps, type DrillResult, type DrillSource, type DrillState, type OwnDrill, type Scratch,
+  backupPrefix,
+  CONTINUE_MS,
+  DRILL_INTERVAL_MS,
+  DRILL_KEY,
+  DRILL_RETRY_MS,
+  DRILL_STALE_MS,
+  drillDue,
+  drilledApps,
+  drillOps,
+  drillState,
+  drillStep,
+  dropboxSource,
+  ERROR_RETRY_MS,
+  MAX_PARTS,
+  MAX_WIDTH,
+  planOf,
+  rowOf,
+  STEP_PARTS,
+  type DrillDeps,
+  type DrillResult,
+  type DrillSource,
+  type DrillState,
+  type OwnDrill,
+  type Scratch,
 } from '../src/drill.ts';
 import type { Dropbox } from '../src/dropbox.ts';
 import { failure } from '../src/errors.ts';
@@ -23,18 +44,28 @@ class NodeDigestStream extends WritableStream<ArrayBufferView> {
     const hash = createHash('sha256');
     const digest = Promise.withResolvers<ArrayBuffer>();
     super({
-      write(chunk: ArrayBufferView) { hash.update(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength)); },
-      close() { digest.resolve(new Uint8Array(hash.digest()).buffer); },
+      write(chunk: ArrayBufferView) {
+        hash.update(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
+      },
+      close() {
+        digest.resolve(new Uint8Array(hash.digest()).buffer);
+      },
     });
     expect(algorithm).toBe('SHA-256');
     this.digest = digest.promise;
   }
 }
 
-beforeAll(() => { Object.defineProperty(crypto, 'DigestStream', { value: NodeDigestStream, configurable: true }); });
-afterAll(() => { Reflect.deleteProperty(crypto, 'DigestStream'); });
+beforeAll(() => {
+  Object.defineProperty(crypto, 'DigestStream', { value: NodeDigestStream, configurable: true });
+});
+afterAll(() => {
+  Reflect.deleteProperty(crypto, 'DigestStream');
+});
 // Each finished drill logs one line; restoreMocks puts console back after each test.
-beforeEach(() => { vi.spyOn(console, 'log').mockImplementation(() => undefined); });
+beforeEach(() => {
+  vi.spyOn(console, 'log').mockImplementation(() => undefined);
+});
 
 const NOW = Date.parse('2026-12-09T12:00:00Z');
 const DAY = 86_400_000;
@@ -42,8 +73,16 @@ const PREFIX = 'backups/2026-12-09T052300Z/';
 const sha256 = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 const bytes = (text: string) => new TextEncoder().encode(text);
 
-interface Part { key: string; rows: number; bytes: number; sha256: string }
-interface Fixture { objects: Map<string, Uint8Array>; manifest: Record<string, unknown> }
+interface Part {
+  key: string;
+  rows: number;
+  bytes: number;
+  sha256: string;
+}
+interface Fixture {
+  objects: Map<string, Uint8Array>;
+  manifest: Record<string, unknown>;
+}
 
 /** One gzip part of rows, stored under `key`. */
 function part(objects: Map<string, Uint8Array>, key: string, rows: unknown[][]): Part {
@@ -55,16 +94,22 @@ function part(objects: Map<string, Uint8Array>, key: string, rows: unknown[][]):
 /** A backup like the apps write: two tables (one in two parts), the manifest last. */
 function fixture(shape: 'top' | 'nested' = 'top'): Fixture {
   const objects = new Map<string, Uint8Array>();
-  const notes = [part(objects, PREFIX + 'notes/00001.ndjson.gz', [[1, 'a', null], [2, 'b', 1.5]]),
-    part(objects, PREFIX + 'notes/00002.ndjson.gz', [[3, { blob: btoa('\u0001\u0002') }, { real: 'Infinity' }]])];
+  const notes = [
+    part(objects, PREFIX + 'notes/00001.ndjson.gz', [
+      [1, 'a', null],
+      [2, 'b', 1.5],
+    ]),
+    part(objects, PREFIX + 'notes/00002.ndjson.gz', [[3, { blob: btoa('\u0001\u0002') }, { real: 'Infinity' }]]),
+  ];
   const tags = [part(objects, PREFIX + 'tags/00001.ndjson.gz', [['x', 1]])];
   const tables = [
     { name: 'notes', columns: ['rowid', 'body', 'score'], rows: 3, parts: notes },
     { name: 'tags', columns: ['name', 'count'], rows: 1, parts: tags },
   ];
-  const manifest = shape === 'top'
-    ? { format: 'demo-backup-v1', tables }
-    : { format: 'demo-d1-backup-v1', demo: { schema_version: '3', tables } };
+  const manifest =
+    shape === 'top'
+      ? { format: 'demo-backup-v1', tables }
+      : { format: 'demo-d1-backup-v1', demo: { schema_version: '3', tables } };
   objects.set(PREFIX + 'manifest.json', bytes(JSON.stringify(manifest)));
   return { objects, manifest };
 }
@@ -75,7 +120,10 @@ function setManifest(fixture: Fixture, manifest: Record<string, unknown>): void 
 }
 
 /** A source over the fixture: `failOpen` failed opens first, `breakKey` errors mid-body once. */
-function source(fixture: Fixture, options: { failOpen?: number; breakKey?: string } = {}): DrillSource & { opened: string[] } {
+function source(
+  fixture: Fixture,
+  options: { failOpen?: number; breakKey?: string } = {},
+): DrillSource & { opened: string[] } {
   let failures = options.failOpen ?? 0;
   let broken = options.breakKey;
   const opened: string[] = [];
@@ -95,12 +143,14 @@ function source(fixture: Fixture, options: { failOpen?: number; breakKey?: strin
       if (data === undefined) return Promise.resolve(null);
       if (key === broken) {
         broken = undefined;
-        return Promise.resolve(new ReadableStream<Uint8Array>({
-          start(controller) {
-            controller.enqueue(data.subarray(0, Math.floor(data.byteLength / 2)));
-            controller.error(new Error('reset'));
-          },
-        }));
+        return Promise.resolve(
+          new ReadableStream<Uint8Array>({
+            start(controller) {
+              controller.enqueue(data.subarray(0, Math.floor(data.byteLength / 2)));
+              controller.error(new Error('reset'));
+            },
+          }),
+        );
       }
       return Promise.resolve(new Blob([data]).stream());
     },
@@ -112,7 +162,11 @@ class MemoryScratch implements Scratch {
   check = 'ok';
   resets = 0;
   wipes = 0;
-  drillReset() { this.resets += 1; this.tables.clear(); return Promise.resolve(); }
+  drillReset() {
+    this.resets += 1;
+    this.tables.clear();
+    return Promise.resolve();
+  }
   drillLoad(table: number, width: number, rows: unknown[][]) {
     const held = this.tables.get(table) ?? [];
     for (const row of rows) {
@@ -122,15 +176,30 @@ class MemoryScratch implements Scratch {
     this.tables.set(table, held);
     return Promise.resolve(held.length);
   }
-  drillTrim(table: number, rows: number) { const held = this.tables.get(table); if (held !== undefined) held.length = Math.min(held.length, rows); return Promise.resolve(); }
-  drillCheck() { return Promise.resolve(this.check); }
-  drillWipe() { this.wipes += 1; this.tables.clear(); return Promise.resolve(); }
+  drillTrim(table: number, rows: number) {
+    const held = this.tables.get(table);
+    if (held !== undefined) held.length = Math.min(held.length, rows);
+    return Promise.resolve();
+  }
+  drillCheck() {
+    return Promise.resolve(this.check);
+  }
+  drillWipe() {
+    this.wipes += 1;
+    this.tables.clear();
+    return Promise.resolve();
+  }
 }
 
 /** The object's key-value storage: a value is stored as a copy, as the runtime serializes it. */
 function memoryKv() {
   const map = new Map<string, unknown>();
-  const kv = { get: (key: string) => map.get(key), put: (key: string, value: unknown) => { map.set(key, structuredClone(value)); } };
+  const kv = {
+    get: (key: string) => map.get(key),
+    put: (key: string, value: unknown) => {
+      map.set(key, structuredClone(value));
+    },
+  };
   return { map, kv: kv as DrillDeps['kv'] };
 }
 
@@ -160,8 +229,15 @@ const result = (state: DrillState | null, app = 'demo'): DrillResult | undefined
 describe('a manifest plan', () => {
   it('reads a top-level tables list, a list under one key, and a KV family', () => {
     const top = planOf(fixture().manifest, PREFIX);
-    expect(top.tables).toEqual([{ name: 'notes', width: 3, rows: 3 }, { name: 'tags', width: 2, rows: 1 }]);
-    expect(top.parts.map((entry) => [entry.table, entry.rows])).toEqual([[0, 2], [0, 1], [1, 1]]);
+    expect(top.tables).toEqual([
+      { name: 'notes', width: 3, rows: 3 },
+      { name: 'tags', width: 2, rows: 1 },
+    ]);
+    expect(top.parts.map((entry) => [entry.table, entry.rows])).toEqual([
+      [0, 2],
+      [0, 1],
+      [1, 1],
+    ]);
     expect(planOf(fixture('nested').manifest, PREFIX).tables).toHaveLength(2);
     const kv = planOf({ format: 'demo-backup-v1', tables: [], kv: { rows: 0, parts: [] } }, PREFIX);
     expect(kv.tables).toEqual([{ name: '__kv', width: 2, rows: 0, kv: true }]);
@@ -182,15 +258,30 @@ describe('a manifest plan', () => {
     expect(fail({ ...good, format: 'Demo' })).toBe('manifest_invalid');
     expect(fail({ format: 'demo-backup-v1' })).toBe('format_unsupported');
     expect(fail({ format: 'demo-backup-v1', a: { tables: [] }, b: { tables: [] } })).toBe('format_unsupported');
-    const moved = { ...tables[1], parts: [{ ...tables[1]?.parts[0], key: 'backups/2026-12-08T052300Z/tags/00001.ndjson.gz' }] };
+    const moved = {
+      ...tables[1],
+      parts: [{ ...tables[1]?.parts[0], key: 'backups/2026-12-08T052300Z/tags/00001.ndjson.gz' }],
+    };
     expect(fail({ ...good, tables: [tables[0], moved] })).toBe('manifest_invalid');
     const escaped = { ...tables[1], parts: [{ ...tables[1]?.parts[0], key: PREFIX + '../x' }] };
     expect(fail({ ...good, tables: [tables[0], escaped] })).toBe('manifest_invalid');
     expect(fail({ ...good, tables: [{ ...tables[0], rows: 4 }, tables[1]] })).toBe('manifest_invalid');
-    const wide = { name: 'wide', columns: Array.from({ length: MAX_WIDTH + 1 }, (_, index) => `c${String(index)}`), parts: [] };
+    const wide = {
+      name: 'wide',
+      columns: Array.from({ length: MAX_WIDTH + 1 }, (_, index) => `c${String(index)}`),
+      parts: [],
+    };
     expect(fail({ ...good, tables: [wide] })).toBe('format_unsupported');
-    const many = { name: 'many', columns: ['a'], parts: Array.from({ length: MAX_PARTS + 1 }, (_, index) => ({
-      key: `${PREFIX}many/${String(index)}.ndjson.gz`, rows: 1, bytes: 1, sha256: '0'.repeat(64) })) };
+    const many = {
+      name: 'many',
+      columns: ['a'],
+      parts: Array.from({ length: MAX_PARTS + 1 }, (_, index) => ({
+        key: `${PREFIX}many/${String(index)}.ndjson.gz`,
+        rows: 1,
+        bytes: 1,
+        sha256: '0'.repeat(64),
+      })),
+    };
     expect(fail({ ...good, tables: [many] })).toBe('too_large');
   });
 
@@ -200,8 +291,14 @@ describe('a manifest plan', () => {
     expect(row.slice(0, 3)).toEqual([null, 'x', 2]);
     expect([...new Uint8Array(row[3] as ArrayBuffer)]).toEqual([0, 255]);
     expect(row[4]).toBe(-Infinity);
-    expect([...new Uint8Array(rowOf(JSON.stringify([{ base64: btoa('\u0007') }]), { name: 'w', width: 1, rows: 1 })[0] as ArrayBuffer)]).toEqual([7]);
-    expect(rowOf(JSON.stringify(['key', { nested: [1, true] }]), { name: '__kv', width: 2, rows: 1, kv: true })).toEqual(['key', '{"nested":[1,true]}']);
+    expect([
+      ...new Uint8Array(
+        rowOf(JSON.stringify([{ base64: btoa('\u0007') }]), { name: 'w', width: 1, rows: 1 })[0] as ArrayBuffer,
+      ),
+    ]).toEqual([7]);
+    expect(
+      rowOf(JSON.stringify(['key', { nested: [1, true] }]), { name: '__kv', width: 2, rows: 1, kv: true }),
+    ).toEqual(['key', '{"nested":[1,true]}']);
     for (const line of ['[1,2]', '{"a":1}', 'not json', JSON.stringify([1, 2, 3, 4, { other: 1 }])]) {
       expect(() => rowOf(line, table)).toThrow(/row_invalid/);
     }
@@ -213,13 +310,28 @@ describe('a drill', () => {
     const log = vi.mocked(console.log);
     const drill = deps(fixture());
     const end = await run(drill.value);
-    expect(result(drill.state())).toMatchObject({ ok: true, reason: null, ok_at: end, backup: PREFIX, tables: 2, rows: 4, parts: 3 });
+    expect(result(drill.state())).toMatchObject({
+      ok: true,
+      reason: null,
+      ok_at: end,
+      backup: PREFIX,
+      tables: 2,
+      rows: 4,
+      parts: 3,
+    });
     expect(drill.scratch.resets).toBe(1);
     expect(drill.scratch.wipes).toBe(1);
     expect(drill.scratch.tables.size).toBe(0);
     expect(drill.state()?.job).toBeNull();
-    expect(JSON.parse(String(log.mock.calls.at(-1)?.[0])) as unknown).toEqual({ event: 'restore_drill', app: 'demo', ok: true, reason: null, tables: 2, parts: 3,
-      bytes: expect.any(Number) as number });
+    expect(JSON.parse(String(log.mock.calls.at(-1)?.[0])) as unknown).toEqual({
+      event: 'restore_drill',
+      app: 'demo',
+      ok: true,
+      reason: null,
+      tables: 2,
+      parts: 3,
+      bytes: expect.any(Number) as number,
+    });
     // Nothing more is due for a month.
     expect(drillDue(drill.state(), ['demo'], end)).toBe(end + DRILL_INTERVAL_MS);
     await drillStep(drill.value, end + DAY);
@@ -234,7 +346,9 @@ describe('a drill', () => {
 
   it('loads at most STEP_PARTS parts a step and reads the manifest again each step', async () => {
     const big = fixture();
-    const parts = Array.from({ length: STEP_PARTS + 5 }, (_, index) => part(big.objects, `${PREFIX}many/${String(index).padStart(5, '0')}.ndjson.gz`, [[index]]));
+    const parts = Array.from({ length: STEP_PARTS + 5 }, (_, index) =>
+      part(big.objects, `${PREFIX}many/${String(index).padStart(5, '0')}.ndjson.gz`, [[index]]),
+    );
     setManifest(big, { format: 'demo-backup-v1', tables: [{ name: 'many', columns: ['n'], parts }] });
     const drill = deps(big);
     await drillStep(drill.value, NOW);
@@ -248,33 +362,70 @@ describe('a drill', () => {
 
   it('fails on a changed byte, a missing part, a short part, a changed manifest, a count or the integrity check', async () => {
     const cases: [string, (fixture: Fixture, scratch: MemoryScratch) => void][] = [
-      ['sha256_mismatch', (backup) => {
-        const key = PREFIX + 'tags/00001.ndjson.gz';
-        const data = new Uint8Array(gzipSync('["y",1]\n'));
-        const tables = backup.manifest.tables as { parts: Part[] }[];
-        backup.objects.set(key, data);
-        // Same size, other bytes: only the hash can tell.
-        if (data.byteLength !== tables[1]?.parts[0]?.bytes) setManifest(backup, { ...backup.manifest, tables: [tables[0], { ...tables[1],
-          parts: [{ ...tables[1]?.parts[0], bytes: data.byteLength }] }] });
-      }],
-      ['part_missing', (backup) => { backup.objects.delete(PREFIX + 'tags/00001.ndjson.gz'); }],
-      ['rows_mismatch', (backup) => {
-        const tables = backup.manifest.tables as { rows: number; parts: Part[] }[];
-        setManifest(backup, { ...backup.manifest, tables: [tables[0], { ...tables[1], rows: 2, parts: [{ ...tables[1]?.parts[0], rows: 2 }] }] });
-      }],
-      ['size_mismatch', (backup) => {
-        const tables = backup.manifest.tables as { parts: Part[] }[];
-        const first = tables[1]?.parts[0];
-        setManifest(backup, { ...backup.manifest, tables: [tables[0], { ...tables[1], parts: [{ ...first, bytes: (first?.bytes ?? 0) - 1 }] }] });
-      }],
-      ['gzip_invalid', (backup) => {
-        const key = PREFIX + 'tags/00001.ndjson.gz';
-        const data = bytes('plain text, not gzip');
-        backup.objects.set(key, data);
-        const tables = backup.manifest.tables as { parts: Part[] }[];
-        setManifest(backup, { ...backup.manifest, tables: [tables[0], { ...tables[1], parts: [{ ...tables[1]?.parts[0], bytes: data.byteLength, sha256: sha256(data) }] }] });
-      }],
-      ['integrity_failed', (_backup, scratch) => { scratch.check = 'failed'; }],
+      [
+        'sha256_mismatch',
+        (backup) => {
+          const key = PREFIX + 'tags/00001.ndjson.gz';
+          const data = new Uint8Array(gzipSync('["y",1]\n'));
+          const tables = backup.manifest.tables as { parts: Part[] }[];
+          backup.objects.set(key, data);
+          // Same size, other bytes: only the hash can tell.
+          if (data.byteLength !== tables[1]?.parts[0]?.bytes)
+            setManifest(backup, {
+              ...backup.manifest,
+              tables: [tables[0], { ...tables[1], parts: [{ ...tables[1]?.parts[0], bytes: data.byteLength }] }],
+            });
+        },
+      ],
+      [
+        'part_missing',
+        (backup) => {
+          backup.objects.delete(PREFIX + 'tags/00001.ndjson.gz');
+        },
+      ],
+      [
+        'rows_mismatch',
+        (backup) => {
+          const tables = backup.manifest.tables as { rows: number; parts: Part[] }[];
+          setManifest(backup, {
+            ...backup.manifest,
+            tables: [tables[0], { ...tables[1], rows: 2, parts: [{ ...tables[1]?.parts[0], rows: 2 }] }],
+          });
+        },
+      ],
+      [
+        'size_mismatch',
+        (backup) => {
+          const tables = backup.manifest.tables as { parts: Part[] }[];
+          const first = tables[1]?.parts[0];
+          setManifest(backup, {
+            ...backup.manifest,
+            tables: [tables[0], { ...tables[1], parts: [{ ...first, bytes: (first?.bytes ?? 0) - 1 }] }],
+          });
+        },
+      ],
+      [
+        'gzip_invalid',
+        (backup) => {
+          const key = PREFIX + 'tags/00001.ndjson.gz';
+          const data = bytes('plain text, not gzip');
+          backup.objects.set(key, data);
+          const tables = backup.manifest.tables as { parts: Part[] }[];
+          setManifest(backup, {
+            ...backup.manifest,
+            tables: [
+              tables[0],
+              { ...tables[1], parts: [{ ...tables[1]?.parts[0], bytes: data.byteLength, sha256: sha256(data) }] },
+            ],
+          });
+        },
+      ],
+      [
+        'integrity_failed',
+        (_backup, scratch) => {
+          scratch.check = 'failed';
+        },
+      ],
     ];
     for (const [reason, change] of cases) {
       const backup = fixture();
@@ -337,9 +488,14 @@ describe('a drill', () => {
 });
 
 describe('which apps, and when', () => {
-  it('drills every second copy but the private one and Mail Hero\'s, never Storage itself (its own restore drills it)', () => {
-    const callers = new Map([['tasks', 'tasks-copies'], ['private-backup', 'private-backup-copies'], ['home', 'home-copies'],
-      ['mail-hero', 'mail-hero-copies'], ['storage', 'storage-copies']]);
+  it("drills every second copy but the private one and Mail Hero's, never Storage itself (its own restore drills it)", () => {
+    const callers = new Map([
+      ['tasks', 'tasks-copies'],
+      ['private-backup', 'private-backup-copies'],
+      ['home', 'home-copies'],
+      ['mail-hero', 'mail-hero-copies'],
+      ['storage', 'storage-copies'],
+    ]);
     expect(drilledApps(callers)).toEqual(['home', 'tasks']);
     expect(drilledApps(callers, ['vps'])).toEqual(['home', 'tasks', 'vps']);
     expect(drillDue(null, [], NOW)).toBe(Infinity);
@@ -348,9 +504,20 @@ describe('which apps, and when', () => {
 });
 
 describe('the Ops part', () => {
-  const passed = (at: number): DrillResult => ({ at, ok: true, reason: null, ok_at: at, backup: PREFIX, tables: 1, rows: 1, parts: 1, bytes: 10, duration_ms: 5 });
+  const passed = (at: number): DrillResult => ({
+    at,
+    ok: true,
+    reason: null,
+    ok_at: at,
+    backup: PREFIX,
+    tables: 1,
+    rows: 1,
+    parts: 1,
+    bytes: 10,
+    duration_ms: 5,
+  });
 
-  it('counts each app\'s age, and warns of a failed drill and of an app without a pass for 35 days', () => {
+  it("counts each app's age, and warns of a failed drill and of an app without a pass for 35 days", () => {
     expect(drillOps(null, ['tasks'], NOW)).toEqual({ counters: {}, signals: [] });
     const state: DrillState = {
       since: NOW - 40 * DAY,
@@ -362,30 +529,65 @@ describe('the Ops part', () => {
       },
     };
     const ops = drillOps(state, ['links', 'personal-mcp', 'tasks', 'watch'], NOW);
-    expect(ops.counters).toEqual({ drill_tasks_age_hours: 48, drill_personal_mcp_age_hours: 240, restore_drill_passed_apps: 2, restore_drill_failed_apps: 2 });
-    expect(ops.signals.map((signal) => [signal.code, signal.metrics])).toEqual([['restore_drill_failed', { apps: 2 }], ['restore_drill_stale', { apps: 2 }]]);
+    expect(ops.counters).toEqual({
+      drill_tasks_age_hours: 48,
+      drill_personal_mcp_age_hours: 240,
+      restore_drill_passed_apps: 2,
+      restore_drill_failed_apps: 2,
+    });
+    expect(ops.signals.map((signal) => [signal.code, signal.metrics])).toEqual([
+      ['restore_drill_failed', { apps: 2 }],
+      ['restore_drill_stale', { apps: 2 }],
+    ]);
     // A new state does not count as stale until 35 days passed.
     expect(drillOps({ since: NOW - DAY, job: null, apps: {} }, ['tasks'], NOW).signals).toEqual([]);
-    expect(drillOps({ since: NOW - DRILL_STALE_MS - 1, job: null, apps: {} }, ['tasks'], NOW).signals.map((signal) => signal.code)).toEqual(['restore_drill_stale']);
+    expect(
+      drillOps({ since: NOW - DRILL_STALE_MS - 1, job: null, apps: {} }, ['tasks'], NOW).signals.map(
+        (signal) => signal.code,
+      ),
+    ).toEqual(['restore_drill_stale']);
   });
 
-  it('counts Storage\'s own drill as the app storage: its age, a failed one, and none passed for 35 days', () => {
-    const own = (fields: Partial<OwnDrill>): OwnDrill => ({ since: NOW - 40 * DAY, last: null, last_passed_at: null, ...fields });
+  it("counts Storage's own drill as the app storage: its age, a failed one, and none passed for 35 days", () => {
+    const own = (fields: Partial<OwnDrill>): OwnDrill => ({
+      since: NOW - 40 * DAY,
+      last: null,
+      last_passed_at: null,
+      ...fields,
+    });
     // Before its first drill nothing, as for the copies.
     expect(drillOps(null, ['tasks'], NOW, null)).toEqual({ counters: {}, signals: [] });
     const fine = drillOps(null, [], NOW, own({ last: { code: '' }, last_passed_at: NOW - 3 * DAY }));
-    expect(fine).toEqual({ counters: { drill_storage_age_hours: 72, restore_drill_passed_apps: 1, restore_drill_failed_apps: 0 }, signals: [] });
+    expect(fine).toEqual({
+      counters: { drill_storage_age_hours: 72, restore_drill_passed_apps: 1, restore_drill_failed_apps: 0 },
+      signals: [],
+    });
     const state: DrillState = { since: NOW - DAY, job: null, apps: { tasks: passed(NOW - DAY) } };
-    const failed = drillOps(state, ['tasks'], NOW, own({ last: { code: 'part_hash_mismatch' }, last_passed_at: NOW - 10 * DAY }));
-    expect(failed.counters).toEqual({ drill_tasks_age_hours: 24, drill_storage_age_hours: 240, restore_drill_passed_apps: 2, restore_drill_failed_apps: 1 });
-    expect(failed.signals.map((signal) => [signal.code, signal.metrics])).toEqual([['restore_drill_failed', { apps: 1 }]]);
+    const failed = drillOps(
+      state,
+      ['tasks'],
+      NOW,
+      own({ last: { code: 'part_hash_mismatch' }, last_passed_at: NOW - 10 * DAY }),
+    );
+    expect(failed.counters).toEqual({
+      drill_tasks_age_hours: 24,
+      drill_storage_age_hours: 240,
+      restore_drill_passed_apps: 2,
+      restore_drill_failed_apps: 1,
+    });
+    expect(failed.signals.map((signal) => [signal.code, signal.metrics])).toEqual([
+      ['restore_drill_failed', { apps: 1 }],
+    ]);
     const never = drillOps(state, ['tasks'], NOW, own({ last: { code: 'backup_not_found' } }));
-    expect(never.signals.map((signal) => [signal.code, signal.metrics])).toEqual([['restore_drill_failed', { apps: 1 }], ['restore_drill_stale', { apps: 1 }]]);
+    expect(never.signals.map((signal) => [signal.code, signal.metrics])).toEqual([
+      ['restore_drill_failed', { apps: 1 }],
+      ['restore_drill_stale', { apps: 1 }],
+    ]);
   });
 });
 
 describe('the sources', () => {
-  it('takes only a backup folder\'s own prefix', () => {
+  it("takes only a backup folder's own prefix", () => {
     expect(backupPrefix('backups/2026-12-09T052300Z/')).toBe(PREFIX);
     expect(backupPrefix('backups/../')).toBeNull();
   });
@@ -401,10 +603,22 @@ describe('the sources', () => {
         calls.push(method);
         if (method === 'files/list_folder') {
           expect(args).toMatchObject({ path: '/namespaces/tasks-copies/backups', recursive: false });
-          return Promise.resolve({ entries: [{ '.tag': 'folder', name: '2026-12-08T100000Z' }, { '.tag': 'file', name: 'latest.json' }],
-            has_more: true, cursor: 'c1' });
+          return Promise.resolve({
+            entries: [
+              { '.tag': 'folder', name: '2026-12-08T100000Z' },
+              { '.tag': 'file', name: 'latest.json' },
+            ],
+            has_more: true,
+            cursor: 'c1',
+          });
         }
-        return Promise.resolve({ entries: [{ '.tag': 'folder', name: '2026-12-09T100000Z' }, { '.tag': 'folder', name: 'junk' }], has_more: false });
+        return Promise.resolve({
+          entries: [
+            { '.tag': 'folder', name: '2026-12-09T100000Z' },
+            { '.tag': 'folder', name: 'junk' },
+          ],
+          has_more: false,
+        });
       },
       download(path: string) {
         const data = files.get(path);
@@ -417,7 +631,10 @@ describe('the sources', () => {
     expect(newest?.backup).toBe('backups/2026-12-08T100000Z/');
     expect(calls).toEqual(['files/list_folder', 'files/list_folder/continue']);
     expect(await copy.open('backups/2026-12-09T100000Z/manifest.json')).toBeNull();
-    const missing = { json: () => Promise.reject(failure(Code.NOT_FOUND, 'NOT_FOUND')) } as unknown as Pick<Dropbox, 'json' | 'download'>;
+    const missing = { json: () => Promise.reject(failure(Code.NOT_FOUND, 'NOT_FOUND')) } as unknown as Pick<
+      Dropbox,
+      'json' | 'download'
+    >;
     expect(await dropboxSource(missing, 'tasks-copies').newest()).toBeNull();
   });
 });

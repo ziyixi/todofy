@@ -81,11 +81,14 @@ const RESTORE_STATES = { running: 'running', done: 'succeeded', failed: 'failed'
  * The status from the daily job's facts (null: no bucket bound, `unconfigured`) and what else the app keeps: its last
  * restore, its second copy and its newest verification, each left out when the app has none.
  */
-export function backupStatusView(facts: BackupFacts | null, more: {
-  readonly restore?: RestoreView | null;
-  readonly second_copy?: SecondCopyView | null;
-  readonly verification?: VerificationView | null;
-} = {}): BackupStatusView {
+export function backupStatusView(
+  facts: BackupFacts | null,
+  more: {
+    readonly restore?: RestoreView | null;
+    readonly second_copy?: SecondCopyView | null;
+    readonly verification?: VerificationView | null;
+  } = {},
+): BackupStatusView {
   return {
     name: 'backupStatus',
     state: facts === null ? 'unconfigured' : JOB_STATES[facts.status],
@@ -101,7 +104,10 @@ export function backupStatusView(facts: BackupFacts | null, more: {
  * The kit's restore (sqlRestore) as common.backup.v1.BackupRestore: `parts` is its restoreProgress. Tables are the
  * verification's, once the restore ended.
  */
-export function restoreView(state: RestoreState, parts: { readonly loaded: number; readonly total: number }): RestoreView {
+export function restoreView(
+  state: RestoreState,
+  parts: { readonly loaded: number; readonly total: number },
+): RestoreView {
   const backupTime = Date.parse(state.backup_created_at);
   return {
     backup: state.backup,
@@ -112,12 +118,18 @@ export function restoreView(state: RestoreState, parts: { readonly loaded: numbe
     ...(parts.loaded > 0 ? { loaded_part_count: parts.loaded } : {}),
     ...(parts.total > 0 ? { part_count: parts.total } : {}),
     ...(state.error_code === '' ? {} : { error_code: state.error_code }),
-    ...(state.verification === null || state.verification.length === 0 ? {} : { tables: state.verification.map(tableCount) }),
+    ...(state.verification === null || state.verification.length === 0
+      ? {}
+      : { tables: state.verification.map(tableCount) }),
   };
 }
 
 /** One table's counts, its zero counts left out. */
-export function tableCount(item: { readonly name: string; readonly expected: number; readonly restored: number }): TableCountView {
+export function tableCount(item: {
+  readonly name: string;
+  readonly expected: number;
+  readonly restored: number;
+}): TableCountView {
   return {
     table: item.name,
     ...(item.expected > 0 ? { expected_row_count: item.expected } : {}),
@@ -145,9 +157,15 @@ export function secondCopyView(copy: CopyFactsLike, stale: boolean): SecondCopyV
 }
 
 /** The newest verification that ended (`verifyEnd`'s record); null before the first. */
-export function verificationView(last: Pick<VerifiedBackup, 'finished_at' | 'backup_at' | 'code'> | null | undefined): VerificationView | null {
+export function verificationView(
+  last: Pick<VerifiedBackup, 'finished_at' | 'backup_at' | 'code'> | null | undefined,
+): VerificationView | null {
   if (last === null || last === undefined) return null;
-  return { result: last.code === null ? 'passed' : 'failed', end_time: wireTime(last.finished_at), backup_time: wireTime(last.backup_at) };
+  return {
+    result: last.code === null ? 'passed' : 'failed',
+    end_time: wireTime(last.finished_at),
+    backup_time: wireTime(last.backup_at),
+  };
 }
 
 /**
@@ -155,7 +173,9 @@ export function verificationView(last: Pick<VerifiedBackup, 'finished_at' | 'bac
  * their google.rpc.Code numbers: INVALID_ARGUMENT 3, NOT_FOUND 5, FAILED_PRECONDITION 9, UNAVAILABLE 14 (a restore that
  * runs ends; repeating the request later is fine). A backup whose manifest this release cannot read is unsupported.
  */
-export const RESTORE_REFUSALS: Readonly<Record<RestoreRefusal, { readonly reason: RestoreReason; readonly code: 3 | 5 | 9 | 14 }>> = {
+export const RESTORE_REFUSALS: Readonly<
+  Record<RestoreRefusal, { readonly reason: RestoreReason; readonly code: 3 | 5 | 9 | 14 }>
+> = {
   invalid_backup: { reason: 'BAD_REQUEST', code: 3 },
   backup_not_found: { reason: 'BACKUP_NOT_FOUND', code: 5 },
   backup_unreadable: { reason: 'BACKUP_UNSUPPORTED', code: 9 },
@@ -165,4 +185,5 @@ export const RESTORE_REFUSALS: Readonly<Record<RestoreRefusal, { readonly reason
 };
 
 /** The reasons RestoreBackup refuses with: common.backup.v1.ErrorReason's, and common.errors.v1's BAD_REQUEST. */
-export type RestoreReason = 'BAD_REQUEST' | 'RESTORE_RUNNING' | 'STORE_NOT_EMPTY' | 'BACKUP_NOT_FOUND' | 'BACKUP_UNSUPPORTED';
+export type RestoreReason =
+  'BAD_REQUEST' | 'RESTORE_RUNNING' | 'STORE_NOT_EMPTY' | 'BACKUP_NOT_FOUND' | 'BACKUP_UNSUPPORTED';

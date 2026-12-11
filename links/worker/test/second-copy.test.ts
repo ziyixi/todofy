@@ -26,16 +26,34 @@ function backup(parts: number) {
     return { key, rows: 1, bytes: data.byteLength, sha256: '0'.repeat(64) };
   });
   const manifest = {
-    format: BACKUP_FORMAT, started_at: '2026-11-28T05:25:00Z', created_at: '2026-11-28T05:25:30Z',
-    links: { schema_version: '0001.sql', change_mark: { start: null, end: null }, tables: [{ name: 'links', columns: ['key'], key: ['key'], rows: parts, bytes: 0, parts: entries }, { name: 'tags', columns: [], key: [], rows: 0, bytes: 0, parts: [] }] },
+    format: BACKUP_FORMAT,
+    started_at: '2026-11-28T05:25:00Z',
+    created_at: '2026-11-28T05:25:30Z',
+    links: {
+      schema_version: '0001.sql',
+      change_mark: { start: null, end: null },
+      tables: [
+        { name: 'links', columns: ['key'], key: ['key'], rows: parts, bytes: 0, parts: entries },
+        { name: 'tags', columns: [], key: [], rows: 0, bytes: 0, parts: [] },
+      ],
+    },
   };
   objects.set(PREFIX + MANIFEST, new TextEncoder().encode(JSON.stringify(manifest)));
   keys.push(PREFIX + MANIFEST);
   const bucket = {
     get: (key: string) => {
       const data = objects.get(key);
-      return Promise.resolve(data === undefined ? null : { size: data.byteLength, etag: 'e', body: new Blob([data.slice()]).stream(),
-        arrayBuffer: () => Promise.resolve(data.slice().buffer), text: () => Promise.resolve(new TextDecoder().decode(data)) });
+      return Promise.resolve(
+        data === undefined
+          ? null
+          : {
+              size: data.byteLength,
+              etag: 'e',
+              body: new Blob([data.slice()]).stream(),
+              arrayBuffer: () => Promise.resolve(data.slice().buffer),
+              text: () => Promise.resolve(new TextDecoder().decode(data)),
+            },
+      );
     },
     head: (key: string) => {
       const data = objects.get(key);
@@ -45,7 +63,12 @@ function backup(parts: number) {
   return { manifest, keys, bucket };
 }
 
-async function drive(env: Parameters<typeof runSecondCopy>[0], kv: MemoryKv, copies: FakeBackupObjects, at: number): Promise<number[]> {
+async function drive(
+  env: Parameters<typeof runSecondCopy>[0],
+  kv: MemoryKv,
+  copies: FakeBackupObjects,
+  at: number,
+): Promise<number[]> {
   const perStep: number[] = [];
   for (let due = await runSecondCopy(env, kv, NEWEST, at, false); Number.isFinite(due);) {
     const before = copies.calls.length;
@@ -95,7 +118,11 @@ describe('the copy', () => {
     await drive({ BACKUPS: bucket, BACKUP_COPIES: copies }, kv, copies, NOW);
     expect(copies.calls.filter((call) => call.key === first).map((call) => call.method)).toEqual(['create', 'stat']);
     expect(copies.calls.filter((call) => call.key === second).map((call) => call.method)).toEqual(['create', 'stat']);
-    expect(kv.get<CopyState>(COPY_KEY)).toMatchObject({ job: null, copied: null, failed: { prefix: PREFIX, code: 'copy_conflict' } });
+    expect(kv.get<CopyState>(COPY_KEY)).toMatchObject({
+      job: null,
+      copied: null,
+      failed: { prefix: PREFIX, code: 'copy_conflict' },
+    });
   });
 });
 
@@ -103,16 +130,34 @@ describe('Ops', () => {
   const backupFacts = { status: 'ok' as const, last_backup_at: NOW, since: NOW - 10 * 86_400_000 };
   it('reports the copy: two counters, second_copy_failed and second_copy_stale; nothing unbound', () => {
     const ok = { status: 'ok' as const, copied_at: NOW + 5000, backup_at: NOW, code: null, since: NOW - 86_400_000 };
-    const status = linksStatus({ now: NOW + 60_000, host: 's.example.com', database: true, backup: backupFacts, copy: ok });
+    const status = linksStatus({
+      now: NOW + 60_000,
+      host: 's.example.com',
+      database: true,
+      backup: backupFacts,
+      copy: ok,
+    });
     expect(status.counters).toMatchObject({ second_copy_at_ms: NOW + 5000, second_copy_backup_at_ms: NOW });
     expect(status.signals).toEqual([]);
-    const failed = linksStatus({ now: NOW + BACKUP_STALE_MS + 1000, host: 's.example.com', database: true, backup: { ...backupFacts, last_backup_at: NOW + BACKUP_STALE_MS }, copy: { ...ok, status: 'failed', code: 'caller_not_allowed' } });
+    const failed = linksStatus({
+      now: NOW + BACKUP_STALE_MS + 1000,
+      host: 's.example.com',
+      database: true,
+      backup: { ...backupFacts, last_backup_at: NOW + BACKUP_STALE_MS },
+      copy: { ...ok, status: 'failed', code: 'caller_not_allowed' },
+    });
     expect(failed.health).toBe('degraded');
     expect(failed.signals.map((signal) => [signal.code, signal.severity, signal.metrics])).toEqual([
       ['second_copy_failed', 'warning', { caller_not_allowed: 1 }],
       ['second_copy_stale', 'warning', { age_seconds: BACKUP_STALE_MS / 1000 + 1, has_copy: 1 }],
     ]);
-    const unbound = linksStatus({ now: NOW, host: 's.example.com', database: true, backup: backupFacts, copy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null } });
+    const unbound = linksStatus({
+      now: NOW,
+      host: 's.example.com',
+      database: true,
+      backup: backupFacts,
+      copy: { status: 'not_configured', copied_at: null, backup_at: null, code: null, since: null },
+    });
     expect(Object.keys(unbound.counters).filter((name) => name.startsWith('second_copy'))).toEqual([]);
     expect(linksStatus({ now: NOW, host: 's.example.com', database: true, backup: backupFacts })).toEqual(unbound);
   });

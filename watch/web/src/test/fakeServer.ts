@@ -6,15 +6,20 @@
  * acknowledge, and a scripted preview. Every request must be a same-origin /api path. `loseNextResponse` commits the
  * next matching request and then fails its fetch, as a dropped connection would.
  */
-import { expect, vi } from 'vitest'
-import { updatePaths } from '@ziyixi/proto/field-mask'
-import { HttpTranscoder, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder'
-import { clone, create, type MessageInitShape } from '@ziyixi/proto/protobuf'
-import { EmptySchema, timestampFromMs } from '@ziyixi/proto/protobuf/wkt'
-import { Code, errorDetail, RpcError } from '@ziyixi/proto/rpc-status'
-import { Change_State, ChangeSchema, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb'
-import { SnapshotSchema, SnapshotImageSchema, type Snapshot, type SnapshotImage } from '@ziyixi/proto/watch/ui/v1/snapshot_pb'
-import { Watch_State, WatchHealthSchema, WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb'
+import { expect, vi } from 'vitest';
+import { updatePaths } from '@ziyixi/proto/field-mask';
+import { HttpTranscoder, type ServiceHandlers, type ShapeOf } from '@ziyixi/proto/http-transcoder';
+import { clone, create, type MessageInitShape } from '@ziyixi/proto/protobuf';
+import { EmptySchema, timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
+import { Code, errorDetail, RpcError } from '@ziyixi/proto/rpc-status';
+import { Change_State, ChangeSchema, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
+import {
+  SnapshotSchema,
+  SnapshotImageSchema,
+  type Snapshot,
+  type SnapshotImage,
+} from '@ziyixi/proto/watch/ui/v1/snapshot_pb';
+import { Watch_State, WatchHealthSchema, WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import {
   BackupRestore_State,
   BackupRestoreSchema,
@@ -22,8 +27,8 @@ import {
   BackupStatusSchema,
   type BackupRestore,
   type BackupStatus,
-} from '@ziyixi/proto/common/backup/v1/backup_pb'
-import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb'
+} from '@ziyixi/proto/common/backup/v1/backup_pb';
+import { BackupService } from '@ziyixi/proto/common/backup/v1/backup_service_pb';
 import {
   ListChangesResponseSchema,
   ListWatchesResponseSchema,
@@ -32,22 +37,22 @@ import {
   WatchUiService,
   type PreviewWatchResponse,
   type ServiceStatus,
-} from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb'
-import { fromWire, toWire } from '@ziyixi/proto/wire-json'
-import { mountApp } from '../app.ts'
+} from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
+import { fromWire, toWire } from '@ziyixi/proto/wire-json';
+import { mountApp } from '../app.ts';
 
 export interface Call {
-  readonly method: string
+  readonly method: string;
   /** Path and query, as sent. */
-  readonly path: string
-  readonly headers: Readonly<Record<string, string>>
-  readonly body: Record<string, unknown> | null
+  readonly path: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly body: Record<string, unknown> | null;
 }
 
-export const NOW = Date.parse('2026-10-01T08:00:00Z')
+export const NOW = Date.parse('2026-10-01T08:00:00Z');
 
 function fail(code: Code, reason: string, watch?: Watch): never {
-  throw new RpcError(code, reason, reason, { details: watch === undefined ? [] : [errorDetail(WatchSchema, watch)] })
+  throw new RpcError(code, reason, reason, { details: watch === undefined ? [] : [errorDetail(WatchSchema, watch)] });
 }
 
 /** A watch fixture. */
@@ -60,9 +65,12 @@ export function watch(id: string, init: MessageInitShape<typeof WatchSchema> = {
     etag: `etag-${id}-1`,
     createTime: timestampFromMs(NOW),
     updateTime: timestampFromMs(NOW),
-    health: create(WatchHealthSchema, { lastCheckTime: timestampFromMs(NOW - 3_600_000), nextCheckTime: timestampFromMs(NOW + 3_600_000) }),
+    health: create(WatchHealthSchema, {
+      lastCheckTime: timestampFromMs(NOW - 3_600_000),
+      nextCheckTime: timestampFromMs(NOW + 3_600_000),
+    }),
     ...init,
-  })
+  });
 }
 
 /** A change fixture. */
@@ -80,121 +88,156 @@ export function change(watchId: string, id: string, init: MessageInitShape<typeo
     detectTime: timestampFromMs(NOW - 600_000),
     watchDisplayName: `Watch ${watchId}`,
     ...init,
-  })
+  });
 }
 
 export class FakeServer {
-  readonly calls: Call[] = []
-  readonly watches = new Map<string, Watch>()
-  readonly changes: Change[] = []
-  readonly snapshots = new Map<string, Snapshot>()
-  readonly images = new Map<string, SnapshotImage>()
+  readonly calls: Call[] = [];
+  readonly watches = new Map<string, Watch>();
+  readonly changes: Change[] = [];
+  readonly snapshots = new Map<string, Snapshot>();
+  readonly images = new Map<string, SnapshotImage>();
   /** What PreviewWatch answers (a function of the request's watch). */
-  preview: (watch: Watch) => PreviewWatchResponse = () => create(PreviewWatchResponseSchema, {})
+  preview: (watch: Watch) => PreviewWatchResponse = () => create(PreviewWatchResponseSchema, {});
   /** The next request whose path (before the query) ends with this is handled, and its response lost. */
-  loseNextResponse: string | null = null
-  private readonly created = new Map<string, Watch>()
-  private etags = 1
-  private readonly api: HttpTranscoder<ShapeOf<typeof WatchUiService>, undefined>
+  loseNextResponse: string | null = null;
+  private readonly created = new Map<string, Watch>();
+  private etags = 1;
+  private readonly api: HttpTranscoder<ShapeOf<typeof WatchUiService>, undefined>;
   /** BackupService (common.backup.v1), beside the owner API as the Worker serves it. */
-  private readonly backupApi: HttpTranscoder<ShapeOf<typeof BackupService>, undefined>
+  private readonly backupApi: HttpTranscoder<ShapeOf<typeof BackupService>, undefined>;
 
   constructor(watches: Watch[] = [], changes: Change[] = []) {
-    for (const item of watches) this.watches.set(item.name, item)
-    this.changes.push(...changes)
+    for (const item of watches) this.watches.set(item.name, item);
+    this.changes.push(...changes);
     const options = {
       domain: 'watch.ziyixi.science',
       maxBodyBytes: 64 * 1024,
       authorize: (request: Request, route: { safe: boolean }) => {
-        if (!route.safe && (request.headers.get('x-csrf-token') !== '1' || request.headers.get('content-type')?.split(';', 1)[0] !== 'application/json')) fail(Code.PERMISSION_DENIED, 'CSRF_FAILED')
+        if (
+          !route.safe &&
+          (request.headers.get('x-csrf-token') !== '1' ||
+            request.headers.get('content-type')?.split(';', 1)[0] !== 'application/json')
+        )
+          fail(Code.PERMISSION_DENIED, 'CSRF_FAILED');
       },
-    }
-    this.api = new HttpTranscoder<ShapeOf<typeof WatchUiService>, undefined>(WatchUiService, this.handlers(), options)
-    this.backupApi = new HttpTranscoder<ShapeOf<typeof BackupService>, undefined>(BackupService, this.backupHandlers(), options)
+    };
+    this.api = new HttpTranscoder<ShapeOf<typeof WatchUiService>, undefined>(WatchUiService, this.handlers(), options);
+    this.backupApi = new HttpTranscoder<ShapeOf<typeof BackupService>, undefined>(
+      BackupService,
+      this.backupHandlers(),
+      options,
+    );
   }
 
   existing(name: string): Watch {
-    return this.watches.get(name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND')
+    return this.watches.get(name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND');
   }
 
   write(next: Watch): Watch {
-    this.etags += 1
-    const stored = clone(WatchSchema, next)
-    stored.etag = `etag-${stored.name.split('/')[1] ?? ''}-${String(this.etags)}`
-    this.watches.set(stored.name, stored)
-    return clone(WatchSchema, stored)
+    this.etags += 1;
+    const stored = clone(WatchSchema, next);
+    stored.etag = `etag-${stored.name.split('/')[1] ?? ''}-${String(this.etags)}`;
+    this.watches.set(stored.name, stored);
+    return clone(WatchSchema, stored);
   }
 
   private handlers(): ServiceHandlers<ShapeOf<typeof WatchUiService>, undefined> {
-    return this.handlersOf(this)
+    return this.handlersOf(this);
   }
 
   private handlersOf(server: FakeServer): ServiceHandlers<ShapeOf<typeof WatchUiService>, undefined> {
     return {
-      getSnapshot: (request) => Promise.resolve(clone(SnapshotSchema, server.snapshots.get(request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND'))),
-      getSnapshotImage: (request) => Promise.resolve(clone(SnapshotImageSchema, server.images.get(request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND'))),
+      getSnapshot: (request) =>
+        Promise.resolve(clone(SnapshotSchema, server.snapshots.get(request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND'))),
+      getSnapshotImage: (request) =>
+        Promise.resolve(
+          clone(SnapshotImageSchema, server.images.get(request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND')),
+        ),
       pollWatchEvents: () => fail(Code.PERMISSION_DENIED, 'FORBIDDEN'),
       getWatch: (request) => Promise.resolve(clone(WatchSchema, server.existing(request.name))),
       listWatches: () => Promise.resolve(create(ListWatchesResponseSchema, { watches: [...server.watches.values()] })),
       createWatch: (request) => {
-        const replay = request.requestId === '' ? undefined : server.created.get(request.requestId)
-        if (replay !== undefined) return Promise.resolve(clone(WatchSchema, replay))
-        const id = request.watchId === '' ? `w${String(server.watches.size + 100)}` : request.watchId
-        if (server.watches.has(`watches/${id}`)) fail(Code.ALREADY_EXISTS, 'WATCH_EXISTS', server.existing(`watches/${id}`))
-        const created = create(WatchSchema, request.watch)
-        created.name = `watches/${id}`
-        created.state = Watch_State.ACTIVE
-        const written = server.write(created)
-        if (request.requestId !== '') server.created.set(request.requestId, written)
-        return Promise.resolve(written)
+        const replay = request.requestId === '' ? undefined : server.created.get(request.requestId);
+        if (replay !== undefined) return Promise.resolve(clone(WatchSchema, replay));
+        const id = request.watchId === '' ? `w${String(server.watches.size + 100)}` : request.watchId;
+        if (server.watches.has(`watches/${id}`))
+          fail(Code.ALREADY_EXISTS, 'WATCH_EXISTS', server.existing(`watches/${id}`));
+        const created = create(WatchSchema, request.watch);
+        created.name = `watches/${id}`;
+        created.state = Watch_State.ACTIVE;
+        const written = server.write(created);
+        if (request.requestId !== '') server.created.set(request.requestId, written);
+        return Promise.resolve(written);
       },
       updateWatch: (request) => {
-        const incoming = request.watch ?? fail(Code.INVALID_ARGUMENT, 'BAD_REQUEST')
-        const current = server.existing(incoming.name)
-        if (incoming.etag !== '' && incoming.etag !== current.etag) fail(Code.ABORTED, 'ETAG_MISMATCH', current)
-        const paths = updatePaths(request.updateMask)
-        const wire = toWire(WatchSchema, current) as Record<string, unknown>
-        const update = toWire(WatchSchema, incoming) as Record<string, unknown>
-        if (paths === '*') Object.assign(wire, update)
+        const incoming = request.watch ?? fail(Code.INVALID_ARGUMENT, 'BAD_REQUEST');
+        const current = server.existing(incoming.name);
+        if (incoming.etag !== '' && incoming.etag !== current.etag) fail(Code.ABORTED, 'ETAG_MISMATCH', current);
+        const paths = updatePaths(request.updateMask);
+        const wire = toWire(WatchSchema, current) as Record<string, unknown>;
+        const update = toWire(WatchSchema, incoming) as Record<string, unknown>;
+        if (paths === '*') Object.assign(wire, update);
         else {
           for (const path of paths) {
-            const [head, child] = path.split('.')
-            if (head === undefined || head === 'etag') continue
-            const parent = { ...(wire[head] as Record<string, unknown> | undefined) }
-            const value = child === undefined ? update[head] : (update[head] as Record<string, unknown> | undefined)?.[child]
-            if (child === undefined && value === undefined) Reflect.deleteProperty(wire, head)
-            else if (child === undefined) wire[head] = value
-            else if (value === undefined) Reflect.deleteProperty(parent, child)
-            else parent[child] = value
-            if (child !== undefined) wire[head] = parent
+            const [head, child] = path.split('.');
+            if (head === undefined || head === 'etag') continue;
+            const parent = { ...(wire[head] as Record<string, unknown> | undefined) };
+            const value =
+              child === undefined ? update[head] : (update[head] as Record<string, unknown> | undefined)?.[child];
+            if (child === undefined && value === undefined) Reflect.deleteProperty(wire, head);
+            else if (child === undefined) wire[head] = value;
+            else if (value === undefined) Reflect.deleteProperty(parent, child);
+            else parent[child] = value;
+            if (child !== undefined) wire[head] = parent;
           }
         }
-        return Promise.resolve(server.write(fromWire(WatchSchema, wire).message))
+        return Promise.resolve(server.write(fromWire(WatchSchema, wire).message));
       },
       deleteWatch: (request) => {
-        server.existing(request.name)
-        server.watches.delete(request.name)
-        return Promise.resolve(create(EmptySchema))
+        server.existing(request.name);
+        server.watches.delete(request.name);
+        return Promise.resolve(create(EmptySchema));
       },
-      pauseWatch: (request) => Promise.resolve(server.write(create(WatchSchema, { ...server.existing(request.name), state: Watch_State.PAUSED }))),
-      resumeWatch: (request) => Promise.resolve(server.write(create(WatchSchema, { ...server.existing(request.name), state: Watch_State.ACTIVE }))),
+      pauseWatch: (request) =>
+        Promise.resolve(
+          server.write(create(WatchSchema, { ...server.existing(request.name), state: Watch_State.PAUSED })),
+        ),
+      resumeWatch: (request) =>
+        Promise.resolve(
+          server.write(create(WatchSchema, { ...server.existing(request.name), state: Watch_State.ACTIVE })),
+        ),
       checkWatch: (request) => Promise.resolve(clone(WatchSchema, server.existing(request.name))),
-      previewWatch: (request) => Promise.resolve(server.preview(request.watch ?? fail(Code.INVALID_ARGUMENT, 'BAD_REQUEST'))),
-      getChange: (request) => Promise.resolve(server.changes.find((item) => item.name === request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND')),
+      previewWatch: (request) =>
+        Promise.resolve(server.preview(request.watch ?? fail(Code.INVALID_ARGUMENT, 'BAD_REQUEST'))),
+      getChange: (request) =>
+        Promise.resolve(server.changes.find((item) => item.name === request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND')),
       listChanges: (request) => {
-        const state = /state\s*=\s*(\w+)/.exec(request.filter)?.[1]
-        const wanted = state === 'NEW' || state === 'CONFIRMED' ? Change_State.CONFIRMED : state === 'SUPPRESSED' ? Change_State.SUPPRESSED : state === 'PENDING_CONFIRMATION' ? Change_State.PENDING_CONFIRMATION : null
-        const items = server.changes.filter((item) => (request.parent === 'watches/-' || item.name.startsWith(`${request.parent}/`)) && (wanted === null || item.state === wanted))
-        return Promise.resolve(create(ListChangesResponseSchema, { changes: items }))
+        const state = /state\s*=\s*(\w+)/.exec(request.filter)?.[1];
+        const wanted =
+          state === 'NEW' || state === 'CONFIRMED'
+            ? Change_State.CONFIRMED
+            : state === 'SUPPRESSED'
+              ? Change_State.SUPPRESSED
+              : state === 'PENDING_CONFIRMATION'
+                ? Change_State.PENDING_CONFIRMATION
+                : null;
+        const items = server.changes.filter(
+          (item) =>
+            (request.parent === 'watches/-' || item.name.startsWith(`${request.parent}/`)) &&
+            (wanted === null || item.state === wanted),
+        );
+        return Promise.resolve(create(ListChangesResponseSchema, { changes: items }));
       },
       acknowledgeChange: (request) => {
-        const found = server.changes.find((item) => item.name === request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND')
-        if (found.state !== Change_State.CONFIRMED && found.state !== Change_State.ACKNOWLEDGED) fail(Code.FAILED_PRECONDITION, 'BAD_REQUEST')
-        found.state = Change_State.ACKNOWLEDGED
-        return Promise.resolve(clone(ChangeSchema, found))
+        const found = server.changes.find((item) => item.name === request.name) ?? fail(Code.NOT_FOUND, 'NOT_FOUND');
+        if (found.state !== Change_State.CONFIRMED && found.state !== Change_State.ACKNOWLEDGED)
+          fail(Code.FAILED_PRECONDITION, 'BAD_REQUEST');
+        found.state = Change_State.ACKNOWLEDGED;
+        return Promise.resolve(clone(ChangeSchema, found));
       },
       getServiceStatus: () => Promise.resolve(server.status()),
-    }
+    };
   }
 
   private backupHandlers(): ServiceHandlers<ShapeOf<typeof BackupService>, undefined> {
@@ -202,25 +245,36 @@ export class FakeServer {
       getBackupStatus: () => Promise.resolve(this.backupStatus()),
       // As the Worker: only into an empty store; the restore then runs (here: at once) and the status shows it.
       restoreBackup: (request) => {
-        if (this.watches.size > 0 || this.changes.length > 0) fail(Code.FAILED_PRECONDITION, 'STORE_NOT_EMPTY')
-        this.restore = create(BackupRestoreSchema, { backup: request.backup || 'backups/2026-09-30T112300Z/', state: BackupRestore_State.RUNNING, startTime: timestampFromMs(NOW) })
-        return Promise.resolve(this.backupStatus())
+        if (this.watches.size > 0 || this.changes.length > 0) fail(Code.FAILED_PRECONDITION, 'STORE_NOT_EMPTY');
+        this.restore = create(BackupRestoreSchema, {
+          backup: request.backup || 'backups/2026-09-30T112300Z/',
+          state: BackupRestore_State.RUNNING,
+          startTime: timestampFromMs(NOW),
+        });
+        return Promise.resolve(this.backupStatus());
       },
-    }
+    };
   }
 
   /** The backup facts GetBackupStatus answers (and GetServiceStatus embeds). */
-  backup: { last?: number; failed?: boolean } = {}
+  backup: { last?: number; failed?: boolean } = {};
   /** The last restore RestoreBackup started. */
-  restore: BackupRestore | undefined = undefined
+  restore: BackupRestore | undefined = undefined;
 
   backupStatus(): BackupStatus {
     return create(BackupStatusSchema, {
       name: 'backupStatus',
-      state: this.backup.failed === true ? BackupStatus_State.FAILED : this.backup.last === undefined ? BackupStatus_State.NEVER : BackupStatus_State.SUCCEEDED,
-      ...(this.backup.last === undefined ? {} : { lastBackupTime: timestampFromMs(this.backup.last), lastBackup: 'backups/2026-09-30T112300Z/' }),
+      state:
+        this.backup.failed === true
+          ? BackupStatus_State.FAILED
+          : this.backup.last === undefined
+            ? BackupStatus_State.NEVER
+            : BackupStatus_State.SUCCEEDED,
+      ...(this.backup.last === undefined
+        ? {}
+        : { lastBackupTime: timestampFromMs(this.backup.last), lastBackup: 'backups/2026-09-30T112300Z/' }),
       ...(this.restore === undefined ? {} : { restore: this.restore }),
-    })
+    });
   }
 
   status(): ServiceStatus {
@@ -232,67 +286,75 @@ export class FakeServer {
       browserLimitMs: 480_000,
       build: 'test',
       backup: this.backupStatus(),
-    })
+    });
   }
 
   /** Replaces fetch with this server. */
   install(): this {
-
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
-        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
-        if (!/^\/api\//.test(url)) throw new Error(`unexpected request to ${url}`)
-        const headers: Record<string, string> = {}
+        const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+        if (!/^\/api\//.test(url)) throw new Error(`unexpected request to ${url}`);
+        const headers: Record<string, string> = {};
         new Headers(init.headers).forEach((value, key) => {
-          headers[key] = value
-        })
-        const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null
-        this.calls.push({ method: init.method ?? 'GET', path: url, headers, body })
-        if (url === '/api/csrf') return Response.json({ token: 'synthetic-token' })
-        const request = () => new Request(`https://watch.example.com${url}`, { method: init.method ?? 'GET', headers: init.headers ?? {}, ...(typeof init.body === 'string' ? { body: init.body } : {}) })
-        const result = await this.backupApi.handle(request(), undefined) ?? await this.api.handle(request(), undefined)
+          headers[key] = value;
+        });
+        const body = typeof init.body === 'string' ? (JSON.parse(init.body) as Record<string, unknown>) : null;
+        this.calls.push({ method: init.method ?? 'GET', path: url, headers, body });
+        if (url === '/api/csrf') return Response.json({ token: 'synthetic-token' });
+        const request = () =>
+          new Request(`https://watch.example.com${url}`, {
+            method: init.method ?? 'GET',
+            headers: init.headers ?? {},
+            ...(typeof init.body === 'string' ? { body: init.body } : {}),
+          });
+        const result =
+          (await this.backupApi.handle(request(), undefined)) ?? (await this.api.handle(request(), undefined));
         if (this.loseNextResponse !== null && (url.split('?')[0] ?? '').endsWith(this.loseNextResponse)) {
-          this.loseNextResponse = null
-          throw new TypeError('the connection dropped after the request was handled')
+          this.loseNextResponse = null;
+          throw new TypeError('the connection dropped after the request was handled');
         }
-        return result?.response ?? new Response('{}', { status: 404 })
+        return result?.response ?? new Response('{}', { status: 404 });
       }),
-    )
-    return this
+    );
+    return this;
   }
 
   /** The mutations sent, or those whose path (before the query) ends with `suffix`. */
   mutations(suffix?: string): Call[] {
-    return this.calls.filter((call) => call.method !== 'GET' && (suffix === undefined || (call.path.split('?')[0] ?? '').endsWith(suffix)))
+    return this.calls.filter(
+      (call) => call.method !== 'GET' && (suffix === undefined || (call.path.split('?')[0] ?? '').endsWith(suffix)),
+    );
   }
 }
 
-export const settle = () => new Promise((resolve) => setTimeout(resolve, 0))
+export const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 /** Waits until `check` holds, at most `ms` of real time (withRetry pauses 800 ms before its repeat). */
 export async function until(check: () => boolean, ms = 3000): Promise<void> {
-  const end = Date.now() + ms
-  while (!check() && Date.now() < end) await settle()
-  expect(check(), document.body.textContent ?? '').toBe(true)
+  const end = Date.now() + ms;
+  while (!check() && Date.now() < end) await settle();
+  expect(check(), document.body.textContent ?? '').toBe(true);
 }
 
 export async function mount(server: FakeServer, path: string): Promise<HTMLElement> {
-  server.install()
-  window.history.replaceState(null, '', path)
-  const root = document.createElement('div')
-  document.body.append(root)
-  await mountApp(root, { now: () => NOW, confirm: () => true })
-  return root
+  server.install();
+  window.history.replaceState(null, '', path);
+  const root = document.createElement('div');
+  document.body.append(root);
+  await mountApp(root, { now: () => NOW, confirm: () => true });
+  return root;
 }
 
 export function buttons(scope: ParentNode, label: string): HTMLButtonElement[] {
-  return [...scope.querySelectorAll<HTMLButtonElement>('button')].filter((candidate) => candidate.textContent === label)
+  return [...scope.querySelectorAll<HTMLButtonElement>('button')].filter(
+    (candidate) => candidate.textContent === label,
+  );
 }
 
 export function button(scope: ParentNode, label: string): HTMLButtonElement {
-  const found = buttons(scope, label)[0]
-  if (found === undefined) throw new Error(`no button ${label}`)
-  return found
+  const found = buttons(scope, label)[0];
+  if (found === undefined) throw new Error(`no button ${label}`);
+  return found;
 }
-

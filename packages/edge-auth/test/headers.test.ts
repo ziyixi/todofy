@@ -34,7 +34,13 @@ describe('privateHeaders', () => {
   it('returns a frozen object with lowercase names in a fixed order', () => {
     const headers = privateHeaders();
     expect(Object.isFrozen(headers)).toBe(true);
-    expect(Object.keys(headers)).toEqual(['cache-control', 'x-content-type-options', 'referrer-policy', 'x-frame-options', 'content-security-policy']);
+    expect(Object.keys(headers)).toEqual([
+      'cache-control',
+      'x-content-type-options',
+      'referrer-policy',
+      'x-frame-options',
+      'content-security-policy',
+    ]);
   });
 });
 
@@ -63,7 +69,11 @@ describe('withPrivateHeaders', () => {
 
   it('replaces existing values instead of appending', () => {
     const original = new Response('x', {
-      headers: { 'Cache-Control': 'public, max-age=600', 'X-Frame-Options': 'SAMEORIGIN', 'Content-Security-Policy': "default-src *" },
+      headers: {
+        'Cache-Control': 'public, max-age=600',
+        'X-Frame-Options': 'SAMEORIGIN',
+        'Content-Security-Policy': 'default-src *',
+      },
     });
     const response = withPrivateHeaders(original);
     expect(response.headers.get('cache-control')).toBe('no-store');
@@ -83,7 +93,9 @@ describe('withPrivateHeaders', () => {
   });
 
   it('lets the app override Cache-Control (Todofy’s hashed assets)', () => {
-    const response = withPrivateHeaders(new Response('js', { headers: { 'content-type': 'text/javascript' } }), { cacheControl: IMMUTABLE });
+    const response = withPrivateHeaders(new Response('js', { headers: { 'content-type': 'text/javascript' } }), {
+      cacheControl: IMMUTABLE,
+    });
     expect(response.headers.get('cache-control')).toBe(IMMUTABLE);
     expect(response.headers.get('content-security-policy')).toBe(TODOFY_CSP);
     expect(response.headers.get('x-content-type-options')).toBe('nosniff');
@@ -99,7 +111,8 @@ describe('withPrivateHeaders', () => {
       result.headers.set('Content-Security-Policy', MAIL_HERO_CSP);
       return result;
     };
-    const base = (): Response => new Response('x', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'max-age=5' } });
+    const base = (): Response =>
+      new Response('x', { status: 404, headers: { 'content-type': 'text/plain', 'cache-control': 'max-age=5' } });
     expect([...withPrivateHeaders(base(), { csp: MAIL_HERO_CSP }).headers]).toEqual([...mailHero(base()).headers]);
     expect([...withPrivateHeaders(base()).headers]).toEqual([
       ['cache-control', 'no-store'],

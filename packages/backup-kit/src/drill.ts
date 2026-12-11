@@ -79,8 +79,12 @@ function log(fields: Record<string, unknown>): void {
 }
 
 /** In the scratch: starts (or resumes) a drill of the newest complete backup; the caller arms its Alarm on null. */
-export async function startDrill(restore: Pick<SqlRestore, 'startRestore'>, storage: BackupStorage, bucket: R2Bucket | undefined,
-  now: number): Promise<string | null> {
+export async function startDrill(
+  restore: Pick<SqlRestore, 'startRestore'>,
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  now: number,
+): Promise<string | null> {
   const started = await restore.startRestore(storage, bucket, '', now, { drill: true });
   return started.ok ? null : started.code;
 }
@@ -104,7 +108,13 @@ function loadedRows(state: DrillState | null): number {
 }
 
 function ended(record: DrillRecord, started: number, code: string, state: DrillState | null, now: number): DrillRecord {
-  const last: DrillOutcome = { started_at: started, finished_at: now, backup: state?.backup ?? '', code, rows: loadedRows(state) };
+  const last: DrillOutcome = {
+    started_at: started,
+    finished_at: now,
+    backup: state?.backup ?? '',
+    code,
+    rows: loadedRows(state),
+  };
   log({ ok: code === '', code, backup: last.backup, rows: last.rows, seconds: Math.round((now - started) / 1000) });
   return { since: record.since, running: null, last, last_passed_at: code === '' ? now : record.last_passed_at };
 }
@@ -119,16 +129,24 @@ function endCode(state: DrillState): string {
  * The main object's drill step at `now`, when drillDue() has come: start a drill in the scratch, or read the running
  * one back and keep its end. Writes and answers the record; the caller arms its Alarm for drillDue().
  */
-export async function drillTick(kv: Pick<BackupStorage['kv'], 'get' | 'put'>, scratch: DrillScratch, now: number): Promise<DrillRecord> {
+export async function drillTick(
+  kv: Pick<BackupStorage['kv'], 'get' | 'put'>,
+  scratch: DrillScratch,
+  now: number,
+): Promise<DrillRecord> {
   const stored = drillRecord(kv);
-  const base: DrillRecord = stored === null ? { since: now, running: null, last: null, last_passed_at: null }
-    : { since: stored.since, running: stored.running, last: stored.last, last_passed_at: stored.last_passed_at };
+  const base: DrillRecord =
+    stored === null
+      ? { since: now, running: null, last: null, last_passed_at: null }
+      : { since: stored.since, running: stored.running, last: stored.last, last_passed_at: stored.last_passed_at };
   let record: DrillRecord;
   try {
     if (base.running !== null) {
       const state = await scratch.drillState();
-      if (state !== null && state.drill === true && state.phase !== 'running') record = ended(base, base.running.started_at, endCode(state), state, now);
-      else if (now - base.running.started_at >= DRILL_DEADLINE_MS) record = ended(base, base.running.started_at, 'drill_timeout', state, now);
+      if (state !== null && state.drill === true && state.phase !== 'running')
+        record = ended(base, base.running.started_at, endCode(state), state, now);
+      else if (now - base.running.started_at >= DRILL_DEADLINE_MS)
+        record = ended(base, base.running.started_at, 'drill_timeout', state, now);
       else record = { ...base, running: { started_at: base.running.started_at, checked_at: now } };
     } else {
       const refused = await scratch.drillStart();
@@ -161,9 +179,17 @@ export function drillOps<S>(record: DrillRecord | null, now: number, severity: {
   const hours = (since: number): number => Math.max(Math.floor((now - since) / 3_600_000), 0);
   if (passed !== null) counters.restore_drill_age_hours = hours(passed);
   const last = record.last;
-  if (last !== null && last.code !== '') signals.push({ code: 'restore_drill_failed', severity: severity.warning,
-    metrics: { [last.code]: 1, age_hours: hours(last.finished_at) } });
-  if (now - (passed ?? record.since) > DRILL_STALE_MS) signals.push({ code: 'restore_drill_stale', severity: severity.warning,
-    metrics: passed === null ? { has_passed: 0 } : { age_hours: hours(passed), has_passed: 1 } });
+  if (last !== null && last.code !== '')
+    signals.push({
+      code: 'restore_drill_failed',
+      severity: severity.warning,
+      metrics: { [last.code]: 1, age_hours: hours(last.finished_at) },
+    });
+  if (now - (passed ?? record.since) > DRILL_STALE_MS)
+    signals.push({
+      code: 'restore_drill_stale',
+      severity: severity.warning,
+      metrics: passed === null ? { has_passed: 0 } : { age_hours: hours(passed), has_passed: 1 },
+    });
   return { counters, signals };
 }

@@ -28,7 +28,16 @@ import { buildContent, viewOf } from './content.ts';
 import { extract } from './extract/index.ts';
 import { findNumber } from './extract/number.ts';
 import { cleanLine } from './normalize.ts';
-import { HOST_SPACING_MS, PREVIEW_BLOCKS_MAX, PREVIEW_CACHE_ENTRIES, PREVIEW_CACHE_MS, PREVIEW_ITEMS_MAX, PREVIEW_LINES_MAX, PREVIEW_TEXT_MAX, URL_MIN_SPACING_MS } from './limits.ts';
+import {
+  HOST_SPACING_MS,
+  PREVIEW_BLOCKS_MAX,
+  PREVIEW_CACHE_ENTRIES,
+  PREVIEW_CACHE_MS,
+  PREVIEW_ITEMS_MAX,
+  PREVIEW_LINES_MAX,
+  PREVIEW_TEXT_MAX,
+  URL_MIN_SPACING_MS,
+} from './limits.ts';
 import { failureReason, suppressionReason, triggerKind } from './model.ts';
 import { obtain, REQUESTS_PER_CHECK, type AnswerMeta, type Budget, type Obtained, type ObtainDeps } from './obtain.ts';
 import { decodeSnapshot, gunzip, gzip } from './snapshot.ts';
@@ -72,10 +81,17 @@ export class PreviewCache {
 
   /** A fresh entry for `config`. */
   async get(config: WatchConfig, now: number): Promise<CacheEntry | undefined> {
-    const row = this.store.one<{ at: number; meta: string; body: ArrayBuffer | null }>('SELECT at, meta, body FROM previews WHERE key = ? AND at > ?', PreviewCache.key(config), now - PREVIEW_CACHE_MS);
+    const row = this.store.one<{ at: number; meta: string; body: ArrayBuffer | null }>(
+      'SELECT at, meta, body FROM previews WHERE key = ? AND at > ?',
+      PreviewCache.key(config),
+      now - PREVIEW_CACHE_MS,
+    );
     if (row === undefined) return undefined;
     const meta = JSON.parse(row.meta) as Obtained;
-    const obtained: Obtained = meta.kind === 'answer' ? { ...meta, body: row.body === null ? new Uint8Array(0) : await gunzip(new Uint8Array(row.body)) } : meta;
+    const obtained: Obtained =
+      meta.kind === 'answer'
+        ? { ...meta, body: row.body === null ? new Uint8Array(0) : await gunzip(new Uint8Array(row.body)) }
+        : meta;
     return { at: row.at, obtained };
   }
 
@@ -84,8 +100,17 @@ export class PreviewCache {
     const body = obtained.kind === 'answer' ? await gzip(obtained.body) : null;
     if (body !== null && body.byteLength > CACHE_BODY_MAX) return;
     const meta = obtained.kind === 'answer' ? { ...obtained, body: undefined, evidence: undefined } : obtained;
-    this.store.run('INSERT OR REPLACE INTO previews (key, at, meta, body) VALUES (?, ?, ?, ?)', PreviewCache.key(config), entry.at, JSON.stringify(meta), body === null ? null : body.slice().buffer);
-    this.store.run('DELETE FROM previews WHERE key NOT IN (SELECT key FROM previews ORDER BY at DESC, rowid DESC LIMIT ?)', PREVIEW_CACHE_ENTRIES);
+    this.store.run(
+      'INSERT OR REPLACE INTO previews (key, at, meta, body) VALUES (?, ?, ?, ?)',
+      PreviewCache.key(config),
+      entry.at,
+      JSON.stringify(meta),
+      body === null ? null : body.slice().buffer,
+    );
+    this.store.run(
+      'DELETE FROM previews WHERE key NOT IN (SELECT key FROM previews ORDER BY at DESC, rowid DESC LIMIT ?)',
+      PREVIEW_CACHE_ENTRIES,
+    );
   }
 }
 
@@ -101,18 +126,36 @@ interface PreviewFetched {
 
 /** A RATE_LIMITED answer that sent nothing new: the host backs off, or the URL was fetched within 15 minutes. */
 function waitAnswer(config: WatchConfig, now: number, until: number, meta: Partial<AnswerMeta> = {}): Obtained {
-  return { status: 0, finalUrl: config.uri, redirects: 0, robotsAllowed: true, fetched: false, fetchedAt: null, ...meta, kind: 'failed', failure: 'RATE_LIMITED', retryAfter: Math.max(0, until - now) };
+  return {
+    status: 0,
+    finalUrl: config.uri,
+    redirects: 0,
+    robotsAllowed: true,
+    fetched: false,
+    fetchedAt: null,
+    ...meta,
+    kind: 'failed',
+    failure: 'RATE_LIMITED',
+    retryAfter: Math.max(0, until - now),
+  };
 }
 
 /** The fetch of a preview: from the stored fetch, or a new one within the etiquette. */
-async function previewFetch(deps: PreviewDeps, cache: PreviewCache, config: WatchConfig, refresh: boolean): Promise<PreviewFetched> {
+async function previewFetch(
+  deps: PreviewDeps,
+  cache: PreviewCache,
+  config: WatchConfig,
+  refresh: boolean,
+): Promise<PreviewFetched> {
   const start = deps.now();
   const fetchedAt = deps.store.urlFetchedAt(config.uri, start);
   const nextFetch = fetchedAt === null ? start : fetchedAt + URL_MIN_SPACING_MS;
   const stored = await cache.get(config, start);
   // `refresh` fetches again only when the URL may be fetched again; until then the stored fetch answers.
-  if (stored !== undefined && (!refresh || fetchedAt !== null)) return { obtained: stored.obtained, at: stored.at, cached: true, nextFetch };
-  if (fetchedAt !== null) return { obtained: waitAnswer(config, start, nextFetch), at: start, cached: false, nextFetch };
+  if (stored !== undefined && (!refresh || fetchedAt !== null))
+    return { obtained: stored.obtained, at: stored.at, cached: true, nextFetch };
+  if (fetchedAt !== null)
+    return { obtained: waitAnswer(config, start, nextFetch), at: start, cached: false, nextFetch };
   for (let attempt = 0; ; attempt++) {
     const budget: Budget = { requests: REQUESTS_PER_CHECK, used: 0, bytes: 0 };
     const obtained = await obtain(deps, config, budget, null, acceptFor(config.source, true));
@@ -125,7 +168,12 @@ async function previewFetch(deps: PreviewDeps, cache: PreviewCache, config: Watc
         await deps.sleep(Math.max(0, wait));
         continue;
       }
-      return { obtained: waitAnswer(config, now, obtained.until, obtained), at: now, cached: false, nextFetch: Math.max(obtained.until, (obtained.fetchedAt ?? 0) + URL_MIN_SPACING_MS) };
+      return {
+        obtained: waitAnswer(config, now, obtained.until, obtained),
+        at: now,
+        cached: false,
+        nextFetch: Math.max(obtained.until, (obtained.fetchedAt ?? 0) + URL_MIN_SPACING_MS),
+      };
     }
     const at = obtained.fetchedAt ?? now;
     if (obtained.kind !== 'failed' || obtained.fetched) await cache.put(config, { at, obtained });
@@ -140,7 +188,13 @@ export interface Comparison {
 }
 
 /** The preview of `config`, compared with an existing watch's texts when `comparison` is given. */
-export async function preview(deps: PreviewDeps, cache: PreviewCache, config: WatchConfig, refresh: boolean, comparison: Comparison | null): Promise<PreviewWatchResponse> {
+export async function preview(
+  deps: PreviewDeps,
+  cache: PreviewCache,
+  config: WatchConfig,
+  refresh: boolean,
+  comparison: Comparison | null,
+): Promise<PreviewWatchResponse> {
   const { obtained, at, cached, nextFetch } = await previewFetch(deps, cache, config, refresh);
   const response = create(PreviewWatchResponseSchema, {
     fetch: create(PreviewFetchSchema, {
@@ -161,19 +215,29 @@ export async function preview(deps: PreviewDeps, cache: PreviewCache, config: Wa
   }
   if (obtained.kind === 'not_modified' || obtained.kind === 'deferred') return response;
   fetch.bodyBytes = obtained.body.byteLength;
-  const extraction = await extract({ source: config.source, contentType: obtained.contentType, body: obtained.body, url: obtained.finalUrl, blocks: true });
+  const extraction = await extract({
+    source: config.source,
+    contentType: obtained.contentType,
+    body: obtained.body,
+    url: obtained.finalUrl,
+    blocks: true,
+  });
   fetch.mimeType = extraction.info.mediaType;
   fetch.charset = extraction.info.charset.label;
   fetch.metaCharset = extraction.info.charset.source === 'meta' || extraction.info.charset.source === 'xml';
   fetch.markdown = extraction.info.markdown;
-  response.blocks = extraction.info.blocks.slice(0, PREVIEW_BLOCKS_MAX).map((block) => create(PreviewBlockSchema, { ...block, text: clip(block.text) }));
+  response.blocks = extraction.info.blocks
+    .slice(0, PREVIEW_BLOCKS_MAX)
+    .map((block) => create(PreviewBlockSchema, { ...block, text: clip(block.text) }));
   if (!extraction.ok) {
     response.failure = failureReason(extraction.failure);
     return response;
   }
   const page = extraction.page;
   response.extractedLines = page.lines.slice(0, PREVIEW_LINES_MAX).map(clip);
-  response.items = (page.items ?? []).slice(0, PREVIEW_ITEMS_MAX).map((item) => create(PreviewItemSchema, { key: clip(item.key), text: clip(item.text) }));
+  response.items = (page.items ?? [])
+    .slice(0, PREVIEW_ITEMS_MAX)
+    .map((item) => create(PreviewItemSchema, { key: clip(item.key), text: clip(item.text) }));
   response.availability = page.availability ?? '';
   const label = config.trigger.kind === 'number' ? config.trigger.label : '';
   response.numberValue = findNumber(page.lines.map(cleanLine), label)?.text ?? '';
@@ -200,10 +264,16 @@ export async function preview(deps: PreviewDeps, cache: PreviewCache, config: Wa
       response.trigger = create(PreviewTriggerSchema, {
         fired: evaluation.fired,
         triggerKind: triggerKind(evaluation.kind),
-        suppressionReason: evaluation.added + evaluation.removed === 0 && evaluation.previous === evaluation.current ? suppressionReason(null) : suppressionReason(evaluation.reason),
+        suppressionReason:
+          evaluation.added + evaluation.removed === 0 && evaluation.previous === evaluation.current
+            ? suppressionReason(null)
+            : suppressionReason(evaluation.reason),
         addedLineCount: evaluation.added,
         removedLineCount: evaluation.removed,
-        diffLines: evaluation.diff.ops.slice(0, 200).map((op) => ({ kind: op.kind === 'added' ? DiffLine_Kind.ADDED : DiffLine_Kind.REMOVED, text: clip(op.text) })),
+        diffLines: evaluation.diff.ops.slice(0, 200).map((op) => ({
+          kind: op.kind === 'added' ? DiffLine_Kind.ADDED : DiffLine_Kind.REMOVED,
+          text: clip(op.text),
+        })),
         previousValue: evaluation.previous,
         currentValue: evaluation.current,
       });

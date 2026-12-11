@@ -26,7 +26,11 @@ export type PageParameters = Readonly<Record<string, string | number | boolean>>
 
 /** FNV-1a over the UTF-16 code units of the parameters' canonical JSON (keys sorted), as 8 hex digits. */
 function fingerprint(parameters: PageParameters): string {
-  const text = JSON.stringify(Object.keys(parameters).sort().map((key) => [key, parameters[key]]));
+  const text = JSON.stringify(
+    Object.keys(parameters)
+      .sort()
+      .map((key) => [key, parameters[key]]),
+  );
   let hash = 0x811c9dc5;
   for (let i = 0; i < text.length; i++) {
     hash ^= text.charCodeAt(i);
@@ -44,7 +48,9 @@ function toBase64Url(text: string): string {
 
 function fromBase64Url(token: string): string {
   const binary = atob(token.replaceAll('-', '+').replaceAll('_', '/'));
-  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(Uint8Array.from(binary, (char) => char.charCodeAt(0)));
+  return new TextDecoder('utf-8', { fatal: true, ignoreBOM: false }).decode(
+    Uint8Array.from(binary, (char) => char.charCodeAt(0)),
+  );
 }
 
 /** The token of the page after `cursor`, for a list called with `parameters`. */
@@ -56,14 +62,16 @@ export function encodePageToken(cursor: JsonValue, parameters: PageParameters): 
 
 /** The cursor of `token`, which must have been made for `parameters`; throws PageTokenError otherwise. */
 export function decodePageToken(token: string, parameters: PageParameters): JsonValue {
-  if (token === '' || token.length > MAX_TOKEN_CHARS || !BASE64URL.test(token)) throw new PageTokenError('not a page token');
+  if (token === '' || token.length > MAX_TOKEN_CHARS || !BASE64URL.test(token))
+    throw new PageTokenError('not a page token');
   let payload: unknown;
   try {
     payload = JSON.parse(fromBase64Url(token));
   } catch {
     throw new PageTokenError('not a page token');
   }
-  if (typeof payload !== 'object' || payload === null || Array.isArray(payload)) throw new PageTokenError('not a page token');
+  if (typeof payload !== 'object' || payload === null || Array.isArray(payload))
+    throw new PageTokenError('not a page token');
   const { v, c, p } = payload as { v?: unknown; c?: JsonValue; p?: unknown };
   if (v !== VERSION || c === undefined || typeof p !== 'string') throw new PageTokenError('not a page token');
   if (p !== fingerprint(parameters)) throw new PageTokenError('the page token was made for other list parameters');

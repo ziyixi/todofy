@@ -28,7 +28,16 @@ import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { backupHandlers, handlers, type ApiContext } from './api.ts';
-import { backupFacts, backupSchedule, dropManual, manualFacts, manualProgress, queueManual, runBackup, type Kv } from './backup.ts';
+import {
+  backupFacts,
+  backupSchedule,
+  dropManual,
+  manualFacts,
+  manualProgress,
+  queueManual,
+  runBackup,
+  type Kv,
+} from './backup.ts';
 import { buildSha, MAILSORT_OBJECT, modeCeiling, REQUEST_ID_HEADER, upstreamFetch, type Env } from './env.ts';
 import type { DrillState } from '@ziyixi/backup-kit';
 import type { AccessToken } from './gmail.ts';
@@ -37,7 +46,17 @@ import { InvalidInput, LedgerFull, OpRunStore, parseRunId } from './op-runs.ts';
 import { setGuard, sortStatus, type GuardOutcome } from './ops-status.ts';
 import { runPass, type PassResult } from './pipeline.ts';
 import { API_DOMAIN, localize, REASONS } from './reasons.ts';
-import { DRILL_OBJECT, drillRecord, drillTick, drillView, restoreState, restoreUnfinished, runRestore, startDrill, storeDrillDue } from './restore.ts';
+import {
+  DRILL_OBJECT,
+  drillRecord,
+  drillTick,
+  drillView,
+  restoreState,
+  restoreUnfinished,
+  runRestore,
+  startDrill,
+  storeDrillDue,
+} from './restore.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { Budget, noteTokenOk, openSession } from './session.ts';
 import { readSettings, writeSettings } from './settings.ts';
@@ -63,7 +82,8 @@ const api = new HttpTranscoder(MailsortUiService, handlers, API_OPTIONS);
 const backupApi = new HttpTranscoder(BackupService, backupHandlers, API_OPTIONS);
 
 /** An ops.catalog.v1 answer of MailsortState to Ops (ops.ts): the run, or the code Ops rejects with. */
-export type OpRunOutcome = { readonly ok: catalog.OpRun } | { readonly error: 'invalid_input' | 'unavailable' | 'not_found' };
+export type OpRunOutcome =
+  { readonly ok: catalog.OpRun } | { readonly error: 'invalid_input' | 'unavailable' | 'not_found' };
 
 export class MailsortState extends DurableObject<Env> {
   private readonly store: Store;
@@ -154,7 +174,10 @@ export class MailsortState extends DurableObject<Env> {
   async drillStart(): Promise<string | null> {
     this.onlyDrillScratch();
     const now = this.now();
-    const refused = await startDrill({ store: this.store, kv: this.kv, bucket: this.env.BACKUPS, transact: this.transact }, now);
+    const refused = await startDrill(
+      { store: this.store, kv: this.kv, bucket: this.env.BACKUPS, transact: this.transact },
+      now,
+    );
     if (refused === null && !this.manual()) await this.ctx.storage.setAlarm(Date.now());
     return refused;
   }
@@ -172,16 +195,21 @@ export class MailsortState extends DurableObject<Env> {
   }
 
   private onlyDrillScratch(): void {
-    if (this.ctx.id.equals(this.env.MAILSORT.idFromName(MAILSORT_OBJECT)) || !this.isDrillScratch()) throw new Error('not_drill_scratch');
+    if (this.ctx.id.equals(this.env.MAILSORT.idFromName(MAILSORT_OBJECT)) || !this.isDrillScratch())
+      throw new Error('not_drill_scratch');
   }
 
   /** The store's drill call (@ziyixi/backup-kit drillTick): start a drill in the scratch, or read the running one back. */
   private async drillStep(now: number): Promise<void> {
     const scratch = this.env.MAILSORT.get(this.env.MAILSORT.idFromName(DRILL_OBJECT));
-    await drillTick(this.kv, {
-      drillStart: () => scratch.drillStart(),
-      drillState: () => scratch.drillState(),
-    }, now);
+    await drillTick(
+      this.kv,
+      {
+        drillStart: () => scratch.drillStart(),
+        drillState: () => scratch.drillState(),
+      },
+      now,
+    );
   }
 
   private async ensureAlarm(): Promise<void> {
@@ -210,7 +238,8 @@ export class MailsortState extends DurableObject<Env> {
     const run = this.chain.then(async () => {
       if (this.manual()) this.testClock = now;
       const result = await work();
-      if (!this.manual() && Number.isFinite(result.next)) await this.ctx.storage.setAlarm(Math.max(result.next, Date.now() + WAKE_MS));
+      if (!this.manual() && Number.isFinite(result.next))
+        await this.ctx.storage.setAlarm(Math.max(result.next, Date.now() + WAKE_MS));
       return result;
     });
     this.chain = run.catch(() => undefined);
@@ -223,7 +252,11 @@ export class MailsortState extends DurableObject<Env> {
       // The restore drill's scratch runs only its drill's restore steps; none is armed once the drill ended.
       if (this.isDrillScratch()) {
         return this.serial(now, async () => ({
-          next: await runRestore({ store: this.store, kv: this.kv, bucket: this.env.BACKUPS, transact: this.transact }, now), code: 'restore_drill',
+          next: await runRestore(
+            { store: this.store, kv: this.kv, bucket: this.env.BACKUPS, transact: this.transact },
+            now,
+          ),
+          code: 'restore_drill',
         }));
       }
       // A former object, after the app moved to a new one (../../docs/backup.md): its alarm ends here, never armed again.
@@ -232,7 +265,10 @@ export class MailsortState extends DurableObject<Env> {
     }
     return this.serial(now, async () => {
       if (restoreUnfinished(this.kv)) {
-        const next = await runRestore({ store: this.store, kv: this.kv, bucket: this.env.BACKUPS, transact: this.transact }, now);
+        const next = await runRestore(
+          { store: this.store, kv: this.kv, bucket: this.env.BACKUPS, transact: this.transact },
+          now,
+        );
         // Once it succeeded, the new backup and the pipeline start at the next alarm; a failed one arms none.
         return { next: restoreUnfinished(this.kv) ? next : now, code: 'restore' };
       }
@@ -240,23 +276,29 @@ export class MailsortState extends DurableObject<Env> {
       const backup = backupSchedule(bucket, this.kv);
       if (bucket !== undefined && (backup.running || backup.due <= now)) {
         // While a job runs the pipeline waits, so the copy holds one moment of it.
-        const after = backup.due <= now
-          ? await runBackup(
-              {
-                store: this.store,
-                kv: this.kv,
-                bucket,
-                object: MAILSORT_OBJECT,
-                transact: this.transact,
-                // A backup_now job's end goes into the run ledger with the state that ends it.
-                ended: (end) => {
-                  this.runs.finish(end, now);
+        const after =
+          backup.due <= now
+            ? await runBackup(
+                {
+                  store: this.store,
+                  kv: this.kv,
+                  bucket,
+                  object: MAILSORT_OBJECT,
+                  transact: this.transact,
+                  // A backup_now job's end goes into the run ledger with the state that ends it.
+                  ended: (end) => {
+                    this.runs.finish(end, now);
+                  },
                 },
-              },
-              now,
-            )
-          : backup;
-        return { next: after.running ? after.due : Math.min(after.due, this.passAt, secondCopyDue(this.env, this.kv, false), this.drillDue(now)), code: 'backup' };
+                now,
+              )
+            : backup;
+        return {
+          next: after.running
+            ? after.due
+            : Math.min(after.due, this.passAt, secondCopyDue(this.env, this.kv, false), this.drillDue(now)),
+          code: 'backup',
+        };
       }
       // A step of the backup's second copy (second-copy.ts) when one is due: no backup job runs here.
       const copyAt = secondCopyDue(this.env, this.kv, false);
@@ -303,7 +345,17 @@ export class MailsortState extends DurableObject<Env> {
         },
       });
       // Counts and codes only: never a subject, a sender or a label name.
-      console.log(JSON.stringify({ event: 'alarm', mode: pass.mode, synced: pass.synced, decided: pass.decided, applied: pass.applied, deferred: pass.deferred, code: pass.code }));
+      console.log(
+        JSON.stringify({
+          event: 'alarm',
+          mode: pass.mode,
+          synced: pass.synced,
+          decided: pass.decided,
+          applied: pass.applied,
+          deferred: pass.deferred,
+          code: pass.code,
+        }),
+      );
       result = pass;
     } catch {
       console.log(JSON.stringify({ event: 'alarm_failed', code: 'pass_error' }));
@@ -351,7 +403,14 @@ export class MailsortState extends DurableObject<Env> {
   /** status(): counts and codes (ops-status.ts). Its one write: an alarm when none is set. */
   async opsStatus(): Promise<opsWire.OpsStatus> {
     await this.ensureAlarm();
-    return sortStatus(this.store, this.env, this.now(), backupFacts(this.env.BACKUPS, this.kv), secondCopyFacts(this.env, this.kv), drillRecord(this.kv));
+    return sortStatus(
+      this.store,
+      this.env,
+      this.now(),
+      backupFacts(this.env.BACKUPS, this.kv),
+      secondCopyFacts(this.env, this.kv),
+      drillRecord(this.kv),
+    );
   }
 
   opsSetGuard(input: unknown): GuardOutcome {
@@ -420,13 +479,23 @@ export class MailsortState extends DurableObject<Env> {
       // This Start request is itself one mutation. Reads and emergency settings stay responsive.
       busy: () => this.passRunning || this.mutationsInFlight > 1,
       gmail: async () => {
-        const session = await openSession({ store: this.store, env: this.env, fetch: upstreamFetch(this.env), now: () => this.now(), budget, token: this.token });
+        const session = await openSession({
+          store: this.store,
+          env: this.env,
+          fetch: upstreamFetch(this.env),
+          now: () => this.now(),
+          budget,
+          token: this.token,
+        });
         if ('reason' in session) return session.reason;
         const fresh = this.token === null;
         const token = await session.client.ensureToken().catch(() => null);
         if (token !== null) {
           this.token = token;
-          if (fresh) this.transact(() => { noteTokenOk(this.store, token); });
+          if (fresh)
+            this.transact(() => {
+              noteTokenOk(this.store, token);
+            });
         }
         return session.client;
       },
@@ -439,10 +508,17 @@ export class MailsortState extends DurableObject<Env> {
     } finally {
       if (mutation) this.mutationsInFlight--;
     }
-    if (result === null) return api.errorResponse(new RpcError(REASONS.NOT_FOUND.code, 'NOT_FOUND', REASONS.NOT_FOUND.message), requestId, request.method === 'HEAD');
+    if (result === null)
+      return api.errorResponse(
+        new RpcError(REASONS.NOT_FOUND.code, 'NOT_FOUND', REASONS.NOT_FOUND.message),
+        requestId,
+        request.method === 'HEAD',
+      );
     if (result.error !== undefined) {
       // One line per refused request: the request ID, status and reason only (never a path, query or body).
-      console.log(JSON.stringify({ request_id: requestId, status: result.response.status, reason: result.error.reason }));
+      console.log(
+        JSON.stringify({ request_id: requestId, status: result.response.status, reason: result.error.reason }),
+      );
     }
     return result.response;
   }

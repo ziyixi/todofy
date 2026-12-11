@@ -1,19 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { effectiveArea } from "./domain";
-import { committedOutcomes } from "./planning-outcomes";
-import { boardLanes } from "./review-lanes";
-import { planVisibility } from "./plan-visibility";
-import type { CompletePlanningTask } from "./CompleteTaskButton";
-import { ReviewBoard } from "./ReviewBoard";
-import { PlanningWeek } from "./PlanningWeek";
-import { WeeklyReview } from "./WeeklyReview";
-import { words } from "./i18n";
-import {
-  DEFAULT_PLAN_VIEW,
-  type PlanViewPatch,
-  type PlanViewState,
-} from "./plan-view-state";
-import type { ReviewProgress } from "./weekly-review";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { effectiveArea } from './domain';
+import { committedOutcomes } from './planning-outcomes';
+import { boardLanes } from './review-lanes';
+import { planVisibility } from './plan-visibility';
+import type { CompletePlanningTask } from './CompleteTaskButton';
+import { ReviewBoard } from './ReviewBoard';
+import { PlanningWeek } from './PlanningWeek';
+import { WeeklyReview } from './WeeklyReview';
+import { words } from './i18n';
+import { DEFAULT_PLAN_VIEW, type PlanViewPatch, type PlanViewState } from './plan-view-state';
+import type { ReviewProgress } from './weekly-review';
 import type {
   RunOperation,
   Area,
@@ -24,14 +20,14 @@ import type {
   PlanningTask,
   PlusActions,
   RenderGoalPicker,
-} from "./model";
+} from './model';
 
 export interface PlanViewProps {
   plan: PlanState;
   days: DayPlan[];
   /** Titles of queued tasks Plan's list leaves out, done steps among them. */
-  focusTasks: FocusState["tasks"];
-  timer?: FocusState["timer"];
+  focusTasks: FocusState['tasks'];
+  timer?: FocusState['timer'];
   currentDate: string;
   language: Language;
   busy: boolean;
@@ -49,7 +45,7 @@ export interface PlanViewProps {
   /** The weekly review's mail line opens the host's Mail page. */
   onOpenMail?: () => void;
   /** The weekly review's GTD link opens the host's GTD page at Overview. */
-  onOpenGtd?: (tab?: "overview" | "time") => void;
+  onOpenGtd?: (tab?: 'overview' | 'time') => void;
   /** Each new positive value opens the weekly review (the review task's link); a mount with one starts with it. */
   reviewing?: number;
   /** Opened from Focus's quiet line: Review, with Parked focused. */
@@ -66,26 +62,19 @@ export interface PlanViewProps {
  */
 const JUMPS = {
   start: ['.review-lane[data-lane="parked"]'],
-  addStep: [".planning-add-step-input"],
+  addStep: ['.planning-add-step-input'],
 };
 /** The remembered view as this week shows it: another week's review starts closed and empty. */
 function seededView(stored: PlanViewState, week: string): PlanViewState {
-  return stored.review.week === week
-    ? stored
-    : { ...stored, review: { week, open: false, lines: [], kept: [] } };
+  return stored.review.week === week ? stored : { ...stored, review: { week, open: false, lines: [], kept: [] } };
 }
 export function PlanView(props: PlanViewProps) {
   const { language, editTask, onPlanView } = props;
   const visible = planVisibility(props.plan);
-  const plan = useMemo(
-    () => ({ ...props.plan, tasks: visible.tasks }),
-    [props.plan, visible.tasks],
-  );
+  const plan = useMemo(() => ({ ...props.plan, tasks: visible.tasks }), [props.plan, visible.tasks]);
   // Hide queued rows only in Plan's presentation. Moving a visible row still uses the ordinary queue action.
   const days = useMemo(() => {
-    const shown = (id: string) =>
-      !visible.hidden.has(id) &&
-      !visible.hidden.has(props.focusTasks[id]?.parentId ?? "");
+    const shown = (id: string) => !visible.hidden.has(id) && !visible.hidden.has(props.focusTasks[id]?.parentId ?? '');
     return props.days.map((day) => ({
       ...day,
       taskIds: day.taskIds.filter(shown),
@@ -94,14 +83,10 @@ export function PlanView(props: PlanViewProps) {
   }, [props.days, props.focusTasks, visible.hidden]);
   const displayed = { ...props, plan, days };
   // Seeded once from the remembered view; the review link and the jumps below apply after it.
-  const [seeded] = useState(() =>
-    seededView(props.planView ?? DEFAULT_PLAN_VIEW, plan.week),
-  );
+  const [seeded] = useState(() => seededView(props.planView ?? DEFAULT_PLAN_VIEW, plan.week));
   const [mode, setMode] = useState(seeded.tab);
   const [area, setArea] = useState(seeded.area);
-  const [reviewing, setReviewing] = useState(
-    seeded.review.open || Boolean(props.reviewing),
-  );
+  const [reviewing, setReviewing] = useState(seeded.review.open || Boolean(props.reviewing));
   // The review's ticks and kept items, of the week they were made in.
   const [progress, setProgress] = useState({
     week: seeded.review.week,
@@ -110,7 +95,7 @@ export function PlanView(props: PlanViewProps) {
   });
   // Week's selected commitment (absent: the first one) and its own area filter.
   const [commitment, setCommitment] = useState(seeded.commitment);
-  const [weekArea, setWeekArea] = useState<Area | "all">("all");
+  const [weekArea, setWeekArea] = useState<Area | 'all'>('all');
   // Week's Committed folded to its heading line.
   const [folded, setFolded] = useState(seeded.committedFolded);
   // The commitment whose Add steps input is open (not remembered): when the selection changes
@@ -125,7 +110,7 @@ export function PlanView(props: PlanViewProps) {
     if (props.reviewing) setReviewing(true);
   }, [props.reviewing]);
   /** Another tab, or Week at another commitment, closes the Add steps input. */
-  function showMode(next: "review" | "week") {
+  function showMode(next: 'review' | 'week') {
     setMode(next);
     setAddingStep(undefined);
   }
@@ -134,9 +119,9 @@ export function PlanView(props: PlanViewProps) {
     setAddingStep(undefined);
   }
   /** Review with every area shown, so the lane a jump looks for is on the board. */
-  function showLane(lane: "start") {
-    showMode("review");
-    setArea("all");
+  function showLane(lane: 'start') {
+    showMode('review');
+    setArea('all');
     setJump(lane);
   }
   /**
@@ -144,33 +129,29 @@ export function PlanView(props: PlanViewProps) {
    * Add steps input open.
    */
   function planSteps(id: string) {
-    setMode("week");
-    setWeekArea("all");
+    setMode('week');
+    setWeekArea('all');
     setCommitment(id);
     setFolded(false);
     setAddingStep(id);
-    setJump("addStep");
+    setJump('addStep');
   }
   const { showStart, onStartShown } = props;
   useEffect(() => {
     if (!showStart) return;
-    showLane("start");
+    showLane('start');
     onStartShown?.();
   }, [showStart, onStartShown]);
   useEffect(() => {
     if (!jump) return;
-    const target = JUMPS[jump]
-      .map((selector) => section.current?.querySelector<HTMLElement>(selector))
-      .find(Boolean);
+    const target = JUMPS[jump].map((selector) => section.current?.querySelector<HTMLElement>(selector)).find(Boolean);
     target?.focus({ preventScroll: true });
     // jsdom has no layout, and so no scrollIntoView.
-    target?.scrollIntoView?.({ block: "nearest" });
+    target?.scrollIntoView?.({ block: 'nearest' });
     setJump(undefined);
   }, [jump]);
   const weekProgress: ReviewProgress =
-    progress.week === plan.week
-      ? { lines: progress.lines, kept: progress.kept }
-      : { lines: [], kept: [] };
+    progress.week === plan.week ? { lines: progress.lines, kept: progress.kept } : { lines: [], kept: [] };
   // What the owner sees now; only the fields that differ from the last ones sent are stored.
   const view: PlanViewState = {
     tab: mode,
@@ -186,59 +167,41 @@ export function PlanView(props: PlanViewProps) {
     const sent = lastSent.current;
     const patch: PlanViewPatch = Object.fromEntries(
       Object.entries(view).filter(
-        ([key, value]) =>
-          JSON.stringify(value) !==
-          JSON.stringify(sent[key as keyof PlanViewState]),
+        ([key, value]) => JSON.stringify(value) !== JSON.stringify(sent[key as keyof PlanViewState]),
       ),
     );
     lastSent.current = view;
     if (Object.keys(patch).length) onPlanView?.(patch);
   }, [viewKey]);
   const lanes = boardLanes(props.plan, props.currentDate);
-  const areas: (Area | "all")[] = [
-    "all",
-    "work",
-    "personal",
-    ...(Object.values(lanes).some((cards) =>
-      cards.some((task) => effectiveArea(task, plan.tasks) === "unassigned"),
-    )
-      ? (["unassigned"] as const)
+  const areas: (Area | 'all')[] = [
+    'all',
+    'work',
+    'personal',
+    ...(Object.values(lanes).some((cards) => cards.some((task) => effectiveArea(task, plan.tasks) === 'unassigned'))
+      ? (['unassigned'] as const)
       : []),
   ];
   // A remembered area the filter no longer offers shows every area.
-  const shownArea = areas.includes(area) ? area : "all";
+  const shownArea = areas.includes(area) ? area : 'all';
   const commitments = committedOutcomes(plan);
-  const count = (area: Area) =>
-    commitments.filter((task) => effectiveArea(task, plan.tasks) === area)
-      .length;
+  const count = (area: Area) => commitments.filter((task) => effectiveArea(task, plan.tasks) === area).length;
   return (
     <section className="planning-view" ref={section}>
       <div className="planning-toolbar">
         <div
           className="planning-view-tabs"
           role="tablist"
-          aria-label={language === "zh" ? "计划视图" : "Planning view"}
+          aria-label={language === 'zh' ? '计划视图' : 'Planning view'}
         >
-          {(["review", "week"] as const).map((value) => (
-            <button
-              key={value}
-              role="tab"
-              aria-selected={mode === value}
-              onClick={() => showMode(value)}
-            >
-              {language === "zh"
-                ? value === "review"
-                  ? "回顾"
-                  : "一周安排"
-                : value === "review"
-                  ? "Review"
-                  : "Week"}
+          {(['review', 'week'] as const).map((value) => (
+            <button key={value} role="tab" aria-selected={mode === value} onClick={() => showMode(value)}>
+              {language === 'zh' ? (value === 'review' ? '回顾' : '一周安排') : value === 'review' ? 'Review' : 'Week'}
             </button>
           ))}
         </div>
         <span>
-          {count("work")}/5 {text.work.toLowerCase()} · {count("personal")}/3{" "}
-          {text.personal.toLowerCase()}
+          {count('work')}/5 {text.work.toLowerCase()} · {count('personal')}/3 {text.personal.toLowerCase()}
         </span>
         <button
           ref={reviewButton}
@@ -275,12 +238,12 @@ export function PlanView(props: PlanViewProps) {
           }}
         />
       )}
-      {mode === "review" ? (
+      {mode === 'review' ? (
         <>
           <div
             className="planning-area-filter"
             role="tablist"
-            aria-label={language === "zh" ? "事项范围" : "Outcome area"}
+            aria-label={language === 'zh' ? '事项范围' : 'Outcome area'}
           >
             {areas.map((value) => (
               <button
@@ -288,16 +251,10 @@ export function PlanView(props: PlanViewProps) {
                 role="tab"
                 aria-selected={shownArea === value}
                 // Work and Personal carry the cards' edge colour as a dot: the legend.
-                data-area={
-                  value === "work" || value === "personal" ? value : undefined
-                }
+                data-area={value === 'work' || value === 'personal' ? value : undefined}
                 onClick={() => setArea(value)}
               >
-                {value === "all"
-                  ? language === "zh"
-                    ? "全部"
-                    : "All"
-                  : text[value]}
+                {value === 'all' ? (language === 'zh' ? '全部' : 'All') : text[value]}
               </button>
             ))}
           </div>

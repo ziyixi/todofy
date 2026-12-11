@@ -269,7 +269,11 @@ export function within<T>(ms: number, what: string, promise: Promise<T>): Promis
  * call fails at once when the connection closes: a stuck inspector is a failure that names its step, not a hang until
  * the test runner's timeout.
  */
-export async function connectCpuMeter(inspector: Inspector, worker: string, timeoutMs = INSPECTOR_TIMEOUT_MS): Promise<CpuMeter> {
+export async function connectCpuMeter(
+  inspector: Inspector,
+  worker: string,
+  timeoutMs = INSPECTOR_TIMEOUT_MS,
+): Promise<CpuMeter> {
   const { host } = await inspector.getInspectorURL();
   const targets = (await fetch(`http://${host}/json`, { signal: AbortSignal.timeout(timeoutMs) })
     .then((listing) => listing.json())
@@ -293,9 +297,13 @@ export async function connectCpuMeter(inspector: Inspector, worker: string, time
       `connecting to the inspector of the Worker ${worker}`,
       new Promise((resolve, reject) => {
         socket.addEventListener('open', resolve, { once: true });
-        socket.addEventListener('close', () => {
-          reject(new Error(`the inspector of the Worker ${worker} refused the connection`));
-        }, { once: true });
+        socket.addEventListener(
+          'close',
+          () => {
+            reject(new Error(`the inspector of the Worker ${worker} refused the connection`));
+          },
+          { once: true },
+        );
       }),
     );
   } catch (error) {
@@ -317,7 +325,9 @@ export async function connectCpuMeter(inspector: Inspector, worker: string, time
       pending.set(id, { resolve, reject });
       socket.send(JSON.stringify({ id, method, params }));
     });
-    return within(timeoutMs, `the inspector of the Worker ${worker} answering ${method}`, reply).finally(() => pending.delete(id));
+    return within(timeoutMs, `the inspector of the Worker ${worker} answering ${method}`, reply).finally(() =>
+      pending.delete(id),
+    );
   };
   // Runtime.enable announces the Worker's execution context before it answers. Runtime stays disabled during the
   // measurements, so the Worker's console lines are not also sent to this socket.
@@ -335,7 +345,8 @@ export async function connectCpuMeter(inspector: Inspector, worker: string, time
     if (result?.profile === undefined) throw new Error('no profile');
     const { ms, byFunction } = profileCpu(result.profile);
     // CPU_DEBUG=1: the top functions of each profile.
-    if (process.env['CPU_DEBUG'] !== undefined) console.log(JSON.stringify([...byFunction.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)));
+    if (process.env['CPU_DEBUG'] !== undefined)
+      console.log(JSON.stringify([...byFunction.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)));
     return ms;
   }
 
@@ -343,7 +354,8 @@ export async function connectCpuMeter(inspector: Inspector, worker: string, time
   async function evaluate(expression: string): Promise<unknown> {
     const reply = await send('Runtime.evaluate', { expression, uniqueContextId: workerContext, returnByValue: true });
     if (reply.error !== undefined) throw new Error(`Runtime.evaluate: ${reply.error.message}`);
-    if (reply.result?.exceptionDetails !== undefined) throw new Error(`Runtime.evaluate: ${JSON.stringify(reply.result.exceptionDetails)}`);
+    if (reply.result?.exceptionDetails !== undefined)
+      throw new Error(`Runtime.evaluate: ${JSON.stringify(reply.result.exceptionDetails)}`);
     return reply.result?.result?.value;
   }
 
@@ -370,7 +382,8 @@ export async function connectCpuMeter(inspector: Inspector, worker: string, time
           const start = performance.now();
           const chars = await evaluate(CALIBRATION_CALL);
           wall = performance.now() - start;
-          if (chars !== CALIBRATION_CHARS) throw new Error(`calibration returned ${String(chars)}, not ${String(CALIBRATION_CHARS)}`);
+          if (chars !== CALIBRATION_CHARS)
+            throw new Error(`calibration returned ${String(chars)}, not ${String(CALIBRATION_CHARS)}`);
         });
         if (index < CALIBRATION_WARMUP) continue;
         cpus.push(used);
@@ -414,7 +427,12 @@ export interface IsolatesResult {
 /** A measurement in reference milliseconds: each number divided by scaleFor(the speed of the isolate that measured it). */
 export function inReference(measurement: Measurement, calibration: Calibration): Measurement {
   const scale = scaleFor(calibration.speed);
-  return { label: measurement.label, first: measurement.first / scale, median: measurement.median / scale, best: measurement.best / scale };
+  return {
+    label: measurement.label,
+    first: measurement.first / scale,
+    median: measurement.median / scale,
+    best: measurement.best / scale,
+  };
 }
 
 /**
@@ -471,7 +489,8 @@ export async function measureInIsolates<T extends Isolate>(
   start: (index: number) => Promise<T>,
   session: (isolate: T, index: number) => Promise<Measurement[]>,
 ): Promise<IsolatesResult> {
-  if (!Number.isInteger(count) || count < 1) throw new Error(`measureInIsolates needs at least one isolate, not ${String(count)}`);
+  if (!Number.isInteger(count) || count < 1)
+    throw new Error(`measureInIsolates needs at least one isolate, not ${String(count)}`);
   const runs: IsolateRun[] = [];
   const timeouts: string[] = [];
   const undisturbed = () => runs.filter((run) => !disturbed(run.calibration)).length;
@@ -480,8 +499,15 @@ export async function measureInIsolates<T extends Isolate>(
     try {
       const measured = await session(isolate, index);
       const calibration = await isolate.meter.calibrate();
-      if (disturbed(calibration)) console.log(`cpu isolate ${String(index)}: the calibration was disturbed (wall over CPU above ${String(MAX_WALL_OVER_CPU)}), measured again`);
-      runs.push({ calibration, measured, reference: measured.map((measurement) => inReference(measurement, calibration)) });
+      if (disturbed(calibration))
+        console.log(
+          `cpu isolate ${String(index)}: the calibration was disturbed (wall over CPU above ${String(MAX_WALL_OVER_CPU)}), measured again`,
+        );
+      runs.push({
+        calibration,
+        measured,
+        reference: measured.map((measurement) => inReference(measurement, calibration)),
+      });
     } catch (error) {
       if (!(error instanceof TimedOut)) throw error;
       timeouts.push(`isolate ${String(index)}: ${error.message}`);
@@ -491,16 +517,25 @@ export async function measureInIsolates<T extends Isolate>(
     }
   }
   if (runs.length < count) {
-    throw new Error(`only ${String(runs.length)} of ${String(count)} isolates finished within ${String(2 * count)} tries; ${timeouts.join('; ')}`);
+    throw new Error(
+      `only ${String(runs.length)} of ${String(count)} isolates finished within ${String(2 * count)} tries; ${timeouts.join('; ')}`,
+    );
   }
   const counted = countedRuns(runs, count);
   const speeds = counted.map((run) => run.calibration.speed);
   if (median(speeds) > MAX_SPEED) throw new Error(tooSlow(speeds));
   const reference = medianAcross(counted.map((run) => run.reference));
-  for (const [label, measurement] of medianAcross(runs.map((run) => run.reference))) if (!reference.has(label)) reference.set(label, measurement);
+  for (const [label, measurement] of medianAcross(runs.map((run) => run.reference)))
+    if (!reference.has(label)) reference.set(label, measurement);
   for (const { label, first, median: warm, best } of reference.values()) {
-    const measuring = counted.some((run) => run.reference.some((measurement) => measurement.label === label)) ? counted : runs;
-    const firsts = measuring.flatMap((run) => run.reference.filter((measurement) => measurement.label === label).map((measurement) => measurement.first.toFixed(2)));
+    const measuring = counted.some((run) => run.reference.some((measurement) => measurement.label === label))
+      ? counted
+      : runs;
+    const firsts = measuring.flatMap((run) =>
+      run.reference
+        .filter((measurement) => measurement.label === label)
+        .map((measurement) => measurement.first.toFixed(2)),
+    );
     console.log(
       `cpu ${label}, reference ms, median of ${String(firsts.length)} isolate(s): first ${first.toFixed(2)} (each: ${firsts.join(', ')}), ` +
         `warm median ${warm.toFixed(2)}, warm best ${best.toFixed(2)}`,

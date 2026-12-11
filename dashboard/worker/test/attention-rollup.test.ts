@@ -22,7 +22,8 @@ describe('attention rollup (evaluation, dispositions and the UI cache share it)'
   });
 
   it('sorts in place into strip order, stable within a level', () => {
-    const first = { ...warning, id: 1 }, second = { ...warning, id: 2 };
+    const first = { ...warning, id: 1 },
+      second = { ...warning, id: 2 };
     const items = [first, observedUnknown, second, critical];
     expect(sortAttention(items)).toBe(items);
     expect(items).toEqual([critical, observedUnknown, first, second]);

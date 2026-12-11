@@ -38,7 +38,19 @@
 import { recordAudit, type AuditRef, type ReadRows } from '../items/audit.ts';
 import { decide, type ItemEvent, type Refusal } from '../items/machine.ts';
 import {
-  checkNote, isCode, isId, isSelftest, isSource, ITEMS_MAX, NO_EVIDENCE, parseItemId, SELFTEST_CODE, type FixPlan, type Item, type PlanOption, type Scalar,
+  checkNote,
+  isCode,
+  isId,
+  isSelftest,
+  isSource,
+  ITEMS_MAX,
+  NO_EVIDENCE,
+  parseItemId,
+  SELFTEST_CODE,
+  type FixPlan,
+  type Item,
+  type PlanOption,
+  type Scalar,
   type Via,
 } from '../items/schema.ts';
 import { newEtag, type ItemOutcome, type ItemStorage, type ItemStore } from '../items/store.ts';
@@ -55,14 +67,37 @@ import { Requests } from './idempotency.ts';
 import { effectEnd, inEffect, Ledger, type LedgerRow } from './ledger.ts';
 import { Leases, ROUND_EXPIRED, ROUND_RUNNING, ROUNDS_PER_SLOT } from './lease.ts';
 import {
-  appOfSource, attemptsAllowed, citesRule, HOME_APP, HOME_SOURCE, isHomeOnly, lookupOp, opAppOf, OWNER_QUESTION, ruleOf, runtimeOps, sourceOf,
-  targetOf, touchesGuarded, type Offered,
+  appOfSource,
+  attemptsAllowed,
+  citesRule,
+  HOME_APP,
+  HOME_SOURCE,
+  isHomeOnly,
+  lookupOp,
+  opAppOf,
+  OWNER_QUESTION,
+  ruleOf,
+  runtimeOps,
+  sourceOf,
+  targetOf,
+  touchesGuarded,
+  type Offered,
 } from './rules.ts';
 import { HOME_PATH, type GuardRefusal, type RunState } from './schema.ts';
 import { isSelftestScenario, selftestEvidence, type SelftestScenario } from './selftest.ts';
 import {
-  INCIDENT_NAMES, isIncidentName, isSwitchName, isSwitchValue, SWITCH_ORDER, Switches, type DocStore, type IncidentName, type IncidentsDoc, type StoredSwitch,
-  type SwitchName, type SwitchValue,
+  INCIDENT_NAMES,
+  isIncidentName,
+  isSwitchName,
+  isSwitchValue,
+  SWITCH_ORDER,
+  Switches,
+  type DocStore,
+  type IncidentName,
+  type IncidentsDoc,
+  type StoredSwitch,
+  type SwitchName,
+  type SwitchValue,
 } from './switches.ts';
 import { DecisionTokens, isSecret, newId, newSecret, sha256 } from './tokens.ts';
 import { CLEARED, observedAfter, runVerdict, type RunVerdict, type VerifySpec } from './verify.ts';
@@ -88,7 +123,8 @@ export interface LeaseRef {
   readonly lease_id: string;
   readonly token: string;
 }
-export type CheckinInput = { readonly action: 'start' } | (LeaseRef & { readonly action: 'end'; readonly outcome: string });
+export type CheckinInput =
+  { readonly action: 'start' } | (LeaseRef & { readonly action: 'end'; readonly outcome: string });
 export interface RunInput extends LeaseRef {
   readonly item_id: string;
   readonly etag: string;
@@ -189,7 +225,11 @@ export type OwnerItemView =
       readonly plan: FixPlan | null;
       readonly owner_note: Item['owner_note'];
       /** The options the owner may approve; `home_only`: only on Home. */
-      readonly approvable: readonly { readonly plan_id: string; readonly fingerprint: string; readonly home_only: boolean }[];
+      readonly approvable: readonly {
+        readonly plan_id: string;
+        readonly fingerprint: string;
+        readonly home_only: boolean;
+      }[];
       readonly token: { readonly token: string; readonly expires_at: number } | null;
     };
 
@@ -230,7 +270,11 @@ export interface HomeItemView {
   readonly security: boolean;
   readonly runs: readonly AgentRunView[];
   /** The options the owner may approve now (none outside needs_owner, never an owner-only one); `home_only`: purpose `home_op`. */
-  readonly approvable: readonly { readonly plan_id: string; readonly fingerprint: string; readonly home_only: boolean }[];
+  readonly approvable: readonly {
+    readonly plan_id: string;
+    readonly fingerprint: string;
+    readonly home_only: boolean;
+  }[];
   /** The open incidents Home's own item stands for (clearIncident): none for any other item. */
   readonly incidents: readonly IncidentName[];
 }
@@ -288,7 +332,11 @@ export interface GuardDeps {
 const NO_PROOFS: PasskeyProofs = { consumeProof: () => 'proof_unknown' };
 
 /** The code of Home's own item each incident opens (guardrails/conditions.ts); Home's pages link the incident to it. */
-export const INCIDENT_ITEM: Readonly<Record<IncidentName, string>> = { out_of_window: OUT_OF_WINDOW_CODE, agent_cap: CAP_EXHAUSTED_CODE, owner_cap: CAP_EXHAUSTED_CODE };
+export const INCIDENT_ITEM: Readonly<Record<IncidentName, string>> = {
+  out_of_window: OUT_OF_WINDOW_CODE,
+  agent_cap: CAP_EXHAUSTED_CODE,
+  owner_cap: CAP_EXHAUSTED_CODE,
+};
 
 /** A Home write's proof as its caller hashed it before the transaction: none given, or its hash (null: not a proof at all). */
 type ProofInput = { readonly hash: string | null } | null;
@@ -297,7 +345,8 @@ async function proofInput(proof: string | undefined): Promise<ProofInput> {
   return proof === undefined ? null : { hash: await hashProof(proof) };
 }
 
-const refused = (code: GuardCode, home = false): Refused => (home ? { ok: false, code, home_path: HOME_PATH } : { ok: false, code });
+const refused = (code: GuardCode, home = false): Refused =>
+  home ? { ok: false, code, home_path: HOME_PATH } : { ok: false, code };
 
 /** Whether a call's argument is an object at all: JSON-parsed arguments may be null or a scalar anywhere. */
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
@@ -318,7 +367,11 @@ function namesOp(rule: PolicyRule | null, op: string): boolean {
 
 /** The `<target>:<op>` keys of `plan`'s runtime options. */
 function planOps(plan: FixPlan): Set<string> {
-  return new Set(options(plan).filter((option) => option.type === 'runtime_op').map((option) => `${option.target}:${option.op}`));
+  return new Set(
+    options(plan)
+      .filter((option) => option.type === 'runtime_op')
+      .map((option) => `${option.target}:${option.op}`),
+  );
 }
 
 /**
@@ -327,7 +380,15 @@ function planOps(plan: FixPlan): Set<string> {
  */
 function hoursBound(rule: PolicyRule | null, app: string, op: string, bound: number | null): number | null {
   const what = rule?.disposition;
-  if (rule === null || bound === null || what?.kind !== 't2_proposal' || what.op !== op || opAppOf(rule) !== app || what.hours === null) return bound;
+  if (
+    rule === null ||
+    bound === null ||
+    what?.kind !== 't2_proposal' ||
+    what.op !== op ||
+    opAppOf(rule) !== app ||
+    what.hours === null
+  )
+    return bound;
   return Math.min(what.hours, bound);
 }
 
@@ -336,7 +397,11 @@ async function digestOf(value: unknown): Promise<string> {
   const sorted = (entry: unknown): unknown => {
     if (Array.isArray(entry)) return entry.map(sorted);
     if (typeof entry !== 'object' || entry === null) return entry;
-    return Object.fromEntries(Object.entries(entry).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([key, inner]) => [key, sorted(inner)]));
+    return Object.fromEntries(
+      Object.entries(entry)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .map(([key, inner]) => [key, sorted(inner)]),
+    );
   };
   return sha256(JSON.stringify(sorted(value)));
 }
@@ -374,7 +439,14 @@ export class Guardrails {
 
   // ---- shared ----------------------------------------------------------------------------------------------
 
-  private audit(ref: AuditRef, item: number | null, op: string, params: Readonly<Record<string, Scalar>>, result: string, now: number): void {
+  private audit(
+    ref: AuditRef,
+    item: number | null,
+    op: string,
+    params: Readonly<Record<string, Scalar>>,
+    result: string,
+    now: number,
+  ): void {
     recordAudit(this.storage.sql, { at: now, ref, item, op, params, result, verify: null });
   }
 
@@ -414,7 +486,11 @@ export class Guardrails {
     const held = this.leases.check(lease.lease_id, tokenHash, now);
     if (held !== 'ok') return held;
     const mode = this.switches.effective('agent_mode', this.state());
-    return mode === 'allow_t1' || (selftest && mode === 'read_only') ? null : mode === 'off' ? 'agent_off' : 'agent_read_only';
+    return mode === 'allow_t1' || (selftest && mode === 'read_only')
+      ? null
+      : mode === 'off'
+        ? 'agent_off'
+        : 'agent_read_only';
   }
 
   private validPolicy(): OpsPolicy | null {
@@ -457,15 +533,31 @@ export class Guardrails {
     const what = rule?.disposition;
     if (rule === null || what?.kind !== 't2_proposal') return null;
     const app = opAppOf(rule);
-    if (!options(plan).some((option) => option.type === 'runtime_op' && option.op === what.op && option.target === sourceOf(app))) return null;
+    if (
+      !options(plan).some(
+        (option) => option.type === 'runtime_op' && option.op === what.op && option.target === sourceOf(app),
+      )
+    )
+      return null;
     const found = lookupOp(policy, this.registry, app, what.op);
     return found.ok ? found.op : null;
   }
 
   /** Why a proposal of `op` on `item` under `rule` in round (or lock) `leaseId` is refused, as ops_run's: its attempts, the round's cap. */
-  private proposalDenied(policy: OpsPolicy, item: Item, rule: PolicyRule, op: Offered, leaseId: string, now: number): GuardCode | null {
+  private proposalDenied(
+    policy: OpsPolicy,
+    item: Item,
+    rule: PolicyRule,
+    op: Offered,
+    leaseId: string,
+    now: number,
+  ): GuardCode | null {
     if (targetOf(op.def, item) === undefined) return 'target_missing';
-    if (this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS) >= attemptsAllowed(policy, rule)) return 'attempts_exhausted';
+    if (
+      this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS) >=
+      attemptsAllowed(policy, rule)
+    )
+      return 'attempts_exhausted';
     return this.capHit(policy, item, op, 'proposal', leaseId, now) ? 'cap_exhausted' : null;
   }
 
@@ -474,7 +566,14 @@ export class Guardrails {
    * mode and opens Home's item. Home's self-test item's take only their operation's own day (a proposal none), and
    * never lower a switch: they touch nothing real (selftest.ts).
    */
-  private capHit(policy: OpsPolicy, item: Item, op: Offered, kind: 'run' | 'proposal', leaseId: string, now: number): boolean {
+  private capHit(
+    policy: OpsPolicy,
+    item: Item,
+    op: Offered,
+    kind: 'run' | 'proposal',
+    leaseId: string,
+    now: number,
+  ): boolean {
     const counts = this.ledger.counts(this.dayStart(policy, now), leaseId, op.policy.app, op.policy.op);
     if (isSelftest(item)) return kind === 'run' && counts.op >= op.policy.agent_per_day;
     if (agentCapHit(policy, counts, op.policy, kind) === null) return false;
@@ -485,9 +584,24 @@ export class Guardrails {
   /** Records a proposal of `op` on `item` under `rule` (an attempt, the round's), as ops_run does. */
   private recordProposal(item: Item, rule: PolicyRule, op: Offered, leaseId: string, now: number): void {
     this.ledger.record({
-      run_id: newId('op'), at: now, via: 'ops', lease_id: leaseId, request_id: null, item: item.number, rule_id: rule.id, kind: 'proposal', app: op.policy.app,
-      op: op.policy.op, tier: op.policy.tier, undo: op.def.undo, target: targetOf(op.def, item) ?? null, until: null, params: {}, undo_of: null,
-      state: 'proposed', baseline: item.evidence.metrics,
+      run_id: newId('op'),
+      at: now,
+      via: 'ops',
+      lease_id: leaseId,
+      request_id: null,
+      item: item.number,
+      rule_id: rule.id,
+      kind: 'proposal',
+      app: op.policy.app,
+      op: op.policy.op,
+      tier: op.policy.tier,
+      undo: op.def.undo,
+      target: targetOf(op.def, item) ?? null,
+      until: null,
+      params: {},
+      undo_of: null,
+      state: 'proposed',
+      baseline: item.evidence.metrics,
     });
     this.inbox.recordAttempt(item.number, now);
   }
@@ -508,13 +622,23 @@ export class Guardrails {
 
   /** `run`'s verdict on `item` (verify.ts): its rule's verify, on the condition as Home read it after the run ended. */
   private verdict(policy: OpsPolicy, run: LedgerRow, item: Item): RunVerdict {
-    return runVerdict(run, item, this.verifyOf(policy, run), observedAfter(this.docs, this.registry, item.app, item.code, run.finished_at ?? run.at));
+    return runVerdict(
+      run,
+      item,
+      this.verifyOf(policy, run),
+      observedAfter(this.docs, this.registry, item.app, item.code, run.finished_at ?? run.at),
+    );
   }
 
   /** The lease or lock that wrote the item's current plan (the audit's last plan write), or null. */
   private planWriter(item: number): string | null {
-    return this.readRows<{ lease_id: string | null }>(`SELECT lease_id FROM ops_audit WHERE item = ? AND op IN ('escalate','fix_failed') AND result = 'ok'
-      ORDER BY at DESC, rowid DESC LIMIT 1`, item)[0]?.lease_id ?? null;
+    return (
+      this.readRows<{ lease_id: string | null }>(
+        `SELECT lease_id FROM ops_audit WHERE item = ? AND op IN ('escalate','fix_failed') AND result = 'ok'
+      ORDER BY at DESC, rowid DESC LIMIT 1`,
+        item,
+      )[0]?.lease_id ?? null
+    );
   }
 
   /**
@@ -536,8 +660,11 @@ export class Guardrails {
 
   /** The end lock `lockId` on item `item` was taken with (its `fix_lock` audit row), or null. */
   private lockUntil(item: number, lockId: string): number | null {
-    const params = this.readRows<{ params: string }>("SELECT params FROM ops_audit WHERE item = ? AND lease_id = ? AND op = 'fix_lock' AND result = 'ok' LIMIT 1",
-      item, lockId)[0]?.params;
+    const params = this.readRows<{ params: string }>(
+      "SELECT params FROM ops_audit WHERE item = ? AND lease_id = ? AND op = 'fix_lock' AND result = 'ok' LIMIT 1",
+      item,
+      lockId,
+    )[0]?.params;
     const until: unknown = params === undefined ? undefined : (JSON.parse(params) as Record<string, unknown>).until;
     return typeof until === 'number' ? until : null;
   }
@@ -545,13 +672,23 @@ export class Guardrails {
   // ---- /ops: the round ------------------------------------------------------------------------------------
 
   /** ops_checkin: starts a round inside an ops-round window, or ends the caller's. */
-  async checkin(via: Via, input: CheckinInput, now: number): Promise<Outcome<{ lease_id: string; token?: string; expires_at?: number }>> {
+  async checkin(
+    via: Via,
+    input: CheckinInput,
+    now: number,
+  ): Promise<Outcome<{ lease_id: string; token?: string; expires_at?: number }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
     const action: unknown = isObject(input) ? input.action : undefined;
     if (action !== 'start' && action !== 'end') return refused('invalid_input');
     if (input.action === 'end') {
       // A round ends `ok` or with its own failure code, never as running or expired (Home's own states).
-      if (!isId(input.lease_id) || !isSecret(input.token) || !isCode(input.outcome) || input.outcome === ROUND_RUNNING || input.outcome === ROUND_EXPIRED) {
+      if (
+        !isId(input.lease_id) ||
+        !isSecret(input.token) ||
+        !isCode(input.outcome) ||
+        input.outcome === ROUND_RUNNING ||
+        input.outcome === ROUND_EXPIRED
+      ) {
         return refused('invalid_input');
       }
       const hash = await sha256(input.token);
@@ -579,9 +716,11 @@ export class Guardrails {
         this.switches.trigger('agent_mode', 'out_of_window', state, now);
         return this.refuse(ref, null, 'checkin_start', now, 'out_of_window');
       }
-      if (this.switches.effective('agent_mode', state) === 'off') return this.refuse(ref, null, 'checkin_start', now, 'agent_off');
+      if (this.switches.effective('agent_mode', state) === 'off')
+        return this.refuse(ref, null, 'checkin_start', now, 'agent_off');
       if (this.leases.holder(now) !== null) return this.refuse(ref, null, 'checkin_start', now, 'lease_held');
-      if (this.leases.checkIns(slot.at) >= ROUNDS_PER_SLOT) return this.refuse(ref, null, 'checkin_start', now, 'slot_used');
+      if (this.leases.checkIns(slot.at) >= ROUNDS_PER_SLOT)
+        return this.refuse(ref, null, 'checkin_start', now, 'slot_used');
       const round = this.leases.start(policy.policy, leaseId, hash, slot.at, now);
       this.audit(ref, null, 'checkin_start', {}, 'ok', now);
       return { ok: true, lease_id: leaseId, token, expires_at: round.expires_at };
@@ -592,11 +731,22 @@ export class Guardrails {
    * ops_run: the T1 operation of the item's `t1_op` rule (the item then waits for its verification), or the T2
    * proposal of its `t2_proposal` rule with the plan (the item then needs the owner).
    */
-  async run(via: Via, input: RunInput, now: number): Promise<Outcome<{ item: ItemRef; run_id: string; kind: 'run' | 'proposal' }>> {
+  async run(
+    via: Via,
+    input: RunInput,
+    now: number,
+  ): Promise<Outcome<{ item: ItemRef; run_id: string; kind: 'run' | 'proposal' }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
     if (!isObject(input)) return refused('invalid_input');
     const number = parseItemId(input.item_id);
-    if (number === null || !isId(input.lease_id) || !isSecret(input.token) || !isId(input.rule_id) || !isCode(input.op_id) || typeof input.etag !== 'string') {
+    if (
+      number === null ||
+      !isId(input.lease_id) ||
+      !isSecret(input.token) ||
+      !isId(input.rule_id) ||
+      !isCode(input.op_id) ||
+      typeof input.etag !== 'string'
+    ) {
       return refused('invalid_input');
     }
     const hash = await sha256(input.token);
@@ -606,8 +756,10 @@ export class Guardrails {
     const before = this.inbox.get(number);
     const rule = policy === null || before === null ? null : ruleOf(policy, before, this.inbox.openCodes(before));
     const proposal = rule?.disposition.kind === 't2_proposal' && rule.disposition.op === input.op_id ? rule : null;
-    const sealed = proposal === null || before === null || policy === null || input.plan === undefined ? null
-      : await sealPlan(this.proposalDraft(policy, proposal, input.plan), before);
+    const sealed =
+      proposal === null || before === null || policy === null || input.plan === undefined
+        ? null
+        : await sealPlan(this.proposalDraft(policy, proposal, input.plan), before);
     const ref: AuditRef = { via, lease_id: input.lease_id, rule_id: input.rule_id };
     return this.storage.transactionSync(() => {
       const denied = this.agentWrite(input, hash, now, before !== null && isSelftest(before));
@@ -620,16 +772,19 @@ export class Guardrails {
       }
       const item = this.inbox.get(number);
       if (item === null) return this.refuse(ref, number, audited, now, 'item_not_found');
-      if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(ref, number, audited, now, 'item_changed');
+      if (item.etag !== input.etag || before?.etag !== item.etag)
+        return this.refuse(ref, number, audited, now, 'item_changed');
       // A Home-only operation the rule that applies does not name is a request only Home may make, of any app's.
       if (!namesOp(rule, input.op_id) && policy.policy.home_only.ops.some((entry) => entry.op === input.op_id)) {
         this.forbidden('agent_mode', now);
         return this.refuse(ref, number, audited, now, 'home_only');
       }
       if (item.code === OWNER_QUESTION) return this.refuse(ref, number, audited, now, 'owner_question');
-      if (rule === null || !citesRule(rule, input.rule_id)) return this.refuse(ref, number, audited, now, 'rule_mismatch');
+      if (rule === null || !citesRule(rule, input.rule_id))
+        return this.refuse(ref, number, audited, now, 'rule_mismatch');
       const what = rule.disposition;
-      if ((what.kind !== 't1_op' && what.kind !== 't2_proposal') || what.op !== input.op_id) return this.refuse(ref, number, audited, now, 'rule_mismatch');
+      if ((what.kind !== 't1_op' && what.kind !== 't2_proposal') || what.op !== input.op_id)
+        return this.refuse(ref, number, audited, now, 'rule_mismatch');
       const app = opAppOf(rule);
       const found = lookupOp(policy, this.registry, app, input.op_id);
       if (!found.ok) return this.refuse(ref, number, audited, now, found.code);
@@ -638,7 +793,8 @@ export class Guardrails {
         this.forbidden('agent_mode', now);
         return this.refuse(ref, number, audited, now, 'home_only');
       }
-      if (item.state !== 'new' && item.state !== 'in_progress') return this.refuse(ref, number, audited, now, 'invalid_transition');
+      if (item.state !== 'new' && item.state !== 'in_progress')
+        return this.refuse(ref, number, audited, now, 'invalid_transition');
       const target = targetOf(op.def, item);
       if (target === undefined) return this.refuse(ref, number, audited, now, 'target_missing');
       const window = policy.policy.attempts.window_days * DAY_MS;
@@ -646,26 +802,52 @@ export class Guardrails {
         return this.refuse(ref, number, audited, now, 'attempts_exhausted');
       }
       const kind = what.kind === 't1_op' ? 'run' : 'proposal';
-      if (this.capHit(policy, item, op, kind, input.lease_id, now)) return this.refuse(ref, number, audited, now, 'cap_exhausted');
-      if (kind === 'run' && this.ledger.reversedAt(app, input.op_id, target, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null) {
+      if (this.capHit(policy, item, op, kind, input.lease_id, now))
+        return this.refuse(ref, number, audited, now, 'cap_exhausted');
+      if (
+        kind === 'run' &&
+        this.ledger.reversedAt(app, input.op_id, target, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null
+      ) {
         return this.refuse(ref, number, audited, now, 'opposite_op');
       }
       if (kind === 'proposal' && sealed === null) return this.refuse(ref, number, audited, now, 'plan_incomplete');
-      if (kind === 'proposal' && sealed !== null && !this.planBounded(policy, sealed, rule)) return this.refuse(ref, number, audited, now, 'invalid_input');
+      if (kind === 'proposal' && sealed !== null && !this.planBounded(policy, sealed, rule))
+        return this.refuse(ref, number, audited, now, 'invalid_input');
       const allowed = this.allowedOps(policy, item);
       if (kind === 'proposal') {
         // The machine's own judgement of the plan (its runtime operations among the rule's), before anything is written.
-        const dry = decide({ ...item, state: 'in_progress' }, { kind: 'escalate', plan: sealed }, 'agent', now, { policy: this.inbox.policy(), runtime_ops: allowed });
+        const dry = decide({ ...item, state: 'in_progress' }, { kind: 'escalate', plan: sealed }, 'agent', now, {
+          policy: this.inbox.policy(),
+          runtime_ops: allowed,
+        });
         if (!dry.ok) return this.refuse(ref, number, audited, now, dry.code);
       }
       const hours = what.hours ?? op.def.until_max_hours;
       // A proposal's run, and its end, come with the owner's approval.
-      const until = kind === 'run' && op.def.undo === 'expires' && hours !== null ? now + Math.min(hours, op.def.until_max_hours ?? hours) * HOUR_MS : null;
+      const until =
+        kind === 'run' && op.def.undo === 'expires' && hours !== null
+          ? now + Math.min(hours, op.def.until_max_hours ?? hours) * HOUR_MS
+          : null;
       const runId = newId('op');
       this.ledger.record({
-        run_id: runId, at: now, via, lease_id: input.lease_id, request_id: null, item: item.number, rule_id: rule.id, kind, app, op: input.op_id,
-        tier: op.policy.tier, undo: op.def.undo, target, until, params: until === null ? {} : { until }, undo_of: null,
-        state: kind === 'run' ? 'queued' : 'proposed', baseline: item.evidence.metrics,
+        run_id: runId,
+        at: now,
+        via,
+        lease_id: input.lease_id,
+        request_id: null,
+        item: item.number,
+        rule_id: rule.id,
+        kind,
+        app,
+        op: input.op_id,
+        tier: op.policy.tier,
+        undo: op.def.undo,
+        target,
+        until,
+        params: until === null ? {} : { until },
+        undo_of: null,
+        state: kind === 'run' ? 'queued' : 'proposed',
+        baseline: item.evidence.metrics,
       });
       this.audit(ref, item.number, input.op_id, { run_id: runId, ...(until === null ? {} : { until }) }, 'ok', now);
       this.inbox.recordAttempt(item.number, now);
@@ -695,7 +877,10 @@ export class Guardrails {
     const found = lookupOp(policy, this.registry, app, what.op);
     const bound = found.ok ? found.op.def.until_max_hours : null;
     const params = bound === null ? {} : { hours: Math.min(what.hours ?? bound, bound) };
-    return { ...draft, recommendation: { ...recommendation, type: 'runtime_op', op: what.op, target: sourceOf(app), params, scope: [] } };
+    return {
+      ...draft,
+      recommendation: { ...recommendation, type: 'runtime_op', op: what.op, target: sourceOf(app), params, scope: [] },
+    };
   }
 
   /** ops_item_update: one event of the inbox's machine by the agent, with the rule's checks. */
@@ -705,14 +890,25 @@ export class Guardrails {
     const number = parseItemId(input.item_id);
     const event: AgentEvent | null = isObject(input.event) ? input.event : null;
     const kinds = ['start', 'fixed', 'harmless', 'escalate', 'verified', 'verify_failed'];
-    if (number === null || !isId(input.lease_id) || !isSecret(input.token) || typeof input.etag !== 'string' || event === null
-      || !kinds.includes(event.kind) || (input.rule_id !== undefined && !isId(input.rule_id))) {
+    if (
+      number === null ||
+      !isId(input.lease_id) ||
+      !isSecret(input.token) ||
+      typeof input.etag !== 'string' ||
+      event === null ||
+      !kinds.includes(event.kind) ||
+      (input.rule_id !== undefined && !isId(input.rule_id))
+    ) {
       return refused('invalid_input');
     }
     const hash = await sha256(input.token);
     const before = this.inbox.get(number);
     const sealed = event.kind === 'escalate' && before !== null ? await sealPlan(event.plan, before) : null;
-    const ref: AuditRef = { via, lease_id: input.lease_id, ...(input.rule_id === undefined ? {} : { rule_id: input.rule_id }) };
+    const ref: AuditRef = {
+      via,
+      lease_id: input.lease_id,
+      ...(input.rule_id === undefined ? {} : { rule_id: input.rule_id }),
+    };
     return this.storage.transactionSync(() => {
       const denied = this.agentWrite(input, hash, now, before !== null && isSelftest(before));
       if (denied !== null) return this.refuse(ref, number, event.kind, now, denied);
@@ -720,27 +916,37 @@ export class Guardrails {
       if (policy === null) return this.refuse(ref, number, event.kind, now, 'agent_off');
       const item = this.inbox.get(number);
       if (item === null) return this.refuse(ref, number, event.kind, now, 'item_not_found');
-      if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(ref, number, event.kind, now, 'item_changed');
+      if (item.etag !== input.etag || before?.etag !== item.etag)
+        return this.refuse(ref, number, event.kind, now, 'item_changed');
       const rule = ruleOf(policy, item, this.inbox.openCodes(item));
       // An owner's question is diagnosed, never judged harmless; any other cited rule must be the one that applies.
-      if (item.code === OWNER_QUESTION && event.kind === 'harmless') return this.refuse(ref, number, event.kind, now, 'owner_question');
+      if (item.code === OWNER_QUESTION && event.kind === 'harmless')
+        return this.refuse(ref, number, event.kind, now, 'owner_question');
       if (input.rule_id !== undefined || event.kind === 'harmless' || event.kind === 'escalate') {
         if (!citesRule(rule, input.rule_id)) return this.refuse(ref, number, event.kind, now, 'rule_mismatch');
       }
       // Only an approved runtime operation, which Home ran, is fixed this way; the agent's own runs are ops_run's.
-      if (event.kind === 'fixed' && item.approved?.type !== 'runtime_op') return this.refuse(ref, number, event.kind, now, 'no_run');
+      if (event.kind === 'fixed' && item.approved?.type !== 'runtime_op')
+        return this.refuse(ref, number, event.kind, now, 'no_run');
       // A verification waits for the item's last run to end and for Home to read its condition again (verify.ts).
-      const last = item.state === 'fixed_pending_verify' && (event.kind === 'verified' || event.kind === 'verify_failed')
-        ? this.ledger.runsOf(item.number, 1)[0] : undefined;
-      if (last !== undefined && this.verdict(policy, last, item) === 'pending') return this.refuse(ref, number, event.kind, now, 'verify_pending');
+      const last =
+        item.state === 'fixed_pending_verify' && (event.kind === 'verified' || event.kind === 'verify_failed')
+          ? this.ledger.runsOf(item.number, 1)[0]
+          : undefined;
+      if (last !== undefined && this.verdict(policy, last, item) === 'pending')
+        return this.refuse(ref, number, event.kind, now, 'verify_pending');
       let machine: ItemEvent;
       let proposal: Offered | null = null;
       switch (event.kind) {
         case 'escalate': {
           if (sealed === null) return this.refuse(ref, number, event.kind, now, 'plan_incomplete');
-          if (!this.planBounded(policy, sealed, rule)) return this.refuse(ref, number, event.kind, now, 'invalid_input');
+          if (!this.planBounded(policy, sealed, rule))
+            return this.refuse(ref, number, event.kind, now, 'invalid_input');
           proposal = this.proposalOp(policy, rule, sealed);
-          const denied = rule === null || proposal === null ? null : this.proposalDenied(policy, item, rule, proposal, input.lease_id, now);
+          const denied =
+            rule === null || proposal === null
+              ? null
+              : this.proposalDenied(policy, item, rule, proposal, input.lease_id, now);
           if (denied !== null) return this.refuse(ref, number, event.kind, now, denied);
           machine = { kind: 'escalate', plan: sealed };
           break;
@@ -751,7 +957,9 @@ export class Guardrails {
         default:
           machine = { kind: event.kind };
       }
-      const outcome = this.inbox.step(number, item.etag, machine, ref, now, { runtime_ops: this.allowedOps(policy, item) });
+      const outcome = this.inbox.step(number, item.etag, machine, ref, now, {
+        runtime_ops: this.allowedOps(policy, item),
+      });
       if (!outcome.ok) return refused(outcome.code);
       if (rule !== null && proposal !== null) this.recordProposal(item, rule, proposal, input.lease_id, now);
       return { ok: true, item: itemRef(outcome.item) };
@@ -770,32 +978,51 @@ export class Guardrails {
   async fixList(via: Via, now: number): Promise<Outcome<{ fixes: FixAssignment[] }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
     const policy = this.validPolicy();
-    const waiting = policy === null ? [] : this.readRows<{ number: number }>(
-      "SELECT number FROM ops_items WHERE state = 'approved_pending_fix' AND NOT (app = ? AND code = ?) ORDER BY state_at, number", HOME_SOURCE, SELFTEST_CODE,
-    ).map((row) => row.number);
-    const secrets = await Promise.all(waiting.map(async () => {
-      const token = newSecret();
-      return { token, hash: await sha256(token), lock_id: newId('f') };
-    }));
+    const waiting =
+      policy === null
+        ? []
+        : this.readRows<{ number: number }>(
+            "SELECT number FROM ops_items WHERE state = 'approved_pending_fix' AND NOT (app = ? AND code = ?) ORDER BY state_at, number",
+            HOME_SOURCE,
+            SELFTEST_CODE,
+          ).map((row) => row.number);
+    const secrets = await Promise.all(
+      waiting.map(async () => {
+        const token = newSecret();
+        return { token, hash: await sha256(token), lock_id: newId('f') };
+      }),
+    );
     return this.storage.transactionSync(() => {
       const ref: AuditRef = { via, lease_id: secrets[0]?.lock_id ?? newId('f') };
       if (policy === null) return this.refuse(ref, null, 'fix_list', now, 'agent_off');
       const mode = this.switches.effective('agent_mode', this.state());
-      if (mode !== 'allow_t1') return this.refuse(ref, null, 'fix_list', now, mode === 'off' ? 'agent_off' : 'agent_read_only');
-      if (slotAt(policy.policy.windows.fix_run, policy.policy.time_zone, now) === null) return this.refuse(ref, null, 'fix_list', now, 'out_of_window');
+      if (mode !== 'allow_t1')
+        return this.refuse(ref, null, 'fix_list', now, mode === 'off' ? 'agent_off' : 'agent_read_only');
+      if (slotAt(policy.policy.windows.fix_run, policy.policy.time_zone, now) === null)
+        return this.refuse(ref, null, 'fix_list', now, 'out_of_window');
       const locked = this.leases.locked(now);
       let left = policy.policy.fix_run.merges_per_day - this.handoutsUsed(this.dayStart(policy, now), now);
       const fixes: FixAssignment[] = [];
       for (const [index, number] of waiting.entries()) {
         const item = this.inbox.get(number);
         const secret = secrets[index];
-        if (left <= 0 || item === null || secret === undefined || locked.has(number) || item.state !== 'approved_pending_fix' || item.plan === null
-          || item.approved === null) continue;
+        if (
+          left <= 0 ||
+          item === null ||
+          secret === undefined ||
+          locked.has(number) ||
+          item.state !== 'approved_pending_fix' ||
+          item.plan === null ||
+          item.approved === null
+        )
+          continue;
         const unreported = this.unreported(number, item.approved.at, now);
         if (unreported >= FIX_UNREPORTED_MAX) {
           // Void: back to the owner with the plan it had (its runtime operations were checked when it was written).
           const voidRef: AuditRef = { via, lease_id: newId('f') };
-          const back = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: item.plan }, voidRef, now, { runtime_ops: planOps(item.plan) });
+          const back = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: item.plan }, voidRef, now, {
+            runtime_ops: planOps(item.plan),
+          });
           if (!back.ok) throw new Error('guard_inconsistent');
           this.audit(voidRef, number, 'fix_lock', { count: unreported }, 'reports_missing', now);
           continue;
@@ -807,7 +1034,13 @@ export class Guardrails {
         this.audit({ via, lease_id: secret.lock_id }, number, 'fix_lock', { until }, 'ok', now);
         fixes.push({
           item: itemRef(item),
-          approved: { plan_id: approved.plan_id, version: approved.version, fingerprint: approved.fingerprint, summary: approved.summary, scope: approved.scope },
+          approved: {
+            plan_id: approved.plan_id,
+            version: approved.version,
+            fingerprint: approved.fingerprint,
+            summary: approved.summary,
+            scope: approved.scope,
+          },
           conclusion: item.plan.conclusion,
           root_cause: item.plan.root_cause,
           lock: { lock_id: secret.lock_id, token: secret.token, expires_at: until },
@@ -824,20 +1057,36 @@ export class Guardrails {
    * without its report), the merges reported that day by earlier ones, and earlier ones whose lock still holds.
    */
   private handoutsUsed(dayStart: number, now: number): number {
-    return this.readRows<{ n: number }>(`SELECT
+    return (
+      this.readRows<{ n: number }>(
+        `SELECT
         (SELECT count(*) FROM ops_audit l WHERE l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ? AND NOT EXISTS (SELECT 1 FROM ops_audit f
           WHERE f.item = l.item AND f.lease_id = l.lease_id AND f.op = 'fix_failed' AND f.result = 'ok'))
       + (SELECT count(*) FROM ops_audit m WHERE m.op = 'fix_merged' AND m.result = 'ok' AND m.at >= ? AND NOT EXISTS (SELECT 1 FROM ops_audit l
           WHERE l.item = m.item AND l.lease_id = m.lease_id AND l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ?))
-      + (SELECT count(*) FROM ops_fix_locks WHERE expires_at > ? AND taken_at < ?) AS n`, dayStart, dayStart, dayStart, now, dayStart)[0]?.n ?? 0;
+      + (SELECT count(*) FROM ops_fix_locks WHERE expires_at > ? AND taken_at < ?) AS n`,
+        dayStart,
+        dayStart,
+        dayStart,
+        now,
+        dayStart,
+      )[0]?.n ?? 0
+    );
   }
 
   /** Item `item`'s handouts since its approval at `since` whose lock ended without any report. */
   private unreported(item: number, since: number, now: number): number {
-    return this.readRows<{ n: number }>(`SELECT count(*) AS n FROM ops_audit l WHERE l.item = ? AND l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ?
+    return (
+      this.readRows<{ n: number }>(
+        `SELECT count(*) AS n FROM ops_audit l WHERE l.item = ? AND l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ?
         AND NOT EXISTS (SELECT 1 FROM ops_audit r WHERE r.item = l.item AND r.lease_id = l.lease_id AND r.op IN ('fix_merged','ci_failed','fix_failed')
           AND r.result = 'ok')
-        AND NOT EXISTS (SELECT 1 FROM ops_fix_locks k WHERE k.item = l.item AND k.lock_id = l.lease_id AND k.expires_at > ?)`, item, since, now)[0]?.n ?? 0;
+        AND NOT EXISTS (SELECT 1 FROM ops_fix_locks k WHERE k.item = l.item AND k.lock_id = l.lease_id AND k.expires_at > ?)`,
+        item,
+        since,
+        now,
+      )[0]?.n ?? 0
+    );
   }
 
   /**
@@ -846,12 +1095,22 @@ export class Guardrails {
    * (at the policy's last one the item returns to the owner, the approval void, with the new plan, or with the plan it
    * had when none Home takes comes with it: `plan_kept`), or failed with a new plan.
    */
-  async fixReport(via: Via, input: FixReportInput, now: number): Promise<Outcome<{ item: ItemRef; ci_failures?: number; plan_kept?: true }>> {
+  async fixReport(
+    via: Via,
+    input: FixReportInput,
+    now: number,
+  ): Promise<Outcome<{ item: ItemRef; ci_failures?: number; plan_kept?: true }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
     if (!isObject(input)) return refused('invalid_input');
     const number = parseItemId(input.item_id);
-    if (number === null || !isId(input.lock_id) || !isSecret(input.token) || typeof input.etag !== 'string'
-      || !['merged', 'ci_failed', 'failed'].includes(input.result) || (input.commit !== undefined && !isId(input.commit))) {
+    if (
+      number === null ||
+      !isId(input.lock_id) ||
+      !isSecret(input.token) ||
+      typeof input.etag !== 'string' ||
+      !['merged', 'ci_failed', 'failed'].includes(input.result) ||
+      (input.commit !== undefined && !isId(input.commit))
+    ) {
       return refused('invalid_input');
     }
     const hash = await sha256(input.token);
@@ -860,13 +1119,21 @@ export class Guardrails {
     const ref: AuditRef = { via, lease_id: input.lock_id };
     return this.storage.transactionSync(() => {
       const policy = this.validPolicy();
-      if (!this.leases.lastHandout(number, input.lock_id, hash)) return this.refuse(ref, number, 'fix_report', now, 'lock_invalid');
+      if (!this.leases.lastHandout(number, input.lock_id, hash))
+        return this.refuse(ref, number, 'fix_report', now, 'lock_invalid');
       if (policy === null) return this.refuse(ref, number, 'fix_report', now, 'agent_off');
       const item = this.inbox.get(number);
       if (item === null) return this.refuse(ref, number, 'fix_report', now, 'item_not_found');
-      if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(ref, number, 'fix_report', now, 'item_changed');
+      if (item.etag !== input.etag || before?.etag !== item.etag)
+        return this.refuse(ref, number, 'fix_report', now, 'item_changed');
       if (input.result === 'merged') {
-        const merged = this.inbox.step(number, item.etag, { kind: 'fix_merged', ...(input.commit === undefined ? {} : { commit: input.commit }) }, ref, now);
+        const merged = this.inbox.step(
+          number,
+          item.etag,
+          { kind: 'fix_merged', ...(input.commit === undefined ? {} : { commit: input.commit }) },
+          ref,
+          now,
+        );
         if (merged.ok) this.leases.release(number);
         return merged.ok ? { ok: true, item: itemRef(merged.item) } : refused(merged.code);
       }
@@ -880,13 +1147,22 @@ export class Guardrails {
       const capped = input.result === 'ci_failed';
       const rule = ruleOf(policy, item, this.inbox.openCodes(item));
       const proposal = sealed === null ? null : this.proposalOp(policy, rule, sealed);
-      const unplanned: GuardCode | null = sealed === null ? 'plan_incomplete' : !this.planBounded(policy, sealed, rule) ? 'invalid_input'
-        : rule === null || proposal === null ? null : this.proposalDenied(policy, item, rule, proposal, input.lock_id, now);
+      const unplanned: GuardCode | null =
+        sealed === null
+          ? 'plan_incomplete'
+          : !this.planBounded(policy, sealed, rule)
+            ? 'invalid_input'
+            : rule === null || proposal === null
+              ? null
+              : this.proposalDenied(policy, item, rule, proposal, input.lock_id, now);
       if (unplanned !== null && !capped) return this.refuse(ref, number, 'fix_failed', now, unplanned);
       let failed: ItemOutcome | null = null;
       if (sealed !== null && unplanned === null) {
-        failed = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: sealed }, ref, now, { runtime_ops: this.allowedOps(policy, item) });
-        if (failed.ok && rule !== null && proposal !== null) this.recordProposal(item, rule, proposal, input.lock_id, now);
+        failed = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: sealed }, ref, now, {
+          runtime_ops: this.allowedOps(policy, item),
+        });
+        if (failed.ok && rule !== null && proposal !== null)
+          this.recordProposal(item, rule, proposal, input.lock_id, now);
       } else {
         this.audit(ref, number, 'fix_failed', {}, unplanned ?? 'plan_incomplete', now);
       }
@@ -894,14 +1170,21 @@ export class Guardrails {
       if (capped && failed?.ok !== true && item.plan !== null) {
         // Without a new diagnosis Home takes, the item returns to the owner with the plan it had: its runtime operations
         // were checked when it was written, and an approval checks them against the rule again.
-        failed = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: item.plan }, ref, now, { runtime_ops: planOps(item.plan) });
+        failed = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: item.plan }, ref, now, {
+          runtime_ops: planOps(item.plan),
+        });
         kept = failed.ok;
       }
       if (failed === null) return refused(unplanned ?? 'plan_incomplete');
       if (!failed.ok) return refused(failed.code);
       this.leases.release(number);
       if (capped) this.audit(ref, number, 'ci_failed', { count: failures }, 'ok', now);
-      return { ok: true, item: itemRef(failed.item), ci_failures: failures, ...(kept ? { plan_kept: true as const } : {}) };
+      return {
+        ok: true,
+        item: itemRef(failed.item),
+        ci_failures: failures,
+        ...(kept ? { plan_kept: true as const } : {}),
+      };
     });
   }
 
@@ -917,12 +1200,27 @@ export class Guardrails {
     const item = this.inbox.get(number);
     if (item === null) return refused('item_not_found');
     const rule = ruleOf(policy, item, this.inbox.openCodes(item));
-    const used = rule === null ? 0 : this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS);
+    const used =
+      rule === null ? 0 : this.ledger.attempts(item.number, rule.id, now - policy.policy.attempts.window_days * DAY_MS);
     const runs = this.ledger.runsOf(item.number, ITEM_RUNS_MAX).map((run): AgentRunView => ({
-      run_id: run.run_id, app: sourceOf(run.app), op: run.op, state: run.state, code: run.code, at: run.at, finished_at: run.finished_at,
-      effect_until: run.effect_until, counters: run.counters, verify: this.verdict(policy, run, item),
+      run_id: run.run_id,
+      app: sourceOf(run.app),
+      op: run.op,
+      state: run.state,
+      code: run.code,
+      at: run.at,
+      finished_at: run.finished_at,
+      effect_until: run.effect_until,
+      counters: run.counters,
+      verify: this.verdict(policy, run, item),
     }));
-    return { ok: true, item, rule, attempts_left: rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0), runs };
+    return {
+      ok: true,
+      item,
+      rule,
+      attempts_left: rule === null ? 0 : Math.max(attemptsAllowed(policy, rule) - used, 0),
+      runs,
+    };
   }
 
   /**
@@ -943,15 +1241,36 @@ export class Guardrails {
     return this.storage.transactionSync((): Outcome<OwnerItemView> => {
       const item = this.inbox.get(number);
       if (item === null) return refused('item_not_found');
-      if (via === 'ops_owner' && this.security(policy, item)) return { ok: true, id: item.id, security: true, details: 'home_only' };
-      const approvable = item.state !== 'needs_owner' ? [] : options(item.plan).filter((option) => option.type !== 'owner_only').map((option) => ({
-        plan_id: option.plan_id, fingerprint: option.fingerprint, home_only: this.approvalHomeOnly(policy, item, option),
-      }));
-      const issue = via === 'ops_owner' && policy !== null && (command === 'allow' || (command === 'read_only' && isSelftest(item))) && approvable.length > 0;
+      if (via === 'ops_owner' && this.security(policy, item))
+        return { ok: true, id: item.id, security: true, details: 'home_only' };
+      const approvable =
+        item.state !== 'needs_owner'
+          ? []
+          : options(item.plan)
+              .filter((option) => option.type !== 'owner_only')
+              .map((option) => ({
+                plan_id: option.plan_id,
+                fingerprint: option.fingerprint,
+                home_only: this.approvalHomeOnly(policy, item, option),
+              }));
+      const issue =
+        via === 'ops_owner' &&
+        policy !== null &&
+        (command === 'allow' || (command === 'read_only' && isSelftest(item))) &&
+        approvable.length > 0;
       if (issue) this.tokens.issue(hash, item.number, item.etag, now, policy.policy.decision_token_minutes * MINUTE_MS);
       return {
-        ok: true, id: item.id, security: false, etag: item.etag, app: item.app, code: item.code, severity: item.severity, state: item.state,
-        plan: item.plan, owner_note: item.owner_note, approvable,
+        ok: true,
+        id: item.id,
+        security: false,
+        etag: item.etag,
+        app: item.app,
+        code: item.code,
+        severity: item.severity,
+        state: item.state,
+        plan: item.plan,
+        owner_note: item.owner_note,
+        approvable,
         token: issue ? { token, expires_at: now + policy.policy.decision_token_minutes * MINUTE_MS } : null,
       };
     });
@@ -970,7 +1289,8 @@ export class Guardrails {
    * a code change that touches a guarded path (or names no file, which a checked plan never does).
    */
   private approvalHomeOnly(policy: OpsPolicy | null, item: Item, option: PlanOption): boolean {
-    if (option.type === 'code_change') return policy === null || option.scope.length === 0 || touchesGuarded(policy, option.scope);
+    if (option.type === 'code_change')
+      return policy === null || option.scope.length === 0 || touchesGuarded(policy, option.scope);
     if (option.type !== 'runtime_op') return false;
     return item.code === OWNER_QUESTION || policy === null || isHomeOnly(policy, appOfSource(option.target), option.op);
   }
@@ -994,15 +1314,27 @@ export class Guardrails {
   async decide(via: Via, input: DecideInput, now: number): Promise<Outcome<{ item: ItemRef; run_id?: string }>> {
     if (via !== 'ops_owner' && via !== 'home') return refused('connection_not_allowed');
     if (!isObject(input)) return refused('invalid_input');
-    if (input.proof !== undefined && (via !== 'home' || typeof input.proof !== 'string')) return refused('invalid_input');
+    if (input.proof !== undefined && (via !== 'home' || typeof input.proof !== 'string'))
+      return refused('invalid_input');
     const number = parseItemId(input.item_id);
     const decision: OwnerDecision | null = isObject(input.decision) ? input.decision : null;
     const kinds = ['approve', 'reject', 'shelve', 'close', 'owner_done'];
-    if (number === null || !isId(input.request_id) || typeof input.etag !== 'string' || decision === null || !kinds.includes(decision.kind)) {
+    if (
+      number === null ||
+      !isId(input.request_id) ||
+      typeof input.etag !== 'string' ||
+      decision === null ||
+      !kinds.includes(decision.kind)
+    ) {
       return refused('invalid_input');
     }
-    if (decision.kind === 'approve' && (!isId(decision.plan_id) || typeof decision.fingerprint !== 'string'
-      || (decision.token !== undefined && !isSecret(decision.token)))) return refused('invalid_input');
+    if (
+      decision.kind === 'approve' &&
+      (!isId(decision.plan_id) ||
+        typeof decision.fingerprint !== 'string' ||
+        (decision.token !== undefined && !isSecret(decision.token)))
+    )
+      return refused('invalid_input');
     const digest = await digestOf({ tool: 'decide', item_id: input.item_id, etag: input.etag, decision });
     const tokenHash = decision.kind === 'approve' && decision.token !== undefined ? await sha256(decision.token) : null;
     // The proof is not part of the request's digest: a repeat of the same request with another proof answers the first result.
@@ -1016,8 +1348,16 @@ export class Guardrails {
       if (replay.kind === 'replay') return replay.result as Outcome<{ item: ItemRef; run_id?: string }>;
       if (replay.kind === 'conflict') return refused('request_conflict');
       // Home's own writes count towards none of the owner's caps (they are `/ops-owner`'s).
-      const kind: OwnerClass = via === 'home' ? 'exempt' : decision.kind === 'approve' ? (chosen?.type === 'code_change' ? 'approve_code_fix' : 'approve_t2')
-        : decision.kind === 'close' || decision.kind === 'shelve' ? 'close_or_shelve' : 'other';
+      const kind: OwnerClass =
+        via === 'home'
+          ? 'exempt'
+          : decision.kind === 'approve'
+            ? chosen?.type === 'code_change'
+              ? 'approve_code_fix'
+              : 'approve_t2'
+            : decision.kind === 'close' || decision.kind === 'shelve'
+              ? 'close_or_shelve'
+              : 'other';
       const outcome = this.decided(via, ref, number, input.etag, decision, before, holds, tokenHash, proof, kind, now);
       this.requests.remember(input.request_id, digest, kind, outcome.ok, outcome, now);
       return outcome;
@@ -1025,8 +1365,17 @@ export class Guardrails {
   }
 
   private decided(
-    via: Via, ref: AuditRef, number: number, etag: string, decision: OwnerDecision, before: Item | null, holds: boolean, tokenHash: string | null,
-    proof: ProofInput, kind: OwnerClass, now: number,
+    via: Via,
+    ref: AuditRef,
+    number: number,
+    etag: string,
+    decision: OwnerDecision,
+    before: Item | null,
+    holds: boolean,
+    tokenHash: string | null,
+    proof: ProofInput,
+    kind: OwnerClass,
+    now: number,
   ): Outcome<{ item: ItemRef; run_id?: string }> {
     const op = decision.kind;
     const state = this.state();
@@ -1034,7 +1383,8 @@ export class Guardrails {
     if (via === 'ops_owner') {
       const command = this.switches.effective('mcp_command', state);
       const selftest = command === 'read_only' && before !== null && isSelftest(before);
-      if (command !== 'allow' && !selftest) return this.refuse(ref, number, op, now, command === 'off' ? 'switch_off' : 'switch_read_only');
+      if (command !== 'allow' && !selftest)
+        return this.refuse(ref, number, op, now, command === 'off' ? 'switch_off' : 'switch_read_only');
     }
     if (policy === null) return this.refuse(ref, number, op, now, 'policy_unavailable');
     const item = this.inbox.get(number);
@@ -1054,9 +1404,16 @@ export class Guardrails {
       return this.refuse(ref, number, op, now, 'condition_present');
     }
     if (decision.kind !== 'approve') {
-      const event: ItemEvent = decision.kind === 'reject' ? (decision.note === undefined ? { kind: 'reject' } : { kind: 'reject', note: decision.note })
-        : decision.kind === 'shelve' ? { kind: 'shelve', until: decision.until }
-        : decision.kind === 'close' ? { kind: 'close', reason: decision.reason } : { kind: 'owner_done' };
+      const event: ItemEvent =
+        decision.kind === 'reject'
+          ? decision.note === undefined
+            ? { kind: 'reject' }
+            : { kind: 'reject', note: decision.note }
+          : decision.kind === 'shelve'
+            ? { kind: 'shelve', until: decision.until }
+            : decision.kind === 'close'
+              ? { kind: 'close', reason: decision.reason }
+              : { kind: 'owner_done' };
       const outcome = this.inbox.step(number, item.etag, event, ref, now);
       return outcome.ok ? { ok: true, item: itemRef(outcome.item) } : refused(outcome.code);
     }
@@ -1068,7 +1425,8 @@ export class Guardrails {
     // Every approval on Home takes the owner's passkey (below, spent last); `/ops-owner`'s its one-time token. A cleanup's
     // verification is checked before either.
     if (via === 'home') {
-      if (option !== undefined && this.unverified(policy, item, option)) return this.refuse(ref, number, op, now, 'verification_missing');
+      if (option !== undefined && this.unverified(policy, item, option))
+        return this.refuse(ref, number, op, now, 'verification_missing');
     } else {
       if (tokenHash === null) return this.refuse(ref, number, op, now, 'token_invalid');
       const spent = this.tokens.spend(tokenHash, item.number, item.etag, now);
@@ -1085,39 +1443,75 @@ export class Guardrails {
       const app = appOfSource(option.target);
       const found = lookupOp(policy, this.registry, app, option.op);
       if (!found.ok) return this.refuse(approval, number, op, now, found.code);
-      if (!runtimeOps(policy, this.registry, item, rule).has(`${option.target}:${option.op}`)) return this.refuse(approval, number, op, now, 'rule_mismatch');
+      if (!runtimeOps(policy, this.registry, item, rule).has(`${option.target}:${option.op}`))
+        return this.refuse(approval, number, op, now, 'rule_mismatch');
       const target = targetOf(found.op.def, item);
       if (target === undefined) return this.refuse(approval, number, op, now, 'target_missing');
       if (VERIFIED_OPS.has(`${app}:${option.op}`) && this.verification(app, option.op, target) !== 'green') {
         return this.refuse(approval, number, op, now, 'verification_missing');
       }
-      if (this.ledger.reversedAt(app, option.op, target, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null) {
+      if (
+        this.ledger.reversedAt(app, option.op, target, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null
+      ) {
         return this.refuse(approval, number, op, now, 'opposite_op');
       }
       const hours = hoursOf(option.params);
       const bound = hoursBound(rule, app, option.op, found.op.def.until_max_hours);
-      const until = found.op.def.undo === 'expires' && bound !== null ? now + Math.min(typeof hours === 'number' ? hours : bound, bound) * HOUR_MS : null;
+      const until =
+        found.op.def.undo === 'expires' && bound !== null
+          ? now + Math.min(typeof hours === 'number' ? hours : bound, bound) * HOUR_MS
+          : null;
       run = { offered: found.op, target, until };
     }
     // The passkey's proof is for exactly this option: the item, the option's id and fingerprint, and whether only Home takes it.
     // What the inbox would refuse is refused before the proof is spent.
     if (via === 'home') {
-      const dry = decide(item, { kind: 'approve', plan_id: decision.plan_id, fingerprint: decision.fingerprint }, 'owner', now, { policy: this.inbox.policy() });
+      const dry = decide(
+        item,
+        { kind: 'approve', plan_id: decision.plan_id, fingerprint: decision.fingerprint },
+        'owner',
+        now,
+        { policy: this.inbox.policy() },
+      );
       if (!dry.ok) return this.refuse(approval, number, op, now, dry.code);
       const purpose: PasskeyPurpose = {
-        kind: this.approvalHomeOnly(policy, item, option) ? 'home_op' : 'approve', item: item.id, plan_id: option.plan_id, fingerprint: option.fingerprint,
+        kind: this.approvalHomeOnly(policy, item, option) ? 'home_op' : 'approve',
+        item: item.id,
+        plan_id: option.plan_id,
+        fingerprint: option.fingerprint,
       };
       const denied = this.proofDenied(proof, purpose, now);
       if (denied !== null) return this.refuse(approval, number, op, now, denied);
     }
-    const outcome = this.inbox.step(number, item.etag, { kind: 'approve', plan_id: decision.plan_id, fingerprint: decision.fingerprint }, approval, now);
+    const outcome = this.inbox.step(
+      number,
+      item.etag,
+      { kind: 'approve', plan_id: decision.plan_id, fingerprint: decision.fingerprint },
+      approval,
+      now,
+    );
     if (!outcome.ok) return refused(outcome.code);
     if (run === null) return { ok: true, item: itemRef(outcome.item) };
     const runId = newId('op');
     this.ledger.record({
-      run_id: runId, at: now, via, lease_id: null, request_id: ref.request_id ?? null, item: number, rule_id: rule?.id ?? null, kind: 'run', app: run.offered.policy.app,
-      op: run.offered.policy.op, tier: run.offered.policy.tier, undo: run.offered.def.undo, target: run.target, until: run.until,
-      params: run.until === null ? {} : { until: run.until }, undo_of: null, state: 'queued', baseline: item.evidence.metrics,
+      run_id: runId,
+      at: now,
+      via,
+      lease_id: null,
+      request_id: ref.request_id ?? null,
+      item: number,
+      rule_id: rule?.id ?? null,
+      kind: 'run',
+      app: run.offered.policy.app,
+      op: run.offered.policy.op,
+      tier: run.offered.policy.tier,
+      undo: run.offered.def.undo,
+      target: run.target,
+      until: run.until,
+      params: run.until === null ? {} : { until: run.until },
+      undo_of: null,
+      state: 'queued',
+      baseline: item.evidence.metrics,
     });
     this.audit(approval, number, run.offered.policy.op, { run_id: runId }, 'ok', now);
     this.expect(outcome.item, run.offered, null, run.until ?? now + EXPECT_UNTIMED_MS, now, runId);
@@ -1125,7 +1519,11 @@ export class Guardrails {
   }
 
   /** ops_command: the owner's tightening commands (command.ts). */
-  async command(via: Via, input: CommandInput, now: number): Promise<Outcome<{ applied: string; until?: number | null; item?: ItemRef; run_id?: string }>> {
+  async command(
+    via: Via,
+    input: CommandInput,
+    now: number,
+  ): Promise<Outcome<{ applied: string; until?: number | null; item?: ItemRef; run_id?: string }>> {
     if (via !== 'ops_owner') return refused('connection_not_allowed');
     if (!isObject(input)) return refused('invalid_input');
     const command = parseCommand(input.command);
@@ -1143,13 +1541,22 @@ export class Guardrails {
     });
   }
 
-  private commanded(ref: AuditRef, requestId: string, command: OwnerCommand, kind: OwnerClass, now: number)
-    : Outcome<{ applied: string; until?: number | null; item?: ItemRef; run_id?: string }> {
+  private commanded(
+    ref: AuditRef,
+    requestId: string,
+    command: OwnerCommand,
+    kind: OwnerClass,
+    now: number,
+  ): Outcome<{ applied: string; until?: number | null; item?: ItemRef; run_id?: string }> {
     const state = this.state();
     const policy = state.policy;
     // The audit names an operation of the catalog, or Home's own `op_unknown`: never a code only the caller chose.
-    const op = command.kind !== 'tighten' ? command.kind
-      : policy?.ops.some((entry) => entry.app === appOfSource(command.app) && entry.op === command.op) === true ? command.op : 'op_unknown';
+    const op =
+      command.kind !== 'tighten'
+        ? command.kind
+        : policy?.ops.some((entry) => entry.app === appOfSource(command.app) && entry.op === command.op) === true
+          ? command.op
+          : 'op_unknown';
     const level = this.switches.effective('mcp_command', state);
     // Lowering a switch only stops things: it works while the switch is read-only too.
     if (level === 'off' || (level === 'read_only' && command.kind !== 'switch')) {
@@ -1174,7 +1581,13 @@ export class Guardrails {
     switch (command.kind) {
       case 'usage_window':
         // Home's own operation of that name, tightened like any other (its window: usage-history.ts).
-        return this.tighten(ref, requestId, policy, { kind: 'tighten', app: HOME_SOURCE, op: 'usage_window', until: command.until }, now);
+        return this.tighten(
+          ref,
+          requestId,
+          policy,
+          { kind: 'tighten', app: HOME_SOURCE, op: 'usage_window', until: command.until },
+          now,
+        );
       case 'owner_question':
         return this.ownerQuestion(ref, requestId, command, now);
       case 'undo':
@@ -1184,8 +1597,13 @@ export class Guardrails {
     }
   }
 
-  private tighten(ref: AuditRef, requestId: string, policy: OpsPolicy, command: Extract<OwnerCommand, { kind: 'tighten' }>, now: number)
-    : Outcome<{ applied: string; until: number | null; run_id: string }> {
+  private tighten(
+    ref: AuditRef,
+    requestId: string,
+    policy: OpsPolicy,
+    command: Extract<OwnerCommand, { kind: 'tighten' }>,
+    now: number,
+  ): Outcome<{ applied: string; until: number | null; run_id: string }> {
     const app = appOfSource(command.app);
     const listed = policy.ops.find((entry) => entry.app === app && entry.op === command.op);
     if (listed === undefined) {
@@ -1196,13 +1614,19 @@ export class Guardrails {
       this.forbidden('mcp_command', now);
       return this.refuse(ref, null, command.op, now, 'home_only', true);
     }
-    if (!policy.policy.ops_command.ops.some((entry) => entry.app === app && entry.op === command.op)) return this.refuse(ref, null, command.op, now, 'not_whitelisted');
+    if (!policy.policy.ops_command.ops.some((entry) => entry.app === app && entry.op === command.op))
+      return this.refuse(ref, null, command.op, now, 'not_whitelisted');
     const found = lookupOp(policy, this.registry, app, command.op);
     if (!found.ok) return this.refuse(ref, null, command.op, now, 'not_yet_available');
     const { def } = found.op;
-    if (def.undo !== 'expires' || def.until_max_hours === null) return this.refuse(ref, null, command.op, now, 'not_whitelisted');
+    if (def.undo !== 'expires' || def.until_max_hours === null)
+      return this.refuse(ref, null, command.op, now, 'not_whitelisted');
     if (def.target !== null) return this.refuse(ref, null, command.op, now, 'target_missing');
-    const until = cappedUntil(command.until, Math.min(def.until_max_hours, policy.policy.ops_command.pause_max_hours), now);
+    const until = cappedUntil(
+      command.until,
+      Math.min(def.until_max_hours, policy.policy.ops_command.pause_max_hours),
+      now,
+    );
     if (until === null) return this.refuse(ref, null, command.op, now, 'invalid_input');
     if (commandCapHit(policy, this.ledger.counts(this.dayStart(policy, now), null, app, command.op), found.op.policy)) {
       this.exhausted('mcp_command', now);
@@ -1213,15 +1637,35 @@ export class Guardrails {
     }
     const runId = newId('op');
     this.ledger.record({
-      run_id: runId, at: now, via: 'ops_owner', lease_id: null, request_id: requestId, item: null, rule_id: null, kind: 'run', app, op: command.op,
-      tier: found.op.policy.tier, undo: def.undo, target: null, until, params: { until }, undo_of: null, state: 'queued',
+      run_id: runId,
+      at: now,
+      via: 'ops_owner',
+      lease_id: null,
+      request_id: requestId,
+      item: null,
+      rule_id: null,
+      kind: 'run',
+      app,
+      op: command.op,
+      tier: found.op.policy.tier,
+      undo: def.undo,
+      target: null,
+      until,
+      params: { until },
+      undo_of: null,
+      state: 'queued',
     });
     this.audit(ref, null, command.op, { run_id: runId, until }, 'ok', now);
     return { ok: true, applied: command.op, until, run_id: runId };
   }
 
   /** The undo of a change in effect: through `/ops-owner`'s ops_command, or on Home (undoChange), which also undoes Home's own. */
-  private undo(ref: AuditRef, requestId: string, changeId: string, now: number): Outcome<{ applied: string; run_id: string }> {
+  private undo(
+    ref: AuditRef,
+    requestId: string,
+    changeId: string,
+    now: number,
+  ): Outcome<{ applied: string; run_id: string }> {
     const change = this.ledger.get(changeId);
     if (change === null || !inEffect(change, now)) return this.refuse(ref, null, 'undo', now, 'change_not_found');
     // A change made on Home is undone on Home.
@@ -1230,28 +1674,62 @@ export class Guardrails {
       return this.refuse(ref, null, 'undo', now, 'home_only', true);
     }
     // Only the guard's shed has an undo the queue can run (its override removed); ops.catalog.v1 has none yet.
-    const def = this.registry.operations.find((operation) => operation.entry === change.app && operation.id === change.op);
+    const def = this.registry.operations.find(
+      (operation) => operation.entry === change.app && operation.id === change.op,
+    );
     if (def?.method !== 'set_guard') return this.refuse(ref, null, 'undo', now, 'not_yet_available');
     const runId = newId('op');
     this.ledger.record({
-      run_id: runId, at: now, via: ref.via, lease_id: null, request_id: requestId, item: change.item, rule_id: null, kind: 'undo', app: change.app,
-      op: change.op, tier: change.tier, undo: change.undo, target: change.target, until: null, params: {}, undo_of: change.run_id, state: 'queued',
+      run_id: runId,
+      at: now,
+      via: ref.via,
+      lease_id: null,
+      request_id: requestId,
+      item: change.item,
+      rule_id: null,
+      kind: 'undo',
+      app: change.app,
+      op: change.op,
+      tier: change.tier,
+      undo: change.undo,
+      target: change.target,
+      until: null,
+      params: {},
+      undo_of: change.run_id,
+      state: 'queued',
     });
     this.ledger.markUndone(change.run_id, now);
     this.audit(ref, change.item, 'undo', { run_id: runId, undo_of: change.run_id }, 'ok', now);
     return { ok: true, applied: 'undo', run_id: runId };
   }
 
-  private ownerQuestion(ref: AuditRef, requestId: string, command: Extract<OwnerCommand, { kind: 'owner_question' }>, now: number)
-    : Outcome<{ applied: string; item: ItemRef }> {
-    const known = command.app === HOME_SOURCE || this.registry.entries.some((entry) => entry.id === command.app && entry.id !== HOME_APP);
+  private ownerQuestion(
+    ref: AuditRef,
+    requestId: string,
+    command: Extract<OwnerCommand, { kind: 'owner_question' }>,
+    now: number,
+  ): Outcome<{ applied: string; item: ItemRef }> {
+    const known =
+      command.app === HOME_SOURCE ||
+      this.registry.entries.some((entry) => entry.id === command.app && entry.id !== HOME_APP);
     const note = checkNote(command.note, now);
-    if (!known || !isSource(command.app) || note === null) return this.refuse(ref, null, OWNER_QUESTION, now, 'invalid_input');
-    if (this.inbox.count() >= ITEMS_MAX && !this.inbox.evict(now)) return this.refuse(ref, null, OWNER_QUESTION, now, 'not_available');
-    const created = this.inbox.create({
-      app: command.app, code: OWNER_QUESTION, object: requestId, severity: 'info', signature: JSON.stringify([OWNER_QUESTION, requestId]),
-      evidence: NO_EVIDENCE, linked_to: null, linked_until: null,
-    }, now);
+    if (!known || !isSource(command.app) || note === null)
+      return this.refuse(ref, null, OWNER_QUESTION, now, 'invalid_input');
+    if (this.inbox.count() >= ITEMS_MAX && !this.inbox.evict(now))
+      return this.refuse(ref, null, OWNER_QUESTION, now, 'not_available');
+    const created = this.inbox.create(
+      {
+        app: command.app,
+        code: OWNER_QUESTION,
+        object: requestId,
+        severity: 'info',
+        signature: JSON.stringify([OWNER_QUESTION, requestId]),
+        evidence: NO_EVIDENCE,
+        linked_to: null,
+        linked_until: null,
+      },
+      now,
+    );
     // A question has no condition of its own: it is never "present", and its words stay with it, marked as relayed.
     const item = this.inbox.update(created, { owner_note: note, active: false });
     this.audit(ref, item.number, OWNER_QUESTION, {}, 'ok', now);
@@ -1268,14 +1746,35 @@ export class Guardrails {
     if (item === null) return refused('item_not_found');
     const policy = this.validPolicy();
     const runs = this.ledger.runsOf(item.number, ITEM_RUNS_MAX).map((run): AgentRunView => ({
-      run_id: run.run_id, app: sourceOf(run.app), op: run.op, state: run.state, code: run.code, at: run.at, finished_at: run.finished_at,
-      effect_until: run.effect_until, counters: run.counters,
-      verify: runVerdict(run, item, policy === null ? CLEARED : this.verifyOf(policy, run), observedAfter(this.docs, this.registry, item.app, item.code,
-        run.finished_at ?? run.at)),
+      run_id: run.run_id,
+      app: sourceOf(run.app),
+      op: run.op,
+      state: run.state,
+      code: run.code,
+      at: run.at,
+      finished_at: run.finished_at,
+      effect_until: run.effect_until,
+      counters: run.counters,
+      verify: runVerdict(
+        run,
+        item,
+        policy === null ? CLEARED : this.verifyOf(policy, run),
+        observedAfter(this.docs, this.registry, item.app, item.code, run.finished_at ?? run.at),
+      ),
     }));
     const open = this.switches.incidents();
-    const incidents = item.app !== HOME_SOURCE ? [] : INCIDENT_NAMES.filter((name) => INCIDENT_ITEM[name] === item.code && open[name] !== undefined);
-    return { ok: true, item, security: this.security(policy, item), runs, approvable: this.homeApprovable(item), incidents };
+    const incidents =
+      item.app !== HOME_SOURCE
+        ? []
+        : INCIDENT_NAMES.filter((name) => INCIDENT_ITEM[name] === item.code && open[name] !== undefined);
+    return {
+      ok: true,
+      item,
+      security: this.security(policy, item),
+      runs,
+      approvable: this.homeApprovable(item),
+      incidents,
+    };
   }
 
   /**
@@ -1287,9 +1786,13 @@ export class Guardrails {
     const state = this.state();
     const policy = state.policy;
     if (item.state !== 'needs_owner' || policy === null || (state.status === 'draft' && !isSelftest(item))) return [];
-    return options(item.plan).filter((option) => option.type !== 'owner_only').map((option) => ({
-      plan_id: option.plan_id, fingerprint: option.fingerprint, home_only: this.approvalHomeOnly(policy, item, option),
-    }));
+    return options(item.plan)
+      .filter((option) => option.type !== 'owner_only')
+      .map((option) => ({
+        plan_id: option.plan_id,
+        fingerprint: option.fingerprint,
+        home_only: this.approvalHomeOnly(policy, item, option),
+      }));
   }
 
   /** Whether `item` is of the security class, as `/ops-owner` judges it (on Home it is shown and decided in full). */
@@ -1301,22 +1804,36 @@ export class Guardrails {
   homeFacts(now: number): HomeFacts {
     const state = this.state();
     const changes = this.ledger.inEffect(now, ITEMS_MAX).map((row): HomeChange => ({
-      id: row.run_id, app: sourceOf(row.app), op: row.op, until: row.undo === 'expires' ? effectEnd(row) : null, undo: row.via === 'home' ? 'home' : row.undo,
+      id: row.run_id,
+      app: sourceOf(row.app),
+      op: row.op,
+      until: row.undo === 'expires' ? effectEnd(row) : null,
+      undo: row.via === 'home' ? 'home' : row.undo,
       undoable: this.undoable(row),
     }));
     return {
       switches: (Object.keys(SWITCH_ORDER) as SwitchName[]).map((name) => this.switchView(name, state)),
-      incidents: this.switches.incidents(), changes, health: this.briefFacts(now).health,
+      incidents: this.switches.incidents(),
+      changes,
+      health: this.briefFacts(now).health,
     };
   }
 
   private switchView(name: SwitchName, state: PolicyState): SwitchView {
-    return { name, value: this.switches.effective(name, state), stored: this.switches.stored()[name] ?? null, blocked_by: this.switches.blocking(name) };
+    return {
+      name,
+      value: this.switches.effective(name, state),
+      stored: this.switches.stored()[name] ?? null,
+      blocked_by: this.switches.blocking(name),
+    };
   }
 
   /** Whether the queue can run an undo of `row` (only the guard's shed has one so far). */
   private undoable(row: LedgerRow): boolean {
-    return this.registry.operations.find((operation) => operation.entry === row.app && operation.id === row.op)?.method === 'set_guard';
+    return (
+      this.registry.operations.find((operation) => operation.entry === row.app && operation.id === row.op)?.method ===
+      'set_guard'
+    );
   }
 
   /**
@@ -1326,8 +1843,14 @@ export class Guardrails {
    */
   async setSwitch(via: Via, input: SwitchInput, now: number): Promise<Outcome<{ switch: SwitchView }>> {
     if (via !== 'home') return refused('connection_not_allowed');
-    if (!isObject(input) || !isId(input.request_id) || !isSwitchName(input.setting) || !isSwitchValue(input.setting, input.value)
-      || (input.proof !== undefined && typeof input.proof !== 'string')) return refused('invalid_input');
+    if (
+      !isObject(input) ||
+      !isId(input.request_id) ||
+      !isSwitchName(input.setting) ||
+      !isSwitchValue(input.setting, input.value) ||
+      (input.proof !== undefined && typeof input.proof !== 'string')
+    )
+      return refused('invalid_input');
     const name = input.setting;
     const value = input.value;
     const digest = await digestOf({ tool: 'switch', setting: name, value });
@@ -1343,7 +1866,13 @@ export class Guardrails {
     });
   }
 
-  private switched(ref: AuditRef, name: SwitchName, value: SwitchValue, proof: ProofInput, now: number): Outcome<{ switch: SwitchView }> {
+  private switched(
+    ref: AuditRef,
+    name: SwitchName,
+    value: SwitchValue,
+    proof: ProofInput,
+    now: number,
+  ): Outcome<{ switch: SwitchView }> {
     const state = this.state();
     const order = SWITCH_ORDER[name];
     const base = this.switches.stored()[name]?.value ?? state.policy?.policy.defaults[name];
@@ -1366,8 +1895,13 @@ export class Guardrails {
    */
   async clearIncident(via: Via, input: ClearInput, now: number): Promise<Outcome<{ incident: IncidentName }>> {
     if (via !== 'home') return refused('connection_not_allowed');
-    if (!isObject(input) || !isId(input.request_id) || !isIncidentName(input.incident)
-      || (input.proof !== undefined && typeof input.proof !== 'string')) return refused('invalid_input');
+    if (
+      !isObject(input) ||
+      !isId(input.request_id) ||
+      !isIncidentName(input.incident) ||
+      (input.proof !== undefined && typeof input.proof !== 'string')
+    )
+      return refused('invalid_input');
     const incident = input.incident;
     const digest = await digestOf({ tool: 'clear_incident', incident });
     const proof = await proofInput(input.proof);
@@ -1378,7 +1912,8 @@ export class Guardrails {
       if (replay.kind === 'conflict') return refused('request_conflict');
       const item = this.inbox.find(HOME_SOURCE, INCIDENT_ITEM[incident])?.number ?? null;
       let outcome: Outcome<{ incident: IncidentName }>;
-      if (this.switches.incidents()[incident] === undefined) outcome = this.refuse(ref, item, 'clear_incident', now, 'incident_not_found');
+      if (this.switches.incidents()[incident] === undefined)
+        outcome = this.refuse(ref, item, 'clear_incident', now, 'incident_not_found');
       else {
         const denied = this.proofDenied(proof, { kind: 'clear_incident', incident }, now);
         if (denied !== null) outcome = this.refuse(ref, item, 'clear_incident', now, denied);
@@ -1404,7 +1939,10 @@ export class Guardrails {
       const replay = this.requests.replay(input.request_id, digest);
       if (replay.kind === 'replay') return replay.result as Outcome<{ applied: string; run_id: string }>;
       if (replay.kind === 'conflict') return refused('request_conflict');
-      const outcome = this.validPolicy() === null ? this.refuse(ref, null, 'undo', now, 'policy_unavailable') : this.undo(ref, input.request_id, changeId, now);
+      const outcome =
+        this.validPolicy() === null
+          ? this.refuse(ref, null, 'undo', now, 'policy_unavailable')
+          : this.undo(ref, input.request_id, changeId, now);
       this.requests.remember(input.request_id, digest, 'exempt', outcome.ok, outcome, now);
       return outcome;
     });
@@ -1422,7 +1960,8 @@ export class Guardrails {
    */
   async selftest(via: Via, input: SelftestInput, now: number): Promise<Outcome<{ item: ItemRef }>> {
     if (via !== 'ops' && via !== 'ops_owner') return refused('connection_not_allowed');
-    if (!isObject(input) || !isId(input.request_id) || !isSelftestScenario(input.scenario)) return refused('invalid_input');
+    if (!isObject(input) || !isId(input.request_id) || !isSelftestScenario(input.scenario))
+      return refused('invalid_input');
     const scenario = input.scenario;
     const existing = (): number | null => this.inbox.find(HOME_SOURCE, SELFTEST_CODE)?.number ?? null;
     if (via === 'ops') {
@@ -1445,9 +1984,12 @@ export class Guardrails {
       if (replay.kind === 'replay') return replay.result as Outcome<{ item: ItemRef }>;
       if (replay.kind === 'conflict') return refused('request_conflict');
       const state = this.state();
-      const outcome = state.policy === null ? this.refuse(ref, existing(), 'selftest', now, 'policy_unavailable')
-        : this.switches.effective('mcp_command', state) === 'off' ? this.refuse(ref, existing(), 'selftest', now, 'switch_off')
-        : this.resetSelftest(ref, scenario, now);
+      const outcome =
+        state.policy === null
+          ? this.refuse(ref, existing(), 'selftest', now, 'policy_unavailable')
+          : this.switches.effective('mcp_command', state) === 'off'
+            ? this.refuse(ref, existing(), 'selftest', now, 'switch_off')
+            : this.resetSelftest(ref, scenario, now);
       this.requests.remember(input.request_id, digest, 'exempt', outcome.ok, outcome, now);
       return outcome;
     });
@@ -1459,15 +2001,45 @@ export class Guardrails {
     const signature = JSON.stringify([SELFTEST_CODE, scenario, now]);
     let item = this.inbox.find(HOME_SOURCE, SELFTEST_CODE);
     if (item === null) {
-      if (this.inbox.count() >= ITEMS_MAX && !this.inbox.evict(now)) return this.refuse(ref, null, 'selftest', now, 'not_available');
-      item = this.inbox.create({ app: HOME_SOURCE, code: SELFTEST_CODE, object: '', severity: 'info', signature, evidence, linked_to: null, linked_until: null }, now);
+      if (this.inbox.count() >= ITEMS_MAX && !this.inbox.evict(now))
+        return this.refuse(ref, null, 'selftest', now, 'not_available');
+      item = this.inbox.create(
+        {
+          app: HOME_SOURCE,
+          code: SELFTEST_CODE,
+          object: '',
+          severity: 'info',
+          signature,
+          evidence,
+          linked_to: null,
+          linked_until: null,
+        },
+        now,
+      );
     } else {
       this.storage.sql.exec('DELETE FROM ops_runs WHERE item = ?', item.number);
       this.leases.release(item.number);
       item = this.inbox.update(item, {
-        state: 'new', etag: newEtag(), severity: 'info', signature, active: true, opened_at: now, critical_at: null, last_seen: now, state_at: now,
-        attempts: [], harmless_until: null, shelved_until: null, reason: null, evidence, plan: null, approved: null, owner_note: null, expects: [],
-        linked_to: null, linked_until: null,
+        state: 'new',
+        etag: newEtag(),
+        severity: 'info',
+        signature,
+        active: true,
+        opened_at: now,
+        critical_at: null,
+        last_seen: now,
+        state_at: now,
+        attempts: [],
+        harmless_until: null,
+        shelved_until: null,
+        reason: null,
+        evidence,
+        plan: null,
+        approved: null,
+        owner_note: null,
+        expects: [],
+        linked_to: null,
+        linked_until: null,
       });
     }
     this.audit(ref, item.number, 'selftest', { scenario }, 'ok', now);
@@ -1477,13 +2049,27 @@ export class Guardrails {
   // ---- what Home reads of them ----------------------------------------------------------------------------
 
   /** The brief's facts of the guardrails: the changes in effect and the agent's health. */
-  briefFacts(now: number): { changes: ActiveChange[]; health: Pick<HealthFacts, 'last_round' | 'round_running' | 'agent_stopped' | 'agent_missing'> } {
+  briefFacts(now: number): {
+    changes: ActiveChange[];
+    health: Pick<HealthFacts, 'last_round' | 'round_running' | 'agent_stopped' | 'agent_missing'>;
+  } {
     const rows: LedgerRow[] = this.ledger.inEffect(now, ITEMS_MAX);
     const changes: ActiveChange[] = rows.map((row) => ({
-      id: row.run_id, app: sourceOf(row.app), op: row.op, until: row.undo === 'expires' ? effectEnd(row) : null, undo: row.via === 'home' ? 'home' : row.undo,
+      id: row.run_id,
+      app: sourceOf(row.app),
+      op: row.op,
+      until: row.undo === 'expires' ? effectEnd(row) : null,
+      undo: row.via === 'home' ? 'home' : row.undo,
     }));
     for (const [name, stored] of Object.entries(this.switches.stored())) {
-      if (stored.via !== 'home') changes.push({ id: `switch-${name}`, app: HOME_SOURCE, op: `${name}_${stored.value}`, until: null, undo: 'home' });
+      if (stored.via !== 'home')
+        changes.push({
+          id: `switch-${name}`,
+          app: HOME_SOURCE,
+          op: `${name}_${stored.value}`,
+          until: null,
+          undo: 'home',
+        });
     }
     const last = this.leases.lastFinished(now);
     return {
@@ -1497,4 +2083,3 @@ export class Guardrails {
     };
   }
 }
-

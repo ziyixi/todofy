@@ -33,7 +33,22 @@ afterEach(() => {
 });
 
 /** The apps of the golden: two degraded, Storage healthy, the rest unbound (unreachable after two ticks). */
-const GOLDEN_APPS = ['mail-hero', 'watch', 'storage', 'todofy', 'fleet', 'newsletter', 'codex-gateway', 'notion-publish', 'mailsort', 'recall', 'tasks', 'personal-mcp', 'model-router', 'links'];
+const GOLDEN_APPS = [
+  'mail-hero',
+  'watch',
+  'storage',
+  'todofy',
+  'fleet',
+  'newsletter',
+  'codex-gateway',
+  'notion-publish',
+  'mailsort',
+  'recall',
+  'tasks',
+  'personal-mcp',
+  'model-router',
+  'links',
+];
 
 /** An app's Ops entrypoint: `status` answers the app's current synthetic status, `setGuard` a normal guard. */
 function app(status: () => unknown) {
@@ -47,14 +62,27 @@ function homeOn(store: SqliteStore, statuses: { mail: unknown; watch: unknown })
     setAlarm: () => Promise.resolve(),
     deleteAlarm: () => Promise.resolve(),
   } as unknown as DurableObjectStorage;
-  const ctx = { storage, blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn() } as unknown as DurableObjectState;
+  const ctx = {
+    storage,
+    blockConcurrencyWhile: <T>(fn: () => Promise<T>): Promise<T> => fn(),
+  } as unknown as DurableObjectState;
   const env = {
-    ACCOUNT_ID: '0'.repeat(32), CF_ANALYTICS_TOKEN: '', BUILD_SHA: 'golden', CANARY_ENABLED: 'false', CANARY_UTC_HOUR: '23',
+    ACCOUNT_ID: '0'.repeat(32),
+    CF_ANALYTICS_TOKEN: '',
+    BUILD_SHA: 'golden',
+    CANARY_ENABLED: 'false',
+    CANARY_UTC_HOUR: '23',
     // Every app added after the golden (the Newsletter console, a new app's too) is bound and healthy, so the attention
     // sequence is the one before.
-    ...Object.fromEntries(REGISTRY.entries.flatMap((entry) => (entry.status.type === 'ops_v1' && !GOLDEN_APPS.includes(entry.id)
-      ? [[entry.status.binding, app(() => ({ ...newsletterConsoleOk, app: entry.id }))]] : []))),
-    MAIL_HERO: app(() => statuses.mail), WATCH: app(() => statuses.watch),
+    ...Object.fromEntries(
+      REGISTRY.entries.flatMap((entry) =>
+        entry.status.type === 'ops_v1' && !GOLDEN_APPS.includes(entry.id)
+          ? [[entry.status.binding, app(() => ({ ...newsletterConsoleOk, app: entry.id }))]]
+          : [],
+      ),
+    ),
+    MAIL_HERO: app(() => statuses.mail),
+    WATCH: app(() => statuses.watch),
     // Bound since Home reads it, and healthy.
     STORAGE: app(() => storageOk),
   } as unknown as Env;
@@ -63,13 +91,20 @@ function homeOn(store: SqliteStore, statuses: { mail: unknown; watch: unknown })
 
 /** The rows readHome serves from, in sequence order, without their etags. */
 function occurrences(store: SqliteStore): unknown[] {
-  return store.database.prepare('SELECT name, source, code, target, signature, dismissed_at, occurrence_seq FROM attention_occurrences ORDER BY occurrence_seq, key')
+  return store.database
+    .prepare(
+      'SELECT name, source, code, target, signature, dismissed_at, occurrence_seq FROM attention_occurrences ORDER BY occurrence_seq, key',
+    )
     .all();
 }
 
 /** The cursor part of a read: its occurrences, head and control degradation (the full answers are pinned twice). */
 function cursor(read: ReadHomeResponse): unknown {
-  return { attention: read.attention, head_seq: read.head_seq, control_unavailable_count: read.control_unavailable_count };
+  return {
+    attention: read.attention,
+    head_seq: read.head_seq,
+    control_unavailable_count: read.control_unavailable_count,
+  };
 }
 
 /** A JSON value with every random etag masked. */
@@ -81,7 +116,9 @@ async function cases(): Promise<Record<string, unknown>> {
   const store = homeStore();
   // Probe latencies read the wall clock: a fixed one keeps them 0.
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
-  vi.stubGlobal('fetch', () => Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })));
+  vi.stubGlobal('fetch', () =>
+    Promise.resolve(new Response('<!doctype html>', { status: 200, headers: { 'content-type': 'text/html' } })),
+  );
   const statuses = { mail: mailHeroDegraded as unknown, watch: watchDegraded as unknown };
   let home = homeOn(store, statuses);
   const out: Record<string, unknown> = {};
@@ -91,13 +128,25 @@ async function cases(): Promise<Record<string, unknown>> {
   const first: ReadHomeResponse = await home.readHome(0, NOW + 31 * MINUTE);
   out['tick-2/read-0'] = first;
   out['tick-2/read-head'] = cursor(await home.readHome(first.head_seq, NOW + 31 * MINUTE));
-  const blocked = first.attention.find((occurrence) => occurrence.item.source === 'mail-hero' && occurrence.item.code === 'endpoint_blocked')?.item;
+  const blocked = first.attention.find(
+    (occurrence) => occurrence.item.source === 'mail-hero' && occurrence.item.code === 'endpoint_blocked',
+  )?.item;
   if (blocked?.name === undefined || blocked.etag === undefined) throw new Error('missing synthetic occurrence');
-  out['dismiss'] = await home.dismissAttention(blocked.name, blocked.etag, '00000000-0000-4000-8000-000000000001', NOW + 32 * MINUTE);
+  out['dismiss'] = await home.dismissAttention(
+    blocked.name,
+    blocked.etag,
+    '00000000-0000-4000-8000-000000000001',
+    NOW + 32 * MINUTE,
+  );
   out['dismissed/read-0'] = cursor(await home.readHome(0, NOW + 33 * MINUTE));
   // A semantic count change of watch's notify_unsettled is a new occurrence, numbered after the head.
   const watch = watchDegraded as unknown as OpsStatus;
-  statuses.watch = { ...watch, signals: watch.signals.map((signal) => signal.code === 'notify_unsettled' ? { ...signal, metrics: { open: 2, failed: 1 } } : signal) };
+  statuses.watch = {
+    ...watch,
+    signals: watch.signals.map((signal) =>
+      signal.code === 'notify_unsettled' ? { ...signal, metrics: { open: 2, failed: 1 } } : signal,
+    ),
+  };
   await home.tick(NOW + 60 * MINUTE);
   out['tick-3/read-head'] = cursor(await home.readHome(first.head_seq, NOW + 61 * MINUTE));
   // A restart keeps every number and disposition.
@@ -113,7 +162,8 @@ test('readHome and the attention occurrences are byte for byte the golden ones',
   if (process.env.UPDATE_GOLDEN === '1') writeFileSync(GOLDEN, `${JSON.stringify(actual, null, 2)}\n`);
   const golden = JSON.parse(readFileSync(GOLDEN, 'utf8')) as Record<string, unknown>;
   expect(Object.keys(actual)).toEqual(Object.keys(golden));
-  for (const [name, value] of Object.entries(actual)) expect(JSON.stringify(known(value, golden[name])), name).toBe(JSON.stringify(golden[name]));
+  for (const [name, value] of Object.entries(actual))
+    expect(JSON.stringify(known(value, golden[name])), name).toBe(JSON.stringify(golden[name]));
 });
 
 /**

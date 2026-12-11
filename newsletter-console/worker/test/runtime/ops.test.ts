@@ -24,8 +24,16 @@ describe('Ops', () => {
     const { status, body } = await h.ops('status');
     expect(status).toBe(200);
     expect(body).toMatchObject({
-      version: 'ops-v1', app: 'newsletter-console', health: 'ok', modes: { maintenance: false }, guard: { level: 'normal' },
-      signals: [], counters: {}, last_backup_at: null, ui_url: `https://${HOST}/`, capabilities: [],
+      version: 'ops-v1',
+      app: 'newsletter-console',
+      health: 'ok',
+      modes: { maintenance: false },
+      guard: { level: 'normal' },
+      signals: [],
+      counters: {},
+      last_backup_at: null,
+      ui_url: `https://${HOST}/`,
+      capabilities: [],
     });
     expect(h.outbound).toEqual([]);
   });
@@ -55,11 +63,19 @@ describe('Ops', () => {
   it('reports the page unavailable without PUBLIC_HOST, which every owner request is checked against', async () => {
     const h = await harness({ vars: { PUBLIC_HOST: null } });
     const { body } = await h.ops('status');
-    expect(body).toMatchObject({ health: 'degraded', ui_url: null, signals: [{ code: 'ui_unavailable', severity: 'critical' }] });
+    expect(body).toMatchObject({
+      health: 'degraded',
+      ui_url: null,
+      signals: [{ code: 'ui_unavailable', severity: 'critical' }],
+    });
   });
 
   it('reports the static assets failing outright as unavailable, the rest healthy', async () => {
-    const h = await harness({ assets: () => { throw new Error('synthetic assets failure'); } });
+    const h = await harness({
+      assets: () => {
+        throw new Error('synthetic assets failure');
+      },
+    });
     const { body } = await h.ops('status');
     expect(body).toMatchObject({ health: 'degraded', signals: [{ code: 'ui_unavailable', severity: 'critical' }] });
   });

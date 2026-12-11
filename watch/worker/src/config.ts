@@ -47,7 +47,13 @@ import {
 import { checkUri } from './url-policy.ts';
 
 export type SourceConfig =
-  | { readonly kind: 'html'; readonly include: readonly string[]; readonly exclude: readonly string[]; readonly keepLinks: boolean; readonly keepLandmarks: boolean }
+  | {
+      readonly kind: 'html';
+      readonly include: readonly string[];
+      readonly exclude: readonly string[];
+      readonly keepLinks: boolean;
+      readonly keepLandmarks: boolean;
+    }
   | { readonly kind: 'feed'; readonly includeSummaries: boolean }
   | { readonly kind: 'json'; readonly path: string }
   | { readonly kind: 'embedded'; readonly embedded: 'json_ld' | 'next_data'; readonly path: string };
@@ -56,7 +62,13 @@ export type TriggerConfig =
   | { readonly kind: 'any_change'; readonly minLines: number; readonly minPercent: number }
   | { readonly kind: 'text_appears' | 'text_disappears'; readonly text: string }
   | { readonly kind: 'new_item'; readonly minItems: number }
-  | { readonly kind: 'number'; readonly upper: number | null; readonly lower: number | null; readonly changePercent: number; readonly label: string }
+  | {
+      readonly kind: 'number';
+      readonly upper: number | null;
+      readonly lower: number | null;
+      readonly changePercent: number;
+      readonly label: string;
+    }
   | { readonly kind: 'availability'; readonly onlyWhenAvailable: boolean };
 
 export type TriggerKind = TriggerConfig['kind'];
@@ -151,9 +163,16 @@ function readSource(source: WatchSource | undefined, env: ConfigEnv): SourceConf
   const exclude = html?.excludeSelectors.map((selector) => selector.trim()) ?? [];
   for (const list of [include, exclude]) {
     if (list.length > SELECTORS_MAX) return 'INVALID_SELECTOR';
-    if (list.some((selector) => selector === '' || selector.length > SELECTOR_MAX || !env.selectorOk(selector))) return 'INVALID_SELECTOR';
+    if (list.some((selector) => selector === '' || selector.length > SELECTOR_MAX || !env.selectorOk(selector)))
+      return 'INVALID_SELECTOR';
   }
-  return { kind: 'html', include, exclude, keepLinks: html?.keepLinks ?? false, keepLandmarks: html?.keepLandmarks ?? false };
+  return {
+    kind: 'html',
+    include,
+    exclude,
+    keepLinks: html?.keepLinks ?? false,
+    keepLandmarks: html?.keepLandmarks ?? false,
+  };
 }
 
 function finite(value: number | undefined): number | null | 'bad' {
@@ -162,7 +181,8 @@ function finite(value: number | undefined): number | null | 'bad' {
 }
 
 function readTrigger(trigger: Trigger | undefined, source: SourceConfig): TriggerConfig | ConfigProblem {
-  if (setCount(trigger, ['anyChange', 'textAppears', 'textDisappears', 'newItem', 'number', 'availability']) > 1) return 'INVALID_TRIGGER';
+  if (setCount(trigger, ['anyChange', 'textAppears', 'textDisappears', 'newItem', 'number', 'availability']) > 1)
+    return 'INVALID_TRIGGER';
   const text = trigger?.textAppears ?? trigger?.textDisappears;
   if (text !== undefined) {
     const value = text.text.trim();
@@ -178,7 +198,14 @@ function readTrigger(trigger: Trigger | undefined, source: SourceConfig): Trigge
     const { upperThreshold, lowerThreshold, changePercent, label } = trigger.number;
     const upper = finite(upperThreshold);
     const lower = finite(lowerThreshold);
-    if (upper === 'bad' || lower === 'bad' || !Number.isFinite(changePercent) || changePercent < 0 || changePercent > CHANGE_PERCENT_MAX) return 'INVALID_TRIGGER';
+    if (
+      upper === 'bad' ||
+      lower === 'bad' ||
+      !Number.isFinite(changePercent) ||
+      changePercent < 0 ||
+      changePercent > CHANGE_PERCENT_MAX
+    )
+      return 'INVALID_TRIGGER';
     if (upper === null && lower === null && changePercent === 0) return 'INVALID_TRIGGER';
     if (codePoints(label) > NUMBER_LABEL_MAX) return 'INVALID_TRIGGER';
     return { kind: 'number', upper, lower, changePercent, label: label.trim() };
@@ -210,32 +237,53 @@ export function readConfig(watch: Watch, env: ConfigEnv): WatchConfig | ConfigPr
   if (typeof trigger === 'string') return trigger;
   const normalize = watch.normalize;
   const ignored = normalize?.ignoredLines ?? [];
-  if (ignored.length > IGNORED_LINES_MAX || ignored.some((line) => line === '' || codePoints(line) > IGNORED_LINE_MAX)) return 'BAD_REQUEST';
+  if (ignored.length > IGNORED_LINES_MAX || ignored.some((line) => line === '' || codePoints(line) > IGNORED_LINE_MAX))
+    return 'BAD_REQUEST';
   const delay = watch.stability?.confirmDelayMinutes ?? 0;
   if (delay !== 0 && (delay < CONFIRM_DELAY.min || delay > CONFIRM_DELAY.max)) return 'BAD_REQUEST';
-  if (watch.fetcher !== Watch_Fetcher.UNSPECIFIED && watch.fetcher !== Watch_Fetcher.HTTP && watch.fetcher !== Watch_Fetcher.BROWSER) return 'BAD_REQUEST';
+  if (
+    watch.fetcher !== Watch_Fetcher.UNSPECIFIED &&
+    watch.fetcher !== Watch_Fetcher.HTTP &&
+    watch.fetcher !== Watch_Fetcher.BROWSER
+  )
+    return 'BAD_REQUEST';
   const fetcher = watch.fetcher === Watch_Fetcher.BROWSER ? 'browser' : 'http';
   const range = INTERVAL[fetcher];
   const interval = watch.checkIntervalMinutes === 0 ? range.defaultMinutes : watch.checkIntervalMinutes;
   if (interval < range.min || interval > range.max) return 'INVALID_INTERVAL';
   const locale = watch.requestLocale.trim();
   if (locale.length > LOCALE_MAX || !LOCALE_PATTERN.test(locale)) return 'BAD_REQUEST';
-  if (codePoints(watch.intent) > AI_INTENT_MAX || codePoints(watch.ai?.intent ?? '') > AI_INTENT_MAX) return 'BAD_REQUEST';
+  if (codePoints(watch.intent) > AI_INTENT_MAX || codePoints(watch.ai?.intent ?? '') > AI_INTENT_MAX)
+    return 'BAD_REQUEST';
   if (watch.ai?.enabled === true) return 'AI_NOT_AVAILABLE';
   if (fetcher === 'browser' && !env.browserEnabled) return 'BROWSER_NOT_AVAILABLE';
   // The confirmation fetch is for pages only: feeds and structured sources are what the site publishes.
-  const confirm = source.kind === 'html' && watch.stability?.skipConfirmation !== true ? (delay === 0 ? CONFIRM_DELAY.defaultMinutes : delay) : null;
+  const confirm =
+    source.kind === 'html' && watch.stability?.skipConfirmation !== true
+      ? delay === 0
+        ? CONFIRM_DELAY.defaultMinutes
+        : delay
+      : null;
   return {
     displayName: name,
     uri: url.href,
     host: url.hostname.toLowerCase(),
     source,
-    normalize: { ignoredLines: [...ignored], defaultMasks: normalize?.disableDefaultMasks !== true, maskNumbers: normalize?.maskNumbers === true },
+    normalize: {
+      ignoredLines: [...ignored],
+      defaultMasks: normalize?.disableDefaultMasks !== true,
+      maskNumbers: normalize?.maskNumbers === true,
+    },
     trigger,
     confirmDelayMinutes: confirm,
     intervalMinutes: interval,
     fetcher,
-    notify: watch.notifyPolicy === Watch_NotifyPolicy.NONE ? 'none' : watch.notifyPolicy === Watch_NotifyPolicy.URGENT ? 'urgent' : 'digest',
+    notify:
+      watch.notifyPolicy === Watch_NotifyPolicy.NONE
+        ? 'none'
+        : watch.notifyPolicy === Watch_NotifyPolicy.URGENT
+          ? 'urgent'
+          : 'digest',
     locale: locale === '' ? DEFAULT_LOCALE : locale,
     aiIntent: watch.ai?.intent ?? '',
     allowHttp,
@@ -285,12 +333,34 @@ export async function sha256Hex(data: string | Uint8Array): Promise<string> {
 /** What is read: when it changes, the notified state is set again without a change. */
 export function readHash(config: WatchConfig): Promise<string> {
   const masks = { defaultMasks: config.normalize.defaultMasks, maskNumbers: config.normalize.maskNumbers };
-  return sha256Hex(canonical({ uri: config.uri, source: config.source, normalize: masks, fetcher: config.fetcher, locale: config.locale, allowHttp: config.allowHttp, ignoreRobots: config.ignoreRobots }));
+  return sha256Hex(
+    canonical({
+      uri: config.uri,
+      source: config.source,
+      normalize: masks,
+      fetcher: config.fetcher,
+      locale: config.locale,
+      allowHttp: config.allowHttp,
+      ignoreRobots: config.ignoreRobots,
+    }),
+  );
 }
 
 /** Everything a check's decision depends on: when it changes, an unchanged page is evaluated again. */
 export function checkHash(config: WatchConfig): Promise<string> {
-  return sha256Hex(canonical({ read: { uri: config.uri, source: config.source, normalize: config.normalize, fetcher: config.fetcher, locale: config.locale }, trigger: config.trigger, confirm: config.confirmDelayMinutes }));
+  return sha256Hex(
+    canonical({
+      read: {
+        uri: config.uri,
+        source: config.source,
+        normalize: config.normalize,
+        fetcher: config.fetcher,
+        locale: config.locale,
+      },
+      trigger: config.trigger,
+      confirm: config.confirmDelayMinutes,
+    }),
+  );
 }
 
 /**
@@ -307,6 +377,8 @@ export function acceptFor(source: SourceConfig, preview = false): string {
       return 'text/html, application/xhtml+xml;q=0.9';
     case 'html':
       // Markdown (a site's own rendering for agents) only for a check that selects no elements: selectors need HTML.
-      return !preview && source.include.length === 0 && source.exclude.length === 0 ? 'text/markdown, text/html;q=0.9, application/xhtml+xml;q=0.8' : 'text/html, application/xhtml+xml;q=0.9';
+      return !preview && source.include.length === 0 && source.exclude.length === 0
+        ? 'text/markdown, text/html;q=0.9, application/xhtml+xml;q=0.8'
+        : 'text/html, application/xhtml+xml;q=0.9';
   }
 }

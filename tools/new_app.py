@@ -42,6 +42,7 @@ GENERATORS = (
     [".github/scripts/drift_desired.py"],
 )
 LOCK = ["pnpm", "install", "--lockfile-only"]
+FORMATTED = {".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs"}
 
 
 class NewAppError(ValueError):
@@ -158,6 +159,15 @@ def regenerate(root: Path, lock: bool) -> None:
         subprocess.run(LOCK, cwd=root, check=True)
 
 
+def format_app(root: Path, written: list[Path]) -> None:
+    """Prettier over the app's TypeScript and JavaScript, so a long app name cannot leave a line its lint refuses.
+    Without the root's installed Prettier the lint says which files to format (`pnpm format`)."""
+    prettier = root / "node_modules" / ".bin" / "prettier"
+    files = [str(path) for path in written if path.suffix in FORMATTED]
+    if prettier.is_file() and files:
+        subprocess.run([str(prettier), "--write", "--log-level", "warn", *files], cwd=root, check=True)
+
+
 def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument("app", help="the app's id: its directory, Worker, host label and Home entry")
@@ -172,7 +182,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     try:
         values = fields(root, args.app, args.name, args.description, args.role or args.name, args.group, args.icon,
                         args.accent)
-        write_app(root, values)
+        format_app(root, write_app(root, values))
         try:
             regenerate(root, lock=not args.no_lock)
         except NewAppError:

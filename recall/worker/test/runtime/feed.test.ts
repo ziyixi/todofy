@@ -5,7 +5,19 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MAINTENANCE_ROW_LIMIT } from '../../src/limits.ts';
 import { batch, document, page, uuid, visit, type ChangePage } from './data.ts';
-import { DAY, HOUR, machineReason, MINUTE, op, reasonOf, rejection, SECOND, startHarness, T0, type Harness } from './harness.ts';
+import {
+  DAY,
+  HOUR,
+  machineReason,
+  MINUTE,
+  op,
+  reasonOf,
+  rejection,
+  SECOND,
+  startHarness,
+  T0,
+  type Harness,
+} from './harness.ts';
 
 async function feed(h: Harness, query = '?after=0&limit=500'): Promise<ChangePage> {
   const response = await h.changes(query);
@@ -28,9 +40,22 @@ describe('the compacted feed', () => {
   });
 
   it('moves a revised record to a new seq and leaves gaps; last_seq follows full and short pages', async () => {
-    const a = (revision: number) => visit({ id: uuid(1), url: 'https://example.com/a', title: 'A', revision, spans: [[T0 - 10 * MINUTE, T0 - (10 - revision) * MINUTE]] });
-    await upload(h, [await a(1), await visit({ id: uuid(2), url: 'https://example.com/b', spans: [[T0 - 9 * MINUTE, T0 - 8 * MINUTE]] })]);
-    await upload(h, [await visit({ id: uuid(3), url: 'https://example.com/c', spans: [[T0 - 7 * MINUTE, T0 - 6 * MINUTE]] }), await a(2)]);
+    const a = (revision: number) =>
+      visit({
+        id: uuid(1),
+        url: 'https://example.com/a',
+        title: 'A',
+        revision,
+        spans: [[T0 - 10 * MINUTE, T0 - (10 - revision) * MINUTE]],
+      });
+    await upload(h, [
+      await a(1),
+      await visit({ id: uuid(2), url: 'https://example.com/b', spans: [[T0 - 9 * MINUTE, T0 - 8 * MINUTE]] }),
+    ]);
+    await upload(h, [
+      await visit({ id: uuid(3), url: 'https://example.com/c', spans: [[T0 - 7 * MINUTE, T0 - 6 * MINUTE]] }),
+      await a(2),
+    ]);
     const all = await feed(h);
     expect(all.changes.map((change) => [change.seq, change.id])).toEqual([
       [2, `visits/${uuid(2)}`],
@@ -64,12 +89,22 @@ describe('the compacted feed', () => {
       await h.clock(T0 + i * SECOND);
       await feed(h, `?after=${String(i % 4)}&consumer=archive-${String(i)}`);
     }
-    const consumers = await h.sql<{ name: string; synced_seq: number }>(`SELECT name, synced_seq FROM consumers ORDER BY name`);
+    const consumers = await h.sql<{ name: string; synced_seq: number }>(
+      `SELECT name, synced_seq FROM consumers ORDER BY name`,
+    );
     expect(consumers).toHaveLength(8);
     expect(consumers.map((row) => row.name)).not.toContain('archive-0');
     const status = await h.api.getServiceStatus({ name: 'serviceStatus' });
-    expect(status.archiveConsumers[0]).toMatchObject({ consumer: 'archive-8', syncedSeq: 0, behindCount: 3, stale: false });
-    expect(status.archiveConsumers.find((c) => c.consumer === 'archive-7')).toMatchObject({ syncedSeq: 3, behindCount: 1 });
+    expect(status.archiveConsumers[0]).toMatchObject({
+      consumer: 'archive-8',
+      syncedSeq: 0,
+      behindCount: 3,
+      stale: false,
+    });
+    expect(status.archiveConsumers.find((c) => c.consumer === 'archive-7')).toMatchObject({
+      syncedSeq: 3,
+      behindCount: 1,
+    });
     expect(status.headSeq).toBe(4);
   });
 });
@@ -88,7 +123,13 @@ describe('deleting a page', () => {
   it('takes its records out of the feed at once and adds one tombstone above every cursor', async () => {
     await upload(h, [
       await visit({ id: uuid(1), url: doomed, title: '日记', spans: [[T0 - 30 * MINUTE, T0 - 20 * MINUTE]] }),
-      await document({ id: uuid(2), visitId: uuid(1), url: doomed, captureMs: T0 - 25 * MINUTE, text: '不想留下的正文' }),
+      await document({
+        id: uuid(2),
+        visitId: uuid(1),
+        url: doomed,
+        captureMs: T0 - 25 * MINUTE,
+        text: '不想留下的正文',
+      }),
       await visit({ id: uuid(3), url: kept, title: '笔记', spans: [[T0 - 19 * MINUTE, T0 - 18 * MINUTE]] }),
     ]);
     const before = await feed(h);
@@ -102,7 +143,9 @@ describe('deleting a page', () => {
     expect(after.changes[1]).toMatchObject({ seq: 4, kind: 'tombstone', tombstone: { target: `pages/${pageId}` } });
     expect(after.changes[1]?.page_id).toBeUndefined();
     // A consumer that had read up to the old head still finds the tombstone above its cursor.
-    expect((await feed(h, `?after=${String(before.head_seq)}`)).changes.map((change) => change.kind)).toEqual(['tombstone']);
+    expect((await feed(h, `?after=${String(before.head_seq)}`)).changes.map((change) => change.kind)).toEqual([
+      'tombstone',
+    ]);
     // Gone from the API and the search at once.
     expect(reasonOf(await rejection(h.api.getPage({ name: `pages/${pageId}` })))).toBe('NOT_FOUND');
     expect((await h.api.searchPages({ query: '日记' })).results).toEqual([]);
@@ -123,18 +166,30 @@ describe('deleting a page', () => {
 
   it('drops a late visit or capture that began before the deletion; a new visit records the page again', async () => {
     const { pageId } = await page(doomed);
-    await upload(h, [
-      await visit({ id: uuid(1), url: doomed, revision: 2, spans: [[T0 - 30 * MINUTE, T0 - 10 * MINUTE]] }),
-      await document({ id: uuid(4), visitId: uuid(1), url: doomed, captureMs: T0 - 15 * MINUTE, text: '迟到的正文' }),
-    ], T0 + 3 * MINUTE);
+    await upload(
+      h,
+      [
+        await visit({ id: uuid(1), url: doomed, revision: 2, spans: [[T0 - 30 * MINUTE, T0 - 10 * MINUTE]] }),
+        await document({ id: uuid(4), visitId: uuid(1), url: doomed, captureMs: T0 - 15 * MINUTE, text: '迟到的正文' }),
+      ],
+      T0 + 3 * MINUTE,
+    );
     expect(reasonOf(await rejection(h.api.getPage({ name: `pages/${pageId}` })))).toBe('NOT_FOUND');
     await h.clock(T0 + DAY);
-    await upload(h, [await visit({ id: uuid(5), url: doomed, title: '又来了', spans: [[T0 + DAY - 2 * MINUTE, T0 + DAY - MINUTE]] })], T0 + DAY);
+    await upload(
+      h,
+      [await visit({ id: uuid(5), url: doomed, title: '又来了', spans: [[T0 + DAY - 2 * MINUTE, T0 + DAY - MINUTE]] })],
+      T0 + DAY,
+    );
     expect(await h.api.getPage({ name: `pages/${pageId}` })).toMatchObject({ title: '又来了', visitCount: 1 });
   });
 
-  it("answers 500 for a live record whose object is gone (a wrong binding or a lost object), and says so", async () => {
-    await upload(h, [await document({ id: uuid(6), visitId: uuid(3), url: kept, captureMs: T0 + DAY - MINUTE, text: '会丢的正文' })], T0 + DAY);
+  it('answers 500 for a live record whose object is gone (a wrong binding or a lost object), and says so', async () => {
+    await upload(
+      h,
+      [await document({ id: uuid(6), visitId: uuid(3), url: kept, captureMs: T0 + DAY - MINUTE, text: '会丢的正文' })],
+      T0 + DAY,
+    );
     const path = `2026/10/${uuid(6)}.txt.gz`;
     await (await h.r2()).delete(`blobs/${path}`);
     const lost = await h.blob(path);
@@ -160,17 +215,29 @@ describe('the deletion ledger and a device whose clock is off', () => {
     const url = 'https://skew.example.org/page';
     const { pageId } = await page(url);
     // The device runs ten minutes fast: a visit that began at 09:55 (recall's clock) is stamped 10:05.
-    await upload(h, [await visit({ id: uuid(1), url, spans: [[T0 - 5 * MINUTE + fast, T0 - 4 * MINUTE + fast]] })], T0 + fast);
+    await upload(
+      h,
+      [await visit({ id: uuid(1), url, spans: [[T0 - 5 * MINUTE + fast, T0 - 4 * MINUTE + fast]] })],
+      T0 + fast,
+    );
     await h.clock(T0);
     await h.api.deletePage({ name: `pages/${pageId}`, requestId: op() });
     // Its later revision, stamped after the deletion by the device's clock, began before it: dropped.
     await h.clock(T0 + MINUTE);
-    await upload(h, [await visit({ id: uuid(1), url, revision: 2, spans: [[T0 - 5 * MINUTE + fast, T0 + fast]] })], T0 + MINUTE + fast);
+    await upload(
+      h,
+      [await visit({ id: uuid(1), url, revision: 2, spans: [[T0 - 5 * MINUTE + fast, T0 + fast]] })],
+      T0 + MINUTE + fast,
+    );
     expect(reasonOf(await rejection(h.api.getPage({ name: `pages/${pageId}` })))).toBe('NOT_FOUND');
     // A device ten minutes slow: a visit that began after the deletion is kept, though stamped before it.
     const slow = -10 * MINUTE;
     await h.clock(T0 + 2 * MINUTE);
-    await upload(h, [await visit({ id: uuid(2), url, spans: [[T0 + MINUTE + slow, T0 + 2 * MINUTE + slow]] })], T0 + 2 * MINUTE + slow);
+    await upload(
+      h,
+      [await visit({ id: uuid(2), url, spans: [[T0 + MINUTE + slow, T0 + 2 * MINUTE + slow]] })],
+      T0 + 2 * MINUTE + slow,
+    );
     expect(await h.api.getPage({ name: `pages/${pageId}` })).toMatchObject({ visitCount: 1 });
   });
 });
@@ -212,7 +279,8 @@ describe('deleting a page with 5,000 visits', () => {
     expect(meter.read).toBeLessThan(200);
 
     let runs = 0;
-    for (let result = await h.step(T0 + MINUTE); result.purging; result = await h.step(T0 + (runs + 2) * MINUTE)) runs += 1;
+    for (let result = await h.step(T0 + MINUTE); result.purging; result = await h.step(T0 + (runs + 2) * MINUTE))
+      runs += 1;
     expect(runs).toBeGreaterThanOrEqual(9);
     expect(await h.sql(`SELECT count(*) AS n FROM visits`)).toEqual([{ n: 0 }]);
     expect(await h.sql(`SELECT count(*) AS n FROM documents`)).toEqual([{ n: 0 }]);
@@ -224,7 +292,11 @@ describe('deleting a page with 5,000 visits', () => {
   it("stops purging for the day once today's rows written reach the maintenance limit, and goes on the next day", async () => {
     const url = 'https://busy.example.org/feed';
     await h.clock(T0 + HOUR);
-    await upload(h, [await visit({ id: uuid(11), url, spans: [[T0 + HOUR - 2 * MINUTE, T0 + HOUR - MINUTE]] })], T0 + HOUR);
+    await upload(
+      h,
+      [await visit({ id: uuid(11), url, spans: [[T0 + HOUR - 2 * MINUTE, T0 + HOUR - MINUTE]] })],
+      T0 + HOUR,
+    );
     const [{ rowid } = { rowid: 0 }] = await h.sql<{ rowid: number }>(`SELECT rowid FROM pages`);
     await h.sql(
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 1200)

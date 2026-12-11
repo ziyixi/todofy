@@ -60,8 +60,7 @@ export type ReportKind = 'summary' | 'recommendation';
  * ops.catalog.v1's `not_found` (the core's ledger holds no such run).
  */
 export type OpsAnswer<T> =
-  | { readonly ok: T; readonly error?: undefined }
-  | { readonly error: ops.ErrorCode | 'not_found' };
+  { readonly ok: T; readonly error?: undefined } | { readonly error: ops.ErrorCode | 'not_found' };
 
 /** Arguments come only from the gateway, so client headers never reach the object. */
 export interface Coordinator extends Rpc.DurableObjectBranded {

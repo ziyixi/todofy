@@ -37,7 +37,14 @@ import {
   type LiveAccount,
   type LiveScript,
 } from '../src/drift.ts';
-import { CF_API, SENTINEL_VALUE, SYNTHETIC_ACCOUNT, auditEntry, fakeCloudflare, type LiveTweaks } from './drift-fixture.ts';
+import {
+  CF_API,
+  SENTINEL_VALUE,
+  SYNTHETIC_ACCOUNT,
+  auditEntry,
+  fakeCloudflare,
+  type LiveTweaks,
+} from './drift-fixture.ts';
 
 const TOKEN = 'synthetic-analytics-token-000000000000';
 const DAY = '2026-09-30';
@@ -77,7 +84,10 @@ const SMALL: DesiredState = {
 };
 
 /** A fetcher on the fake API that records each call. */
-function api(tweaks: LiveTweaks = {}, desired: DesiredState = DESIRED): { fetcher: FetchLike; calls: { url: string; init: RequestInit }[] } {
+function api(
+  tweaks: LiveTweaks = {},
+  desired: DesiredState = DESIRED,
+): { fetcher: FetchLike; calls: { url: string; init: RequestInit }[] } {
   const calls: { url: string; init: RequestInit }[] = [];
   const fetcher: FetchLike = (url, init) => {
     calls.push({ url, init });
@@ -104,7 +114,14 @@ async function fullCheck(tweaks: LiveTweaks = {}, desired: DesiredState = DESIRE
   return { doc, run, perTick, calls };
 }
 
-const LIVE_OK: LiveAccount = { scripts: ['alpha', 'beta'], domains: [{ hostname: 'alpha.example.com', service: 'alpha' }], routes: [], changes: [], zones_unchecked: 0, truncated: false };
+const LIVE_OK: LiveAccount = {
+  scripts: ['alpha', 'beta'],
+  domains: [{ hostname: 'alpha.example.com', service: 'alpha' }],
+  routes: [],
+  changes: [],
+  zones_unchecked: 0,
+  truncated: false,
+};
 const SCRIPT_OK: Record<string, LiveScript> = {
   alpha: {
     crons: ['*/30 * * * *'],
@@ -125,7 +142,12 @@ describe('the bundled desired state', () => {
     expect(Object.keys(DESIRED.workers).sort()).toEqual([...inventory.workers].sort());
     expect(DESIRED.workers.home?.crons).toEqual(['*/30 * * * *']);
     const { doc, run, calls } = await fullCheck();
-    expect(calls.filter(({ url }) => url.includes('/workers/scripts/storage/')).map(({ url }) => url.slice(url.lastIndexOf('/') + 1)).sort()).toEqual(['schedules', 'settings', 'subdomain']);
+    expect(
+      calls
+        .filter(({ url }) => url.includes('/workers/scripts/storage/'))
+        .map(({ url }) => url.slice(url.lastIndexOf('/') + 1))
+        .sort(),
+    ).toEqual(['schedules', 'settings', 'subdomain']);
     expect(run.scripts.storage?.bindings).toContainEqual({ name: 'STORAGE', type: 'durable_object_namespace' });
     expect(doc.findings).toEqual([]);
     expect(driftView(doc, true, AT('03:00')).status).toBe('ok');
@@ -148,7 +170,10 @@ describe('comparison', () => {
       SMALL,
       {
         scripts: ['alpha', 'gamma'],
-        domains: [{ hostname: 'other.example.com', service: 'alpha' }, { hostname: 'gamma.example.com', service: 'gamma' }],
+        domains: [
+          { hostname: 'other.example.com', service: 'alpha' },
+          { hostname: 'gamma.example.com', service: 'gamma' },
+        ],
         routes: [{ pattern: 'example.com/*', script: '(none)' }],
         changes: [],
         zones_unchecked: 0,
@@ -179,10 +204,33 @@ describe('comparison', () => {
       { category: 'bindings', script: 'alpha', name: 'DB', kind: 'changed', expected: 'd1', actual: 'r2_bucket' },
       { category: 'bindings', script: 'alpha', name: 'KEY', kind: 'missing', expected: 'secret_text' },
       { category: 'bindings', script: 'alpha', name: 'STRAY', kind: 'extra', actual: 'kv_namespace' },
-      { category: 'workers_dev', script: 'alpha', name: 'workers_dev', kind: 'changed', expected: 'false', actual: 'true' },
-      { category: 'personal', script: 'alpha', name: 'OWNER', kind: 'changed', expected: 'secret_text', actual: 'plain_text' },
+      {
+        category: 'workers_dev',
+        script: 'alpha',
+        name: 'workers_dev',
+        kind: 'changed',
+        expected: 'false',
+        actual: 'true',
+      },
+      {
+        category: 'personal',
+        script: 'alpha',
+        name: 'OWNER',
+        kind: 'changed',
+        expected: 'secret_text',
+        actual: 'plain_text',
+      },
     ]);
-    expect(countFindings(findings)).toEqual({ scripts: 2, custom_domains: 3, routes: 1, crons: 2, bindings: 3, workers_dev: 1, personal: 1, account_changes: 0 });
+    expect(countFindings(findings)).toEqual({
+      scripts: 2,
+      custom_domains: 3,
+      routes: 1,
+      crons: 2,
+      bindings: 3,
+      workers_dev: 1,
+      personal: 1,
+      account_changes: 0,
+    });
   });
 
   it('wants every personal value as a deploy secret, so a live plain_text one is a bindings change', async () => {
@@ -191,21 +239,43 @@ describe('comparison', () => {
     expect(Object.values(DESIRED.workers).flatMap((worker) => worker.personal)).toEqual([]);
     const mailHero = new Map((DESIRED.workers['mail-hero']?.bindings ?? []).map((b) => [b.name, b]));
     for (const name of ['RECEIVE_ADDRESS', 'ACCESS_OWNER', 'ACCESS_OWNER_ALIASES']) {
-      expect(mailHero.get(name)).toEqual({ name, type: 'secret_text', source: 'deploy', ...(name === 'ACCESS_OWNER_ALIASES' ? { optional: true } : {}) });
+      expect(mailHero.get(name)).toEqual({
+        name,
+        type: 'secret_text',
+        source: 'deploy',
+        ...(name === 'ACCESS_OWNER_ALIASES' ? { optional: true } : {}),
+      });
     }
     // A personal value deployed as a plain var, and one not set.
-    const { doc } = await fullCheck({ bindings: { 'mail-hero': { RECEIVE_ADDRESS: 'plain_text', ACCESS_OWNER_ALIASES: null } } });
+    const { doc } = await fullCheck({
+      bindings: { 'mail-hero': { RECEIVE_ADDRESS: 'plain_text', ACCESS_OWNER_ALIASES: null } },
+    });
     expect(doc.findings).toEqual([
-      { category: 'bindings', script: 'mail-hero', name: 'RECEIVE_ADDRESS', kind: 'changed', expected: 'secret_text', actual: 'plain_text' },
+      {
+        category: 'bindings',
+        script: 'mail-hero',
+        name: 'RECEIVE_ADDRESS',
+        kind: 'changed',
+        expected: 'secret_text',
+        actual: 'plain_text',
+      },
     ]);
     expect(driftView(doc, true, AT('03:00'))).toMatchObject({ status: 'drift', counts: { bindings: 1, personal: 0 } });
   });
 
   it('detects a toml change: a Custom Domain removed from the committed state is reported as extra', async () => {
-    const changed: DesiredState = { ...DESIRED, workers: { ...DESIRED.workers, home: { ...(DESIRED.workers.home as NonNullable<typeof DESIRED.workers.home>), custom_domains: [] } } };
+    const changed: DesiredState = {
+      ...DESIRED,
+      workers: {
+        ...DESIRED.workers,
+        home: { ...(DESIRED.workers.home as NonNullable<typeof DESIRED.workers.home>), custom_domains: [] },
+      },
+    };
     const live = await fullCheck({}, DESIRED);
     const compared = compareDrift(changed, live.run.account as LiveAccount, live.run.scripts);
-    expect(compared).toEqual([{ category: 'custom_domains', script: 'home', name: 'home.ziyixi.science', kind: 'extra' }]);
+    expect(compared).toEqual([
+      { category: 'custom_domains', script: 'home', name: 'home.ziyixi.science', kind: 'extra' },
+    ]);
   });
 });
 
@@ -221,9 +291,18 @@ describe('reading the API', () => {
       const headers = new Headers(call.init.headers);
       expect(headers.get('authorization')).toBe(`Bearer ${TOKEN}`);
       expect(call.url).not.toContain(TOKEN);
-      expect([...headers].filter(([name]) => name !== 'authorization').some(([, value]) => value.includes(TOKEN))).toBe(false);
+      expect([...headers].filter(([name]) => name !== 'authorization').some(([, value]) => value.includes(TOKEN))).toBe(
+        false,
+      );
     }
-    const paths = new Set(calls.map((c) => c.url.slice(CF_API.length).replace(/\/scripts\/[a-z0-9_-]+\//, '/scripts/<s>/').replace(/\?.*$/, '?<window>')));
+    const paths = new Set(
+      calls.map((c) =>
+        c.url
+          .slice(CF_API.length)
+          .replace(/\/scripts\/[a-z0-9_-]+\//, '/scripts/<s>/')
+          .replace(/\?.*$/, '?<window>'),
+      ),
+    );
     expect([...paths].sort()).toEqual([
       `/accounts/${SYNTHETIC_ACCOUNT}/logs/audit?<window>`,
       `/accounts/${SYNTHETIC_ACCOUNT}/workers/domains`,
@@ -236,7 +315,14 @@ describe('reading the API', () => {
   });
 
   it('keeps binding names and types only, never a value', async () => {
-    expect(parseSettings({ bindings: [{ name: 'X', type: 'plain_text', text: SENTINEL_VALUE }, { name: 'J', type: 'json', json: { v: SENTINEL_VALUE } }] })).toEqual([
+    expect(
+      parseSettings({
+        bindings: [
+          { name: 'X', type: 'plain_text', text: SENTINEL_VALUE },
+          { name: 'J', type: 'json', json: { v: SENTINEL_VALUE } },
+        ],
+      }),
+    ).toEqual([
       { name: 'J', type: 'json' },
       { name: 'X', type: 'plain_text' },
     ]);
@@ -248,23 +334,63 @@ describe('reading the API', () => {
   });
 
   it('turns failures into codes, never remote text', async () => {
-    const answer = (response: Response | Error): FetchLike => () => (response instanceof Error ? Promise.reject(response) : Promise.resolve(response));
-    expect(await cfGet(TOKEN, '/x', answer(new Response('denied: secret detail', { status: 403 })))).toEqual({ ok: false, code: 'http_403', http_status: 403 });
-    expect(await cfGet(TOKEN, '/x', answer(Response.json({ success: false, errors: [{ message: 'detail' }] })))).toEqual({ ok: false, code: 'api_error', http_status: 200 });
-    expect(await cfGet(TOKEN, '/x', answer(new Response('not json')))).toEqual({ ok: false, code: 'invalid_response', http_status: 200 });
-    expect(await cfGet(TOKEN, '/x', answer(new Response('{}', { headers: { 'content-length': '2000000' } })))).toEqual({ ok: false, code: 'invalid_response', http_status: 200 });
-    expect(await cfGet(TOKEN, '/x', answer(new TypeError('network')))).toEqual({ ok: false, code: 'network_error', http_status: null });
-    expect(await cfGet(TOKEN, '/x', answer(new DOMException('timed out', 'TimeoutError')))).toEqual({ ok: false, code: 'timeout', http_status: null });
+    const answer =
+      (response: Response | Error): FetchLike =>
+      () =>
+        response instanceof Error ? Promise.reject(response) : Promise.resolve(response);
+    expect(await cfGet(TOKEN, '/x', answer(new Response('denied: secret detail', { status: 403 })))).toEqual({
+      ok: false,
+      code: 'http_403',
+      http_status: 403,
+    });
+    expect(
+      await cfGet(TOKEN, '/x', answer(Response.json({ success: false, errors: [{ message: 'detail' }] }))),
+    ).toEqual({ ok: false, code: 'api_error', http_status: 200 });
+    expect(await cfGet(TOKEN, '/x', answer(new Response('not json')))).toEqual({
+      ok: false,
+      code: 'invalid_response',
+      http_status: 200,
+    });
+    expect(await cfGet(TOKEN, '/x', answer(new Response('{}', { headers: { 'content-length': '2000000' } })))).toEqual({
+      ok: false,
+      code: 'invalid_response',
+      http_status: 200,
+    });
+    expect(await cfGet(TOKEN, '/x', answer(new TypeError('network')))).toEqual({
+      ok: false,
+      code: 'network_error',
+      http_status: null,
+    });
+    expect(await cfGet(TOKEN, '/x', answer(new DOMException('timed out', 'TimeoutError')))).toEqual({
+      ok: false,
+      code: 'timeout',
+      http_status: null,
+    });
     const denied = api({ fail: { path: /\/settings$/, status: 403 } });
-    expect(await fetchScript(TOKEN, SYNTHETIC_ACCOUNT, 'home', denied.fetcher)).toEqual({ ok: false, code: 'http_403', step: 'script', http_status: 403 });
+    expect(await fetchScript(TOKEN, SYNTHETIC_ACCOUNT, 'home', denied.fetcher)).toEqual({
+      ok: false,
+      code: 'http_403',
+      step: 'script',
+      http_status: 403,
+    });
     const noDomains = api({ fail: { path: /\/domains$/, status: 403 } });
     const window = { since: AT('00:00'), before: AT('02:00') };
-    expect(await fetchAccount(TOKEN, SYNTHETIC_ACCOUNT, noDomains.fetcher, window)).toEqual({ ok: false, code: 'http_403', step: 'account', http_status: 403 });
-    expect(await fetchAccount(TOKEN, 'not-an-account', noDomains.fetcher, window)).toMatchObject({ ok: false, code: 'bad_account' });
+    expect(await fetchAccount(TOKEN, SYNTHETIC_ACCOUNT, noDomains.fetcher, window)).toEqual({
+      ok: false,
+      code: 'http_403',
+      step: 'account',
+      http_status: 403,
+    });
+    expect(await fetchAccount(TOKEN, 'not-an-account', noDomains.fetcher, window)).toMatchObject({
+      ok: false,
+      code: 'bad_account',
+    });
   });
 
   it('cannot check the routes of a zone no Custom Domain names, and says so', async () => {
-    const { doc } = await fullCheck({ dropDomains: Object.values(DESIRED.workers).flatMap((w) => [...w.custom_domains]) });
+    const { doc } = await fullCheck({
+      dropDomains: Object.values(DESIRED.workers).flatMap((w) => [...w.custom_domains]),
+    });
     expect(doc.zones_unchecked).toBe(1);
     expect(doc.counts.custom_domains).toBe(Object.values(DESIRED.workers).flatMap((w) => w.custom_domains).length);
   });
@@ -275,9 +401,14 @@ describe('a run across ticks', () => {
     const { perTick } = await fullCheck();
     // The account step and the Workers that fit beside it, then full four-Worker batches and the rest.
     const batch = Math.floor(DRIFT_CALLS_PER_TICK / SCRIPT_STEP_CALLS) * SCRIPT_STEP_CALLS;
-    expect(perTick[0]).toBe(accountStepCalls() + Math.floor((DRIFT_CALLS_PER_TICK - accountStepCalls()) / SCRIPT_STEP_CALLS) * SCRIPT_STEP_CALLS);
+    expect(perTick[0]).toBe(
+      accountStepCalls() +
+        Math.floor((DRIFT_CALLS_PER_TICK - accountStepCalls()) / SCRIPT_STEP_CALLS) * SCRIPT_STEP_CALLS,
+    );
     expect(perTick.slice(1, -1).every((calls) => calls === batch)).toBe(true);
-    expect(perTick.reduce((sum, calls) => sum + calls, 0)).toBe(accountStepCalls() + Object.keys(DESIRED.workers).length * SCRIPT_STEP_CALLS);
+    expect(perTick.reduce((sum, calls) => sum + calls, 0)).toBe(
+      accountStepCalls() + Object.keys(DESIRED.workers).length * SCRIPT_STEP_CALLS,
+    );
     expect(Math.max(...perTick)).toBeLessThanOrEqual(DRIFT_CALLS_PER_TICK);
     // The account step always leaves room for at least one Worker, so every tick makes progress.
     expect(accountStepCalls() + SCRIPT_STEP_CALLS).toBeLessThanOrEqual(DRIFT_CALLS_PER_TICK);
@@ -301,7 +432,13 @@ describe('a run across ticks', () => {
     }
     expect(attemptsExhausted(run)).toBe(true);
     const doc = failedDoc(NO_DRIFT, run, { code: 'http_500', step: 'script' }, AT('03:00'), true);
-    expect(doc).toMatchObject({ checked_at: null, last_run_day: DAY, running_day: null, consecutive_failed_days: 1, last_error: 'http_500' });
+    expect(doc).toMatchObject({
+      checked_at: null,
+      last_run_day: DAY,
+      running_day: null,
+      consecutive_failed_days: 1,
+      last_error: 'http_500',
+    });
     expect(driftView(doc, true, AT('03:30')).status).toBe('failing');
   });
 
@@ -316,7 +453,10 @@ describe('a run across ticks', () => {
     const running = newDriftRun(AT(`${hour}:00`), NO_DRIFT);
     expect(driftPlan(AT(`${hour}:30`), running, NO_DRIFT, true)).toEqual({ kind: 'continue', run: running });
     expect(driftPlan(AT(`${hour}:30`), running, NO_DRIFT, true, true)).toEqual({ kind: 'continue', run: running });
-    expect(driftPlan(AT(`${hour}:00`) + 86_400_000, running, NO_DRIFT, true)).toEqual({ kind: 'abandon', run: running });
+    expect(driftPlan(AT(`${hour}:00`) + 86_400_000, running, NO_DRIFT, true)).toEqual({
+      kind: 'abandon',
+      run: running,
+    });
   });
 
   it('counts a day as failed at most once: a recheck given up or left unfinished adds no failed day', () => {
@@ -333,12 +473,23 @@ describe('a run across ticks', () => {
       consecutive_failed_days: 0,
     });
     // A day that already gave up is not counted again when its recheck gives up too.
-    const gaveUp = failedDoc(NO_DRIFT, newDriftRun(AT('02:00'), NO_DRIFT), { code: 'http_500', step: 'script' }, AT('03:00'), true);
+    const gaveUp = failedDoc(
+      NO_DRIFT,
+      newDriftRun(AT('02:00'), NO_DRIFT),
+      { code: 'http_500', step: 'script' },
+      AT('03:00'),
+      true,
+    );
     expect(gaveUp.consecutive_failed_days).toBe(1);
-    expect(failedDoc(gaveUp, newDriftRun(AT('12:00'), gaveUp), { code: 'http_500', step: 'script' }, AT('12:30'), true).consecutive_failed_days).toBe(1);
+    expect(
+      failedDoc(gaveUp, newDriftRun(AT('12:00'), gaveUp), { code: 'http_500', step: 'script' }, AT('12:30'), true)
+        .consecutive_failed_days,
+    ).toBe(1);
     // The first check of a new day that never finishes still counts.
     const firstNextDay = newDriftRun(AT('02:00') + 86_400_000, completed);
-    expect(failedDoc(completed, firstNextDay, incomplete, AT('00:30') + 2 * 86_400_000, true).consecutive_failed_days).toBe(1);
+    expect(
+      failedDoc(completed, firstNextDay, incomplete, AT('00:30') + 2 * 86_400_000, true).consecutive_failed_days,
+    ).toBe(1);
   });
 });
 
@@ -379,7 +530,13 @@ describe('changes made outside CI (the audit log)', () => {
       truncated: false,
     });
     expect(JSON.stringify(parsed)).not.toContain(SENTINEL_VALUE);
-    expect(parseAudit(Array.from({ length: AUDIT_EVENTS_MAX }, (_, i) => auditEntry({ context: 'dash', action: 'update', product: 'dns_records' }, i)))?.truncated).toBe(true);
+    expect(
+      parseAudit(
+        Array.from({ length: AUDIT_EVENTS_MAX }, (_, i) =>
+          auditEntry({ context: 'dash', action: 'update', product: 'dns_records' }, i),
+        ),
+      )?.truncated,
+    ).toBe(true);
     expect(parseAudit({ not: 'a list' })).toBeNull();
     expect(parseAudit([{ actor: {} }])).toBeNull();
   });
@@ -393,7 +550,13 @@ describe('changes made outside CI (the audit log)', () => {
     const { doc, run } = await fullCheck({ audit });
     expect(run.audit_since).toBe(AT('02:00') - 86_400_000);
     expect(doc.findings).toEqual([
-      { category: 'account_changes', script: 'dash', name: 'workers.scripts', kind: 'extra', actual: 'delete 1, update 1' },
+      {
+        category: 'account_changes',
+        script: 'dash',
+        name: 'workers.scripts',
+        kind: 'extra',
+        actual: 'delete 1, update 1',
+      },
       { category: 'account_changes', script: 'oauth', name: 'workers.scripts', kind: 'extra', actual: 'update 1' },
     ]);
     expect(doc).toMatchObject({ audit_until: AT('02:00'), audit_unchecked: false });
@@ -417,7 +580,14 @@ describe('changes made outside CI (the audit log)', () => {
 
   it('a token without Account Settings Read leaves the changes unchecked and the window open; the rest of the check goes on', async () => {
     const previous: DriftDoc = { ...NO_DRIFT, audit_until: AT('02:00') - 2 * 86_400_000 };
-    const { doc } = await fullCheck({ fail: { path: /\/logs\/audit/, status: 403 }, audit: [{ context: 'dash', action: 'delete', product: 'tokens' }] }, DESIRED, previous);
+    const { doc } = await fullCheck(
+      {
+        fail: { path: /\/logs\/audit/, status: 403 },
+        audit: [{ context: 'dash', action: 'delete', product: 'tokens' }],
+      },
+      DESIRED,
+      previous,
+    );
     expect(doc).toMatchObject({ audit_unchecked: true, audit_until: previous.audit_until, checked_at: AT('02:30') });
     expect(doc.counts.account_changes).toBe(0);
     expect(driftView(doc, true, AT('03:00'))).toMatchObject({ status: 'ok', audit_unchecked: true });
@@ -432,13 +602,20 @@ describe('changes made outside CI (the audit log)', () => {
 
   it('reads documents an older version stored', () => {
     // As JSON, without the fields this version added.
-    const older = JSON.parse(JSON.stringify({ ...NO_DRIFT, checked_at: AT('02:30') }).replace(/,"(audit_until|audit_unchecked|account_changes)":[^,}]+/g, '')) as DriftDoc;
+    const older = JSON.parse(
+      JSON.stringify({ ...NO_DRIFT, checked_at: AT('02:30') }).replace(
+        /,"(audit_until|audit_unchecked|account_changes)":[^,}]+/g,
+        '',
+      ),
+    ) as DriftDoc;
     expect(older).not.toHaveProperty('audit_until');
     const doc = storedDrift(older);
     expect(doc).toMatchObject({ audit_until: null, audit_unchecked: false, checked_at: AT('02:30') });
     expect(doc.counts.account_changes).toBe(0);
     expect(storedDrift(null)).toBe(NO_DRIFT);
-    const olderRun = JSON.parse(JSON.stringify(newDriftRun(AT('02:00'), NO_DRIFT)).replace(/,"audit_since":\d+/, '')) as DriftRunDoc;
+    const olderRun = JSON.parse(
+      JSON.stringify(newDriftRun(AT('02:00'), NO_DRIFT)).replace(/,"audit_since":\d+/, ''),
+    ) as DriftRunDoc;
     expect(olderRun).not.toHaveProperty('audit_since');
     expect(storedRun(olderRun)?.audit_since).toBe(AT('02:00') - 86_400_000);
     expect(storedRun(null)).toBeNull();
@@ -446,10 +623,28 @@ describe('changes made outside CI (the audit log)', () => {
 
   it('filters old query findings on read, counting finding groups rather than their action totals', () => {
     const findings = [
-      { category: 'bindings' as const, script: 'alpha', name: 'KEY', kind: 'missing' as const, expected: 'secret_text' },
+      {
+        category: 'bindings' as const,
+        script: 'alpha',
+        name: 'KEY',
+        kind: 'missing' as const,
+        expected: 'secret_text',
+      },
       { category: 'account_changes' as const, script: 'api', name: 'user', kind: 'extra' as const, actual: 'update 1' },
-      { category: 'account_changes' as const, script: 'dash', name: 'tokens', kind: 'extra' as const, actual: 'create 1, delete 1' },
-      { category: 'account_changes' as const, script: 'dash', name: 'workers.durable_objects.namespaces.query', kind: 'extra' as const, actual: 'create 21' },
+      {
+        category: 'account_changes' as const,
+        script: 'dash',
+        name: 'tokens',
+        kind: 'extra' as const,
+        actual: 'create 1, delete 1',
+      },
+      {
+        category: 'account_changes' as const,
+        script: 'dash',
+        name: 'workers.durable_objects.namespaces.query',
+        kind: 'extra' as const,
+        actual: 'create 21',
+      },
     ];
     const legacy: DriftDoc = { ...NO_DRIFT, checked_at: AT('02:30'), counts: countFindings(findings), findings };
     const doc = storedDrift(legacy);
@@ -463,8 +658,16 @@ describe('changes made outside CI (the audit log)', () => {
     const truncated = storedDrift({ ...legacy, counts: { ...legacy.counts, account_changes: 8 } });
     expect(truncated.counts.account_changes).toBe(7);
     expect(driftView(truncated, true, AT('03:00')).findings_omitted).toBe(5);
-    const auditOnly = storedDrift({ ...legacy, counts: { ...legacy.counts, bindings: 0 }, findings: findings.slice(1) });
-    expect(driftView(auditOnly, true, AT('03:00'))).toMatchObject({ status: 'ok', counts: { account_changes: 2 }, findings_omitted: 0 });
+    const auditOnly = storedDrift({
+      ...legacy,
+      counts: { ...legacy.counts, bindings: 0 },
+      findings: findings.slice(1),
+    });
+    expect(driftView(auditOnly, true, AT('03:00'))).toMatchObject({
+      status: 'ok',
+      counts: { account_changes: 2 },
+      findings_omitted: 0,
+    });
   });
 });
 
@@ -473,8 +676,16 @@ describe('storage bound', () => {
     const { run } = await fullCheck();
     expect(new TextEncoder().encode(JSON.stringify(run)).byteLength).toBeLessThan(DRIFT_RUN_MAX_BYTES / 4);
     expect(runTooLarge(run)).toBe(false);
-    const huge = Array.from({ length: 100 }, (_, i) => ({ name: `A_VERY_LONG_SYNTHETIC_BINDING_NAME_NUMBER_${String(i).padStart(4, '0')}_XXXXXXXXXXXXXXX`, type: 'durable_object_namespace' }));
-    const scripts = Object.fromEntries(Array.from({ length: 7 }, (_, i) => [`w${String(i)}`, { crons: [], bindings: huge, workers_dev: false, preview_urls: false }]));
+    const huge = Array.from({ length: 100 }, (_, i) => ({
+      name: `A_VERY_LONG_SYNTHETIC_BINDING_NAME_NUMBER_${String(i).padStart(4, '0')}_XXXXXXXXXXXXXXX`,
+      type: 'durable_object_namespace',
+    }));
+    const scripts = Object.fromEntries(
+      Array.from({ length: 7 }, (_, i) => [
+        `w${String(i)}`,
+        { crons: [], bindings: huge, workers_dev: false, preview_urls: false },
+      ]),
+    );
     expect(runTooLarge({ ...run, scripts })).toBe(true);
   });
 });
@@ -482,10 +693,24 @@ describe('storage bound', () => {
 describe('the view', () => {
   it('says not_configured without the token, never_checked before the first check, and lists at most DRIFT_VIEW_FINDINGS_MAX', () => {
     expect(driftView(NO_DRIFT, false, AT('03:00')).status).toBe('not_configured');
-    expect(driftView(NO_DRIFT, true, AT('03:00'))).toMatchObject({ status: 'never_checked', in_progress: false, desired_workers: Object.keys(DESIRED.workers).length });
+    expect(driftView(NO_DRIFT, true, AT('03:00'))).toMatchObject({
+      status: 'never_checked',
+      in_progress: false,
+      desired_workers: Object.keys(DESIRED.workers).length,
+    });
     expect(driftView({ ...NO_DRIFT, running_day: DAY }, true, AT('03:00')).in_progress).toBe(true);
-    const many = Array.from({ length: 40 }, (_, i) => ({ category: 'bindings' as const, script: 'alpha', name: `B_${String(i)}`, kind: 'extra' as const, actual: 'plain_text' }));
-    const view = driftView({ ...NO_DRIFT, checked_at: AT('02:30'), counts: countFindings(many), findings: many }, true, AT('03:00'));
+    const many = Array.from({ length: 40 }, (_, i) => ({
+      category: 'bindings' as const,
+      script: 'alpha',
+      name: `B_${String(i)}`,
+      kind: 'extra' as const,
+      actual: 'plain_text',
+    }));
+    const view = driftView(
+      { ...NO_DRIFT, checked_at: AT('02:30'), counts: countFindings(many), findings: many },
+      true,
+      AT('03:00'),
+    );
     expect(view.findings).toHaveLength(DRIFT_VIEW_FINDINGS_MAX);
     expect(view.findings_omitted).toBe(40 - DRIFT_VIEW_FINDINGS_MAX);
     // account_changes, added after the first release, is left out at 0 (not REQUIRED on the wire).

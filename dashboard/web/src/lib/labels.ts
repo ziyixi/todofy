@@ -2,7 +2,7 @@
  * Chinese labels for every machine code the page shows (docs/design.md §8). Codes are open-ended in
  * ops-v1 (new signals, counters, reasons may appear), so every lookup falls back to the raw code.
  */
-import type { ApiErrorCode } from '../api/client'
+import type { ApiErrorCode } from '../api/client';
 import type {
   AppErrorCode,
   CanaryKind,
@@ -14,19 +14,26 @@ import type {
   QuotaResource,
   QuotaUnit,
   UsageState,
-} from '../../../worker/src/api-types.ts'
-import type { CanaryBadge, DriftCategory, DriftFinding, DriftState, Level, StatusSourceType } from '../../../worker/src/api-types.ts'
-import { formatBytesBinary, formatDuration, formatNumber } from './format'
+} from '../../../worker/src/api-types.ts';
+import type {
+  CanaryBadge,
+  DriftCategory,
+  DriftFinding,
+  DriftState,
+  Level,
+  StatusSourceType,
+} from '../../../worker/src/api-types.ts';
+import { formatBytesBinary, formatDuration, formatNumber } from './format';
 
 /** Visual tone of a status; always rendered together with a text label. */
-export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral'
+export type Tone = 'ok' | 'warn' | 'danger' | 'info' | 'neutral';
 
 function lookup(table: Readonly<Record<string, string>>, code: string): string {
-  return Object.hasOwn(table, code) ? (table[code] as string) : code
+  return Object.hasOwn(table, code) ? (table[code] as string) : code;
 }
 
 /** Sources that are not registry entries (digest items of the dashboard itself and of the account). */
-export const PLATFORM_SOURCES: Readonly<Record<string, string>> = { dashboard: '个人控制台', cloudflare: 'Cloudflare' }
+export const PLATFORM_SOURCES: Readonly<Record<string, string>> = { dashboard: '个人控制台', cloudflare: 'Cloudflare' };
 
 /**
  * The shared level vocabulary (docs/design-v2.md §2): always shape + word, never colour alone.
@@ -40,7 +47,7 @@ export const LEVEL: Readonly<Record<Level, { word: string; tone: Tone }>> = {
   unknown: { word: '未知', tone: 'neutral' },
   link: { word: '仅链接', tone: 'neutral' },
   unmonitored: { word: '未接入', tone: 'neutral' },
-}
+};
 
 const REASONS: Readonly<Record<string, string>> = {
   unreachable: '无法连接',
@@ -58,11 +65,11 @@ const REASONS: Readonly<Record<string, string>> = {
   timeout: '请求超时',
   network_error: '网络错误',
   canary_failed: '金丝雀在这一阶段失败',
-}
+};
 
 /** Why an entry is not ok (EntryState.reason): one of REASONS or a signal code. */
 export function reasonLabel(code: string): string {
-  return Object.hasOwn(REASONS, code) ? (REASONS[code] as string) : signalLabel(code)
+  return Object.hasOwn(REASONS, code) ? (REASONS[code] as string) : signalLabel(code);
 }
 
 /** How an entry's status is obtained (an app page's 这个应用). */
@@ -73,26 +80,26 @@ export const STATUS_SOURCE: Readonly<Record<StatusSourceType, string>> = {
   self: '本面板的巡检',
   link_only: '仅链接（受 Access 保护，不探测）',
   none: '未接入监控',
-}
+};
 
 export const CANARY_BADGE: Readonly<Record<CanaryBadge, { label: string; tone: Tone }>> = {
   verified: { label: '已验证', tone: 'ok' },
   failed: { label: '金丝雀失败', tone: 'danger' },
   held: { label: '已暂停未验证', tone: 'info' },
   unverified: { label: '未验证', tone: 'neutral' },
-}
+};
 
 export const HEALTH: Readonly<Record<string, { label: string; tone: Tone }>> = {
   ok: { label: '正常', tone: 'ok' },
   degraded: { label: '降级', tone: 'warn' },
   down: { label: '不可用', tone: 'danger' },
-}
+};
 
 export const SEVERITY: Readonly<Record<OpsSeverity, { label: string; tone: Tone }>> = {
   critical: { label: '严重', tone: 'danger' },
   warning: { label: '警告', tone: 'warn' },
   info: { label: '提示', tone: 'info' },
-}
+};
 
 const SIGNALS: Readonly<Record<string, string>> = {
   website_sync_stale: '网站内容检查已过期',
@@ -244,40 +251,45 @@ const SIGNALS: Readonly<Record<string, string>> = {
   app_unreachable: '应用无法连接',
   app_down: '应用不可用',
   do_namespace_duration_high: '单个 Durable Object 命名空间时长偏高',
-}
+};
 
 const DAEMON_STATES: Readonly<Record<string, string>> = {
-  inactive: '未运行', failed: '失败', missing: '缺失', unknown: '状态未知', activating: '启动中', deactivating: '停止中',
-}
+  inactive: '未运行',
+  failed: '失败',
+  missing: '缺失',
+  unknown: '状态未知',
+  activating: '启动中',
+  deactivating: '停止中',
+};
 
 /**
  * Signal, digest item or banner code → Chinese; `<quota id>_high` / `_projected_high` / `_anomaly` / `_exhaustion`
  * (Home's usage history) → Chinese.
  */
 export function signalLabel(code: string): string {
-  if (Object.hasOwn(SIGNALS, code)) return SIGNALS[code] as string
+  if (Object.hasOwn(SIGNALS, code)) return SIGNALS[code] as string;
   // Fleet's daemon_<service>_<state>: a systemd service on the host, by name.
-  const daemon = /^daemon_([a-z0-9_]+)_(inactive|failed|missing|unknown|activating|deactivating)$/.exec(code)
-  if (daemon) return `系统服务 ${daemon[1]} ${DAEMON_STATES[daemon[2] as string]}`
-  const offTrack = /^collector_off_track(?:_([a-z0-9_]+))?$/.exec(code)
-  if (offTrack) return offTrack[1] ? `collector off track (${offTrack[1]})` : 'collector off track'
-  const history = /^(.+)_(anomaly|exhaustion)$/.exec(code)
+  const daemon = /^daemon_([a-z0-9_]+)_(inactive|failed|missing|unknown|activating|deactivating)$/.exec(code);
+  if (daemon) return `系统服务 ${daemon[1]} ${DAEMON_STATES[daemon[2] as string]}`;
+  const offTrack = /^collector_off_track(?:_([a-z0-9_]+))?$/.exec(code);
+  if (offTrack) return offTrack[1] ? `collector off track (${offTrack[1]})` : 'collector off track';
+  const history = /^(.+)_(anomaly|exhaustion)$/.exec(code);
   if (history && isQuotaId(history[1] as string)) {
-    const name = QUOTA[history[1] as QuotaResource]
-    return `${name}${/[A-Za-z]$/.test(name) ? ' ' : ''}${history[2] === 'anomaly' ? '昨天用量异常偏高' : '预计账期内用完'}`
+    const name = QUOTA[history[1] as QuotaResource];
+    return `${name}${/[A-Za-z]$/.test(name) ? ' ' : ''}${history[2] === 'anomaly' ? '昨天用量异常偏高' : '预计账期内用完'}`;
   }
-  const projected = /^(.+)_projected_high$/.exec(code)
+  const projected = /^(.+)_projected_high$/.exec(code);
   if (projected && isQuotaId(projected[1] as string)) {
-    const name = QUOTA[projected[1] as QuotaResource]
-    return `${name}${/[A-Za-z]$/.test(name) ? ' ' : ''}预计本账期将超出上限`
+    const name = QUOTA[projected[1] as QuotaResource];
+    return `${name}${/[A-Za-z]$/.test(name) ? ' ' : ''}预计本账期将超出上限`;
   }
-  const quota = /^(.+)_high$/.exec(code)
+  const quota = /^(.+)_high$/.exec(code);
   if (quota && isQuotaId(quota[1] as string)) {
-    const name = QUOTA[quota[1] as QuotaResource]
+    const name = QUOTA[quota[1] as QuotaResource];
     // A name ending in Latin letters ("Workers AI neurons") keeps a space before the Chinese.
-    return `${name}${/[A-Za-z]$/.test(name) ? ' ' : ''}用量高`
+    return `${name}${/[A-Za-z]$/.test(name) ? ' ' : ''}用量高`;
   }
-  return code
+  return code;
 }
 
 export const QUOTA: Readonly<Record<QuotaResource, string>> = {
@@ -296,7 +308,7 @@ export const QUOTA: Readonly<Record<QuotaResource, string>> = {
   d1_database_max: 'D1 最大单库',
   do_storage: 'Durable Objects SQLite 存储',
   r2_storage: 'R2 存储',
-}
+};
 
 /** Each quota's unit (the Worker's allowances, worker/src/limits.ts), for the usage history, which carries none. */
 export const QUOTA_UNIT: Readonly<Record<QuotaResource, QuotaUnit>> = {
@@ -315,39 +327,39 @@ export const QUOTA_UNIT: Readonly<Record<QuotaResource, QuotaUnit>> = {
   d1_database_max: 'bytes',
   do_storage: 'bytes',
   r2_storage: 'bytes',
-}
+};
 
 /** Who registered a window of expected usage. */
 export const WINDOW_VIA: Readonly<Record<'owner_home' | 'agent' | 'owner_mcp', string>> = {
   owner_home: '你在 Home 上登记',
   agent: '运维 agent 登记',
   owner_mcp: '经 Duet 登记',
-}
+};
 
 export function isQuotaId(value: string): value is QuotaResource {
-  return Object.hasOwn(QUOTA, value)
+  return Object.hasOwn(QUOTA, value);
 }
 
 export const PERIODS: Readonly<Record<QuotaPeriod, { title: string; note: string }>> = {
   daily: { title: '每日', note: '每天 00:00 UTC 重置' },
   monthly: { title: '每月', note: 'UTC 自然月累计' },
   storage: { title: '存储', note: '当前占用，不随日期重置' },
-}
+};
 
 export const USAGE_STATUS: Readonly<Record<UsageState, { label: string; tone: Tone }>> = {
   ok: { label: '最新', tone: 'ok' },
   stale: { label: '数据过期', tone: 'warn' },
   unavailable: { label: '无法获取', tone: 'danger' },
   not_configured: { label: '未配置', tone: 'warn' },
-}
+};
 
 /** Usage fetch errors (`http_<n>` included). */
 export function usageErrorLabel(code: string): string {
-  const http = /^http_(\d{3})$/.exec(code)
+  const http = /^http_(\d{3})$/.exec(code);
   if (http) {
-    const status = http[1] as string
-    if (status === '401' || status === '403') return `HTTP ${status}：令牌无效或权限不足`
-    return `HTTP ${status}`
+    const status = http[1] as string;
+    if (status === '401' || status === '403') return `HTTP ${status}：令牌无效或权限不足`;
+    return `HTTP ${status}`;
   }
   return lookup(
     {
@@ -358,7 +370,7 @@ export function usageErrorLabel(code: string): string {
       not_configured: '未配置令牌',
     },
     code,
-  )
+  );
 }
 
 /** The drift panel's status line (配置漂移). */
@@ -368,7 +380,7 @@ export const DRIFT_STATUS: Readonly<Record<DriftState, { label: string; level: L
   never_checked: { label: '尚未检查', level: 'unknown' },
   not_configured: { label: '未配置令牌', level: 'warning' },
   failing: { label: '检查失败', level: 'critical' },
-}
+};
 
 export const DRIFT_CATEGORY: Readonly<Record<DriftCategory, string>> = {
   scripts: 'Worker',
@@ -379,7 +391,7 @@ export const DRIFT_CATEGORY: Readonly<Record<DriftCategory, string>> = {
   workers_dev: 'workers.dev / 预览',
   personal: '个人值未设为密钥',
   account_changes: '最近账户操作',
-}
+};
 
 /** How an account change was authenticated (the audit log's actor.context). */
 const CHANGE_VIA: Readonly<Record<string, string>> = {
@@ -388,24 +400,28 @@ const CHANGE_VIA: Readonly<Record<string, string>> = {
   api_key: 'Global API Key',
   api: 'API',
   origin_ca_key: 'Origin CA Key',
-}
+};
 
-const CHANGE_ACTION: Readonly<Record<string, string>> = { create: '新建', update: '修改', delete: '删除' }
+const CHANGE_ACTION: Readonly<Record<string, string>> = { create: '新建', update: '修改', delete: '删除' };
 
 /** What differs, in words: names and types only, never a value. */
-export function driftFindingText(finding: Pick<DriftFinding, 'category' | 'script' | 'kind' | 'expected' | 'actual'>): string {
-  if (finding.category === 'personal') return `应为密钥（secret_text），线上为 ${finding.actual ?? '?'}`
+export function driftFindingText(
+  finding: Pick<DriftFinding, 'category' | 'script' | 'kind' | 'expected' | 'actual'>,
+): string {
+  if (finding.category === 'personal') return `应为密钥（secret_text），线上为 ${finding.actual ?? '?'}`;
   if (finding.category === 'account_changes') {
     // actual is `create 1, delete 5`.
     const actions = (finding.actual ?? '').split(', ').map((part) => {
-      const [action = '', count = '?'] = part.split(' ')
-      return `${CHANGE_ACTION[action] ?? action} ${count} 次`
-    })
-    return `经${CHANGE_VIA[finding.script] ?? finding.script}：${actions.join('、')}`
+      const [action = '', count = '?'] = part.split(' ');
+      return `${CHANGE_ACTION[action] ?? action} ${count} 次`;
+    });
+    return `经${CHANGE_VIA[finding.script] ?? finding.script}：${actions.join('、')}`;
   }
-  if (finding.kind === 'missing') return finding.expected ? `代码中有（${finding.expected}），线上没有` : '代码中有，线上没有'
-  if (finding.kind === 'extra') return finding.actual ? `线上有（${finding.actual}），代码中没有` : '线上有，代码中没有'
-  return `代码为 ${finding.expected ?? '?'}，线上为 ${finding.actual ?? '?'}`
+  if (finding.kind === 'missing')
+    return finding.expected ? `代码中有（${finding.expected}），线上没有` : '代码中有，线上没有';
+  if (finding.kind === 'extra')
+    return finding.actual ? `线上有（${finding.actual}），代码中没有` : '线上有，代码中没有';
+  return `代码为 ${finding.expected ?? '?'}，线上为 ${finding.actual ?? '?'}`;
 }
 
 /** Drift check failures: the usage codes plus the drift-only ones. */
@@ -414,10 +430,10 @@ const DRIFT_ERRORS: Readonly<Record<string, string>> = {
   incomplete: '当天未完成',
   bad_account: '账户 ID 无效',
   too_large: '线上名称超过存储上限',
-}
+};
 
 export function driftErrorLabel(code: string): string {
-  return Object.hasOwn(DRIFT_ERRORS, code) ? lookup(DRIFT_ERRORS, code) : usageErrorLabel(code)
+  return Object.hasOwn(DRIFT_ERRORS, code) ? lookup(DRIFT_ERRORS, code) : usageErrorLabel(code);
 }
 
 export const APP_ERRORS: Readonly<Record<AppErrorCode, string>> = {
@@ -427,10 +443,10 @@ export const APP_ERRORS: Readonly<Record<AppErrorCode, string>> = {
   timeout: '超时',
   invalid_output: '返回格式无效',
   not_configured: '未配置',
-}
+};
 
 export function appErrorLabel(code: string): string {
-  return lookup(APP_ERRORS, code)
+  return lookup(APP_ERRORS, code);
 }
 
 const MODES: Readonly<Record<string, { label: string; normal: boolean }>> = {
@@ -444,15 +460,15 @@ const MODES: Readonly<Record<string, { label: string; normal: boolean }>> = {
   // the watch app: its reminders go to Tasks (the TASKS binding, Tasks' TaskInbox)
   notifications: { label: '通知 Tasks', normal: true },
   mode_limited: { label: '未启用正式模式', normal: false },
-}
+};
 
 /** A mode's label and whether its current value is the usual one. */
 export function modeInfo(name: string, value: boolean): { label: string; usual: boolean } {
-  const known = Object.hasOwn(MODES, name) ? MODES[name] : undefined
-  return { label: known ? known.label : name, usual: known ? known.normal === value : !value }
+  const known = Object.hasOwn(MODES, name) ? MODES[name] : undefined;
+  return { label: known ? known.label : name, usual: known ? known.normal === value : !value };
 }
 
-type CounterKind = 'count' | 'seconds' | 'bytes' | 'tokens' | 'days' | 'percent' | 'usd' | 'id'
+type CounterKind = 'count' | 'seconds' | 'bytes' | 'tokens' | 'days' | 'percent' | 'usd' | 'id';
 const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> = {
   database_ready: { label: '数据库可用', kind: 'count' },
   change_sequence: { label: '最近变更序号', kind: 'count' },
@@ -624,7 +640,9 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   // Home's own conditions (worker digest.ts, guardrails/conditions.ts and selftest.ts, ops-policy.ts)
   minutes_since: { label: '距上次检查（分钟）', kind: 'count' },
   total: { label: '差异合计', kind: 'count' },
-  ...Object.fromEntries(Object.entries(DRIFT_CATEGORY).map(([category, label]) => [category, { label, kind: 'count' as const }])),
+  ...Object.fromEntries(
+    Object.entries(DRIFT_CATEGORY).map(([category, label]) => [category, { label, kind: 'count' as const }]),
+  ),
   consecutive_failures: { label: '连续失败', kind: 'count' },
   consecutive_failed_days: { label: '连续失败', kind: 'days' },
   http_status: { label: 'HTTP 状态码', kind: 'id' },
@@ -689,10 +707,12 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   texts_today: { label: '今日正文', kind: 'count' },
   rows_written_today: { label: '今日写入行', kind: 'count' },
   rows_read_today: { label: '今日读取行', kind: 'count' },
-}
+};
 
 export function counterInfo(name: string): { label: string; kind: CounterKind } {
-  return Object.hasOwn(COUNTERS, name) ? (COUNTERS[name] as { label: string; kind: CounterKind }) : { label: name, kind: 'count' }
+  return Object.hasOwn(COUNTERS, name)
+    ? (COUNTERS[name] as { label: string; kind: CounterKind })
+    : { label: name, kind: 'count' };
 }
 
 /**
@@ -700,27 +720,27 @@ export function counterInfo(name: string): { label: string; kind: CounterKind } 
  * folded 原始计数 (components/ui.tsx RawCounts).
  */
 export function isKnownCounter(name: string): boolean {
-  return Object.hasOwn(COUNTERS, name)
+  return Object.hasOwn(COUNTERS, name);
 }
 
 /** A counter value in its kind: bytes binary, seconds as a duration, the rest as numbers. */
 export function counterValue(name: string, value: number): string {
-  const { kind } = counterInfo(name)
-  if (kind === 'bytes') return formatBytesBinary(value)
-  if (kind === 'seconds') return value === 0 ? '无' : formatDuration(value * 1000)
-  if (kind === 'days') return `${formatNumber(value)} 天`
-  if (kind === 'percent') return `${formatNumber(value)}%`
-  if (kind === 'usd') return `US$ ${value.toFixed(2)}`
-  if (kind === 'id') return value === 0 ? '无' : String(value)
-  return formatNumber(value)
+  const { kind } = counterInfo(name);
+  if (kind === 'bytes') return formatBytesBinary(value);
+  if (kind === 'seconds') return value === 0 ? '无' : formatDuration(value * 1000);
+  if (kind === 'days') return `${formatNumber(value)} 天`;
+  if (kind === 'percent') return `${formatNumber(value)}%`;
+  if (kind === 'usd') return `US$ ${value.toFixed(2)}`;
+  if (kind === 'id') return value === 0 ? '无' : String(value);
+  return formatNumber(value);
 }
 
 /** The short form a tile or stage shows for one counter ("今日收件 37", "24 小时 41 封"). */
 export function counterShort(name: string, value: number): string {
-  if (name === 'ingest_today_messages') return `今日 ${formatNumber(value)} 封`
-  if (name === 'received_24h') return `24 小时 ${formatNumber(value)} 封`
-  if (name === 'review_pending') return `待审 ${formatNumber(value)} 封`
-  return `${counterInfo(name).label} ${counterValue(name, value)}`
+  if (name === 'ingest_today_messages') return `今日 ${formatNumber(value)} 封`;
+  if (name === 'received_24h') return `24 小时 ${formatNumber(value)} 封`;
+  if (name === 'review_pending') return `待审 ${formatNumber(value)} 封`;
+  return `${counterInfo(name).label} ${counterValue(name, value)}`;
 }
 
 const GUARD_REASONS: Readonly<Record<string, string>> = {
@@ -728,7 +748,7 @@ const GUARD_REASONS: Readonly<Record<string, string>> = {
   owner_clear: '手动解除',
   quota_normal: '配额正常',
   usage_unknown: '无最新用量，不会自动降载',
-}
+};
 
 /** A second copy's state other than done (dashboard.ui.v1 SecondCopy's `status`, Home's own copy). */
 export const COPY_STATUS: Readonly<Record<string, string>> = {
@@ -736,7 +756,7 @@ export const COPY_STATUS: Readonly<Record<string, string>> = {
   waiting: '等待复制',
   copying: '正在复制',
   failed: '复制失败',
-}
+};
 
 /** The code a second copy's job failed with (@ziyixi/backup-copy COPY_FAILURES) in words; an unknown one as it is. */
 const COPY_FAILURES: Readonly<Record<string, string>> = {
@@ -752,18 +772,18 @@ const COPY_FAILURES: Readonly<Record<string, string>> = {
   manifest_missing: '备份清单缺失',
   manifest_invalid: '备份清单无效',
   too_many_objects: '对象过多',
-}
+};
 
 export function copyFailureLabel(code: string): string {
-  return Object.hasOwn(COPY_FAILURES, code) ? (COPY_FAILURES[code] as string) : code
+  return Object.hasOwn(COPY_FAILURES, code) ? (COPY_FAILURES[code] as string) : code;
 }
 
 /** `quota_<resource id>` → "配额：<resource>"; unknown reasons stay raw. */
 export function guardReasonLabel(reason: string): string {
-  if (Object.hasOwn(GUARD_REASONS, reason)) return GUARD_REASONS[reason] as string
-  const quota = /^quota_(.+)$/.exec(reason)
-  if (quota && isQuotaId(quota[1] as string)) return `配额：${QUOTA[quota[1] as QuotaResource]}`
-  return reason
+  if (Object.hasOwn(GUARD_REASONS, reason)) return GUARD_REASONS[reason] as string;
+  const quota = /^quota_(.+)$/.exec(reason);
+  if (quota && isQuotaId(quota[1] as string)) return `配额：${QUOTA[quota[1] as QuotaResource]}`;
+  return reason;
 }
 
 export function deferredJobLabel(job: string): string {
@@ -782,34 +802,34 @@ export function deferredJobLabel(job: string): string {
       work_watch_checks: 'Watch 动态检查',
     },
     job,
-  )
+  );
 }
 
 export const CANARY_OUTCOME: Readonly<Record<CanaryOutcome, { label: string; tone: Tone }>> = {
   ok: { label: '成功', tone: 'ok' },
   failed: { label: '失败', tone: 'danger' },
   skipped: { label: '已跳过', tone: 'warn' },
-}
+};
 
 export const CANARY_PHASE: Readonly<Record<CanaryPhase, string>> = {
   starting: '启动中',
   delivering: '投递中',
   consuming: '等待 Todofy',
   done: '已结束',
-}
+};
 
 export const CANARY_STAGE: Readonly<Record<CanaryStage, string>> = {
   start: '启动',
   delivery: '投递',
   consumer: 'Todofy 处理',
-}
+};
 
-export const CANARY_KIND: Readonly<Record<CanaryKind, string>> = { scheduled: '定时', manual: '手动' }
+export const CANARY_KIND: Readonly<Record<CanaryKind, string>> = { scheduled: '定时', manual: '手动' };
 
 /** Canary failure, skip and waiting codes from both apps and the dashboard. */
 export function canaryCodeLabel(code: string): string {
-  const http = /^http_(\d{3})$/.exec(code)
-  if (http) return `HTTP ${http[1] as string}`
+  const http = /^http_(\d{3})$/.exec(code);
+  if (http) return `HTTP ${http[1] as string}`;
   return lookup(
     {
       timeout: '超过 2 小时未完成',
@@ -843,11 +863,11 @@ export function canaryCodeLabel(code: string): string {
       llm_budget_exhausted: '模型预算已用完',
     },
     code,
-  )
+  );
 }
 
 /** Shown on the canary button, in the canary section and as the 409 answer's fallback message. */
-export const CANARY_DISABLED_TEXT = '金丝雀已关闭（DASHBOARD_CANARY_ENABLED=false）'
+export const CANARY_DISABLED_TEXT = '金丝雀已关闭（DASHBOARD_CANARY_ENABLED=false）';
 
 export const API_ERRORS: Readonly<Record<ApiErrorCode, string>> = {
   unauthorized: '登录已过期，请刷新页面',
@@ -876,4 +896,4 @@ export const API_ERRORS: Readonly<Record<ApiErrorCode, string>> = {
   usage_window_limit: '已有 8 个未结束的用量窗口，请先结束一个',
   unavailable: '服务暂时不可用',
   internal: '服务出错了，请稍后刷新页面',
-}
+};

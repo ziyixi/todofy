@@ -3,13 +3,28 @@
  * trips. The request-level behaviour (matching, binding, encoding) is in testdata/http-cases.json.
  */
 import { describe, expect, test } from 'vitest';
-import { compareSpecificity, expandTemplate, matchTemplate, parseTemplate, PathTemplateError, sameShape, splitPath } from '../ts/http-path.ts';
+import {
+  compareSpecificity,
+  expandTemplate,
+  matchTemplate,
+  parseTemplate,
+  PathTemplateError,
+  sameShape,
+  splitPath,
+} from '../ts/http-path.ts';
 
 describe('parseTemplate', () => {
   test('reads variables, wildcards and the verb', () => {
     const template = parseTemplate('/v1/{book.name=shelves/*/books/*}/x:archive');
     expect(template.verb).toBe('archive');
-    expect(template.segments.map((s) => (s.kind === 'literal' ? s.value : s.kind))).toEqual(['v1', 'shelves', 'wildcard', 'books', 'wildcard', 'x']);
+    expect(template.segments.map((s) => (s.kind === 'literal' ? s.value : s.kind))).toEqual([
+      'v1',
+      'shelves',
+      'wildcard',
+      'books',
+      'wildcard',
+      'x',
+    ]);
     expect(template.variables).toEqual([{ fieldPath: ['book', 'name'], start: 1, end: 5 }]);
     expect(parseTemplate('/seeds:import').verb).toBe('import');
     expect(parseTemplate('/v1/{shelf}').variables).toEqual([{ fieldPath: ['shelf'], start: 1, end: 2 }]);
@@ -36,7 +51,10 @@ describe('parseTemplate', () => {
 describe('specificity', () => {
   test('literals before * before **, decided at the first difference', () => {
     const sources = ['/v1/{name=**}', '/v1/a/*', '/v1/*/b', '/v1/a/b', '/v1/a/**'];
-    const sorted = sources.map(parseTemplate).sort(compareSpecificity).map((t) => t.source);
+    const sorted = sources
+      .map(parseTemplate)
+      .sort(compareSpecificity)
+      .map((t) => t.source);
     expect(sorted).toEqual(['/v1/a/b', '/v1/a/*', '/v1/a/**', '/v1/*/b', '/v1/{name=**}']);
   });
 
@@ -60,7 +78,9 @@ describe('expand, then match', () => {
   });
 
   test('expansion encodes everything but the unreserved characters', () => {
-    expect(expandTemplate(parseTemplate('/v1/{id}'), new Map([['id', "a!*'()~._-z"]]))).toBe("/v1/a%21%2A%27%28%29~._-z");
+    expect(expandTemplate(parseTemplate('/v1/{id}'), new Map([['id', "a!*'()~._-z"]]))).toBe(
+      '/v1/a%21%2A%27%28%29~._-z',
+    );
   });
 
   test('a value that would reach another route is refused', () => {
@@ -85,7 +105,9 @@ describe('expand, then match', () => {
     ];
     for (const [source, value] of cases) {
       const variable = parseTemplate(source).variables[0]?.fieldPath.join('.') ?? '';
-      expect(() => expandTemplate(parseTemplate(source), new Map([[variable, value]])), `${source} ${value}`).toThrow(PathTemplateError);
+      expect(() => expandTemplate(parseTemplate(source), new Map([[variable, value]])), `${source} ${value}`).toThrow(
+        PathTemplateError,
+      );
     }
     // Dots inside a segment, and a single-segment value whose slash is encoded, are ordinary text.
     expect(expandTemplate(parseTemplate('/v1/{id}'), new Map([['id', '..a']]))).toBe('/v1/..a');

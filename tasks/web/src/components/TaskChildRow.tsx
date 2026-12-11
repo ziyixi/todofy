@@ -1,16 +1,8 @@
-import type { ReactNode } from "react";
-import {
-  CalendarDays,
-  Check,
-  Circle,
-  Flag,
-  GripVertical,
-  Repeat2,
-  Trash2,
-} from "lucide-react";
-import type { Task } from "../api";
-import { dateLabel } from "../dates";
-import { TaskRowDropZones, useTaskDrag } from "./TaskDrag";
+import type { ReactNode } from 'react';
+import { CalendarDays, Check, Circle, Flag, GripVertical, Repeat2, Trash2 } from 'lucide-react';
+import type { Task } from '../api';
+import { dateLabel } from '../dates';
+import { TaskRowDropZones, useTaskDrag } from './TaskDrag';
 
 export function TaskChildRow({
   child,
@@ -36,7 +28,7 @@ export function TaskChildRow({
     <div
       ref={drag.ref}
       data-task-id={child.id}
-      className={`task-child-row ${child.completed ? "is-completed" : ""} ${drag.isDragSource ? "is-dragging" : ""}`}
+      className={`task-child-row ${child.completed ? 'is-completed' : ''} ${drag.isDragSource ? 'is-dragging' : ''}`}
     >
       <TaskRowDropZones task={child} peers={peers} inside={false} busy={busy} />
       <button
@@ -52,7 +44,7 @@ export function TaskChildRow({
       <button
         type="button"
         className={`complete-button priority-${child.priority}`}
-        aria-label={`${child.completed ? "Reopen" : "Complete"} ${child.title}`}
+        aria-label={`${child.completed ? 'Reopen' : 'Complete'} ${child.title}`}
         disabled={busy}
         onClick={onComplete}
       >
@@ -65,23 +57,12 @@ export function TaskChildRow({
           </>
         )}
       </button>
-      <button
-        type="button"
-        className="task-child-title"
-        aria-label={child.title}
-        onClick={onOpen}
-      >
+      <button type="button" className="task-child-title" aria-label={child.title} onClick={onOpen}>
         <span>{child.title}</span>
         {(child.dueDate || child.deadline || child.recurrence) && (
           <span className="task-child-meta">
             {child.dueDate && (
-              <span
-                className={
-                  child.dueDate < today && !child.completed
-                    ? "child-overdue"
-                    : ""
-                }
-              >
+              <span className={child.dueDate < today && !child.completed ? 'child-overdue' : ''}>
                 <CalendarDays size={11} />
                 {dateLabel(child.dueDate, today)}
               </span>
@@ -96,15 +77,13 @@ export function TaskChildRow({
           </span>
         )}
       </button>
-      {child.kind === "step" && (
-        <span className="child-estimate">
-          {child.durationMinutes ? `${child.durationMinutes}m` : "No estimate"}
-        </span>
+      {child.kind === 'step' && (
+        <span className="child-estimate">{child.durationMinutes ? `${child.durationMinutes}m` : 'No estimate'}</span>
       )}
       <button
         type="button"
         className="icon-button child-delete"
-        aria-label={`Delete ${child.kind === "step" ? "step" : "subtask"} ${child.title}`}
+        aria-label={`Delete ${child.kind === 'step' ? 'step' : 'subtask'} ${child.title}`}
         disabled={busy}
         onClick={onDelete}
       >

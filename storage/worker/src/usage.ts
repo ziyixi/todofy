@@ -1,5 +1,10 @@
 import { RpcError } from '@ziyixi/proto/rpc-status';
-import { UsageCount_Operation, UsageCount_OperationSchema, UsageCount_Outcome, UsageCount_OutcomeSchema } from '@ziyixi/proto/storage/ui/v1/overview_pb';
+import {
+  UsageCount_Operation,
+  UsageCount_OperationSchema,
+  UsageCount_Outcome,
+  UsageCount_OutcomeSchema,
+} from '@ziyixi/proto/storage/ui/v1/overview_pb';
 import { wireEnum, type WireName } from '@ziyixi/proto/wire-json';
 import type { Failure, Store, UsageCell } from './store.ts';
 
@@ -43,7 +48,9 @@ export class Usage {
   private prunedDay = '';
 
   /** Every counted request adds to a cell, so cells alone tell whether anything is pending. */
-  get dirty(): boolean { return this.cells.size > 0; }
+  get dirty(): boolean {
+    return this.cells.size > 0;
+  }
 
   succeeded(client: string, operation: Operation, amounts: Amounts = {}, now = Date.now()): void {
     this.count(client, operation, 'ok', amounts, now);
@@ -61,8 +68,12 @@ export class Usage {
     this.failureSeen.set(seen, now);
     const retryAfter = error instanceof RpcError ? Number(error.headers['retry-after'] ?? 0) : 0;
     this.failures.push({
-      time: now, client_id: client, operation, reason,
-      http_status: error instanceof RpcError ? error.httpStatus : 500, retry_after: Number.isSafeInteger(retryAfter) ? retryAfter : 0,
+      time: now,
+      client_id: client,
+      operation,
+      reason,
+      http_status: error instanceof RpcError ? error.httpStatus : 500,
+      retry_after: Number.isSafeInteger(retryAfter) ? retryAfter : 0,
     });
   }
 
@@ -71,7 +82,17 @@ export class Usage {
     const key = day + '|' + client + '|' + operation + '|' + outcome;
     let cell = this.cells.get(key);
     if (cell === undefined) {
-      cell = { day, client_id: client, operation, outcome, requests: 0, objects: 0, upload_bytes: 0, download_bytes: 0, max_batch: 0 };
+      cell = {
+        day,
+        client_id: client,
+        operation,
+        outcome,
+        requests: 0,
+        objects: 0,
+        upload_bytes: 0,
+        download_bytes: 0,
+        max_batch: 0,
+      };
       this.cells.set(key, cell);
     }
     cell.requests++;
@@ -90,7 +111,14 @@ export class Usage {
     const today = utcDay(now);
     const pruneBefore = this.prunedDay === today ? '' : utcDay(now - KEEP_DAYS * DAY_MS);
     transaction(() => {
-      store.addUsage({ cells: [...this.cells.values()], lastUse: this.lastUse, failures: this.failures, success: this.success, writeSuccess: this.writeSuccess, pruneBefore });
+      store.addUsage({
+        cells: [...this.cells.values()],
+        lastUse: this.lastUse,
+        failures: this.failures,
+        success: this.success,
+        writeSuccess: this.writeSuccess,
+        pruneBefore,
+      });
     });
     this.prunedDay = today;
     this.cells = new Map();

@@ -1,16 +1,13 @@
-import { Component, type ReactNode } from "react";
+import { Component, type ReactNode } from 'react';
 
 /** Chrome, Firefox and Safari each word a lazy chunk that no longer loads differently. */
-const MISSING_CHUNK =
-  /dynamically imported module|Importing a module script failed/i;
+const MISSING_CHUNK = /dynamically imported module|Importing a module script failed/i;
 
 /** Asks for a reload, which loads the current build. */
 export function ReloadPrompt({ updated }: { updated: boolean }) {
   return (
     <p className="loading-state" role="alert">
-      {updated
-        ? "Tasks was updated."
-        : "This part of Tasks could not be shown."}
+      {updated ? 'Tasks was updated.' : 'This part of Tasks could not be shown.'}
       <button className="text-button" onClick={() => window.location.reload()}>
         Reload
       </button>
@@ -39,10 +36,7 @@ export class ErrorBoundary extends Component<
       updated: error instanceof Error && MISSING_CHUNK.test(error.message),
     };
   }
-  static getDerivedStateFromProps(
-    props: { resetKey?: string },
-    state: { resetKey?: string },
-  ) {
+  static getDerivedStateFromProps(props: { resetKey?: string }, state: { resetKey?: string }) {
     if (props.resetKey === state.resetKey) return null;
     return { failed: false, updated: false, resetKey: props.resetKey };
   }

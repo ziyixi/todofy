@@ -5,7 +5,10 @@ import type { SummarizeNodeMetricsResponse } from '@ziyixi/proto/fleet/ui/v1/fle
 /** The server's freshness rule (worker/src/report.ts): fresh up to 10 minutes, stale up to 20, then missing. */
 const FRESH_MS = 10 * 60_000;
 const MISSING_MS = 20 * 60_000;
-export function nodeFreshness(receiveTime: string | undefined, now: number): 'fresh' | 'stale' | 'missing' | 'never_seen' {
+export function nodeFreshness(
+  receiveTime: string | undefined,
+  now: number,
+): 'fresh' | 'stale' | 'missing' | 'never_seen' {
   if (!receiveTime) return 'never_seen';
   const age = Math.max(0, now - Date.parse(receiveTime));
   return age <= FRESH_MS ? 'fresh' : age <= MISSING_MS ? 'stale' : 'missing';
@@ -14,7 +17,8 @@ export function nodeFreshness(receiveTime: string | undefined, now: number): 'fr
 export const nodeKey = (name: string | undefined): string => (name ?? '').replace(/^nodes\//, '');
 
 /** Series key as the Worker forms it: `metric` or `metric:label`. */
-const key = (metric: string | undefined, label: string | undefined): string => (label ? `${metric ?? ''}:${label}` : metric ?? '');
+const key = (metric: string | undefined, label: string | undefined): string =>
+  label ? `${metric ?? ''}:${label}` : (metric ?? '');
 
 /** The latest sample as a lookup; absent values stay absent. */
 export function latestValues(node: Node | undefined): ReadonlyMap<string, number> {

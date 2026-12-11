@@ -21,7 +21,14 @@ afterEach(async () => {
 });
 
 /** The ops view's digest fields of the retired daily task, as HomeState writes them now. */
-const NEUTRAL = { enabled: false, last_sent_at: null, last_generated_at: null, last_receipt: null, last_error: null, next_due_at: null } as const;
+const NEUTRAL = {
+  enabled: false,
+  last_sent_at: null,
+  last_generated_at: null,
+  last_receipt: null,
+  last_error: null,
+  next_due_at: null,
+} as const;
 
 /** The SQLite file of HomeState's `state` table under a persisted harness directory. */
 async function stateFile(dir: string): Promise<string> {
@@ -43,7 +50,8 @@ describe("the digest's items", () => {
   it('are built on every tick across UTC days, and nothing is sent: Tasks only answers status', async () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23' } });
     await h.answer('mail-hero', 'status', { value: await fixture('OpsStatus/mail-hero-degraded.json') });
-    for (const at of ['2026-09-29T10:00:00Z', '2026-09-29T23:30:00Z', '2026-09-30T00:00:00Z', '2026-09-30T00:30:00Z']) await h.tick(at);
+    for (const at of ['2026-09-29T10:00:00Z', '2026-09-29T23:30:00Z', '2026-09-30T00:00:00Z', '2026-09-30T00:30:00Z'])
+      await h.tick(at);
     expect((await items(h)).some((item) => item.startsWith('mail-hero:'))).toBe(true);
     expect(new Set((await h.calls('tasks')).map((call) => call.method))).toEqual(new Set(['status']));
     const digest = (await h.snapshot()).digest;
@@ -62,7 +70,11 @@ describe("the digest's items", () => {
     h.analytics.answer = d1Reads(85);
     await h.tick('2026-09-30T00:00:00Z');
     // The severity changed (critical -> warning); the episode's start did not.
-    expect((await h.snapshot()).digest.items.find((i) => i.code === 'd1_rows_read_high')).toMatchObject({ severity: 'warning', since: '2026-09-29T10:00:00.000Z', metrics: { percent: 85 } });
+    expect((await h.snapshot()).digest.items.find((i) => i.code === 'd1_rows_read_high')).toMatchObject({
+      severity: 'warning',
+      since: '2026-09-29T10:00:00.000Z',
+      metrics: { percent: 85 },
+    });
   });
 
   it("replaces a document an older release left with the day's task fields by the items alone", async () => {
@@ -76,14 +88,25 @@ describe("the digest's items", () => {
 
       const file = await stateFile(dir);
       let db = new DatabaseSync(file);
-      const stored = JSON.parse((db.prepare("SELECT doc FROM state WHERE key = 'digest'").get() as { doc: string }).doc) as { items: OpsReportItem[] };
+      const stored = JSON.parse(
+        (db.prepare("SELECT doc FROM state WHERE key = 'digest'").get() as { doc: string }).doc,
+      ) as { items: OpsReportItem[] };
       expect(Object.keys(stored)).toEqual(['items']);
       // What the release that created the day's task left: the views' day failed after its tries, and the last receipt.
       const day = new Date(NOW).toISOString().slice(0, 10);
       const legacy = {
-        ...stored, day, state: 'failed', request: null, item_count: 1, claimed_at: Date.parse(`${day}T00:00:00Z`),
-        attempts: 6, task_id: null, last_sent_at: Date.parse('2026-09-29T00:00:00Z'), last_generated_at: Date.parse('2026-09-29T00:00:00Z'),
-        last_receipt: { stored: true, generated_at: '2026-09-29T00:00:00.000Z', item_count: 1 }, last_error: 'unavailable',
+        ...stored,
+        day,
+        state: 'failed',
+        request: null,
+        item_count: 1,
+        claimed_at: Date.parse(`${day}T00:00:00Z`),
+        attempts: 6,
+        task_id: null,
+        last_sent_at: Date.parse('2026-09-29T00:00:00Z'),
+        last_generated_at: Date.parse('2026-09-29T00:00:00Z'),
+        last_receipt: { stored: true, generated_at: '2026-09-29T00:00:00.000Z', item_count: 1 },
+        last_error: 'unavailable',
         last_attempt_at: Date.parse(`${day}T00:30:00Z`),
       };
       db.prepare("UPDATE state SET doc = ? WHERE key = 'digest'").run(JSON.stringify(legacy));
@@ -101,7 +124,9 @@ describe("the digest's items", () => {
       h = undefined;
 
       db = new DatabaseSync(file);
-      const rewritten = JSON.parse((db.prepare("SELECT doc FROM state WHERE key = 'digest'").get() as { doc: string }).doc) as object;
+      const rewritten = JSON.parse(
+        (db.prepare("SELECT doc FROM state WHERE key = 'digest'").get() as { doc: string }).doc,
+      ) as object;
       db.close();
       expect(Object.keys(rewritten)).toEqual(['items']);
     } finally {
@@ -121,13 +146,23 @@ describe('app health', () => {
     expect(await items(h)).toEqual([]);
     await h.tick('2026-09-29T11:00:00Z');
     const snap = await h.snapshot();
-    expect(snap.digest.items.map((i) => `${i.source}:${i.code}:${i.severity}`)).toEqual(['mail-hero:app_unreachable:critical']);
+    expect(snap.digest.items.map((i) => `${i.source}:${i.code}:${i.severity}`)).toEqual([
+      'mail-hero:app_unreachable:critical',
+    ]);
     expect(snap.digest.items[0]?.metrics).toEqual({ consecutive_failures: 2 });
 
     expect(snap.overall.level).toBe('critical');
     // (These synthetic ticks lie in the past, so the banner also says the ticks stopped.)
-    expect(snap.overall.items.filter((item) => item.code !== 'tick_stale')).toEqual([{ source: 'mail-hero', code: 'app_unreachable', severity: 'critical' }]);
-    expect(snap.apps['mail-hero']).toMatchObject({ reachable: false, error: 'unavailable', consecutive_failures: 2, checked_at: '2026-09-29T11:00:00.000Z', status_at: '2026-09-29T10:00:00.000Z' });
+    expect(snap.overall.items.filter((item) => item.code !== 'tick_stale')).toEqual([
+      { source: 'mail-hero', code: 'app_unreachable', severity: 'critical' },
+    ]);
+    expect(snap.apps['mail-hero']).toMatchObject({
+      reachable: false,
+      error: 'unavailable',
+      consecutive_failures: 2,
+      checked_at: '2026-09-29T11:00:00.000Z',
+      status_at: '2026-09-29T10:00:00.000Z',
+    });
     expect(snap.apps['mail-hero'].status).not.toBeNull();
     expect(snap.apps.todofy).toMatchObject({ reachable: true, consecutive_failures: 0 });
   });
@@ -175,8 +210,23 @@ describe('GitHub Actions on main', () => {
     `https://api.github.com/repos/${REPOSITORY}/actions/workflows/${file}/runs?branch=main&status=completed&exclude_pull_requests=true&per_page=10`;
   /** One completed run a push started on main, as GitHub lists it (synthetic ids and times). */
   const listing = (conclusion: string, id: number, at: string) => () =>
-    Response.json({ total_count: 1, workflow_runs: [{ id, workflow_id: 7001, event: 'push', head_branch: 'main', status: 'completed', conclusion, updated_at: at, display_title: 'synthetic' }] });
-  const github = (harness: FlowHarness): string[] => harness.outboundLog.filter((sent) => sent.startsWith(`https://api.github.com/repos/${REPOSITORY}/actions/`));
+    Response.json({
+      total_count: 1,
+      workflow_runs: [
+        {
+          id,
+          workflow_id: 7001,
+          event: 'push',
+          head_branch: 'main',
+          status: 'completed',
+          conclusion,
+          updated_at: at,
+          display_title: 'synthetic',
+        },
+      ],
+    });
+  const github = (harness: FlowHarness): string[] =>
+    harness.outboundLog.filter((sent) => sent.startsWith(`https://api.github.com/repos/${REPOSITORY}/actions/`));
 
   it('reads nothing without the token', async () => {
     h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23', GITHUB_REPOSITORY: REPOSITORY } });
@@ -186,41 +236,81 @@ describe('GitHub Actions on main', () => {
   });
 
   it('reads one workflow a tick, keeps a failed run as an item and resolves it with a later success', async () => {
-    h = await startFlows({ bindings: { CANARY_UTC_HOUR: '23', GITHUB_REPOSITORY: REPOSITORY, GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789' } });
+    h = await startFlows({
+      bindings: {
+        CANARY_UTC_HOUR: '23',
+        GITHUB_REPOSITORY: REPOSITORY,
+        GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789',
+      },
+    });
     h.routes.set(url('ci.yml'), listing('failure', 101, '2026-09-29T09:40:00Z'));
-    for (const file of ['personal-cloud-reconcile.yml', 'content-config.yml', 'vps-drill.yml']) h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
+    for (const file of ['personal-cloud-reconcile.yml', 'content-config.yml', 'vps-drill.yml'])
+      h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
     await h.tick('2026-09-29T10:00:00Z');
     expect(github(h)).toEqual([url('ci.yml')]);
     expect((await h.snapshot()).digest.items.find((item) => item.code === 'actions_ci_failed')).toEqual({
-      source: 'dashboard', code: 'actions_ci_failed', severity: 'warning', since: '2026-09-29T09:40:00.000Z', metrics: { failure: 1, run_id: 101, workflow_id: 7001 },
+      source: 'dashboard',
+      code: 'actions_ci_failed',
+      severity: 'warning',
+      since: '2026-09-29T09:40:00.000Z',
+      metrics: { failure: 1, run_id: 101, workflow_id: 7001 },
     });
     await h.tick('2026-09-29T10:30:00Z');
     await h.tick('2026-09-29T11:00:00Z');
     expect(github(h)).toEqual([url('ci.yml'), url('personal-cloud-reconcile.yml'), url('content-config.yml')]);
-    expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual(['dashboard:actions_ci_failed:warning']);
+    expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([
+      'dashboard:actions_ci_failed:warning',
+    ]);
     h.routes.set(url('ci.yml'), listing('success', 103, '2026-09-29T11:10:00Z'));
     await h.tick('2026-09-29T11:30:00Z');
     await h.tick('2026-09-29T12:00:00Z');
-    expect(github(h)).toEqual([url('ci.yml'), url('personal-cloud-reconcile.yml'), url('content-config.yml'), url('vps-drill.yml'), url('ci.yml')]);
+    expect(github(h)).toEqual([
+      url('ci.yml'),
+      url('personal-cloud-reconcile.yml'),
+      url('content-config.yml'),
+      url('vps-drill.yml'),
+      url('ci.yml'),
+    ]);
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([]);
   });
 
   it('reads the CI and infrastructure merges one watched path a tick, keeps them for the brief, and reports no item', async () => {
-    h = await startFlows({ queueProbe: true, opsAgent: true, bindings: { CANARY_UTC_HOUR: '23', GITHUB_REPOSITORY: REPOSITORY, GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789' } });
+    h = await startFlows({
+      queueProbe: true,
+      opsAgent: true,
+      bindings: {
+        CANARY_UTC_HOUR: '23',
+        GITHUB_REPOSITORY: REPOSITORY,
+        GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789',
+      },
+    });
     const sha = 'c'.repeat(40);
     const ticks = ['2026-09-29T10:00:00Z', '2026-09-29T10:30:00Z', '2026-09-29T11:00:00Z', '2026-09-29T11:30:00Z'];
-    const asked = CHANGES_PATHS.map(({ path }, n) => commitsUrl(REPOSITORY, path, Date.parse(ticks[n] ?? '') - CHANGES_RETENTION_MS));
+    const asked = CHANGES_PATHS.map(({ path }, n) =>
+      commitsUrl(REPOSITORY, path, Date.parse(ticks[n] ?? '') - CHANGES_RETENTION_MS),
+    );
     for (const sent of asked) h.routes.set(sent, () => Response.json([]));
-    h.routes.set(asked[2] ?? '', () => Response.json([{ sha, commit: { message: 'infra: synthetic (#42)', committer: { date: '2026-09-29T09:10:00Z' } } }]));
+    h.routes.set(asked[2] ?? '', () =>
+      Response.json([
+        { sha, commit: { message: 'infra: synthetic (#42)', committer: { date: '2026-09-29T09:10:00Z' } } },
+      ]),
+    );
     for (const at of ticks) await h.tick(at);
     expect(h.outboundLog.filter((sent) => sent.includes('/commits?'))).toEqual(asked);
     expect(await (await h.queue()).probeDoc('infra_changes')).toMatchObject({
-      configured: true, consecutive_failures: 0, commits: [{ sha, at: Date.parse('2026-09-29T09:10:00Z'), pr: 42, areas: ['infra'] }],
+      configured: true,
+      consecutive_failures: 0,
+      commits: [{ sha, at: Date.parse('2026-09-29T09:10:00Z'), pr: 42, areas: ['infra'] }],
     });
     expect((await items(h)).filter((item) => item.includes('infra'))).toEqual([]);
     // The brief reads the worker's own clock, long after these ticks: its list is connected, but stale, so unavailable
     // (the window and its entries: test/items-brief.test.ts and test/infra-changes.test.ts).
     const brief = await h.ops('OWNER', 'readBrief', { mode: 'full' });
-    expect((brief.ok as { infra_changes: unknown }).infra_changes).toEqual({ status: 'unavailable', entries: [], omitted: 0, truncated: false });
+    expect((brief.ok as { infra_changes: unknown }).infra_changes).toEqual({
+      status: 'unavailable',
+      entries: [],
+      omitted: 0,
+      truncated: false,
+    });
   });
 });

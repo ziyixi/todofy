@@ -198,9 +198,14 @@ export async function backupNowState(bucket: R2Bucket, now: number): Promise<Bac
  * The newest complete backup (its prefix and when it completed) and whether a job runs, from state.json, for the
  * second copy (second-copy.ts); none before the first. Throws when the bucket does not answer.
  */
-export async function backupLatest(bucket: R2Bucket): Promise<{ latest: { prefix: string; backup_at: number } | null; running: boolean }> {
+export async function backupLatest(
+  bucket: R2Bucket,
+): Promise<{ latest: { prefix: string; backup_at: number } | null; running: boolean }> {
   const state = await readState(bucket);
-  const latest = state?.last_key && state.last_backup_at !== null ? { prefix: state.last_key, backup_at: state.last_backup_at } : null;
+  const latest =
+    state?.last_key && state.last_backup_at !== null
+      ? { prefix: state.last_key, backup_at: state.last_backup_at }
+      : null;
   return { latest, running: state?.job != null };
 }
 
@@ -272,7 +277,8 @@ export async function runBackup(env: Env, now: number, manual: string | null = n
       state.status = 'failed';
       state.error_code = code;
       // A failed manual job leaves the schedule and the scheduled job's retries where they were.
-      if (job.run_id !== undefined) state.manual = { run_id: job.run_id, outcome: 'failed', code, finished_at: now, rows: 0, bytes: 0 };
+      if (job.run_id !== undefined)
+        state.manual = { run_id: job.run_id, outcome: 'failed', code, finished_at: now, rows: 0, bytes: 0 };
       else {
         state.failed_jobs += 1;
         state.next_run = state.failed_jobs < MAX_FAILED_JOBS ? now + FAILED_RETRY_MS : nextRun(now);
@@ -351,8 +357,7 @@ async function finish(db: D1Database, bucket: R2Bucket, state: BackupState, job:
   const stored = new Map((await listAll(bucket, job.prefix))?.map((object) => [object.key, object]));
   for (const part of job.cursors.flatMap((cursor) => cursor.parts)) {
     const object = stored.get(part.key);
-    if (object?.size !== part.bytes || object.customMetadata?.sha256 !== part.sha256)
-      throw new Error(PART_MISMATCH);
+    if (object?.size !== part.bytes || object.customMetadata?.sha256 !== part.sha256) throw new Error(PART_MISMATCH);
   }
   const tables = job.cursors.map((cursor) => ({
     name: cursor.table,
@@ -381,7 +386,11 @@ async function finish(db: D1Database, bucket: R2Bucket, state: BackupState, job:
   const manual = job.run_id !== undefined;
   // A finish that stored its manifest but failed after it runs again: the complete backup is never rewritten.
   if (!stored.has(job.prefix + MANIFEST))
-    await bucket.put(job.prefix + MANIFEST, manifest, manual ? { ...json, customMetadata: { trigger: MANUAL_TRIGGER } } : json);
+    await bucket.put(
+      job.prefix + MANIFEST,
+      manifest,
+      manual ? { ...json, customMetadata: { trigger: MANUAL_TRIGGER } } : json,
+    );
   await bucket.put(LATEST, JSON.stringify({ key: job.prefix }), json);
   const rows = tables.reduce((sum, table) => sum + table.rows, 0);
   state.job = null;
@@ -414,7 +423,10 @@ async function finish(db: D1Database, bucket: R2Bucket, state: BackupState, job:
  */
 async function applyRetention(bucket: R2Bucket, current: string, manual: boolean): Promise<void> {
   const listed = await bucket.list({ prefix: BACKUP_ROOT, delimiter: '/' });
-  const older = listed.delimitedPrefixes.filter((prefix) => prefix < current).sort().reverse();
+  const older = listed.delimitedPrefixes
+    .filter((prefix) => prefix < current)
+    .sort()
+    .reverse();
   const kept = new Set<string>();
   let scheduled = manual ? 0 : 1;
   let keptManual = manual;

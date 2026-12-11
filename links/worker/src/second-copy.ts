@@ -33,15 +33,29 @@ export interface CopyEnv {
 /** A complete backup's objects before its manifest (its tables' parts in order), or what is wrong with it. */
 export function copyObjects(manifest: string, prefix: string): SourceObject[] | string {
   const links = manifestJson(manifest, BACKUP_FORMAT)?.links;
-  return familyParts(typeof links === 'object' && links !== null ? (links as { tables?: unknown }).tables : undefined, prefix);
+  return familyParts(
+    typeof links === 'object' && links !== null ? (links as { tables?: unknown }).tables : undefined,
+    prefix,
+  );
 }
 
 function deps(env: CopyEnv, kv: CopyKv, newest: Newest | null): CopyDeps {
-  return { kv, copies: env.BACKUP_COPIES, source: { bucket: env.BACKUPS, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST }, newest };
+  return {
+    kv,
+    copies: env.BACKUP_COPIES,
+    source: { bucket: env.BACKUPS, objects: copyObjects, pullRoot: BACKUP_ROOT, pullLatest: LATEST },
+    newest,
+  };
 }
 
 /** One copy step due at `now`; answers when the next is due. `held`: a backup job runs. */
-export function runSecondCopy(env: CopyEnv, kv: CopyKv, newest: Newest | null, now: number, held: boolean): Promise<number> {
+export function runSecondCopy(
+  env: CopyEnv,
+  kv: CopyKv,
+  newest: Newest | null,
+  now: number,
+  held: boolean,
+): Promise<number> {
   return runCopy(deps(env, kv, newest), now, held);
 }
 

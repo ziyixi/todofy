@@ -32,7 +32,10 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService {
       ownerAuthConfigured(this.env).catch(() => false),
       uiUrl === null ? Promise.resolve(false) : pageServed(this.env, uiUrl),
     ]);
-    return consoleStatus({ access, upstream: upstreamOrigin(this.env.NEWSLETTER_ORIGIN) !== null, ui, uiUrl }, Date.now());
+    return consoleStatus(
+      { access, upstream: upstreamOrigin(this.env.NEWSLETTER_ORIGIN) !== null, ui, uiUrl },
+      Date.now(),
+    );
   }
 
   setGuard(): Promise<wire.GuardState> {

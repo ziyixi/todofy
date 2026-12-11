@@ -29,16 +29,41 @@ import { backupHandlers, handlers, type ApiContext } from './api.ts';
 import type { DrillState } from '@ziyixi/backup-kit';
 import { backupDue, backupRunning, dropManual, manualFacts, manualProgress, queueManual, runBackup } from './backup.ts';
 import { puppeteerRenderer, type BrowserRenderer } from './browser.ts';
-import { buildSha, devFetch, publicHost, PRIVATE_API_HEADER, REQUEST_ID_HEADER, WATCH_OBJECT, type Env } from './env.ts';
+import {
+  buildSha,
+  devFetch,
+  publicHost,
+  PRIVATE_API_HEADER,
+  REQUEST_ID_HEADER,
+  WATCH_OBJECT,
+  type Env,
+} from './env.ts';
 import { cleanEvidence } from './evidence.ts';
 import { supportedSelector } from './extract/html.ts';
 import type { FetchFn } from './fetcher.ts';
 import { NO_JUDGE } from './judge.ts';
-import { ALARM_ERROR_RETRY_MS, ALARM_IDLE_MS, FETCH_MAX_BYTES, FETCH_TIMEOUT_MS, MAX_BODY_BYTES, WAKE_MS } from './limits.ts';
+import {
+  ALARM_ERROR_RETRY_MS,
+  ALARM_IDLE_MS,
+  FETCH_MAX_BYTES,
+  FETCH_TIMEOUT_MS,
+  MAX_BODY_BYTES,
+  WAKE_MS,
+} from './limits.ts';
 import { PreviewCache, preview } from './preview.ts';
 import { API_DOMAIN, localize, REASONS, watchError } from './reasons.ts';
 import {
-  DRILL_OBJECT, drillRecord, drillTick, drillView, restoreBlocking, restoreState, runRestore, startDrill, startRestore, storeDrillDue, type RestoreDeps,
+  DRILL_OBJECT,
+  drillRecord,
+  drillTick,
+  drillView,
+  restoreBlocking,
+  restoreState,
+  runRestore,
+  startDrill,
+  startRestore,
+  storeDrillDue,
+  type RestoreDeps,
 } from './restore.ts';
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { errorCode, runAlarm, type AlarmResult } from './scheduler.ts';
@@ -52,7 +77,6 @@ import type * as opsWire from '@ziyixi/proto/ops/v1/ops_wire';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 
-
 /**
  * Public requests were authenticated by http.ts; the private feed additionally requires WatchApi, and a restore is the
  * owner's alone (never the private binding's).
@@ -62,15 +86,19 @@ function authorize(_request: Request, route: { method: { localName: string } }, 
     throw new RpcError(Code.PERMISSION_DENIED, 'FORBIDDEN', 'The Watch event feed requires a private service binding');
   }
   if (route.method.localName === 'restoreBackup' && ctx.privateApi === true) {
-    throw new RpcError(Code.PERMISSION_DENIED, 'FORBIDDEN', 'A restore is the owner\'s alone');
+    throw new RpcError(Code.PERMISSION_DENIED, 'FORBIDDEN', "A restore is the owner's alone");
   }
 }
 
 /** An ops.catalog.v1 answer of WatchState to Ops (ops.ts): the run, or the code Ops rejects with. */
-export type OpRunOutcome = { readonly ok: catalog.OpRun } | { readonly error: 'invalid_input' | 'unavailable' | 'not_found' };
+export type OpRunOutcome =
+  { readonly ok: catalog.OpRun } | { readonly error: 'invalid_input' | 'unavailable' | 'not_found' };
 
 /** What a step of the alarm did: a scheduler pass, a backup's or a restore's step, or a caught failure. */
-export type StepResult = AlarmResult | { next: number; error: string } | { next: number; job: 'backup' | 'restore' | 'second_copy' | 'restore_drill' };
+export type StepResult =
+  | AlarmResult
+  | { next: number; error: string }
+  | { next: number; job: 'backup' | 'restore' | 'second_copy' | 'restore_drill' };
 
 /** Both services' options: one host, one set of gates and one copy of every reason. */
 const API_OPTIONS: TranscoderOptions<ApiContext> = {
@@ -210,7 +238,8 @@ export class WatchState extends DurableObject<Env> {
         next = now + ALARM_ERROR_RETRY_MS;
       }
       this.passClock = null;
-      if (Number.isFinite(next) && !this.manual()) await this.ctx.storage.setAlarm(Math.max(next, Date.now() + WAKE_MS));
+      if (Number.isFinite(next) && !this.manual())
+        await this.ctx.storage.setAlarm(Math.max(next, Date.now() + WAKE_MS));
       return { next, job: 'restore_drill' as const };
     });
     this.chain = run.catch(() => undefined);
@@ -225,10 +254,14 @@ export class WatchState extends DurableObject<Env> {
   /** The store's drill call (@ziyixi/backup-kit drillTick): start a drill in the scratch, or read the running one back. */
   private async drillStep(now: number): Promise<void> {
     const scratch = this.env.WATCH.get(this.env.WATCH.idFromName(DRILL_OBJECT));
-    await drillTick(this.ctx.storage.kv, {
-      drillStart: () => scratch.drillStart(),
-      drillState: () => scratch.drillState(),
-    }, now);
+    await drillTick(
+      this.ctx.storage.kv,
+      {
+        drillStart: () => scratch.drillStart(),
+        drillState: () => scratch.drillState(),
+      },
+      now,
+    );
   }
 
   /**
@@ -253,8 +286,10 @@ export class WatchState extends DurableObject<Env> {
     const at = await this.ctx.storage.getAlarm();
     const held = backupRunning(this.store) || restoreBlocking(this.store);
     const copy = secondCopyDue(this.env, this.ctx.storage.kv, this.store, held);
-    const backup = this.env.BACKUPS === undefined ? Infinity
-      : Math.max(Math.min(backupDue(this.store, now), copy, held ? Infinity : this.drillDue(now)), now + WAKE_MS);
+    const backup =
+      this.env.BACKUPS === undefined
+        ? Infinity
+        : Math.max(Math.min(backupDue(this.store, now), copy, held ? Infinity : this.drillDue(now)), now + WAKE_MS);
     if (at === null) await this.ctx.storage.setAlarm(now + WAKE_MS);
     else if (at > backup) await this.ctx.storage.setAlarm(backup);
   }
@@ -288,21 +323,22 @@ export class WatchState extends DurableObject<Env> {
       if (this.manual()) this.passClock = now;
       try {
         const restoring = await runRestore(this.restoreDeps(), now);
-        const backup = restoring === null && !restoreBlocking(this.store) && this.env.BACKUPS !== undefined
-          ? await runBackup(
-              {
-                store: this.store,
-                bucket: this.env.BACKUPS,
-                evidence: this.env.EVIDENCE_STORE,
-                transact: this.transact,
-                // A backup_now job's end goes into the run ledger with the state that ends it.
-                ended: (end) => {
-                  this.runs.finish(end, now);
+        const backup =
+          restoring === null && !restoreBlocking(this.store) && this.env.BACKUPS !== undefined
+            ? await runBackup(
+                {
+                  store: this.store,
+                  bucket: this.env.BACKUPS,
+                  evidence: this.env.EVIDENCE_STORE,
+                  transact: this.transact,
+                  // A backup_now job's end goes into the run ledger with the state that ends it.
+                  ended: (end) => {
+                    this.runs.finish(end, now);
+                  },
                 },
-              },
-              now,
-            )
-          : null;
+                now,
+              )
+            : null;
         if (restoring !== null) result = { next: restoring, job: 'restore' };
         // A failed restore: writes, checks and backups wait for a repeated RestoreBackup.
         else if (restoreBlocking(this.store)) result = { next: now + ALARM_IDLE_MS, job: 'restore' };
@@ -339,8 +375,11 @@ export class WatchState extends DurableObject<Env> {
    */
   private async pass(now: number, backupAt: number): Promise<AlarmResult> {
     if (this.env.EVIDENCE_STORE) {
-      try { await cleanEvidence(this.store, this.env.EVIDENCE_STORE); }
-      catch { console.warn(JSON.stringify({ event: 'evidence_cleanup', error_code: 'UNAVAILABLE' })); }
+      try {
+        await cleanEvidence(this.store, this.env.EVIDENCE_STORE);
+      } catch {
+        console.warn(JSON.stringify({ event: 'evidence_cleanup', error_code: 'UNAVAILABLE' }));
+      }
     }
     const result = await runAlarm(
       {
@@ -361,7 +400,15 @@ export class WatchState extends DurableObject<Env> {
     const outcomes = result.outcomes;
     // Counts only: never a watch's URL, its text or a diff.
     console.log(
-      JSON.stringify({ event: 'alarm', checks: Object.values(outcomes).reduce((a, b) => a + b, 0), changed: outcomes.changed ?? 0, failed: outcomes.failed ?? 0, errors: outcomes.error ?? 0, requests: result.requests, left: result.left }),
+      JSON.stringify({
+        event: 'alarm',
+        checks: Object.values(outcomes).reduce((a, b) => a + b, 0),
+        changed: outcomes.changed ?? 0,
+        failed: outcomes.failed ?? 0,
+        errors: outcomes.error ?? 0,
+        requests: result.requests,
+        left: result.left,
+      }),
     );
     const due = Number.isFinite(backupAt) ? Math.min(backupAt, backupDue(this.store, now)) : backupAt;
     return { ...result, next: Math.min(result.next, Math.max(due, now + WAKE_MS)) };
@@ -403,7 +450,13 @@ export class WatchState extends DurableObject<Env> {
    */
   async opsStatus(): Promise<opsWire.OpsStatus> {
     await this.ensureAlarm();
-    return watchStatus(this.store, this.env, this.now(), secondCopyFacts(this.env, this.ctx.storage.kv, this.store), drillRecord(this.ctx.storage.kv));
+    return watchStatus(
+      this.store,
+      this.env,
+      this.now(),
+      secondCopyFacts(this.env, this.ctx.storage.kv, this.store),
+      drillRecord(this.ctx.storage.kv),
+    );
   }
 
   /** setGuard(): shed or normal (ops-status.ts); the next alarm pass applies it. */
@@ -431,7 +484,8 @@ export class WatchState extends DurableObject<Env> {
       if (error instanceof LedgerFull) return { error: 'unavailable' };
       throw error;
     }
-    if (run.state === 'queued' || run.state === 'running' || (run.op === 'pause_checks' && run.state === 'succeeded')) await this.wake();
+    if (run.state === 'queued' || run.state === 'running' || (run.op === 'pause_checks' && run.state === 'succeeded'))
+      await this.wake();
     return { ok: run };
   }
 
@@ -468,10 +522,11 @@ export class WatchState extends DurableObject<Env> {
       configEnv: { selectorOk: supportedSelector, browserEnabled: this.env.BROWSER !== undefined },
       build: buildSha(this.env),
       // Every owner write: refused while a restore is not finished or a backup copies the store.
-      transact: (fn) => this.transact(() => {
-        writable();
-        return fn();
-      }),
+      transact: (fn) =>
+        this.transact(() => {
+          writable();
+          return fn();
+        }),
       writable,
       backups: this.env.BACKUPS !== undefined,
       secondCopy: () => secondCopyFacts(this.env, this.ctx.storage.kv, this.store),
@@ -495,11 +550,18 @@ export class WatchState extends DurableObject<Env> {
           comparison,
         ),
     };
-    const result = await backupApi.handle(request, ctx, requestId) ?? await api.handle(request, ctx, requestId);
-    if (result === null) return api.errorResponse(new RpcError(REASONS.NOT_FOUND.code, 'NOT_FOUND', REASONS.NOT_FOUND.message), requestId, request.method === 'HEAD');
+    const result = (await backupApi.handle(request, ctx, requestId)) ?? (await api.handle(request, ctx, requestId));
+    if (result === null)
+      return api.errorResponse(
+        new RpcError(REASONS.NOT_FOUND.code, 'NOT_FOUND', REASONS.NOT_FOUND.message),
+        requestId,
+        request.method === 'HEAD',
+      );
     if (result.error !== undefined) {
       // One line per refused request: the request ID, status and reason only (never a path, query or body).
-      console.log(JSON.stringify({ request_id: requestId, status: result.response.status, reason: result.error.reason }));
+      console.log(
+        JSON.stringify({ request_id: requestId, status: result.response.status, reason: result.error.reason }),
+      );
     }
     return result.response;
   }

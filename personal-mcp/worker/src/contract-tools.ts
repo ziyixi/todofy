@@ -14,20 +14,28 @@ export interface Refusal {
 }
 
 export function reply(result: Record<string, unknown>, isError = false): CallToolResult {
-  return { ...(isError ? { isError } : {}), structuredContent: result, content: [{ type: 'text', text: JSON.stringify(result) }] };
+  return {
+    ...(isError ? { isError } : {}),
+    structuredContent: result,
+    content: [{ type: 'text', text: JSON.stringify(result) }],
+  };
 }
 
 /**
  * The tool result of `action`: its answer, or the refusal whose key is the thrown Error's message (an ErrorCode wire
  * name), else `fallback`. A ProtocolError (the tool's own input) passes through to the MCP layer.
  */
-export async function contractAnswer(action: () => Promise<Record<string, unknown>>,
-  refusals: Readonly<Record<string, Refusal>>, fallback: Refusal): Promise<CallToolResult> {
+export async function contractAnswer(
+  action: () => Promise<Record<string, unknown>>,
+  refusals: Readonly<Record<string, Refusal>>,
+  fallback: Refusal,
+): Promise<CallToolResult> {
   try {
     return reply(await action());
   } catch (error) {
     if (error instanceof ProtocolError) throw error;
-    const refusal = error instanceof Error && Object.hasOwn(refusals, error.message) ? refusals[error.message] : undefined;
+    const refusal =
+      error instanceof Error && Object.hasOwn(refusals, error.message) ? refusals[error.message] : undefined;
     return reply({ error: refusal ?? fallback }, true);
   }
 }

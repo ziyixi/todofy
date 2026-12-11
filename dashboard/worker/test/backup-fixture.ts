@@ -6,7 +6,14 @@ import { createHash } from 'node:crypto';
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { gunzipSync } from 'node:zlib';
 import { expect } from 'vitest';
-import { BACKUP_KEY, backupStatus, runBackup, type BackupPart, type BackupState, type BackupStorage } from '../src/backup.ts';
+import {
+  BACKUP_KEY,
+  backupStatus,
+  runBackup,
+  type BackupPart,
+  type BackupState,
+  type BackupStorage,
+} from '../src/backup.ts';
 import { SCHEMA } from '../src/state.ts';
 
 export interface SqliteStore {
@@ -17,7 +24,9 @@ export interface SqliteStore {
 
 /** Blobs as ArrayBuffer, as SqlStorage gives them. */
 function cell(value: unknown): unknown {
-  return value instanceof Uint8Array ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength) : value;
+  return value instanceof Uint8Array
+    ? value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength)
+    : value;
 }
 
 /** A SqlStorage cursor: rows as objects, or by position with raw() (a rowid and its alias column both kept). */
@@ -38,10 +47,14 @@ export function sqliteStore(schema: readonly string[]): SqliteStore {
   const kv = new Map<string, unknown>();
   const sql = {
     exec(query: string, ...bindings: SqlStorageValue[]) {
-      const values = bindings.map((value) => (value instanceof ArrayBuffer ? new Uint8Array(value) : value)) as SQLInputValue[];
+      const values = bindings.map((value) =>
+        value instanceof ArrayBuffer ? new Uint8Array(value) : value,
+      ) as SQLInputValue[];
       const statement = database.prepare(query);
       if (/^\s*(SELECT|PRAGMA)/i.test(query) || /\bRETURNING\b/i.test(query)) {
-        const rows = (statement.all(...values) as Record<string, unknown>[]).map((row) => Object.fromEntries(Object.entries(row).map(([key, value]) => [key, cell(value)])));
+        const rows = (statement.all(...values) as Record<string, unknown>[]).map((row) =>
+          Object.fromEntries(Object.entries(row).map(([key, value]) => [key, cell(value)])),
+        );
         return cursor(rows, () => {
           const positional = database.prepare(query);
           positional.setReturnArrays(true);
@@ -54,7 +67,9 @@ export function sqliteStore(schema: readonly string[]): SqliteStore {
   } as unknown as SqlStorage;
   const kvStorage = {
     get: (key: string) => structuredClone(kv.get(key)),
-    put: (key: string, value: unknown) => { kv.set(key, structuredClone(value)); },
+    put: (key: string, value: unknown) => {
+      kv.set(key, structuredClone(value));
+    },
     delete: (key: string) => kv.delete(key),
     list: () => new Map(kv),
   } as unknown as DurableObjectStorage['kv'];
@@ -85,10 +100,13 @@ export function sqliteStore(schema: readonly string[]): SqliteStore {
 /** Every table's rows with their rowids, by name (blobs as their bytes). */
 export function dump(database: DatabaseSync): Record<string, unknown[][]> {
   const out: Record<string, unknown[][]> = {};
-  const tables = database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name").all() as { name: string }[];
+  const tables = database
+    .prepare("SELECT name FROM sqlite_master WHERE type='table' AND name NOT GLOB 'sqlite_*' ORDER BY name")
+    .all() as { name: string }[];
   for (const { name } of tables) {
-    out[name] = (database.prepare(`SELECT rowid AS rowid, * FROM "${name}" ORDER BY rowid`).all() as Record<string, unknown>[])
-      .map((row) => Object.values(row).map((value) => (value instanceof Uint8Array ? [...value] : value)));
+    out[name] = (
+      database.prepare(`SELECT rowid AS rowid, * FROM "${name}" ORDER BY rowid`).all() as Record<string, unknown>[]
+    ).map((row) => Object.values(row).map((value) => (value instanceof Uint8Array ? [...value] : value)));
   }
   return out;
 }
@@ -102,7 +120,13 @@ export interface MemoryObject {
 export class MemoryBucket {
   readonly objects = new Map<string, MemoryObject>();
   /** Calls made, by method. */
-  readonly calls: Record<'put' | 'get' | 'head' | 'list' | 'delete', number> = { put: 0, get: 0, head: 0, list: 0, delete: 0 };
+  readonly calls: Record<'put' | 'get' | 'head' | 'list' | 'delete', number> = {
+    put: 0,
+    get: 0,
+    head: 0,
+    list: 0,
+    delete: 0,
+  };
   /** Calls of each method to let through, then the number to fail. */
   private readonly failures: Partial<Record<'put' | 'get', { after: number; count: number }>> = {};
 
@@ -114,8 +138,14 @@ export class MemoryBucket {
     this.calls[method]++;
     const failure = this.failures[method];
     if (failure === undefined) return;
-    if (failure.after > 0) { failure.after--; return; }
-    if (failure.count > 0) { failure.count--; throw new Error(`Synthetic R2 ${method} failure`); }
+    if (failure.after > 0) {
+      failure.after--;
+      return;
+    }
+    if (failure.count > 0) {
+      failure.count--;
+      throw new Error(`Synthetic R2 ${method} failure`);
+    }
   }
 
   put(key: string, value: Uint8Array | string, options?: R2PutOptions): Promise<null> {
@@ -143,7 +173,11 @@ export class MemoryBucket {
   head(key: string): Promise<R2Object | null> {
     this.calls.head++;
     const object = this.objects.get(key);
-    return Promise.resolve(object === undefined ? null : { key, size: object.data.byteLength, customMetadata: object.customMetadata } as unknown as R2Object);
+    return Promise.resolve(
+      object === undefined
+        ? null
+        : ({ key, size: object.data.byteLength, customMetadata: object.customMetadata } as unknown as R2Object),
+    );
   }
 
   list(options: R2ListOptions = {}): Promise<R2Objects> {
@@ -197,35 +231,92 @@ export function seed(database: DatabaseSync, runs = 1200): void {
   const state = database.prepare('INSERT INTO state (key, doc, updated_at) VALUES (?, ?, ?)');
   state.run('meta', JSON.stringify({ rev: 7, last_tick_at: at }), at);
   state.run('attention_sequence', '7', at);
-  state.run('status:mail-hero', JSON.stringify({ note: 'Synthetic “quoted” it\'s 汉字\nline', pad: 'x'.repeat(60_000) }), at);
-  database.prepare('INSERT INTO guard_applied (app, input, state, last_call_at, last_error, consecutive_failures) VALUES (?, ?, ?, ?, ?, ?)')
+  state.run(
+    'status:mail-hero',
+    JSON.stringify({ note: "Synthetic “quoted” it's 汉字\nline", pad: 'x'.repeat(60_000) }),
+    at,
+  );
+  database
+    .prepare(
+      'INSERT INTO guard_applied (app, input, state, last_call_at, last_error, consecutive_failures) VALUES (?, ?, ?, ?, ?, ?)',
+    )
     .run('mail-hero', null, '{"level":"normal"}', at, new Uint8Array([0, 1, 255]), 0);
-  const run = database.prepare(`INSERT INTO canary_runs (run_id, kind, day, phase, outcome, stage, code, event_id, created_at, queued_at,
+  const run =
+    database.prepare(`INSERT INTO canary_runs (run_id, kind, day, phase, outcome, stage, code, event_id, created_at, queued_at,
     delivered_at, completed_at, finished_at, deadline_at, doc) VALUES (?, 'manual', '2026-11-20', 'done', 'ok', NULL, NULL, ?, ?, ?, ?, ?, ?, ?, ?)`);
   for (let index = 0; index < runs; index++) {
-    run.run(`canary-manual-${String(index).padStart(5, '0')}`, `event-${String(index)}`, at + index, at + index, at + index, at + index,
-      at + index, at + index + 7_200_000, JSON.stringify({ polls: index, note: `Synthetic “${String(index)}” 汉字\n`, pad: 'y'.repeat(3600) }));
+    run.run(
+      `canary-manual-${String(index).padStart(5, '0')}`,
+      `event-${String(index)}`,
+      at + index,
+      at + index,
+      at + index,
+      at + index,
+      at + index,
+      at + index + 7_200_000,
+      JSON.stringify({ polls: index, note: `Synthetic “${String(index)}” 汉字\n`, pad: 'y'.repeat(3600) }),
+    );
   }
   database.exec("DELETE FROM canary_runs WHERE run_id IN ('canary-manual-00002', 'canary-manual-00100')");
-  database.prepare('INSERT INTO website_sync_requests (request_id, at, answer) VALUES (?, ?, ?)').run('00000000-0000-4000-8000-000000000001', at, '{"state":"queued"}');
+  database
+    .prepare('INSERT INTO website_sync_requests (request_id, at, answer) VALUES (?, ?, ?)')
+    .run('00000000-0000-4000-8000-000000000001', at, '{"state":"queued"}');
   for (const key of ['dashboard:tick_stale', 'mail-hero:delivery_failed', 'newsletter:newsletter_unknown'])
     database.prepare('INSERT INTO item_since (key, since) VALUES (?, ?)').run(key, at);
   database.exec("DELETE FROM item_since WHERE key = 'dashboard:tick_stale'");
   database.prepare('INSERT INTO item_since (key, since) VALUES (?, ?)').run('dashboard:tick_stale', at + 1);
-  const item = database.prepare(`INSERT INTO ops_items (number, app, code, object, severity, state, etag, signature, active, first_seen,
+  const item =
+    database.prepare(`INSERT INTO ops_items (number, app, code, object, severity, state, etag, signature, active, first_seen,
     opened_at, critical_at, last_seen, state_at, attempts, evidence, plan, owner_note) VALUES (?, 'mail-hero', ?, '', 'critical', ?, ?, '[]', 1, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  item.run(3, 'backup_stale', 'needs_owner', 'i1-3', at, at, at, at, at, `[${String(at)}]`, '{"codes":[],"metrics":{"age_seconds":1},"times":{},"ids":{}}',
-    JSON.stringify({ conclusion: { text: 'Synthetic “backup” 汉字', agent_authored: true } }), null);
-  item.run(5, 'delivery_failed', 'in_progress', 'i1-5', at, at, at + 1, at, at, '[]', '{"codes":[],"metrics":{},"times":{},"ids":{}}', null,
-    JSON.stringify({ text: 'Synthetic note\nline', at, relayed: true }));
-  const audit = database.prepare(`INSERT INTO ops_audit (at, via, lease_id, request_id, item, rule_id, op, params, result, verify)
+  item.run(
+    3,
+    'backup_stale',
+    'needs_owner',
+    'i1-3',
+    at,
+    at,
+    at,
+    at,
+    at,
+    `[${String(at)}]`,
+    '{"codes":[],"metrics":{"age_seconds":1},"times":{},"ids":{}}',
+    JSON.stringify({ conclusion: { text: 'Synthetic “backup” 汉字', agent_authored: true } }),
+    null,
+  );
+  item.run(
+    5,
+    'delivery_failed',
+    'in_progress',
+    'i1-5',
+    at,
+    at,
+    at + 1,
+    at,
+    at,
+    '[]',
+    '{"codes":[],"metrics":{},"times":{},"ids":{}}',
+    null,
+    JSON.stringify({ text: 'Synthetic note\nline', at, relayed: true }),
+  );
+  const audit =
+    database.prepare(`INSERT INTO ops_audit (at, via, lease_id, request_id, item, rule_id, op, params, result, verify)
     VALUES (?, ?, ?, ?, ?, NULL, ?, '{}', 'ok', ?)`);
   audit.run(at, 'ops', 'lease-1', null, 3, 'escalate', null);
   audit.run(at + 1, 'ops_owner', null, '00000000-0000-4000-8000-000000000002', 5, 'reject', null);
   for (let seq = 1; seq <= 7; seq++) {
-    database.prepare(`INSERT INTO attention_occurrences (key, name, source, code, target, signature, etag, dismissed_at, occurrence_seq)
-      VALUES (?, ?, 'newsletter', ?, '{"view":"ops"}', '[]', ?, ?, ?)`)
-      .run(`key-${String(seq)}`, `attentionItems/k${String(seq)}`, `code_${String(seq)}`, `a1-${String(seq)}`, seq % 2 ? null : at, seq);
+    database
+      .prepare(
+        `INSERT INTO attention_occurrences (key, name, source, code, target, signature, etag, dismissed_at, occurrence_seq)
+      VALUES (?, ?, 'newsletter', ?, '{"view":"ops"}', '[]', ?, ?, ?)`,
+      )
+      .run(
+        `key-${String(seq)}`,
+        `attentionItems/k${String(seq)}`,
+        `code_${String(seq)}`,
+        `a1-${String(seq)}`,
+        seq % 2 ? null : at,
+        seq,
+      );
   }
 }
 
@@ -234,7 +325,16 @@ export interface Manifest {
   started_at: string;
   created_at: string;
   schema_version: number;
-  tables: { name: string; sql: string; columns: string[]; max_rowid: number; sequence: number | null; rows: number; bytes: number; parts: BackupPart[] }[];
+  tables: {
+    name: string;
+    sql: string;
+    columns: string[];
+    max_rowid: number;
+    sequence: number | null;
+    rows: number;
+    bytes: number;
+    parts: BackupPart[];
+  }[];
   excluded: { tables: string[] };
 }
 
@@ -259,15 +359,25 @@ export function json<T>(bucket: MemoryBucket, key: string): T {
 
 /** A dump's rows as a backup holds them: a blob as {"blob": base64}. */
 export function asBackupRows(rows: unknown[][]): unknown[] {
-  return rows.map((row) => row.map((value) => (Array.isArray(value) ? { blob: btoa(String.fromCharCode(...(value as number[]))) } : value)));
+  return rows.map((row) =>
+    row.map((value) => (Array.isArray(value) ? { blob: btoa(String.fromCharCode(...(value as number[]))) } : value)),
+  );
 }
 
-export interface Step { state: BackupState | undefined; due: number; at: number }
+export interface Step {
+  state: BackupState | undefined;
+  due: number;
+  at: number;
+}
 
 /** One runBackup at `at`, with the state it left and when the next step is due. */
 export async function backupStep(store: SqliteStore, bucket: MemoryBucket, at: number): Promise<Step> {
   await runBackup(store.storage, bucket.bucket, at);
-  return { state: store.storage.kv.get<BackupState>(BACKUP_KEY), due: backupStatus(store.storage, bucket.bucket).due, at };
+  return {
+    state: store.storage.kv.get<BackupState>(BACKUP_KEY),
+    due: backupStatus(store.storage, bucket.bucket).due,
+    at,
+  };
 }
 
 /** Runs a job from `now` to its end, each step when the previous one said. */

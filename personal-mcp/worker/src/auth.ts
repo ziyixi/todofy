@@ -35,7 +35,15 @@ export async function authenticate(request: Request, env: Env, role: ConnectionR
       },
     });
   }
-  return verifier.verify(assertion, role === 'ops_agent'
-    ? { ...owner, audience: env.OPS_ACCESS_AUDIENCE, audienceMatch: 'exact', serviceTokens: env.OPS_ACCESS_SERVICE_TOKENS }
-    : { ...owner, audience: env.OPS_OWNER_ACCESS_AUDIENCE, audienceMatch: 'exact' });
+  return verifier.verify(
+    assertion,
+    role === 'ops_agent'
+      ? {
+          ...owner,
+          audience: env.OPS_ACCESS_AUDIENCE,
+          audienceMatch: 'exact',
+          serviceTokens: env.OPS_ACCESS_SERVICE_TOKENS,
+        }
+      : { ...owner, audience: env.OPS_OWNER_ACCESS_AUDIENCE, audienceMatch: 'exact' },
+  );
 }

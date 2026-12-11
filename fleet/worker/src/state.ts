@@ -1,6 +1,10 @@
 /** Single-host durable receipt ledger; atomic sequence admission and bounded metadata history. */
 import { DurableObject } from 'cloudflare:workers';
-import { FleetStatusSchema, ListNodesResponseSchema, SummarizeNodeMetricsResponseSchema } from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
+import {
+  FleetStatusSchema,
+  ListNodesResponseSchema,
+  SummarizeNodeMetricsResponseSchema,
+} from '@ziyixi/proto/fleet/ui/v1/fleet_ui_service_pb';
 import { NodeSchema } from '@ziyixi/proto/fleet/ui/v1/node_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import type * as ops from '@ziyixi/proto/ops/v1/ops_wire';
@@ -46,23 +50,26 @@ export class FleetState extends DurableObject<Env> {
         throw new ReceiptError('receipt_replay', 409);
       }
       this.trackChanges(previous, report, now);
-      this.ctx.storage.sql.exec(`
+      this.ctx.storage.sql.exec(
+        `
         INSERT INTO snapshot(id,epoch,sequence,hash,received_at,report,codes) VALUES (1,?,?,?,?,?,?)
         ON CONFLICT(id) DO UPDATE SET epoch=excluded.epoch,sequence=excluded.sequence,
           hash=excluded.hash,received_at=excluded.received_at,report=excluded.report,codes=excluded.codes
       `,
-      report.epoch,
-      report.sequence,
-      hash,
-      now,
-      JSON.stringify(report),
-      JSON.stringify(reportCodes(report)));
+        report.epoch,
+        report.sequence,
+        hash,
+        now,
+        JSON.stringify(report),
+        JSON.stringify(reportCodes(report)),
+      );
       this.ctx.storage.sql.exec('DELETE FROM changes WHERE id <= (SELECT MAX(id)-256 FROM changes)');
       // Telemetry history never blocks the heartbeat: a failed sample rolls back alone (a nested transaction is a
       // savepoint) and the report still lands.
       try {
         this.ctx.storage.transactionSync(() => {
-          if (report.metrics) this.metrics.ingest(report.host_key, report.metrics, Date.parse(report.observation_time), now);
+          if (report.metrics)
+            this.metrics.ingest(report.host_key, report.metrics, Date.parse(report.observation_time), now);
           else this.metrics.prune(now);
         });
       } catch {
@@ -74,7 +81,7 @@ export class FleetState extends DurableObject<Env> {
 
   private trackChanges(previous: Stored | null, report: Report, now: number): void {
     const codes = reportCodes(report);
-    const priorCodes: string[] = previous ? JSON.parse(previous.codes) as string[] : [];
+    const priorCodes: string[] = previous ? (JSON.parse(previous.codes) as string[]) : [];
     const added = codes.filter((code) => !priorCodes.includes(code));
     const resolved = priorCodes.filter((code) => !codes.includes(code));
     for (const code of added) {
@@ -94,17 +101,19 @@ export class FleetState extends DurableObject<Env> {
 
   view(now: number): string {
     const doc = this.latest();
-    const changes = this.ctx.storage.sql.exec<{ at: number; code: string }>(
-      'SELECT at,code FROM changes ORDER BY id DESC LIMIT 32',
-    ).toArray();
+    const changes = this.ctx.storage.sql
+      .exec<{ at: number; code: string }>('SELECT at,code FROM changes ORDER BY id DESC LIMIT 32')
+      .toArray();
     const value = {
       name: 'fleetStatus',
       generate_time: new Date(now).toISOString(),
       freshness: freshness(doc?.received_at ?? null, now),
-      ...(doc ? {
-        receive_time: new Date(doc.received_at).toISOString(),
-        report: JSON.parse(doc.report) as Report,
-      } : {}),
+      ...(doc
+        ? {
+            receive_time: new Date(doc.received_at).toISOString(),
+            report: JSON.parse(doc.report) as Report,
+          }
+        : {}),
       changes: changes.map((item) => ({
         observation_time: new Date(item.at).toISOString(),
         code: item.code,
@@ -123,7 +132,9 @@ export class FleetState extends DurableObject<Env> {
 
   nodes(): string {
     const value = { nodes: this.metrics.nodes(), next_page_token: '' };
-    return JSON.stringify(toWire(ListNodesResponseSchema, fromWire(ListNodesResponseSchema, value, { strict: true }).message));
+    return JSON.stringify(
+      toWire(ListNodesResponseSchema, fromWire(ListNodesResponseSchema, value, { strict: true }).message),
+    );
   }
 
   /** Wire JSON of a summary ending at `end`, or null for a node without metrics. */
@@ -144,9 +155,17 @@ export class FleetState extends DurableObject<Env> {
 
   status(app: 'fleet' | 'newsletter' | 'codex-gateway', now: number): ops.OpsStatus {
     const doc = this.latest();
-    const report: Report | null = doc ? JSON.parse(doc.report) as Report : null;
-    return statusSnapshot(app, report, doc?.received_at ?? null, now, this.env.PUBLIC_HOST, (code) =>
-      this.ctx.storage.sql.exec<{ at: number }>('SELECT at FROM changes WHERE code=? ORDER BY id DESC LIMIT 1', code)
-        .toArray()[0]?.at ?? null);
+    const report: Report | null = doc ? (JSON.parse(doc.report) as Report) : null;
+    return statusSnapshot(
+      app,
+      report,
+      doc?.received_at ?? null,
+      now,
+      this.env.PUBLIC_HOST,
+      (code) =>
+        this.ctx.storage.sql
+          .exec<{ at: number }>('SELECT at FROM changes WHERE code=? ORDER BY id DESC LIMIT 1', code)
+          .toArray()[0]?.at ?? null,
+    );
   }
 }

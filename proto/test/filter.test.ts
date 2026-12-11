@@ -6,11 +6,18 @@ import { FilterError, parseLiteralFilter, quoteLiteral } from '../ts/filter.ts';
 
 interface Cases {
   readonly max_literals: number;
-  readonly parse: readonly { readonly name: string; readonly filter: string; readonly literals?: readonly string[]; readonly error?: true }[];
+  readonly parse: readonly {
+    readonly name: string;
+    readonly filter: string;
+    readonly literals?: readonly string[];
+    readonly error?: true;
+  }[];
   readonly quote: readonly { readonly name: string; readonly text: string; readonly filter: string }[];
 }
 
-const cases = JSON.parse(readFileSync(join(import.meta.dirname, '..', 'testdata', 'filter-cases.json'), 'utf8')) as Cases;
+const cases = JSON.parse(
+  readFileSync(join(import.meta.dirname, '..', 'testdata', 'filter-cases.json'), 'utf8'),
+) as Cases;
 
 describe('parse', () => {
   test('every case has its own name', () => {

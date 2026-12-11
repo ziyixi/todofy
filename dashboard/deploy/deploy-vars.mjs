@@ -22,38 +22,38 @@
 // deploy-vars-inputs secrets: DASHBOARD_ACCESS_OWNER DASHBOARD_ACCESS_OWNER_ALIASES
 // deploy-vars-inputs secrets: DASHBOARD_CF_ANALYTICS_TOKEN DASHBOARD_GITHUB_ACTIONS_TOKEN
 // deploy-vars-inputs secrets: DASHBOARD_ALERT_MAIL_API_KEY DASHBOARD_ALERT_MAIL_FROM
-import { BUILD_SHA, SettingError, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs'
-import { fitsWorkerSecret } from './worker-secret-size.mjs'
+import { BUILD_SHA, SettingError, workerDeploy } from '../../tools/cloud-config/worker-deploy.mjs';
+import { fitsWorkerSecret } from './worker-secret-size.mjs';
 
 // The read-only GitHub token as Home reads it (worker/src/github-actions.ts TOKEN), with a floor no real token is under.
-const GITHUB_TOKEN = /^[A-Za-z0-9_]{20,255}$/
+const GITHUB_TOKEN = /^[A-Za-z0-9_]{20,255}$/;
 // The fallback mail's sender (worker/src/alert-mail.ts): a Resend key and `addr@domain` or `Name <addr@domain>`.
-const ALERT_MAIL_KEY = /^re_[A-Za-z0-9_]{8,200}$/
-const ALERT_MAIL_FROM = /^(?=[\x20-\x7e]{3,200}$)(?:[^<>]{0,64} ?<)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/
+const ALERT_MAIL_KEY = /^re_[A-Za-z0-9_]{8,200}$/;
+const ALERT_MAIL_FROM = /^(?=[\x20-\x7e]{3,200}$)(?:[^<>]{0,64} ?<)?[^\s<>@]+@[^\s<>@]+\.[^\s<>@]+>?$/;
 
 /** The longest registration window a deploy opens (passkeys.ts): the owner registers within it, and it closes by itself. */
-export const PASSKEY_WINDOW_MAX_HOURS = 24
-const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/
+export const PASSKEY_WINDOW_MAX_HOURS = 24;
+const INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
 
 /** DASHBOARD_PASSKEY_REGISTRATION_UNTIL as the Worker's value at `now`: `closed`, or the instant the window closes. */
 export function registrationWindow(value, now) {
-  const name = 'DASHBOARD_PASSKEY_REGISTRATION_UNTIL'
-  if (value === undefined || value === '' || value === 'closed') return 'closed'
-  const ms = typeof value === 'string' && INSTANT.test(value) ? Date.parse(value) : NaN
+  const name = 'DASHBOARD_PASSKEY_REGISTRATION_UNTIL';
+  if (value === undefined || value === '' || value === 'closed') return 'closed';
+  const ms = typeof value === 'string' && INSTANT.test(value) ? Date.parse(value) : NaN;
   // An impossible date (2026-02-30) parses to another day: only a value that round-trips is an instant.
-  if (!Number.isFinite(ms) || new Date(ms).toISOString().replace('.000Z', 'Z') !== value) throw new SettingError(name)
-  if (ms <= now) return 'closed'
-  if (ms > now + PASSKEY_WINDOW_MAX_HOURS * 3_600_000) throw new SettingError(name)
-  return value
+  if (!Number.isFinite(ms) || new Date(ms).toISOString().replace('.000Z', 'Z') !== value) throw new SettingError(name);
+  if (ms <= now) return 'closed';
+  if (ms > now + PASSKEY_WINDOW_MAX_HOURS * 3_600_000) throw new SettingError(name);
+  return value;
 }
 
 /** Whether the analytics token is the deploy token (CF_API_TOKEN, passed to the secrets step only for this
  * comparison): a broad token would then sit in an internet-facing Worker. The run gets a warning; values are
  * never printed. */
 export function deployTokenReused(env) {
-  const deploy = typeof env.CF_API_TOKEN === 'string' ? env.CF_API_TOKEN.trim() : ''
-  const token = typeof env.DASHBOARD_CF_ANALYTICS_TOKEN === 'string' ? env.DASHBOARD_CF_ANALYTICS_TOKEN.trim() : ''
-  return deploy !== '' && deploy === token
+  const deploy = typeof env.CF_API_TOKEN === 'string' ? env.CF_API_TOKEN.trim() : '';
+  const token = typeof env.DASHBOARD_CF_ANALYTICS_TOKEN === 'string' ? env.DASHBOARD_CF_ANALYTICS_TOKEN.trim() : '';
+  return deploy !== '' && deploy === token;
 }
 
 const deploy = workerDeploy(import.meta.url, {
@@ -62,7 +62,12 @@ const deploy = workerDeploy(import.meta.url, {
   // absent or empty value is refused, but the passkey window's, which reads as `closed` (registrationWindow).
   injected: [
     { name: 'CANARY_ENABLED', from: 'DASHBOARD_CANARY_ENABLED', kind: 'toggle', pattern: /^(?:true|false)$/ },
-    { name: 'PASSKEY_REGISTRATION_UNTIL', from: 'DASHBOARD_PASSKEY_REGISTRATION_UNTIL', kind: 'window', read: registrationWindow },
+    {
+      name: 'PASSKEY_REGISTRATION_UNTIL',
+      from: 'DASHBOARD_PASSKEY_REGISTRATION_UNTIL',
+      kind: 'window',
+      read: registrationWindow,
+    },
     BUILD_SHA,
   ],
   owner: 'DASHBOARD_ACCESS_OWNER',
@@ -73,19 +78,32 @@ const deploy = workerDeploy(import.meta.url, {
     // (design §4.1, §4.2). Unset or empty sends nothing, so a value the map or an earlier deploy put stays as it was.
     { name: 'GITHUB_ACTIONS_TOKEN', from: 'DASHBOARD_GITHUB_ACTIONS_TOKEN', pattern: GITHUB_TOKEN, optional: true },
     // Optional (design §5.6): the owner's fallback mail, both or neither. Unset or empty sends nothing, like the token.
-    { name: 'ALERT_MAIL_API_KEY', from: 'DASHBOARD_ALERT_MAIL_API_KEY', pattern: ALERT_MAIL_KEY, optional: true, group: 'mail' },
-    { name: 'ALERT_MAIL_FROM', from: 'DASHBOARD_ALERT_MAIL_FROM', pattern: ALERT_MAIL_FROM, optional: true, group: 'mail' },
+    {
+      name: 'ALERT_MAIL_API_KEY',
+      from: 'DASHBOARD_ALERT_MAIL_API_KEY',
+      pattern: ALERT_MAIL_KEY,
+      optional: true,
+      group: 'mail',
+    },
+    {
+      name: 'ALERT_MAIL_FROM',
+      from: 'DASHBOARD_ALERT_MAIL_FROM',
+      pattern: ALERT_MAIL_FROM,
+      optional: true,
+      group: 'mail',
+    },
   ],
   // A value the map carries over Cloudflare's per-variable bound fails here, not at the upload (worker-secret-size.mjs).
   fits: fitsWorkerSecret,
-  notes: (env) => deployTokenReused(env)
-    ? ['::warning title=Broad analytics token::DASHBOARD_CF_ANALYTICS_TOKEN is the deploy token CF_API_TOKEN; replace it with an "Account Analytics: Read" token (dashboard/docs/setup.md §4).']
-    : [],
-})
+  notes: (env) =>
+    deployTokenReused(env)
+      ? [
+          '::warning title=Broad analytics token::DASHBOARD_CF_ANALYTICS_TOKEN is the deploy token CF_API_TOKEN; replace it with an "Account Analytics: Read" token (dashboard/docs/setup.md §4).',
+        ]
+      : [],
+});
 
-export { SettingError }
-export const {
-  CONFIG, INJECTED, injectedVars, wranglerArgs, generateSecrets, writeSecrets, refusal, run,
-} = deploy
+export { SettingError };
+export const { CONFIG, INJECTED, injectedVars, wranglerArgs, generateSecrets, writeSecrets, refusal, run } = deploy;
 
-deploy.main()
+deploy.main();

@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from 'react';
 
 /** As in Plan: a minute or more hidden is long enough for the list, its counts or the day to change. */
 export const RETURN_REFRESH_MS = 60_000;
@@ -10,9 +10,9 @@ export function useReturnRefresh(refresh: () => void) {
     latest.current = refresh;
   });
   useEffect(() => {
-    let hiddenAt = document.visibilityState === "hidden" ? Date.now() : 0;
+    let hiddenAt = document.visibilityState === 'hidden' ? Date.now() : 0;
     const change = () => {
-      if (document.visibilityState === "hidden") {
+      if (document.visibilityState === 'hidden') {
         hiddenAt = Date.now();
         return;
       }
@@ -20,7 +20,7 @@ export function useReturnRefresh(refresh: () => void) {
       hiddenAt = 0;
       if (away >= RETURN_REFRESH_MS) latest.current();
     };
-    document.addEventListener("visibilitychange", change);
-    return () => document.removeEventListener("visibilitychange", change);
+    document.addEventListener('visibilitychange', change);
+    return () => document.removeEventListener('visibilitychange', change);
   }, []);
 }

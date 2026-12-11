@@ -38,7 +38,8 @@ export interface Shed {
   readonly set_at: number;
 }
 /** What setGuard asks for, read strictly in the Worker (ops.ts) before the store is reached. */
-export type GuardRequest = { readonly level: 'shed'; readonly reason: string; readonly until: number } | { readonly level: 'normal' };
+export type GuardRequest =
+  { readonly level: 'shed'; readonly reason: string; readonly until: number } | { readonly level: 'normal' };
 /** The store's KV, as SubscriptionStore holds it. */
 export type GuardKv = Pick<SyncKvStorage, 'get' | 'put' | 'delete'>;
 
@@ -58,8 +59,14 @@ export function readGuardInput(input: unknown): GuardRequest {
 /** The shed in force at `now`, or null: none stored, an unreadable one, or one whose `until` has come. */
 export function activeShed(kv: GuardKv, now: number): Shed | null {
   const stored = kv.get<Shed>(GUARD_KEY);
-  if (stored === undefined || typeof stored.reason !== 'string' || !Number.isFinite(stored.until)
-    || !Number.isFinite(stored.set_at) || stored.until <= now) return null;
+  if (
+    stored === undefined ||
+    typeof stored.reason !== 'string' ||
+    !Number.isFinite(stored.until) ||
+    !Number.isFinite(stored.set_at) ||
+    stored.until <= now
+  )
+    return null;
   return stored;
 }
 
@@ -75,9 +82,15 @@ function iso(ms: number): string {
 
 /** The guard: normal with no fields, or the shed with the jobs it defers. */
 export function guardMessage(shed: Shed | null): GuardState {
-  return shed === null ? create(GuardStateSchema, { level: GuardLevel.NORMAL })
-    : create(GuardStateSchema, { level: GuardLevel.SHED, reason: shed.reason, until: iso(shed.until),
-      setAt: iso(Math.floor(shed.set_at / 1000) * 1000), deferred: [...DEFERRED_JOBS] });
+  return shed === null
+    ? create(GuardStateSchema, { level: GuardLevel.NORMAL })
+    : create(GuardStateSchema, {
+        level: GuardLevel.SHED,
+        reason: shed.reason,
+        until: iso(shed.until),
+        setAt: iso(Math.floor(shed.set_at / 1000) * 1000),
+        deferred: [...DEFERRED_JOBS],
+      });
 }
 
 /** The guard as ops-v1 writes it (setGuard's answer). */
@@ -96,7 +109,8 @@ export function applyGuard(kv: GuardKv, request: GuardRequest, now: number): wir
     return guardWire(null);
   }
   const { reason, until } = request;
-  if (!Number.isFinite(until) || until <= now || until - now > OPS_LIMITS.guardMaxAheadSeconds * 1000) throw new Error('invalid_input');
+  if (!Number.isFinite(until) || until <= now || until - now > OPS_LIMITS.guardMaxAheadSeconds * 1000)
+    throw new Error('invalid_input');
   const stored = activeShed(kv, now);
   if (stored !== null && stored.reason === reason && stored.until === until) return guardWire(stored);
   const shed: Shed = { reason, until, set_at: now };
@@ -106,7 +120,15 @@ export function applyGuard(kv: GuardKv, request: GuardRequest, now: number): wir
 
 /** The status's part of the guard: its state, and the info signal `guard_shed` (`seconds_left`, rounded up) while shed. */
 export function guardOps(shed: Shed | null, now: number) {
-  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] = shed === null ? []
-    : [{ code: 'guard_shed', severity: Severity.INFO, metrics: { seconds_left: Math.max(0, Math.ceil((shed.until - now) / 1000)) } }];
+  const signals: { code: string; severity: Severity; metrics: Record<string, number> }[] =
+    shed === null
+      ? []
+      : [
+          {
+            code: 'guard_shed',
+            severity: Severity.INFO,
+            metrics: { seconds_left: Math.max(0, Math.ceil((shed.until - now) / 1000)) },
+          },
+        ];
   return { guard: guardMessage(shed), signals };
 }

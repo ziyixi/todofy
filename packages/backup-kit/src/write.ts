@@ -219,7 +219,8 @@ export async function storePart(bucket: R2Bucket, key: string, lines: readonly s
   return { key, rows: lines.length, bytes: data.byteLength, sha256 };
 }
 
-const total = (parts: readonly BackupPart[], field: 'rows' | 'bytes') => parts.reduce((sum, part) => sum + part[field], 0);
+const total = (parts: readonly BackupPart[], field: 'rows' | 'bytes') =>
+  parts.reduce((sum, part) => sum + part[field], 0);
 
 /**
  * After the backup `current`: every complete scheduled backup but the newest `keep` (`current` counts when it is one),
@@ -235,12 +236,16 @@ export async function applyRetention(bucket: R2Bucket, current: string, keep: nu
   let cursor: string | undefined;
   for (let page = 0; ; page++) {
     if (page === MAX_LIST_PAGES) throw new Error('Too many objects under the backups');
-    const listed = await bucket.list({ prefix: BACKUP_ROOT, limit: 1000, ...(manual === undefined ? {} : { include: ['customMetadata'] }),
-      ...(cursor ? { cursor } : {}) });
+    const listed = await bucket.list({
+      prefix: BACKUP_ROOT,
+      limit: 1000,
+      ...(manual === undefined ? {} : { include: ['customMetadata'] }),
+      ...(cursor ? { cursor } : {}),
+    });
     for (const { key, customMetadata } of listed.objects) {
       const prefix = key.slice(0, key.indexOf('/', BACKUP_ROOT.length) + 1);
       if (!prefix || prefix >= current) continue;
-      keys.set(prefix, [...keys.get(prefix) ?? [], key]);
+      keys.set(prefix, [...(keys.get(prefix) ?? []), key]);
       if (key !== prefix + MANIFEST) continue;
       complete.add(prefix);
       if (manual !== undefined && customMetadata?.[TRIGGER] === 'manual') manuals.add(prefix);
@@ -249,8 +254,13 @@ export async function applyRetention(bucket: R2Bucket, current: string, keep: nu
     cursor = listed.cursor;
   }
   const newest = (prefixes: string[], count: number) => prefixes.sort().reverse().slice(0, count);
-  const kept = new Set([...newest([...complete].filter((prefix) => !manuals.has(prefix)), manual ? keep : keep - 1),
-    ...newest([...manuals], manual ? 0 : 1)]);
+  const kept = new Set([
+    ...newest(
+      [...complete].filter((prefix) => !manuals.has(prefix)),
+      manual ? keep : keep - 1,
+    ),
+    ...newest([...manuals], manual ? 0 : 1),
+  ]);
   const doomed = [...keys].filter(([prefix]) => !kept.has(prefix));
   const deleted = doomed.flatMap(([, objects]) => objects);
   for (let index = 0; index < deleted.length; index += 1000) await bucket.delete(deleted.slice(index, index + 1000));
@@ -261,15 +271,23 @@ export async function applyRetention(bucket: R2Bucket, current: string, keep: nu
  * Ops' view of a backup: the counter backup_age_seconds and the last backup's time once there is one, the signals
  * backup_stale (critical) and backup_failed (warning, the last job failed). Nothing without the binding.
  */
-export function backupOps<S>(facts: Pick<BackupFacts, 'status' | 'last_backup_at' | 'since'> | null, now: number, severity: { critical: S; warning: S }) {
+export function backupOps<S>(
+  facts: Pick<BackupFacts, 'status' | 'last_backup_at' | 'since'> | null,
+  now: number,
+  severity: { critical: S; warning: S },
+) {
   const counters: Record<string, number> = {};
   const signals: { code: string; severity: S; metrics: Record<string, number> }[] = [];
   const last = facts?.last_backup_at ?? null;
   const age = last === null ? null : Math.max(Math.floor((now - last) / 1000), 0);
   if (age !== null) counters.backup_age_seconds = age;
   const since = last ?? facts?.since ?? null;
-  if (since !== null && now - since > BACKUP_STALE_MS) signals.push({ code: 'backup_stale', severity: severity.critical,
-    metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 } });
+  if (since !== null && now - since > BACKUP_STALE_MS)
+    signals.push({
+      code: 'backup_stale',
+      severity: severity.critical,
+      metrics: age === null ? { has_backup: 0 } : { age_seconds: age, has_backup: 1 },
+    });
   if (facts?.status === 'failed') signals.push({ code: 'backup_failed', severity: severity.warning, metrics: {} });
   return { counters, signals, lastBackupAt: last === null ? null : new Date(last).toISOString() };
 }
@@ -314,7 +332,12 @@ export interface SqlBackup {
    * Runs the step due at `now`, if any. The caller arms the Alarm for backupStatus().due; `ended` records a manual job's
    * end in the transaction that stores it.
    */
-  runBackup: (storage: BackupStorage, bucket: R2Bucket | undefined, now: number, ended?: (end: ManualEnd) => void) => Promise<void>;
+  runBackup: (
+    storage: BackupStorage,
+    bucket: R2Bucket | undefined,
+    now: number,
+    ended?: (end: ManualEnd) => void,
+  ) => Promise<void>;
 }
 
 export function sqlBackup(config: SqlBackupConfig): SqlBackup {
@@ -322,22 +345,37 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
   const rowFilter = (table: string): string => config.rowFilters?.[table] ?? 'TRUE';
 
   function storeTables(sql: SqlStorage): StoreTable[] {
-    return sql.exec<{ name: string; sql: string }>(`SELECT name, sql FROM sqlite_master
-      WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name`).toArray()
+    return sql
+      .exec<{ name: string; sql: string }>(
+        `SELECT name, sql FROM sqlite_master
+      WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name`,
+      )
+      .toArray()
       .filter((table) => !config.excludedTables.includes(table.name))
       .map((table) => {
         if (!/^[a-z_][a-z0-9_]*$/.test(table.name)) throw new Error('backup_table_name');
         const info = sql.exec<{ name: string; pk: number }>(`PRAGMA table_info("${table.name}")`).toArray();
-        if (config.order === 'rowid') return { name: table.name, sql: table.sql, columns: ['rowid', ...info.map((column) => column.name)] };
-        const key = info.filter((column) => column.pk > 0).sort((a, b) => a.pk - b.pk).map((column) => column.name);
+        if (config.order === 'rowid')
+          return { name: table.name, sql: table.sql, columns: ['rowid', ...info.map((column) => column.name)] };
+        const key = info
+          .filter((column) => column.pk > 0)
+          .sort((a, b) => a.pk - b.pk)
+          .map((column) => column.name);
         if (key.length === 0) throw new Error('backup_table_key');
         return { name: table.name, sql: table.sql, columns: info.map((column) => column.name), key };
       });
   }
 
   function storeIsEmpty(sql: SqlStorage): boolean {
-    return storeTables(sql).every((table) => !sql.exec(`SELECT 1 FROM "${table.name}"
-      WHERE ${rowFilter(table.name)} AND NOT (${noData[table.name] ?? 'FALSE'}) LIMIT 1`).toArray().length);
+    return storeTables(sql).every(
+      (table) =>
+        !sql
+          .exec(
+            `SELECT 1 FROM "${table.name}"
+      WHERE ${rowFilter(table.name)} AND NOT (${noData[table.name] ?? 'FALSE'}) LIMIT 1`,
+          )
+          .toArray().length,
+    );
   }
 
   function deleteNoDataRows(sql: SqlStorage): void {
@@ -349,15 +387,26 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
 
   function tableRows(sql: SqlStorage, table: StoreTable, range: KeyRange = {}): Iterable<unknown[]> {
     const columns = table.key ?? [];
-    const key = `(${quoted(columns)})`, slots = `(${columns.map(() => '?').join(',')})`;
-    const bounds: string[] = [], values: unknown[] = [];
-    for (const [operator, bound] of [['>', range.after], ['>=', range.from], ['<=', range.through]] as const) {
+    const key = `(${quoted(columns)})`,
+      slots = `(${columns.map(() => '?').join(',')})`;
+    const bounds: string[] = [],
+      values: unknown[] = [];
+    for (const [operator, bound] of [
+      ['>', range.after],
+      ['>=', range.from],
+      ['<=', range.through],
+    ] as const) {
       if (bound === undefined || bound === null) continue;
       bounds.push(` AND ${key} ${operator} ${slots}`);
       values.push(...bound);
     }
-    return sql.exec(`SELECT ${quoted(table.columns)} FROM "${table.name}" WHERE ${rowFilter(table.name)}${bounds.join('')}
-    ORDER BY ${quoted(columns)}`, ...values as SqlStorageValue[]).raw();
+    return sql
+      .exec(
+        `SELECT ${quoted(table.columns)} FROM "${table.name}" WHERE ${rowFilter(table.name)}${bounds.join('')}
+    ORDER BY ${quoted(columns)}`,
+        ...(values as SqlStorageValue[]),
+      )
+      .raw();
   }
 
   const rowKey = (table: StoreTable, row: readonly unknown[]): unknown[] =>
@@ -365,29 +414,53 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
 
   const nextRun = (now: number, skipToday = false): number => nextDaily(now, config.runMinute, skipToday);
 
-  const newState = (): BackupState =>
-    ({ since: null, next_run: 0, failed_jobs: 0, status: 'never', last_backup_at: null, last_key: '', error_code: '', job: null });
+  const newState = (): BackupState => ({
+    since: null,
+    next_run: 0,
+    failed_jobs: 0,
+    status: 'never',
+    last_backup_at: null,
+    last_key: '',
+    error_code: '',
+    job: null,
+  });
 
   const newJob = (now: number, manual?: string): Job => ({
-    ...(manual === undefined ? {} : { manual }), prefix: `${BACKUP_ROOT}${timestamp(now).replaceAll(':', '')}/`,
-    started_at: now, next_at: now, errors: 0, tables: null,
+    ...(manual === undefined ? {} : { manual }),
+    prefix: `${BACKUP_ROOT}${timestamp(now).replaceAll(':', '')}/`,
+    started_at: now,
+    next_at: now,
+    errors: 0,
+    tables: null,
     ...(config.kvSkip === undefined ? {} : { kv: { last: null, done: false, parts: [] } }),
   });
 
-  function backupStatus(storage: BackupStorage, bucket: R2Bucket | undefined): { facts: BackupFacts | null; due: number } {
+  function backupStatus(
+    storage: BackupStorage,
+    bucket: R2Bucket | undefined,
+  ): { facts: BackupFacts | null; due: number } {
     if (!bucket) return { facts: null, due: Infinity };
     const state = storage.kv.get<BackupState>(BACKUP_KEY);
     if (!state) return { facts: { status: 'never', last_backup_at: null, last_key: '', since: null }, due: 0 };
     return {
-      facts: { status: state.job ? 'running' : state.status, last_backup_at: state.last_backup_at, last_key: state.last_key, since: state.since },
+      facts: {
+        status: state.job ? 'running' : state.status,
+        last_backup_at: state.last_backup_at,
+        last_key: state.last_key,
+        since: state.since,
+      },
       due: state.job ? state.job.next_at : state.next_run,
     };
   }
 
   function manualFacts(storage: BackupStorage, bucket: R2Bucket | undefined): ManualFacts {
     const state = storage.kv.get<BackupState>(BACKUP_KEY);
-    return { configured: bucket !== undefined, empty: storeIsEmpty(storage.sql), active: !!state?.job,
-      lastComplete: state?.last_backup_at ?? null };
+    return {
+      configured: bucket !== undefined,
+      empty: storeIsEmpty(storage.sql),
+      active: !!state?.job,
+      lastComplete: state?.last_backup_at ?? null,
+    };
   }
 
   function startManual(storage: BackupStorage, runId: string, now: number): void {
@@ -411,16 +484,34 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
    */
   function plan(sql: SqlStorage): Cursor[] {
     const sequences = new Map<string, number>();
-    if (config.order === 'rowid' && sql.exec("SELECT 1 FROM sqlite_master WHERE name='sqlite_sequence'").toArray().length)
-      for (const row of sql.exec<{ name: string; seq: number }>('SELECT name, seq FROM sqlite_sequence')) sequences.set(row.name, row.seq);
+    if (
+      config.order === 'rowid' &&
+      sql.exec("SELECT 1 FROM sqlite_master WHERE name='sqlite_sequence'").toArray().length
+    )
+      for (const row of sql.exec<{ name: string; seq: number }>('SELECT name, seq FROM sqlite_sequence'))
+        sequences.set(row.name, row.seq);
     return storeTables(sql)
       .map((table): { table: Cursor; rows: number } => {
         if (config.order === 'key') {
-          const { n } = sql.exec<{ n: number }>(`SELECT count(*) AS n FROM "${table.name}" WHERE ${rowFilter(table.name)}`).one();
+          const { n } = sql
+            .exec<{ n: number }>(`SELECT count(*) AS n FROM "${table.name}" WHERE ${rowFilter(table.name)}`)
+            .one();
           return { table: { ...table, key: table.key ?? [], last: null, done: n === 0, parts: [] }, rows: n };
         }
-        const { n, max } = sql.exec<{ n: number; max: number }>(`SELECT count(*) AS n, coalesce(max(rowid), 0) AS max FROM "${table.name}"`).one();
-        return { table: { ...table, max_rowid: max, sequence: sequences.get(table.name) ?? null, last: 0, done: max === 0, parts: [] }, rows: n };
+        const { n, max } = sql
+          .exec<{ n: number; max: number }>(`SELECT count(*) AS n, coalesce(max(rowid), 0) AS max FROM "${table.name}"`)
+          .one();
+        return {
+          table: {
+            ...table,
+            max_rowid: max,
+            sequence: sequences.get(table.name) ?? null,
+            last: 0,
+            done: max === 0,
+            parts: [],
+          },
+          rows: n,
+        };
       })
       .sort((a, b) => a.rows - b.rows || (a.table.name < b.table.name ? -1 : 1))
       .map(({ table }) => table);
@@ -429,8 +520,14 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
   /** A cursor's next rows: by rowid up to the planned max, by key after the last one stored. */
   function nextRows(sql: SqlStorage, cursor: Cursor): Iterable<unknown[]> {
     if ('max_rowid' in cursor)
-      return sql.exec(`SELECT ${cursor.columns.map((column) => `"${column}"`).join(',')} FROM "${cursor.name}"
-        WHERE rowid > ? AND rowid <= ? ORDER BY rowid`, cursor.last, cursor.max_rowid).raw();
+      return sql
+        .exec(
+          `SELECT ${cursor.columns.map((column) => `"${column}"`).join(',')} FROM "${cursor.name}"
+        WHERE rowid > ? AND rowid <= ? ORDER BY rowid`,
+          cursor.last,
+          cursor.max_rowid,
+        )
+        .raw();
     return tableRows(sql, cursor, { after: cursor.last });
   }
 
@@ -449,14 +546,24 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
       let done = true;
       for (const [key, value] of storage.kv.list(last === null ? {} : { startAfter: last })) {
         if (config.kvSkip?.includes(key)) continue;
-        if (budget <= 0) { done = false; break; }
+        if (budget <= 0) {
+          done = false;
+          break;
+        }
         const line = JSON.stringify([key, value]);
         lines.push(line);
         budget -= line.length + 1;
         last = key;
       }
-      reads.push({ lines, key: partKey(job.prefix, 'kv', kv.parts.length + 1),
-        store: (part) => { if (part) kv.parts.push(part); kv.last = last; kv.done = done; } });
+      reads.push({
+        lines,
+        key: partKey(job.prefix, 'kv', kv.parts.length + 1),
+        store: (part) => {
+          if (part) kv.parts.push(part);
+          kv.last = last;
+          kv.done = done;
+        },
+      });
     }
     for (const cursor of job.tables) {
       if (cursor.done || budget <= 0) continue;
@@ -464,14 +571,24 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
       let last: Cursor['last'] = cursor.last;
       let done = true;
       for (const row of nextRows(storage.sql, cursor)) {
-        if (budget <= 0) { done = false; break; }
+        if (budget <= 0) {
+          done = false;
+          break;
+        }
         const line = rowLine(row);
         lines.push(line);
         budget -= line.length + 1;
-        last = 'max_rowid' in cursor ? row[0] as number : rowKey(cursor, row);
+        last = 'max_rowid' in cursor ? (row[0] as number) : rowKey(cursor, row);
       }
-      reads.push({ lines, key: partKey(job.prefix, `tables/${cursor.name}`, cursor.parts.length + 1),
-        store: (part) => { if (part) cursor.parts.push(part); cursor.last = last; cursor.done = done; } });
+      reads.push({
+        lines,
+        key: partKey(job.prefix, `tables/${cursor.name}`, cursor.parts.length + 1),
+        store: (part) => {
+          if (part) cursor.parts.push(part);
+          cursor.last = last;
+          cursor.done = done;
+        },
+      });
     }
     for (const read of reads) read.store(read.lines.length ? await storePart(bucket, read.key, read.lines) : null);
   }
@@ -479,12 +596,22 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
   /** Writes the manifest (it marks the backup complete) and latest.json, then applies retention; answers a manual job's end. */
   async function finish(bucket: R2Bucket, state: BackupState, job: Job, now: number): Promise<ManualEnd | null> {
     const trigger = job.manual === undefined ? 'scheduled' : 'manual';
-    const tables = [...job.tables ?? []].sort((a, b) => (a.name < b.name ? -1 : 1)).map((table) => ({
-      name: table.name, sql: table.sql, columns: table.columns,
-      ...('max_rowid' in table ? { max_rowid: table.max_rowid, sequence: table.sequence } : { key: table.key }),
-      rows: total(table.parts, 'rows'), bytes: total(table.parts, 'bytes'), parts: table.parts,
-    }));
-    const kv = job.kv && { rows: total(job.kv.parts, 'rows'), bytes: total(job.kv.parts, 'bytes'), parts: job.kv.parts };
+    const tables = [...(job.tables ?? [])]
+      .sort((a, b) => (a.name < b.name ? -1 : 1))
+      .map((table) => ({
+        name: table.name,
+        sql: table.sql,
+        columns: table.columns,
+        ...('max_rowid' in table ? { max_rowid: table.max_rowid, sequence: table.sequence } : { key: table.key }),
+        rows: total(table.parts, 'rows'),
+        bytes: total(table.parts, 'bytes'),
+        parts: table.parts,
+      }));
+    const kv = job.kv && {
+      rows: total(job.kv.parts, 'rows'),
+      bytes: total(job.kv.parts, 'bytes'),
+      parts: job.kv.parts,
+    };
     const manifest = {
       format: config.format,
       started_at: timestamp(job.started_at),
@@ -496,8 +623,11 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
       excluded: config.excluded,
     };
     const json = { httpMetadata: { contentType: 'application/json' } };
-    await bucket.put(job.prefix + MANIFEST, JSON.stringify(manifest, null, 1),
-      config.manual ? { ...json, customMetadata: { [TRIGGER]: trigger } } : json);
+    await bucket.put(
+      job.prefix + MANIFEST,
+      JSON.stringify(manifest, null, 1),
+      config.manual ? { ...json, customMetadata: { [TRIGGER]: trigger } } : json,
+    );
     await bucket.put(LATEST, JSON.stringify({ key: job.prefix }), json);
     state.job = null;
     state.status = 'ok';
@@ -517,12 +647,26 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
       // The backup is complete; the next one retries the cleanup.
       backupLog({ retention_error: error instanceof Error ? error.name : 'unknown' });
     }
-    return job.manual === undefined ? null : { runId: job.manual, succeeded: true, code: null, counters: {
-      rows, parts: parts.reduce((sum, list) => sum + list.length, 0), bytes: parts.reduce((sum, list) => sum + total(list, 'bytes'), 0) } };
+    return job.manual === undefined
+      ? null
+      : {
+          runId: job.manual,
+          succeeded: true,
+          code: null,
+          counters: {
+            rows,
+            parts: parts.reduce((sum, list) => sum + list.length, 0),
+            bytes: parts.reduce((sum, list) => sum + total(list, 'bytes'), 0),
+          },
+        };
   }
 
-  async function runBackup(storage: BackupStorage, bucket: R2Bucket | undefined, now: number,
-    ended?: (end: ManualEnd) => void): Promise<void> {
+  async function runBackup(
+    storage: BackupStorage,
+    bucket: R2Bucket | undefined,
+    now: number,
+    ended?: (end: ManualEnd) => void,
+  ): Promise<void> {
     if (!bucket) return;
     const state = storage.kv.get<BackupState>(BACKUP_KEY) ?? newState();
     if (!state.job) {
@@ -552,7 +696,11 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
       job.next_at = now + BACKUP_ERROR_RETRY_MS;
       backupLog({ error: error instanceof Error ? error.name : 'unknown', step, errors: job.errors });
       if (job.errors >= BACKUP_MAX_ERRORS) {
-        backupLog({ failed: 'storage_error', prefix: job.prefix, ...(config.manual ? { trigger: job.manual === undefined ? 'scheduled' : 'manual' } : {}) });
+        backupLog({
+          failed: 'storage_error',
+          prefix: job.prefix,
+          ...(config.manual ? { trigger: job.manual === undefined ? 'scheduled' : 'manual' } : {}),
+        });
         state.job = null;
         state.status = 'failed';
         state.error_code = 'storage_error';
@@ -568,6 +716,19 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
     });
   }
 
-  return { config, storeTables, storeIsEmpty, deleteNoDataRows, rowFilter, tableRows, rowKey, nextRun, backupStatus,
-    manualFacts, startManual, manualProgress, runBackup };
+  return {
+    config,
+    storeTables,
+    storeIsEmpty,
+    deleteNoDataRows,
+    rowFilter,
+    tableRows,
+    rowKey,
+    nextRun,
+    backupStatus,
+    manualFacts,
+    startManual,
+    manualProgress,
+    runBackup,
+  };
 }

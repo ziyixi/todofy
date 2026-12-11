@@ -147,6 +147,7 @@ class CatalogTests(unittest.TestCase):
     def test_vault_credentials_follow_the_vault_checklist(self):
         loaded = catalog.load_catalog()
         self.assertEqual(catalog.vault_credentials_region("mailsort", ["GMAIL_CLIENT_ID", "GMAIL_REFRESH_TOKEN"]).splitlines(), [
+            "// prettier-ignore",
             "export const VAULT_CREDENTIALS = {",
             "  app: 'mailsort',",
             "  names: [",

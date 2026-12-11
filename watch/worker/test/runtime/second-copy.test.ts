@@ -18,9 +18,12 @@ import { DAY, HOUR, MINUTE, op, startHarness, T0, type Harness } from './harness
 const SHOP = 'https://shop.example.com/kettle';
 /** The daily slot, 11:23 UTC, of the days after T0. */
 const SLOT = T0 + 11 * HOUR + 23 * MINUTE;
-const shop = (n: number) => page('Synthetic kettle', `<p>The synthetic kettle costs ${String(100 - n)} coins today.</p>`);
+const shop = (n: number) =>
+  page('Synthetic kettle', `<p>The synthetic kettle costs ${String(100 - n)} coins today.</p>`);
 const harnesses: Harness[] = [];
-afterEach(async () => { await Promise.all(harnesses.splice(0).map((h) => h.dispose())); });
+afterEach(async () => {
+  await Promise.all(harnesses.splice(0).map((h) => h.dispose()));
+});
 
 async function creates(h: Harness): Promise<string[]> {
   const state = await (await h.storage('/state')).json<FakeState>();
@@ -80,7 +83,11 @@ async function post(h: Harness, path: string, body: BodyInit): Promise<void> {
 async function watching(h: Harness): Promise<void> {
   h.sites.html(SHOP, shop(0));
   await h.clock(T0 + HOUR);
-  await h.api.createWatch({ watchId: 'shop', requestId: op(), watch: { displayName: '合成：水壶', uri: SHOP, checkIntervalMinutes: 60, stability: { skipConfirmation: true } } });
+  await h.api.createWatch({
+    watchId: 'shop',
+    requestId: op(),
+    watch: { displayName: '合成：水壶', uri: SHOP, checkIntervalMinutes: 60, stability: { skipConfirmation: true } },
+  });
 }
 
 it("copies each day's backup, its evidence once, the manifest last, and never in a backup job's step", async () => {
@@ -90,7 +97,10 @@ it("copies each day's backup, its evidence once, the manifest last, and never in
   // The first alarm backs up at once (no state yet), copies that backup, then checks.
   await drive(h, T0 + HOUR);
   const first = await newest(h);
-  expect(await creates(h)).toEqual([...first.manifest.tables.flatMap((table) => table.parts.map((part) => part.key)), first.prefix + MANIFEST]);
+  expect(await creates(h)).toEqual([
+    ...first.manifest.tables.flatMap((table) => table.parts.map((part) => part.key)),
+    first.prefix + MANIFEST,
+  ]);
   const copies: { prefix: string; manifest: Manifest; perStep: number[]; keys: string[] }[] = [];
   for (let day = 1; day <= 2; day++) {
     // A change during the day, then the daily backup and its copy.
@@ -106,27 +116,38 @@ it("copies each day's backup, its evidence once, the manifest last, and never in
     const parts = manifest.tables.flatMap((table) => table.parts.map((part) => part.key));
     const evidence = manifest.evidence.objects.map((object) => `evidence/${object.key}`);
     // What the copy before named is there already: only this backup's new evidence is sent.
-    const before = new Set(index === 0 ? [] : copies[index - 1]?.manifest.evidence.objects.map((object) => `evidence/${object.key}`));
+    const before = new Set(
+      index === 0 ? [] : copies[index - 1]?.manifest.evidence.objects.map((object) => `evidence/${object.key}`),
+    );
     if (index === 0) expect(evidence.length, prefix).toBeGreaterThan(0);
-    else expect(evidence.some((key) => before.has(key)), prefix).toBe(true);
+    else
+      expect(
+        evidence.some((key) => before.has(key)),
+        prefix,
+      ).toBe(true);
     expect(keys, prefix).toEqual([...parts, ...evidence.filter((key) => !before.has(key)), prefix + MANIFEST]);
     expect(Math.max(...perStep)).toBeLessThanOrEqual(OBJECTS_PER_STEP);
     for (const key of keys) {
-      const stored = new Uint8Array(await (await bucket.get(key))?.arrayBuffer() ?? new ArrayBuffer(0));
-      expect(new Uint8Array(await (await h.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer()), key).toEqual(stored);
+      const stored = new Uint8Array((await (await bucket.get(key))?.arrayBuffer()) ?? new ArrayBuffer(0));
+      expect(
+        new Uint8Array(await (await h.storage(`/object?key=${encodeURIComponent(key)}`)).arrayBuffer()),
+        key,
+      ).toEqual(stored);
     }
   }
   // Each evidence copy was sent once.
   const all = (await creates(h)).filter((key) => key.startsWith('evidence/'));
   expect(new Set(all).size).toBe(all.length);
-  const status = await h.opsStatus() as { counters: Record<string, number>; signals: { code: string }[] };
+  const status = (await h.opsStatus()) as { counters: Record<string, number>; signals: { code: string }[] };
   expect(status.counters.second_copy_at_ms).toBeGreaterThan(0);
   expect(status.counters.second_copy_backup_at_ms).toBeGreaterThan(SLOT + 2 * DAY - MINUTE);
   expect(status.signals.map((signal) => signal.code).filter((code) => code.startsWith('second_copy'))).toEqual([]);
   // BackupService answers the same copy.
   const copy = (await h.backup.getBackupStatus({ name: 'backupStatus' })).secondCopy;
   expect(copy?.state).toBe(SecondCopy_State.SUCCEEDED);
-  expect(Number(copy?.copyTime?.seconds) * 1000).toBe(Math.floor((status.counters.second_copy_at_ms ?? 0) / 1000) * 1000);
+  expect(Number(copy?.copyTime?.seconds) * 1000).toBe(
+    Math.floor((status.counters.second_copy_at_ms ?? 0) / 1000) * 1000,
+  );
   expect(copy?.stale).toBe(false);
 }, 240_000);
 
@@ -142,7 +163,11 @@ it('finds a create whose answer was lost by its metadata, takes an existing key 
   // The second part is there already with the same bytes; the manifest's key holds other bytes.
   const bucket = await h.mf.getR2Bucket('BACKUPS');
   const other = new TextEncoder().encode('{"other": "synthetic"}');
-  await post(h, `/preload?key=${encodeURIComponent(second)}`, new Uint8Array(await (await bucket.get(second))?.arrayBuffer() ?? new ArrayBuffer(0)));
+  await post(
+    h,
+    `/preload?key=${encodeURIComponent(second)}`,
+    new Uint8Array((await (await bucket.get(second))?.arrayBuffer()) ?? new ArrayBuffer(0)),
+  );
   await post(h, `/preload?key=${encodeURIComponent(prefix + MANIFEST)}`, other);
   // The first create lands but its answer is lost: its step fails, and the next one reads its metadata first.
   await post(h, '/fault', JSON.stringify({ create: 1, land: true }));
@@ -152,8 +177,13 @@ it('finds a create whose answer was lost by its metadata, takes an existing key 
   expect(methods(first)).toEqual(['create', 'stat']);
   expect(methods(second)).toEqual(['create', 'stat']);
   expect(methods(prefix + MANIFEST)).toEqual(['create', 'stat']);
-  expect(new Uint8Array(await (await h.storage(`/object?key=${encodeURIComponent(prefix + MANIFEST)}`)).arrayBuffer())).toEqual(other);
-  const status = await h.opsStatus() as { counters: Record<string, number>; signals: { code: string; metrics: Record<string, number> }[] };
+  expect(
+    new Uint8Array(await (await h.storage(`/object?key=${encodeURIComponent(prefix + MANIFEST)}`)).arrayBuffer()),
+  ).toEqual(other);
+  const status = (await h.opsStatus()) as {
+    counters: Record<string, number>;
+    signals: { code: string; metrics: Record<string, number> }[];
+  };
   expect(status.signals.find((signal) => signal.code === 'second_copy_failed')?.metrics).toEqual({ copy_conflict: 1 });
   expect(status.counters.second_copy_at_ms).toBeUndefined();
   expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).secondCopy?.errorCode).toBe('copy_conflict');
@@ -173,10 +203,17 @@ it('copies nothing while a restore runs, then goes on with its job from where it
   const before = await calls();
   const copied = (await creates(h)).length;
   // The store emptied, as a new object is, and that backup restored into it; the copy's job is due all along.
-  for (const table of ['evidence_snapshots', 'intents', 'notifications', 'changes', 'snapshots', 'watches']) await h.sql(`DELETE FROM ${table}`);
-  expect((await h.backup.restoreBackup({ name: 'backupStatus', backup: prefix })).restore?.state).toBe(BackupRestore_State.RUNNING);
+  for (const table of ['evidence_snapshots', 'intents', 'notifications', 'changes', 'snapshots', 'watches'])
+    await h.sql(`DELETE FROM ${table}`);
+  expect((await h.backup.restoreBackup({ name: 'backupStatus', backup: prefix })).restore?.state).toBe(
+    BackupRestore_State.RUNNING,
+  );
   let now = at + 1000;
-  for (let steps = 0; (await h.backup.getBackupStatus({ name: 'backupStatus' })).restore?.state === BackupRestore_State.RUNNING; steps++) {
+  for (
+    let steps = 0;
+    (await h.backup.getBackupStatus({ name: 'backupStatus' })).restore?.state === BackupRestore_State.RUNNING;
+    steps++
+  ) {
     expect(steps).toBeLessThan(50);
     await h.clock(now);
     const result = await h.step(now);
@@ -200,11 +237,21 @@ it('without the binding copies nothing and Ops hears nothing of a copy', async (
   harnesses.push(h);
   h.sites.html(SHOP, shop(0));
   await h.clock(T0 + HOUR);
-  await h.api.createWatch({ watchId: 'shop', requestId: op(), watch: { displayName: '合成：水壶', uri: SHOP, checkIntervalMinutes: 60 } });
+  await h.api.createWatch({
+    watchId: 'shop',
+    requestId: op(),
+    watch: { displayName: '合成：水壶', uri: SHOP, checkIntervalMinutes: 60 },
+  });
   await h.run(T0 + HOUR);
-  const status = await h.opsStatus() as { counters: Record<string, number>; signals: { code: string }[]; last_backup_at: string | null };
+  const status = (await h.opsStatus()) as {
+    counters: Record<string, number>;
+    signals: { code: string }[];
+    last_backup_at: string | null;
+  };
   expect(status.last_backup_at).not.toBeNull();
   expect(Object.keys(status.counters).filter((name) => name.startsWith('second_copy'))).toEqual([]);
   expect(status.signals.map((signal) => signal.code).filter((code) => code.startsWith('second_copy'))).toEqual([]);
-  expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).secondCopy?.state).toBe(SecondCopy_State.NOT_CONFIGURED);
+  expect((await h.backup.getBackupStatus({ name: 'backupStatus' })).secondCopy?.state).toBe(
+    SecondCopy_State.NOT_CONFIGURED,
+  );
 }, 240_000);

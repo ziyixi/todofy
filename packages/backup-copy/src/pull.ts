@@ -20,9 +20,25 @@
  */
 import { contentHashOf } from './content-hash.ts';
 import {
-  CONTINUE_MS, copyOnlyDue, FAILED_RETRY_MS, foundCopy, LIST_PAGE, MANIFEST, MAX_ERRORS, MAX_FAILED_JOBS, MAX_MANIFEST_BYTES,
-  MAX_OBJECT_BYTES, MAX_OBJECTS, OBJECTS_PER_STEP, RETRY_MS, runCopyOnly, STEP_BYTES, validKey, type BackupObjects,
-  type CopyDeps, type SourceObject,
+  CONTINUE_MS,
+  copyOnlyDue,
+  FAILED_RETRY_MS,
+  foundCopy,
+  LIST_PAGE,
+  MANIFEST,
+  MAX_ERRORS,
+  MAX_FAILED_JOBS,
+  MAX_MANIFEST_BYTES,
+  MAX_OBJECT_BYTES,
+  MAX_OBJECTS,
+  OBJECTS_PER_STEP,
+  RETRY_MS,
+  runCopyOnly,
+  STEP_BYTES,
+  validKey,
+  type BackupObjects,
+  type CopyDeps,
+  type SourceObject,
 } from './copy.ts';
 
 /** The state's key in the object's key-value storage, beside COPY_KEY. */
@@ -75,13 +91,33 @@ function log(fields: Record<string, unknown>): void {
 function pullOf(deps: CopyDeps): { root: string; get: PullGet; bucket: R2Bucket } | null {
   const root = deps.source.pullRoot;
   const copies = deps.copies as (BackupObjects & { get: PullGet }) | undefined;
-  if (root === undefined || copies === undefined || typeof copies.get !== 'function' || deps.source.bucket === undefined) return null;
+  if (
+    root === undefined ||
+    copies === undefined ||
+    typeof copies.get !== 'function' ||
+    deps.source.bucket === undefined
+  )
+    return null;
   return { root, get: (key) => copies.get(key), bucket: deps.source.bucket };
 }
 
 function newState(now: number): PullState {
-  return { phase: 'listing', started_at: now, next_at: now, errors: 0, cursor: '', pages: 0, prefix: null, offset: 0,
-    created: 0, existing: 0, bytes: 0, jobs: 0, outcome: null, ended_at: null };
+  return {
+    phase: 'listing',
+    started_at: now,
+    next_at: now,
+    errors: 0,
+    cursor: '',
+    pages: 0,
+    prefix: null,
+    offset: 0,
+    created: 0,
+    existing: 0,
+    bytes: 0,
+    jobs: 0,
+    outcome: null,
+    ended_at: null,
+  };
 }
 
 /** Whether the copy direction waits for the check: while it has not listed the namespace yet. */
@@ -119,15 +155,17 @@ async function listStep(state: PullState, copies: BackupObjects, root: string): 
   }
   for (let calls = 0; calls < OBJECTS_PER_STEP; calls++) {
     let answer: unknown;
-    try { answer = await copies.list(root, state.cursor, LIST_PAGE); }
-    catch (error) {
+    try {
+      answer = await copies.list(root, state.cursor, LIST_PAGE);
+    } catch (error) {
       const reason = error instanceof Error ? error.message : '';
       const refusal = REFUSALS[reason];
       if (refusal !== undefined) return refusal;
       if (reason === 'CURSOR_INVALID') state.cursor = '';
       throw new StepFailed('list_failed');
     }
-    if (!isRecord(answer) || !Array.isArray(answer.objects) || typeof answer.next_cursor !== 'string') throw new StepFailed('list_invalid');
+    if (!isRecord(answer) || !Array.isArray(answer.objects) || typeof answer.next_cursor !== 'string')
+      throw new StepFailed('list_invalid');
     for (const object of answer.objects as unknown[]) {
       if (!isRecord(object) || typeof object.key !== 'string') throw new StepFailed('list_invalid');
       const prefix = manifestPrefix(root, object.key);
@@ -146,8 +184,9 @@ async function listStep(state: PullState, copies: BackupObjects, root: string): 
  */
 async function fetchObject(get: PullGet, key: string, bytes: number | null): Promise<Uint8Array<ArrayBuffer> | string> {
   let answer: Awaited<ReturnType<PullGet>>;
-  try { answer = await get(key); }
-  catch (error) {
+  try {
+    answer = await get(key);
+  } catch (error) {
     const refusal = REFUSALS[error instanceof Error ? error.message : ''];
     if (refusal !== undefined) return refusal;
     throw error;
@@ -155,13 +194,17 @@ async function fetchObject(get: PullGet, key: string, bytes: number | null): Pro
   if (answer === null) return 'part_missing';
   const metadata = answer.metadata;
   const size = isRecord(metadata) ? metadata.size_bytes : null;
-  const fits = bytes === null ? typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 && size <= MAX_MANIFEST_BYTES : size === bytes;
+  const fits =
+    bytes === null
+      ? typeof size === 'number' && Number.isSafeInteger(size) && size >= 0 && size <= MAX_MANIFEST_BYTES
+      : size === bytes;
   if (!isRecord(metadata) || !fits || typeof metadata.content_hash !== 'string') {
     await answer.body.cancel();
     return bytes === null ? 'manifest_invalid' : 'part_mismatch';
   }
   const data = new Uint8Array(await new Response(answer.body).arrayBuffer());
-  if (data.byteLength !== size || await contentHashOf(data) !== metadata.content_hash) return bytes === null ? 'manifest_invalid' : 'part_mismatch';
+  if (data.byteLength !== size || (await contentHashOf(data)) !== metadata.content_hash)
+    return bytes === null ? 'manifest_invalid' : 'part_mismatch';
   return data;
 }
 
@@ -199,7 +242,7 @@ async function pullStep(state: PullState, deps: CopyDeps, get: PullGet, bucket: 
   }
   // After the manifest, as a backup writes it; never over a pointer the bucket has (to a backup made here since).
   const latest = deps.source.pullLatest;
-  if (latest !== undefined && await bucket.head(latest) === null) {
+  if (latest !== undefined && (await bucket.head(latest)) === null) {
     await bucket.put(latest, JSON.stringify({ key: prefix }), { httpMetadata: { contentType: 'application/json' } });
   }
   return 'done';
@@ -243,7 +286,7 @@ export async function runPull(deps: CopyDeps, now: number): Promise<{ stepped: b
       if (outcome === 'more') state.next_at = now + CONTINUE_MS;
       else if (outcome !== 'listed') end(state, outcome, now);
       else if (state.prefix === null) end(state, 'none', now);
-      else if (await pull.bucket.head(state.prefix + MANIFEST) !== null) end(state, 'present', now);
+      else if ((await pull.bucket.head(state.prefix + MANIFEST)) !== null) end(state, 'present', now);
       else {
         state.phase = 'pulling';
         state.next_at = now + CONTINUE_MS;

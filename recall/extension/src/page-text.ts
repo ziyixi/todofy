@@ -21,13 +21,26 @@ export interface PageText {
 }
 
 export function readPage(doc: Document, build: string): PageText {
-  const hasPasswordField = Array.from(doc.querySelectorAll('input[type="password" i]')).some((field) => typeof field.checkVisibility === 'function' ? field.checkVisibility() : field.getClientRects().length > 0);
+  const hasPasswordField = Array.from(doc.querySelectorAll('input[type="password" i]')).some((field) =>
+    typeof field.checkVisibility === 'function' ? field.checkVisibility() : field.getClientRects().length > 0,
+  );
   const description = doc.querySelector('meta[name="description" i]')?.getAttribute('content') ?? '';
   // A document without a body (an XML document, a frameset) has no text.
   const body = doc.querySelector('body');
   const text = hasPasswordField ? { text: '', truncated: false } : cutUtf8(body?.innerText ?? '', DOCUMENT_MAX_BYTES);
   const probe = globalThis.recallPageProbe;
-  return { build, ...(probe === undefined ? {} : { documentId: probe.documentId, visible: probe.visible && doc.visibilityState === 'visible' }), url: doc.location.href, title: doc.title, description, text: text.text, textTruncated: text.truncated, hasPasswordField };
+  return {
+    build,
+    ...(probe === undefined
+      ? {}
+      : { documentId: probe.documentId, visible: probe.visible && doc.visibilityState === 'visible' }),
+    url: doc.location.href,
+    title: doc.title,
+    description,
+    text: text.text,
+    textTruncated: text.truncated,
+    hasPasswordField,
+  };
 }
 
 /** Whether a value is a PageText (an executeScript result is whatever the page's world left). */

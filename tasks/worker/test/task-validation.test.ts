@@ -69,9 +69,9 @@ test('validateTaskFields enforces kind, effort, step rules, and field length/num
   expect(() => validateTaskFields(sampleRow({ effort: 'medium' }))).toThrow(
     'Choose a task or step and a valid effort preference',
   );
-  expect(() =>
-    validateTaskFields(sampleRow({ kind: 'step', parent_id: 'parent-1', key_result_id: 'kr-1' })),
-  ).toThrow('A Step inherits its direct parent Key Result');
+  expect(() => validateTaskFields(sampleRow({ kind: 'step', parent_id: 'parent-1', key_result_id: 'kr-1' }))).toThrow(
+    'A Step inherits its direct parent Key Result',
+  );
   expect(() => validateTaskFields(sampleRow({ kind: 'step', parent_id: '' }))).toThrow('A step needs a parent task');
 
   expect(() => validateTaskFields(sampleRow({ title: '' }))).toThrow('Invalid task input');
@@ -130,9 +130,9 @@ test('validateTaskFields validates calendar dates, timed dates, recurrence, labe
       }),
     ),
   ).toEqual([]);
-  expect(() =>
-    validateTaskFields(sampleRow({ due_date: '2030-04-15', recurrence: 'every blue moon' })),
-  ).toThrow('Unsupported recurrence; choose an explicit supported rule');
+  expect(() => validateTaskFields(sampleRow({ due_date: '2030-04-15', recurrence: 'every blue moon' }))).toThrow(
+    'Unsupported recurrence; choose an explicit supported rule',
+  );
 
   const thirtyOneLabels = JSON.stringify(Array.from({ length: 31 }, (_, i) => `label-${String(i)}`));
   expect(() => validateTaskFields(sampleRow({ label_ids: thirtyOneLabels }))).toThrow('Too many labels');
@@ -194,9 +194,7 @@ test('validateTask checks project/section/parent/label references, hierarchy cyc
     },
   });
   const stepRow = sampleRow({ kind: 'step', parent_id: 'parent-1' });
-  await expect(validateTask(stepWithChildrenDb, stepRow)).rejects.toThrow(
-    'A task with children cannot become a step',
-  );
+  await expect(validateTask(stepWithChildrenDb, stepRow)).rejects.toThrow('A task with children cannot become a step');
   expect(stepRow.effective_key_result_id).toBe('kr-parent');
   expect(stepRow.key_result_title).toBe('Parent Key Result');
 

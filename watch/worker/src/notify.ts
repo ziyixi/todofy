@@ -76,27 +76,56 @@ export function pendingEvents(store: Store, policies: readonly NotifyPolicy[], l
       ...policies,
       limit,
     )
-    .map((row) => ({ id: row.id, kind: row.kind, watchId: row.watch_id, changeId: row.change_id, policy: row.policy, createdAt: row.created_at }));
+    .map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      watchId: row.watch_id,
+      changeId: row.change_id,
+      policy: row.policy,
+      createdAt: row.created_at,
+    }));
 }
 
 /** The outbox rows of `ids` (delivered or not; a pruned one is missing), oldest first: a sink folding an intent. */
 export function eventsByIds(store: Store, ids: readonly number[]): WatchEvent[] {
   const out: WatchEvent[] = [];
   for (const id of [...new Set(ids)].sort((a, b) => a - b)) {
-    const row = store.one<EventRow>(`SELECT id, kind, watch_id, change_id, policy, created_at FROM notifications WHERE id = ?`, id);
-    if (row !== undefined) out.push({ id: row.id, kind: row.kind, watchId: row.watch_id, changeId: row.change_id, policy: row.policy, createdAt: row.created_at });
+    const row = store.one<EventRow>(
+      `SELECT id, kind, watch_id, change_id, policy, created_at FROM notifications WHERE id = ?`,
+      id,
+    );
+    if (row !== undefined)
+      out.push({
+        id: row.id,
+        kind: row.kind,
+        watchId: row.watch_id,
+        changeId: row.change_id,
+        policy: row.policy,
+        createdAt: row.created_at,
+      });
   }
   return out;
 }
 
 /** Whether an urgent event waits (at most one row read, through the partial index). */
 export function urgentWaiting(store: Store): boolean {
-  return store.one<{ id: number }>(`SELECT id FROM notifications WHERE delivered_at IS NULL AND policy = 'urgent' LIMIT 1`) !== undefined;
+  return (
+    store.one<{ id: number }>(
+      `SELECT id FROM notifications WHERE delivered_at IS NULL AND policy = 'urgent' LIMIT 1`,
+    ) !== undefined
+  );
 }
 
 /** Counts of undelivered events by kind and policy (ops-v1). */
 export function pendingCounts(store: Store): Record<`${WatchEventKind}_${NotifyPolicy}`, number> {
-  const out = { change_confirmed_digest: 0, change_confirmed_urgent: 0, watch_broken_digest: 0, watch_broken_urgent: 0, watch_paused_digest: 0, watch_paused_urgent: 0 };
+  const out = {
+    change_confirmed_digest: 0,
+    change_confirmed_urgent: 0,
+    watch_broken_digest: 0,
+    watch_broken_urgent: 0,
+    watch_paused_digest: 0,
+    watch_paused_urgent: 0,
+  };
   for (const row of store.all<{ kind: WatchEventKind; policy: NotifyPolicy; n: number }>(
     `SELECT kind, policy, count(*) AS n FROM notifications WHERE delivered_at IS NULL GROUP BY kind, policy`,
   )) {
@@ -109,16 +138,24 @@ export function pendingCounts(store: Store): Record<`${WatchEventKind}_${NotifyP
  * Hands the pending events the sink wants to it and marks what it took, in one transaction, then lets it send. No
  * sink: nothing happens. Returns the events marked delivered.
  */
-export async function deliver(store: Store, sink: NotificationSink | null, now: number, transact: <T>(fn: () => T) => T): Promise<number> {
+export async function deliver(
+  store: Store,
+  sink: NotificationSink | null,
+  now: number,
+  transact: <T>(fn: () => T) => T,
+): Promise<number> {
   if (sink === null) return 0;
   const wants = sink.wants(now);
   let marked = 0;
   if (wants.digest || wants.urgent) {
     marked = transact(() => {
-      const events = wants.digest ? pendingEvents(store, ['digest', 'urgent'], DIGEST_BATCH) : pendingEvents(store, ['urgent'], URGENT_BATCH);
+      const events = wants.digest
+        ? pendingEvents(store, ['digest', 'urgent'], DIGEST_BATCH)
+        : pendingEvents(store, ['urgent'], URGENT_BATCH);
       if (events.length === 0 && !wants.digest) return 0;
       let count = 0;
-      for (const id of new Set(sink.take(events, wants, now))) count += store.run(`UPDATE notifications SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL`, now, id);
+      for (const id of new Set(sink.take(events, wants, now)))
+        count += store.run(`UPDATE notifications SET delivered_at = ? WHERE id = ? AND delivered_at IS NULL`, now, id);
       return count;
     });
   }

@@ -42,9 +42,24 @@ function profile(samples: [string, number][]): Profile {
 }
 
 test('a profile counts every sample but idle ones, each capped at four sampling intervals', () => {
-  const { ms, byFunction } = profileCpu(profile([['(idle)', 5000], ['parse', 100], ['parse', 120], ['sort', 9000], ['(program)', 80]]));
+  const { ms, byFunction } = profileCpu(
+    profile([
+      ['(idle)', 5000],
+      ['parse', 100],
+      ['parse', 120],
+      ['sort', 9000],
+      ['(program)', 80],
+    ]),
+  );
   assert.equal(ms, (100 + 120 + MAX_SAMPLE_US + 80) / 1000);
-  assert.deepEqual([...byFunction.entries()], [['parse', 220], ['sort', MAX_SAMPLE_US], ['(program)', 80]]);
+  assert.deepEqual(
+    [...byFunction.entries()],
+    [
+      ['parse', 220],
+      ['sort', MAX_SAMPLE_US],
+      ['(program)', 80],
+    ],
+  );
   assert.equal(profileCpu(profile([])).ms, 0);
 });
 
@@ -83,17 +98,39 @@ test('reference milliseconds divide every number by the scale of the isolate tha
 
 test("the median across isolates is each number's, label by label, over the isolates that measured it", () => {
   const medians = medianAcross([
-    [{ label: 'cold', first: 5, median: 5, best: 5 }, { label: 'list', first: 2, median: 1, best: 0.5 }],
-    [{ label: 'cold', first: 9, median: 9, best: 9 }, { label: 'list', first: 1, median: 1.2, best: 0.4 }],
-    [{ label: 'cold', first: 4, median: 4, best: 4 }, { label: 'list', first: 3, median: 0.8, best: 0 }, { label: 'once', first: 7, median: 6, best: 5 }],
+    [
+      { label: 'cold', first: 5, median: 5, best: 5 },
+      { label: 'list', first: 2, median: 1, best: 0.5 },
+    ],
+    [
+      { label: 'cold', first: 9, median: 9, best: 9 },
+      { label: 'list', first: 1, median: 1.2, best: 0.4 },
+    ],
+    [
+      { label: 'cold', first: 4, median: 4, best: 4 },
+      { label: 'list', first: 3, median: 0.8, best: 0 },
+      { label: 'once', first: 7, median: 6, best: 5 },
+    ],
   ]);
   // One isolate's outlier (9) does not decide the cold number; a label measured once is that isolate's numbers.
-  assert.deepEqual([...medians.values()], [
-    { label: 'cold', first: 5, median: 5, best: 5 },
-    { label: 'list', first: 2, median: 1, best: 0.4 },
-    { label: 'once', first: 7, median: 6, best: 5 },
-  ]);
-  assert.throws(() => medianAcross([[{ label: 'a', first: 1, median: 1, best: 1 }, { label: 'a', first: 2, median: 2, best: 2 }]]), /measured twice/);
+  assert.deepEqual(
+    [...medians.values()],
+    [
+      { label: 'cold', first: 5, median: 5, best: 5 },
+      { label: 'list', first: 2, median: 1, best: 0.4 },
+      { label: 'once', first: 7, median: 6, best: 5 },
+    ],
+  );
+  assert.throws(
+    () =>
+      medianAcross([
+        [
+          { label: 'a', first: 1, median: 1, best: 1 },
+          { label: 'a', first: 2, median: 2, best: 2 },
+        ],
+      ]),
+    /measured twice/,
+  );
 });
 
 /** A meter whose calibration reports `speed` (or a whole calibration) and that records the order of the calls. */
@@ -124,7 +161,10 @@ test('an isolate with a disturbed calibration is measured again, at most as many
       3,
       (index) => {
         started.push(index);
-        return Promise.resolve({ meter: fakeMeter(calibrations[index] ?? calibration(1), [], index), dispose: () => Promise.resolve() });
+        return Promise.resolve({
+          meter: fakeMeter(calibrations[index] ?? calibration(1), [], index),
+          dispose: () => Promise.resolve(),
+        });
       },
       (_isolate, index) => {
         // A regression of 10 raw ms in every isolate; the busy ones divide it by 2.62.
@@ -133,13 +173,25 @@ test('an isolate with a disturbed calibration is measured again, at most as many
         return Promise.resolve(measurements);
       },
     );
-    return { started, cold: result.reference.get('cold')?.first, once: result.reference.get('first isolate only')?.first };
+    return {
+      started,
+      cold: result.reference.get('cold')?.first,
+      once: result.reference.get('first isolate only')?.first,
+    };
   };
   // Two of the first three were busy: two more isolates, and the regression shows in full; a label measured only in a
   // replaced isolate keeps that isolate's number.
-  assert.deepEqual(await run([busy, busy, calibration(1), calibration(1), calibration(1)]), { started: [0, 1, 2, 3, 4], cold: 10, once: 1 / 2.62 });
+  assert.deepEqual(await run([busy, busy, calibration(1), calibration(1), calibration(1)]), {
+    started: [0, 1, 2, 3, 4],
+    cold: 10,
+    once: 1 / 2.62,
+  });
   // Busy throughout: six isolates, then every one counts (as lenient as before, MAX_SPEED aside).
-  assert.deepEqual(await run(Array.from({ length: 8 }, () => busy)), { started: [0, 1, 2, 3, 4, 5], cold: 10 / 2.62, once: 1 / 2.62 });
+  assert.deepEqual(await run(Array.from({ length: 8 }, () => busy)), {
+    started: [0, 1, 2, 3, 4, 5],
+    cold: 10 / 2.62,
+    once: 1 / 2.62,
+  });
 });
 
 test('every isolate runs the session, then calibrates, then is disposed; bounds read the medians in reference ms', async () => {
@@ -161,16 +213,39 @@ test('every isolate runs the session, then calibrates, then is disposed; bounds 
     },
     (isolate, index) => {
       log.push(`session ${String(index)}`);
-      const measurements: Measurement[] = [{ label: 'cold', first: isolate.cold, median: isolate.cold, best: isolate.cold }];
+      const measurements: Measurement[] = [
+        { label: 'cold', first: isolate.cold, median: isolate.cold, best: isolate.cold },
+      ];
       if (index === 2) measurements.push({ label: 'last isolate only', first: 3, median: 2, best: 1 });
       return Promise.resolve(measurements);
     },
   );
-  assert.deepEqual(log, ['start 0', 'session 0', 'calibrate 0', 'dispose 0', 'start 1', 'session 1', 'calibrate 1', 'dispose 1', 'start 2', 'session 2', 'calibrate 2', 'dispose 2']);
+  assert.deepEqual(log, [
+    'start 0',
+    'session 0',
+    'calibrate 0',
+    'dispose 0',
+    'start 1',
+    'session 1',
+    'calibrate 1',
+    'dispose 1',
+    'start 2',
+    'session 2',
+    'calibrate 2',
+    'dispose 2',
+  ]);
   // In reference ms: 5, 18 / 2 = 9 and 4 (a faster isolate is not scaled up): the median is 5.
-  assert.deepEqual(result.runs.map((run) => run.reference[0]?.first), [5, 9, 4]);
+  assert.deepEqual(
+    result.runs.map((run) => run.reference[0]?.first),
+    [5, 9, 4],
+  );
   assert.equal(result.reference.get('cold')?.first, 5);
-  assert.deepEqual(result.reference.get('last isolate only'), { label: 'last isolate only', first: 3, median: 2, best: 1 });
+  assert.deepEqual(result.reference.get('last isolate only'), {
+    label: 'last isolate only',
+    first: 3,
+    median: 2,
+    best: 1,
+  });
 });
 
 test('an isolate is disposed when its session fails, and the failure is the error', async () => {
@@ -178,7 +253,11 @@ test('an isolate is disposed when its session fails, and the failure is the erro
   await assert.rejects(
     measureInIsolates(
       3,
-      (index) => Promise.resolve({ meter: fakeMeter(1, log, index), dispose: () => Promise.resolve(void log.push(`dispose ${String(index)}`)) }),
+      (index) =>
+        Promise.resolve({
+          meter: fakeMeter(1, log, index),
+          dispose: () => Promise.resolve(void log.push(`dispose ${String(index)}`)),
+        }),
       (_isolate, index) => (index === 1 ? Promise.reject(new Error('the request failed')) : Promise.resolve([])),
     ),
     /the request failed/,
@@ -198,7 +277,11 @@ test('an isolate whose inspector timed out is measured again in a fresh one; one
           meter: {
             ...meter,
             calibrate: () =>
-              timesOut(index, 'calibrate') ? Promise.reject(new TimedOut('the inspector of the Worker w answering Runtime.evaluate: nothing within 30000 ms')) : calibrate(),
+              timesOut(index, 'calibrate')
+                ? Promise.reject(
+                    new TimedOut('the inspector of the Worker w answering Runtime.evaluate: nothing within 30000 ms'),
+                  )
+                : calibrate(),
           },
           dispose: () => Promise.resolve(void log.push(`dispose ${String(index)}`)),
         });
@@ -211,19 +294,40 @@ test('an isolate whose inspector timed out is measured again in a fresh one; one
     return { log, finished: result.runs.length, cold: result.reference.get('cold')?.first };
   };
   // The first calibration and the second session time out: two more isolates, each timed-out one disposed.
-  assert.deepEqual(await run((index, step) => (index === 0 && step === 'calibrate') || (index === 1 && step === 'session')), {
-    log: ['dispose 0', 'dispose 1', 'calibrate 2', 'dispose 2', 'calibrate 3', 'dispose 3', 'calibrate 4', 'dispose 4'],
-    finished: 3,
-    cold: 5,
-  });
+  assert.deepEqual(
+    await run((index, step) => (index === 0 && step === 'calibrate') || (index === 1 && step === 'session')),
+    {
+      log: [
+        'dispose 0',
+        'dispose 1',
+        'calibrate 2',
+        'dispose 2',
+        'calibrate 3',
+        'dispose 3',
+        'calibrate 4',
+        'dispose 4',
+      ],
+      finished: 3,
+      cold: 5,
+    },
+  );
   // Every calibration times out: six tries, then the failure names the timeouts.
-  await assert.rejects(run((_index, step) => step === 'calibrate'), /only 0 of 3 isolates finished within 6 tries; isolate 0: the inspector of the Worker w answering Runtime\.evaluate: nothing within 30000 ms/);
+  await assert.rejects(
+    run((_index, step) => step === 'calibrate'),
+    /only 0 of 3 isolates finished within 6 tries; isolate 0: the inspector of the Worker w answering Runtime\.evaluate: nothing within 30000 ms/,
+  );
   // Four of six time out: two isolates finished, fewer than three.
-  await assert.rejects(run((index, step) => step === 'session' && index < 4), /only 2 of 3 isolates finished/);
+  await assert.rejects(
+    run((index, step) => step === 'session' && index < 4),
+    /only 2 of 3 isolates finished/,
+  );
 });
 
 test('within rejects with TimedOut, which measureInIsolates tells apart from any other failure', async () => {
-  await assert.rejects(within(10, 'a stuck call', new Promise(() => undefined)), (error: unknown) => error instanceof TimedOut);
+  await assert.rejects(
+    within(10, 'a stuck call', new Promise(() => undefined)),
+    (error: unknown) => error instanceof TimedOut,
+  );
 });
 
 test('one isolate too busy to measure is outvoted; most of them fail the test', async () => {
@@ -241,14 +345,20 @@ test('one isolate too busy to measure is outvoted; most of them fail the test', 
 
 test('within settles with its promise, or fails naming what did not happen in time', async () => {
   assert.equal(await within(1000, 'quick', Promise.resolve(7)), 7);
-  await assert.rejects(within(20, 'the inspector answering Profiler.stop', new Promise(() => undefined)), /answering Profiler\.stop: nothing within 20 ms/);
+  await assert.rejects(
+    within(20, 'the inspector answering Profiler.stop', new Promise(() => undefined)),
+    /answering Profiler\.stop: nothing within 20 ms/,
+  );
 });
 
 /**
  * A fake inspector on loopback: GET /json lists one target, `core:user:w`; `upgrade` decides what the WebSocket
  * upgrade gets. Its `getInspectorURL` is Miniflare's.
  */
-async function fakeInspector(upgrade: (socket: Socket, key: string) => void, json = true): Promise<{ close: () => void; getInspectorURL: () => Promise<URL> }> {
+async function fakeInspector(
+  upgrade: (socket: Socket, key: string) => void,
+  json = true,
+): Promise<{ close: () => void; getInspectorURL: () => Promise<URL> }> {
   const sockets = new Set<Socket>();
   const server = createServer((request, response) => {
     if (!json) return; // never answers
@@ -278,7 +388,9 @@ async function fakeInspector(upgrade: (socket: Socket, key: string) => void, jso
 /** Completes the WebSocket handshake (RFC 6455 section 4.2.2) and then sends nothing. */
 function accept(socket: Socket, key: string): void {
   const digest = createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
-  socket.write(`HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${digest}\r\n\r\n`);
+  socket.write(
+    `HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ${digest}\r\n\r\n`,
+  );
 }
 
 async function failure(upgrade: (socket: Socket, key: string) => void, json = true): Promise<string> {

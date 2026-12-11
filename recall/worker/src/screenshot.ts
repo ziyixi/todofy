@@ -2,9 +2,26 @@
 import { SCREENSHOT_MAX_BYTES, SCREENSHOT_MAX_EDGE } from '../../shared/url.ts';
 
 /** Checks RIFF/chunk bounds and the encoded dimensions, so client metadata cannot bypass the pixel limit. */
-export function screenshotBytes(base64: string, width: number, height: number, mediaType: 'image/webp' | 'image/jpeg' = 'image/webp'): Uint8Array | null {
-  if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || width > SCREENSHOT_MAX_EDGE || height > SCREENSHOT_MAX_EDGE) return null;
-  if (base64.length > Math.ceil(SCREENSHOT_MAX_BYTES / 3) * 4 || !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)) return null;
+export function screenshotBytes(
+  base64: string,
+  width: number,
+  height: number,
+  mediaType: 'image/webp' | 'image/jpeg' = 'image/webp',
+): Uint8Array | null {
+  if (
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width < 1 ||
+    height < 1 ||
+    width > SCREENSHOT_MAX_EDGE ||
+    height > SCREENSHOT_MAX_EDGE
+  )
+    return null;
+  if (
+    base64.length > Math.ceil(SCREENSHOT_MAX_BYTES / 3) * 4 ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(base64)
+  )
+    return null;
   let bytes: Uint8Array;
   try {
     bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
@@ -31,7 +48,14 @@ export function screenshotBytes(base64: string, width: number, height: number, m
       w = 1 + (view.getUint32(start + 4, true) & 0xffffff);
       h = 1 + ((bytes[start + 7] ?? 0) | ((bytes[start + 8] ?? 0) << 8) | ((bytes[start + 9] ?? 0) << 16));
     } else if (kind === 'VP8 ') {
-      if (size < 10 || bytes[start + 3] !== 0x9d || bytes[start + 4] !== 0x01 || bytes[start + 5] !== 0x2a || ((bytes[start] ?? 0) & 1) !== 0) return null;
+      if (
+        size < 10 ||
+        bytes[start + 3] !== 0x9d ||
+        bytes[start + 4] !== 0x01 ||
+        bytes[start + 5] !== 0x2a ||
+        ((bytes[start] ?? 0) & 1) !== 0
+      )
+        return null;
       w = view.getUint16(start + 6, true) & 0x3fff;
       h = view.getUint16(start + 8, true) & 0x3fff;
       image = true;
@@ -50,7 +74,8 @@ export function screenshotBytes(base64: string, width: number, height: number, m
 
 /** Canvas JPEGs are baseline or progressive. Check their SOF dimensions and segment bounds before scan data. */
 function jpegDimensions(bytes: Uint8Array, width: number, height: number): boolean {
-  if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) return false;
+  if (bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9)
+    return false;
   const view = new DataView(bytes.buffer);
   let matched = false;
   for (let at = 2; at + 4 <= bytes.length;) {
@@ -59,7 +84,8 @@ function jpegDimensions(bytes: Uint8Array, width: number, height: number): boole
     const size = view.getUint16(at + 2);
     if (size < 2 || at + size + 2 > bytes.length - 2) return false;
     if (marker === 0xc0 || marker === 0xc2) {
-      if (size < 8 || bytes[at + 4] !== 8 || view.getUint16(at + 5) !== height || view.getUint16(at + 7) !== width) return false;
+      if (size < 8 || bytes[at + 4] !== 8 || view.getUint16(at + 5) !== height || view.getUint16(at + 7) !== width)
+        return false;
       matched = true;
     }
     if (marker === 0xda) return matched;

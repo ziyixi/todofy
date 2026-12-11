@@ -4,7 +4,13 @@
  */
 import { expect, it } from 'vitest';
 import {
-  backupStatusView, restoreView, RESTORE_REFUSALS, secondCopyView, verificationView, wireTime, type RestoreState,
+  backupStatusView,
+  restoreView,
+  RESTORE_REFUSALS,
+  secondCopyView,
+  verificationView,
+  wireTime,
+  type RestoreState,
 } from '../src/index.ts';
 import { NOW, PREFIX } from './helpers.ts';
 
@@ -15,11 +21,19 @@ it('writes whole seconds without a fraction and others with milliseconds', () =>
 
 it('answers every state of the daily job, and unconfigured without a bucket', () => {
   expect(backupStatusView(null)).toEqual({ name: 'backupStatus', state: 'unconfigured' });
-  expect(backupStatusView({ status: 'never', last_backup_at: null, last_key: '', since: null })).toEqual({ name: 'backupStatus', state: 'never' });
-  expect(backupStatusView({ status: 'ok', last_backup_at: NOW, last_key: PREFIX, since: NOW })).toEqual({
-    name: 'backupStatus', state: 'succeeded', last_backup_time: '2026-11-28T05:23:00Z', last_backup: PREFIX,
+  expect(backupStatusView({ status: 'never', last_backup_at: null, last_key: '', since: null })).toEqual({
+    name: 'backupStatus',
+    state: 'never',
   });
-  expect(backupStatusView({ status: 'running', last_backup_at: NOW, last_key: PREFIX, since: NOW }).state).toBe('running');
+  expect(backupStatusView({ status: 'ok', last_backup_at: NOW, last_key: PREFIX, since: NOW })).toEqual({
+    name: 'backupStatus',
+    state: 'succeeded',
+    last_backup_time: '2026-11-28T05:23:00Z',
+    last_backup: PREFIX,
+  });
+  expect(backupStatusView({ status: 'running', last_backup_at: NOW, last_key: PREFIX, since: NOW }).state).toBe(
+    'running',
+  );
   expect(backupStatusView({ status: 'failed', last_backup_at: null, last_key: '', since: NOW }).state).toBe('failed');
 });
 
@@ -28,7 +42,10 @@ it('adds the restore, the second copy and the verification only when the app has
   const copy = secondCopyView({ status: 'ok', copied_at: NOW + 60_000, backup_at: NOW, code: null }, false);
   const verification = verificationView({ finished_at: NOW + 120_000, backup_at: NOW, code: null });
   expect(backupStatusView(facts, { restore: null, second_copy: copy, verification })).toEqual({
-    name: 'backupStatus', state: 'succeeded', last_backup_time: '2026-11-28T05:23:00Z', last_backup: PREFIX,
+    name: 'backupStatus',
+    state: 'succeeded',
+    last_backup_time: '2026-11-28T05:23:00Z',
+    last_backup: PREFIX,
     second_copy: { state: 'succeeded', copy_time: '2026-11-28T05:24:00Z', backup_time: '2026-11-28T05:23:00Z' },
     verification: { result: 'passed', end_time: '2026-11-28T05:25:00Z', backup_time: '2026-11-28T05:23:00Z' },
   });
@@ -37,9 +54,14 @@ it('adds the restore, the second copy and the verification only when the app has
 });
 
 it('names every second copy state and keeps a failure code and staleness', () => {
-  expect(secondCopyView({ status: 'not_configured', copied_at: null, backup_at: null, code: null }, false)).toEqual({ state: 'not_configured' });
-  expect(secondCopyView({ status: 'failed', copied_at: null, backup_at: null, code: 'quota_exceeded' }, true))
-    .toEqual({ state: 'failed', error_code: 'quota_exceeded', stale: true });
+  expect(secondCopyView({ status: 'not_configured', copied_at: null, backup_at: null, code: null }, false)).toEqual({
+    state: 'not_configured',
+  });
+  expect(secondCopyView({ status: 'failed', copied_at: null, backup_at: null, code: 'quota_exceeded' }, true)).toEqual({
+    state: 'failed',
+    error_code: 'quota_exceeded',
+    stale: true,
+  });
   for (const status of ['waiting', 'copying'] as const) {
     expect(secondCopyView({ status, copied_at: null, backup_at: null, code: null }, false).state).toBe(status);
   }
@@ -47,23 +69,50 @@ it('names every second copy state and keeps a failure code and staleness', () =>
 
 it('writes a running restore with its progress and an ended one with its tables', () => {
   const state: RestoreState = {
-    backup: PREFIX, phase: 'running', started_at: NOW + 1000, finished_at: null, backup_created_at: '2026-11-28T05:23:00.000Z',
-    schema_version: 3, tables: [], next: { table: 0, part: 0 }, loaded: {}, errors: 0, error_code: '', verification: null,
+    backup: PREFIX,
+    phase: 'running',
+    started_at: NOW + 1000,
+    finished_at: null,
+    backup_created_at: '2026-11-28T05:23:00.000Z',
+    schema_version: 3,
+    tables: [],
+    next: { table: 0, part: 0 },
+    loaded: {},
+    errors: 0,
+    error_code: '',
+    verification: null,
   };
   expect(restoreView(state, { loaded: 0, total: 4 })).toEqual({
-    backup: PREFIX, state: 'running', start_time: '2026-11-28T05:23:01Z', backup_time: '2026-11-28T05:23:00Z', part_count: 4,
+    backup: PREFIX,
+    state: 'running',
+    start_time: '2026-11-28T05:23:01Z',
+    backup_time: '2026-11-28T05:23:00Z',
+    part_count: 4,
   });
   const ended: RestoreState = {
-    ...state, phase: 'failed', finished_at: NOW + 5000, error_code: 'row_mismatch',
-    verification: [{ name: 'items', expected: 3, restored: 2, ok: false }, { name: 'empty', expected: 0, restored: 0, ok: true }],
+    ...state,
+    phase: 'failed',
+    finished_at: NOW + 5000,
+    error_code: 'row_mismatch',
+    verification: [
+      { name: 'items', expected: 3, restored: 2, ok: false },
+      { name: 'empty', expected: 0, restored: 0, ok: true },
+    ],
   };
   expect(restoreView(ended, { loaded: 4, total: 4 })).toEqual({
-    backup: PREFIX, state: 'failed', start_time: '2026-11-28T05:23:01Z', end_time: '2026-11-28T05:23:05Z',
-    backup_time: '2026-11-28T05:23:00Z', loaded_part_count: 4, part_count: 4, error_code: 'row_mismatch',
+    backup: PREFIX,
+    state: 'failed',
+    start_time: '2026-11-28T05:23:01Z',
+    end_time: '2026-11-28T05:23:05Z',
+    backup_time: '2026-11-28T05:23:00Z',
+    loaded_part_count: 4,
+    part_count: 4,
+    error_code: 'row_mismatch',
     tables: [{ table: 'items', expected_row_count: 3, restored_row_count: 2 }, { table: 'empty' }],
   });
-  expect(restoreView({ ...ended, phase: 'done', error_code: '', backup_created_at: '' }, { loaded: 4, total: 4 }))
-    .not.toHaveProperty('backup_time');
+  expect(
+    restoreView({ ...ended, phase: 'done', error_code: '', backup_created_at: '' }, { loaded: 4, total: 4 }),
+  ).not.toHaveProperty('backup_time');
 });
 
 it('refuses with the shared reasons', () => {

@@ -158,9 +158,19 @@ function store(): Store {
 function populatedStore(rows = 2 * BACKUP_PART_ROWS + 10): Store {
   const value = store();
   for (const [i, id] of ['p1', 'p2', 'p3', 'p4'].entries()) {
-    value.run(`INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES (?, ?, ?, 'pending', ?, ?, 'e')`, id, i + 1, id.toUpperCase(), T0, T0);
+    value.run(
+      `INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES (?, ?, ?, 'pending', ?, ?, 'e')`,
+      id,
+      i + 1,
+      id.toUpperCase(),
+      T0,
+      T0,
+    );
   }
-  value.run(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO flow (day, stage, outcome, label, n) SELECT printf('2025-%05d', i), 'claude', 'applied', '', i FROM n`, rows);
+  value.run(
+    `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?) INSERT INTO flow (day, stage, outcome, label, n) SELECT printf('2025-%05d', i), 'claude', 'applied', '', i FROM n`,
+    rows,
+  );
   return value;
 }
 
@@ -203,7 +213,13 @@ test('every table of the current schema is backed up with its statement, and doc
   for (const table of plan) expect(table.sql, table.name).toMatch(/^CREATE TABLE /);
   // A rowid table carries its rowid; a WITHOUT ROWID table is read in primary key order.
   const keysByTable = Object.fromEntries(plan.map((table) => [table.name, table.key]));
-  expect(keysByTable).toMatchObject({ meta: ['rowid'], decisions: ['rowid'], flow: ['day', 'stage', 'outcome', 'label'], trusted_domains: ['label_id', 'domain'], replay: ['job_id', 'message_id'] });
+  expect(keysByTable).toMatchObject({
+    meta: ['rowid'],
+    decisions: ['rowid'],
+    flow: ['day', 'stage', 'outcome', 'label'],
+    trusted_domains: ['label_id', 'domain'],
+    replay: ['job_id', 'message_id'],
+  });
   for (const table of plan) expect(table.columns[0] === 'rowid', table.name).toBe(table.key[0] === 'rowid');
   expect(plan.find((table) => table.name === 'ledger')?.indexes).toHaveLength(3);
 });
@@ -215,9 +231,13 @@ test('a store is empty while only the tables a new object fills by itself hold r
   target.addUsage('2026-10-01', 'gmail_calls', 3);
   target.putRequest('r1', 'UpdateSettings', 'settings', '{}', 1);
   // A backup_now that Ops refused on the new object (store_empty) is no record of the owner's.
-  target.run(`INSERT INTO op_runs (run_id, input, op, day, started_at, outcome, code, finished_at) VALUES ('op-2026-10-01-0000aaaa', '{}', 'backup_now', '2026-10-01', 1, 'refused', 'store_empty', 1)`);
+  target.run(
+    `INSERT INTO op_runs (run_id, input, op, day, started_at, outcome, code, finished_at) VALUES ('op-2026-10-01-0000aaaa', '{}', 'backup_now', '2026-10-01', 1, 'refused', 'store_empty', 1)`,
+  );
   expect(storeEmpty(target)).toBe(true);
-  target.run(`INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES ('p1', 1, 'P1', 'pending', 1, 1, 'e')`);
+  target.run(
+    `INSERT INTO labels (id, seq, display_name, gmail_state, create_time, update_time, etag) VALUES ('p1', 1, 'P1', 'pending', 1, 1, 'e')`,
+  );
   expect(storeEmpty(target)).toBe(false);
 });
 
@@ -242,7 +262,10 @@ it('a failed step repeats its parts without duplicates; three in a row fail the 
   expect(await runBackup(deps, at + 1000)).toEqual({ running: true, due: at + 1000 + BACKUP_STEP_RETRY_MS });
   expect(kv.state.job?.errors).toBe(1);
   const cursors = new Map(kv.state.job?.cursors.map((cursor) => [cursor.name, cursor]));
-  expect(cursors.get('meta')).toMatchObject({ done: true, parts: [{ key: 'backups/2026-10-10T114100Z/meta/00001.ndjson.gz' }] });
+  expect(cursors.get('meta')).toMatchObject({
+    done: true,
+    parts: [{ key: 'backups/2026-10-10T114100Z/meta/00001.ndjson.gz' }],
+  });
   expect(cursors.get('labels')).toMatchObject({ done: false, after: null, parts: [] });
   expect(await runBackup(deps, at + 2000)).toMatchObject({ running: true }); // not due yet: nothing runs
   expect(await runBackup(deps, at + 1000 + BACKUP_STEP_RETRY_MS)).toMatchObject({ running: true });
@@ -259,7 +282,9 @@ it('a failed step repeats its parts without duplicates; three in a row fail the 
   // Every object under the prefix is one of the manifest's parts (or the manifest): a repeat overwrote its keys.
   const parts = manifest.tables.flatMap((table) => table.parts.map((part) => part.key));
   expect(new Set(parts).size).toBe(parts.length);
-  expect(await keys('backups/2026-10-10T114100Z/')).toEqual([...parts, `backups/2026-10-10T114100Z/${MANIFEST}`].sort());
+  expect(await keys('backups/2026-10-10T114100Z/')).toEqual(
+    [...parts, `backups/2026-10-10T114100Z/${MANIFEST}`].sort(),
+  );
   expect(await json(LATEST)).toEqual({ key: 'backups/2026-10-10T114100Z/' });
 
   // R2 refuses every write: three failed steps fail the job, retried 6 hours later, three times, then the next day.
@@ -272,9 +297,19 @@ it('a failed step repeats its parts without duplicates; three in a row fail the 
     const start = next;
     await runBackup(failingDeps, start); // the plan reads SQLite only
     for (let step = 0; step < 3; step++) await runBackup(failingDeps, start + 1000 + step * BACKUP_STEP_RETRY_MS);
-    expect(failing.state).toMatchObject({ status: 'failed', error_code: 'storage_error', failed_jobs: job, job: null, last_backup_at: null });
+    expect(failing.state).toMatchObject({
+      status: 'failed',
+      error_code: 'storage_error',
+      failed_jobs: job,
+      job: null,
+      last_backup_at: null,
+    });
     next = failing.state.next_run;
-    expect(next).toBe(job < 3 ? start + 1000 + 2 * BACKUP_STEP_RETRY_MS + BACKUP_FAILED_RETRY_MS : nextRun(start + 1000 + 2 * BACKUP_STEP_RETRY_MS));
+    expect(next).toBe(
+      job < 3
+        ? start + 1000 + 2 * BACKUP_STEP_RETRY_MS + BACKUP_FAILED_RETRY_MS
+        : nextRun(start + 1000 + 2 * BACKUP_STEP_RETRY_MS),
+    );
   }
   control.failures = 0;
 });
@@ -290,14 +325,19 @@ it('a job that runs too long fails; a store without the owner records is not bac
   const empty = store();
   empty.run(`INSERT INTO pending (message_id, added_at) VALUES ('abc0000000000001', ?)`, at);
   const quiet = new MemoryKv();
-  expect(await runBackup({ ...deps, store: empty, kv: quiet }, at)).toEqual({ running: false, due: at + BACKUP_EMPTY_RECHECK_MS });
+  expect(await runBackup({ ...deps, store: empty, kv: quiet }, at)).toEqual({
+    running: false,
+    due: at + BACKUP_EMPTY_RECHECK_MS,
+  });
   expect(quiet.state).toMatchObject({ since: null, status: 'never', job: null });
   expect(await keys('backups/2026-10-12T114100Z/')).toEqual([]);
 });
 
 it('retention keeps the newest 30 complete backups and drops older incomplete ones; it never touches a kept one', async () => {
   // 31 complete backups before, and two incomplete prefixes: one between them, one after the newest complete.
-  const days = Array.from({ length: BACKUP_KEEP + 1 }, (_, i) => new Date(Date.parse('2026-08-01T11:41:00Z') + i * DAY).toISOString().slice(0, 10));
+  const days = Array.from({ length: BACKUP_KEEP + 1 }, (_, i) =>
+    new Date(Date.parse('2026-08-01T11:41:00Z') + i * DAY).toISOString().slice(0, 10),
+  );
   const complete = days.map((day) => `backups/${day}T114100Z/`);
   for (const prefix of complete) {
     await bucket.put(`${prefix}${MANIFEST}`, '{}');
@@ -322,7 +362,10 @@ it('retention keeps the newest 30 complete backups and drops older incomplete on
   expect(kept).not.toContain(complete[0]);
   expect(kept).toContain(complete.at(-1));
   // A kept backup keeps every object.
-  expect(await keys(complete.at(-1) ?? '')).toEqual([`${complete.at(-1) ?? ''}${MANIFEST}`, `${complete.at(-1) ?? ''}meta/00001.ndjson.gz`]);
+  expect(await keys(complete.at(-1) ?? '')).toEqual([
+    `${complete.at(-1) ?? ''}${MANIFEST}`,
+    `${complete.at(-1) ?? ''}meta/00001.ndjson.gz`,
+  ]);
 });
 
 it('the next daily start, and Ops: the age of the last backup, a stale one and a failed job', () => {
@@ -332,14 +375,30 @@ it('the next daily start, and Ops: the age of the last backup, a stale one and a
   const now = T0 + 10 * DAY;
   expect(backupOps(null, now)).toEqual({ counters: {}, signals: [], lastBackupAt: null });
   expect(backupOps({ status: 'never', last_backup_at: null, last_key: '', since: null }, now).signals).toEqual([]);
-  expect(backupOps({ status: 'ok', last_backup_at: now - DAY, last_key: 'backups/2026-10-01T000000Z/', since: T0 }, now)).toEqual({ counters: { backup_age_seconds: 86_400 }, signals: [], lastBackupAt: now - DAY });
-  expect(backupOps({ status: 'failed', last_backup_at: now - BACKUP_STALE_MS - 1000, last_key: 'backups/2026-10-01T000000Z/', since: T0 }, now).signals).toEqual([
+  expect(
+    backupOps({ status: 'ok', last_backup_at: now - DAY, last_key: 'backups/2026-10-01T000000Z/', since: T0 }, now),
+  ).toEqual({ counters: { backup_age_seconds: 86_400 }, signals: [], lastBackupAt: now - DAY });
+  expect(
+    backupOps(
+      {
+        status: 'failed',
+        last_backup_at: now - BACKUP_STALE_MS - 1000,
+        last_key: 'backups/2026-10-01T000000Z/',
+        since: T0,
+      },
+      now,
+    ).signals,
+  ).toEqual([
     { code: 'backup_stale', severity: Severity.CRITICAL, metrics: { age_seconds: 3 * 86_400 + 1, has_backup: 1 } },
     { code: 'backup_failed', severity: Severity.WARNING, metrics: {} },
   ]);
   // Before a first complete backup, from the first job on.
-  expect(backupOps({ status: 'running', last_backup_at: null, last_key: '', since: now - HOUR }, now).signals).toEqual([]);
-  expect(backupOps({ status: 'failed', last_backup_at: null, last_key: '', since: now - 4 * DAY }, now).signals).toEqual([
+  expect(backupOps({ status: 'running', last_backup_at: null, last_key: '', since: now - HOUR }, now).signals).toEqual(
+    [],
+  );
+  expect(
+    backupOps({ status: 'failed', last_backup_at: null, last_key: '', since: now - 4 * DAY }, now).signals,
+  ).toEqual([
     { code: 'backup_stale', severity: Severity.CRITICAL, metrics: { has_backup: 0 } },
     { code: 'backup_failed', severity: Severity.WARNING, metrics: {} },
   ]);
@@ -373,7 +432,12 @@ it('a restore whose last step fails after the migration repeats it without count
   // What a later migration might do to the loaded rows: the repeat keeps the counts it verified.
   target.run(`DELETE FROM flow WHERE day = (SELECT min(day) FROM flow)`);
   now = await runRestore(restoreDeps, now);
-  expect(restoreKv.values.get('restore')).toMatchObject({ state: 'succeeded', step: 'migrate', errors: 0, tables: verified });
+  expect(restoreKv.values.get('restore')).toMatchObject({
+    state: 'succeeded',
+    step: 'migrate',
+    errors: 0,
+    tables: verified,
+  });
   expect(now).toBe(Infinity);
 });
 
@@ -428,7 +492,15 @@ it('a manual job runs at the next step and leaves the schedule; its end is repor
   expect(kv.state).toMatchObject({ manual: null, job: { manual: 'op-2026-10-21-0000aaaa' } });
   await finishJob(deps, at + BACKUP_CONTINUE_MS);
   const prefix = 'backups/2026-10-21T040000Z/';
-  expect(kv.state).toMatchObject({ status: 'ok', error_code: '', last_key: prefix, next_run: slot, failed_jobs: 2, manual: null, job: null });
+  expect(kv.state).toMatchObject({
+    status: 'ok',
+    error_code: '',
+    last_key: prefix,
+    next_run: slot,
+    failed_jobs: 2,
+    manual: null,
+    job: null,
+  });
   const manifest = manifestIn(own, prefix);
   expect(manifest.trigger).toBe('manual');
   expect((await own.head(`${prefix}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'manual' });
@@ -439,7 +511,11 @@ it('a manual job runs at the next step and leaves the schedule; its end is repor
       runId: 'op-2026-10-21-0000aaaa',
       succeeded: true,
       code: null,
-      counters: { rows: manifest.tables.reduce((sum, table) => sum + table.rows, 0), parts: parts.length, bytes: parts.reduce((sum, part) => sum + part.bytes, 0) },
+      counters: {
+        rows: manifest.tables.reduce((sum, table) => sum + table.rows, 0),
+        parts: parts.length,
+        bytes: parts.reduce((sum, part) => sum + part.bytes, 0),
+      },
     },
   ]);
   // The scheduled backup stays: a manual one never takes its place.
@@ -451,7 +527,13 @@ it('a manual job fails as a job does and leaves the schedule; backup_failed stay
   const control = flaky(own as unknown as R2Bucket);
   const kv = new MemoryKv();
   const ended: ManualEnd[] = [];
-  const deps: BackupDeps = { store: populatedStore(10), kv, bucket: control.bucket, object: 'mailsort-v1', ended: (end) => ended.push(end) };
+  const deps: BackupDeps = {
+    store: populatedStore(10),
+    kv,
+    bucket: control.bucket,
+    object: 'mailsort-v1',
+    ended: (end) => ended.push(end),
+  };
   await finishJob(deps, Date.parse('2026-10-22T11:41:00Z'));
   const slot = kv.state.next_run;
   expect(slot).toBe(Date.parse('2026-10-23T11:41:00Z'));
@@ -460,10 +542,19 @@ it('a manual job fails as a job does and leaves the schedule; backup_failed stay
   queueManual(kv, 'op-2026-10-23-0000bbbb');
   await runBackup(deps, start); // the plan reads SQLite only
   for (let step = 0; step < 3; step++) await runBackup(deps, start + 1000 + step * BACKUP_STEP_RETRY_MS);
-  expect(kv.state).toMatchObject({ status: 'failed', error_code: 'storage_error', job: null, manual: null, next_run: slot, failed_jobs: 0 });
+  expect(kv.state).toMatchObject({
+    status: 'failed',
+    error_code: 'storage_error',
+    job: null,
+    manual: null,
+    next_run: slot,
+    failed_jobs: 0,
+  });
   expect(ended).toEqual([{ runId: 'op-2026-10-23-0000bbbb', succeeded: false, code: 'storage_error', counters: {} }]);
   expect(backupFacts(control.bucket, kv)?.status).toBe('failed');
-  expect(backupOps(backupFacts(control.bucket, kv), slot).signals.map((signal) => signal.code)).toEqual(['backup_failed']);
+  expect(backupOps(backupFacts(control.bucket, kv), slot).signals.map((signal) => signal.code)).toEqual([
+    'backup_failed',
+  ]);
   // The scheduled job at its slot: while it runs backup_failed stays up, and its success clears it.
   control.failures = 0;
   expect(await runBackup(deps, slot)).toMatchObject({ running: true });
@@ -478,7 +569,13 @@ it('a manual job that runs too long ends its run job_timeout and leaves the sche
   const own = new MemoryBucket();
   const kv = new MemoryKv();
   const ended: ManualEnd[] = [];
-  const deps: BackupDeps = { store: populatedStore(10), kv, bucket: own as unknown as R2Bucket, object: 'mailsort-v1', ended: (end) => ended.push(end) };
+  const deps: BackupDeps = {
+    store: populatedStore(10),
+    kv,
+    bucket: own as unknown as R2Bucket,
+    object: 'mailsort-v1',
+    ended: (end) => ended.push(end),
+  };
   await finishJob(deps, Date.parse('2026-10-25T11:41:00Z'));
   const slot = Date.parse('2026-10-26T05:00:00Z');
   kv.put('backup', { ...kv.state, failed_jobs: 1, next_run: slot });
@@ -488,7 +585,14 @@ it('a manual job that runs too long ends its run job_timeout and leaves the sche
   expect(kv.state.job?.manual).toBe('op-2026-10-26-0000dddd');
   expect(await runBackup(deps, start + BACKUP_MAX_JOB_MS + 1)).toEqual({ running: false, due: slot });
   expect(ended).toEqual([{ runId: 'op-2026-10-26-0000dddd', succeeded: false, code: 'job_timeout', counters: {} }]);
-  expect(kv.state).toMatchObject({ status: 'failed', error_code: 'job_timeout', job: null, manual: null, next_run: slot, failed_jobs: 1 });
+  expect(kv.state).toMatchObject({
+    status: 'failed',
+    error_code: 'job_timeout',
+    job: null,
+    manual: null,
+    next_run: slot,
+    failed_jobs: 1,
+  });
   // The last backup is still the scheduled one.
   expect(JSON.parse(new TextDecoder().decode(own.objects.get(LATEST)))).toEqual({ key: 'backups/2026-10-25T114100Z/' });
 });
@@ -497,11 +601,31 @@ it('ends a manual run whose store emptied since it was queued: store_empty, noth
   const own = new MemoryBucket();
   const kv = new MemoryKv();
   const slot = Date.parse('2026-10-24T11:41:00Z');
-  kv.put('backup', { since: T0, next_run: slot, failed_jobs: 0, status: 'ok', last_backup_at: T0, last_key: 'backups/2026-10-01T000000Z/', error_code: '', job: null } satisfies BackupState);
+  kv.put('backup', {
+    since: T0,
+    next_run: slot,
+    failed_jobs: 0,
+    status: 'ok',
+    last_backup_at: T0,
+    last_key: 'backups/2026-10-01T000000Z/',
+    error_code: '',
+    job: null,
+  } satisfies BackupState);
   queueManual(kv, 'op-2026-10-24-0000cccc');
   const ended: ManualEnd[] = [];
   const at = Date.parse('2026-10-24T06:00:00Z');
-  expect(await runBackup({ store: store(), kv, bucket: own as unknown as R2Bucket, object: 'mailsort-v1', ended: (end) => ended.push(end) }, at)).toEqual({ running: false, due: slot });
+  expect(
+    await runBackup(
+      {
+        store: store(),
+        kv,
+        bucket: own as unknown as R2Bucket,
+        object: 'mailsort-v1',
+        ended: (end) => ended.push(end),
+      },
+      at,
+    ),
+  ).toEqual({ running: false, due: slot });
   expect(ended).toEqual([{ runId: 'op-2026-10-24-0000cccc', succeeded: false, code: 'store_empty', counters: {} }]);
   expect(kv.state).toMatchObject({ status: 'ok', next_run: slot, manual: null, job: null });
   expect(own.objects.size).toBe(0);
@@ -510,7 +634,9 @@ it('ends a manual run whose store emptied since it was queued: store_empty, noth
 it('retention keeps the newest 30 scheduled backups and, beside them, only the newest manual one', async () => {
   const own = new MemoryBucket();
   const target = own as unknown as R2Bucket;
-  const days = Array.from({ length: BACKUP_KEEP + 2 }, (_, i) => new Date(Date.parse('2026-08-01T11:41:00Z') + i * DAY).toISOString().slice(0, 10));
+  const days = Array.from({ length: BACKUP_KEEP + 2 }, (_, i) =>
+    new Date(Date.parse('2026-08-01T11:41:00Z') + i * DAY).toISOString().slice(0, 10),
+  );
   const scheduled = days.map((day) => `backups/${day}T114100Z/`);
   const put = async (prefix: string, trigger?: 'scheduled' | 'manual') => {
     await own.put(`${prefix}${MANIFEST}`, '{}', trigger === undefined ? {} : { customMetadata: { trigger } });
@@ -538,7 +664,9 @@ it('retention keeps the newest 30 scheduled backups and, beside them, only the n
 it('retention keeps the newest manual backup older than every kept scheduled one until a later manual one ends', async () => {
   const own = new MemoryBucket();
   const target = own as unknown as R2Bucket;
-  const days = Array.from({ length: BACKUP_KEEP + 2 }, (_, i) => new Date(Date.parse('2026-08-01T11:41:00Z') + i * DAY).toISOString().slice(0, 10));
+  const days = Array.from({ length: BACKUP_KEEP + 2 }, (_, i) =>
+    new Date(Date.parse('2026-08-01T11:41:00Z') + i * DAY).toISOString().slice(0, 10),
+  );
   const scheduled = days.map((day) => `backups/${day}T114100Z/`);
   const put = async (prefix: string, trigger: 'scheduled' | 'manual') => {
     await own.put(`${prefix}${MANIFEST}`, '{}', { customMetadata: { trigger } });
@@ -580,7 +708,11 @@ async function backedUp(): Promise<{ own: MemoryBucket; prefix: string; source: 
 function scratch(bucket: MemoryBucket): { kv: MemoryKv; store: Store; deps: RestoreDeps } {
   const kv = new MemoryKv();
   const target = store();
-  return { kv, store: target, deps: { store: target, kv, bucket: bucket as unknown as R2Bucket, transact: <T>(fn: () => T): T => fn() } };
+  return {
+    kv,
+    store: target,
+    deps: { store: target, kv, bucket: bucket as unknown as R2Bucket, transact: <T>(fn: () => T): T => fn() },
+  };
 }
 
 /** Restore steps from `now`, each at the time the last one asked for, until the restore ended. */
@@ -613,9 +745,19 @@ it('a drill restores the newest backup into a scratch, counts every table and em
   await restoreAll(deps, DRILL_AT);
   expect(ended(kv)).toMatchObject({ state: 'succeeded', drill: true, error_code: '' });
   const manifest = manifestIn(own, prefix);
-  expect(drillView(ended(kv))).toMatchObject({ phase: 'done', drill: true, backup: prefix, error_code: '',
+  expect(drillView(ended(kv))).toMatchObject({
+    phase: 'done',
+    drill: true,
+    backup: prefix,
+    error_code: '',
     loaded: { flow: source.count(`SELECT count(*) AS n FROM flow`) },
-    verification: manifest.tables.map((table) => ({ name: table.name, expected: table.rows, restored: table.rows, ok: true })) });
+    verification: manifest.tables.map((table) => ({
+      name: table.name,
+      expected: table.rows,
+      restored: table.rows,
+      ok: true,
+    })),
+  });
   // Nothing of the owner's is left, and the scratch stays unfinished: it never runs a pass or a backup.
   expect(storeTables(target)).toEqual([]);
   expect(restoreUnfinished(kv)).toBe(true);
@@ -668,8 +810,18 @@ it('a drill whose part fails its SHA-256 fails after three tries and empties the
   const { kv, store: target, deps } = scratch(own);
   expect(await startDrill(deps, DRILL_AT)).toBeNull();
   await restoreAll(deps, DRILL_AT);
-  expect(ended(kv)).toMatchObject({ state: 'failed', drill: true, error_code: 'part_checksum', errors: BACKUP_MAX_ERRORS });
-  expect(drillView(ended(kv))).toMatchObject({ phase: 'failed', drill: true, error_code: 'part_checksum', verification: null });
+  expect(ended(kv)).toMatchObject({
+    state: 'failed',
+    drill: true,
+    error_code: 'part_checksum',
+    errors: BACKUP_MAX_ERRORS,
+  });
+  expect(drillView(ended(kv))).toMatchObject({
+    phase: 'failed',
+    drill: true,
+    error_code: 'part_checksum',
+    verification: null,
+  });
   expect(storeTables(target)).toEqual([]);
   expect(restoreUnfinished(kv)).toBe(true);
   own.objects.set(key, good);

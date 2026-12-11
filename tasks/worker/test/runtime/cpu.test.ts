@@ -669,8 +669,18 @@ test(
         const runId = () => `op-2026-11-28-${String(runs).padStart(8, '0')}`;
         const runOp = async () => {
           runs++;
-          const body = { run_id: runId(), op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent' };
-          const response = await ops.fetch('https://tasks.internal/runOp', { method: 'POST', body: JSON.stringify(body) });
+          const body = {
+            run_id: runId(),
+            op: 'backup_now',
+            target: null,
+            until: null,
+            reason: 'backup_stale',
+            via: 'agent',
+          };
+          const response = await ops.fetch('https://tasks.internal/runOp', {
+            method: 'POST',
+            body: JSON.stringify(body),
+          });
           expect(await response.json()).toMatchObject({ state: 'refused', code: 'backup_unconfigured' });
         };
         const getOpRun = async () => {
@@ -803,7 +813,9 @@ test(
       },
       async ({ harness, meter }) => {
         const read = async (area = '') => {
-          const response = await harness.fetch(`/api/tasks/v1/gtdReport?start_day=2030-10-01&end_day=2030-10-31&area=${area}`);
+          const response = await harness.fetch(
+            `/api/tasks/v1/gtdReport?start_day=2030-10-01&end_day=2030-10-31&area=${area}`,
+          );
           const text = await response.text();
           expect(response.status, text.slice(0, 200)).toBe(200);
           const report = JSON.parse(text) as { tasks: unknown[]; recorded_seconds: number };

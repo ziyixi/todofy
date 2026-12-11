@@ -1,35 +1,29 @@
-import {
-  cleanup,
-  fireEvent,
-  render,
-  screen,
-  within,
-} from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
-import { PlanView } from "../src/PlanView";
-import { TaskEditor } from "../src/TaskEditor";
-import { FocusView } from "../src/FocusView";
-import { addDays } from "../src/domain";
-import { quickTasks, quickTray } from "../src/weekly-review";
-import { createPrototype } from "./fixture";
-import type { PlanningTask } from "../src/model";
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, expect, it, vi } from 'vitest';
+import { PlanView } from '../src/PlanView';
+import { TaskEditor } from '../src/TaskEditor';
+import { FocusView } from '../src/FocusView';
+import { addDays } from '../src/domain';
+import { quickTasks, quickTray } from '../src/weekly-review';
+import { createPrototype } from './fixture';
+import type { PlanningTask } from '../src/model';
 
 afterEach(cleanup);
 
 // The fixture's today; Los Angeles is UTC-7 on these days.
-const TODAY = "2026-10-13";
+const TODAY = '2026-10-13';
 const on = (days: number) => addDays(TODAY, days);
 const task = (id: string, value: Partial<PlanningTask> = {}): PlanningTask => ({
   id,
   title: `Synthetic ${id}`,
-  parentId: "",
-  projectId: "synthetic",
-  planningFlags: ["quick"],
-  area: "work",
-  stage: "none",
+  parentId: '',
+  projectId: 'synthetic',
+  planningFlags: ['quick'],
+  area: 'work',
+  stage: 'none',
   priority: 1,
-  deadline: "",
-  due: "",
+  deadline: '',
+  due: '',
   leadDays: 0,
   etag: id,
   mustStart: false,
@@ -37,89 +31,82 @@ const task = (id: string, value: Partial<PlanningTask> = {}): PlanningTask => ({
   ...value,
 });
 const ids = (tasks: PlanningTask[]) => tasks.map((item) => item.id);
-const quick = (tasks: PlanningTask[]) =>
-  ids(quickTasks({ tasks, timezone: "America/Los_Angeles" }, TODAY));
+const quick = (tasks: PlanningTask[]) => ids(quickTasks({ tasks, timezone: 'America/Los_Angeles' }, TODAY));
 
-it("shows what the native Quick / Ops filter shows: no date, or due or a deadline within three days", () => {
+it('shows what the native Quick / Ops filter shows: no date, or due or a deadline within three days', () => {
   expect(
     quick([
-      task("overdue", { due: on(-3) }),
-      task("last-day", { due: on(2) }),
-      task("too-late", { due: on(3) }),
-      task("undated"),
-      task("deadline", { due: on(8), deadline: on(2), leadDays: 2 }),
-      task("timed", { due: `${on(2)}T09:00:00` }),
+      task('overdue', { due: on(-3) }),
+      task('last-day', { due: on(2) }),
+      task('too-late', { due: on(3) }),
+      task('undated'),
+      task('deadline', { due: on(8), deadline: on(2), leadDays: 2 }),
+      task('timed', { due: `${on(2)}T09:00:00` }),
       // Half an hour before local midnight after the last day: in, though its UTC day is not.
-      task("fixed-in", { due: `${on(3)}T06:30:00Z` }),
-      task("fixed-out", { due: `${on(3)}T07:30:00Z` }),
-      task("other-label", { planningFlags: ["quickly"] }),
+      task('fixed-in', { due: `${on(3)}T06:30:00Z` }),
+      task('fixed-out', { due: `${on(3)}T07:30:00Z` }),
+      task('other-label', { planningFlags: ['quickly'] }),
     ]),
   ).toEqual([
-    "overdue",
-    "last-day",
-    "timed",
-    "fixed-in",
+    'overdue',
+    'last-day',
+    'timed',
+    'fixed-in',
     // Shown for its deadline, sorted by its due day.
-    "deadline",
-    "undated",
+    'deadline',
+    'undated',
   ]);
 });
 
-it("lists dated tasks first by day, then the undated, the higher priority first within each", () => {
+it('lists dated tasks first by day, then the undated, the higher priority first within each', () => {
   expect(
     quick([
-      task("undated-low"),
-      task("tomorrow", { due: on(1) }),
-      task("undated-high", { priority: 4 }),
-      task("today-low", { due: TODAY }),
-      task("today-high", { due: TODAY, priority: 3 }),
+      task('undated-low'),
+      task('tomorrow', { due: on(1) }),
+      task('undated-high', { priority: 4 }),
+      task('today-low', { due: TODAY }),
+      task('today-high', { due: TODAY, priority: 3 }),
     ]),
-  ).toEqual([
-    "today-high",
-    "today-low",
-    "tomorrow",
-    "undated-high",
-    "undated-low",
-  ]);
+  ).toEqual(['today-high', 'today-low', 'tomorrow', 'undated-high', 'undated-low']);
 });
 
 it("waits for a Quick task's Deadline start window without hiding undated, overdue or active work", () => {
   const items = [
-    task("before-window", { kind: "task", deadline: on(8), leadDays: 7 }),
-    task("due-soon-before-window", {
-      kind: "task",
+    task('before-window', { kind: 'task', deadline: on(8), leadDays: 7 }),
+    task('due-soon-before-window', {
+      kind: 'task',
       due: TODAY,
       deadline: on(8),
       leadDays: 7,
     }),
-    task("window-start", { kind: "task", deadline: on(7), leadDays: 7 }),
+    task('window-start', { kind: 'task', deadline: on(7), leadDays: 7 }),
     // mustStart is a Review fact: Waiting suppresses it without closing the calendar window.
-    task("waiting-in-window", {
-      kind: "task",
+    task('waiting-in-window', {
+      kind: 'task',
       deadline: on(2),
       leadDays: 7,
-      planningFlags: ["quick", "waiting"],
+      planningFlags: ['quick', 'waiting'],
       mustStart: false,
     }),
-    task("no-deadline", { kind: "task" }),
-    task("overdue-deadline", { kind: "task", deadline: on(-1) }),
-    task("deadline-today", { kind: "task", deadline: TODAY }),
-    task("no-lead-yet", { kind: "task", deadline: on(1) }),
-    task("active", {
-      kind: "task",
+    task('no-deadline', { kind: 'task' }),
+    task('overdue-deadline', { kind: 'task', deadline: on(-1) }),
+    task('deadline-today', { kind: 'task', deadline: TODAY }),
+    task('no-lead-yet', { kind: 'task', deadline: on(1) }),
+    task('active', {
+      kind: 'task',
       deadline: on(30),
       leadDays: 7,
-      planningFlags: ["quick", "active"],
+      planningFlags: ['quick', 'active'],
       mustStart: false,
     }),
   ];
   expect(quick(items)).toEqual([
-    "window-start",
-    "waiting-in-window",
-    "no-deadline",
-    "overdue-deadline",
-    "deadline-today",
-    "active",
+    'window-start',
+    'waiting-in-window',
+    'no-deadline',
+    'overdue-deadline',
+    'deadline-today',
+    'active',
   ]);
   // Eligibility is account calendar days and never changes the task's native planning facts.
   expect(items[0]).toMatchObject({
@@ -136,31 +123,28 @@ it("waits for a Quick task's Deadline start window without hiding undated, overd
 
 it("leaves out of Week's line what is in a shown day, a next step above it, or set aside", () => {
   const tasks = [
-    task("queued"),
-    task("done-there"),
-    task("step"),
-    task("parked", { planningFlags: ["quick", "parked"] }),
-    task("free"),
+    task('queued'),
+    task('done-there'),
+    task('step'),
+    task('parked', { planningFlags: ['quick', 'parked'] }),
+    task('free'),
   ];
   const days = [
     {
       date: TODAY,
-      taskIds: ["queued", "done-there"],
-      completedTaskIds: ["done-there"],
+      taskIds: ['queued', 'done-there'],
+      completedTaskIds: ['done-there'],
     },
   ];
-  const plan = { tasks, timezone: "UTC" };
+  const plan = { tasks, timezone: 'UTC' };
   // A parked task is in Review's Parked lane instead.
-  expect(ids(quickTray(plan, TODAY, days, [tasks[2]!]))).toEqual([
-    "done-there",
-    "free",
-  ]);
+  expect(ids(quickTray(plan, TODAY, days, [tasks[2]!]))).toEqual(['done-there', 'free']);
 });
 
 it("shows Week's quick tasks as a quiet line of equal one-line cards under Next steps, six before more", async () => {
   const actions = createPrototype();
   const data = await actions.load();
-  const template = data.plan.tasks.find((item) => item.id === "receipt")!;
+  const template = data.plan.tasks.find((item) => item.id === 'receipt')!;
   for (let index = 1; index <= 8; index++)
     data.plan.tasks.push({
       ...template,
@@ -184,61 +168,55 @@ it("shows Week's quick tasks as a quiet line of equal one-line cards under Next 
       completeReview={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByRole("tab", { name: "Week" }));
-  const line = screen.getByRole("region", { name: "Quick tasks" });
+  fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
+  const line = screen.getByRole('region', { name: 'Quick tasks' });
   // After the steps tray and before the calendar.
-  const week = document.querySelector(".planning-week")!;
+  const week = document.querySelector('.planning-week')!;
   expect(
     [...week.children]
       // The drag instructions, which only the handles' description reads.
       .filter((child) => !(child as HTMLElement).hidden)
-      .map((child) => child.className.split(" ")[0]),
+      .map((child) => child.className.split(' ')[0]),
   ).toEqual([
-    "planning-commitment-heading",
-    "planning-commitment-grid",
-    "planning-step-tray",
-    "planning-quick",
-    "planning-calendar",
+    'planning-commitment-heading',
+    'planning-commitment-grid',
+    'planning-step-tray',
+    'planning-quick',
+    'planning-calendar',
   ]);
   // Today's queued receipt is in the calendar, not here.
-  expect(within(line).getByRole("heading").textContent).toBe("Quick tasks8");
-  const cards = line.querySelectorAll(".planning-quick-card");
+  expect(within(line).getByRole('heading').textContent).toBe('Quick tasks8');
+  const cards = line.querySelectorAll('.planning-quick-card');
   expect(cards).toHaveLength(6);
   expect(
-    within(cards[0] as HTMLElement).getByRole("button", {
-      name: "Drag quick task: Synthetic quick task 1",
+    within(cards[0] as HTMLElement).getByRole('button', {
+      name: 'Drag quick task: Synthetic quick task 1',
     }),
   ).toBeTruthy();
   // The edge colour says the area, and so does the title's name.
-  const title = within(cards[0] as HTMLElement).getByRole("button", {
-    name: "Synthetic quick task 1, Work",
+  const title = within(cards[0] as HTMLElement).getByRole('button', {
+    name: 'Synthetic quick task 1, Work',
   });
-  expect((cards[0] as HTMLElement).style.getPropertyValue("--area-color")).toBe(
-    "var(--plus-area-work)",
-  );
+  expect((cards[0] as HTMLElement).style.getPropertyValue('--area-color')).toBe('var(--plus-area-work)');
   // The full title floats from FullTitle on hover or focus, not from a second, native tooltip.
-  expect(title.hasAttribute("title")).toBe(false);
-  expect(title.querySelector(".planning-full-title-text")?.textContent).toBe(
-    "Synthetic quick task 1",
-  );
+  expect(title.hasAttribute('title')).toBe(false);
+  expect(title.querySelector('.planning-full-title-text')?.textContent).toBe('Synthetic quick task 1');
   fireEvent.click(title);
-  expect(editTask).toHaveBeenCalledWith(
-    expect.objectContaining({ id: "quick-1" }),
-  );
+  expect(editTask).toHaveBeenCalledWith(expect.objectContaining({ id: 'quick-1' }));
   // "N more" follows the heading's count, so it never takes a card's cell.
-  const more = within(line).getByRole("button", { name: "2 more" });
-  expect(more.closest(".planning-quick-heading")).toBeTruthy();
-  expect(more.closest("ul")).toBeNull();
-  expect(line.querySelector("ul")!.children).toHaveLength(6);
+  const more = within(line).getByRole('button', { name: '2 more' });
+  expect(more.closest('.planning-quick-heading')).toBeTruthy();
+  expect(more.closest('ul')).toBeNull();
+  expect(line.querySelector('ul')!.children).toHaveLength(6);
   fireEvent.click(more);
-  expect(line.querySelectorAll(".planning-quick-card")).toHaveLength(8);
-  expect(line.querySelector("ul")!.children).toHaveLength(8);
-  const fewer = within(line).getByRole("button", { name: "Show fewer" });
-  expect(fewer.ariaExpanded).toBe("true");
-  expect(fewer.closest(".planning-quick-heading")).toBeTruthy();
+  expect(line.querySelectorAll('.planning-quick-card')).toHaveLength(8);
+  expect(line.querySelector('ul')!.children).toHaveLength(8);
+  const fewer = within(line).getByRole('button', { name: 'Show fewer' });
+  expect(fewer.ariaExpanded).toBe('true');
+  expect(fewer.closest('.planning-quick-heading')).toBeTruthy();
 });
 
-it("shows no Quick line without a quick task to plan", async () => {
+it('shows no Quick line without a quick task to plan', async () => {
   const actions = createPrototype();
   const data = await actions.load();
   render(
@@ -257,25 +235,25 @@ it("shows no Quick line without a quick task to plan", async () => {
       completeReview={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByRole("tab", { name: "一周安排" }));
-  expect(screen.queryByRole("region", { name: "快速事项" })).toBeNull();
+  fireEvent.click(screen.getByRole('tab', { name: '一周安排' }));
+  expect(screen.queryByRole('region', { name: '快速事项' })).toBeNull();
 });
 
 it("shows a scheduled Quick's configured clock in its task zone, else its estimate, with account fallback and no missing-estimate count", async () => {
   const actions = createPrototype();
   const data = await actions.load();
-  data.plan.timezone = "UTC";
+  data.plan.timezone = 'UTC';
   data.plan.tasks = [
-    task("clock", {
+    task('clock', {
       due: TODAY,
       dueDatetime: `${TODAY}T04:25:00Z`,
-      dueTimezone: "Asia/Tokyo",
+      dueTimezone: 'Asia/Tokyo',
     }),
-    task("fallback", { due: TODAY, dueDatetime: `${TODAY}T04:25:00Z` }),
-    task("untimed"),
-    task("estimated", { estimatedMinutes: 20 }),
-    task("ordinary", { planningFlags: [], kind: "step", estimatedMinutes: 45 }),
-    task("unknown", { planningFlags: [], kind: "step" }),
+    task('fallback', { due: TODAY, dueDatetime: `${TODAY}T04:25:00Z` }),
+    task('untimed'),
+    task('estimated', { estimatedMinutes: 20 }),
+    task('ordinary', { planningFlags: [], kind: 'step', estimatedMinutes: 45 }),
+    task('unknown', { planningFlags: [], kind: 'step' }),
   ];
   const tasks = data.plan.tasks.map((task) => task.id);
   data.days = data.days.map((day) => ({
@@ -300,38 +278,32 @@ it("shows a scheduled Quick's configured clock in its task zone, else its estima
       completeReview={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByRole("tab", { name: "Week" }));
-  const day = document.querySelector(
-    `.planning-calendar-day[data-date="${TODAY}"]`,
-  )!;
+  fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
+  const day = document.querySelector(`.planning-calendar-day[data-date="${TODAY}"]`)!;
   const meta = (id: string) =>
-    day.querySelector(
-      `[data-task-id="${id}"] .planning-calendar-step-meta strong`,
-    )!.textContent;
-  expect(meta("clock")).toBe("13:25");
-  expect(meta("fallback")).toBe("04:25");
-  expect(meta("untimed")).toBe("Quick");
-  expect(meta("estimated")).toBe("20m");
-  expect(meta("ordinary")).toBe("45m");
-  expect(meta("unknown")).toBe("?");
-  expect(day.querySelector(".planning-day-heading small")!.textContent).toBe(
-    "1h 5m + 1 ?",
-  );
+    day.querySelector(`[data-task-id="${id}"] .planning-calendar-step-meta strong`)!.textContent;
+  expect(meta('clock')).toBe('13:25');
+  expect(meta('fallback')).toBe('04:25');
+  expect(meta('untimed')).toBe('Quick');
+  expect(meta('estimated')).toBe('20m');
+  expect(meta('ordinary')).toBe('45m');
+  expect(meta('unknown')).toBe('?');
+  expect(day.querySelector('.planning-day-heading small')!.textContent).toBe('1h 5m + 1 ?');
   expect(data).toEqual(before);
 });
 
 it("keeps Quick's Estimate editor and its stored estimate when changing back to Standalone", async () => {
   const actions = createPrototype();
-  const quick = task("quick", {
-    kind: "task",
-    planningFlags: ["quick", "task"],
+  const quick = task('quick', {
+    kind: 'task',
+    planningFlags: ['quick', 'task'],
     estimatedMinutes: 25,
   });
   const props = {
     task: quick,
     tasks: [quick],
     dependencies: [],
-    language: "en" as const,
+    language: 'en' as const,
     busy: false,
     actions,
     run: vi.fn(),
@@ -341,23 +313,19 @@ it("keeps Quick's Estimate editor and its stored estimate when changing back to 
     onOpenTask: vi.fn(),
   };
   const { rerender } = render(<TaskEditor {...props} />);
-  expect(
-    screen.getByRole("combobox", { name: "Estimate: Synthetic quick" }),
-  ).toHaveProperty("value", "25");
-  const standalone = { ...quick, planningFlags: ["task"] };
+  expect(screen.getByRole('combobox', { name: 'Estimate: Synthetic quick' })).toHaveProperty('value', '25');
+  const standalone = { ...quick, planningFlags: ['task'] };
   rerender(<TaskEditor {...props} task={standalone} tasks={[standalone]} />);
-  expect(
-    screen.getByRole("combobox", { name: "Estimate: Synthetic quick" }),
-  ).toHaveProperty("value", "25");
+  expect(screen.getByRole('combobox', { name: 'Estimate: Synthetic quick' })).toHaveProperty('value', '25');
   expect(quick.estimatedMinutes).toBe(25);
 });
 
-it("does not count an active Quick without an estimate as unknown in Focus", async () => {
+it('does not count an active Quick without an estimate as unknown in Focus', async () => {
   const actions = createPrototype();
   const data = await actions.load();
-  const quick = task("quick", {
-    kind: "task",
-    planningFlags: ["quick", "task", "active"],
+  const quick = task('quick', {
+    kind: 'task',
+    planningFlags: ['quick', 'task', 'active'],
   });
   data.plan.tasks = [quick];
   data.focus.taskIds = [quick.id];
@@ -378,11 +346,7 @@ it("does not count an active Quick without an estimate as unknown in Focus", asy
       onTimer={vi.fn()}
     />,
   );
-  expect(
-    document.querySelector(".plus-focus-totals")!.textContent,
-  ).not.toContain("unknown");
-  expect(document.querySelector(".plus-focus-estimate")!.textContent).toBe(
-    "Quick",
-  );
+  expect(document.querySelector('.plus-focus-totals')!.textContent).not.toContain('unknown');
+  expect(document.querySelector('.plus-focus-estimate')!.textContent).toBe('Quick');
   expect(data.focus.estimates).toEqual({});
 });

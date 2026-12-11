@@ -12,17 +12,73 @@ export interface CatalogRoute {
   quotaUnitsPerToken?: number;
 }
 export const ROUTES: readonly CatalogRoute[] = [
-  { upstreamModel: 'gpt-6.1-sol', displayName: 'Sol 6.1', provider: 'codex', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { upstreamModel: 'gpt-6-astra', displayName: 'GPT-6 Astra', provider: 'openai', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { upstreamModel: 'gpt-6.1-sol', displayName: 'Sol 6.1', provider: 'openai', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { upstreamModel: 'gpt-6.1-terra', displayName: 'Terra 6.1', provider: 'openai', efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] },
-  { upstreamModel: 'gpt-6-luna', displayName: 'GPT-6 Luna', provider: 'openai', efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'] },
-  { upstreamModel: 'claude-opus-5-5', displayName: 'Claude Opus 5.5', provider: 'anthropic', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { upstreamModel: 'claude-sonnet-5-5', displayName: 'Claude Sonnet 5.5', provider: 'anthropic', efforts: ['low', 'medium', 'high', 'xhigh', 'max'] },
-  { upstreamModel: 'claude-haiku-5-5', displayName: 'Claude Haiku 5.5', provider: 'anthropic', efforts: ['low', 'medium', 'high'] },
-  { upstreamModel: 'gemini-3.8-flash', displayName: 'Gemini 3.8 Flash', provider: 'gemini', efforts: ['low', 'medium', 'high'] },
-  { upstreamModel: 'gemini-3.5-flash-lite', displayName: 'Gemini 3.5 Flash-Lite', provider: 'gemini', efforts: ['low', 'medium', 'high'] },
-  { upstreamModel: '@cf/baai/bge-m3', displayName: 'BGE-M3', provider: 'workers_ai', efforts: [], quotaUnitsPerToken: 0.001075 },
+  {
+    upstreamModel: 'gpt-6.1-sol',
+    displayName: 'Sol 6.1',
+    provider: 'codex',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    upstreamModel: 'gpt-6-astra',
+    displayName: 'GPT-6 Astra',
+    provider: 'openai',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    upstreamModel: 'gpt-6.1-sol',
+    displayName: 'Sol 6.1',
+    provider: 'openai',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    upstreamModel: 'gpt-6.1-terra',
+    displayName: 'Terra 6.1',
+    provider: 'openai',
+    efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    upstreamModel: 'gpt-6-luna',
+    displayName: 'GPT-6 Luna',
+    provider: 'openai',
+    efforts: ['none', 'low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    upstreamModel: 'claude-opus-5-5',
+    displayName: 'Claude Opus 5.5',
+    provider: 'anthropic',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    upstreamModel: 'claude-sonnet-5-5',
+    displayName: 'Claude Sonnet 5.5',
+    provider: 'anthropic',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
+    upstreamModel: 'claude-haiku-5-5',
+    displayName: 'Claude Haiku 5.5',
+    provider: 'anthropic',
+    efforts: ['low', 'medium', 'high'],
+  },
+  {
+    upstreamModel: 'gemini-3.8-flash',
+    displayName: 'Gemini 3.8 Flash',
+    provider: 'gemini',
+    efforts: ['low', 'medium', 'high'],
+  },
+  {
+    upstreamModel: 'gemini-3.5-flash-lite',
+    displayName: 'Gemini 3.5 Flash-Lite',
+    provider: 'gemini',
+    efforts: ['low', 'medium', 'high'],
+  },
+  {
+    upstreamModel: '@cf/baai/bge-m3',
+    displayName: 'BGE-M3',
+    provider: 'workers_ai',
+    efforts: [],
+    quotaUnitsPerToken: 0.001075,
+  },
 ];
 /**
  * The binding callers that take the stateless private route (no Durable Object, no stored content, hourly usage
@@ -60,7 +116,13 @@ export const PRIVATE_CALLER_APPS: readonly string[] = Object.keys(PRIVATE_CALLER
 export function privateCaller(app: string): PrivateCaller | null {
   return Object.hasOwn(PRIVATE_CALLERS, app) ? PRIVATE_CALLERS[app]! : null;
 }
-const providers = { codex: 'codex', openai: 'openai', anthropic: 'anthropic', gemini: 'google', workers_ai: 'cloudflare' } as const;
+const providers = {
+  codex: 'codex',
+  openai: 'openai',
+  anthropic: 'anthropic',
+  gemini: 'google',
+  workers_ai: 'cloudflare',
+} as const;
 function modelId(route: CatalogRoute): string {
   return route.provider === 'openai' ? `openai/${route.upstreamModel}` : route.upstreamModel;
 }

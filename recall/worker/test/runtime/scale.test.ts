@@ -69,8 +69,15 @@ describe('rows read on a synthetic two-year store', () => {
          focus_seconds = 600 * (SELECT count(*) FROM visits WHERE page_rowid = pages.rowid)`,
     );
     // An archive consumer 200,000 changes behind that pulled an hour ago, and one gone for two months.
-    await h.sql(`INSERT INTO meta (key, value) VALUES ('seq', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, String(VISITS));
-    await h.sql(`INSERT INTO consumers (name, synced_seq, last_pull_ms) VALUES ('nas', 20000, ?), ('old', 10, ?)`, NOW - HOUR, NOW - 60 * DAY);
+    await h.sql(
+      `INSERT INTO meta (key, value) VALUES ('seq', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+      String(VISITS),
+    );
+    await h.sql(
+      `INSERT INTO consumers (name, synced_seq, last_pull_ms) VALUES ('nas', 20000, ?), ('old', 10, ?)`,
+      NOW - HOUR,
+      NOW - 60 * DAY,
+    );
     await h.clock(NOW);
   }, 300_000);
   afterAll(async () => {
@@ -86,9 +93,19 @@ describe('rows read on a synthetic two-year store', () => {
     ['a Chinese phrase', { query: '数据库' }, NO_RANGE_BOUND, false],
     ['a site and a word', { site: 'site7.example.com', query: 'weekly' }, NO_RANGE_BOUND, false],
     ['a minimum of focus no page reaches', { minFocusSeconds: 7200 }, SEARCH_SCAN_PAGES + 100, true],
-    ['a common word within 30 days', { query: 'weekly', startTime: ts(NOW - 30 * DAY), endTime: ts(NOW) }, RANGE_BOUND, false],
+    [
+      'a common word within 30 days',
+      { query: 'weekly', startTime: ts(NOW - 30 * DAY), endTime: ts(NOW) },
+      RANGE_BOUND,
+      false,
+    ],
     ["an old week's read pages", { ...week, pageType: PageType.READ }, RANGE_BOUND, false],
-    ['a common word over all time', { query: 'weekly', startTime: ts(START), endTime: ts(NOW + HOUR) }, RANGE_BOUND, true],
+    [
+      'a common word over all time',
+      { query: 'weekly', startTime: ts(START), endTime: ts(NOW + HOUR) },
+      RANGE_BOUND,
+      true,
+    ],
   ];
 
   for (const [label, request, bound, capped] of cases) {
@@ -110,19 +127,32 @@ describe('rows read on a synthetic two-year store', () => {
     const empty = await h.api.listVisits({ parent: 'pages/-', deviceId: '911e6d72-e917-4a44-a84e-1a6b3a8a0f11' });
     expect(empty.visits).toEqual([]);
     expect((await h.rows()).read).toBeLessThan(100);
-    const known = await h.api.listVisits({ parent: 'pages/-', deviceId: '5d0c3b52-8a5e-4f8e-9b8e-2d7c1a6f4e10', pageSize: 50 });
+    const known = await h.api.listVisits({
+      parent: 'pages/-',
+      deviceId: '5d0c3b52-8a5e-4f8e-9b8e-2d7c1a6f4e10',
+      pageSize: 50,
+    });
     expect(known.visits).toHaveLength(50);
     expect((await h.rows()).read).toBeLessThan(300);
   });
 
   it('reads the status and ops-v1 with a few rows, however far behind an archive is', async () => {
     // Dropbox connected to the whole store at once: every change waits for it.
-    const { authorizeUrl } = await h.api.connectDropboxBackup({ name: 'dropboxBackup', appKey: dropbox.appKey, requestId: op() });
-    expect((await h.fetch(`/api/dropbox/callback${dropbox.approve(authorizeUrl).query}`)).headers.get('location')).toBe('/settings?dropbox=connected');
+    const { authorizeUrl } = await h.api.connectDropboxBackup({
+      name: 'dropboxBackup',
+      appKey: dropbox.appKey,
+      requestId: op(),
+    });
+    expect((await h.fetch(`/api/dropbox/callback${dropbox.approve(authorizeUrl).query}`)).headers.get('location')).toBe(
+      '/settings?dropbox=connected',
+    );
     await h.rows();
     const status = await h.api.getServiceStatus({ name: 'serviceStatus' });
     expect((await h.rows()).read).toBeLessThan(5 * BEHIND_COUNT_MAX + 100);
-    expect(status.archiveConsumers.find((c) => c.consumer === 'nas')).toMatchObject({ behindCount: BEHIND_COUNT_MAX, stale: false });
+    expect(status.archiveConsumers.find((c) => c.consumer === 'nas')).toMatchObject({
+      behindCount: BEHIND_COUNT_MAX,
+      stale: false,
+    });
     expect(status.archiveConsumers.find((c) => c.consumer === 'old')).toMatchObject({ behindCount: 0, stale: true });
     expect(status.dropboxBackup).toMatchObject({ connected: true, pendingCount: BEHIND_COUNT_MAX });
     await h.opsStatus();
@@ -151,7 +181,8 @@ describe('rows read on a synthetic two-year store', () => {
   it('moves texts past the retention window out of Cloudflare with a bounded read, however many the store holds', async () => {
     // A text for every third page over the two years, each confirmed by the archive (its blob and day file written,
     // state.json past it), and nothing left for the archive's pass to write.
-    const target = (await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'archive_target'`))[0]?.value ?? '';
+    const target =
+      (await h.sql<{ value: string }>(`SELECT value FROM meta WHERE key = 'archive_target'`))[0]?.value ?? '';
     const texts = Math.floor(PAGES / 3);
     const every = Math.floor((730 * DAY) / texts);
     await h.sql(
@@ -164,23 +195,34 @@ describe('rows read on a synthetic two-year store', () => {
       START,
       every,
     );
-    await h.sql(`INSERT INTO archive_blobs (path, target, content_hash) SELECT blob_path, ?, 'b' FROM documents`, target);
+    await h.sql(
+      `INSERT INTO archive_blobs (path, target, content_hash) SELECT blob_path, ?, 'b' FROM documents`,
+      target,
+    );
     await h.sql(
       `INSERT INTO archive_days (day, min_seq, max_seq, dirty, content_hash) SELECT strftime('%Y-%m-%d', seq_ms / 1000, 'unixepoch'), min(seq), max(seq), 0, 'c' FROM documents GROUP BY 1
        ON CONFLICT (day) DO UPDATE SET dirty = 0, content_hash = 'c'`,
     );
     await h.sql(`UPDATE archive_days SET dirty = 0, content_hash = coalesce(content_hash, 'c')`);
     for (const key of ['seq', 'archive_scan_seq', 'archive_seq']) {
-      await h.sql(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, key, String(VISITS + texts));
+      await h.sql(
+        `INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+        key,
+        String(VISITS + texts),
+      );
     }
     await h.rows();
     const result = await h.step(NOW + 2 * HOUR);
     const rows = await h.rows();
     expect(result).toMatchObject({ code: 'ok', archive: 'done', retaining: true });
     expect(rows.read).toBeLessThan(3 * RETENTION_SCAN + 1000);
-    expect(await h.sql(`SELECT count(*) AS n FROM documents WHERE archived_ms IS NOT NULL`)).toEqual([{ n: RETENTION_BATCH }]);
+    expect(await h.sql(`SELECT count(*) AS n FROM documents WHERE archived_ms IS NOT NULL`)).toEqual([
+      { n: RETENTION_BATCH },
+    ]);
     // The oldest went first: all of them captured in the first months of the two years.
-    expect(await h.sql(`SELECT max(capture_ms) < ? AS early FROM documents WHERE archived_ms IS NOT NULL`, START + 30 * DAY)).toEqual([{ early: 1 }]);
+    expect(
+      await h.sql(`SELECT max(capture_ms) < ? AS early FROM documents WHERE archived_ms IS NOT NULL`, START + 30 * DAY),
+    ).toEqual([{ early: 1 }]);
   }, 120_000);
 
   it('checks connection history and removes an empty device without scanning visits or snapshots', async () => {
@@ -192,7 +234,12 @@ describe('rows read on a synthetic two-year store', () => {
     const baseline = (await h.rows()).read;
     // The existing two-year fixture has 220,000 visits on known and over 20,000 snapshots on d.
     for (const id of [known, 'd', empty]) {
-      await h.sql(`INSERT INTO devices (id, label, extension_version, first_seen_ms, last_seen_ms) VALUES (?, 'Synthetic device', 'test', ?, ?)`, id, START, NOW);
+      await h.sql(
+        `INSERT INTO devices (id, label, extension_version, first_seen_ms, last_seen_ms) VALUES (?, 'Synthetic device', 'test', ?, ?)`,
+        id,
+        START,
+        NOW,
+      );
     }
     await h.rows();
     const status = await h.api.getServiceStatus({ name: 'serviceStatus' });

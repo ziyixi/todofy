@@ -43,13 +43,17 @@ beforeAll(async () => {
   const task = (id: string, ageDays: number, fields: Record<string, string | number> = {}) =>
     harness.db
       .prepare(
-        `INSERT INTO tasks(id,title,created_at,updated_at${Object.keys(fields).map((column) => `,${column}`).join('')})
+        `INSERT INTO tasks(id,title,created_at,updated_at${Object.keys(fields)
+          .map((column) => `,${column}`)
+          .join('')})
         VALUES(?,?,?,?${',?'.repeat(Object.keys(fields).length)})`,
       )
       .bind(id, `Synthetic ${id}`, NOW - ageDays * DAY, NOW, ...Object.values(fields));
   const timed = (at: string) => ({ project_id: 'work', due_date: '2026-10-21', due_datetime: at, due_timezone: 'UTC' });
   await harness.db.batch([
-    harness.db.prepare("INSERT INTO projects(id,title,inbox,created_at,updated_at) VALUES('inbox-project','Inbox',1,1,1)"),
+    harness.db.prepare(
+      "INSERT INTO projects(id,title,inbox,created_at,updated_at) VALUES('inbox-project','Inbox',1,1,1)",
+    ),
     harness.db.prepare("INSERT INTO projects(id,title,created_at,updated_at) VALUES('work','Synthetic work',1,1)"),
     harness.db.prepare(
       "INSERT INTO projects(id,title,archived,created_at,updated_at) VALUES('shelved','Synthetic shelved',1,1,1)",
@@ -152,7 +156,9 @@ test('Sunday creates no weekly review task: the jobs only count the day (owner, 
   expect(await runJobs(env(), after)).toBe(Date.parse('2026-10-26T13:00:00Z'));
   expect(await runJobs(env(), Date.parse('2026-11-01T18:30:00Z'))).toBe(Date.parse('2026-11-02T14:00:00Z')); // PST
   expect(await harness.db.prepare('SELECT count(*) AS n FROM weekly_reviews').first()).toEqual({ n: 0 });
-  expect(await harness.db.prepare("SELECT count(*) AS n FROM tasks WHERE title LIKE '每周回顾%'").first()).toEqual({ n: 0 });
+  expect(await harness.db.prepare("SELECT count(*) AS n FROM tasks WHERE title LIKE '每周回顾%'").first()).toEqual({
+    n: 0,
+  });
 });
 
 test("a legacy review reads with its completion, and a week without its own task links the week before's", async () => {
@@ -163,23 +169,49 @@ test("a legacy review reads with its completion, and a week without its own task
         "INSERT INTO tasks(id,title,completed,completed_at,created_at,updated_at) VALUES('legacy-w43','Synthetic legacy review',1,?,1,1)",
       )
       .bind(Date.parse('2026-10-26T18:00:00Z')),
-    harness.db.prepare("INSERT INTO tasks(id,title,created_at,updated_at) VALUES('legacy-w44','Synthetic legacy review',1,1)"),
-    harness.db.prepare("INSERT INTO weekly_reviews(week,state,task_id,created_at) VALUES('2026-W43','created','legacy-w43',1)"),
-    harness.db.prepare("INSERT INTO weekly_reviews(week,state,task_id,created_at) VALUES('2026-W44','created','legacy-w44',1)"),
+    harness.db.prepare(
+      "INSERT INTO tasks(id,title,created_at,updated_at) VALUES('legacy-w44','Synthetic legacy review',1,1)",
+    ),
+    harness.db.prepare(
+      "INSERT INTO weekly_reviews(week,state,task_id,created_at) VALUES('2026-W43','created','legacy-w43',1)",
+    ),
+    harness.db.prepare(
+      "INSERT INTO weekly_reviews(week,state,task_id,created_at) VALUES('2026-W44','created','legacy-w44',1)",
+    ),
     harness.db.prepare("INSERT INTO weekly_reviews(week,state,task_id,created_at) VALUES('2026-W45','unknown','',1)"),
   ]);
-  const reviewed = await getWeeklyReview(env(), create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-10-19' }));
-  expect(reviewed).toMatchObject({ reviewTaskId: 'legacy-w43', mailPendingCount: 3, state: WeeklyReview_State.CREATED });
+  const reviewed = await getWeeklyReview(
+    env(),
+    create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-10-19' }),
+  );
+  expect(reviewed).toMatchObject({
+    reviewTaskId: 'legacy-w43',
+    mailPendingCount: 3,
+    state: WeeklyReview_State.CREATED,
+  });
   expect(reviewed.completeTime?.seconds).toBe(BigInt(Date.parse('2026-10-26T18:00:00Z') / 1000));
-  const copied = await getWeeklyReview(env(), create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-11-02' }));
+  const copied = await getWeeklyReview(
+    env(),
+    create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-11-02' }),
+  );
   expect(copied.state).toBe(WeeklyReview_State.UNKNOWN);
   // The next week has no review yet: it links last Sunday's task, open or not.
   const next = await getWeeklyReview(env(), create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-11-09' }));
-  expect(next).toMatchObject({ name: 'weeklyReviews/2026-11-09', state: WeeklyReview_State.UNSPECIFIED, reviewTaskId: '' });
-  const routed = await getWeeklyReview(env(), create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-10-26' }));
+  expect(next).toMatchObject({
+    name: 'weeklyReviews/2026-11-09',
+    state: WeeklyReview_State.UNSPECIFIED,
+    reviewTaskId: '',
+  });
+  const routed = await getWeeklyReview(
+    env(),
+    create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-10-26' }),
+  );
   expect(routed.reviewTaskId).not.toBe('');
   todofy.failures.set('GetMailInbox', 1);
-  const noMail = await getWeeklyReview(env(), create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-10-19' }));
+  const noMail = await getWeeklyReview(
+    env(),
+    create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-10-19' }),
+  );
   expect(noMail.mailPendingCount).toBeUndefined();
   await expect(
     getWeeklyReview(env(), create(GetWeeklyReviewRequestSchema, { name: 'weeklyReviews/2026-10-20' })),

@@ -1,9 +1,4 @@
-import {
-  expect,
-  request as apiRequest,
-  type APIRequestContext,
-  type Page,
-} from "@playwright/test";
+import { expect, request as apiRequest, type APIRequestContext, type Page } from '@playwright/test';
 
 export type Json = Record<string, unknown>;
 export interface PlanningRequest {
@@ -16,7 +11,7 @@ export interface PlanningRequest {
 export interface SeedTask {
   id: string;
   title: string;
-  kind?: "task" | "step";
+  kind?: 'task' | 'step';
   parent_id?: string;
   /** The saved stage; Plan's lane comes from it and the dates (Task.board_stage). */
   stage?: string;
@@ -71,14 +66,14 @@ export interface PlanningSeed {
   queues?: Record<string, string[]>;
 }
 
-const ORIGIN = "http://127.0.0.1:8798";
+const ORIGIN = 'http://127.0.0.1:8798';
 /** The dev server's synthetic Todofy, on its own port (worker/test/runtime/dev-server.ts). */
-const TODOFY = "http://127.0.0.1:8789";
+const TODOFY = 'http://127.0.0.1:8789';
 
 /** Replaces the synthetic Todofy's mail and forgets the rpcs it was called with. */
 export async function seedMail(mail: SyntheticMail[]): Promise<void> {
   const response = await fetch(`${TODOFY}/mail`, {
-    method: "PUT",
+    method: 'PUT',
     body: JSON.stringify(mail),
   });
   expect(response.ok).toBe(true);
@@ -99,38 +94,30 @@ export async function readTodofy(): Promise<{
  */
 export function reachesTodofy(path: string): boolean {
   return (
-    path.startsWith("/api/mail/") ||
-    path === "/api/tasks/v1/mailItems:convert" ||
-    path.startsWith("/api/tasks/v1/weeklyReviews")
+    path.startsWith('/api/mail/') ||
+    path === '/api/tasks/v1/mailItems:convert' ||
+    path.startsWith('/api/tasks/v1/weeklyReviews')
   );
 }
 /** The synthetic project seeded tasks live in, so the Inbox stays as other specs left it. */
-const PROJECT = "synthetic-planning";
-const LANES = [
-  "start",
-  "waiting",
-  "parked",
-  "quarterly",
-  "monthly",
-  "weekly",
-  "committed",
-];
+const PROJECT = 'synthetic-planning';
+const LANES = ['start', 'waiting', 'parked', 'quarterly', 'monthly', 'weekly', 'committed'];
 /** The fields a seed writes; a seeded task that exists already takes them again. */
 const SEEDED: readonly (keyof SeedTask)[] = [
-  "title",
-  "kind",
-  "parent_id",
-  "stage",
-  "area",
-  "planning_flags",
-  "deadline",
-  "lead_days",
-  "due_date",
-  "due_datetime",
-  "due_timezone",
-  "duration_minutes",
-  "priority",
-  "sort_order",
+  'title',
+  'kind',
+  'parent_id',
+  'stage',
+  'area',
+  'planning_flags',
+  'deadline',
+  'lead_days',
+  'due_date',
+  'due_datetime',
+  'due_timezone',
+  'duration_minutes',
+  'priority',
+  'sort_order',
 ];
 
 /**
@@ -144,13 +131,7 @@ const SEEDED: readonly (keyof SeedTask)[] = [
  */
 export async function stubPlanning(
   page: Page,
-  {
-    tasks = [],
-    bets = [],
-    laneOrders = [],
-    queues = {},
-    mail = [],
-  }: PlanningSeed = {},
+  { tasks = [], bets = [], laneOrders = [], queues = {}, mail = [] }: PlanningSeed = {},
 ): Promise<PlanningState> {
   const today = await tasksToday();
   const state: PlanningState = {
@@ -161,22 +142,19 @@ export async function stubPlanning(
   };
   await seedMail(mail);
   await withTasks(async (api) => {
-    const plan = (await api.read("/api/tasks/v1/plan"))!;
+    const plan = (await api.read('/api/tasks/v1/plan'))!;
     for (const order of (plan.lane_orders as Json[] | undefined) ?? [])
       if (LANES.includes(String(order.lane)))
-        await api.write("/api/tasks/v1/tasks:reorder", {
+        await api.write('/api/tasks/v1/tasks:reorder', {
           positions: [],
           request_id: crypto.randomUUID(),
           lane_order: { lane: order.lane, task_ids: [] },
         });
     for (const bet of (plan.weekly_bets as Json[] | undefined) ?? [])
       if (bet.text && bet.week_start !== addDays(state.week, -7))
-        await api.patch(
-          `/api/tasks/v1/${String(bet.name)}?update_mask=text&etag=${String(bet.etag)}`,
-          {
-            text: "",
-          },
-        );
+        await api.patch(`/api/tasks/v1/${String(bet.name)}?update_mask=text&etag=${String(bet.etag)}`, {
+          text: '',
+        });
     if (tasks.length) await ensureProject(api);
     for (const task of tasks) await upsert(api, task);
     for (const task of tasks) {
@@ -190,16 +168,12 @@ export async function stubPlanning(
     }
     for (const bet of bets) {
       const name = `weeklyBets/${bet.week_start}-${bet.area}`;
-      const current = (await api.read("/api/tasks/v1/plan"))!.weekly_bets as
-        Json[] | undefined;
-      const etag = current?.find((saved) => saved.name === name)?.etag ?? "";
-      await api.patch(
-        `/api/tasks/v1/${name}?update_mask=text&etag=${String(etag)}`,
-        { text: bet.text },
-      );
+      const current = (await api.read('/api/tasks/v1/plan'))!.weekly_bets as Json[] | undefined;
+      const etag = current?.find((saved) => saved.name === name)?.etag ?? '';
+      await api.patch(`/api/tasks/v1/${name}?update_mask=text&etag=${String(etag)}`, { text: bet.text });
     }
     for (const order of laneOrders)
-      await api.write("/api/tasks/v1/tasks:reorder", {
+      await api.write('/api/tasks/v1/tasks:reorder', {
         positions: [],
         request_id: crypto.randomUUID(),
         lane_order: order,
@@ -207,32 +181,27 @@ export async function stubPlanning(
   });
   await seedFocus(queues);
   const seeded = new Set(tasks.map((task) => task.id));
-  const aged = new Map(
-    tasks.flatMap((task) =>
-      task.update_time ? [[task.id, task.update_time]] : [],
-    ),
-  );
-  page.on("request", (request) => {
+  const aged = new Map(tasks.flatMap((task) => (task.update_time ? [[task.id, task.update_time]] : [])));
+  page.on('request', (request) => {
     const url = new URL(request.url());
     const recorded = {
       path: url.pathname + url.search,
       method: request.method(),
-      body: (request.method() === "GET" ? {} : request.postDataJSON()) ?? {},
-      authorization: request.headers()["authorization"] ?? null,
+      body: (request.method() === 'GET' ? {} : request.postDataJSON()) ?? {},
+      authorization: request.headers()['authorization'] ?? null,
     };
     if (reachesTodofy(url.pathname)) state.requests.push(recorded);
-    if (url.pathname.startsWith("/api/tasks/v1/"))
-      state.tasksRequests.push(recorded);
+    if (url.pathname.startsWith('/api/tasks/v1/')) state.tasksRequests.push(recorded);
   });
   // Plan's ListTasks pages (view=all, no IDs and no search) list only this test's tasks and the
   // ones the page adds under them, with the seeded ages.
-  await page.route("**/api/tasks/v1/tasks?*", async (route) => {
+  await page.route('**/api/tasks/v1/tasks?*', async (route) => {
     const url = new URL(route.request().url());
     if (
-      route.request().method() !== "GET" ||
-      url.searchParams.get("view") !== "all" ||
-      url.searchParams.has("task_ids") ||
-      url.searchParams.get("query")
+      route.request().method() !== 'GET' ||
+      url.searchParams.get('view') !== 'all' ||
+      url.searchParams.has('task_ids') ||
+      url.searchParams.get('query')
     )
       return route.fallback();
     const response = await route.fetch();
@@ -263,52 +232,36 @@ export async function stubPlanning(
 }
 
 async function ensureProject(api: TasksApi) {
-  const catalog = (await api.read("/api/tasks/v1/catalog"))!;
-  if (
-    !(catalog.projects as Json[] | undefined)?.some(
-      (project) => project.id === PROJECT,
-    )
-  )
-    await api.write(
-      `/api/tasks/v1/projects?project_id=${PROJECT}&request_id=${crypto.randomUUID()}`,
-      {
-        title: "Synthetic planning",
-      },
-    );
+  const catalog = (await api.read('/api/tasks/v1/catalog'))!;
+  if (!(catalog.projects as Json[] | undefined)?.some((project) => project.id === PROJECT))
+    await api.write(`/api/tasks/v1/projects?project_id=${PROJECT}&request_id=${crypto.randomUUID()}`, {
+      title: 'Synthetic planning',
+    });
 }
 
 /** How many times the page read GetPlan. */
 export function planReads(state: PlanningState): number {
-  return state.tasksRequests.filter(
-    (request) =>
-      request.method === "GET" && request.path === "/api/tasks/v1/plan",
-  ).length;
+  return state.tasksRequests.filter((request) => request.method === 'GET' && request.path === '/api/tasks/v1/plan')
+    .length;
 }
 
 /** Writes a seeded task in D1 under its own ID: created, or reopened and written again. */
 async function upsert(api: TasksApi, task: SeedTask) {
   const id = task.id;
-  const fields = Object.fromEntries(
-    SEEDED.flatMap((key) =>
-      task[key] === undefined ? [] : [[key, task[key]]],
-    ),
-  );
+  const fields = Object.fromEntries(SEEDED.flatMap((key) => (task[key] === undefined ? [] : [[key, task[key]]])));
   // A step's project is its parent's.
   const top = !task.parent_id;
   const values: Json = {
-    kind: "task",
+    kind: 'task',
     ...(top ? { project_id: PROJECT } : {}),
-    stage: "none",
-    area: "unassigned",
+    stage: 'none',
+    area: 'unassigned',
     planning_flags: [],
     ...fields,
   };
   let saved = await api.read(`/api/tasks/v1/tasks/${id}`);
   if (!saved) {
-    await api.write(
-      `/api/tasks/v1/tasks?task_id=${id}&request_id=${crypto.randomUUID()}`,
-      values,
-    );
+    await api.write(`/api/tasks/v1/tasks?task_id=${id}&request_id=${crypto.randomUUID()}`, values);
     return;
   }
   if (saved.completed)
@@ -317,19 +270,17 @@ async function upsert(api: TasksApi, task: SeedTask) {
       request_id: crypto.randomUUID(),
     });
   const mask = [
-    ...SEEDED.filter(
-      (field) => field !== "sort_order" || "sort_order" in values,
-    ),
-    ...(top ? ["project_id"] : []),
+    ...SEEDED.filter((field) => field !== 'sort_order' || 'sort_order' in values),
+    ...(top ? ['project_id'] : []),
   ];
   await api.patch(
-    `/api/tasks/v1/tasks/${id}?etag=${String(saved.etag)}&request_id=${crypto.randomUUID()}&update_mask=${mask.join(",")}`,
+    `/api/tasks/v1/tasks/${id}?etag=${String(saved.etag)}&request_id=${crypto.randomUUID()}&update_mask=${mask.join(',')}`,
     {
-      title: "",
-      parent_id: "",
-      deadline: "",
+      title: '',
+      parent_id: '',
+      deadline: '',
       lead_days: 0,
-      due_date: "",
+      due_date: '',
       duration_minutes: 0,
       priority: 4,
       ...values,
@@ -345,17 +296,14 @@ export async function createTask(
   request: APIRequestContext,
   task: Json,
 ): Promise<{ id: string; name: string; etag: string; title: string }> {
-  const response = await request.post(
-    `/api/tasks/v1/tasks?request_id=${crypto.randomUUID()}`,
-    {
-      headers: {
-        "x-csrf-token": "1",
-        origin: "http://127.0.0.1:8798",
-        "content-type": "application/json",
-      },
-      data: task,
+  const response = await request.post(`/api/tasks/v1/tasks?request_id=${crypto.randomUUID()}`, {
+    headers: {
+      'x-csrf-token': '1',
+      origin: 'http://127.0.0.1:8798',
+      'content-type': 'application/json',
     },
-  );
+    data: task,
+  });
   expect(response.status()).toBe(200);
   return response.json();
 }
@@ -380,9 +328,9 @@ async function withTasks<T>(use: (api: TasksApi) => Promise<T>): Promise<T> {
       async write(path, data) {
         const response = await context.post(path, {
           headers: {
-            "x-csrf-token": "1",
+            'x-csrf-token': '1',
             origin: ORIGIN,
-            "content-type": "application/json",
+            'content-type': 'application/json',
           },
           data,
         });
@@ -392,24 +340,21 @@ async function withTasks<T>(use: (api: TasksApi) => Promise<T>): Promise<T> {
       async patch(path, data) {
         const response = await context.patch(path, {
           headers: {
-            "x-csrf-token": "1",
+            'x-csrf-token': '1',
             origin: ORIGIN,
-            "content-type": "application/json",
+            'content-type': 'application/json',
           },
           data,
         });
-        expect(
-          response.status(),
-          `PATCH ${path}: ${await response.text()}`,
-        ).toBe(200);
+        expect(response.status(), `PATCH ${path}: ${await response.text()}`).toBe(200);
         return response.json();
       },
       async remove(path) {
         const response = await context.delete(path, {
           headers: {
-            "x-csrf-token": "1",
+            'x-csrf-token': '1',
             origin: ORIGIN,
-            "content-type": "application/json",
+            'content-type': 'application/json',
           },
         });
         expect(response.status(), `DELETE ${path}`).toBe(200);
@@ -420,9 +365,7 @@ async function withTasks<T>(use: (api: TasksApi) => Promise<T>): Promise<T> {
   }
 }
 export const addDays = (day: string, days: number) =>
-  new Date(Date.parse(`${day}T12:00:00Z`) + days * 86_400_000)
-    .toISOString()
-    .slice(0, 10);
+  new Date(Date.parse(`${day}T12:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
 /** The Monday of a day's week, which a plan's `week_start` is. */
 export function mondayOf(day: string): string {
   return addDays(day, -((new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7));
@@ -436,42 +379,33 @@ function planningWeekStart(day: string): string {
 }
 /** Tasks' today: the day Focus shows, the timer counts on and an empty focus_day settles. */
 export async function tasksToday(): Promise<string> {
-  return String((await readFocus("2026-01-05", "2026-01-05")).today);
+  return String((await readFocus('2026-01-05', '2026-01-05')).today);
 }
 /** The days of `today`'s week other than today, Sunday first. */
 export function otherDays(today: string): string[] {
   const week = planningWeekStart(today);
-  return [0, 1, 2, 3, 4, 5, 6]
-    .map((offset) => addDays(week, offset))
-    .filter((day) => day !== today);
+  return [0, 1, 2, 3, 4, 5, 6].map((offset) => addDays(week, offset)).filter((day) => day !== today);
 }
 /** GetPlan from the dev server, as its wire JSON. */
 export async function readPlan(): Promise<Json> {
-  return withTasks(async (api) => (await api.read("/api/tasks/v1/plan"))!);
+  return withTasks(async (api) => (await api.read('/api/tasks/v1/plan'))!);
 }
 /** ListFocusDays from the dev server, as its wire JSON. */
 export async function readFocus(start: string, end: string): Promise<Json> {
-  return withTasks(
-    async (api) =>
-      (await api.read(
-        `/api/tasks/v1/focusDays?start_day=${start}&end_day=${end}`,
-      ))!,
-  );
+  return withTasks(async (api) => (await api.read(`/api/tasks/v1/focusDays?start_day=${start}&end_day=${end}`))!);
 }
 /** The dev server's Focus timer, as its wire JSON. */
 export async function readTimer(): Promise<Json> {
-  return withTasks(
-    async (api) => (await api.read("/api/tasks/v1/focusTimer"))!,
-  );
+  return withTasks(async (api) => (await api.read('/api/tasks/v1/focusTimer'))!);
 }
 /** Starts the dev server's timer on a task, counting up; it counts on Tasks' today. */
 export async function startTimer(taskId: string): Promise<Json> {
   return withTasks(async (api) => {
-    const timer = (await api.read("/api/tasks/v1/focusTimer"))!;
-    return api.write("/api/tasks/v1/focusTimer:command", {
+    const timer = (await api.read('/api/tasks/v1/focusTimer'))!;
+    return api.write('/api/tasks/v1/focusTimer:command', {
       request_id: crypto.randomUUID(),
       etag: timer.etag,
-      action: "start",
+      action: 'start',
       task_id: taskId,
     });
   });
@@ -481,7 +415,7 @@ export async function addRecord(
   taskId: string,
   day: string,
   minutes: number,
-  area: "" | "work" | "personal" = "",
+  area: '' | 'work' | 'personal' = '',
 ): Promise<Json> {
   return withTasks((api) =>
     api.write(`/api/tasks/v1/focusEntries?request_id=${crypto.randomUUID()}`, {
@@ -499,31 +433,23 @@ export async function addRecord(
  */
 async function seedFocus(queues: Record<string, string[]>): Promise<void> {
   await withTasks(async (api) => {
-    const timer = (await api.read("/api/tasks/v1/focusTimer"))!;
-    if (timer.state === "running" || timer.state === "paused")
-      await api.write("/api/tasks/v1/focusTimer:command", {
+    const timer = (await api.read('/api/tasks/v1/focusTimer'))!;
+    if (timer.state === 'running' || timer.state === 'paused')
+      await api.write('/api/tasks/v1/focusTimer:command', {
         request_id: crypto.randomUUID(),
         etag: timer.etag,
-        action: "stop",
+        action: 'stop',
       });
-    const today = String(
-      (await api.read(
-        "/api/tasks/v1/focusDays?start_day=2026-01-05&end_day=2026-01-05",
-      ))!.today,
-    );
-    const weeks = new Set(
-      [today, ...Object.keys(queues)].map((day) => planningWeekStart(day)),
-    );
+    const today = String((await api.read('/api/tasks/v1/focusDays?start_day=2026-01-05&end_day=2026-01-05'))!.today);
+    const weeks = new Set([today, ...Object.keys(queues)].map((day) => planningWeekStart(day)));
     for (const weekStart of weeks) {
-      const read = (await api.read(
-        `/api/tasks/v1/focusDays?start_day=${weekStart}&end_day=${addDays(weekStart, 6)}`,
-      ))!;
+      const read = (await api.read(`/api/tasks/v1/focusDays?start_day=${weekStart}&end_day=${addDays(weekStart, 6)}`))!;
       for (const day of read.days as Json[])
         for (const id of [
           ...((day.task_ids as string[] | undefined) ?? []),
           ...((day.done_task_ids as string[] | undefined) ?? []),
         ])
-          await api.write("/api/tasks/v1/focusDays:moveStep", {
+          await api.write('/api/tasks/v1/focusDays:moveStep', {
             request_id: crypto.randomUUID(),
             task_id: id,
             source_day: day.day,
@@ -535,7 +461,7 @@ async function seedFocus(queues: Record<string, string[]>): Promise<void> {
     }
     for (const [day, steps] of Object.entries(queues))
       for (const id of steps)
-        await api.write("/api/tasks/v1/focusDays:moveStep", {
+        await api.write('/api/tasks/v1/focusDays:moveStep', {
           request_id: crypto.randomUUID(),
           task_id: id,
           destination_day: day,

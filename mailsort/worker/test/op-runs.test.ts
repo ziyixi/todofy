@@ -23,7 +23,16 @@ vi.mock('cloudflare:workers', () => ({
   },
 }));
 
-import { backupFacts, backupSchedule, dropManual, manualFacts, manualProgress, queueManual, type BackupState, type Kv } from '../src/backup.ts';
+import {
+  backupFacts,
+  backupSchedule,
+  dropManual,
+  manualFacts,
+  manualProgress,
+  queueManual,
+  type BackupState,
+  type Kv,
+} from '../src/backup.ts';
 import type { Env } from '../src/env.ts';
 import {
   backupNowRefusal,
@@ -132,10 +141,19 @@ function ledger(facts: Partial<BackupNowFacts> = {}) {
       return true;
     },
   });
-  const ids = () => (db.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map((row) => row.run_id);
+  const ids = () =>
+    (db.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map((row) => row.run_id);
   return { runs, host, db, ids, store };
 }
-const input = (runId: string, extra: Record<string, unknown> = {}) => ({ run_id: runId, op: 'backup_now', target: null, until: null, reason: 'backup_stale', via: 'agent', ...extra });
+const input = (runId: string, extra: Record<string, unknown> = {}) => ({
+  run_id: runId,
+  op: 'backup_now',
+  target: null,
+  until: null,
+  reason: 'backup_stale',
+  via: 'agent',
+  ...extra,
+});
 
 /** An answer read back strictly with the contract's rules, as Home reads it. */
 function valid(run: catalog.OpRun): catalog.OpRun {
@@ -171,7 +189,14 @@ describe('the operations mailsort/app.toml declares', () => {
     expect([...MAILSORT_CAPABILITIES]).toEqual(['op_catalog']);
     for (const op of manifest.operations) {
       expect(
-        { tier: op.tier, undo: op.undo, target: op.target ?? null, untilMaxHours: op.until_max_hours ?? null, perUtcDay: op.per_utc_day ?? null, via: op.via ?? null },
+        {
+          tier: op.tier,
+          undo: op.undo,
+          target: op.target ?? null,
+          untilMaxHours: op.until_max_hours ?? null,
+          perUtcDay: op.per_utc_day ?? null,
+          via: op.via ?? null,
+        },
         op.id,
       ).toEqual(OPERATION_TABLE[op.id as keyof typeof OPERATION_TABLE]);
       // No signal of its own: the modes of the status say which mode is in force.
@@ -191,7 +216,9 @@ describe('the operations mailsort/app.toml declares', () => {
       expect(modeRefusal({ op, via: 'owner_home' }, 'live'), op).toBeNull();
       for (const via of ['home', 'agent', 'owner_mcp', 'owner_home']) {
         const run = valid(ledger().runs.run(input('op-2026-11-28-0000aaab', { op, via }), NOW));
-        expect([run.state, run.code], `${op} ${via}`).toEqual(op === 'mode_off' || via === 'owner_home' ? ['succeeded', null] : ['refused', 'owner_home_only']);
+        expect([run.state, run.code], `${op} ${via}`).toEqual(
+          op === 'mode_off' || via === 'owner_home' ? ['succeeded', null] : ['refused', 'owner_home_only'],
+        );
       }
     }
     expect(modeRefusal({ op: 'mode_live', via: 'owner_home' }, 'shadow')).toBe('mode_limited');
@@ -199,18 +226,30 @@ describe('the operations mailsort/app.toml declares', () => {
     expect(modeRefusal({ op: 'mode_off', via: 'agent' }, 'off')).toBeNull();
     // The caller is read first, before the input's arguments and the ceiling.
     expect(modeRefusal({ op: 'mode_live', via: 'agent', target: 'synthetic-target' }, 'off')).toBe('owner_home_only');
-    expect(modeRefusal({ op: 'mode_live', via: 'owner_mcp', until: iso(NOW + HOUR) }, 'shadow')).toBe('owner_home_only');
+    expect(modeRefusal({ op: 'mode_live', via: 'owner_mcp', until: iso(NOW + HOUR) }, 'shadow')).toBe(
+      'owner_home_only',
+    );
   });
 });
 
 describe('mode_off and mode_live', () => {
-  it('set the owner\'s mode at once, changed or not, and mode_live never above the ceiling', () => {
+  it("set the owner's mode at once, changed or not, and mode_live never above the ceiling", () => {
     const { runs, host } = ledger();
     const off = valid(runs.run(input('op-2026-11-28-0000a001', { op: 'mode_off', reason: 'gmail_auth_failed' }), NOW));
-    expect(off).toEqual({ run_id: 'op-2026-11-28-0000a001', op: 'mode_off', state: 'succeeded', code: null, started_at: iso(NOW), finished_at: iso(NOW),
-      effect_until: null, counters: { changed: 1 } });
+    expect(off).toEqual({
+      run_id: 'op-2026-11-28-0000a001',
+      op: 'mode_off',
+      state: 'succeeded',
+      code: null,
+      started_at: iso(NOW),
+      finished_at: iso(NOW),
+      effect_until: null,
+      counters: { changed: 1 },
+    });
     expect([host.mode, host.modeWrites, host.started]).toEqual(['off', 1, []]);
-    expect(runs.run(input('op-2026-11-28-0000a001', { op: 'mode_off', reason: 'gmail_auth_failed' }), NOW + 1000)).toEqual(off);
+    expect(
+      runs.run(input('op-2026-11-28-0000a001', { op: 'mode_off', reason: 'gmail_auth_failed' }), NOW + 1000),
+    ).toEqual(off);
     expect(host.modeWrites, 'idempotent per run_id').toBe(1);
     expect(valid(runs.run(input('op-2026-11-28-0000a002', { op: 'mode_off' }), NOW)).counters).toEqual({ changed: 0 });
     host.ceiling = 'shadow';
@@ -222,7 +261,17 @@ describe('mode_off and mode_live', () => {
     expect([agent.state, agent.code, host.mode, host.modeWrites]).toEqual(['refused', 'owner_home_only', 'off', 1]);
     const live = valid(runs.run(input('op-2026-11-28-0000a004', { op: 'mode_live', via: 'owner_home' }), NOW));
     expect([live.state, live.counters, host.mode]).toEqual(['succeeded', { changed: 1 }, 'live']);
-    for (let i = 0; i < 6; i++) expect(runs.run(input(`op-2026-11-28-0000a1${String(i).padStart(2, '0')}`, i % 2 ? { op: 'mode_live', via: 'owner_home' } : { op: 'mode_off' }), NOW + i).state, 'no daily limit').toBe('succeeded');
+    for (let i = 0; i < 6; i++)
+      expect(
+        runs.run(
+          input(
+            `op-2026-11-28-0000a1${String(i).padStart(2, '0')}`,
+            i % 2 ? { op: 'mode_live', via: 'owner_home' } : { op: 'mode_off' },
+          ),
+          NOW + i,
+        ).state,
+        'no daily limit',
+      ).toBe('succeeded');
     // A backup_now of the same day is not busy for them.
     expect(valid(runs.run(input('op-2026-11-28-0000a005'), NOW)).state).toBe('queued');
   });
@@ -231,9 +280,13 @@ describe('mode_off and mode_live', () => {
 describe('backup_now', () => {
   it('refuses in its order: an argument, the bucket, an empty store, the daily cap, a job, a recent backup', () => {
     const { perUtcDay } = OPERATION_TABLE.backup_now;
-    expect(backupNowRefusal({ target: 'synthetic-target' }, { ...FACTS, configured: false }, 9, NOW)).toBe('invalid_argument');
+    expect(backupNowRefusal({ target: 'synthetic-target' }, { ...FACTS, configured: false }, 9, NOW)).toBe(
+      'invalid_argument',
+    );
     expect(backupNowRefusal({ until: iso(NOW + HOUR) }, FACTS, 0, NOW)).toBe('invalid_argument');
-    expect(backupNowRefusal({}, { ...FACTS, configured: false, empty: true }, perUtcDay, NOW)).toBe('backup_unconfigured');
+    expect(backupNowRefusal({}, { ...FACTS, configured: false, empty: true }, perUtcDay, NOW)).toBe(
+      'backup_unconfigured',
+    );
     expect(backupNowRefusal({}, { ...FACTS, empty: true, active: true }, perUtcDay, NOW)).toBe('store_empty');
     expect(backupNowRefusal({}, { ...FACTS, active: true }, perUtcDay, NOW)).toBe('daily_cap');
     expect(backupNowRefusal({}, { ...FACTS, active: true, lastComplete: NOW }, perUtcDay - 1, NOW)).toBe('busy');
@@ -253,7 +306,16 @@ describe('the run ledger', () => {
   it('answers a repeated run_id with its run, and another input with run_id_reused, leaving the run as it was', () => {
     const { runs, host } = ledger();
     const first = valid(runs.run(input('op-2026-11-28-0000aaaa'), NOW));
-    expect(first).toEqual({ run_id: 'op-2026-11-28-0000aaaa', op: 'backup_now', state: 'queued', code: null, started_at: iso(NOW), finished_at: null, effect_until: null, counters: {} });
+    expect(first).toEqual({
+      run_id: 'op-2026-11-28-0000aaaa',
+      op: 'backup_now',
+      state: 'queued',
+      code: null,
+      started_at: iso(NOW),
+      finished_at: null,
+      effect_until: null,
+      counters: {},
+    });
     expect(runs.run(input('op-2026-11-28-0000aaaa'), NOW + 1000)).toEqual(first);
     expect(host.started).toEqual(['op-2026-11-28-0000aaaa']);
     const reused = valid(runs.run(input('op-2026-11-28-0000aaaa', { reason: 'backup_failed' }), NOW + 2000));
@@ -270,8 +332,15 @@ describe('the run ledger', () => {
     expect(runs.run(input('op-2026-11-28-00000001'), NOW).code).toBe('busy');
     host.facts = { ...host.facts, active: false };
     expect(runs.run(input('op-2026-11-28-00000002'), NOW + 1000).state).toBe('queued');
-    runs.finish({ runId: 'op-2026-11-28-00000002', succeeded: false, code: 'synthetic_outage', counters: {} }, NOW + 60_000);
-    expect(runs.read('op-2026-11-28-00000002', NOW + 61_000)).toMatchObject({ state: 'failed', code: 'synthetic_outage', finished_at: iso(NOW + 60_000) });
+    runs.finish(
+      { runId: 'op-2026-11-28-00000002', succeeded: false, code: 'synthetic_outage', counters: {} },
+      NOW + 60_000,
+    );
+    expect(runs.read('op-2026-11-28-00000002', NOW + 61_000)).toMatchObject({
+      state: 'failed',
+      code: 'synthetic_outage',
+      finished_at: iso(NOW + 60_000),
+    });
     host.facts = { ...host.facts, active: false };
     expect(runs.run(input('op-2026-11-28-00000003'), NOW + 2 * HOUR).code).toBe('daily_cap');
     // 00:00 UTC the next day.
@@ -281,7 +350,10 @@ describe('the run ledger', () => {
   it('records a job end once, with its counters; a code that is not one becomes backup_failed', () => {
     const { runs } = ledger();
     runs.run(input('op-2026-11-28-0000aaaa'), NOW);
-    runs.finish({ runId: 'op-2026-11-28-0000aaaa', succeeded: true, code: null, counters: { rows: 12, parts: 3, bytes: 4096 } }, NOW + 5000);
+    runs.finish(
+      { runId: 'op-2026-11-28-0000aaaa', succeeded: true, code: null, counters: { rows: 12, parts: 3, bytes: 4096 } },
+      NOW + 5000,
+    );
     runs.finish({ runId: 'op-2026-11-28-0000aaaa', succeeded: false, code: 'later', counters: {} }, NOW + 9000);
     expect(valid(runs.read('op-2026-11-28-0000aaaa', NOW + 10_000) ?? ({} as catalog.OpRun))).toEqual({
       run_id: 'op-2026-11-28-0000aaaa',
@@ -303,15 +375,26 @@ describe('the run ledger', () => {
     const { runs, host } = ledger();
     runs.run(input('op-2026-11-28-0000aaaa'), NOW);
     host.progress = null;
-    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 1000)).toMatchObject({ state: 'failed', code: 'run_lost', finished_at: iso(NOW + 1000) });
+    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 1000)).toMatchObject({
+      state: 'failed',
+      code: 'run_lost',
+      finished_at: iso(NOW + 1000),
+    });
     // Recorded: a later read answers the same.
     host.progress = 'running';
-    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 2000)).toMatchObject({ state: 'failed', code: 'run_lost', finished_at: iso(NOW + 1000) });
+    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 2000)).toMatchObject({
+      state: 'failed',
+      code: 'run_lost',
+      finished_at: iso(NOW + 1000),
+    });
     const unbound = ledger();
     unbound.runs.run(input('op-2026-11-28-0000bbbb'), NOW);
     unbound.host.progress = null;
     unbound.host.lost = 'backup_unconfigured';
-    expect(unbound.runs.read('op-2026-11-28-0000bbbb', NOW + 1000)).toMatchObject({ state: 'failed', code: 'backup_unconfigured' });
+    expect(unbound.runs.read('op-2026-11-28-0000bbbb', NOW + 1000)).toMatchObject({
+      state: 'failed',
+      code: 'backup_unconfigured',
+    });
   });
 
   it('keeps a refused run a day and a started one 30 days, a lost one settled before it goes', () => {
@@ -323,7 +406,10 @@ describe('the run ledger', () => {
       expect(runs.run(input(runId), at).state, runId).toBe('queued');
     };
     start('op-2026-10-28-0000bbbb', NOW - RUN_RETENTION_MS - DAY);
-    runs.finish({ runId: 'op-2026-10-28-0000bbbb', succeeded: true, code: null, counters: {} }, NOW - RUN_RETENTION_MS - DAY + 1000);
+    runs.finish(
+      { runId: 'op-2026-10-28-0000bbbb', succeeded: true, code: null, counters: {} },
+      NOW - RUN_RETENTION_MS - DAY + 1000,
+    );
     // A run whose job is gone and that nothing read since (a restore of its own backup): settled, then pruned.
     start('op-2026-10-29-0000cccc', NOW - RUN_RETENTION_MS - HOUR);
     start('op-2026-11-20-0000dddd', NOW - 8 * DAY);
@@ -359,7 +445,10 @@ describe('the run ledger', () => {
     expect(rows()).toBe(MAX_RUNS);
     // A refused run is still recorded.
     host.facts = { ...host.facts, active: true };
-    expect(valid(runs.run(input('op-2026-11-28-fffffffe'), NOW + 2000))).toMatchObject({ state: 'refused', code: 'busy' });
+    expect(valid(runs.run(input('op-2026-11-28-fffffffe'), NOW + 2000))).toMatchObject({
+      state: 'refused',
+      code: 'busy',
+    });
     expect(rows()).toBe(MAX_RUNS + 1);
   });
 
@@ -368,10 +457,19 @@ describe('the run ledger', () => {
     expect([...OPERATIONS]).toEqual(['backup_now', 'mode_off', 'mode_live']);
     // An operation this code does not run, and the guard, which is never a run.
     for (const [i, op] of ['synthetic_unknown', 'shed'].entries()) {
-      expect(valid(runs.run(input(`op-2026-11-28-0000000${String(i)}`, { op }), NOW)), op).toMatchObject({ state: 'refused', code: 'unknown_op' });
+      expect(valid(runs.run(input(`op-2026-11-28-0000000${String(i)}`, { op }), NOW)), op).toMatchObject({
+        state: 'refused',
+        code: 'unknown_op',
+      });
     }
     expect(host.started).toEqual([]);
-    for (const bad of [input('x'), input('op-2026-11-28-0000aaaa', { op: 'Backup Now' }), input('op-2026-11-28-0000aaaa', { via: 'cron' }), { ...input('op-2026-11-28-0000aaaa'), extra: 1 }, null]) {
+    for (const bad of [
+      input('x'),
+      input('op-2026-11-28-0000aaaa', { op: 'Backup Now' }),
+      input('op-2026-11-28-0000aaaa', { via: 'cron' }),
+      { ...input('op-2026-11-28-0000aaaa'), extra: 1 },
+      null,
+    ]) {
       expect(() => runs.run(bad, NOW), JSON.stringify(bad)).toThrow(InvalidInput);
     }
     expect(() => parseRunId('UPPER')).toThrow(InvalidInput);
@@ -398,11 +496,21 @@ describe("backup_now's queue in the backup state", () => {
     const kv = new MemoryKv();
     const bucket = {} as R2Bucket;
     // No state yet (and nothing of the owner's): the first scheduled job starts at the next alarm.
-    expect(manualFacts(bucket, kv, store, NOW)).toEqual({ configured: true, empty: true, active: true, lastComplete: null });
+    expect(manualFacts(bucket, kv, store, NOW)).toEqual({
+      configured: true,
+      empty: true,
+      active: true,
+      lastComplete: null,
+    });
     expect(manualFacts(undefined, kv, store, NOW).configured).toBe(false);
     store.run(`INSERT INTO retired_labels (id, retire_time) VALUES ('old-label', ?)`, NOW);
     kv.put('backup', scheduledState());
-    expect(manualFacts(bucket, kv, store, NOW)).toEqual({ configured: true, empty: false, active: false, lastComplete: NOW - 2 * DAY });
+    expect(manualFacts(bucket, kv, store, NOW)).toEqual({
+      configured: true,
+      empty: false,
+      active: false,
+      lastComplete: NOW - 2 * DAY,
+    });
     // The scheduled job is due: busy (the next alarm starts it).
     expect(manualFacts(bucket, kv, store, NOW + HOUR).active).toBe(true);
     expect(backupSchedule(bucket, kv)).toEqual({ running: false, due: NOW + HOUR });
@@ -426,10 +534,19 @@ describe("backup_now's queue in the backup state", () => {
     expect(kv.get<BackupState>('backup')).toMatchObject({ next_run: NOW + HOUR, failed_jobs: 1, manual: null });
   });
 
-  it("reads a running job as running, and after a failed job as failed until one succeeds", () => {
+  it('reads a running job as running, and after a failed job as failed until one succeeds', () => {
     const kv = new MemoryKv();
     const bucket = {} as R2Bucket;
-    const job = { manual: 'op-2026-11-28-0000aaaa', prefix: 'backups/2026-11-28T120000Z/', started_at: NOW, next_step: NOW + 1000, planned: true, schema_version: 13, errors: 0, cursors: [] };
+    const job = {
+      manual: 'op-2026-11-28-0000aaaa',
+      prefix: 'backups/2026-11-28T120000Z/',
+      started_at: NOW,
+      next_step: NOW + 1000,
+      planned: true,
+      schema_version: 13,
+      errors: 0,
+      cursors: [],
+    };
     kv.put('backup', scheduledState({ job }));
     expect(manualProgress(kv, 'op-2026-11-28-0000aaaa')).toBe('running');
     expect(backupFacts(bucket, kv)?.status).toBe('failed');
@@ -441,7 +558,16 @@ describe("backup_now's queue in the backup state", () => {
 });
 
 describe('the Ops entrypoint', () => {
-  const RUN: catalog.OpRun = { run_id: 'op-2026-11-28-0000aaaa', op: 'backup_now', state: 'queued', code: null, started_at: iso(NOW), finished_at: null, effect_until: null, counters: {} };
+  const RUN: catalog.OpRun = {
+    run_id: 'op-2026-11-28-0000aaaa',
+    op: 'backup_now',
+    state: 'queued',
+    code: null,
+    started_at: iso(NOW),
+    finished_at: null,
+    effect_until: null,
+    counters: {},
+  };
   /** Ops over a stub of MailsortState that answers `outcome` (or throws), recording what reached it. */
   function ops(outcome: OpRunOutcome | Error): { entry: Ops; reached: unknown[] } {
     const reached: unknown[] = [];
@@ -459,14 +585,20 @@ describe('the Ops entrypoint', () => {
     expect(await ops({ ok: RUN }).entry.runOp(input(RUN.run_id) as catalog.RunOpInput)).toEqual(RUN);
     expect(await ops({ ok: RUN }).entry.getOpRun(RUN.run_id)).toEqual(RUN);
     await expect(ops({ error: 'not_found' }).entry.getOpRun(RUN.run_id)).rejects.toThrow('not_found');
-    await expect(ops({ error: 'unavailable' }).entry.runOp(input(RUN.run_id) as catalog.RunOpInput)).rejects.toThrow('unavailable');
+    await expect(ops({ error: 'unavailable' }).entry.runOp(input(RUN.run_id) as catalog.RunOpInput)).rejects.toThrow(
+      'unavailable',
+    );
     // The object failing (a reset, a bug): unavailable, never its message.
-    await expect(ops(new Error('synthetic failure with text')).entry.runOp(input(RUN.run_id) as catalog.RunOpInput)).rejects.toThrow(/^unavailable$/);
+    await expect(
+      ops(new Error('synthetic failure with text')).entry.runOp(input(RUN.run_id) as catalog.RunOpInput),
+    ).rejects.toThrow(/^unavailable$/);
   });
 
   it('reads the input strictly before the object is reached', async () => {
     const { entry, reached } = ops({ ok: RUN });
-    await expect(entry.runOp({ ...input(RUN.run_id), via: 'cron' } as unknown as catalog.RunOpInput)).rejects.toThrow('invalid_input');
+    await expect(entry.runOp({ ...input(RUN.run_id), via: 'cron' } as unknown as catalog.RunOpInput)).rejects.toThrow(
+      'invalid_input',
+    );
     await expect(entry.getOpRun('NOT AN ID')).rejects.toThrow('invalid_input');
     expect(reached).toEqual([]);
   });

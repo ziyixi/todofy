@@ -42,8 +42,14 @@ function ledger(failureCode?: string) {
     start: (request) => ({ ended: Date.parse(request.until ?? '') <= NOW ? 1 : 0 }),
     effectUntil: untilEffect,
   };
-  const runs = new OpLedger({ sql, transact, hosts: { backup_now: backup, pause }, ...(failureCode ? { failureCode } : {}) });
-  const ids = () => (db.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map((row) => row.run_id);
+  const runs = new OpLedger({
+    sql,
+    transact,
+    hosts: { backup_now: backup, pause },
+    ...(failureCode ? { failureCode } : {}),
+  });
+  const ids = () =>
+    (db.prepare('SELECT run_id FROM op_runs ORDER BY run_id').all() as { run_id: string }[]).map((row) => row.run_id);
   return { runs, state, db, ids };
 }
 
@@ -86,20 +92,25 @@ describe('the run ledger', () => {
       counters: { ended: 0 },
     });
     // An end run (until at or before now) has no effect.
-    expect(valid(runs.run(input('op-2026-11-28-0000cccc', { op: 'pause', until: iso(NOW), reason: 'manual' }), NOW))).toMatchObject({
+    expect(
+      valid(runs.run(input('op-2026-11-28-0000cccc', { op: 'pause', until: iso(NOW), reason: 'manual' }), NOW)),
+    ).toMatchObject({
       state: 'succeeded',
       effect_until: null,
       counters: { ended: 1 },
     });
   });
 
-  it('counts this UTC day\'s started runs, a failed one included and a refused one never', () => {
+  it("counts this UTC day's started runs, a failed one included and a refused one never", () => {
     const { runs, state } = ledger();
     state.blocked = 'busy';
     expect(runs.run(input('op-2026-11-28-00000001'), NOW).code).toBe('busy');
     state.blocked = null;
     expect(runs.run(input('op-2026-11-28-00000002'), NOW + 1000).state).toBe('queued');
-    runs.finish({ runId: 'op-2026-11-28-00000002', succeeded: false, code: 'synthetic_outage', counters: {} }, NOW + 60_000);
+    runs.finish(
+      { runId: 'op-2026-11-28-00000002', succeeded: false, code: 'synthetic_outage', counters: {} },
+      NOW + 60_000,
+    );
     expect(runs.run(input('op-2026-11-28-00000003'), NOW + 2 * HOUR_MS).code).toBe('daily_cap');
     expect(runs.run(input('op-2026-11-29-00000004'), Date.parse('2026-11-29T00:00:00Z')).state).toBe('queued');
     expect(state.startedToday).toEqual([0, 0, 1, 0]);
@@ -121,8 +132,20 @@ describe('the run ledger', () => {
     expect(other.runs.read('op-2026-11-28-0000bbbb', NOW + 2)?.code).toBe('backup_failed');
     const counted = ledger();
     counted.runs.run(input('op-2026-11-28-0000dddd'), NOW);
-    counted.runs.finish({ runId: 'op-2026-11-28-0000dddd', succeeded: false, code: 'verify_mismatch', counters: { checked: 3 }, countsOnFailure: true }, NOW + 1);
-    expect(counted.runs.read('op-2026-11-28-0000dddd', NOW + 2)).toMatchObject({ state: 'failed', counters: { checked: 3 } });
+    counted.runs.finish(
+      {
+        runId: 'op-2026-11-28-0000dddd',
+        succeeded: false,
+        code: 'verify_mismatch',
+        counters: { checked: 3 },
+        countsOnFailure: true,
+      },
+      NOW + 1,
+    );
+    expect(counted.runs.read('op-2026-11-28-0000dddd', NOW + 2)).toMatchObject({
+      state: 'failed',
+      counters: { checked: 3 },
+    });
     const plain = ledger();
     plain.runs.run(input('op-2026-11-28-0000cccc'), NOW);
     plain.state.progress = { state: 'failed', code: 'Not A Code' };
@@ -133,9 +156,17 @@ describe('the run ledger', () => {
     const { runs, state } = ledger();
     runs.run(input('op-2026-11-28-0000aaaa'), NOW);
     state.progress = null;
-    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 1000)).toMatchObject({ state: 'failed', code: 'run_lost', finished_at: iso(NOW + 1000) });
+    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 1000)).toMatchObject({
+      state: 'failed',
+      code: 'run_lost',
+      finished_at: iso(NOW + 1000),
+    });
     state.progress = { state: 'running' };
-    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 2000)).toMatchObject({ state: 'failed', code: 'run_lost', finished_at: iso(NOW + 1000) });
+    expect(runs.read('op-2026-11-28-0000aaaa', NOW + 2000)).toMatchObject({
+      state: 'failed',
+      code: 'run_lost',
+      finished_at: iso(NOW + 1000),
+    });
     const ended = ledger();
     ended.runs.run(input('op-2026-11-28-0000bbbb'), NOW);
     ended.state.progress = { state: 'succeeded', counters: { parts: 2 }, finishedAt: NOW + 500 };
@@ -162,14 +193,22 @@ describe('the run ledger', () => {
             return undefined;
           },
           progress: (runId) =>
-            runId !== host.last ? { state: 'failed', code: 'run_lost' } : host.ended ? { state: 'succeeded', counters: { rows: 1 } } : { state: 'running' },
+            runId !== host.last
+              ? { state: 'failed', code: 'run_lost' }
+              : host.ended
+                ? { state: 'succeeded', counters: { rows: 1 } }
+                : { state: 'running' },
         },
       },
     });
     runs.run(input('op-2026-11-28-0000aaaa'), NOW);
     host.ended = true;
     runs.run(input('op-2026-11-29-0000bbbb'), NOW + DAY_MS);
-    expect(runs.read('op-2026-11-28-0000aaaa', NOW + DAY_MS + 1)).toMatchObject({ state: 'succeeded', counters: { rows: 1 }, finished_at: iso(NOW + DAY_MS) });
+    expect(runs.read('op-2026-11-28-0000aaaa', NOW + DAY_MS + 1)).toMatchObject({
+      state: 'succeeded',
+      counters: { rows: 1 },
+      finished_at: iso(NOW + DAY_MS),
+    });
     expect(runs.read('op-2026-11-29-0000bbbb', NOW + DAY_MS + 1)?.state).toBe('running');
   });
 
@@ -179,7 +218,10 @@ describe('the run ledger', () => {
     runs.run(input('op-2026-11-27-0000aaaa'), NOW - DAY_MS);
     state.blocked = null;
     runs.run(input('op-2026-10-28-0000bbbb'), NOW - RUN_RETENTION_MS - DAY_MS);
-    runs.finish({ runId: 'op-2026-10-28-0000bbbb', succeeded: true, code: null, counters: {} }, NOW - RUN_RETENTION_MS - DAY_MS + 1000);
+    runs.finish(
+      { runId: 'op-2026-10-28-0000bbbb', succeeded: true, code: null, counters: {} },
+      NOW - RUN_RETENTION_MS - DAY_MS + 1000,
+    );
     runs.run(input('op-2026-10-29-0000cccc'), NOW - RUN_RETENTION_MS - HOUR_MS);
     runs.run(input('op-2026-11-20-0000dddd'), NOW - 8 * DAY_MS);
     expect(ids()).toHaveLength(4);
@@ -206,16 +248,27 @@ describe('the run ledger', () => {
     expect(() => full.runs.run(input('op-2026-11-28-ffffffff'), NOW)).toThrow(LedgerFull);
     expect(full.state.started).toEqual([]);
     full.state.blocked = 'busy';
-    expect(valid(full.runs.run(input('op-2026-11-28-fffffffe'), NOW))).toMatchObject({ state: 'refused', code: 'busy' });
+    expect(valid(full.runs.run(input('op-2026-11-28-fffffffe'), NOW))).toMatchObject({
+      state: 'refused',
+      code: 'busy',
+    });
   });
 
   it('refuses an operation it does not run with unknown_op, and an input the contract refuses with InvalidInput', () => {
     const { runs, state } = ledger();
     for (const [i, op] of ['synthetic_unknown', 'constructor', 'shed'].entries()) {
-      expect(valid(runs.run(input(`op-2026-11-28-0000000${String(i)}`, { op }), NOW)), op).toMatchObject({ state: 'refused', code: 'unknown_op' });
+      expect(valid(runs.run(input(`op-2026-11-28-0000000${String(i)}`, { op }), NOW)), op).toMatchObject({
+        state: 'refused',
+        code: 'unknown_op',
+      });
     }
     expect(state.started).toEqual([]);
-    for (const bad of [input('x'), input('op-2026-11-28-0000aaaa', { op: 'Backup Now' }), { ...input('op-2026-11-28-0000aaaa'), extra: 1 }, null]) {
+    for (const bad of [
+      input('x'),
+      input('op-2026-11-28-0000aaaa', { op: 'Backup Now' }),
+      { ...input('op-2026-11-28-0000aaaa'), extra: 1 },
+      null,
+    ]) {
       expect(() => runs.run(bad, NOW), JSON.stringify(bad)).toThrow(InvalidInput);
     }
   });

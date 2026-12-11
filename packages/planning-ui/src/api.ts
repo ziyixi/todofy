@@ -1,33 +1,22 @@
-import {
-  createHttpClient,
-  type HttpSend,
-  RpcStatusError,
-} from "@ziyixi/proto/http-client";
+import { createHttpClient, type HttpSend, RpcStatusError } from '@ziyixi/proto/http-client';
 import {
   FocusEntry_Source,
   FocusTimer_State,
   type FocusDay as ApiFocusDay,
   type FocusEntry as ApiFocusEntry,
   type FocusTimer as ApiFocusTimer,
-} from "@ziyixi/proto/tasks/ui/v1/focus_pb";
+} from '@ziyixi/proto/tasks/ui/v1/focus_pb';
 import type {
   LaneOrder as ApiLaneOrder,
   Plan as ApiPlan,
   WeeklyBet as ApiWeeklyBet,
-} from "@ziyixi/proto/tasks/ui/v1/plan_pb";
-import type { MessageInitShape } from "@ziyixi/proto/protobuf";
-import {
-  timestampDate,
-  timestampFromDate,
-  type Timestamp,
-} from "@ziyixi/proto/protobuf/wkt";
-import type { Task, TaskSchema } from "@ziyixi/proto/tasks/ui/v1/task_pb";
-import {
-  CommandFocusTimerRequest_Action,
-  TasksUiService,
-} from "@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb";
-import { BET_AREAS, BetNotSaved } from "./bets";
-import { addDays } from "./domain";
+} from '@ziyixi/proto/tasks/ui/v1/plan_pb';
+import type { MessageInitShape } from '@ziyixi/proto/protobuf';
+import { timestampDate, timestampFromDate, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
+import type { Task, TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
+import { CommandFocusTimerRequest_Action, TasksUiService } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
+import { BET_AREAS, BetNotSaved } from './bets';
+import { addDays } from './domain';
 import type {
   Area,
   BetArea,
@@ -45,24 +34,24 @@ import type {
   TaskDependency,
   TimerSnapshot,
   WeeklyBet,
-} from "./model";
+} from './model';
 
 /** Tasks did not add a dependency; the message says why. */
 class DependencyNotAddedError extends Error {}
 
 /** The planning flags PlanUpdate's switches set, as Task.planning_flags names them. */
 const FLAGS: Partial<Record<keyof PlanUpdate, string>> = {
-  active: "active",
-  parked: "parked",
-  quick: "quick",
-  waiting: "waiting",
-  routine: "routine",
-  onHold: "onhold",
-  blocked: "blocked",
-  singleAction: "task",
+  active: 'active',
+  parked: 'parked',
+  quick: 'quick',
+  waiting: 'waiting',
+  routine: 'routine',
+  onHold: 'onhold',
+  blocked: 'blocked',
+  singleAction: 'task',
 };
 /** Review lanes whose order changes no task: they sort by update time. */
-const UNTOUCHED_LANES: readonly string[] = ["waiting", "parked"];
+const UNTOUCHED_LANES: readonly string[] = ['waiting', 'parked'];
 /** Plan reads at most this many pages of 100 open tasks. */
 const MAX_PAGES = 20;
 
@@ -78,14 +67,11 @@ export function planningTask(task: Task): PlanningTask {
     parentId: task.parentId,
     projectId: task.projectId,
     sectionId: task.sectionId,
-    kind: task.kind === "step" ? "step" : "task",
-    effort: task.effort as PlanningTask["effort"],
+    kind: task.kind === 'step' ? 'step' : 'task',
+    effort: task.effort as PlanningTask['effort'],
     explicitStage: stage(task.stage),
     planningFlags: task.planningFlags,
-    area:
-      task.area === "work" || task.area === "personal"
-        ? task.area
-        : "unassigned",
+    area: task.area === 'work' || task.area === 'personal' ? task.area : 'unassigned',
     stage: stage(task.boardStage),
     // Plan's order is the API's, 4 for P1; Tasks' is the domain's, 1 for P1.
     priority: 5 - (task.priority || 4),
@@ -101,20 +87,12 @@ export function planningTask(task: Task): PlanningTask {
     updatedAt: isoTime(task.updateTime),
     recurring: Boolean(task.recurrence),
     completedCount: task.completedCount,
-    childOrder:
-      Number.isInteger(position) && Math.abs(position) < 2 ** 31
-        ? position
-        : undefined,
+    childOrder: Number.isInteger(position) && Math.abs(position) < 2 ** 31 ? position : undefined,
     sortOrder: position,
   };
 }
-function stage(value: string): PlanningTask["stage"] {
-  return value === "quarterly" ||
-    value === "monthly" ||
-    value === "weekly" ||
-    value === "committed"
-    ? value
-    : "none";
+function stage(value: string): PlanningTask['stage'] {
+  return value === 'quarterly' || value === 'monthly' || value === 'weekly' || value === 'committed' ? value : 'none';
 }
 function taskDependencies(task: Task): TaskDependency[] {
   return task.dependencies.map((dependency) => ({
@@ -129,14 +107,10 @@ function taskDependencies(task: Task): TaskDependency[] {
  */
 function dependencyError(error: unknown): unknown {
   if (!(error instanceof RpcStatusError)) return error;
-  if (error.status.reason === "PRECONDITION_FAILED")
-    return new DependencyNotAddedError(
-      "Not added: this dependency cannot be added now. Refresh and try again.",
-    );
-  if (error.status.reason === "NOT_FOUND")
-    return new DependencyNotAddedError(
-      "Not added: one of these tasks is no longer active. Refresh and try again.",
-    );
+  if (error.status.reason === 'PRECONDITION_FAILED')
+    return new DependencyNotAddedError('Not added: this dependency cannot be added now. Refresh and try again.');
+  if (error.status.reason === 'NOT_FOUND')
+    return new DependencyNotAddedError('Not added: one of these tasks is no longer active. Refresh and try again.');
   return error;
 }
 function weeklyBet(bet: ApiWeeklyBet): WeeklyBet | undefined {
@@ -151,20 +125,10 @@ function weeklyBet(bet: ApiWeeklyBet): WeeklyBet | undefined {
   };
 }
 /** The lanes Tasks keeps an order for, in board order. */
-const LANES: readonly string[] = [
-  "start",
-  "waiting",
-  "parked",
-  "quarterly",
-  "monthly",
-  "weekly",
-  "committed",
-];
+const LANES: readonly string[] = ['start', 'waiting', 'parked', 'quarterly', 'monthly', 'weekly', 'committed'];
 /** A lane's saved order; undefined for a lane this build does not know. */
-function laneOrder(order: ApiLaneOrder): ReorderResult["lane"] {
-  return LANES.includes(order.lane)
-    ? { lane: order.lane as LaneId, taskIds: order.taskIds }
-    : undefined;
+function laneOrder(order: ApiLaneOrder): ReorderResult['lane'] {
+  return LANES.includes(order.lane) ? { lane: order.lane as LaneId, taskIds: order.taskIds } : undefined;
 }
 function planMetadata(plan: ApiPlan): PlanMetadata {
   return {
@@ -183,10 +147,10 @@ function planMetadata(plan: ApiPlan): PlanMetadata {
 }
 /** Tasks keeps "" for unassigned. */
 function area(value: string): Area {
-  return value === "work" || value === "personal" ? value : "unassigned";
+  return value === 'work' || value === 'personal' ? value : 'unassigned';
 }
 function wireArea(value: Area | undefined): string {
-  return value === "work" || value === "personal" ? value : "";
+  return value === 'work' || value === 'personal' ? value : '';
 }
 function isoTime(time: { seconds: bigint } | undefined): string | undefined {
   return time && new Date(Number(time.seconds) * 1000).toISOString();
@@ -198,12 +162,12 @@ function exactTime(time: Timestamp): string {
 function focusEntry(entry: ApiFocusEntry): FocusEntry {
   const startedAt = isoTime(entry.startTime);
   return {
-    id: entry.name.slice("focusEntries/".length),
+    id: entry.name.slice('focusEntries/'.length),
     taskId: entry.taskId,
     date: entry.day,
     seconds: entry.seconds,
     ...(startedAt ? { startedAt } : {}),
-    source: entry.source === FocusEntry_Source.TIMER ? "timer" : "manual",
+    source: entry.source === FocusEntry_Source.TIMER ? 'timer' : 'manual',
     area: area(entry.area),
     etag: entry.etag,
   };
@@ -215,17 +179,10 @@ function dayQueue(day: ApiFocusDay): DayQueue {
     completedTaskIds: day.doneTaskIds,
   };
 }
-function timerSnapshot(
-  timer: ApiFocusTimer,
-  entry?: ApiFocusEntry,
-): TimerSnapshot {
-  const timerEtag = timer.etag || "0";
+function timerSnapshot(timer: ApiFocusTimer, entry?: ApiFocusEntry): TimerSnapshot {
+  const timerEtag = timer.etag || '0';
   const saved = entry ? { entry: focusEntry(entry) } : {};
-  if (
-    !timer.taskId ||
-    (timer.state !== FocusTimer_State.RUNNING &&
-      timer.state !== FocusTimer_State.PAUSED)
-  )
+  if (!timer.taskId || (timer.state !== FocusTimer_State.RUNNING && timer.state !== FocusTimer_State.PAUSED))
     return {
       timerEtag,
       ...(timer.finishedTaskId && timer.finishedSeconds
@@ -244,11 +201,9 @@ function timerSnapshot(
       taskId: timer.taskId,
       day: timer.day,
       area: area(timer.area),
-      status: timer.state === FocusTimer_State.RUNNING ? "running" : "paused",
+      status: timer.state === FocusTimer_State.RUNNING ? 'running' : 'paused',
       elapsedSeconds: timer.savedSeconds,
-      ...(timer.targetSeconds
-        ? { mode: "pomodoro" as const, targetSeconds: timer.targetSeconds }
-        : {}),
+      ...(timer.targetSeconds ? { mode: 'pomodoro' as const, targetSeconds: timer.targetSeconds } : {}),
       startedAt: isoTime(timer.segmentStartTime) ?? new Date().toISOString(),
       ...(timer.pauseTime ? { pausedAt: exactTime(timer.pauseTime) } : {}),
       etag: timerEtag,
@@ -261,26 +216,17 @@ function timerSnapshot(
  * positions in the given order; only those whose position changes are written, under the etag Plan
  * holds.
  */
-export function siblingPositions(
-  tasks: readonly PlanningTask[],
-  movedId: string,
-) {
+export function siblingPositions(tasks: readonly PlanningTask[], movedId: string) {
   const moved = tasks.find((task) => task.id === movedId);
   if (!moved) return [];
   const siblings = tasks.filter(
     (task) =>
-      task.projectId === moved.projectId &&
-      task.sectionId === moved.sectionId &&
-      task.parentId === moved.parentId,
+      task.projectId === moved.projectId && task.sectionId === moved.sectionId && task.parentId === moved.parentId,
   );
-  const positions = siblings
-    .map((task) => task.sortOrder ?? 0)
-    .sort((left, right) => left - right);
+  const positions = siblings.map((task) => task.sortOrder ?? 0).sort((left, right) => left - right);
   return siblings.flatMap((task, index) => {
     const sortOrder = positions[index] ?? 0;
-    return sortOrder === (task.sortOrder ?? 0)
-      ? []
-      : [{ name: `tasks/${task.id}`, etag: task.etag, sortOrder }];
+    return sortOrder === (task.sortOrder ?? 0) ? [] : [{ name: `tasks/${task.id}`, etag: task.etag, sortOrder }];
   });
 }
 /**
@@ -292,15 +238,12 @@ export function siblingPositions(
  */
 export function createPlanningActions(transports: {
   tasks: HttpSend;
-}): Omit<PlusActions, "updateEstimate" | "completeTask"> {
+}): Omit<PlusActions, 'updateEstimate' | 'completeTask'> {
   const tasks = createHttpClient(TasksUiService, transports.tasks);
   // One request ID per identical write until it is confirmed, so a retry after a lost answer
   // replays it instead of writing again.
   const requests = new Map<string, string>();
-  async function once<T>(
-    key: string,
-    write: (requestId: string) => Promise<T>,
-  ): Promise<T> {
+  async function once<T>(key: string, write: (requestId: string) => Promise<T>): Promise<T> {
     const requestId = requests.get(key) ?? crypto.randomUUID();
     requests.set(key, requestId);
     const result = await write(requestId);
@@ -316,10 +259,10 @@ export function createPlanningActions(transports: {
   }
   async function loadTasks(): Promise<Task[]> {
     const listed: Task[] = [];
-    let pageToken = "";
+    let pageToken = '';
     for (let page = 0; page < MAX_PAGES; page++) {
       const result = await tasks.listTasks({
-        view: "all",
+        view: 'all',
         pageSize: 100,
         pageToken,
       });
@@ -327,28 +270,23 @@ export function createPlanningActions(transports: {
       pageToken = result.nextPageToken;
       if (!pageToken) return listed;
     }
-    throw new Error("Task list is incomplete. Counts have not been shown.");
+    throw new Error('Task list is incomplete. Counts have not been shown.');
   }
   /** At most 7 days, which one ListFocusDays reads; no range reads Tasks' today's week. */
-  async function readDays(start = "", end = ""): Promise<FocusRange> {
+  async function readDays(start = '', end = ''): Promise<FocusRange> {
     const result = await tasks.listFocusDays({ startDay: start, endDay: end });
     const days = result.days.map((day): DayPlan => ({
       ...dayQueue(day),
       entries: [],
     }));
-    for (const entry of result.entries)
-      days
-        .find((day) => day.date === entry.day)
-        ?.entries.push(focusEntry(entry));
-    const named: FocusRange["tasks"] = {};
+    for (const entry of result.entries) days.find((day) => day.date === entry.day)?.entries.push(focusEntry(entry));
+    const named: FocusRange['tasks'] = {};
     for (const task of result.tasks)
       named[task.taskId] = {
         title: task.title,
         parentId: task.parentId,
         parentTitle: task.parentTitle,
-        ...(task.durationMinutes
-          ? { estimatedMinutes: task.durationMinutes }
-          : {}),
+        ...(task.durationMinutes ? { estimatedMinutes: task.durationMinutes } : {}),
         completed: task.completed,
       };
     return { days, tasks: named, today: result.today };
@@ -357,18 +295,16 @@ export function createPlanningActions(transports: {
     taskId: string,
     sourceDay: string,
     destinationDay: string,
-    beforeTaskId = "",
+    beforeTaskId = '',
   ): Promise<DayQueue[]> {
-    const result = await once(
-      `move:${taskId}:${sourceDay}:${destinationDay}:${beforeTaskId}`,
-      (requestId) =>
-        tasks.moveFocusStep({
-          requestId,
-          taskId,
-          sourceDay,
-          destinationDay,
-          beforeTaskId,
-        }),
+    const result = await once(`move:${taskId}:${sourceDay}:${destinationDay}:${beforeTaskId}`, (requestId) =>
+      tasks.moveFocusStep({
+        requestId,
+        taskId,
+        sourceDay,
+        destinationDay,
+        beforeTaskId,
+      }),
     );
     return result.days.map(dayQueue);
   }
@@ -379,10 +315,7 @@ export function createPlanningActions(transports: {
   async function save(
     task: PlanningTask,
     paths: string[],
-    values: Pick<
-      MessageInitShape<typeof TaskSchema>,
-      "stage" | "area" | "planningFlags" | "deadline" | "leadDays"
-    >,
+    values: Pick<MessageInitShape<typeof TaskSchema>, 'stage' | 'area' | 'planningFlags' | 'deadline' | 'leadDays'>,
   ): Promise<PlanningTask> {
     const saved = await tasks.updateTask({
       requestId: crypto.randomUUID(),
@@ -396,9 +329,9 @@ export function createPlanningActions(transports: {
     loadDays,
     async load(weekStart) {
       const [plan, listed, timer, shown] = await Promise.all([
-        tasks.getPlan({ name: "plan" }),
+        tasks.getPlan({ name: 'plan' }),
         loadTasks(),
-        tasks.getFocusTimer({ name: "focusTimer" }),
+        tasks.getFocusTimer({ name: 'focusTimer' }),
         weekStart ? readDays(weekStart, addDays(weekStart, 6)) : readDays(),
       ]);
       // Focus is on Tasks' today, which the displayed week may not include.
@@ -410,8 +343,7 @@ export function createPlanningActions(transports: {
       const planned = listed.map(planningTask);
       // A task's duration in Tasks is its only estimate.
       const estimates: Record<string, number> = {};
-      for (const task of planned)
-        estimates[task.id] = task.estimatedMinutes ?? 0;
+      for (const task of planned) estimates[task.id] = task.estimatedMinutes ?? 0;
       const focusState: FocusState = {
         ...today,
         ...timerSnapshot(timer),
@@ -429,7 +361,7 @@ export function createPlanningActions(transports: {
       };
     },
     async readPlan() {
-      return planMetadata(await tasks.getPlan({ name: "plan" }));
+      return planMetadata(await tasks.getPlan({ name: 'plan' }));
     },
     async readWeeklyReview(week) {
       const result = await tasks.getWeeklyReview({
@@ -448,42 +380,36 @@ export function createPlanningActions(transports: {
         if (value === false) flags.delete(flag);
       }
       const paths: string[] = [];
-      if (update.stage !== undefined) paths.push("stage");
-      if (update.area !== undefined) paths.push("area");
-      if (Object.keys(FLAGS).some((field) => field in update))
-        paths.push("planning_flags");
+      if (update.stage !== undefined) paths.push('stage');
+      if (update.area !== undefined) paths.push('area');
+      if (Object.keys(FLAGS).some((field) => field in update)) paths.push('planning_flags');
       return save(task, paths, {
-        stage: update.stage ?? "",
-        area: update.area ?? "",
+        stage: update.stage ?? '',
+        area: update.area ?? '',
         planningFlags: [...flags],
       });
     },
-    async setWeeklyBet(bet, fields = ["text"]) {
+    async setWeeklyBet(bet, fields = ['text']) {
       let result;
       try {
         result = await tasks.updateWeeklyBet({
           weeklyBet: {
             name: `weeklyBets/${bet.weekStart}-${bet.area}`,
             text: bet.text,
-            keyResultId: bet.keyResultId ?? "",
+            keyResultId: bet.keyResultId ?? '',
           },
           updateMask: { paths: fields },
           etag: bet.etag,
         });
       } catch (error) {
-        const reason =
-          error instanceof RpcStatusError ? error.status.reason : undefined;
-        if (reason === "ETAG_MISMATCH") throw new BetNotSaved("changed");
+        const reason = error instanceof RpcStatusError ? error.status.reason : undefined;
+        if (reason === 'ETAG_MISMATCH') throw new BetNotSaved('changed');
         // A text-only write can fail this precondition only when its week ended.
-        if (
-          reason === "PRECONDITION_FAILED" &&
-          !fields.includes("key_result_id")
-        )
-          throw new BetNotSaved("ended");
+        if (reason === 'PRECONDITION_FAILED' && !fields.includes('key_result_id')) throw new BetNotSaved('ended');
         throw error;
       }
       const saved = weeklyBet(result);
-      if (!saved) throw new Error("The saved goal could not be read.");
+      if (!saved) throw new Error('The saved goal could not be read.');
       return saved;
     },
     async createSteps(task, steps, requestId) {
@@ -497,13 +423,13 @@ export function createPlanningActions(transports: {
       const created: string[] = [];
       for (const [index, step] of steps.entries()) {
         const id = ids[index];
-        if (!id) throw new Error("A step has no identity.");
+        if (!id) throw new Error('A step has no identity.');
         const saved = await tasks.createTask({
           ...id,
           task: {
             title: step.title,
             parentId: task.id,
-            kind: "step",
+            kind: 'step',
             durationMinutes: step.estimatedMinutes ?? 0,
           },
         });
@@ -513,7 +439,7 @@ export function createPlanningActions(transports: {
       return created;
     },
     async updateLead(task, deadline, leadDays) {
-      return save(task, ["deadline", "lead_days"], { deadline, leadDays });
+      return save(task, ['deadline', 'lead_days'], { deadline, leadDays });
     },
     async deleteTask(task, requestId) {
       await tasks.deleteTask({
@@ -531,7 +457,7 @@ export function createPlanningActions(transports: {
             name: `tasks/${task.id}`,
             dependencies: ids.map((id) => ({ prerequisiteId: id })),
           },
-          updateMask: { paths: ["dependencies"] },
+          updateMask: { paths: ['dependencies'] },
         });
       try {
         let etag = task.etag;
@@ -555,17 +481,17 @@ export function createPlanningActions(transports: {
       }
     },
     async addToDay(taskId, date) {
-      return moveStep(taskId, "", date);
+      return moveStep(taskId, '', date);
     },
     async removeFromDay(taskId, date) {
-      return moveStep(taskId, date, "");
+      return moveStep(taskId, date, '');
     },
     async moveTaskToDay(taskId, source, target, beforeId) {
       if (source?.date === target.date && beforeId === taskId) return [];
-      return moveStep(taskId, source?.date ?? "", target.date, beforeId);
+      return moveStep(taskId, source?.date ?? '', target.date, beforeId);
     },
     async readTimer() {
-      return timerSnapshot(await tasks.getFocusTimer({ name: "focusTimer" }));
+      return timerSnapshot(await tasks.getFocusTimer({ name: 'focusTimer' }));
     },
     async timer(action, taskId, state, targetSeconds, taskArea, at) {
       const actions = {
@@ -575,12 +501,12 @@ export function createPlanningActions(transports: {
         stop: CommandFocusTimerRequest_Action.STOP,
         finish: CommandFocusTimerRequest_Action.FINISH,
       };
-      const start = action === "start";
+      const start = action === 'start';
       const confirmed = await once(
-        `timer:${action}:${taskId}:${state.timerEtag}:${start ? `${targetSeconds ?? 0}:${wireArea(taskArea)}` : ""}:${at ?? ""}`,
+        `timer:${action}:${taskId}:${state.timerEtag}:${start ? `${targetSeconds ?? 0}:${wireArea(taskArea)}` : ''}:${at ?? ''}`,
         (requestId) =>
           tasks.commandFocusTimer({
-            name: "focusTimer",
+            name: 'focusTimer',
             requestId,
             etag: state.timerEtag,
             action: actions[action],
@@ -594,38 +520,34 @@ export function createPlanningActions(transports: {
             ...(at ? { effectiveTime: timestampFromDate(new Date(at)) } : {}),
           }),
       );
-      if (!confirmed.timer) throw new Error("The timer could not be read.");
+      if (!confirmed.timer) throw new Error('The timer could not be read.');
       return timerSnapshot(confirmed.timer, confirmed.entry);
     },
     async readFocus(day) {
       return readDays(day, day);
     },
     async addEntry(entry) {
-      const saved = await once(
-        `add:${entry.taskId}:${entry.date}:${entry.seconds}:${entry.area}`,
-        (requestId) =>
-          tasks.createFocusEntry({
-            requestId,
-            focusEntry: {
-              taskId: entry.taskId,
-              day: entry.date,
-              seconds: entry.seconds,
-              area: wireArea(entry.area),
-            },
-          }),
+      const saved = await once(`add:${entry.taskId}:${entry.date}:${entry.seconds}:${entry.area}`, (requestId) =>
+        tasks.createFocusEntry({
+          requestId,
+          focusEntry: {
+            taskId: entry.taskId,
+            day: entry.date,
+            seconds: entry.seconds,
+            area: wireArea(entry.area),
+          },
+        }),
       );
       return { savedEntry: focusEntry(saved) };
     },
     async updateEntry(entry, seconds) {
-      const saved = await once(
-        `update:${entry.id}:${entry.etag}:${seconds}`,
-        (requestId) =>
-          tasks.updateFocusEntry({
-            requestId,
-            etag: entry.etag,
-            focusEntry: { name: `focusEntries/${entry.id}`, seconds },
-            updateMask: { paths: ["seconds"] },
-          }),
+      const saved = await once(`update:${entry.id}:${entry.etag}:${seconds}`, (requestId) =>
+        tasks.updateFocusEntry({
+          requestId,
+          etag: entry.etag,
+          focusEntry: { name: `focusEntries/${entry.id}`, seconds },
+          updateMask: { paths: ['seconds'] },
+        }),
       );
       return { savedEntry: focusEntry(saved) };
     },
@@ -643,17 +565,12 @@ export function createPlanningActions(transports: {
       // Built once per request ID from the tasks as Plan holds them, then resent as built.
       const request = sameAs(requestId, () => ({
         requestId,
-        positions: UNTOUCHED_LANES.includes(lane)
-          ? []
-          : siblingPositions(ordered, movedId),
-        ...(lane
-          ? { laneOrder: { lane, taskIds: ordered.map((task) => task.id) } }
-          : {}),
+        positions: UNTOUCHED_LANES.includes(lane) ? [] : siblingPositions(ordered, movedId),
+        ...(lane ? { laneOrder: { lane, taskIds: ordered.map((task) => task.id) } } : {}),
       }));
       let result;
       try {
-        if (request.positions.length || request.laneOrder)
-          result = await tasks.reorderTasks(request);
+        if (request.positions.length || request.laneOrder) result = await tasks.reorderTasks(request);
       } catch (error) {
         // Tasks refused it and wrote nothing: the next try is built from the tasks as they are then.
         if (error instanceof RpcStatusError) built.delete(requestId);

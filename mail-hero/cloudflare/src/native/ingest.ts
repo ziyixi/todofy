@@ -21,11 +21,22 @@ export async function emailHandler(message: ForwardableEmailMessage, env: Env, c
   // Register BEFORE accepting raw: every successful R2 write has durable work
   // scheduled, even when the post-write notification is lost.
   const reservation = await coordinatorRequest(env, '/reserve-ingest', { key, size: message.rawSize });
-  if (!reservation.ok) throw new Error(reservation.status === 429 ? 'logical_or_daily_capacity' : 'scheduler_unavailable');
-  const policy = await reservation.json() as Record<string, unknown>;
-  if (!Number.isSafeInteger(policy.ingest_seq) || Number(policy.ingest_seq) < 1 || !['archive', 'forward'].includes(String(policy.mode))) throw new Error('invalid_intake_reservation');
+  if (!reservation.ok)
+    throw new Error(reservation.status === 429 ? 'logical_or_daily_capacity' : 'scheduler_unavailable');
+  const policy = (await reservation.json()) as Record<string, unknown>;
+  if (
+    !Number.isSafeInteger(policy.ingest_seq) ||
+    Number(policy.ingest_seq) < 1 ||
+    !['archive', 'forward'].includes(String(policy.mode))
+  )
+    throw new Error('invalid_intake_reservation');
   const lifecycle: Record<string, string> = {};
-  for (const name of ['lifecycle_policy_version', 'raw_retention_days', 'content_retention_days', 'ledger_retention_days']) {
+  for (const name of [
+    'lifecycle_policy_version',
+    'raw_retention_days',
+    'content_retention_days',
+    'ledger_retention_days',
+  ]) {
     if (Number.isSafeInteger(policy[name]) && Number(policy[name]) > 0) lifecycle[name] = String(policy[name]);
   }
   const fixed = new FixedLengthStream(message.rawSize);
@@ -34,16 +45,35 @@ export async function emailHandler(message: ForwardableEmailMessage, env: Env, c
   const put = env.MAIL_STORE.put(key, fixed.readable, {
     httpMetadata: { contentType: 'message/rfc822' },
     customMetadata: {
-      from: message.from, to: message.to, received_at: new Date().toISOString(),
-      raw_size: String(message.rawSize), mode: String(policy.mode), revision: String(policy.revision ?? ''),
-      policy_error: String(policy.policy_error ?? ''), ingest_seq: String(policy.ingest_seq), ...lifecycle,
+      from: message.from,
+      to: message.to,
+      received_at: new Date().toISOString(),
+      raw_size: String(message.rawSize),
+      mode: String(policy.mode),
+      revision: String(policy.revision ?? ''),
+      policy_error: String(policy.policy_error ?? ''),
+      ingest_seq: String(policy.ingest_seq),
+      ...lifecycle,
     },
     onlyIf: { etagDoesNotMatch: '*' },
-  }).then(value => { if (!value) { abort.abort(); void fixed.readable.cancel().catch(() => undefined); } return value; }, error => { abort.abort(); void fixed.readable.cancel().catch(() => undefined); throw error; });
+  }).then(
+    (value) => {
+      if (!value) {
+        abort.abort();
+        void fixed.readable.cancel().catch(() => undefined);
+      }
+      return value;
+    },
+    (error) => {
+      abort.abort();
+      void fixed.readable.cancel().catch(() => undefined);
+      throw error;
+    },
+  );
   // Both promises are observed even if either fails. A truncated raw stream must
   // never become a successful receipt. No waitUntil for the durable write.
   const result = await Promise.allSettled([pipe, put]);
-  if (result.some(item => item.status === 'rejected') || (result[1].status === 'fulfilled' && !result[1].value)) {
+  if (result.some((item) => item.status === 'rejected') || (result[1].status === 'fulfilled' && !result[1].value)) {
     // The DO checks R2 before releasing. An uncertain successful PUT retains
     // both its receipt and reservation; a confirmed absent object releases once.
     await coordinatorRequest(env, '/ingest/settle', { key, saved: false }).catch(() => undefined);

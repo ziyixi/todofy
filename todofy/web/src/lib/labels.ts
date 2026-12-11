@@ -1,4 +1,4 @@
-import type { ClientCode, Reason } from '../api/client'
+import type { ClientCode, Reason } from '../api/client';
 import type {
   BackupErrorName,
   BackupStateName,
@@ -6,21 +6,21 @@ import type {
   EventState,
   ReconcileActionName,
   ReportStatusName,
-} from '../api/types'
+} from '../api/types';
 
-export type Tone = 'neutral' | 'progress' | 'ok' | 'warn' | 'danger'
+export type Tone = 'neutral' | 'progress' | 'ok' | 'warn' | 'danger';
 
 export interface Label {
-  label: string
-  tone: Tone
+  label: string;
+  tone: Tone;
 }
 
 export interface CodeLabel {
   /** A few words for lists and cards. */
-  title: string
+  title: string;
   /** What happened and what the Worker does next. The only copy of this text: keep it in step
    *  with the Worker's behaviour (worker/todofy/core/vocab.py holds the codes, not the text). */
-  detail: string
+  detail: string;
 }
 
 // The four task states are older rows' (Todofy wrote tasks until 2026-10-21); no row reaches them any more.
@@ -34,9 +34,9 @@ export const EVENT_STATES: Record<EventState, Label> = {
   complete: { label: '已完成', tone: 'ok' },
   ignored: { label: '已忽略', tone: 'neutral' },
   failed_summary: { label: '摘要失败', tone: 'danger' },
-}
+};
 
-export const EVENT_STATE_ORDER = Object.keys(EVENT_STATES) as EventState[]
+export const EVENT_STATE_ORDER = Object.keys(EVENT_STATES) as EventState[];
 
 export const EVENT_ERRORS: Record<EventErrorName, CodeLabel> = {
   mail_needs_review: {
@@ -64,7 +64,10 @@ export const EVENT_ERRORS: Record<EventErrorName, CodeLabel> = {
   todoist_rejected: { title: '（旧版）建任务被拒绝', detail: '（旧版）建任务被拒绝（400/404 等）' },
   todoist_auth_blocked: { title: '（旧版）Todoist 认证失败', detail: '（旧版）Todoist 认证失败（401/403）' },
   todoist_rate_limited: { title: '（旧版）建任务被限流', detail: '（旧版）建任务被限流（429）' },
-  todoist_unavailable: { title: '（旧版）任务服务不可用', detail: '（旧版）建任务时服务暂时不可用（502/503/504 或连接失败）' },
+  todoist_unavailable: {
+    title: '（旧版）任务服务不可用',
+    detail: '（旧版）建任务时服务暂时不可用（502/503/504 或连接失败）',
+  },
   todo_result_unknown: { title: '（旧版）建任务结果不明', detail: '（旧版）建任务的结果不明，任务可能已创建' },
   interrupted_todo_call: { title: '（旧版）建任务时被中断', detail: '（旧版）建任务时运行被中断，任务可能已创建' },
   lookup_not_found: { title: '（旧版）查找未找到任务', detail: '（旧版）没有找到带本事件页脚的任务' },
@@ -85,7 +88,7 @@ export const EVENT_ERRORS: Record<EventErrorName, CodeLabel> = {
     title: '（旧版）账本写入失败',
     detail: '（旧版）Todoist 调用后写入账本失败，任务可能已创建',
   },
-}
+};
 
 /**
  * What the owner can do about an API error, by its ErrorInfo reason (todofy.ui.v1's errors.proto and the common
@@ -107,22 +110,25 @@ export const API_ERROR_HINTS: Record<Reason | ClientCode, string> = {
   UNAVAILABLE: 'D1 或后台协调器暂时不可用；稍后重试',
   NETWORK_ERROR: '网络中断，或 Access 登录已过期；刷新页面后重试',
   BAD_RESPONSE: '收到的不是 Todofy 的响应，可能是登录页或代理错误；刷新页面后重试',
-}
+};
 
 /** The hint of a reason, also of one this build does not know. */
 export function errorHint(reason: string): string {
-  return (API_ERROR_HINTS as Record<string, string | undefined>)[reason] ?? '请求失败；刷新页面后重试，仍失败请按请求 ID 查日志'
+  return (
+    (API_ERROR_HINTS as Record<string, string | undefined>)[reason] ??
+    '请求失败；刷新页面后重试，仍失败请按请求 ID 查日志'
+  );
 }
 
 export interface ActionCopy {
-  title: string
+  title: string;
   /** The button that opens the dialog. */
-  trigger: string
+  trigger: string;
   /** The dialog's confirm button. */
-  confirm: string
+  confirm: string;
   /** Exactly what happens after confirming. */
-  consequence: string
-  destructive: boolean
+  consequence: string;
+  destructive: boolean;
 }
 
 export const RECONCILE_ACTIONS: Record<ReconcileActionName, ActionCopy> = {
@@ -155,13 +161,13 @@ export const RECONCILE_ACTIONS: Record<ReconcileActionName, ActionCopy> = {
     consequence: '事件会变为已忽略，不再自动处理。账本保留去重记录，同一事件再次投递也不会重新处理。',
     destructive: true,
   },
-}
+};
 
 export const SUMMARY_STATUS: Record<Exclude<ReportStatusName, 'model_output_invalid'>, Label> = {
   ok: { label: '正常', tone: 'ok' },
   empty_window: { label: '窗口内没有邮件', tone: 'warn' },
   stale: { label: '过期结果', tone: 'warn' },
-}
+};
 
 export const BACKUP_STATUS: Record<BackupStateName, Label> = {
   disabled: { label: '未启用', tone: 'neutral' },
@@ -169,18 +175,18 @@ export const BACKUP_STATUS: Record<BackupStateName, Label> = {
   running: { label: '备份中', tone: 'progress' },
   ok: { label: '正常', tone: 'ok' },
   failed: { label: '失败', tone: 'danger' },
-}
+};
 
-const BACKUP_RETRY = '6 小时后自动重试；连续三次失败后等到下个周日 10:00（UTC）。'
+const BACKUP_RETRY = '6 小时后自动重试；连续三次失败后等到下个周日 10:00（UTC）。';
 export const BACKUP_ERRORS: Record<BackupErrorName, string> = {
   storage_error: `D1 或 R2 连续三次读写失败，这次备份已放弃。${BACKUP_RETRY}`,
   lease_expired: `30 分钟内没有完成，这次备份已放弃。${BACKUP_RETRY}`,
   tasks_unavailable: `没有 Tasks 绑定，读不到 Tasks 的数据，这次备份已放弃。${BACKUP_RETRY}`,
-}
+};
 
 export const RECOMMENDATION_STATUS: Record<ReportStatusName, Label> = {
   ok: { label: '正常', tone: 'ok' },
   empty_window: { label: '窗口内没有邮件', tone: 'warn' },
   model_output_invalid: { label: '模型输出无效', tone: 'danger' },
   stale: { label: '过期结果', tone: 'warn' },
-}
+};

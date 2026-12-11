@@ -1,7 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { CoreResult } from '../src/coordinator.ts';
 import type { Env } from '../src/env.ts';
-import { bodyText, errorCode, failure, fakes, hooks, logged, NO_CONTENT, ok, send, type CoreCall, type Vars } from './helpers.ts';
+import {
+  bodyText,
+  errorCode,
+  failure,
+  fakes,
+  hooks,
+  logged,
+  NO_CONTENT,
+  ok,
+  send,
+  type CoreCall,
+  type Vars,
+} from './helpers.ts';
 
 async function sha256(text: string): Promise<string> {
   const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
@@ -20,7 +32,10 @@ async function webhookVars(extra: Vars = {}): Promise<Vars> {
   };
 }
 
-function post(headers: Record<string, string>, body: string | null = EVENT): RequestInit & { headers: Record<string, string> } {
+function post(
+  headers: Record<string, string>,
+  body: string | null = EVENT,
+): RequestInit & { headers: Record<string, string> } {
   return { method: 'POST', headers, body };
 }
 
@@ -75,7 +90,11 @@ describe('POST /hooks/mail', () => {
     expect(response.headers.get('cache-control')).toBe('no-store');
     expect(response.headers.get('retry-after')).toBeNull();
     const { error } = await response.json<{ error: { code: string; message: string; request_id: string } }>();
-    expect(error).toEqual({ code: 'event_conflict', message: 'core: event_conflict', request_id: expect.stringMatching(/^[0-9a-f]{16}$/) as string });
+    expect(error).toEqual({
+      code: 'event_conflict',
+      message: 'core: event_conflict',
+      request_id: expect.stringMatching(/^[0-9a-f]{16}$/) as string,
+    });
     expect(logged()).toEqual([{ request_id: error.request_id, status: 409, code: 'event_conflict' }]);
   });
 
@@ -91,7 +110,11 @@ describe('POST /hooks/mail', () => {
         controller.close();
       },
     });
-    const response = await hooks(env, '/hooks/mail', { ...post(JSON_BEARER, null), body: chunked, duplex: 'half' } as RequestInit & { headers: Record<string, string> });
+    const response = await hooks(env, '/hooks/mail', {
+      ...post(JSON_BEARER, null),
+      body: chunked,
+      duplex: 'half',
+    } as RequestInit & { headers: Record<string, string> });
     expect(response.status).toBe(204);
     expect(received).toBe(EVENT);
   });
@@ -99,15 +122,39 @@ describe('POST /hooks/mail', () => {
   it('rejects in the documented order without calling the core', async () => {
     const vars = await webhookVars();
     const cases: [string, Vars, Record<string, string>, number, string][] = [
-      ['no digest', { MAIL_WEBHOOK_TOKEN_SHA256: ' ', MAIL_WEBHOOK_TOKEN_SHA256_PREVIOUS: undefined }, JSON_BEARER, 503, 'not_configured'],
+      [
+        'no digest',
+        { MAIL_WEBHOOK_TOKEN_SHA256: ' ', MAIL_WEBHOOK_TOKEN_SHA256_PREVIOUS: undefined },
+        JSON_BEARER,
+        503,
+        'not_configured',
+      ],
       ['missing token', vars, { 'content-type': 'application/json' }, 401, 'unauthorized'],
       ['wrong token', vars, { ...JSON_BEARER, authorization: 'Bearer nope' }, 401, 'unauthorized'],
       ['lowercase scheme', vars, { ...JSON_BEARER, authorization: `bearer ${TOKEN}` }, 401, 'unauthorized'],
       ['double space', vars, { ...JSON_BEARER, authorization: `Bearer  ${TOKEN}` }, 401, 'unauthorized'],
       ['token with a space', vars, { ...JSON_BEARER, authorization: `Bearer ${TOKEN} x` }, 401, 'unauthorized'],
-      ['digest as token', vars, { ...JSON_BEARER, authorization: `Bearer ${await sha256(TOKEN)}` }, 401, 'unauthorized'],
-      ['maintenance before 415', { ...vars, MAINTENANCE_MODE: 'true' }, { authorization: `Bearer ${TOKEN}`, 'content-type': 'text/plain' }, 503, 'maintenance'],
-      ['wrong media type', vars, { ...JSON_BEARER, 'content-type': 'application/jsonx' }, 415, 'unsupported_media_type'],
+      [
+        'digest as token',
+        vars,
+        { ...JSON_BEARER, authorization: `Bearer ${await sha256(TOKEN)}` },
+        401,
+        'unauthorized',
+      ],
+      [
+        'maintenance before 415',
+        { ...vars, MAINTENANCE_MODE: 'true' },
+        { authorization: `Bearer ${TOKEN}`, 'content-type': 'text/plain' },
+        503,
+        'maintenance',
+      ],
+      [
+        'wrong media type',
+        vars,
+        { ...JSON_BEARER, 'content-type': 'application/jsonx' },
+        415,
+        'unsupported_media_type',
+      ],
       ['no media type', vars, { authorization: `Bearer ${TOKEN}` }, 415, 'unsupported_media_type'],
       ['declared too large', vars, { ...JSON_BEARER, 'content-length': '1048577' }, 413, 'payload_too_large'],
     ];
@@ -172,7 +219,9 @@ describe('newsletter reports', () => {
   });
 
   async function reportVars(): Promise<Vars> {
-    return { REPORT_BASIC_AUTH_SHA256: `${await sha256('old:rotated-out')}, ${(await sha256(REPORT_CREDENTIAL)).toUpperCase()}` };
+    return {
+      REPORT_BASIC_AUTH_SHA256: `${await sha256('old:rotated-out')}, ${(await sha256(REPORT_CREDENTIAL)).toUpperCase()}`,
+    };
   }
 
   async function get(env: Parameters<typeof send>[0], path: string, authorization?: string): Promise<Response> {
@@ -264,9 +313,14 @@ describe('newsletter reports', () => {
 });
 
 describe('newsletter notes relay', () => {
-  const FEEDBACK = { feedback: [{ id: '00000000-0000-4000-8000-000000000001', kind: 'less', text: 'Synthetic feedback' }] };
-  const EDITION = { title: 'Synthetic edition', sent_at: '2026-12-08T15:20:00Z',
-    items: [{ heading: 'Synthetic headline', line: 'Synthetic line.' }] };
+  const FEEDBACK = {
+    feedback: [{ id: '00000000-0000-4000-8000-000000000001', kind: 'less', text: 'Synthetic feedback' }],
+  };
+  const EDITION = {
+    title: 'Synthetic edition',
+    sent_at: '2026-12-08T15:20:00Z',
+    items: [{ heading: 'Synthetic headline', line: 'Synthetic line.' }],
+  };
 
   beforeEach(() => {
     vi.resetModules();
@@ -277,28 +331,43 @@ describe('newsletter notes relay', () => {
     const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
     const calls: unknown[][] = [];
     const { env, core } = fakes({ REPORT_BASIC_AUTH_SHA256: hex }, (call) =>
-      call.method === 'newsletter_auth_failure' ? failure(401, 'unauthorized') : NO_CONTENT);
-    const stub = notes === null ? undefined : {
-      feedback: () => { calls.push(['feedback']); return notes.feedback ? notes.feedback() : Promise.resolve(FEEDBACK); },
-      putEdition: (input: unknown) => {
-        calls.push(['putEdition', input]);
-        return notes.putEdition ? notes.putEdition(input) : Promise.resolve({ issue_date: '2026-12-08', stored: true as const });
-      },
-    };
+      call.method === 'newsletter_auth_failure' ? failure(401, 'unauthorized') : NO_CONTENT,
+    );
+    const stub =
+      notes === null
+        ? undefined
+        : {
+            feedback: () => {
+              calls.push(['feedback']);
+              return notes.feedback ? notes.feedback() : Promise.resolve(FEEDBACK);
+            },
+            putEdition: (input: unknown) => {
+              calls.push(['putEdition', input]);
+              return notes.putEdition
+                ? notes.putEdition(input)
+                : Promise.resolve({ issue_date: '2026-12-08', stored: true as const });
+            },
+          };
     return { env: { ...env, ...(stub ? { NEWSLETTER_NOTES: stub } : {}) }, core, calls };
   }
 
   const auth = { authorization: `Basic ${btoa(REPORT_CREDENTIAL)}` };
-  const put = (body: string, headers: Record<string, string> = { ...auth, 'content-type': 'application/json' }) =>
-    ({ method: 'PUT', headers, body });
+  const put = (body: string, headers: Record<string, string> = { ...auth, 'content-type': 'application/json' }) => ({
+    method: 'PUT',
+    headers,
+    body,
+  });
 
   it('relays the feedback read and an edition put for the newsletter credential, never through the core', async () => {
     const { env, core, calls } = await setup({});
     const read = await send(env, 'http://daily.localhost/api/newsletter/feedback', { headers: auth });
     expect(read.status).toBe(200);
     expect(await read.json()).toEqual(FEEDBACK);
-    const stored = await send(env, 'http://daily.localhost/api/newsletter/editions/2026-12-08',
-      put(JSON.stringify({ ...EDITION, issue_date: '1999-01-01' })));
+    const stored = await send(
+      env,
+      'http://daily.localhost/api/newsletter/editions/2026-12-08',
+      put(JSON.stringify({ ...EDITION, issue_date: '1999-01-01' })),
+    );
     expect(stored.status).toBe(200);
     expect(await stored.json()).toEqual({ issue_date: '2026-12-08', stored: true });
     // The path's date wins over any date in the body.
@@ -309,7 +378,8 @@ describe('newsletter notes relay', () => {
   it('counts a wrong credential like the reports and relays nothing', async () => {
     const { env, core, calls } = await setup({});
     const response = await send(env, 'http://daily.localhost/api/newsletter/feedback', {
-      headers: { authorization: `Basic ${btoa('newsletter:wrong')}` } });
+      headers: { authorization: `Basic ${btoa('newsletter:wrong')}` },
+    });
     expect(response.status).toBe(401);
     expect(core.map((call) => call.method)).toEqual(['newsletter_auth_failure']);
     expect(calls).toEqual([]);
@@ -339,7 +409,12 @@ describe('newsletter notes relay', () => {
 });
 
 describe('newsletter archive relay', () => {
-  const COPY = { key: 'edition:synthetic', title: '2026-12-09｜Synthetic', folders: ['简报'], markdown: 'Synthetic body.' };
+  const COPY = {
+    key: 'edition:synthetic',
+    title: '2026-12-09｜Synthetic',
+    folders: ['简报'],
+    markdown: 'Synthetic body.',
+  };
 
   beforeEach(() => {
     vi.resetModules();
@@ -350,23 +425,32 @@ describe('newsletter archive relay', () => {
     const hex = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, '0')).join('');
     const calls: unknown[] = [];
     const { env, core } = fakes({ REPORT_BASIC_AUTH_SHA256: hex }, (call) =>
-      call.method === 'newsletter_auth_failure' ? failure(401, 'unauthorized') : NO_CONTENT);
-    const stub = archive === null ? undefined : {
-      archiveDocument: (input: unknown) => {
-        calls.push(input);
-        return archive(input);
-      },
-    };
+      call.method === 'newsletter_auth_failure' ? failure(401, 'unauthorized') : NO_CONTENT,
+    );
+    const stub =
+      archive === null
+        ? undefined
+        : {
+            archiveDocument: (input: unknown) => {
+              calls.push(input);
+              return archive(input);
+            },
+          };
     return { env: { ...env, ...(stub ? { NEWSLETTER_ARCHIVE: stub } : {}) }, core, calls };
   }
 
   const auth = { authorization: `Basic ${btoa(REPORT_CREDENTIAL)}` };
-  const post = (body: string, headers: Record<string, string> = { ...auth, 'content-type': 'application/json' }) =>
-    ({ method: 'POST', headers, body });
+  const post = (body: string, headers: Record<string, string> = { ...auth, 'content-type': 'application/json' }) => ({
+    method: 'POST',
+    headers,
+    body,
+  });
   const PATH = 'http://daily.localhost/api/newsletter/archive';
 
   it('relays a copy for the newsletter credential and answers the notes application, never through the core', async () => {
-    const { env, core, calls } = await setup(() => Promise.resolve({ document_id: '20261209000000-abcdefg', outcome: 'created' }));
+    const { env, core, calls } = await setup(() =>
+      Promise.resolve({ document_id: '20261209000000-abcdefg', outcome: 'created' }),
+    );
     const answer = await send(env, PATH, post(JSON.stringify(COPY)));
     expect(answer.status).toBe(200);
     expect(await answer.json()).toEqual({ document_id: '20261209000000-abcdefg', outcome: 'created' });
@@ -376,8 +460,14 @@ describe('newsletter archive relay', () => {
 
   it('counts a wrong credential and relays nothing', async () => {
     const { env, core, calls } = await setup(() => Promise.resolve({}));
-    const response = await send(env, PATH, post(JSON.stringify(COPY), {
-      authorization: `Basic ${btoa('newsletter:wrong')}`, 'content-type': 'application/json' }));
+    const response = await send(
+      env,
+      PATH,
+      post(JSON.stringify(COPY), {
+        authorization: `Basic ${btoa('newsletter:wrong')}`,
+        'content-type': 'application/json',
+      }),
+    );
     expect(response.status).toBe(401);
     expect(core.map((call) => call.method)).toEqual(['newsletter_auth_failure']);
     expect(calls).toEqual([]);

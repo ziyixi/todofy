@@ -24,10 +24,29 @@
  * what that rate uses until the period ends; the days left count each window's extra as it falls due.
  */
 import {
-  ANOMALY_FACTOR, BASELINE_WEEKS, DAY_END_SLACK_MS, FIRST_LINE, HISTORY_DAYS, HISTORY_LINES, RATE_DAYS, RATE_MIN_DAYS, WINDOW_AHEAD_DAYS, WINDOW_KEEP_DAYS,
-  WINDOW_MAX_DAYS, WINDOW_PAST_DAYS, WINDOWS_OPEN_MAX,
+  ANOMALY_FACTOR,
+  BASELINE_WEEKS,
+  DAY_END_SLACK_MS,
+  FIRST_LINE,
+  HISTORY_DAYS,
+  HISTORY_LINES,
+  RATE_DAYS,
+  RATE_MIN_DAYS,
+  WINDOW_AHEAD_DAYS,
+  WINDOW_KEEP_DAYS,
+  WINDOW_MAX_DAYS,
+  WINDOW_PAST_DAYS,
+  WINDOWS_OPEN_MAX,
 } from './api-types.ts';
-import type { QuotaPlan, QuotaRow, UsageAnomaly, UsageConsumer, UsageDay, UsageForecast, UsageWindow } from './api-types.ts';
+import type {
+  QuotaPlan,
+  QuotaRow,
+  UsageAnomaly,
+  UsageConsumer,
+  UsageDay,
+  UsageForecast,
+  UsageWindow,
+} from './api-types.ts';
 import type { UsageDoc } from './docs.ts';
 import { QUOTA_BREAKDOWN_MAX } from './idl.ts';
 import type { ReadRows } from './items/audit.ts';
@@ -79,7 +98,8 @@ export const USAGE_SCHEMA = [
 ];
 
 /** A consumer as stored: an app's (registry entry) or a measured key's; values in the line's unit. */
-export type Consumer = { readonly app: string; readonly value: number } | { readonly name: string; readonly value: number };
+export type Consumer =
+  { readonly app: string; readonly value: number } | { readonly name: string; readonly value: number };
 
 /** One stored day of a line. */
 export interface DayRecord {
@@ -146,12 +166,16 @@ function readLate(day: string, at: number): boolean {
 // ---- a day of a line ------------------------------------------------------------------------------------------
 
 /** How a read measures a line: the day's own value, or a period's total (its first day); null when it does not. */
-function measured(doc: UsageDoc, line: QuotaLine): { readonly total: boolean; readonly row: QuotaRow; readonly period: string | null } | null {
+function measured(
+  doc: UsageDoc,
+  line: QuotaLine,
+): { readonly total: boolean; readonly row: QuotaRow; readonly period: string | null } | null {
   const free = doc.rows.find((row) => row.id === line);
   if (free?.period === 'daily') return { total: false, row: free, period: null };
   if (free?.period === 'monthly') return doc.month === null ? null : { total: true, row: free, period: doc.month };
   const paid = doc.paid_rows?.find((row) => row.id === line);
-  if (paid?.period === 'monthly' && doc.billing_period_start != null) return { total: true, row: paid, period: doc.billing_period_start };
+  if (paid?.period === 'monthly' && doc.billing_period_start != null)
+    return { total: true, row: paid, period: doc.billing_period_start };
   return null;
 }
 
@@ -171,14 +195,21 @@ export function consumersOf(row: QuotaRow, registry: RegistryDef, max: number = 
   const kind = BREAKDOWN_RESOURCE_KIND[row.id];
   const sums = new Map<string, Consumer>();
   for (const item of row.breakdown) {
-    const app = item.name === UNKNOWN_DIMENSION || row.id === 'ai_neurons' ? undefined
-      : kind !== undefined ? resourceByMatch(kind, item.name, registry)?.entry : entryOfScript(item.name, registry);
+    const app =
+      item.name === UNKNOWN_DIMENSION || row.id === 'ai_neurons'
+        ? undefined
+        : kind !== undefined
+          ? resourceByMatch(kind, item.name, registry)?.entry
+          : entryOfScript(item.name, registry);
     const consumer: Consumer = app === undefined ? { name: item.name, value: item.value } : { app, value: item.value };
     const key = keyOf(consumer);
     const before = sums.get(key);
     sums.set(key, before === undefined ? consumer : { ...before, value: before.value + consumer.value });
   }
-  return ranked([...sums.values()].map((consumer) => ({ ...consumer, value: round1(consumer.value) })), max);
+  return ranked(
+    [...sums.values()].map((consumer) => ({ ...consumer, value: round1(consumer.value) })),
+    max,
+  );
 }
 
 /** The growth of each consumer in both lists (the breakdown keeps the five largest: one new to it has no value before). */
@@ -187,7 +218,8 @@ function growth(now: readonly Consumer[], before: readonly Consumer[]): Consumer
   const grown: Consumer[] = [];
   for (const consumer of now) {
     const value = prior.get(keyOf(consumer));
-    if (value !== undefined && consumer.value > value) grown.push({ ...consumer, value: round1(consumer.value - value) });
+    if (value !== undefined && consumer.value > value)
+      grown.push({ ...consumer, value: round1(consumer.value - value) });
   }
   return ranked(grown, TOP_MAX);
 }
@@ -198,7 +230,12 @@ function growth(now: readonly Consumer[], before: readonly Consumer[]): Consumer
  * total itself on the period's first day. `over`: the day is over, so a read early in it leaves its value unknown (the
  * period's total is kept); today so far is not over.
  */
-export function dayRecords(doc: UsageDoc, before: ReadonlyMap<QuotaLine, DayRecord>, registry: RegistryDef, over = true): DayRecord[] {
+export function dayRecords(
+  doc: UsageDoc,
+  before: ReadonlyMap<QuotaLine, DayRecord>,
+  registry: RegistryDef,
+  over = true,
+): DayRecord[] {
   if (doc.fetched_at === null || doc.day === null) return [];
   const whole = !over || readLate(doc.day, doc.fetched_at);
   const out: DayRecord[] = [];
@@ -208,7 +245,14 @@ export function dayRecords(doc: UsageDoc, before: ReadonlyMap<QuotaLine, DayReco
     const base = { quota: line, day: doc.day, read_at: doc.fetched_at };
     if (!read.total) {
       const used = whole ? read.row.used : null;
-      out.push({ ...base, used, cum: null, period: null, top: used === null ? [] : consumersOf(read.row, registry, TOP_MAX), cum_top: null });
+      out.push({
+        ...base,
+        used,
+        cum: null,
+        period: null,
+        top: used === null ? [] : consumersOf(read.row, registry, TOP_MAX),
+        cum_top: null,
+      });
       continue;
     }
     const all = consumersOf(read.row, registry);
@@ -219,8 +263,15 @@ export function dayRecords(doc: UsageDoc, before: ReadonlyMap<QuotaLine, DayReco
     if (whole && total !== null && doc.day === read.period) {
       used = total;
       top = all.slice(0, TOP_MAX);
-    } else if (whole && total !== null && prior !== undefined && prior.period === read.period && prior.cum !== null && prior.day === dayOffset(doc.day, -1)
-      && readLate(prior.day, prior.read_at)) {
+    } else if (
+      whole &&
+      total !== null &&
+      prior !== undefined &&
+      prior.period === read.period &&
+      prior.cum !== null &&
+      prior.day === dayOffset(doc.day, -1) &&
+      readLate(prior.day, prior.read_at)
+    ) {
       used = round1(Math.max(0, total - prior.cum));
       top = growth(all, prior.cum_top ?? []);
     }
@@ -236,7 +287,11 @@ export function baselineOf(values: readonly (number | null)[]): number | null {
   if (values.length < BASELINE_WEEKS || values.some((value) => value === null)) return null;
   const sorted = (values.slice(0, BASELINE_WEEKS) as number[]).sort((a, b) => a - b);
   const middle = Math.floor(sorted.length / 2);
-  return round1(sorted.length % 2 === 1 ? (sorted[middle] as number) : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2);
+  return round1(
+    sorted.length % 2 === 1
+      ? (sorted[middle] as number)
+      : ((sorted[middle - 1] as number) + (sorted[middle] as number)) / 2,
+  );
 }
 
 /** The days of a day's baseline: the same weekday 1 to BASELINE_WEEKS weeks before. */
@@ -254,7 +309,12 @@ function covers(window: WindowRecord, line: QuotaLine): boolean {
 }
 
 /** Whether a window of `line` (or of every line) overlaps the instants [from, to). */
-export function explained(windows: readonly WindowRecord[], line: QuotaLine, from: number, to: number = from + DAY_MS): boolean {
+export function explained(
+  windows: readonly WindowRecord[],
+  line: QuotaLine,
+  from: number,
+  to: number = from + DAY_MS,
+): boolean {
   return windows.some((window) => covers(window, line) && window.starts_at < to && window.ends_at > from);
 }
 
@@ -274,10 +334,20 @@ export function expectedIn(windows: readonly WindowRecord[], line: QuotaLine, fr
  * `remaining`: walked over the windows' starts and ends before `end`, so an extra counts only as it falls due; Infinity
  * when they do not before `end`.
  */
-export function daysUntilOut(windows: readonly WindowRecord[], line: QuotaLine, remaining: number, rate: number, now: number, end: number): number {
+export function daysUntilOut(
+  windows: readonly WindowRecord[],
+  line: QuotaLine,
+  remaining: number,
+  rate: number,
+  now: number,
+  end: number,
+): number {
   if (remaining <= 0) return 0;
-  const cuts = windows.filter((window) => window.quota === line && window.extra !== null)
-    .flatMap((window) => [window.starts_at, window.ends_at]).filter((at) => at > now && at < end).sort((a, b) => a - b);
+  const cuts = windows
+    .filter((window) => window.quota === line && window.extra !== null)
+    .flatMap((window) => [window.starts_at, window.ends_at])
+    .filter((at) => at > now && at < end)
+    .sort((a, b) => a - b);
   let from = now;
   let left = remaining;
   for (const to of [...cuts, end]) {
@@ -292,8 +362,15 @@ export function daysUntilOut(windows: readonly WindowRecord[], line: QuotaLine, 
 }
 
 /** The anomaly of `line` on `day`, or null: a high day no window explains. */
-export function anomalyOf(line: QuotaLine, day: string, used: number | null, baseline: number | null, windows: readonly WindowRecord[]): UsageAnomaly | null {
-  if (used === null || baseline === null || !isHigh(used, baseline) || explained(windows, line, dayStart(day))) return null;
+export function anomalyOf(
+  line: QuotaLine,
+  day: string,
+  used: number | null,
+  baseline: number | null,
+  windows: readonly WindowRecord[],
+): UsageAnomaly | null {
+  if (used === null || baseline === null || !isHigh(used, baseline) || explained(windows, line, dayStart(day)))
+    return null;
   return { quota: line, day, used, baseline, ratio: round1(used / baseline) };
 }
 
@@ -338,9 +415,13 @@ export function forecastOf(
   const periodDaysLeft = (period.end - now) / DAY_MS;
   const daysLeft = daysUntilOut(windows, line, remaining, rate, now, period.end);
   const runsOut = daysLeft < periodDaysLeft;
-  const last = windows.filter((window) => covers(window, line) && window.ends_at > now && window.ends_at <= period.end)
+  const last = windows
+    .filter((window) => covers(window, line) && window.ends_at > now && window.ends_at <= period.end)
     .sort((a, b) => b.ends_at - a.ends_at)[0];
-  const afterWindow = last === undefined ? null : remaining - (rate * (last.ends_at - now)) / DAY_MS - expectedIn(windows, line, now, last.ends_at);
+  const afterWindow =
+    last === undefined
+      ? null
+      : remaining - (rate * (last.ends_at - now)) / DAY_MS - expectedIn(windows, line, now, last.ends_at);
   return {
     quota: line,
     used: row.used,
@@ -363,9 +444,19 @@ export function forecastOf(
 /** The forecasts as the wire carries them (without the period's length). */
 export function forecastsView(forecasts: readonly Forecast[]): UsageForecast[] {
   return forecasts.map((forecast) => ({
-    quota: forecast.quota, used: forecast.used, limit: forecast.limit, period_end: forecast.period_end, period_days_left: forecast.period_days_left,
-    rate: forecast.rate, rate_days: forecast.rate_days, window_extra: forecast.window_extra, days_left: forecast.days_left, runs_out: forecast.runs_out,
-    remaining_at_period_end: forecast.remaining_at_period_end, window_ends_at: forecast.window_ends_at, remaining_after_window: forecast.remaining_after_window,
+    quota: forecast.quota,
+    used: forecast.used,
+    limit: forecast.limit,
+    period_end: forecast.period_end,
+    period_days_left: forecast.period_days_left,
+    rate: forecast.rate,
+    rate_days: forecast.rate_days,
+    window_extra: forecast.window_extra,
+    days_left: forecast.days_left,
+    runs_out: forecast.runs_out,
+    remaining_at_period_end: forecast.remaining_at_period_end,
+    window_ends_at: forecast.window_ends_at,
+    remaining_after_window: forecast.remaining_after_window,
     windows: forecast.windows,
   }));
 }
@@ -375,11 +466,16 @@ export function forecastsView(forecasts: readonly Forecast[]): UsageForecast[] {
  * days. One that lasts to its period's end runs out a full allowance after it, or lasts the next period too (counted
  * as that long); a rate of zero lasts. Durable Object requests first among equals; null without a forecast.
  */
-export function headlineOf(forecasts: readonly Forecast[]): { readonly row: string; readonly days_left: number } | null {
+export function headlineOf(
+  forecasts: readonly Forecast[],
+): { readonly row: string; readonly days_left: number } | null {
   let best: { row: string; days_left: number } | null = null;
   for (const forecast of forecasts) {
-    const days = forecast.runs_out && forecast.days_left !== null ? forecast.days_left
-      : forecast.period_days_left + (forecast.rate > 0 ? Math.min(forecast.limit / forecast.rate, forecast.period_days) : forecast.period_days);
+    const days =
+      forecast.runs_out && forecast.days_left !== null
+        ? forecast.days_left
+        : forecast.period_days_left +
+          (forecast.rate > 0 ? Math.min(forecast.limit / forecast.rate, forecast.period_days) : forecast.period_days);
     if (best === null || days < best.days_left) best = { row: forecast.quota, days_left: round1(days) };
   }
   return best;
@@ -402,11 +498,16 @@ export interface WindowAsk {
  */
 export function windowValid(ask: WindowAsk, now: number): boolean {
   const earliest = dayStart(utcDay(now)) - WINDOW_PAST_DAYS * DAY_MS;
-  return (ask.quota === ALL_LINES || isQuotaLine(ask.quota))
-    && Number.isSafeInteger(ask.starts_at) && Number.isSafeInteger(ask.ends_at)
-    && ask.starts_at >= earliest && ask.starts_at < now + WINDOW_AHEAD_DAYS * DAY_MS
-    && ask.ends_at > ask.starts_at && ask.ends_at - ask.starts_at <= WINDOW_MAX_DAYS * DAY_MS
-    && (ask.extra === null || (ask.quota !== ALL_LINES && Number.isFinite(ask.extra) && ask.extra >= 0));
+  return (
+    (ask.quota === ALL_LINES || isQuotaLine(ask.quota)) &&
+    Number.isSafeInteger(ask.starts_at) &&
+    Number.isSafeInteger(ask.ends_at) &&
+    ask.starts_at >= earliest &&
+    ask.starts_at < now + WINDOW_AHEAD_DAYS * DAY_MS &&
+    ask.ends_at > ask.starts_at &&
+    ask.ends_at - ask.starts_at <= WINDOW_MAX_DAYS * DAY_MS &&
+    (ask.extra === null || (ask.quota !== ALL_LINES && Number.isFinite(ask.extra) && ask.extra >= 0))
+  );
 }
 
 export function windowView(window: WindowRecord, now: number): UsageWindow {
@@ -450,8 +551,14 @@ function dayRecord(row: DayRow): DayRecord {
 
 function windowRecord(row: WindowRow): WindowRecord {
   return {
-    id: row.id, quota: row.quota as WindowQuota, starts_at: row.starts_at, ends_at: row.ends_at, extra: row.extra, via: row.via as WindowVia,
-    run_id: row.run_id, created_at: row.created_at,
+    id: row.id,
+    quota: row.quota as WindowQuota,
+    starts_at: row.starts_at,
+    ends_at: row.ends_at,
+    extra: row.extra,
+    via: row.via as WindowVia,
+    run_id: row.run_id,
+    created_at: row.created_at,
   };
 }
 
@@ -462,7 +569,9 @@ export interface LineHistory {
   readonly windows: UsageWindow[];
 }
 
-export type WindowOutcome = { readonly ok: true; readonly window: WindowRecord } | { readonly ok: false; readonly code: 'invalid_window' | 'window_limit' };
+export type WindowOutcome =
+  | { readonly ok: true; readonly window: WindowRecord }
+  | { readonly ok: false; readonly code: 'invalid_window' | 'window_limit' };
 
 /** HomeState's usage tables: their writes, reads and pruning; every read counted by the caller's `readRows`. */
 export class UsageStore {
@@ -490,8 +599,17 @@ export class UsageStore {
       this.sql.exec(
         `INSERT INTO usage_days (quota, day, used, read_at, doc) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT (quota, day) DO UPDATE SET used = excluded.used, read_at = excluded.read_at, doc = excluded.doc`,
-        record.quota, record.day, record.used, record.read_at,
-        JSON.stringify({ cum: record.cum, period: record.period, top: record.top, cum_top: record.cum_top, ...(covered ? { explained: true } : {}) }),
+        record.quota,
+        record.day,
+        record.used,
+        record.read_at,
+        JSON.stringify({
+          cum: record.cum,
+          period: record.period,
+          top: record.top,
+          cum_top: record.cum_top,
+          ...(covered ? { explained: true } : {}),
+        }),
       );
     }
     return records.length;
@@ -506,12 +624,18 @@ export class UsageStore {
   /** Every line's rows of the given days. */
   daysOn(days: readonly string[]): DayRecord[] {
     if (days.length === 0) return [];
-    return this.readRows<DayRow>(`SELECT quota, day, used, read_at, doc FROM usage_days WHERE day IN (${days.map(() => '?').join(', ')})`, ...days).map(dayRecord);
+    return this.readRows<DayRow>(
+      `SELECT quota, day, used, read_at, doc FROM usage_days WHERE day IN (${days.map(() => '?').join(', ')})`,
+      ...days,
+    ).map(dayRecord);
   }
 
   /** The windows kept (ended within WINDOW_KEEP_DAYS, open, to come), the latest start first. */
   windows(): WindowRecord[] {
-    return this.readRows<WindowRow>('SELECT * FROM usage_windows ORDER BY starts_at DESC, id LIMIT ?', WINDOWS_KEPT).map(windowRecord);
+    return this.readRows<WindowRow>(
+      'SELECT * FROM usage_windows ORDER BY starts_at DESC, id LIMIT ?',
+      WINDOWS_KEPT,
+    ).map(windowRecord);
   }
 
   /**
@@ -533,15 +657,34 @@ export class UsageStore {
     const windows = this.windows();
     const ordered: QuotaLine[] = [FIRST_LINE, ...HISTORY_LINES.filter((line) => line !== FIRST_LINE)];
     const anomalies = ordered.flatMap((line) => {
-      const found = anomalyOf(line, yesterday, value(line, yesterday), baselineOf(base.map((day) => value(line, day))), windows);
+      const found = anomalyOf(
+        line,
+        yesterday,
+        value(line, yesterday),
+        baselineOf(base.map((day) => value(line, day))),
+        windows,
+      );
       return found === null || covered.has(`${line}:${yesterday}`) ? [] : [found];
     });
     const period = periodOf(plan, usage);
-    const forecasts = !fresh || period === null ? [] : ordered.flatMap((line) => {
-      const row = rows.find((candidate) => candidate.id === line && candidate.period === 'monthly');
-      const found = row === undefined ? null : forecastOf(line, row, period, recentDays.map((day) => ({ day, used: value(line, day) })), windows, now);
-      return found === null ? [] : [found];
-    });
+    const forecasts =
+      !fresh || period === null
+        ? []
+        : ordered.flatMap((line) => {
+            const row = rows.find((candidate) => candidate.id === line && candidate.period === 'monthly');
+            const found =
+              row === undefined
+                ? null
+                : forecastOf(
+                    line,
+                    row,
+                    period,
+                    recentDays.map((day) => ({ day, used: value(line, day) })),
+                    windows,
+                    now,
+                  );
+            return found === null ? [] : [found];
+          });
     return { at: now, day: today, plan, forecasts, anomalies };
   }
 
@@ -552,8 +695,12 @@ export class UsageStore {
   history(line: QuotaLine, days: number, usage: UsageDoc, now: number): LineHistory {
     const today = utcDay(now);
     const from = dayOffset(today, -days);
-    const records = this.readRows<DayRow>('SELECT quota, day, used, read_at, doc FROM usage_days WHERE quota = ? AND day >= ? AND day < ? ORDER BY day',
-      line, dayOffset(from, -7 * BASELINE_WEEKS), today).map(dayRecord);
+    const records = this.readRows<DayRow>(
+      'SELECT quota, day, used, read_at, doc FROM usage_days WHERE quota = ? AND day >= ? AND day < ? ORDER BY day',
+      line,
+      dayOffset(from, -7 * BASELINE_WEEKS),
+      today,
+    ).map(dayRecord);
     const byDay = new Map(records.map((record) => [record.day, record]));
     const windows = this.windows();
     const out: UsageDay[] = [];
@@ -561,20 +708,38 @@ export class UsageStore {
       if (record.day < from) continue;
       const baseline = baselineOf(baselineDays(record.day).map((day) => byDay.get(day)?.used ?? null));
       out.push({
-        day: record.day, used: record.used, baseline, high: isHigh(record.used, baseline),
-        explained: record.explained === true || explained(windows, line, dayStart(record.day)), partial: false, top: record.top.map(consumerView),
+        day: record.day,
+        used: record.used,
+        baseline,
+        high: isHigh(record.used, baseline),
+        explained: record.explained === true || explained(windows, line, dayStart(record.day)),
+        partial: false,
+        top: record.top.map(consumerView),
       });
     }
     if (usage.day === today) {
       const before = byDay.get(dayOffset(today, -1));
-      const current = dayRecords(usage, before === undefined ? new Map() : new Map([[line, before]]), this.registry, false)
-        .find((record) => record.quota === line);
+      const current = dayRecords(
+        usage,
+        before === undefined ? new Map() : new Map([[line, before]]),
+        this.registry,
+        false,
+      ).find((record) => record.quota === line);
       if (current !== undefined) {
-        out.push({ day: today, used: current.used, baseline: null, high: false, explained: explained(windows, line, dayStart(today)), partial: true,
-          top: current.top.map(consumerView) });
+        out.push({
+          day: today,
+          used: current.used,
+          baseline: null,
+          high: false,
+          explained: explained(windows, line, dayStart(today)),
+          partial: true,
+          top: current.top.map(consumerView),
+        });
       }
     }
-    const first = this.readRows<{ day: string | null }>('SELECT min(day) AS day FROM usage_days WHERE quota = ?', line)[0]?.day ?? null;
+    const first =
+      this.readRows<{ day: string | null }>('SELECT min(day) AS day FROM usage_days WHERE quota = ?', line)[0]?.day ??
+      null;
     return { days: out, first_day: first, windows: windows.map((window) => windowView(window, now)) };
   }
 
@@ -589,13 +754,32 @@ export class UsageStore {
     // The oldest ended windows make room: the table keeps WINDOWS_KEPT rows (the open ones are fewer).
     const kept = this.readRows<{ n: number }>('SELECT count(*) AS n FROM usage_windows')[0]?.n ?? 0;
     if (kept >= WINDOWS_KEPT) {
-      this.sql.exec('DELETE FROM usage_windows WHERE id IN (SELECT id FROM usage_windows WHERE ends_at <= ? ORDER BY ends_at, id LIMIT ?)', now, kept - WINDOWS_KEPT + 1);
+      this.sql.exec(
+        'DELETE FROM usage_windows WHERE id IN (SELECT id FROM usage_windows WHERE ends_at <= ? ORDER BY ends_at, id LIMIT ?)',
+        now,
+        kept - WINDOWS_KEPT + 1,
+      );
     }
-    this.sql.exec('INSERT INTO usage_windows (id, quota, starts_at, ends_at, extra, via, run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-      window.id, window.quota, window.starts_at, window.ends_at, window.extra, window.via, window.run_id, window.created_at);
+    this.sql.exec(
+      'INSERT INTO usage_windows (id, quota, starts_at, ends_at, extra, via, run_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      window.id,
+      window.quota,
+      window.starts_at,
+      window.ends_at,
+      window.extra,
+      window.via,
+      window.run_id,
+      window.created_at,
+    );
     // The days already written that it overlaps stay explained after it is gone (DayRecord.explained).
-    this.sql.exec("UPDATE usage_days SET doc = json_set(doc, '$.explained', json('true')) WHERE day >= ? AND day <= ? AND (? = ? OR quota = ?)",
-      utcDay(window.starts_at), utcDay(window.ends_at - 1), window.quota, ALL_LINES, window.quota);
+    this.sql.exec(
+      "UPDATE usage_days SET doc = json_set(doc, '$.explained', json('true')) WHERE day >= ? AND day <= ? AND (? = ? OR quota = ?)",
+      utcDay(window.starts_at),
+      utcDay(window.ends_at - 1),
+      window.quota,
+      ALL_LINES,
+      window.quota,
+    );
     return { ok: true, window };
   }
 
@@ -622,14 +806,19 @@ export class UsageStore {
       this.sql.exec('DELETE FROM usage_windows WHERE id = ?', id);
       return { ok: true, window: null };
     }
-    const extra = window.extra === null ? null : round1((window.extra * (now - window.starts_at)) / (window.ends_at - window.starts_at));
+    const extra =
+      window.extra === null
+        ? null
+        : round1((window.extra * (now - window.starts_at)) / (window.ends_at - window.starts_at));
     this.sql.exec('UPDATE usage_windows SET ends_at = ?, extra = ? WHERE id = ?', now, extra, id);
     return { ok: true, window: { ...window, ends_at: now, extra } };
   }
 }
 
 function consumerView(consumer: Consumer): UsageConsumer {
-  return 'app' in consumer ? { app: consumer.app, name: null, value: consumer.value } : { app: null, name: consumer.name, value: consumer.value };
+  return 'app' in consumer
+    ? { app: consumer.app, name: null, value: consumer.value }
+    : { app: null, name: consumer.name, value: consumer.value };
 }
 
 /** The line an item names for Home's operation `usage_window`: a Cloudflare item of a line (`<line>_<suffix>`), else every line. */

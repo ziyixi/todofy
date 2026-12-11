@@ -4,19 +4,19 @@
 // 51.2 KiB on 2026-10-10 (no framework; the protobuf-es runtime, the embedded recall.ui.v1 descriptors, the shared
 // HTTP client, the shared segmenter's rule and the four views), budget 62. Raise it only in the commit that needs it,
 // saying why there.
-import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.mjs'
+import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.mjs';
 
 // October 12: the requested one-shot diagnostic view and its closed proto fields measure 62.2 KiB in CI.
 // A 64 KiB budget covers that addition; Worker runtime and cost budgets are unchanged.
 // December 7: the shared app switcher (@ziyixi/ui-shell: its menu, keyboard handling and app icons) adds about 3 KiB,
 // 63.8 KiB measured; 68 KiB keeps the usual headroom.
-export const JS_BUDGET_GZIP_BYTES = 68 * 1024
+export const JS_BUDGET_GZIP_BYTES = 68 * 1024;
 
 /** Raw and gzip bytes of every .js file directly in `assetsDir`. */
-export const jsSize = assetsJsSize
+export const jsSize = assetsJsSize;
 
 /** null when the total fits the budget, else the problem. */
 export function jsBudgetProblem(size) {
-  const problem = uiProblem(size, JS_BUDGET_GZIP_BYTES)
-  return problem === null ? null : `the UI's JavaScript is ${problem}`
+  const problem = uiProblem(size, JS_BUDGET_GZIP_BYTES);
+  return problem === null ? null : `the UI's JavaScript is ${problem}`;
 }

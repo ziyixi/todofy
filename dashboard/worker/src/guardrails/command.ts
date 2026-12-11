@@ -18,7 +18,12 @@ import { SWITCH_ORDER, type SwitchName, type SwitchValue } from './switches.ts';
 
 export type OwnerCommand =
   | { readonly kind: 'switch'; readonly switch: SwitchName; readonly to: SwitchValue }
-  | { readonly kind: 'tighten'; readonly app: string; readonly op: string; readonly until: { readonly hours: number } | { readonly at: number } }
+  | {
+      readonly kind: 'tighten';
+      readonly app: string;
+      readonly op: string;
+      readonly until: { readonly hours: number } | { readonly at: number };
+    }
   | { readonly kind: 'undo'; readonly change_id: string }
   | { readonly kind: 'owner_question'; readonly app: string; readonly note: string }
   | { readonly kind: 'usage_window'; readonly until: { readonly hours: number } | { readonly at: number } };
@@ -26,16 +31,27 @@ export type OwnerCommand =
 export type CommandKind = OwnerCommand['kind'];
 
 function plain(value: unknown): Record<string, unknown> | null {
-  return typeof value === 'object' && value !== null && !Array.isArray(value) && Object.getPrototypeOf(value) === Object.prototype
-    ? (value as Record<string, unknown>) : null;
+  return typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) === Object.prototype
+    ? (value as Record<string, unknown>)
+    : null;
 }
 
 /** The object when its keys are exactly `required` and at most `optional`. */
-function shaped(value: unknown, required: readonly string[], optional: readonly string[] = []): Record<string, unknown> | null {
+function shaped(
+  value: unknown,
+  required: readonly string[],
+  optional: readonly string[] = [],
+): Record<string, unknown> | null {
   const object = plain(value);
   if (object === null) return null;
   const keys = Object.keys(object);
-  return required.every((key) => keys.includes(key)) && keys.every((key) => required.includes(key) || optional.includes(key)) ? object : null;
+  return required.every((key) => keys.includes(key)) &&
+    keys.every((key) => required.includes(key) || optional.includes(key))
+    ? object
+    : null;
 }
 
 /** The longest end a command names, in hours: beyond any cap, so arithmetic stays finite. */
@@ -45,7 +61,10 @@ const HOURS_MAX = 24 * 400;
 function endOf(object: Record<string, unknown>): { readonly hours: number } | { readonly at: number } | null {
   const { hours, until } = object;
   if ((hours === undefined) === (until === undefined)) return null;
-  if (hours !== undefined) return typeof hours === 'number' && Number.isSafeInteger(hours) && hours >= 1 && hours <= HOURS_MAX ? { hours } : null;
+  if (hours !== undefined)
+    return typeof hours === 'number' && Number.isSafeInteger(hours) && hours >= 1 && hours <= HOURS_MAX
+      ? { hours }
+      : null;
   const at = parseTimestamp(until);
   return at === null ? null : { at };
 }
@@ -59,7 +78,9 @@ export function parseCommand(value: unknown): OwnerCommand | null {
       const name = object?.switch;
       if (name !== 'agent_mode' && name !== 'mcp_command') return null;
       const to = object?.to;
-      return typeof to === 'string' && (SWITCH_ORDER[name] as readonly string[]).includes(to) ? { kind, switch: name, to: to as SwitchValue } : null;
+      return typeof to === 'string' && (SWITCH_ORDER[name] as readonly string[]).includes(to)
+        ? { kind, switch: name, to: to as SwitchValue }
+        : null;
     }
     case 'tighten': {
       const object = shaped(value, ['kind', 'app', 'op'], ['hours', 'until']);
@@ -73,7 +94,9 @@ export function parseCommand(value: unknown): OwnerCommand | null {
     }
     case 'owner_question': {
       const object = shaped(value, ['kind', 'app', 'note']);
-      return object !== null && isSource(object.app) && isText(object.note, NOTE_MAX, true) ? { kind, app: object.app, note: object.note } : null;
+      return object !== null && isSource(object.app) && isText(object.note, NOTE_MAX, true)
+        ? { kind, app: object.app, note: object.note }
+        : null;
     }
     case 'usage_window': {
       const object = shaped(value, ['kind'], ['hours', 'until']);
@@ -89,7 +112,11 @@ export function parseCommand(value: unknown): OwnerCommand | null {
  * A tightening command's end at `now`: the asked end, capped at `boundHours` from now (the lower of the operation's
  * and the policy's); null when it is not after `now`.
  */
-export function cappedUntil(asked: { readonly hours: number } | { readonly at: number }, boundHours: number, now: number): number | null {
+export function cappedUntil(
+  asked: { readonly hours: number } | { readonly at: number },
+  boundHours: number,
+  now: number,
+): number | null {
   const end = 'hours' in asked ? now + asked.hours * HOUR_MS : asked.at;
   return end <= now ? null : Math.min(end, now + boundHours * HOUR_MS);
 }

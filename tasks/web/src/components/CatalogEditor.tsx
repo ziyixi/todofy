@@ -1,31 +1,25 @@
-import { useState, type FormEvent } from "react";
-import {
-  api,
-  describeError,
-  type Catalog,
-  type CatalogItem,
-  type CatalogKind,
-} from "../api";
-import { Dialog } from "./Dialog";
-import { ColorPicker } from "./ColorPicker";
+import { useState, type FormEvent } from 'react';
+import { api, describeError, type Catalog, type CatalogItem, type CatalogKind } from '../api';
+import { Dialog } from './Dialog';
+import { ColorPicker } from './ColorPicker';
 
 const names: Record<CatalogKind, string> = {
-  project: "project",
-  section: "section",
-  label: "label",
-  filter: "filter",
+  project: 'project',
+  section: 'section',
+  label: 'label',
+  filter: 'filter',
 };
 const deleteConsequences: Record<CatalogKind, string> = {
-  project: "Its tasks, sections and subprojects will also be deleted. Archive it to keep them.",
-  section: "All tasks in this section will also be deleted.",
-  label: "It will be removed from tasks; the tasks will stay.",
-  filter: "The saved view will be removed; tasks will stay.",
+  project: 'Its tasks, sections and subprojects will also be deleted. Archive it to keep them.',
+  section: 'All tasks in this section will also be deleted.',
+  label: 'It will be removed from tasks; the tasks will stay.',
+  filter: 'The saved view will be removed; tasks will stay.',
 };
 export function CatalogEditor({
   kind,
   item,
   catalog,
-  projectId = "",
+  projectId = '',
   onClose,
   onSaved,
 }: {
@@ -36,34 +30,24 @@ export function CatalogEditor({
   onClose: () => void;
   onSaved: () => Promise<void>;
 }) {
-  const [title, setTitle] = useState(item?.title || "");
-  const [color, setColor] = useState(
-    item && "color" in item ? item.color || "#808080" : "#808080",
-  );
-  const [favorite, setFavorite] = useState(
-    item && "favorite" in item ? item.favorite : false,
-  );
-  const [archived, setArchived] = useState(
-    item && "archived" in item ? item.archived : false,
-  );
-  const [parentId, setParentId] = useState(
-    item && "parentId" in item ? item.parentId : "",
-  );
-  const [ownerProjectId, setOwnerProjectId] = useState(
-    item && "projectId" in item ? item.projectId : projectId,
-  );
-  const [query, setQuery] = useState(item && "query" in item ? item.query : "");
+  const [title, setTitle] = useState(item?.title || '');
+  const [color, setColor] = useState(item && 'color' in item ? item.color || '#808080' : '#808080');
+  const [favorite, setFavorite] = useState(item && 'favorite' in item ? item.favorite : false);
+  const [archived, setArchived] = useState(item && 'archived' in item ? item.archived : false);
+  const [parentId, setParentId] = useState(item && 'parentId' in item ? item.parentId : '');
+  const [ownerProjectId, setOwnerProjectId] = useState(item && 'projectId' in item ? item.projectId : projectId);
+  const [query, setQuery] = useState(item && 'query' in item ? item.query : '');
   const [busy, setBusy] = useState(false);
   const [requestId] = useState(() => crypto.randomUUID());
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
   async function save(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
-    setError("");
+    setError('');
     const base = { title: title.trim(), name: item?.name, etag: item?.etag };
     try {
-      if (kind === "project") {
+      if (kind === 'project') {
         const project = { ...base, color, favorite, archived, parentId };
         if (item)
           await api.updateProject({
@@ -71,28 +55,28 @@ export function CatalogEditor({
             requestId,
             project,
             updateMask: {
-              paths: ["title", "color", "favorite", "archived", "parent_id"],
+              paths: ['title', 'color', 'favorite', 'archived', 'parent_id'],
             },
           });
         else await api.createProject({ requestId, projectId: requestId, project });
-      } else if (kind === "section") {
+      } else if (kind === 'section') {
         const section = { ...base, projectId: ownerProjectId };
         if (item)
           await api.updateSection({
             etag: item.etag,
             requestId,
             section,
-            updateMask: { paths: ["title", "project_id"] },
+            updateMask: { paths: ['title', 'project_id'] },
           });
         else await api.createSection({ requestId, sectionId: requestId, section });
-      } else if (kind === "label") {
+      } else if (kind === 'label') {
         const label = { ...base, color, favorite };
         if (item)
           await api.updateLabel({
             etag: item.etag,
             requestId,
             label,
-            updateMask: { paths: ["title", "color", "favorite"] },
+            updateMask: { paths: ['title', 'color', 'favorite'] },
           });
         else await api.createLabel({ requestId, labelId: requestId, label });
       } else {
@@ -102,7 +86,7 @@ export function CatalogEditor({
             etag: item.etag,
             requestId,
             savedFilter,
-            updateMask: { paths: ["title", "query", "favorite", "color"] },
+            updateMask: { paths: ['title', 'query', 'favorite', 'color'] },
           });
         else await api.createSavedFilter({ requestId, savedFilterId: requestId, savedFilter });
       }
@@ -117,16 +101,16 @@ export function CatalogEditor({
   async function remove() {
     if (!item) return;
     setBusy(true);
-    setError("");
+    setError('');
     const input = {
       name: item.name,
       etag: item.etag,
       requestId: crypto.randomUUID(),
     };
     try {
-      if (kind === "project") await api.deleteProject(input);
-      else if (kind === "section") await api.deleteSection(input);
-      else if (kind === "label") await api.deleteLabel(input);
+      if (kind === 'project') await api.deleteProject(input);
+      else if (kind === 'section') await api.deleteSection(input);
+      else if (kind === 'label') await api.deleteLabel(input);
       else await api.deleteSavedFilter(input);
       await onSaved();
       onClose();
@@ -137,11 +121,7 @@ export function CatalogEditor({
     }
   }
   return (
-    <Dialog
-      title={`${item ? "Edit" : "Add"} ${names[kind]}`}
-      onClose={onClose}
-      className="catalog-dialog"
-    >
+    <Dialog title={`${item ? 'Edit' : 'Add'} ${names[kind]}`} onClose={onClose} className="catalog-dialog">
       <form onSubmit={save} className="catalog-form">
         {error && (
           <p className="error-message" role="alert">
@@ -159,22 +139,15 @@ export function CatalogEditor({
             onChange={(event) => setTitle(event.target.value)}
           />
         </label>
-        {kind !== "section" && (
-          <ColorPicker value={color} onChange={setColor} disabled={busy} />
-        )}
-        {kind === "project" && (
+        {kind !== 'section' && <ColorPicker value={color} onChange={setColor} disabled={busy} />}
+        {kind === 'project' && (
           <>
             <label>
               Parent project
-              <select
-                value={parentId}
-                onChange={(event) => setParentId(event.target.value)}
-              >
+              <select value={parentId} onChange={(event) => setParentId(event.target.value)}>
                 <option value="">No parent</option>
                 {catalog.projects
-                  .filter(
-                    (project) => project.id !== item?.id && !project.archived,
-                  )
+                  .filter((project) => project.id !== item?.id && !project.archived)
                   .map((project) => (
                     <option key={project.id} value={project.id}>
                       {project.title}
@@ -184,24 +157,16 @@ export function CatalogEditor({
             </label>
             {item && (
               <label className="checkbox-label">
-                <input
-                  type="checkbox"
-                  checked={archived}
-                  onChange={(event) => setArchived(event.target.checked)}
-                />
+                <input type="checkbox" checked={archived} onChange={(event) => setArchived(event.target.checked)} />
                 Archived
               </label>
             )}
           </>
         )}
-        {kind === "section" && (
+        {kind === 'section' && (
           <label>
             Project
-            <select
-              required
-              value={ownerProjectId}
-              onChange={(event) => setOwnerProjectId(event.target.value)}
-            >
+            <select required value={ownerProjectId} onChange={(event) => setOwnerProjectId(event.target.value)}>
               <option value="" disabled>
                 Select project
               </option>
@@ -215,7 +180,7 @@ export function CatalogEditor({
             </select>
           </label>
         )}
-        {kind === "filter" && (
+        {kind === 'filter' && (
           <>
             <label>
               Query
@@ -228,28 +193,19 @@ export function CatalogEditor({
               />
             </label>
             <p className="field-hint">
-              Use labels (@), projects (#), priority, dates and &amp;, |, !.
-              Commas separate groups.
+              Use labels (@), projects (#), priority, dates and &amp;, |, !. Commas separate groups.
             </p>
           </>
         )}
-        {kind !== "section" && (
+        {kind !== 'section' && (
           <label className="checkbox-label">
-            <input
-              type="checkbox"
-              checked={favorite}
-              onChange={(event) => setFavorite(event.target.checked)}
-            />
+            <input type="checkbox" checked={favorite} onChange={(event) => setFavorite(event.target.checked)} />
             Add to favorites
           </label>
         )}
         <footer className="dialog-footer">
           {item && (
-            <button
-              type="button"
-              className="text-button danger"
-              onClick={() => setConfirmDelete(true)}
-            >
+            <button type="button" className="text-button danger" onClick={() => setConfirmDelete(true)}>
               Delete
             </button>
           )}
@@ -258,28 +214,18 @@ export function CatalogEditor({
             Cancel
           </button>
           <button className="primary-button" disabled={busy || !title.trim()}>
-            {busy ? "Saving…" : "Save"}
+            {busy ? 'Saving…' : 'Save'}
           </button>
         </footer>
         {confirmDelete && (
           <div className="delete-confirm">
             <p>
-              Delete this {names[kind]}?{" "}
-              {deleteConsequences[kind]}
+              Delete this {names[kind]}? {deleteConsequences[kind]}
             </p>
-            <button
-              className="secondary-button"
-              type="button"
-              onClick={() => setConfirmDelete(false)}
-            >
+            <button className="secondary-button" type="button" onClick={() => setConfirmDelete(false)}>
               Keep
             </button>
-            <button
-              className="danger-button"
-              type="button"
-              disabled={busy}
-              onClick={() => void remove()}
-            >
+            <button className="danger-button" type="button" disabled={busy} onClick={() => void remove()}>
               Delete {names[kind]}
             </button>
           </div>

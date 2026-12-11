@@ -14,12 +14,22 @@ export const TEST_ENV: Omit<Env, 'STORAGE'> = {
 };
 
 /** Run the production SQL against SQLite; only the Workers cursor API is adapted. */
-export function sqliteStore(database = new DatabaseSync(':memory:')): { readonly store: Store; readonly database: DatabaseSync; readonly quota: Quota } {
+export function sqliteStore(database = new DatabaseSync(':memory:')): {
+  readonly store: Store;
+  readonly database: DatabaseSync;
+  readonly quota: Quota;
+} {
   const sql = {
     exec(query: string, ...bindings: SQLInputValue[]) {
       const statement = database.prepare(query);
       const rows = statement.columns().length === 0 ? (statement.run(...bindings), []) : statement.all(...bindings);
-      return { toArray: () => rows, one: () => { if (rows.length !== 1) throw new Error('expected one synthetic SQLite row'); return rows[0]; } };
+      return {
+        toArray: () => rows,
+        one: () => {
+          if (rows.length !== 1) throw new Error('expected one synthetic SQLite row');
+          return rows[0];
+        },
+      };
     },
   } as unknown as SqlStorage;
   const store = new Store(sql);
@@ -27,10 +37,19 @@ export function sqliteStore(database = new DatabaseSync(':memory:')): { readonly
 }
 
 /** The owner context's quota, cleanup, scan start and backup parts for a unit test: no batch, no bucket, no restore. */
-export function ownerParts(store: Store, quota = new Quota(sqliteSql(store), store)): Pick<OwnerContext, 'quota' | 'cleanup' | 'beginScan' | 'backup' | 'restoreBackup'> {
+export function ownerParts(
+  store: Store,
+  quota = new Quota(sqliteSql(store), store),
+): Pick<OwnerContext, 'quota' | 'cleanup' | 'beginScan' | 'backup' | 'restoreBackup'> {
   return {
-    quota, cleanup: { batches: () => [] },
-    beginScan: () => Promise.resolve(beginScan(store, (scan) => { quota.scanStarted(scan.id); }).scan),
+    quota,
+    cleanup: { batches: () => [] },
+    beginScan: () =>
+      Promise.resolve(
+        beginScan(store, (scan) => {
+          quota.scanStarted(scan.id);
+        }).scan,
+      ),
     backup: { storage: { kv: { get: () => undefined } } as never, bucket: undefined },
     restoreBackup: () => Promise.resolve({ ok: false, code: 'backup_not_found' }),
   };
@@ -41,7 +60,10 @@ function sqliteSql(store: Store): SqlStorage {
   return (store as unknown as { readonly sql: SqlStorage }).sql;
 }
 
-export function setupConnected(store?: Store, overrides: Partial<Connection> = {}): { readonly connection: Connection; readonly provider: Dropbox } {
+export function setupConnected(
+  store?: Store,
+  overrides: Partial<Connection> = {},
+): { readonly connection: Connection; readonly provider: Dropbox } {
   const connection: Connection = {
     appKey: 'syntheticappkey',
     refreshToken: 'synthetic-private-refresh',
@@ -49,12 +71,19 @@ export function setupConnected(store?: Store, overrides: Partial<Connection> = {
     ...overrides,
   };
   if (store !== undefined) store.set('connection', connection);
-  const provider = new Dropbox({
-    get: (key) => store?.get(key) ?? null,
-    set: (key, value) => { store?.set(key, value); },
-    delete: (key) => { store?.delete(key); },
-    connection: () => store === undefined ? connection : store.connection(),
-  }, {});
+  const provider = new Dropbox(
+    {
+      get: (key) => store?.get(key) ?? null,
+      set: (key, value) => {
+        store?.set(key, value);
+      },
+      delete: (key) => {
+        store?.delete(key);
+      },
+      connection: () => (store === undefined ? connection : store.connection()),
+    },
+    {},
+  );
   return { connection, provider };
 }
 
@@ -74,4 +103,3 @@ export function seedNamespaceAndKey(overrides: Partial<ClientRow> = {}, store?: 
   if (store !== undefined) store.addClient(row);
   return row;
 }
-

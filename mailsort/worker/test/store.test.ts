@@ -10,9 +10,32 @@ import { describe, expect, it } from 'vitest';
 import { countFlow, readFlow } from '../src/flow.ts';
 import { DAY } from '../src/limits.ts';
 import { senderHash } from '../src/mask.ts';
-import { labelIdFor, normalizePath, optionKeys, ownerPath, parentGmailNames, pathOfGmailName, pathSlug, treeConflict } from '../src/paths.ts';
+import {
+  labelIdFor,
+  normalizePath,
+  optionKeys,
+  ownerPath,
+  parentGmailNames,
+  pathOfGmailName,
+  pathSlug,
+  treeConflict,
+} from '../src/paths.ts';
 import { PRIORITY_LABELS } from '../src/priority.ts';
-import { SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4, SCHEMA_V5, SCHEMA_V6, SCHEMA_V7, SCHEMA_V8, SCHEMA_V10, SCHEMA_V11, SCHEMA_VERSION, senderHashesToBackfill, Store } from '../src/store.ts';
+import {
+  SCHEMA_V1,
+  SCHEMA_V2,
+  SCHEMA_V3,
+  SCHEMA_V4,
+  SCHEMA_V5,
+  SCHEMA_V6,
+  SCHEMA_V7,
+  SCHEMA_V8,
+  SCHEMA_V10,
+  SCHEMA_V11,
+  SCHEMA_VERSION,
+  senderHashesToBackfill,
+  Store,
+} from '../src/store.ts';
 import { memorySql } from './fakes/sql.ts';
 
 const T0 = Date.parse('2026-10-06T08:00:00Z');
@@ -40,11 +63,17 @@ function transactional(sql: SqlStorage): <T>(fn: () => T) => T {
 
 /** The columns of a table. */
 function columns(sql: SqlStorage, table: string): string[] {
-  return sql.exec<{ name: string }>(`PRAGMA table_info(${table})`).toArray().map((row) => row.name);
+  return sql
+    .exec<{ name: string }>(`PRAGMA table_info(${table})`)
+    .toArray()
+    .map((row) => row.name);
 }
 
 function tables(sql: SqlStorage): string[] {
-  return sql.exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`).toArray().map((row) => row.name);
+  return sql
+    .exec<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`)
+    .toArray()
+    .map((row) => row.name);
 }
 
 /**
@@ -60,7 +89,15 @@ function version4(): SqlStorage {
     VALUES ('bank', 1, '金融/银行', '银行的交易通知', 1, 1, 1, 0.9, 'Label_7', 'linked', 1, 2, 'e1', 1),
            ('newsletter', 2, '订阅', '周报和简报', 1, 0, 0, 0, NULL, 'pending', 1, 2, 'e2', 0)`);
   const rule = (id: string, kind: string, value: string, label: string, state = 'active', requireDmarc = 0) =>
-    sql.exec(`INSERT INTO rules (id, kind, value, label_id, state, create_time, update_time, require_dmarc) VALUES (?, ?, ?, ?, ?, 5, 5, ?)`, id, kind, value, label, state, requireDmarc);
+    sql.exec(
+      `INSERT INTO rules (id, kind, value, label_id, state, create_time, update_time, require_dmarc) VALUES (?, ?, ?, ?, ?, 5, 5, ?)`,
+      id,
+      kind,
+      value,
+      label,
+      state,
+      requireDmarc,
+    );
   rule('r1', 'sender_address', 'statements@bank.example.com', 'bank');
   rule('r2', 'sender_domain', 'alerts.bank.example.com', 'bank');
   rule('r3', 'list_id', 'news.bank.example.com', 'bank');
@@ -78,13 +115,23 @@ function version4(): SqlStorage {
     sql.exec(
       `INSERT INTO decisions (message_id, thread_id, received_at, decided_at, outcome, label_id, decider, dmarc, sender_address, sender_domain, list_id, delivered_to, subject, sender, keep_in_inbox)
        VALUES (?, ?, 1, ?, ?, 'bank', 'rule', 1, ?, 'bank.example.com', 'news.bank.example.com', 'owner@example.com', '合成主题', 'Bank <bank.example.com>', 1)`,
-      id, `t${id}`, T0, outcome, address,
+      id,
+      `t${id}`,
+      T0,
+      outcome,
+      address,
     );
   decision('m1', 'applied', 'statements@bank.example.com');
   decision('m2', 'suggested', 'Statements@Bank.Example.com');
   decision('m3', 'unsure', null);
   const review = (id: string, message: string, kind: string, state: string) =>
-    sql.exec(`INSERT INTO review (id, message_id, kind, state, decider, subject, sender, receive_time, create_time) VALUES (?, ?, ?, ?, 'clef', 's', 'f', 1, 1)`, id, message, kind, state);
+    sql.exec(
+      `INSERT INTO review (id, message_id, kind, state, decider, subject, sender, receive_time, create_time) VALUES (?, ?, ?, ?, 'clef', 's', 'f', 1, 1)`,
+      id,
+      message,
+      kind,
+      state,
+    );
   review('q1', 'm2', 'suggestion', 'pending');
   review('q2', 'm1', 'audit', 'pending');
   review('q3', 'm3', 'unsure', 'pending');
@@ -97,7 +144,8 @@ describe('label names and legacy paths', () => {
     expect(normalizePath(' 开发 / CI通知 ')).toBe('开发/CI通知');
     expect(normalizePath('出行')).toBe('出行');
     expect(normalizePath('a/b/c')).toBe('a/b/c');
-    for (const bad of ['', '/', 'a//b', 'a/', 'a/b/c/d', 'x'.repeat(41), 'a\u0007', 'a\u0085b']) expect(normalizePath(bad), JSON.stringify(bad)).toBeNull();
+    for (const bad of ['', '/', 'a//b', 'a/', 'a/b/c/d', 'x'.repeat(41), 'a\u0007', 'a\u0085b'])
+      expect(normalizePath(bad), JSON.stringify(bad)).toBeNull();
     // A legacy path is readable, but cannot be adopted as a new name.
     expect(pathOfGmailName('金融/投资')).toBeNull();
     expect(pathOfGmailName('金融/ 投资')).toBeNull();
@@ -109,12 +157,36 @@ describe('label names and legacy paths', () => {
   });
 
   it('accepts flat English names and rejects ambiguous or legacy new input', () => {
-    for (const name of ['Projects', 'Home & Garden', "Editor's Notes", 'Project-2', 'API (v2)', 'Cloud.Tools', 'C++', 'A'.repeat(40)]) {
+    for (const name of [
+      'Projects',
+      'Home & Garden',
+      "Editor's Notes",
+      'Project-2',
+      'API (v2)',
+      'Cloud.Tools',
+      'C++',
+      'A'.repeat(40),
+    ]) {
       expect(ownerPath(` ${name} `)).toBe(name);
       expect(pathOfGmailName(name)).toBe(name);
       expect(pathOfGmailName(` ${name}`)).toBeNull();
     }
-    for (const bad of ['', ' ', '123', '&', 'A'.repeat(41), 'Projects/Builds', '开发', '分拣/Projects', 'Work\\Tools', 'Café', 'Mail\n', 'Mail\tBox', 'Mail\u0085Box', 'Mail📬']) {
+    for (const bad of [
+      '',
+      ' ',
+      '123',
+      '&',
+      'A'.repeat(41),
+      'Projects/Builds',
+      '开发',
+      '分拣/Projects',
+      'Work\\Tools',
+      'Café',
+      'Mail\n',
+      'Mail\tBox',
+      'Mail\u0085Box',
+      'Mail📬',
+    ]) {
       expect(ownerPath(bad), JSON.stringify(bad)).toBeNull();
     }
   });
@@ -142,7 +214,23 @@ describe('label names and legacy paths', () => {
   });
 
   it('derives meaningful, stable IDs and option keys from a path', () => {
-    const paths = ['开发/CI通知', '开发/平台工具', '金融/投资', '金融/银行支付', '账号安全', '政府法律', '购物/订单物流', '购物/促销', '订阅收据', '出行', '生活/账单住房', '生活/汽车', '生活/医疗', '求职', '学校与社群'];
+    const paths = [
+      '开发/CI通知',
+      '开发/平台工具',
+      '金融/投资',
+      '金融/银行支付',
+      '账号安全',
+      '政府法律',
+      '购物/订单物流',
+      '购物/促销',
+      '订阅收据',
+      '出行',
+      '生活/账单住房',
+      '生活/汽车',
+      '生活/医疗',
+      '求职',
+      '学校与社群',
+    ];
     expect(paths.map((path) => pathSlug(path))).toEqual([
       'dev-ci-notices',
       'dev-platform-tools',
@@ -192,36 +280,70 @@ describe('the store', () => {
     expect(SCHEMA_V5.length).toBeGreaterThan(0);
     // An address rule's domain (exactly), a domain rule's own (with its subdomains); never a list, delivered-to,
     // proposed or disabled rule, a plain rule of a label that implies no trust, or a public mailbox provider.
-    expect(s.all(`SELECT label_id, domain, origin, subdomains FROM trusted_domains ORDER BY label_id, domain`)).toEqual([
-      { label_id: 'bank', domain: 'alerts.bank.example.com', origin: 'seed', subdomains: 1 },
-      { label_id: 'bank', domain: 'bank.example.com', origin: 'seed', subdomains: 0 },
-      { label_id: 'newsletter', domain: 'news.example.com', origin: 'seed', subdomains: 1 },
-    ]);
+    expect(s.all(`SELECT label_id, domain, origin, subdomains FROM trusted_domains ORDER BY label_id, domain`)).toEqual(
+      [
+        { label_id: 'bank', domain: 'alerts.bank.example.com', origin: 'seed', subdomains: 1 },
+        { label_id: 'bank', domain: 'bank.example.com', origin: 'seed', subdomains: 0 },
+        { label_id: 'newsletter', domain: 'news.example.com', origin: 'seed', subdomains: 1 },
+      ],
+    );
     expect(tables(sql)).not.toContain('rules');
     expect(tables(sql)).toEqual(expect.arrayContaining(['trusted_domains', 'replay', 'decisions', 'labels']));
     // Labels keep everything but live mode per label and the owner's thresholds.
     expect(columns(sql, 'labels')).not.toEqual(expect.arrayContaining(['live']));
     expect(columns(sql, 'labels').filter((name) => ['live', 'live_since', 'threshold'].includes(name))).toEqual([]);
-    expect(s.label('bank')).toMatchObject({ display_name: '金融/银行', description: '银行的交易通知', enabled: 1, trust: 1, gmail_id: 'Label_7', gmail_state: 'linked', keep_in_inbox: 1, etag: 'e1' });
+    expect(s.label('bank')).toMatchObject({
+      display_name: '金融/银行',
+      description: '银行的交易通知',
+      enabled: 1,
+      trust: 1,
+      gmail_id: 'Label_7',
+      gmail_state: 'linked',
+      keep_in_inbox: 1,
+      etag: 'e1',
+    });
     expect(s.ownedGmailIds()).toEqual(new Set(['Label_7']));
     // Decisions keep the sender as a hash only (the same one for any spelling), and lose what only rules used.
-    expect(columns(sql, 'decisions').filter((name) => ['sender_address', 'list_id', 'delivered_to', 'keep_in_inbox'].includes(name))).toEqual([]);
+    expect(
+      columns(sql, 'decisions').filter((name) =>
+        ['sender_address', 'list_id', 'delivered_to', 'keep_in_inbox'].includes(name),
+      ),
+    ).toEqual([]);
     const hash = await senderHash('statements@bank.example.com');
     expect(hash).toMatch(/^[0-9a-f]{16}$/);
     // None was shown in the new review queue: an audit, a suggestion and an uncertain mail version 4 asked about alike,
     // so they take no place of the day's quota.
-    expect(s.decision('m1')).toMatchObject({ sender_hash: hash, sender_domain: 'bank.example.com', outcome: 'applied', shown: 0, probabilities2: '{}' });
+    expect(s.decision('m1')).toMatchObject({
+      sender_hash: hash,
+      sender_domain: 'bank.example.com',
+      outcome: 'applied',
+      shown: 0,
+      probabilities2: '{}',
+    });
     expect(s.decision('m2')).toMatchObject({ sender_hash: hash, shown: 0 });
     expect(s.decision('m3')).toMatchObject({ sender_hash: null, shown: 0 });
     // The review queue starts empty: every pending item goes (the uncertain one too), the resolved ones stay.
     expect(s.all(`SELECT id FROM review ORDER BY id`)).toEqual([{ id: 'q4' }]);
     // The sender history reads the index of the hash and the authentication.
-    expect(sql.exec<{ name: string }>(`PRAGMA index_info(decisions_sender)`).toArray().map((row) => row.name)).toEqual(['sender_hash', 'dmarc', 'decided_at']);
+    expect(
+      sql
+        .exec<{ name: string }>(`PRAGMA index_info(decisions_sender)`)
+        .toArray()
+        .map((row) => row.name),
+    ).toEqual(['sender_hash', 'dmarc', 'decided_at']);
     expect(s.getMeta('revoked_at')).toBeNull();
     // Migrating again changes nothing.
-    const before = { labels: s.labels(), domains: s.allTrustedDomains(), decisions: s.all(`SELECT * FROM decisions ORDER BY message_id`) };
+    const before = {
+      labels: s.labels(),
+      domains: s.allTrustedDomains(),
+      decisions: s.all(`SELECT * FROM decisions ORDER BY message_id`),
+    };
     s.migrate(transactional(sql), await senderHashesToBackfill(s));
-    expect({ labels: s.labels(), domains: s.allTrustedDomains(), decisions: s.all(`SELECT * FROM decisions ORDER BY message_id`) }).toEqual(before);
+    expect({
+      labels: s.labels(),
+      domains: s.allTrustedDomains(),
+      decisions: s.all(`SELECT * FROM decisions ORDER BY message_id`),
+    }).toEqual(before);
   });
 
   it('a migration cut short leaves version 4 as it was: the rules and every row stay', async () => {
@@ -254,10 +376,15 @@ describe('the store', () => {
     expect(fresh.labels()).toEqual([]);
     for (const version of [1, 2, 3]) {
       const sql = memorySql();
-      for (const statement of [...SCHEMA_V1, ...(version >= 2 ? SCHEMA_V2 : []), ...(version >= 3 ? SCHEMA_V3 : [])]) sql.exec(statement);
+      for (const statement of [...SCHEMA_V1, ...(version >= 2 ? SCHEMA_V2 : []), ...(version >= 3 ? SCHEMA_V3 : [])])
+        sql.exec(statement);
       sql.exec(`INSERT INTO meta (key, value) VALUES ('schema_version', ?)`, String(version));
-      sql.exec(`INSERT INTO labels (id, seq, display_name, trust, gmail_state, create_time, update_time, etag) VALUES ('bank', 1, '银行', 1, 'pending', 1, 1, 'e')`);
-      sql.exec(`INSERT INTO rules (id, kind, value, label_id, state, create_time, update_time) VALUES ('r1', 'sender_address', 'a@bank.example.com', 'bank', 'active', 1, 1)`);
+      sql.exec(
+        `INSERT INTO labels (id, seq, display_name, trust, gmail_state, create_time, update_time, etag) VALUES ('bank', 1, '银行', 1, 'pending', 1, 1, 'e')`,
+      );
+      sql.exec(
+        `INSERT INTO rules (id, kind, value, label_id, state, create_time, update_time) VALUES ('r1', 'sender_address', 'a@bank.example.com', 'bank', 'active', 1, 1)`,
+      );
       const s = new Store(sql);
       s.migrate(transactional(sql), await senderHashesToBackfill(s));
       expect(s.getMeta('schema_version'), `version ${String(version)}`).toBe(String(SCHEMA_VERSION));
@@ -273,8 +400,20 @@ describe('the store', () => {
     for (const statement of [...SCHEMA_V1, ...SCHEMA_V2, ...SCHEMA_V3, ...SCHEMA_V4, ...SCHEMA_V5]) sql.exec(statement);
     sql.exec(`INSERT INTO meta (key, value) VALUES ('schema_version', '5')`);
     sql.exec(`INSERT INTO replay (job_id, message_id, state, create_time) VALUES ('j', '', 'running', 1)`);
-    sql.exec(`INSERT INTO replay (job_id, message_id, state, owner_label, as_of, outcome, label, reason, create_time, done_time) VALUES ('j', 'm1', 'evaluated', '', 1, 'unsure', 'bank', 'untrusted_sender', 1, 2)`);
-    const added = ['top_option', 'top_p', 'runner_up_p', 'view2_p', 'combined', 'suspicious', 'needs_action', 'authenticated', 'trust'];
+    sql.exec(
+      `INSERT INTO replay (job_id, message_id, state, owner_label, as_of, outcome, label, reason, create_time, done_time) VALUES ('j', 'm1', 'evaluated', '', 1, 'unsure', 'bank', 'untrusted_sender', 1, 2)`,
+    );
+    const added = [
+      'top_option',
+      'top_p',
+      'runner_up_p',
+      'view2_p',
+      'combined',
+      'suspicious',
+      'needs_action',
+      'authenticated',
+      'trust',
+    ];
     expect(SCHEMA_V6).toHaveLength(added.length);
     const s = new Store(sql);
     s.migrate(transactional(sql));
@@ -282,7 +421,9 @@ describe('the store', () => {
     expect(columns(sql, 'replay')).toEqual(expect.arrayContaining(added));
     // The mail evaluated before keeps its verdict; its numbers were never recorded.
     expect(s.one(`SELECT outcome, reason, ${added.join(', ')} FROM replay WHERE message_id = 'm1'`)).toEqual({
-      outcome: 'unsure', reason: 'untrusted_sender', ...Object.fromEntries(added.map((column) => [column, null])),
+      outcome: 'unsure',
+      reason: 'untrusted_sender',
+      ...Object.fromEntries(added.map((column) => [column, null])),
     });
     // Migrating again changes nothing (and does not add the columns twice).
     const before = s.all(`SELECT * FROM replay ORDER BY message_id`);
@@ -293,36 +434,147 @@ describe('the store', () => {
 
   it('restores only current priority fallback annotations from stored model evidence once', () => {
     const sql = memorySql();
-    for (const statement of [...SCHEMA_V1, ...SCHEMA_V2, ...SCHEMA_V3, ...SCHEMA_V4, ...SCHEMA_V5, ...SCHEMA_V6, ...SCHEMA_V7, ...SCHEMA_V8]) sql.exec(statement);
+    for (const statement of [
+      ...SCHEMA_V1,
+      ...SCHEMA_V2,
+      ...SCHEMA_V3,
+      ...SCHEMA_V4,
+      ...SCHEMA_V5,
+      ...SCHEMA_V6,
+      ...SCHEMA_V7,
+      ...SCHEMA_V8,
+    ])
+      sql.exec(statement);
     const s = new Store(sql);
     s.setMeta('schema_version', '8');
     s.setMeta('priority_started_at', String(T0));
-    for (const [i, label] of PRIORITY_LABELS.entries()) s.run(`INSERT INTO labels (id, seq, display_name, description, desc_version, enabled, gmail_id, gmail_state, create_time, update_time, etag) VALUES (?, ?, ?, 'Previous definition', 1, 1, ?, 'linked', ?, ?, 'e')`, label.id, i, label.displayName, `Label_${String(i + 1)}`, T0, T0);
+    for (const [i, label] of PRIORITY_LABELS.entries())
+      s.run(
+        `INSERT INTO labels (id, seq, display_name, description, desc_version, enabled, gmail_id, gmail_state, create_time, update_time, etag) VALUES (?, ?, ?, 'Previous definition', 1, 1, ?, 'linked', ?, ?, 'e')`,
+        label.id,
+        i,
+        label.displayName,
+        `Label_${String(i + 1)}`,
+        T0,
+        T0,
+      );
     const cases = [
-      { id: 'low', at: T0 + 1, label: 'p1', first: { p1: 0.05, p2: 0.55, p3: 0.30, p4: 0.05, none: 0.05 }, second: { p1: 0.06, p2: 0.57, p3: 0.31, none: 0.06 }, confidence: 0.54575, top: 'p2', reason: 'low_confidence' },
-      { id: 'low-p1', at: T0 + 1, label: 'p1', first: { p1: 0.55, p2: 0.3, none: 0.15 }, second: { p1: 0.57, p2: 0.3, none: 0.13 }, confidence: 0.56, top: 'p1', reason: 'low_confidence' },
-      { id: 'none', at: T0 + 1, label: 'p1', first: { p1: 0.1, none: 0.9 }, second: {}, confidence: 0.9, top: null, reason: 'no_match' },
-      { id: 'disagree', at: T0 + 1, label: 'p1', first: { p2: 0.8, p3: 0.1, none: 0.1 }, second: { p2: 0.2, p3: 0.7, none: 0.1 }, confidence: 0.5, top: 'p2', reason: 'views_disagree' },
-      { id: 'confident', at: T0 + 1, label: 'p1', first: { p1: 0.92, none: 0.08 }, second: { p1: 0.92, none: 0.08 }, confidence: 0.92, top: 'p1', reason: '' },
-      { id: 'before-cutover', at: T0 - 1, label: 'p1', first: { p2: 0.55, none: 0.45 }, second: {}, confidence: 0.55, top: 'p1', reason: '' },
-      { id: 'old-topic', at: T0 + 1, label: 'bank', first: { bank: 0.55, none: 0.45 }, second: {}, confidence: 0.55, top: 'p1', reason: '' },
+      {
+        id: 'low',
+        at: T0 + 1,
+        label: 'p1',
+        first: { p1: 0.05, p2: 0.55, p3: 0.3, p4: 0.05, none: 0.05 },
+        second: { p1: 0.06, p2: 0.57, p3: 0.31, none: 0.06 },
+        confidence: 0.54575,
+        top: 'p2',
+        reason: 'low_confidence',
+      },
+      {
+        id: 'low-p1',
+        at: T0 + 1,
+        label: 'p1',
+        first: { p1: 0.55, p2: 0.3, none: 0.15 },
+        second: { p1: 0.57, p2: 0.3, none: 0.13 },
+        confidence: 0.56,
+        top: 'p1',
+        reason: 'low_confidence',
+      },
+      {
+        id: 'none',
+        at: T0 + 1,
+        label: 'p1',
+        first: { p1: 0.1, none: 0.9 },
+        second: {},
+        confidence: 0.9,
+        top: null,
+        reason: 'no_match',
+      },
+      {
+        id: 'disagree',
+        at: T0 + 1,
+        label: 'p1',
+        first: { p2: 0.8, p3: 0.1, none: 0.1 },
+        second: { p2: 0.2, p3: 0.7, none: 0.1 },
+        confidence: 0.5,
+        top: 'p2',
+        reason: 'views_disagree',
+      },
+      {
+        id: 'confident',
+        at: T0 + 1,
+        label: 'p1',
+        first: { p1: 0.92, none: 0.08 },
+        second: { p1: 0.92, none: 0.08 },
+        confidence: 0.92,
+        top: 'p1',
+        reason: '',
+      },
+      {
+        id: 'before-cutover',
+        at: T0 - 1,
+        label: 'p1',
+        first: { p2: 0.55, none: 0.45 },
+        second: {},
+        confidence: 0.55,
+        top: 'p1',
+        reason: '',
+      },
+      {
+        id: 'old-topic',
+        at: T0 + 1,
+        label: 'bank',
+        first: { bank: 0.55, none: 0.45 },
+        second: {},
+        confidence: 0.55,
+        top: 'p1',
+        reason: '',
+      },
     ];
     for (const row of cases) {
-      s.run(`INSERT INTO decisions (message_id, thread_id, received_at, decided_at, outcome, label_id, top_label, decider, probabilities, probabilities2, confidence, sender_hash, summary, current_labels)
-        VALUES (?, ?, ?, ?, 'applied', ?, 'p1', 'clef', ?, ?, ?, 'sender-hash', 'Synthetic content', '["p1"]')`, row.id, row.id, row.at, row.at, row.label, JSON.stringify(row.first), JSON.stringify(row.second), row.confidence);
-      s.run(`INSERT INTO ledger (id, message_id, label_id, gmail_label_id, archived, origin, state, create_time) VALUES (?, ?, ?, 'Label_1', 0, 'auto', 'applied', ?)`, `l-${row.id}`, row.id, row.label, row.at);
+      s.run(
+        `INSERT INTO decisions (message_id, thread_id, received_at, decided_at, outcome, label_id, top_label, decider, probabilities, probabilities2, confidence, sender_hash, summary, current_labels)
+        VALUES (?, ?, ?, ?, 'applied', ?, 'p1', 'clef', ?, ?, ?, 'sender-hash', 'Synthetic content', '["p1"]')`,
+        row.id,
+        row.id,
+        row.at,
+        row.at,
+        row.label,
+        JSON.stringify(row.first),
+        JSON.stringify(row.second),
+        row.confidence,
+      );
+      s.run(
+        `INSERT INTO ledger (id, message_id, label_id, gmail_label_id, archived, origin, state, create_time) VALUES (?, ?, ?, 'Label_1', 0, 'auto', 'applied', ?)`,
+        `l-${row.id}`,
+        row.id,
+        row.label,
+        row.at,
+      );
     }
-    s.run(`UPDATE decisions SET verdict = 'corrected', verdict_label = 'p3', verdict_source = 'gmail', verdict_at = ? WHERE message_id = 'low'`, T0 + 2);
-    s.run(`INSERT INTO examples (id, label_id, summary, origin, message_id, create_time) VALUES ('owner-example', 'p3', 'Synthetic content', 'correction', 'low', ?)`, T0 + 2);
-    const before = new Map(s.all(`SELECT * FROM decisions`).map(row => [row['message_id'], row]));
+    s.run(
+      `UPDATE decisions SET verdict = 'corrected', verdict_label = 'p3', verdict_source = 'gmail', verdict_at = ? WHERE message_id = 'low'`,
+      T0 + 2,
+    );
+    s.run(
+      `INSERT INTO examples (id, label_id, summary, origin, message_id, create_time) VALUES ('owner-example', 'p3', 'Synthetic content', 'correction', 'low', ?)`,
+      T0 + 2,
+    );
+    const before = new Map(s.all(`SELECT * FROM decisions`).map((row) => [row['message_id'], row]));
     const ledger = s.all(`SELECT * FROM ledger ORDER BY id`);
     const examples = s.all(`SELECT * FROM examples`);
     s.migrate(transactional(sql));
     expect(s.schemaVersion()).toBe(SCHEMA_VERSION);
-    for (const row of cases) expect(s.decision(row.id)).toEqual({ ...before.get(row.id), top_label: row.top, unsure_reason: row.reason, model_reason: null });
+    for (const row of cases)
+      expect(s.decision(row.id)).toEqual({
+        ...before.get(row.id),
+        top_label: row.top,
+        unsure_reason: row.reason,
+        model_reason: null,
+      });
     expect(s.all(`SELECT * FROM ledger ORDER BY id`)).toEqual(ledger);
     expect(s.all(`SELECT * FROM examples`)).toEqual(examples);
-    for (const label of PRIORITY_LABELS) expect(s.label(label.id)).toMatchObject({ description: label.description, desc_version: 2 });
+    for (const label of PRIORITY_LABELS)
+      expect(s.label(label.id)).toMatchObject({ description: label.description, desc_version: 2 });
     const labels = s.labels();
     const repaired = s.all(`SELECT * FROM decisions ORDER BY message_id`);
     s.migrate(transactional(sql));
@@ -337,10 +589,12 @@ describe('the store', () => {
     countFlow(s, T0 - DAY, 'clef', 'unsure', null);
     countFlow(s, T0 - 10 * DAY, 'clef', 'suggested', 'travel');
     countFlow(s, T0, 'clef', 'kept_in_inbox', 'travel', -1);
-    expect(readFlow(s, 1, T0).counts).toEqual([
-      { stage: 'clef', outcome: 'archived', label: 'travel', n: 2 },
-      { stage: 'clef', outcome: 'kept_in_inbox', label: 'travel', n: 0 },
-    ].filter((row) => row.n > 0));
+    expect(readFlow(s, 1, T0).counts).toEqual(
+      [
+        { stage: 'clef', outcome: 'archived', label: 'travel', n: 2 },
+        { stage: 'clef', outcome: 'kept_in_inbox', label: 'travel', n: 0 },
+      ].filter((row) => row.n > 0),
+    );
     expect(readFlow(s, 7, T0).counts).toHaveLength(2);
     expect(readFlow(s, 30, T0).counts).toHaveLength(3);
     const { start, end } = readFlow(s, 7, T0);
@@ -358,7 +612,10 @@ describe('retention', () => {
     const queue = (id: string, receive: number, create: number): void => {
       s.run(
         `INSERT INTO review (id, message_id, kind, state, decider, subject, sender, receive_time, create_time) VALUES (?, ?, 'unsure', 'pending', 'clef', 's', 'f', ?, ?)`,
-        id, `m-${id}`, receive, create,
+        id,
+        `m-${id}`,
+        receive,
+        create,
       );
     };
     queue('fresh', T0, T0);
@@ -374,48 +631,108 @@ describe('retention', () => {
     expect(s.all(`SELECT id FROM review ORDER BY id`)).toEqual([]);
   });
 
-  it('clears a decision\'s content and sender domain after 14 days, keeps its sender hash for 180, the replay for 7, the trusted domains until deleted', () => {
+  it("clears a decision's content and sender domain after 14 days, keeps its sender hash for 180, the replay for 7, the trusted domains until deleted", () => {
     const s = store();
     s.run(
       `INSERT INTO decisions (message_id, thread_id, received_at, decided_at, outcome, decider, sender_hash, sender_domain, subject, sender, summary) VALUES ('m1', 't1', ?, ?, 'unsure', 'clef', 'abcdef0123456789', 'bank.example.com', 's', 'f', 'x')`,
-      T0, T0,
+      T0,
+      T0,
     );
     s.run(`INSERT INTO replay (job_id, message_id, state, create_time) VALUES ('j', '', 'running', ?)`, T0);
-    s.run(`INSERT INTO trusted_domains (label_id, domain, origin, create_time) VALUES ('bank', 'bank.example.com', 'owner', ?)`, T0);
+    s.run(
+      `INSERT INTO trusted_domains (label_id, domain, origin, create_time) VALUES ('bank', 'bank.example.com', 'owner', ?)`,
+      T0,
+    );
     s.prune(T0 + 8 * DAY);
     expect(s.count(`SELECT count(*) AS n FROM replay`)).toBe(0);
     s.prune(T0 + 15 * DAY);
-    expect(s.decision('m1')).toMatchObject({ sender_hash: 'abcdef0123456789', sender_domain: null, subject: null, sender: null, summary: null, content_cleared: 1 });
+    expect(s.decision('m1')).toMatchObject({
+      sender_hash: 'abcdef0123456789',
+      sender_domain: null,
+      subject: null,
+      sender: null,
+      summary: null,
+      content_cleared: 1,
+    });
     s.prune(T0 + 181 * DAY);
     expect(s.decision('m1')).toBeUndefined();
     expect(s.trustedDomains('bank')).toEqual(['bank.example.com']);
   });
 });
 
-
 it('adds zero cache counters to prior Claude usage and aggregates actual cache usage without duplicating input tokens', () => {
   const sql = memorySql();
-  for (const statement of [...SCHEMA_V1, ...SCHEMA_V2, ...SCHEMA_V3, ...SCHEMA_V4, ...SCHEMA_V5, ...SCHEMA_V6, ...SCHEMA_V7, ...SCHEMA_V8, ...SCHEMA_V10]) sql.exec(statement);
+  for (const statement of [
+    ...SCHEMA_V1,
+    ...SCHEMA_V2,
+    ...SCHEMA_V3,
+    ...SCHEMA_V4,
+    ...SCHEMA_V5,
+    ...SCHEMA_V6,
+    ...SCHEMA_V7,
+    ...SCHEMA_V8,
+    ...SCHEMA_V10,
+  ])
+    sql.exec(statement);
   sql.exec(`INSERT INTO meta (key, value) VALUES ('schema_version', '10')`);
-  sql.exec(`INSERT INTO claude_usage (day, requests, input_tokens, output_tokens, thinking_tokens, cost_micros) VALUES ('2026-10-06', 1, 1000, 100, 10, 6000)`);
+  sql.exec(
+    `INSERT INTO claude_usage (day, requests, input_tokens, output_tokens, thinking_tokens, cost_micros) VALUES ('2026-10-06', 1, 1000, 100, 10, 6000)`,
+  );
   const s = new Store(sql);
   s.migrate();
-  expect(s.claudeUsage('2026-10')).toMatchObject({ input_tokens: 1000, cache_write_tokens: 0, cache_read_tokens: 0, cost_micros: 6000 });
-  s.addClaudeUsage('2026-10-06', { inputTokens: 1600, cacheWriteTokens: 200, cacheReadTokens: 400, outputTokens: 100, thinkingTokens: 10, costMicros: 7080 });
-  expect(s.claudeUsage('2026-10')).toMatchObject({ input_tokens: 2600, cache_write_tokens: 200, cache_read_tokens: 400, output_tokens: 200, cost_micros: 13080 });
+  expect(s.claudeUsage('2026-10')).toMatchObject({
+    input_tokens: 1000,
+    cache_write_tokens: 0,
+    cache_read_tokens: 0,
+    cost_micros: 6000,
+  });
+  s.addClaudeUsage('2026-10-06', {
+    inputTokens: 1600,
+    cacheWriteTokens: 200,
+    cacheReadTokens: 400,
+    outputTokens: 100,
+    thinkingTokens: 10,
+    costMicros: 7080,
+  });
+  expect(s.claudeUsage('2026-10')).toMatchObject({
+    input_tokens: 2600,
+    cache_write_tokens: 200,
+    cache_read_tokens: 400,
+    output_tokens: 200,
+    cost_micros: 13080,
+  });
 });
 
 it('migrates version 11 with an empty, historical Codex usage table while preserving Claude history', () => {
   const sql = memorySql();
-  for (const statement of [...SCHEMA_V1, ...SCHEMA_V2, ...SCHEMA_V3, ...SCHEMA_V4, ...SCHEMA_V5, ...SCHEMA_V6, ...SCHEMA_V7, ...SCHEMA_V8, ...SCHEMA_V10, ...SCHEMA_V11]) sql.exec(statement);
+  for (const statement of [
+    ...SCHEMA_V1,
+    ...SCHEMA_V2,
+    ...SCHEMA_V3,
+    ...SCHEMA_V4,
+    ...SCHEMA_V5,
+    ...SCHEMA_V6,
+    ...SCHEMA_V7,
+    ...SCHEMA_V8,
+    ...SCHEMA_V10,
+    ...SCHEMA_V11,
+  ])
+    sql.exec(statement);
   sql.exec(`INSERT INTO meta (key, value) VALUES ('schema_version', '11')`);
-  sql.exec(`INSERT INTO claude_usage (day, requests, input_tokens, output_tokens, cost_micros) VALUES ('2026-10-06', 1, 1000, 100, 6000)`);
+  sql.exec(
+    `INSERT INTO claude_usage (day, requests, input_tokens, output_tokens, cost_micros) VALUES ('2026-10-06', 1, 1000, 100, 6000)`,
+  );
   const s = new Store(sql);
   s.migrate(transactional(sql));
   s.migrate(transactional(sql));
   expect(s.schemaVersion()).toBe(SCHEMA_VERSION);
   expect(s.count(`SELECT count(*) AS n FROM codex_usage`)).toBe(0);
-  expect(s.claudeUsage('2026-10')).toMatchObject({ requests: 1, input_tokens: 1000, output_tokens: 100, cost_micros: 6000 });
+  expect(s.claudeUsage('2026-10')).toMatchObject({
+    requests: 1,
+    input_tokens: 1000,
+    output_tokens: 100,
+    cost_micros: 6000,
+  });
 });
 
 it('keeps historical Codex usage rows for their 400 days without writing new ones', () => {

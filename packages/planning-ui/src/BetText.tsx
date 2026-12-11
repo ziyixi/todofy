@@ -1,13 +1,8 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import {
-  BET_COUNT_FROM,
-  BET_MAX_LENGTH,
-  betText,
-  type BetOutcome,
-} from "./bets";
-import { PendingMark } from "./StatusMarks";
-import type { BetWords } from "./i18n";
-import type { Language, WeeklyBet } from "./model";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { BET_COUNT_FROM, BET_MAX_LENGTH, betText, type BetOutcome } from './bets';
+import { PendingMark } from './StatusMarks';
+import type { BetWords } from './i18n';
+import type { Language, WeeklyBet } from './model';
 
 interface Props {
   bet: WeeklyBet;
@@ -35,21 +30,13 @@ interface Props {
  * clears: only Enter on an empty input does. A refusal keeps the draft with its reason, and then
  * only Enter or Esc decides.
  */
-export function BetText({
-  bet,
-  copy,
-  language,
-  disabled,
-  save,
-  announce,
-  previous,
-}: Props) {
+export function BetText({ bet, copy, language, disabled, save, announce, previous }: Props) {
   // The Bet the edit started from: a save replaces its etag, so a change that arrives from
   // elsewhere meanwhile is refused instead of overwritten unseen.
   const [editing, setEditing] = useState<WeeklyBet>();
-  const [draft, setDraft] = useState("");
+  const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState<"changed" | "ended">();
+  const [notice, setNotice] = useState<'changed' | 'ended'>();
   const [refocus, setRefocus] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -103,29 +90,29 @@ export function BetText({
       if (mounted.current) setSaving(false);
     }
   }
-  async function commit(how: "enter" | "blur") {
-    if (!editing || notice === "ended") return;
+  async function commit(how: 'enter' | 'blur') {
+    if (!editing || notice === 'ended') return;
     const text = betText(draft);
-    if (text === bet.text) return close(how === "enter");
-    if (!text && how === "blur") return close(false);
+    if (text === bet.text) return close(how === 'enter');
+    if (!text && how === 'blur') return close(false);
     // After "changed elsewhere" the newest Bet is on screen, and Enter replaces that one.
     const outcome = await write({
-      ...(notice === "changed" ? bet : editing),
+      ...(notice === 'changed' ? bet : editing),
       text,
     });
     if (!outcome || !mounted.current) return;
-    if (outcome === "saved") {
+    if (outcome === 'saved') {
       announce(text ? copy.saved : copy.cleared);
-      close(how === "enter");
-    } else if (outcome !== "failed") setNotice(outcome);
+      close(how === 'enter');
+    } else if (outcome !== 'failed') setNotice(outcome);
     // A failure keeps the draft; the error banner says it was not saved.
   }
   async function keep(text: string) {
     const outcome = await write({ ...bet, text });
     if (!outcome || !mounted.current) return;
-    if (outcome === "saved") announce(copy.kept);
+    if (outcome === 'saved') announce(copy.kept);
     // Saved, or changed elsewhere: the goal it shows now is where focus belongs.
-    if (outcome === "saved" || outcome === "changed") setRefocus(true);
+    if (outcome === 'saved' || outcome === 'changed') setRefocus(true);
   }
 
   const waiting = disabled || saving;
@@ -145,12 +132,11 @@ export function BetText({
             readOnly={saving}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229)
-                return;
-              if (event.key === "Enter") {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (event.key === 'Enter') {
                 event.preventDefault();
-                void commit("enter");
-              } else if (event.key === "Escape") {
+                void commit('enter');
+              } else if (event.key === 'Escape') {
                 event.preventDefault();
                 event.stopPropagation();
                 if (!saving) close(true);
@@ -158,14 +144,8 @@ export function BetText({
             }}
             onBlur={() => {
               // Another window or application took focus: the draft waits for the owner.
-              if (
-                settled.current ||
-                !mounted.current ||
-                notice ||
-                !document.hasFocus()
-              )
-                return;
-              void commit("blur");
+              if (settled.current || !mounted.current || notice || !document.hasFocus()) return;
+              void commit('blur');
             }}
           />
           {saving && <PendingMark language={language} />}
@@ -186,7 +166,7 @@ export function BetText({
     <div className="plus-bet">
       <button
         ref={button}
-        className={bet.text ? "plus-bet-text" : "plus-bet-empty"}
+        className={bet.text ? 'plus-bet-text' : 'plus-bet-empty'}
         aria-label={bet.text ? copy.edit(bet.text) : undefined}
         aria-disabled={waiting || undefined}
         onClick={() => {

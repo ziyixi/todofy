@@ -16,7 +16,6 @@ describe('host routing', () => {
     expect(assets).toHaveLength(0);
   });
 
-
   it('matches hosts case-insensitively and serves every hooks host', async () => {
     const { env } = fakes({ TODOFY_HOOKS_HOSTS: ' Todofy-Hooks.localhost , DAILY.localhost ' });
     expect((await send(env, 'http://TODOFY-HOOKS.localhost/health')).status).toBe(200);
@@ -149,10 +148,7 @@ describe('health', () => {
 describe('cron', () => {
   it('wakes the coordinator', async () => {
     const { env, core } = fakes({}, () => undefined);
-    await worker.scheduled(
-      { cron: '*/10 * * * *', scheduledTime: 0, noRetry: () => undefined },
-      env,
-    );
+    await worker.scheduled({ cron: '*/10 * * * *', scheduledTime: 0, noRetry: () => undefined }, env);
     expect(core).toEqual([{ instance: 'inbox-v1', method: 'wake', args: [] }]);
   });
 
@@ -160,9 +156,7 @@ describe('cron', () => {
     const { env } = fakes({}, () => {
       throw new Error('stub down');
     });
-    await expect(
-      worker.scheduled({ cron: '*/10 * * * *' } as ScheduledController, env),
-    ).rejects.toThrow('stub down');
+    await expect(worker.scheduled({ cron: '*/10 * * * *' } as ScheduledController, env)).rejects.toThrow('stub down');
   });
 });
 

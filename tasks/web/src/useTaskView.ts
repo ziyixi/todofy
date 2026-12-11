@@ -1,43 +1,31 @@
-import {
-  useCallback,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-} from "react";
-import { api, describeError, type Task } from "./api";
-import { isListView, type Route } from "./routes";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { api, describeError, type Task } from './api';
+import { isListView, type Route } from './routes';
 
-export function useTaskView(
-  route: Route,
-  search: string,
-  date: string,
-  orderBy: string,
-  includeCompleted: boolean,
-) {
+export function useTaskView(route: Route, search: string, date: string, orderBy: string, includeCompleted: boolean) {
   const [tasks, setTasks] = useState<Task[]>([]);
-  const [nextPage, setNextPage] = useState("");
+  const [nextPage, setNextPage] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState('');
   const generation = useRef(0);
-  const visibleView = useRef("");
+  const visibleView = useRef('');
   const loadedPages = useRef(0);
   const loadedRows = useRef(0);
   const listView = isListView(route.page);
   /** One page, or, with `keepRows`, the first pages until they hold that many rows (at most five). */
   const read = useCallback(
-    async (pageToken = "", keepRows = 0) => {
-      if (!listView || (route.page === "search" && !search.trim())) {
+    async (pageToken = '', keepRows = 0) => {
+      if (!listView || (route.page === 'search' && !search.trim())) {
         generation.current += 1;
         setTasks([]);
-        setNextPage("");
-        setError("");
+        setNextPage('');
+        setError('');
         setLoading(false);
         return;
       }
       const request = ++generation.current;
       setLoading(true);
-      setError("");
+      setError('');
       try {
         const loaded: Task[] = [];
         const seen = new Set<string>();
@@ -46,9 +34,9 @@ export function useTaskView(
         do {
           const response = await api.listTasks({
             view: route.page,
-            projectId: route.page === "project" ? route.id : "",
-            labelId: route.page === "label" ? route.id : "",
-            filterId: route.page === "filter" ? route.id : "",
+            projectId: route.page === 'project' ? route.id : '',
+            labelId: route.page === 'label' ? route.id : '',
+            filterId: route.page === 'filter' ? route.id : '',
             query: search,
             date,
             pageSize: 100,
@@ -67,14 +55,7 @@ export function useTaskView(
         } while (token && loaded.length < keepRows && pages < 5);
         loadedPages.current = pageToken ? loadedPages.current + pages : pages;
         setTasks((current) =>
-          pageToken
-            ? [
-                ...current,
-                ...loaded.filter(
-                  (task) => !current.some((item) => item.id === task.id),
-                ),
-              ]
-            : loaded,
+          pageToken ? [...current, ...loaded.filter((task) => !current.some((item) => item.id === task.id))] : loaded,
         );
         setNextPage(token);
       } catch (reason) {
@@ -91,52 +72,35 @@ export function useTaskView(
     loadedRows.current = tasks.length;
   });
   // A mutation may finish after navigation; refresh the visible view, not its old closure.
-  const readCurrent = useCallback(
-    (pageToken = "") => latestRead.current(pageToken),
-    [],
-  );
+  const readCurrent = useCallback((pageToken = '') => latestRead.current(pageToken), []);
   /** After a write: page 1 as before, or, when the owner loaded more pages, as many rows as were shown. */
-  const refresh = useCallback(
-    () =>
-      latestRead.current("", loadedPages.current > 1 ? loadedRows.current : 0),
-    [],
-  );
+  const refresh = useCallback(() => latestRead.current('', loadedPages.current > 1 ? loadedRows.current : 0), []);
   useEffect(() => {
     if (!listView) return;
-    if (route.page === "search" && !search.trim()) {
+    if (route.page === 'search' && !search.trim()) {
       void read();
       return;
     }
-    const view = `${route.page}:${route.id || ""}`;
+    const view = `${route.page}:${route.id || ''}`;
     if (visibleView.current !== view) {
       setTasks([]);
-      setNextPage("");
+      setNextPage('');
       visibleView.current = view;
     }
-    setNextPage("");
+    setNextPage('');
     setLoading(true);
-    setError("");
-    const timer = window.setTimeout(
-      () => void read(),
-      route.page === "search" ? 220 : 0,
-    );
+    setError('');
+    const timer = window.setTimeout(() => void read(), route.page === 'search' ? 220 : 0);
     return () => {
       window.clearTimeout(timer);
       generation.current += 1;
     };
   }, [read, route.page, route.id, listView]);
   const replace = useCallback(
-    (task: Task) =>
-      setTasks((current) =>
-        current.map((item) => (item.id === task.id ? task : item)),
-      ),
+    (task: Task) => setTasks((current) => current.map((item) => (item.id === task.id ? task : item))),
     [],
   );
-  const remove = useCallback(
-    (id: string) =>
-      setTasks((current) => current.filter((task) => task.id !== id)),
-    [],
-  );
+  const remove = useCallback((id: string) => setTasks((current) => current.filter((task) => task.id !== id)), []);
   return {
     tasks,
     setTasks,

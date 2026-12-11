@@ -11,8 +11,20 @@ import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { expect, it } from 'vitest';
 import { BACKUP_FORMAT, BACKUP_KEY, MANIFEST, STATE_KEYS, VERIFY_KEY, type BackupStorage } from '../src/backup.ts';
 import {
-  checkPart, CONTINUE_MS, manifestParts, MAX_MANIFEST_BYTES, MAX_PARTS, runVerify, startVerify, STEP_BYTES, VERIFY_ERRORS,
-  VERIFY_RETRY_MS, verifyDue, verifyOps, type VerifyEnd, type VerifyResult,
+  checkPart,
+  CONTINUE_MS,
+  manifestParts,
+  MAX_MANIFEST_BYTES,
+  MAX_PARTS,
+  runVerify,
+  startVerify,
+  STEP_BYTES,
+  VERIFY_ERRORS,
+  VERIFY_RETRY_MS,
+  verifyDue,
+  verifyOps,
+  type VerifyEnd,
+  type VerifyResult,
 } from '../src/backup-verify.ts';
 import { OPERATION_TABLE, OpRunStore, verifyRefusal, type VerifyFacts } from '../src/op-runs.ts';
 
@@ -23,7 +35,9 @@ const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex'
 
 /** A gzip part of `rows` lines and its manifest entry. */
 function part(key: string, rows: number) {
-  const data = new Uint8Array(gzipSync(`${Array.from({ length: rows }, (_, row) => JSON.stringify([row + 1, 'x'])).join('\n')}\n`));
+  const data = new Uint8Array(
+    gzipSync(`${Array.from({ length: rows }, (_, row) => JSON.stringify([row + 1, 'x'])).join('\n')}\n`),
+  );
   return { data, entry: { key, rows, bytes: data.byteLength, sha256: sha(data) } };
 }
 function manifest() {
@@ -33,8 +47,15 @@ function manifest() {
   return {
     parts: [a, b, kv],
     document: {
-      format: BACKUP_FORMAT, schema_version: 2, trigger: 'scheduled',
-      tables: [a, b].map(({ entry }, index) => ({ name: `t${String(index)}`, rows: entry.rows, bytes: entry.bytes, parts: [entry] })),
+      format: BACKUP_FORMAT,
+      schema_version: 2,
+      trigger: 'scheduled',
+      tables: [a, b].map(({ entry }, index) => ({
+        name: `t${String(index)}`,
+        rows: entry.rows,
+        bytes: entry.bytes,
+        parts: [entry],
+      })),
       kv: { rows: kv.entry.rows, bytes: kv.entry.bytes, parts: [kv.entry] },
     },
   };
@@ -42,24 +63,51 @@ function manifest() {
 
 it('lists the parts of every table and of the KV keys, and names what is wrong with a manifest', () => {
   const { document, parts } = manifest();
-  expect(manifestParts(JSON.stringify(document), PREFIX)).toEqual(parts.map(item => item.entry));
+  expect(manifestParts(JSON.stringify(document), PREFIX)).toEqual(parts.map((item) => item.entry));
   const broken = (change: (copy: ReturnType<typeof manifest>['document']) => void) => {
     const copy = structuredClone(document);
     change(copy);
     return manifestParts(JSON.stringify(copy), PREFIX);
   };
   expect(manifestParts('[', PREFIX)).toBe('manifest_invalid');
-  expect(broken(copy => { copy.format = 'home-backup-v1'; })).toBe('manifest_invalid');
-  expect(broken(copy => { copy.kv.rows += 1; })).toBe('manifest_invalid');
-  expect(broken(copy => { copy.kv.parts = []; })).toBe('manifest_invalid');
-  expect(broken(copy => { const [first] = copy.tables; if (first) first.bytes -= 1; })).toBe('manifest_invalid');
+  expect(
+    broken((copy) => {
+      copy.format = 'home-backup-v1';
+    }),
+  ).toBe('manifest_invalid');
+  expect(
+    broken((copy) => {
+      copy.kv.rows += 1;
+    }),
+  ).toBe('manifest_invalid');
+  expect(
+    broken((copy) => {
+      copy.kv.parts = [];
+    }),
+  ).toBe('manifest_invalid');
+  expect(
+    broken((copy) => {
+      const [first] = copy.tables;
+      if (first) first.bytes -= 1;
+    }),
+  ).toBe('manifest_invalid');
   const entry = parts[0]?.entry;
   if (entry === undefined) throw new Error('No part');
-  expect(broken(copy => { const [first] = copy.tables; if (first) first.parts = [{ ...entry, key: 'latest.json' }]; }))
-    .toBe('manifest_invalid');
-  const many = Array.from({ length: MAX_PARTS + 1 }, (_, index) =>
-    ({ key: `${PREFIX}tables/a/${String(index)}`, rows: 0, bytes: 0, sha256: '0'.repeat(64) }));
-  expect(manifestParts(JSON.stringify({ ...document, tables: [{ rows: 0, bytes: 0, parts: many }] }), PREFIX)).toBe('too_many_parts');
+  expect(
+    broken((copy) => {
+      const [first] = copy.tables;
+      if (first) first.parts = [{ ...entry, key: 'latest.json' }];
+    }),
+  ).toBe('manifest_invalid');
+  const many = Array.from({ length: MAX_PARTS + 1 }, (_, index) => ({
+    key: `${PREFIX}tables/a/${String(index)}`,
+    rows: 0,
+    bytes: 0,
+    sha256: '0'.repeat(64),
+  }));
+  expect(manifestParts(JSON.stringify({ ...document, tables: [{ rows: 0, bytes: 0, parts: many }] }), PREFIX)).toBe(
+    'too_many_parts',
+  );
 });
 
 it("checks a part's presence, size, SHA-256 and rows", async () => {
@@ -68,11 +116,23 @@ it("checks a part's presence, size, SHA-256 and rows", async () => {
   if (!first) throw new Error('No part');
   const objects = new Map([[first.entry.key, first.data]]);
   let buffered = 0;
-  const bucket = { get: (key: string) => {
-    const data = objects.get(key);
-    return Promise.resolve(data === undefined ? null : { size: data.byteLength, body: new Blob([data.slice()]).stream(),
-      arrayBuffer: () => { buffered += 1; return Promise.resolve(data.slice().buffer); } });
-  } } as unknown as R2Bucket;
+  const bucket = {
+    get: (key: string) => {
+      const data = objects.get(key);
+      return Promise.resolve(
+        data === undefined
+          ? null
+          : {
+              size: data.byteLength,
+              body: new Blob([data.slice()]).stream(),
+              arrayBuffer: () => {
+                buffered += 1;
+                return Promise.resolve(data.slice().buffer);
+              },
+            },
+      );
+    },
+  } as unknown as R2Bucket;
   expect(await checkPart(bucket, first.entry)).toBeNull();
   expect(await checkPart(bucket, { ...first.entry, key: `${PREFIX}tables/a/00009.ndjson.gz` })).toBe('part_missing');
   expect(await checkPart(bucket, { ...first.entry, sha256: '0'.repeat(64) })).toBe('sha256_mismatch');
@@ -88,23 +148,40 @@ it("checks a part's presence, size, SHA-256 and rows", async () => {
 /** The store's KV over a Map, copying values as storage does. */
 function kvStorage(): BackupStorage {
   const values = new Map<string, unknown>();
-  return { kv: { get: (key: string) => structuredClone(values.get(key)), put: (key: string, value: unknown) => { values.set(key, structuredClone(value)); } },
-    transactionSync: <T>(closure: () => T) => closure() } as unknown as BackupStorage;
+  return {
+    kv: {
+      get: (key: string) => structuredClone(values.get(key)),
+      put: (key: string, value: unknown) => {
+        values.set(key, structuredClone(value));
+      },
+    },
+    transactionSync: <T>(closure: () => T) => closure(),
+  } as unknown as BackupStorage;
 }
 /** A bucket of `objects` that records every key it reads; `sizes` reports another stored size, `failures` fails gets. */
 function readBucket(objects: ReadonlyMap<string, Uint8Array>, sizes: ReadonlyMap<string, number> = new Map()) {
   const reads: string[] = [];
   const control = { failures: 0 };
-  const bucket = { get: (key: string) => {
-    reads.push(key);
-    if (control.failures > 0) {
-      control.failures -= 1;
-      return Promise.reject(new Error('Synthetic R2 failure'));
-    }
-    const data = objects.get(key);
-    return Promise.resolve(data === undefined ? null : { size: sizes.get(key) ?? data.byteLength, body: new Blob([data.slice()]).stream(),
-      arrayBuffer: () => Promise.resolve(data.slice().buffer), text: () => Promise.resolve(new TextDecoder().decode(data)) });
-  } } as unknown as R2Bucket;
+  const bucket = {
+    get: (key: string) => {
+      reads.push(key);
+      if (control.failures > 0) {
+        control.failures -= 1;
+        return Promise.reject(new Error('Synthetic R2 failure'));
+      }
+      const data = objects.get(key);
+      return Promise.resolve(
+        data === undefined
+          ? null
+          : {
+              size: sizes.get(key) ?? data.byteLength,
+              body: new Blob([data.slice()]).stream(),
+              arrayBuffer: () => Promise.resolve(data.slice().buffer),
+              text: () => Promise.resolve(new TextDecoder().decode(data)),
+            },
+      );
+    },
+  } as unknown as R2Bucket;
   return { bucket, reads, control };
 }
 
@@ -113,16 +190,26 @@ it('steps a run within its bounds: held, the bytes a step reads, failed reads, a
   const backedUp = { last_key: PREFIX, last_backup_at: NOW - 3_600_000, job: null };
   storage.kv.put(BACKUP_KEY, backedUp);
   const ended: VerifyEnd[] = [];
-  const record = (end: VerifyEnd) => { ended.push(end); };
+  const record = (end: VerifyEnd) => {
+    ended.push(end);
+  };
   // Two parts the manifest says hold 9 MiB each (eight bytes stand in for each): together they pass STEP_BYTES.
   const big = 9 << 20;
   expect(2 * big).toBeGreaterThan(STEP_BYTES);
   const first = { key: `${PREFIX}tables/a/00001.ndjson.gz`, rows: 1, bytes: big, sha256: 'a'.repeat(64) };
   const second = { ...first, key: `${PREFIX}tables/b/00001.ndjson.gz` };
-  const document = { format: BACKUP_FORMAT, schema_version: 2, trigger: 'scheduled', kv: { rows: 0, bytes: 0, parts: [] },
-    tables: [first, second].map((entry, index) => ({ name: `t${String(index)}`, rows: 1, bytes: big, parts: [entry] })) };
-  const objects = new Map([[`${PREFIX}${MANIFEST}`, new TextEncoder().encode(JSON.stringify(document))],
-    [first.key, new Uint8Array(8)], [second.key, new Uint8Array(8)]]);
+  const document = {
+    format: BACKUP_FORMAT,
+    schema_version: 2,
+    trigger: 'scheduled',
+    kv: { rows: 0, bytes: 0, parts: [] },
+    tables: [first, second].map((entry, index) => ({ name: `t${String(index)}`, rows: 1, bytes: big, parts: [entry] })),
+  };
+  const objects = new Map([
+    [`${PREFIX}${MANIFEST}`, new TextEncoder().encode(JSON.stringify(document))],
+    [first.key, new Uint8Array(8)],
+    [second.key, new Uint8Array(8)],
+  ]);
   const { bucket, reads, control } = readBucket(objects);
   startVerify(storage, 'op-2026-11-28-v0000003', NOW);
   // Held by a backup job: no step, no read.
@@ -134,8 +221,15 @@ it('steps a run within its bounds: held, the bytes a step reads, failed reads, a
   expect(ended).toEqual([]);
   await runVerify(storage, bucket, NOW + CONTINUE_MS, false, record);
   expect(reads.slice(2)).toEqual([`${PREFIX}${MANIFEST}`, second.key]);
-  expect(ended).toEqual([{ runId: 'op-2026-11-28-v0000003', succeeded: false, code: 'sha256_mismatch',
-    counters: { parts: 2, rows: 2, bytes: 2 * big, failed_parts: 2 }, countsOnFailure: true }]);
+  expect(ended).toEqual([
+    {
+      runId: 'op-2026-11-28-v0000003',
+      succeeded: false,
+      code: 'sha256_mismatch',
+      counters: { parts: 2, rows: 2, bytes: 2 * big, failed_parts: 2 },
+      countsOnFailure: true,
+    },
+  ]);
 
   // Failed reads are tried again VERIFY_RETRY_MS later, an Alarm before then reads nothing, and VERIFY_ERRORS in a row
   // end the run storage_error.
@@ -147,8 +241,13 @@ it('steps a run within its bounds: held, the bytes a step reads, failed reads, a
     await runVerify(storage, bucket, NOW + DAY + attempt * VERIFY_RETRY_MS, false, record);
   }
   expect(reads.length - before).toBe(VERIFY_ERRORS);
-  expect(ended.at(-1)).toEqual({ runId: 'op-2026-11-29-v0000004', succeeded: false, code: 'storage_error',
-    counters: { parts: 0, rows: 0, bytes: 0, failed_parts: 0 }, countsOnFailure: true });
+  expect(ended.at(-1)).toEqual({
+    runId: 'op-2026-11-29-v0000004',
+    succeeded: false,
+    code: 'storage_error',
+    counters: { parts: 0, rows: 0, bytes: 0, failed_parts: 0 },
+    countsOnFailure: true,
+  });
 
   // A manifest larger than MAX_MANIFEST_BYTES is not read, and no part is.
   const large = readBucket(objects, new Map([[`${PREFIX}${MANIFEST}`, MAX_MANIFEST_BYTES + 1]]));
@@ -167,7 +266,11 @@ it('steps a run within its bounds: held, the bytes a step reads, failed reads, a
 });
 
 it('refuses in order, and records a run that failed with what it checked', () => {
-  const facts: VerifyFacts = { configured: true, backup: { last_key: PREFIX, last_backup_at: NOW - 3_600_000 }, active: false };
+  const facts: VerifyFacts = {
+    configured: true,
+    backup: { last_key: PREFIX, last_backup_at: NOW - 3_600_000 },
+    active: false,
+  };
   expect(verifyRefusal({ target: 'synthetic' }, facts, 0)).toBe('invalid_argument');
   expect(verifyRefusal({}, { ...facts, configured: false }, 0)).toBe('backup_unconfigured');
   expect(verifyRefusal({}, { ...facts, backup: null }, 0)).toBe('backup_missing');
@@ -176,35 +279,76 @@ it('refuses in order, and records a run that failed with what it checked', () =>
   expect(verifyRefusal({}, facts, 0)).toBeNull();
 
   const database = new DatabaseSync(':memory:');
-  const sql = { exec(query: string, ...bindings: SQLInputValue[]) {
-    const statement = database.prepare(query);
-    const rows = statement.columns().length === 0 ? (statement.run(...bindings), []) : statement.all(...bindings);
-    return { toArray: () => rows, one: () => rows[0] };
-  } } as unknown as SqlStorage;
+  const sql = {
+    exec(query: string, ...bindings: SQLInputValue[]) {
+      const statement = database.prepare(query);
+      const rows = statement.columns().length === 0 ? (statement.run(...bindings), []) : statement.all(...bindings);
+      return { toArray: () => rows, one: () => rows[0] };
+    },
+  } as unknown as SqlStorage;
   const started: string[] = [];
-  const backupNow = { facts: () => ({ configured: true, empty: false, active: false, lastComplete: null }), start: () => undefined,
-    progress: () => null };
+  const backupNow = {
+    facts: () => ({ configured: true, empty: false, active: false, lastComplete: null }),
+    start: () => undefined,
+    progress: () => null,
+  };
   const store = new OpRunStore({ sql, transactionSync: <T>(closure: () => T) => closure() }, backupNow, {
-    facts: () => facts, start: (runId) => { started.push(runId); }, progress: () => 'queued' });
-  const input = { run_id: 'op-2026-11-28-v0000001', op: 'backup_verify', target: null, until: null, reason: 'owner_question', via: 'agent' };
+    facts: () => facts,
+    start: (runId) => {
+      started.push(runId);
+    },
+    progress: () => 'queued',
+  });
+  const input = {
+    run_id: 'op-2026-11-28-v0000001',
+    op: 'backup_verify',
+    target: null,
+    until: null,
+    reason: 'owner_question',
+    via: 'agent',
+  };
   expect(store.run(input, NOW)).toMatchObject({ state: 'queued', op: 'backup_verify' });
   expect(started).toEqual(['op-2026-11-28-v0000001']);
-  store.finishRun({ runId: input.run_id, succeeded: false, code: 'part_missing', counters: { parts: 9, rows: 90, bytes: 900, failed_parts: 1 },
-    countsOnFailure: true }, NOW + 60_000);
-  expect(store.read(input.run_id, NOW + 120_000)).toMatchObject({ state: 'failed', code: 'part_missing',
-    counters: { parts: 9, rows: 90, bytes: 900, failed_parts: 1 } });
+  store.finishRun(
+    {
+      runId: input.run_id,
+      succeeded: false,
+      code: 'part_missing',
+      counters: { parts: 9, rows: 90, bytes: 900, failed_parts: 1 },
+      countsOnFailure: true,
+    },
+    NOW + 60_000,
+  );
+  expect(store.read(input.run_id, NOW + 120_000)).toMatchObject({
+    state: 'failed',
+    code: 'part_missing',
+    counters: { parts: 9, rows: 90, bytes: 900, failed_parts: 1 },
+  });
   // Without a verification host (backup_now's ledger alone), the operation is unknown.
   const alone = new OpRunStore({ sql, transactionSync: <T>(closure: () => T) => closure() }, backupNow);
-  expect(alone.run({ ...input, run_id: 'op-2026-11-28-v0000002' }, NOW)).toMatchObject({ state: 'refused', code: 'unknown_op' });
+  expect(alone.run({ ...input, run_id: 'op-2026-11-28-v0000002' }, NOW)).toMatchObject({
+    state: 'refused',
+    code: 'unknown_op',
+  });
   database.close();
 });
 
 it("reports the last verification's time, outcome and backup, and backup_verify_failed with each problem's count", () => {
-  const passed: VerifyResult = { run_id: 'op-2026-11-28-v0000001', prefix: PREFIX, backup_at: NOW - 7_200_000, started_at: NOW - 60_000,
-    finished_at: NOW, counters: { parts: 3, rows: 9, bytes: 300, failed_parts: 0 }, failures: {}, code: null };
+  const passed: VerifyResult = {
+    run_id: 'op-2026-11-28-v0000001',
+    prefix: PREFIX,
+    backup_at: NOW - 7_200_000,
+    started_at: NOW - 60_000,
+    finished_at: NOW,
+    counters: { parts: 3, rows: 9, bytes: 300, failed_parts: 0 },
+    failures: {},
+    code: null,
+  };
   expect(verifyOps(null)).toEqual({ counters: {}, signals: [] });
-  expect(verifyOps(passed)).toEqual({ counters: { backup_verify_at_ms: NOW, backup_verify_ok: 1, backup_verify_backup_at_ms: NOW - 7_200_000 },
-    signals: [] });
+  expect(verifyOps(passed)).toEqual({
+    counters: { backup_verify_at_ms: NOW, backup_verify_ok: 1, backup_verify_backup_at_ms: NOW - 7_200_000 },
+    signals: [],
+  });
   expect(verifyOps({ ...passed, code: 'storage_error', failures: { storage_error: 1 } })).toEqual({
     counters: { backup_verify_at_ms: NOW, backup_verify_ok: 0, backup_verify_backup_at_ms: NOW - 7_200_000 },
     signals: [{ code: 'backup_verify_failed', severity: Severity.WARNING, metrics: { storage_error: 1 } }],

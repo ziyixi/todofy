@@ -20,7 +20,14 @@ export function focusMs(spans: readonly (readonly [number, number])[]): number {
   return spans.reduce((sum, [start, end]) => sum + end - start, 0);
 }
 
-export function newVisit(id: string, tabId: number, documentId: string, page: PageInfo, title: string, at: number): Visit {
+export function newVisit(
+  id: string,
+  tabId: number,
+  documentId: string,
+  page: PageInfo,
+  title: string,
+  at: number,
+): Visit {
   return { id, tabId, documentId, page, title, spans: [], revision: 0, changed: false, queuedAt: at };
 }
 
@@ -35,7 +42,11 @@ export function firstFocus(visit: Visit, fallback: number): number {
  */
 export function visitOver(visit: Visit, at: number): boolean {
   const lastFocus = visit.spans[visit.spans.length - 1]?.[1] ?? visit.queuedAt;
-  return visit.spans.length >= SPANS_MAX || at - lastFocus >= VISIT_UNFOCUSED_MS || at - firstFocus(visit, at) >= VISIT_MAX_MS;
+  return (
+    visit.spans.length >= SPANS_MAX ||
+    at - lastFocus >= VISIT_UNFOCUSED_MS ||
+    at - firstFocus(visit, at) >= VISIT_MAX_MS
+  );
 }
 
 /** A visit as recall.ingest.v1's item. */
@@ -60,7 +71,11 @@ export async function queueVisit(ctx: Context, visit: Visit, at: number): Promis
   visit.revision += 1;
   visit.changed = false;
   visit.queuedAt = at;
-  await queueItem(ctx.db, { id: visit.id, kind: 'visit', json: JSON.stringify(visitItem(visit)), version: visit.revision }, at);
+  await queueItem(
+    ctx.db,
+    { id: visit.id, kind: 'visit', json: JSON.stringify(visitItem(visit)), version: visit.revision },
+    at,
+  );
 }
 
 /** Ends a visit that has no open span: its last revision queued, the visit out of the open visits. */

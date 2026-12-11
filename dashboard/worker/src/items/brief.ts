@@ -23,15 +23,36 @@
  */
 import { iso, isoOrNull, DAY_MS } from '../time.ts';
 import type { ActivityRow } from './audit.ts';
-import { awaitsClose, isCode, isId, isSource, itemId, OPEN_STATES, type AgentText, type Item, type PlanType, type Via } from './schema.ts';
+import {
+  awaitsClose,
+  isCode,
+  isId,
+  isSource,
+  itemId,
+  OPEN_STATES,
+  type AgentText,
+  type Item,
+  type PlanType,
+  type Via,
+} from './schema.ts';
 import { CHANGES_AREAS, CHANGES_ENTRIES_MAX, NO_CHANGES_VIEW, type InfraChangesView } from '../infra-changes.ts';
 
 export type BriefMode = 'full' | 'light';
 export type SpeakLevel = 'none' | 'critical' | 'report';
 /** The closed list of reasons, in the order the brief lists them. */
 export const SPEAK_REASONS = [
-  'owner_action_open', 'new_critical', 'fix_merged', 'fix_failed', 'agent_round_failed', 'agent_missing', 'home_tick_stale',
-  'connection_renewal_due', 'backup_overdue', 'exhaustion_soon', 'brief_unread_long', 'change_until_restored',
+  'owner_action_open',
+  'new_critical',
+  'fix_merged',
+  'fix_failed',
+  'agent_round_failed',
+  'agent_missing',
+  'home_tick_stale',
+  'connection_renewal_due',
+  'backup_overdue',
+  'exhaustion_soon',
+  'brief_unread_long',
+  'change_until_restored',
 ] as const;
 export type SpeakReason = (typeof SPEAK_REASONS)[number];
 
@@ -198,11 +219,41 @@ export interface ChangeEntry {
 }
 
 /** Codes of the security class by their words (Access, credentials, tokens, permissions, auth gaps): for a code no rule covers. */
-const SECURITY = new RegExp(`(^|_)(${[
-  'access', 'auth', 'oauth', 'jwt', 'sso', 'credential', 'credentials', 'token', 'tokens', 'secret', 'secrets', 'passkey', 'webauthn',
-  'cert', 'certificate', 'unauthorized', 'unauthenticated', 'forbidden', 'permission', 'permissions', '401', '403', 'api_key', 'apikey',
-  'reauth', 'login', 'password', 'passwords', 'mfa', '2fa', 'totp',
-].join('|')})(_|$)`);
+const SECURITY = new RegExp(
+  `(^|_)(${[
+    'access',
+    'auth',
+    'oauth',
+    'jwt',
+    'sso',
+    'credential',
+    'credentials',
+    'token',
+    'tokens',
+    'secret',
+    'secrets',
+    'passkey',
+    'webauthn',
+    'cert',
+    'certificate',
+    'unauthorized',
+    'unauthenticated',
+    'forbidden',
+    'permission',
+    'permissions',
+    '401',
+    '403',
+    'api_key',
+    'apikey',
+    'reauth',
+    'login',
+    'password',
+    'passwords',
+    'mfa',
+    '2fa',
+    'totp',
+  ].join('|')})(_|$)`,
+);
 
 /**
  * The last round's result as the brief shows it: Home's own `ok` and `expired`, and `failed` for any code the agent
@@ -225,8 +276,13 @@ function needsOwner(item: Item, now: number): NeedsOwnerEntry | null {
   const plan = item.plan;
   if (plan === null) return null;
   return {
-    id: item.id, app: item.app, severity: item.severity, conclusion: plan.conclusion, recommendation: plan.recommendation.type,
-    actions: [plan.recommendation, ...plan.alternatives].filter((option) => option.type !== 'owner_only')
+    id: item.id,
+    app: item.app,
+    severity: item.severity,
+    conclusion: plan.conclusion,
+    recommendation: plan.recommendation.type,
+    actions: [plan.recommendation, ...plan.alternatives]
+      .filter((option) => option.type !== 'owner_only')
       .map((option) => ({ plan_id: option.plan_id, fingerprint: option.fingerprint })),
     age_seconds: Math.max(Math.floor((now - item.opened_at) / 1000), 0),
   };
@@ -244,8 +300,13 @@ function ownerAction(policy: BriefPolicy, item: Item): boolean {
 
 /** A critical item new in the window and still open, but not one that only waits for Home to close it (it went away by itself). */
 function isNewCritical(policy: BriefPolicy, item: Item, since: number, now: number): boolean {
-  return item.severity === 'critical' && OPEN_STATES.includes(item.state) && !closing(policy, item)
-    && Math.max(item.opened_at, item.critical_at ?? 0) >= since && !(item.linked_until !== null && item.linked_until > now);
+  return (
+    item.severity === 'critical' &&
+    OPEN_STATES.includes(item.state) &&
+    !closing(policy, item) &&
+    Math.max(item.opened_at, item.critical_at ?? 0) >= since &&
+    !(item.linked_until !== null && item.linked_until > now)
+  );
 }
 
 function reasons(input: BriefInput, since: number): SpeakReason[] {
@@ -256,14 +317,17 @@ function reasons(input: BriefInput, since: number): SpeakReason[] {
   if (items.some((item) => isNewCritical(policy, item, since, now))) found.add('new_critical');
   if ((input.activity_counts.fix_merged ?? 0) > 0) found.add('fix_merged');
   if ((input.activity_counts.fix_failed ?? 0) > 0) found.add('fix_failed');
-  if (health.last_round !== null && health.last_round.result !== 'ok' && health.last_round.at >= since) found.add('agent_round_failed');
+  if (health.last_round !== null && health.last_round.result !== 'ok' && health.last_round.at >= since)
+    found.add('agent_round_failed');
   if (health.agent_missing) found.add('agent_missing');
-  if (health.last_tick_at === null || now - health.last_tick_at > input.policy.home_tick_stale_ms) found.add('home_tick_stale');
+  if (health.last_tick_at === null || now - health.last_tick_at > input.policy.home_tick_stale_ms)
+    found.add('home_tick_stale');
   if (health.renewal_due.length > 0) found.add('connection_renewal_due');
   if ((headline.backups_overdue ?? 0) > 0) found.add('backup_overdue');
   if (headline.usage !== null && headline.usage.days_left <= EXHAUSTION_SOON_DAYS) found.add('exhaustion_soon');
   const unread = input.policy.brief_unread_ms;
-  if (unread !== null && health.last_read_at !== null && now - health.last_read_at > unread) found.add('brief_unread_long');
+  if (unread !== null && health.last_read_at !== null && now - health.last_read_at > unread)
+    found.add('brief_unread_long');
   if (input.changes.some((change) => change.until === null)) found.add('change_until_restored');
   return SPEAK_REASONS.filter((reason) => found.has(reason));
 }
@@ -290,11 +354,19 @@ function fit(brief: Brief): Brief {
   let out = brief;
   while (bytes(out) > BRIEF_MAX_BYTES) {
     const { activity, changes, infra_changes: merges, needs_owner: waiting, new_critical: critical } = out;
-    if (activity.entries.length > 0) out = { ...out, activity: { ...activity, entries: activity.entries.slice(0, -1), truncated: true } };
-    else if (changes.entries.length > 0) out = { ...out, changes: { entries: changes.entries.slice(0, -1), omitted: changes.omitted + 1 } };
-    else if (merges.entries.length > 0) out = { ...out, infra_changes: { ...merges, entries: merges.entries.slice(0, -1), omitted: merges.omitted + 1 } };
-    else if (waiting.items.length > 0) out = { ...out, needs_owner: { ...waiting, items: waiting.items.slice(0, -1), omitted: waiting.omitted + 1 } };
-    else if (critical.items.length > 0) out = { ...out, new_critical: { ...critical, items: critical.items.slice(0, -1), omitted: critical.omitted + 1 } };
+    if (activity.entries.length > 0)
+      out = { ...out, activity: { ...activity, entries: activity.entries.slice(0, -1), truncated: true } };
+    else if (changes.entries.length > 0)
+      out = { ...out, changes: { entries: changes.entries.slice(0, -1), omitted: changes.omitted + 1 } };
+    else if (merges.entries.length > 0)
+      out = { ...out, infra_changes: { ...merges, entries: merges.entries.slice(0, -1), omitted: merges.omitted + 1 } };
+    else if (waiting.items.length > 0)
+      out = { ...out, needs_owner: { ...waiting, items: waiting.items.slice(0, -1), omitted: waiting.omitted + 1 } };
+    else if (critical.items.length > 0)
+      out = {
+        ...out,
+        new_critical: { ...critical, items: critical.items.slice(0, -1), omitted: critical.omitted + 1 },
+      };
     else break;
   }
   return out;
@@ -308,7 +380,8 @@ function boundedHeadline(headline: HeadlineFacts): HeadlineFacts {
   const usage = headline.usage;
   return {
     usage: usage !== null && isCode(usage.row) && Number.isFinite(usage.days_left) ? usage : null,
-    backups_overdue: headline.backups_overdue !== null && isCount(headline.backups_overdue) ? headline.backups_overdue : null,
+    backups_overdue:
+      headline.backups_overdue !== null && isCount(headline.backups_overdue) ? headline.backups_overdue : null,
     private: headline.private?.filter((entry) => isCode(entry.code) && Number.isFinite(entry.value)) ?? null,
   };
 }
@@ -319,8 +392,11 @@ export function headlineView(facts: HeadlineFacts): Brief['headline'] {
   return {
     ...headline,
     private: headline.private?.slice(0, LIST_MAX) ?? [],
-    not_connected: [headline.usage === null ? 'usage' : null, headline.backups_overdue === null ? 'backups' : null, headline.private === null ? 'private' : null]
-      .filter((name) => name !== null),
+    not_connected: [
+      headline.usage === null ? 'usage' : null,
+      headline.backups_overdue === null ? 'backups' : null,
+      headline.private === null ? 'private' : null,
+    ].filter((name) => name !== null),
   };
 }
 
@@ -329,10 +405,18 @@ function bounded(input: BriefInput): BriefInput {
   const { health } = input;
   return {
     ...input,
-    activity_counts: Object.fromEntries(Object.entries(input.activity_counts).filter(([op, n]) => isCode(op) && isCount(n))),
-    activity_refused: Object.fromEntries(Object.entries(input.activity_refused ?? {}).filter(([code, n]) => isCode(code) && isCount(n))),
-    activity_security: input.activity_security !== undefined && isCount(input.activity_security) ? input.activity_security : 0,
-    changes: input.changes.filter((change) => isId(change.id) && isSource(change.app) && isCode(change.op) && isCode(change.undo) && isTime(change.until)),
+    activity_counts: Object.fromEntries(
+      Object.entries(input.activity_counts).filter(([op, n]) => isCode(op) && isCount(n)),
+    ),
+    activity_refused: Object.fromEntries(
+      Object.entries(input.activity_refused ?? {}).filter(([code, n]) => isCode(code) && isCount(n)),
+    ),
+    activity_security:
+      input.activity_security !== undefined && isCount(input.activity_security) ? input.activity_security : 0,
+    changes: input.changes.filter(
+      (change) =>
+        isId(change.id) && isSource(change.app) && isCode(change.op) && isCode(change.undo) && isTime(change.until),
+    ),
     health: {
       ...health,
       last_round: health.last_round !== null && isCode(health.last_round.result) ? health.last_round : null,
@@ -348,29 +432,54 @@ const isPullRequest = (value: number | null): boolean => value === null || (Numb
 
 /** The merges in their closed formats only (an entry outside them is left out, counted), newest first, at most CHANGES_ENTRIES_MAX. */
 function boundedChanges(view: InfraChangesView): InfraChangesView {
-  const entries = view.entries.filter((entry) => Number.isFinite(Date.parse(entry.at)) && COMMIT.test(entry.commit) && isPullRequest(entry.pull_request)
-    && entry.areas.length > 0 && entry.areas.every((area) => CHANGES_AREAS.includes(area)));
-  const omitted = (isCount(view.omitted) ? view.omitted : 0) + view.entries.length - entries.length + Math.max(entries.length - CHANGES_ENTRIES_MAX, 0);
+  const entries = view.entries.filter(
+    (entry) =>
+      Number.isFinite(Date.parse(entry.at)) &&
+      COMMIT.test(entry.commit) &&
+      isPullRequest(entry.pull_request) &&
+      entry.areas.length > 0 &&
+      entry.areas.every((area) => CHANGES_AREAS.includes(area)),
+  );
+  const omitted =
+    (isCount(view.omitted) ? view.omitted : 0) +
+    view.entries.length -
+    entries.length +
+    Math.max(entries.length - CHANGES_ENTRIES_MAX, 0);
   return { status: view.status, entries: entries.slice(0, CHANGES_ENTRIES_MAX), omitted, truncated: view.truncated };
 }
 
 export function buildBrief(facts: BriefInput): Brief {
   const input = bounded(facts);
   const { now, health } = input;
-  const since = Number.isFinite(input.since) ? Math.min(Math.max(input.since, now - WINDOW_MAX_MS), now) : now - WINDOW_MAX_MS;
-  const waiting = input.items.filter((item) => ownerAction(input.policy, item)).sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.number - b.number);
+  const since = Number.isFinite(input.since)
+    ? Math.min(Math.max(input.since, now - WINDOW_MAX_MS), now)
+    : now - WINDOW_MAX_MS;
+  const waiting = input.items
+    .filter((item) => ownerAction(input.policy, item))
+    .sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.number - b.number);
   const security = input.policy.security;
   const listed = waiting.filter((item) => !security(item.app, item.code));
   const shown = listed.flatMap((item) => needsOwner(item, now) ?? []);
-  const critical = input.items.filter((item) => isNewCritical(input.policy, item, since, now)).sort((a, b) => a.number - b.number);
+  const critical = input.items
+    .filter((item) => isNewCritical(input.policy, item, since, now))
+    .sort((a, b) => a.number - b.number);
   const criticalListed = critical.filter((item) => !security(item.app, item.code));
   const criticalShown: CriticalItemEntry[] = criticalListed.map((item) => ({
-    id: item.id, app: item.app, code: item.code, state: item.state,
+    id: item.id,
+    app: item.app,
+    code: item.code,
+    state: item.state,
     age_seconds: Math.max(Math.floor((now - item.opened_at) / 1000), 0),
   }));
   const activity = input.activity.filter((row) => row.at >= since);
   const visible = activity.filter((row) => row.app === null || row.code === null || !security(row.app, row.code));
-  const changes = input.changes.map((change) => ({ id: change.id, app: change.app, op: change.op, until: isoOrNull(change.until), undo: change.undo }));
+  const changes = input.changes.map((change) => ({
+    id: change.id,
+    app: change.app,
+    op: change.op,
+    until: isoOrNull(change.until),
+    undo: change.undo,
+  }));
   const merges = input.infra_changes ?? NO_CHANGES_VIEW;
   const merged = merges.entries.filter((entry) => Date.parse(entry.at) >= since);
   return fit({
@@ -390,7 +499,12 @@ export function buildBrief(facts: BriefInput): Brief {
     },
     activity: {
       entries: visible.slice(0, ACTIVITY_MAX).map((row) => ({
-        at: iso(row.at), via: row.via, item: row.item === null ? null : itemId(row.item), op: row.op, result: row.result, verify: row.verify,
+        at: iso(row.at),
+        via: row.via,
+        item: row.item === null ? null : itemId(row.item),
+        op: row.op,
+        result: row.result,
+        verify: row.verify,
       })),
       counts: Object.fromEntries(Object.entries(input.activity_counts).slice(0, LIST_MAX)),
       refused: Object.fromEntries(Object.entries(input.activity_refused ?? {}).slice(0, LIST_MAX)),
@@ -399,7 +513,10 @@ export function buildBrief(facts: BriefInput): Brief {
     },
     changes: { entries: changes.slice(0, CHANGES_MAX), omitted: Math.max(changes.length - CHANGES_MAX, 0) },
     health: {
-      last_round: health.last_round === null ? null : { result: roundResult(health.last_round.result), at: iso(health.last_round.at) },
+      last_round:
+        health.last_round === null
+          ? null
+          : { result: roundResult(health.last_round.result), at: iso(health.last_round.at) },
       round_running: health.round_running,
       agent: health.agent_stopped ? 'stopped' : 'normal',
       last_tick_at: isoOrNull(health.last_tick_at),

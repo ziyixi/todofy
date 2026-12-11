@@ -25,9 +25,24 @@
  * all. Rule mistakes (an unknown format, a case on a field that has no presence) stop generation
  * (proto/tools/wire_rules.py), so they cannot reach this code from a generated descriptor.
  */
-import { getOption, hasOption, ScalarType, type DescEnum, type DescField, type DescFile, type DescMessage } from '@bufbuild/protobuf';
+import {
+  getOption,
+  hasOption,
+  ScalarType,
+  type DescEnum,
+  type DescField,
+  type DescFile,
+  type DescMessage,
+} from '@bufbuild/protobuf';
 import type { ReflectMessage } from '@bufbuild/protobuf/reflect';
-import { field as fieldOption, formats as formatsOption, message as messageOption, Presence, type CaseRules, type Field } from './common/wire/v1/wire_pb.ts';
+import {
+  field as fieldOption,
+  formats as formatsOption,
+  message as messageOption,
+  Presence,
+  type CaseRules,
+  type Field,
+} from './common/wire/v1/wire_pb.ts';
 import { field_behavior, FieldBehavior } from './google/api/field_behavior_pb.ts';
 
 /** FeatureSet.FieldPresence.IMPLICIT: a proto3 scalar without `optional` (its default value is "unset"). */
@@ -136,7 +151,10 @@ function formatsOf(file: DescFile): ReadonlyMap<string, Format> {
   let formats = fileFormats.get(file);
   if (formats === undefined) {
     formats = new Map(
-      getOption(file, formatsOption).map((f) => [f.name, { name: f.name, regex: new RegExp(`^(?:${f.pattern})$`, 'u'), maxLength: f.maxLength }]),
+      getOption(file, formatsOption).map((f) => [
+        f.name,
+        { name: f.name, regex: new RegExp(`^(?:${f.pattern})$`, 'u'), maxLength: f.maxLength },
+      ]),
     );
     fileFormats.set(file, formats);
   }
@@ -165,20 +183,25 @@ function compiled(field: DescField): Compiled {
     rules = !hasOption(field, fieldOption)
       ? NONE
       : {
-            ...bounds(option),
-            format: formatNamed(field, option.format),
-            open: option.open,
-            maxItems: option.maxItems,
-            unique: option.unique,
-            keyFormat: formatNamed(field, option.keyFormat),
-            requiredKeys: option.requiredKeys,
-            keepOrder: option.keepOrder,
-            cases: option.cases.map((c) => ({ ...bounds(c.rules), when: new Set(c.when), presence: c.presence, empty: c.rules?.empty ?? false })),
-            otherwise: option.otherwise,
-            nonNull: option.nonNull,
-            writeEmpty: option.writeEmpty,
-            presentWhen: option.presentWhen === '' ? null : fieldNamed(field.parent, option.presentWhen),
-          };
+          ...bounds(option),
+          format: formatNamed(field, option.format),
+          open: option.open,
+          maxItems: option.maxItems,
+          unique: option.unique,
+          keyFormat: formatNamed(field, option.keyFormat),
+          requiredKeys: option.requiredKeys,
+          keepOrder: option.keepOrder,
+          cases: option.cases.map((c) => ({
+            ...bounds(c.rules),
+            when: new Set(c.when),
+            presence: c.presence,
+            empty: c.rules?.empty ?? false,
+          })),
+          otherwise: option.otherwise,
+          nonNull: option.nonNull,
+          writeEmpty: option.writeEmpty,
+          presentWhen: option.presentWhen === '' ? null : fieldNamed(field.parent, option.presentWhen),
+        };
     compiledFields.set(field, rules);
   }
   return rules;
@@ -195,11 +218,16 @@ function rulesOf(desc: DescMessage): MessageRules {
   if (rules === undefined) {
     const option = getOption(desc, messageOption);
     rules = {
-      discriminator: option.discriminator === '' ? null : (desc.fields.find((f) => f.name === option.discriminator) ?? null),
+      discriminator:
+        option.discriminator === '' ? null : (desc.fields.find((f) => f.name === option.discriminator) ?? null),
       anyMatch: option.anyMatch.map((group) => {
         const format = formatsOf(desc.file).get(group.format);
         if (format === undefined) throw new Error(`${desc.typeName}: no format ${group.format} in ${desc.file.name}`);
-        return { fields: group.fields.map((name) => fieldNamed(desc, name)), format, rule: `${group.fields.join(', ')} matches ${group.format}` };
+        return {
+          fields: group.fields.map((name) => fieldNamed(desc, name)),
+          format,
+          rule: `${group.fields.join(', ')} matches ${group.format}`,
+        };
       }),
     };
     messageRules.set(desc, rules);
@@ -210,7 +238,9 @@ function rulesOf(desc: DescMessage): MessageRules {
 /** The wire name of an enum value (the profile's rule: the name without the enum's prefix, in lower case). */
 function wireName(desc: DescEnum, number: number): string | undefined {
   const value = desc.value[number];
-  return value === undefined || number === 0 ? undefined : value.name.slice((desc.sharedPrefix ?? '').length).toLowerCase();
+  return value === undefined || number === 0
+    ? undefined
+    : value.name.slice((desc.sharedPrefix ?? '').length).toLowerCase();
 }
 
 interface Context {
@@ -225,7 +255,11 @@ interface Context {
  * so (open allowed lists are not checked). `unrecognized` lists the paths a lenient read skipped
  * (wire-json.ts ReadResult.unrecognized); a write passes none.
  */
-export function ruleViolation(r: ReflectMessage, lenient: boolean, unrecognized: readonly string[] = []): string | null {
+export function ruleViolation(
+  r: ReflectMessage,
+  lenient: boolean,
+  unrecognized: readonly string[] = [],
+): string | null {
   return checkMessage(r, '', { lenient, unrecognized: new Set(unrecognized) });
 }
 
@@ -300,7 +334,9 @@ function checkMessage(r: ReflectMessage, path: string, context: Context): string
   for (const group of anyMatch) {
     // A group names strings that are REQUIRED or declared `optional` (wire_rules.py): an implicit one always has a
     // value, an `optional` one only when set.
-    if (!group.fields.some((f) => (f.presence === IMPLICIT || r.isSet(f)) && matches(group.format, r.get(f) as string))) {
+    if (
+      !group.fields.some((f) => (f.presence === IMPLICIT || r.isSet(f)) && matches(group.format, r.get(f) as string))
+    ) {
       return `${path === '' ? '$' : path}: no value of ${group.rule}`;
     }
   }
@@ -335,7 +371,13 @@ function isRequired(field: DescField): boolean {
   return required;
 }
 
-function checkField(r: ReflectMessage, field: DescField, at: string, variant: string | undefined, context: Context): string | null {
+function checkField(
+  r: ReflectMessage,
+  field: DescField,
+  at: string,
+  variant: string | undefined,
+  context: Context,
+): string | null {
   const rules = compiled(field);
   const active = variant === undefined ? undefined : rules.cases.find((c) => c.when.has(variant));
   const presence = variant === undefined ? Presence.UNSPECIFIED : (active?.presence ?? rules.otherwise);
@@ -343,7 +385,8 @@ function checkField(r: ReflectMessage, field: DescField, at: string, variant: st
   if (rules.nonNull && !has) return `${at}: required`;
   if (presence === Presence.REQUIRED && !has) return `${at}: required when the discriminator is ${variant ?? ''}`;
   if (presence === Presence.ABSENT && has) return `${at}: not allowed when the discriminator is ${variant ?? ''}`;
-  if (rules.presentWhen !== null && !has && r.get(rules.presentWhen) === true) return `${at}: required when ${rules.presentWhen.name} is true`;
+  if (rules.presentWhen !== null && !has && r.get(rules.presentWhen) === true)
+    return `${at}: required when ${rules.presentWhen.name} is true`;
   if (!has) return null;
   const extra = active === undefined ? [] : [active];
   const caseEmpty = active?.empty ?? false;
@@ -389,10 +432,19 @@ function checkField(r: ReflectMessage, field: DescField, at: string, variant: st
       for (const key of rules.requiredKeys) if (!map.has(key)) return `${at}: lacks a required key`;
       const entryAt = `${at}{}`;
       for (const [key, value] of map) {
-        if (rules.keyFormat !== null && !matches(rules.keyFormat, key as string)) return `${entryAt}: a key does not match ${rules.keyFormat.name}`;
+        if (rules.keyFormat !== null && !matches(rules.keyFormat, key as string))
+          return `${entryAt}: a key does not match ${rules.keyFormat.name}`;
         let violation: string | null = null;
         if (field.mapKind === 'message') violation = checkMessage(value as ReflectMessage, entryAt, context);
-        else if (field.mapKind === 'scalar') violation = checkScalar(field.scalar, value, entryAt, { ...rules, format: null, allowed: null }, extra, context);
+        else if (field.mapKind === 'scalar')
+          violation = checkScalar(
+            field.scalar,
+            value,
+            entryAt,
+            { ...rules, format: null, allowed: null },
+            extra,
+            context,
+          );
         if (violation !== null) return violation;
       }
       return null;
@@ -404,15 +456,30 @@ function matches(format: Format, value: string): boolean {
   return format.regex.test(value) && (format.maxLength === 0 || [...value].length <= format.maxLength);
 }
 
-function checkAllowed(value: string, at: string, rules: Compiled, extra: readonly Bounds[], context: Context): string | null {
+function checkAllowed(
+  value: string,
+  at: string,
+  rules: Compiled,
+  extra: readonly Bounds[],
+  context: Context,
+): string | null {
   if (context.lenient && rules.open) return null;
-  for (const b of [rules, ...extra]) if (b.allowed !== null && !b.allowed.has(value)) return `${at}: not an allowed value`;
+  for (const b of [rules, ...extra])
+    if (b.allowed !== null && !b.allowed.has(value)) return `${at}: not an allowed value`;
   return null;
 }
 
-function checkScalar(scalar: ScalarType, value: unknown, at: string, rules: Compiled, extra: readonly Bounds[], context: Context): string | null {
+function checkScalar(
+  scalar: ScalarType,
+  value: unknown,
+  at: string,
+  rules: Compiled,
+  extra: readonly Bounds[],
+  context: Context,
+): string | null {
   if (scalar === ScalarType.STRING) {
-    if (rules.format !== null && !matches(rules.format, value as string)) return `${at}: does not match ${rules.format.name}`;
+    if (rules.format !== null && !matches(rules.format, value as string))
+      return `${at}: does not match ${rules.format.name}`;
     return checkAllowed(value as string, at, rules, extra, context);
   }
   if (typeof value === 'number') {

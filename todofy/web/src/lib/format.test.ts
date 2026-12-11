@@ -1,27 +1,27 @@
-import { describe, expect, it } from 'vitest'
-import { formatCompact, formatDuration, formatRelative, shortDay, shortId, taskUrl } from './format'
+import { describe, expect, it } from 'vitest';
+import { formatCompact, formatDuration, formatRelative, shortDay, shortId, taskUrl } from './format';
 
 describe('format', () => {
   it('shortens event IDs to the lowercase first group', () => {
-    expect(shortId('F8C1E9A0-1A98-4FB8-8CA1-4C0A3E710001')).toBe('f8c1e9a0')
-  })
+    expect(shortId('F8C1E9A0-1A98-4FB8-8CA1-4C0A3E710001')).toBe('f8c1e9a0');
+  });
 
   it('formats relative times in Chinese', () => {
-    const now = new Date('2026-09-28T12:00:00Z')
-    expect(formatRelative('2026-09-28T09:00:00Z', now)).toBe('3小时前')
-    expect(formatRelative('2026-09-28T12:12:00Z', now)).toBe('12分钟后')
-    expect(formatRelative('2026-09-28T12:00:20Z', now)).toBe('现在')
-  })
+    const now = new Date('2026-09-28T12:00:00Z');
+    expect(formatRelative('2026-09-28T09:00:00Z', now)).toBe('3小时前');
+    expect(formatRelative('2026-09-28T12:12:00Z', now)).toBe('12分钟后');
+    expect(formatRelative('2026-09-28T12:00:20Z', now)).toBe('现在');
+  });
 
   it('builds task links and UTC days', () => {
-    expect(taskUrl('6X7rM8997g3RQmvh')).toBe('/task/6X7rM8997g3RQmvh')
-  })
+    expect(taskUrl('6X7rM8997g3RQmvh')).toBe('/task/6X7rM8997g3RQmvh');
+  });
 
   it('formats chart values: durations, compact counts and short days', () => {
-    expect(formatDuration(42)).toBe('42 秒')
-    expect(formatDuration(600)).toBe('10 分钟')
-    expect(formatDuration(3 * 3600)).toBe('3.0 小时')
-    expect(formatCompact(400_000)).toBe('40万')
-    expect(shortDay('2026-09-07')).toBe('9/7')
-  })
-})
+    expect(formatDuration(42)).toBe('42 秒');
+    expect(formatDuration(600)).toBe('10 分钟');
+    expect(formatDuration(3 * 3600)).toBe('3.0 小时');
+    expect(formatCompact(400_000)).toBe('40万');
+    expect(shortDay('2026-09-07')).toBe('9/7');
+  });
+});

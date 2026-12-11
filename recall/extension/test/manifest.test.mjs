@@ -2,7 +2,15 @@
 // static content script, never in incognito, the committed key's stable ID, and the build-time version valid by
 // Chrome's rule (5 January 09:03 and 31 December 23:59 included).
 import { describe, expect, it } from 'vitest';
-import { buildManifest, buildOrionManifest, EXTENSION_ID, extensionIdOf, isChromeVersion, readTemplate, versionOf } from '../scripts/manifest.mjs';
+import {
+  buildManifest,
+  buildOrionManifest,
+  EXTENSION_ID,
+  extensionIdOf,
+  isChromeVersion,
+  readTemplate,
+  versionOf,
+} from '../scripts/manifest.mjs';
 
 /** Chrome's order of versions: part by part, as integers. */
 function compareVersions(a, b) {
@@ -18,10 +26,18 @@ function compareVersions(a, b) {
 describe('the manifest', () => {
   const manifest = buildManifest(readTemplate(), { version: '2026.1010.900', versionName: 'abc1234' });
 
-  it('asks for exactly the design\'s permissions', () => {
+  it("asks for exactly the design's permissions", () => {
     expect(manifest.manifest_version).toBe(3);
     expect(manifest.minimum_chrome_version).toBe('120');
-    expect(manifest.permissions).toEqual(['tabs', 'webNavigation', 'idle', 'alarms', 'storage', 'unlimitedStorage', 'scripting']);
+    expect(manifest.permissions).toEqual([
+      'tabs',
+      'webNavigation',
+      'idle',
+      'alarms',
+      'storage',
+      'unlimitedStorage',
+      'scripting',
+    ]);
     expect(manifest.host_permissions).toEqual(['<all_urls>']);
     expect(manifest.optional_permissions).toBeUndefined();
   });
@@ -73,9 +89,11 @@ describe('the version', () => {
     expect(versionOf(new Date('2027-01-01T00:00:00Z'))).toBe('2027.101.0');
   });
 
-  it('is valid by Chrome\'s rule, where a leading zero is not', () => {
-    for (const version of ['2026.105.903', '2026.1231.2359', '2027.101.0']) expect(isChromeVersion(version), version).toBe(true);
-    for (const version of ['2026.0105.0903', '2026.105.65536', '1.2.3.4.5', '', '2026..1']) expect(isChromeVersion(version), version).toBe(false);
+  it("is valid by Chrome's rule, where a leading zero is not", () => {
+    for (const version of ['2026.105.903', '2026.1231.2359', '2027.101.0'])
+      expect(isChromeVersion(version), version).toBe(true);
+    for (const version of ['2026.0105.0903', '2026.105.65536', '1.2.3.4.5', '', '2026..1'])
+      expect(isChromeVersion(version), version).toBe(false);
   });
 
   it('sorts in time order', () => {
@@ -84,4 +102,3 @@ describe('the version', () => {
     expect(compareVersions('2026.105.1000', '2026.105.959')).toBe(1);
   });
 });
-
