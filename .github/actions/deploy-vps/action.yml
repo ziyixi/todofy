@@ -60,9 +60,9 @@ runs:
           args+=(--resume)
           if [ "$GATEWAY_ONLY" = true ]; then args+=(--gateway-only); fi
         elif [ -n "$CODEX_GATEWAY_IMAGE" ]; then
-          args+=(--codex-gateway-image "$CODEX_GATEWAY_IMAGE")
+          args+=(--codex-gateway-image "$CODEX_GATEWAY_IMAGE" --expect-current)
         else
-          args+=(--newsletter-image "$NEWSLETTER_IMAGE" --platform-image "$PLATFORM_IMAGE")
+          args+=(--newsletter-image "$NEWSLETTER_IMAGE" --platform-image "$PLATFORM_IMAGE" --expect-current)
         fi
         bazel run //tools/vps-release:deploy_cli -- \
           --source-sha "$RELEASE_SOURCE_SHA" --evidence-file "$RUNNER_TEMP/vps-release-evidence.json" "${args[@]}"

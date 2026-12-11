@@ -211,6 +211,7 @@ tsx.tsx_test(
         "src/app/layout.tsx",
         "src/app/not-found.tsx",
         "src/app/page.tsx",
+        "src/app/privacy/drive-notebooks/page.tsx",
         "src/app/privacy/mailsort/page.tsx",
         "src/app/publication-state.json/route.ts",
         "src/app/publications/page.tsx",
