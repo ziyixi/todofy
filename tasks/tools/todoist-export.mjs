@@ -128,8 +128,7 @@ function completionEventId(event) {
   return event.id === null || event.id === undefined ? `${event.object_id}:${event.event_date}` : String(event.id);
 }
 
-export async function exportSnapshot(read, since, now = new Date()) {
-  // No mutation commands are sent. Final migration still requires the controlled pause window.
+async function readSync(read) {
   const snapshot = await read('/sync', {
     sync_token: '*',
     resource_types: ['items', 'projects', 'sections', 'labels', 'filters', 'user'],
@@ -139,29 +138,35 @@ export async function exportSnapshot(read, since, now = new Date()) {
   }
   if (snapshot.full_sync !== true || typeof snapshot.sync_token !== 'string')
     throw new ExportError('TODOIST_SNAPSHOT_INCOMPLETE');
-  const archived = await readPages(read, '/projects/archived');
-  const projects = [...snapshot.projects, ...archived];
-  const sections = [...snapshot.sections];
-  const tasks = [...snapshot.items];
-  for (const project of uniqueObjects([...snapshot.projects, ...archived], (item) => item.id)) {
-    // The official SDK's full-project contract includes tasks and sections, including archived organization.
-    const full = projectContents(await read(`/projects/${encodeURIComponent(project.id)}/full`), project.id);
-    projects.push(full.project);
-    tasks.push(...full.tasks);
-    sections.push(...full.sections);
-    const archivedSections = await readArchivedSections(read, project.id);
-    sections.push(...archivedSections);
-    for (const section of archivedSections) {
-      const archivedTasks = await readPages(read, '/tasks', { section_id: section.id });
-      if (archivedTasks.some((task) => typeof task.id !== 'string' || !task.id || task.project_id !== project.id))
-        throw new ExportError('TODOIST_ARCHIVED_SECTION_TASK_INVALID');
-      tasks.push(...archivedTasks);
-    }
+  return snapshot;
+}
+
+/** Each project's full contents and its archived sections with their tasks, appended to `found`. */
+async function readProjectContents(read, project, found) {
+  // The official SDK's full-project contract includes tasks and sections, including archived organization.
+  const full = projectContents(await read(`/projects/${encodeURIComponent(project.id)}/full`), project.id);
+  found.projects.push(full.project);
+  found.tasks.push(...full.tasks);
+  found.sections.push(...full.sections);
+  const archivedSections = await readArchivedSections(read, project.id);
+  found.sections.push(...archivedSections);
+  for (const section of archivedSections) {
+    const archivedTasks = await readPages(read, '/tasks', { section_id: section.id });
+    if (archivedTasks.some((task) => typeof task.id !== 'string' || !task.id || task.project_id !== project.id))
+      throw new ExportError('TODOIST_ARCHIVED_SECTION_TASK_INVALID');
+    found.tasks.push(...archivedTasks);
   }
+}
+
+async function readCompleted(read, since, now) {
   const completed = [];
   for (const range of completionWindows(since, now.toISOString())) {
     completed.push(...(await readPages(read, '/tasks/completed/by_completion_date', range, 'items')));
   }
+  return completed;
+}
+
+async function readCompletionEvents(read, since, now) {
   const completionEvents = [];
   const activityStart = new Date(Math.floor(Date.parse(since) / DAY) * DAY).toISOString();
   const activityEnd = new Date(Math.ceil(now.getTime() / DAY) * DAY).toISOString();
@@ -183,9 +188,31 @@ export async function exportSnapshot(read, since, now = new Date()) {
       )),
     );
   }
-  const fullHistory =
-    snapshot.user?.is_premium === true ||
-    ['current_personal_plan', 'legacy_personal_plan', 'teams_business_member'].includes(snapshot.user?.premium_status);
+  return completionEvents;
+}
+
+function hasFullHistory(user) {
+  return (
+    user?.is_premium === true ||
+    ['current_personal_plan', 'legacy_personal_plan', 'teams_business_member'].includes(user?.premium_status)
+  );
+}
+
+export async function exportSnapshot(read, since, now = new Date()) {
+  // No mutation commands are sent. Final migration still requires the controlled pause window.
+  const snapshot = await readSync(read);
+  const archived = await readPages(read, '/projects/archived');
+  const found = {
+    projects: [...snapshot.projects, ...archived],
+    sections: [...snapshot.sections],
+    tasks: [...snapshot.items],
+  };
+  for (const project of uniqueObjects([...snapshot.projects, ...archived], (item) => item.id)) {
+    await readProjectContents(read, project, found);
+  }
+  const completed = await readCompleted(read, since, now);
+  const completionEvents = await readCompletionEvents(read, since, now);
+  const fullHistory = hasFullHistory(snapshot.user);
   return {
     version: 1,
     source: 'todoist',
@@ -193,11 +220,11 @@ export async function exportSnapshot(read, since, now = new Date()) {
     history_since: new Date(since).toISOString(),
     time_zone: snapshot.user?.tz_info?.timezone ?? snapshot.user?.timezone ?? '',
     sync_token: snapshot.sync_token,
-    projects: uniqueObjects(projects, (item) => item.id),
-    sections: uniqueObjects(sections, (item) => item.id),
+    projects: uniqueObjects(found.projects, (item) => item.id),
+    sections: uniqueObjects(found.sections, (item) => item.id),
     labels: snapshot.labels,
     filters: snapshot.filters,
-    tasks: uniqueObjects(tasks, (item) => item.id),
+    tasks: uniqueObjects(found.tasks, (item) => item.id),
     completed: uniqueObjects(completed, (item) => {
       if (!item.id || !item.completed_at) throw new ExportError('TODOIST_COMPLETION_IDENTITY_MISSING');
       return `${item.id}:${item.completed_at}`;

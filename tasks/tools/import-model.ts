@@ -157,7 +157,14 @@ function sortedPositions(rows: Source[], group: (row: Source) => string): Map<st
   }
   return positions;
 }
-function taskRow(row: Source, labels: CatalogRow[], complete: boolean, zone: string): ImportedTask {
+interface TaskDue {
+  source: Source;
+  date: string;
+  /** The due instant (ISO with an offset), or empty for a date without a time. */
+  instant: string;
+  zone: string;
+}
+function taskDue(row: Source, zone: string): TaskDue {
   const due = row.due ? object(row.due) : {};
   const dueText = text(due.date);
   const rawInstant = text(due.datetime) || (dueText.includes('T') ? dueText : '');
@@ -166,20 +173,41 @@ function taskRow(row: Source, labels: CatalogRow[], complete: boolean, zone: str
     rawInstant && !/(Z|[+-]\d{2}:\d{2})$/.test(rawInstant)
       ? zonedInstant(rawInstant.length === 16 ? `${rawInstant}:00` : rawInstant, dueZone)
       : rawInstant;
-  const deadline = row.deadline ? text(object(row.deadline).date) : '';
+  return { source: due, date: dueText, instant, zone: dueZone };
+}
+/** The task's due day: the instant's day in its zone, or the plain date. */
+function dueDay(due: TaskDue): string {
+  return due.instant ? localDate(Date.parse(due.instant), due.zone) : due.date.slice(0, 10);
+}
+function taskDuration(row: Source): Source {
   const duration = row.duration ? object(row.duration) : {};
   if (duration.unit && duration.unit !== 'minute' && duration.unit !== 'day')
     throw new ImportError('DURATION_UNIT_UNSUPPORTED');
-  const completedCount = number(row.completed_count);
-  if (!Number.isInteger(completedCount) || completedCount < 0) throw new ImportError('COMPLETION_COUNT_INVALID');
+  return duration;
+}
+function completedCount(row: Source): number {
+  const count = number(row.completed_count);
+  if (!Number.isInteger(count) || count < 0) throw new ImportError('COMPLETION_COUNT_INVALID');
+  return count;
+}
+/** The task's labels by id; a label given by id or title must name exactly one catalog label. */
+function taskLabelIds(row: Source, labels: CatalogRow[]): (string | undefined)[] {
   const labelValues = row.labels ?? [];
   if (!Array.isArray(labelValues)) throw new ImportError('TASK_LABELS_INVALID');
-  const labelIds = labelValues.map((value) => {
+  return labelValues.map((value) => {
     const given = text(value);
     const matches = labels.filter((label) => label.id === given || label.title === given);
     if (matches.length !== 1) throw new ImportError('TASK_LABEL_IDENTITY_UNRESOLVED');
     return matches[0]?.id;
   });
+}
+function taskRow(row: Source, labels: CatalogRow[], complete: boolean, zone: string): ImportedTask {
+  const due = taskDue(row, zone);
+  const deadline = row.deadline ? text(object(row.deadline).date) : '';
+  const duration = taskDuration(row);
+  const baseCount = completedCount(row);
+  const labelIds = taskLabelIds(row, labels);
+  const created = () => timestamp(row.added_at ?? row.created_at);
   return {
     id: checkedId(text(row.id)),
     title: text(row.content),
@@ -190,54 +218,28 @@ function taskRow(row: Source, labels: CatalogRow[], complete: boolean, zone: str
     label_ids: JSON.stringify(labelIds),
     priority: 5 - number(row.priority, 1),
     sort_order: number(row.child_order),
-    due_date: instant ? localDate(Date.parse(instant), dueZone) : dueText.slice(0, 10),
-    due_datetime: instant,
-    due_timezone: dueZone,
+    due_date: dueDay(due),
+    due_datetime: due.instant,
+    due_timezone: due.zone,
     deadline,
     duration_minutes: number(duration.amount) * (duration.unit === 'day' ? 1440 : 1),
-    recurrence: due.is_recurring ? text(due.string) : '',
+    recurrence: due.source.is_recurring ? text(due.source.string) : '',
     kind: 'task',
     effort: '',
     completed: Number(complete),
     completed_at: complete ? timestamp(row.completed_at) : null,
-    completed_base_count: completedCount,
+    completed_base_count: baseCount,
     revision: 1,
-    created_at: timestamp(row.added_at ?? row.created_at),
-    updated_at: timestamp(
-      row.updated_at,
-      row.completed_at ? timestamp(row.completed_at) : timestamp(row.added_at ?? row.created_at),
-    ),
+    created_at: created(),
+    updated_at: timestamp(row.updated_at, row.completed_at ? timestamp(row.completed_at) : created()),
     deleted_at: null,
   };
 }
 
-/** Normalizes only an explicit private snapshot. It never calls Todoist or Cloudflare. */
-export function prepareImport(value: unknown): ImportPlan {
-  const source = object(value);
-  if (source.version !== 1 || source.source !== 'todoist') throw new ImportError('SNAPSHOT_VERSION_INVALID');
-  const exportedAt = timestamp(source.exported_at);
-  const timeZone = text(source.time_zone);
-  if (!validTimezone(timeZone)) throw new ImportError('ACCOUNT_TIMEZONE_INVALID');
-  const issues: ImportIssue[] = [];
-  const issue = (code: string, kind: string, id: string) => issues.push({ code, kind, id });
-  const catalog = (table: CatalogTable) =>
-    unique(collection(source, table)).map((row) => {
-      const result = catalogRow(row, table, exportedAt);
-      try {
-        validateCatalogFields(table, result);
-      } catch {
-        issue(table === 'filters' ? 'FILTER_UNSUPPORTED' : 'CATALOG_VALUE_INVALID', table, result.id);
-      }
-      return result;
-    });
-  const projects = topological(catalog('projects'));
-  const sections = catalog('sections');
-  const labels = catalog('labels');
-  const sourceLabels = [...labels];
-  const filters = catalog('filters');
-  if (projects.filter((p) => p.inbox === 1).length !== 1) throw new ImportError('EXACTLY_ONE_INBOX_REQUIRED');
-  const active = unique(collection(source, 'tasks'));
-  const histories = collection(source, 'completed');
+type IssueSink = (code: string, kind: string, id: string) => void;
+
+/** Labels that only completed history names get a catalog row of their own, after the source's labels. */
+function recoverHistoricalLabels(histories: Source[], labels: CatalogRow[], exportedAt: number, issue: IssueSink) {
   for (const history of histories) {
     const values = history.labels ?? [];
     if (!Array.isArray(values)) throw new ImportError('TASK_LABELS_INVALID');
@@ -264,19 +266,35 @@ export function prepareImport(value: unknown): ImportPlan {
       labels.push(recovered);
     }
   }
-  for (const [kind, rows] of Object.entries({ projects, sections, labels, filters }))
-    if (rows.length > 500) issue('CATALOG_CAPACITY_EXCEEDED', kind, '');
-  const activeIds = new Set(active.map((task) => text(task.id)));
-  const current = new Map(active.map((row) => [text(row.id), { row, complete: Boolean(row.checked) }]));
+}
+
+type CurrentTasks = Map<string, { row: Source; complete: boolean }>;
+
+/** Active tasks, then completed ones that are no longer active (the latest completion wins). */
+function currentTasks(active: Source[], histories: Source[], activeIds: Set<string>): CurrentTasks {
+  const current: CurrentTasks = new Map(active.map((row) => [text(row.id), { row, complete: Boolean(row.checked) }]));
   for (const row of [...histories].sort((a, b) => timestamp(a.completed_at) - timestamp(b.completed_at))) {
     const id = checkedId(text(row.id));
     if (!activeIds.has(id)) current.set(id, { row, complete: true });
   }
+  return current;
+}
+
+interface TaskInputs {
+  current: CurrentTasks;
+  activeIds: Set<string>;
+  sourceLabels: CatalogRow[];
+  labels: CatalogRow[];
+  timeZone: string;
+}
+
+/** The imported tasks, parents first, each validated as Tasks would (a failure is an issue, not an error). */
+function importedTasks({ current, activeIds, sourceLabels, labels, timeZone }: TaskInputs, issue: IssueSink) {
   const taskPositions = sortedPositions(
     [...current.values()].map((item) => item.row),
     (row) => `${text(row.project_id)}:${text(row.section_id)}:${text(row.parent_id)}`,
   );
-  const tasks = topological(
+  return topological(
     [...current.values()].map(({ row, complete }) => {
       const task = taskRow(row, activeIds.has(text(row.id)) ? sourceLabels : labels, complete, timeZone);
       task.sort_order = taskPositions.get(task.id) ?? 0;
@@ -288,6 +306,10 @@ export function prepareImport(value: unknown): ImportPlan {
       return task;
     }),
   );
+}
+
+/** Every section's project exists; every task's project, section and parent agree. */
+function checkHierarchy(projects: CatalogRow[], sections: CatalogRow[], tasks: ImportedTask[]): void {
   const projectIds = new Set(projects.map((p) => p.id));
   const sectionById = new Map(sections.map((s) => [s.id, s]));
   const taskById = new Map(tasks.map((t) => [t.id, t]));
@@ -300,8 +322,10 @@ export function prepareImport(value: unknown): ImportPlan {
     if (task.parent_id && taskById.get(task.parent_id)?.project_id !== task.project_id)
       throw new ImportError('TASK_PARENT_PROJECT_MISMATCH');
   }
-  const events = source.completion_events === undefined ? [] : collection(source, 'completion_events');
-  const activityTaskIds = new Set(events.map((event) => checkedId(text(event.object_id))));
+}
+
+/** Completions from completed history, for tasks the activity log does not cover. */
+function historyCompletions(histories: Source[], activityTaskIds: Set<string>): Map<string, CompletionRow> {
   const completionRows = new Map<string, CompletionRow>();
   for (const row of histories) {
     const taskId = checkedId(text(row.id));
@@ -320,6 +344,21 @@ export function prepareImport(value: unknown): ImportPlan {
       imported: 1,
     });
   }
+  return completionRows;
+}
+
+/** An activity event's identity: its id, or its task and time when it has none. */
+function eventIdentity(event: Source, identity: string): string {
+  if (event.id === undefined || event.id === null) return identity;
+  return typeof event.id === 'number' && Number.isSafeInteger(event.id) ? String(event.id) : text(event.id);
+}
+
+/** Completions from the activity log, added to `completionRows` under their event identity. */
+function addActivityCompletions(
+  events: Source[],
+  taskById: Map<string, ImportedTask>,
+  completionRows: Map<string, CompletionRow>,
+): void {
   const eventIdentities = new Map<string, string>();
   for (const event of events) {
     if (event.object_type !== 'item' || event.event_type !== 'completed')
@@ -327,12 +366,7 @@ export function prepareImport(value: unknown): ImportPlan {
     const taskId = checkedId(text(event.object_id));
     const completedAt = timestamp(event.event_date);
     const identity = `${taskId}:${String(completedAt)}`;
-    const eventId =
-      event.id === undefined || event.id === null
-        ? identity
-        : typeof event.id === 'number' && Number.isSafeInteger(event.id)
-          ? String(event.id)
-          : text(event.id);
+    const eventId = eventIdentity(event, identity);
     const previous = eventIdentities.get(eventId);
     if (previous && previous !== identity) throw new ImportError('COMPLETION_EVENT_IDENTITY_CONFLICT');
     eventIdentities.set(eventId, identity);
@@ -350,9 +384,29 @@ export function prepareImport(value: unknown): ImportPlan {
       imported: 1,
     });
   }
-  const completions = [...completionRows.values()].sort(
+}
+
+/** Every completion in time order (then by id). */
+function importedCompletions(source: Source, histories: Source[], tasks: ImportedTask[]): CompletionRow[] {
+  const events = source.completion_events === undefined ? [] : collection(source, 'completion_events');
+  const activityTaskIds = new Set(events.map((event) => checkedId(text(event.object_id))));
+  const completionRows = historyCompletions(histories, activityTaskIds);
+  addActivityCompletions(events, new Map(tasks.map((t) => [t.id, t])), completionRows);
+  return [...completionRows.values()].sort(
     (a, b) => a.completed_at - b.completed_at || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
+}
+
+/**
+ * A task the snapshot gives no completion count gets the number of its imported completions (or 1 when it is
+ * completed). Returns what the import cannot verify.
+ */
+function fillCompletionCounts(
+  source: Source,
+  tasks: ImportedTask[],
+  current: CurrentTasks,
+  completions: CompletionRow[],
+): string[] {
   const occurrenceCounts = new Map<string, number>();
   for (const completion of completions)
     occurrenceCounts.set(completion.task_id, (occurrenceCounts.get(completion.task_id) ?? 0) + 1);
@@ -366,6 +420,45 @@ export function prepareImport(value: unknown): ImportPlan {
   }
   if (source.archived_contents_verified !== true) gaps.push('ARCHIVED_CONTENTS_UNVERIFIED');
   if (source.recurring_history_verified !== true) gaps.push('RECURRING_HISTORY_UNVERIFIED');
+  return gaps;
+}
+
+/** Normalizes only an explicit private snapshot. It never calls Todoist or Cloudflare. */
+export function prepareImport(value: unknown): ImportPlan {
+  const source = object(value);
+  if (source.version !== 1 || source.source !== 'todoist') throw new ImportError('SNAPSHOT_VERSION_INVALID');
+  const exportedAt = timestamp(source.exported_at);
+  const timeZone = text(source.time_zone);
+  if (!validTimezone(timeZone)) throw new ImportError('ACCOUNT_TIMEZONE_INVALID');
+  const issues: ImportIssue[] = [];
+  const issue: IssueSink = (code, kind, id) => issues.push({ code, kind, id });
+  const catalog = (table: CatalogTable) =>
+    unique(collection(source, table)).map((row) => {
+      const result = catalogRow(row, table, exportedAt);
+      try {
+        validateCatalogFields(table, result);
+      } catch {
+        issue(table === 'filters' ? 'FILTER_UNSUPPORTED' : 'CATALOG_VALUE_INVALID', table, result.id);
+      }
+      return result;
+    });
+  const projects = topological(catalog('projects'));
+  const sections = catalog('sections');
+  const labels = catalog('labels');
+  const sourceLabels = [...labels];
+  const filters = catalog('filters');
+  if (projects.filter((p) => p.inbox === 1).length !== 1) throw new ImportError('EXACTLY_ONE_INBOX_REQUIRED');
+  const active = unique(collection(source, 'tasks'));
+  const histories = collection(source, 'completed');
+  recoverHistoricalLabels(histories, labels, exportedAt, issue);
+  for (const [kind, rows] of Object.entries({ projects, sections, labels, filters }))
+    if (rows.length > 500) issue('CATALOG_CAPACITY_EXCEEDED', kind, '');
+  const activeIds = new Set(active.map((task) => text(task.id)));
+  const current = currentTasks(active, histories, activeIds);
+  const tasks = importedTasks({ current, activeIds, sourceLabels, labels, timeZone }, issue);
+  checkHierarchy(projects, sections, tasks);
+  const completions = importedCompletions(source, histories, tasks);
+  const gaps = fillCompletionCounts(source, tasks, current, completions);
   return {
     digest: createHash('sha256').update(JSON.stringify(value)).digest('hex'),
     timeZone,
