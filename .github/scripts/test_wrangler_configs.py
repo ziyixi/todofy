@@ -800,7 +800,7 @@ class Files(unittest.TestCase):
                 for service in load(PRODUCTION[worker]).get("services", []):
                     self.assertNotEqual(service.get("props"), {"app": app, "namespace": namespace})
         catalog = (REPO / "model-router/worker/src/catalog.ts").read_text()
-        constants = dict(re.findall(r"export const (PRIVATE_\w+_APP) = '([a-z-]+)';", catalog))
+        constants = dict(re.findall(r"^(?:export )?const (PRIVATE_\w+_APP) = '([a-z-]+)';", catalog, re.M))
         self.assertEqual(sorted(constants.values()), sorted(PRIVATE_INFERENCE_APPS))
         callers_block = re.search(r"const PRIVATE_CALLERS[^=]*= \{(.*?)\n\};", catalog, re.S).group(1)
         self.assertEqual(sorted(re.findall(r"^  \[(PRIVATE_\w+_APP)\]:", callers_block, re.M)), sorted(constants))

@@ -386,7 +386,9 @@ class MatchesTheApps(unittest.TestCase):
                     rf'resource "cloudflare_zero_trust_access_application" "{name}" \{{(.*?)^\}}', code, re.S | re.M
                 ).group(1)
                 self.assertIn("allowed_idps               = [local.github_idp]", application)
-                self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["github_owner"])
+                # Tasks also admits its Mac app's own service token (test_the_tasks_mac_identity_is_its_own_token_*).
+                expected = ["github_owner", "tasks_mac"] if name == "owner" else ["github_owner"]
+                self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), expected)
                 self.assertIn("precedence = 1", application)
         github = re.search(
             r'resource "cloudflare_zero_trust_access_policy" "github_owner" \{(.*?)^\}', code, re.S | re.M
@@ -523,7 +525,7 @@ class MatchesTheApps(unittest.TestCase):
         self.assertNotIn("everyone", application + policy)
         self.assertEqual(code.count("cloudflare_zero_trust_access_policy.tasks_mac.id"), 1)
         self.assertIn(
-            'each.key == "tasks" ? [{ id = cloudflare_zero_trust_access_policy.tasks_mac.id, precedence = 3 }] : []',
+            'each.key == "tasks" ? [{ id = cloudflare_zero_trust_access_policy.tasks_mac.id, precedence = 2 }] : []',
             application,
         )
         self.assertIn("sensitive = true", handoff)
