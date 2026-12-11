@@ -161,6 +161,11 @@ http_file(
     urls = ["https://dl.k8s.io/release/v1.36.1/bin/darwin/arm64/kubectl"],
 )
 
+# Lean 4 for checking a private application's rules library (Linux x86-64; trimmed to the core library).
+lean_toolchain = use_repo_rule("//tools/bazel/lean:repositories.bzl", "lean_toolchain")
+
+lean_toolchain(name = "lean_toolchain")
+
 yq = use_extension("@yq.bzl//yq:extensions.bzl", "yq")
 use_repo(yq, "yq_darwin_amd64", "yq_darwin_arm64", "yq_linux_amd64", "yq_linux_arm64")
 
