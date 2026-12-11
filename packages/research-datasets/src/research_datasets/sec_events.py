@@ -1714,35 +1714,12 @@ def _build_sue_steps(
     return steps
 
 
-def sue_features(
-    quarterly: pd.DataFrame,
-    samples: pd.DataFrame,
-    *,
-    raw: pd.DataFrame,
-    asset_ciks: Mapping[str, Any] | pd.DataFrame | pd.Series,
-    primary_period_end: pd.Series | Sequence[Any] | None = None,
-) -> pd.DataFrame:
-    """Seasonal-random-walk SUE features from ``fiscal_quarters`` and raw closes.
-
-    Strictly point-in-time: reads only ``available_at_first <= decision_at``,
-    ``value_first``, and same-filing ``prior_year_value_first`` (never ``value_latest``).
-    """
-    if not {*KEYS, "decision_at"}.issubset(samples.columns):
-        raise ValueError("samples requires asset_id, signal_session, and decision_at")
-    n = len(samples)
-    dec_ns = _clocks.instants(samples["decision_at"])
-    cov_ok = _sample_coverage_ok(samples) & (dec_ns != NAT)
-    sig_ords = np.fromiter(
-        (_clocks.day(x).toordinal() for x in samples["signal_session"]),
-        dtype=np.int64,
-        count=n,
-    )
-    sample_ciks = _resolve_sample_ciks(samples, asset_ciks)
-    assets_col = samples["asset_id"].astype(str).to_numpy(dtype=object)
-
-    # Parse quarterly ledger points by (cik, concept) using ONLY *_first columns
+def _sue_quarter_points(
+    quarterly: pd.DataFrame | None, needed_ciks: set[str]
+) -> dict[tuple[str, str], list[_QuarterPoint]]:
+    """The quarterly EPS and revenue points per (cik, concept) of the needed issuers, read from the first-filed
+    columns only."""
     pts_by_cik_concept: dict[tuple[str, str], list[_QuarterPoint]] = {}
-    needed_ciks = {c for c in sample_ciks if c}
     if (
         quarterly is not None
         and not quarterly.empty
@@ -1806,6 +1783,38 @@ def sue_features(
                         approximate=approx,
                     )
                 )
+    return pts_by_cik_concept
+
+
+def sue_features(
+    quarterly: pd.DataFrame,
+    samples: pd.DataFrame,
+    *,
+    raw: pd.DataFrame,
+    asset_ciks: Mapping[str, Any] | pd.DataFrame | pd.Series,
+    primary_period_end: pd.Series | Sequence[Any] | None = None,
+) -> pd.DataFrame:
+    """Seasonal-random-walk SUE features from ``fiscal_quarters`` and raw closes.
+
+    Strictly point-in-time: reads only ``available_at_first <= decision_at``,
+    ``value_first``, and same-filing ``prior_year_value_first`` (never ``value_latest``).
+    """
+    if not {*KEYS, "decision_at"}.issubset(samples.columns):
+        raise ValueError("samples requires asset_id, signal_session, and decision_at")
+    n = len(samples)
+    dec_ns = _clocks.instants(samples["decision_at"])
+    cov_ok = _sample_coverage_ok(samples) & (dec_ns != NAT)
+    sig_ords = np.fromiter(
+        (_clocks.day(x).toordinal() for x in samples["signal_session"]),
+        dtype=np.int64,
+        count=n,
+    )
+    sample_ciks = _resolve_sample_ciks(samples, asset_ciks)
+    assets_col = samples["asset_id"].astype(str).to_numpy(dtype=object)
+
+    # Parse quarterly ledger points by (cik, concept) using ONLY *_first columns
+    needed_ciks = {c for c in sample_ciks if c}
+    pts_by_cik_concept = _sue_quarter_points(quarterly, needed_ciks)
 
     raw_bars = _raw_prices_by_asset(raw, set(assets_col.tolist()))
 
