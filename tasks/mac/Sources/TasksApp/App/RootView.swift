@@ -115,13 +115,17 @@ struct RootView: View {
     private func content(_ layout: WindowLayout) -> some View {
         ZStack(alignment: .bottom) {
             page
-            NoticeBar()
+            VStack(spacing: 0) {
+                NoticeBar()
+                FocusBar()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.surface)
         .environment(\.compactPage, layout.compactPage)
         .overlay(alignment: .top) { WindowDragArea().frame(height: 28) }
         .animation(.easeOut(duration: 0.18), value: model.notice)
+        .animation(.easeOut(duration: 0.2), value: NativeSurfaces.shared.timer?.state)
     }
 
     // feature: task.details

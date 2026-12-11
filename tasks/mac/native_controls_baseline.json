@@ -16,13 +16,6 @@
     "Toggle": 7,
     "sheet": 1
   },
-  "tasks/mac/Sources/TasksApp/Planning/FocusPage.swift": {
-    "Picker": 2,
-    "TextField": 2,
-    "Toggle": 2,
-    "systemButtonStyle": 5,
-    "toggleStyle": 2
-  },
   "tasks/mac/Sources/TasksApp/Planning/GoalsPage.swift": {
     "Form": 1,
     "Menu": 1,
@@ -46,14 +39,6 @@
     "confirmationDialog": 1,
     "sheet": 1,
     "systemButtonStyle": 5
-  },
-  "tasks/mac/Sources/TasksApp/Planning/PlanPage.swift": {
-    "Picker": 2,
-    "ProgressView": 1,
-    "TextField": 2,
-    "contextMenu": 2,
-    "pickerStyle": 1,
-    "systemButtonStyle": 3
   },
   "tasks/mac/Sources/TasksApp/Planning/WeeklyReview.swift": {
     "Picker": 1,
