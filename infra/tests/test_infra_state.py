@@ -1285,7 +1285,13 @@ class ApplyCommand(InfraTestCase):
             )
         self.assertEqual(
             calls,
-            ["platform_bootstrap", "codex_gateway_bootstrap", "personal_mcp_ops_bootstrap", "platform_ops_bootstrap"],
+            [
+                "platform_bootstrap",
+                "codex_gateway_bootstrap",
+                "personal_mcp_ops_bootstrap",
+                "platform_ops_bootstrap",
+                "tasks_mac_bootstrap",
+            ],
         )
         # Every sensitive output is exported to its own artifact, and nothing else is.
         self.assertEqual(list(platform_export.ARTIFACTS), calls)

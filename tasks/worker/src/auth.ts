@@ -2,9 +2,10 @@ import { createAccessVerifier, ownerAppOrigins, ownerAppPolicy, verifyCsrf } fro
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import type { Env } from './env.ts';
 const verifier = createAccessVerifier();
-// The owner-app preset of packages/edge-auth (SPEC §5.4, the dashboard's parameters).
+// The owner-app preset of packages/edge-auth (SPEC §5.4, the dashboard's parameters), plus the Tasks Mac app's own
+// Access service token while its client ID is listed in ACCESS_SERVICE_TOKENS (SPEC #38; infra/access.tf tasks_mac).
 export function authenticate(request: Request, env: Env) {
-  return verifier.verify(request, ownerAppPolicy(env));
+  return verifier.verify(request, { ...ownerAppPolicy(env), serviceTokens: env.ACCESS_SERVICE_TOKENS });
 }
 export async function checkCsrf(request: Request, env: Env, bypassed: boolean): Promise<void> {
   const result = await verifyCsrf(request, {
