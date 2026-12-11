@@ -266,6 +266,7 @@ proto_vitest_test(
     deps = [
         "//tasks/worker/src:env",
         "//tasks/worker/src:gtd",
+        "//tasks/worker/src:jobs",
         "//tasks/worker/src:review",
         "//tasks/worker/src:schedule",
     ],
