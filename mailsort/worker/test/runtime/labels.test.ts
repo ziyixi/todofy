@@ -228,6 +228,9 @@ describe('fixed priority labels and owner corrections', () => {
     const p2 = h.up.gmail.labelIdByName('P2') ?? '';
     const p4 = h.up.gmail.labelIdByName('P4') ?? '';
     const before = modifies(h).length;
+    // The answer comes after the pass: the same clock would give both ledger rows one create_time, in either order.
+    now += MINUTE;
+    await h.clock(now);
     const requestId = op();
     const answer = await h.api.resolveReviewItem({ name: 'reviewItems/rv-legacy-1', label: 'labels/p4', requestId });
     expect(answer).toMatchObject({ resolvedLabel: 'labels/p4' });

@@ -280,6 +280,18 @@ function fail(store: Store, row: LedgerRow, code: string): void {
 }
 
 /**
+ * Fails the automatic writes of a mail still waiting for Gmail (`owner_chose`): the owner has chosen another label for
+ * it, which no later pass may override (contracts/mailsort-lifecycle-v1). Run inside the caller's transaction.
+ */
+export function cancelAutomatic(store: Store, messageId: string): void {
+  const rows = store.all<LedgerRow>(
+    `SELECT * FROM ledger WHERE message_id = ? AND origin = 'auto' AND state = 'intended' ORDER BY id`,
+    messageId,
+  );
+  for (const row of rows) fail(store, row, 'owner_chose');
+}
+
+/**
  * A restored store's writes in flight (restore.ts): the backup cannot tell whether they reached Gmail, and the old
  * object may have made them since, so none is sent again. An `intended` row fails with `code` like any write not made
  * (its decision only recorded); an undo not yet made leaves its write applied. Run inside the caller's transaction.
