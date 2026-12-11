@@ -86,7 +86,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MAIL_HERO', guard: true },
     tile_metric: { kind: 'counter', name: 'ingest_today_messages' },
-    app_only_signals: ['backup_stale', 'backup_active', 'second_copy_failed', 'second_copy_stale', 'second_copy_retention_held'],
+    app_only_signals: ['backup_stale', 'backup_active', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'second_copy_retention_held'],
     order: 1,
   },
   {
@@ -119,7 +119,7 @@ const ENTRIES: readonly EntryDef[] = [
       probe: { url: 'https://s.ziyixi.science/robots.txt', expect: [200], content_type: 'text/plain', outside_access: true, error_rate: true },
     },
     tile_metric: { kind: 'latency' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing'],
     order: 6,
   },
   {
@@ -133,7 +133,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'WATCH', guard: true },
     tile_metric: { kind: 'counter', name: 'changes_new' },
-    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'restore_drill_failed', 'restore_drill_stale'],
+    app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale'],
     order: 7,
   },
   {
@@ -236,7 +236,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'MAILSORT', guard: false },
     tile_metric: { kind: 'counter', name: 'pending' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'restore_drill_failed', 'restore_drill_stale'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale'],
     order: 9,
   },
   {
@@ -264,7 +264,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'TASKS', guard: false },
     tile_metric: null,
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'second_copy_failed', 'second_copy_stale'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing'],
     order: 30,
   },
   {
@@ -278,7 +278,7 @@ const ENTRIES: readonly EntryDef[] = [
     access: true,
     status: { type: 'ops_v1', binding: 'PERSONAL_MCP', guard: true },
     tile_metric: { kind: 'counter', name: 'active_subscriptions' },
-    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'maintenance_mode', 'second_copy_failed', 'second_copy_stale', 'restore_drill_failed', 'restore_drill_stale'],
+    app_only_signals: ['backup_stale', 'backup_failed', 'backup_verify_failed', 'maintenance_mode', 'second_copy_failed', 'second_copy_stale', 'second_copy_missing', 'restore_drill_failed', 'restore_drill_stale'],
     order: 4,
   },
   {

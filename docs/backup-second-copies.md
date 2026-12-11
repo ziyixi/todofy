@@ -99,8 +99,12 @@ manifest from the app's bucket once, and each object once when it fits one 4 MiB
 hash, then the stream it creates from); Watch's step also reads the manifest of the last complete copy. Those are R2
 reads, not Durable Objects requests. Only Mail Hero's copy lists, and only when the last complete copy's manifest is not
 in its bucket to say which object files are there (below); besides, each app that pulls back lists its namespace's
-`backups/` once (next section). A copy reads an object's metadata (`stat`) only after a
-create found the key there, or before retrying the object a failed step stopped at. These requests are not in Storage's
+`backups/` once (next section). A copy reads an object's metadata (`stat`) after a
+create found the key there, before retrying the object a failed step stopped at, and in the first step of each TypeScript
+app's job (Todofy's copy does not yet): that step checks the last complete copy is still whole, its manifest and up to
+three of the objects it names (first, last and between) with their sizes, at most 4 `stat` calls and one R2 read of
+that copy's manifest a job; files gone or changed raise `second_copy_missing` (`copy_missing`) until a later check
+finds none. These requests are not in Storage's
 per-key request counters, so Storage's own request budget does not see them; the Durable Objects request count does.
 
 The status adds requests in one app only. The links app's `Ops.status` reads the copy's facts from its LinksBackup

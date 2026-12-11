@@ -20,6 +20,11 @@
  * copy, a copy after the object lost its state, one whose last copy's backup is gone): a `shared` object the listing
  * holds with its size is skipped, one it holds with another size is `copy_conflict`.
  *
+ * A job's first step first checks the newest complete copy is still whole: its manifest is in the namespace, and so
+ * are up to CHECK_OBJECTS of the objects it names (spread over its list, from the bucket's manifest while the bucket
+ * holds it), each with its size. What is not counts in `missing` (second_copy_missing) until a later check finds none;
+ * a check whose call failed changes nothing.
+ *
  * A job that ended failed is tried again from where it stopped FAILED_RETRY_MS later, at most MAX_FAILED_JOBS times
  * for that backup; after that the copy waits for a newer one. A backup whose manifest or object went away while a
  * newer backup exists (its retention deleted it) is left for the newer one. Logs carry prefixes, counts and codes only.
@@ -46,6 +51,8 @@ export const RETRY_MS = 60_000;
 export const MAX_ERRORS = 3;
 export const FAILED_RETRY_MS = 3_600_000;
 export const MAX_FAILED_JOBS = 3;
+/** Objects of the newest complete copy a job checks before it copies, its manifest besides. */
+export const CHECK_OBJECTS = 3;
 
 /** The BackupObjects entrypoint as a service binding gives it: answers are storage.objects.v1 wire JSON. */
 export interface BackupObjects {
@@ -138,6 +145,8 @@ export interface CopyJob {
   bytes: number;
   /** The listing, once the job needed one. */
   listing?: CopyListing;
+  /** The newest complete copy was checked (or there was none). */
+  checked?: boolean;
 }
 export interface CopyState {
   /** When the copy first found its binding (ms): a first copy's stale time runs from it. */
@@ -150,6 +159,8 @@ export interface CopyState {
    */
   failed: { prefix: string; code: string; at: number; jobs: number; offset: number; listing?: CopyListing } | null;
   job: CopyJob | null;
+  /** The last check found this many of a complete copy's files gone from the namespace or changed in size. */
+  missing?: { prefix: string; files: number } | null;
 }
 export interface CopyDeps {
   readonly kv: CopyKv;
@@ -316,6 +327,51 @@ async function sharedBefore(source: CopySource, bucket: R2Bucket, prefix: string
   return source.shared(await object.text());
 }
 
+/** At most CHECK_OBJECTS entries, spread over the list: its first, its last and between. */
+function spread(list: readonly SourceObject[]): SourceObject[] {
+  const picks = new Set(
+    Array.from({ length: CHECK_OBJECTS }, (_, at) => Math.round((at * (list.length - 1)) / (CHECK_OBJECTS - 1))),
+  );
+  return list.filter((_, at) => picks.has(at));
+}
+
+/** How many of a complete copy's checked files (its manifest, spread objects) the namespace lacks with their size. */
+async function missingFiles(prefix: string, copies: BackupObjects, source: CopySource, bucket: R2Bucket) {
+  const manifestKey = prefix + MANIFEST;
+  const checks: { key: string; bytes: number | null }[] = [];
+  const manifest = await bucket.get(manifestKey);
+  if (manifest !== null && manifest.size <= MAX_MANIFEST_BYTES) {
+    checks.push({ key: manifestKey, bytes: manifest.size });
+    const listed = source.objects(await manifest.text(), prefix);
+    if (typeof listed !== 'string')
+      for (const entry of spread(listed)) checks.push({ key: entry.target ?? entry.key, bytes: entry.bytes });
+  } else {
+    await manifest?.body.cancel();
+    checks.push({ key: manifestKey, bytes: null });
+  }
+  let missing = 0;
+  for (const check of checks) {
+    const answer = await copies.stat(check.key);
+    if (answer === null || (check.bytes !== null && !(isRecord(answer) && answer.size_bytes === check.bytes)))
+      missing += 1;
+  }
+  return missing;
+}
+
+/** Checks the newest complete copy once a job (missingFiles) and records what it found; a failed call changes nothing. */
+async function checkCopied(state: CopyState, copies: BackupObjects, source: CopySource, bucket: R2Bucket) {
+  if (state.copied === null) return;
+  const prefix = state.copied.prefix;
+  let files: number;
+  try {
+    files = await missingFiles(prefix, copies, source, bucket);
+  } catch {
+    return;
+  }
+  if (files > 0) log({ missing: files, prefix });
+  state.missing = files > 0 ? { prefix, files } : null;
+}
+
 /** The bits of a listing's `present`, for `count` objects. */
 function bitsOf(present: string, count: number): Uint8Array {
   const bits = new Uint8Array(Math.ceil(count / 8));
@@ -399,6 +455,10 @@ async function copyStep(
   deps: CopyDeps & { copies: BackupObjects },
   bucket: R2Bucket,
 ): Promise<string> {
+  if (job.checked !== true) {
+    job.checked = true;
+    await checkCopied(state, deps.copies, deps.source, bucket);
+  }
   const manifestKey = job.prefix + MANIFEST;
   const manifest = await bucket.get(manifestKey);
   if (manifest === null) return 'manifest_missing';

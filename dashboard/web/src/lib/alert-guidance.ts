@@ -182,6 +182,12 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         explanation: 'R2 里最新的完整备份没有按时复制到 Dropbox 的第二副本，或最近一次复制失败；R2 里的备份不受影响。',
         next: '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。',
       };
+    case 'second_copy_missing':
+      return {
+        explanation:
+          '复制下一份备份前，核对上一份完整第二副本时发现 Dropbox 里它的清单或抽查的文件不见了或大小变了；R2 里的备份不受影响。',
+        next: '在 Storage 控制台和 Dropbox 的已删除文件里查这个命名空间，能还原就还原；下一份副本复制完成且再次核对通过后该问题恢复。',
+      };
     case 'machine_auth_refused':
       return {
         explanation:

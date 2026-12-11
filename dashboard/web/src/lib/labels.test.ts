@@ -145,6 +145,10 @@ describe('labels', () => {
     expect(alertGuidance('second_copy_retention_held', 'mail-hero')?.explanation).toContain('暂停 60 天');
     for (const metric of ['lineage_changed', 'lineage_unchecked', 'hold_days_left'])
       expect(isKnownCounter(metric), metric).toBe(true);
+    // A copy job's check of the last complete copy, before it copies the next backup.
+    expect(signalLabel('second_copy_missing')).toBe('第二副本缺文件');
+    expect(alertGuidance('second_copy_missing', 'tasks')?.explanation).toContain('R2 里的备份不受影响');
+    expect(isKnownCounter('copy_missing')).toBe(true);
   });
   it("names Storage's refused application keys and says a refusal never reaches the data", () => {
     expect(signalLabel('machine_auth_refused')).toBe('存储拒绝了大量未知密钥');

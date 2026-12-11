@@ -329,13 +329,15 @@ test(
 
       // A new message and snapshot. The retention keeps one snapshot a UTC day, and here every one has the same day:
       // the last copy's manifest is put back, as yesterday's would still be there. Only the four new object files are
-      // created, by that manifest: no listing, no metadata read.
+      // created, by that manifest: no listing, and no metadata read but the job's check of the last complete copy (its
+      // manifest and at most three files it names, all there).
       const second = await seed(h);
       const three = await snapshot(h);
       await backup.put(two.prefix + 'manifest.json', two.bytes);
       const later = await copy(h, three.prefix);
       assert.deepEqual(keysOf(later, 'list'), []);
-      assert.deepEqual(keysOf(later, 'stat'), []);
+      assert.equal(keysOf(later, 'stat')[0], two.prefix + 'manifest.json');
+      assert.ok(keysOf(later, 'stat').length <= 4, 'the check reads at most four files');
       const newPaths = objectFiles(three.manifest.files)
         .filter((file) => second.includes(file.object_key))
         .map((file) => file.path);

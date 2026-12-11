@@ -152,6 +152,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   second_copy_failed: '第二副本复制失败',
   second_copy_stale: '第二副本过旧',
   second_copy_retention_held: '第二副本暂停滚动保留',
+  second_copy_missing: '第二副本缺文件',
   vault_copy_stale: '离线副本与在用凭据不一致',
   vault_copy_unchecked: '离线副本无法核对',
   restore_drill_failed: '恢复演练未通过',
@@ -535,6 +536,8 @@ const COUNTERS: Readonly<Record<string, { label: string; kind: CounterKind }>> =
   backup_verify_backup_at_ms: { label: '被校验备份完成时间', kind: 'count' },
   second_copy_at_ms: { label: '第二副本完成时间', kind: 'count' },
   second_copy_backup_at_ms: { label: '第二副本所含备份时间', kind: 'count' },
+  // second_copy_missing's metric: the files of the last complete copy found gone or changed in Dropbox
+  copy_missing: { label: '缺失或变了的文件', kind: 'count' },
   // Storage's refused application keys: today's (UTC) count, and machine_auth_refused's larger day
   machine_refused_today: { label: '今日拒绝的未知密钥', kind: 'count' },
   refused: { label: '一天内拒绝次数', kind: 'count' },

@@ -557,7 +557,9 @@ and `second_copy_backup_at_ms` (when the backup it holds completed) once a copy 
 `copy_conflict`, `part_missing`, `part_mismatch`, `manifest_missing`, `manifest_invalid` or `too_many_objects`) and
 `second_copy_stale` (`age_seconds`, `has_copy`: the backup the newest complete copy holds completed more than the
 app's `backup_stale` bound ago, three days, Mail Hero's 36 hours; or there is none that long after the copy found its
-binding). Mail Hero has a third, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, and
+binding); the TypeScript apps also `second_copy_missing` (`copy_missing`: the files of the last complete copy that a
+copy job's first step found gone from the namespace or changed in size, until a later check finds none). Mail Hero has
+one more, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, and
 `days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost its
 state) for 60 days before retiring them. Without the binding nothing is reported. Each reads only its object's copy
 state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`; Todofy's
