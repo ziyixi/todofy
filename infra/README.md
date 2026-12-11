@@ -12,7 +12,7 @@ Current resource identities are in `config/resources.toml`; application membersh
 | Owner Access apps and the two shared owner policies | `access.tf` |
 | Personal MCP's two operations connections and the operations agent's service token | `access.tf` |
 | The Tasks Mac app's service token, admitted on the Tasks owner app | `access.tf` |
-| Selected GitHub and email-PIN identity providers | `identity.tf` |
+| Selected GitHub and email-PIN identity providers (the apps here allow GitHub only) | `identity.tf` |
 | Exact Mail Hero receiving-address rule | `mail-routing.tf`; enabled after its Worker exists |
 | Dedicated runtime Tunnel, runtime/API CNAMEs and machine Access apps | `platform.tf` |
 | D1 databases and private R2 buckets | `storage.tf`; existence and identities, not application data |
@@ -155,8 +155,10 @@ each with its own audience (`access_aud` keys `personal-mcp-ops` and `personal-m
 `access.tf` is generated from `personal-mcp/app.toml`'s `[[access]]` rules of kind `connection`; the Worker's
 `OPS_ACCESS_AUDIENCE` and `OPS_OWNER_ACCESS_AUDIENCE` hold the recorded audiences, which the outputs check compares
 with `access_aud` as it does `ACCESS_AUDIENCE` (an empty one, before the exporter records it, names no application).
-Their Dynamic Client Registration admits only Claude's hosted callback. The agent's connection also admits its own
-service token; its credentials leave only through the encrypted one-time handoff, as the inference token's do.
+Their Dynamic Client Registration admits only Claude's hosted callback, and like the owner applications they allow the
+GitHub provider alone with the shared GitHub owner policy. The agent's service token and its policy stay declared for a
+runner of its own, attached to no application; its credentials leave only through the encrypted one-time handoff, as
+the inference token's do.
 
 ## Retiring an app
 

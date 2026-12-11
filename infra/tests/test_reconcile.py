@@ -81,7 +81,7 @@ class Classification(unittest.TestCase):
         gateway_origin = {"access": {"required": True, "team_name": "synthetic", "aud_tag": [gateway_app["aud"]]}}
         gateway = {
             "hostname": app["domain"],
-            "path": "/api/codex/v1/.*",
+            "path": "^/api/codex/v1/",
             "service": "http://127.0.0.1:18766",
             "origin_request": gateway_origin,
         }
@@ -91,11 +91,13 @@ class Classification(unittest.TestCase):
         self.assertFalse(reconcile_policy._loopback_ingress(ingress, app, "synthetic"))
         for field, value in (
             ("path", "/.*"),
+            # An unanchored regex also matches the prefix further into a path.
+            ("path", "/api/codex/v1/.*"),
             ("service", "http://127.0.0.1:6443"),
             ("hostname", "another.example.invalid"),
             ("origin_request", {}),
         ):
-            with self.subTest(field=field):
+            with self.subTest(field=field, value=value):
                 changed = {"ingress": [{**gateway, field: value}, runtime, {"service": "http_status:404"}]}
                 self.assertFalse(reconcile_policy._loopback_ingress(changed, app, "synthetic", apps))
 
@@ -122,13 +124,13 @@ class Classification(unittest.TestCase):
 
         gateway = {
             "hostname": app["domain"],
-            "path": "/api/codex/v1/.*",
+            "path": "^/api/codex/v1/",
             "service": "http://127.0.0.1:18766",
             "origin_request": origin(gateway_app["aud"]),
         }
         console = {
             "hostname": app["domain"],
-            "path": "/api/newsletter/v1/.*",
+            "path": "^/api/newsletter/v1/",
             "service": "http://127.0.0.1:18767",
             "origin_request": origin(console_app["aud"]),
         }
@@ -193,7 +195,7 @@ class Classification(unittest.TestCase):
         apps = {**apps, "cloudflare_zero_trust_access_application.platform_ops": ops_app}
         ops = {
             "hostname": app["domain"],
-            "path": "/api/ops/v1/.*",
+            "path": "^/api/ops/v1/",
             "service": "http://127.0.0.1:18765",
             "origin_request": {"access": {"required": True, "team_name": "synthetic", "aud_tag": [ops_app["aud"]]}},
         }

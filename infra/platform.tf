@@ -158,7 +158,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform" {
     ingress = [
       {
         hostname = local.platform_runtime_hostname
-        path     = "/api/codex/v1/.*"
+        path     = "^/api/codex/v1/"
         service  = "http://127.0.0.1:18766"
         origin_request = {
           access = {
@@ -172,7 +172,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform" {
       # destination) admits the path, and the connector requires that application's audience too.
       {
         hostname = local.platform_runtime_hostname
-        path     = "/api/newsletter/v1/.*"
+        path     = "^/api/newsletter/v1/"
         service  = "http://127.0.0.1:18767"
         origin_request = {
           access = {
@@ -185,7 +185,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform" {
       # The daemon's operations path: the same loopback daemon, but only with the operations application's audience.
       {
         hostname = local.platform_runtime_hostname
-        path     = "/api/ops/v1/.*"
+        path     = "^/api/ops/v1/"
         service  = "http://127.0.0.1:18765"
         origin_request = {
           access = {

@@ -9,7 +9,7 @@ operations. Current tools are defined by the Worker, with usage rules in
 
 1. Use [the rebuild runbook](../../docs/rebuild.md) to create/adopt the dedicated Access app and record its real AUD.
    Its OAuth redirect allowlist must contain the exact documented or observed ChatGPT callback. Do not infer a
-   callback ID or use a wildcard.
+   callback ID or use a wildcard. While the ChatGPT path is frozen (below), the allowlist holds Claude's callback alone.
 2. Deploy the private Tasks, Todofy Mail, Recall, Watch and Home entrypoints before MCP binds them. Main Actions
    enforces the declared provider order; the Work store uses the existing DO and audience.
 3. Connect through the existing private App and complete the normal Access login. After adding tools, refresh its
@@ -81,7 +81,7 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
 | Connection | Host var | Who may connect | Tools |
 | --- | --- | --- | --- |
 | main | `PUBLIC_HOST` | the owner | the tools above |
-| operations agent | `OPS_HOST` | the owner, or an Access service token listed in the `OPS_ACCESS_SERVICE_TOKENS` secret | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)) |
+| operations agent | `OPS_HOST` | the owner (the Worker would also take an Access service token listed in the `OPS_ACCESS_SERVICE_TOKENS` secret, but its Access application admits none today) | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)) |
 | owner's operations | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command`, `ops_selftest` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)) |
 
 - The host alone decides the connection ([`connections.ts`](../worker/src/connections.ts)). An operations connection
@@ -107,7 +107,9 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
 - Neither has a development bypass. Until the exporter records an audience after the Infra apply that creates its
   application, it is empty: the deploy wrapper refuses a real deploy, and the connection would answer `not_configured`.
 - The service token's client ID is an optional manual binding of `PERSONAL_MCP_WORKER_SECRETS`; without it the agent's
-  connection takes the owner alone. The ID and its secret come from the encrypted handoff of that Infra apply.
+  connection takes the owner alone. The ID and its secret come from the encrypted handoff of that Infra apply. Access
+  attaches the token's policy to no application until a runner of the agent's own uses it, so only the owner reaches
+  either operations host.
 - The scheduled operations round and briefs run in Claude Duet through the owner's claude.ai connectors to both
   operations hosts, so they connect as the owner. claude.ai's custom connectors send no Access service-token headers,
   so no client uses the service token today.
@@ -124,7 +126,10 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
 tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. While frozen,
 only Claude's skill copy is kept current (AGENTS.md). To reopen: bring
 [ChatGPT's skill](../plugin/skills/personal-cloud/SKILL.md) up to date with Claude's, remove the var, deploy, then
-subscribe again from the App (each source takes a fresh baseline). The rest of this section describes the open path.
+subscribe again from the App (each source takes a fresh baseline). While frozen, the Access application's redirect
+allowlist holds only Claude's callback; reopening also adds ChatGPT's exact redirects back to `infra/access.tf` (their
+earlier values are in its history) and needs an Infra apply before the App reconnects. The rest of this section
+describes the open path.
 
 The single `SubscriptionStore` SQLite DO owns subscriptions. Their identity includes owner, callback, event name
 and arguments. A signed challenge must succeed before saving; repeating the same subscription renews it.

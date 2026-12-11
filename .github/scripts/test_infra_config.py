@@ -79,7 +79,7 @@ _spec.loader.exec_module(generate)
 # read path into Newsletter, which the platform tunnel routes to a loopback port with that application's audience.
 RUNTIME_HOST = load_profile(REPO)["vps"]["platform_runtime_host"]
 RUNTIME_PATHS = {
-    "newsletter-console": {f"{RUNTIME_HOST}/api/newsletter/v1/*": ("/api/newsletter/v1/.*", "http://127.0.0.1:18767")}
+    "newsletter-console": {f"{RUNTIME_HOST}/api/newsletter/v1/*": ("^/api/newsletter/v1/", "http://127.0.0.1:18767")}
 }
 
 
@@ -375,9 +375,32 @@ class MatchesTheApps(unittest.TestCase):
                 on_access_host = any(uri.split("/")[0] == host for uris in destinations.values() for uri in uris)
                 self.assertEqual("outside_access: true" in body, on_access_host)
 
-    def test_recall_machine_routes_bypass_only_their_three_exact_paths(self):
-        """The Bypass of recall's machine routes (recall/docs/design.md section 2.1): its own everyone-bypass policy, the
-        two exact routes and the blobs below the third, never the owner API, the UI or the whole host."""
+    def test_the_monorepo_applications_admit_only_a_github_login_of_the_owner(self):
+        """Every owner application and both operations connections allow the GitHub provider alone and attach the shared
+        GitHub owner policy alone (it requires that login method). The shared email policy and the one-time PIN provider
+        stay declared, unattached here: Access applications outside this repository may still use them."""
+        code = (INFRA / "access.tf").read_text()
+        for name in ("owner", "personal_mcp_ops"):
+            with self.subTest(application=name):
+                application = re.search(
+                    rf'resource "cloudflare_zero_trust_access_application" "{name}" \{{(.*?)^\}}', code, re.S | re.M
+                ).group(1)
+                self.assertIn("allowed_idps               = [local.github_idp]", application)
+                self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["github_owner"])
+                self.assertIn("precedence = 1", application)
+        github = re.search(
+            r'resource "cloudflare_zero_trust_access_policy" "github_owner" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        self.assertIn("require    = [{ login_method = { id = local.github_idp } }]", github)
+        self.assertNotIn("access_policy.owner.id", code)
+        self.assertRegex(code, r'(?m)^resource "cloudflare_zero_trust_access_policy" "owner" \{$')
+        identity = (INFRA / "identity.tf").read_text()
+        self.assertIn('type       = "onetimepin"', identity)
+        self.assertNotIn("identity_provider.email", code + (INFRA / "platform.tf").read_text())
+
+    def test_recall_machine_routes_bypass_only_the_exact_upload_path(self):
+        """The Bypass of recall's machine routes (recall/docs/design.md section 2.1): its own everyone-bypass policy and
+        the extension's exact upload route alone, never the export routes, the owner API, the UI or the whole host."""
         code = (INFRA / "access.tf").read_text()
         application = re.search(
             r'resource "cloudflare_zero_trust_access_application" "recall_machine" \{(.*?)^\}', code, re.S | re.M
@@ -386,11 +409,9 @@ class MatchesTheApps(unittest.TestCase):
             r'resource "cloudflare_zero_trust_access_policy" "recall_machine" \{(.*?)^\}', code, re.S | re.M
         ).group(1)
         prefix = "recall.ziyixi.science/api/machine/v1/"
-        self.assertEqual(
-            re.findall(r'uri = "([^"]+)"', application), [prefix + "batches", prefix + "changes", prefix + "blobs/*"]
-        )
+        self.assertEqual(re.findall(r'uri = "([^"]+)"', application), [prefix + "batches"])
         self.assertIn(f'domain     = "{prefix}batches"', application)
-        self.assertEqual(application.count("*"), 1)
+        self.assertNotIn("*", application)
         self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["recall_machine"])
         self.assertIn('decision   = "bypass"', policy)
         self.assertIn("include    = [{ everyone = {} }]", policy)
@@ -399,8 +420,7 @@ class MatchesTheApps(unittest.TestCase):
         self.assertEqual(code.count("cloudflare_zero_trust_access_policy.recall_machine.id"), 1)
         # The routes are the Worker's (recall/worker/src/machine.ts), under the host of the application "recall".
         machine = (REPO / "recall" / "worker" / "src" / "machine.ts").read_text()
-        for route in ("batches", "changes", "blobs/"):
-            self.assertIn(f"${{V1}}{route}", machine)
+        self.assertIn("${V1}batches", machine)
         self.assertIn('domain = "recall.ziyixi.science", more = []', hcl_map(code, "owner_apps")["recall"])
 
     def test_storage_bypasses_only_its_three_bearer_authenticated_operations(self):
@@ -452,14 +472,15 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("token_id = cloudflare_zero_trust_access_service_token.codex_gateway.id", policy)
         self.assertNotIn("platform_deploy", application + policy)
         self.assertNotIn("bypass", application + policy)
-        self.assertIn('path     = "/api/codex/v1/.*"', code)
+        self.assertIn('path     = "^/api/codex/v1/"', code)
         self.assertIn('service  = "http://127.0.0.1:18766"', code)
         self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.codex_gateway.aud]", code)
 
-    def test_the_operations_agent_identity_is_its_own_token_on_its_own_connection(self):
-        """Personal MCP's operations agent connection admits its own service token (non-identity), next to the owner
-        policies; the owner's operations connection admits no token. The token's credentials leave only through the
-        sensitive handoff output, which the public access_aud output never carries."""
+    def test_the_operations_agent_identity_is_declared_but_attached_to_no_application(self):
+        """Personal MCP's operations agent token and its non-identity policy stay declared for a runner of the agent's
+        own, but no application attaches that policy: both operations connections take the GitHub owner policy alone.
+        The token's credentials leave only through the sensitive handoff output, which the public access_aud output
+        never carries."""
         code = (INFRA / "access.tf").read_text()
         application = re.search(
             r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}', code, re.S | re.M
@@ -474,12 +495,9 @@ class MatchesTheApps(unittest.TestCase):
         self.assertNotIn("everyone", application + policy)
         for other in ("platform_deploy", "codex_gateway"):
             self.assertNotIn(other, application + policy)
-        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.personal_mcp_ops.id"), 1)
-        self.assertIn(
-            'each.key == "personal-mcp-ops" ? [{ id = cloudflare_zero_trust_access_policy.personal_mcp_ops.id, '
-            "precedence = 3 }] : []",
-            application,
-        )
+        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.personal_mcp_ops"), 0)
+        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["github_owner"])
+        self.assertIn("prevent_destroy = true", policy)
         self.assertIn("sensitive = true", handoff)
         self.assertIn('cloudflare_zero_trust_access_application.personal_mcp_ops["personal-mcp-ops"].aud', handoff)
         outputs = (INFRA / "outputs.tf").read_text()
@@ -538,7 +556,7 @@ class MatchesTheApps(unittest.TestCase):
         self.assertNotIn("platform_ops", (INFRA / "outputs.tf").read_text())
         ingress = re.search(r"ingress = \[\n(.*?)^    \]", code, re.S | re.M).group(1)
         rules = re.findall(r"^      \{\n(.*?)^      \},?$", ingress, re.S | re.M)
-        [ops] = [rule for rule in rules if 'path     = "/api/ops/v1/.*"' in rule]
+        [ops] = [rule for rule in rules if 'path     = "^/api/ops/v1/"' in rule]
         self.assertIn("hostname = local.platform_runtime_hostname", ops)
         self.assertIn('service  = "http://127.0.0.1:18765"', ops)
         self.assertIn("required  = true", ops)
@@ -606,6 +624,13 @@ class MatchesTheApps(unittest.TestCase):
         self.assertEqual(
             [found.group(1) for found in paths if found], [rule[0] for rule in reconcile_policy.PATH_RULES]
         )
+        # cloudflared searches the path with the regex: each is the destination's prefix, anchored at the start.
+        for path, _, _, destination in reconcile_policy.PATH_RULES:
+            with self.subTest(path=path):
+                self.assertTrue(destination.endswith("/*"))
+                self.assertEqual(path, "^" + destination[:-1])
+                self.assertIsNotNone(re.search(path, destination[:-1] + "x"))
+                self.assertIsNone(re.search(path, "/prefix" + destination[:-1] + "x"))
         services = re.findall(r'service  = "([^"]+)"', ingress)
         self.assertEqual(
             services[: len(reconcile_policy.PATH_RULES)], [rule[1] for rule in reconcile_policy.PATH_RULES]

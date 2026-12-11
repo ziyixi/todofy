@@ -13,22 +13,23 @@ K3S_DNS = 'cloudflare_dns_record.platform["k3s-api"]'
 TUNNEL_CONFIG = "cloudflare_zero_trust_tunnel_cloudflared_config.platform"
 # The tunnel's path rules on the runtime host, in their order before the daemon's catch-all (infra/platform.tf): the
 # path, its loopback service, the Access application whose audience the connector requires, and that application's
-# destination for the path (an exact `domain`, or one of an owner application's `destinations`).
+# destination for the path (an exact `domain`, or one of an owner application's `destinations`). cloudflared searches
+# the request path with a rule's regex, so each one is anchored at the start: the destination's prefix, nothing before.
 PATH_RULES = (
     (
-        "/api/codex/v1/.*",
+        "^/api/codex/v1/",
         "http://127.0.0.1:18766",
         "cloudflare_zero_trust_access_application.codex_gateway",
         "/api/codex/v1/*",
     ),
     (
-        "/api/newsletter/v1/.*",
+        "^/api/newsletter/v1/",
         "http://127.0.0.1:18767",
         'cloudflare_zero_trust_access_application.owner["newsletter-console"]',
         "/api/newsletter/v1/*",
     ),
     (
-        "/api/ops/v1/.*",
+        "^/api/ops/v1/",
         "http://127.0.0.1:18765",
         "cloudflare_zero_trust_access_application.platform_ops",
         "/api/ops/v1/*",

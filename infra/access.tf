@@ -45,7 +45,7 @@ resource "cloudflare_zero_trust_access_policy" "github_owner" {
 # mailsort/wrangler.toml) and its id into ids.tf before enabling the application root release target.
 #
 # recall's application ("recall", recall.ziyixi.science) is created the same way (recall/docs/design.md section 11),
-# with the Bypass application of its three machine routes below.
+# with the Bypass application of its upload route below.
 
 # The key is the Worker's name, which is also the key of the access_aud output (outputs.tf). `domain` is the first
 # destination; `more` lists any further destinations (the links app also gates the exact path /_).
@@ -77,7 +77,7 @@ resource "cloudflare_zero_trust_access_application" "owner" {
   type                       = "self_hosted"
   domain                     = each.value.domain
   destinations               = [for uri in concat([each.value.domain], each.value.more) : { type = "public", uri = uri }]
-  allowed_idps               = local.owner_idps
+  allowed_idps               = [local.github_idp]
   app_launcher_visible       = true
   auto_redirect_to_identity  = false
   enable_binding_cookie      = false
@@ -85,38 +85,33 @@ resource "cloudflare_zero_trust_access_application" "owner" {
   options_preflight_bypass   = false
   session_duration           = each.value.session
 
-  # Private MCP only; existing applications retain null. Both exact ChatGPT redirects are used by
-  # its documented issuer-aware flow and this owner's live connection form. Claude's hosted apps
-  # (web, Desktop, mobile) share one documented callback; Claude Code reaches the same connector
-  # through the claude.ai account, so no loopback client is allowed. No redirect wildcard.
+  # Private MCP only; existing applications retain null. Claude's hosted apps (web, Desktop, mobile) share one
+  # documented callback; Claude Code reaches the same connector through the claude.ai account, so no loopback client
+  # is allowed. No redirect wildcard. The ChatGPT App is frozen (personal-mcp/docs/connection.md), so its redirects
+  # are not listed; reopening it adds its exact redirects back.
   oauth_configuration = each.key == "personal-mcp" ? {
     enabled = true
     dynamic_client_registration = {
       enabled                = true
       allow_any_on_localhost = false
       allow_any_on_loopback  = false
-      allowed_uris = [
-        "https://chatgpt.com/connector_platform_oauth_redirect",
-        "https://chatgpt.com/connector/oauth/FSrczCNZCMHZ",
-        "https://claude.ai/api/mcp/auth_callback",
-      ]
+      allowed_uris           = ["https://claude.ai/api/mcp/auth_callback"]
     }
     grant = {
       access_token_lifetime = "15m"
-      # The refresh token's life: the owner's scheduled Duet reads and ops rounds connect through claude.ai, which
-      # cannot re-authenticate unattended, so the owner signs in again only once a year. Access re-evaluates its
-      # policies at every refresh; removing the owner or the connector still ends access at once.
+      # The owner's scheduled Duet reads and ops rounds connect through claude.ai, which cannot re-authenticate
+      # unattended. Access evaluates the application's policies again at every refresh.
       session_duration = "8760h"
     }
   } : null
 
-  # The shared owner policies; Tasks also admits its Mac app's own service token (below).
+  # The shared GitHub owner policy: a GitHub login of the owner's address (the shared email policy stays declared above
+  # for the applications outside this repository); Tasks also admits its Mac app's own service token (below).
   policies = concat(
     [
-      { id = cloudflare_zero_trust_access_policy.owner.id, precedence = 1 },
-      { id = cloudflare_zero_trust_access_policy.github_owner.id, precedence = 2 },
+      { id = cloudflare_zero_trust_access_policy.github_owner.id, precedence = 1 },
     ],
-    each.key == "tasks" ? [{ id = cloudflare_zero_trust_access_policy.tasks_mac.id, precedence = 3 }] : [],
+    each.key == "tasks" ? [{ id = cloudflare_zero_trust_access_policy.tasks_mac.id, precedence = 2 }] : [],
   )
 
   lifecycle {
@@ -168,9 +163,8 @@ output "tasks_mac_bootstrap" {
 # The keys are those of the access_aud output (outputs.tf). They stay outside the generated owner_apps, which keys an
 # application by its Worker's name; these share the personal-mcp Worker. The map below is generated from
 # personal-mcp/app.toml's [[access]] rules of kind "connection" (tools/service-catalog), whose hosts are further Custom
-# Domains of that Worker. Managed OAuth as the personal-mcp application has, except that Dynamic Client Registration
-# admits only Claude's hosted callback: no ChatGPT redirect and no localhost or loopback client. No launcher tile: the
-# hosts are MCP connections, not pages.
+# Domains of that Worker. Managed OAuth as the personal-mcp application has: Dynamic Client Registration admits only
+# Claude's hosted callback, no localhost or loopback client. No launcher tile: the hosts are MCP connections, not pages.
 locals {
   personal_mcp_ops_apps = {
     # BEGIN service-catalog connections
@@ -188,7 +182,7 @@ resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" {
   type                       = "self_hosted"
   domain                     = each.value.domain
   destinations               = [{ type = "public", uri = each.value.domain }]
-  allowed_idps               = local.owner_idps
+  allowed_idps               = [local.github_idp]
   app_launcher_visible       = false
   auto_redirect_to_identity  = false
   enable_binding_cookie      = false
@@ -206,21 +200,16 @@ resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" {
     }
     grant = {
       access_token_lifetime = "15m"
-      # The refresh token's life: the owner's scheduled Duet reads and ops rounds connect through claude.ai, which
-      # cannot re-authenticate unattended, so the owner signs in again only once a year. Access re-evaluates its
-      # policies at every refresh; removing the owner or the connector still ends access at once.
+      # As the personal-mcp application's grant: the owner's scheduled reads and rounds connect through claude.ai.
+      # Access evaluates the application's policies again at every refresh.
       session_duration = "8760h"
     }
   }
 
-  # The shared owner policies on both; the agent's connection also admits its own service token (below).
-  policies = concat(
-    [
-      { id = cloudflare_zero_trust_access_policy.owner.id, precedence = 1 },
-      { id = cloudflare_zero_trust_access_policy.github_owner.id, precedence = 2 },
-    ],
-    each.key == "personal-mcp-ops" ? [{ id = cloudflare_zero_trust_access_policy.personal_mcp_ops.id, precedence = 3 }] : [],
-  )
+  # The shared GitHub owner policy on both, as on the owner applications. Both connections are the owner's.
+  policies = [
+    { id = cloudflare_zero_trust_access_policy.github_owner.id, precedence = 1 },
+  ]
 
   lifecycle {
     prevent_destroy = true
@@ -228,7 +217,8 @@ resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" {
 }
 
 # The operations agent's machine identity, as the Codex inference token is (platform.tf): its credentials live only in
-# the encrypted state and the encrypted one-time handoff (personal_mcp_ops_bootstrap), never an owner identity.
+# the encrypted state and the encrypted one-time handoff (personal_mcp_ops_bootstrap), never an owner identity. The
+# token and its policy stay declared for a runner of the agent's own; no application attaches the policy today.
 resource "cloudflare_zero_trust_access_service_token" "personal_mcp_ops" {
   account_id = var.account_id
   name       = "Personal MCP operations agent"
@@ -299,12 +289,10 @@ resource "cloudflare_zero_trust_access_application" "fleet_receipt" {
 }
 
 # --- recall machine routes ---------------------------------------------------------------------------
-# Exactly recall's three machine routes bypass interactive Access (recall/docs/design.md section 2.1): the browser
-# extension's uploads, and the archive consumers' change feed and blobs. Each route has its own bearer token, which the
-# Worker compares by its SHA-256 digest before anything else, answering every other method and path under
-# /api/machine/ itself (404, 405); the owner API and the UI stay behind the application "recall". Access lets the
-# paths under each listed route through too (a wildcard only where the path carries a blob's archive path); the Worker
-# routes exact paths and answers any other 404.
+# Only the browser extension's uploads bypass interactive Access (recall/docs/design.md section 2.1); the archive
+# export routes stay behind the application "recall" with the owner API and the UI. The route has its own bearer
+# token, which the Worker compares by its SHA-256 digest before anything else, answering every other method and path
+# under /api/machine/ itself (404, 405). An exact path, as Fleet's receipt has.
 resource "cloudflare_zero_trust_access_policy" "recall_machine" {
   account_id = var.account_id
   name       = "recall machine routes only"
@@ -323,8 +311,6 @@ resource "cloudflare_zero_trust_access_application" "recall_machine" {
   domain     = "recall.ziyixi.science/api/machine/v1/batches"
   destinations = [
     { type = "public", uri = "recall.ziyixi.science/api/machine/v1/batches" },
-    { type = "public", uri = "recall.ziyixi.science/api/machine/v1/changes" },
-    { type = "public", uri = "recall.ziyixi.science/api/machine/v1/blobs/*" },
   ]
   allow_authenticate_via_warp = false
   app_launcher_visible        = false
