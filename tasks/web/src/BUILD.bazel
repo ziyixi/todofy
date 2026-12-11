@@ -515,6 +515,7 @@ js_library(
     srcs = [":components/CompletedHistory.tsx"],
     deps = [
         ":src__api",
+        ":src__useLatestRead",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/lucide-react",
@@ -961,6 +962,7 @@ js_library(
     srcs = [":components/GoalRelatedTasks.tsx"],
     deps = [
         ":src__api",
+        ":src__useLatestRead",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/lucide-react",

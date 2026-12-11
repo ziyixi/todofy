@@ -26,11 +26,6 @@
       "count": 4
     }
   },
-  "src/components/CompletedHistory.tsx": {
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/components/Dialog.tsx": {
     "jsx-a11y/click-events-have-key-events": {
       "count": 1
@@ -55,17 +50,6 @@
   "src/components/GoalProgress.tsx": {
     "max-lines-per-function": {
       "count": 1
-    }
-  },
-  "src/components/GoalRelatedTasks.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "react-hooks/exhaustive-deps": {
-      "count": 2
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 2
     }
   },
   "src/components/ProjectPicker.tsx": {
