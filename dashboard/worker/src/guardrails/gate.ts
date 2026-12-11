@@ -879,12 +879,12 @@ export class Guardrails {
       this.inbox.recordAttempt(item.number, now);
       let current = item;
       if (current.state === 'new') {
-        const started = this.inbox.step(current.number, current.etag, { kind: 'start' }, ref, now);
+        const started = this.inbox.step(current, { kind: 'start' }, ref, now);
         if (!started.ok) throw new Error('guard_inconsistent');
         current = started.item;
       }
       const event: ItemEvent = kind === 'run' ? { kind: 'fixed' } : { kind: 'escalate', plan: sealed };
-      const moved = this.inbox.step(current.number, current.etag, event, ref, now, { runtime_ops: allowed });
+      const moved = this.inbox.step(current, event, ref, now, { runtime_ops: allowed });
       // The checks above are the machine's own: a refusal here is a bug, and undoes the run's records too.
       if (!moved.ok) throw new Error('guard_inconsistent');
       if (kind === 'run') this.expect(moved.item, op, rule, until ?? now + EXPECT_UNTIMED_MS, now, runId);
@@ -983,7 +983,7 @@ export class Guardrails {
         default:
           machine = { kind: event.kind };
       }
-      const outcome = this.inbox.step(number, item.etag, machine, ref, now, {
+      const outcome = this.inbox.step(item, machine, ref, now, {
         runtime_ops: this.allowedOps(policy, item),
       });
       if (!outcome.ok) return refused(outcome.code);
@@ -1013,7 +1013,7 @@ export class Guardrails {
     if (this.autoApprovals(item.number, since) >= policy.policy.attempts.max_per_item_rule) return item;
     const rule = ruleOf(policy, item, this.inbox.openCodes(item));
     const ref: AuditRef = { via: 'home', lease_id: newId('a'), ...(rule === null ? {} : { rule_id: rule.id }) };
-    const outcome = this.inbox.systemStep(item.number, item.etag, { kind: 'auto_approve' }, ref, now);
+    const outcome = this.inbox.systemStep(item, { kind: 'auto_approve' }, ref, now);
     return outcome.ok ? outcome.item : item;
   }
 
@@ -1100,7 +1100,7 @@ export class Guardrails {
         if (unreported >= FIX_UNREPORTED_MAX) {
           // Void: back to the owner with the plan it had (its runtime operations were checked when it was written).
           const voidRef: AuditRef = { via, lease_id: newId('f') };
-          const back = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: item.plan }, voidRef, now, {
+          const back = this.inbox.step(item, { kind: 'fix_failed', plan: item.plan }, voidRef, now, {
             runtime_ops: planOps(item.plan),
           });
           if (!back.ok) throw new Error('guard_inconsistent');
@@ -1110,7 +1110,7 @@ export class Guardrails {
         const approved = optionOf(item, item.approved.plan_id);
         if (approved === undefined) continue;
         const until = now + policy.policy.fix_run.item_lock_max_minutes * MINUTE_MS;
-        this.leases.takeLock(number, secret.lock_id, secret.hash, item.approved.fingerprint, now, until);
+        this.leases.takeLock(number, secret, item.approved.fingerprint, now, until);
         this.audit({ via, lease_id: secret.lock_id }, number, 'fix_lock', { until }, 'ok', now);
         fixes.push({
           item: itemRef(item),
@@ -1216,8 +1216,7 @@ export class Guardrails {
       const pullRequest = input.pull_request === undefined ? {} : { pull_request: input.pull_request };
       if (input.result === 'merged') {
         const merged = this.inbox.step(
-          number,
-          item.etag,
+          item,
           { kind: 'fix_merged', ...(input.commit === undefined ? {} : { commit: input.commit }), ...pullRequest },
           ref,
           now,
@@ -1228,8 +1227,7 @@ export class Guardrails {
       if (input.result === 'explained') {
         // The inbox bounds the time by the policy's shelving maximum (items/machine.ts).
         const explained = this.inbox.step(
-          number,
-          item.etag,
+          item,
           {
             kind: 'fix_explained',
             reason: input.reason ?? '',
@@ -1263,7 +1261,7 @@ export class Guardrails {
       if (unplanned !== null && !capped) return this.refuse(ref, number, 'fix_failed', now, unplanned);
       let failed: ItemOutcome | null = null;
       if (sealed !== null && unplanned === null) {
-        failed = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: sealed }, ref, now, {
+        failed = this.inbox.step(item, { kind: 'fix_failed', plan: sealed }, ref, now, {
           runtime_ops: this.allowedOps(policy, item),
         });
         if (failed.ok && rule !== null && proposal !== null)
@@ -1275,7 +1273,7 @@ export class Guardrails {
       if (capped && failed?.ok !== true && item.plan !== null) {
         // Without a new diagnosis Home takes, the item returns to the owner with the plan it had: its runtime operations
         // were checked when it was written, and an approval checks them against the rule again.
-        failed = this.inbox.step(number, item.etag, { kind: 'fix_failed', plan: item.plan }, ref, now, {
+        failed = this.inbox.step(item, { kind: 'fix_failed', plan: item.plan }, ref, now, {
           runtime_ops: planOps(item.plan),
         });
         kept = failed.ok;
@@ -1464,7 +1462,7 @@ export class Guardrails {
               ? 'close_or_shelve'
               : 'other';
       const outcome = this.decided(via, ref, number, input.etag, decision, before, holds, tokenHash, proof, kind, now);
-      this.requests.remember(input.request_id, digest, kind, outcome.ok, outcome, now);
+      this.requests.remember(input.request_id, digest, kind, outcome, now);
       return outcome;
     });
   }
@@ -1523,7 +1521,7 @@ export class Guardrails {
         const denied = this.decideDenied(item, event, proof, now);
         if (denied !== null) return this.refuse(ref, number, op, now, denied);
       }
-      const outcome = this.inbox.step(number, item.etag, event, ref, now);
+      const outcome = this.inbox.step(item, event, ref, now);
       return outcome.ok ? { ok: true, item: itemRef(outcome.item) } : refused(outcome.code);
     }
     const option = optionOf(item, decision.plan_id);
@@ -1595,8 +1593,7 @@ export class Guardrails {
       if (denied !== null) return this.refuse(approval, number, op, now, denied);
     }
     const outcome = this.inbox.step(
-      number,
-      item.etag,
+      item,
       { kind: 'approve', plan_id: decision.plan_id, fingerprint: decision.fingerprint },
       approval,
       now,
@@ -1647,7 +1644,7 @@ export class Guardrails {
       if (replay.kind === 'conflict') return refused('request_conflict');
       const kind: OwnerClass = command.kind === 'switch' ? 'exempt' : 'other';
       const outcome = this.commanded(ref, input.request_id, command, kind, now);
-      this.requests.remember(input.request_id, digest, kind, outcome.ok, outcome, now);
+      this.requests.remember(input.request_id, digest, kind, outcome, now);
       return outcome;
     });
   }
@@ -1680,7 +1677,7 @@ export class Guardrails {
         return this.refuse(ref, null, op, now, 'home_only', true);
       }
       // Stored whenever it differs from the stored value, even at the value in effect: one the policy caps for now must not come back later.
-      this.switches.lower(command.switch, command.to, state, 'ops_owner', 'command', now);
+      this.switches.lower(command.switch, command.to, state, { via: 'ops_owner', reason: 'command' }, now);
       this.audit(ref, null, op, { [command.switch]: command.to }, 'ok', now);
       return { ok: true, applied: command.switch };
     }
@@ -2046,7 +2043,7 @@ export class Guardrails {
       if (replay.kind === 'replay') return replay.result as Outcome<{ switch: SwitchView }>;
       if (replay.kind === 'conflict') return refused('request_conflict');
       const outcome = this.switched(ref, name, value, proof, now);
-      this.requests.remember(input.request_id, digest, 'exempt', outcome.ok, outcome, now);
+      this.requests.remember(input.request_id, digest, 'exempt', outcome, now);
       return outcome;
     });
   }
@@ -2065,7 +2062,7 @@ export class Guardrails {
       if (denied !== null) return this.refuse(ref, null, 'switch', now, denied);
       this.switches.raise(name, value, 'home', 'owner', now);
     } else {
-      this.switches.lower(name, value, state, 'home', 'owner', now);
+      this.switches.lower(name, value, state, { via: 'home', reason: 'owner' }, now);
     }
     this.audit(ref, null, 'switch', { [name]: value }, 'ok', now);
     return { ok: true, switch: this.switchView(name, state) };
@@ -2112,7 +2109,7 @@ export class Guardrails {
           outcome = { ok: true, incident };
         }
       }
-      this.requests.remember(input.request_id, digest, 'exempt', outcome.ok, outcome, now);
+      this.requests.remember(input.request_id, digest, 'exempt', outcome, now);
       return outcome;
     });
   }
@@ -2143,7 +2140,7 @@ export class Guardrails {
         this.validPolicy() === null
           ? this.refuse(ref, null, 'undo', now, 'policy_unavailable')
           : this.undo(ref, input.request_id, changeId, now, proof);
-      this.requests.remember(input.request_id, digest, 'exempt', outcome.ok, outcome, now);
+      this.requests.remember(input.request_id, digest, 'exempt', outcome, now);
       return outcome;
     });
   }
@@ -2190,7 +2187,7 @@ export class Guardrails {
           : this.switches.effective('mcp_command', state) === 'off'
             ? this.refuse(ref, existing(), 'selftest', now, 'switch_off')
             : this.resetSelftest(ref, scenario, now);
-      this.requests.remember(input.request_id, digest, 'exempt', outcome.ok, outcome, now);
+      this.requests.remember(input.request_id, digest, 'exempt', outcome, now);
       return outcome;
     });
   }

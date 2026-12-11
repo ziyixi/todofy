@@ -69,6 +69,12 @@ export interface FixLock {
 
 type FixLockRow = FixLock & Record<string, SqlStorageValue>;
 
+/** A fix run's lock as it is handed out: its id and the hash of its token. */
+interface FixHandout {
+  readonly lock_id: string;
+  readonly hash: string;
+}
+
 /**
  * The slots missed in a row at `now` (null: not judged): those whose `ops_round` window opened after the last normally
  * ended round checked in (or, before any, from the first round's own slot on; and never before `since`, the agent
@@ -221,10 +227,10 @@ export class Leases {
   }
 
   /**
-   * Locks `item` for a fix run of the approval `approval` until `until`; its CI failures carry over while the approval
-   * is the same.
+   * Locks `item` for a fix run of the approval `approval` until `until` with the handout's lock id and token hash; its
+   * CI failures carry over while the approval is the same.
    */
-  takeLock(item: number, lockId: string, tokenHash: string, approval: string, now: number, until: number): void {
+  takeLock(item: number, handout: FixHandout, approval: string, now: number, until: number): void {
     const previous = this.lock(item);
     const failures = previous !== null && previous.approval === approval ? previous.ci_failures : 0;
     this.sql.exec(
@@ -232,8 +238,8 @@ export class Leases {
       ON CONFLICT (item) DO UPDATE SET lock_id = excluded.lock_id, token_hash = excluded.token_hash, taken_at = excluded.taken_at,
       expires_at = excluded.expires_at, approval = excluded.approval, ci_failures = excluded.ci_failures`,
       item,
-      lockId,
-      tokenHash,
+      handout.lock_id,
+      handout.hash,
       now,
       until,
       approval,

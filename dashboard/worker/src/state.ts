@@ -2612,21 +2612,30 @@ export class HomeState extends DurableObject<Env> {
           return cloudflareResponse(
             base,
             now,
-            this.usageView(now),
-            this.doc<UsageDoc>('usage') ?? NO_USAGE,
-            this.doc<CfScriptsDoc>('cf_scripts'),
-            this.guardView(now),
-            driftView(storedDrift(this.doc<DriftDoc>('drift')), analyticsConfigured(this.env), now, this.desired),
+            {
+              usage: this.usageView(now),
+              usageDoc: this.doc<UsageDoc>('usage') ?? NO_USAGE,
+              scripts: this.doc<CfScriptsDoc>('cf_scripts'),
+              guard: this.guardView(now),
+              drift: driftView(
+                storedDrift(this.doc<DriftDoc>('drift')),
+                analyticsConfigured(this.env),
+                now,
+                this.desired,
+              ),
+            },
             this.registry,
           );
         case 'ops': {
           const digest = this.doc<DigestDoc>('digest') ?? NO_DIGEST;
           return opsResponse(
             base,
-            this.guardView(now),
-            this.canaryView(now),
-            this.digestView(digest),
-            this.statusDocs(),
+            {
+              guard: this.guardView(now),
+              canary: this.canaryView(now),
+              digest: this.digestView(digest),
+              statuses: this.statusDocs(),
+            },
             this.registry,
           );
         }

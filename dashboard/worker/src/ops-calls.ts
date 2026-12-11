@@ -326,6 +326,42 @@ function fixOf(fix: FixAssignment): W.FixAssignment {
   };
 }
 
+/** The owner's decision as the guardrails take it, or null when `given` is malformed (a field its kind does not take). */
+function ownerDecision(given: W.DecideRequest['decision']): OwnerDecision | null {
+  const until = given.until === undefined ? null : parseTimestamp(given.until);
+  let decision: OwnerDecision | null = null;
+  switch (given.kind) {
+    case 'approve':
+      if (
+        given.plan_id !== undefined &&
+        given.fingerprint !== undefined &&
+        only(given, ['plan_id', 'fingerprint', 'token'])
+      ) {
+        decision = {
+          kind: given.kind,
+          plan_id: given.plan_id,
+          fingerprint: given.fingerprint,
+          ...(given.token === undefined ? {} : { token: given.token }),
+        };
+      }
+      break;
+    case 'reject':
+      if (only(given, ['note']))
+        decision = given.note === undefined ? { kind: given.kind } : { kind: given.kind, note: given.note };
+      break;
+    case 'shelve':
+      if (until !== null && only(given, ['until'])) decision = { kind: given.kind, until };
+      break;
+    case 'close':
+      if (given.reason !== undefined && only(given, ['reason'])) decision = { kind: given.kind, reason: given.reason };
+      break;
+    case 'owner_done':
+      if (only(given, [])) decision = { kind: given.kind };
+      break;
+  }
+  return decision;
+}
+
 /** A refusal's shared fields. */
 const refusal = (outcome: Refused): { ok: false; code: string; home_path: string | null } => ({
   ok: false,
@@ -551,39 +587,7 @@ export class OpsCalls {
   }
 
   private async decide(input: W.DecideRequest, now: number): Promise<W.DecideResponse> {
-    const given = input.decision;
-    const until = given.until === undefined ? null : parseTimestamp(given.until);
-    let decision: OwnerDecision | null = null;
-    switch (given.kind) {
-      case 'approve':
-        if (
-          given.plan_id !== undefined &&
-          given.fingerprint !== undefined &&
-          only(given, ['plan_id', 'fingerprint', 'token'])
-        ) {
-          decision = {
-            kind: given.kind,
-            plan_id: given.plan_id,
-            fingerprint: given.fingerprint,
-            ...(given.token === undefined ? {} : { token: given.token }),
-          };
-        }
-        break;
-      case 'reject':
-        if (only(given, ['note']))
-          decision = given.note === undefined ? { kind: given.kind } : { kind: given.kind, note: given.note };
-        break;
-      case 'shelve':
-        if (until !== null && only(given, ['until'])) decision = { kind: given.kind, until };
-        break;
-      case 'close':
-        if (given.reason !== undefined && only(given, ['reason']))
-          decision = { kind: given.kind, reason: given.reason };
-        break;
-      case 'owner_done':
-        if (only(given, [])) decision = { kind: given.kind };
-        break;
-    }
+    const decision = ownerDecision(input.decision);
     if (decision === null) return answer(DecideResponseSchema, { ...malformed, item: null, run_id: null });
     const outcome = await this.deps.guardrails.decide(
       'ops_owner',
