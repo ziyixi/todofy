@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Check, ExternalLink, Plus, X } from 'lucide-react';
 import {
   DEFAULT_STEP_MINUTES,
@@ -112,107 +112,17 @@ export function TaskEditor({
   titleId,
 }: TaskEditorProps) {
   const text = words(language);
-  const [lines, setLines] = useState('');
-  // New steps' time: every step gets one, 30 minutes unless another is chosen.
-  const [minutes, setMinutes] = useState(String(DEFAULT_STEP_MINUTES));
-  // Only edited fields have drafts. Everything else follows the refreshed task.
-  const [planning, setPlanning] = useState<{
-    base: PlanningTask;
-    stage?: PlanningTask['stage'];
-    area?: PlanningTask['area'];
-  }>();
-  const [timing, setTiming] = useState<{
-    base: PlanningTask;
-    deadline?: string;
-    leadDays?: number;
-  }>();
-  const savedStage = task.explicitStage ?? task.stage;
-  const stage = planning?.stage ?? savedStage;
-  const area = planning?.area ?? task.area;
-  const deadline = timing?.deadline ?? task.deadline;
-  const lead = timing?.leadDays ?? task.leadDays;
-  const planningChanged = stage !== savedStage || area !== task.area;
-  const timingChanged = deadline !== task.deadline || lead !== task.leadDays;
-  const planningConflict = Boolean(
-    planning &&
-    ((stage !== savedStage && (planning.base.explicitStage ?? planning.base.stage) !== savedStage) ||
-      (area !== task.area && planning.base.area !== task.area)),
-  );
-  const timingConflict = Boolean(
-    timing &&
-    ((deadline !== task.deadline && timing.base.deadline !== task.deadline) ||
-      (lead !== task.leadDays && timing.base.leadDays !== task.leadDays)),
-  );
-  // A read may already contain the owner's choice. Once confirmed, it is no longer a draft.
-  useEffect(() => {
-    setPlanning((current) => {
-      if (!current || current.base.id !== task.id) return undefined;
-      const stage = current.stage === savedStage ? undefined : current.stage;
-      const area = current.area === task.area ? undefined : current.area;
-      if (stage === current.stage && area === current.area) return current;
-      return stage === undefined && area === undefined ? undefined : { ...current, stage, area };
-    });
-    setTiming((current) => {
-      if (!current || current.base.id !== task.id) return undefined;
-      const deadline = current.deadline === task.deadline ? undefined : current.deadline;
-      const leadDays = current.leadDays === task.leadDays ? undefined : current.leadDays;
-      if (deadline === current.deadline && leadDays === current.leadDays) return current;
-      return deadline === undefined && leadDays === undefined ? undefined : { ...current, deadline, leadDays };
-    });
-  }, [task.id, savedStage, task.area, task.deadline, task.leadDays]);
+  const planning = usePlanningDraft(task);
+  const timing = useTimingDraft(task);
   const [announcement, setAnnouncement] = useState('');
-  const requestId = useRef(crypto.randomUUID());
-  const children = tasks.filter((item) => item.parentId === task.id);
-  const plannedToday = new Set(todayTaskIds);
-  const drafts: StepDraft[] = lines
-    .split('\n')
-    .map((title) => title.trim())
-    .filter(Boolean)
-    .map((title) => ({ title, estimatedMinutes: Number(minutes) }));
   // From the fields as shown, so a date being chosen already says where it stands.
-  const status = detailStatus(task, deadline, lead, today, language);
-  const execution: ExecutionMode = hasPlanningFlag(task, 'quick')
-    ? 'quick'
-    : hasPlanningFlag(task, 'task')
-      ? 'standalone'
-      : 'steps';
+  const status = detailStatus(task, timing.deadline, timing.lead, today, language);
   // Choosing a stage takes it out of Parked, as a drag out of that lane does.
   const parked = hasPlanningFlag(task, PARKED_LABEL);
-  const estimateValues = [
-    ...new Set([15, 30, 45, 60, 90, 120, ...(task.estimatedMinutes ? [task.estimatedMinutes] : [])]),
-  ].sort((a, b) => a - b);
 
-  function changePlanning(change: { stage?: PlanningTask['stage']; area?: PlanningTask['area'] }) {
-    const next = {
-      ...planning,
-      base: {
-        ...(planning?.base ?? task),
-        // A field first edited after a refresh starts from what the owner now sees.
-        ...(planning?.stage === undefined ? { stage: task.stage, explicitStage: task.explicitStage } : {}),
-        ...(planning?.area === undefined ? { area: task.area } : {}),
-      },
-      ...change,
-    };
-    if (next.stage === savedStage) delete next.stage;
-    if (next.area === task.area) delete next.area;
-    setPlanning(next.stage === undefined && next.area === undefined ? undefined : next);
-  }
-  function changeTiming(change: { deadline?: string; leadDays?: number }) {
-    const next = {
-      ...timing,
-      base: {
-        ...(timing?.base ?? task),
-        ...(timing?.deadline === undefined ? { deadline: task.deadline } : {}),
-        ...(timing?.leadDays === undefined ? { leadDays: task.leadDays } : {}),
-      },
-      ...change,
-    };
-    if (next.deadline === task.deadline) delete next.deadline;
-    if (next.leadDays === task.leadDays) delete next.leadDays;
-    setTiming(next.deadline === undefined && next.leadDays === undefined ? undefined : next);
-  }
   async function savePlanning() {
-    if (busy || !planningChanged || planningConflict) return;
+    const { stage, savedStage, area } = planning;
+    if (busy || !planning.changed || planning.conflict) return;
     if (
       await run(() =>
         actions.updateTask(task, {
@@ -222,27 +132,87 @@ export function TaskEditor({
         }),
       )
     )
-      setPlanning(undefined);
+      planning.discard();
   }
   async function saveTiming() {
-    if (busy || !timingChanged || timingConflict) return;
-    if (await run(() => actions.updateLead(task, deadline, lead))) setTiming(undefined);
-  }
-
-  async function addSteps() {
-    if (!drafts.length) return;
-    // Only App's re-read shows the new steps: the write confirms nothing to merge.
-    const saved = await run(async () => {
-      await actions.createSteps(task, drafts, requestId.current);
-    });
-    if (saved) {
-      setLines('');
-      requestId.current = crypto.randomUUID();
-    }
+    if (busy || !timing.changed || timing.conflict) return;
+    if (await run(() => actions.updateLead(task, timing.deadline, timing.lead))) timing.discard();
   }
 
   return (
     <section className="plus-task-editor" aria-label={text.details}>
+      <EditorHeader
+        task={task}
+        language={language}
+        pending={pending}
+        titleId={titleId}
+        onOpenTask={onOpenTask}
+        onClose={onClose}
+      />
+      <PlanningFields
+        task={task}
+        language={language}
+        busy={busy}
+        planning={planning}
+        onEstimate={(minutes) => void run(() => actions.updateEstimate(task, minutes))}
+        onSave={() => void savePlanning()}
+      />
+      {planning.conflict && (
+        <ConflictAlert language={language} busy={busy} onKeep={planning.rebase} onLatest={planning.discard} />
+      )}
+      {task.planningFlags !== undefined && task.kind !== 'step' && (
+        <TaskExecution task={task} language={language} busy={busy} run={run} actions={actions} />
+      )}
+      <ChildSteps
+        task={task}
+        tasks={tasks}
+        language={language}
+        busy={busy}
+        todayTaskIds={todayTaskIds}
+        addFocus={addFocus}
+        onOpenTask={onOpenTask}
+      />
+      {task.kind !== 'step' && <NewSteps task={task} language={language} busy={busy} run={run} actions={actions} />}
+      <DeadlineFields task={task} language={language} busy={busy} timing={timing} onSave={() => void saveTiming()} />
+      {timing.conflict && (
+        <ConflictAlert language={language} busy={busy} onKeep={timing.rebase} onLatest={timing.discard} />
+      )}
+      {status && (
+        <p className="plus-muted">
+          {status.text}
+          {status.danger && <span className="planning-danger-text">{status.danger}</span>}
+        </p>
+      )}
+      <TaskDependencies
+        task={task}
+        tasks={tasks}
+        dependencies={dependencies}
+        language={language}
+        busy={busy}
+        run={run}
+        actions={actions}
+        onOpen={onOpenDependency ?? onOpenTask}
+        announce={setAnnouncement}
+      />
+      <p className="plus-sr-only" role="status">
+        {announcement}
+      </p>
+    </section>
+  );
+}
+
+/** The task's title, Close, and the note that other fields are in the task's own dialog. */
+function EditorHeader({
+  task,
+  language,
+  pending,
+  titleId,
+  onOpenTask,
+  onClose,
+}: Pick<TaskEditorProps, 'task' | 'language' | 'pending' | 'titleId' | 'onOpenTask' | 'onClose'>) {
+  const text = words(language);
+  return (
+    <>
       <header className="plus-editor-header">
         <h2 id={titleId}>
           {displayedTitle(task.title)}
@@ -261,95 +231,274 @@ export function TaskEditor({
           <ExternalLink size={12} />
         </button>
       </p>
-      <div className="plus-editor-planning">
-        <label>
-          {text.mode}
-          <select
-            value={stage}
-            onChange={(event) => changePlanning({ stage: event.target.value as typeof stage })}
-            disabled={busy}
-          >
-            {(['none', 'quarterly', 'monthly', 'weekly', 'committed'] as const).map((value) => (
-              <option key={value} value={value}>
-                {text[value]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {text.work} / {text.personal}
-          <select
-            value={area}
-            onChange={(event) => changePlanning({ area: event.target.value as typeof area })}
-            disabled={busy}
-          >
-            {(['unassigned', 'work', 'personal'] as const).map((value) => (
-              <option key={value} value={value}>
-                {text[value]}
-              </option>
-            ))}
-          </select>
-        </label>
-        {isSchedulable(task) && (
-          <label>
-            {text.estimate}
-            <select
-              aria-label={`${text.estimate}: ${displayedTitle(task.title)}`}
-              value={task.estimatedMinutes ?? 0}
-              disabled={busy}
-              onChange={(event) => {
-                // Read now: a queued write runs after the select shows its saved value again.
-                const minutes = Number(event.target.value);
-                void run(() => actions.updateEstimate(task, minutes));
-              }}
-            >
-              <option value={0}>{text.unknown}</option>
-              {estimateValues.map((value) => (
-                <option key={value} value={value}>
-                  {formattedMinutes(value)}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-        <button
-          className="plus-button"
-          disabled={busy || !planningChanged || planningConflict}
-          onClick={() => void savePlanning()}
-        >
-          {text.save}
-        </button>
-      </div>
-      {planningConflict && (
-        <div role="alert" className="plus-muted">
-          <p>{text.taskChanged}</p>
-          <button
-            className="plus-button"
-            disabled={busy}
-            onClick={() => setPlanning((current) => current && { ...current, base: task })}
-          >
-            {text.keepMyChanges}
-          </button>{' '}
-          <button className="plus-button" disabled={busy} onClick={() => setPlanning(undefined)}>
-            {text.useLatestValues}
-          </button>
-        </div>
-      )}
-      {task.planningFlags !== undefined && task.kind !== 'step' && (
-        <ExecutionFields
-          mode={execution}
-          routine={hasPlanningFlag(task, 'routine')}
-          language={language}
+    </>
+  );
+}
+
+/** Steps, Standalone or Quick, and Routine: each choice writes at once. */
+function TaskExecution({
+  task,
+  language,
+  busy,
+  run,
+  actions,
+}: Pick<TaskEditorProps, 'task' | 'language' | 'busy' | 'run' | 'actions'>) {
+  const execution: ExecutionMode = hasPlanningFlag(task, 'quick')
+    ? 'quick'
+    : hasPlanningFlag(task, 'task')
+      ? 'standalone'
+      : 'steps';
+  return (
+    <ExecutionFields
+      mode={execution}
+      routine={hasPlanningFlag(task, 'routine')}
+      language={language}
+      disabled={busy}
+      onModeChange={(mode) => {
+        if (mode === execution) return;
+        void run(() => actions.updateTask(task, executionFlags(mode)));
+      }}
+      onRoutineChange={(routine) => {
+        void run(() => actions.updateTask(task, { routine }));
+      }}
+    />
+  );
+}
+
+/** An edited stage or area, and the task as it was when the first of them was edited. */
+interface PlanningDraft {
+  base: PlanningTask;
+  stage?: PlanningTask['stage'];
+  area?: PlanningTask['area'];
+}
+
+/** A draft without the fields a read already shows as saved; none once nothing is left. */
+function confirmedPlanning(current: PlanningDraft | undefined, task: PlanningTask, savedStage: PlanningTask['stage']) {
+  if (!current || current.base.id !== task.id) return undefined;
+  const stage = current.stage === savedStage ? undefined : current.stage;
+  const area = current.area === task.area ? undefined : current.area;
+  if (stage === current.stage && area === current.area) return current;
+  return stage === undefined && area === undefined ? undefined : { ...current, stage, area };
+}
+
+/**
+ * The stage and area as shown. Only edited fields have drafts; everything else follows the
+ * refreshed task. A read may already contain the owner's choice: once confirmed, it is no longer a
+ * draft. A field changed elsewhere since the edit started is a conflict the owner settles.
+ */
+function usePlanningDraft(task: PlanningTask) {
+  const [planning, setPlanning] = useState<PlanningDraft>();
+  const savedStage = task.explicitStage ?? task.stage;
+  const [read, setRead] = useState({ id: task.id, stage: savedStage, area: task.area });
+  if (read.id !== task.id || read.stage !== savedStage || read.area !== task.area) {
+    setRead({ id: task.id, stage: savedStage, area: task.area });
+    setPlanning((current) => confirmedPlanning(current, task, savedStage));
+  }
+  const stage = planning?.stage ?? savedStage;
+  const area = planning?.area ?? task.area;
+  return {
+    savedStage,
+    stage,
+    area,
+    changed: stage !== savedStage || area !== task.area,
+    conflict: Boolean(
+      planning &&
+      ((stage !== savedStage && (planning.base.explicitStage ?? planning.base.stage) !== savedStage) ||
+        (area !== task.area && planning.base.area !== task.area)),
+    ),
+    change: (change: { stage?: PlanningTask['stage']; area?: PlanningTask['area'] }) => {
+      const next = {
+        ...planning,
+        base: {
+          ...(planning?.base ?? task),
+          // A field first edited after a refresh starts from what the owner now sees.
+          ...(planning?.stage === undefined ? { stage: task.stage, explicitStage: task.explicitStage } : {}),
+          ...(planning?.area === undefined ? { area: task.area } : {}),
+        },
+        ...change,
+      };
+      if (next.stage === savedStage) delete next.stage;
+      if (next.area === task.area) delete next.area;
+      setPlanning(next.stage === undefined && next.area === undefined ? undefined : next);
+    },
+    /** Keep my changes: they now replace what the task shows. */
+    rebase: () => setPlanning((current) => current && { ...current, base: task }),
+    discard: () => setPlanning(undefined),
+  };
+}
+
+/** An edited deadline or start-ahead, and the task as it was when the first of them was edited. */
+interface TimingDraft {
+  base: PlanningTask;
+  deadline?: string;
+  leadDays?: number;
+}
+
+/** A draft without the fields a read already shows as saved; none once nothing is left. */
+function confirmedTiming(current: TimingDraft | undefined, task: PlanningTask) {
+  if (!current || current.base.id !== task.id) return undefined;
+  const deadline = current.deadline === task.deadline ? undefined : current.deadline;
+  const leadDays = current.leadDays === task.leadDays ? undefined : current.leadDays;
+  if (deadline === current.deadline && leadDays === current.leadDays) return current;
+  return deadline === undefined && leadDays === undefined ? undefined : { ...current, deadline, leadDays };
+}
+
+/** The deadline and start-ahead as shown, drafted as usePlanningDraft drafts the stage and area. */
+function useTimingDraft(task: PlanningTask) {
+  const [timing, setTiming] = useState<TimingDraft>();
+  const [read, setRead] = useState({ id: task.id, deadline: task.deadline, leadDays: task.leadDays });
+  if (read.id !== task.id || read.deadline !== task.deadline || read.leadDays !== task.leadDays) {
+    setRead({ id: task.id, deadline: task.deadline, leadDays: task.leadDays });
+    setTiming((current) => confirmedTiming(current, task));
+  }
+  const deadline = timing?.deadline ?? task.deadline;
+  const lead = timing?.leadDays ?? task.leadDays;
+  return {
+    deadline,
+    lead,
+    changed: deadline !== task.deadline || lead !== task.leadDays,
+    conflict: Boolean(
+      timing &&
+      ((deadline !== task.deadline && timing.base.deadline !== task.deadline) ||
+        (lead !== task.leadDays && timing.base.leadDays !== task.leadDays)),
+    ),
+    change: (change: { deadline?: string; leadDays?: number }) => {
+      const next = {
+        ...timing,
+        base: {
+          ...(timing?.base ?? task),
+          ...(timing?.deadline === undefined ? { deadline: task.deadline } : {}),
+          ...(timing?.leadDays === undefined ? { leadDays: task.leadDays } : {}),
+        },
+        ...change,
+      };
+      if (next.deadline === task.deadline) delete next.deadline;
+      if (next.leadDays === task.leadDays) delete next.leadDays;
+      setTiming(next.deadline === undefined && next.leadDays === undefined ? undefined : next);
+    },
+    rebase: () => setTiming((current) => current && { ...current, base: task }),
+    discard: () => setTiming(undefined),
+  };
+}
+
+/** The task changed elsewhere since the edit started: keep the edit, or take the latest values. */
+function ConflictAlert({
+  language,
+  busy,
+  onKeep,
+  onLatest,
+}: {
+  language: Language;
+  busy: boolean;
+  onKeep: () => void;
+  onLatest: () => void;
+}) {
+  const text = words(language);
+  return (
+    <div role="alert" className="plus-muted">
+      <p>{text.taskChanged}</p>
+      <button className="plus-button" disabled={busy} onClick={onKeep}>
+        {text.keepMyChanges}
+      </button>{' '}
+      <button className="plus-button" disabled={busy} onClick={onLatest}>
+        {text.useLatestValues}
+      </button>
+    </div>
+  );
+}
+
+/** Stage, area and estimate; the stage and area save together. */
+function PlanningFields({
+  task,
+  language,
+  busy,
+  planning,
+  onEstimate,
+  onSave,
+}: {
+  task: PlanningTask;
+  language: Language;
+  busy: boolean;
+  planning: ReturnType<typeof usePlanningDraft>;
+  onEstimate: (minutes: number) => void;
+  onSave: () => void;
+}) {
+  const text = words(language);
+  const { stage, area } = planning;
+  const estimateValues = [
+    ...new Set([15, 30, 45, 60, 90, 120, ...(task.estimatedMinutes ? [task.estimatedMinutes] : [])]),
+  ].sort((a, b) => a - b);
+  return (
+    <div className="plus-editor-planning">
+      <label>
+        {text.mode}
+        <select
+          value={stage}
+          onChange={(event) => planning.change({ stage: event.target.value as typeof stage })}
           disabled={busy}
-          onModeChange={(mode) => {
-            if (mode === execution) return;
-            void run(() => actions.updateTask(task, executionFlags(mode)));
-          }}
-          onRoutineChange={(routine) => {
-            void run(() => actions.updateTask(task, { routine }));
-          }}
-        />
+        >
+          {(['none', 'quarterly', 'monthly', 'weekly', 'committed'] as const).map((value) => (
+            <option key={value} value={value}>
+              {text[value]}
+            </option>
+          ))}
+        </select>
+      </label>
+      <label>
+        {text.work} / {text.personal}
+        <select
+          value={area}
+          onChange={(event) => planning.change({ area: event.target.value as typeof area })}
+          disabled={busy}
+        >
+          {(['unassigned', 'work', 'personal'] as const).map((value) => (
+            <option key={value} value={value}>
+              {text[value]}
+            </option>
+          ))}
+        </select>
+      </label>
+      {isSchedulable(task) && (
+        <label>
+          {text.estimate}
+          <select
+            aria-label={`${text.estimate}: ${displayedTitle(task.title)}`}
+            value={task.estimatedMinutes ?? 0}
+            disabled={busy}
+            // Read now: a queued write runs after the select shows its saved value again.
+            onChange={(event) => onEstimate(Number(event.target.value))}
+          >
+            <option value={0}>{text.unknown}</option>
+            {estimateValues.map((value) => (
+              <option key={value} value={value}>
+                {formattedMinutes(value)}
+              </option>
+            ))}
+          </select>
+        </label>
       )}
+      <button className="plus-button" disabled={busy || !planning.changed || planning.conflict} onClick={onSave}>
+        {text.save}
+      </button>
+    </div>
+  );
+}
+
+/** The task's children, each opening its own editor; a schedulable one can join today's Focus. */
+function ChildSteps({
+  task,
+  tasks,
+  language,
+  busy,
+  todayTaskIds,
+  addFocus,
+  onOpenTask,
+}: Pick<TaskEditorProps, 'task' | 'tasks' | 'language' | 'busy' | 'todayTaskIds' | 'addFocus' | 'onOpenTask'>) {
+  const text = words(language);
+  const children = tasks.filter((item) => item.parentId === task.id);
+  const plannedToday = new Set(todayTaskIds);
+  return (
+    <>
       <div className="plus-section-title">
         <h3>{task.kind ? (language === 'zh' ? '子任务与步骤' : 'Subtasks & steps') : text.steps}</h3>
         <span>
@@ -382,55 +531,106 @@ export function TaskEditor({
           </li>
         ))}
       </ul>
-      {task.kind !== 'step' && (
-        <>
-          <label className="plus-sr-only" htmlFor="plus-step-lines">
-            {text.addSteps}
-          </label>
-          <textarea
-            id="plus-step-lines"
-            value={lines}
-            onChange={(event) => setLines(event.target.value)}
-            placeholder={text.stepPlaceholder}
-            rows={3}
+    </>
+  );
+}
+
+/** New steps, one per line, all with the time chosen (30 minutes unless another is). */
+function NewSteps({
+  task,
+  language,
+  busy,
+  run,
+  actions,
+}: Pick<TaskEditorProps, 'task' | 'language' | 'busy' | 'run' | 'actions'>) {
+  const text = words(language);
+  const [lines, setLines] = useState('');
+  const [minutes, setMinutes] = useState(String(DEFAULT_STEP_MINUTES));
+  const requestId = useRef(crypto.randomUUID());
+  const drafts: StepDraft[] = lines
+    .split('\n')
+    .map((title) => title.trim())
+    .filter(Boolean)
+    .map((title) => ({ title, estimatedMinutes: Number(minutes) }));
+  async function addSteps() {
+    if (!drafts.length) return;
+    // Only App's re-read shows the new steps: the write confirms nothing to merge.
+    const saved = await run(async () => {
+      await actions.createSteps(task, drafts, requestId.current);
+    });
+    if (saved) {
+      setLines('');
+      requestId.current = crypto.randomUUID();
+    }
+  }
+  return (
+    <>
+      <label className="plus-sr-only" htmlFor="plus-step-lines">
+        {text.addSteps}
+      </label>
+      <textarea
+        id="plus-step-lines"
+        value={lines}
+        onChange={(event) => setLines(event.target.value)}
+        placeholder={text.stepPlaceholder}
+        rows={3}
+        disabled={busy}
+      />
+      <div className="plus-estimate-presets">
+        <span>{text.estimate}</span>
+        {STEP_MINUTES.map((value) => (
+          <button
+            key={value}
+            className={minutes === String(value) ? 'selected' : ''}
+            aria-pressed={minutes === String(value)}
+            onClick={() => setMinutes(String(value))}
             disabled={busy}
-          />
-          <div className="plus-estimate-presets">
-            <span>{text.estimate}</span>
-            {STEP_MINUTES.map((value) => (
-              <button
-                key={value}
-                className={minutes === String(value) ? 'selected' : ''}
-                aria-pressed={minutes === String(value)}
-                onClick={() => setMinutes(String(value))}
-                disabled={busy}
-              >
-                {`${value} ${text.minutes}`}
-              </button>
-            ))}
-            <input
-              className="plus-custom-minutes"
-              type="number"
-              min="1"
-              max="1440"
-              value={minutes}
-              onChange={(event) => setMinutes(event.target.value)}
-              aria-label={text.estimate}
-            />
-          </div>
-          {Number(minutes) >= 120 && <p className="plus-warning">{text.longStep}</p>}
-          <div className="plus-editor-actions">
-            <button
-              className="plus-button plus-primary"
-              disabled={busy || !drafts.length || !validMinutes(Number(minutes || NaN))}
-              onClick={() => void addSteps()}
-            >
-              <Plus size={15} />
-              {text.addSteps}
-            </button>
-          </div>
-        </>
-      )}
+          >
+            {`${value} ${text.minutes}`}
+          </button>
+        ))}
+        <input
+          className="plus-custom-minutes"
+          type="number"
+          min="1"
+          max="1440"
+          value={minutes}
+          onChange={(event) => setMinutes(event.target.value)}
+          aria-label={text.estimate}
+        />
+      </div>
+      {Number(minutes) >= 120 && <p className="plus-warning">{text.longStep}</p>}
+      <div className="plus-editor-actions">
+        <button
+          className="plus-button plus-primary"
+          disabled={busy || !drafts.length || !validMinutes(Number(minutes || NaN))}
+          onClick={() => void addSteps()}
+        >
+          <Plus size={15} />
+          {text.addSteps}
+        </button>
+      </div>
+    </>
+  );
+}
+
+/** The deadline and how many days ahead to start, which save together. */
+function DeadlineFields({
+  task,
+  language,
+  busy,
+  timing,
+  onSave,
+}: {
+  task: PlanningTask;
+  language: Language;
+  busy: boolean;
+  timing: ReturnType<typeof useTimingDraft>;
+  onSave: () => void;
+}) {
+  const text = words(language);
+  return (
+    <>
       <div className="plus-section-title">
         <h3>{text.deadline}</h3>
       </div>
@@ -439,64 +639,25 @@ export function TaskEditor({
           {text.deadline}
           <input
             type="date"
-            value={deadline}
+            value={timing.deadline}
             disabled={busy}
-            onChange={(event) => changeTiming({ deadline: event.target.value })}
+            onChange={(event) => timing.change({ deadline: event.target.value })}
           />
         </label>
         <label>
           {text.lead}
           <LeadSelect
-            value={lead}
+            value={timing.lead}
             customAllowed={Boolean(task.kind)}
             language={language}
             disabled={busy}
-            onChange={(leadDays) => changeTiming({ leadDays })}
+            onChange={(leadDays) => timing.change({ leadDays })}
           />
         </label>
-        <button
-          className="plus-button"
-          disabled={busy || !timingChanged || timingConflict}
-          onClick={() => void saveTiming()}
-        >
+        <button className="plus-button" disabled={busy || !timing.changed || timing.conflict} onClick={onSave}>
           {text.save}
         </button>
       </div>
-      {timingConflict && (
-        <div role="alert" className="plus-muted">
-          <p>{text.taskChanged}</p>
-          <button
-            className="plus-button"
-            disabled={busy}
-            onClick={() => setTiming((current) => current && { ...current, base: task })}
-          >
-            {text.keepMyChanges}
-          </button>{' '}
-          <button className="plus-button" disabled={busy} onClick={() => setTiming(undefined)}>
-            {text.useLatestValues}
-          </button>
-        </div>
-      )}
-      {status && (
-        <p className="plus-muted">
-          {status.text}
-          {status.danger && <span className="planning-danger-text">{status.danger}</span>}
-        </p>
-      )}
-      <TaskDependencies
-        task={task}
-        tasks={tasks}
-        dependencies={dependencies}
-        language={language}
-        busy={busy}
-        run={run}
-        actions={actions}
-        onOpen={onOpenDependency ?? onOpenTask}
-        announce={setAnnouncement}
-      />
-      <p className="plus-sr-only" role="status">
-        {announcement}
-      </p>
-    </section>
+    </>
   );
 }

@@ -27,37 +27,28 @@ type Draft = Omit<MailCategory, 'id'> & { key: number };
 const PRIORITIES = [1, 2, 3, 4];
 
 /**
- * The Mail categories dialog: each category is one existing label and a priority (at most four,
- * names generated, none at all is fine). Converting a mail with a category adds them to its task.
- * It reads the categories when it opens; a save writes Tasks alone, and the dialog closes.
+ * The categories Tasks saved, read when the dialog opens, and the drafts made from them. `mounted`
+ * says whether the dialog is still open when a write ends.
  */
-export function MailCategoriesDialog({ headingId, labels, language, busy, actions, onSaved, onClose }: Props) {
-  const text = words(language);
-  const mail = mailWords(language);
+function useCategoryDrafts(actions: MailCategoryActions) {
   const [saved, setSaved] = useState<MailCategories>();
   const [failed, setFailed] = useState(false);
   const [drafts, setDrafts] = useState<Draft[]>([]);
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
   const keys = useRef(0);
   const mounted = useRef(true);
-
-  function show(settings: MailCategories) {
-    setDrafts(
-      settings.categories.map(({ labelId, priority }) => ({
-        key: keys.current++,
-        labelId,
-        priority,
-      })),
-    );
-  }
   useEffect(() => {
     mounted.current = true;
     actions.readMailSettings().then(
       (settings) => {
         if (!mounted.current) return;
         setSaved(settings);
-        show(settings);
+        setDrafts(
+          settings.categories.map(({ labelId, priority }) => ({
+            key: keys.current++,
+            labelId,
+            priority,
+          })),
+        );
       },
       () => {
         if (mounted.current) setFailed(true);
@@ -67,6 +58,20 @@ export function MailCategoriesDialog({ headingId, labels, language, busy, action
       mounted.current = false;
     };
   }, [actions]);
+  return { saved, failed, drafts, setDrafts, newKey: () => keys.current++, mounted };
+}
+
+/**
+ * The Mail categories dialog: each category is one existing label and a priority (at most four,
+ * names generated, none at all is fine). Converting a mail with a category adds them to its task.
+ * It reads the categories when it opens; a save writes Tasks alone, and the dialog closes.
+ */
+export function MailCategoriesDialog({ headingId, labels, language, busy, actions, onSaved, onClose }: Props) {
+  const text = words(language);
+  const mail = mailWords(language);
+  const { saved, failed, drafts, setDrafts, newKey, mounted } = useCategoryDrafts(actions);
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const known = (id: string) => labels.some((label) => label.id === id);
   function change(key: number, update: Partial<Draft>) {
@@ -125,58 +130,21 @@ export function MailCategoriesDialog({ headingId, labels, language, busy, action
           }}
         >
           <ul className="plus-mail-category-list">
-            {drafts.map((draft, index) => {
-              const gone = Boolean(draft.labelId) && !known(draft.labelId);
-              const name = categoryName(draft, labels) ?? `${mail.chooseLabel} · P${draft.priority}`;
-              return (
-                <li key={draft.key}>
-                  <select
-                    aria-label={`${mail.label} ${index + 1}`}
-                    value={gone ? '' : draft.labelId}
-                    disabled={saving}
-                    onChange={(event) => change(draft.key, { labelId: event.target.value })}
-                  >
-                    <option value="" disabled>
-                      {mail.chooseLabel}
-                    </option>
-                    {labels.map((label) => (
-                      <option key={label.id} value={label.id}>
-                        {label.name}
-                      </option>
-                    ))}
-                  </select>
-                  <select
-                    aria-label={`${mail.priority} ${index + 1}`}
-                    value={draft.priority}
-                    disabled={saving}
-                    onChange={(event) =>
-                      change(draft.key, {
-                        priority: Number(event.target.value),
-                      })
-                    }
-                  >
-                    {PRIORITIES.map((priority) => (
-                      <option key={priority} value={priority}>
-                        P{priority}
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="plus-icon"
-                    aria-label={mail.remove(name)}
-                    disabled={saving}
-                    onClick={() => {
-                      setDrafts((current) => current.filter((item) => item.key !== draft.key));
-                      setError('');
-                    }}
-                  >
-                    <X size={16} />
-                  </button>
-                  {gone && <p className="plus-warning">{mail.labelGone}</p>}
-                </li>
-              );
-            })}
+            {drafts.map((draft, index) => (
+              <CategoryRow
+                key={draft.key}
+                draft={draft}
+                index={index}
+                labels={labels}
+                language={language}
+                saving={saving}
+                onChange={(update) => change(draft.key, update)}
+                onRemove={() => {
+                  setDrafts((current) => current.filter((item) => item.key !== draft.key));
+                  setError('');
+                }}
+              />
+            ))}
           </ul>
           <button
             type="button"
@@ -184,7 +152,7 @@ export function MailCategoriesDialog({ headingId, labels, language, busy, action
             disabled={saving || drafts.length >= MAX_CATEGORIES}
             title={drafts.length >= MAX_CATEGORIES ? mail.addLimit : undefined}
             onClick={() => {
-              setDrafts((current) => [...current, { key: keys.current++, labelId: '', priority: 4 }]);
+              setDrafts((current) => [...current, { key: newKey(), labelId: '', priority: 4 }]);
               setError('');
             }}
           >
@@ -204,5 +172,63 @@ export function MailCategoriesDialog({ headingId, labels, language, busy, action
         </form>
       )}
     </section>
+  );
+}
+
+/** One category: its label, its priority and Remove, with a note when its label is gone. */
+function CategoryRow({
+  draft,
+  index,
+  labels,
+  language,
+  saving,
+  onChange,
+  onRemove,
+}: {
+  draft: Draft;
+  index: number;
+  labels: Props['labels'];
+  language: Language;
+  saving: boolean;
+  onChange: (update: Partial<Draft>) => void;
+  onRemove: () => void;
+}) {
+  const mail = mailWords(language);
+  const gone = Boolean(draft.labelId) && !labels.some((label) => label.id === draft.labelId);
+  const name = categoryName(draft, labels) ?? `${mail.chooseLabel} · P${draft.priority}`;
+  return (
+    <li>
+      <select
+        aria-label={`${mail.label} ${index + 1}`}
+        value={gone ? '' : draft.labelId}
+        disabled={saving}
+        onChange={(event) => onChange({ labelId: event.target.value })}
+      >
+        <option value="" disabled>
+          {mail.chooseLabel}
+        </option>
+        {labels.map((label) => (
+          <option key={label.id} value={label.id}>
+            {label.name}
+          </option>
+        ))}
+      </select>
+      <select
+        aria-label={`${mail.priority} ${index + 1}`}
+        value={draft.priority}
+        disabled={saving}
+        onChange={(event) => onChange({ priority: Number(event.target.value) })}
+      >
+        {PRIORITIES.map((priority) => (
+          <option key={priority} value={priority}>
+            P{priority}
+          </option>
+        ))}
+      </select>
+      <button type="button" className="plus-icon" aria-label={mail.remove(name)} disabled={saving} onClick={onRemove}>
+        <X size={16} />
+      </button>
+      {gone && <p className="plus-warning">{mail.labelGone}</p>}
+    </li>
   );
 }

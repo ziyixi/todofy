@@ -37,34 +37,21 @@ export function BetText({ bet, copy, language, disabled, save, announce, previou
   const [draft, setDraft] = useState('');
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<'changed' | 'ended'>();
-  const [refocus, setRefocus] = useState(false);
+  // Each request moves focus to the text once the input is gone; `refocused` counts those done.
+  const [refocus, setRefocus] = useState(0);
+  const refocused = useRef(0);
   const button = useRef<HTMLButtonElement>(null);
-  const input = useRef<HTMLInputElement>(null);
   // Set once Enter or Esc decides the edit, so the blur of the removed input saves nothing.
   const settled = useRef(false);
   // One save at a time, also for a second event that arrives before the re-render.
   const writing = useRef(false);
-  const mounted = useRef(false);
-  const hintId = useId();
-  const noticeId = useId();
+  const mounted = useMounted();
   const isEditing = editing !== undefined;
 
-  useLayoutEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
-  }, []);
-  useLayoutEffect(() => {
-    const field = input.current;
-    if (!isEditing || !field) return;
-    field.focus();
-    field.setSelectionRange(field.value.length, field.value.length);
-  }, [isEditing]);
   useEffect(() => {
-    if (!refocus || isEditing) return;
+    if (refocus === refocused.current || isEditing) return;
+    refocused.current = refocus;
     button.current?.focus();
-    setRefocus(false);
   }, [refocus, isEditing]);
 
   function open() {
@@ -77,7 +64,7 @@ export function BetText({ bet, copy, language, disabled, save, announce, previou
     settled.current = true;
     setEditing(undefined);
     setNotice(undefined);
-    if (focusText) setRefocus(true);
+    if (focusText) setRefocus((count) => count + 1);
   }
   async function write(next: WeeklyBet): Promise<BetOutcome | undefined> {
     if (writing.current) return undefined;
@@ -112,56 +99,30 @@ export function BetText({ bet, copy, language, disabled, save, announce, previou
     if (!outcome || !mounted.current) return;
     if (outcome === 'saved') announce(copy.kept);
     // Saved, or changed elsewhere: the goal it shows now is where focus belongs.
-    if (outcome === 'saved' || outcome === 'changed') setRefocus(true);
+    if (outcome === 'saved' || outcome === 'changed') setRefocus((count) => count + 1);
   }
 
   const waiting = disabled || saving;
-  if (editing) {
-    const left = BET_MAX_LENGTH - draft.length;
+  if (editing)
     return (
-      <div className="plus-bet">
-        <div className="plus-bet-field">
-          <input
-            ref={input}
-            className="plus-bet-input"
-            aria-label={copy.label}
-            aria-describedby={notice ? `${hintId} ${noticeId}` : hintId}
-            maxLength={BET_MAX_LENGTH}
-            placeholder={copy.placeholder}
-            value={draft}
-            readOnly={saving}
-            onChange={(event) => setDraft(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                void commit('enter');
-              } else if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                if (!saving) close(true);
-              }
-            }}
-            onBlur={() => {
-              // Another window or application took focus: the draft waits for the owner.
-              if (settled.current || !mounted.current || notice || !document.hasFocus()) return;
-              void commit('blur');
-            }}
-          />
-          {saving && <PendingMark language={language} />}
-        </div>
-        <p className="plus-bet-hint" id={hintId}>
-          {copy.hint}
-          {left <= BET_COUNT_FROM && copy.left(left)}
-        </p>
-        {notice && (
-          <p className="plus-bet-notice" id={noticeId} role="alert">
-            {copy[notice]}
-          </p>
-        )}
-      </div>
+      <BetInput
+        copy={copy}
+        language={language}
+        draft={draft}
+        notice={notice}
+        saving={saving}
+        onDraft={setDraft}
+        onEnter={() => void commit('enter')}
+        onEscape={() => {
+          if (!saving) close(true);
+        }}
+        onBlur={() => {
+          // Another window or application took focus: the draft waits for the owner.
+          if (settled.current || !mounted.current || notice || !document.hasFocus()) return;
+          void commit('blur');
+        }}
+      />
     );
-  }
   return (
     <div className="plus-bet">
       <button
@@ -193,4 +154,90 @@ export function BetText({ bet, copy, language, disabled, save, announce, previou
       )}
     </div>
   );
+}
+
+/** The one-line input of a Bet being edited, its hint and length left, and a refusal's reason. */
+function BetInput({
+  copy,
+  language,
+  draft,
+  notice,
+  saving,
+  onDraft,
+  onEnter,
+  onEscape,
+  onBlur,
+}: {
+  copy: BetWords;
+  language: Language;
+  draft: string;
+  notice: 'changed' | 'ended' | undefined;
+  saving: boolean;
+  onDraft: (draft: string) => void;
+  onEnter: () => void;
+  onEscape: () => void;
+  onBlur: () => void;
+}) {
+  const hintId = useId();
+  const noticeId = useId();
+  const input = useRef<HTMLInputElement>(null);
+  // Editing starts with the caret after the text.
+  useLayoutEffect(() => {
+    const field = input.current;
+    if (!field) return;
+    field.focus();
+    field.setSelectionRange(field.value.length, field.value.length);
+  }, []);
+  const left = BET_MAX_LENGTH - draft.length;
+  return (
+    <div className="plus-bet">
+      <div className="plus-bet-field">
+        <input
+          ref={input}
+          className="plus-bet-input"
+          aria-label={copy.label}
+          aria-describedby={notice ? `${hintId} ${noticeId}` : hintId}
+          maxLength={BET_MAX_LENGTH}
+          placeholder={copy.placeholder}
+          value={draft}
+          readOnly={saving}
+          onChange={(event) => onDraft(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              onEnter();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              event.stopPropagation();
+              onEscape();
+            }
+          }}
+          onBlur={onBlur}
+        />
+        {saving && <PendingMark language={language} />}
+      </div>
+      <p className="plus-bet-hint" id={hintId}>
+        {copy.hint}
+        {left <= BET_COUNT_FROM && copy.left(left)}
+      </p>
+      {notice && (
+        <p className="plus-bet-notice" id={noticeId} role="alert">
+          {copy[notice]}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Whether the component is still mounted, for writes that end after it may be gone. */
+function useMounted() {
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+  return mounted;
 }
