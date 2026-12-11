@@ -135,8 +135,11 @@ While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_
 (`actions_ci_failed`, `actions_reconcile_failed`, `actions_content_config_failed`, `actions_vps_drill_failed`,
 `actions_code_backup_failed`; warning, source `dashboard`, metrics
 the conclusion as 1, `run_id`, `workflow_id`; `since` the first failure after the last success, which a failed re-run
-keeps), until a later run succeeds. A failed read (an HTTP error, a rate limit, a timeout, an oversized or malformed
-answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
+keeps), until a later run succeeds. Once every workflow's runs were read, the tick's one read lists the repository's
+workflows every six hours instead, keeping only which of CI, the reconcile, the private lane, the private operations,
+the drill and the content release are not `active` (or not listed): while one is, the digest has one
+`actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled. A failed read
+(an HTTP error, a rate limit, a timeout, an oversized or malformed answer) waits a tick, then twice as long each time up to 12 hours, and at least as long as a rate limit asks; from the
 second in a row the digest has one `actions_unavailable` warning (`consecutive_failures`, `http_status`, `rate_limited`)
 until a read succeeds. Without the token nothing is read or reported (`not_configured`), and what an earlier token read
 is dropped, so a failure it saw is no longer reported but not taken as recovered either.
@@ -145,14 +148,16 @@ is dropped, so a failure it saw is no longer reported but not taken as recovered
 
 With the same token and repository, a tick makes at most one more GET (`CHANGES_CALLS_PER_TICK`, in `outboundPerTick()`):
 the commits on `main` of the last eight days under one watched path of [`infra-changes.ts`](../worker/src/infra-changes.ts)
-(`.github/workflows`, `.github/actions`, `infra`, `platform/k3s`), of those not read for two hours the one tried least
+(`.github/workflows`, `.github/actions`, `infra`, `platform/k3s`, the `private` pin, `tools/cloud-release`,
+`tools/cloud-config`, `mailsort`), of those not read for two hours the one tried least
 recently (a path whose reads keep failing waits behind the others instead of holding them back), at most 50 a read. The
 repository is public, so listing its commits needs no further permission. Of an answer, read up to 2 MiB without
 following redirects (each listed commit carries its whole message, and a squash merge's is its pull request's
 description: a full page of the workflows measured about 330 KiB), Home keeps per commit its SHA, its commit time, the pull
 request its first line names (` (#123)` at its end, a squash merge, or `Merge pull request #123` at its start) and the
-watched areas it changed (`workflows`, `actions`, `infra`, `cluster`); never a message, an author or a URL. Commits are
-kept eight days (a day longer than the brief's longest window), at most 200. A full page marks its path truncated; a
+watched areas it changed (`areas`: `workflows`, `actions`, `infra`, `cluster`; `more_areas`: `private`, `release`,
+`cloud_config`, `mailbox`);
+never a message, an author or a URL. Commits are kept eight days (a day longer than the brief's longest window), at most 200. A full page marks its path truncated; a
 failed read waits as §4.1's do.
 
 It is information, never a warning: the digest has no item for it. The brief lists the window's merges (§11,
@@ -638,8 +643,10 @@ zone through Intl, so a daylight-saving change moves no slot; a window may reach
 time, a slot at most twice. The lease's id and token are server-random, the token stored only as its SHA-256; it runs
 out at the policy's lease maximum, and a round that did not end normally by then has failed (`expired`). Every other
 `/ops` write carries the lease and needs the agent mode `allow_t1`; read-only takes only check-ins. A check-in outside
-the windows is refused, opens Home's critical item `ops_out_of_window` and lowers the agent mode to read-only when the
-policy's automatic triggers name it. Agent missing counts the slots missed since the last normally ended round checked
+the windows is refused and audited (the brief counts it among the refused calls), and `readOverview` serves the round's
+instructions only inside a window, so a late or repeated run ends without checking in. A second such check-in within a
+day opens Home's critical item `ops_out_of_window` and lowers the agent mode to read-only when the policy's automatic
+triggers name it. Agent missing counts the slots missed since the last normally ended round checked
 in (before any, from the first round's own slot on; never before the agent mode's last change; nothing before any round)
 and opens `agent_missing` at the policy's number, while the agent is not off. The newest round and the newest normally
 ended one outlive the audit retention, so an agent gone longer than it stays missing.
@@ -807,8 +814,9 @@ runs' tools answer only inside a fix-run window (§11, approval by the policy).
 **Brief.** `readBrief` builds §11's brief and records only its own read times (the last read, and the last full one):
 its window starts at the asked `since`, or at the previous full read (at most a week back). Its health is the last round
 (`ok`, `expired` or `failed`: the code the agent ended it with stays on Home), whether one is under way, the agent only
-as `normal` or `stopped`, Home's last tick, the brief's previous read and the connections due for renewal (none yet:
-nothing reports one). Its headline names the usage line that runs out first (§20; not connected before a tick computed a
+as `normal` or `stopped`, Home's last tick, the brief's previous read and the connections due for renewal (those the
+policy dates whose grant nears its end, `worker/src/connection-renewal.ts`, which also raises Home's own
+`connection_renewal` warning). Its headline names the usage line that runs out first (§20; not connected before a tick computed a
 forecast that day), counts the open items whose backup is
 stale as the overdue backups, and lists the reserved apps' reported numbers (none, and named not connected, before a
 report). It says nothing of when the next round is, how much of a cap is left, which rule applies or when a grant ends.

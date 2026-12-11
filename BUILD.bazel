@@ -89,6 +89,7 @@ alias(
 source_audit_files(
     patterns = [
         "*",
+        ".claude/**",
         ".github/**",
         "docs/**",
     ],

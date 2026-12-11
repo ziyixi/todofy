@@ -386,6 +386,44 @@ describe('closed shapes and generic bounds', () => {
   });
 });
 
+describe("the connections' grants", () => {
+  it('reads the grant length and each dated connection as its UTC midnight, and none when absent', async () => {
+    expect((await parsed()).policy.health).not.toHaveProperty('grant_days');
+    expect((await parsed()).policy.health.connections_granted).toEqual({});
+    const dated = await parsed(
+      await edited((value) => {
+        const health = at(value, 'policy', 'health');
+        health.grant_days = 365;
+        health.connections_granted = { main: '2026-11-10', ops_owner: '2026-12-03' };
+      }),
+    );
+    expect(dated.policy.health.grant_days).toBe(365);
+    expect(dated.policy.health.connections_granted).toEqual({
+      main: Date.parse('2026-11-10T00:00:00Z'),
+      ops_owner: Date.parse('2026-12-03T00:00:00Z'),
+    });
+  });
+
+  it('refuses an unknown connection, a date that does not exist, another shape or a grant of no days', async () => {
+    for (const granted of [
+      { other: '2026-12-03' },
+      { ops: '2026-02-31' },
+      { ops: '2026-12-3' },
+      { ops: '2026-12-03T00:00:00Z' },
+      { ops: 20261203 },
+      ['2026-12-03'],
+      null,
+    ]) {
+      await refusedEdit((value) => {
+        at(value, 'policy', 'health').connections_granted = granted;
+      });
+    }
+    await refusedEdit((value) => {
+      at(value, 'policy', 'health').grant_days = 0;
+    });
+  });
+});
+
 describe("the scheduled runs' instructions", () => {
   const PROMPTS = {
     ops_round: '## 步骤\n\n1. 先签到。',
