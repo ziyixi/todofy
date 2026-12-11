@@ -171,69 +171,26 @@ function waitingPause(state: IdleState, phase: Extract<Phase, { name: 'pausing' 
   return settle({ ...state, phase: OFF }, at);
 }
 
-export function idleStep(state: IdleState, event: IdleEvent): [IdleState, IdleCommand?] {
+/** The state after an event, and the command it sends, if any. */
+type IdleStep = [IdleState, IdleCommand?];
+/** One kind of event. */
+type EventOf<T extends IdleEvent['type']> = Extract<IdleEvent, { type: T }>;
+
+export function idleStep(state: IdleState, event: IdleEvent): IdleStep {
   const { phase } = state;
   switch (event.type) {
-    case 'allow': {
-      const next = { ...state, allowed: event.allowed };
-      // No longer watched (the setting was turned off here): a pause made stays, and the owner is here to answer.
-      if (!event.allowed && phase.name === 'away')
-        return [{ ...next, phase: asking(phase.etag, phase.pausedAt, event.at) }];
-      if (!event.allowed && phase.name === 'pausing') return [{ ...next, phase: { ...phase, returnedAt: event.at } }];
-      return [settle(next, event.at)];
-    }
-    case 'timer': {
-      const next = { ...state, timer: event.timer };
-      // A Pause in flight is decided by its own answer.
-      if (phase.name === 'pausing') return [phase.sending ? next : waitingPause(next, phase, event.at)];
-      // The question belongs to its pause: any other change of the timer drops it.
-      if (phase.name === 'away' || phase.name === 'asking')
-        return event.timer?.etag === phase.etag ? [next] : [settle({ ...next, phase: OFF }, event.at)];
-      return [settle(next, event.at)];
-    }
-    case 'reading': {
-      const next = { ...state, reading: event.reading };
-      // A detector that stopped reports nothing; the next one's first reading is a new baseline.
-      if (phase.name === 'watching' && event.reading) return detect(next, event.at);
-      if (gone(event.reading)) {
-        const left = leftAgain(phase);
-        return [left ? { ...next, phase: left } : settle(next, event.at)];
-      }
-      if (!back(event.reading)) return [settle(next, event.at)];
-      // Back: the latest return is the one the question counts to.
-      if (phase.name === 'pausing' || phase.name === 'asking')
-        return [{ ...next, phase: { ...phase, returnedAt: event.at } }];
-      if (phase.name === 'away') return [{ ...next, phase: asking(phase.etag, phase.pausedAt, event.at) }];
-      return [settle(next, event.at)];
-    }
-    case 'beat': {
-      if (phase.name === 'watching') {
-        const [next, command] = detect(state, event.at);
-        return [{ ...next, lastBeat: event.at }, command];
-      }
-      const next = { ...state, lastBeat: event.at };
-      if (phase.name === 'pausing' && !phase.sending && state.timer?.countingUp)
-        return [
-          { ...next, phase: { ...phase, sending: true } },
-          { action: 'pause', at: phase.since, retry: true },
-        ];
-      return [next];
-    }
+    case 'allow':
+      return onAllow(state, event);
+    case 'timer':
+      return onTimer(state, event);
+    case 'reading':
+      return onReading(state, event);
+    case 'beat':
+      return onBeat(state, event);
     case 'paused':
       return phase.name === 'pausing' ? [{ ...state, phase: paused(phase, event.etag, event.pausedAt) }] : [state];
     case 'failed':
-      if (phase.name === 'pausing') return [waitingPause(state, { ...phase, sending: false }, event.at)];
-      // The answer failed: the question takes one again, or on the next return when the owner left meanwhile.
-      if (phase.name === 'asking')
-        return [
-          {
-            ...state,
-            phase: gone(state.reading)
-              ? { name: 'away', etag: phase.etag, pausedAt: phase.pausedAt }
-              : { ...phase, answered: false },
-          },
-        ];
-      return [state];
+      return onFailed(state, event);
     case 'answer':
       if (phase.name !== 'asking' || phase.answered) return [state];
       return [
@@ -241,4 +198,73 @@ export function idleStep(state: IdleState, event: IdleEvent): [IdleState, IdleCo
         event.keep ? { action: 'resume', at: phase.pausedAt } : { action: 'resume' },
       ];
   }
+}
+
+function onAllow(state: IdleState, event: EventOf<'allow'>): IdleStep {
+  const { phase } = state;
+  const next = { ...state, allowed: event.allowed };
+  // No longer watched (the setting was turned off here): a pause made stays, and the owner is here to answer.
+  if (!event.allowed && phase.name === 'away')
+    return [{ ...next, phase: asking(phase.etag, phase.pausedAt, event.at) }];
+  if (!event.allowed && phase.name === 'pausing') return [{ ...next, phase: { ...phase, returnedAt: event.at } }];
+  return [settle(next, event.at)];
+}
+
+function onTimer(state: IdleState, event: EventOf<'timer'>): IdleStep {
+  const { phase } = state;
+  const next = { ...state, timer: event.timer };
+  // A Pause in flight is decided by its own answer.
+  if (phase.name === 'pausing') return [phase.sending ? next : waitingPause(next, phase, event.at)];
+  // The question belongs to its pause: any other change of the timer drops it.
+  if (phase.name === 'away' || phase.name === 'asking')
+    return event.timer?.etag === phase.etag ? [next] : [settle({ ...next, phase: OFF }, event.at)];
+  return [settle(next, event.at)];
+}
+
+function onReading(state: IdleState, event: EventOf<'reading'>): IdleStep {
+  const { phase } = state;
+  const next = { ...state, reading: event.reading };
+  // A detector that stopped reports nothing; the next one's first reading is a new baseline.
+  if (phase.name === 'watching' && event.reading) return detect(next, event.at);
+  if (gone(event.reading)) {
+    const left = leftAgain(phase);
+    return [left ? { ...next, phase: left } : settle(next, event.at)];
+  }
+  if (!back(event.reading)) return [settle(next, event.at)];
+  // Back: the latest return is the one the question counts to.
+  if (phase.name === 'pausing' || phase.name === 'asking')
+    return [{ ...next, phase: { ...phase, returnedAt: event.at } }];
+  if (phase.name === 'away') return [{ ...next, phase: asking(phase.etag, phase.pausedAt, event.at) }];
+  return [settle(next, event.at)];
+}
+
+function onBeat(state: IdleState, event: EventOf<'beat'>): IdleStep {
+  const { phase } = state;
+  if (phase.name === 'watching') {
+    const [next, command] = detect(state, event.at);
+    return [{ ...next, lastBeat: event.at }, command];
+  }
+  const next = { ...state, lastBeat: event.at };
+  if (phase.name === 'pausing' && !phase.sending && state.timer?.countingUp)
+    return [
+      { ...next, phase: { ...phase, sending: true } },
+      { action: 'pause', at: phase.since, retry: true },
+    ];
+  return [next];
+}
+
+function onFailed(state: IdleState, event: EventOf<'failed'>): IdleStep {
+  const { phase } = state;
+  if (phase.name === 'pausing') return [waitingPause(state, { ...phase, sending: false }, event.at)];
+  // The answer failed: the question takes one again, or on the next return when the owner left meanwhile.
+  if (phase.name === 'asking')
+    return [
+      {
+        ...state,
+        phase: gone(state.reading)
+          ? { name: 'away', etag: phase.etag, pausedAt: phase.pausedAt }
+          : { ...phase, answered: false },
+      },
+    ];
+  return [state];
 }
