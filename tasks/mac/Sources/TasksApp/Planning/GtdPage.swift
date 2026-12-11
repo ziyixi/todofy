@@ -71,10 +71,9 @@ struct GtdPage: View {
                     ProgressView().controlSize(.small)
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 980, alignment: .leading)
+            .pageColumn(980)
         }
-        .background(Palette.bg)
+        .background(Palette.surface)
         .task(id: "\(range.0)/\(range.1)/\(area)") { await read() }
         .onAppear { if app.route.id == "time" || app.route.id == "completion" { tab = app.route.id } }
     }

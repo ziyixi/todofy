@@ -34,6 +34,10 @@ title = "Completion history"
 rpcs = ["ListCompletions"]
 
 [[feature]]
+id = "view.today.overdue"
+title = "Today lists overdue tasks in their own group while something is overdue"
+
+[[feature]]
 id = "view.upcoming.board"
 title = "Upcoming as a week board or a list, remembered"
 

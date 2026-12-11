@@ -84,10 +84,9 @@ struct GoalsPage: View {
                 }
                 if let result { detail(result) }
             }
-            .padding(28)
-            .frame(maxWidth: 980, alignment: .leading)
+            .pageColumn(980)
         }
-        .background(Palette.bg)
+        .background(Palette.surface)
         .task(id: year) { await load() }
         .task(id: resultId.isEmpty ? results.first?.id ?? "" : resultId) { await readResult(resultId.isEmpty ? results.first?.id ?? "" : resultId) }
         .sheet(item: $editor) { request in
