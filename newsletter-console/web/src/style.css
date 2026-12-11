@@ -10,7 +10,7 @@
   --fg: var(--pc-fg);
   --fg-2: var(--pc-fg-2);
   --muted: var(--pc-muted);
-  --faint: var(--pc-tick);
+  --faint: var(--pc-subtle);
   --border: var(--pc-border);
   --border-strong: var(--pc-border-strong);
   --line: var(--pc-line);
