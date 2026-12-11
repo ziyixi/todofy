@@ -4,6 +4,7 @@ metadata:
   name: newsletter-daily
   labels:
     fleet.ziyixi.science/workload: newsletter-daily
+    app.kubernetes.io/part-of: newsletter
 spec:
   # 06:00: batch research turns wait in the provider's queue; a slow queue falls back to streamed turns by
   # 07:20 (NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS minus the streamed reserve), so delivery stays before 08:00.

@@ -4,6 +4,7 @@ metadata:
   name: newsletter
   labels:
     fleet.ziyixi.science/workload: newsletter
+    app.kubernetes.io/part-of: newsletter
 spec:
   replicas: 1
   strategy:
