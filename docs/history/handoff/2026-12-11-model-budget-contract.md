@@ -23,19 +23,25 @@ Archived: 2026-12-11
 - Mailsort maps the two new reasons (spend limit as configuration, in-flight as a retried rate limit); Todofy's
   `LLM_QUOTA` already backs off; Newsletter does not retry `RESOURCE_EXHAUSTED`, hence its 24 in-flight slots for 12
   concurrent items.
+- Premises checked at runtime (step 4): when a settled ordinary call's estimate exceeds its caller's `per_call_usd`,
+  or a private batch settles above its reservation (the request row holds the reservation until it settles), the
+  Router upserts a row in D1 `budget_breaches` (migration 0009, one row per month, caller and kind; cleaned after 90
+  days). Ops status shows `budget_calls_over_bound_month` and `budget_batches_over_reservation_month` and raises the
+  WARNING `budget_premise_broken` while a call bound is still below the month's largest estimate or a batch breach is
+  under a week old; Home has its labels and guidance. Raising `per_call_usd` clears a call breach and the gate
+  re-checks the total.
 
 ## Remaining (next branch)
 
 - The owner retired a real-bill reader (individual Console org, no Admin API), so `bill ≤ estimate` stays a named
-  premise. What the Router can check itself: each month's largest per-call estimate per caller against its
-  `per_call_usd`, and batches settling above their reservation, shown as Home counters.
-- Private callers' in-flight count is per isolate (named premise in the contract README).
+  premise, as does the private callers' per-isolate in-flight count.
 
 ## After release
 
-- The Model Router release applies migration 0008 and its receipt is clean (no `RETIRED_BINDING` repair needed beyond
-  the two retired names); Home's drift check shows no difference.
-- The next Newsletter, Todofy and Mailsort calls succeed; no caller reports `CALLER_INFLIGHT_LIMIT` in normal runs.
+- The Model Router release applies migrations 0008 and 0009 and its receipt is clean (the two retired names need no
+  repair); Home's drift check shows no difference.
+- The next Newsletter, Todofy and Mailsort calls succeed; no caller reports `CALLER_INFLIGHT_LIMIT` in normal runs;
+  the Router's ops status shows both budget counters at 0.
 
 ## Evidence
 
