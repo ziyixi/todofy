@@ -1,8 +1,9 @@
 # Tasks Mac app machine credential
 
 Branch: claude/project-thread-pidcuk
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Done
 
@@ -13,10 +14,6 @@ Updated: 2026-12-11
 - Tasks Worker: `authenticate` passes `serviceTokens: env.ACCESS_SERVICE_TOKENS` on the owner-app policy (edge-auth
   SPEC #38); unset admits no service token. Runtime test with synthetic tokens (`boundary.test.ts`).
 
-## Remaining
+## After merge
 
-1. Merge, then dispatch Infra apply with the reconcile's expect line (create 2, update 1: the Tasks application's
-   policy list).
-2. Commit the token's client ID as the Tasks Worker var `ACCESS_SERVICE_TOKENS` (an identifier; the client secret
-   never enters the repository) and release Tasks.
-3. The app on the owner's Mac signs in with the token and loads without a browser session.
+Merged as #500. The apply, the Worker var and the check on the Mac continue in `handoff/tasks-mac-followup.md`.
