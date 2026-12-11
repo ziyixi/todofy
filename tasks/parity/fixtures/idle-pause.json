@@ -1,0 +1,564 @@
+{
+  "about": "Pause when away (web packages/planning-ui idle-pause.ts, Mac IdlePause.swift). Each case plays its events from the start state; times are seconds after t0. phase is the state after the last event; commands are every command answered, in order.",
+  "t0": "2026-10-20T09:00:00Z",
+  "awayAfterSeconds": 600,
+  "beatSeconds": 15,
+  "cases": [
+    {
+      "name": "pauses when the screen locks, asks on return, Keep resumes at the pause",
+      "events": [
+        {
+          "type": "timer",
+          "timer": {
+            "taskId": "step",
+            "etag": "r1",
+            "countingUp": true
+          },
+          "at": 0
+        },
+        {
+          "type": "allow",
+          "allowed": true,
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": true
+          },
+          "at": 300
+        },
+        {
+          "type": "paused",
+          "etag": "p1",
+          "pausedAt": 300
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 1020
+        },
+        {
+          "type": "timer",
+          "timer": {
+            "taskId": "step",
+            "etag": "p1",
+            "countingUp": false,
+            "pausedAt": 300
+          },
+          "at": 1021
+        },
+        {
+          "type": "answer",
+          "keep": true
+        }
+      ],
+      "phase": {
+        "name": "asking",
+        "etag": "p1",
+        "pausedAt": 300,
+        "returnedAt": 1020,
+        "answered": true
+      },
+      "commands": [
+        {
+          "action": "pause",
+          "at": 300,
+          "retry": false
+        },
+        {
+          "action": "resume",
+          "at": 300
+        }
+      ],
+      "awayMinutes": 12
+    },
+    {
+      "name": "ten idle minutes pause at their start; Discard resumes now",
+      "events": [
+        {
+          "type": "timer",
+          "timer": {
+            "taskId": "step",
+            "etag": "r1",
+            "countingUp": true
+          },
+          "at": 0
+        },
+        {
+          "type": "allow",
+          "allowed": true,
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 0
+        },
+        {
+          "type": "beat",
+          "at": 300
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": true,
+            "locked": false
+          },
+          "at": 720
+        },
+        {
+          "type": "paused",
+          "etag": "p1",
+          "pausedAt": 120
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 1200
+        },
+        {
+          "type": "answer",
+          "keep": false
+        }
+      ],
+      "phase": {
+        "name": "asking",
+        "etag": "p1",
+        "pausedAt": 120,
+        "returnedAt": 1200,
+        "answered": true
+      },
+      "commands": [
+        {
+          "action": "pause",
+          "at": 120,
+          "retry": false
+        },
+        {
+          "action": "resume"
+        }
+      ],
+      "awayMinutes": 18
+    },
+    {
+      "name": "a heartbeat gap is sleep: pause at the last beat, and ask at once when woken by the owner",
+      "events": [
+        {
+          "type": "timer",
+          "timer": {
+            "taskId": "step",
+            "etag": "r1",
+            "countingUp": true
+          },
+          "at": 0
+        },
+        {
+          "type": "allow",
+          "allowed": true,
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 0
+        },
+        {
+          "type": "beat",
+          "at": 15
+        },
+        {
+          "type": "beat",
+          "at": 2400
+        },
+        {
+          "type": "paused",
+          "etag": "p1",
+          "pausedAt": 15
+        }
+      ],
+      "phase": {
+        "name": "asking",
+        "etag": "p1",
+        "pausedAt": 15,
+        "returnedAt": 2400,
+        "answered": false
+      },
+      "commands": [
+        {
+          "action": "pause",
+          "at": 15,
+          "retry": false
+        }
+      ],
+      "awayMinutes": 40
+    },
+    {
+      "name": "locked when watching begins is a baseline, not a departure",
+      "events": [
+        {
+          "type": "timer",
+          "timer": {
+            "taskId": "step",
+            "etag": "r1",
+            "countingUp": true
+          },
+          "at": 0
+        },
+        {
+          "type": "allow",
+          "allowed": true,
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": true
+          },
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 60
+        }
+      ],
+      "phase": {
+        "name": "watching"
+      },
+      "commands": []
+    },
+    {
+      "name": "a pomodoro is never paused",
+      "events": [
+        {
+          "type": "timer",
+          "timer": {
+            "taskId": "step",
+            "etag": "r1",
+            "countingUp": false
+          },
+          "at": 0
+        },
+        {
+          "type": "allow",
+          "allowed": true,
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": true
+          },
+          "at": 300
+        }
+      ],
+      "phase": {
+        "name": "off"
+      },
+      "commands": []
+    },
+    {
+      "name": "gone again before answering: the question waits for the next return",
+      "events": [
+        {
+          "type": "timer",
+          "timer": {
+            "taskId": "step",
+            "etag": "r1",
+            "countingUp": true
+          },
+          "at": 0
+        },
+        {
+          "type": "allow",
+          "allowed": true,
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": true
+          },
+          "at": 300
+        },
+        {
+          "type": "paused",
+          "etag": "p1",
+          "pausedAt": 300
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 1020
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": true
+          },
+          "at": 1080
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 1800
+        }
+      ],
+      "phase": {
+        "name": "asking",
+        "etag": "p1",
+        "pausedAt": 300,
+        "returnedAt": 1800,
+        "answered": false
+      },
+      "commands": [
+        {
+          "action": "pause",
+          "at": 300,
+          "retry": false
+        }
+      ],
+      "awayMinutes": 25
+    },
+    {
+      "name": "a failed pause is sent again, quietly, on the next beat at the same moment",
+      "events": [
+        {
+          "type": "timer",
+          "timer": {
+            "taskId": "step",
+            "etag": "r1",
+            "countingUp": true
+          },
+          "at": 0
+        },
+        {
+          "type": "allow",
+          "allowed": true,
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": true
+          },
+          "at": 300
+        },
+        {
+          "type": "failed",
+          "at": 303
+        },
+        {
+          "type": "beat",
+          "at": 315
+        }
+      ],
+      "phase": {
+        "name": "pausing",
+        "taskId": "step",
+        "since": 300,
+        "sending": true
+      },
+      "commands": [
+        {
+          "action": "pause",
+          "at": 300,
+          "retry": false
+        },
+        {
+          "action": "pause",
+          "at": 300,
+          "retry": true
+        }
+      ]
+    },
+    {
+      "name": "any other change of the timer drops the question",
+      "events": [
+        {
+          "type": "timer",
+          "timer": {
+            "taskId": "step",
+            "etag": "r1",
+            "countingUp": true
+          },
+          "at": 0
+        },
+        {
+          "type": "allow",
+          "allowed": true,
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": true
+          },
+          "at": 300
+        },
+        {
+          "type": "paused",
+          "etag": "p1",
+          "pausedAt": 300
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 1020
+        },
+        {
+          "type": "timer",
+          "timer": {
+            "taskId": "step",
+            "etag": "x9",
+            "countingUp": false,
+            "pausedAt": 300
+          },
+          "at": 1100
+        }
+      ],
+      "phase": {
+        "name": "off"
+      },
+      "commands": [
+        {
+          "action": "pause",
+          "at": 300,
+          "retry": false
+        }
+      ]
+    },
+    {
+      "name": "turning the setting off while away asks at once",
+      "events": [
+        {
+          "type": "timer",
+          "timer": {
+            "taskId": "step",
+            "etag": "r1",
+            "countingUp": true
+          },
+          "at": 0
+        },
+        {
+          "type": "allow",
+          "allowed": true,
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": false
+          },
+          "at": 0
+        },
+        {
+          "type": "reading",
+          "reading": {
+            "idle": false,
+            "locked": true
+          },
+          "at": 300
+        },
+        {
+          "type": "paused",
+          "etag": "p1",
+          "pausedAt": 300
+        },
+        {
+          "type": "allow",
+          "allowed": false,
+          "at": 480
+        }
+      ],
+      "phase": {
+        "name": "asking",
+        "etag": "p1",
+        "pausedAt": 300,
+        "returnedAt": 480,
+        "answered": false
+      },
+      "commands": [
+        {
+          "action": "pause",
+          "at": 300,
+          "retry": false
+        }
+      ],
+      "awayMinutes": 3
+    }
+  ]
+}

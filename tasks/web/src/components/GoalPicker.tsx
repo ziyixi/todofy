@@ -14,6 +14,7 @@ export interface GoalPickerProps {
   label?: string;
 }
 
+// feature: task.field.goal
 export function GoalPicker({
   value,
   title,

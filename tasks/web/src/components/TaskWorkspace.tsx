@@ -46,6 +46,8 @@ interface Props {
   openTask: (id: string) => Promise<void>;
   editCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
 }
+// feature: task.add
+// feature: task.drag.detach
 export function TaskWorkspace({
   title,
   route,

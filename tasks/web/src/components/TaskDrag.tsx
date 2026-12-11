@@ -91,6 +91,7 @@ const DragContext = createContext<{
   lastMove?: { parentId: string };
 }>({});
 
+// feature: task.drag.reorder
 export function TaskDragProvider({
   children,
   onDrop,

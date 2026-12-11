@@ -304,6 +304,7 @@ source_audit_files(deps = [
     "//proto/scripts:source_audit_files",
     "//proto/storage/objects/v1:source_audit_files",
     "//proto/storage/ui/v1:source_audit_files",
+    "//proto/swift:source_audit_files",
     "//proto/tasks/inbox/v1:source_audit_files",
     "//proto/tasks/ui/v1:source_audit_files",
     "//proto/test:source_audit_files",

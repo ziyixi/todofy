@@ -1,0 +1,120 @@
+{
+  "about": "Plan's Quick tasks (web weekly-review.ts quickTasks/quickTray, Mac PlanLogic.quickTasks/quickTray). Synthetic tasks; quick lists the filter's order, tray what the Week view's tray shows.",
+  "today": "2026-10-20",
+  "tasks": [
+    {
+      "id": "q-undated",
+      "kind": "task",
+      "flags": ["quick"],
+      "due": "",
+      "deadline": "",
+      "leadDays": 0,
+      "priority": 1
+    },
+    {
+      "id": "q-today",
+      "kind": "task",
+      "flags": ["quick"],
+      "due": "2026-10-20",
+      "deadline": "",
+      "leadDays": 0,
+      "priority": 2
+    },
+    {
+      "id": "q-today-high",
+      "kind": "task",
+      "flags": ["quick"],
+      "due": "2026-10-20",
+      "deadline": "",
+      "leadDays": 0,
+      "priority": 4
+    },
+    {
+      "id": "q-overdue",
+      "kind": "task",
+      "flags": ["quick"],
+      "due": "2026-10-18",
+      "deadline": "",
+      "leadDays": 0,
+      "priority": 1
+    },
+    {
+      "id": "q-far",
+      "kind": "task",
+      "flags": ["quick"],
+      "due": "2026-10-25",
+      "deadline": "",
+      "leadDays": 0,
+      "priority": 1
+    },
+    {
+      "id": "q-far-deadline",
+      "kind": "task",
+      "flags": ["quick"],
+      "due": "2026-10-25",
+      "deadline": "2026-10-22",
+      "leadDays": 3,
+      "priority": 1
+    },
+    {
+      "id": "q-deadline-later",
+      "kind": "task",
+      "flags": ["quick"],
+      "due": "",
+      "deadline": "2026-10-30",
+      "leadDays": 2,
+      "priority": 1
+    },
+    {
+      "id": "q-deadline-active",
+      "kind": "task",
+      "flags": ["quick", "active"],
+      "due": "",
+      "deadline": "2026-10-30",
+      "leadDays": 2,
+      "priority": 1
+    },
+    {
+      "id": "not-quick",
+      "kind": "task",
+      "flags": ["task"],
+      "due": "2026-10-20",
+      "deadline": "",
+      "leadDays": 0,
+      "priority": 1
+    },
+    {
+      "id": "q-deadline-nolead",
+      "kind": "task",
+      "flags": ["quick"],
+      "due": "",
+      "deadline": "2026-10-20",
+      "leadDays": 0,
+      "priority": 3
+    },
+    {
+      "id": "q-parked",
+      "kind": "task",
+      "flags": ["quick", "parked"],
+      "due": "2026-10-19",
+      "deadline": "",
+      "leadDays": 0,
+      "priority": 1
+    }
+  ],
+  "quick": [
+    "q-overdue",
+    "q-parked",
+    "q-today-high",
+    "q-today",
+    "q-far-deadline",
+    "q-deadline-nolead",
+    "q-undated",
+    "q-deadline-active"
+  ],
+  "tray": {
+    "queued": ["q-today"],
+    "steps": ["q-overdue"],
+    "expect": ["q-today-high", "q-far-deadline", "q-deadline-nolead", "q-undated", "q-deadline-active"]
+  }
+}

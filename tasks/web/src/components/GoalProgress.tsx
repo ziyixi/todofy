@@ -11,6 +11,8 @@ export function goalDate(time?: { seconds: bigint }, timeZone?: string) {
   return dateLabel(todayDate(new Date(Number(time.seconds) * 1000), zone), todayDate(new Date(), zone));
 }
 
+// feature: goals.progress
+// feature: goals.progress.edit
 export function GoalProgress({
   keyResultId,
   entries,
