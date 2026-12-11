@@ -50,14 +50,19 @@ def encrypted_export(session, env: dict[str, str], fetch, directory: Path, *, ou
         raise ExportFailed("Bootstrap output unavailable")
     try:
         value = json.loads(result.stdout)
-        expected = {"client_id", "client_secret", "tunnel_id"} if output_name == "platform_bootstrap" else {"client_id", "client_secret", "app_id", "audience"}
+        expected = (
+            {"client_id", "client_secret", "tunnel_id"}
+            if output_name == "platform_bootstrap"
+            else {"client_id", "client_secret", "app_id", "audience"}
+        )
         if set(value) != expected:
             raise ValueError
         identifier = value["tunnel_id"] if output_name == "platform_bootstrap" else value["app_id"]
         if not isinstance(identifier, str) or not re.fullmatch(r"[0-9a-f-]{36}", identifier):
             raise ValueError
-        if output_name != "platform_bootstrap" and (not isinstance(value["audience"], str)
-                or not re.fullmatch(r"[0-9a-f]{64}", value["audience"])):
+        if output_name != "platform_bootstrap" and (
+            not isinstance(value["audience"], str) or not re.fullmatch(r"[0-9a-f]{64}", value["audience"])
+        ):
             raise ValueError
         for name in ("client_id", "client_secret"):
             if not isinstance(value[name], str) or not re.fullmatch(r"[\x21-\x7e]{24,512}", value[name]):
@@ -76,8 +81,21 @@ def encrypted_export(session, env: dict[str, str], fetch, directory: Path, *, ou
     cert_path.chmod(0o600)
     target = Path(env["RUNNER_TEMP"]) / ARTIFACTS[output_name]
     encrypted = subprocess.run(
-        ["openssl", "cms", "-encrypt", "-aes-256-gcm", "-binary", "-outform", "DER",
-         "-recip", str(cert_path), "-keyopt", "rsa_padding_mode:oaep", "-keyopt", "rsa_oaep_md:sha256"],
+        [
+            "openssl",
+            "cms",
+            "-encrypt",
+            "-aes-256-gcm",
+            "-binary",
+            "-outform",
+            "DER",
+            "-recip",
+            str(cert_path),
+            "-keyopt",
+            "rsa_padding_mode:oaep",
+            "-keyopt",
+            "rsa_oaep_md:sha256",
+        ],
         input=json.dumps(value).encode(),
         capture_output=True,
         timeout=60,

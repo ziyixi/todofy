@@ -1,4 +1,4 @@
-target-version = "py313"
+extend = "../../tools/config/ruff.toml"
 
 [lint.isort]
 known-first-party = ["research_datasets"]

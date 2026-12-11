@@ -71,8 +71,11 @@ def run(env: dict[str, str], parent: Path, *, session_factory=infra_state.Sessio
             return {"status": "failed", "code": found[0]}
         return {"status": "ok", "creates": infra_state.counts(summary).get("create", 0)}
     except infra_state.Refused:
-        return {"status": "failed", "code": "FRESH_DRILL_TOFU_FAILED",
-                "headlines": session.tofu.headlines() if session else []}
+        return {
+            "status": "failed",
+            "code": "FRESH_DRILL_TOFU_FAILED",
+            "headlines": session.tofu.headlines() if session else [],
+        }
     finally:
         if session is not None:
             session.cleanup()

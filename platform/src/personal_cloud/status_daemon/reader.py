@@ -52,13 +52,8 @@ def read_json(
                     raise ReadError(missing=True)
                 if (
                     response.status_code != 200
-                    or response.headers.get("content-type", "")
-                    .split(";", 1)[0]
-                    .strip()
-                    .lower()
-                    != "application/json"
-                    or response.headers.get("content-encoding", "identity").lower()
-                    != "identity"
+                    or response.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json"
+                    or response.headers.get("content-encoding", "identity").lower() != "identity"
                 ):
                     raise ReadError()
                 raw = bytearray()
@@ -96,9 +91,7 @@ class Reader:
             process_request_id,
         )
         self.kube = (
-            kube_client
-            if kube_client is not None
-            else Client(config.namespace, token_file=token_file, ca_file=ca_file)
+            kube_client if kube_client is not None else Client(config.namespace, token_file=token_file, ca_file=ca_file)
         )
         self.transport, self.clock, self.monotonic = transport, clock, monotonic
 
@@ -113,11 +106,7 @@ class Reader:
 
     def _monitor(self, deadline: float) -> dict:
         token = self.monitor_token
-        if (
-            not token
-            or len(token) > 16384
-            or any(character.isspace() for character in token)
-        ):
+        if not token or len(token) > 16384 or any(character.isspace() for character in token):
             raise ReadError()
         return self.transport(
             MONITOR_URL,
@@ -139,9 +128,7 @@ class Reader:
                 return None
             raise ReadError() from None
 
-    def _observe(
-        self, item: Workload, deadline: float
-    ) -> tuple[pb.WorkloadStatus, bool]:
+    def _observe(self, item: Workload, deadline: float) -> tuple[pb.WorkloadStatus, bool]:
         try:
             target = self._optional("ConfigMap", item.release_configmap, deadline)
             deployment = self._optional("Deployment", item.deployment, deadline)
@@ -169,13 +156,9 @@ class Reader:
             # Configuration changes during the observation cannot lend their identity to a different physical pod.
             if self._optional("ConfigMap", item.release_configmap, deadline) != target:
                 raise ReadError()
-            return workload(
-                item, target, deployment, pods, business, self.clock()
-            ), False
+            return workload(item, target, deployment, pods, business, self.clock()), False
         except ReadError:
-            return workload(
-                item, None, None, None, Business(), self.clock(), unavailable=True
-            ), True
+            return workload(item, None, None, None, Business(), self.clock(), unavailable=True), True
 
     def collect(self) -> pb.NodeStatus:
         # One bounded collection cannot spend sixteen per-workload network timeout budgets.
@@ -189,9 +172,7 @@ class Reader:
         elif any(value.release.state == "unknown" for value in values):
             state = "unknown"
         elif any(
-            value.release.state != "ready"
-            or value.health_state not in {"healthy", "unsupported"}
-            for value in values
+            value.release.state != "ready" or value.health_state not in {"healthy", "unsupported"} for value in values
         ):
             state = "degraded"
         else:

@@ -20,7 +20,8 @@ from deployments import last_good  # noqa: E402
 # The release units whose configs bind a Durable Object: observe() reads every namespace from those bindings (Todofy's
 # from its gateway, which binds the core's class by script_name), so their first releases name all of DO_KEYS.
 APPS = tuple(
-    app for app, paths in WORKERS.items()
+    app
+    for app, paths in WORKERS.items()
     if any(read_toml(REPO / path).get("durable_objects", {}).get("bindings") for path in paths)
 )
 
@@ -64,7 +65,11 @@ def namespaces(private: dict, profile: dict, resources: dict, source: Path = REP
                 if actual["changes"]:
                     raise BootstrapError("FIRST_RELEASE_CHANGED_DO_NOT_CAPTURE")
                 for name, identifier in actual["namespaces"].items():
-                    if name not in DO_KEYS.values() or not isinstance(identifier, str) or re.fullmatch(r"[0-9a-f]{32}", identifier) is None:
+                    if (
+                        name not in DO_KEYS.values()
+                        or not isinstance(identifier, str)
+                        or re.fullmatch(r"[0-9a-f]{32}", identifier) is None
+                    ):
                         raise BootstrapError("FIRST_RELEASE_NAMESPACE_INVALID")
                     if name in identifiers and identifiers[name] != identifier:
                         raise BootstrapError("FIRST_RELEASE_NAMESPACE_AMBIGUOUS")

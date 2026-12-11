@@ -57,11 +57,7 @@ def make_fact(
     metric: str = "",
 ) -> dict[str, Any]:
     obs = public_at if observed_at is None else observed_at
-    pub_day = (
-        public_date
-        if public_date is not None
-        else (public_at[:10] if public_at else "")
-    )
+    pub_day = public_date if public_date is not None else (public_at[:10] if public_at else "")
     return {
         "fact_id": fact_id,
         "cik": cik,
@@ -249,14 +245,10 @@ class DerivedQuartersTest(unittest.TestCase):
                 is_retracted=True,
             ),
         ]
-        versions, _ = normalize_facts(
-            pd.DataFrame(rows), time_policy="observed_content"
-        )
+        versions, _ = normalize_facts(pd.DataFrame(rows), time_policy="observed_content")
         machine = IssuerStateMachine(CIK, target_views=("cash_i", "total_assets_i"))
         machine.ingest(versions[:3])
-        with patch.object(
-            machine, "_evaluate_base", wraps=machine._evaluate_base
-        ) as evaluate:
+        with patch.object(machine, "_evaluate_base", wraps=machine._evaluate_base) as evaluate:
             machine.ingest(versions[3:])
 
         cash_states = [row for row in machine.rows if row.view == "cash_i"]
@@ -978,9 +970,7 @@ class FamilySchemaCompatibilityTest(unittest.TestCase):
             self.assertEqual(set(tagged["tag"]), {"revenue"})
 
             streamed = list(ds.iter_fundamentals(ciks=[bundle.CIK_A]))
-            self.assertEqual(
-                sum(len(df) for df in streamed), len(ds.fundamentals("AAPL"))
-            )
+            self.assertEqual(sum(len(df) for df in streamed), len(ds.fundamentals("AAPL")))
 
             self.assertEqual(
                 cik_at(ds, [bundle.ASSET_A], ["2026-01-12"]).tolist(),
@@ -988,9 +978,7 @@ class FamilySchemaCompatibilityTest(unittest.TestCase):
             )
             self.assertEqual(asset_at(ds, "AAPL", "2026-01-12"), bundle.ASSET_A)
 
-            states = fundamental_states(
-                ds, time_policy="public_reconstructed", ciks=[bundle.CIK_A]
-            )
+            states = fundamental_states(ds, time_policy="public_reconstructed", ciks=[bundle.CIK_A])
             self.assertFalse(states.empty)
 
 
@@ -1886,12 +1874,8 @@ class TrailingAndFiscalQuartersTest(unittest.TestCase):
         self.assertEqual(q1_25["prior_year_period_end_first"], date(2024, 3, 31))
         self.assertEqual(q1_25["accession_first"], "acc-25q1")
         self.assertEqual(q1_25["fiscal_quarter"], 1)
-        self.assertEqual(
-            q1_25["available_at_first"], pd.Timestamp("2025-05-01T12:00:00Z")
-        )
-        self.assertEqual(
-            q1_25["available_at_latest"], pd.Timestamp("2026-05-01T12:00:00Z")
-        )
+        self.assertEqual(q1_25["available_at_first"], pd.Timestamp("2025-05-01T12:00:00Z"))
+        self.assertEqual(q1_25["available_at_latest"], pd.Timestamp("2026-05-01T12:00:00Z"))
 
     def test_fundamental_factors_alignment_and_zero_denominators(self) -> None:
         rows = [
@@ -1997,22 +1981,12 @@ class TrailingAndFiscalQuartersTest(unittest.TestCase):
                 manifest_sha256="a" * 64,
             )
             mat["manifest"]["dataset_id"] = "ds-cache-test"
-            s_pub = fundamental_states(
-                mat, time_policy="public_reconstructed", views=("revenue_q",)
-            )
-            s_obs = fundamental_states(
-                mat, time_policy="observed_content", views=("revenue_q",)
-            )
+            s_pub = fundamental_states(mat, time_policy="public_reconstructed", views=("revenue_q",))
+            s_obs = fundamental_states(mat, time_policy="observed_content", views=("revenue_q",))
             # Cached reload hits disk and preserves exact timestamps & values
-            s_pub_cached = fundamental_states(
-                mat, time_policy="public_reconstructed", views=("revenue_q",)
-            )
-            self.assertNotEqual(
-                s_pub.iloc[0]["available_at"], s_obs.iloc[0]["available_at"]
-            )
-            self.assertEqual(
-                s_pub.iloc[0]["available_at"], s_pub_cached.iloc[0]["available_at"]
-            )
+            s_pub_cached = fundamental_states(mat, time_policy="public_reconstructed", views=("revenue_q",))
+            self.assertNotEqual(s_pub.iloc[0]["available_at"], s_obs.iloc[0]["available_at"])
+            self.assertEqual(s_pub.iloc[0]["available_at"], s_pub_cached.iloc[0]["available_at"])
             self.assertEqual(s_pub.iloc[0]["value"], s_pub_cached.iloc[0]["value"])
 
     def test_cached_states_equal_computed_states_exactly(self) -> None:
@@ -2070,24 +2044,19 @@ class TrailingAndFiscalQuartersTest(unittest.TestCase):
                     outputs = [
                         (
                             fundamental_states(mat, time_policy=policy),
-                            derived_fundamentals(
-                                mat, samples, time_policy=policy, provenance=True
-                            ),
+                            derived_fundamentals(mat, samples, time_policy=policy, provenance=True),
                         )
                         for _ in ("cold", "warm")
                     ]
                     (cold_states, cold), (warm_states, warm) = outputs
                     self.assertIn(None, cold_states["period_start"].tolist())
-                    pd.testing.assert_frame_equal(
-                        warm_states, cold_states, check_exact=True
-                    )
+                    pd.testing.assert_frame_equal(warm_states, cold_states, check_exact=True)
                     self.assertEqual(warm_states.attrs, cold_states.attrs)
                     pd.testing.assert_frame_equal(warm, cold, check_exact=True)
             empty = make_material([], cache_dir=tmp, manifest_sha256="c" * 64)
             empty["manifest"]["dataset_id"] = "ds-warm-cache-empty"
             cold_empty, warm_empty = (
-                fundamental_states(empty, time_policy="observed_content")
-                for _ in ("cold", "warm")
+                fundamental_states(empty, time_policy="observed_content") for _ in ("cold", "warm")
             )
             pd.testing.assert_frame_equal(warm_empty, cold_empty, check_exact=True)
 
@@ -2375,12 +2344,8 @@ class TrailingAndFiscalQuartersTest(unittest.TestCase):
             views=("eps_diluted_q", "eps_diluted_ttm", "shares_outstanding_i_yoy"),
         )
         self.assertAlmostEqual(float(res.loc[0, "eps_diluted_q_value"]), 1.0, places=5)
-        self.assertAlmostEqual(
-            float(res.loc[1, "eps_diluted_ttm_value"]), 4.2, places=5
-        )
-        self.assertAlmostEqual(
-            float(res.loc[1, "shares_outstanding_i_yoy_value"]), 0.0, places=5
-        )
+        self.assertAlmostEqual(float(res.loc[1, "eps_diluted_ttm_value"]), 4.2, places=5)
+        self.assertAlmostEqual(float(res.loc[1, "shares_outstanding_i_yoy_value"]), 0.0, places=5)
 
     def test_sanitizes_filer_unit_scales_expenditure_signs_and_future_dates(
         self,
@@ -2485,15 +2450,11 @@ class TrailingAndFiscalQuartersTest(unittest.TestCase):
                 "dps_declared_q",
             ),
         )
-        self.assertAlmostEqual(
-            float(res.loc[0, "shares_weighted_diluted_q_value"]), 715_000_000.0
-        )
+        self.assertAlmostEqual(float(res.loc[0, "shares_weighted_diluted_q_value"]), 715_000_000.0)
         self.assertEqual(res.loc[0, "shares_weighted_diluted_q_status"], "approximate")
         self.assertAlmostEqual(float(res.loc[0, "eps_diluted_q_value"]), 0.8)
         self.assertEqual(res.loc[0, "eps_diluted_q_status"], "approximate")
-        self.assertAlmostEqual(
-            float(res.loc[0, "dividends_paid_q_value"]), 50_000_000.0
-        )
+        self.assertAlmostEqual(float(res.loc[0, "dividends_paid_q_value"]), 50_000_000.0)
         # Future cover date dropped -> retains valid 2025-03-31 date with non-negative age
         self.assertGreaterEqual(float(res.loc[0, "shares_outstanding_i_age_days"]), 0.0)
         self.assertAlmostEqual(float(res.loc[0, "dps_declared_q_value"]), 0.50)

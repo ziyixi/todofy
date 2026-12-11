@@ -20,15 +20,11 @@ from ..feature_groups import GroupBuildContext, register_feature_group
     description="PIT routine vs opportunistic Form 4 insiders (3-year month pattern), "
     "opportunistic buyers, C-suite buys, mcap-scaled value and net ratio.",
 )
-def build_insider_opportunistic(
-    ctx: GroupBuildContext, params: Mapping[str, Any]
-) -> pd.DataFrame:
+def build_insider_opportunistic(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
     del params
     af = ctx.stores.anchors.frame
     n = len(af)
-    data = {
-        col: np.full(n, np.nan, dtype=np.float32) for col in _opp.INSIDER_OPP_COLUMNS
-    }
+    data = {col: np.full(n, np.nan, dtype=np.float32) for col in _opp.INSIDER_OPP_COLUMNS}
     if n == 0 or "insider_transactions" not in ctx.families:
         return pd.DataFrame(data, index=af.index)
     fund_df = ctx.shares_and_mcap()
@@ -42,9 +38,7 @@ def build_insider_opportunistic(
         )
         for col in _opp.INSIDER_OPP_COLUMNS:
             if col in part.columns:
-                data[col][pos] = pd.to_numeric(part[col], errors="coerce").to_numpy(
-                    dtype=np.float32
-                )
+                data[col][pos] = pd.to_numeric(part[col], errors="coerce").to_numpy(dtype=np.float32)
         del part
         if hasattr(ctx.version, "clear_cache"):
             ctx.version.clear_cache()

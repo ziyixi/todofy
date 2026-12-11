@@ -56,9 +56,7 @@ async def request(app, token: str | None):
         sent.append(event)
 
     await app(scope, receive, send)
-    status = next(
-        event["status"] for event in sent if event["type"] == "http.response.start"
-    )
+    status = next(event["status"] for event in sent if event["type"] == "http.response.start")
     return status, read
 
 
@@ -102,9 +100,7 @@ async def main():
     with tempfile.TemporaryDirectory(prefix="codex-image-probe-") as temporary:
         with (
             patch.dict(os.environ, {"CODEX_HOME": temporary}),
-            patch(
-                "jwt.jwks_client.urllib.request.OpenerDirector.open", side_effect=jwks
-            ),
+            patch("jwt.jwks_client.urllib.request.OpenerDirector.open", side_effect=jwks),
         ):
             app = create_app(model_executor=Executor())
             assert await request(app, None) == (401, False)

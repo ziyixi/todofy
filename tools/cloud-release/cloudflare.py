@@ -40,9 +40,7 @@ def read_back(api, path):
 
 
 def digest(value):
-    return hashlib.sha256(
-        json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
-    ).hexdigest()
+    return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
 def deployment_version(result):
@@ -50,11 +48,7 @@ def deployment_version(result):
     if not isinstance(deployments, list) or not deployments:
         raise ReleaseError("WORKER_DEPLOYMENT_MISSING")
     versions = deployments[0].get("versions")
-    if (
-        not isinstance(versions, list)
-        or len(versions) != 1
-        or versions[0].get("percentage") != 100
-    ):
+    if not isinstance(versions, list) or len(versions) != 1 or versions[0].get("percentage") != 100:
         raise ReleaseError("WORKER_TRAFFIC_SPLIT")
     version = versions[0].get("version_id")
     if not isinstance(version, str) or not re.fullmatch(r"[0-9a-f-]{36}", version):
@@ -94,9 +88,7 @@ def expected_targets(config, resources):
     for binding in config.get("services", []):
         result[binding["binding"]] = ("service", service_target(binding))
     for binding in config.get("durable_objects", {}).get("bindings", []):
-        identifier = resources.get("durable_objects", {}).get(
-            DO_KEYS.get(binding["class_name"])
-        )
+        identifier = resources.get("durable_objects", {}).get(DO_KEYS.get(binding["class_name"]))
         if identifier is not None:
             result[binding["name"]] = ("durable_object_namespace", identifier)
     return result
@@ -105,11 +97,7 @@ def expected_targets(config, resources):
 def binding_differences(config, desired, resources, bindings, sha, tree=None):
     if not isinstance(bindings, list) or len(bindings) > 100:
         raise ReleaseError("WORKER_BINDINGS_INVALID")
-    live = {
-        item["name"]: item
-        for item in bindings
-        if isinstance(item, dict) and isinstance(item.get("name"), str)
-    }
+    live = {item["name"]: item for item in bindings if isinstance(item, dict) and isinstance(item.get("name"), str)}
     if len(live) != len(bindings):
         raise ReleaseError("WORKER_BINDINGS_INVALID")
     changes = []
@@ -134,9 +122,7 @@ def binding_differences(config, desired, resources, bindings, sha, tree=None):
         changes.append({"field": name, "reason": "BINDING_UNDECLARED"})
     for name, value in config.get("vars", {}).items():
         actual = live.get(name, {})
-        actual_value = (
-            actual.get("text") if isinstance(value, str) else actual.get("json")
-        )
+        actual_value = actual.get("text") if isinstance(value, str) else actual.get("json")
         if not isinstance(value, str) and isinstance(actual_value, str):
             try:
                 actual_value = json.loads(actual_value)
@@ -147,9 +133,7 @@ def binding_differences(config, desired, resources, bindings, sha, tree=None):
     if "BUILD_SHA" in expected and live.get("BUILD_SHA", {}).get("text") != sha:
         changes.append({"field": "BUILD_SHA", "reason": "BUILD_IDENTITY_CHANGED"})
     # A Worker that answers its code tree (Tasks) runs the selected source's tree; no tree given never matches.
-    if "BUILD_TREE" in expected and (
-        tree is None or live.get("BUILD_TREE", {}).get("text") != tree
-    ):
+    if "BUILD_TREE" in expected and (tree is None or live.get("BUILD_TREE", {}).get("text") != tree):
         changes.append({"field": "BUILD_TREE", "reason": "BUILD_IDENTITY_CHANGED"})
     for name, (kind, wanted) in expected_targets(config, resources).items():
         if name in expected and name not in live:
@@ -175,17 +159,11 @@ def binding_differences(config, desired, resources, bindings, sha, tree=None):
     return changes
 
 
-def observe(
-    api, config, desired, resources, sha, baseline=None, operational=None, tree=None
-):
+def observe(api, config, desired, resources, sha, baseline=None, operational=None, tree=None):
     base = "/accounts/" + config["account_id"] + "/workers/scripts/" + config["name"]
     version = deployment_version(api.call(base + "/deployments"))
     details = api.call(base + "/versions/" + version)
-    bindings = (
-        details.get("resources", {}).get("bindings")
-        if isinstance(details, dict)
-        else None
-    )
+    bindings = details.get("resources", {}).get("bindings") if isinstance(details, dict) else None
     changes = binding_differences(config, desired, resources, bindings, sha, tree)
     live = {item["name"]: item for item in bindings}
     for name, value in (operational or {}).items():
@@ -193,9 +171,7 @@ def observe(
             changes.append({"field": name, "reason": "OPERATIONAL_SWITCH_CHANGED"})
     schedules = api.call(base + "/schedules")
     rows = schedules.get("schedules") if isinstance(schedules, dict) else schedules
-    if not isinstance(rows, list) or any(
-        not isinstance(item.get("cron"), str) for item in rows
-    ):
+    if not isinstance(rows, list) or any(not isinstance(item.get("cron"), str) for item in rows):
         raise ReleaseError("WORKER_SCHEDULES_INVALID")
     if sorted(item["cron"] for item in rows) != desired["crons"]:
         changes.append({"field": "crons", "reason": "SCHEDULE_CHANGED"})
@@ -215,15 +191,10 @@ def observe(
     }
     if baseline:
         if namespaces != baseline.get("namespaces", {}):
-            changes.append(
-                {"field": "namespaces", "reason": "STATEFUL_BINDING_CHANGED"}
-            )
+            changes.append({"field": "namespaces", "reason": "STATEFUL_BINDING_CHANGED"})
         if version != baseline.get("version_id"):
             changes.append({"field": "version", "reason": "WORKER_VERSION_CHANGED"})
-    if any(
-        not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{32}", value)
-        for value in namespaces.values()
-    ):
+    if any(not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{32}", value) for value in namespaces.values()):
         raise ReleaseError("WORKER_NAMESPACE_INVALID")
     return {
         "script": config["name"],
@@ -236,9 +207,7 @@ def observe(
 def verify(api, config, desired, resources, sha, operational=None, tree=None):
     for wait in (*READBACK_WAITS, None):
         try:
-            result = observe(
-                api, config, desired, resources, sha, operational=operational, tree=tree
-            )
+            result = observe(api, config, desired, resources, sha, operational=operational, tree=tree)
         except ReleaseError as error:
             # The Worker was just deployed: a 404 (its new version not readable yet) is a lag, like a mismatch.
             if http_status(error) != 404 or wait is None:
@@ -260,16 +229,8 @@ def verify(api, config, desired, resources, sha, operational=None, tree=None):
 def verify_resources(api, resources, configs):
     """Missing persistent resources need recovery; never recreate them during a release."""
     account = resources["account_id"]
-    databases = {
-        item["database_id"]
-        for config in configs
-        for item in config.get("d1_databases", [])
-    }
-    buckets = {
-        item["bucket_name"]
-        for config in configs
-        for item in config.get("r2_buckets", [])
-    }
+    databases = {item["database_id"] for config in configs for item in config.get("d1_databases", [])}
+    buckets = {item["bucket_name"] for config in configs for item in config.get("r2_buckets", [])}
     identities = {"account_id": account, "databases": [], "buckets": {}}
     for identifier in sorted(databases):
         value = read_back(api, "/accounts/" + account + "/d1/database/" + identifier)
@@ -291,39 +252,20 @@ def routes_differences(api, account, zone_id, worker, desired):
     domains = read_back(api, "/accounts/" + account + "/workers/domains")
     if not isinstance(domains, list):
         raise ReleaseError("WORKER_DOMAINS_INVALID")
-    actual = sorted(
-        item["hostname"] for item in domains if item.get("service") == worker
-    )
+    actual = sorted(item["hostname"] for item in domains if item.get("service") == worker)
     routes = read_back(api, "/zones/" + zone_id + "/workers/routes")
     if not isinstance(routes, list):
         raise ReleaseError("WORKER_ROUTES_INVALID")
-    patterns = sorted(
-        item["pattern"] for item in routes if item.get("script") == worker
-    )
+    patterns = sorted(item["pattern"] for item in routes if item.get("script") == worker)
     changes = []
     if actual != desired["custom_domains"]:
-        reason = (
-            "DOMAIN_REMOVAL_REQUIRED"
-            if set(actual) - set(desired["custom_domains"])
-            else "CUSTOM_DOMAIN_CHANGED"
-        )
-        if any(
-            item.get("hostname") in desired["custom_domains"]
-            and item.get("service") != worker
-            for item in domains
-        ):
+        reason = "DOMAIN_REMOVAL_REQUIRED" if set(actual) - set(desired["custom_domains"]) else "CUSTOM_DOMAIN_CHANGED"
+        if any(item.get("hostname") in desired["custom_domains"] and item.get("service") != worker for item in domains):
             reason = "DOMAIN_OWNERSHIP_CONFLICT"
         changes.append({"field": "domains", "reason": reason})
     if patterns != desired["routes"]:
-        reason = (
-            "ROUTE_REMOVAL_REQUIRED"
-            if set(patterns) - set(desired["routes"])
-            else "ZONE_ROUTE_CHANGED"
-        )
-        if any(
-            item.get("pattern") in desired["routes"] and item.get("script") != worker
-            for item in routes
-        ):
+        reason = "ROUTE_REMOVAL_REQUIRED" if set(patterns) - set(desired["routes"]) else "ZONE_ROUTE_CHANGED"
+        if any(item.get("pattern") in desired["routes"] and item.get("script") != worker for item in routes):
             reason = "ROUTE_OWNERSHIP_CONFLICT"
         changes.append({"field": "routes", "reason": reason})
     return changes

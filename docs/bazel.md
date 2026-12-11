@@ -64,6 +64,15 @@ carry `// prettier-ignore` (catalog.py emits it before each top-level statement,
 inside a literal has it), so the generator's layout and Prettier never fight. `tools/new_app.py` formats the app it
 writes when the root's Prettier is installed. The website keeps its own `:format_test` and Prettier options.
 
+Python has one style too: `tools/config/ruff.toml` (120 columns, pycodestyle, pyflakes, isort, pyupgrade, bugbear,
+simplify and Ruff's own rules, a 3.13 target). Every other ruff configuration extends it (Newsletter keeps its own,
+stricter one); a `pyproject.toml` with `requires-python` sets `target-version` itself, because Ruff would otherwise
+format for 3.14 (`except A, B:`). `.github/scripts/test_python_lint.py` (part of `//.github/scripts:audit_test`, with
+the locked Ruff) checks every tracked Python file: `ruff format` must leave it unchanged, and `ruff check` counts per
+file and rule must not rise above `python_lint_baseline.json`, where findings that predate the shared rules are frozen.
+An app's `ruff_test` (`tools/bazel/python/tests.bzl`) judges its own files against the same counts.
+`python3 .github/scripts/test_python_lint.py --write-baseline` records lower counts after a fix.
+
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s
 `application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and `unit_tests` (and, with `scripts`,

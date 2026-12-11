@@ -41,17 +41,13 @@ class Storage:
             manifest = json.loads(request.get_header("X-storage-batch"))
             offset = 0
             for entry in manifest["objects"]:
-                self.objects[entry["key"]] = request.data[
-                    offset : offset + entry["size_bytes"]
-                ]
+                self.objects[entry["key"]] = request.data[offset : offset + entry["size_bytes"]]
                 offset += entry["size_bytes"]
             return jobkit.Response(200)
         if method == "POST" and url.path == "/api/storage/v1/list":
             self.lists += 1
             query = json.loads(request.data)
-            keys = sorted(
-                key for key in self.objects if key.startswith(query["prefix"])
-            )
+            keys = sorted(key for key in self.objects if key.startswith(query["prefix"]))
             start = int(query["cursor"] or 0)
             page = keys[start : start + self.page]
             following = start + self.page
@@ -73,9 +69,7 @@ def seed(path: Path, titles: list[str]) -> None:
     database = sqlite3.connect(path)
     database.execute("PRAGMA journal_mode=WAL")
     database.execute("CREATE TABLE editions (id INTEGER PRIMARY KEY, title TEXT)")
-    database.executemany(
-        "INSERT INTO editions(title) VALUES (?)", [(title,) for title in titles]
-    )
+    database.executemany("INSERT INTO editions(title) VALUES (?)", [(title,) for title in titles])
     database.execute("PRAGMA user_version = 3")
     database.commit()
     database.close()
@@ -84,9 +78,7 @@ def seed(path: Path, titles: list[str]) -> None:
 def titles(path: Path) -> list[str]:
     database = sqlite3.connect(path)
     try:
-        return [
-            row[0] for row in database.execute("SELECT title FROM editions ORDER BY id")
-        ]
+        return [row[0] for row in database.execute("SELECT title FROM editions ORDER BY id")]
     finally:
         database.close()
 
@@ -112,9 +104,7 @@ class RecoveryTests(unittest.TestCase):
         with redirect_stdout(io.StringIO()):
             code = job.main(
                 self.environ,
-                store=lambda origin, key: upload.UploadStore(
-                    origin, key, transport=self.storage
-                ),
+                store=lambda origin, key: upload.UploadStore(origin, key, transport=self.storage),
                 now=lambda: started,
             )
         self.assertEqual(code, 0)
@@ -124,9 +114,7 @@ class RecoveryTests(unittest.TestCase):
 
         def reader(origin, key):
             keys.append(key)
-            return jobkit.StorageObjects(
-                origin, key, transport=self.storage, sleep=lambda _: None
-            )
+            return jobkit.StorageObjects(origin, key, transport=self.storage, sleep=lambda _: None)
 
         output = io.StringIO()
         with redirect_stdout(output):
@@ -147,14 +135,10 @@ class RecoveryTests(unittest.TestCase):
         database.close()
         self.back_up()
         # A newer backup without its manifest is incomplete: never chosen.
-        self.storage.objects[
-            "backups/2026-12-10T104000Z/newsletter/editions/00001.ndjson.gz"
-        ] = b"partial"
+        self.storage.objects["backups/2026-12-10T104000Z/newsletter/editions/00001.ndjson.gz"] = b"partial"
         self.newsletter.unlink()
         for suffix in ("-wal", "-shm"):
-            self.newsletter.with_name(self.newsletter.name + suffix).unlink(
-                missing_ok=True
-            )
+            self.newsletter.with_name(self.newsletter.name + suffix).unlink(missing_ok=True)
         ledger = self.ledger.read_bytes()
 
         code, line = self.restore()
@@ -179,12 +163,7 @@ class RecoveryTests(unittest.TestCase):
         database.close()
         # Only the named database: the ledger was not read, and is untouched.
         self.assertEqual(self.ledger.read_bytes(), ledger)
-        self.assertFalse(
-            any(
-                path.name.startswith(".restore-")
-                for path in self.newsletter.parent.iterdir()
-            )
-        )
+        self.assertFalse(any(path.name.startswith(".restore-") for path in self.newsletter.parent.iterdir()))
         self.assertFalse((self.root / "work" / "download").exists())
         self.assertGreater(self.storage.lists, 1)  # every page was read
 
@@ -244,23 +223,15 @@ class RecoveryTests(unittest.TestCase):
                     (1, {"event": "vps_restore", "ok": False, "code": code}),
                 )
 
-        part = next(
-            key
-            for key in self.storage.objects
-            if key.endswith(".ndjson.gz") and "/newsletter/" in key
-        )
+        part = next(key for key in self.storage.objects if key.endswith(".ndjson.gz") and "/newsletter/" in key)
         original = self.storage.objects[part]
         self.storage.objects[part] = original[:-1] + bytes([original[-1] ^ 1])
         self.assertEqual(self.restore()[1]["code"], "part_mismatch")
         self.storage.objects[part] = original
 
-        manifest = next(
-            key for key in self.storage.objects if key.endswith("/manifest.json")
-        )
+        manifest = next(key for key in self.storage.objects if key.endswith("/manifest.json"))
         value = json.loads(self.storage.objects[manifest])
-        value["databases"] = [
-            entry for entry in value["databases"] if entry["name"] != "newsletter"
-        ]
+        value["databases"] = [entry for entry in value["databases"] if entry["name"] != "newsletter"]
         self.storage.objects[manifest] = json.dumps(value).encode()
         self.assertEqual(self.restore()[1]["code"], "database_missing")
         self.assertFalse(self.newsletter.exists())
@@ -276,11 +247,7 @@ class RecoveryTests(unittest.TestCase):
         self.assertFalse(self.newsletter.exists())
 
     def test_newest_needs_a_manifest(self):
-        self.assertIsNone(
-            recovery.newest(
-                ["backups/2026-12-09T104000Z/newsletter/editions/00001.ndjson.gz"]
-            )
-        )
+        self.assertIsNone(recovery.newest(["backups/2026-12-09T104000Z/newsletter/editions/00001.ndjson.gz"]))
         self.assertEqual(
             recovery.newest(
                 [

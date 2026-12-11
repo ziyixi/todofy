@@ -55,20 +55,15 @@ class Reconciliation(Fixture, unittest.TestCase):
         self.assertEqual(self.controller.release(final).targets, TARGETS)
         self.assertFalse((Path(self.directory.name) / "bin").exists())
         suspend = next(
-            index
-            for index, event in enumerate(self.events)
-            if event[:3] == ("patch", "CronJob", "newsletter-daily")
+            index for index, event in enumerate(self.events) if event[:3] == ("patch", "CronJob", "newsletter-daily")
         )
         frozen = self.events.index(("admission", "freeze"))
-        first_apply = next(
-            index for index, event in enumerate(self.events) if event[0] == "apply"
-        )
+        first_apply = next(index for index, event in enumerate(self.events) if event[0] == "apply")
         resumed = self.events.index(("admission", "resume"))
         unsuspend = next(
             index
             for index, event in enumerate(self.events)
-            if event[:3] == ("patch", "CronJob", "newsletter-daily")
-            and event[3] == {"spec": {"suspend": False}}
+            if event[:3] == ("patch", "CronJob", "newsletter-daily") and event[3] == {"spec": {"suspend": False}}
         )
         self.assertLess(suspend, frozen)
         self.assertLess(frozen, first_apply)
@@ -89,20 +84,14 @@ class Reconciliation(Fixture, unittest.TestCase):
         self.create()
         self.until("done")
         final = self.controller.release(self.store.get(IDENTITY))
-        newsletter = next(
-            value
-            for value in final.observed_workloads
-            if value.workload_key == "newsletter"
-        )
+        newsletter = next(value for value in final.observed_workloads if value.workload_key == "newsletter")
         self.assertEqual(final.phase, "ready")
         self.assertEqual(self.admission.unknown, 32)
         self.assertEqual(newsletter.unknown_count, 32)
         self.assertEqual(newsletter.health_state, "degraded")
         self.assertEqual(newsletter.admission_state, "accepting")
         self.assertEqual(newsletter.release.actual.source_sha, SHA)
-        self.assertEqual(
-            newsletter.release.actual.image_digest, TARGETS[0].image_digest
-        )
+        self.assertEqual(newsletter.release.actual.image_digest, TARGETS[0].image_digest)
         self.assertEqual(newsletter.release.actual.request_id, REQUEST)
         self.assertEqual(newsletter.release.actual.generation, self.generation)
         self.assertEqual(
@@ -115,9 +104,7 @@ class Reconciliation(Fixture, unittest.TestCase):
         self.until("verify")
         for name in ("newsletter-release", "platform-release"):
             manifest = next(
-                index
-                for index, event in enumerate(self.events)
-                if event[:3] == ("apply", "ConfigMap", name)
+                index for index, event in enumerate(self.events) if event[:3] == ("apply", "ConfigMap", name)
             )
             self.assertNotIn("phase", self.events[manifest][3]["data"])
             self.assertEqual(
@@ -137,12 +124,7 @@ class Reconciliation(Fixture, unittest.TestCase):
         self.at += timedelta(seconds=601)
         self.assertFalse(self.controller.step())
         self.assertEqual(self.store.get(IDENTITY).phase, "held")
-        self.assertFalse(
-            any(
-                event[0] == "apply" or event == ("admission", "freeze")
-                for event in self.events
-            )
-        )
+        self.assertFalse(any(event[0] == "apply" or event == ("admission", "freeze") for event in self.events))
         self.assertEqual(self.admission.state, "draining")
 
     def test_first_release_apply_keeps_persistent_paths_from_the_canonical_manifest(
@@ -263,39 +245,25 @@ class Reconciliation(Fixture, unittest.TestCase):
                 snapshot = self.snapshot()
                 newsletter, platform = snapshot.workloads
                 if malformed == "missing_actual":
-                    newsletter = replace(
-                        newsletter, release=replace(newsletter.release, actual=None)
-                    )
+                    newsletter = replace(newsletter, release=replace(newsletter.release, actual=None))
                 elif malformed in {"source_sha", "request_id"}:
                     actual = replace(
                         newsletter.release.actual,
-                        **{
-                            malformed: "f" * 40
-                            if malformed == "source_sha"
-                            else CONTINUE
-                        },
+                        **{malformed: "f" * 40 if malformed == "source_sha" else CONTINUE},
                     )
-                    newsletter = replace(
-                        newsletter, release=replace(newsletter.release, actual=actual)
-                    )
+                    newsletter = replace(newsletter, release=replace(newsletter.release, actual=actual))
                 elif malformed == "stale":
                     newsletter = replace(
                         newsletter,
-                        observed_at=(self.at - timedelta(seconds=61))
-                        .isoformat()
-                        .replace("+00:00", "Z"),
+                        observed_at=(self.at - timedelta(seconds=61)).isoformat().replace("+00:00", "Z"),
                     )
                 elif malformed == "process":
                     newsletter = replace(newsletter, process_state="stopped")
                 elif malformed == "admission":
                     newsletter = replace(newsletter, admission_state="accepting")
                 else:
-                    platform = replace(
-                        platform, health_state="degraded", unknown_count=32
-                    )
-                self.reads.snapshot = Mock(
-                    return_value=replace(snapshot, workloads=(newsletter, platform))
-                )
+                    platform = replace(platform, health_state="degraded", unknown_count=32)
+                self.reads.snapshot = Mock(return_value=replace(snapshot, workloads=(newsletter, platform)))
                 self.assertFalse(self.controller.step())
                 self.assertEqual(self.store.get(IDENTITY).checkpoint, "verify")
                 self.assertNotIn(("admission", "resume"), self.events)
@@ -322,8 +290,7 @@ class Reconciliation(Fixture, unittest.TestCase):
         self.assertNotIn(("admission", "resume"), self.events)
         self.assertFalse(
             any(
-                event[:2] == ("patch", "ConfigMap")
-                and event[3] == {"data": {"phase": "activated"}}
+                event[:2] == ("patch", "ConfigMap") and event[3] == {"data": {"phase": "activated"}}
                 for event in self.events
             )
         )
@@ -344,9 +311,7 @@ class Reconciliation(Fixture, unittest.TestCase):
         record = self.store.get(IDENTITY)
         self.assertEqual((record.phase, record.checkpoint), ("held", "resume"))
         newsletter = next(
-            value
-            for value in self.controller.release(record).observed_workloads
-            if value.workload_key == "newsletter"
+            value for value in self.controller.release(record).observed_workloads if value.workload_key == "newsletter"
         )
         self.assertEqual(newsletter.admission_state, "accepting")
         self.assertEqual(
@@ -358,9 +323,7 @@ class Reconciliation(Fixture, unittest.TestCase):
         self.assertFalse(self.controller.step())
         self.admission.call = original
         self.controller.resume(
-            api.ResumeReleaseRequest(
-                name="releases/" + IDENTITY, request_id=CONTINUE, etag=record.etag
-            )
+            api.ResumeReleaseRequest(name="releases/" + IDENTITY, request_id=CONTINUE, etag=record.etag)
         )
         self.until("done")
         self.assertEqual(self.events.count(("admission", "begin")), 1)
@@ -377,9 +340,7 @@ class Reconciliation(Fixture, unittest.TestCase):
         record = self.store.get(IDENTITY)
         self.assertEqual(record.phase, "held")
         newsletter = next(
-            value
-            for value in self.controller.release(record).observed_workloads
-            if value.workload_key == "newsletter"
+            value for value in self.controller.release(record).observed_workloads if value.workload_key == "newsletter"
         )
         self.assertEqual(newsletter.admission_state, "accepting")
         self.assertEqual(
@@ -388,9 +349,7 @@ class Reconciliation(Fixture, unittest.TestCase):
         )
 
     def test_self_recreate_checkpoint_is_recovered_using_the_new_baked_template(self):
-        old = self.make_controller(
-            source_sha=lambda: "d" * 40, process_request_id=CONTINUE
-        )
+        old = self.make_controller(source_sha=lambda: "d" * 40, process_request_id=CONTINUE)
         self.controller = old
         self.create()
         self.until("install_self")
@@ -409,8 +368,7 @@ class Reconciliation(Fixture, unittest.TestCase):
         resource = next(
             item
             for item in new_asset["items"]
-            if item["kind"] == "Deployment"
-            and item["metadata"]["name"] == "newsletter-config-sync"
+            if item["kind"] == "Deployment" and item["metadata"]["name"] == "newsletter-config-sync"
         )
         resource["spec"]["template"]["spec"]["containers"][0]["env"].append(
             {"name": "SYNTHETIC_NEW_TEMPLATE", "value": "new"}
@@ -439,14 +397,10 @@ class Reconciliation(Fixture, unittest.TestCase):
         self.assertEqual(self.create().etag, held.etag)
         with self.assertRaises(RpcError) as error:
             self.controller.resume(
-                api.ResumeReleaseRequest(
-                    name="releases/" + IDENTITY, request_id=CONTINUE, etag="stale"
-                )
+                api.ResumeReleaseRequest(name="releases/" + IDENTITY, request_id=CONTINUE, etag="stale")
             )
         self.assertEqual(error.exception.code, "ABORTED")
-        request = api.ResumeReleaseRequest(
-            name="releases/" + IDENTITY, request_id=CONTINUE, etag=held.etag
-        )
+        request = api.ResumeReleaseRequest(name="releases/" + IDENTITY, request_id=CONTINUE, etag=held.etag)
         resumed = self.controller.resume(request)
         self.assertEqual(resumed.phase, "accepted")
         self.assertEqual(self.controller.resume(request).etag, resumed.etag)
@@ -482,9 +436,7 @@ class Reconciliation(Fixture, unittest.TestCase):
     def test_ledger_and_live_sqlite_companions_are_owner_only(self):
         self.assertEqual(self.store.path.stat().st_mode & 0o777, 0o600)
         with self.store.transaction() as database:
-            database.execute(
-                "INSERT INTO create_receipts VALUES (?,?)", (REQUEST, IDENTITY)
-            )
+            database.execute("INSERT INTO create_receipts VALUES (?,?)", (REQUEST, IDENTITY))
             for companion in self.store.path.parent.glob("ledger.sqlite3*"):
                 self.assertEqual(companion.stat().st_mode & 0o777, 0o600)
 
@@ -528,13 +480,9 @@ class Rendering(unittest.TestCase):
                 spec = item["spec"]
                 if kind == "CronJob":
                     spec = spec["jobTemplate"]["spec"]
-                self.assertEqual(
-                    spec["template"]["metadata"]["labels"][DISCOVERY_LABEL], alias
-                )
+                self.assertEqual(spec["template"]["metadata"]["labels"][DISCOVERY_LABEL], alias)
 
-        renamed = replace(
-            CONFIG.workloads[0], key="daily-engine", deployment="alternate-newsletter"
-        )
+        renamed = replace(CONFIG.workloads[0], key="daily-engine", deployment="alternate-newsletter")
         config = replace(CONFIG, workloads=(renamed, CONFIG.workloads[1]))
         targets = (
             pb.ReleaseTarget(
@@ -560,25 +508,19 @@ class Rendering(unittest.TestCase):
                 self.assertEqual(pod["metadata"]["labels"][DISCOVERY_LABEL], alias)
                 if kind == "Deployment":
                     self.assertNotIn(DISCOVERY_LABEL, spec["selector"]["matchLabels"])
-                self.assertEqual(
-                    pod["metadata"]["annotations"]["personal-cloud/source-sha"], SHA
-                )
+                self.assertEqual(pod["metadata"]["annotations"]["personal-cloud/source-sha"], SHA)
 
     def test_operational_fields_are_separate_and_bootstrap_defaults_are_preserved(self):
         source = asset()
         rendered = Renderer(CONFIG, asset=source).render(TARGETS, IDENTITY)
         for items, primary in ((source["items"], False), (rendered, True)):
             with self.subTest(primary=primary):
-                selected = {
-                    (item["kind"], item["metadata"]["name"]): item for item in items
-                }
+                selected = {(item["kind"], item["metadata"]["name"]): item for item in items}
                 for name in ("newsletter-release", "platform-release"):
                     data = selected[("ConfigMap", name)]["data"]
                     if primary:
                         self.assertNotIn("phase", data)
-                        self.assertEqual(
-                            set(data), {"source_sha", "image", "request_id"}
-                        )
+                        self.assertEqual(set(data), {"source_sha", "image", "request_id"})
                     else:
                         self.assertEqual(data["phase"], "applying")
                 daily = selected[("CronJob", "newsletter-daily")]["spec"]
@@ -604,16 +546,10 @@ class Rendering(unittest.TestCase):
             ),
         )
         source = asset()
-        observer_source = next(
-            item
-            for item in source["items"]
-            if item["metadata"]["name"] == "platform-observer"
-        )
+        observer_source = next(item for item in source["items"] if item["metadata"]["name"] == "platform-observer")
         source_env = {
             item["name"]: item
-            for item in observer_source["spec"]["jobTemplate"]["spec"]["template"][
-                "spec"
-            ]["containers"][0]["env"]
+            for item in observer_source["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["env"]
         }
         observer = next(
             item
@@ -622,9 +558,7 @@ class Rendering(unittest.TestCase):
         )
         env = {
             item["name"]: item
-            for item in observer["spec"]["jobTemplate"]["spec"]["template"]["spec"][
-                "containers"
-            ][0]["env"]
+            for item in observer["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["env"]
         }
         self.assertEqual(observer["metadata"]["namespace"], "isolated")
         self.assertEqual(env["FLEET_HOST_KEY"]["value"], "second-node")
@@ -642,9 +576,7 @@ class Rendering(unittest.TestCase):
     def test_only_baked_resources_and_fixed_repository_images_can_be_rendered(self):
         values = Renderer(CONFIG, asset=asset()).render(TARGETS, IDENTITY)
         self.assertEqual(len(values), 11)
-        self.assertTrue(
-            all(item["metadata"]["namespace"] == CONFIG.namespace for item in values)
-        )
+        self.assertTrue(all(item["metadata"]["namespace"] == CONFIG.namespace for item in values))
         for item in values:
             if item["kind"] == "CronJob":
                 observer = item["metadata"]["name"] == "platform-observer"
@@ -669,17 +601,13 @@ class Rendering(unittest.TestCase):
                     )
                 )
                 if observer:
-                    self.assertEqual(
-                        pod["initContainers"][0]["args"], ["observer-systemd"]
-                    )
+                    self.assertEqual(pod["initContainers"][0]["args"], ["observer-systemd"])
                     self.assertEqual(
                         pod["initContainers"][0]["env"],
                         [
                             {
                                 "name": "FLEET_EXPECTED_DAEMONS",
-                                "value": json.dumps(
-                                    list(CONFIG.expected_daemons), separators=(",", ":")
-                                ),
+                                "value": json.dumps(list(CONFIG.expected_daemons), separators=(",", ":")),
                             }
                         ],
                     )
@@ -701,14 +629,8 @@ class Rendering(unittest.TestCase):
                         )
                     )
                 )
-        config = next(
-            item
-            for item in values
-            if item["metadata"]["name"] == "platform-runtime-config"
-        )
-        self.assertEqual(
-            json.loads(config["data"]["runtime.json"])["repository"], "example/project"
-        )
+        config = next(item for item in values if item["metadata"]["name"] == "platform-runtime-config")
+        self.assertEqual(json.loads(config["data"]["runtime.json"])["repository"], "example/project")
         self.assertEqual(
             image(CONFIG, "personal-cloud", TARGETS[1].image_digest),
             "ghcr.io/example/project-platform@" + TARGETS[1].image_digest,
@@ -736,9 +658,7 @@ class PrivateHTTP(unittest.TestCase):
     def test_drain_validation_handles_busy_and_never_follows_redirects(self):
         with self.client(drain("frozen", IDENTITY)) as client:
             self.assertEqual(
-                Admission("synthetic-token", client=client).call("freeze", IDENTITY)[
-                    "state"
-                ],
+                Admission("synthetic-token", client=client).call("freeze", IDENTITY)["state"],
                 "frozen",
             )
         with (
@@ -787,9 +707,7 @@ class MachineAPI(Fixture, unittest.IsolatedAsyncioTestCase):
         body = {"targets": [to_wire(target) for target in TARGETS]}
         async with (
             app.router.lifespan_context(app),
-            httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://synthetic"
-            ) as client,
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://synthetic") as client,
         ):
             denied = await client.post("/api/v1/releases" + query, content=b"not-json")
             self.assertEqual(denied.status_code, 401)
@@ -800,16 +718,10 @@ class MachineAPI(Fixture, unittest.IsolatedAsyncioTestCase):
             )
             self.assertEqual(invalid.status_code, 400)
             self.assertIsNone(self.store.latest())
-            accepted = await client.post(
-                "/api/v1/releases" + query, json=body, headers=headers
-            )
-            self.assertEqual(
-                (accepted.status_code, accepted.json()["phase"]), (200, "accepted")
-            )
+            accepted = await client.post("/api/v1/releases" + query, json=body, headers=headers)
+            self.assertEqual((accepted.status_code, accepted.json()["phase"]), (200, "accepted"))
             from_wire(pb.Release, accepted.json(), strict=True)
-            repeated = await client.post(
-                "/api/v1/releases" + query, json=body, headers=headers
-            )
+            repeated = await client.post("/api/v1/releases" + query, json=body, headers=headers)
             self.assertEqual(accepted.json(), repeated.json())
             fetched = await client.get("/api/v1/releases/" + IDENTITY, headers=headers)
             self.assertEqual(fetched.json(), accepted.json())
@@ -823,9 +735,7 @@ class MachineAPI(Fixture, unittest.IsolatedAsyncioTestCase):
                 json={"request_id": CONTINUE, "etag": held.etag},
                 headers=headers,
             )
-            self.assertEqual(
-                (resumed.status_code, resumed.json()["phase"]), (200, "accepted")
-            )
+            self.assertEqual((resumed.status_code, resumed.json()["phase"]), (200, "accepted"))
         self.assertNotIn("Bearer", json.dumps(accepted.json()))
         self.assertNotIn("metadata", json.dumps(accepted.json()))
 

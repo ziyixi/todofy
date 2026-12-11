@@ -1,0 +1,9 @@
+# The shared Python style: every ruff configuration in the repository extends this file (newsletter keeps its own,
+# stricter one). The code runs on 3.14; a 3.13 target keeps `except (A, B):` parenthesised.
+line-length = 120
+target-version = "py313"
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF"]
+# Chinese UI strings and the codec's tests use full-width punctuation and look-alikes on purpose.
+ignore = ["RUF001", "RUF002", "RUF003"]

@@ -35,28 +35,28 @@ filegroup(
 ruff_test(
     name = "ruff_check_test",
     command = "check",
-    config = "//:pyproject.toml",
+    config = "ruff.toml",
     data = [
         "//:cloud_profile_inputs",
         "//packages/py-jobkit:python_lint_inputs",
     ],
     paths = [
-        "packages/py-jobkit/src",
-        "packages/py-jobkit/tests",
+        "src",
+        "tests",
     ],
 )
 
 ruff_test(
     name = "ruff_format_test",
     command = "format",
-    config = "//:pyproject.toml",
+    config = "ruff.toml",
     data = [
         "//:cloud_profile_inputs",
         "//packages/py-jobkit:python_lint_inputs",
     ],
     paths = [
-        "packages/py-jobkit/src",
-        "packages/py-jobkit/tests",
+        "src",
+        "tests",
     ],
 )
 

@@ -1,0 +1,227 @@
+"""Every Python file passes Ruff: python3 -m unittest discover -s .github/scripts
+
+One style. tools/config/ruff.toml is the shared configuration: every other ruff configuration extends it (newsletter
+keeps its own, stricter one), and one in a pyproject.toml with requires-python sets target-version itself (Ruff would
+take requires-python over the shared target and write syntax an older interpreter refuses).
+
+Formatting. `ruff format` leaves every tracked Python file unchanged: run `ruff format <files>` (or `ruff format .`).
+
+Ratchet. Findings that predate a rule are frozen in python_lint_baseline.json, counted per file and rule: a count that
+rises fails, one that falls passes and says so; `python3 .github/scripts/test_python_lint.py --write-baseline` records
+the current counts (after a fix, or when a rule is first turned on, never to let new code through).
+
+Ruff comes from the RUFF environment variable (Bazel's locked binary in audit_test) or PATH; without either the test is
+skipped. Standard library only.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tomllib
+import unittest
+from collections import Counter
+from pathlib import Path, PurePosixPath
+
+REPO = Path(__file__).absolute().parents[2]
+BASELINE = Path(__file__).with_name("python_lint_baseline.json")
+SHARED = PurePosixPath("tools/config/ruff.toml")
+# Configurations that keep their own rules (they need not extend the shared one).
+OWN_STYLE = {PurePosixPath("newsletter/pyproject.toml")}
+CONFIG_NAMES = ("pyproject.toml", "ruff.toml", ".ruff.toml")
+
+
+def ruff() -> str | None:
+    found = os.environ.get("RUFF")
+    if found and not Path(found).is_absolute() and "TEST_SRCDIR" in os.environ:
+        # A Bazel rootpath, relative to the runfiles' workspace (the audit has moved to its staged copy since).
+        found = str(Path(os.environ["TEST_SRCDIR"]) / os.environ["TEST_WORKSPACE"] / found)
+    found = found or shutil.which("ruff")
+    return str(Path(found).absolute()) if found else None
+
+
+def tracked(*patterns: str, root: Path = REPO) -> list[PurePosixPath]:
+    out = subprocess.run(
+        ["git", "-C", str(root), "ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", *patterns],
+        check=True,
+        capture_output=True,
+    ).stdout.decode()
+    return sorted(PurePosixPath(name) for name in out.split("\0") if name and (root / name).is_file())
+
+
+def python_files(root: Path = REPO) -> list[PurePosixPath]:
+    return tracked("*.py", root=root)
+
+
+def ruff_configs(root: Path = REPO) -> dict[PurePosixPath, dict]:
+    """Every ruff configuration: ruff.toml files and pyproject.toml files with a [tool.ruff] table."""
+    out = {}
+    for path in tracked(*(f"*{name}" for name in CONFIG_NAMES), root=root):
+        if path.name not in CONFIG_NAMES:
+            continue
+        data = tomllib.loads((root / path).read_text(encoding="utf-8"))
+        if path.name == "pyproject.toml":
+            if "ruff" not in data.get("tool", {}):
+                continue
+            out[path] = {
+                "ruff": data["tool"]["ruff"],
+                "requires-python": data.get("project", {}).get("requires-python"),
+            }
+        else:
+            out[path] = {"ruff": data, "requires-python": None}
+    return out
+
+
+def config_problems(configs: dict[PurePosixPath, dict]) -> list[str]:
+    problems = []
+    for path, config in sorted(configs.items()):
+        if path == SHARED or path in OWN_STYLE:
+            continue
+        extend = config["ruff"].get("extend")
+        target = PurePosixPath(os.path.normpath(path.parent / extend)) if isinstance(extend, str) else None
+        if target != SHARED:
+            problems.append(f"{path} does not extend {SHARED}")
+        if config["requires-python"] is not None and "target-version" not in config["ruff"]:
+            problems.append(f"{path} has requires-python but no target-version (Ruff would take requires-python)")
+    return problems
+
+
+def findings(executable: str, files: list[PurePosixPath], root: Path = REPO) -> Counter[tuple[str, str]]:
+    """Ruff's findings per (file, rule), each file under its nearest configuration."""
+    result = subprocess.run(
+        [
+            executable,
+            "check",
+            "--no-cache",
+            "--force-exclude",
+            "--exit-zero",
+            "--output-format",
+            "json",
+            *map(str, files),
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        text=True,
+    )
+    counts: Counter[tuple[str, str]] = Counter()
+    for row in json.loads(result.stdout):
+        path = Path(row["filename"]).resolve().relative_to(root.resolve()).as_posix()
+        counts[(path, row["code"] or "syntax-error")] += 1
+    return counts
+
+
+def unformatted(executable: str, files: list[PurePosixPath], root: Path = REPO) -> list[str]:
+    result = subprocess.run(
+        [executable, "format", "--no-cache", "--force-exclude", "--check", "--output-format", "json", *map(str, files)],
+        cwd=root,
+        capture_output=True,
+        text=True,
+    )
+    if result.returncode not in (0, 1):
+        raise RuntimeError(f"ruff format failed: {result.stderr.strip()}")
+    rows = json.loads(result.stdout or "[]")
+    if result.returncode == 1 and not rows:
+        raise RuntimeError("ruff format --check failed without naming a file")
+    return sorted({Path(row["filename"]).resolve().relative_to(root.resolve()).as_posix() for row in rows})
+
+
+def read_baseline() -> Counter[tuple[str, str]]:
+    data = json.loads(BASELINE.read_text(encoding="utf-8"))
+    return Counter({(path, code): count for path, rules in data.items() for code, count in rules.items()})
+
+
+def write_baseline(counts: Counter[tuple[str, str]]) -> None:
+    data: dict[str, dict[str, int]] = {}
+    for (path, code), count in sorted(counts.items()):
+        data.setdefault(path, {})[code] = count
+    BASELINE.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n", encoding="utf-8")
+
+
+def risen(counts: Counter[tuple[str, str]], baseline: Counter[tuple[str, str]]) -> tuple[list[str], list[str]]:
+    """Counts above the baseline (fail) and below it (pass, say so)."""
+    up = [
+        f"{path} {code}: {baseline[(path, code)]} -> {count}"
+        for (path, code), count in sorted(counts.items())
+        if count > baseline[(path, code)]
+    ]
+    down = [
+        f"{path} {code}: {count} -> {counts[(path, code)]}"
+        for (path, code), count in sorted(baseline.items())
+        if counts[(path, code)] < count
+    ]
+    return up, down
+
+
+class PythonLintTest(unittest.TestCase):
+    def setUp(self):
+        self.ruff = ruff()
+        if self.ruff is None:
+            self.skipTest("no ruff (set RUFF or put it on PATH)")
+
+    def test_every_configuration_extends_the_shared_one(self):
+        self.assertFalse(config_problems(ruff_configs()), "\n".join(config_problems(ruff_configs())))
+
+    def test_every_python_file_is_formatted(self):
+        files = unformatted(self.ruff, python_files())
+        self.assertFalse(files, "ruff format would change these files; run `ruff format` on them: " + " ".join(files))
+
+    def test_no_finding_count_rises(self):
+        up, down = risen(findings(self.ruff, python_files()), read_baseline())
+        if down:
+            print(
+                "\npython lint: counts fell, record them with "
+                "`python3 .github/scripts/test_python_lint.py --write-baseline`: " + "; ".join(down),
+                file=sys.stderr,
+            )
+        self.assertFalse(up, "new Ruff findings (fix them; the baseline only freezes old code): " + "; ".join(up))
+
+
+class RatchetLogicTest(unittest.TestCase):
+    def test_only_a_rise_fails(self):
+        baseline = Counter({("a.py", "E501"): 2, ("b.py", "B905"): 1})
+        up, down = risen(Counter({("a.py", "E501"): 1, ("c.py", "F401"): 1}), baseline)
+        self.assertEqual(up, ["c.py F401: 0 -> 1"])
+        self.assertEqual(down, ["a.py E501: 2 -> 1", "b.py B905: 1 -> 0"])
+
+    def test_a_configuration_must_extend_the_shared_one_and_pin_its_target(self):
+        configs = {
+            PurePosixPath("tools/config/ruff.toml"): {"ruff": {"line-length": 120}, "requires-python": None},
+            PurePosixPath("app/pyproject.toml"): {
+                "ruff": {"extend": "../tools/config/ruff.toml"},
+                "requires-python": ">=3.14",
+            },
+            PurePosixPath("lib/ruff.toml"): {"ruff": {"line-length": 88}, "requires-python": None},
+            PurePosixPath("newsletter/pyproject.toml"): {"ruff": {"line-length": 80}, "requires-python": ">=3.14"},
+        }
+        self.assertEqual(
+            config_problems(configs),
+            [
+                "app/pyproject.toml has requires-python but no target-version (Ruff would take requires-python)",
+                "lib/ruff.toml does not extend tools/config/ruff.toml",
+            ],
+        )
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser.add_argument("--write-baseline", action="store_true", help="record the current finding counts")
+    args = parser.parse_args()
+    executable = ruff()
+    if executable is None:
+        raise SystemExit("no ruff (set RUFF or put it on PATH)")
+    counts = findings(executable, python_files())
+    if args.write_baseline:
+        write_baseline(counts)
+    print(
+        f"Ruff findings: {sum(counts.values())} in {len({path for path, _ in counts})} files "
+        f"(baseline {sum(read_baseline().values())})"
+    )
+
+
+if __name__ == "__main__":
+    main()

@@ -29,10 +29,7 @@ def plain(value: Any) -> Any:
 def counts(value: Any) -> dict[str, int] | None:
     if not isinstance(value, dict):
         return None
-    result = {
-        key: value.get(wire, 0 if key == "cache_write_tokens" else None)
-        for key, wire in COUNTERS.items()
-    }
+    result = {key: value.get(wire, 0 if key == "cache_write_tokens" else None) for key, wire in COUNTERS.items()}
     if any(type(item) is not int or item < 0 for item in result.values()):
         return None
     return result
@@ -62,9 +59,7 @@ class TurnEvents:
         return Usage(available=True, billing_kind="subscription", **delta)
 
     def observations(self) -> Observations:
-        return Observations(
-            searched=self.searched, opened_urls=tuple(sorted(self.opened_urls))
-        )
+        return Observations(searched=self.searched, opened_urls=tuple(sorted(self.opened_urls)))
 
     def observe(self, method: str, payload: dict[str, Any], turn: Any) -> None:
         if payload.get("threadId") not in (None, getattr(turn, "thread_id", None)):
@@ -74,9 +69,7 @@ class TurnEvents:
         if method == "thread/tokenUsage/updated":
             current = counts((payload.get("tokenUsage") or {}).get("total"))
             prior = self.latest or self.baseline
-            if current is None or (
-                prior and any(current[name] < prior[name] for name in COUNTERS)
-            ):
+            if current is None or (prior and any(current[name] < prior[name] for name in COUNTERS)):
                 self.usage_invalid = True
             else:
                 self.latest = current
@@ -88,9 +81,7 @@ class TurnEvents:
             elif kind == "webSearch" and self.web_research:
                 action = item.get("action") or {}
                 self.searched |= action.get("type") == "search"
-                if action.get("type") == "openPage" and isinstance(
-                    action.get("url"), str
-                ):
+                if action.get("type") == "openPage" and isinstance(action.get("url"), str):
                     self.opened_urls.add(action["url"])
             elif kind not in {"userMessage", "agentMessage", "reasoning"}:
                 raise UnsupportedToolError("Unsupported tool event")

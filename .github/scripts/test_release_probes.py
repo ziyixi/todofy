@@ -32,11 +32,7 @@ def job_condition(block):
 def source_files(pattern):
     """Inspect repository source, excluding dependency installs and Bazel's output symlinks."""
     for directory in REPO.iterdir():
-        if (
-            directory.is_symlink()
-            or not directory.is_dir()
-            or directory.name in {"node_modules", ".venv"}
-        ):
+        if directory.is_symlink() or not directory.is_dir() or directory.name in {"node_modules", ".venv"}:
             continue
         for source in directory.glob(pattern.removeprefix("*/")):
             if "node_modules" not in source.relative_to(REPO).parts:
@@ -45,10 +41,7 @@ def source_files(pattern):
 
 def workflow_jobs():
     text = effective_ci().split("\njobs:\n", 1)[1]
-    starts = [
-        (match.start(), match.group(1))
-        for match in re.finditer(r"^  ([a-z][a-z0-9-]*):\n", text, re.MULTILINE)
-    ]
+    starts = [(match.start(), match.group(1)) for match in re.finditer(r"^  ([a-z][a-z0-9-]*):\n", text, re.MULTILINE)]
     blocks = {}
     for index, (start, name) in enumerate(starts):
         end = starts[index + 1][0] if index + 1 < len(starts) else len(text)
@@ -131,12 +124,8 @@ class RecallExtensionRelease(unittest.TestCase):
         self.assertIn('options=(--stamp "--embed_label=$GITHUB_SHA"', producer)
         self.assertIn("name: recall-extensions-${{ github.sha }}\n", producer)
         script = workflow_run_step(self.JOB, self.STEP)[0]
-        self.assertLess(
-            script.index("git/matching-refs/tags/"), script.index("gh release download")
-        )
-        self.assertLess(
-            script.index("gh release download"), script.index("gh release create")
-        )
+        self.assertLess(script.index("git/matching-refs/tags/"), script.index("gh release download"))
+        self.assertLess(script.index("gh release download"), script.index("gh release create"))
         self.assertNotIn("zip -", script)
 
     def publish(
@@ -153,9 +142,7 @@ class RecallExtensionRelease(unittest.TestCase):
 
         `previous` maps file names to the contents the latest earlier release had; None means there is none.
         """
-        if (
-            shutil.which("jq") is None or shutil.which("zip") is None
-        ) and os.environ.get("GITHUB_ACTIONS") != "true":
+        if (shutil.which("jq") is None or shutil.which("zip") is None) and os.environ.get("GITHUB_ACTIONS") != "true":
             self.skipTest("needs jq and zip (the runner has both)")
         with tempfile.TemporaryDirectory() as root:
             build = Path(root, "recall-extension")
@@ -176,9 +163,7 @@ class RecallExtensionRelease(unittest.TestCase):
             ):
                 (build / name).write_text("synthetic\n")
             # esbuild compiles the build version into the injected scripts (RECALL_BUILD).
-            (build / "capture.js").write_text(
-                f"readPage(document, {json.dumps(self.VERSION)});\n"
-            )
+            (build / "capture.js").write_text(f"readPage(document, {json.dumps(self.VERSION)});\n")
             orion = Path(root, "recall-orion")
             shutil.copytree(build, orion)
             orion_manifest = {
@@ -246,11 +231,7 @@ class RecallExtensionRelease(unittest.TestCase):
             runner_temp.mkdir()
             env = {
                 # The step's python3 is the runner's own, not this test's interpreter.
-                **{
-                    name: value
-                    for name, value in os.environ.items()
-                    if not name.startswith("PYTHON")
-                },
+                **{name: value for name, value in os.environ.items() if not name.startswith("PYTHON")},
                 "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
                 "GH_TOKEN": "synthetic-token",
                 "GH_REPO": REPOSITORY,
@@ -273,11 +254,7 @@ class RecallExtensionRelease(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            calls = (
-                Path(root, "calls").read_text().splitlines()
-                if Path(root, "calls").exists()
-                else []
-            )
+            calls = Path(root, "calls").read_text().splitlines() if Path(root, "calls").exists() else []
             names, notes = [], ""
             if Path(root, "published.zip").exists():
                 self.assertEqual(
@@ -288,9 +265,7 @@ class RecallExtensionRelease(unittest.TestCase):
                     names = sorted(archive.namelist())
                 notes = Path(root, "notes.md").read_text()
                 with zipfile.ZipFile(Path(root, "orion.zip")) as archive:
-                    self.assertEqual(
-                        json.loads(archive.read("manifest.json"))["manifest_version"], 2
-                    )
+                    self.assertEqual(json.loads(archive.read("manifest.json"))["manifest_version"], 2)
                     self.assertIn("sw.js", archive.namelist())
             return result.returncode, result.stdout + result.stderr, calls, names, notes
 
@@ -339,9 +314,7 @@ class RecallExtensionRelease(unittest.TestCase):
     def test_only_a_new_version_since_the_latest_release_publishes_nothing(self):
         code, output, calls, names, _ = self.publish(previous={})
         self.assertEqual(code, 0, output)
-        self.assertIn(
-            f"Only the version differs from recall-extension-v{self.PREVIOUS}", output
-        )
+        self.assertIn(f"Only the version differs from recall-extension-v{self.PREVIOUS}", output)
         self.assertRegex(
             calls[2],
             rf"^release download recall-extension-v{re.escape(self.PREVIOUS)} --dir \S+ "
@@ -361,9 +334,7 @@ class RecallExtensionRelease(unittest.TestCase):
         for previous in (
             {"sw.js": b"older\n"},
             # Masking the compiled version must not hide a change beside it.
-            {
-                "capture.js": f"readPage(window, {json.dumps(self.PREVIOUS)});\n".encode()
-            },
+            {"capture.js": f"readPage(window, {json.dumps(self.PREVIOUS)});\n".encode()},
             {"manifest.json": json.dumps(manifest).encode()},
         ):
             with self.subTest(changed=next(iter(previous))):
@@ -408,14 +379,9 @@ class WebsiteRelease(unittest.TestCase):
 
     def release_jobs(self):
         text = self.RELEASE.read_text().split("\njobs:\n", 1)[1]
-        starts = [
-            (m.start(), m.group(1))
-            for m in re.finditer(r"^  ([a-z][a-z0-9-]*):\n", text, re.MULTILINE)
-        ]
+        starts = [(m.start(), m.group(1)) for m in re.finditer(r"^  ([a-z][a-z0-9-]*):\n", text, re.MULTILINE)]
         return {
-            name: text[
-                start : starts[index + 1][0] if index + 1 < len(starts) else len(text)
-            ]
+            name: text[start : starts[index + 1][0] if index + 1 < len(starts) else len(text)]
             for index, (start, name) in enumerate(starts)
         }
 
@@ -447,13 +413,9 @@ class WebsiteRelease(unittest.TestCase):
             "    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'\n",
             block,
         )
-        pin = block.index(
-            "- name: Check out the newest main commit that passed the CI gate\n"
-        )
+        pin = block.index("- name: Check out the newest main commit that passed the CI gate\n")
         install = block.index("- name: Install the selected Node workspaces\n")
-        context = block.index(
-            "- name: Assert the trusted release context and the pinned commit\n"
-        )
+        context = block.index("- name: Assert the trusted release context and the pinned commit\n")
         self.assertLess(pin, install)
         self.assertLess(install, context)
         self.assertIn("uses: ./.github/actions/setup-workspace", block[install:context])
@@ -513,9 +475,7 @@ class WebsiteRelease(unittest.TestCase):
                 ]
             ),
         )
-        self.assertEqual(
-            text.count("GITHUB_TOKEN: ${{ github.token }}"), len(with_token)
-        )
+        self.assertEqual(text.count("GITHUB_TOKEN: ${{ github.token }}"), len(with_token))
         self.assertNotIn("GH_TOKEN", text)
         self.assertNotIn("scripts/notion/", text)
 
@@ -533,9 +493,7 @@ class WebsiteRelease(unittest.TestCase):
         self.assertLess(decide, receipt)
         self.assertLess(receipt, build)
         self.assertLess(rollback, finalize)
-        self.assertIn(
-            "        if: steps.decision.outcome == 'success'\n", block[receipt:build]
-        )
+        self.assertIn("        if: steps.decision.outcome == 'success'\n", block[receipt:build])
         self.assertIn("        if: always()\n", block[finalize:])
         for field in (
             "SYNC_JOB_STATUS",
@@ -590,9 +548,7 @@ class AccessProbe(unittest.TestCase):
     HOST = "home.example.org"
 
     def script(self, job="dashboard-deploy"):
-        return workflow_run_step(
-            job, "Check that Access answers unauthenticated requests"
-        )[0]
+        return workflow_run_step(job, "Check that Access answers unauthenticated requests")[0]
 
     def probe(self, *answers, job="dashboard-deploy"):
         """Runs the step with the issuer and host the config step reads from dashboard/wrangler.toml; curl
@@ -626,9 +582,7 @@ class AccessProbe(unittest.TestCase):
                 "PUBLIC_HOST": self.HOST,
                 "GITHUB_WORKSPACE": str(workspace),
             }
-            script, directory = workflow_run_step(
-                job, "Check that Access answers unauthenticated requests"
-            )
+            script, directory = workflow_run_step(job, "Check that Access answers unauthenticated requests")
             result = subprocess.run(
                 ["bash", "-e", "-c", script],
                 cwd=workspace / directory,
@@ -654,18 +608,12 @@ class AccessProbe(unittest.TestCase):
         """The links deploy's probe is this very script too, fed from links/wrangler.toml, on the paths the path-scoped
         Access app covers: its exact destination /_, the launcher /_/ and the owner API."""
         name = "- name: Check that Access answers unauthenticated requests\n"
-        step = lambda job: (
-            workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
-        )
+        step = lambda job: workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
 
         def body(job):
             """The step's `run: |` lines only (the next step's leading comments are not part of it)."""
             lines = step(job).split("        run: |\n", 1)[1].splitlines()
-            return "\n".join(
-                line
-                for line in lines
-                if not line.strip() or line.startswith("          ")
-            ).rstrip()
+            return "\n".join(line for line in lines if not line.strip() or line.startswith("          ")).rstrip()
 
         links = body("links-deploy")
         self.assertIn(
@@ -673,22 +621,16 @@ class AccessProbe(unittest.TestCase):
             links,
         )
         self.assertEqual(
-            links.replace(
-                'access.sh" /_ /_/ /_/api/v1/links', 'access.sh" / /api/v1/homeView'
-            ),
+            links.replace('access.sh" /_ /_/ /_/api/v1/links', 'access.sh" / /api/v1/homeView'),
             body("dashboard-deploy"),
         )
         self.assertIn(
             "ACCESS_ISSUER: ${{ steps.config.outputs.access_issuer }}",
             step("links-deploy"),
         )
-        self.assertIn(
-            "PUBLIC_HOST: ${{ steps.config.outputs.host }}", step("links-deploy")
-        )
+        self.assertIn("PUBLIC_HOST: ${{ steps.config.outputs.host }}", step("links-deploy"))
         block = workflow_jobs()["links-deploy"]
-        config = block.split(
-            "- name: Read the host and the Access issuer from the committed config\n", 1
-        )[1]
+        config = block.split("- name: Read the host and the Access issuer from the committed config\n", 1)[1]
         self.assertIn('open("wrangler.toml", "rb")', config.split("\n      - ", 1)[0])
         self.assertLess(
             block.index("- name: Check that production runs this commit\n"),
@@ -699,18 +641,12 @@ class AccessProbe(unittest.TestCase):
         """The watch deploy's probe is this very script too, fed from watch/wrangler.toml, on the inbox, the owner API
         and the add-from-phone page: the whole host is behind the Access application "watch"."""
         name = "- name: Check that Access answers unauthenticated requests\n"
-        step = lambda job: (
-            workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
-        )
+        step = lambda job: workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
 
         def body(job):
             """The step's `run: |` lines only (the next step's leading comments are not part of it)."""
             lines = step(job).split("        run: |\n", 1)[1].splitlines()
-            return "\n".join(
-                line
-                for line in lines
-                if not line.strip() or line.startswith("          ")
-            ).rstrip()
+            return "\n".join(line for line in lines if not line.strip() or line.startswith("          ")).rstrip()
 
         watch = body("watch-deploy")
         self.assertIn(
@@ -718,22 +654,16 @@ class AccessProbe(unittest.TestCase):
             watch,
         )
         self.assertEqual(
-            watch.replace(
-                'access.sh" / /api/v1/watches /new', 'access.sh" / /api/v1/homeView'
-            ),
+            watch.replace('access.sh" / /api/v1/watches /new', 'access.sh" / /api/v1/homeView'),
             body("dashboard-deploy"),
         )
         self.assertIn(
             "ACCESS_ISSUER: ${{ steps.config.outputs.access_issuer }}",
             step("watch-deploy"),
         )
-        self.assertIn(
-            "PUBLIC_HOST: ${{ steps.config.outputs.host }}", step("watch-deploy")
-        )
+        self.assertIn("PUBLIC_HOST: ${{ steps.config.outputs.host }}", step("watch-deploy"))
         block = workflow_jobs()["watch-deploy"]
-        config = block.split(
-            "- name: Read the host and the Access issuer from the committed config\n", 1
-        )[1]
+        config = block.split("- name: Read the host and the Access issuer from the committed config\n", 1)[1]
         self.assertIn('open("wrangler.toml", "rb")', config.split("\n      - ", 1)[0])
         self.assertLess(
             block.index("- name: Check that production runs this commit\n"),
@@ -746,9 +676,7 @@ class AccessProbe(unittest.TestCase):
         step = block.split(name, 1)[1].split("\n      - ", 1)[0]
         self.assertIn("ACCESS_ISSUER: ${{ steps.config.outputs.access_issuer }}", step)
         self.assertIn("PUBLIC_HOST: ${{ steps.config.outputs.host }}", step)
-        config = block.split(
-            "- name: Read the host and the Access issuer from the committed config\n", 1
-        )[1]
+        config = block.split("- name: Read the host and the Access issuer from the committed config\n", 1)[1]
         self.assertIn('open("wrangler.toml", "rb")', config.split("\n      - ", 1)[0])
 
     def test_the_login_page_for_this_host_passes(self):
@@ -777,9 +705,7 @@ class AccessProbe(unittest.TestCase):
             with self.subTest(location=location):
                 code, output = self.probe(f"302 {location}")
                 self.assertEqual(code, 1, output)
-                self.assertIn(
-                    "/: 302 to somewhere other than the Access login page", output
-                )
+                self.assertIn("/: 302 to somewhere other than the Access login page", output)
 
     def test_an_answer_from_the_app_fails(self):
         for answer in ("200 ", "401 "):
@@ -860,14 +786,9 @@ class LinksWorkerProbe(unittest.TestCase):
         with tempfile.TemporaryDirectory() as root:
             bin_dir = Path(root, "bin")
             bin_dir.mkdir()
-            queues = {
-                path: (answer if isinstance(answer[0], list) else [answer])
-                for path, answer in answers.items()
-            }
+            queues = {path: (answer if isinstance(answer[0], list) else [answer]) for path, answer in answers.items()}
             Path(root, "answers.json").write_text(
-                json.dumps(
-                    {f"https://{host}{path}": queue for path, queue in queues.items()}
-                )
+                json.dumps({f"https://{host}{path}": queue for path, queue in queues.items()})
             )
             curl = bin_dir / "curl"
             curl.write_text(
@@ -902,19 +823,13 @@ class LinksWorkerProbe(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            urls = (
-                Path(root, "urls").read_text().splitlines()
-                if Path(root, "urls").exists()
-                else []
-            )
+            urls = Path(root, "urls").read_text().splitlines() if Path(root, "urls").exists() else []
             return result.returncode, result.stdout + result.stderr, urls
 
     def test_the_workers_own_answers_pass(self):
         code, output, urls = self.check(self.good())
         self.assertEqual(code, 0, output)
-        self.assertEqual(
-            urls, [f"https://{self.HOST}/robots.txt", f"https://{self.HOST}{self.KEY}"]
-        )
+        self.assertEqual(urls, [f"https://{self.HOST}/robots.txt", f"https://{self.HOST}{self.KEY}"])
         self.assertIn("/robots.txt: 200 text/plain from the Worker", output)
         self.assertIn(f"{self.KEY}: 302 (no body) from the Worker", output)
 
@@ -931,16 +846,12 @@ class LinksWorkerProbe(unittest.TestCase):
         """The robots text is the Worker's ROBOTS_TXT, and the probed key is a valid key that is not reserved, so the
         Worker answers it on the short-link path (an unknown key: the enumeration answer)."""
         pages = (REPO / "links" / "worker" / "src" / "pages.ts").read_text()
-        self.assertIn(
-            "export const ROBOTS_TXT = 'User-agent: *\\nDisallow: /\\n'", pages
-        )
+        self.assertIn("export const ROBOTS_TXT = 'User-agent: *\\nDisallow: /\\n'", pages)
         self.assertIn("printf 'User-agent: *\\nDisallow: /\\n'", self.script())
         key = self.KEY[1:]
         self.assertRegex(key, r"^[a-z0-9][a-z0-9-]{0,62}$")
         limits = (REPO / "links" / "worker" / "src" / "limits.ts").read_text()
-        self.assertNotIn(
-            f"'{key}'", limits.split("RESERVED_KEYS", 1)[1].split("\n", 1)[0]
-        )
+        self.assertNotIn(f"'{key}'", limits.split("RESERVED_KEYS", 1)[1].split("\n", 1)[0])
         self.assertIn(f"'{self.KEY} 302'", self.script())
 
     def test_an_access_login_instead_of_the_worker_fails(self):
@@ -1015,9 +926,7 @@ class LinksWorkerProbe(unittest.TestCase):
     def test_no_connection_or_5xx_is_retried_then_fails(self):
         gone = ["000", "", "", "", "", ""]
         busy = ["503", "text/html", "", "", "", "busy"]
-        code, output, _ = self.check(
-            {**self.good(), "/robots.txt": [gone, busy, self.good()["/robots.txt"]]}
-        )
+        code, output, _ = self.check({**self.good(), "/robots.txt": [gone, busy, self.good()["/robots.txt"]]})
         self.assertEqual(code, 0, output)
         self.assertIn("(attempt 3)", output)
         code, output, urls = self.check({**self.good(), self.KEY: gone})
@@ -1211,10 +1120,7 @@ class LinksProductionCheck(unittest.TestCase):
         return {
             "id": "synthetic",
             "author_email": self.EMAIL,
-            "versions": [
-                {"version_id": v, "percentage": share} for v, share in versions
-            ]
-            or [],
+            "versions": [{"version_id": v, "percentage": share} for v, share in versions] or [],
         }
 
     def version(self, build):
@@ -1292,9 +1198,7 @@ class LinksProductionCheck(unittest.TestCase):
                 "BUILD_SOURCE_SHA": build_source,
                 "GITHUB_WORKSPACE": str(workspace),
             }
-            script, directory = workflow_run_step(
-                self.JOB, "Check that production runs this commit"
-            )
+            script, directory = workflow_run_step(self.JOB, "Check that production runs this commit")
             self.assertEqual(directory, Path(self.WORKER) / "worker")
             result = subprocess.run(
                 ["bash", "-e", "-c", script],
@@ -1304,24 +1208,14 @@ class LinksProductionCheck(unittest.TestCase):
                 text=True,
                 check=False,
             )
-            calls = (
-                Path(root, "calls").read_text().splitlines()
-                if Path(root, "calls").exists()
-                else []
-            )
-            self.sleeps = (
-                Path(root, "sleeps").read_text().split()
-                if Path(root, "sleeps").exists()
-                else []
-            )
+            calls = Path(root, "calls").read_text().splitlines() if Path(root, "calls").exists() else []
+            self.sleeps = Path(root, "sleeps").read_text().split() if Path(root, "sleeps").exists() else []
             output = result.stdout + result.stderr
             self.assertNotIn(self.EMAIL, output)
             return result.returncode, output, calls
 
     def test_this_commit_at_100_percent_with_no_pending_migration_passes(self):
-        code, output, calls = self.check(
-            self.deployment((self.VERSION, 100)), self.version(SHA)
-        )
+        code, output, calls = self.check(self.deployment((self.VERSION, 100)), self.version(SHA))
         self.assertEqual(code, 0, output)
         self.assertIn(
             f"The Worker {self.WORKER} serves version {self.VERSION} at 100%, built from {SHA}",
@@ -1340,9 +1234,7 @@ class LinksProductionCheck(unittest.TestCase):
     def test_another_build_or_none_fails(self):
         for build in ("c" * 40, "", None):
             with self.subTest(build=build):
-                code, output, _ = self.check(
-                    self.deployment((self.VERSION, 100)), self.version(build)
-                )
+                code, output, _ = self.check(self.deployment((self.VERSION, 100)), self.version(build))
                 self.assertEqual(code, 1, output)
                 self.assertIn(f"was not built from {SHA}", output)
                 if build:
@@ -1419,18 +1311,14 @@ class LinksProductionCheck(unittest.TestCase):
             (),
         ):
             with self.subTest(versions=versions):
-                code, output, calls = self.check(
-                    self.deployment(*versions), self.version(SHA)
-                )
+                code, output, calls = self.check(self.deployment(*versions), self.version(SHA))
                 self.assertEqual(code, 1, output)
                 self.assertIn("does not serve exactly one version at 100%", output)
                 self.assertEqual(len(calls), 1)
 
     def test_a_pending_migration_fails(self):
         pending = "Migrations to be applied:\n| Name |\n| 0004_next.sql |"
-        code, output, _ = self.check(
-            self.deployment((self.VERSION, 100)), self.version(SHA), migrations=pending
-        )
+        code, output, _ = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), migrations=pending)
         self.assertEqual(code, 1, output)
         self.assertIn("D1 migrations are still pending.", output)
 
@@ -1441,15 +1329,11 @@ class LinksProductionCheck(unittest.TestCase):
             ("list", "Could not list the D1 migrations"),
         ):
             with self.subTest(fail=fail):
-                code, output, _ = self.check(
-                    self.deployment((self.VERSION, 100)), self.version(SHA), fail=fail
-                )
+                code, output, _ = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), fail=fail)
                 self.assertEqual(code, 1, output)
                 self.assertIn(message, output)
                 self.assertEqual(self.sleeps, [] if fail == "list" else ["5", "10", "15"])
-        code, output, calls = self.check(
-            self.deployment((self.VERSION, 100)), self.version(SHA), token=""
-        )
+        code, output, calls = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), token="")
         self.assertNotEqual(code, 0, output)
         self.assertEqual(calls, [])
 
@@ -1465,16 +1349,12 @@ class WatchProductionCheck(LinksProductionCheck):
         links = LinksProductionCheck.script(LinksProductionCheck())
         self.assertEqual(
             self.script(),
-            links.replace('production.sh" links', 'production.sh" watch').replace(
-                "wrangler.toml DB", "wrangler.toml"
-            ),
+            links.replace('production.sh" links', 'production.sh" watch').replace("wrangler.toml DB", "wrangler.toml"),
         )
         self.assertNotIn(" DB", self.script())
 
     def test_this_commit_at_100_percent_with_no_pending_migration_passes(self):
-        code, output, calls = self.check(
-            self.deployment((self.VERSION, 100)), self.version(SHA)
-        )
+        code, output, calls = self.check(self.deployment((self.VERSION, 100)), self.version(SHA))
         self.assertEqual(code, 0, output)
         self.assertIn(
             f"The Worker {self.WORKER} serves version {self.VERSION} at 100%, built from {SHA}",
@@ -1498,15 +1378,11 @@ class WatchProductionCheck(LinksProductionCheck):
             ("view", "Could not read the deployed version"),
         ):
             with self.subTest(fail=fail):
-                code, output, _ = self.check(
-                    self.deployment((self.VERSION, 100)), self.version(SHA), fail=fail
-                )
+                code, output, _ = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), fail=fail)
                 self.assertEqual(code, 1, output)
                 self.assertIn(message, output)
                 self.assertEqual(self.sleeps, [] if fail == "list" else ["5", "10", "15"])
-        code, output, calls = self.check(
-            self.deployment((self.VERSION, 100)), self.version(SHA), token=""
-        )
+        code, output, calls = self.check(self.deployment((self.VERSION, 100)), self.version(SHA), token="")
         self.assertNotEqual(code, 0, output)
         self.assertEqual(calls, [])
 
@@ -1576,15 +1452,11 @@ class HostnameGuard(unittest.TestCase):
                 step = block.split(self.STEP, 1)[1].split("\n      - ", 1)[0]
                 self.assertIn("        working-directory: .\n", step)
                 self.assertIn(f"CLOUDFLARE_API_TOKEN: ${{{{ secrets.{token} }}}}", step)
-                remove, conflict = (
-                    value or "''" for value in self.ALLOWED.get(job, ("", ""))
-                )
+                remove, conflict = (value or "''" for value in self.ALLOWED.get(job, ("", "")))
                 self.assertIn(f"CF_GUARD_ALLOW_REMOVE: {remove}\n", step)
                 self.assertIn(f"CF_GUARD_ALLOW_CONFLICT: {conflict}\n", step)
                 self.assertIn(
-                    self.GUARD
-                    + "".join(f" --config {config}" for config in configs)
-                    + "\n",
+                    self.GUARD + "".join(f" --config {config}" for config in configs) + "\n",
                     step + "\n",
                 )
                 self.assertLess(block.index(self.STEP), block.index(first_change))
@@ -1606,9 +1478,7 @@ class HostnameGuard(unittest.TestCase):
 
     def test_the_website_release_guards_before_the_upload_and_the_deploy(self):
         release = (REPO / ".github" / "workflows" / "website-release.yml").read_text()
-        guard = release.index(
-            "- name: Check the wrangler.toml hostnames against production\n"
-        )
+        guard = release.index("- name: Check the wrangler.toml hostnames against production\n")
         self.assertLess(
             guard,
             release.index("- name: Upload the verified export as a Worker version\n"),
@@ -1616,23 +1486,17 @@ class HostnameGuard(unittest.TestCase):
         step = release[guard:].split("\n      - ", 1)[0]
         self.assertIn("if: steps.decision.outputs.deploy_required == 'true'", step)
         self.assertIn("CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}", step)
-        deploy = release[
-            release.index(
-                "- name: Deploy the version and the wrangler.toml hostnames\n"
-            ) :
-        ].split("\n      - ", 1)[0]
+        deploy = release[release.index("- name: Deploy the version and the wrangler.toml hostnames\n") :].split(
+            "\n      - ", 1
+        )[0]
         self.assertRegex(deploy, r"CF_GUARD_ALLOW_REMOVE: (?P<quote>[\"\'])\1")
         steps = (REPO / "website" / "scripts" / "release" / "steps.ts").read_text()
         self.assertLess(
             steps.index("await deps.hostnames.check()"),
             steps.index("await deps.wrangler.deployTriggers()"),
         )
-        cloudflare = (
-            REPO / "website" / "scripts" / "release" / "cloudflare.ts"
-        ).read_text()
-        self.assertIn(
-            'path.resolve(cwd, "..", "tools", "cf-guard", "cf-guard.mjs")', cloudflare
-        )
+        cloudflare = (REPO / "website" / "scripts" / "release" / "cloudflare.ts").read_text()
+        self.assertIn('path.resolve(cwd, "..", "tools", "cf-guard", "cf-guard.mjs")', cloudflare)
 
     def test_the_hostname_guard_is_a_registered_bazel_check(self):
         planner = (REPO / "tools/bazel/ci/plan.py").read_text()
@@ -1646,7 +1510,6 @@ class HostnameGuard(unittest.TestCase):
         manifest = json.loads((REPO / "website/package.json").read_text())
         self.assertEqual(manifest["scripts"]["test:deployment"], "bazel run //website:verify_deployment")
         self.assertNotIn("playwright install --with-deps", text)
-
 
 
 if __name__ == "__main__":

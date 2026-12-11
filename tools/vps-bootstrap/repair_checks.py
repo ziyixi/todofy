@@ -39,12 +39,8 @@ def runtime(directory, public):
     require(
         isinstance(items, list)
         and len(items) == len(RESOURCE_NAMES)
-        and {(item["kind"], item["metadata"]["name"]) for item in items}
-        == RESOURCE_NAMES
-        and all(
-            item["metadata"].get("namespace") == public["profile"]["namespace"]
-            for item in items
-        ),
+        and {(item["kind"], item["metadata"]["name"]) for item in items} == RESOURCE_NAMES
+        and all(item["metadata"].get("namespace") == public["profile"]["namespace"] for item in items),
         "REPAIR_RUNTIME_INVALID",
     )
     images = public["images"]
@@ -72,9 +68,7 @@ def runtime(directory, public):
                 item["spec"]["suspend"] is (name == "newsletter-daily"),
                 "REPAIR_RUNTIME_NOT_HELD",
             )
-            containers = item["spec"]["jobTemplate"]["spec"]["template"]["spec"][
-                "containers"
-            ]
+            containers = item["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"]
             require(
                 all(container["image"] == images[service] for container in containers),
                 "REPAIR_IMAGES_INVALID",
@@ -101,20 +95,16 @@ def inputs(previous_directory, directory):
     previous, public = load_bundle(previous_directory), load_bundle(directory)
     require(previous["source_sha"] == PREVIOUS_SHA, "REPAIR_PREVIOUS_BUNDLE_MISMATCH")
     require(
-        public["source_sha"] != PREVIOUS_SHA
-        and previous["profile"] == public["profile"],
+        public["source_sha"] != PREVIOUS_SHA and previous["profile"] == public["profile"],
         "REPAIR_PROFILE_CHANGED",
     )
-    require(
-        host.bootstrap_completed(PREVIOUS_MANIFEST), "REPAIR_BOOTSTRAP_MARKER_MISSING"
-    )
+    require(host.bootstrap_completed(PREVIOUS_MANIFEST), "REPAIR_BOOTSTRAP_MARKER_MISSING")
     old_runtime, new_runtime = (
         runtime(previous_directory, previous),
         runtime(directory, public),
     )
     require(
-        read_json(Path(previous_directory) / "foundation.json")
-        == read_json(Path(directory) / "foundation.json"),
+        read_json(Path(previous_directory) / "foundation.json") == read_json(Path(directory) / "foundation.json"),
         "REPAIR_FOUNDATION_CHANGED",
     )
     for name in (
@@ -126,8 +116,7 @@ def inputs(previous_directory, directory):
         "units/firewall.v6",
     ):
         require(
-            (Path(previous_directory) / name).read_bytes()
-            == (Path(directory) / name).read_bytes(),
+            (Path(previous_directory) / name).read_bytes() == (Path(directory) / name).read_bytes(),
             "REPAIR_HOST_CONFIGURATION_CHANGED",
         )
     return previous, public, old_runtime, new_runtime

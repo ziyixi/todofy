@@ -23,26 +23,27 @@ def receipt(path):
     if not re.fullmatch(r"releases/[0-9a-f-]{36}", value["release"]):
         raise ReleaseError("RELEASE_EVIDENCE_INVALID")
     UUID(value["release"].split("/", 1)[1])
-    if (
-        not isinstance(value["etag"], str)
-        or not value["etag"]
-        or len(value["etag"]) > 128
-    ):
+    if not isinstance(value["etag"], str) or not value["etag"] or len(value["etag"]) > 128:
         raise ReleaseError("RELEASE_EVIDENCE_INVALID")
     targets = value["targets"]
     if not isinstance(targets, list) or len(targets) not in {1, 2, 3}:
         raise ReleaseError("RELEASE_EVIDENCE_INVALID")
-    if {
-        target.get("workload_key") for target in targets if isinstance(target, dict)
-    } not in ({"newsletter", "platform-runtime"}, {"codex-gateway"}, {"newsletter", "platform-runtime", "codex-gateway"}):
+    if {target.get("workload_key") for target in targets if isinstance(target, dict)} not in (
+        {"newsletter", "platform-runtime"},
+        {"codex-gateway"},
+        {"newsletter", "platform-runtime", "codex-gateway"},
+    ):
         raise ReleaseError("RELEASE_EVIDENCE_INVALID")
     for target in targets:
         if set(target) != {"workload_key", "image_digest", "source_sha", "request_id"}:
             raise ReleaseError("RELEASE_EVIDENCE_INVALID")
-        if (not re.fullmatch(r"[0-9a-f]{40}", target["source_sha"])
-                or (target["workload_key"] in {"newsletter", "platform-runtime"} and target["source_sha"] != value["source_sha"])) or not re.fullmatch(
-            r"sha256:[0-9a-f]{64}", target["image_digest"]
-        ):
+        if (
+            not re.fullmatch(r"[0-9a-f]{40}", target["source_sha"])
+            or (
+                target["workload_key"] in {"newsletter", "platform-runtime"}
+                and target["source_sha"] != value["source_sha"]
+            )
+        ) or not re.fullmatch(r"sha256:[0-9a-f]{64}", target["image_digest"]):
             raise ReleaseError("RELEASE_EVIDENCE_INVALID")
         UUID(target["request_id"])
     return value
@@ -58,12 +59,7 @@ def main():
         value = receipt(args.evidence_file)
         app = "codex-gateway" if len(value["targets"]) == 1 else "platform"
         repository = os.environ["GITHUB_REPOSITORY"]
-        run_url = (
-            "https://github.com/"
-            + repository
-            + "/actions/runs/"
-            + os.environ["GITHUB_RUN_ID"]
-        )
+        run_url = "https://github.com/" + repository + "/actions/runs/" + os.environ["GITHUB_RUN_ID"]
         identifier = record_success(
             Api("github", os.environ.get("GH_TOKEN", "")),
             repository,

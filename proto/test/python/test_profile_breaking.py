@@ -260,23 +260,43 @@ GATEWAY_PATTERN = RUNTIME_PATTERN[:-1] + "|codex-gateway|codex-gateway-service|c
 
 
 def runtime_image(pattern: str = RUNTIME_PATTERN, max_items: int = 10) -> dict:
-    return {"file": [{
-        "name": "platform/runtime/v1/runtime.proto",
-        "package": "platform.runtime.v1",
-        "syntax": "proto3",
-        "options": {"[common.wire.v1.formats]": [{"name": "RuntimeResourceKey", "pattern": pattern}]},
-        "messageType": [
-            {"name": "ReconcileChange", "field": [{
-                "name": "resource_key", "number": 1, "label": "LABEL_OPTIONAL", "type": "TYPE_STRING",
-                "options": {"[common.wire.v1.field]": {"format": "RuntimeResourceKey"}},
-            }]},
-            {"name": "ReconcilePlan", "field": [{
-                "name": "changes", "number": 7, "label": "LABEL_REPEATED", "type": "TYPE_MESSAGE",
-                "typeName": ".platform.runtime.v1.ReconcileChange",
-                "options": {"[common.wire.v1.field]": {"maxItems": max_items}},
-            }]},
-        ],
-    }]}
+    return {
+        "file": [
+            {
+                "name": "platform/runtime/v1/runtime.proto",
+                "package": "platform.runtime.v1",
+                "syntax": "proto3",
+                "options": {"[common.wire.v1.formats]": [{"name": "RuntimeResourceKey", "pattern": pattern}]},
+                "messageType": [
+                    {
+                        "name": "ReconcileChange",
+                        "field": [
+                            {
+                                "name": "resource_key",
+                                "number": 1,
+                                "label": "LABEL_OPTIONAL",
+                                "type": "TYPE_STRING",
+                                "options": {"[common.wire.v1.field]": {"format": "RuntimeResourceKey"}},
+                            }
+                        ],
+                    },
+                    {
+                        "name": "ReconcilePlan",
+                        "field": [
+                            {
+                                "name": "changes",
+                                "number": 7,
+                                "label": "LABEL_REPEATED",
+                                "type": "TYPE_MESSAGE",
+                                "typeName": ".platform.runtime.v1.ReconcileChange",
+                                "options": {"[common.wire.v1.field]": {"maxItems": max_items}},
+                            }
+                        ],
+                    },
+                ],
+            }
+        ]
+    }
 
 
 class ReviewedRulesTest(unittest.TestCase):

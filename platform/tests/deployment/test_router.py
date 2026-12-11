@@ -59,9 +59,7 @@ class StartupState(unittest.TestCase):
         create_router(self.config, object()).close()
         self.assertEqual(marker.read_text(), "retained")
         self.assertEqual(stat.S_IMODE(directory.stat().st_mode), 0o700)
-        self.assertEqual(
-            {item.name for item in directory.iterdir()}, {"synthetic-state"}
-        )
+        self.assertEqual({item.name for item in directory.iterdir()}, {"synthetic-state"})
 
     def test_startup_preserves_an_existing_file_at_the_reserved_directory(self):
         self.state_dir.mkdir()
@@ -130,9 +128,7 @@ class RouterAndBackgroundController(unittest.TestCase):
             router = Router(controller, "synthetic-release-token")
             headers = {"Authorization": "Bearer synthetic-release-token"}
 
-            code, wire_plan = router.handle(
-                "GET", "/api/v1/reconcilePlan", headers, lambda: None
-            )
+            code, wire_plan = router.handle("GET", "/api/v1/reconcilePlan", headers, lambda: None)
             self.assertEqual((code, wire_plan), (200, to_wire(plan)))
             self.assertEqual(router.plan(), plan)
             controller.planner.collect.assert_called_once()

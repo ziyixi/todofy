@@ -34,9 +34,7 @@ LATER_HOST_FILES = {
     node_address.NETWORK_MANAGER,
     node_address.RESOLV_CONF,
 }
-UUID = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
-)
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
 def accepted_release(profile, public):
@@ -51,9 +49,7 @@ def accepted_release(profile, public):
             "WHERE json_extract(target.value, '$.workload_key')='platform-runtime') "
             "ORDER BY created DESC,rowid DESC LIMIT 1"
         ).fetchone()
-    require(
-        row is not None and UUID.fullmatch(row["identity"]), "RECOVERY_RELEASE_MISSING"
-    )
+    require(row is not None and UUID.fullmatch(row["identity"]), "RECOVERY_RELEASE_MISSING")
     require(
         isinstance(row["body"], str) and len(row["body"]) <= 16384,
         "RECOVERY_LEDGER_INVALID",
@@ -86,9 +82,7 @@ def accepted_release(profile, public):
             and item["request_id"] == body["request_id"],
             "RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED",
         )
-        image = public["images"][
-            "platform" if item["workload_key"] == "platform-runtime" else "newsletter"
-        ]
+        image = public["images"]["platform" if item["workload_key"] == "platform-runtime" else "newsletter"]
         require(
             item["image_digest"] == image.split("@", 1)[1],
             "RECOVERY_BUNDLE_NOT_CURRENT_ACCEPTED",
@@ -111,9 +105,7 @@ def accepted_release(profile, public):
         "identity": row["identity"],
         "request_id": body["request_id"],
         "phase": row["phase"],
-        "activation": "activated"
-        if row["checkpoint"] in {"resume", "unsuspend", "finish", "done"}
-        else "applying",
+        "activation": "activated" if row["checkpoint"] in {"resume", "unsuspend", "finish", "done"} else "applying",
     }
 
 
@@ -137,9 +129,9 @@ def runtime_resources(bundle, public, release):
             for variable in container["env"]:
                 if variable["name"] == "PLATFORM_RELEASE_REQUEST_ID":
                     variable["value"] = release["request_id"]
-            item["spec"]["template"].setdefault("metadata", {}).setdefault(
-                "annotations", {}
-            )["personal-cloud/request-id"] = release["request_id"]
+            item["spec"]["template"].setdefault("metadata", {}).setdefault("annotations", {})[
+                "personal-cloud/request-id"
+            ] = release["request_id"]
         elif item["kind"] == "ConfigMap" and name == "platform-release":
             item["data"]["request_id"] = release["request_id"]
             item["data"].pop("phase", None)
@@ -159,8 +151,7 @@ def runtime_resources(bundle, public, release):
 
 def host_services(installed, bundle):
     require(
-        read_json(Path(installed) / "versions.json")
-        == read_json(Path(bundle) / "versions.json"),
+        read_json(Path(installed) / "versions.json") == read_json(Path(bundle) / "versions.json"),
         "RECOVERY_HOST_VERSION_REVIEW_REQUIRED",
     )
     listed = read_json(Path(installed) / "manifest.json")["files"]
@@ -191,23 +182,14 @@ def host_services(installed, bundle):
     connector = binaries.connector_preflight(versions)
     token = host.real_path(Path("/etc/cloudflared/platform-token"))
     require(
-        token.is_file()
-        and token.stat().st_uid == 0
-        and token.stat().st_mode & 0o077 == 0,
+        token.is_file() and token.stat().st_uid == 0 and token.stat().st_mode & 0o077 == 0,
         "RECOVERY_TRANSPORT_CREDENTIAL_MISSING",
     )
     node_address.preflight(bundle, restore=True)
     node_address.install(bundle, restore=True)
     for name in ("k3s.service", "cloudflared-platform.service"):
-        content = (
-            (Path(bundle) / "units" / name)
-            .read_text()
-            .replace("@CLOUDFLARED@", connector)
-            .encode()
-        )
-        host.write_file(
-            Path("/etc/systemd/system") / name, content, mode=0o644, replace=True
-        )
+        content = (Path(bundle) / "units" / name).read_text().replace("@CLOUDFLARED@", connector).encode()
+        host.write_file(Path("/etc/systemd/system") / name, content, mode=0o644, replace=True)
     for name in ("k3s-config.yaml", "firewall.v4", "firewall.v6"):
         destination = "config.yaml" if name == "k3s-config.yaml" else name
         host.write_file(
@@ -221,12 +203,7 @@ def host_services(installed, bundle):
     command(["systemctl", "restart", "k3s.service"], timeout=120)
     deadline = time.monotonic() + 120
     while time.monotonic() < deadline:
-        if (
-            cluster.kubectl(
-                ["get", "--raw=/readyz"], check=False, timeout=10
-            ).returncode
-            == 0
-        ):
+        if cluster.kubectl(["get", "--raw=/readyz"], check=False, timeout=10).returncode == 0:
             break
         time.sleep(2)
     else:
@@ -319,9 +296,7 @@ def recover(installed, bundle):
         timeout=130,
     )
     release = accepted_release(public["profile"], public)
-    require(
-        release["identity"] == expected["identity"], "RECOVERY_ACCEPTED_RELEASE_CHANGED"
-    )
+    require(release["identity"] == expected["identity"], "RECOVERY_ACCEPTED_RELEASE_CHANGED")
     for item in runtime_resources(bundle, public, release):
         cluster.apply(item)
     cluster.kubectl(
@@ -377,11 +352,7 @@ def main():
         code = str(error)
     except (OSError, ValueError, KeyError, TypeError, sqlite3.Error):
         code = "RECOVERY_INPUT_OR_STATE_INVALID"
-    print(
-        json.dumps(
-            {"event": "vps_owner_recovery", "status": "failed", "error_code": code}
-        )
-    )
+    print(json.dumps({"event": "vps_owner_recovery", "status": "failed", "error_code": code}))
     return 1
 
 

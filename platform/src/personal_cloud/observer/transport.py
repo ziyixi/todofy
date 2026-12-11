@@ -21,9 +21,7 @@ def _request(
     deadline = time.monotonic() + 30
     try:
         with (
-            httpx.Client(
-                trust_env=False, follow_redirects=False, timeout=10, transport=transport
-            ) as client,
+            httpx.Client(trust_env=False, follow_redirects=False, timeout=10, transport=transport) as client,
             client.stream(
                 "POST" if data is not None else "GET",
                 url,
@@ -34,13 +32,8 @@ def _request(
             if response.status_code != 200:
                 return response.status_code, None
             if (
-                response.headers.get("content-encoding", "identity").lower()
-                != "identity"
-                or response.headers.get("content-type", "")
-                .split(";", 1)[0]
-                .strip()
-                .lower()
-                != "application/json"
+                response.headers.get("content-encoding", "identity").lower() != "identity"
+                or response.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json"
             ):
                 raise ObserverError("observation_unavailable")
             body = bytearray()

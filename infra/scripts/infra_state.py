@@ -91,8 +91,16 @@ REQUIRED_VALUES = (
     "access_allowed_idp_ids",
     "access_github_idp_id",
 )
-OPTIONAL_VALUES = frozenset({"access_github_oauth", "access_email_idp_name", "legacy_mail_hero_backup", "mail_route_ready",
-                             "mail_receive_address", "mail_route_name"})
+OPTIONAL_VALUES = frozenset(
+    {
+        "access_github_oauth",
+        "access_email_idp_name",
+        "legacy_mail_hero_backup",
+        "mail_route_ready",
+        "mail_receive_address",
+        "mail_route_name",
+    }
+)
 # Variables of retired apps that the production INFRA_TFVARS secret may still hold: dropped before the check, never
 # passed to OpenTofu. Remove an entry once the secret is set again without it.
 RETIRED_VALUES = frozenset({"flowday_policy_names", "flowday_policy_options"})
@@ -106,34 +114,38 @@ EXIT_OK, EXIT_ERROR, EXIT_DRIFT, EXIT_DESTRUCTIVE, EXIT_MISMATCH = 0, 1, 2, 3, 5
 # --- the apply's gates (README.md "Apply") ---
 # Resource types an apply may touch: exactly the guard's boundary (.github/scripts/infra_guard.py ALLOWED_TYPES;
 # test_infra_config.py keeps the two equal). A planned change to any other type, or to a data source, refuses.
-ALLOWED_TYPES = frozenset({
-    "cloudflare_zero_trust_access_application",
-    "cloudflare_zero_trust_access_policy",
-    "cloudflare_d1_database",
-    "cloudflare_r2_bucket",
-    "cloudflare_r2_bucket_lifecycle",
-    "cloudflare_zero_trust_access_service_token",
-    "cloudflare_zero_trust_tunnel_cloudflared",
-    "cloudflare_zero_trust_tunnel_cloudflared_config",
-    "cloudflare_dns_record",
-    "cloudflare_zero_trust_access_identity_provider",
-    "cloudflare_email_routing_rule",
-})
+ALLOWED_TYPES = frozenset(
+    {
+        "cloudflare_zero_trust_access_application",
+        "cloudflare_zero_trust_access_policy",
+        "cloudflare_d1_database",
+        "cloudflare_r2_bucket",
+        "cloudflare_r2_bucket_lifecycle",
+        "cloudflare_zero_trust_access_service_token",
+        "cloudflare_zero_trust_tunnel_cloudflared",
+        "cloudflare_zero_trust_tunnel_cloudflared_config",
+        "cloudflare_dns_record",
+        "cloudflare_zero_trust_access_identity_provider",
+        "cloudflare_email_routing_rule",
+    }
+)
 # New network resources are scoped by address as well as type. No unrelated DNS or tunnel is managed.
-PLATFORM_OBJECTS = frozenset({
-    "cloudflare_r2_bucket_lifecycle.model_router_request_bodies",
-    "cloudflare_r2_bucket_lifecycle.model_router_backups",
-    "cloudflare_zero_trust_access_service_token.codex_gateway",
-    "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
-    "cloudflare_zero_trust_access_service_token.platform_deploy",
-    "cloudflare_zero_trust_access_service_token.platform_ops",
-    "cloudflare_zero_trust_tunnel_cloudflared.platform",
-    "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
-    "cloudflare_dns_record.platform",
-    "cloudflare_zero_trust_access_identity_provider.github",
-    "cloudflare_zero_trust_access_identity_provider.email",
-    "cloudflare_email_routing_rule.mail_hero",
-})
+PLATFORM_OBJECTS = frozenset(
+    {
+        "cloudflare_r2_bucket_lifecycle.model_router_request_bodies",
+        "cloudflare_r2_bucket_lifecycle.model_router_backups",
+        "cloudflare_zero_trust_access_service_token.codex_gateway",
+        "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
+        "cloudflare_zero_trust_access_service_token.platform_deploy",
+        "cloudflare_zero_trust_access_service_token.platform_ops",
+        "cloudflare_zero_trust_tunnel_cloudflared.platform",
+        "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
+        "cloudflare_dns_record.platform",
+        "cloudflare_zero_trust_access_identity_provider.github",
+        "cloudflare_zero_trust_access_identity_provider.email",
+        "cloudflare_email_routing_rule.mail_hero",
+    }
+)
 PLATFORM_TYPES = frozenset(address.split(".", 1)[0] for address in PLATFORM_OBJECTS)
 
 # Objects an apply must never write to (an import, which only reads, is allowed): address -> the object's id. The
@@ -160,14 +172,20 @@ FINGERPRINT_DIGITS = 12
 
 # --- outputs against the apps' configs ---
 # The catalog supplies only public config paths, never credentials or state.
-sys.path[:0] = [str(REPO / "tools" / "cloud-config"), str(REPO / "tools" / "service-catalog"),
-               str(REPO / "tools" / "cloud-bootstrap")]
+sys.path[:0] = [
+    str(REPO / "tools" / "cloud-config"),
+    str(REPO / "tools" / "service-catalog"),
+    str(REPO / "tools" / "cloud-bootstrap"),
+]
 from generate import production_workers  # noqa: E402
 from cloud_profile import connection_key, load_profile, load_resources  # noqa: E402
 
 if tomllib is not None:
-    FROZEN_OBJECTS = {"cloudflare_zero_trust_access_application.mail_hero_backup":
-                      load_resources(REPO).get("standalone_access_app_ids", {}).get("mail-hero-backup")}
+    FROZEN_OBJECTS = {
+        "cloudflare_zero_trust_access_application.mail_hero_backup": load_resources(REPO)
+        .get("standalone_access_app_ids", {})
+        .get("mail-hero-backup")
+    }
 
 # Preserve the existing older-Python local output-check behaviour; CI requires 3.11+.
 WRANGLER_CONFIGS = tuple(production_workers(REPO)) if tomllib is not None else ()
@@ -183,6 +201,7 @@ class Refused(Exception):
 
 
 # --- inputs --------------------------------------------------------------------------------------------
+
 
 def passphrase(env: dict[str, str]) -> str:
     """The state passphrase. Encryption is enforced: a missing or short passphrase is an error, never a fallback."""
@@ -226,20 +245,31 @@ def parse_values(text: str) -> dict[str, Any]:
     if set(REQUIRED_VALUES) - set(values) or set(values) - set(REQUIRED_VALUES) - OPTIONAL_VALUES:
         missing = sorted(set(REQUIRED_VALUES) - set(values))
         extra = sorted(set(values) - set(REQUIRED_VALUES) - OPTIONAL_VALUES)
-        raise Refused(f"the values must hold exactly the variables of variables.tf (missing {missing}, unexpected {extra})")
+        raise Refused(
+            f"the values must hold exactly the variables of variables.tf (missing {missing}, unexpected {extra})"
+        )
     if not (isinstance(values["account_id"], str) and re.fullmatch(r"[0-9a-f]{32}", values["account_id"])):
         raise Refused("account_id must be 32 lowercase hex digits")
     for name in ("access_owner_emails", "access_github_owner_emails", "access_allowed_idp_ids"):
-        if not (isinstance(values[name], list) and (values[name] or (name == "access_allowed_idp_ids" and values.get("access_github_oauth") is not None))
-                and all(isinstance(v, str) and v for v in values[name])):
+        if not (
+            isinstance(values[name], list)
+            and (values[name] or (name == "access_allowed_idp_ids" and values.get("access_github_oauth") is not None))
+            and all(isinstance(v, str) and v for v in values[name])
+        ):
             raise Refused(f"{name} must be a non-empty list of strings")
-    if not (isinstance(values["access_github_idp_id"], str)
-            and (values["access_github_idp_id"] or values.get("access_github_oauth") is not None)):
+    if not (
+        isinstance(values["access_github_idp_id"], str)
+        and (values["access_github_idp_id"] or values.get("access_github_oauth") is not None)
+    ):
         raise Refused("access_github_idp_id must be a non-empty string")
     oauth = values.get("access_github_oauth")
-    if oauth is not None and (not isinstance(oauth, dict) or set(oauth) - {"client_id", "client_secret", "name"}
-                             or not isinstance(oauth.get("client_id"), str) or not oauth["client_id"]
-                             or any(not isinstance(item, str) for item in oauth.values())):
+    if oauth is not None and (
+        not isinstance(oauth, dict)
+        or set(oauth) - {"client_id", "client_secret", "name"}
+        or not isinstance(oauth.get("client_id"), str)
+        or not oauth["client_id"]
+        or any(not isinstance(item, str) for item in oauth.values())
+    ):
         raise Refused("access_github_oauth must hold the private GitHub client configuration")
     for name in ("legacy_mail_hero_backup", "mail_route_ready"):
         if name in values and type(values[name]) is not bool:
@@ -250,8 +280,12 @@ def parse_values(text: str) -> dict[str, Any]:
     if values.get("mail_route_ready"):
         address = values.get("mail_receive_address", "")
         zone = load_profile(REPO)["zone"]
-        if (address.count("@") != 1 or not address.endswith("@inbox." + zone)
-                or not address.split("@", 1)[0] or any(c.isspace() for c in address)):
+        if (
+            address.count("@") != 1
+            or not address.endswith("@inbox." + zone)
+            or not address.split("@", 1)[0]
+            or any(c.isspace() for c in address)
+        ):
             raise Refused("mail_receive_address must use the dedicated inbox subdomain")
     return values
 
@@ -303,6 +337,7 @@ def write_private(path: Path, text: str) -> None:
 
 # --- R2 S3 credentials ---------------------------------------------------------------------------------
 
+
 def cloudflare_get(token: str, path: str) -> dict:
     request = urllib.request.Request(
         API + path, headers={"Authorization": "Bearer " + token, "Accept": "application/json"}
@@ -334,7 +369,7 @@ def token_id(account_id: str, fetch: Callable[[str], dict]) -> str:
         raise Refused("the verify endpoint returned no usable token id")
     raise Refused(
         "cannot read the token id from either verify endpoint; use the fallback "
-        f"{FALLBACK_KEY_ID}/{FALLBACK_SECRET} (infra/README.md \"Remote state\")"
+        f'{FALLBACK_KEY_ID}/{FALLBACK_SECRET} (infra/README.md "Remote state")'
     )
 
 
@@ -400,12 +435,19 @@ def state_key(environment: str) -> str:
 
 # --- minimal S3 (SigV4) for checks the backend does not do: bucket reachable, state encrypted ----------
 
+
 def _sign(key: bytes, message: str) -> bytes:
     return hmac.new(key, message.encode(), hashlib.sha256).digest()
 
 
-def sigv4_headers(method: str, url: str, credentials: tuple[str, str], payload: bytes = b"",
-                  extra: Optional[dict[str, str]] = None, now: Optional[datetime.datetime] = None) -> dict[str, str]:
+def sigv4_headers(
+    method: str,
+    url: str,
+    credentials: tuple[str, str],
+    payload: bytes = b"",
+    extra: Optional[dict[str, str]] = None,
+    now: Optional[datetime.datetime] = None,
+) -> dict[str, str]:
     """AWS Signature Version 4 headers for R2 (region auto, service s3). Path-style URLs only."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     amz_date, day = now.strftime("%Y%m%dT%H%M%SZ"), now.strftime("%Y%m%d")
@@ -418,14 +460,16 @@ def sigv4_headers(method: str, url: str, credentials: tuple[str, str], payload: 
         for k, v in sorted(urllib.parse.parse_qsl(parts.query, keep_blank_values=True))
     )
     signed = ";".join(sorted(headers))
-    canonical = "\n".join([
-        method,
-        urllib.parse.quote(parts.path or "/", safe="/-_.~"),
-        query,
-        "".join(f"{name}:{headers[name].strip()}\n" for name in sorted(headers)),
-        signed,
-        payload_hash,
-    ])
+    canonical = "\n".join(
+        [
+            method,
+            urllib.parse.quote(parts.path or "/", safe="/-_.~"),
+            query,
+            "".join(f"{name}:{headers[name].strip()}\n" for name in sorted(headers)),
+            signed,
+            payload_hash,
+        ]
+    )
     scope = f"{day}/auto/s3/aws4_request"
     to_sign = "\n".join(["AWS4-HMAC-SHA256", amz_date, scope, hashlib.sha256(canonical.encode()).hexdigest()])
     key = _sign(_sign(_sign(_sign(("AWS4" + credentials[1]).encode(), day), "auto"), "s3"), "aws4_request")
@@ -437,15 +481,23 @@ def sigv4_headers(method: str, url: str, credentials: tuple[str, str], payload: 
     return headers
 
 
-def s3_request(method: str, base: str, path: str, credentials: tuple[str, str], payload: bytes = b"",
-               extra: Optional[dict[str, str]] = None, query: Optional[dict[str, str]] = None) -> tuple[int, bytes]:
+def s3_request(
+    method: str,
+    base: str,
+    path: str,
+    credentials: tuple[str, str],
+    payload: bytes = b"",
+    extra: Optional[dict[str, str]] = None,
+    query: Optional[dict[str, str]] = None,
+) -> tuple[int, bytes]:
     """(HTTP status, body). Never raises on an HTTP status; the body is returned to the caller, not printed."""
     url = base.rstrip("/") + "/" + urllib.parse.quote(path.lstrip("/"), safe="/-_.~")
     if query:
         url += "?" + urllib.parse.urlencode(sorted(query.items()), quote_via=urllib.parse.quote, safe="-_.~")
     headers = sigv4_headers(method, url, credentials, payload, extra)
-    request = urllib.request.Request(url, data=payload if method in ("PUT", "POST") else None, method=method,
-                                     headers=headers)
+    request = urllib.request.Request(
+        url, data=payload if method in ("PUT", "POST") else None, method=method, headers=headers
+    )
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             return response.status, response.read()
@@ -461,31 +513,46 @@ def encrypted_state(body: bytes) -> bool:
         document = json.loads(body)
     except ValueError:
         return False
-    return (isinstance(document, dict) and "encrypted_data" in document and "meta" in document
-            and "resources" not in document and "outputs" not in document)
+    return (
+        isinstance(document, dict)
+        and "encrypted_data" in document
+        and "meta" in document
+        and "resources" not in document
+        and "outputs" not in document
+    )
 
 
 # --- tofu ----------------------------------------------------------------------------------------------
 
-def child_env(base: dict[str, str], *, token: str, passphrase_value: str, credentials: tuple[str, str],
-              s3_endpoint: str, data_dir: Path) -> dict[str, str]:
+
+def child_env(
+    base: dict[str, str],
+    *,
+    token: str,
+    passphrase_value: str,
+    credentials: tuple[str, str],
+    s3_endpoint: str,
+    data_dir: Path,
+) -> dict[str, str]:
     env = {name: value for name, value in base.items() if name in KEPT or not name.startswith(STRIPPED_PREFIXES)}
     env.pop(PASSPHRASE_ENV, None)
     env.pop(VALUES_ENV, None)
     env.pop(FALLBACK_KEY_ID, None)
     env.pop(FALLBACK_SECRET, None)
-    env.update({
-        "CLOUDFLARE_API_TOKEN": token,
-        PASSPHRASE_VAR: passphrase_value,
-        "AWS_ACCESS_KEY_ID": credentials[0],
-        "AWS_SECRET_ACCESS_KEY": credentials[1],
-        "AWS_ENDPOINT_URL_S3": s3_endpoint,
-        "AWS_REGION": "auto",
-        "TF_DATA_DIR": str(data_dir),
-        "TF_IN_AUTOMATION": "1",
-        "TF_INPUT": "0",
-        "CHECKPOINT_DISABLE": "1",
-    })
+    env.update(
+        {
+            "CLOUDFLARE_API_TOKEN": token,
+            PASSPHRASE_VAR: passphrase_value,
+            "AWS_ACCESS_KEY_ID": credentials[0],
+            "AWS_SECRET_ACCESS_KEY": credentials[1],
+            "AWS_ENDPOINT_URL_S3": s3_endpoint,
+            "AWS_REGION": "auto",
+            "TF_DATA_DIR": str(data_dir),
+            "TF_IN_AUTOMATION": "1",
+            "TF_INPUT": "0",
+            "CHECKPOINT_DISABLE": "1",
+        }
+    )
     return env
 
 
@@ -528,15 +595,26 @@ class Tofu:
             handle.write(f"\n$ tofu {args[0]}\n")
             handle.flush()
             try:
-                return subprocess.run([self.binary, *args], cwd=self.directory, env=self.env, stdout=handle,
-                                      stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL).returncode
+                return subprocess.run(
+                    [self.binary, *args],
+                    cwd=self.directory,
+                    env=self.env,
+                    stdout=handle,
+                    stderr=subprocess.STDOUT,
+                    stdin=subprocess.DEVNULL,
+                ).returncode
             except OSError:
                 raise Refused("cannot run tofu; install OpenTofu 1.12") from None
 
     def show_json(self, plan: Path) -> Any:
         try:
-            result = subprocess.run([self.binary, "show", "-json", "-no-color", str(plan)], cwd=self.directory, env=self.env,
-                                    capture_output=True, stdin=subprocess.DEVNULL)
+            result = subprocess.run(
+                [self.binary, "show", "-json", "-no-color", str(plan)],
+                cwd=self.directory,
+                env=self.env,
+                capture_output=True,
+                stdin=subprocess.DEVNULL,
+            )
         except OSError:
             raise Refused("cannot run tofu; install OpenTofu 1.12") from None
         if result.returncode != 0:
@@ -566,8 +644,14 @@ class Tofu:
         return diagnostics(captured.splitlines(), self.apply_diagnostic_addresses)
 
     def init(self, environment: str) -> None:
-        code = self.run("init", "-input=false", "-no-color", "-reconfigure", "-lockfile=readonly",
-                        f"-backend-config=key={state_key(environment)}")
+        code = self.run(
+            "init",
+            "-input=false",
+            "-no-color",
+            "-reconfigure",
+            "-lockfile=readonly",
+            f"-backend-config=key={state_key(environment)}",
+        )
         if code != 0:
             raise Refused("tofu init failed")
 
@@ -586,7 +670,8 @@ class Tofu:
             self.apply_diagnostic_addresses = {
                 item["address"]: module.safe_address(item["address"], keys)
                 for item in diagnostic_plan.get("resource_changes", [])
-                if item.get("mode") == "managed" and item.get("type") in ALLOWED_TYPES
+                if item.get("mode") == "managed"
+                and item.get("type") in ALLOWED_TYPES
                 and module.safe_address(item.get("address"), keys) != module.WITHHELD
             }
             self.apply_log_offset = self.log.stat().st_size
@@ -695,8 +780,10 @@ def output_problems(outputs: dict[str, Any], configs: dict[str, dict]) -> list[s
         name = config.get("name")
         audience = (config.get("vars") or {}).get("ACCESS_AUDIENCE")
         if audience is not None and aud.get(name) is UNKNOWN:
-            problems.append(f"{path}: vars.ACCESS_AUDIENCE names an Access application this plan creates "
-                            "(its AUD is known only after the apply)")
+            problems.append(
+                f"{path}: vars.ACCESS_AUDIENCE names an Access application this plan creates "
+                "(its AUD is known only after the apply)"
+            )
         elif audience is not None and aud.get(name) != audience:
             problems.append(f"{path}: vars.ACCESS_AUDIENCE differs from access_aud for its Worker")
         # A further Access connection of the same Worker (cloud_profile.connection_vars) has its own access_aud key. Its
@@ -707,15 +794,19 @@ def output_problems(outputs: dict[str, Any], configs: dict[str, dict]) -> list[s
             if key is None or value == "":
                 continue
             if aud.get(key) is UNKNOWN:
-                problems.append(f"{path}: vars.{variable} names an Access application this plan creates "
-                                "(its AUD is known only after the apply)")
+                problems.append(
+                    f"{path}: vars.{variable} names an Access application this plan creates "
+                    "(its AUD is known only after the apply)"
+                )
             elif aud.get(key) != value:
                 problems.append(f"{path}: vars.{variable} differs from access_aud for its connection")
         for database in config.get("d1_databases") or []:
             database_id = d1.get(database.get("database_name"))
             if database_id is UNKNOWN:
-                problems.append(f"{path}: a d1_databases entry names a database this plan creates "
-                                "(its id is known only after the apply)")
+                problems.append(
+                    f"{path}: a d1_databases entry names a database this plan creates "
+                    "(its id is known only after the apply)"
+                )
             elif database_id != database.get("database_id"):
                 problems.append(f"{path}: a d1_databases database_id differs from d1_database_ids")
         for bucket in config.get("r2_buckets") or []:
@@ -745,12 +836,21 @@ def drift_exit(summary: dict) -> int:
 
 # --- session -------------------------------------------------------------------------------------------
 
+
 class Session:
     """Everything a run needs, prepared before tofu starts: refuses early, prints no value."""
 
-    def __init__(self, *, environment: str, values: dict[str, Any], work: Path, env: dict[str, str],
-                 s3_endpoint: Optional[str] = None, fetch: Optional[Callable[[str], dict]] = None,
-                 directory: Optional[Path] = None):
+    def __init__(
+        self,
+        *,
+        environment: str,
+        values: dict[str, Any],
+        work: Path,
+        env: dict[str, str],
+        s3_endpoint: Optional[str] = None,
+        fetch: Optional[Callable[[str], dict]] = None,
+        directory: Optional[Path] = None,
+    ):
         self.environment = environment
         state_key(environment)
         self.work = work
@@ -770,12 +870,27 @@ class Session:
         write_private(self.values_file, json.dumps(values))
         self.log = self.work / "tofu.log"
         write_private(self.log, "")
-        self.tofu = Tofu(child_env(env, token=token, passphrase_value=self.passphrase,
-                                   credentials=self.credentials, s3_endpoint=self.endpoint,
-                                   data_dir=self.work / "tfdata"), self.log, directory=directory)
+        self.tofu = Tofu(
+            child_env(
+                env,
+                token=token,
+                passphrase_value=self.passphrase,
+                credentials=self.credentials,
+                s3_endpoint=self.endpoint,
+                data_dir=self.work / "tfdata",
+            ),
+            self.log,
+            directory=directory,
+        )
 
-    def s3(self, method: str, key: str, payload: bytes = b"", extra: Optional[dict[str, str]] = None,
-           query: Optional[dict[str, str]] = None):
+    def s3(
+        self,
+        method: str,
+        key: str,
+        payload: bytes = b"",
+        extra: Optional[dict[str, str]] = None,
+        query: Optional[dict[str, str]] = None,
+    ):
         """One request to the state bucket (key "" is the bucket itself)."""
         path = f"{BUCKET}/{key}" if key else BUCKET
         return s3_request(method, self.endpoint, path, self.credentials, payload, extra, query=query)
@@ -868,6 +983,7 @@ def command_plan(args: argparse.Namespace, env: dict[str, str]) -> int:
 
 # --- apply (README.md "Apply") ---------------------------------------------------------------------------
 
+
 class Destructive(Refused):
     """The plan deletes, replaces or forgets and the dispatch did not confirm it: nothing is applied."""
 
@@ -883,8 +999,10 @@ def parse_expect(text: str) -> tuple[dict[str, int], Optional[str]]:
     reconcile run printed after `@`: it binds the dispatch to that exact list of addresses and actions."""
     text = text.strip()
     if not text:
-        raise Refused(f"state the expected actions with --expect or {EXPECT_ENV} (for example "
-                      "import=5,outputs=3@<fingerprint>, or none), as reviewed in a reconcile run")
+        raise Refused(
+            f"state the expected actions with --expect or {EXPECT_ENV} (for example "
+            "import=5,outputs=3@<fingerprint>, or none), as reviewed in a reconcile run"
+        )
     if text == "none":
         return {}, None
     counts_text, _, fingerprint = text.partition("@")
@@ -899,8 +1017,10 @@ def parse_expect(text: str) -> tuple[dict[str, int], Optional[str]]:
     if not expected:
         raise Refused("the expected actions are all zero; dispatch with none instead")
     if not _FINGERPRINT.fullmatch(fingerprint):
-        raise Refused(f"the expected actions need the plan fingerprint after @ ({FINGERPRINT_DIGITS} hex digits), as "
-                      "the reviewed reconcile run printed it")
+        raise Refused(
+            f"the expected actions need the plan fingerprint after @ ({FINGERPRINT_DIGITS} hex digits), as "
+            "the reviewed reconcile run printed it"
+        )
     return expected, fingerprint
 
 
@@ -916,8 +1036,10 @@ def plan_fingerprint(summary: dict) -> str:
     """The first FINGERPRINT_DIGITS hex digits of SHA-256 over the plan's sorted (action, address) rows, no-op rows
     included, and its output changes. Built from the redacted summary only (addresses and action words, already
     public), never from a value; the "changed outside OpenTofu" section is left out because it moves by itself."""
-    document = {"resources": sorted([word, address] for word, address in summary["rows"]),
-                "outputs": sorted([word, name] for word, name in summary["outputs"])}
+    document = {
+        "resources": sorted([word, address] for word, address in summary["rows"]),
+        "outputs": sorted([word, name] for word, name in summary["outputs"]),
+    }
     digest = hashlib.sha256(json.dumps(document, separators=(",", ":"), sort_keys=True).encode()).hexdigest()
     return digest[:FINGERPRINT_DIGITS]
 
@@ -943,12 +1065,18 @@ def type_violations(plan_json: Any) -> list[str]:
             continue
         if item.get("mode") != "managed":
             found.append(f"a {_type_name(item.get('type'))} data source")
-        elif (item.get("type") not in ALLOWED_TYPES
-              or (item.get("type") in PLATFORM_TYPES and _base_address(item.get("address")) not in PLATFORM_OBJECTS)
-              or (item.get("type") == "cloudflare_dns_record" and item.get("address") not in {
-                  'cloudflare_dns_record.platform["runtime"]',
-                  'cloudflare_dns_record.platform["k3s-api"]',
-              })):
+        elif (
+            item.get("type") not in ALLOWED_TYPES
+            or (item.get("type") in PLATFORM_TYPES and _base_address(item.get("address")) not in PLATFORM_OBJECTS)
+            or (
+                item.get("type") == "cloudflare_dns_record"
+                and item.get("address")
+                not in {
+                    'cloudflare_dns_record.platform["runtime"]',
+                    'cloudflare_dns_record.platform["k3s-api"]',
+                }
+            )
+        ):
             found.append(_type_name(item.get("type")))
     return sorted(set(found))
 
@@ -988,13 +1116,21 @@ def frozen_violations(plan_json: Any) -> list[str]:
     return sorted(found)
 
 
-def apply_gate(summary: dict, plan_json: Any, expected: dict[str, int], fingerprint: Optional[str],
-               allow_destructive: bool, problems: list[str]) -> None:
+def apply_gate(
+    summary: dict,
+    plan_json: Any,
+    expected: dict[str, int],
+    fingerprint: Optional[str],
+    allow_destructive: bool,
+    problems: list[str],
+) -> None:
     """Refuses (fixed messages, FROZEN addresses, type names, counts and fingerprints only) unless the plan may be
     applied: exactly the reviewed plan, and nothing a gate forbids."""
     if destructive(summary) and not allow_destructive:
-        raise Destructive(f"the plan deletes, replaces or forgets a resource; dispatch with {CONFIRM_ENV} = "
-                          f"{CONFIRM_PHRASE} only if that is intended")
+        raise Destructive(
+            f"the plan deletes, replaces or forgets a resource; dispatch with {CONFIRM_ENV} = "
+            f"{CONFIRM_PHRASE} only if that is intended"
+        )
     types = type_violations(plan_json)
     if types:
         raise Refused(f"the plan acts on types outside ALLOWED_TYPES: {types}")
@@ -1005,12 +1141,15 @@ def apply_gate(summary: dict, plan_json: Any, expected: dict[str, int], fingerpr
         raise Refused("the planned outputs and the apps' wrangler.toml files differ (see above)")
     found = plan_counts(summary)
     if found != expected:
-        raise Refused(f"the plan's actions {dict(sorted(found.items()))} are not the expected "
-                      f"{dict(sorted(expected.items()))}")
+        raise Refused(
+            f"the plan's actions {dict(sorted(found.items()))} are not the expected {dict(sorted(expected.items()))}"
+        )
     actual = plan_fingerprint(summary)
     if found and actual != fingerprint:
-        raise Refused(f"the plan's fingerprint {actual} is not the reviewed {fingerprint}: main or "
-                      "Cloudflare changed since that reconcile run; review a new run before dispatching again")
+        raise Refused(
+            f"the plan's fingerprint {actual} is not the reviewed {fingerprint}: main or "
+            "Cloudflare changed since that reconcile run; review a new run before dispatching again"
+        )
 
 
 def utc_now() -> datetime.datetime:
@@ -1072,7 +1211,7 @@ def list_backups(session: "Session", environment: str) -> list[str]:
 def backup_names(keys: list[str], environment: str) -> tuple[list[str], int]:
     """(the keys that are backup names, the number of other keys under the prefix)."""
     prefix = f"{BACKUP_PREFIX}/{environment}/"
-    names = [key for key in keys if key.startswith(prefix) and _BACKUP_NAME.fullmatch(key[len(prefix):])]
+    names = [key for key in keys if key.startswith(prefix) and _BACKUP_NAME.fullmatch(key[len(prefix) :])]
     return names, len(keys) - len(names)
 
 
@@ -1099,10 +1238,16 @@ def command_list_backups(args: argparse.Namespace, env: dict[str, str]) -> int:
 
 def require_apply_context(env: dict[str, str]) -> None:
     """Refuses unless this is the "Infra apply" workflow, dispatched on main, on a GitHub Actions runner."""
-    if not (on_actions_runner(env) and env.get("GITHUB_REF") == APPLY_REF
-            and env.get("GITHUB_EVENT_NAME") == APPLY_EVENT and env.get("GITHUB_WORKFLOW") == APPLY_WORKFLOW):
-        raise Refused(f"apply runs only in the \"{APPLY_WORKFLOW}\" workflow dispatched on main "
-                      "(infra/README.md \"Apply\"); locally, run `plan`")
+    if not (
+        on_actions_runner(env)
+        and env.get("GITHUB_REF") == APPLY_REF
+        and env.get("GITHUB_EVENT_NAME") == APPLY_EVENT
+        and env.get("GITHUB_WORKFLOW") == APPLY_WORKFLOW
+    ):
+        raise Refused(
+            f'apply runs only in the "{APPLY_WORKFLOW}" workflow dispatched on main '
+            '(infra/README.md "Apply"); locally, run `plan`'
+        )
 
 
 def github_output(path: Optional[Path], state: str) -> None:
@@ -1117,10 +1262,14 @@ def apply_instruction(summary: dict, refused: bool) -> str:
     addresses (the line `plan` prints; values are not bound), or that its gates would refuse the plan whatever the
     inputs."""
     if refused:
-        return ("infra_state: \"Infra apply\" would refuse this plan (a type outside ALLOWED_TYPES, a FROZEN object, "
-                "or outputs that differ from a wrangler.toml); change infra/ or the configuration on main first")
-    text = (f"infra_state: \"Infra apply\" expect for this plan: "
-            f"{format_expect(plan_counts(summary), plan_fingerprint(summary))}")
+        return (
+            'infra_state: "Infra apply" would refuse this plan (a type outside ALLOWED_TYPES, a FROZEN object, '
+            "or outputs that differ from a wrangler.toml); change infra/ or the configuration on main first"
+        )
+    text = (
+        f'infra_state: "Infra apply" expect for this plan: '
+        f"{format_expect(plan_counts(summary), plan_fingerprint(summary))}"
+    )
     if destructive(summary):
         text += f"; confirm_destructive {CONFIRM_PHRASE} only if the delete, replace or forget above is intended"
     return text
@@ -1129,6 +1278,7 @@ def apply_instruction(summary: dict, refused: bool) -> str:
 def command_reconcile(args: argparse.Namespace, env: dict[str, str]) -> int:
     from reconcile_policy import context_problem, manual_reasons
     from cloud_profile import load_profile
+
     problem = context_problem(env)
     if problem:
         raise Refused(problem)
@@ -1146,16 +1296,26 @@ def command_reconcile(args: argparse.Namespace, env: dict[str, str]) -> int:
         reasons = manual_reasons(document, team, profile["vps"]["k3s_api_host"])
         module = load_summary_module()
         keys = module.Keys(module.config_keys(str(INFRA)))
-        reasons = [{"address": module.safe_address(item["address"], keys), "reason": item["reason"]}
-                   for item in reasons]
+        reasons = [
+            {"address": module.safe_address(item["address"], keys), "reason": item["reason"]} for item in reasons
+        ]
         refused = bool(type_violations(document) or frozen_violations(document) or problems)
         unsafe = bool(refused or reasons or destructive(summary))
         if unsafe or (getattr(args, "check_only", False) and plan_counts(summary)):
             state = "needs_manual" if unsafe else "repairable"
             report(apply_instruction(summary, refused) + "\n", env)
             github_output(getattr(args, "github_output", None), state)
-            print(json.dumps({"event": "infra_reconcile", "status": state,
-                              "reasons": reasons, "output_mismatch": bool(problems)}, sort_keys=True))
+            print(
+                json.dumps(
+                    {
+                        "event": "infra_reconcile",
+                        "status": state,
+                        "reasons": reasons,
+                        "output_mismatch": bool(problems),
+                    },
+                    sort_keys=True,
+                )
+            )
             return EXIT_DRIFT
         if not plan_counts(summary):
             if code != EXIT_OK:
@@ -1209,8 +1369,8 @@ def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
         report(rendered, env)
         problems = check_outputs(plan_json, env)
         if tofu_code != 0 or drift_exit(summary) != EXIT_OK or problems:
-            raise Refused("applied, but the plan after the apply is not \"No changes\" with matching outputs")
-        print("apply: done. The plan after the apply is \"No changes\".")
+            raise Refused('applied, but the plan after the apply is not "No changes" with matching outputs')
+        print('apply: done. The plan after the apply is "No changes".')
         export_platform_credentials(session, env)
         return EXIT_OK
     except Refused as error:
@@ -1236,8 +1396,9 @@ def require_hostname_availability(plan: dict, env: dict[str, str], account: str)
 
     profile, resources = load_profile(REPO), load_resources(REPO)
     try:
-        refuse_hostname_conflicts(plan, env.get("CLOUDFLARE_API_TOKEN", ""), account,
-                                  resources["zone_id"], profile["vps"]["k3s_api_host"])
+        refuse_hostname_conflicts(
+            plan, env.get("CLOUDFLARE_API_TOKEN", ""), account, resources["zone_id"], profile["vps"]["k3s_api_host"]
+        )
     except BootstrapError as error:
         raise Refused(str(error)) from None
 
@@ -1250,15 +1411,22 @@ def export_platform_credentials(session: "Session", env: dict[str, str]) -> None
 
     try:
         for output_name in ("platform_bootstrap", *TOKEN_OUTPUTS):
-            encrypted_export(session, env, lambda path: cloudflare_get(env["CLOUDFLARE_API_TOKEN"], path), INFRA,
-                             output_name=output_name)
+            encrypted_export(
+                session,
+                env,
+                lambda path: cloudflare_get(env["CLOUDFLARE_API_TOKEN"], path),
+                INFRA,
+                output_name=output_name,
+            )
     except (ExportFailed, OSError, subprocess.SubprocessError):
         raise Refused("platform credential export failed; retry a no-change apply with the same recipient") from None
 
 
 def committed_key_provider(versions: Optional[Path] = None) -> str:
     """The name of the pbkdf2 key provider in versions.tf (renamed for every passphrase rotation)."""
-    names = re.findall(r'key_provider\s+"pbkdf2"\s+"([a-z][a-z0-9_]*)"', (versions or INFRA / "versions.tf").read_text())
+    names = re.findall(
+        r'key_provider\s+"pbkdf2"\s+"([a-z][a-z0-9_]*)"', (versions or INFRA / "versions.tf").read_text()
+    )
     if len(names) != 1:
         raise Refused("versions.tf must declare exactly one pbkdf2 key provider")
     return names[0]
@@ -1327,12 +1495,14 @@ def command_rotate(args: argparse.Namespace, env: dict[str, str]) -> int:
         tofu_code, summary, rendered = session.plan("rotated")
         report(rendered, env)
         if tofu_code != 0 or drift_exit(summary) != EXIT_OK:
-            raise Refused("the plan with the new passphrase alone is not \"No changes\"")
+            raise Refused('the plan with the new passphrase alone is not "No changes"')
         print("rotate: done. Store the new passphrase as INFRA_STATE_PASSPHRASE now.")
         try:  # a reminder only: the rotation itself is complete
             names, _ = backup_names(list_backups(session, args.environment), args.environment)
-            print(f"rotate: {len(names)} state backups are still encrypted with the old passphrase; after a suspected "
-                  "leak delete them (infra/README.md \"Rotating the passphrase\").")
+            print(
+                f"rotate: {len(names)} state backups are still encrypted with the old passphrase; after a suspected "
+                'leak delete them (infra/README.md "Rotating the passphrase").'
+            )
         except Refused:
             print("rotate: could not list the state backups; run `list-backups` and delete them after a suspected leak")
         return EXIT_OK
@@ -1375,7 +1545,9 @@ def main(argv: Optional[list[str]] = None) -> int:
     rotate = sub.add_parser("rotate-passphrase", help="re-encrypt the remote state with the new passphrase")
     rotate.add_argument("--environment", default="production", choices=ENVIRONMENTS)
     rotate.add_argument("--var-file", type=Path, required=True, help="values file outside the repository")
-    rotate.add_argument("--old-passphrase-file", type=Path, required=True, help="owner-only file with the old passphrase")
+    rotate.add_argument(
+        "--old-passphrase-file", type=Path, required=True, help="owner-only file with the old passphrase"
+    )
     rotate.add_argument("--work-dir", type=Path, help="parent outside the repository for a new private work directory")
     rotate.add_argument("--keep-work-dir", action="store_true", help="keep the new work directory (its log)")
     values_json = sub.add_parser("values-json", help="print the values file as JSON into a pipe (never a terminal)")
@@ -1383,15 +1555,19 @@ def main(argv: Optional[list[str]] = None) -> int:
     apply = sub.add_parser("apply", help="back up the state, plan, gate, apply the saved plan, plan again")
     apply.add_argument("--environment", default="production", choices=ENVIRONMENTS)
     apply.add_argument("--var-file", type=Path, help=f"values file outside the repository (default: ${VALUES_ENV})")
-    apply.add_argument("--expect", help="the reviewed plan's exact actions and fingerprint, e.g. "
-                       f"import=5,outputs=3@<fingerprint>, or none (default: ${EXPECT_ENV})")
+    apply.add_argument(
+        "--expect",
+        help="the reviewed plan's exact actions and fingerprint, e.g. "
+        f"import=5,outputs=3@<fingerprint>, or none (default: ${EXPECT_ENV})",
+    )
     apply.add_argument("--work-dir", type=Path, help="parent outside the repository for a new private work directory")
     apply.add_argument("--keep-work-dir", action="store_true", help="keep the new work directory (its log)")
     backups = sub.add_parser("list-backups", help="print the keys of the apply's state backups (keys only)")
     backups.add_argument("--environment", default="production", choices=ENVIRONMENTS)
     backups.add_argument("--var-file", type=Path, help=f"values file outside the repository (default: ${VALUES_ENV})")
-    reconcile = sub.add_parser("reconcile", help="repair only supported in-place drift; otherwise print the "
-                               "\"Infra apply\" inputs")
+    reconcile = sub.add_parser(
+        "reconcile", help='repair only supported in-place drift; otherwise print the "Infra apply" inputs'
+    )
     reconcile.add_argument("--environment", default="production", choices=ENVIRONMENTS)
     reconcile.add_argument("--var-file", type=Path)
     reconcile.add_argument("--work-dir", type=Path)
@@ -1401,9 +1577,15 @@ def main(argv: Optional[list[str]] = None) -> int:
     plan = sub.add_parser("plan", help="init + plan against the remote state; print the redacted summary only")
     plan.add_argument("--environment", default="production", choices=ENVIRONMENTS)
     plan.add_argument("--var-file", type=Path, help=f"values file outside the repository (default: ${VALUES_ENV})")
-    plan.add_argument("--work-dir", type=Path, help="parent outside the repository for a new private work directory "
-                      "(default: the temp directory); only that new directory is ever removed")
-    plan.add_argument("--keep-work-dir", action="store_true", help="keep the new work directory (its log) for local debugging")
+    plan.add_argument(
+        "--work-dir",
+        type=Path,
+        help="parent outside the repository for a new private work directory "
+        "(default: the temp directory); only that new directory is ever removed",
+    )
+    plan.add_argument(
+        "--keep-work-dir", action="store_true", help="keep the new work directory (its log) for local debugging"
+    )
     args = parser.parse_args(argv)
     env = dict(os.environ)
     try:

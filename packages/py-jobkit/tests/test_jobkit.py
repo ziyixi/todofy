@@ -41,14 +41,10 @@ class Storage:
     def __call__(self, request, *, timeout, limit):
         assert timeout > 0
         self.limits.append(limit)
-        self.headers.append(
-            {name.lower(): value for name, value in request.header_items()}
-        )
+        self.headers.append({name.lower(): value for name, value in request.header_items()})
         status = self.statuses.pop(0) if self.statuses else 200
         if status != 200:
-            return jobkit.Response(
-                status, {"retry-after": "1"} if status == 429 else {}
-            )
+            return jobkit.Response(status, {"retry-after": "1"} if status == 429 else {})
         url = urllib.parse.urlsplit(request.full_url)
         if request.get_method() == "POST" and url.path == "/api/storage/v1/content":
             manifest = json.loads(request.get_header("X-storage-batch"))
@@ -59,17 +55,12 @@ class Storage:
                 self.objects[entry["key"]] = data
                 keys.append(entry["key"])
                 offset += entry["size_bytes"]
-            assert (
-                offset == len(body)
-                and jobkit.content_hash(body) == manifest["content_hash"]
-            )
+            assert offset == len(body) and jobkit.content_hash(body) == manifest["content_hash"]
             self.batches.append(keys)
             return jobkit.Response(200, {}, b"{}")
         if request.get_method() == "POST" and url.path == "/api/storage/v1/list":
             query = json.loads(request.data)
-            keys = sorted(
-                key for key in self.objects if key.startswith(query["prefix"])
-            )
+            keys = sorted(key for key in self.objects if key.startswith(query["prefix"]))
             start = int(query["cursor"] or 0)
             following = start + self.page
             page = {
@@ -197,9 +188,7 @@ class RequestTests(unittest.TestCase):
             401,
         )
         self.assertEqual(len(once.headers), 1)
-        self.assertEqual(
-            jobkit.retry_delay(jobkit.Response(429, {"retry-after": "600"}), 0, 60), 60
-        )
+        self.assertEqual(jobkit.retry_delay(jobkit.Response(429, {"retry-after": "600"}), 0, 60), 60)
 
     def test_the_urllib_transport_bounds_the_body_follows_no_redirect_and_reports_no_answer_as_zero(
         self,
@@ -233,26 +222,19 @@ class RequestTests(unittest.TestCase):
         finally:
             server.shutdown()
             server.server_close()
-        closed = jobkit.request(
-            base + "/x", attempts=2, sleep=lambda _: None, timeout=2
-        )
+        closed = jobkit.request(base + "/x", attempts=2, sleep=lambda _: None, timeout=2)
         self.assertEqual(closed.status, 0)
 
 
 class StorageTests(unittest.TestCase):
     def test_the_content_hash_is_dropboxs_block_hash(self):
         data = b"a" * (jobkit.BLOCK + 3)
-        blocks = (
-            hashlib.sha256(data[: jobkit.BLOCK]).digest()
-            + hashlib.sha256(data[jobkit.BLOCK :]).digest()
-        )
+        blocks = hashlib.sha256(data[: jobkit.BLOCK]).digest() + hashlib.sha256(data[jobkit.BLOCK :]).digest()
         self.assertEqual(jobkit.content_hash(data), hashlib.sha256(blocks).hexdigest())
 
     def test_batches_are_bounded_and_an_object_can_go_alone_last(self):
         storage = Storage()
-        store = jobkit.StorageObjects(
-            ORIGIN, KEY, transport=storage, sleep=lambda _: None
-        )
+        store = jobkit.StorageObjects(ORIGIN, KEY, transport=storage, sleep=lambda _: None)
         for index in range(40):
             store.put(f"b/{index:05d}", b"part %d" % index)
         store.put("b/big", b"x" * (store.BATCH_BYTES - 10))
@@ -271,9 +253,7 @@ class StorageTests(unittest.TestCase):
     def test_a_retryable_batch_is_sent_again_a_bounded_number_of_times(self):
         storage = Storage([503, 429, 0])
         slept = []
-        store = jobkit.StorageObjects(
-            ORIGIN, KEY, transport=storage, sleep=slept.append
-        )
+        store = jobkit.StorageObjects(ORIGIN, KEY, transport=storage, sleep=slept.append)
         store.put("b/manifest.json", b"{}", alone=True)
         self.assertEqual((len(storage.batches), slept), (1, [4, 1, 16]))
         for statuses, code in (
@@ -281,9 +261,7 @@ class StorageTests(unittest.TestCase):
             ([401], "upload_refused"),
             ([0] * 4, "upload_unreachable"),
         ):
-            store = jobkit.StorageObjects(
-                ORIGIN, KEY, transport=Storage(statuses), sleep=lambda _: None
-            )
+            store = jobkit.StorageObjects(ORIGIN, KEY, transport=Storage(statuses), sleep=lambda _: None)
             with self.assertRaisesRegex(jobkit.JobError, f"^{code}$"):
                 store.put("b/manifest.json", b"{}", alone=True)
         with self.assertRaisesRegex(jobkit.JobError, "^object_empty$"):
@@ -291,9 +269,7 @@ class StorageTests(unittest.TestCase):
 
     def test_lists_and_bounded_reads(self):
         storage = Storage(page=2)
-        store = jobkit.StorageObjects(
-            ORIGIN, KEY, transport=storage, sleep=lambda _: None
-        )
+        store = jobkit.StorageObjects(ORIGIN, KEY, transport=storage, sleep=lambda _: None)
         for name in ("a/1", "a/2", "a/3", "b/1"):
             store.put(name, name.encode())
         store.flush()
@@ -308,9 +284,7 @@ class StorageTests(unittest.TestCase):
             ([403], "list_refused"),
             ([0] * 4, "storage_unreachable"),
         ):
-            failing = jobkit.StorageObjects(
-                ORIGIN, KEY, transport=Storage(statuses), sleep=lambda _: None
-            )
+            failing = jobkit.StorageObjects(ORIGIN, KEY, transport=Storage(statuses), sleep=lambda _: None)
             with self.assertRaisesRegex(jobkit.JobError, f"^{code}$"):
                 failing.keys("a/")
 
@@ -342,9 +316,7 @@ class ModuleTests(unittest.TestCase):
             elif isinstance(node, ast.ImportFrom):
                 imported.add((node.module or "").split(".")[0])
         self.assertTrue(imported)
-        self.assertEqual(
-            sorted(imported - set(sys.stdlib_module_names) - {"__future__"}), []
-        )
+        self.assertEqual(sorted(imported - set(sys.stdlib_module_names) - {"__future__"}), [])
 
 
 if __name__ == "__main__":

@@ -37,18 +37,21 @@ class WorkerReleaseWorkflow(unittest.TestCase):
         cleanup = next(step for step in recipe if step.get("name") == "Remove the generated private registration")
         self.assertEqual(generate["if"], "inputs.app == 'dashboard' && " + REQUIRED)
         self.assertEqual(generate["id"], "private_catalog")
-        self.assertEqual(generate["with"], {
-            "source-root": ".release-source",
-            "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
-            "output-file": "${{ runner.temp }}/private-catalog.json",
-            "ops-policy-file": "${{ runner.temp }}/ops-policy.json",
-            # A release reads the newest released private source at the source prepare selected (inputs.source_sha is
-            # empty for reconcile's repairs); a repair restores its receipt's private commit, else that source's gitlink.
-            "source": "${{ inputs.repair && 'gitlink' || 'released' }}",
-            "github-token": "${{ github.token }}",
-            "source-sha": "${{ steps.source.outputs.source_sha }}",
-            "revision": "${{ steps.source.outputs.private_sha }}",
-        })
+        self.assertEqual(
+            generate["with"],
+            {
+                "source-root": ".release-source",
+                "private-ssh-key": "${{ secrets.TODOFY_PRIVATE_SSH_KEY }}",
+                "output-file": "${{ runner.temp }}/private-catalog.json",
+                "ops-policy-file": "${{ runner.temp }}/ops-policy.json",
+                # A release reads the newest released private source at the source prepare selected (inputs.source_sha is
+                # empty for reconcile's repairs); a repair restores its receipt's private commit, else that source's gitlink.
+                "source": "${{ inputs.repair && 'gitlink' || 'released' }}",
+                "github-token": "${{ github.token }}",
+                "source-sha": "${{ steps.source.outputs.source_sha }}",
+                "revision": "${{ steps.source.outputs.private_sha }}",
+            },
+        )
         self.assertLess(recipe.index(preflight), recipe.index(generate))
         self.assertLess(recipe.index(generate), recipe.index(release))
         self.assertEqual(release["with"]["private-catalog-file"], "${{ runner.temp }}/private-catalog.json")
@@ -78,7 +81,9 @@ class WorkerReleaseWorkflow(unittest.TestCase):
         self.assertEqual(option, {"type": "boolean", "default": "false"})
         source = next(step for step in self.release_data["jobs"]["release"]["steps"] if step.get("id") == "source")
         self.assertEqual(source["env"]["RELEASE_REQUIRE_CI_SUCCESS"], "${{ inputs.require_ci_success }}")
-        self.assertIn('if [ "$RELEASE_REQUIRE_CI_SUCCESS" = true ]; then args+=(--require-ci-success); fi\n', source["run"])
+        self.assertIn(
+            'if [ "$RELEASE_REQUIRE_CI_SUCCESS" = true ]; then args+=(--require-ci-success); fi\n', source["run"]
+        )
         self.assertNotIn("require", str(self.release_data["jobs"]["record"]))
         for workflow in (ROOT / ".github/workflows").glob("*.yml"):
             if workflow.name in ("worker-release.yml", "private-deploy.yml"):
@@ -87,7 +92,9 @@ class WorkerReleaseWorkflow(unittest.TestCase):
                 self.assertNotIn("require_ci_success", workflow.read_text())
         # The lane's Home deploy is the one caller, and it always asks.
         lane = workflow_data(ROOT / ".github/workflows/private-deploy.yml")
-        callers = {name: job["with"] for name, job in lane["jobs"].items() if "require_ci_success" in job.get("with", {})}
+        callers = {
+            name: job["with"] for name, job in lane["jobs"].items() if "require_ci_success" in job.get("with", {})
+        }
         self.assertEqual(callers, {"home-deploy": {**callers.get("home-deploy", {}), "require_ci_success": "true"}})
         self.assertEqual((ROOT / ".github/workflows/private-deploy.yml").read_text().count("require_ci_success"), 1)
 
@@ -123,8 +130,13 @@ with tempfile.TemporaryDirectory() as directory:
     print(json.dumps([code, output.read_text() if output.exists() else "",
                       environment.read_text() if environment.exists() else ""]))
 """
-        result = subprocess.run([sys.executable, "-c", program, json.dumps(patches), json.dumps(arguments)],
-                                cwd=ROOT, capture_output=True, text=True, check=False)
+        result = subprocess.run(
+            [sys.executable, "-c", program, json.dumps(patches), json.dumps(arguments)],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout.splitlines()[-1])
 
@@ -137,11 +149,15 @@ with tempfile.TemporaryDirectory() as directory:
             self.run_prepare(["--app", "dashboard", "--repair"], last_good=saved),
             [0, f"source_sha={'b' * 40}\nprivate_sha={'c' * 40}\n", f"BUILD_SOURCE_SHA={'b' * 40}\n"],
         )
-        for payload in ({"format": "personal-cloud-release-v1"},
-                        {"format": "personal-cloud-release-v1", "private_sha": "C" * 40}):
+        for payload in (
+            {"format": "personal-cloud-release-v1"},
+            {"format": "personal-cloud-release-v1", "private_sha": "C" * 40},
+        ):
             with self.subTest(payload=payload):
                 self.assertEqual(
-                    self.run_prepare(["--app", "dashboard", "--repair"], last_good={"sha": "b" * 40, "payload": payload}),
+                    self.run_prepare(
+                        ["--app", "dashboard", "--repair"], last_good={"sha": "b" * 40, "payload": payload}
+                    ),
                     [0, f"source_sha={'b' * 40}\nprivate_sha=\n", f"BUILD_SOURCE_SHA={'b' * 40}\n"],
                 )
         # A normal Home release names no private commit: the action reads the newest released source.
@@ -158,8 +174,13 @@ with tempfile.TemporaryDirectory() as directory:
     def test_a_home_receipt_completion_outputs_the_saved_private_commit(self):
         arguments = ["--record-only", "--app", "dashboard", "--deployment-id", "1", "--expected-main-sha", "a" * 40]
         for payload, private in (({"private_sha": "c" * 40}, "c" * 40), ({}, "")):
-            saved = {"id": 1, "sha": "b" * 40, "task": "deploy:dashboard", "environment": "production",
-                     "payload": {"format": "personal-cloud-release-v1", **payload}}
+            saved = {
+                "id": 1,
+                "sha": "b" * 40,
+                "task": "deploy:dashboard",
+                "environment": "production",
+                "payload": {"format": "personal-cloud-release-v1", **payload},
+            }
             with self.subTest(private=private):
                 code, output, _ = self.run_prepare(arguments, receipt=saved)
                 self.assertEqual((code, output), (0, f"source_sha={'b' * 40}\nprivate_sha={private}\n"))
@@ -195,9 +216,12 @@ with tempfile.TemporaryDirectory() as directory:
         cls.release_data = workflow_data(ROOT / ".github/workflows/worker-release.yml")
 
     def test_each_app_calls_the_recipe_with_the_checked_sha_and_explicit_gate(self):
-        calls = {name for name, job in self.caller_data.items()
-                 if job.get("uses") == "./.github/workflows/worker-release.yml"
-                 and job["with"].get("check_only", "false") == "false"}
+        calls = {
+            name
+            for name, job in self.caller_data.items()
+            if job.get("uses") == "./.github/workflows/worker-release.yml"
+            and job["with"].get("check_only", "false") == "false"
+        }
         self.assertEqual(calls, {app + "-deploy" for app in APPS})
         self.assertEqual(set(self.releases), calls)
         for app in APPS:
@@ -217,9 +241,12 @@ with tempfile.TemporaryDirectory() as directory:
         releasing, and one matrix job runs the same recipe check_only for each after the gate. check_only stops at the
         read-only preflight (test_check_only_forwards_to_preflight_and_guards_every_following_write), so the check
         downloads no archive and deploys or records nothing."""
-        checks = {name for name, job in self.caller_data.items()
-                  if job.get("uses") == "./.github/workflows/worker-release.yml"
-                  and job["with"].get("check_only", "false") != "false"}
+        checks = {
+            name
+            for name, job in self.caller_data.items()
+            if job.get("uses") == "./.github/workflows/worker-release.yml"
+            and job["with"].get("check_only", "false") != "false"
+        }
         self.assertEqual(checks, {"worker-recipe-check"})
         check = self.caller_data["worker-recipe-check"]
         self.assertEqual(check["name"], "Recipe check (${{ matrix.app }})")
@@ -229,16 +256,22 @@ with tempfile.TemporaryDirectory() as directory:
             "${{ !cancelled() && needs.changes.result == 'success' && needs.gate.result == 'success'"
             " && github.ref == 'refs/heads/main' && needs.changes.outputs.recipe_check == 'true' }}",
         )
-        self.assertEqual(check["strategy"], {
-            "fail-fast": "false",
-            "matrix": "${{ fromJSON(needs.changes.outputs.recipe_check_matrix) }}",
-        })
-        self.assertEqual(check["with"], {
-            "app": "${{ matrix.app }}",
-            "check_only": "true",
-            "source_sha": "${{ github.sha }}",
-            "artifact_run_id": "${{ needs.changes.outputs.artifact_run_id || github.run_id }}",
-        })
+        self.assertEqual(
+            check["strategy"],
+            {
+                "fail-fast": "false",
+                "matrix": "${{ fromJSON(needs.changes.outputs.recipe_check_matrix) }}",
+            },
+        )
+        self.assertEqual(
+            check["with"],
+            {
+                "app": "${{ matrix.app }}",
+                "check_only": "true",
+                "source_sha": "${{ github.sha }}",
+                "artifact_run_id": "${{ needs.changes.outputs.artifact_run_id || github.run_id }}",
+            },
+        )
         self.assertEqual(check["secrets"], "inherit")
         self.assertNotIn("environment", check)
         outputs = self.caller_data["changes"]["outputs"]
@@ -249,7 +282,7 @@ with tempfile.TemporaryDirectory() as directory:
         recipe = self.release_data["jobs"]["release"]["steps"]
         preflight = next(step for step in recipe if step.get("id") == "preflight")
         self.assertIn("--check-only", preflight["run"])
-        for step in recipe[recipe.index(preflight) + 1:]:
+        for step in recipe[recipe.index(preflight) + 1 :]:
             if step.get("uses", "").startswith(("./.github/actions/release-", "actions/download-artifact@")) or (
                 "control.py record" in step.get("run", "") or "artifact.py" in step.get("run", "")
             ):
@@ -265,12 +298,15 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertEqual(recipe.index(tree), recipe.index(checkout) + 1)
         self.assertLess(recipe.index(tree), recipe.index(preflight))
         self.assertNotIn("if", tree)
-        self.assertEqual(tree["run"].splitlines(), [
-            "tree=$(git -C .release-source rev-parse 'HEAD^{tree}')",
-            "printf 'tree=%s\\n' \"$tree\" >> \"$GITHUB_OUTPUT\"",
-            # Tasks' wrapper injects it as BUILD_TREE (tasks/deploy/deploy-vars.mjs).
-            "printf 'BUILD_SOURCE_TREE=%s\\n' \"$tree\" >> \"$GITHUB_ENV\"",
-        ])
+        self.assertEqual(
+            tree["run"].splitlines(),
+            [
+                "tree=$(git -C .release-source rev-parse 'HEAD^{tree}')",
+                'printf \'tree=%s\\n\' "$tree" >> "$GITHUB_OUTPUT"',
+                # Tasks' wrapper injects it as BUILD_TREE (tasks/deploy/deploy-vars.mjs).
+                'printf \'BUILD_SOURCE_TREE=%s\\n\' "$tree" >> "$GITHUB_ENV"',
+            ],
+        )
         download = next(step for step in recipe if step.get("uses", "").startswith("actions/download-artifact@"))
         self.assertEqual(download["with"]["name"], "worker-${{ inputs.app }}-${{ steps.tree.outputs.tree }}")
         self.assertEqual(download["with"]["run-id"], "${{ inputs.artifact_run_id || github.run_id }}")
@@ -287,11 +323,14 @@ with tempfile.TemporaryDirectory() as directory:
             for step in self.caller_data[job]["steps"]
             if step.get("uses", "").startswith("actions/upload-artifact@")
         }
-        self.assertEqual(uploads, {
-            "worker-${{ matrix.app }}-${{ needs.changes.outputs.tree }}": "matrix.kind == 'worker'",
-            # The extension embeds the commit (its version name is the short SHA), so it keeps the SHA name.
-            "recall-extensions-${{ github.sha }}": "matrix.kind == 'extension'",
-        })
+        self.assertEqual(
+            uploads,
+            {
+                "worker-${{ matrix.app }}-${{ needs.changes.outputs.tree }}": "matrix.kind == 'worker'",
+                # The extension embeds the commit (its version name is the short SHA), so it keeps the SHA name.
+                "recall-extensions-${{ github.sha }}": "matrix.kind == 'extension'",
+            },
+        )
         image = (ROOT / ".github/actions/publish-image/action.yml").read_text()
         self.assertIn("-image-${{ github.sha }}", image)
 
@@ -299,9 +338,12 @@ with tempfile.TemporaryDirectory() as directory:
         # A release whose composite reports a url but is missing here records no environment URL (Tasks' did not).
         recipe = self.release_data["jobs"]["release"]
         named = set(re.findall(r"steps\.([a-z_]+)\.outputs\.url", recipe["environment"]["url"]))
-        reporting = {step["id"] for step in recipe["steps"]
-                     if step.get("uses", "").startswith("./.github/actions/release-")
-                     and "url" in workflow_data(ROOT / step["uses"] / "action.yml").get("outputs", {})}
+        reporting = {
+            step["id"]
+            for step in recipe["steps"]
+            if step.get("uses", "").startswith("./.github/actions/release-")
+            and "url" in workflow_data(ROOT / step["uses"] / "action.yml").get("outputs", {})
+        }
         self.assertEqual(named, reporting)
 
     def test_write_permission_is_granted_by_the_real_caller_and_recipe(self):
@@ -331,8 +373,9 @@ with tempfile.TemporaryDirectory() as directory:
         self.assertEqual(set(step["env"]), {"GH_TOKEN", "CLOUDFLARE_API_TOKEN", "RELEASE_APP", "RELEASE_SOURCE"})
         self.assertIn("--source-root .release-source", step["run"])
         stage = next(step for step in recipe if "artifact.py stage " in step.get("run", ""))
-        uploads = [index for index, item in enumerate(recipe)
-                   if item.get("uses", "").startswith("./.github/actions/release-")]
+        uploads = [
+            index for index, item in enumerate(recipe) if item.get("uses", "").startswith("./.github/actions/release-")
+        ]
         self.assertLess(recipe.index(stage), recipe.index(step))
         self.assertLess(recipe.index(step), min(uploads))
 
@@ -340,8 +383,11 @@ with tempfile.TemporaryDirectory() as directory:
         # A secret a job references reaches its runner, so a release job must not name the broad token
         # even as a fallback: only CF_DEPLOY_TOKEN (Workers, D1, R2 read, routes) reaches Worker and website releases.
         workflows = ROOT / ".github/workflows"
-        for path in [workflows / "worker-release.yml", workflows / "website-release.yml",
-                     *sorted((ROOT / ".github/actions").glob("release-*/action.yml"))]:
+        for path in [
+            workflows / "worker-release.yml",
+            workflows / "website-release.yml",
+            *sorted((ROOT / ".github/actions").glob("release-*/action.yml")),
+        ]:
             with self.subTest(path=path.relative_to(ROOT).as_posix()):
                 text = path.read_text()
                 self.assertNotRegex(text, r"secrets\.CF_API_TOKEN\b")
@@ -349,13 +395,14 @@ with tempfile.TemporaryDirectory() as directory:
         # The deploy token reaches the recipe's own steps as CLOUDFLARE_API_TOKEN and a unit's release action as its
         # cf-api-token input (one per generated release step that declares it), and nowhere else.
         uses = [line.strip() for line in self.release_text.splitlines() if "secrets.CF_DEPLOY_TOKEN }}" in line]
-        self.assertEqual(set(uses), {"CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}",
-                                     "cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}"})
+        self.assertEqual(
+            set(uses),
+            {"CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}", "cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}"},
+        )
         self.assertEqual(uses.count("CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}"), 5)
         reconcile = workflow_data(workflows / "personal-cloud-reconcile.yml")["jobs"]
         holders = sorted(
-            name for name, job in reconcile.items()
-            if "secrets.CF_API_TOKEN }}" in str(job.get("steps", ""))
+            name for name, job in reconcile.items() if "secrets.CF_API_TOKEN }}" in str(job.get("steps", ""))
         )
         self.assertEqual(holders, ["infra"])
         inventory = next(step for step in reconcile["inventory"]["steps"] if "inventory.py" in step.get("run", ""))
@@ -426,7 +473,7 @@ with tempfile.TemporaryDirectory() as directory:
                 preflight = next(step for step in recipe if field(step, "id") == "preflight")
                 self.assertIn("RELEASE_CHECK_ONLY: ${{ inputs.check_only }}", preflight)
                 self.assertIn('if [ "$RELEASE_CHECK_ONLY" = true ]; then args+=(--check-only); fi', preflight)
-                for step in recipe[recipe.index(preflight) + 1:]:
+                for step in recipe[recipe.index(preflight) + 1 :]:
                     # Cleanup only removes temporary local secrets; it has no provider write.
                     if re.search(r"(?m)^        run: rm -f ", step):
                         continue
@@ -435,7 +482,11 @@ with tempfile.TemporaryDirectory() as directory:
                         self.assertEqual(app, "model-router")
                         self.assertEqual(field(step, "if"), "inputs.app == 'model-router'")
                         continue
-                    self.assertRegex(field(step, "if") or "", "^" + re.escape(REQUIRED) + r"(?: && !?inputs\.repair)?$", step.splitlines()[0])
+                    self.assertRegex(
+                        field(step, "if") or "",
+                        "^" + re.escape(REQUIRED) + r"(?: && !?inputs\.repair)?$",
+                        step.splitlines()[0],
+                    )
 
     def test_success_record_requires_successful_probes_and_uses_the_selected_sha(self):
         for app in APPS:
@@ -465,9 +516,8 @@ with tempfile.TemporaryDirectory() as directory:
                     self.assertIsNone(field(probe, "continue-on-error"))
                     self.assertEqual(field(probe, "if"), REQUIRED)
 
-
     def test_real_preflight_check_only_returns_false_without_any_provider_write(self):
-        program = '''
+        program = """
 import json
 import sys
 from pathlib import Path
@@ -491,13 +541,13 @@ with patch.object(control, "release_inputs", return_value=inputs), \\
     required = control.preflight(Path.cwd(), "watch", "a" * 40, False, ReadOnlyApi(), ReadOnlyApi(), check_only=True)
 assert required is False
 print(json.dumps({"required": required}))
-'''
+"""
         result = subprocess.run([sys.executable, "-c", program], cwd=ROOT, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('"required": false', result.stdout)
 
     def test_real_prepare_exports_the_selected_repair_sha_to_later_build_steps(self):
-        program = '''
+        program = """
 import os
 import sys
 import tempfile
@@ -517,7 +567,7 @@ with tempfile.TemporaryDirectory() as directory:
     assert output.read_text() == "source_sha=" + "b" * 40 + "\\n"
     assert environment.read_text() == "BUILD_SOURCE_SHA=" + "b" * 40 + "\\n"
     assert "a" * 40 not in environment.read_text()
-'''
+"""
         result = subprocess.run([sys.executable, "-c", program], cwd=ROOT, capture_output=True, text=True, check=False)
         self.assertEqual(result.returncode, 0, result.stderr)
 

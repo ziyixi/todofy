@@ -28,9 +28,7 @@ TIME = "2026-10-03T00:00:00Z"
 NOW = datetime.fromisoformat(TIME)
 DIGESTS = {"newsletter": "sha256:" + "b" * 64, "platform-runtime": "sha256:" + "c" * 64}
 TARGETS = tuple(
-    pb.ReleaseTarget(
-        workload_key=key, source_sha=SHA, image_digest=digest, request_id=IDENTITY
-    )
+    pb.ReleaseTarget(workload_key=key, source_sha=SHA, image_digest=digest, request_id=IDENTITY)
     for key, digest in sorted(DIGESTS.items())
 )
 CREDENTIALS = {
@@ -107,9 +105,7 @@ class ActionDeployment(unittest.TestCase):
     ):
         gateway_id = release_id(SHA, gateway_only=True)
         self.assertNotEqual(gateway_id, IDENTITY)
-        target = replace(
-            TARGETS[0], workload_key="codex-gateway", request_id=gateway_id
-        )
+        target = replace(TARGETS[0], workload_key="codex-gateway", request_id=gateway_id)
         status = replace(
             node().workloads[0],
             name="workloads/codex-gateway",
@@ -130,9 +126,7 @@ class ActionDeployment(unittest.TestCase):
         snapshot = replace(
             node(),
             workloads=(status, *node().workloads),
-            current_release=replace(
-                node().current_release, name=response.name, request_id=gateway_id
-            ),
+            current_release=replace(node().current_release, name=response.name, request_id=gateway_id),
         )
         requests = []
         held = False
@@ -142,30 +136,18 @@ class ActionDeployment(unittest.TestCase):
             requests.append(request)
             if request.method == "POST" and request.url.path.endswith(":resume"):
                 held = False
-            result = (
-                replace(response, phase="held", error_code="RELEASE_HELD")
-                if held
-                else response
-            )
+            result = replace(response, phase="held", error_code="RELEASE_HELD") if held else response
             return httpx.Response(
                 200,
-                json=to_wire(
-                    snapshot if request.url.path.endswith("nodeStatus") else result
-                ),
+                json=to_wire(snapshot if request.url.path.endswith("nodeStatus") else result),
             )
 
         client = self.client(handler)
-        self.assertEqual(
-            client.execute(SHA, {"codex-gateway": target.image_digest}), response
-        )
+        self.assertEqual(client.execute(SHA, {"codex-gateway": target.image_digest}), response)
         body = json.loads(requests[0].content)
         self.assertEqual(body["targets"], [to_wire(target)])
         self.assertTrue(verified_snapshot(snapshot, (target,), response.name, NOW))
-        self.assertTrue(
-            verified_snapshot(
-                replace(snapshot, state="unknown"), (target,), response.name, NOW
-            )
-        )
+        self.assertTrue(verified_snapshot(replace(snapshot, state="unknown"), (target,), response.name, NOW))
         forged = replace(
             status,
             release=replace(
@@ -184,9 +166,7 @@ class ActionDeployment(unittest.TestCase):
         held = True
         self.assertEqual(client.execute(SHA, resume=True, gateway_only=True), response)
         resume = next(
-            request
-            for request in requests
-            if request.method == "POST" and request.url.path.endswith(":resume")
+            request for request in requests if request.method == "POST" and request.url.path.endswith(":resume")
         )
         self.assertEqual(
             json.loads(resume.content),
@@ -204,9 +184,7 @@ class ActionDeployment(unittest.TestCase):
         )
         self.addCleanup(transport.close)
         clock = clock or Clock()
-        return Deployment(
-            transport, monotonic=clock.monotonic, sleep=clock.sleep, now=lambda: NOW
-        )
+        return Deployment(transport, monotonic=clock.monotonic, sleep=clock.sleep, now=lambda: NOW)
 
     def test_reconcile_attempt_keeps_stable_uuid_and_distinguishes_a_rerun(self):
         selected = reconcile_id("example/cloud", "1234", "1")
@@ -251,9 +229,7 @@ class ActionDeployment(unittest.TestCase):
             return httpx.Response(200, json=to_wire(release()))
 
         self.assertEqual(self.client(handler).execute(SHA, DIGESTS).phase, "ready")
-        self.assertEqual(
-            [request.method for request in requests], ["POST", "GET", "GET"]
-        )
+        self.assertEqual([request.method for request in requests], ["POST", "GET", "GET"])
 
     def test_response_loss_retries_the_identical_frozen_request_and_never_resumes_held(
         self,
@@ -264,18 +240,14 @@ class ActionDeployment(unittest.TestCase):
             requests.append(request)
             if len(requests) == 1:
                 raise httpx.ReadTimeout("synthetic response lost", request=request)
-            return httpx.Response(
-                200, json=to_wire(release("held", error_code="DRAIN_UNKNOWN"))
-            )
+            return httpx.Response(200, json=to_wire(release("held", error_code="DRAIN_UNKNOWN")))
 
         with self.assertRaisesRegex(ReleaseFailure, "DRAIN_UNKNOWN"):
             self.client(handler).execute(SHA, DIGESTS)
         self.assertEqual(len(requests), 2)
         self.assertEqual(requests[0].url, requests[1].url)
         self.assertEqual(requests[0].content, requests[1].content)
-        self.assertTrue(
-            all(not request.url.path.endswith(":resume") for request in requests)
-        )
+        self.assertTrue(all(not request.url.path.endswith(":resume") for request in requests))
 
     def test_explicit_resume_uses_current_etag_stable_attempt_and_the_same_release(
         self,
@@ -297,12 +269,8 @@ class ActionDeployment(unittest.TestCase):
             return httpx.Response(200, json=to_wire(node()))
 
         self.assertEqual(self.client(handler).execute(SHA, resume=True).name, NAME)
-        self.assertEqual(
-            [request.method for request in requests], ["GET", "POST", "GET"]
-        )
-        self.assertNotEqual(
-            resume_id(NAME, "revision-3"), resume_id(NAME, "revision-4")
-        )
+        self.assertEqual([request.method for request in requests], ["GET", "POST", "GET"])
+        self.assertNotEqual(resume_id(NAME, "revision-3"), resume_id(NAME, "revision-4"))
 
     def test_resume_uses_original_targets_even_if_the_same_source_was_rebuilt(self):
         rebuilt = replace(TARGETS[0], image_digest="sha256:" + "d" * 64)
@@ -342,9 +310,7 @@ class ActionDeployment(unittest.TestCase):
                     result = client.execute(SHA, resume=True, timeout=30)
                     self.assertEqual(result.targets, TARGETS)
                 else:
-                    with self.assertRaisesRegex(
-                        ReleaseFailure, "RELEASE_OBSERVATION_TIMEOUT"
-                    ):
+                    with self.assertRaisesRegex(ReleaseFailure, "RELEASE_OBSERVATION_TIMEOUT"):
                         client.execute(SHA, resume=True, timeout=30)
                 self.assertEqual(requests[0].method, "GET")
                 posts = [request for request in requests if request.method == "POST"]
@@ -370,9 +336,7 @@ class ActionDeployment(unittest.TestCase):
                 release("held"),
                 targets=(replace(TARGETS[0], request_id=wrong_id), TARGETS[1]),
             ),
-            replace(
-                release("held"), targets=(replace(TARGETS[0], generation=3), TARGETS[1])
-            ),
+            replace(release("held"), targets=(replace(TARGETS[0], generation=3), TARGETS[1])),
         )
         for response in changes:
             requests = []
@@ -383,9 +347,7 @@ class ActionDeployment(unittest.TestCase):
 
             with (
                 self.subTest(response=response),
-                self.assertRaisesRegex(
-                    ReleaseFailure, "RELEASE_ACKNOWLEDGEMENT_INVALID"
-                ),
+                self.assertRaisesRegex(ReleaseFailure, "RELEASE_ACKNOWLEDGEMENT_INVALID"),
             ):
                 self.client(handler).execute(SHA, resume=True)
             self.assertEqual([request.method for request in requests], ["GET"])
@@ -393,9 +355,7 @@ class ActionDeployment(unittest.TestCase):
         malformed = to_wire(release("held"))
         malformed["targets"][0]["image_digest"] = "ghcr.io/other/image:latest"
         with self.assertRaisesRegex(ReleaseFailure, "DEPLOYMENT_RESPONSE_INVALID"):
-            self.client(lambda _: httpx.Response(200, json=malformed)).execute(
-                SHA, resume=True
-            )
+            self.client(lambda _: httpx.Response(200, json=malformed)).execute(SHA, resume=True)
 
     def test_resume_refuses_new_image_input_and_never_creates_missing_release(self):
         requests = []
@@ -434,9 +394,7 @@ class ActionDeployment(unittest.TestCase):
 
         def handler(request):
             requests.append(request)
-            return httpx.Response(
-                200, json=to_wire(release("held") if len(requests) == 1 else changed)
-            )
+            return httpx.Response(200, json=to_wire(release("held") if len(requests) == 1 else changed))
 
         with self.assertRaisesRegex(ReleaseFailure, "RELEASE_ACKNOWLEDGEMENT_INVALID"):
             self.client(handler).execute(SHA, resume=True)
@@ -452,9 +410,7 @@ class ActionDeployment(unittest.TestCase):
             if failures[key]:
                 failures[key] -= 1
                 return httpx.Response(503, content=b"synthetic-private-restart")
-            return httpx.Response(
-                200, json=to_wire(node() if key == "node" else release())
-            )
+            return httpx.Response(200, json=to_wire(node() if key == "node" else release()))
 
         result = self.client(handler, clock=clock).execute(SHA, DIGESTS)
         self.assertEqual(result.phase, "ready")
@@ -470,27 +426,19 @@ class ActionDeployment(unittest.TestCase):
                     if request.method == "POST":
                         posts.append(request)
                         if len(posts) <= 6:
-                            raise httpx.ReadTimeout(
-                                "synthetic response loss", request=request
-                            )
+                            raise httpx.ReadTimeout("synthetic response loss", request=request)
                         return httpx.Response(200, json=to_wire(release("accepted")))
                     if request.url.path.endswith("nodeStatus"):
                         return httpx.Response(200, json=to_wire(node()))
-                    return httpx.Response(
-                        200, json=to_wire(release("ready" if posts else "held"))
-                    )
+                    return httpx.Response(200, json=to_wire(release("ready" if posts else "held")))
 
                 self.assertEqual(
-                    self.client(handler, clock=clock)
-                    .execute(SHA, None if resume else DIGESTS, resume=resume)
-                    .phase,
+                    self.client(handler, clock=clock).execute(SHA, None if resume else DIGESTS, resume=resume).phase,
                     "ready",
                 )
                 self.assertEqual(len(posts), 7)
                 self.assertTrue(all(request.url == posts[0].url for request in posts))
-                self.assertTrue(
-                    all(request.content == posts[0].content for request in posts)
-                )
+                self.assertTrue(all(request.content == posts[0].content for request in posts))
                 self.assertEqual(posts[0].url.path.endswith(":resume"), resume)
 
     def test_total_deadline_includes_create_and_never_sleeps_beyond_budget(self):
@@ -504,23 +452,16 @@ class ActionDeployment(unittest.TestCase):
             self.client(handler, clock=clock).execute(SHA, DIGESTS, timeout=30)
         self.assertEqual(clock.time, 30)
         self.assertEqual(len(requests), 6)
-        self.assertTrue(
-            all(request.content == requests[0].content for request in requests)
-        )
+        self.assertTrue(all(request.content == requests[0].content for request in requests))
 
     def test_newsletter_unknown_business_is_separate_from_verified_deployment(self):
         good = node()
-        newsletter = next(
-            item for item in good.workloads if item.workload_key == "newsletter"
-        )
+        newsletter = next(item for item in good.workloads if item.workload_key == "newsletter")
         changed = replace(newsletter, health_state="degraded", unknown_count=1)
         observed = replace(
             good,
             state="degraded",
-            workloads=tuple(
-                changed if item.workload_key == "newsletter" else item
-                for item in good.workloads
-            ),
+            workloads=tuple(changed if item.workload_key == "newsletter" else item for item in good.workloads),
         )
         self.assertTrue(verified_snapshot(observed, TARGETS, NAME, NOW))
         for invalid in (
@@ -531,19 +472,14 @@ class ActionDeployment(unittest.TestCase):
             with self.subTest(status=invalid):
                 rejected = replace(
                     observed,
-                    workloads=tuple(
-                        invalid if item.workload_key == "newsletter" else item
-                        for item in good.workloads
-                    ),
+                    workloads=tuple(invalid if item.workload_key == "newsletter" else item for item in good.workloads),
                 )
                 self.assertFalse(verified_snapshot(rejected, TARGETS, NAME, NOW))
 
         def handler(request):
             return httpx.Response(
                 200,
-                json=to_wire(
-                    observed if request.url.path.endswith("nodeStatus") else release()
-                ),
+                json=to_wire(observed if request.url.path.endswith("nodeStatus") else release()),
             )
 
         deployment = self.client(handler)
@@ -573,17 +509,13 @@ class ActionDeployment(unittest.TestCase):
                 item,
                 release=replace(
                     item.release,
-                    actual=replace(
-                        item.release.actual, image_digest="sha256:" + "e" * 64
-                    ),
+                    actual=replace(item.release.actual, image_digest="sha256:" + "e" * 64),
                 ),
             ),
             replace(item, release=replace(item.release, observed_generation=None)),
             replace(
                 item,
-                release=replace(
-                    item.release, actual=replace(item.release.actual, generation=2)
-                ),
+                release=replace(item.release, actual=replace(item.release.actual, generation=2)),
             ),
         ]
         for invalid in changes:
@@ -596,27 +528,19 @@ class ActionDeployment(unittest.TestCase):
                         NOW,
                     )
                 )
-        self.assertFalse(
-            verified_snapshot(replace(good, current_release=None), TARGETS, NAME, NOW)
-        )
+        self.assertFalse(verified_snapshot(replace(good, current_release=None), TARGETS, NAME, NOW))
 
     def test_ready_ack_without_verified_actual_times_out_and_mismatched_ack_fails(self):
         def handler(request):
             if request.url.path.endswith("nodeStatus"):
-                return httpx.Response(
-                    200, json=to_wire(replace(node(), state="unknown"))
-                )
+                return httpx.Response(200, json=to_wire(replace(node(), state="unknown")))
             return httpx.Response(200, json=to_wire(release()))
 
         with self.assertRaisesRegex(ReleaseFailure, "RELEASE_OBSERVATION_TIMEOUT"):
             self.client(handler).execute(SHA, DIGESTS, timeout=30)
-        changed = replace(
-            release(), targets=(replace(TARGETS[0], source_sha="d" * 40), TARGETS[1])
-        )
+        changed = replace(release(), targets=(replace(TARGETS[0], source_sha="d" * 40), TARGETS[1]))
         with self.assertRaisesRegex(ReleaseFailure, "RELEASE_ACKNOWLEDGEMENT_INVALID"):
-            self.client(lambda _: httpx.Response(200, json=to_wire(changed))).execute(
-                SHA, DIGESTS
-            )
+            self.client(lambda _: httpx.Response(200, json=to_wire(changed))).execute(SHA, DIGESTS)
 
 
 class TransportPolicy(unittest.TestCase):
@@ -627,9 +551,7 @@ class TransportPolicy(unittest.TestCase):
             transport=httpx.MockTransport(lambda _: response),
         )
         self.addCleanup(transport.close)
-        return transport.call(
-            BINDINGS["GetRelease"], service.GetReleaseRequest(name=NAME)
-        )
+        return transport.call(BINDINGS["GetRelease"], service.GetReleaseRequest(name=NAME))
 
     def test_redirect_duplicate_json_oversize_and_private_upstream_errors_fail_safely(
         self,
@@ -666,9 +588,7 @@ class TransportPolicy(unittest.TestCase):
             {**CREDENTIALS, "PLATFORM_DEPLOY_TOKEN": "short"},
             {**CREDENTIALS, "PLATFORM_ACCESS_CLIENT_SECRET": "synthetic\ninvalid"},
         ):
-            with self.assertRaisesRegex(
-                ReleaseFailure, "DEPLOYMENT_CREDENTIALS_MISSING_OR_INVALID"
-            ):
+            with self.assertRaisesRegex(ReleaseFailure, "DEPLOYMENT_CREDENTIALS_MISSING_OR_INVALID"):
                 Transport("platform-runtime.example.test", credentials)
         with self.assertRaisesRegex(ReleaseFailure, "INVALID_TYPED_REQUEST"):
             request_parts(
@@ -685,9 +605,7 @@ class TransportPolicy(unittest.TestCase):
         transport = Transport(
             "platform-runtime.example.test",
             CREDENTIALS,
-            transport=httpx.MockTransport(
-                lambda _: httpx.Response(200, stream=SlowStream())
-            ),
+            transport=httpx.MockTransport(lambda _: httpx.Response(200, stream=SlowStream())),
         )
         self.addCleanup(transport.close)
         with self.assertRaises(TransientFailure):

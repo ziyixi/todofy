@@ -343,18 +343,30 @@ def generate_file(file: dict[str, Any], types: dict[str, tuple[str, str]], enums
             rule = method.get("options", {}).get("[google.api.http]")
             if rule is None:
                 continue
-            request = ("type(None)" if method["inputType"] == ".google.protobuf.Empty"
-                       else ref(method["inputType"], service["name"] + "." + method["name"]))
-            response = ("type(None)" if method["outputType"] == ".google.protobuf.Empty"
-                        else ref(method["outputType"], service["name"] + "." + method["name"]))
+            request = (
+                "type(None)"
+                if method["inputType"] == ".google.protobuf.Empty"
+                else ref(method["inputType"], service["name"] + "." + method["name"])
+            )
+            response = (
+                "type(None)"
+                if method["outputType"] == ".google.protobuf.Empty"
+                else ref(method["outputType"], service["name"] + "." + method["name"])
+            )
             for binding in [rule, *rule.get("additionalBindings", [])]:
                 verbs = [verb for verb in ("get", "post", "patch", "put", "delete") if verb in binding]
                 if len(verbs) != 1 or binding.get("responseBody"):
                     raise GenerateError(f"{package}.{service['name']}.{method['name']}: unsupported HTTP binding")
                 verb = verbs[0]
-                values = [json.dumps(package + "." + service["name"]), json.dumps(method["name"]),
-                          json.dumps(verb.upper()), json.dumps(binding[verb]), request, response,
-                          json.dumps(binding.get("body", ""))]
+                values = [
+                    json.dumps(package + "." + service["name"]),
+                    json.dumps(method["name"]),
+                    json.dumps(verb.upper()),
+                    json.dumps(binding[verb]),
+                    request,
+                    response,
+                    json.dumps(binding.get("body", "")),
+                ]
                 bindings.append("    HttpBinding(" + ", ".join(values) + "),")
     if bindings:
         imports.add(f"from {PACKAGE}.http_routes import HttpBinding")

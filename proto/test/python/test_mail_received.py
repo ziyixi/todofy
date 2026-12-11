@@ -65,7 +65,10 @@ class ConsumerTest(unittest.TestCase):
                 mutate({}, {"text_truncated": True}, drop=("original_text_bytes",)),
                 "message.original_text_bytes: required when text_truncated is true",
             ),
-            (mutate({}, {"attachments": [attachment | {"size": -1}]}), "message.attachments[0].size: below the minimum"),
+            (
+                mutate({}, {"attachments": [attachment | {"size": -1}]}),
+                "message.attachments[0].size: below the minimum",
+            ),
             (
                 mutate({}, {"attachments": [attachment | {"storage_status": "deleted"}]}),
                 "message.attachments[0].storage_status: unknown enum value",

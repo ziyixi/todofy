@@ -34,10 +34,7 @@ class CatalogDiscoveryBridgeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             sibling = Path(temporary) / "test_catalog_bridge_followup.py"
             sibling.write_text(
-                "import unittest\n"
-                "class FollowupTests(unittest.TestCase):\n"
-                "    def test_followup(self):\n"
-                "        pass\n"
+                "import unittest\nclass FollowupTests(unittest.TestCase):\n    def test_followup(self):\n        pass\n"
             )
             outer_loader = unittest.TestLoader()
             before = outer_loader.discover(temporary, pattern=sibling.name)

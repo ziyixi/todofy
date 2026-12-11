@@ -55,9 +55,7 @@ def _numbers(detail):
     codes = {
         error["code"]
         for error in errors
-        if isinstance(error, dict)
-        and type(error.get("code")) is int
-        and 0 <= error["code"] <= 99_999_999
+        if isinstance(error, dict) and type(error.get("code")) is int and 0 <= error["code"] <= 99_999_999
     }
     return status, sorted(codes)[:MAX_API_CODES]
 
@@ -77,9 +75,7 @@ def diagnostics(lines: Iterable[str], addresses: Mapping[str, str]) -> list[dict
             continue
         if record.get("type") == "version":
             version = record.get("ui")
-            if not isinstance(version, str) or not re.fullmatch(
-                r"1(?:\.[0-9]+){1,2}", version
-            ):
+            if not isinstance(version, str) or not re.fullmatch(r"1(?:\.[0-9]+){1,2}", version):
                 return []
             supported = True
             continue

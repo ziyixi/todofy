@@ -53,9 +53,7 @@ class Controller:
         self.worker_error = None
         self.step_lock = threading.Lock()
         self.installed = set()
-        self.planner = Planner(
-            store, renderer, kube, admission, clock=clock, source_sha=source_sha
-        )
+        self.planner = Planner(store, renderer, kube, admission, clock=clock, source_sha=source_sha)
         self.plan_cache = None
         self.plan_observed = 0
 
@@ -68,10 +66,7 @@ class Controller:
             len(targets) != len(selected)
             or selected not in (paired, {gateway.key} if gateway else set())
             or len({target.source_sha for target in targets}) != 1
-            or any(
-                target.request_id != request.request_id or target.generation is not None
-                for target in targets
-            )
+            or any(target.request_id != request.request_id or target.generation is not None for target in targets)
         ):
             raise _error(
                 "INVALID_ARGUMENT",
@@ -80,10 +75,7 @@ class Controller:
             )
         body = {
             "request_id": request.request_id,
-            "targets": [
-                to_wire(target)
-                for target in sorted(targets, key=lambda target: target.workload_key)
-            ],
+            "targets": [to_wire(target) for target in sorted(targets, key=lambda target: target.workload_key)],
         }
         record = self.store.create(request.release_id, body)
         self.wake.set()
@@ -93,9 +85,7 @@ class Controller:
         return self.release(self.store.get(request.name.split("/", 1)[1]))
 
     def resume(self, request):
-        record = self.store.resume(
-            request.name.split("/", 1)[1], request.etag, request.request_id
-        )
+        record = self.store.resume(request.name.split("/", 1)[1], request.etag, request.request_id)
         self.wake.set()
         return self.release(record)
 
@@ -135,10 +125,7 @@ class Controller:
             if plan.state == "repairable":
                 body = {
                     "request_id": request.request_id,
-                    "targets": [
-                        {**target, "request_id": request.request_id}
-                        for target in self.planner.targets()
-                    ],
+                    "targets": [{**target, "request_id": request.request_id} for target in self.planner.targets()],
                 }
             record = self.store.reconcile(frozen, body)
             self.plan_cache = None
@@ -164,17 +151,13 @@ class Controller:
         result = pb.Release(
             name="releases/" + record.identity,
             request_id=record.body["request_id"],
-            targets=tuple(
-                from_wire(pb.ReleaseTarget, value, strict=True).message
-                for value in record.body["targets"]
-            ),
+            targets=tuple(from_wire(pb.ReleaseTarget, value, strict=True).message for value in record.body["targets"]),
             phase=record.phase,
             etag=record.etag,
             create_time=record.created,
             update_time=record.updated,
             observed_workloads=tuple(
-                from_wire(pb.WorkloadStatus, value, strict=True).message
-                for value in record.observed
+                from_wire(pb.WorkloadStatus, value, strict=True).message for value in record.observed
             ),
             error_code=record.error_code or None,
             source_release=record.source_release or None,
@@ -184,9 +167,7 @@ class Controller:
     def start(self):
         if self.thread is not None:
             raise RuntimeError("already_started")
-        self.thread = threading.Thread(
-            target=self._run, name="release-controller", daemon=True
-        )
+        self.thread = threading.Thread(target=self._run, name="release-controller", daemon=True)
         self.thread.start()
 
     def close(self):
@@ -214,15 +195,12 @@ class Controller:
 
     def _hold(self, record, reason, *, failed=False, observed=()):
         if record.checkpoint in {"resume", "unsuspend", "finish"} and any(
-            target["workload_key"] == self.workloads["newsletter"].key
-            for target in record.body["targets"]
+            target["workload_key"] == self.workloads["newsletter"].key for target in record.body["targets"]
         ):
             # A lost resume acknowledgement may have reopened admission. Do not invent a closed gate
             # or force a different gate over unknown business work. Suspend new cron triggers if possible.
             try:
-                self.kube.patch(
-                    "CronJob", "newsletter-daily", {"spec": {"suspend": True}}
-                )
+                self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
             except DependencyUnavailable:
                 pass
             if not observed:
@@ -247,19 +225,11 @@ class Controller:
         return self.reads.snapshot()
 
     def _observations(self, snapshot):
-        return tuple(
-            to_wire(value)
-            for value in snapshot.workloads
-            if value.workload_key in self.keys
-        )
+        return tuple(to_wire(value) for value in snapshot.workloads if value.workload_key in self.keys)
 
     def _verified(self, snapshot, targets, *, resumed=False):
         selected = {target.workload_key for target in targets}
-        observed = {
-            value.workload_key: value
-            for value in snapshot.workloads
-            if value.workload_key in selected
-        }
+        observed = {value.workload_key: value for value in snapshot.workloads if value.workload_key in selected}
         if set(observed) != selected:
             return False
         for wanted in targets:
@@ -267,9 +237,7 @@ class Controller:
             actual = value.release.actual
             desired = value.release.desired
             try:
-                age = (
-                    self.clock() - datetime.fromisoformat(value.observed_at)
-                ).total_seconds()
+                age = (self.clock() - datetime.fromisoformat(value.observed_at)).total_seconds()
             except ValueError:
                 return False
             if (
@@ -282,19 +250,14 @@ class Controller:
                 != (wanted.source_sha, wanted.image_digest, wanted.request_id)
                 or (desired.source_sha, desired.image_digest, desired.request_id)
                 != (wanted.source_sha, wanted.image_digest, wanted.request_id)
-                or (
-                    wanted.generation is not None
-                    and actual.generation != wanted.generation
-                )
+                or (wanted.generation is not None and actual.generation != wanted.generation)
                 or value.process_state != "running"
                 or value.health_state not in {"healthy", "unsupported", "degraded"}
             ):
                 return False
             newsletter = wanted.workload_key == self.workloads["newsletter"].key
             if value.health_state == "degraded" and (
-                not newsletter
-                or value.unknown_count is None
-                or value.unknown_count <= 0
+                not newsletter or value.unknown_count is None or value.unknown_count <= 0
             ):
                 return False
             if newsletter:
@@ -325,9 +288,7 @@ class Controller:
             except RpcError as error:
                 self._hold(
                     record,
-                    CommonReason.UNAVAILABLE
-                    if error.code == "UNAVAILABLE"
-                    else ErrorReason.RELEASE_HELD,
+                    CommonReason.UNAVAILABLE if error.code == "UNAVAILABLE" else ErrorReason.RELEASE_HELD,
                 )
             except Exception:  # noqa: BLE001 — persist a safe failure; do not log private provider exceptions.
                 self._hold(record, CommonReason.INTERNAL, failed=True)
@@ -339,9 +300,7 @@ class Controller:
         if gateway and {target.workload_key for target in targets} == {gateway.key}:
             return self._gateway_step(record, targets, gateway)
         platform = self.workloads["personal-cloud"]
-        platform_target = next(
-            target for target in targets if target.workload_key == platform.key
-        )
+        platform_target = next(target for target in targets if target.workload_key == platform.key)
         gate_key = record.gate_key or "release-" + targets[0].source_sha
         resources = self.renderer.render(targets, record.identity, gate_key=gate_key)
         checkpoint = record.checkpoint
@@ -363,27 +322,20 @@ class Controller:
                     if item["kind"] == "Service":
                         self.kube.apply(item)
                 try:
-                    self.kube.patch(
-                        "CronJob", "newsletter-daily", {"spec": {"suspend": True}}
-                    )
+                    self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
                 except DependencyUnavailable as error:
                     if not error.missing:
                         raise
                     daily = next(
                         item
                         for item in resources
-                        if item["kind"] == "CronJob"
-                        and item["metadata"]["name"] == "newsletter-daily"
+                        if item["kind"] == "CronJob" and item["metadata"]["name"] == "newsletter-daily"
                     )
                     daily["spec"]["suspend"] = True
                     self.kube.apply(daily)
-                    self.kube.patch(
-                        "CronJob", "newsletter-daily", {"spec": {"suspend": True}}
-                    )
+                    self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
             else:
-                self.kube.patch(
-                    "CronJob", "newsletter-daily", {"spec": {"suspend": True}}
-                )
+                self.kube.patch("CronJob", "newsletter-daily", {"spec": {"suspend": True}})
             self._next(record, "draining", "begin")
         elif checkpoint == "begin":
             self.admission.call("begin", gate_key)
@@ -417,8 +369,7 @@ class Controller:
                     next(
                         item
                         for item in resources
-                        if item["kind"] == "Deployment"
-                        and item["metadata"]["name"] == platform.deployment
+                        if item["kind"] == "Deployment" and item["metadata"]["name"] == platform.deployment
                     )
                 )
                 self.installed.add(record.identity)
@@ -432,10 +383,7 @@ class Controller:
             for item in resources:
                 if self.stop.is_set():
                     return False
-                if (
-                    item["kind"] == "Deployment"
-                    and item["metadata"]["name"] == platform.deployment
-                ):
+                if item["kind"] == "Deployment" and item["metadata"]["name"] == platform.deployment:
                     continue
                 self.kube.apply(item)
                 if item["kind"] == "ConfigMap" and item["metadata"]["name"] in {
@@ -453,8 +401,7 @@ class Controller:
                 next(
                     item
                     for item in resources
-                    if item["kind"] == "Deployment"
-                    and item["metadata"]["name"] == platform.deployment
+                    if item["kind"] == "Deployment" and item["metadata"]["name"] == platform.deployment
                 )
             )
             self._next(record, "verifying", "verify")
@@ -468,9 +415,7 @@ class Controller:
                         observed=self._observations(snapshot),
                     )
                 return False
-            self._next(
-                record, "verifying", "activate", observed=self._observations(snapshot)
-            )
+            self._next(record, "verifying", "activate", observed=self._observations(snapshot))
         elif checkpoint == "activate":
             selected = {target.workload_key for target in targets}
             for item in self.workloads.values():
@@ -513,9 +458,7 @@ class Controller:
                 if self.stop.is_set():
                     return False
                 self.kube.apply(item)
-            self.kube.patch(
-                "ConfigMap", gateway.release_configmap, {"data": {"phase": "applying"}}
-            )
+            self.kube.patch("ConfigMap", gateway.release_configmap, {"data": {"phase": "applying"}})
             self._next(record, "verifying", "verify")
         elif checkpoint in {"verify", "finish"}:
             snapshot = self._snapshot()
@@ -534,9 +477,7 @@ class Controller:
                 observed=self._observations(snapshot),
             )
         elif checkpoint == "activate":
-            self.kube.patch(
-                "ConfigMap", gateway.release_configmap, {"data": {"phase": "activated"}}
-            )
+            self.kube.patch("ConfigMap", gateway.release_configmap, {"data": {"phase": "activated"}})
             self._next(record, "verifying", "finish")
         else:
             self._hold(record, ErrorReason.RELEASE_HELD, failed=True)

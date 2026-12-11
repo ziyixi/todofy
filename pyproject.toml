@@ -51,5 +51,7 @@ ziyixi-access = { workspace = true, editable = false }
 ziyixi-protos = { url = "https://github.com/ziyixi/protos/releases/download/python-v0.1.0.dev7/ziyixi_protos-0.1.0.dev7-py3-none-any.whl" }
 
 [tool.ruff]
-# Python 3.14 runs the code; retain the existing parenthesised exception style.
+# The shared Python style (tools/config/ruff.toml) for every directory without its own configuration.
+extend = "tools/config/ruff.toml"
+# Set here too: a pyproject.toml's requires-python (3.14) would otherwise win over the shared 3.13 target.
 target-version = "py313"

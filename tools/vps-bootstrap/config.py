@@ -29,8 +29,7 @@ def read_json(path, limit=262144, *, private=False):
         if sudo_uid.isdigit():
             owners.add(int(sudo_uid))
         require(
-            attributes.st_uid in owners
-            and stat.S_IMODE(attributes.st_mode) & 0o077 == 0,
+            attributes.st_uid in owners and stat.S_IMODE(attributes.st_mode) & 0o077 == 0,
             "CREDENTIAL_FILE_NOT_PRIVATE",
         )
     try:
@@ -61,8 +60,7 @@ def load_bundle(directory):
         "BUNDLE_VERSION_INVALID",
     )
     require(
-        isinstance(value["source_sha"], str)
-        and re.fullmatch(r"[0-9a-f]{40}", value["source_sha"]),
+        isinstance(value["source_sha"], str) and re.fullmatch(r"[0-9a-f]{40}", value["source_sha"]),
         "BUNDLE_SHA_INVALID",
     )
     profile = value["profile"]
@@ -81,8 +79,7 @@ def load_bundle(directory):
     )
     for name in ("namespace", "observer_node_key"):
         require(
-            isinstance(profile[name], str)
-            and re.fullmatch(r"[a-z][a-z0-9-]{0,62}", profile[name]),
+            isinstance(profile[name], str) and re.fullmatch(r"[a-z][a-z0-9-]{0,62}", profile[name]),
             "BUNDLE_PROFILE_INVALID",
         )
     require(
@@ -92,21 +89,18 @@ def load_bundle(directory):
     )
     for name in ("fleet_host", "runtime_host"):
         require(
-            isinstance(profile[name], str)
-            and re.fullmatch(r"[a-z0-9.-]{3,253}", profile[name]),
+            isinstance(profile[name], str) and re.fullmatch(r"[a-z0-9.-]{3,253}", profile[name]),
             "BUNDLE_PROFILE_INVALID",
         )
     require(
-        isinstance(profile["repository"], str)
-        and re.fullmatch(r"[a-z0-9-]+/[a-z0-9_.-]+", profile["repository"]),
+        isinstance(profile["repository"], str) and re.fullmatch(r"[a-z0-9-]+/[a-z0-9_.-]+", profile["repository"]),
         "BUNDLE_PROFILE_INVALID",
     )
     files = value["files"]
     require(isinstance(files, dict) and 10 <= len(files) <= 32, "BUNDLE_FILES_INVALID")
     for relative, expected in files.items():
         require(
-            isinstance(relative, str)
-            and re.fullmatch(r"(?:installer/|units/)?[a-z0-9_.-]+", relative),
+            isinstance(relative, str) and re.fullmatch(r"(?:installer/|units/)?[a-z0-9_.-]+", relative),
             "BUNDLE_FILES_INVALID",
         )
         require(
@@ -143,35 +137,29 @@ def load_bundle(directory):
     base_fields = {"version", "linux_amd64_sha256"}
     runtime_fields = {"linux_amd64_data_sha256", "linux_amd64_runtime_sha256"}
     require(
-        isinstance(pinned, dict)
-        and set(pinned) in (base_fields, base_fields | runtime_fields),
+        isinstance(pinned, dict) and set(pinned) in (base_fields, base_fields | runtime_fields),
         "VERSIONS_INVALID",
     )
     require(
         isinstance(pinned["version"], str)
-        and re.fullmatch(
-            r"v1\.[0-9]{1,2}\.[0-9]{1,2}\+k3s[0-9]+", pinned.get("version", "")
-        ),
+        and re.fullmatch(r"v1\.[0-9]{1,2}\.[0-9]{1,2}\+k3s[0-9]+", pinned.get("version", "")),
         "VERSIONS_INVALID",
     )
     require(
         all(
-            isinstance(pinned[name], str)
-            and re.fullmatch(r"[0-9a-f]{64}", pinned[name])
+            isinstance(pinned[name], str) and re.fullmatch(r"[0-9a-f]{64}", pinned[name])
             for name in set(pinned) - {"version"}
         ),
         "VERSIONS_INVALID",
     )
     connector = versions.get("cloudflared", {})
     require(
-        isinstance(connector, dict)
-        and set(connector) == {"version", "linux_amd64_sha256"},
+        isinstance(connector, dict) and set(connector) == {"version", "linux_amd64_sha256"},
         "VERSIONS_INVALID",
     )
     version = connector["version"]
     require(
-        isinstance(version, str)
-        and re.fullmatch(r"20[0-9]{2}\.(?:[1-9]|1[0-2])\.[0-9]{1,2}", version),
+        isinstance(version, str) and re.fullmatch(r"20[0-9]{2}\.(?:[1-9]|1[0-2])\.[0-9]{1,2}", version),
         "VERSIONS_INVALID",
     )
     require(tuple(map(int, version.split("."))) >= (2025, 4, 0), "VERSIONS_INVALID")
@@ -196,10 +184,7 @@ def operations_keys(text):
             re.fullmatch(r"[a-z][a-z0-9_]{0,47}", key_id)
             and isinstance(encoded, str)
             and re.fullmatch(r"[A-Za-z0-9_-]{43}", encoded)
-            and base64.urlsafe_b64encode(base64.urlsafe_b64decode(encoded + "="))
-            .decode()
-            .rstrip("=")
-            == encoded
+            and base64.urlsafe_b64encode(base64.urlsafe_b64decode(encoded + "=")).decode().rstrip("=") == encoded
             for key_id, encoded in keys.items()
         )
     )
@@ -238,8 +223,7 @@ def credentials(path, allowed):
         )
         for name, item in variables.items():
             require(
-                name
-                not in {"PATH", "HOME", "PYTHONPATH", "PYTHONHOME", "OPENAI_API_KEY"}
+                name not in {"PATH", "HOME", "PYTHONPATH", "PYTHONHOME", "OPENAI_API_KEY"}
                 and not name.startswith("LD_")
                 and name not in set(allowed["controlled"])
                 and isinstance(item, str)
@@ -291,9 +275,7 @@ def credentials(path, allowed):
     platform_operations = value["platform_env"].get("PLATFORM_OPS_TOKEN", "")
     if platform_operations:
         require(
-            operations
-            and 24 <= len(platform_operations) <= 512
-            and not any(c.isspace() for c in platform_operations),
+            operations and 24 <= len(platform_operations) <= 512 and not any(c.isspace() for c in platform_operations),
             "PLATFORM_OPERATIONS_CREDENTIAL_INVALID",
         )
         require(
@@ -311,8 +293,7 @@ def credentials(path, allowed):
         "TRIGGER_CREDENTIAL_MISMATCH",
     )
     require(
-        isinstance(value["fleet_key"], str)
-        and re.fullmatch(r"[0-9a-fA-F]{64}", value["fleet_key"]),
+        isinstance(value["fleet_key"], str) and re.fullmatch(r"[0-9a-fA-F]{64}", value["fleet_key"]),
         "FLEET_CREDENTIAL_INVALID",
     )
     require(
@@ -322,8 +303,7 @@ def credentials(path, allowed):
         "CONNECTOR_CREDENTIAL_INVALID",
     )
     require(
-        isinstance(value["old_paths"], dict)
-        and set(value["old_paths"]) <= {"data", "auth", "config"},
+        isinstance(value["old_paths"], dict) and set(value["old_paths"]) <= {"data", "auth", "config"},
         "OLD_PATHS_INVALID",
     )
     for old_path in value["old_paths"].values():

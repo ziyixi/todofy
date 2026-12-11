@@ -62,20 +62,48 @@ class WorkerReleaseTest(unittest.TestCase):
 
     def release(self, run, variables=None, sleeps=None):
         with contextlib.redirect_stdout(io.StringIO()) as out:
-            worker_release.release(run, WRANGLER, bundle=self.root / "index.js", config=self.root / "wrangler.toml",
-                                   secrets_file=self.secrets, variables={"BUILD_SHA": SHA} if variables is None else variables,
-                                   sleep=(sleeps.append if sleeps is not None else lambda _: None))
+            worker_release.release(
+                run,
+                WRANGLER,
+                bundle=self.root / "index.js",
+                config=self.root / "wrangler.toml",
+                secrets_file=self.secrets,
+                variables={"BUILD_SHA": SHA} if variables is None else variables,
+                sleep=(sleeps.append if sleeps is not None else lambda _: None),
+            )
         return out.getvalue()
 
     def test_guards_deploys_and_reads_back(self):
         run = FakeRun([SHA])
         log = self.release(run, {"BUILD_SHA": SHA, "GATEWAY_AUDIENCE": "c" * 64})
-        self.assertEqual(run.calls[0], ["node", "tools/cf-guard/cf-guard.mjs", "--config", str(self.root / "wrangler.toml")])
-        self.assertEqual(run.calls[1], [*WRANGLER, "deploy", str(self.root / "index.js"), "--no-bundle", "--config",
-                                        str(self.root / "wrangler.toml"), "--secrets-file", str(self.secrets),
-                                        "--var", "BUILD_SHA:" + SHA, "--var", "GATEWAY_AUDIENCE:" + "c" * 64])
-        self.assertEqual(run.calls[2][len(WRANGLER):], ["deployments", "status", "--json", "--config", str(self.root / "wrangler.toml")])
-        self.assertEqual(run.calls[3][len(WRANGLER):], ["versions", "view", "v-1", "--json", "--config", str(self.root / "wrangler.toml")])
+        self.assertEqual(
+            run.calls[0], ["node", "tools/cf-guard/cf-guard.mjs", "--config", str(self.root / "wrangler.toml")]
+        )
+        self.assertEqual(
+            run.calls[1],
+            [
+                *WRANGLER,
+                "deploy",
+                str(self.root / "index.js"),
+                "--no-bundle",
+                "--config",
+                str(self.root / "wrangler.toml"),
+                "--secrets-file",
+                str(self.secrets),
+                "--var",
+                "BUILD_SHA:" + SHA,
+                "--var",
+                "GATEWAY_AUDIENCE:" + "c" * 64,
+            ],
+        )
+        self.assertEqual(
+            run.calls[2][len(WRANGLER) :],
+            ["deployments", "status", "--json", "--config", str(self.root / "wrangler.toml")],
+        )
+        self.assertEqual(
+            run.calls[3][len(WRANGLER) :],
+            ["versions", "view", "v-1", "--json", "--config", str(self.root / "wrangler.toml")],
+        )
         self.assertEqual([json.loads(line)["step"] for line in log.splitlines()], ["guarded", "deployed", "verified"])
         # Codes only: no var value, path or Wrangler JSON in the log.
         self.assertNotIn(SHA, log)
@@ -90,9 +118,11 @@ class WorkerReleaseTest(unittest.TestCase):
         self.assertEqual(sleeps, [5, 10, 15])
 
     def test_refuses_a_split_deployment_at_once(self):
-        for answer, code in [(status(("v-1", 50), ("v-2", 50)), "WORKER_VERSION_SPLIT"),
-                             (status(("v-1", 90)), "WORKER_VERSION_SPLIT"),
-                             (status(("v 1; rm", 100)), "WORKER_VERSION_INVALID")]:
+        for answer, code in [
+            (status(("v-1", 50), ("v-2", 50)), "WORKER_VERSION_SPLIT"),
+            (status(("v-1", 90)), "WORKER_VERSION_SPLIT"),
+            (status(("v 1; rm", 100)), "WORKER_VERSION_INVALID"),
+        ]:
             sleeps = []
             with self.subTest(code=code), self.assertRaisesRegex(ReleaseError, f"^{code}$"):
                 self.release(FakeRun([SHA], statuses=[answer]), sleeps=sleeps)
@@ -105,19 +135,24 @@ class WorkerReleaseTest(unittest.TestCase):
         sleeps = []
         self.release(FakeRun([failed, SHA], statuses=["not json"]), sleeps=sleeps)
         self.assertEqual(sleeps, [5, 10])
-        for statuses, builds, code in [(["not json", "[]", failed, failed], [], "WORKER_DEPLOYMENT_UNREADABLE"),
-                                       ([], [failed] * 4, "WORKER_VERSION_UNREADABLE"),
-                                       ([failed], [OTHER, OTHER, OTHER], "WORKER_NOT_BUILT_FROM_SOURCE")]:
+        for statuses, builds, code in [
+            (["not json", "[]", failed, failed], [], "WORKER_DEPLOYMENT_UNREADABLE"),
+            ([], [failed] * 4, "WORKER_VERSION_UNREADABLE"),
+            ([failed], [OTHER, OTHER, OTHER], "WORKER_NOT_BUILT_FROM_SOURCE"),
+        ]:
             sleeps = []
             with self.subTest(code=code), self.assertRaisesRegex(ReleaseError, f"^{code}$"):
                 self.release(FakeRun(builds, statuses=statuses), sleeps=sleeps)
             self.assertEqual(sleeps, [5, 10, 15])
 
     def test_refuses_bad_inputs_before_any_command(self):
-        for variables, code in [({}, "WORKER_BUILD_SHA_INVALID"), ({"BUILD_SHA": "main"}, "WORKER_BUILD_SHA_INVALID"),
-                                ({"BUILD_SHA": SHA, "lower": "x"}, "WORKER_VAR_INVALID"),
-                                ({"BUILD_SHA": SHA, "EMPTY": ""}, "WORKER_VAR_INVALID"),
-                                ({"BUILD_SHA": SHA, "LINES": "a\nb"}, "WORKER_VAR_INVALID")]:
+        for variables, code in [
+            ({}, "WORKER_BUILD_SHA_INVALID"),
+            ({"BUILD_SHA": "main"}, "WORKER_BUILD_SHA_INVALID"),
+            ({"BUILD_SHA": SHA, "lower": "x"}, "WORKER_VAR_INVALID"),
+            ({"BUILD_SHA": SHA, "EMPTY": ""}, "WORKER_VAR_INVALID"),
+            ({"BUILD_SHA": SHA, "LINES": "a\nb"}, "WORKER_VAR_INVALID"),
+        ]:
             run = FakeRun([SHA])
             with self.subTest(code=code), self.assertRaisesRegex(ReleaseError, f"^{code}$"):
                 self.release(run, variables)

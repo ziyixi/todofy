@@ -36,9 +36,7 @@ class Record:
 
     @property
     def etag(self) -> str:
-        return hashlib.sha256(f"{self.identity}:{self.revision}".encode()).hexdigest()[
-            :32
-        ]
+        return hashlib.sha256(f"{self.identity}:{self.revision}".encode()).hexdigest()[:32]
 
 
 class Store:
@@ -62,14 +60,10 @@ class Store:
                     observed TEXT NOT NULL
                 )
             """)
-            columns = {
-                row[1] for row in database.execute("PRAGMA table_info(releases)")
-            }
+            columns = {row[1] for row in database.execute("PRAGMA table_info(releases)")}
             for name in ("gate_key", "source_release"):
                 if name not in columns:
-                    database.execute(
-                        f"ALTER TABLE releases ADD COLUMN {name} TEXT NOT NULL DEFAULT ''"
-                    )
+                    database.execute(f"ALTER TABLE releases ADD COLUMN {name} TEXT NOT NULL DEFAULT ''")
             database.execute(
                 "CREATE TABLE IF NOT EXISTS create_receipts (request_id TEXT PRIMARY KEY, identity TEXT NOT NULL)"
             )
@@ -107,9 +101,7 @@ class Store:
     def create(self, identity: str, body: dict) -> Record:
         frozen = json.dumps(body, sort_keys=True, separators=(",", ":"))
         with self.transaction() as database:
-            previous = database.execute(
-                "SELECT * FROM releases WHERE identity=?", (identity,)
-            ).fetchone()
+            previous = database.execute("SELECT * FROM releases WHERE identity=?", (identity,)).fetchone()
             if previous:
                 if previous["body"] != frozen:
                     raise error(
@@ -128,9 +120,7 @@ class Store:
                     ErrorReason.RELEASE_CONFLICT,
                     "The creation identity already belongs to another release.",
                 )
-            outstanding = database.execute(
-                "SELECT identity FROM releases WHERE phase != 'ready' LIMIT 1"
-            ).fetchone()
+            outstanding = database.execute("SELECT identity FROM releases WHERE phase != 'ready' LIMIT 1").fetchone()
             if outstanding:
                 raise error(
                     "FAILED_PRECONDITION",
@@ -147,11 +137,7 @@ class Store:
                 "VALUES (?,?, 'accepted','suspend',1,?,?, '', '[]')",
                 (identity, frozen, at, at),
             )
-            return self._record(
-                database.execute(
-                    "SELECT * FROM releases WHERE identity=?", (identity,)
-                ).fetchone()
-            )
+            return self._record(database.execute("SELECT * FROM releases WHERE identity=?", (identity,)).fetchone())
 
     def reconcile_receipt(self, request: dict) -> Record | None:
         frozen = json.dumps(request, sort_keys=True, separators=(",", ":"))
@@ -169,9 +155,7 @@ class Store:
                     "This reconciliation identity has different input.",
                 )
             return self._record(
-                database.execute(
-                    "SELECT * FROM releases WHERE identity=?", (receipt["identity"],)
-                ).fetchone()
+                database.execute("SELECT * FROM releases WHERE identity=?", (receipt["identity"],)).fetchone()
             )
 
     def reconcile(self, request: dict, body: dict | None) -> Record:
@@ -195,15 +179,9 @@ class Store:
                         (receipt["identity"],),
                     ).fetchone()
                 )
-            row = database.execute(
-                "SELECT * FROM releases ORDER BY created DESC, rowid DESC LIMIT 1"
-            ).fetchone()
+            row = database.execute("SELECT * FROM releases ORDER BY created DESC, rowid DESC LIMIT 1").fetchone()
             source = self._record(row) if row else None
-            if (
-                source is None
-                or "releases/" + source.identity != request["name"]
-                or source.etag != request["etag"]
-            ):
+            if source is None or "releases/" + source.identity != request["name"] or source.etag != request["etag"]:
                 raise error(
                     "ABORTED",
                     ErrorReason.RECONCILE_PLAN_CHANGED,
@@ -211,9 +189,7 @@ class Store:
                 )
             if (
                 source.phase != "ready"
-                or database.execute(
-                    "SELECT identity FROM releases WHERE phase != 'ready' LIMIT 1"
-                ).fetchone()
+                or database.execute("SELECT identity FROM releases WHERE phase != 'ready' LIMIT 1").fetchone()
             ):
                 raise error(
                     "FAILED_PRECONDITION",
@@ -223,9 +199,7 @@ class Store:
             identity = request["request_id"] if body is not None else source.identity
             if body is not None:
                 if (
-                    database.execute(
-                        "SELECT identity FROM releases WHERE identity=?", (identity,)
-                    ).fetchone()
+                    database.execute("SELECT identity FROM releases WHERE identity=?", (identity,)).fetchone()
                     or database.execute(
                         "SELECT identity FROM create_receipts WHERE request_id=?",
                         (identity,),
@@ -248,35 +222,23 @@ class Store:
                         request["name"],
                     ),
                 )
-                database.execute(
-                    "INSERT INTO create_receipts VALUES (?,?)", (identity, identity)
-                )
+                database.execute("INSERT INTO create_receipts VALUES (?,?)", (identity, identity))
             database.execute(
                 "INSERT INTO reconcile_receipts VALUES (?,?,?)",
                 (request["request_id"], frozen_input, identity),
             )
-            return self._record(
-                database.execute(
-                    "SELECT * FROM releases WHERE identity=?", (identity,)
-                ).fetchone()
-            )
+            return self._record(database.execute("SELECT * FROM releases WHERE identity=?", (identity,)).fetchone())
 
     def get(self, identity: str) -> Record:
         with self.transaction() as database:
-            row = database.execute(
-                "SELECT * FROM releases WHERE identity=?", (identity,)
-            ).fetchone()
+            row = database.execute("SELECT * FROM releases WHERE identity=?", (identity,)).fetchone()
         if row is None:
-            raise error(
-                "NOT_FOUND", ErrorReason.RELEASE_NOT_FOUND, "The release was not found."
-            )
+            raise error("NOT_FOUND", ErrorReason.RELEASE_NOT_FOUND, "The release was not found.")
         return self._record(row)
 
     def latest(self) -> Record | None:
         with self.transaction() as database:
-            row = database.execute(
-                "SELECT * FROM releases ORDER BY created DESC, rowid DESC LIMIT 1"
-            ).fetchone()
+            row = database.execute("SELECT * FROM releases ORDER BY created DESC, rowid DESC LIMIT 1").fetchone()
         return self._record(row) if row else None
 
     def accepted_targets(self, keys: set[str]) -> tuple[dict, ...]:
@@ -318,9 +280,7 @@ class Store:
 
     def resume(self, identity: str, etag: str, request_id: str) -> Record:
         with self.transaction() as database:
-            receipt = database.execute(
-                "SELECT * FROM resume_receipts WHERE request_id=?", (request_id,)
-            ).fetchone()
+            receipt = database.execute("SELECT * FROM resume_receipts WHERE request_id=?", (request_id,)).fetchone()
             if receipt:
                 if receipt["identity"] != identity or receipt["etag"] != etag:
                     raise error(
@@ -328,13 +288,9 @@ class Store:
                         ErrorReason.RESUME_CONFLICT,
                         "The continuation identity already has a different request.",
                     )
-                row = database.execute(
-                    "SELECT * FROM releases WHERE identity=?", (identity,)
-                ).fetchone()
+                row = database.execute("SELECT * FROM releases WHERE identity=?", (identity,)).fetchone()
                 return self._record(row)
-            row = database.execute(
-                "SELECT * FROM releases WHERE identity=?", (identity,)
-            ).fetchone()
+            row = database.execute("SELECT * FROM releases WHERE identity=?", (identity,)).fetchone()
             if row is None:
                 raise error(
                     "NOT_FOUND",

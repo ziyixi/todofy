@@ -50,14 +50,11 @@ def preflight(bundle):
     require(platform.system() == "Linux", "PLATFORM_UNSUPPORTED")
     distribution = platform.freedesktop_os_release()
     require(
-        distribution.get("ID") == "ubuntu"
-        and distribution.get("VERSION_ID") == "24.04",
+        distribution.get("ID") == "ubuntu" and distribution.get("VERSION_ID") == "24.04",
         "DISTRIBUTION_UNSUPPORTED",
     )
     source = host.real_path(Path(bundle).absolute() / "units" / PROFILE)
-    require(
-        source.is_file() and source.stat().st_size <= 16384, "OBSERVER_POLICY_INVALID"
-    )
+    require(source.is_file() and source.stat().st_size <= 16384, "OBSERVER_POLICY_INVALID")
     with source.open("rb") as handle:
         content = handle.read(16385)
     require(
@@ -72,8 +69,7 @@ def preflight(bundle):
     if destination.exists():
         secure_path(destination, mode=0o644)
         require(
-            destination.stat().st_size == len(content)
-            and destination.read_bytes() == content,
+            destination.stat().st_size == len(content) and destination.read_bytes() == content,
             "FOREIGN_OBSERVER_POLICY",
         )
     else:
@@ -102,11 +98,7 @@ def main():
     try:
         install(args.bundle)
     except BootstrapError as error:
-        print(
-            json.dumps(
-                {"event": "observer_policy", "status": "failed", "code": str(error)}
-            )
-        )
+        print(json.dumps({"event": "observer_policy", "status": "failed", "code": str(error)}))
         return 1
     except (OSError, ValueError, UnicodeError):
         print(

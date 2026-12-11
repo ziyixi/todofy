@@ -49,9 +49,7 @@ class ObserverTests(unittest.TestCase):
 
             def send(url, *, headers, data, limit):
                 calls.append((data, headers))
-                expected = hmac.new(
-                    bytes.fromhex("a" * 64), data, hashlib.sha256
-                ).hexdigest()
+                expected = hmac.new(bytes.fromhex("a" * 64), data, hashlib.sha256).hexdigest()
                 self.assertEqual(headers["X-Fleet-Signature"], expected)
                 if len(calls) == 1:
                     raise ObserverError("observation_unavailable")
@@ -117,30 +115,20 @@ class ObserverTests(unittest.TestCase):
         ):
             with self.assertRaises(ObserverError):
                 state.run(self.environment(directory))
-            self.assertIn(
-                "pending", json.loads((Path(directory) / "state.json").read_text())
-            )
+            self.assertIn("pending", json.loads((Path(directory) / "state.json").read_text()))
 
     def test_report_endpoint_cannot_redirect_credential_via_url_components(self):
         with self.assertRaises(ObserverError):
-            state.run(
-                {
-                    "FLEET_REPORT_URL": "https://user@example.com/api/internal/fleet/v1/receipt"
-                }
-            )
+            state.run({"FLEET_REPORT_URL": "https://user@example.com/api/internal/fleet/v1/receipt"})
         with self.assertRaises(ObserverError):
-            state.run(
-                {"FLEET_REPORT_URL": "http://example.com/api/internal/fleet/v1/receipt"}
-            )
+            state.run({"FLEET_REPORT_URL": "http://example.com/api/internal/fleet/v1/receipt"})
 
     def test_expired_pending_receipt_discards_stale_observation_and_sequence_exhausts(
         self,
     ):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "state.json"
-            stale_time = (
-                dt.datetime.now(dt.UTC) - dt.timedelta(seconds=541)
-            ).isoformat()
+            stale_time = (dt.datetime.now(dt.UTC) - dt.timedelta(seconds=541)).isoformat()
             stale_pending = json.dumps(
                 {
                     "sequence": 4,
@@ -202,20 +190,14 @@ class ObserverTests(unittest.TestCase):
         ):
             with patch.object(collector, "_request", return_value=(200, invalid)):
                 self.assertEqual(
-                    collector.newsletter({"NEWSLETTER_MONITOR_TOKEN": "synthetic"})[
-                        "state"
-                    ],
+                    collector.newsletter({"NEWSLETTER_MONITOR_TOKEN": "synthetic"})["state"],
                     "unavailable",
                 )
 
     def runtime_fixture(self):
         root = Path(__file__).resolve().parents[3]
-        value = json.loads(
-            (root / "contracts/fleet-report-v1/fixtures/healthy.json").read_text()
-        )["runtime"]
-        now = (
-            dt.datetime.now(dt.UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
-        )
+        value = json.loads((root / "contracts/fleet-report-v1/fixtures/healthy.json").read_text())["runtime"]
+        now = dt.datetime.now(dt.UTC).isoformat(timespec="seconds").replace("+00:00", "Z")
         value["observed_at"] = now
         for workload in value["workloads"]:
             workload["observed_at"] = now
@@ -240,9 +222,7 @@ class ObserverTests(unittest.TestCase):
         valid["workloads"][0]["release"]["state"] = "unknown"
         valid["workloads"][0]["release"]["actual"] = None
         with patch.object(collector, "_request", return_value=(200, valid)):
-            self.assertIsNone(
-                collector.runtime_status({})["workloads"][0]["release"]["actual"]
-            )
+            self.assertIsNone(collector.runtime_status({})["workloads"][0]["release"]["actual"])
         invalid = {**valid, "workloads": valid["workloads"] * 2}
         with patch.object(collector, "_request", return_value=(200, invalid)):
             self.assertIsNone(collector.runtime_status({}))
@@ -252,15 +232,11 @@ class ObserverTests(unittest.TestCase):
 
     def test_observer_identity_comes_only_from_baked_package_metadata(self):
         with patch.object(provenance.importlib.resources, "files") as resource:
-            resource.return_value.joinpath.return_value.read_text.return_value = (
-                json.dumps({"source_sha": "1" * 40})
-            )
+            resource.return_value.joinpath.return_value.read_text.return_value = json.dumps({"source_sha": "1" * 40})
             self.assertEqual(provenance.source_sha(), "1" * 40)
             resource.assert_called_with("personal_cloud")
             for value in (None, "mutable-main", "wrong", {"path": "private"}):
-                resource.return_value.joinpath.return_value.read_text.return_value = (
-                    json.dumps({"source_sha": value})
-                )
+                resource.return_value.joinpath.return_value.read_text.return_value = json.dumps({"source_sha": value})
                 self.assertIsNone(provenance.source_sha())
 
     def test_kube_namespace_is_configured_and_cannot_escape_request_paths(self):
@@ -273,11 +249,7 @@ class ObserverTests(unittest.TestCase):
                 "status": {"readyReplicas": 1},
                 "spec": {"replicas": 1},
             }
-            client.nodes.return_value = {
-                "items": [
-                    {"status": {"conditions": [{"type": "Ready", "status": "True"}]}}
-                ]
-            }
+            client.nodes.return_value = {"items": [{"status": {"conditions": [{"type": "Ready", "status": "True"}]}}]}
             client.pods.return_value = {"items": []}
             result = collector.kube(
                 {
@@ -316,16 +288,13 @@ class ObserverTests(unittest.TestCase):
                 collector,
                 "systemd_snapshot",
                 return_value={
-                    name: {"state": "active"}
-                    for name in ("k3s", "cloudflared", "ssh", "cloudflared_platform")
+                    name: {"state": "active"} for name in ("k3s", "cloudflared", "ssh", "cloudflared_platform")
                 },
             ),
         ):
             base = json.loads(collector.observe({}, 1))
             self.assertEqual(set(base["daemons"]), {"k3s", "cloudflared", "ssh"})
-            enabled = json.loads(
-                collector.observe({"FLEET_EXPECT_PLATFORM_TUNNEL": "true"}, 1)
-            )
+            enabled = json.loads(collector.observe({"FLEET_EXPECT_PLATFORM_TUNNEL": "true"}, 1))
             self.assertIn("cloudflared_platform", enabled["daemons"])
 
             aliases = ["k3s", "ssh", "cloudflared_platform"]
@@ -340,9 +309,7 @@ class ObserverTests(unittest.TestCase):
             )
             self.assertEqual(set(fresh["configured_daemons"]), set(aliases))
             self.assertEqual(fresh["daemons"]["cloudflared"], {"state": "unknown"})
-            self.assertEqual(
-                fresh["configured_daemons"]["cloudflared_platform"], {"state": "active"}
-            )
+            self.assertEqual(fresh["configured_daemons"]["cloudflared_platform"], {"state": "active"})
 
 
 if __name__ == "__main__":

@@ -76,9 +76,7 @@ MIN_PLAUSIBLE_MARKET_CAP_USD = 1.0e6
 # Same upper bound the label and risk helpers use for size weighting.
 MAX_PLAUSIBLE_MARKET_CAP_USD = float(MCAP_BOUND_USD)
 EARN_NEXT_BASES: tuple[str, ...] = tuple(_sec_events.NEXT_BASES)
-NT_EVENT_KINDS: frozenset[str] = frozenset(
-    {"late_filing_notice", "late_filing_notice_amendment"}
-)
+NT_EVENT_KINDS: frozenset[str] = frozenset({"late_filing_notice", "late_filing_notice_amendment"})
 NON_RELIANCE_EVENT_KINDS: frozenset[str] = frozenset({"non_reliance"})
 NT_LOOKBACK_DAYS = 90
 NON_RELIANCE_LOOKBACK_DAYS = 365
@@ -100,15 +98,9 @@ _FUND_AGE_EXCLUDED = frozenset({"earn_sue_age_days", "txt_age_days", "fund_age_d
 
 def bounded_market_cap(values: Any) -> tuple[np.ndarray, int]:
     """Return ``(float64 market caps with NaN outside the plausible bounds, out-of-bounds count)``."""
-    arr = pd.to_numeric(
-        pd.Series(np.asarray(values).ravel()), errors="coerce"
-    ).to_numpy(dtype=np.float64)
+    arr = pd.to_numeric(pd.Series(np.asarray(values).ravel()), errors="coerce").to_numpy(dtype=np.float64)
     fin = np.isfinite(arr)
-    ok = (
-        fin
-        & (arr >= MIN_PLAUSIBLE_MARKET_CAP_USD)
-        & (arr <= MAX_PLAUSIBLE_MARKET_CAP_USD)
-    )
+    ok = fin & (arr >= MIN_PLAUSIBLE_MARKET_CAP_USD) & (arr <= MAX_PLAUSIBLE_MARKET_CAP_USD)
     out = np.where(ok, arr, np.nan)
     return out, int((fin & ~ok).sum())
 
@@ -193,9 +185,7 @@ def _asset_batches(asset_ids: Sequence[str]) -> list[tuple[list[str], np.ndarray
     batches: list[tuple[list[str], np.ndarray]] = []
     for lo in range(0, len(names), _ASSET_BATCH):
         sub = names[lo : lo + _ASSET_BATCH]
-        pos = np.sort(
-            np.concatenate([np.asarray(by_asset[a], dtype=np.int64) for a in sub])
-        )
+        pos = np.sort(np.concatenate([np.asarray(by_asset[a], dtype=np.int64) for a in sub]))
         batches.append((sub, pos))
     return batches
 
@@ -233,9 +223,7 @@ def _earnings_next(
     for chunk_assets, pos in _asset_batches(samples["asset_id"].tolist()):
         sub = samples.iloc[pos].reset_index(drop=True)
         ann_df = version.family("earnings_announcements", chunk_assets)
-        price_ids = list(
-            dict.fromkeys([*chunk_assets, *([benchmark_id] if benchmark_id else [])])
-        )
+        price_ids = list(dict.fromkeys([*chunk_assets, *([benchmark_id] if benchmark_id else [])]))
         dr_df = (
             version.family(
                 "daily_returns",
@@ -247,20 +235,12 @@ def _earnings_next(
         )
         adj_df = _projected_prices(version, price_ids, adjusted=True, fields=("close",))
         adj_df["date"] = pd.to_datetime(adj_df["date"]).dt.date
-        earn_obs = (
-            version.family("earnings_observations", chunk_assets)
-            if has_earn_obs
-            else None
-        )
+        earn_obs = version.family("earnings_observations", chunk_assets) if has_earn_obs else None
         ev_obs = None
         if has_ev_obs and earn_obs is not None and "event_uid" in earn_obs:
             uids = sorted(set(earn_obs["event_uid"].astype(str)) - {""})
             if uids:
-                ev_obs = (
-                    ev_obs_reader(uids)
-                    if callable(ev_obs_reader)
-                    else version.event_observations()
-                )
+                ev_obs = ev_obs_reader(uids) if callable(ev_obs_reader) else version.event_observations()
         feats = _sec_events.earnings_features(
             ann_df,
             sub,
@@ -273,9 +253,7 @@ def _earnings_next(
             earnings_observations=earn_obs,
         )
         if "earn_days_until_next_est" in feats.columns:
-            days[pos] = pd.to_numeric(
-                feats["earn_days_until_next_est"], errors="coerce"
-            ).to_numpy(dtype=np.float32)
+            days[pos] = pd.to_numeric(feats["earn_days_until_next_est"], errors="coerce").to_numpy(dtype=np.float32)
         if "earn_next_basis" in feats.columns:
             basis[pos] = feats["earn_next_basis"].astype(object).to_numpy()
         del ann_df, dr_df, adj_df, earn_obs, ev_obs, feats
@@ -302,9 +280,7 @@ def _ff12_codes(version: Any, anchors: pd.DataFrame, time_policy: str) -> np.nda
 
 
 def _clean_ff12(values: Any) -> np.ndarray:
-    arr = pd.to_numeric(
-        pd.Series(np.asarray(values).ravel()), errors="coerce"
-    ).to_numpy(dtype=np.float64)
+    arr = pd.to_numeric(pd.Series(np.asarray(values).ravel()), errors="coerce").to_numpy(dtype=np.float64)
     ok = np.isfinite(arr) & (arr >= 0) & (arr < 12)
     return np.where(ok, np.floor(arr), np.nan).astype(np.float32)
 
@@ -336,17 +312,14 @@ def _ev8k_model_ids(
             "_av": _sec_available_ns(ev, time_policy),
             "_cik": ev["cik"].astype(str).str.strip().str.zfill(10),
             "_model": (
-                ev["model_id"].fillna("").astype(str)
-                if "model_id" in ev.columns
-                else pd.Series("", index=ev.index)
+                ev["model_id"].fillna("").astype(str) if "model_id" in ev.columns else pd.Series("", index=ev.index)
             ),
         }
     )
     work = work[(work["_av"] != clocks.NAT) & work["_cik"].str.isdigit()]
     work = work.sort_values("_av", kind="mergesort")
     by_cik = {
-        str(k): (g["_av"].to_numpy(dtype=np.int64), g["_model"].tolist())
-        for k, g in work.groupby("_cik", sort=False)
+        str(k): (g["_av"].to_numpy(dtype=np.int64), g["_model"].tolist()) for k, g in work.groupby("_cik", sort=False)
     }
     lookback = EV8K_LOOKBACK_DAYS * _DAY_NS
     cache: dict[tuple[str, int, int], str] = {}
@@ -427,9 +400,7 @@ def _fq_restated(
         if ledger.empty:
             continue
         first_ns = clocks.instants(ledger["available_at_first"].to_numpy(dtype=object))
-        v_first = pd.to_numeric(ledger["value_first"], errors="coerce").to_numpy(
-            dtype=np.float64
-        )
+        v_first = pd.to_numeric(ledger["value_first"], errors="coerce").to_numpy(dtype=np.float64)
         revisions = ledger["revisions"].tolist()
         pe_ord = np.array(
             [clocks.day(d).toordinal() for d in ledger["period_end"].tolist()],
@@ -468,9 +439,7 @@ def _fq_restated(
                 pick = c_sel[best[pos[seen]]]
                 hit = _revised_in_force(pick, d_arr[seen], v_first, revisions)
                 cur_flag = flag[seen]
-                flag[seen] = np.where(
-                    np.isfinite(cur_flag), np.maximum(cur_flag, hit), hit
-                )
+                flag[seen] = np.where(np.isfinite(cur_flag), np.maximum(cur_flag, hit), hit)
             out[r_arr] = flag
         del ledger
         if hasattr(version, "clear_cache"):
@@ -479,16 +448,12 @@ def _fq_restated(
     return out, True
 
 
-def _event_store_for(
-    version: Any, asset_ids: Sequence[str], time_policy: str
-) -> tuple[Any, dict[str, int]]:
+def _event_store_for(version: Any, asset_ids: Sequence[str], time_policy: str) -> tuple[Any, dict[str, int]]:
     from .stores import build_event_store
 
     assets = list(dict.fromkeys(map(str, asset_ids)))
     cal = _candidates.calendar(version, version.calendar)
-    store = build_event_store(
-        version, assets, time_policy=time_policy, cal=cal, include_news=False
-    )
+    store = build_event_store(version, assets, time_policy=time_policy, cal=cal, include_news=False)
     return store, {aid: i for i, aid in enumerate(assets)}
 
 
@@ -523,9 +488,7 @@ def raw_diagnostics(
     missing: list[str] = report["missing_sources"]
     dec_ns = _decision_ns(anchors) if n else np.empty(0, dtype=np.int64)
     fams = _candidates.families(version)
-    need_ciks = {"issuer_cik", "raw_fq_restated", "raw_ev8k_model_ids_90d"} & set(
-        wanted
-    )
+    need_ciks = {"issuer_cik", "raw_fq_restated", "raw_ev8k_model_ids_90d"} & set(wanted)
     ciks = _issuer_ciks(version, anchors) if need_ciks and n else [""] * n
 
     if "issuer_cik" in wanted:
@@ -540,9 +503,7 @@ def raw_diagnostics(
         report["market_cap_out_of_bounds_rows"] = n_oob
     if "raw_adv21_usd" in wanted:
         if "adv21_usd" in anchors.columns:
-            out["raw_adv21_usd"] = pd.to_numeric(
-                anchors["adv21_usd"], errors="coerce"
-            ).to_numpy(dtype=np.float64)
+            out["raw_adv21_usd"] = pd.to_numeric(anchors["adv21_usd"], errors="coerce").to_numpy(dtype=np.float64)
         else:
             out["raw_adv21_usd"] = np.full(n, np.nan)
             missing.append("anchors.adv21_usd")
@@ -550,19 +511,13 @@ def raw_diagnostics(
         if x is not None and "ind_ff12_code" in x.columns:
             out["raw_ind_ff12"] = _clean_ff12(x["ind_ff12_code"].to_numpy())
         elif n:
-            out["raw_ind_ff12"] = _clean_ff12(
-                _ff12_codes(version, anchors, time_policy)
-            )
+            out["raw_ind_ff12"] = _clean_ff12(_ff12_codes(version, anchors, time_policy))
         else:
             out["raw_ind_ff12"] = np.empty(0, dtype=np.float32)
     want_days = "raw_earn_days_until_next" in wanted
     want_basis = "earn_next_basis" in wanted
     if want_days or want_basis:
-        x_days = (
-            x["earn_days_until_next_est"]
-            if x is not None and "earn_days_until_next_est" in x.columns
-            else None
-        )
+        x_days = x["earn_days_until_next_est"] if x is not None and "earn_days_until_next_est" in x.columns else None
         if want_basis or x_days is None:
             if "earnings_announcements" not in fams:
                 missing.append("earnings_announcements")
@@ -570,28 +525,20 @@ def raw_diagnostics(
                 version,
                 anchors,
                 time_policy=time_policy,
-                benchmark_id=benchmark_id
-                if benchmark_id is not None
-                else _benchmark_id(version),
+                benchmark_id=benchmark_id if benchmark_id is not None else _benchmark_id(version),
             )
         else:
             days, basis = None, None
         if want_days:
             out["raw_earn_days_until_next"] = (
-                pd.to_numeric(x_days, errors="coerce").to_numpy(dtype=np.float32)
-                if x_days is not None
-                else days
+                pd.to_numeric(x_days, errors="coerce").to_numpy(dtype=np.float32) if x_days is not None else days
             )
         if want_basis:
-            out["earn_next_basis"] = pd.Categorical(
-                basis, categories=list(EARN_NEXT_BASES)
-            )
+            out["earn_next_basis"] = pd.Categorical(basis, categories=list(EARN_NEXT_BASES))
     want_nt = "raw_veto_nt_90d" in wanted
     want_nr = "raw_veto_non_reliance_365d" in wanted
     if want_nt or want_nr:
-        if "event_observations" not in fams and (
-            stores is None or len(stores.events.available_at_ns) == 0
-        ):
+        if "event_observations" not in fams and (stores is None or len(stores.events.available_at_ns) == 0):
             missing.append("event_observations")
             if want_nt:
                 out["raw_veto_nt_90d"] = np.full(n, np.nan, dtype=np.float32)
@@ -602,17 +549,13 @@ def raw_diagnostics(
                 ev_store = stores.events
                 a_idx = anchors["asset_idx"].to_numpy(dtype=np.int64)
             else:
-                ev_store, pos_map = _event_store_for(
-                    version, anchors["asset_id"].astype(str).tolist(), time_policy
-                )
+                ev_store, pos_map = _event_store_for(version, anchors["asset_id"].astype(str).tolist(), time_policy)
                 a_idx = np.array(
                     [pos_map.get(a, -1) for a in anchors["asset_id"].astype(str)],
                     dtype=np.int64,
                 )
             if want_nt:
-                flag = sec_kind_window_flag(
-                    ev_store, a_idx, dec_ns, NT_EVENT_KINDS, NT_LOOKBACK_DAYS
-                )
+                flag = sec_kind_window_flag(ev_store, a_idx, dec_ns, NT_EVENT_KINDS, NT_LOOKBACK_DAYS)
                 out["raw_veto_nt_90d"] = flag
                 report["nt_rows"] = int(np.nansum(flag))
             if want_nr:
@@ -626,21 +569,13 @@ def raw_diagnostics(
                 out["raw_veto_non_reliance_365d"] = flag
                 report["non_reliance_rows"] = int(np.nansum(flag))
     if "raw_fq_restated" in wanted:
-        flag, present = (
-            _fq_restated(version, ciks, dec_ns, time_policy)
-            if n
-            else (np.empty(0, dtype=np.float32), True)
-        )
+        flag, present = _fq_restated(version, ciks, dec_ns, time_policy) if n else (np.empty(0, dtype=np.float32), True)
         if not present:
             missing.append("fundamentals")
         out["raw_fq_restated"] = flag
         report["fq_restated_rows"] = int(np.nansum(flag))
     if "raw_ev8k_model_ids_90d" in wanted:
-        ids, present = (
-            _ev8k_model_ids(version, ciks, dec_ns, time_policy)
-            if n
-            else (np.empty(0, dtype=object), True)
-        )
+        ids, present = _ev8k_model_ids(version, ciks, dec_ns, time_policy) if n else (np.empty(0, dtype=object), True)
         if not present:
             missing.append("sec_8k_events")
         out["raw_ev8k_model_ids_90d"] = pd.array(list(ids), dtype="string")
@@ -668,14 +603,10 @@ def _view_time_policy(view: Any) -> str:
         policy = str(getattr(store, "time_policy", "") or "")
         if policy:
             return policy
-    raise ValueError(
-        "RAW_DIAGNOSTICS_TIME_POLICY_UNKNOWN: the view does not record its time policy"
-    )
+    raise ValueError("RAW_DIAGNOSTICS_TIME_POLICY_UNKNOWN: the view does not record its time policy")
 
 
-def _bundle_tier1_column(
-    raw_source: Mapping[str, Any], col: str, row_ids: np.ndarray
-) -> np.ndarray | None:
+def _bundle_tier1_column(raw_source: Mapping[str, Any], col: str, row_ids: np.ndarray) -> np.ndarray | None:
     """Read one column of the bundle's Tier-1 shards (NaN preserved) at ``row_ids``."""
     paths = raw_source.get("x_tier1_paths") or ()
     rows = int(raw_source.get("rows", 0))
@@ -701,23 +632,17 @@ def _row_ids(view: Any) -> np.ndarray:
     return np.arange(len(anc), dtype=np.int64)
 
 
-def _tail_positions(
-    raw_source: Mapping[str, Any], row_ids: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
+def _tail_positions(raw_source: Mapping[str, Any], row_ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """``(in_tail, position)``: rows of an appended forecast tail and their tail offsets."""
     n_tail = int(raw_source.get("tail_rows", 0) or 0)
     if n_tail <= 0 or "tail_start" not in raw_source:
-        return np.zeros(len(row_ids), dtype=bool), np.zeros(
-            len(row_ids), dtype=np.int64
-        )
+        return np.zeros(len(row_ids), dtype=bool), np.zeros(len(row_ids), dtype=np.int64)
     pos = row_ids - int(raw_source["tail_start"])
     in_tail = (pos >= 0) & (pos < n_tail)
     return in_tail, np.where(in_tail, pos, 0)
 
 
-def _with_tail_values(
-    raw_source: Mapping[str, Any], col: str, row_ids: np.ndarray, vals: np.ndarray
-) -> np.ndarray:
+def _with_tail_values(raw_source: Mapping[str, Any], col: str, row_ids: np.ndarray, vals: np.ndarray) -> np.ndarray:
     """Fill appended forecast-tail rows of a bundle column from the kept tail values."""
     tail_vals = (raw_source.get("tail_values") or {}).get(col)
     if tail_vals is None:
@@ -730,9 +655,7 @@ def _with_tail_values(
     return out
 
 
-def frame_raw_missing(
-    x_raw: pd.DataFrame, columns: Sequence[str]
-) -> dict[str, np.ndarray]:
+def frame_raw_missing(x_raw: pd.DataFrame, columns: Sequence[str]) -> dict[str, np.ndarray]:
     """Exact pre-transform missingness per Tier-1 column from a raw feature frame.
 
     Same column mapping as the materialized-parts reader: ``fund_age_days`` is missing when
@@ -741,9 +664,7 @@ def frame_raw_missing(
     """
     n = len(x_raw)
     names = [str(c) for c in x_raw.columns]
-    age_sources = [
-        c for c in names if c.endswith("_age_days") and c not in _FUND_AGE_EXCLUDED
-    ]
+    age_sources = [c for c in names if c.endswith("_age_days") and c not in _FUND_AGE_EXCLUDED]
 
     def _vals(col: str) -> np.ndarray:
         return pd.to_numeric(x_raw[col], errors="coerce").to_numpy(dtype=np.float64)
@@ -778,19 +699,12 @@ def training_view_raw_diagnostics(
         ds_id = str(getattr(dataset, "id", "") or "")
         view_id = str(getattr(view, "dataset_id", "") or "")
         if ds_id and view_id and ds_id != view_id:
-            raise ValueError(
-                f"RAW_DIAGNOSTICS_DATASET_MISMATCH: dataset {ds_id} is not the view's "
-                f"dataset {view_id}"
-            )
+            raise ValueError(f"RAW_DIAGNOSTICS_DATASET_MISMATCH: dataset {ds_id} is not the view's dataset {view_id}")
     loaded = getattr(view, "_source_bundle", None)
     anc = view.anchors.reset_index(drop=True)
     n = len(anc)
     if columns is None:
-        wanted = list(
-            RAW_DIAGNOSTIC_COLUMNS
-            if dataset is not None
-            else BUNDLE_RAW_DIAGNOSTIC_COLUMNS
-        )
+        wanted = list(RAW_DIAGNOSTIC_COLUMNS if dataset is not None else BUNDLE_RAW_DIAGNOSTIC_COLUMNS)
     else:
         wanted = list(columns)
     unknown = sorted(set(wanted) - set(RAW_DIAGNOSTIC_COLUMNS))
@@ -810,9 +724,7 @@ def training_view_raw_diagnostics(
         report["market_cap_out_of_bounds_rows"] = n_oob
     if "raw_adv21_usd" in wanted:
         if "adv21_usd" in anc.columns:
-            out["raw_adv21_usd"] = pd.to_numeric(
-                anc["adv21_usd"], errors="coerce"
-            ).to_numpy(dtype=np.float64)
+            out["raw_adv21_usd"] = pd.to_numeric(anc["adv21_usd"], errors="coerce").to_numpy(dtype=np.float64)
             sources["raw_adv21_usd"] = "anchors"
         else:
             out["raw_adv21_usd"] = np.full(n, np.nan)
@@ -824,9 +736,7 @@ def training_view_raw_diagnostics(
     x_cols = getattr(loaded, "x_cols_np", None) or {}
     if "raw_earn_days_until_next" in wanted and "earn_days_until_next_est" in x_cols:
         # Sparse columns keep their unscaled value (NaN preserved) until the Tier-2 tanh.
-        out["raw_earn_days_until_next"] = np.asarray(
-            x_cols["earn_days_until_next_est"][:n], dtype=np.float32
-        )
+        out["raw_earn_days_until_next"] = np.asarray(x_cols["earn_days_until_next_est"][:n], dtype=np.float32)
         sources["raw_earn_days_until_next"] = "bundle"
     if "raw_veto_non_reliance_365d" in wanted and dataset is None:
         col = "restate_sec_non_reliance_365d"
@@ -851,9 +761,7 @@ def training_view_raw_diagnostics(
             columns=remaining,
             x=None,
         )
-        report["missing_sources"].extend(
-            fresh.attrs["raw_diagnostics"]["missing_sources"]
-        )
+        report["missing_sources"].extend(fresh.attrs["raw_diagnostics"]["missing_sources"])
         for key in ("nt_rows", "non_reliance_rows", "fq_restated_rows"):
             if key in fresh.attrs["raw_diagnostics"]:
                 report[key] = fresh.attrs["raw_diagnostics"][key]
@@ -871,11 +779,7 @@ def training_view_raw_diagnostics(
         else:
             out[c] = np.full(n, np.nan, dtype=np.float32)
     frame = pd.DataFrame({c: out[c] for c in wanted}, index=view.X.index)
-    basis = (
-        "native"
-        if all(sources[c] != "unavailable" for c in wanted)
-        else "legacy_partial"
-    )
+    basis = "native" if all(sources[c] != "unavailable" for c in wanted) else "legacy_partial"
     report["sources"] = sources
     report["basis"] = basis
     report["missing_sources"] = sorted(set(report["missing_sources"]))
@@ -884,18 +788,11 @@ def training_view_raw_diagnostics(
     return frame
 
 
-def _raw_parts_column(
-    raw_source: Mapping[str, Any], col: str, row_ids: np.ndarray
-) -> np.ndarray | None:
+def _raw_parts_column(raw_source: Mapping[str, Any], col: str, row_ids: np.ndarray) -> np.ndarray | None:
     rows = int(raw_source.get("rows", 0))
     for _gname, path, kept in raw_source.get("ordered_groups") or ():
         if col in kept and Path(path).is_file():
-            full = (
-                pq.read_table(path, columns=[col])
-                .column(0)
-                .to_numpy(zero_copy_only=False)
-                .astype(np.float64)
-            )
+            full = pq.read_table(path, columns=[col]).column(0).to_numpy(zero_copy_only=False).astype(np.float64)
             out = np.full(len(row_ids), np.nan, dtype=np.float64)
             ok = (row_ids >= 0) & (row_ids < min(rows, len(full)))
             out[ok] = full[row_ids[ok]]
@@ -922,12 +819,7 @@ def _raw_parts_missing(
     def _read(col: str, path: str) -> np.ndarray | None:
         if not Path(path).is_file():
             return None
-        return (
-            pq.read_table(path, columns=[col])
-            .column(0)
-            .to_numpy(zero_copy_only=False)
-            .astype(np.float64)
-        )
+        return pq.read_table(path, columns=[col]).column(0).to_numpy(zero_copy_only=False).astype(np.float64)
 
     for c in columns:
         if c == "fund_age_days" and age_sources:
@@ -983,9 +875,7 @@ def training_view_raw_missing(view: Any) -> tuple[np.ndarray, pd.DataFrame]:
             type_of[str(name)] = str(ctype)
     from .training import _is_sec_semantic_feature
 
-    raw_source = (
-        (getattr(loaded, "raw_source", None) or {}) if loaded is not None else {}
-    )
+    raw_source = (getattr(loaded, "raw_source", None) or {}) if loaded is not None else {}
     x_cols = (getattr(loaded, "x_cols_np", None) or {}) if loaded is not None else {}
     row_ids = _row_ids(view)
     src_rows = int(raw_source.get("rows", 0))
@@ -1044,11 +934,7 @@ def training_view_raw_missing(view: Any) -> tuple[np.ndarray, pd.DataFrame]:
             basis.append("exact" if known.all() else "partial")
     sessions = view.anchors["signal_session"].tolist()
     fit_end = view.fit_end
-    fit_rows = (
-        np.array([clocks.day(s) <= fit_end for s in sessions], dtype=bool)
-        if n
-        else np.zeros(0, dtype=bool)
-    )
+    fit_rows = np.array([clocks.day(s) <= fit_end for s in sessions], dtype=bool) if n else np.zeros(0, dtype=bool)
     missing_rows = mask.sum(axis=0)
     fit_n = int(fit_rows.sum())
     summary = pd.DataFrame(
@@ -1057,11 +943,7 @@ def training_view_raw_missing(view: Any) -> tuple[np.ndarray, pd.DataFrame]:
             "basis": basis,
             "missing_rows": missing_rows.astype(np.int64),
             "raw_missing_rate": (missing_rows / n) if n else np.zeros(len(cols)),
-            "fit_missing_rate": (
-                mask[fit_rows].sum(axis=0) / fit_n
-                if fit_n
-                else np.full(len(cols), np.nan)
-            ),
+            "fit_missing_rate": (mask[fit_rows].sum(axis=0) / fit_n if fit_n else np.full(len(cols), np.nan)),
         },
         index=pd.Index(cols, name="feature"),
     )

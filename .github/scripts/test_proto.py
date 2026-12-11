@@ -56,9 +56,7 @@ ENSURE = PROTO / "tools" / "ensure.mjs"
 # Script commands that read the generated code (compile, test, type-aware lint, bundle or serve it); the script's
 # pre-script must run ensure.mjs. `vite\b` does not match vitest (the s is a word character). Node itself reads it
 # through type stripping: its test runner (Mail Hero's tests import the ops-v1 sources) and a TypeScript script.
-READS_GENERATED = re.compile(
-    r"(^|[\s;&|(])(tsc|vitest|wrangler|eslint|vite|node\s+--test|node\s+\S+\.m?ts)\b"
-)
+READS_GENERATED = re.compile(r"(^|[\s;&|(])(tsc|vitest|wrangler|eslint|vite|node\s+--test|node\s+\S+\.m?ts)\b")
 RELATIVE_IMPORT = re.compile(r"""(?:\bfrom|\bimport)\s*\(?\s*['"](\.\.?/[^'"]+)['"]""")
 EXACT = re.compile(r"\d+\.\d+\.\d+")
 SKIP_PARTS = {"node_modules", ".venv", ".venv-workers", "python_modules", ".wrangler"}
@@ -103,24 +101,15 @@ def consuming_apps(manifest: Path) -> set[str]:
         return {app_of(manifest)}
     python = manifest.name == "pyproject.toml"
     name = (
-        tomllib.loads(manifest.read_text())["project"]["name"]
-        if python
-        else json.loads(manifest.read_text())["name"]
+        tomllib.loads(manifest.read_text())["project"]["name"] if python else json.loads(manifest.read_text())["name"]
     )
     result = set()
     for candidate in tracked("*pyproject.toml" if python else "*package.json"):
         if app_of(candidate) in {"packages", "proto"}:
             continue
         if python:
-            dependencies = (
-                tomllib.loads(candidate.read_text())
-                .get("project", {})
-                .get("dependencies", [])
-            )
-            if name in {
-                re.split(r"[\s<>=!~;\[]", dependency, maxsplit=1)[0]
-                for dependency in dependencies
-            }:
+            dependencies = tomllib.loads(candidate.read_text()).get("project", {}).get("dependencies", [])
+            if name in {re.split(r"[\s<>=!~;\[]", dependency, maxsplit=1)[0] for dependency in dependencies}:
                 result.add(app_of(candidate))
         else:
             dependencies = json.loads(candidate.read_text()).get("dependencies", {})
@@ -141,10 +130,7 @@ def ts_users() -> dict[Path, dict]:
         if manifest.name != "package.json" or app_of(manifest) == "proto":
             continue
         data = json.loads(manifest.read_text())
-        if any(
-            TS_PACKAGE in data.get(section, {})
-            for section in ("dependencies", "devDependencies")
-        ):
+        if any(TS_PACKAGE in data.get(section, {}) for section in ("dependencies", "devDependencies")):
             found[manifest] = data
     return found
 
@@ -155,11 +141,7 @@ def importers_of(users: dict[Path, dict]) -> dict[Path, dict]:
     roots = [manifest.parent for manifest in users]
     found = {}
     for manifest in tracked("*package.json"):
-        if (
-            manifest.name != "package.json"
-            or app_of(manifest) == "proto"
-            or manifest in users
-        ):
+        if manifest.name != "package.json" or app_of(manifest) == "proto" or manifest in users:
             continue
         base = manifest.parent
         sources = [
@@ -167,14 +149,9 @@ def importers_of(users: dict[Path, dict]) -> dict[Path, dict]:
             *tracked(f"{base.relative_to(REPO)}/*.tsx"),
         ]
         for source in sources:
-            targets = [
-                (source.parent / spec).resolve()
-                for spec in RELATIVE_IMPORT.findall(source.read_text())
-            ]
+            targets = [(source.parent / spec).resolve() for spec in RELATIVE_IMPORT.findall(source.read_text())]
             if any(
-                target.is_relative_to(root) and not target.is_relative_to(base)
-                for target in targets
-                for root in roots
+                target.is_relative_to(root) and not target.is_relative_to(base) for target in targets for root in roots
             ):
                 found[manifest] = json.loads(manifest.read_text())
                 break
@@ -191,10 +168,7 @@ def py_users() -> dict[Path, dict]:
         names = [*data.get("project", {}).get("dependencies", [])]
         for group in data.get("dependency-groups", {}).values():
             names += [item for item in group if isinstance(item, str)]
-        if any(
-            re.split(r"[\s<>=!~;\[]", name, maxsplit=1)[0] == PY_PACKAGE
-            for name in names
-        ):
+        if any(re.split(r"[\s<>=!~;\[]", name, maxsplit=1)[0] == PY_PACKAGE for name in names):
             found[pyproject] = data
     return found
 
@@ -241,9 +215,7 @@ def production_sources(manifest: Path) -> list[Path]:
         path
         for root in roots
         for path in sorted(root.rglob("*.ts*"))
-        if ".test." not in path.name
-        and not {"test", "__tests__", "node_modules"}
-        & set(path.relative_to(base).parts)
+        if ".test." not in path.name and not {"test", "__tests__", "node_modules"} & set(path.relative_to(base).parts)
     ]
 
 
@@ -256,9 +228,7 @@ def py_production_sources(pyproject: Path) -> list[Path]:
     else:
         root = pyproject.parent / "src"
         if not root.is_dir():
-            raise AssertionError(
-                "a VPS Python proto user must have an explicit src/ package"
-            )
+            raise AssertionError("a VPS Python proto user must have an explicit src/ package")
     return sorted(root.rglob("*.py"))
 
 
@@ -267,9 +237,7 @@ def proto_metadata(package: str) -> dict:
     calls = [
         node
         for node in ast.walk(ast.parse(build.read_text()))
-        if isinstance(node, ast.Call)
-        and isinstance(node.func, ast.Name)
-        and node.func.id == "proto_library"
+        if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "proto_library"
     ]
     if len(calls) != 1:
         raise AssertionError(f"{package}: expected one package-scoped proto_library")
@@ -286,9 +254,7 @@ def value_importers() -> dict[str, set[str]]:
             for specifier, type_only in ts_proto_imports(source.read_text()):
                 if not type_only:
                     for app in consuming_apps(manifest):
-                        found.setdefault(app, set()).update(
-                            {"ts", f"proto/{specifier.removeprefix(TS_PACKAGE + '/')}"}
-                        )
+                        found.setdefault(app, set()).update({"ts", f"proto/{specifier.removeprefix(TS_PACKAGE + '/')}"})
     for pyproject, data in py_users().items():
         if not py_bundled(data):
             continue
@@ -299,28 +265,18 @@ def value_importers() -> dict[str, set[str]]:
                 re.MULTILINE,
             ):
                 for app in consuming_apps(pyproject):
-                    found.setdefault(app, set()).update(
-                        {"python", "proto/" + "/".join(module.split(".")[1:])}
-                    )
-    return {
-        app: {re.sub(r"_(?:pb|wire)(?:\.ts)?$", ".proto", path) for path in paths}
-        for app, paths in found.items()
-    }
+                    found.setdefault(app, set()).update({"python", "proto/" + "/".join(module.split(".")[1:])})
+    return {app: {re.sub(r"_(?:pb|wire)(?:\.ts)?$", ".proto", path) for path in paths} for app, paths in found.items()}
 
 
 def py_bundled(data: dict) -> bool:
-    return any(
-        re.split(r"[\s<>=!~;\[]", name, maxsplit=1)[0] == PY_PACKAGE
-        for name in data["project"]["dependencies"]
-    )
+    return any(re.split(r"[\s<>=!~;\[]", name, maxsplit=1)[0] == PY_PACKAGE for name in data["project"]["dependencies"])
 
 
 class OneVersion(unittest.TestCase):
     def setUp(self):
         self.manifest = json.loads((PROTO / "package.json").read_text())
-        self.catalog = yaml.safe_load((REPO / "pnpm-workspace.yaml").read_text())[
-            "catalog"
-        ]
+        self.catalog = yaml.safe_load((REPO / "pnpm-workspace.yaml").read_text())["catalog"]
         self.lock = yaml.safe_load((REPO / "pnpm-lock.yaml").read_text())
 
     def test_the_toolchain_is_pinned_in_the_shared_catalog(self):
@@ -334,17 +290,13 @@ class OneVersion(unittest.TestCase):
                     self.catalog[name],
                 )
                 self.assertEqual(
-                    self.lock["importers"]["proto"]["dependencies"][name][
-                        "version"
-                    ].split("(", 1)[0],
+                    self.lock["importers"]["proto"]["dependencies"][name]["version"].split("(", 1)[0],
                     self.catalog[name],
                 )
 
     def test_the_runtime_is_the_generators_version(self):
         self.assertEqual(self.catalog[RUNTIME], self.catalog["@bufbuild/protoc-gen-es"])
-        version = self.lock["importers"]["proto"]["dependencies"][
-            "@bufbuild/protoc-gen-es"
-        ]["version"]
+        version = self.lock["importers"]["proto"]["dependencies"]["@bufbuild/protoc-gen-es"]["version"]
         generator = self.lock["snapshots"]["@bufbuild/protoc-gen-es@" + version]
         dependencies = {
             **generator.get("dependencies", {}),
@@ -356,9 +308,7 @@ class OneVersion(unittest.TestCase):
         copies = [key for key in self.lock["packages"] if key.startswith(RUNTIME + "@")]
         self.assertEqual(copies, [RUNTIME + "@" + self.catalog[RUNTIME]])
         runtime = self.lock["importers"]["proto/ts"]["dependencies"][RUNTIME]
-        self.assertEqual(
-            runtime, {"specifier": "catalog:", "version": self.catalog[RUNTIME]}
-        )
+        self.assertEqual(runtime, {"specifier": "catalog:", "version": self.catalog[RUNTIME]})
 
     def test_no_app_has_its_own_runtime_or_generator(self):
         """Only proto owns the runtime; applications import it through @ziyixi/proto/protobuf."""
@@ -386,10 +336,7 @@ class ApiLinter(unittest.TestCase):
             if isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
             and node.func.id == kind
-            and any(
-                item.arg == "name" and ast.literal_eval(item.value) == name
-                for item in node.keywords
-            )
+            and any(item.arg == "name" and ast.literal_eval(item.value) == name for item in node.keywords)
         ]
         self.assertEqual(len(calls), 1, f"{build}: expected one {kind} named {name}")
         return {item.arg: item.value for item in calls[0].keywords}
@@ -397,17 +344,11 @@ class ApiLinter(unittest.TestCase):
     def test_one_exact_version_and_toolchain_in_the_root_module(self):
         self.assertIn("module github.com/ziyixi/todofy\n", self.go_mod)
         self.assertEqual(
-            sorted(
-                str(path.relative_to(REPO))
-                for path in tracked("*")
-                if path.name in {"go.mod", "go.sum"}
-            ),
+            sorted(str(path.relative_to(REPO)) for path in tracked("*") if path.name in {"go.mod", "go.sum"}),
             ["go.mod", "go.sum"],
         )
         self.assertIn(f"tool {API_LINTER}/cmd/api-linter\n", self.go_mod)
-        versions = re.findall(
-            rf"^\s*{re.escape(API_LINTER)} (v\S+)", self.go_mod, re.MULTILINE
-        )
+        versions = re.findall(rf"^\s*{re.escape(API_LINTER)} (v\S+)", self.go_mod, re.MULTILINE)
         self.assertEqual(len(versions), 1, versions)
         self.assertRegex(versions[0], rf"^v{EXACT.pattern}$")
         self.assertRegex(
@@ -425,9 +366,7 @@ class ApiLinter(unittest.TestCase):
         toolchain = re.search(r"(?m)^toolchain go(\d+\.\d+\.\d+)$", self.go_mod)[1]
         self.assertIn(f'go_sdk.download(version = "{toolchain}")', module)
         build = (LINTER_TOOLS / "BUILD.bazel").read_text()
-        self.assertIn(
-            "@com_github_googleapis_api_linter_v2//cmd/api-linter:api-linter", build
-        )
+        self.assertIn("@com_github_googleapis_api_linter_v2//cmd/api-linter:api-linter", build)
         root_build = (REPO / "BUILD.bazel").read_text()
         self.assertIn('"go.mod"', root_build)
         self.assertIn('"go.sum"', root_build)
@@ -453,9 +392,7 @@ class ApiLinter(unittest.TestCase):
         self.assertIn("//proto:image", data)
         self.assertIn("//proto/tools/api-linter/googleapis:googleapis-check", data)
         check = (LINTER_TOOLS / "googleapis/main.go").read_text()
-        self.assertIn(
-            '_ "google.golang.org/genproto/googleapis/api/annotations"', check
-        )
+        self.assertIn('_ "google.golang.org/genproto/googleapis/api/annotations"', check)
         self.assertRegex(
             self.go_mod,
             r"(?m)^\tgoogle\.golang\.org/genproto/googleapis/api v0\.0\.0-\d{14}-[0-9a-f]{12}$",
@@ -465,9 +402,7 @@ class ApiLinter(unittest.TestCase):
     def test_nothing_else_installs_it(self):
         offenders = []
         for path in tracked("*"):
-            skipped = (
-                path.is_relative_to(LINTER_TOOLS) or path == Path(__file__).absolute()
-            )
+            skipped = path.is_relative_to(LINTER_TOOLS) or path == Path(__file__).absolute()
             if skipped or path.suffix in {".md", ".sum"} or not path.is_file():
                 continue
             text = path.read_text(errors="ignore")
@@ -489,9 +424,7 @@ class ApiLinter(unittest.TestCase):
         ):
             self.assertIn(label, ast.literal_eval(suite["tests"]))
         public_linter = self.build_rule(build, "test_suite", "api_lint_test")
-        self.assertEqual(
-            ast.literal_eval(public_linter["tests"]), ["//proto/tools:api_lint_test"]
-        )
+        self.assertEqual(ast.literal_eval(public_linter["tests"]), ["//proto/tools:api_lint_test"])
         self.assertEqual(
             json.loads((PROTO / "package.json").read_text())["scripts"]["test"],
             "bazel test //proto:check",
@@ -505,10 +438,7 @@ class Users(unittest.TestCase):
         lock = yaml.safe_load((REPO / "pnpm-lock.yaml").read_text())
         for manifest, data in users.items():
             with self.subTest(manifest=str(manifest.relative_to(REPO))):
-                spec = (
-                    data.get("dependencies", {}).get(TS_PACKAGE)
-                    or data["devDependencies"][TS_PACKAGE]
-                )
+                spec = data.get("dependencies", {}).get(TS_PACKAGE) or data["devDependencies"][TS_PACKAGE]
                 self.assertEqual(spec, "workspace:*")
                 postinstall = data.get("scripts", {}).get("postinstall", "")
                 match = re.fullmatch(r"node (\S+/tools/ensure\.mjs)", postinstall)
@@ -517,9 +447,7 @@ class Users(unittest.TestCase):
                     f"postinstall must be exactly `node <...>/proto/tools/ensure.mjs`: {postinstall!r}",
                 )
                 self.assertEqual((manifest.parent / match.group(1)).resolve(), ENSURE)
-                importer = lock["importers"][
-                    manifest.parent.relative_to(REPO).as_posix()
-                ]
+                importer = lock["importers"][manifest.parent.relative_to(REPO).as_posix()]
                 dependencies = {
                     **importer.get("dependencies", {}),
                     **importer.get("devDependencies", {}),
@@ -528,9 +456,7 @@ class Users(unittest.TestCase):
                 self.assertEqual(dependency["specifier"], "workspace:*")
                 self.assertTrue(dependency["version"].startswith("link:"))
                 self.assertEqual(
-                    (
-                        manifest.parent / dependency["version"].removeprefix("link:")
-                    ).resolve(),
+                    (manifest.parent / dependency["version"].removeprefix("link:")).resolve(),
                     PROTO / "ts",
                 )
 
@@ -551,22 +477,12 @@ class Users(unittest.TestCase):
         for manifest, data in {**users, **importers}.items():
             scripts = data.get("scripts", {})
             for name, command in scripts.items():
-                if name.startswith(("pre", "post")) or not READS_GENERATED.search(
-                    command
-                ):
+                if name.startswith(("pre", "post")) or not READS_GENERATED.search(command):
                     continue
-                with self.subTest(
-                    manifest=str(manifest.relative_to(REPO)), script=name
-                ):
-                    match = re.fullmatch(
-                        r"node (\S+/tools/ensure\.mjs)", scripts.get(f"pre{name}", "")
-                    )
-                    self.assertIsNotNone(
-                        match, f'add "pre{name}": "node <...>/proto/tools/ensure.mjs"'
-                    )
-                    self.assertEqual(
-                        (manifest.parent / match.group(1)).resolve(), ENSURE
-                    )
+                with self.subTest(manifest=str(manifest.relative_to(REPO)), script=name):
+                    match = re.fullmatch(r"node (\S+/tools/ensure\.mjs)", scripts.get(f"pre{name}", ""))
+                    self.assertIsNotNone(match, f'add "pre{name}": "node <...>/proto/tools/ensure.mjs"')
+                    self.assertEqual((manifest.parent / match.group(1)).resolve(), ENSURE)
 
     def test_the_freshness_rule_names_every_tool_that_reads_the_generated_code(self):
         """eslint reads the generated types through typescript-eslint's project service, vite compiles them, Node's test
@@ -602,14 +518,10 @@ class Users(unittest.TestCase):
         users = py_users()
         self.assertTrue(users, "no Python user of ziyixi-proto")
         workspace = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["uv"]
-        self.assertEqual(
-            workspace["sources"][PY_PACKAGE], {"workspace": True, "editable": False}
-        )
+        self.assertEqual(workspace["sources"][PY_PACKAGE], {"workspace": True, "editable": False})
         self.assertIn("proto/python", workspace["workspace"]["members"])
         lock = tomllib.loads((REPO / "uv.lock").read_text())
-        package = next(
-            package for package in lock["package"] if package["name"] == PY_PACKAGE
-        )
+        package = next(package for package in lock["package"] if package["name"] == PY_PACKAGE)
         self.assertEqual(package["source"], {"directory": "proto/python"})
         for pyproject, data in users.items():
             with self.subTest(pyproject=str(pyproject.relative_to(REPO))):
@@ -617,9 +529,7 @@ class Users(unittest.TestCase):
                     pyproject.parent.relative_to(REPO).as_posix(),
                     workspace["workspace"]["members"],
                 )
-                self.assertNotIn(
-                    PY_PACKAGE, data.get("tool", {}).get("uv", {}).get("sources", {})
-                )
+                self.assertNotIn(PY_PACKAGE, data.get("tool", {}).get("uv", {}).get("sources", {}))
                 self.assertFalse((pyproject.parent / "uv.lock").exists())
 
     def test_a_python_worker_regenerates_when_its_node_toolchain_installs(self):
@@ -639,9 +549,7 @@ class Users(unittest.TestCase):
                     r"node (\S+/tools/ensure\.mjs)",
                     manifest.get("scripts", {}).get("postinstall", ""),
                 )
-                self.assertIsNotNone(
-                    match, 'add "postinstall": "node <...>/proto/tools/ensure.mjs"'
-                )
+                self.assertIsNotNone(match, 'add "postinstall": "node <...>/proto/tools/ensure.mjs"')
                 self.assertEqual((pyproject.parent / match.group(1)).resolve(), ENSURE)
 
     def test_proto_libraries_declare_every_idl_import_edge(self):
@@ -649,32 +557,22 @@ class Users(unittest.TestCase):
             calls = [
                 node
                 for node in ast.walk(ast.parse(build.read_text()))
-                if isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Name)
-                and node.func.id == "proto_library"
+                if isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "proto_library"
             ]
             for call in calls:
-                metadata = {
-                    item.arg: ast.literal_eval(item.value) for item in call.keywords
-                }
+                metadata = {item.arg: ast.literal_eval(item.value) for item in call.keywords}
                 sources = {build.parent / source for source in metadata["srcs"]}
                 imports = {
                     name
                     for source in sources
-                    for name in re.findall(
-                        r'^import "([^"]+)";', source.read_text(), re.MULTILINE
-                    )
+                    for name in re.findall(r'^import "([^"]+)";', source.read_text(), re.MULTILINE)
                 }
                 expected = set()
                 for name in imports:
                     if name.startswith("google/protobuf/"):
                         expected.add("@protobuf//:" + Path(name).stem + "_proto")
                     elif name.startswith("google/"):
-                        expected.add(
-                            "@googleapis//:"
-                            + name.removesuffix(".proto").replace("/", "_")
-                            + "_proto"
-                        )
+                        expected.add("@googleapis//:" + name.removesuffix(".proto").replace("/", "_") + "_proto")
                     elif PROTO / name not in sources:
                         expected.add("//proto/" + str(Path(name).parent) + ":proto")
                 with self.subTest(package=str(build.parent.relative_to(REPO))):
@@ -682,18 +580,12 @@ class Users(unittest.TestCase):
                     self.assertEqual(metadata["strip_import_prefix"], "/proto")
 
     def test_each_idl_package_has_a_native_proto_library(self):
-        sources = [
-            path
-            for path in tracked("proto/**/*.proto")
-            if "node_modules" not in path.parts
-        ]
+        sources = [path for path in tracked("proto/**/*.proto") if "node_modules" not in path.parts]
         self.assertTrue(sources)
         for source in sources:
             with self.subTest(source=str(source.relative_to(PROTO))):
                 build = source.parent / "BUILD.bazel"
-                self.assertTrue(
-                    build.is_file(), "IDL packages declare their own Bazel boundary"
-                )
+                self.assertTrue(build.is_file(), "IDL packages declare their own Bazel boundary")
                 self.assertIn(
                     source.name,
                     proto_metadata(source.parent.relative_to(PROTO).as_posix())["srcs"],
@@ -708,69 +600,37 @@ class Users(unittest.TestCase):
             "//proto/common/wire/v1:proto",
             proto_metadata("platform/runtime/v1")["deps"],
         )
-        self.assertNotIn(
-            "//proto/website/sync/v1:proto", proto_metadata("ops/v1")["deps"]
-        )
+        self.assertNotIn("//proto/website/sync/v1:proto", proto_metadata("ops/v1")["deps"])
 
     def test_vps_python_proto_user_has_independent_source_and_local_dependency(self):
         platform = REPO / "platform/pyproject.toml"
         data = tomllib.loads(platform.read_text())
         self.assertTrue(py_bundled(data))
         workspace = tomllib.loads((REPO / "pyproject.toml").read_text())["tool"]["uv"]
-        self.assertEqual(
-            workspace["sources"][PY_PACKAGE], {"workspace": True, "editable": False}
-        )
-        self.assertEqual(
-            data["project"]["scripts"]["personal-cloud"], "personal_cloud.__main__:main"
-        )
+        self.assertEqual(workspace["sources"][PY_PACKAGE], {"workspace": True, "editable": False})
+        self.assertEqual(data["project"]["scripts"]["personal-cloud"], "personal_cloud.__main__:main")
         self.assertFalse((platform.parent / "wrangler.toml").exists())
         self.assertTrue(
-            all(
-                source.is_relative_to(platform.parent / "src")
-                for source in py_production_sources(platform)
-            )
+            all(source.is_relative_to(platform.parent / "src") for source in py_production_sources(platform))
         )
 
     def test_the_website_manifest_covers_its_separate_relay_bundle(self):
         manifest = REPO / "website" / "package.json"
         sources = production_sources(manifest)
         self.assertIn(REPO / "website" / "relay" / "src" / "status.ts", sources)
-        self.assertFalse(
-            [
-                path
-                for path in sources
-                if "tests" in path.parts or "node_modules" in path.parts
-            ]
-        )
-        values = {
-            name
-            for path in sources
-            for name, type_only in ts_proto_imports(path.read_text())
-            if not type_only
-        }
+        self.assertFalse([path for path in sources if "tests" in path.parts or "node_modules" in path.parts])
+        values = {name for path in sources for name, type_only in ts_proto_imports(path.read_text()) if not type_only}
         self.assertIn("@ziyixi/proto/website/sync/v1/sync_pb", values)
         self.assertIn("@ziyixi/proto/ops/v1/ops_pb", values)
 
     def test_website_sync_has_direct_and_shared_descriptor_consumers(self):
         imports = value_importers()
-        direct = {
-            app
-            for app, paths in imports.items()
-            if "proto/website/sync/v1/sync.proto" in paths
-        }
+        direct = {app for app, paths in imports.items() if "proto/website/sync/v1/sync.proto" in paths}
         self.assertEqual(direct, {"website", "dashboard"})
-        self.assertIn(
-            "proto/dashboard/mcp/v1/home_service.proto", imports["personal-mcp"]
-        )
-        self.assertIn(
-            "//proto/dashboard/ui/v1:proto", proto_metadata("dashboard/mcp/v1")["deps"]
-        )
-        self.assertIn(
-            "//proto/website/sync/v1:proto", proto_metadata("dashboard/ui/v1")["deps"]
-        )
-        self.assertNotIn(
-            "//proto/website/sync/v1:proto", proto_metadata("ops/v1")["deps"]
-        )
+        self.assertIn("proto/dashboard/mcp/v1/home_service.proto", imports["personal-mcp"])
+        self.assertIn("//proto/dashboard/ui/v1:proto", proto_metadata("dashboard/mcp/v1")["deps"])
+        self.assertIn("//proto/website/sync/v1:proto", proto_metadata("dashboard/ui/v1")["deps"])
+        self.assertNotIn("//proto/website/sync/v1:proto", proto_metadata("ops/v1")["deps"])
 
     def test_type_only_imports_are_told_apart(self):
         text = (
@@ -804,9 +664,7 @@ class Users(unittest.TestCase):
             if py_bundled(data):
                 continue
             config = tomllib.loads((pyproject.parent / "wrangler.toml").read_text())
-            for source in sorted(
-                (pyproject.parent / config.get("base_dir", ".")).rglob("*.py")
-            ):
+            for source in sorted((pyproject.parent / config.get("base_dir", ".")).rglob("*.py")):
                 with self.subTest(file=str(source.relative_to(REPO))):
                     self.assertNotRegex(
                         source.read_text(),
@@ -834,12 +692,7 @@ def invisible_characters(text: str) -> list[tuple[int, str]]:
 class Sources(unittest.TestCase):
     def test_no_proto_source_holds_an_invisible_character(self):
         sources = tracked("*.proto")
-        self.assertTrue(
-            any(
-                path.parts[-4:] == ("todofy", "report", "v1", "report.proto")
-                for path in sources
-            )
-        )
+        self.assertTrue(any(path.parts[-4:] == ("todofy", "report", "v1", "report.proto") for path in sources))
         for path in sources:
             with self.subTest(file=str(path.relative_to(REPO))):
                 self.assertEqual(
@@ -859,15 +712,10 @@ class Sources(unittest.TestCase):
 class Generated(unittest.TestCase):
     def test_no_generated_file_is_committed(self):
         committed = [
-            str(path.relative_to(REPO))
-            for path in tracked("proto/ts") + tracked("proto/python/src/ziyixi_proto")
+            str(path.relative_to(REPO)) for path in tracked("proto/ts") + tracked("proto/python/src/ziyixi_proto")
         ]
         roots = ("proto/ts/", "proto/python/src/ziyixi_proto/")
-        nested = [
-            name
-            for name in committed
-            if "/" in name.removeprefix(next(r for r in roots if name.startswith(r)))
-        ]
+        nested = [name for name in committed if "/" in name.removeprefix(next(r for r in roots if name.startswith(r)))]
         self.assertEqual(
             nested,
             [],
@@ -890,9 +738,7 @@ class Generated(unittest.TestCase):
     def test_uv_cache_covers_bazel_inputs_and_the_materialized_manifest(self):
         keys = {
             key["file"]
-            for key in tomllib.loads((PROTO / "python/pyproject.toml").read_text())[
-                "tool"
-            ]["uv"]["cache-keys"]
+            for key in tomllib.loads((PROTO / "python/pyproject.toml").read_text())["tool"]["uv"]["cache-keys"]
         }
         self.assertLessEqual(
             {

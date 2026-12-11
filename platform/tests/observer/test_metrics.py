@@ -54,15 +54,11 @@ BOOT = "5f0c8a52-7d1e-4b8a-9c3f-2a6b1d4e8f70"
 def pod(labels, *containers, namespace="personal-cloud", name=None):
     return {
         "metadata": {
-            "name": name
-            or "private-pod-name-" + labels.get(metrics.WORKLOAD_LABEL, "other"),
+            "name": name or "private-pod-name-" + labels.get(metrics.WORKLOAD_LABEL, "other"),
             "namespace": namespace,
             "labels": labels,
         },
-        "containers": [
-            {"name": "main", "usage": {"cpu": cpu, "memory": memory}}
-            for cpu, memory in containers
-        ],
+        "containers": [{"name": "main", "usage": {"cpu": cpu, "memory": memory}} for cpu, memory in containers],
     }
 
 
@@ -92,9 +88,7 @@ class KernelFiles(unittest.TestCase):
             path = Path(directory) / "stat"
             path.write_text(STAT + "x" * metrics.MAX_FILE_BYTES)
             self.assertIsNone(metrics._read(path))
-            self.assertEqual(
-                metrics.cpu_times(metrics._read(path, prefix=True), 100)["cpu_count"], 2
-            )
+            self.assertEqual(metrics.cpu_times(metrics._read(path, prefix=True), 100)["cpu_count"], 2)
             self.assertIsNone(metrics._read(Path(directory) / "missing"))
 
     def test_load_and_memory(self):
@@ -135,18 +129,12 @@ class KernelFiles(unittest.TestCase):
         ):
             self.assertEqual(metrics.arc_reclaimable(malformed), 0)
         huge = ARCSTATS.replace("4500000000", "90000000000")
-        self.assertEqual(
-            metrics.memory(MEMINFO, huge)["available_bytes"], 16_384_000_000
-        )
-        self.assertIsNone(
-            metrics.memory(MEMINFO.replace("9000000", "17000000"), ARCSTATS)
-        )
+        self.assertEqual(metrics.memory(MEMINFO, huge)["available_bytes"], 16_384_000_000)
+        self.assertIsNone(metrics.memory(MEMINFO.replace("9000000", "17000000"), ARCSTATS))
 
     def test_network_sums_only_physical_interfaces_and_never_names_them(self):
         value = metrics.network(NET_DEV)
-        self.assertEqual(
-            value, {"interface_count": 2, "receive_bytes": 5000, "transmit_bytes": 7000}
-        )
+        self.assertEqual(value, {"interface_count": 2, "receive_bytes": 5000, "transmit_bytes": 7000})
         self.assertNotIn("wlan0", json.dumps(value))
         self.assertIsNone(metrics.network("garbage"))
         self.assertIsNone(metrics.network(NET_DEV + "eth0: 1 2 3\n"))
@@ -157,9 +145,7 @@ class KernelFiles(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             value = metrics.filesystem(Path(directory))
             self.assertGreater(value["size_bytes"], 0)
-            self.assertLessEqual(
-                value["used_bytes"] + value["available_bytes"], value["size_bytes"]
-            )
+            self.assertLessEqual(value["used_bytes"] + value["available_bytes"], value["size_bytes"])
         self.assertIsNone(metrics.filesystem(Path("/nonexistent-observer-mount")))
 
 
@@ -248,15 +234,11 @@ class Workloads(unittest.TestCase):
             reading["metadata"].pop("labels")
         readings.append(pod({metrics.WORKLOAD_LABEL: "unselected"}, ("1", "1Gi")))
         usage = metrics.workload_usage({"items": readings}, selected)
-        self.assertEqual(
-            [row["workload_key"] for row in usage], ["new-service", "newsletter"]
-        )
+        self.assertEqual([row["workload_key"] for row in usage], ["new-service", "newsletter"])
         self.assertNotIn("private-a", json.dumps(usage))
         self.assertEqual(metrics.workload_usage(None, selected), [])
         self.assertEqual(
-            metrics.workload_usage(
-                {"metadata": {"continue": "next"}, "items": readings}, selected
-            ),
+            metrics.workload_usage({"metadata": {"continue": "next"}, "items": readings}, selected),
             [],
         )
         selected.append(
@@ -350,9 +332,7 @@ class NodeReport(unittest.TestCase):
         self.assertNotIn("load", value)
         self.assertNotIn("workloads", value)
         self.assertEqual(set(value["filesystems"]), {"state"})
-        self.assertEqual(
-            to_wire(from_wire(NodeMetrics, value, strict=True).message), value
-        )
+        self.assertEqual(to_wire(from_wire(NodeMetrics, value, strict=True).message), value)
 
     def test_metrics_and_heartbeat_count_the_arc_only_where_zfs_reports_it(self):
         for arcstats, available, percent in (
@@ -395,8 +375,7 @@ class NodeReport(unittest.TestCase):
                 collector,
                 "systemd_snapshot",
                 return_value={
-                    name: {"state": "active"}
-                    for name in ("k3s", "cloudflared", "ssh", "cloudflared_platform")
+                    name: {"state": "active"} for name in ("k3s", "cloudflared", "ssh", "cloudflared_platform")
                 },
             ),
             patch.object(collector, "node_metrics", return_value=None) as read,
@@ -405,14 +384,11 @@ class NodeReport(unittest.TestCase):
             read.assert_called_once_with("personal-cloud", [])
             fixture = json.loads(
                 (
-                    Path(__file__).resolve().parents[3]
-                    / "contracts/fleet-report-v1/fixtures/node_metrics.json"
+                    Path(__file__).resolve().parents[3] / "contracts/fleet-report-v1/fixtures/node_metrics.json"
                 ).read_text()
             )["metrics"]
             read.return_value = fixture
-            report = json.loads(
-                collector.observe({"FLEET_KUBE_NAMESPACE": "another-cloud"}, 1)
-            )
+            report = json.loads(collector.observe({"FLEET_KUBE_NAMESPACE": "another-cloud"}, 1))
             self.assertEqual(report["metrics"], fixture)
             read.assert_called_with("another-cloud", [])
 
@@ -428,9 +404,7 @@ class NodeReport(unittest.TestCase):
             real = collector._encode
 
             def oversized_when(predicate):
-                return lambda value: (
-                    real(value) + (b" " * 16_384 if predicate(value) else b"")
-                )
+                return lambda value: real(value) + (b" " * 16_384 if predicate(value) else b"")
 
             cases = (
                 (lambda value: "workloads" in value.get("metrics", {}), "workloads"),
@@ -438,9 +412,7 @@ class NodeReport(unittest.TestCase):
             )
             for predicate, dropped in cases:
                 read.return_value = json.loads(json.dumps(fixture))
-                with patch.object(
-                    collector, "_encode", side_effect=oversized_when(predicate)
-                ):
+                with patch.object(collector, "_encode", side_effect=oversized_when(predicate)):
                     report = json.loads(collector.observe({}, 1))
                 if dropped == "workloads":
                     self.assertNotIn("workloads", report["metrics"])
@@ -448,9 +420,7 @@ class NodeReport(unittest.TestCase):
                 else:
                     self.assertNotIn("metrics", report)
             with (
-                patch.object(
-                    collector, "_encode", side_effect=oversized_when(lambda _: True)
-                ),
+                patch.object(collector, "_encode", side_effect=oversized_when(lambda _: True)),
                 self.assertRaises(ObserverError),
             ):
                 collector.observe({}, 1)

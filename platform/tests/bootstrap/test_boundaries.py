@@ -18,17 +18,11 @@ class BootstrapBoundaries(unittest.TestCase):
         resource = yaml.safe_load((ROOT / "k3s/newsletter/observer.yaml").read_text())
         pod = resource["spec"]["jobTemplate"]["spec"]["template"]["spec"]
         for container in [*pod["initContainers"], *pod["containers"]]:
-            self.assertEqual(
-                container["terminationMessagePath"], "/dev/termination-log"
-            )
+            self.assertEqual(container["terminationMessagePath"], "/dev/termination-log")
             self.assertEqual(container["terminationMessagePolicy"], "File")
 
     def test_controller_writes_only_supported_namespace_resources(self):
-        roles = {
-            item["metadata"]["name"]: item
-            for item in documents("rbac.yaml")
-            if item["kind"] == "Role"
-        }
+        roles = {item["metadata"]["name"]: item for item in documents("rbac.yaml") if item["kind"] == "Role"}
         controller = roles["platform-controller"]
         self.assertEqual(controller["metadata"]["namespace"], "personal-cloud")
         allowed = {
@@ -57,31 +51,18 @@ class BootstrapBoundaries(unittest.TestCase):
                     )
                     self.assertEqual(set(rule["verbs"]), verbs)
         self.assertEqual(actual, allowed)
-        bindings = [
-            item
-            for item in documents("rbac.yaml")
-            if item["kind"] in {"RoleBinding", "ClusterRoleBinding"}
-        ]
+        bindings = [item for item in documents("rbac.yaml") if item["kind"] in {"RoleBinding", "ClusterRoleBinding"}]
         controller_bindings = [
-            item
-            for item in bindings
-            if any(
-                subject["name"] == "platform-controller" for subject in item["subjects"]
-            )
+            item for item in bindings if any(subject["name"] == "platform-controller" for subject in item["subjects"])
         ]
         self.assertEqual(len(controller_bindings), 1)
         self.assertEqual(controller_bindings[0]["kind"], "RoleBinding")
-        self.assertEqual(
-            controller_bindings[0]["roleRef"]["name"], "platform-controller"
-        )
+        self.assertEqual(controller_bindings[0]["roleRef"]["name"], "platform-controller")
 
     def test_observer_is_readonly_with_nodes_as_its_only_cluster_permission(self):
         resources = documents("rbac.yaml")
         observer = next(
-            item
-            for item in resources
-            if item["kind"] == "Role"
-            and item["metadata"]["name"] == "platform-observer"
+            item for item in resources if item["kind"] == "Role" and item["metadata"]["name"] == "platform-observer"
         )
         observed = set()
         for rule in observer["rules"]:
@@ -110,9 +91,7 @@ class BootstrapBoundaries(unittest.TestCase):
                 }
             ],
         )
-        binding = next(
-            item for item in resources if item["kind"] == "ClusterRoleBinding"
-        )
+        binding = next(item for item in resources if item["kind"] == "ClusterRoleBinding")
         self.assertEqual(
             binding["subjects"],
             [
@@ -129,23 +108,14 @@ class BootstrapBoundaries(unittest.TestCase):
         account = next(
             item
             for item in documents("rbac.yaml")
-            if item["kind"] == "ServiceAccount"
-            and item["metadata"]["name"] == "platform-observer"
+            if item["kind"] == "ServiceAccount" and item["metadata"]["name"] == "platform-observer"
         )
         self.assertFalse(account["automountServiceAccountToken"])
 
     def test_static_volumes_retain_exact_preexisting_state(self):
         values = documents("storage.yaml")
-        volumes = {
-            item["metadata"]["name"]: item
-            for item in values
-            if item["kind"] == "PersistentVolume"
-        }
-        claims = {
-            item["metadata"]["name"]: item
-            for item in values
-            if item["kind"] == "PersistentVolumeClaim"
-        }
+        volumes = {item["metadata"]["name"]: item for item in values if item["kind"] == "PersistentVolume"}
+        claims = {item["metadata"]["name"]: item for item in values if item["kind"] == "PersistentVolumeClaim"}
         expected = {
             "platform-state": "platform",
             "observer-state": "observer",
@@ -163,9 +133,7 @@ class BootstrapBoundaries(unittest.TestCase):
             spec = volume["spec"]
             self.assertEqual(spec["persistentVolumeReclaimPolicy"], "Retain")
             self.assertEqual(spec["storageClassName"], "")
-            self.assertEqual(
-                spec["claimRef"], {"name": name, "namespace": "personal-cloud"}
-            )
+            self.assertEqual(spec["claimRef"], {"name": name, "namespace": "personal-cloud"})
             self.assertEqual(
                 spec["hostPath"],
                 {"path": "/srv/todofy/" + directory, "type": "Directory"},
@@ -173,9 +141,7 @@ class BootstrapBoundaries(unittest.TestCase):
             self.assertEqual(spec["accessModes"], ["ReadWriteOnce"])
 
     def test_observer_cronjob_uses_image_and_only_fixed_nonroot_metadata_mounts(self):
-        values = tuple(
-            yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text())
-        )
+        values = tuple(yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text()))
         self.assertEqual(len(values), 1)
         workload = values[0]
         self.assertEqual(workload["kind"], "CronJob")
@@ -201,9 +167,7 @@ class BootstrapBoundaries(unittest.TestCase):
             volumes["system-bus"]["hostPath"],
             {"path": "/run/dbus/system_bus_socket", "type": "Socket"},
         )
-        self.assertEqual(
-            volumes["meminfo"]["hostPath"], {"path": "/proc/meminfo", "type": "File"}
-        )
+        self.assertEqual(volumes["meminfo"]["hostPath"], {"path": "/proc/meminfo", "type": "File"})
         self.assertEqual(
             volumes["host-net-dev"]["hostPath"],
             {"path": "/proc/1/net/dev", "type": "File"},
@@ -216,23 +180,17 @@ class BootstrapBoundaries(unittest.TestCase):
             volumes["k3s-fs"]["hostPath"],
             {"path": "/var/lib/rancher/k3s", "type": "Directory"},
         )
-        host_paths = [
-            item["hostPath"]["path"] for item in volumes.values() if "hostPath" in item
-        ]
+        host_paths = [item["hostPath"]["path"] for item in volumes.values() if "hostPath" in item]
         self.assertNotIn("/", host_paths)
         self.assertNotIn("/proc", host_paths)
         self.assertNotIn("/sys", host_paths)
         for mount in container["volumeMounts"]:
             if mount["name"] != "state":
                 self.assertTrue(mount["readOnly"])
-        self.assertEqual(
-            volumes["state"]["persistentVolumeClaim"]["claimName"], "observer-state"
-        )
+        self.assertEqual(volumes["state"]["persistentVolumeClaim"]["claimName"], "observer-state")
         main_mounts = {item["name"]: item for item in container["volumeMounts"]}
         self.assertNotIn("system-bus", main_mounts)
-        self.assertEqual(
-            main_mounts["systemd-snapshot"]["mountPath"], "/run/observer-systemd"
-        )
+        self.assertEqual(main_mounts["systemd-snapshot"]["mountPath"], "/run/observer-systemd")
         self.assertTrue(main_mounts["systemd-snapshot"]["readOnly"])
         self.assertEqual(
             main_mounts["kubernetes-api"]["mountPath"],
@@ -249,9 +207,7 @@ class BootstrapBoundaries(unittest.TestCase):
     def test_systemd_init_cannot_access_observer_identity_secrets_or_persistent_state(
         self,
     ):
-        workload = next(
-            yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text())
-        )
+        workload = next(yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text()))
         pod = workload["spec"]["jobTemplate"]["spec"]["template"]["spec"]
         self.assertEqual(len(pod["initContainers"]), 1)
         init = pod["initContainers"][0]
@@ -285,19 +241,13 @@ class BootstrapBoundaries(unittest.TestCase):
         self.assertEqual(set(mounts), {"system-bus", "systemd-snapshot"})
         self.assertTrue(mounts["system-bus"]["readOnly"])
         self.assertNotIn("readOnly", mounts["systemd-snapshot"])
-        self.assertEqual(
-            mounts["systemd-snapshot"]["mountPath"], "/run/observer-systemd"
-        )
+        self.assertEqual(mounts["systemd-snapshot"]["mountPath"], "/run/observer-systemd")
 
     def test_rotating_api_identity_is_projected_only_into_main_observer(self):
-        workload = next(
-            yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text())
-        )
+        workload = next(yaml.safe_load_all((ROOT / "k3s/newsletter/observer.yaml").read_text()))
         pod = workload["spec"]["jobTemplate"]["spec"]["template"]["spec"]
         self.assertFalse(pod["automountServiceAccountToken"])
-        volume = next(
-            item for item in pod["volumes"] if item["name"] == "kubernetes-api"
-        )
+        volume = next(item for item in pod["volumes"] if item["name"] == "kubernetes-api")
         self.assertEqual(
             volume["projected"]["sources"],
             [
@@ -321,9 +271,7 @@ class BootstrapBoundaries(unittest.TestCase):
             ],
         )
         for init in pod["initContainers"]:
-            self.assertNotIn(
-                "kubernetes-api", {item["name"] for item in init["volumeMounts"]}
-            )
+            self.assertNotIn("kubernetes-api", {item["name"] for item in init["volumeMounts"]})
         self.assertEqual(
             {item["name"] for item in pod["containers"][0]["volumeMounts"]},
             {

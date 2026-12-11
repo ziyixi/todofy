@@ -19,15 +19,12 @@ def completion_marker():
     if not marker.exists():
         return None
     require(
-        marker.is_file()
-        and marker.stat().st_uid == 0
-        and marker.stat().st_mode & 0o777 == 0o600,
+        marker.is_file() and marker.stat().st_uid == 0 and marker.stat().st_mode & 0o777 == 0o600,
         "BOOTSTRAP_COMPLETION_MARKER_INVALID",
     )
     value = read_json(marker, private=True)
     require(
-        set(value) == {"schema_version", "bundle_sha256"}
-        and value["schema_version"] == 1,
+        set(value) == {"schema_version", "bundle_sha256"} and value["schema_version"] == 1,
         "BOOTSTRAP_COMPLETION_MARKER_INVALID",
     )
     return value
@@ -47,9 +44,7 @@ def bootstrap_completed(bundle_sha256):
 def complete_bootstrap(bundle_sha256):
     write_file(
         COMPLETION_MARKER,
-        json.dumps(
-            {"schema_version": 1, "bundle_sha256": bundle_sha256}, sort_keys=True
-        ).encode(),
+        json.dumps({"schema_version": 1, "bundle_sha256": bundle_sha256}, sort_keys=True).encode(),
     )
 
 
@@ -72,9 +67,7 @@ def write_file(path, content, *, mode=0o600, uid=0, gid=0, replace=False):
             require(path.read_bytes() == content, "MANAGED_FILE_CONFLICT")
     name = None
     try:
-        with tempfile.NamedTemporaryFile(
-            dir=path.parent, prefix=".personal-cloud-", delete=False
-        ) as temporary:
+        with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".personal-cloud-", delete=False) as temporary:
             name = temporary.name
             os.fchmod(temporary.fileno(), mode)
             os.fchown(temporary.fileno(), uid, gid)
@@ -116,9 +109,7 @@ def stopped_sources(sources):
             all(c in "0123456789abcdef" for c in identifier),
             "LEGACY_STATUS_UNAVAILABLE",
         )
-        value = command(
-            ["docker", "inspect", "--format", "{{json .Mounts}}", identifier]
-        )
+        value = command(["docker", "inspect", "--format", "{{json .Mounts}}", identifier])
         try:
             mounts = json.loads(value.stdout)
         except ValueError:
@@ -128,11 +119,7 @@ def stopped_sources(sources):
             path = Path(mount.get("Source", "/nonexistent"))
             for source in sources:
                 require(
-                    not (
-                        path == source
-                        or path in source.parents
-                        or source in path.parents
-                    ),
+                    not (path == source or path in source.parents or source in path.parents),
                     "LEGACY_CONTAINER_STILL_RUNNING",
                 )
 

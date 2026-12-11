@@ -334,26 +334,18 @@ class SdkV26UpgradesTest(unittest.TestCase):
             cal=cal,
         )
         # Snapshot 0 (filed 2024-05-01, BEFORE 2024-09-01 4:1 split): EPS = 4.0, shares = 5M, equity = $500M
-        snap0 = fstore.slice_snapshot(
-            0, int(clocks.clock("2024-05-02T10:00:00Z").value)
-        )
+        snap0 = fstore.slice_snapshot(0, int(clocks.clock("2024-05-02T10:00:00Z").value))
         self.assertEqual(snap0["values"].shape[0], 1)
         self.assertAlmostEqual(float(snap0["values"][0, 0]), 100_000_000.0, places=0)
-        self.assertAlmostEqual(
-            float(snap0["values"][0, 6]), 4.0, places=3
-        )  # diluted_eps (unsplit!)
+        self.assertAlmostEqual(float(snap0["values"][0, 6]), 4.0, places=3)  # diluted_eps (unsplit!)
         self.assertAlmostEqual(float(snap0["values"][0, 12]), 500_000_000.0, places=0)
-        self.assertAlmostEqual(
-            float(snap0["values"][0, 14]), 5_000_000.0, places=0
-        )  # shares (unsplit!)
+        self.assertAlmostEqual(float(snap0["values"][0, 14]), 5_000_000.0, places=0)  # shares (unsplit!)
 
         # Final snapshot (filed 2025-02-15, AFTER 2024-09-01 4:1 split):
         # Should contain all 4 quarters including derived Q2 ($120M), Q3 ($130M), Q4 ($150M),
         # AND Q1 EPS scaled 4.0 -> 1.0, Q1 shares scaled 5M -> 20M!
         last_id = len(fstore.snap_epoch_ns) - 1
-        snap_last = fstore.slice_snapshot(
-            last_id, int(clocks.clock("2025-02-16T10:00:00Z").value)
-        )
+        snap_last = fstore.slice_snapshot(last_id, int(clocks.clock("2025-02-16T10:00:00Z").value))
         pes = [date.fromordinal(int(o)) for o in snap_last["period_end_ordinals"]]
         self.assertEqual(
             pes,
@@ -373,9 +365,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
         self.assertAlmostEqual(nis[3], 35_000_000.0, places=0)
         # Pre-split Q1 EPS (4.0) divided by 4 -> 1.0; Q1 shares (5M) * 4 -> 20M
         self.assertAlmostEqual(float(snap_last["values"][0, 6]), 1.0, places=3)
-        self.assertAlmostEqual(
-            float(snap_last["values"][0, 14]), 20_000_000.0, places=0
-        )
+        self.assertAlmostEqual(float(snap_last["values"][0, 14]), 20_000_000.0, places=0)
 
     def test_event_store_typed_kinds_benchmark_residual_and_dated_llm_mapping(
         self,
@@ -525,9 +515,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
                 "extraction": {"default_extractor_version": "ext-prod"},
             },
         )
-        pstore = build_price_store(
-            ver, [ASSET_1, ASSET_2, ASSET_SPY], cal.days, benchmark_id=ASSET_SPY
-        )
+        pstore = build_price_store(ver, [ASSET_1, ASSET_2, ASSET_SPY], cal.days, benchmark_id=ASSET_SPY)
         estore = build_event_store(
             ver,
             pstore.assets,
@@ -557,9 +545,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             estore.save(Path(tmp))
             loaded = EventStore.load(Path(tmp))
-            np.testing.assert_array_equal(
-                loaded.event_date_ordinals, estore.event_date_ordinals
-            )
+            np.testing.assert_array_equal(loaded.event_date_ordinals, estore.event_date_ordinals)
 
     def test_price_dual_masks_and_macro_raw_levels(self) -> None:
         sessions = _nyse_sessions(date(2025, 1, 2), 30)
@@ -608,9 +594,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
             },
             extra_dr_flags={
                 (ASSET_1, 10): {"flags": ["adjustment_suspect"]},  # bar_invalid = 1
-                (ASSET_1, 15): {
-                    "tr_status": "disputed"
-                },  # bar_extreme = 1, bar_invalid = 0
+                (ASSET_1, 15): {"tr_status": "disputed"},  # bar_extreme = 1, bar_invalid = 0
             },
         )
         ref_rows = []
@@ -692,9 +676,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
         med_last = float(np.median([beta[0, -1], beta[1, -1], beta[2, -1]]))
         self.assertAlmostEqual(float(beta[3, -1]), med_last, places=6)
 
-        rvol = residual_vol_63d(
-            ret, mkt, beta, window=63, min_periods=42, floor_quantile=0.25
-        )
+        rvol = residual_vol_63d(ret, mkt, beta, window=63, min_periods=42, floor_quantile=0.25)
         # Dead-water asset 2 is floored up to the cross-sectional 25% quantile
         self.assertGreater(float(rvol[2, -1]), 0.001)
 
@@ -776,9 +758,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
         qqq_spread = rng.normal(0.0002, 0.006, size=n_s)
         shared_factor = rng.normal(0.0, 0.012, size=n_s)
 
-        r_a1 = (
-            mkt_r + 1.2 * qqq_spread + shared_factor + rng.normal(0.0, 0.003, size=n_s)
-        )
+        r_a1 = mkt_r + 1.2 * qqq_spread + shared_factor + rng.normal(0.0, 0.003, size=n_s)
         # Crash ASSET_1 on session 200 (-12%), bounce +3% on session 203 (when delayed 8-K is filed)
         r_a1[200] = -0.12
         r_a1[203] = 0.03
@@ -795,9 +775,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
         c_a1b = c_a1 * 0.98
         c_a2 = _cum_px(r_a2)
         c_a3 = _cum_px(r_a3)
-        c_a3[:200] = (
-            np.nan
-        )  # Newly listed IPO active from session 200 onward (>=20d by session 225!)
+        c_a3[:200] = np.nan  # Newly listed IPO active from session 200 onward (>=20d by session 225!)
         c_spy = _cum_px(mkt_r)
         c_qqq = _cum_px(mkt_r + qqq_spread)
         c_gld = _cum_px(rng.normal(0.0002, 0.006, size=n_s))
@@ -805,9 +783,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
         v_a1 = np.full(n_s, 5_000_000.0)
         v_a1[200] = 20_000_000.0
         v_a1[220] = 18_000_000.0
-        v_a1b = np.full(
-            n_s, 1_000_000.0
-        )  # Lower dollar volume than ASSET_1 -> dropped by dedup!
+        v_a1b = np.full(n_s, 1_000_000.0)  # Lower dollar volume than ASSET_1 -> dropped by dedup!
         v_other = np.full(n_s, 3_000_000.0)
 
         prices_df, dr_df = _make_price_rows(
@@ -928,9 +904,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
             res.stores.assert_cutoff(cutoff_day)
             self.assertLessEqual(max(res.stores.prices.sessions), cutoff_day)
             self.assertLessEqual(max(res.stores.macro.sessions), cutoff_day)
-            self.assertEqual(
-                len(res.stores.events.public_at_ns), 1
-            )  # future-8k dropped
+            self.assertEqual(len(res.stores.events.public_at_ns), 1)  # future-8k dropped
             self.assertTrue(audit_features(list(res.X.columns)).empty)
 
             # Mutating a store session past cutoff triggers CUTOFF_VIOLATION
@@ -957,8 +931,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
 
             # 4) peer_spillover works on newly-listed IPO (ASSET_3 active since session 200 -> valid at 235)
             ipo_row = res.anchors.frame[
-                (res.anchors.frame["asset_id"] == ASSET_3)
-                & (res.anchors.frame["signal_session"] == sessions[235])
+                (res.anchors.frame["asset_id"] == ASSET_3) & (res.anchors.frame["signal_session"] == sessions[235])
             ]
             self.assertEqual(len(ipo_row), 1)
             r_ipo = int(ipo_row.index[0])
@@ -967,50 +940,30 @@ class SdkV26UpgradesTest(unittest.TestCase):
 
             # 5) sec_shock_interaction detects unexplained jump on session 220 AND delayed 8-K crash+bounce on 204
             row_220 = res.anchors.frame[
-                (res.anchors.frame["asset_id"] == ASSET_1)
-                & (res.anchors.frame["signal_session"] == sessions[220])
+                (res.anchors.frame["asset_id"] == ASSET_1) & (res.anchors.frame["signal_session"] == sessions[220])
             ]
-            self.assertLess(
-                float(res.X.loc[int(row_220.index[0]), "ev_unexplained_jump_1d"]), -3.0
-            )
+            self.assertLess(float(res.X.loc[int(row_220.index[0]), "ev_unexplained_jump_1d"]), -3.0)
 
             row_204 = res.anchors.frame[
-                (res.anchors.frame["asset_id"] == ASSET_1)
-                & (res.anchors.frame["signal_session"] == sessions[204])
+                (res.anchors.frame["asset_id"] == ASSET_1) & (res.anchors.frame["signal_session"] == sessions[204])
             ]
             idx_204 = int(row_204.index[0])
             self.assertLess(float(res.X.loc[idx_204, "sec_shock_exec_z"]), -3.0)
-            self.assertGreater(
-                float(res.X.loc[idx_204, "sec_shock_exec_recovery"]), 0.05
-            )
-            self.assertGreaterEqual(
-                float(res.X.loc[idx_204, "sec_shock_any_delay_days"]), 3.0
-            )
+            self.assertGreater(float(res.X.loc[idx_204, "sec_shock_exec_recovery"]), 0.05)
+            self.assertGreaterEqual(float(res.X.loc[idx_204, "sec_shock_any_delay_days"]), 3.0)
 
             # 6) macro_sensitivity_crisis is dormant (0.0) when VIX=16 and active when VIX=36, VXV=28
             row_calm = res.anchors.frame[
-                (res.anchors.frame["asset_id"] == ASSET_1)
-                & (res.anchors.frame["signal_session"] == sessions[200])
+                (res.anchors.frame["asset_id"] == ASSET_1) & (res.anchors.frame["signal_session"] == sessions[200])
             ]
             row_crisis = res.anchors.frame[
-                (res.anchors.frame["asset_id"] == ASSET_1)
-                & (res.anchors.frame["signal_session"] == sessions[240])
+                (res.anchors.frame["asset_id"] == ASSET_1) & (res.anchors.frame["signal_session"] == sessions[240])
             ]
-            self.assertEqual(
-                float(res.X.loc[int(row_calm.index[0]), "mac_panic_inversion"]), 0.0
-            )
-            self.assertEqual(
-                float(res.X.loc[int(row_calm.index[0]), "mac_panic_qqq_x"]), 0.0
-            )
-            self.assertGreater(
-                float(res.X.loc[int(row_crisis.index[0]), "mac_panic_inversion"]), 0.0
-            )
-            self.assertGreater(
-                float(res.X.loc[int(row_crisis.index[0]), "mac_beta_qqq_spy_252d"]), 0.5
-            )
-            self.assertGreater(
-                float(res.X.loc[int(row_crisis.index[0]), "mac_panic_qqq_x"]), 0.0
-            )
+            self.assertEqual(float(res.X.loc[int(row_calm.index[0]), "mac_panic_inversion"]), 0.0)
+            self.assertEqual(float(res.X.loc[int(row_calm.index[0]), "mac_panic_qqq_x"]), 0.0)
+            self.assertGreater(float(res.X.loc[int(row_crisis.index[0]), "mac_panic_inversion"]), 0.0)
+            self.assertGreater(float(res.X.loc[int(row_crisis.index[0]), "mac_beta_qqq_spy_252d"]), 0.5)
+            self.assertGreater(float(res.X.loc[int(row_crisis.index[0]), "mac_panic_qqq_x"]), 0.0)
 
 
 if __name__ == "__main__":

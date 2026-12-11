@@ -38,9 +38,7 @@ class BazelCI(unittest.TestCase):
             self.jobs["checks"]["strategy"]["matrix"],
             "${{ fromJSON(needs.changes.outputs.matrix) }}",
         )
-        scripts = "\n".join(
-            step.get("run", "") for step in self.jobs["changes"]["steps"]
-        )
+        scripts = "\n".join(step.get("run", "") for step in self.jobs["changes"]["steps"])
         self.assertIn("tools/bazel/ci/plan.py", scripts)
         self.assertIn('--base "$BASE"', scripts)
         self.assertIn("--release-input-query", scripts)
@@ -50,9 +48,7 @@ class BazelCI(unittest.TestCase):
     def test_plan_artifact_is_named_by_the_checked_out_code_tree(self):
         changes = self.jobs["changes"]
         self.assertEqual(changes["name"], "Changes")
-        self.assertEqual(
-            changes["outputs"]["tree"], "${{ steps.tree.outputs.tree }}"
-        )
+        self.assertEqual(changes["outputs"]["tree"], "${{ steps.tree.outputs.tree }}")
         steps = changes["steps"]
         self.assertIn("actions/checkout@", steps[0]["uses"])
         # Read straight after the checkout, before any step could touch the workspace.
@@ -68,11 +64,7 @@ class BazelCI(unittest.TestCase):
         )
         checks = self.jobs["checks"]
         self.assertEqual(checks["name"], "Bazel (${{ matrix.group }})")
-        download = [
-            step
-            for step in checks["steps"]
-            if "download-artifact" in step.get("uses", "")
-        ]
+        download = [step for step in checks["steps"] if "download-artifact" in step.get("uses", "")]
         self.assertEqual(
             [step["with"] for step in download],
             [{"name": "bazel-plan-${{ needs.changes.outputs.tree }}"}],
@@ -169,7 +161,7 @@ class BazelCI(unittest.TestCase):
         Changes) and by the gate; the gate keeps its name, its needs and its always() condition."""
         commands = {
             # The fast lane hands the Changes baseline the lookup-only probe's cache-hit as an argument.
-            "changes": 'python3 tools/bazel/ci/releases.py baseline --shadow --verified-plan '
+            "changes": "python3 tools/bazel/ci/releases.py baseline --shadow --verified-plan "
             '"$RUNNER_TEMP/verified-plan.json" \\\n  --repository-cache-hit "$REPOSITORY_CACHE_PROBE"',
             "private-prep": "python3 tools/bazel/ci/releases.py baseline",
         }
@@ -180,9 +172,7 @@ class BazelCI(unittest.TestCase):
                 environment = step.get("env", {})
                 if "CI_REUSE_MODE" in environment:
                     baselines[job_name] = step
-                    self.assertEqual(
-                        environment["CI_REUSE_MODE"], "${{ vars.CI_REUSE_MODE }}"
-                    )
+                    self.assertEqual(environment["CI_REUSE_MODE"], "${{ vars.CI_REUSE_MODE }}")
                     self.assertEqual(step["id"], "baseline")
                     self.assertEqual(step["run"].strip(), commands.get(job_name))
                     self.assertEqual(
@@ -202,9 +192,7 @@ class BazelCI(unittest.TestCase):
         self.assertEqual(
             self.jobs["changes"]["permissions"], {"contents": "read", "actions": "read", "deployments": "read"}
         )
-        self.assertEqual(
-            self.jobs["private-prep"]["permissions"], {"contents": "read", "actions": "read"}
-        )
+        self.assertEqual(self.jobs["private-prep"]["permissions"], {"contents": "read", "actions": "read"})
         text = (ROOT / ".github/workflows/ci.yml").read_text()
         self.assertEqual(text.count("vars.CI_REUSE_MODE"), 2)
         self.assertEqual(text.count("releases.py baseline --shadow"), 1)
@@ -218,8 +206,9 @@ class BazelCI(unittest.TestCase):
                     collect(where + (key,), item)
             elif isinstance(value, list):
                 for item in value:
-                    collect(where + (item.get("name") or item.get("id") or "?",) if isinstance(item, dict) else where,
-                            item)
+                    collect(
+                        where + (item.get("name") or item.get("id") or "?",) if isinstance(item, dict) else where, item
+                    )
             elif isinstance(value, str) and re.search(r"\breuse_(scope|run_id)\b", value):
                 readers.add((*where, value))
 
@@ -229,16 +218,45 @@ class BazelCI(unittest.TestCase):
             {
                 ("changes", "outputs", "reuse_scope", "${{ steps.baseline.outputs.reuse_scope }}"),
                 ("changes", "outputs", "reuse_run_id", "${{ steps.baseline.outputs.reuse_run_id }}"),
-                ("changes", "steps", "Select affected checks and release targets", "env", "REUSE_SCOPE",
-                 "${{ steps.baseline.outputs.reuse_scope }}"),
-                ("changes", "steps", "Select independent publications and checked artifact reuse", "env",
-                 "REUSE_RUN", "${{ steps.baseline.outputs.reuse_run_id }}"),
-                ("changes", "steps", "Compare proto compatibility against the actual Git base", "if",
-                 "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'"),
-                ("gate", "steps", "Require all selected checks and compiled artifacts", "env", "REUSE_SCOPE",
-                 "${{ needs.changes.outputs.reuse_scope }}"),
-                ("gate", "steps", "Require all selected checks and compiled artifacts", "env", "REUSE_RUN",
-                 "${{ needs.changes.outputs.reuse_run_id }}"),
+                (
+                    "changes",
+                    "steps",
+                    "Select affected checks and release targets",
+                    "env",
+                    "REUSE_SCOPE",
+                    "${{ steps.baseline.outputs.reuse_scope }}",
+                ),
+                (
+                    "changes",
+                    "steps",
+                    "Select independent publications and checked artifact reuse",
+                    "env",
+                    "REUSE_RUN",
+                    "${{ steps.baseline.outputs.reuse_run_id }}",
+                ),
+                (
+                    "changes",
+                    "steps",
+                    "Compare proto compatibility against the actual Git base",
+                    "if",
+                    "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'",
+                ),
+                (
+                    "gate",
+                    "steps",
+                    "Require all selected checks and compiled artifacts",
+                    "env",
+                    "REUSE_SCOPE",
+                    "${{ needs.changes.outputs.reuse_scope }}",
+                ),
+                (
+                    "gate",
+                    "steps",
+                    "Require all selected checks and compiled artifacts",
+                    "env",
+                    "REUSE_RUN",
+                    "${{ needs.changes.outputs.reuse_run_id }}",
+                ),
             },
         )
         self.assertEqual(
@@ -280,12 +298,21 @@ class BazelCI(unittest.TestCase):
                 self.assertEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run), 0)
                 # Nothing left to check or build after full reuse is still a pass.
                 self.assertEqual(
-                    self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run, HAS_CHECKS="false", CHECKS="skipped",
-                                  HAS_ARTIFACTS="false", ARTIFACTS="skipped"),
+                    self.run_gate(
+                        REUSE_SCOPE=scope,
+                        REUSE_RUN=run,
+                        HAS_CHECKS="false",
+                        CHECKS="skipped",
+                        HAS_ARTIFACTS="false",
+                        ARTIFACTS="skipped",
+                    ),
                     0,
                 )
-                for producer, selected in (("CHECKS", "HAS_CHECKS"), ("ARTIFACTS", "HAS_ARTIFACTS"),
-                                           ("PRIVATE", "HAS_PRIVATE")):
+                for producer, selected in (
+                    ("CHECKS", "HAS_CHECKS"),
+                    ("ARTIFACTS", "HAS_ARTIFACTS"),
+                    ("PRIVATE", "HAS_PRIVATE"),
+                ):
                     for status in ("failure", "cancelled", "skipped"):
                         self.assertNotEqual(
                             self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=run, **{selected: "true", producer: status}),
@@ -298,8 +325,14 @@ class BazelCI(unittest.TestCase):
             with self.subTest(scope=scope, run="missing"):
                 self.assertNotEqual(self.run_gate(REUSE_SCOPE=scope, REUSE_RUN=""), 0)
                 self.assertNotEqual(
-                    self.run_gate(REUSE_SCOPE=scope, REUSE_RUN="", HAS_CHECKS="false", CHECKS="skipped",
-                                  HAS_ARTIFACTS="false", ARTIFACTS="skipped"),
+                    self.run_gate(
+                        REUSE_SCOPE=scope,
+                        REUSE_RUN="",
+                        HAS_CHECKS="false",
+                        CHECKS="skipped",
+                        HAS_ARTIFACTS="false",
+                        ARTIFACTS="skipped",
+                    ),
                     0,
                 )
         for scope in ("", "FULL", "tree", "sha", "full ", "bogus"):
@@ -309,8 +342,14 @@ class BazelCI(unittest.TestCase):
         with self.subTest(scope="unset"):
             result = subprocess.run(
                 ["bash", "-e", "-c", self.jobs["gate"]["steps"][0]["run"]],
-                env={**environment, "CHANGES": "success", "PRIVATE_PREP": "success", "HAS_CHECKS": "false",
-                     "HAS_ARTIFACTS": "false", "HAS_PRIVATE": "false"},
+                env={
+                    **environment,
+                    "CHANGES": "success",
+                    "PRIVATE_PREP": "success",
+                    "HAS_CHECKS": "false",
+                    "HAS_ARTIFACTS": "false",
+                    "HAS_PRIVATE": "false",
+                },
                 check=False,
             )
             self.assertNotEqual(result.returncode, 0)
@@ -333,8 +372,12 @@ class BazelCI(unittest.TestCase):
             result = subprocess.run(
                 ["bash", "-e", "-c", script],
                 cwd=directory,
-                env={"PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}", "RECORD": str(record),
-                     "RUNNER_TEMP": str(runner_temp), **environment},
+                env={
+                    "PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}",
+                    "RECORD": str(record),
+                    "RUNNER_TEMP": str(runner_temp),
+                    **environment,
+                },
                 capture_output=True,
                 text=True,
                 check=False,
@@ -346,19 +389,34 @@ class BazelCI(unittest.TestCase):
         step, script = self.step_script("Select affected checks and release targets")
         self.assertEqual(step["env"]["REUSE_SCOPE"], "${{ steps.baseline.outputs.reuse_scope }}")
         base = "b" * 40
-        plain = ["tools/bazel/ci/plan.py", "--base", base, "--output", "bazel-plan.json", "--release-input-query",
-                 'attr(tags, "release:", //...)']
+        plain = [
+            "tools/bazel/ci/plan.py",
+            "--base",
+            base,
+            "--output",
+            "bazel-plan.json",
+            "--release-input-query",
+            'attr(tags, "release:", //...)',
+        ]
         # The repository cache was restored exactly (see the cache-miss test below).
         for scope in ("none", "full", "partial"):
             with self.subTest(scope=scope):
                 result, arguments, runner_temp = self.run_with_stub_python(
                     script,
-                    {"BASE": base, "REUSE_SCOPE": scope, "REPOSITORY_CACHE_HIT": "true", "RELEASE_APP": "",
-                     "RESUME": "false"},
+                    {
+                        "BASE": base,
+                        "REUSE_SCOPE": scope,
+                        "REPOSITORY_CACHE_HIT": "true",
+                        "RELEASE_APP": "",
+                        "RESUME": "false",
+                    },
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                verified = [] if scope == "none" else [
-                    "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", scope]
+                verified = (
+                    []
+                    if scope == "none"
+                    else ["--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", scope]
+                )
                 self.assertEqual(arguments, plain + verified)
         # A dispatch is never a main push: its scope is none and its arguments are unchanged.
         result, arguments, _ = self.run_with_stub_python(
@@ -382,7 +440,8 @@ class BazelCI(unittest.TestCase):
         restore = next(step for step in steps if step.get("id") == "repository-cache")
         self.assertTrue(restore["uses"].startswith("actions/cache/restore@"))
         save = next(
-            step for step in steps
+            step
+            for step in steps
             if step.get("uses", "").startswith("actions/cache/save@")
             and step["with"]["path"] == restore["with"]["path"]
         )
@@ -397,8 +456,15 @@ class BazelCI(unittest.TestCase):
         self.assertLess(steps.index(step), steps.index(save))
         self.assertEqual(step["env"]["REPOSITORY_CACHE_HIT"], "${{ steps.repository-cache.outputs.cache-hit }}")
         base = "b" * 40
-        plain = ["tools/bazel/ci/plan.py", "--base", base, "--output", "bazel-plan.json", "--release-input-query",
-                 'attr(tags, "release:", //...)']
+        plain = [
+            "tools/bazel/ci/plan.py",
+            "--base",
+            base,
+            "--output",
+            "bazel-plan.json",
+            "--release-input-query",
+            'attr(tags, "release:", //...)',
+        ]
         # A restore-key match is "false"; a complete miss leaves the output empty or unset.
         for hit in ("false", "", None):
             for scope, planned in (("full", "partial"), ("partial", "partial"), ("none", None)):
@@ -408,14 +474,17 @@ class BazelCI(unittest.TestCase):
                         environment["REPOSITORY_CACHE_HIT"] = hit
                     result, arguments, runner_temp = self.run_with_stub_python(script, environment)
                     self.assertEqual(result.returncode, 0, result.stderr)
-                    verified = [] if planned is None else [
-                        "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", planned]
+                    verified = (
+                        []
+                        if planned is None
+                        else ["--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope", planned]
+                    )
                     self.assertEqual(arguments, plain + verified)
                     self.assertEqual("REUSE_FULL_PLANS_PARTIAL" in result.stdout, scope == "full")
         # An exact hit is never saved again, so full scope keeps skipping Target Determinator.
         result, arguments, runner_temp = self.run_with_stub_python(
-            script, {"BASE": base, "REUSE_SCOPE": "full", "REPOSITORY_CACHE_HIT": "true", "RELEASE_APP": "",
-                     "RESUME": "false"}
+            script,
+            {"BASE": base, "REUSE_SCOPE": "full", "REPOSITORY_CACHE_HIT": "true", "RELEASE_APP": "", "RESUME": "false"},
         )
         self.assertEqual(arguments[-2:], ["--verified-scope", "full"])
         self.assertNotIn("REUSE_FULL_PLANS_PARTIAL", result.stdout)
@@ -427,8 +496,14 @@ class BazelCI(unittest.TestCase):
         for scope in ("", "FULL", "full; true"):
             with self.subTest(hit="false", scope=scope):
                 result, arguments, _ = self.run_with_stub_python(
-                    script, {"BASE": base, "REUSE_SCOPE": scope, "REPOSITORY_CACHE_HIT": "false", "RELEASE_APP": "",
-                             "RESUME": "false"}
+                    script,
+                    {
+                        "BASE": base,
+                        "REUSE_SCOPE": scope,
+                        "REPOSITORY_CACHE_HIT": "false",
+                        "RELEASE_APP": "",
+                        "RESUME": "false",
+                    },
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIsNone(arguments)
@@ -444,23 +519,44 @@ class BazelCI(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(
                     arguments,
-                    ["tools/bazel/ci/releases.py", "select", "--plan", "bazel-plan.json", "--app", "",
-                     "--resume-sha", "", "--reuse-run", run],
+                    [
+                        "tools/bazel/ci/releases.py",
+                        "select",
+                        "--plan",
+                        "bazel-plan.json",
+                        "--app",
+                        "",
+                        "--resume-sha",
+                        "",
+                        "--reuse-run",
+                        run,
+                    ],
                 )
         names = [step.get("name") for step in self.jobs["changes"]["steps"]]
         # The baseline (which writes the verified plan) runs before planning, and planning before release selection.
-        self.assertLess(names.index("Select the cumulative comparison base"),
-                        names.index("Select affected checks and release targets"))
-        self.assertLess(names.index("Select affected checks and release targets"),
-                        names.index("Select independent publications and checked artifact reuse"))
+        self.assertLess(
+            names.index("Select the cumulative comparison base"),
+            names.index("Select affected checks and release targets"),
+        )
+        self.assertLess(
+            names.index("Select affected checks and release targets"),
+            names.index("Select independent publications and checked artifact reuse"),
+        )
         baseline, script = self.step_script("Select the cumulative comparison base")
         for probe in ("", "true", "false"):
             with self.subTest(probe=probe):
                 result, arguments, runner_temp = self.run_with_stub_python(script, {"REPOSITORY_CACHE_PROBE": probe})
                 self.assertEqual(
                     arguments,
-                    ["tools/bazel/ci/releases.py", "baseline", "--shadow", "--verified-plan",
-                     runner_temp + "/verified-plan.json", "--repository-cache-hit", probe],
+                    [
+                        "tools/bazel/ci/releases.py",
+                        "baseline",
+                        "--shadow",
+                        "--verified-plan",
+                        runner_temp + "/verified-plan.json",
+                        "--repository-cache-hit",
+                        probe,
+                    ],
                 )
 
     FAST_LANE_SKIP = "steps.baseline.outputs.fast_lane != 'true'"
@@ -548,8 +644,15 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             ({**main, "steps.baseline.outputs.fast_lane": "false"}, False, True),
             ({**main, "steps.baseline.outputs.fast_lane": ""}, False, True),
             ({**main}, False, True),
-            ({**main, "steps.baseline.outputs.fast_lane": "false", "steps.repository-cache.outputs.cache-hit": "true"},
-             False, False),
+            (
+                {
+                    **main,
+                    "steps.baseline.outputs.fast_lane": "false",
+                    "steps.repository-cache.outputs.cache-hit": "true",
+                },
+                False,
+                False,
+            ),
             ({**branch, "steps.baseline.outputs.fast_lane": "false"}, False, False),
         ):
             with self.subTest(context=context):
@@ -568,8 +671,12 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         ]
         self.assertEqual(
             sorted(readers),
-            sorted([*((steps.index(step), "if") for step in (setup, install, restore, save)),
-                    (steps.index(plan_step), "env")]),
+            sorted(
+                [
+                    *((steps.index(step), "if") for step in (setup, install, restore, save)),
+                    (steps.index(plan_step), "env"),
+                ]
+            ),
         )
         for name, job in self.jobs.items():
             if name != "changes":
@@ -587,29 +694,54 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
     def test_the_fast_lane_plans_full_scope_without_bazel_and_every_other_value_keeps_the_released_plan_step(self):
         step, script = self.step_script("Select affected checks and release targets")
         base = "b" * 40
-        plain = ["tools/bazel/ci/plan.py", "--base", base, "--output", "bazel-plan.json", "--release-input-query",
-                 'attr(tags, "release:", //...)']
+        plain = [
+            "tools/bazel/ci/plan.py",
+            "--base",
+            base,
+            "--output",
+            "bazel-plan.json",
+            "--release-input-query",
+            'attr(tags, "release:", //...)',
+        ]
         # The fast lane: the restore was skipped (no cache-hit), and full scope is not planned as partial.
         for hit in (None, "", "true"):
             with self.subTest(hit=hit):
-                environment = {"BASE": base, "REUSE_SCOPE": "full", "FAST_LANE": "true", "RELEASE_APP": "",
-                               "RESUME": "false"}
+                environment = {
+                    "BASE": base,
+                    "REUSE_SCOPE": "full",
+                    "FAST_LANE": "true",
+                    "RELEASE_APP": "",
+                    "RESUME": "false",
+                }
                 if hit is not None:
                     environment["REPOSITORY_CACHE_HIT"] = hit
                 result, arguments, runner_temp = self.run_with_stub_python(script, environment)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(
                     arguments,
-                    plain + ["--fast-lane", "--verified-plan", runner_temp + "/verified-plan.json", "--verified-scope",
-                             "full"],
+                    plain
+                    + [
+                        "--fast-lane",
+                        "--verified-plan",
+                        runner_temp + "/verified-plan.json",
+                        "--verified-scope",
+                        "full",
+                    ],
                 )
                 self.assertNotIn("REUSE_FULL_PLANS_PARTIAL", result.stdout)
         # The fast lane is full scope only; anything else stops before plan.py.
         for scope in ("none", "partial", "", "FULL"):
             with self.subTest(scope=scope):
                 result, arguments, _ = self.run_with_stub_python(
-                    script, {"BASE": base, "REUSE_SCOPE": scope, "FAST_LANE": "true", "REPOSITORY_CACHE_HIT": "true",
-                             "RELEASE_APP": "", "RESUME": "false"}
+                    script,
+                    {
+                        "BASE": base,
+                        "REUSE_SCOPE": scope,
+                        "FAST_LANE": "true",
+                        "REPOSITORY_CACHE_HIT": "true",
+                        "RELEASE_APP": "",
+                        "RESUME": "false",
+                    },
                 )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIsNone(arguments)
@@ -636,8 +768,11 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                             self.assertNotIn("--fast-lane", after[1] or [])
 
     def test_proto_compatibility_is_skipped_only_in_full_scope(self):
-        step = next(step for step in self.jobs["changes"]["steps"]
-                    if step.get("name") == "Compare proto compatibility against the actual Git base")
+        step = next(
+            step
+            for step in self.jobs["changes"]["steps"]
+            if step.get("name") == "Compare proto compatibility against the actual Git base"
+        )
         self.assertEqual(
             step["if"],
             "steps.baseline.outputs.proto_breaking == 'true' && steps.baseline.outputs.reuse_scope != 'full'",
@@ -648,8 +783,13 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         """A reused Worker archive run may have built another commit; images and the extension embed the commit, so
         their consumers read only their own run IDs, which name another run only when it built this very commit."""
         outputs = self.jobs["changes"]["outputs"]
-        for key in ("image_artifact_run_id", "extension_artifact_run_id", "extension_artifact_run_url",
-                    "artifact_run_id", "artifact_run_url"):
+        for key in (
+            "image_artifact_run_id",
+            "extension_artifact_run_id",
+            "extension_artifact_run_url",
+            "artifact_run_id",
+            "artifact_run_url",
+        ):
             self.assertEqual(outputs[key], "${{ steps.releases.outputs.%s }}" % key)
         for name in ("newsletter-deploy", "platform-image", "codex-gateway-image"):
             with self.subTest(job=name):
@@ -658,11 +798,13 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                 self.assertNotIn("outputs.artifact_run_", job)
         extension = self.jobs["recall-extension-release"]
         download = extension["steps"][0]
-        self.assertEqual(download["with"]["run-id"],
-                         "${{ needs.changes.outputs.extension_artifact_run_id || github.run_id }}")
+        self.assertEqual(
+            download["with"]["run-id"], "${{ needs.changes.outputs.extension_artifact_run_id || github.run_id }}"
+        )
         self.assertEqual(download["with"]["name"], "recall-extensions-${{ github.sha }}")
-        self.assertEqual(extension["steps"][1]["env"]["REUSED_RUN_URL"],
-                         "${{ needs.changes.outputs.extension_artifact_run_url }}")
+        self.assertEqual(
+            extension["steps"][1]["env"]["REUSED_RUN_URL"], "${{ needs.changes.outputs.extension_artifact_run_url }}"
+        )
         self.assertNotIn("outputs.artifact_run_", str(extension))
         # The Worker archive run reaches only the Worker release workflow calls (deploys and recipe checks).
         readers = {name for name, job in self.jobs.items() if "needs.changes.outputs.artifact_run_" in str(job)}
@@ -674,9 +816,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
     def test_private_sources_are_pinned_and_share_main_bazel_caches(self):
         caller = self.jobs["private"]
         self.assertIn("github.repository == 'ziyixi/todofy'", caller["if"])
-        self.assertEqual(
-            caller["with"]["revision"], "${{ needs.private-prep.outputs.private_sha }}"
-        )
+        self.assertEqual(caller["with"]["revision"], "${{ needs.private-prep.outputs.private_sha }}")
         self.assertEqual(caller["with"]["base"], "${{ needs.private-prep.outputs.base }}")
         # The pin moves only forward from the base's gitlink when the base pins one; its needs stay exactly the prep.
         self.assertEqual(caller["with"]["forward"], "when-base")
@@ -692,9 +832,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         for job_name in ("plan", "shards", "pin", "check"):
             self.assertNotIn("environment", workflow["jobs"][job_name])
         plan_steps = workflow["jobs"]["plan"]["steps"]
-        plan_checkout = next(
-            step for step in plan_steps if step.get("with", {}).get("path") == "private"
-        )
+        plan_checkout = next(step for step in plan_steps if step.get("with", {}).get("path") == "private")
         self.assertEqual(plan_checkout["uses"], "./.github/actions/private-checkout")
         self.assertEqual(
             plan_checkout["with"],
@@ -709,9 +847,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         plan_checkout = next(step for step in plan_steps if step.get("uses", "").startswith("actions/checkout@"))
         self.assertEqual(plan_checkout["with"]["fetch-depth"], "0")
         shard_steps = workflow["jobs"]["shards"]["steps"]
-        shard_checkout = next(
-            step for step in shard_steps if step.get("with", {}).get("path") == "private"
-        )
+        shard_checkout = next(step for step in shard_steps if step.get("with", {}).get("path") == "private")
         self.assertEqual(shard_checkout["uses"], "./.github/actions/private-checkout")
         self.assertEqual(
             shard_checkout["with"],
@@ -725,11 +861,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         )
         for job_name in ("plan", "shards"):
             steps = workflow["jobs"][job_name]["steps"]
-            cache_actions = [
-                step["uses"].split("@")[0]
-                for step in steps
-                if "cache" in step.get("uses", "")
-            ]
+            cache_actions = [step["uses"].split("@")[0] for step in steps if "cache" in step.get("uses", "")]
             self.assertEqual(
                 cache_actions,
                 ["actions/cache/restore", "actions/cache/restore", "actions/cache/save"],
@@ -748,7 +880,8 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         self.assertNotIn("permissions", pin)
         self.assertEqual(int(pin["timeout-minutes"]), 10)
         self.assertEqual(
-            [step["uses"].split("@")[0] for step in pin["steps"]], ["actions/checkout", "./.github/actions/private-checkout"]
+            [step["uses"].split("@")[0] for step in pin["steps"]],
+            ["actions/checkout", "./.github/actions/private-checkout"],
         )
         self.assertEqual(pin["steps"][0]["with"], {"persist-credentials": "false"})
         self.assertEqual(
@@ -1122,7 +1255,14 @@ exec "$SYNTHETIC_GIT" "$@"
             self.private_step("shards", "Build and test private targets shard"),
         ]
         for prefix in (
-            "quiet=", "retry=", "log=", "anchor=", "trap ", "deadline=", 'echo "PRIVATE_DEADLINE=', "bazel_out=",
+            "quiet=",
+            "retry=",
+            "log=",
+            "anchor=",
+            "trap ",
+            "deadline=",
+            'echo "PRIVATE_DEADLINE=',
+            "bazel_out=",
             ': > "$anchor"',
         ):
             definitions = [
@@ -1135,9 +1275,7 @@ exec "$SYNTHETIC_GIT" "$@"
         text = (ROOT / ".github/workflows/private-check.yml").read_text()
         self.assertNotIn('cat "$RUNNER_TEMP/private', text)
         self.assertIsNone(re.search(r"\b(cat|head|tail|tee)\b[^\n]*private-(shard-)?targets\.txt", text))
-        private_bazel = [
-            line for line in text.splitlines() if "bazel test" in line or "bazel build @private" in line
-        ]
+        private_bazel = [line for line in text.splitlines() if "bazel test" in line or "bazel build @private" in line]
         self.assertEqual(len(private_bazel), 4)
         deadline = 'timeout --signal=INT --kill-after=60 "$(left)" '
         for line in private_bazel:
@@ -1470,7 +1608,8 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertEqual(
                     queries,
                     [
-                        'timeout --signal=INT --kill-after=60 "$(left)" ' + self.QUERY
+                        'timeout --signal=INT --kill-after=60 "$(left)" '
+                        + self.QUERY
                         + ' > "$universe" 2> "$log" || status=$?'
                     ],
                 )
@@ -1478,7 +1617,7 @@ exec "$SYNTHETIC_GIT" "$@"
                     self.deadline_minutes(script),
                     self.deadline_minutes(self.private_step("shards", "Build and test private targets shard")),
                 )
-                self.assertIn("trap 'rm -f \"$universe\" \"$log\"' EXIT", script)
+                self.assertIn('trap \'rm -f "$universe" "$log"\' EXIT', script)
 
     def test_private_index_reproduces_the_awk_round_robin_for_every_shard(self):
         """The plan job's index and each shard's selection, the real step scripts on separate runners, give every
@@ -1721,7 +1860,9 @@ exec "$SYNTHETIC_GIT" "$@"
         platform rules) before the private targets run; the log prints finding codes only."""
         steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
         names = [step.get("name") for step in steps]
-        step = next(step for step in steps if step.get("name") == "Check the private applications' platform capabilities")
+        step = next(
+            step for step in steps if step.get("name") == "Check the private applications' platform capabilities"
+        )
         self.assertEqual(step["if"], "${{ !inputs.verified }}")
         self.assertEqual(step["run"].strip(), "python3 tools/service-catalog/completeness.py --private private")
         self.assertLess(names.index("Verify the parent submodule revision"), steps.index(step))
@@ -1732,10 +1873,17 @@ exec "$SYNTHETIC_GIT" "$@"
         private targets run, from runner-local files that never outlive the step, and skipped for a revision without it."""
         steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
         names = [step.get("name") for step in steps]
-        step = next(step for step in steps if step.get("name") == "Check the compiled ops policy with Home's parser and registry")
+        step = next(
+            step
+            for step in steps
+            if step.get("name") == "Check the compiled ops policy with Home's parser and registry"
+        )
         self.assertEqual(step["if"], "${{ !inputs.verified }}")
         self.assertLess(names.index("Verify the parent submodule revision"), steps.index(step))
-        self.assertLess(next(index for index, entry in enumerate(steps) if entry.get("uses") == "./.github/actions/setup-bazel"), steps.index(step))
+        self.assertLess(
+            next(index for index, entry in enumerate(steps) if entry.get("uses") == "./.github/actions/setup-bazel"),
+            steps.index(step),
+        )
         self.assertLess(steps.index(step), names.index("Build and test private targets"))
         for present, failing in ((False, ""), (True, ""), (True, "node")):
             with self.subTest(present=present, failing=failing), tempfile.TemporaryDirectory() as directory:
@@ -1759,14 +1907,21 @@ exec "$SYNTHETIC_GIT" "$@"
                 result = subprocess.run(
                     ["bash", "-e", "-c", step["run"]],
                     cwd=work,
-                    env={**os.environ, "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}", "RUNNER_TEMP": str(temporary), "HOME": str(temporary)},
+                    env={
+                        **os.environ,
+                        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                        "RUNNER_TEMP": str(temporary),
+                        "HOME": str(temporary),
+                    },
                     capture_output=True,
                     text=True,
                     check=False,
                 )
                 self.assertEqual(result.returncode == 0, failing == "", result.stderr)
                 logged = calls.read_text().splitlines() if calls.exists() else []
-                self.assertEqual([line.split()[0] for line in logged], ["python3", "python3", "bazel", "node"] if present else [])
+                self.assertEqual(
+                    [line.split()[0] for line in logged], ["python3", "python3", "bazel", "node"] if present else []
+                )
                 if present:
                     self.assertIn("private_catalog.py generate --source-root .", logged[0])
                     self.assertIn("private/ops/generate.py generate --output", logged[1])
@@ -1916,9 +2071,7 @@ exec "$SYNTHETIC_GIT" "$@"
         for job_name in ("plan", "shards"):
             job = workflow["jobs"][job_name]
             self.assertEqual(job["permissions"], {"contents": "read", "packages": "read"})
-            step = next(
-                s for s in job["steps"] if s.get("name") == "Run the pinned rollback drill"
-            )
+            step = next(s for s in job["steps"] if s.get("name") == "Run the pinned rollback drill")
             self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}"})
             self.assertIn('python3 private/ci/rollback_drill.py > "$log" 2>&1 || status=$?\n', step["run"])
 
@@ -2000,9 +2153,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertFalse((temporary / "rollback-drill.log").exists())
 
     def test_public_planning_skips_private_submodule_initialization(self):
-        step = next(
-            step for step in self.jobs["changes"]["steps"] if step.get("id") == "plan"
-        )
+        step = next(step for step in self.jobs["changes"]["steps"] if step.get("id") == "plan")
         self.assertEqual(step["env"]["GIT_CONFIG_COUNT"], "1")
         self.assertEqual(step["env"]["GIT_CONFIG_KEY_0"], "submodule.private.update")
         self.assertEqual(step["env"]["GIT_CONFIG_VALUE_0"], "none")
@@ -2014,12 +2165,8 @@ exec "$SYNTHETIC_GIT" "$@"
         changes = self.jobs["changes"]
         names = [step.get("name") for step in changes["steps"]]
         step = changes["steps"][names.index("Check that handoff files describe unmerged branches")]
-        self.assertEqual(
-            names.index(step["name"]), names.index("Select the cumulative comparison base") + 1
-        )
-        self.assertEqual(
-            step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'"
-        )
+        self.assertEqual(names.index(step["name"]), names.index("Select the cumulative comparison base") + 1)
+        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
         self.assertEqual(
             step["env"],
             {
@@ -2060,11 +2207,7 @@ exec "$SYNTHETIC_GIT" "$@"
             "private-check": private["jobs"]["check"],
         }
         return {
-            name: [
-                step
-                for step in job.get("steps", [])
-                if "actions/cache" in step.get("uses", "")
-            ]
+            name: [step for step in job.get("steps", []) if "actions/cache" in step.get("uses", "")]
             for name, job in jobs.items()
         }
 
@@ -2072,30 +2215,20 @@ exec "$SYNTHETIC_GIT" "$@"
         steps = self.cache_steps()
         saves = {}
         for job, cached in steps.items():
-            restores = {
-                step.get("id"): step for step in cached if "/restore@" in step["uses"]
-            }
+            restores = {step.get("id"): step for step in cached if "/restore@" in step["uses"]}
             for step in cached:
                 with self.subTest(job=job, step=step["with"]["path"]):
                     action = step["uses"].split("@")[0]
-                    self.assertIn(
-                        action, {"actions/cache/restore", "actions/cache/save"}
-                    )
+                    self.assertIn(action, {"actions/cache/restore", "actions/cache/save"})
                     if action == "actions/cache/save":
                         source = re.fullmatch(
                             r"\$\{\{ steps\.([a-z-]+)\.outputs\.cache-primary-key \}\}",
                             step["with"]["key"],
                         )[1]
-                        self.assertEqual(
-                            step["with"]["path"], restores[source]["with"]["path"]
-                        )
+                        self.assertEqual(step["with"]["path"], restores[source]["with"]["path"])
                         expected_if = (
                             "github.event_name == 'push' && github.ref == 'refs/heads/main' && "
-                            + (
-                                f"steps.{source}.outcome == 'success' && "
-                                if job == "private-plan"
-                                else ""
-                            )
+                            + (f"steps.{source}.outcome == 'success' && " if job == "private-plan" else "")
                             + f"steps.{source}.outputs.cache-hit != 'true'"
                             # The fast lane restores nothing and its exact entry exists.
                             + (" && steps.baseline.outputs.fast_lane != 'true'" if job == "changes" else "")
@@ -2145,25 +2278,19 @@ exec "$SYNTHETIC_GIT" "$@"
                 value = match[1].strip()
                 if value.startswith("hashFiles("):
                     names = sorted(re.findall(r"'([^']+)'", value))
-                    return hashlib.sha256(
-                        b"".join(files[name] for name in names)
-                    ).hexdigest()
+                    return hashlib.sha256(b"".join(files[name] for name in names)).hexdigest()
                 return values[value]
 
             return re.sub(r"\$\{\{(.*?)\}\}", expression, template)
 
-        def first_match(
-            consumer, published, *, family="", files=dependencies, runner="Linux", week="2026-W48"
-        ):
+        def first_match(consumer, published, *, family="", files=dependencies, runner="Linux", week="2026-W48"):
             requested = [consumer["key"], *consumer["restore-keys"].splitlines()]
             return next(
                 (
                     index
                     for index, key in enumerate(requested)
                     if published.startswith(
-                        render(
-                            key, sha="next", family=family, files=files, runner=runner, week=week
-                        )
+                        render(key, sha="next", family=family, files=files, runner=runner, week=week)
                     )
                 ),
                 None,
@@ -2173,7 +2300,8 @@ exec "$SYNTHETIC_GIT" "$@"
             return next(
                 step["with"]
                 for step in steps[job]
-                if "/restore@" in step["uses"] and step["with"]["path"] == path
+                if "/restore@" in step["uses"]
+                and step["with"]["path"] == path
                 and step["with"].get("lookup-only") != "true"
             )
 
@@ -2197,12 +2325,8 @@ exec "$SYNTHETIC_GIT" "$@"
                 # changed lockfiles fall back to family prefix (2).
                 self.assertEqual(first_match(producer, published, family=family, week="2026-W47"), 0)
                 self.assertEqual(first_match(producer, published, family=family, week="2026-W48"), 1)
-                self.assertEqual(
-                    first_match(producer, published, family=family, files=changed, week="2026-W48"), 2
-                )
-                self.assertIsNone(
-                    first_match(producer, published, family="cpu", files=changed, week="2026-W48")
-                )
+                self.assertEqual(first_match(producer, published, family=family, files=changed, week="2026-W48"), 2)
+                self.assertIsNone(first_match(producer, published, family="cpu", files=changed, week="2026-W48"))
         for job in ("private-plan", "private-shards"):
             private = restore(job, actions)
             for family in ("node", "python", "workerd"):
@@ -2231,18 +2355,19 @@ exec "$SYNTHETIC_GIT" "$@"
         plan = next(step for step in job["steps"] if step.get("id") == "plan")
         self.assertEqual(plan["env"]["BASE_SHA"], "${{ inputs.base }}")
         self.assertIn('python3 private/ci/plan.py --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT"', plan["run"])
-        install = next(step["run"] for step in job["steps"]
-                       if step.get("name") == "Install fixed Target Determinator")
-        public_install = next(step["run"] for step in self.jobs["changes"]["steps"]
-                              if step.get("name") == "Install fixed Target Determinator")
+        install = next(step["run"] for step in job["steps"] if step.get("name") == "Install fixed Target Determinator")
+        public_install = next(
+            step["run"]
+            for step in self.jobs["changes"]["steps"]
+            if step.get("name") == "Install fixed Target Determinator"
+        )
         self.assertEqual(install, public_install)
 
     def test_private_operations_remain_a_separate_recovery_entry_point(self):
         inputs = self.workflow["on"]["workflow_dispatch"]["inputs"]
         self.assertNotIn("private_operation", inputs)
         self.assertEqual(
-            [name for name, job in self.jobs.items()
-             if job.get("uses") == "./.github/workflows/private-release.yml"],
+            [name for name, job in self.jobs.items() if job.get("uses") == "./.github/workflows/private-release.yml"],
             ["observer-access"],
         )
 
@@ -2263,19 +2388,13 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(set(jobs), {"context", "operate"})
         context = jobs["context"]
         self.assertIn("github.ref == 'refs/heads/main'", context["if"])
-        checkout = next(
-            step for step in context["steps"] if "checkout@" in step.get("uses", "")
-        )
+        checkout = next(step for step in context["steps"] if "checkout@" in step.get("uses", ""))
         self.assertEqual(checkout["with"]["ref"], "${{ github.sha }}")
-        self.assertEqual(
-            context["outputs"]["revision"], "${{ steps.source.outputs.revision }}"
-        )
+        self.assertEqual(context["outputs"]["revision"], "${{ steps.source.outputs.revision }}")
         operate = jobs["operate"]
         self.assertEqual(operate["needs"], "context")
         self.assertEqual(operate["uses"], "./.github/workflows/private-release.yml")
-        self.assertEqual(
-            operate["with"]["revision"], "${{ needs.context.outputs.revision }}"
-        )
+        self.assertEqual(operate["with"]["revision"], "${{ needs.context.outputs.revision }}")
         self.assertEqual(
             operate["with"]["operation"],
             "${{ github.event_name == 'schedule' && 'restore-check' || inputs.operation }}",
@@ -2283,36 +2402,35 @@ exec "$SYNTHETIC_GIT" "$@"
         for choice in operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]:
             with self.subTest(dispatch=choice):
                 self.assertEqual(
-                    evaluate(operate["with"]["operation"],
-                             {"github.event_name": "workflow_dispatch", "inputs.operation": choice}, strict=True),
+                    evaluate(
+                        operate["with"]["operation"],
+                        {"github.event_name": "workflow_dispatch", "inputs.operation": choice},
+                        strict=True,
+                    ),
                     choice,
                 )
         scheduled = {"github.event_name": "schedule", "inputs.operation": None, "inputs.manifests": None}
         self.assertEqual(evaluate(operate["with"]["operation"], scheduled, strict=True), "restore-check")
         self.assertEqual(evaluate(operate["with"]["manifests"], scheduled, strict=True), "private/k3s/manifests")
         self.assertIs(evaluate(operate["with"]["require_current_main"], scheduled, strict=True), False)
-        self.assertFalse(
-            any(
-                job.get("uses") == "./.github/workflows/ci.yml" for job in jobs.values()
-            )
-        )
+        self.assertFalse(any(job.get("uses") == "./.github/workflows/ci.yml" for job in jobs.values()))
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
-        entry = next(step for step in publisher["jobs"]["release"]["steps"]
-                     if step.get("name") == "Run the pinned private release entry point")
+        entry = next(
+            step
+            for step in publisher["jobs"]["release"]["steps"]
+            if step.get("name") == "Run the pinned private release entry point"
+        )
         # Every operation runs the pinned entry point once, passing the operation as an argument and keeping its
         # output in the runner file. The only other Python command is the fixed public projection of that file;
         # exact lines reject extra invocations, inline programs and appended shell commands.
         self.assertEqual(
-            [line.strip() for line in entry["run"].splitlines()
-             if re.search(r"\bpython(?:3(?:\.[0-9]+)?)?\b", line)],
+            [line.strip() for line in entry["run"].splitlines() if re.search(r"\bpython(?:3(?:\.[0-9]+)?)?\b", line)],
             [
                 'python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?',
                 'if ! python3 tools/bazel/ci/private_diagnostics.py "$log" 2>/dev/null; then',
             ],
         )
-        self.assertEqual(
-            entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}"
-        )
+        self.assertEqual(entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}")
         self.assertEqual(publisher["concurrency"], {"group": "private-production", "cancel-in-progress": "false"})
         self.assertEqual(publisher["jobs"]["release"]["environment"], "production")
         # The private rollout may wait out its whole startup window before observation and checks begin.
@@ -2340,9 +2458,7 @@ exec "$SYNTHETIC_GIT" "$@"
                     "${{ needs.changes.outputs.artifact_run_id || github.run_id }}",
                 )
                 self.assertEqual(job["permissions"]["actions"], "read")
-        release = workflow_data(ROOT / ".github/workflows/worker-release.yml")["jobs"][
-            "release"
-        ]
+        release = workflow_data(ROOT / ".github/workflows/worker-release.yml")["jobs"]["release"]
         self.assertEqual(
             release["concurrency"],
             {"group": "${{ inputs.app }}-production", "cancel-in-progress": "false"},
@@ -2366,23 +2482,20 @@ exec "$SYNTHETIC_GIT" "$@"
         job = publisher["jobs"]["release"]
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])
         self.assertEqual(job["environment"], "production")
-        environment = next(step for step in job["steps"]
-                           if step.get("name") == "Run the pinned private release entry point")["env"]
+        environment = next(
+            step for step in job["steps"] if step.get("name") == "Run the pinned private release entry point"
+        )["env"]
         self.assertEqual(environment["K3S_CLUSTER_CA"], "${{ secrets.K3S_CLUSTER_CA }}")
         self.assertEqual(environment["PRIVATE_DEPLOY_VARS"], "${{ secrets.PRIVATE_DEPLOY_VARS }}")
         # Actions prints a step's env in the public log and masks only secrets, so the publisher reads no variable.
         self.assertNotIn("vars.", (ROOT / ".github/workflows/private-release.yml").read_text())
         self.assertNotIn("KUBECONFIG", environment)
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
-        choices = operations["on"]["workflow_dispatch"]["inputs"]["operation"][
-            "options"
-        ]
+        choices = operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]
         self.assertTrue({"k3s-check", "k3s-plan", "k3s-apply", "k3s-cutover"} <= set(choices))
         self.assertTrue({"notes-infra-plan", "notes-infra-apply", "notes-release"} <= set(choices))
         self.assertTrue({"graph-infra-plan", "graph-infra-apply", "graph-release"} <= set(choices))
-        self.assertEqual(
-            operations["jobs"]["operate"]["permissions"]["id-token"], "write"
-        )
+        self.assertEqual(operations["jobs"]["operate"]["permissions"]["id-token"], "write")
 
     def test_service_binding_predecessors_still_release_first(self):
         """Every Worker release unit's job, generated or hand-kept, waits for the units its Workers bind
@@ -2410,9 +2523,7 @@ exec "$SYNTHETIC_GIT" "$@"
         preflight. The check is post-gate and main-only; the canary, named by its BUILD tag, does not wait for it, every
         other Worker deploy the recipe releases (Home included) does, and neither the gate nor the private publisher waits for it."""
         canaries = sorted(
-            path.parent.name
-            for path in ROOT.glob("*/BUILD.bazel")
-            if '"recipe-canary:worker"' in path.read_text()
+            path.parent.name for path in ROOT.glob("*/BUILD.bazel") if '"recipe-canary:worker"' in path.read_text()
         )
         self.assertEqual(canaries, ["newsletter-console"])
         check = self.jobs["worker-recipe-check"]
@@ -2429,35 +2540,23 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertNotIn("worker-recipe-check", self.jobs["gate"]["needs"])
         self.assertNotIn("worker-recipe-check", self.jobs["observer-access"]["needs"])
         self.assertNotIn("worker-recipe-check", self.jobs["observer-access"]["if"])
-        wait = (
-            "&& (needs.worker-recipe-check.result == 'success'"
-            " || needs.changes.outputs.recipe_check != 'true')"
-        )
+        wait = "&& (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')"
         deploys = {
             name
             for name, job in self.jobs.items()
-            if job.get("uses") == "./.github/workflows/worker-release.yml"
-            and name != "worker-recipe-check"
+            if job.get("uses") == "./.github/workflows/worker-release.yml" and name != "worker-recipe-check"
         }
         sys.path.insert(0, str(ROOT / "tools" / "service-catalog"))
         import catalog
         import ci_jobs
 
         self.assertEqual(len(deploys), len(ci_jobs.released_units(catalog.load_catalog(ROOT))))
-        waiting = {
-            name
-            for name, job in self.jobs.items()
-            if "worker-recipe-check" in job.get("needs", [])
-        }
+        waiting = {name for name, job in self.jobs.items() if "worker-recipe-check" in job.get("needs", [])}
         self.assertEqual(waiting, deploys - {canaries[0] + "-deploy"})
         for name in sorted(deploys):
             with self.subTest(job=name):
-                self.assertEqual(
-                    self.jobs[name]["if"].count(wait), int(name in waiting)
-                )
-                self.assertEqual(
-                    "worker-recipe-check" in self.jobs[name]["if"], name in waiting
-                )
+                self.assertEqual(self.jobs[name]["if"].count(wait), int(name in waiting))
+                self.assertEqual("worker-recipe-check" in self.jobs[name]["if"], name in waiting)
 
     def test_resume_never_publishes_new_images(self):
         for name in ("newsletter-deploy", "platform-image", "codex-gateway-image"):
@@ -2584,9 +2683,17 @@ branch false false false | 0 0
 HOME_JOBS = ("dashboard-deploy", "home-lane-marker")
 # The jobs and outputs of CI's own private release, removed when the Private lane became the only path.
 REMOVED_JOBS = ("private-deploy", "private-home-artifact", "private-lane-marker")
-REMOVED_TEXT = ("vars.PRIVATE_LANE", "private_lane", "PRIVATE_LANE_MODE", "HAS_PRIVATE_HOME_ARTIFACT",
-                "private-home-artifact", "Build Home artifact for private publication",
-                "Private release in the private lane", "PRIVATE_LANE_RELEASE", "release_required")
+REMOVED_TEXT = (
+    "vars.PRIVATE_LANE",
+    "private_lane",
+    "PRIVATE_LANE_MODE",
+    "HAS_PRIVATE_HOME_ARTIFACT",
+    "private-home-artifact",
+    "Build Home artifact for private publication",
+    "Private release in the private lane",
+    "PRIVATE_LANE_RELEASE",
+    "release_required",
+)
 
 
 class PrivateLaneOnly(unittest.TestCase):
@@ -2603,17 +2710,27 @@ class PrivateLaneOnly(unittest.TestCase):
         """A main run (or branch push) with every producer and deploy before Home succeeded or skipped, a pinned
         private commit, and the given Changes outputs and private plan."""
         name, ref, app, resume = CI_EVENTS[event]
-        value = {"github.repository": "ziyixi/todofy", "github.event_name": name, "github.ref": ref,
-                 "inputs.app": app, "inputs.resume_vps_release": resume, "vars.VPS_DEPLOY_ENABLED": "true"}
+        value = {
+            "github.repository": "ziyixi/todofy",
+            "github.event_name": name,
+            "github.ref": ref,
+            "inputs.app": app,
+            "inputs.resume_vps_release": resume,
+            "vars.VPS_DEPLOY_ENABLED": "true",
+        }
         value.update({f"needs.{job}.result": "skipped" for job in self.jobs})
         value.update({f"needs.changes.outputs.{output}": "false" for output in self.jobs["changes"]["outputs"]})
-        value.update({
-            "needs.changes.result": "success", "needs.gate.result": "success", "needs.private.result": "success",
-            "needs.changes.outputs.private_sha": "a" * 40,
-            "needs.changes.outputs.private_pending": pending,
-            "needs.changes.outputs.dashboard_deploy": dashboard,
-            "needs.private.outputs.release_required": release,
-        })
+        value.update(
+            {
+                "needs.changes.result": "success",
+                "needs.gate.result": "success",
+                "needs.private.result": "success",
+                "needs.changes.outputs.private_sha": "a" * 40,
+                "needs.changes.outputs.private_pending": pending,
+                "needs.changes.outputs.dashboard_deploy": dashboard,
+                "needs.private.outputs.release_required": release,
+            }
+        )
         value.update(changes)
         return value
 
@@ -2656,8 +2773,10 @@ class PrivateLaneOnly(unittest.TestCase):
         # A private release input alone no longer deploys Home here: the lane compares Home's private inputs.
         for event in ("push", "all"):
             with self.subTest(event=event):
-                self.assertEqual(self.decide(self.context(event, "false", "false", "true")),
-                                 {"dashboard-deploy": False, "home-lane-marker": False})
+                self.assertEqual(
+                    self.decide(self.context(event, "false", "false", "true")),
+                    {"dashboard-deploy": False, "home-lane-marker": False},
+                )
 
     def test_every_row_decides_as_the_new_mode_conditions_did(self):
         """Removing the old path changed nothing the new mode decided: every combination of event, pending output,
@@ -2680,13 +2799,25 @@ class PrivateLaneOnly(unittest.TestCase):
                             for failure, changes in upstream.items():
                                 for cancelled in (False, True):
                                     context = self.context(
-                                        event, pending, dashboard, release,
-                                        **{"needs.changes.outputs.private_sha": private_sha, **changes})
-                                    with self.subTest(event=event, pending=pending, dashboard=dashboard,
-                                                      release=release, private_sha=bool(private_sha),
-                                                      upstream=failure, cancelled=cancelled):
-                                        self.assertEqual(self.decide(context, cancelled=cancelled),
-                                                         self.decide(context, cancelled=cancelled, before=True))
+                                        event,
+                                        pending,
+                                        dashboard,
+                                        release,
+                                        **{"needs.changes.outputs.private_sha": private_sha, **changes},
+                                    )
+                                    with self.subTest(
+                                        event=event,
+                                        pending=pending,
+                                        dashboard=dashboard,
+                                        release=release,
+                                        private_sha=bool(private_sha),
+                                        upstream=failure,
+                                        cancelled=cancelled,
+                                    ):
+                                        self.assertEqual(
+                                            self.decide(context, cancelled=cancelled),
+                                            self.decide(context, cancelled=cancelled, before=True),
+                                        )
                                     rows += 1
         self.assertEqual(rows, 6 * 3 * 3 * 3 * 2 * 7 * 2)
 
@@ -2701,9 +2832,21 @@ class PrivateLaneOnly(unittest.TestCase):
         self.assertNotIn("private_lane", self.jobs["changes"]["outputs"])
         self.assertFalse(any(step.get("id") == "lane" for step in self.jobs["changes"]["steps"]))
         self.assertEqual(set(self.jobs["gate"]["needs"]), {"changes", "checks", "artifacts", "private-prep", "private"})
-        self.assertEqual(set(self.jobs["gate"]["steps"][0]["env"]), {
-            "CHANGES", "CHECKS", "ARTIFACTS", "HAS_CHECKS", "HAS_ARTIFACTS", "PRIVATE_PREP", "PRIVATE", "HAS_PRIVATE",
-            "REUSE_SCOPE", "REUSE_RUN"})
+        self.assertEqual(
+            set(self.jobs["gate"]["steps"][0]["env"]),
+            {
+                "CHANGES",
+                "CHECKS",
+                "ARTIFACTS",
+                "HAS_CHECKS",
+                "HAS_ARTIFACTS",
+                "PRIVATE_PREP",
+                "PRIVATE",
+                "HAS_PRIVATE",
+                "REUSE_SCOPE",
+                "REUSE_RUN",
+            },
+        )
         dashboard = self.jobs["dashboard-deploy"]
         for name in BEFORE_SINGLE_PATH_NEEDS:
             self.assertNotIn(name, dashboard["needs"])
@@ -2720,49 +2863,79 @@ class PrivateLaneOnly(unittest.TestCase):
         self.assertEqual(changes["outputs"]["private_pending"], "${{ steps.pending.outputs.pending }}")
         self.assertNotIn("if", changes)
         self.assertEqual(step["name"], "Compare the pinned and released private sources")
-        self.assertEqual(step["env"], {"GH_TOKEN": "${{ github.token }}", "PRIVATE_SHA": "${{ steps.private.outputs.sha }}"})
+        self.assertEqual(
+            step["env"], {"GH_TOKEN": "${{ github.token }}", "PRIVATE_SHA": "${{ steps.private.outputs.sha }}"}
+        )
         names = [entry.get("id") for entry in changes["steps"]]
         self.assertLess(names.index("private"), names.index("pending"))
         for event in CI_EVENTS:
             name, ref, app, resume = CI_EVENTS[event]
-            context = {"github.ref": ref, "github.event_name": name, "inputs.app": app,
-                       "inputs.resume_vps_release": resume}
+            context = {
+                "github.ref": ref,
+                "github.event_name": name,
+                "inputs.app": app,
+                "inputs.resume_vps_release": resume,
+            }
             with self.subTest(event=event):
                 self.assertIs(job_condition({"if": step["if"]}, context, strict=True), event == "push")
         sha, gitlink = "b" * 40, "c" * 40
-        for answer, status, pending in (("pending=false", 0, "false"), ("pending=true", 0, "true"),
-                                        ("pending=false", 1, "true"), ("", 0, "true"), ("::error::X", 1, "true"),
-                                        ("pending=false\npending=true", 0, "true"), ("pending=FALSE", 0, "true")):
+        for answer, status, pending in (
+            ("pending=false", 0, "false"),
+            ("pending=true", 0, "true"),
+            ("pending=false", 1, "true"),
+            ("", 0, "true"),
+            ("::error::X", 1, "true"),
+            ("pending=false\npending=true", 0, "true"),
+            ("pending=FALSE", 0, "true"),
+        ):
             with self.subTest(answer=answer, status=status), tempfile.TemporaryDirectory() as temporary:
                 stub = Path(temporary) / "bin" / "python3"
                 stub.parent.mkdir()
                 record = Path(temporary) / "arguments"
-                stub.write_text('#!/bin/sh\nfor argument in "$@"; do printf \'%s\\n\' "$argument"; done > "$RECORD"\n'
-                                f"printf '%s\\n' '{answer}'\nexit {status}\n")
+                stub.write_text(
+                    '#!/bin/sh\nfor argument in "$@"; do printf \'%s\\n\' "$argument"; done > "$RECORD"\n'
+                    f"printf '%s\\n' '{answer}'\nexit {status}\n"
+                )
                 stub.chmod(0o755)
                 output = Path(temporary) / "output"
                 output.write_text("")
                 result = subprocess.run(
-                    ["bash", "-e", "-c", step["run"]], cwd=temporary, capture_output=True, text=True, check=False,
-                    env={"PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}", "RECORD": str(record),
-                         "GITHUB_OUTPUT": str(output), "GITHUB_SHA": sha, "PRIVATE_SHA": gitlink})
+                    ["bash", "-e", "-c", step["run"]],
+                    cwd=temporary,
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                    env={
+                        "PATH": f"{stub.parent}{os.pathsep}{os.environ['PATH']}",
+                        "RECORD": str(record),
+                        "GITHUB_OUTPUT": str(output),
+                        "GITHUB_SHA": sha,
+                        "PRIVATE_SHA": gitlink,
+                    },
+                )
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(record.read_text().splitlines(), [
-                    ".github/scripts/private_source.py", "pending", "--source-sha", sha, "--gitlink", gitlink])
+                self.assertEqual(
+                    record.read_text().splitlines(),
+                    [".github/scripts/private_source.py", "pending", "--source-sha", sha, "--gitlink", gitlink],
+                )
                 self.assertEqual(output.read_text(), f"pending={pending}\n")
                 self.assertEqual(result.stdout, f"PRIVATE_LANE_PENDING pending={pending}\n")
 
     def test_the_home_marker_only_prints_and_holds_nothing(self):
         job = self.jobs["home-lane-marker"]
         self.assertEqual(set(job), {"name", "needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"})
-        self.assertEqual((job["name"], job["needs"], job["permissions"]),
-                         ("Defer Home to the private lane", ["changes"], {}))
-        self.assertEqual(job["steps"], [{"name": "Leave Home's deploy to the private lane",
-                                         "run": 'echo "PRIVATE_LANE_HOME deferred=true"'}])
+        self.assertEqual(
+            (job["name"], job["needs"], job["permissions"]), ("Defer Home to the private lane", ["changes"], {})
+        )
+        self.assertEqual(
+            job["steps"],
+            [{"name": "Leave Home's deploy to the private lane", "run": 'echo "PRIVATE_LANE_HOME deferred=true"'}],
+        )
         self.assertIn("github.repository == 'ziyixi/todofy'", job["if"])
         # Nothing waits on the marker: the lane reads it from the run's jobs, by this exact name.
         self.assertFalse(any("home-lane-marker" in (other.get("needs") or []) for other in self.jobs.values()))
         self.assertEqual(job["name"], private_lane.HOME_MARKER)
+
 
 if __name__ == "__main__":
     unittest.main()

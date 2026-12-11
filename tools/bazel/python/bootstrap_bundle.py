@@ -20,12 +20,8 @@ args = parser.parse_args()
 status = dict(line.split(" ", 1) for line in args.status.read_text().splitlines())
 sha = status.get("BUILD_EMBED_LABEL", "")
 if not re.fullmatch(r"[0-9a-f]{40}", sha) or sha == "0" * 40:
-    raise ValueError(
-        "Bootstrap bundles require --embed_label=<nonzero-full-source-SHA>"
-    )
-images = {
-    name: value for name, value in json.loads(args.images.read_text()).items() if value
-}
+    raise ValueError("Bootstrap bundles require --embed_label=<nonzero-full-source-SHA>")
+images = {name: value for name, value in json.loads(args.images.read_text()).items() if value}
 with tempfile.TemporaryDirectory(prefix="bootstrap-bundle-") as temporary:
     root = Path(temporary).resolve() / "source"
     for relative in json.loads(args.manifest.read_text()):
@@ -39,10 +35,7 @@ with tempfile.TemporaryDirectory(prefix="bootstrap-bundle-") as temporary:
     binaries.mkdir()
     (binaries / "kubectl").symlink_to(args.kubectl.absolute())
     os.environ["PATH"] = str(binaries) + os.pathsep + os.defpath
-    sys.path[:0] = [
-        str(root / folder)
-        for folder in ("tools/vps-bootstrap", "tools/vps-release", "tools/cloud-config")
-    ]
+    sys.path[:0] = [str(root / folder) for folder in ("tools/vps-bootstrap", "tools/vps-release", "tools/cloud-config")]
     prepare = importlib.import_module("prepare")
     bundle = Path(temporary) / "bundle"
     prepare.prepare(root, sha, images, bundle)

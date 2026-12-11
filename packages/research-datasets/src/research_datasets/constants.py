@@ -40,9 +40,7 @@ DEFAULT_UNIVERSE_RULE = "pit-largecap-v2"
 CANDIDATE_SECURITY_TYPES = frozenset({"common", "common_presumed"})
 # Reader assumption for an exit whose terminal value is not a stored fact: a performance
 # delisting loses 30 % from the last close (Shumway 1997); None masks the label.
-DEFAULT_TERMINAL_POLICY: Mapping[str, float | None] = MappingProxyType(
-    {"performance": -0.30, "unknown": None}
-)
+DEFAULT_TERMINAL_POLICY: Mapping[str, float | None] = MappingProxyType({"performance": -0.30, "unknown": None})
 # Exit types of the delistings family: the keys terminal_policy accepts.
 EXIT_TYPES = frozenset(
     {
@@ -86,9 +84,7 @@ class SourceContract:
     timezone: str  # date-precision zone unless the manifest names another
     counts: bool  # produces count and coverage features
     countable_partial: frozenset[str] = frozenset()  # partial codes still countable
-    read_complete_codes: frozenset[str] = (
-        frozenset()
-    )  # countable, labelled read_complete
+    read_complete_codes: frozenset[str] = frozenset()  # countable, labelled read_complete
     count_forms: frozenset[str] | None = None  # form filter of the count feature
 
 
@@ -106,9 +102,7 @@ SOURCE_CONTRACTS: dict[str, SourceContract] = {
         count_forms=LEGACY_SEC_COUNT_FORMS,
     ),
     # Exhibit text for later features only: the filing itself is already counted by sec.
-    "sec_earnings_release": SourceContract(
-        "sec_filing", NEW_YORK_ZONE, False, _HISTORY_LIMIT
-    ),
+    "sec_earnings_release": SourceContract("sec_filing", NEW_YORK_ZONE, False, _HISTORY_LIMIT),
     "alpaca_news": SourceContract(
         "provider",
         NEW_YORK_ZONE,
@@ -124,9 +118,7 @@ SOURCE_CONTRACTS: dict[str, SourceContract] = {
 # Readable sources. Rows of any other source are skipped and counted, never fatal.
 SOURCES: tuple[str, ...] = tuple(SOURCE_CONTRACTS)
 SEC_SOURCES: tuple[str, ...] = ("sec", "sec_earnings_release")
-COUNT_SOURCES: tuple[str, ...] = tuple(
-    name for name, contract in SOURCE_CONTRACTS.items() if contract.counts
-)
+COUNT_SOURCES: tuple[str, ...] = tuple(name for name, contract in SOURCE_CONTRACTS.items() if contract.counts)
 
 # Coverage classes of a source check (status + error code):
 # countable (checked/empty/not_changed without a code, the contract's partial codes),
@@ -134,9 +126,7 @@ COUNT_SOURCES: tuple[str, ...] = tuple(
 # na (the security had no own session in the window), soft (every other windowed
 # partial or failure) and unbounded (no window). Countable, veto and na checks repaint
 # days in check order; soft checks repaint only days that are not countable.
-VETO_CODES = frozenset(
-    {"SOURCE_SYMBOL_UNVERIFIED", "SEC_PREDECESSOR_UNMAPPED", "IDENTITY_REFETCH_PENDING"}
-)
+VETO_CODES = frozenset({"SOURCE_SYMBOL_UNVERIFIED", "SEC_PREDECESSOR_UNMAPPED", "IDENTITY_REFETCH_PENDING"})
 NOT_LISTED_CODES = frozenset({"IDENTITY_NOT_LISTED"})
 
 
@@ -160,9 +150,7 @@ _V12 = frozenset({1, 2})
 EVENT_TEXT_COLUMNS: tuple[str, ...] = ("title", "summary", "source_url")
 FAMILY_SPECS: dict[str, FamilySpec] = {
     "events": FamilySpec("asset_id", "event_date", _V12),
-    "event_observations": FamilySpec(
-        "asset_id", "observation_recorded_at", frozenset({1, 2, 3})
-    ),
+    "event_observations": FamilySpec("asset_id", "observation_recorded_at", frozenset({1, 2, 3})),
     # Text of each event version whose title, summary or source_url changed.
     "event_text": FamilySpec("none", None, _V1),
     "source_checks": FamilySpec("asset_id", "checked_at", _V1),

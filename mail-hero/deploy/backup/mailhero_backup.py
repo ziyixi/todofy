@@ -4,6 +4,7 @@
 Only collect/deletions contact Mail Hero. Restore writes a NEW local directory;
 it never imports a live D1 database, publishes R2 objects, or starts a Worker.
 """
+
 from __future__ import annotations
 
 import argparse
@@ -97,8 +98,16 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 class Client:
     def __init__(self, origin, token, access_id="", access_secret="", timeout=90):
         parsed = urllib.parse.urlsplit(origin)
-        require(parsed.scheme == "https" and parsed.hostname and not parsed.username and not parsed.password and
-                parsed.path in ("", "/") and not parsed.query and not parsed.fragment, "invalid_https_origin")
+        require(
+            parsed.scheme == "https"
+            and parsed.hostname
+            and not parsed.username
+            and not parsed.password
+            and parsed.path in ("", "/")
+            and not parsed.query
+            and not parsed.fragment,
+            "invalid_https_origin",
+        )
         require(len(token) >= 32 and not any(c in token for c in "\r\n\0"), "invalid_backup_token")
         require(bool(access_id) == bool(access_secret), "incomplete_access_service_credentials")
         self.origin = origin.rstrip("/")
@@ -118,7 +127,9 @@ class Client:
             headers["Content-Type"] = "application/json"
         if data is not None:
             headers["Content-Length"] = str(len(data))
-        req = urllib.request.Request(url, data=data, headers=headers, method=method or ("POST" if data is not None else "GET"))
+        req = urllib.request.Request(
+            url, data=data, headers=headers, method=method or ("POST" if data is not None else "GET")
+        )
         try:
             return self.opener.open(req, timeout=self.timeout)
         except urllib.error.HTTPError as exc:
@@ -167,7 +178,10 @@ def latest_deletions(client):
     while True:
         page, _ = client.json("/artifacts/deletions", {"cursor": cursor})
         for item in page.get("items", []):
-            require(isinstance(item, dict) and item.get("scope") in ("raw", "content") and isinstance(item.get("id"), str), "invalid_deletion_journal")
+            require(
+                isinstance(item, dict) and item.get("scope") in ("raw", "content") and isinstance(item.get("id"), str),
+                "invalid_deletion_journal",
+            )
             uuid.UUID(item["id"])
             key = item["id"] + ":" + item["scope"]
             if key not in items or item["deleted_at"] > items[key]["deleted_at"]:
@@ -178,7 +192,11 @@ def latest_deletions(client):
             break
         require(cursor not in seen, "deletion_journal_cursor_loop")
         seen.add(cursor)
-    return {"version": 1, "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(), "items": sorted(items.values(), key=lambda item: (item["id"], item["scope"]))}
+    return {
+        "version": 1,
+        "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "items": sorted(items.values(), key=lambda item: (item["id"], item["scope"])),
+    }
 
 
 def exported_rows(stage, table):
@@ -187,7 +205,10 @@ def exported_rows(stage, table):
     offset = 0
     while True:
         page = json.loads((stage / f"database/{table}/{offset}.json").read_bytes())
-        require(page.get("table") == table and page.get("offset") == offset and isinstance(page.get("rows"), list), "database_page_mismatch")
+        require(
+            page.get("table") == table and page.get("offset") == offset and isinstance(page.get("rows"), list),
+            "database_page_mismatch",
+        )
         yield from page["rows"]
         if page.get("next_offset") is None:
             return
@@ -232,7 +253,10 @@ def validate_live_references(read_rows, objects, stage, deletions=()):
                 content = json.loads((stage / parsed["path"]).read_bytes())
             except (ValueError, UnicodeError):
                 raise BackupError("backup_parsed_reference_invalid") from None
-            require(isinstance(content, dict) and isinstance(content.get("attachments"), list), "backup_parsed_reference_invalid")
+            require(
+                isinstance(content, dict) and isinstance(content.get("attachments"), list),
+                "backup_parsed_reference_invalid",
+            )
             for attachment in content["attachments"]:
                 require(isinstance(attachment, dict), "backup_attachment_reference_invalid")
                 if attachment.get("storage_status") == "omitted":
@@ -243,11 +267,21 @@ def validate_live_references(read_rows, objects, stage, deletions=()):
         if messages[delivery["message_id"]]:
             continue
         key = delivery.get("payload_key")
-        if key is None and delivery.get("state") == "failed" and delivery.get("last_error") in ("invalid_payload", "message_needs_review"):
-            require(delivery.get("payload_size_bytes") == 0 and delivery.get("payload_sha256") == digest(b""), "backup_payload_reference_missing")
+        if (
+            key is None
+            and delivery.get("state") == "failed"
+            and delivery.get("last_error") in ("invalid_payload", "message_needs_review")
+        ):
+            require(
+                delivery.get("payload_size_bytes") == 0 and delivery.get("payload_sha256") == digest(b""),
+                "backup_payload_reference_missing",
+            )
             continue
         item = referenced(key, "payloads")
-        require(item["sha256"] == delivery.get("payload_sha256") and item["size"] == delivery.get("payload_size_bytes"), "backup_payload_reference_mismatch")
+        require(
+            item["sha256"] == delivery.get("payload_sha256") and item["size"] == delivery.get("payload_size_bytes"),
+            "backup_payload_reference_mismatch",
+        )
     return counts
 
 
@@ -258,7 +292,10 @@ def collect_snapshot(client, stage, lease_seconds=1800):
     uuid.UUID(backup_id)
     try:
         while status.get("state") != "ready":
-            require(status.get("state") in ("draining", "settling") and status.get("backup_id") == backup_id, "backup_lease_not_ready")
+            require(
+                status.get("state") in ("draining", "settling") and status.get("backup_id") == backup_id,
+                "backup_lease_not_ready",
+            )
             require(time.time() * 1000 < status["expires_at"], "backup_lease_expired")
             time.sleep(2)
             status, _ = client.json("/status")
@@ -280,7 +317,10 @@ def collect_snapshot(client, stage, lease_seconds=1800):
             while True:
                 name = f"database/{table}/{offset}.json"
                 page = save_block("/database", name, {"table": table, "offset": offset})
-                require(page["table"] == table and page["offset"] == offset and len(page["rows"]) <= 100, "invalid_database_page")
+                require(
+                    page["table"] == table and page["offset"] == offset and len(page["rows"]) <= 100,
+                    "invalid_database_page",
+                )
                 next_offset = page["next_offset"]
                 if next_offset is None:
                     break
@@ -292,10 +332,15 @@ def collect_snapshot(client, stage, lease_seconds=1800):
             page, _ = client.json("/objects", {**common, "cursor": cursor})
             for item in page["objects"]:
                 key = item["key"]
-                require(isinstance(key, str) and key not in objects and 0 <= item["size"] <= MAX_OBJECT, "invalid_snapshot_object")
+                require(
+                    isinstance(key, str) and key not in objects and 0 <= item["size"] <= MAX_OBJECT,
+                    "invalid_snapshot_object",
+                )
                 path = "objects/" + digest(key.encode("utf-8"))
                 with (stage / path).open("xb") as target:
-                    checksum = client.download("/object", {**common, "key": key}, target, item["size"], expected_etag=item["etag"])
+                    checksum = client.download(
+                        "/object", {**common, "key": key}, target, item["size"], expected_etag=item["etag"]
+                    )
                 objects[key] = {**item, "path": path, "sha256": checksum}
             require(len(objects) <= MAX_ENTRIES, "object_count_budget_exceeded")
             if page["complete"]:
@@ -306,19 +351,39 @@ def collect_snapshot(client, stage, lease_seconds=1800):
         exported, _ = client.json("/manifest", common)
         manifest = exported["manifest"]
         manifest_hash = exported["manifest_sha256"]
-        require(digest(canonical(manifest)) == manifest_hash and manifest["backup_id"] == backup_id, "manifest_hash_mismatch")
-        require(len(manifest["blocks"]) == len(blocks) and len(manifest["objects"]) == len(objects), "manifest_count_mismatch")
+        require(
+            digest(canonical(manifest)) == manifest_hash and manifest["backup_id"] == backup_id,
+            "manifest_hash_mismatch",
+        )
+        require(
+            len(manifest["blocks"]) == len(blocks) and len(manifest["objects"]) == len(objects),
+            "manifest_count_mismatch",
+        )
         for block in manifest["blocks"]:
-            require(block["name"] in blocks and all(block[k] == blocks[block["name"]][k] for k in ("name", "sha256", "bytes")), "manifest_block_mismatch")
+            require(
+                block["name"] in blocks
+                and all(block[k] == blocks[block["name"]][k] for k in ("name", "sha256", "bytes")),
+                "manifest_block_mismatch",
+            )
         for item in manifest["objects"]:
-            require(item["key"] in objects and all(objects[item["key"]][k] == v for k, v in item.items()), "manifest_object_mismatch")
+            require(
+                item["key"] in objects and all(objects[item["key"]][k] == v for k, v in item.items()),
+                "manifest_object_mismatch",
+            )
         write_private(stage / "manifest.json", canonical(manifest))
         deletion_journal = latest_deletions(client)
         write_private(stage / "snapshot-deletions.json", canonical(deletion_journal))
-        index = {"version": 1, "backup_id": backup_id, "manifest_sha256": manifest_hash,
-                 "objects": list(objects.values()), "created_at": status["created_at"], "credential_key_included": False}
-        index["reference_validation"] = validate_live_references(lambda table: exported_rows(stage, table),
-            index["objects"], stage, deletion_journal["items"])
+        index = {
+            "version": 1,
+            "backup_id": backup_id,
+            "manifest_sha256": manifest_hash,
+            "objects": list(objects.values()),
+            "created_at": status["created_at"],
+            "credential_key_included": False,
+        }
+        index["reference_validation"] = validate_live_references(
+            lambda table: exported_rows(stage, table), index["objects"], stage, deletion_journal["items"]
+        )
         write_private(stage / "bundle.json", canonical(index))
         return index
     except BaseException:
@@ -341,12 +406,22 @@ def add_key_envelope(stage, index, path):
     if not path:
         return
     envelope = Path(path).read_bytes()
-    require(0 < len(envelope) <= 1024 * 1024 and not re.fullmatch(rb"\s*[a-fA-F0-9]{64}\s*", envelope), "encrypted_credential_key_envelope_required")
+    require(
+        0 < len(envelope) <= 1024 * 1024 and not re.fullmatch(rb"\s*[a-fA-F0-9]{64}\s*", envelope),
+        "encrypted_credential_key_envelope_required",
+    )
     # GPG public-key-encrypted data starts with a packet header (binary) or the
     # standard message armor. Plain JSON/hex/text is never a valid envelope.
-    require(envelope[0] & 0x80 or envelope.startswith(b"-----BEGIN PGP MESSAGE-----"), "encrypted_credential_key_envelope_required")
+    require(
+        envelope[0] & 0x80 or envelope.startswith(b"-----BEGIN PGP MESSAGE-----"),
+        "encrypted_credential_key_envelope_required",
+    )
     write_private(stage / "credential-key.gpg", envelope)
-    index["credential_key_envelope"] = {"path": "credential-key.gpg", "sha256": digest(envelope), "bytes": len(envelope)}
+    index["credential_key_envelope"] = {
+        "path": "credential-key.gpg",
+        "sha256": digest(envelope),
+        "bytes": len(envelope),
+    }
     atomic_json(stage / "bundle.json", index)
 
 
@@ -365,23 +440,53 @@ def encrypt_archive(plain, encrypted, public_key, fingerprint):
     # Require an ASCII-armored public export. Refuse a private export before
     # asking GPG to import it, so a secret key never enters the collector keyring.
     key_data = Path(public_key).read_bytes()
-    require(len(key_data) <= 1024 * 1024 and b"-----BEGIN PGP PUBLIC KEY BLOCK-----" in key_data and
-            b"PRIVATE KEY" not in key_data and b"SECRET KEY" not in key_data, "public_key_export_required")
+    require(
+        len(key_data) <= 1024 * 1024
+        and b"-----BEGIN PGP PUBLIC KEY BLOCK-----" in key_data
+        and b"PRIVATE KEY" not in key_data
+        and b"SECRET KEY" not in key_data,
+        "public_key_export_required",
+    )
     with tempfile.TemporaryDirectory(prefix="mailhero-public-key-") as home:
         os.chmod(home, 0o700)
         run_gpg(["--homedir", home, "--import", str(public_key)], stdout=subprocess.DEVNULL)
-        listing = run_gpg(["--homedir", home, "--with-colons", "--fingerprint", "--list-keys"], stdout=subprocess.PIPE).stdout.decode()
-        require(any(line.startswith("fpr:") and line.split(":")[9] == fingerprint for line in listing.splitlines()), "recipient_key_mismatch")
+        listing = run_gpg(
+            ["--homedir", home, "--with-colons", "--fingerprint", "--list-keys"], stdout=subprocess.PIPE
+        ).stdout.decode()
+        require(
+            any(line.startswith("fpr:") and line.split(":")[9] == fingerprint for line in listing.splitlines()),
+            "recipient_key_mismatch",
+        )
         secrets = run_gpg(["--homedir", home, "--with-colons", "--list-secret-keys"], stdout=subprocess.PIPE).stdout
         require(not any(line.startswith(b"sec:") for line in secrets.splitlines()), "private_key_refused_on_collector")
-        run_gpg(["--homedir", home, "--trust-model", "always", "--recipient", fingerprint,
-                 "--output", str(encrypted), "--encrypt", str(plain)], stdout=subprocess.DEVNULL)
+        run_gpg(
+            [
+                "--homedir",
+                home,
+                "--trust-model",
+                "always",
+                "--recipient",
+                fingerprint,
+                "--output",
+                str(encrypted),
+                "--encrypt",
+                str(plain),
+            ],
+            stdout=subprocess.DEVNULL,
+        )
 
 
 def upload_verified(client, encrypted, index, receipt_key):
     size, checksum = encrypted.stat().st_size, file_hash(encrypted)
-    data, _ = client.json("/artifacts/begin", payload={"backup_id": index["backup_id"],
-        "manifest_sha256": index["manifest_sha256"], "sha256": checksum, "size_bytes": size})
+    data, _ = client.json(
+        "/artifacts/begin",
+        payload={
+            "backup_id": index["backup_id"],
+            "manifest_sha256": index["manifest_sha256"],
+            "sha256": checksum,
+            "size_bytes": size,
+        },
+    )
     key, upload_id = data["key"], data["upload_id"]
     require(data["part_size"] == PART_BYTES, "unsupported_upload_part_size")
     complete = False
@@ -389,21 +494,44 @@ def upload_verified(client, encrypted, index, receipt_key):
         parts = []
         with encrypted.open("rb") as source:
             for part_number, block in enumerate(iter(lambda: source.read(PART_BYTES), b""), 1):
-                with client.open("/artifacts/part", {"key": key, "upload_id": upload_id, "part_number": part_number}, data=block, method="PUT") as response:
+                with client.open(
+                    "/artifacts/part",
+                    {"key": key, "upload_id": upload_id, "part_number": part_number},
+                    data=block,
+                    method="PUT",
+                ) as response:
                     part = json.loads(response.read(16 * 1024))
-                require(part.get("partNumber") == part_number and isinstance(part.get("etag"), str), "invalid_upload_part")
+                require(
+                    part.get("partNumber") == part_number and isinstance(part.get("etag"), str), "invalid_upload_part"
+                )
                 parts.append(part)
         uploaded, _ = client.json("/artifacts/complete", payload={"key": key, "upload_id": upload_id, "parts": parts})
-        require(uploaded["key"] == key and uploaded["size_bytes"] == size and uploaded["sha256"] == checksum and
-                uploaded["manifest_sha256"] == index["manifest_sha256"], "uploaded_archive_metadata_mismatch")
+        require(
+            uploaded["key"] == key
+            and uploaded["size_bytes"] == size
+            and uploaded["sha256"] == checksum
+            and uploaded["manifest_sha256"] == index["manifest_sha256"],
+            "uploaded_archive_metadata_mismatch",
+        )
         complete = True
         client.download("/artifacts/object", {"key": key}, None, size, checksum)
-        receipt = {"backup_id": index["backup_id"], "manifest_sha256": index["manifest_sha256"],
-                   "remote_locator": key, "verified_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")}
+        receipt = {
+            "backup_id": index["backup_id"],
+            "manifest_sha256": index["manifest_sha256"],
+            "remote_locator": key,
+            "verified_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+        }
         require(HEX.fullmatch(receipt_key.lower()), "invalid_backup_receipt_key")
         mac = hmac.new(bytes.fromhex(receipt_key), canonical(receipt), hashlib.sha256).hexdigest()
-        finished, _ = client.json("/finish", payload={"backup_id": index["backup_id"], "manifest_sha256": index["manifest_sha256"],
-                                                    "receipt": receipt, "receipt_mac": mac})
+        finished, _ = client.json(
+            "/finish",
+            payload={
+                "backup_id": index["backup_id"],
+                "manifest_sha256": index["manifest_sha256"],
+                "receipt": receipt,
+                "receipt_mac": mac,
+            },
+        )
         require(finished.get("state") == "remote_verified", "backup_finish_not_confirmed")
         return {**receipt, "archive_sha256": checksum, "archive_bytes": size}
     finally:
@@ -451,8 +579,14 @@ def verify_archive(path, stage):
     with tarfile.open(path, "r:gz") as archive:
         for member in archive:
             name = PurePosixPath(member.name)
-            require(member.isfile() and not name.is_absolute() and ".." not in name.parts and
-                    str(name) == member.name and member.name not in files, "unsafe_archive_entry")
+            require(
+                member.isfile()
+                and not name.is_absolute()
+                and ".." not in name.parts
+                and str(name) == member.name
+                and member.name not in files,
+                "unsafe_archive_entry",
+            )
             require(member.size <= MAX_OBJECT, "archive_entry_budget_exceeded")
             files.add(member.name)
             total += member.size
@@ -464,28 +598,50 @@ def verify_archive(path, stage):
                 shutil.copyfileobj(source, output, CHUNK)
     index = json.loads((stage / "bundle.json").read_bytes())
     manifest = json.loads((stage / "manifest.json").read_bytes())
-    require(index["version"] == 1 and manifest["version"] == 1 and index["credential_key_included"] is False and
-            manifest["credential_key_included"] is False, "unsupported_backup_version")
-    require(index["backup_id"] == manifest["backup_id"] and digest(canonical(manifest)) == index["manifest_sha256"], "manifest_hash_mismatch")
+    require(
+        index["version"] == 1
+        and manifest["version"] == 1
+        and index["credential_key_included"] is False
+        and manifest["credential_key_included"] is False,
+        "unsupported_backup_version",
+    )
+    require(
+        index["backup_id"] == manifest["backup_id"] and digest(canonical(manifest)) == index["manifest_sha256"],
+        "manifest_hash_mismatch",
+    )
     expected = {"bundle.json", "manifest.json", "snapshot-deletions.json"}
     if index.get("credential_key_envelope"):
         envelope = index["credential_key_envelope"]
-        require(envelope.get("path") == "credential-key.gpg" and envelope["path"] in files and
-                (stage / envelope["path"]).stat().st_size == envelope["bytes"] and
-                file_hash(stage / envelope["path"]) == envelope["sha256"], "credential_key_envelope_corrupt")
+        require(
+            envelope.get("path") == "credential-key.gpg"
+            and envelope["path"] in files
+            and (stage / envelope["path"]).stat().st_size == envelope["bytes"]
+            and file_hash(stage / envelope["path"]) == envelope["sha256"],
+            "credential_key_envelope_corrupt",
+        )
         expected.add(envelope["path"])
     for block in manifest["blocks"]:
         file = stage / block["name"]
-        require(block["name"] in files and file.stat().st_size == block["bytes"] and file_hash(file) == block["sha256"], "backup_block_corrupt")
+        require(
+            block["name"] in files and file.stat().st_size == block["bytes"] and file_hash(file) == block["sha256"],
+            "backup_block_corrupt",
+        )
         expected.add(block["name"])
     objects = {item["key"]: item for item in index["objects"]}
     require(len(objects) == len(index["objects"]) == len(manifest["objects"]), "backup_object_count_mismatch")
     for item in manifest["objects"]:
         local = objects.get(item["key"])
-        require(local and all(local.get(k) == v for k, v in item.items()) and
-                local["path"] == "objects/" + digest(item["key"].encode()), "backup_object_metadata_mismatch")
+        require(
+            local
+            and all(local.get(k) == v for k, v in item.items())
+            and local["path"] == "objects/" + digest(item["key"].encode()),
+            "backup_object_metadata_mismatch",
+        )
         file = stage / local["path"]
-        require(local["path"] in files and file.stat().st_size == item["size"] and file_hash(file) == local["sha256"], "backup_object_corrupt")
+        require(
+            local["path"] in files and file.stat().st_size == item["size"] and file_hash(file) == local["sha256"],
+            "backup_object_corrupt",
+        )
         expected.add(local["path"])
     require(expected == files, "untracked_archive_entry")
     return index, manifest
@@ -502,22 +658,30 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
         index, manifest = verify_archive(plain_archive, extracted)
         schema = json.loads((extracted / "database-schema.json").read_bytes())
         tables = schema["tables"]
-        require(set(tables) == {item["name"] for item in schema["schema"] if item["type"] == "table"}, "schema_table_mismatch")
+        require(
+            set(tables) == {item["name"] for item in schema["schema"] if item["type"] == "table"},
+            "schema_table_mismatch",
+        )
         database = stage / "database.sqlite"
         conn = sqlite3.connect(database)
         if hasattr(conn, "enable_load_extension"):
             conn.enable_load_extension(False)
+
         def authorize(action, first, second, _database, _trigger):
             if action in (sqlite3.SQLITE_ATTACH, sqlite3.SQLITE_DETACH):
                 return sqlite3.SQLITE_DENY
             if action == sqlite3.SQLITE_FUNCTION and str(second).lower() in ("load_extension", "readfile", "writefile"):
                 return sqlite3.SQLITE_DENY
             return sqlite3.SQLITE_OK
+
         conn.set_authorizer(authorize)
         try:
             conn.execute("PRAGMA foreign_keys=OFF")
             for item in schema["schema"]:
-                require(item["type"] in ("table", "index", "trigger", "view") and isinstance(item["sql"], str), "unsupported_schema_entry")
+                require(
+                    item["type"] in ("table", "index", "trigger", "view") and isinstance(item["sql"], str),
+                    "unsupported_schema_entry",
+                )
                 # sqlite_schema exports CREATE statements only. Prohibit external
                 # attachment/extension side effects even in an altered archive.
                 require(re.match(r"^CREATE\s+", item["sql"], re.I), "invalid_schema_sql")
@@ -532,8 +696,14 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
                     for row in page["rows"]:
                         columns = list(row)
                         values = [row[column] for column in columns]
-                        require(all(value is None or isinstance(value, (str, int, float)) for value in values), "unsupported_database_value")
-                        conn.execute(f"INSERT INTO {quote_identifier(table)} ({','.join(quote_identifier(c) for c in columns)}) VALUES ({','.join('?' for _ in columns)})", values)
+                        require(
+                            all(value is None or isinstance(value, (str, int, float)) for value in values),
+                            "unsupported_database_value",
+                        )
+                        conn.execute(
+                            f"INSERT INTO {quote_identifier(table)} ({','.join(quote_identifier(c) for c in columns)}) VALUES ({','.join('?' for _ in columns)})",
+                            values,
+                        )
                     if page["next_offset"] is None:
                         break
                     require(page["next_offset"] == offset + 100, "database_page_cursor_invalid")
@@ -542,25 +712,44 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
                 if item["type"] != "table":
                     conn.execute(item["sql"])
             conn.commit()
-            require(conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok" and not conn.execute("PRAGMA foreign_key_check").fetchall(), "restored_database_invalid")
+            require(
+                conn.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+                and not conn.execute("PRAGMA foreign_key_check").fetchall(),
+                "restored_database_invalid",
+            )
             # Never restore a database that can send merely by booting a Worker.
             conn.execute("UPDATE app_settings SET send_paused=1 WHERE id=1")
             if "webhook_endpoints" in tables:
                 conn.execute("UPDATE webhook_endpoints SET paused=1")
             if "deliveries" in tables:
-                conn.execute("UPDATE deliveries SET state='failed',last_error='restore_reconciliation_required',claim_token=NULL,lease_until=NULL WHERE state='sending'")
+                conn.execute(
+                    "UPDATE deliveries SET state='failed',last_error='restore_reconciliation_required',claim_token=NULL,lease_until=NULL WHERE state='sending'"
+                )
             captured = json.loads((extracted / "snapshot-deletions.json").read_bytes())
-            require(captured.get("version") == 1 and isinstance(captured.get("items"), list), "invalid_snapshot_deletion_journal")
+            require(
+                captured.get("version") == 1 and isinstance(captured.get("items"), list),
+                "invalid_snapshot_deletion_journal",
+            )
             # A source tombstone can precede its external journal write or R2
             # purge. Apply the database's own tombstones as well as the journal.
-            deletions = captured["items"] + [{"id": row[0], "scope": "content" if row[1] else "raw", "deleted_at": row[1] or row[2]}
-                for row in conn.execute("SELECT id,content_deleted_at,raw_expired_at FROM messages WHERE content_deleted_at IS NOT NULL OR raw_expired_at IS NOT NULL")]
+            deletions = captured["items"] + [
+                {"id": row[0], "scope": "content" if row[1] else "raw", "deleted_at": row[1] or row[2]}
+                for row in conn.execute(
+                    "SELECT id,content_deleted_at,raw_expired_at FROM messages WHERE content_deleted_at IS NOT NULL OR raw_expired_at IS NOT NULL"
+                )
+            ]
             if deletion_journal:
                 journal = json.loads(Path(deletion_journal).read_bytes())
-                require(journal.get("version") == 1 and isinstance(journal.get("items"), list), "invalid_latest_deletion_journal")
-                require(isinstance(journal.get("fetched_at"), str) and
-                        dt.datetime.fromisoformat(journal["fetched_at"].replace("Z", "+00:00")) >=
-                        dt.datetime.fromisoformat(manifest["cut_at"].replace("Z", "+00:00")), "latest_deletion_journal_predates_snapshot")
+                require(
+                    journal.get("version") == 1 and isinstance(journal.get("items"), list),
+                    "invalid_latest_deletion_journal",
+                )
+                require(
+                    isinstance(journal.get("fetched_at"), str)
+                    and dt.datetime.fromisoformat(journal["fetched_at"].replace("Z", "+00:00"))
+                    >= dt.datetime.fromisoformat(manifest["cut_at"].replace("Z", "+00:00")),
+                    "latest_deletion_journal_predates_snapshot",
+                )
                 deletions = deletions + journal["items"]
             excluded = set()
             for item in deletions:
@@ -568,9 +757,16 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
                 uuid.UUID(item["id"])
                 excluded.add(f"raw/{item['id']}.eml")
                 if "ingest_receipts" in tables:
-                    excluded.update(f"raw/{row[0]}.eml" for row in conn.execute("SELECT external_id FROM ingest_receipts WHERE message_id=?", (item["id"],)))
+                    excluded.update(
+                        f"raw/{row[0]}.eml"
+                        for row in conn.execute(
+                            "SELECT external_id FROM ingest_receipts WHERE message_id=?", (item["id"],)
+                        )
+                    )
                 if item["scope"] == "content":
-                    excluded.update(obj["key"] for obj in index["objects"] if obj["key"].startswith(f"parsed/{item['id']}/"))
+                    excluded.update(
+                        obj["key"] for obj in index["objects"] if obj["key"].startswith(f"parsed/{item['id']}/")
+                    )
                 row = conn.execute("SELECT raw_key,parsed_key FROM messages WHERE id=?", (item["id"],)).fetchone()
                 if not row:
                     continue
@@ -584,30 +780,60 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
                             excluded.update(a["r2_key"] for a in body.get("attachments", []) if a.get("r2_key"))
                         excluded.add(row[1])
                     if "deliveries" in tables:
-                        excluded.update(row[0] for row in conn.execute("SELECT payload_key FROM deliveries WHERE message_id=?", (item["id"],)) if row[0])
-                        excluded.update(f"payload/{row[0]}.json" for row in conn.execute("SELECT event_id FROM deliveries WHERE message_id=?", (item["id"],)))
-                        conn.execute("UPDATE deliveries SET payload_key=NULL,payload_size_bytes=0,state=CASE WHEN state='delivered' THEN state ELSE 'cancelled' END WHERE message_id=?", (item["id"],))
-                    conn.execute("UPDATE messages SET content_deleted_at=?,raw_key=NULL,parsed_key=NULL,subject=NULL,from_text=NULL,search_text=NULL,has_attachment=0,parse_error=NULL,parsed_size_bytes=0,content_bytes=0,claim_token=NULL,lease_until=NULL WHERE id=?", (item["deleted_at"], item["id"]))
+                        excluded.update(
+                            row[0]
+                            for row in conn.execute(
+                                "SELECT payload_key FROM deliveries WHERE message_id=?", (item["id"],)
+                            )
+                            if row[0]
+                        )
+                        excluded.update(
+                            f"payload/{row[0]}.json"
+                            for row in conn.execute("SELECT event_id FROM deliveries WHERE message_id=?", (item["id"],))
+                        )
+                        conn.execute(
+                            "UPDATE deliveries SET payload_key=NULL,payload_size_bytes=0,state=CASE WHEN state='delivered' THEN state ELSE 'cancelled' END WHERE message_id=?",
+                            (item["id"],),
+                        )
+                    conn.execute(
+                        "UPDATE messages SET content_deleted_at=?,raw_key=NULL,parsed_key=NULL,subject=NULL,from_text=NULL,search_text=NULL,has_attachment=0,parse_error=NULL,parsed_size_bytes=0,content_bytes=0,claim_token=NULL,lease_until=NULL WHERE id=?",
+                        (item["deleted_at"], item["id"]),
+                    )
                     if "message_search" in tables:
                         conn.execute("DELETE FROM message_search WHERE message_id=?", (item["id"],))
                     if "delivery_attempts" in tables:
-                        conn.execute("UPDATE delivery_attempts SET response_preview=NULL WHERE event_id IN(SELECT event_id FROM deliveries WHERE message_id=?)", (item["id"],))
+                        conn.execute(
+                            "UPDATE delivery_attempts SET response_preview=NULL WHERE event_id IN(SELECT event_id FROM deliveries WHERE message_id=?)",
+                            (item["id"],),
+                        )
                 else:
-                    conn.execute("UPDATE messages SET raw_expired_at=?,content_bytes=max(0,content_bytes-CASE WHEN raw_key IS NULL THEN 0 ELSE size_bytes END),raw_key=NULL WHERE id=?", (item["deleted_at"], item["id"]))
+                    conn.execute(
+                        "UPDATE messages SET raw_expired_at=?,content_bytes=max(0,content_bytes-CASE WHEN raw_key IS NULL THEN 0 ELSE size_bytes END),raw_key=NULL WHERE id=?",
+                        (item["deleted_at"], item["id"]),
+                    )
             # This is a fresh isolated object set, not a continuation of an
             # interrupted source purge. Recompute logical accounting from the
             # surviving records; DO capacity state remains diagnostic-only.
-            conn.execute("UPDATE messages SET pending_delete_bytes=0,content_purge_pending=0,raw_capacity_pending_key=NULL,raw_capacity_remaining_bytes=NULL")
-            conn.execute("UPDATE messages SET raw_purged_at=COALESCE(raw_purged_at,raw_expired_at) WHERE raw_expired_at IS NOT NULL AND raw_key IS NULL")
-            conn.execute("UPDATE app_settings SET logical_bytes=COALESCE((SELECT sum(content_bytes) FROM messages),0)+COALESCE((SELECT sum(payload_size_bytes) FROM deliveries),0) WHERE id=1")
+            conn.execute(
+                "UPDATE messages SET pending_delete_bytes=0,content_purge_pending=0,raw_capacity_pending_key=NULL,raw_capacity_remaining_bytes=NULL"
+            )
+            conn.execute(
+                "UPDATE messages SET raw_purged_at=COALESCE(raw_purged_at,raw_expired_at) WHERE raw_expired_at IS NOT NULL AND raw_key IS NULL"
+            )
+            conn.execute(
+                "UPDATE app_settings SET logical_bytes=COALESCE((SELECT sum(content_bytes) FROM messages),0)+COALESCE((SELECT sum(payload_size_bytes) FROM deliveries),0) WHERE id=1"
+            )
             conn.commit()
+
             def restored_rows(table):
                 cursor = conn.execute(f"SELECT * FROM {quote_identifier(table)}")
                 columns = [item[0] for item in cursor.description]
                 for row in cursor:
                     yield dict(zip(columns, row))
-            reference_validation = validate_live_references(restored_rows,
-                [item for item in index["objects"] if item["key"] not in excluded], extracted)
+
+            reference_validation = validate_live_references(
+                restored_rows, [item for item in index["objects"] if item["key"] not in excluded], extracted
+            )
             write_private(stage / "database.sql", ("\n".join(conn.iterdump()) + "\n").encode())
         finally:
             conn.close()
@@ -624,12 +850,20 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
         shutil.copyfile(extracted / "control.json", stage / "coordinator-control.json")
         if index.get("credential_key_envelope"):
             shutil.copyfile(extracted / "credential-key.gpg", stage / "credential-key.gpg")
-        state = {"version": 1, "backup_id": index["backup_id"], "manifest_sha256": index["manifest_sha256"],
-                 "state": "isolated_requires_reconciliation" if deletion_journal else "quarantined_missing_latest_deletions",
-                 "force_send_paused": True, "maintenance_mode": True, "do_alarm_restored": False,
-                 "credential_key_included": False, "deletion_entries_applied": len(deletions),
-                 "credential_key_envelope_available": bool(index.get("credential_key_envelope")),
-                 "objects_restored": len(objects), "activation_allowed": False}
+        state = {
+            "version": 1,
+            "backup_id": index["backup_id"],
+            "manifest_sha256": index["manifest_sha256"],
+            "state": "isolated_requires_reconciliation" if deletion_journal else "quarantined_missing_latest_deletions",
+            "force_send_paused": True,
+            "maintenance_mode": True,
+            "do_alarm_restored": False,
+            "credential_key_included": False,
+            "deletion_entries_applied": len(deletions),
+            "credential_key_envelope_available": bool(index.get("credential_key_envelope")),
+            "objects_restored": len(objects),
+            "activation_allowed": False,
+        }
         state["reference_validation"] = reference_validation
         write_private(stage / "restore-state.json", canonical(state))
         shutil.rmtree(extracted)
@@ -642,7 +876,12 @@ def collect(args):
     receipt_key = os.environ.get("BACKUP_RECEIPT_KEY", "")
     require(HEX.fullmatch(receipt_key.lower()), "invalid_backup_receipt_key")
     require(shutil.which("gpg"), "gpg_unavailable")
-    client = Client(args.origin, os.environ.get("BACKUP_TOKEN", ""), os.environ.get("CF_ACCESS_CLIENT_ID", ""), os.environ.get("CF_ACCESS_CLIENT_SECRET", ""))
+    client = Client(
+        args.origin,
+        os.environ.get("BACKUP_TOKEN", ""),
+        os.environ.get("CF_ACCESS_CLIENT_ID", ""),
+        os.environ.get("CF_ACCESS_CLIENT_SECRET", ""),
+    )
     backup_id = None
     try:
         with tempfile.TemporaryDirectory(dir=output, prefix=".snapshot-") as temporary:
@@ -661,9 +900,15 @@ def collect(args):
             atomic_json(output / (name + ".receipt.json"), receipt)
             atomic_json(output / "latest-success.json", receipt)
             atomic_json(output / "latest-deletions.json", latest_deletions(client))
-            client.json("/artifacts/prune", payload={"backup_id": backup_id, "manifest_sha256": index["manifest_sha256"]})
+            client.json(
+                "/artifacts/prune", payload={"backup_id": backup_id, "manifest_sha256": index["manifest_sha256"]}
+            )
             rotate_local(output)
-            print(json.dumps({"backup_id": backup_id, "state": "remote_verified", "archive_bytes": receipt["archive_bytes"]}))
+            print(
+                json.dumps(
+                    {"backup_id": backup_id, "state": "remote_verified", "archive_bytes": receipt["archive_bytes"]}
+                )
+            )
     except BaseException:
         if backup_id:
             try:
@@ -677,17 +922,25 @@ def main():
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    c = commands.add_parser("collect", help="Collect, public-key encrypt, upload, read-back verify and finish a snapshot")
+    c = commands.add_parser(
+        "collect", help="Collect, public-key encrypt, upload, read-back verify and finish a snapshot"
+    )
     c.add_argument("--origin", required=True)
     c.add_argument("--output", required=True, type=Path)
     c.add_argument("--public-key-file", required=True, type=Path)
     c.add_argument("--recipient", required=True, help="Pinned full GPG encryption recipient fingerprint")
-    c.add_argument("--credential-key-envelope", type=Path, help="Optional already public-key-encrypted CREDENTIAL_KEY escrow; never plaintext")
+    c.add_argument(
+        "--credential-key-envelope",
+        type=Path,
+        help="Optional already public-key-encrypted CREDENTIAL_KEY escrow; never plaintext",
+    )
     c.add_argument("--lease-seconds", type=int, choices=range(30, 1801), default=1800, metavar="30..1800")
     d = commands.add_parser("deletions", help="Fetch the latest independent deletion ledger for an isolated restore")
     d.add_argument("--origin", required=True)
     d.add_argument("--output", required=True, type=Path)
-    r = commands.add_parser("restore", help="On the recovery device, decrypt and restore into a NEW isolated local directory")
+    r = commands.add_parser(
+        "restore", help="On the recovery device, decrypt and restore into a NEW isolated local directory"
+    )
     r.add_argument("--archive", required=True, type=Path)
     r.add_argument("--archive-sha256", help="Expected encrypted archive SHA-256 from the verified independent receipt")
     r.add_argument("--destination", required=True, type=Path)
@@ -698,14 +951,22 @@ def main():
         if args.command == "collect":
             collect(args)
         elif args.command == "deletions":
-            client = Client(args.origin, os.environ.get("BACKUP_TOKEN", ""), os.environ.get("CF_ACCESS_CLIENT_ID", ""), os.environ.get("CF_ACCESS_CLIENT_SECRET", ""))
+            client = Client(
+                args.origin,
+                os.environ.get("BACKUP_TOKEN", ""),
+                os.environ.get("CF_ACCESS_CLIENT_ID", ""),
+                os.environ.get("CF_ACCESS_CLIENT_SECRET", ""),
+            )
             private_directory(args.output.parent)
             atomic_json(args.output, latest_deletions(client))
             print('{"state":"deletion_journal_saved"}')
         else:
             require(not args.destination.exists(), "restore_destination_must_be_new")
             if args.archive_sha256:
-                require(HEX.fullmatch(args.archive_sha256) and file_hash(args.archive) == args.archive_sha256, "encrypted_archive_hash_mismatch")
+                require(
+                    HEX.fullmatch(args.archive_sha256) and file_hash(args.archive) == args.archive_sha256,
+                    "encrypted_archive_hash_mismatch",
+                )
             with tempfile.TemporaryDirectory(prefix="mailhero-recovery-") as temporary:
                 plain = Path(temporary) / "snapshot.tar.gz"
                 home = ["--homedir", str(args.gpg_home)] if args.gpg_home else []

@@ -87,8 +87,10 @@ class Guard(unittest.TestCase):
 
     def test_an_out_of_scope_resource_without_prevent_destroy(self):
         self.assert_flags({"extra.tf": OUTSIDE_RECORD}, "resource type outside the monorepo boundary")
-        self.assert_flags({"extra.tf": OUTSIDE_RECORD.replace('"cloudflare_dns_record" "outside"', "cloudflare_dns_record outside")},
-                          "without its own lifecycle")
+        self.assert_flags(
+            {"extra.tf": OUTSIDE_RECORD.replace('"cloudflare_dns_record" "outside"', "cloudflare_dns_record outside")},
+            "without its own lifecycle",
+        )
 
     def test_prevent_destroy_cannot_be_borrowed(self):
         borrowed = """
@@ -114,7 +116,7 @@ class Guard(unittest.TestCase):
             'module "m" { source = "./m" }': "top-level block module",
             'check "c" {\n  data "http" "x" { url = "u" }\n}': "nested data block",
             'ephemeral "x" "y" {}': "top-level block ephemeral",
-            'removed {\n  from = a.b\n}': "top-level block removed",
+            "removed {\n  from = a.b\n}": "top-level block removed",
             'provider "null" {}': "only the cloudflare provider",
         }
         for text, needle in cases.items():
@@ -123,17 +125,25 @@ class Guard(unittest.TestCase):
 
     def test_outputs_never_read_a_variable(self):
         """A personal value (the policies' emails) must never become an output, plainly or inside a template."""
-        for value in ("var.access_owner_emails", '"${var.account_id}/x"', 'join(",", var.access_owner_emails)',
-                      "<<-EOT\n    ${var.account_id}\n  EOT"):
+        for value in (
+            "var.access_owner_emails",
+            '"${var.account_id}/x"',
+            'join(",", var.access_owner_emails)',
+            "<<-EOT\n    ${var.account_id}\n  EOT",
+        ):
             with self.subTest(value=value.split("\n")[0]):
-                self.assert_flags({"outputs.tf": f'output "x" {{\n  value = {value}\n}}\n'}, "an output reads a variable")
+                self.assert_flags(
+                    {"outputs.tf": f'output "x" {{\n  value = {value}\n}}\n'}, "an output reads a variable"
+                )
         self.assertEqual(run({"outputs.tf": 'output "x" {\n  value = cloudflare_r2_bucket.app.name\n}\n'}), [])
 
     def test_a_moved_block_never_renames_a_frozen_address(self):
         """A rename plus an attribute change would write to the frozen backup app under another address."""
         frozen = "cloudflare_zero_trust_access_application.mail_hero_backup"
-        for text in (f"moved {{\n  from = {frozen}\n  to   = cloudflare_zero_trust_access_application.backup\n}}\n",
-                     f'moved {{\n  from = cloudflare_zero_trust_access_application.x\n  to   = {frozen}["k"]\n}}\n'):
+        for text in (
+            f"moved {{\n  from = {frozen}\n  to   = cloudflare_zero_trust_access_application.backup\n}}\n",
+            f'moved {{\n  from = cloudflare_zero_trust_access_application.x\n  to   = {frozen}["k"]\n}}\n',
+        ):
             with self.subTest(text=text.split("\n")[1]):
                 self.assert_flags({"moved.tf": text}, "a moved block names a FROZEN address")
         ordinary = "moved {\n  from = cloudflare_r2_bucket.old\n  to   = cloudflare_r2_bucket.app\n}\n"
@@ -151,13 +161,13 @@ class Guard(unittest.TestCase):
         with mock.patch.dict(infra_guard.RETIRED, {source: target}):
             self.assertEqual(run({"retired.tf": listed}), [])
         for text in (
-            "moved {\n  from = cloudflare_r2_bucket.app[\"old\"]\n  to   = cloudflare_r2_bucket.gone\n}\n",
+            'moved {\n  from = cloudflare_r2_bucket.app["old"]\n  to   = cloudflare_r2_bucket.gone\n}\n',
             f"moved {{\n  from = {source}\n  to   = {target}_2\n}}\n",
             f"moved {{\n  from = {target}\n  to   = cloudflare_r2_bucket.gone\n}}\n",
         ):
             with self.subTest(text=text):
                 self.assert_flags({"retired.tf": text}, "a moved block's target is not declared")
-        ordinary = "moved {\n  from = cloudflare_r2_bucket.app[\"old\"]\n  to   = cloudflare_d1_database.app\n}\n"
+        ordinary = 'moved {\n  from = cloudflare_r2_bucket.app["old"]\n  to   = cloudflare_d1_database.app\n}\n'
         self.assertEqual(run({"moved.tf": ordinary}), [])
 
     def test_a_retired_access_policy_keeps_its_address(self):
@@ -165,13 +175,17 @@ class Guard(unittest.TestCase):
         rewrite it: a policy moved out of the configuration could be deleted before or alongside the application that
         still uses it, which Cloudflare refuses, leaving "Infra apply" half done. So no RETIRED pair moves a policy, and
         the guard refuses such a move even when it is listed; a rename to a declared policy stays ordinary."""
-        self.assertEqual([source for source in infra_guard.RETIRED if source.startswith(f"{infra_guard.ACCESS_POLICY}.")], [])
+        self.assertEqual(
+            [source for source in infra_guard.RETIRED if source.startswith(f"{infra_guard.ACCESS_POLICY}.")], []
+        )
         source = 'cloudflare_zero_trust_access_policy.old["old"]'
         target = "cloudflare_zero_trust_access_policy.retired_old"
         moved = f"moved {{\n  from = {source}\n  to   = {target}\n}}\n"
         with mock.patch.dict(infra_guard.RETIRED, {source: target}):
             self.assert_flags({"retired.tf": moved}, "a retired Access policy is moved")
-        declared = 'resource "cloudflare_zero_trust_access_policy" "owner" {\n  lifecycle { prevent_destroy = true }\n}\n'
+        declared = (
+            'resource "cloudflare_zero_trust_access_policy" "owner" {\n  lifecycle { prevent_destroy = true }\n}\n'
+        )
         renamed = "moved {\n  from = cloudflare_zero_trust_access_policy.old\n  to   = cloudflare_zero_trust_access_policy.owner\n}\n"
         self.assertEqual(run({"access.tf": declared, "moved.tf": renamed}), [])
         self.assert_flags({"moved.tf": renamed}, "a retired Access policy is moved")
@@ -193,7 +207,17 @@ class Guard(unittest.TestCase):
         self.assert_flags({"extra.tf": 'resource "cloudflare_r2_bucket" "x" {\n  name = "x\n}\n'}, "cannot be read")
 
     def test_state_plans_and_logs_of_any_name(self):
-        for name in ("tfplan", "plan.out", "plan", "plan.log", "terraform.tfstate", "x.tfplan", "local.tfvars", "override.tofu", "notes.txt"):
+        for name in (
+            "tfplan",
+            "plan.out",
+            "plan",
+            "plan.log",
+            "terraform.tfstate",
+            "x.tfplan",
+            "local.tfvars",
+            "override.tofu",
+            "notes.txt",
+        ):
             with self.subTest(name=name):
                 self.assert_flags({name: "x\n"}, f"{name}: not a file kind")
 
@@ -225,18 +249,32 @@ class Guard(unittest.TestCase):
         self.assert_flags({"backend.tf": backend}, "sensitive state_passphrase")
         self.assert_flags({"backend.tf": backend.replace('backend "s3" {', "cloud {")}, "without one encryption block")
         # Plan encryption not enforced.
-        self.assert_flags({"backend.tf": backend, "enc.tf": encryption.replace("PLAN", "false"), "var.tf": variable},
-                          "without one encryption block")
+        self.assert_flags(
+            {"backend.tf": backend, "enc.tf": encryption.replace("PLAN", "false"), "var.tf": variable},
+            "without one encryption block",
+        )
         # A passphrase variable that is not sensitive.
-        self.assert_flags({"backend.tf": backend, "enc.tf": encryption.replace("PLAN", "true"),
-                           "var.tf": variable.replace("true", "false")}, "sensitive state_passphrase")
+        self.assert_flags(
+            {
+                "backend.tf": backend,
+                "enc.tf": encryption.replace("PLAN", "true"),
+                "var.tf": variable.replace("true", "false"),
+            },
+            "sensitive state_passphrase",
+        )
         # The complete pair passes.
         complete = encryption.replace("PLAN", "true")
         self.assertEqual(run({"backend.tf": backend, "enc.tf": complete, "var.tf": variable}), [])
         # A fallback (reads or migrates unencrypted state), the unencrypted method, a literal or other passphrase.
-        fallback = complete.replace("  state {\n", "  state {\n    fallback {\n      method = method.unencrypted.off\n    }\n", 1)
-        unencrypted = complete.replace('method "aes_gcm" "state" {', 'method "unencrypted" "off" {}\n    method "aes_gcm" "state" {')
-        bare = complete.replace('method "aes_gcm" "state" {', 'method unencrypted off {}\n    method "aes_gcm" "state" {')
+        fallback = complete.replace(
+            "  state {\n", "  state {\n    fallback {\n      method = method.unencrypted.off\n    }\n", 1
+        )
+        unencrypted = complete.replace(
+            'method "aes_gcm" "state" {', 'method "unencrypted" "off" {}\n    method "aes_gcm" "state" {'
+        )
+        bare = complete.replace(
+            'method "aes_gcm" "state" {', 'method unencrypted off {}\n    method "aes_gcm" "state" {'
+        )
         literal = complete.replace("passphrase = var.state_passphrase", 'passphrase = "a-committed-passphrase"')
         other = complete.replace("passphrase = var.state_passphrase", "passphrase = var.other")
         cases = {

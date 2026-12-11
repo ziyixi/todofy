@@ -73,7 +73,7 @@ def step(number: int, text: str) -> None:
 
 
 def import_decision(summary: dict, expected: int) -> str:
-    """"apply" for an import-only plan, "done" when every object is already in the state; Refused otherwise.
+    """ "apply" for an import-only plan, "done" when every object is already in the state; Refused otherwise.
 
     Messages hold action words and counts only, never an address or a value."""
     counts = infra_state.counts(summary)
@@ -99,7 +99,7 @@ def state_exists(session: infra_state.Session, environment: str) -> bool:
 def final_check(tofu_code: int, summary: dict, expected: int) -> None:
     counts = infra_state.counts(summary)
     if tofu_code != 0 or counts != {"no-op": expected} or summary["outputs"]:
-        raise Refused(f"the final plan is not \"No changes\" (exit {tofu_code}, actions {dict(sorted(counts.items()))})")
+        raise Refused(f'the final plan is not "No changes" (exit {tofu_code}, actions {dict(sorted(counts.items()))})')
 
 
 def read_passphrase_file(path: Path) -> str:
@@ -128,6 +128,7 @@ def create_bucket(token: str, account: str) -> int:
     sys.path.insert(0, str(REPO / "tools/cloud-bootstrap"))
     from cloud_api import create_state_bucket
     from private_input import BootstrapError
+
     try:
         create_state_bucket(token, account)
     except BootstrapError:
@@ -182,19 +183,19 @@ def bootstrap(args: argparse.Namespace, env: dict[str, str], admin=None) -> int:
         raise Refused("the admin helper's token file is unavailable (owner-only file, chmod 600)") from None
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     # A new private directory under the parent (never an existing one): it keeps only tofu's log afterwards.
-    work = infra_state.new_work_dir(args.work_dir or Path.home() / ".cache" / "todofy-infra", env,
-                                    prefix=f"bootstrap-{stamp}-")
-    session = infra_state.Session(environment=args.environment, values=values, work=work, env=env,
-                                  s3_endpoint=args.s3_endpoint)
+    work = infra_state.new_work_dir(
+        args.work_dir or Path.home() / ".cache" / "todofy-infra", env, prefix=f"bootstrap-{stamp}-"
+    )
+    session = infra_state.Session(
+        environment=args.environment, values=values, work=work, env=env, s3_endpoint=args.s3_endpoint
+    )
     print(f"work directory (log only, outside the repository): {work}")
     try:
         step(2, "R2 credentials derived from the token; state bucket")
         if args.s3_endpoint:
             state = ensure_bucket(session, lambda: 1)
         else:
-            state = ensure_bucket(
-                session, lambda: create_bucket(env["CLOUDFLARE_API_TOKEN"], values["account_id"])
-            )
+            state = ensure_bucket(session, lambda: create_bucket(env["CLOUDFLARE_API_TOKEN"], values["account_id"]))
         print(f"  bucket {infra_state.BUCKET}: {state}")
 
         step(3, "conditional-write probe (report only)")
@@ -210,8 +211,10 @@ def bootstrap(args: argparse.Namespace, env: dict[str, str], admin=None) -> int:
         print(rendered)
         decision = import_decision(summary, expected)
         if decision == "apply" and existed:
-            raise StateExists("the remote state already exists: changes to it go through \"Infra apply\" "
-                              "(infra/README.md \"Apply\"); nothing was applied")
+            raise StateExists(
+                'the remote state already exists: changes to it go through "Infra apply" '
+                '(infra/README.md "Apply"); nothing was applied'
+            )
 
         if decision == "apply":
             step(6, "apply the import-only plan (writes the encrypted state; Cloudflare is only read)")
@@ -225,11 +228,11 @@ def bootstrap(args: argparse.Namespace, env: dict[str, str], admin=None) -> int:
             raise Refused(f"the remote state object is missing or not encrypted (HTTP {status})")
         print("  encrypted: yes")
 
-        step(8, "final plan: must be \"No changes\"")
+        step(8, 'final plan: must be "No changes"')
         code, summary, rendered = session.plan("final")
         print(rendered)
         final_check(code, summary, expected)
-        print("bootstrap_state: done. The remote state holds every object, encrypted; the plan is \"No changes\".")
+        print('bootstrap_state: done. The remote state holds every object, encrypted; the plan is "No changes".')
         return 0
     except Refused as error:
         print(f"bootstrap_state: {error}", file=sys.stderr)
@@ -242,15 +245,25 @@ def bootstrap(args: argparse.Namespace, env: dict[str, str], admin=None) -> int:
 
 def main(argv: Optional[list[str]] = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
-    parser.add_argument("--var-file", type=Path, required=True, help="values file outside the repository (local_tfvars.py)")
+    parser.add_argument(
+        "--var-file", type=Path, required=True, help="values file outside the repository (local_tfvars.py)"
+    )
     parser.add_argument("--environment", default="production", choices=infra_state.ENVIRONMENTS)
-    parser.add_argument("--passphrase-file", type=Path, help="owner-only file holding the passphrase "
-                        f"(default: ${infra_state.PASSPHRASE_ENV} or ${infra_state.PASSPHRASE_VAR})")
+    parser.add_argument(
+        "--passphrase-file",
+        type=Path,
+        help="owner-only file holding the passphrase "
+        f"(default: ${infra_state.PASSPHRASE_ENV} or ${infra_state.PASSPHRASE_VAR})",
+    )
     parser.add_argument("--token-file", type=Path, help="the admin helper's token file (default: its DEFAULT_TOKEN)")
-    parser.add_argument("--work-dir", type=Path, help="parent outside the repository for the new private work "
-                        "directory (default: ~/.cache/todofy-infra)")
-    parser.add_argument("--expect", type=int, default=EXPECTED_OBJECTS,
-                        help=f"number of managed objects (default {EXPECTED_OBJECTS})")
+    parser.add_argument(
+        "--work-dir",
+        type=Path,
+        help="parent outside the repository for the new private work directory (default: ~/.cache/todofy-infra)",
+    )
+    parser.add_argument(
+        "--expect", type=int, default=EXPECTED_OBJECTS, help=f"number of managed objects (default {EXPECTED_OBJECTS})"
+    )
     parser.add_argument("--skip-lock-probe", action="store_true", help="do not probe conditional writes")
     # Tests only: an S3 stand-in instead of R2. The bucket is never created there.
     parser.add_argument("--s3-endpoint", help=argparse.SUPPRESS)

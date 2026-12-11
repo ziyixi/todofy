@@ -61,9 +61,7 @@ class RuntimeResourceContract(unittest.TestCase):
             )
             for alias in sorted(RESOURCE_KEYS.values())
         )
-        self.assertGreaterEqual(
-            field_rules(pb.ReconcilePlan, "changes").max_items, len(changes)
-        )
+        self.assertGreaterEqual(field_rules(pb.ReconcilePlan, "changes").max_items, len(changes))
         for change in changes:
             with self.subTest(resource_key=change.resource_key):
                 self.assertEqual(to_wire(change)["resource_key"], change.resource_key)
@@ -84,9 +82,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         source = self.store.get(IDENTITY)
         self.resource_state = {
             (item["kind"], item["metadata"]["name"]): deepcopy(item)
-            for item in self.controller.renderer.render(
-                self.controller.release(source).targets, IDENTITY
-            )
+            for item in self.controller.renderer.render(self.controller.release(source).targets, IDENTITY)
         }
         self.resource_state[("CronJob", "newsletter-daily")]["spec"]["suspend"] = False
         self.kube.get = Mock(side_effect=self.get)
@@ -116,14 +112,10 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         )
 
     def drift(self):
-        self.resource_state[("Deployment", "newsletter-config-sync")]["spec"][
-            "replicas"
-        ] = 0
+        self.resource_state[("Deployment", "newsletter-config-sync")]["spec"]["replicas"] = 0
 
     def test_clean_plan_and_replayed_noop_never_patch_or_restart(self):
-        self.resource_state[("Deployment", "newsletter")]["status"] = {
-            "observedGeneration": 71
-        }
+        self.resource_state[("Deployment", "newsletter")]["status"] = {"observedGeneration": 71}
         request = self.request()
         self.assertEqual(self.controller.plan().state, "clean")
         result = self.controller.reconcile(request)
@@ -141,12 +133,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
             (result.name, result.source_release, result.phase),
             ("releases/" + CONTINUE, "releases/" + IDENTITY, "accepted"),
         )
-        self.assertTrue(
-            all(
-                target.request_id == CONTINUE and target.source_sha == SHA
-                for target in result.targets
-            )
-        )
+        self.assertTrue(all(target.request_id == CONTINUE and target.source_sha == SHA for target in result.targets))
         durable = Store(Path(self.directory.name) / "ledger.sqlite3").get(CONTINUE)
         self.assertEqual(durable.gate_key, "release-" + CONTINUE)
         self.assertEqual(self.controller.reconcile(request), result)
@@ -154,9 +141,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         self.assertTrue(self.controller.step())
         self.assertIn(("begin", "release-" + CONTINUE), self.gates)
         self.assertNotIn(("begin", "release-" + SHA), self.gates)
-        self.assertTrue(
-            all(event[0] != "apply" or event[1] == "Service" for event in self.events)
-        )
+        self.assertTrue(all(event[0] != "apply" or event[1] == "Service" for event in self.events))
 
     def test_replayed_identity_rejects_changed_input(self):
         self.drift()
@@ -175,9 +160,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         self.assertEqual(self.store.latest().identity, IDENTITY)
         self.assertTrue(all(event[0] == "admission" for event in self.events))
         self.controller.reconcile(self.request())
-        self.assertEqual(
-            self.controller.plan(fresh=True).reason_code, "RELEASE_IN_PROGRESS"
-        )
+        self.assertEqual(self.controller.plan(fresh=True).reason_code, "RELEASE_IN_PROGRESS")
         with self.assertRaises(RpcError) as error:
             self.controller.reconcile(replace(request, request_id=SECOND))
         self.assertEqual(error.exception.reason, "RECONCILE_MANUAL_REQUIRED")
@@ -187,9 +170,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         for kind in ("admission", "scheduler"):
             with self.subTest(kind=kind):
                 self.admission.state = "frozen" if kind == "admission" else "active"
-                self.resource_state[("CronJob", "newsletter-daily")]["spec"][
-                    "suspend"
-                ] = kind == "scheduler"
+                self.resource_state[("CronJob", "newsletter-daily")]["spec"]["suspend"] = kind == "scheduler"
                 plan = self.controller.plan(fresh=True)
                 self.assertEqual(
                     (plan.state, plan.reason_code),
@@ -205,9 +186,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         self.admission.state = "frozen"
         self.assertFalse(self.controller.step())
         current = self.store.get(result.name.split("/")[1])
-        self.assertEqual(
-            (current.phase, current.error_code), ("held", "RECONCILE_MANUAL_REQUIRED")
-        )
+        self.assertEqual((current.phase, current.error_code), ("held", "RECONCILE_MANUAL_REQUIRED"))
         self.assertTrue(all(event[0] == "admission" for event in self.events))
 
     def test_missing_schedule_restored_suspended_before_begin(self):
@@ -227,9 +206,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         )
         self.controller.reconcile(self.request())
         self.assertTrue(self.controller.step())
-        self.assertTrue(
-            self.resource_state[("CronJob", "newsletter-daily")]["spec"]["suspend"]
-        )
+        self.assertTrue(self.resource_state[("CronJob", "newsletter-daily")]["spec"]["suspend"])
         self.assertFalse(any(action == "begin" for action, _ in self.gates))
 
     def test_ownership_conflicts_unavailable_and_wrong_baked_source_are_manual(self):
@@ -240,9 +217,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         self.kube.dry_run.side_effect = DependencyUnavailable()
         self.assertEqual(self.controller.plan(fresh=True).state, "unavailable")
         self.controller.planner.source_sha = lambda: "e" * 40
-        self.assertEqual(
-            self.controller.plan(fresh=True).reason_code, "RUNTIME_SOURCE_MISMATCH"
-        )
+        self.assertEqual(self.controller.plan(fresh=True).reason_code, "RUNTIME_SOURCE_MISMATCH")
 
     def test_store_cas_allows_only_one_new_operation(self):
         self.drift()
@@ -254,9 +229,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
             value = {**request, "request_id": identity}
             body = {
                 "request_id": identity,
-                "targets": [
-                    {**item, "request_id": identity} for item in source.body["targets"]
-                ],
+                "targets": [{**item, "request_id": identity} for item in source.body["targets"]],
             }
             barrier.wait()
             try:
@@ -264,10 +237,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
             except RpcError as error:
                 results.append(error.code)
 
-        threads = [
-            threading.Thread(target=compete, args=(identity,))
-            for identity in (CONTINUE, SECOND)
-        ]
+        threads = [threading.Thread(target=compete, args=(identity,)) for identity in (CONTINUE, SECOND)]
         for thread in threads:
             thread.start()
         for thread in threads:
@@ -282,9 +252,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         first_record = self.store.get(CONTINUE)
         self.resource_state = {
             (x["kind"], x["metadata"]["name"]): deepcopy(x)
-            for x in self.controller.renderer.render(
-                first.targets, CONTINUE, gate_key=first_record.gate_key
-            )
+            for x in self.controller.renderer.render(first.targets, CONTINUE, gate_key=first_record.gate_key)
         }
         self.resource_state[("CronJob", "newsletter-daily")]["spec"]["suspend"] = False
         self.drift()
@@ -311,9 +279,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
                 "changes",
             },
         )
-        self.assertEqual(
-            set(wire["changes"][0]), {"resource_key", "action", "reason_code"}
-        )
+        self.assertEqual(set(wire["changes"][0]), {"resource_key", "action", "reason_code"})
         self.assertNotIn(CONFIG.repository, json.dumps(wire))
         self.assertNotIn(REQUEST, json.dumps(wire))
 
@@ -321,9 +287,7 @@ class RuntimeRepair(Fixture, unittest.TestCase):
         self.drift()
         router = Router(self.controller, "synthetic-release-token")
         headers = {"Authorization": "Bearer synthetic-release-token"}
-        status, plan = router.handle(
-            "GET", "/api/v1/reconcilePlan", headers, lambda: None
-        )
+        status, plan = router.handle("GET", "/api/v1/reconcilePlan", headers, lambda: None)
         self.assertEqual((status, plan["state"]), (200, "repairable"))
         self.assertEqual(to_wire(router.plan()), plan)
         status, repaired = router.handle(
@@ -375,9 +339,7 @@ class ManifestAcceptance(Fixture, unittest.TestCase):
         self.addCleanup(transport.stop)
         token = Path(self.directory.name) / "token"
         token.write_text("synthetic-projected-pod-identity")
-        self.kube = Client(
-            CONFIG.namespace, token_file=str(token), ca_file="synthetic-ca"
-        )
+        self.kube = Client(CONFIG.namespace, token_file=str(token), ca_file="synthetic-ca")
         self.addCleanup(self.kube.close)
         self.controller.kube = self.controller.planner.kube = self.kube
         self.reads.snapshot = self.physical_snapshot
@@ -401,10 +363,7 @@ class ManifestAcceptance(Fixture, unittest.TestCase):
             self.assertEqual(method, "PATCH")
             current = self.resource_state[key]
             value = merge_fields(current, body)
-            if (
-                key[0] == "Deployment"
-                and current["spec"]["template"] != value["spec"]["template"]
-            ):
+            if key[0] == "Deployment" and current["spec"]["template"] != value["spec"]["template"]:
                 value["metadata"]["generation"] += 1
             if not dry_run:
                 self.resource_state[key] = deepcopy(value)
@@ -417,24 +376,14 @@ class ManifestAcceptance(Fixture, unittest.TestCase):
     def physical_snapshot(self):
         values = []
         source_images = {target.image_digest: target.source_sha for target in TARGETS}
-        for previous, workload in zip(
-            Fixture.snapshot(self).workloads, CONFIG.workloads, strict=True
-        ):
+        for previous, workload in zip(Fixture.snapshot(self).workloads, CONFIG.workloads, strict=True):
             deployment = self.resource_state[("Deployment", workload.deployment)]
             container = deployment["spec"]["template"]["spec"]["containers"][0]
-            config = self.resource_state[("ConfigMap", workload.release_configmap)][
-                "data"
-            ]
+            config = self.resource_state[("ConfigMap", workload.release_configmap)]["data"]
             request_name = (
-                "NEWSLETTER_RELEASE_REQUEST_ID"
-                if workload.adapter == "newsletter"
-                else "PLATFORM_RELEASE_REQUEST_ID"
+                "NEWSLETTER_RELEASE_REQUEST_ID" if workload.adapter == "newsletter" else "PLATFORM_RELEASE_REQUEST_ID"
             )
-            request_id = next(
-                item["value"]
-                for item in container["env"]
-                if item["name"] == request_name
-            )
+            request_id = next(item["value"] for item in container["env"] if item["name"] == request_name)
             image_digest = container["image"].split("@", 1)[1]
             generation = deployment["metadata"]["generation"]
             actual = pb.ReleaseTarget(
@@ -455,8 +404,7 @@ class ManifestAcceptance(Fixture, unittest.TestCase):
                     previous,
                     release=pb.ReleaseStatus(
                         state="ready"
-                        if config["phase"] == "activated"
-                        and self.admission.state == "active"
+                        if config["phase"] == "activated" and self.admission.state == "active"
                         else "pending",
                         desired=desired,
                         actual=actual,
@@ -480,23 +428,13 @@ class ManifestAcceptance(Fixture, unittest.TestCase):
         return [item for item in self.requests if item[0] == "PATCH" and not item[3]]
 
     def drift_templates(self):
-        newsletter = self.resource_state[("Deployment", "newsletter")]["spec"][
-            "template"
-        ]["spec"]
+        newsletter = self.resource_state[("Deployment", "newsletter")]["spec"]["template"]["spec"]
         newsletter["containers"][0]["readinessProbe"]["httpGet"]["path"] = "/broken"
         newsletter["securityContext"]["runAsUser"] = 12345
-        newsletter["volumes"][0]["persistentVolumeClaim"]["claimName"] = (
-            "untrusted-other-volume"
-        )
-        platform = self.resource_state[("Deployment", "platform-runtime")]["spec"][
-            "template"
-        ]["spec"]
-        platform["containers"][0]["image"] = (
-            "ghcr.io/example/project-platform@sha256:" + "d" * 64
-        )
-        sync = self.resource_state[("Deployment", "newsletter-config-sync")]["spec"][
-            "template"
-        ]["spec"]
+        newsletter["volumes"][0]["persistentVolumeClaim"]["claimName"] = "untrusted-other-volume"
+        platform = self.resource_state[("Deployment", "platform-runtime")]["spec"]["template"]["spec"]
+        platform["containers"][0]["image"] = "ghcr.io/example/project-platform@sha256:" + "d" * 64
+        sync = self.resource_state[("Deployment", "newsletter-config-sync")]["spec"]["template"]["spec"]
         sync["containers"][0]["env"][0]["value"] = "synthetic-other-repository"
 
     def test_declared_defaults_status_and_clean_noop_do_not_restart(self):
@@ -507,9 +445,7 @@ class ManifestAcceptance(Fixture, unittest.TestCase):
         observed = deepcopy(self.resource_state)
         request = self.request()
         self.assertEqual(self.controller.plan().state, "clean")
-        self.assertEqual(
-            self.controller.reconcile(request).name, "releases/" + IDENTITY
-        )
+        self.assertEqual(self.controller.reconcile(request).name, "releases/" + IDENTITY)
         self.controller.reconcile(request)
         self.assertFalse(self.controller.step())
         self.assertEqual(self.resource_state, observed)
@@ -518,9 +454,7 @@ class ManifestAcceptance(Fixture, unittest.TestCase):
             platform["metadata"]["generation"],
             before[("Deployment", "platform-runtime")]["metadata"]["generation"],
         )
-        self.assertTrue(
-            all(item[4].get("force") == ["false"] for item in self.requests if item[3])
-        )
+        self.assertTrue(all(item[4].get("force") == ["false"] for item in self.requests if item[3]))
 
     def test_full_template_repair_keeps_frozen_images_and_reaches_physical_ready(self):
         self.drift_templates()
@@ -539,11 +473,10 @@ class ManifestAcceptance(Fixture, unittest.TestCase):
             if current.checkpoint == "done":
                 break
             changed_process = any(
-                item["name"] == "PLATFORM_RELEASE_REQUEST_ID"
-                and item.get("value") == CONTINUE
-                for item in self.resource_state[("Deployment", "platform-runtime")][
-                    "spec"
-                ]["template"]["spec"]["containers"][0]["env"]
+                item["name"] == "PLATFORM_RELEASE_REQUEST_ID" and item.get("value") == CONTINUE
+                for item in self.resource_state[("Deployment", "platform-runtime")]["spec"]["template"]["spec"][
+                    "containers"
+                ][0]["env"]
             )
             if (
                 current.checkpoint == "install_self"
@@ -559,23 +492,14 @@ class ManifestAcceptance(Fixture, unittest.TestCase):
             [item.image_digest for item in TARGETS],
         )
         self.assertEqual(self.controller.plan(fresh=True).state, "clean")
-        expected = self.controller.renderer.render(
-            repaired.targets, CONTINUE, gate_key="release-" + CONTINUE
-        )
+        expected = self.controller.renderer.render(repaired.targets, CONTINUE, gate_key="release-" + CONTINUE)
         for item in expected:
             if item["kind"] == "Deployment":
                 actual = self.resource_state[(item["kind"], item["metadata"]["name"])]
                 self.assertEqual(actual["spec"]["template"], item["spec"]["template"])
-        self.assertFalse(
-            any(
-                key[0] in {"Secret", "PersistentVolumeClaim"}
-                for _, key, *_ in self.requests
-            )
-        )
+        self.assertFalse(any(key[0] in {"Secret", "PersistentVolumeClaim"} for _, key, *_ in self.requests))
         self.assertEqual(self.admission.state, "active")
-        self.assertFalse(
-            self.resource_state[("CronJob", "newsletter-daily")]["spec"]["suspend"]
-        )
+        self.assertFalse(self.resource_state[("CronJob", "newsletter-daily")]["spec"]["suspend"])
         self.requests.clear()
         self.controller.reconcile(self.request(REQUEST))
         self.assertEqual(self.mutations(), [])

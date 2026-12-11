@@ -44,9 +44,7 @@ def check(asset: str = ASSET, source: str = "sec", **changes: Any) -> dict[str, 
     return values
 
 
-def fixture(
-    checks: list[dict[str, Any]] | None = None, first: str = "2026-02-02"
-) -> dict[str, Any]:
+def fixture(checks: list[dict[str, Any]] | None = None, first: str = "2026-02-02") -> dict[str, Any]:
     calendar = [day.date() for day in pd.bdate_range(first, "2026-03-27")]
     manifest = {
         "dataset_id": DATASET,
@@ -67,11 +65,7 @@ def fixture(
         ]
     )
     if checks is None:
-        checks = [
-            check(asset, source)
-            for asset in (ASSET, OTHER)
-            for source in ("sec", "alpaca_news")
-        ]
+        checks = [check(asset, source) for asset in (ASSET, OTHER) for source in ("sec", "alpaca_news")]
     return {
         "manifest": manifest,
         "manifest_sha256": hashlib.sha256(json.dumps(manifest).encode()).hexdigest(),
@@ -159,10 +153,7 @@ def run(
 
 
 def row(frame: pd.DataFrame, day: str = "2026-03-06", asset: str = ASSET) -> Any:
-    return frame[
-        (frame["signal_session"] == date.fromisoformat(day))
-        & (frame["asset_id"] == asset)
-    ].iloc[0]
+    return frame[(frame["signal_session"] == date.fromisoformat(day)) & (frame["asset_id"] == asset)].iloc[0]
 
 
 class MaterialVersion:
@@ -171,9 +162,7 @@ class MaterialVersion:
     def __init__(self, material: dict[str, Any]) -> None:
         self.material = material
         self.id = DATASET
-        families = (
-            {"news_versions": {}} if material.get("news_versions") is not None else {}
-        )
+        families = {"news_versions": {}} if material.get("news_versions") is not None else {}
         self.manifest = {**material["manifest"], "data_families": families}
         self.manifest_sha256 = material["manifest_sha256"]
         self.calendar = material["calendar"]
@@ -205,9 +194,7 @@ class MaterialVersion:
         return self._project(self.material[name], columns)
 
 
-def daily(
-    material: dict[str, Any], events: list[dict[str, Any]] = (), **options: Any
-) -> pd.DataFrame:
+def daily(material: dict[str, Any], events: list[dict[str, Any]] = (), **options: Any) -> pd.DataFrame:
     """daily_features over ``material`` with ``events`` (default window 03-02..03-23)."""
     material = {**material, "event_observations": pd.DataFrame(list(events))}
     options = {
@@ -218,9 +205,7 @@ def daily(
         **options,
     }
     symbols = options.pop("symbols", [ASSET, OTHER])
-    return research_datasets.daily_features(
-        MaterialVersion(material), symbols, **options
-    )
+    return research_datasets.daily_features(MaterialVersion(material), symbols, **options)
 
 
 class LinkTest(unittest.TestCase):
@@ -289,9 +274,7 @@ class ClockTest(unittest.TestCase):
         self.assertEqual(row(features, asset=OTHER).sec_new_event_count, 0)
         self.assertEqual(row(features, "2026-03-09", OTHER).sec_new_event_count, 1)
         # Accepted Friday 18:10 New York with SEC filing date Monday: public Monday 06:00.
-        late_filing = event(
-            "late", public_at="2026-03-06T23:10:00Z", filing_date="2026-03-09"
-        )
+        late_filing = event("late", public_at="2026-03-06T23:10:00Z", filing_date="2026-03-09")
         features, _ = run(fixture(), [late_filing])
         self.assertEqual(row(features).sec_new_event_count, 1)
         late_filing["filing_date"] = "2026-03-10"
@@ -411,22 +394,16 @@ class CoverageTest(unittest.TestCase):
                 self.assertTrue(pd.isna(row(features).sec_new_event_count))
                 self.assertEqual(row(features).sec_observed_new_event_count, 1)
                 self.assertEqual(row(features, "2026-03-02").sec_coverage, "empty")
-                features, _ = run(
-                    fixture([check(checked_at=LATE), veto, reread]), [event()]
-                )
+                features, _ = run(fixture([check(checked_at=LATE), veto, reread]), [event()])
                 self.assertEqual(row(features).sec_coverage, "checked")
                 self.assertEqual(row(features).sec_new_event_count, 1)
-                self.assertEqual(
-                    row(features, "2026-03-12").sec_coverage, "mapping_missing"
-                )
+                self.assertEqual(row(features, "2026-03-12").sec_coverage, "mapping_missing")
 
     def test_m3_later_truncated_read_does_not_erase_reconstructed_coverage(
         self,
     ) -> None:
         for code in ("SOURCE_RESULT_BOUNDARY", "SOURCE_ROW_REJECTED"):
-            truncated = check(
-                status="partial", error_code=code, checked_at="2026-11-05T00:00:00Z"
-            )
+            truncated = check(status="partial", error_code=code, checked_at="2026-11-05T00:00:00Z")
             with self.subTest(code=code):
                 features, _ = run(fixture([check(checked_at=LATE), truncated]))
                 self.assertEqual(row(features).sec_coverage, "empty")
@@ -442,9 +419,7 @@ class CoverageTest(unittest.TestCase):
             ("SOURCE_PUBLICATION_COVERAGE_UNKNOWN", "read_complete"),
             ("SOURCE_RESULT_BOUNDARY", "partial"),
         ):
-            material = fixture(
-                [check(source="alpaca_news", status="partial", error_code=code)]
-            )
+            material = fixture([check(source="alpaca_news", status="partial", error_code=code)])
             with self.subTest(code=code):
                 features, _ = run(material, [news])
                 self.assertEqual(row(features).alpaca_news_coverage, label)
@@ -508,9 +483,7 @@ class CoverageTest(unittest.TestCase):
                 self.assertEqual(coverage["sec"]["assets_with_coverage"], 1)
                 self.assertIsNone(coverage["finnhub_news"]["first_covered_session"])
         self.assertEqual(coverage["alpaca_news"]["basis"], {})
-        self.assertEqual(
-            record["source_coverage"]["alpaca_news"]["states"], {"unknown": 32}
-        )
+        self.assertEqual(record["source_coverage"]["alpaca_news"]["states"], {"unknown": 32})
 
     def test_inverted_check_window_is_ignored(self) -> None:
         # A window ending before it starts is malformed; the unbounded check decides.
@@ -526,9 +499,7 @@ class CoverageTest(unittest.TestCase):
             ("observed_content", "checked"),
         ):
             with self.subTest(policy=policy):
-                features, _ = run(
-                    material, time_policy=policy, asset_ids=[ASSET], **window
-                )
+                features, _ = run(material, time_policy=policy, asset_ids=[ASSET], **window)
                 self.assertEqual(row(features, "2026-03-09").sec_coverage, label)
                 expected, _ = reference.features(
                     material,
@@ -593,13 +564,7 @@ class CountSpecTest(unittest.TestCase):
         names = [name for name in features if name.startswith("sec")]
         self.assertIn("sec_results_events_rank_21d", names)
         self.assertIn("sec_current_events_63d", names)
-        self.assertFalse(
-            [
-                name
-                for name in names
-                if not name.startswith(("sec_results", "sec_current"))
-            ]
-        )
+        self.assertFalse([name for name in names if not name.startswith(("sec_results", "sec_current"))])
         # Default specs: every legacy form counts, items are not filtered.
         defaults = daily(fixture(), filings, symbols=[ASSET, ASSET])
         self.assertEqual(row(defaults).sec_events_1d, 5)
@@ -610,10 +575,7 @@ class CountSpecTest(unittest.TestCase):
             daily(fixture(), filings, specs=[EventSpec("x", "sec", {"kind": {"a"}})])
         proxy = [*filings, event("proxy", form="DEF 14A")]
         self.assertEqual(row(daily(fixture(), proxy)).sec_events_1d, 5)
-        formless = [
-            {key: value for key, value in item.items() if key != "form"}
-            for item in proxy
-        ]
+        formless = [{key: value for key, value in item.items() if key != "form"} for item in proxy]
         self.assertEqual(row(daily(fixture(), formless)).sec_events_1d, 6)
         with self.assertRaisesRegex(ValueError, "CAPABILITY_MISSING"):
             daily(fixture(), formless, specs=specs[:1])
@@ -631,10 +593,7 @@ class CountSpecTest(unittest.TestCase):
             check(checked_start=cal[0], checked_end=cal[7], checked_at=clocked),
             check(checked_start=cal[9], checked_end=cal[-1], checked_at=clocked),
         ]
-        filings = [
-            event(f"e{index}", public_at=f"{cal[index]}T15:00:00Z")
-            for index in (10, 68, 72)
-        ]
+        filings = [event(f"e{index}", public_at=f"{cal[index]}T15:00:00Z") for index in (10, 68, 72)]
         # Under public_reconstructed a clock-less event dated cal[76] leaves windows
         # 75 and 76 unknown.
         dateonly = event(
@@ -693,9 +652,7 @@ class CountSpecTest(unittest.TestCase):
             article("n3", "2026-03-10T15:00:00Z", [ASSET]),
             article("n4", "2026-03-06T16:00:00Z", [ASSET]),
         ]
-        versions = stories(
-            [("n1", "story-a"), ("n2", "story-a"), ("n3", "story-a"), ("n4", "story-b")]
-        )
+        versions = stories([("n1", "story-a"), ("n2", "story-a"), ("n3", "story-a"), ("n4", "story-b")])
         material = fixture()
         undeduped, _ = run(material, articles)
         self.assertEqual(row(undeduped).alpaca_news_new_event_count, 3)
@@ -708,12 +665,8 @@ class CountSpecTest(unittest.TestCase):
                 )
                 self.assertEqual(row(features).alpaca_news_new_event_count, 2)
                 # A story repeated after 72 h is new; OTHER first appears in n2.
-                self.assertEqual(
-                    row(features, "2026-03-10").alpaca_news_new_event_count, 1
-                )
-                self.assertEqual(
-                    row(features, asset=OTHER).alpaca_news_new_event_count, 1
-                )
+                self.assertEqual(row(features, "2026-03-10").alpaca_news_new_event_count, 1)
+                self.assertEqual(row(features, asset=OTHER).alpaca_news_new_event_count, 1)
 
     def test_story_dedupe_ignores_an_anchor_no_longer_linked(self) -> None:
         # x first linked ASSET, then a later version dropped the link; y of the
@@ -768,9 +721,7 @@ class CountSpecTest(unittest.TestCase):
 
     def test_sec_counts_keep_legacy_forms(self) -> None:
         forms = ["8-K", "10-K/A", "6-K", "4", "SC 13D", "25-NSE", "DEF 14A", None]
-        events = [
-            event(f"filing-{index}", form=form) for index, form in enumerate(forms)
-        ]
+        events = [event(f"filing-{index}", form=form) for index, form in enumerate(forms)]
         features, _ = run(fixture(), events)
         self.assertEqual(row(features).sec_new_event_count, 3)
         self.assertEqual(
@@ -804,17 +755,10 @@ class CountSpecTest(unittest.TestCase):
     def test_rolling_counts_and_ranks_need_complete_windows(self) -> None:
         events = [
             event("a", public_at="2026-02-10T15:00:00Z"),
-            *(
-                event(
-                    f"b{index}", public_at="2026-02-10T15:00:00Z", asset_ids=[BENCHMARK]
-                )
-                for index in range(2)
-            ),
+            *(event(f"b{index}", public_at="2026-02-10T15:00:00Z", asset_ids=[BENCHMARK]) for index in range(2)),
         ]
         checks = [check(asset) for asset in (ASSET, OTHER, BENCHMARK)]
-        features, record = run(
-            fixture(checks), events, asset_ids=[ASSET, OTHER, BENCHMARK]
-        )
+        features, record = run(fixture(checks), events, asset_ids=[ASSET, OTHER, BENCHMARK])
         first = "2026-03-02"
         self.assertEqual(row(features, first).sec_events_21d, 1)
         self.assertEqual(row(features, first, BENCHMARK).sec_events_21d, 2)
@@ -875,11 +819,7 @@ def random_material(seed: int) -> tuple[dict[str, Any], list[str], int]:
     """Version chains with adds, removals, missing and tied clocks, plus checks
     (some with inverted windows), over more sessions than the 63-session sums."""
     rng = random.Random(seed)
-    calendar = [
-        day.date()
-        for day in pd.bdate_range("2026-01-05", "2026-04-17")
-        if day.date() != date(2026, 4, 3)
-    ]
+    calendar = [day.date() for day in pd.bdate_range("2026-01-05", "2026-04-17") if day.date() != date(2026, 4, 3)]
     pool = []
     for day in rng.sample(calendar, 8):
         decision = clocks.decision_at(day)
@@ -888,8 +828,7 @@ def random_material(seed: int) -> tuple[dict[str, Any], list[str], int]:
     span = (calendar[-1] - calendar[0]).days + 10
     for _ in range(12):
         pool.append(
-            pd.Timestamp(calendar[0], tz="UTC")
-            + timedelta(minutes=rng.randrange((span - 5) * 1440) - 5 * 1440)
+            pd.Timestamp(calendar[0], tz="UTC") + timedelta(minutes=rng.randrange((span - 5) * 1440) - 5 * 1440)
         )
     pool.append(pd.Timestamp("2026-11-01T00:00:00Z"))
 
@@ -904,17 +843,13 @@ def random_material(seed: int) -> tuple[dict[str, Any], list[str], int]:
         return value.strftime("%Y-%m-%dT%H:%M:%SZ")
 
     def day_text() -> Any:
-        return rng.choice(
-            [None, "", str(rng.choice(calendar) + timedelta(days=rng.randint(-3, 3)))]
-        )
+        return rng.choice([None, "", str(rng.choice(calendar) + timedelta(days=rng.randint(-3, 3)))])
 
     assets = [ASSET, OTHER, THIRD, BENCHMARK]
     rows: list[dict[str, Any]] = []
     stories = []
     for number in range(rng.randint(20, 40)):
-        source = rng.choice(
-            ["sec", "sec", "alpaca_news", "finnhub_news", "sec_earnings_release"]
-        )
+        source = rng.choice(["sec", "sec", "alpaca_news", "finnhub_news", "sec_earnings_release"])
         uid = f"{source}-{number}"
         if source == "alpaca_news" and rng.random() < 0.6:
             stories.append((uid, rng.choice(["s1", "s2", "s3"])))
@@ -926,24 +861,16 @@ def random_material(seed: int) -> tuple[dict[str, Any], list[str], int]:
                 "event_uid": uid,
                 "event_id": uid,
                 "observation_sequence": sequence,
-                "form": rng.choice(["8-K", "10-K/A", "4", None, "DEF 14A"])
-                if source == "sec"
-                else None,
-                "filing_date": rng.choice([day_text(), "2026-13-45"])
-                if source == "sec"
-                else None,
+                "form": rng.choice(["8-K", "10-K/A", "4", None, "DEF 14A"]) if source == "sec" else None,
+                "filing_date": rng.choice([day_text(), "2026-13-45"]) if source == "sec" else None,
                 "event_date": day_text(),
                 "items": rng.choice([None, "", "2.02", "9.01, 2.02", "5.02"]),
                 "type": rng.choice([None, "", "x", "y", "z"]),
                 "asset_ids": links,
-                "asset_first_seen_at": first_seen
-                if rng.random() < 0.5
-                else list(first_seen.items()),
+                "asset_first_seen_at": first_seen if rng.random() < 0.5 else list(first_seen.items()),
                 "content_first_seen_at": instant(),
                 "observation_recorded_at": instant(),
-                "public_time_precision": rng.choice(
-                    ["second"] * 5 + ["date", "unknown", None]
-                ),
+                "public_time_precision": rng.choice(["second"] * 5 + ["date", "unknown", None]),
                 "public_at": instant(),
                 "public_date": day_text(),
             }
@@ -978,10 +905,7 @@ def random_material(seed: int) -> tuple[dict[str, Any], list[str], int]:
                         checked_start=str(start) if bounded else rng.choice([None, ""]),
                         checked_end=str(start + timedelta(days=rng.randint(-2, 20))),
                         checked_at=instant(),
-                        status=rng.choice(
-                            ["checked", "empty", "not_changed", "partial", "partial"]
-                            + ["error", "odd"]
-                        ),
+                        status=rng.choice(["checked", "empty", "not_changed", "partial", "partial"] + ["error", "odd"]),
                         error_code=rng.choice(
                             ["", "", None, "SOURCE_HISTORY_LIMIT"]
                             + ["SOURCE_PUBLICATION_COVERAGE_UNKNOWN"]
@@ -995,17 +919,10 @@ def random_material(seed: int) -> tuple[dict[str, Any], list[str], int]:
     material["manifest"]["source_timezones"]["finnhub_news"] = rng.choice(
         ["Asia/Tokyo", "Europe/London", "America/New_York"]
     )
-    material["universe"] = pd.DataFrame(
-        {"asset_id": assets, "is_benchmark": [False, False, False, True]}
-    )
+    material["universe"] = pd.DataFrame({"asset_id": assets, "is_benchmark": [False, False, False, True]})
     material["event_observations"] = pd.DataFrame(rows)
     material["news_versions"] = (
-        pd.DataFrame(
-            [
-                {"event_id": uid, "story_key": story, "provider_updated_at": None}
-                for uid, story in stories
-            ]
-        )
+        pd.DataFrame([{"event_id": uid, "story_key": story, "provider_updated_at": None} for uid, story in stories])
         if stories
         else None
     )
@@ -1016,12 +933,7 @@ class ReferenceTest(unittest.TestCase):
     def test_sampled_rows_keep_daily_coverage_and_full_population_ranks(self) -> None:
         material, _, _ = random_material(3)
         version = MaterialVersion(material)
-        signal_days = sorted(
-            {
-                clocks.day(day)
-                for day in [*version.calendar[20::7], version.calendar[-1]]
-            }
-        )
+        signal_days = sorted({clocks.day(day) for day in [*version.calendar[20::7], version.calendar[-1]]})
         options = {
             "start": signal_days[0],
             "end": signal_days[-1],
@@ -1030,9 +942,7 @@ class ReferenceTest(unittest.TestCase):
         }
         for policy in research_datasets.POLICIES:
             with self.subTest(policy=policy):
-                daily = research_datasets.daily_features(
-                    version, [ASSET, OTHER], time_policy=policy, **options
-                )
+                daily = research_datasets.daily_features(version, [ASSET, OTHER], time_policy=policy, **options)
                 sampled, summary, _ = _read_feature_rows(
                     version,
                     [ASSET, OTHER],
@@ -1041,9 +951,7 @@ class ReferenceTest(unittest.TestCase):
                     output_days=signal_days,
                     **options,
                 )
-                expected = daily[daily["signal_session"].isin(signal_days)].reset_index(
-                    drop=True
-                )
+                expected = daily[daily["signal_session"].isin(signal_days)].reset_index(drop=True)
                 assert_frame_equal(sampled, expected, check_exact=True)
                 for name in (
                     "source_coverage",
@@ -1054,18 +962,12 @@ class ReferenceTest(unittest.TestCase):
                     self.assertEqual(summary[name], daily.attrs["provenance"][name])
 
     def test_vectorized_events_and_coverage_match_reference(self) -> None:
-        seen = dict.fromkeys(
-            ["inverted", "sec_results", "news_typed", *research_datasets.POLICIES], 0
-        )
+        seen = dict.fromkeys(["inverted", "sec_results", "news_typed", *research_datasets.POLICIES], 0)
         for seed in range(50):
             material, selection, first = random_material(seed)
             checks = material["source_checks"]
             bounded = checks["checked_start"].fillna("") != ""
-            seen["inverted"] += int(
-                (
-                    checks["checked_start"][bounded] > checks["checked_end"][bounded]
-                ).sum()
-            )
+            seen["inverted"] += int((checks["checked_start"][bounded] > checks["checked_end"][bounded]).sum())
             options = {
                 "start": material["calendar"][first],
                 "end": material["calendar"][-1],
@@ -1094,18 +996,12 @@ class ReferenceTest(unittest.TestCase):
                         if isinstance(actual[name].dtype, pd.CategoricalDtype):
                             actual[name] = actual[name].astype(str).astype(object)
                     assert_frame_equal(actual, expected)
-                    self.assertEqual(
-                        record["skipped_sources"], summary["skipped_sources"]
-                    )
-                    self.assertEqual(
-                        record["undatable_events"], summary["undatable_events"]
-                    )
+                    self.assertEqual(record["skipped_sources"], summary["skipped_sources"])
+                    self.assertEqual(record["undatable_events"], summary["undatable_events"])
                     seen[policy] += int(features["sec_events_63d"].notna().sum())
                     for name in ("sec_results", "news_typed"):
                         seen[name] += int(features[f"{name}_observed_events_1d"].sum())
-                    shuffled = material["event_observations"].sample(
-                        frac=1, random_state=seed
-                    )
+                    shuffled = material["event_observations"].sample(frac=1, random_state=seed)
                     again = research_datasets.daily_features(
                         MaterialVersion({**material, "event_observations": shuffled}),
                         selection,
@@ -1133,15 +1029,9 @@ class UnknownSourceTest(unittest.TestCase):
                 cache_dir=tmp,
             )
             window = {"start": ds.calendar[6], "end": ds.calendar[10]}
-            daily = ds.daily_features(
-                ["AAPL", "GOOG"], time_policy="public_reconstructed", **window
-            )
-            self.assertEqual(
-                daily.attrs["provenance"]["skipped_sources"], {"future_x": 1}
-            )
-            news_day = daily[
-                daily["signal_session"] == date.fromisoformat(ds.calendar[7])
-            ]
+            daily = ds.daily_features(["AAPL", "GOOG"], time_policy="public_reconstructed", **window)
+            self.assertEqual(daily.attrs["provenance"]["skipped_sources"], {"future_x": 1})
+            news_day = daily[daily["signal_session"] == date.fromisoformat(ds.calendar[7])]
             # Two articles of one story count once; coverage is a complete read.
             self.assertEqual(news_day["alpaca_news_new_event_count"].tolist(), [1, 1])
             self.assertEqual(set(news_day["alpaca_news_coverage"]), {"read_complete"})
@@ -1151,9 +1041,7 @@ class UnknownSourceTest(unittest.TestCase):
                 allow_static_universe=True,
                 **window,
             )
-            self.assertEqual(
-                panel.attrs["provenance"]["skipped_sources"], {"future_x": 1}
-            )
+            self.assertEqual(panel.attrs["provenance"]["skipped_sources"], {"future_x": 1})
             _, _, _, record = research_datasets.prepare(
                 ds,
                 dataset_id=bundle.DATASET_ID,
@@ -1204,9 +1092,7 @@ class ProjectionTest(unittest.TestCase):
             full = ds.event_observations(["AAPL"])
             projected = ds.event_observations(["AAPL"], columns=wanted)
             # Requested columns the version has, in request order, with full rows.
-            self.assertEqual(
-                list(projected.columns), [name for name in wanted if name in full]
-            )
+            self.assertEqual(list(projected.columns), [name for name in wanted if name in full])
             assert_frame_equal(projected, full[list(projected.columns)])
             chain = projected[projected["event_uid"] == "rel-1"]
             self.assertEqual(chain["observation_sequence"].tolist(), [1, 2])
