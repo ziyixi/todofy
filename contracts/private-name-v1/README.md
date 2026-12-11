@@ -26,10 +26,10 @@ written as pieces: `["lit", text]` (context characters), `["name", style]` (the 
 alternating or last-upper case), `["head", style]` and `["tail", style]` (the name without its last or first letter)
 and `["split", style, sep]` (the name with `sep` after its first letter). Each text has its `word` and `substring`
 answer. The name is never in this public contract or its cases: each test writes its implementation's own copy of the
-name in, with `private_name_cases.py`, which refuses a name whose letters appear in a context piece (the answers would no longer
-hold). The texts put every context (nothing, punctuation, `_`, a digit, ASCII letters, a non-ASCII letter, a line
-break) on both sides of the name in every style, the broken forms in the same contexts, the name twice, and texts
-without it.
+name in, with `private_name_cases.py`, which refuses a name whose letters appear in a context piece (the answers would
+no longer hold). The texts put every context (nothing, punctuation, `_`, a digit, ASCII letters, a non-ASCII letter,
+a line break) on both sides of the name in every style, the broken forms in the same contexts, the name twice, and
+texts without it.
 
 Before writing the cases the exporter checks their answers on a stand-in name against the definitions, and that they
 catch scanners that ignore case only for one case, treat `_` or non-ASCII letters as part of a word, use Python's `\w`
