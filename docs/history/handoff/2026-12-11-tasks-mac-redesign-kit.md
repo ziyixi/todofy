@@ -1,8 +1,8 @@
 # Tasks Mac redesign, step 1: own controls, task details, date panel, task menu
 
 Branch: claude/project-thread-pidcuk
-Status: in-progress
-Updated: 2026-12-11
+Status: merged
+Archived: 2026-12-11
 
 ## Done
 
