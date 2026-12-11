@@ -569,6 +569,8 @@ class ProvenanceAndAsofTest(unittest.TestCase):
 
 
 class TransportRegressionTest(unittest.TestCase):
+    objects: dict[str, bytes]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.objects, _ = fixture._build_synthetic_bundle()
