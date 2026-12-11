@@ -19,7 +19,7 @@ class BootstrapError(ValueError):
         self.details = details or {}
 
 
-def read_document(path: Path, repository: Path):
+def read_document(path: Path, repository: Path) -> dict:
     resolved = path.expanduser().resolve()
     if repository.resolve() == resolved or repository.resolve() in resolved.parents or path.is_symlink():
         raise BootstrapError("PRIVATE_INPUT_PATH_INVALID")
@@ -108,6 +108,22 @@ def generated_secrets(value: dict, *, generate: bool = True) -> dict:
         for prefix in ("DASHBOARD", "LINKS", "WATCH", "MAILSORT", "RECALL", "BRIEF", "TASKS", "TODOFY", "MODEL_ROUTER")
     }
     result = {name: value for name, value in configured.items() if name not in retired}
+    reuse_worker_secrets(value, result)
+    reuse_vps_secrets(value, result)
+    if generate:
+        generate_missing(value, result)
+    owner_identity(value, result, generate=generate)
+    if value.get("cloudflare_api_token"):
+        result["CF_API_TOKEN"] = value["cloudflare_api_token"]
+    if value.get("infra_state_passphrase"):
+        result["INFRA_STATE_PASSPHRASE"] = value["infra_state_passphrase"]
+    if value.get("infra_values"):
+        result["INFRA_TFVARS"] = json.dumps(value["infra_values"], separators=(",", ":"))
+    return result
+
+
+def reuse_worker_secrets(value: dict, result: dict[str, str]) -> None:
+    """Keys a Worker binding already holds become their <PREFIX>_<NAME> GitHub secret."""
     worker_values = value.get("worker_secrets", {})
     if not isinstance(worker_values, dict):
         raise BootstrapError("WORKER_SECRETS_INVALID")
@@ -132,6 +148,10 @@ def generated_secrets(value: dict, *, generate: bool = True) -> dict:
                 if source in result and result[source] != item:
                     raise BootstrapError("WORKER_SECRET_CONSUMER_MISMATCH")
                 result.setdefault(source, item)
+
+
+def reuse_vps_secrets(value: dict, result: dict[str, str]) -> None:
+    """Tokens the VPS environments already hold, and the fleet's report key."""
     previous = value.get("vps", {})
     if not isinstance(previous, dict):
         raise BootstrapError("VPS_PRIVATE_INPUT_INVALID")
@@ -151,22 +171,25 @@ def generated_secrets(value: dict, *, generate: bool = True) -> dict:
                 result.setdefault(name, existing[name])
     if previous.get("fleet_key"):
         result.setdefault("FLEET_REPORT_HMAC_KEY", previous["fleet_key"])
-    if generate:
-        integration = value.setdefault("integration_credentials", {})
-        if not isinstance(integration, dict):
-            raise BootstrapError("INTEGRATION_CREDENTIALS_INVALID")
-        integration.setdefault("mail_webhook_token", secrets.token_urlsafe(32))
-        integration.setdefault("report_user", "newsletter")
-        integration.setdefault("report_password", secrets.token_urlsafe(32))
-        if any(not isinstance(item, str) or not item for item in integration.values()):
-            raise BootstrapError("INTEGRATION_CREDENTIALS_INVALID")
-        result.setdefault(
-            "TODOFY_MAIL_WEBHOOK_TOKEN_SHA256", hashlib.sha256(integration["mail_webhook_token"].encode()).hexdigest()
-        )
-        result.setdefault(
-            "TODOFY_REPORT_BASIC_AUTH_SHA256",
-            hashlib.sha256((integration["report_user"] + ":" + integration["report_password"]).encode()).hexdigest(),
-        )
+
+
+def generate_missing(value: dict, result: dict[str, str]) -> None:
+    """The integration credentials (kept in `value`) with their digests, and every missing token and key."""
+    integration = value.setdefault("integration_credentials", {})
+    if not isinstance(integration, dict):
+        raise BootstrapError("INTEGRATION_CREDENTIALS_INVALID")
+    integration.setdefault("mail_webhook_token", secrets.token_urlsafe(32))
+    integration.setdefault("report_user", "newsletter")
+    integration.setdefault("report_password", secrets.token_urlsafe(32))
+    if any(not isinstance(item, str) or not item for item in integration.values()):
+        raise BootstrapError("INTEGRATION_CREDENTIALS_INVALID")
+    result.setdefault(
+        "TODOFY_MAIL_WEBHOOK_TOKEN_SHA256", hashlib.sha256(integration["mail_webhook_token"].encode()).hexdigest()
+    )
+    result.setdefault(
+        "TODOFY_REPORT_BASIC_AUTH_SHA256",
+        hashlib.sha256((integration["report_user"] + ":" + integration["report_password"]).encode()).hexdigest(),
+    )
     for name in (
         "PLATFORM_DEPLOY_TOKEN",
         "NEWSLETTER_EDITOR_TOKEN",
@@ -174,11 +197,15 @@ def generated_secrets(value: dict, *, generate: bool = True) -> dict:
         "NEWSLETTER_MONITOR_TOKEN",
         "MAIL_HERO_BACKUP_TOKEN",
     ):
-        if generate and not result.get(name):
+        if not result.get(name):
             result[name] = secrets.token_urlsafe(32)
     for name in ("FLEET_REPORT_HMAC_KEY", "MAIL_HERO_CREDENTIAL_KEY", "MAIL_HERO_BACKUP_RECEIPT_KEY"):
-        if generate and not result.get(name):
+        if not result.get(name):
             result[name] = secrets.token_hex(32)
+
+
+def owner_identity(value: dict, result: dict[str, str], *, generate: bool) -> None:
+    """The owner's Access identity and the mail receive address, from the infra values, when generating."""
     owner = value.get("infra_values", {}).get("access_owner_emails", [])
     if generate and isinstance(owner, list) and owner:
         for prefix in ("DASHBOARD", "FLEET", "MAIL_HERO", "TODOFY"):
@@ -190,13 +217,6 @@ def generated_secrets(value: dict, *, generate: bool = True) -> dict:
         if result.get("MAIL_HERO_RECEIVE_ADDRESS", receive) != receive:
             raise BootstrapError("RECEIVE_ADDRESS_CONSUMER_MISMATCH")
         result.setdefault("MAIL_HERO_RECEIVE_ADDRESS", receive)
-    if value.get("cloudflare_api_token"):
-        result["CF_API_TOKEN"] = value["cloudflare_api_token"]
-    if value.get("infra_state_passphrase"):
-        result["INFRA_STATE_PASSPHRASE"] = value["infra_state_passphrase"]
-    if value.get("infra_values"):
-        result["INFRA_TFVARS"] = json.dumps(value["infra_values"], separators=(",", ":"))
-    return result
 
 
 def vps_credentials(value: dict, configured: dict[str, str], connector: str) -> dict:

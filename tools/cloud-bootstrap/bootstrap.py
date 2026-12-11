@@ -43,7 +43,7 @@ from tofu_bootstrap import run as cloud_bootstrap
 REPO = Path(__file__).resolve().parents[2]
 
 
-def event(status: str, **fields) -> None:
+def event(status: str, **fields: object) -> None:
     print(json.dumps({"event": "cloud_bootstrap", "status": status, **fields}, sort_keys=True))
 
 

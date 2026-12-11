@@ -27,7 +27,7 @@ APPS = tuple(
 
 
 class Github:
-    def call(self, path: str):
+    def call(self, path: str) -> object:
         result = subprocess.run(["gh", "api", path], capture_output=True, timeout=60, check=False)
         if result.returncode or len(result.stdout) > 1_000_000:
             raise BootstrapError("GITHUB_DEPLOYMENT_METADATA_UNAVAILABLE")
@@ -37,7 +37,15 @@ class Github:
             raise BootstrapError("GITHUB_DEPLOYMENT_METADATA_INVALID") from None
 
 
-def namespaces(private: dict, profile: dict, resources: dict, source: Path = REPO, *, github=None, cloud=None) -> dict:
+def namespaces(
+    private: dict,
+    profile: dict,
+    resources: dict,
+    source: Path = REPO,
+    *,
+    github: Github | None = None,
+    cloud: Api | None = None,
+) -> dict:
     github = github or Github()
     cloud = cloud or Api("cloudflare", private["cloudflare_api_token"])
     result = subprocess.run(["git", "rev-parse", "HEAD"], cwd=source, capture_output=True, check=False)
@@ -49,7 +57,7 @@ def namespaces(private: dict, profile: dict, resources: dict, source: Path = REP
     tree = result.stdout.decode().strip()
     if result.returncode or re.fullmatch(r"[0-9a-f]{40}", tree) is None:
         raise BootstrapError("BOOTSTRAP_SOURCE_TREE_INVALID")
-    identifiers = {}
+    identifiers: dict[str, str] = {}
     try:
         for app in APPS:
             record = last_good(github, profile["repository"], app)

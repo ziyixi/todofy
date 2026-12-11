@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import re
 import subprocess
+from collections.abc import Callable
 
 from private_input import BootstrapError
 
@@ -20,7 +21,7 @@ def worker_secret_values(
         raise BootstrapError("WORKER_SECRETS_INVALID")
     protected = {worker: set(names) for worker, names in (owner_machine or {}).items()}
     # These caller connections retired to Router; new private input must not upload them again.
-    for worker, names in {
+    for worker, retired in {
         "todofy-core": ("GEMINI_API_KEY",),
         "mailsort": (
             "ANTHROPIC_API_KEY",
@@ -29,7 +30,7 @@ def worker_secret_values(
             "CODEX_ACCESS_CLIENT_SECRET",
         ),
     }.items():
-        protected.setdefault(worker, set()).update(names)
+        protected.setdefault(worker, set()).update(retired)
     for worker, names in protected.items():
         bindings = configured.get(worker, {})
         prefix = specs[worker]["github_secret"].removesuffix("_WORKER_SECRETS") if worker in specs else ""
@@ -42,7 +43,8 @@ def worker_secret_values(
     # its own: writing one here would replace its source's map with the identity alone.
     if any("identity_from" in specs[worker] for worker in configured):
         raise BootstrapError("WORKER_SECRETS_INVALID")
-    result, missing = {}, []
+    result: dict[str, str] = {}
+    missing: list[str] = []
     for worker, spec in specs.items():
         if "identity_from" in spec:
             continue
@@ -73,7 +75,9 @@ def worker_secret_values(
     return result, sorted(missing)
 
 
-def set_production(repository: str, secrets: dict[str, str], run=subprocess.run) -> None:
+def set_production(
+    repository: str, secrets: dict[str, str], run: Callable[..., subprocess.CompletedProcess] = subprocess.run
+) -> None:
     if re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository) is None:
         raise BootstrapError("GITHUB_REPOSITORY_INVALID")
     for name, value in sorted(secrets.items()):

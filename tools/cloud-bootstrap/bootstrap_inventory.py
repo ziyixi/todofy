@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from private_input import BootstrapError
@@ -61,7 +62,7 @@ MANAGED_ADDRESSES = (
 
 
 def resource_values(plan: dict) -> dict[str, dict]:
-    def collect(module: dict):
+    def collect(module: dict) -> Iterator[tuple[str, dict]]:
         for item in module.get("resources", []):
             if item.get("mode") == "managed":
                 yield item["address"], item.get("values", {})
