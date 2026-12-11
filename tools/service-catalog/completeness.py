@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Every app's cross-cutting platform capabilities: declared, or not there for a stated reason; and each declaration backed
-by the repository. No credentials, network calls or deployment commands.
+by the repository. No credentials, network calls or deployment commands. This is rule PLATFORM of
+tools/rules/rules.toml.
 
 Python 3.11+. catalog.py reads each app.toml's `[platform]` (the one loader); this module checks it against the matrix in
 docs/service-catalog.md "Platform capabilities" and against the files that wire each capability up: the app's

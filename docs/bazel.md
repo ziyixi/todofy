@@ -39,6 +39,14 @@ options both bases turn on (`strict`, `noUncheckedIndexedAccess`, `noFallthrough
 `verbatimModuleSyntax`, `isolatedModules`, `erasableSyntaxOnly`); `tsconfig_strictness_baseline.json` lists the gaps
 of older projects and only shrinks.
 
+Every rule that a machine checks is registered in `tools/rules/rules.toml`: an id, the files that define it, the
+checks that enforce it, the ledgers that freeze findings older than the rule and the fix. A check names its rule
+(`rule SIZE`), so a failure leads to the entry, and `AGENTS.md` cites each rule as `[规则 ID]` instead of restating
+it. `.github/scripts/test_rules_registry.py` keeps the registry true: the checks exist and name their rules, every
+`*_baseline.json` and `eslint-suppressions.json` belongs to a rule, and the citations and the entries match. The
+ledgers count findings per file (and rule): only a rise fails, so two branches that each fix something merge into a
+green main.
+
 Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` for Workers, packages and typed tools,
 `web` for browser UIs, `scripts` for deploy scripts and owner tools outside every tsconfig) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
 (`tools/bazel/lint/defs.bzl`) puts `//tools/config:eslint_preset` and the packages it imports from the root

@@ -1,0 +1,137 @@
+# Every repository rule that a machine checks, one [[rule]] each. AGENTS.md cites a rule as `[规则 ID]` and keeps only
+# the why; this file says what checks it, where its frozen old findings live and how to fix a failure. Each check
+# names its rule, so a failing test leads here: `grep -n -A8 'id = "SIZE"' tools/rules/rules.toml`.
+#
+#   id      upper-case words joined by hyphens.
+#   rule    the rule in one line.
+#   config  the files that define it (optional).
+#   check   the programs that enforce it: repository files, each run by Bazel (`bazel test //...`); at least one of them
+#           names it as `rule <ID>`.
+#   ledger  the files that freeze findings older than the rule (optional; globs allowed). A frozen count may only fall:
+#           a rise fails, a fall passes and says so, and the fix command records it. Never record a rise.
+#   fix     what to run, or do, when the check fails.
+#
+# .github/scripts/test_rules_registry.py keeps this file true: every config and check exists, every ledger file of the
+# repository belongs to a rule, every id is cited in AGENTS.md and every citation there is an id here. A new rule gets a
+# check first, then a line here, then its citation.
+
+[[rule]]
+id = "RULES"
+rule = "机器能判断的规则都写成检查并登记在这里；AGENTS.md 只引用编号，不重复检查已经说清的细节。"
+config = ["tools/rules/rules.toml"]
+check = [".github/scripts/test_rules_registry.py"]
+fix = "Register the check here and cite its id in AGENTS.md; remove the entry together with its check."
+
+[[rule]]
+id = "ISOLATION"
+rule = "应用不互相导入代码、配置或测试工具；共享只经 contracts/、proto/、packages/，tools/ 只供测试、构建与部署。"
+check = [".github/scripts/test_app_isolation.py"]
+fix = "Move the code into packages/ (runtime) or tools/ (tests, build, deploy) and depend on it there."
+
+[[rule]]
+id = "SHARED-CODE"
+rule = "第二个应用要同一段代码时移进 packages/ 或 tools/；与其他应用逐词相同的代码行不超过基线 20 行以上。"
+check = [".github/scripts/test_shared_code.py"]
+ledger = [".github/scripts/shared_code_baseline.json"]
+fix = "Move the copy into packages/ or tools/; after removing copies: python3 .github/scripts/test_shared_code.py --write-baseline"
+
+[[rule]]
+id = "VISIBILITY"
+rule = "target 只对需要它的包可见；手写的 //visibility:public 按 owner 计数，不超过上限。"
+check = [".github/scripts/test_visibility.py"]
+ledger = [".github/scripts/visibility_baseline.json"]
+fix = "Grant the packages that need the target; after narrowing: python3 .github/scripts/test_visibility.py --write-baseline"
+
+[[rule]]
+id = "TS-FLOOR"
+rule = "每个 tsconfig（连同所继承的）至少打开 tools/config 两个基础配置共有的严格选项。"
+config = ["tools/config/tsconfig.worker.json", "tools/config/tsconfig.web.json"]
+check = [".github/scripts/test_tsconfig_strictness.py"]
+ledger = [".github/scripts/tsconfig_strictness_baseline.json"]
+fix = "Extend a tools/config base or turn the option on; after fixing an old project: python3 .github/scripts/test_tsconfig_strictness.py --write-baseline"
+
+[[rule]]
+id = "LINT-COVERAGE"
+rule = "每个 TS/JS 文件都落在一个只导入共享预设的 eslint.config.js 之下；ESLint 及其插件只装在根 package.json。"
+check = [".github/scripts/test_lint_coverage.py"]
+ledger = [".github/scripts/lint_coverage_baseline.json"]
+fix = "Add package_lint() (shared packages) or scripts_lint() (deploy and tool directories) to the directory's BUILD.bazel."
+
+[[rule]]
+id = "LINT-TS"
+rule = "ESLint 规则只在 tools/config/eslint.mjs 的预设里；警告也算失败；旧问题冻结在各包的 eslint-suppressions.json。"
+config = ["tools/config/eslint.mjs"]
+check = ["tools/bazel/lint/run-eslint.mjs"]
+ledger = ["**/eslint-suppressions.json"]
+fix = "Fix what ESLint reports (`bazel run //<pkg>:lint` lists it); after fixing old findings: ESLINT_SUPPRESSIONS=prune bazel run //<pkg>:lint"
+
+[[rule]]
+id = "FORMAT-TS"
+rule = "TS/JS 的排版只由 Prettier（根 .prettierrc.yaml）决定，每个 lint 测试都检查。"
+config = [".prettierrc.yaml", ".prettierignore"]
+check = ["tools/bazel/lint/run-eslint.mjs"]
+fix = "pnpm format (or PRETTIER=write bazel run //<pkg>:lint)"
+
+[[rule]]
+id = "CSS"
+rule = "CSS 只由 Prettier 排版；颜色只用 @ziyixi/ui-tokens 的令牌，不写 !important。"
+config = ["tools/css/check.mjs", "packages/ui-tokens/src/tokens.css"]
+check = ["tools/css/check.mjs"]
+ledger = ["tools/css/stylelint_baseline.json"]
+fix = "pnpm format (or CSS_CHECK=format bazel run //tools/css:check); use a token; after fixing old findings: CSS_CHECK=baseline bazel run //tools/css:check"
+
+[[rule]]
+id = "PY-STYLE"
+rule = "Python 风格只在 tools/config/ruff.toml：每个 .py 都 ruff format 过，ruff check 的计数不升。"
+config = ["tools/config/ruff.toml"]
+check = [".github/scripts/test_python_lint.py", "tools/bazel/python/check_ruff.py"]
+ledger = [".github/scripts/python_lint_baseline.json"]
+fix = "ruff format <files>; ruff check --fix <files>; after fixing old findings: python3 .github/scripts/test_python_lint.py --write-baseline"
+
+[[rule]]
+id = "PY-TYPES"
+rule = "每个 Python 函数都写类型标注（测试函数除外），按 tools/config/mypy.ini 做类型检查，错误数不升。"
+config = ["tools/config/mypy.ini"]
+check = [".github/scripts/test_python_types.py"]
+ledger = [".github/scripts/python_types_baseline.json"]
+fix = "Annotate the function and fix what mypy reports; after fixing old findings: python3 .github/scripts/test_python_types.py --write-baseline"
+
+[[rule]]
+id = "SIZE"
+rule = "函数圈复杂度 ≤20、位置参数 ≤5；TS/JS 嵌套 ≤4、文件 ≤1000 行、函数 ≤120 行（测试文件的函数长度与回调嵌套不限）；Python 函数 ≤80 条语句。"
+config = ["tools/config/eslint.mjs", "tools/config/ruff.toml"]
+check = ["tools/bazel/lint/run-eslint.mjs", ".github/scripts/test_python_lint.py"]
+ledger = ["**/eslint-suppressions.json", ".github/scripts/python_lint_baseline.json"]
+fix = "Split the function or file; never silence the rule with a disable comment."
+
+[[rule]]
+id = "WORKFLOW"
+rule = "工作流、复合 action 与 shell 脚本：actionlint 与 ShellCheck 零问题，zizmor 安全审计计数不升。"
+config = [".github/actionlint.yaml", ".github/zizmor.yml"]
+check = [".github/scripts/test_workflow_lint.py"]
+ledger = [".github/scripts/workflow_lint_baseline.json"]
+fix = "Fix the finding, or put `# shellcheck disable=SCxxxx # why` above a deliberate line; after fixing old zizmor findings: python3 .github/scripts/test_workflow_lint.py --write-baseline"
+
+[[rule]]
+id = "DEPENDENCIES"
+rule = "外部依赖版本只在根 pnpm catalog、根 pyproject/uv.lock、根 go.mod；不新增成员锁文件。"
+check = [".github/scripts/test_dependency_workspaces.py"]
+fix = "Add the version to the root catalog, pyproject.toml or go.mod and refer to it from the member."
+
+[[rule]]
+id = "WRANGLER"
+rule = "每个 Worker 的生产配置只是其目录的 wrangler.toml 顶层：没有 [env.*]、keep_vars，部署只经包装器。"
+check = [".github/scripts/test_wrangler_configs.py"]
+fix = "Move the setting to the top level, or into the deploy wrapper's validated variables."
+
+[[rule]]
+id = "PLATFORM"
+rule = "每个应用的 app.toml [platform] 写全横切能力（备份、第二副本、恢复演练、监控等），或写明豁免。"
+check = ["tools/service-catalog/completeness.py"]
+fix = "Fill the app.toml [platform] block; python3 tools/service-catalog/completeness.py --names lists what is missing."
+
+[[rule]]
+id = "HANDOFF"
+rule = "每个分支维护自己的 handoff/<slug>.md，合并前归档；公开交接文件不写私有应用名、邮箱或运行标识。"
+check = ["tools/handoff/handoff_check.py"]
+fix = "python3 tools/handoff/handoff_check.py --repo . names each file, line and rule (R0–R8)."

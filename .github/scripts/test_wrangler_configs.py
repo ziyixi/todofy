@@ -1,5 +1,7 @@
 """Checks across the apps' Wrangler configs and ci.yml: python3 -m unittest discover -s .github/scripts
 
+This is rule WRANGLER of tools/rules/rules.toml (what it means and how to fix a failure).
+
 Needs Python 3.11+ (tomllib), as CI's ubuntu-24.04 python3 (3.12) has. With an older python3 (macOS ships
 3.9) this module is skipped with a message, and the other script tests still run; run all of them with
     uv run --locked --only-group ci python -m unittest discover -s .github/scripts

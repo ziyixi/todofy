@@ -1,0 +1,5 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+# The rules registry (rules.toml) is data for //.github/scripts:audit_test (test_rules_registry.py), which stages every
+# repository file; nothing builds from it.
+source_audit_files(patterns = ["*"])

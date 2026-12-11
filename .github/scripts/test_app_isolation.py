@@ -1,5 +1,7 @@
 """Apps never import one another: python3 -m unittest discover -s .github/scripts
 
+This is rule ISOLATION of tools/rules/rules.toml (what it means and how to fix a failure).
+
 Root AGENTS.md: an app imports only its own code and the shared code in proto/ (the npm package @ziyixi/proto and the
 Python package ziyixi-proto), contracts/ and packages/. tools/ is test, build and deploy tooling: an app's tests and
 its build and deploy scripts may import it, the sources it ships never do; its tsconfig files may extend the shared

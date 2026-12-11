@@ -1,4 +1,5 @@
-"""Check the root HANDOFF.md, the per-branch handoff/<slug>.md files and their archives.
+"""Check the root HANDOFF.md, the per-branch handoff/<slug>.md files and their archives (rule HANDOFF of
+tools/rules/rules.toml).
 
 The check reads only the files it is given, so Bazel can cache it (//handoff:check). Locally:
 

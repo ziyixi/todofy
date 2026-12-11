@@ -1,5 +1,7 @@
 """Every TypeScript project checks at least at the repository's floor: python3 -m unittest discover -s .github/scripts
 
+This is rule TS-FLOOR of tools/rules/rules.toml (what it means, its ledger, how to fix a failure).
+
 The floor is the compiler options both shared bases (tools/config/tsconfig.worker.json and tsconfig.web.json) turn on:
 the ones that catch bugs (strict, unchecked index access, switch fallthrough), keep the code honest about what it
 imports (verbatimModuleSyntax, isolatedModules, erasableSyntaxOnly) and refuse dead names. A tsconfig*.json counts with

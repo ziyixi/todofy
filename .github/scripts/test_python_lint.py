@@ -1,8 +1,12 @@
 """Every Python file passes Ruff: python3 -m unittest discover -s .github/scripts
 
+This is rule PY-STYLE of tools/rules/rules.toml (what it means, its ledger, how to fix a failure).
+
 One style. tools/config/ruff.toml is the shared configuration: every other ruff configuration extends it (newsletter
 keeps its own, stricter one), and one in a pyproject.toml with requires-python sets target-version itself (Ruff would
 take requires-python over the shared target and write syntax an older interpreter refuses).
+
+The size and complexity limits (C901, PLR0915, PLR0917) are rule SIZE.
 
 Formatting. `ruff format` leaves every tracked Python file unchanged: run `ruff format <files>` (or `ruff format .`).
 
