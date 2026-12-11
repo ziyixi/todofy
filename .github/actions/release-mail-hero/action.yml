@@ -1,16 +1,16 @@
 name: release-mail-hero
 description: "release-mail-hero; called by the repository workflow."
 inputs:
+  cf-api-token:
+    description: "cf api token"
+    required: false
+    default: ''
   mail-hero-access-owner:
     description: "mail hero access owner"
     required: false
     default: ''
   mail-hero-access-owner-aliases:
     description: "mail hero access owner aliases"
-    required: false
-    default: ''
-  mail-hero-cf-api-token:
-    description: "mail hero cf api token"
     required: false
     default: ''
   mail-hero-receive-address:
@@ -49,7 +49,6 @@ runs:
         MAIL_HERO_ACCESS_OWNER_ALIASES: ${{ inputs.mail-hero-access-owner-aliases }}
       shell: bash -e {0}
       run: node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/mail-hero-secrets.json"
-    # Mail Hero's own token: this environment also holds the shared release token CF_DEPLOY_TOKEN.
     - name: Deploy and verify the Worker
       if: inputs.required == 'true'
       uses: ./.github/actions/worker-deploy
@@ -63,7 +62,7 @@ runs:
         assets: 'true'
         production: 'true'
         access-paths: / /api/v2/messages
-        cf-api-token: ${{ inputs.mail-hero-cf-api-token }}
+        cf-api-token: ${{ inputs.cf-api-token }}
         host: ${{ steps.config.outputs.host }}
         access-issuer: ${{ steps.config.outputs.access_issuer }}
     - name: Remove the secrets file

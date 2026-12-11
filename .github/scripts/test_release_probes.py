@@ -1434,7 +1434,7 @@ class HostnameGuard(unittest.TestCase):
             (
                 "mail-hero-deploy",
                 ["mail-hero/wrangler.toml"],
-                "MAIL_HERO_CF_API_TOKEN",
+                "CF_DEPLOY_TOKEN",
                 "wrangler d1 migrations apply",
             ),
             (
