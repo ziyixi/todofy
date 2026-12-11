@@ -167,6 +167,7 @@ describe('Mailsort Model Router calls', () => {
     ['MODEL_NOT_CONFIGURED', 9, 'configuration', 'not_configured'],
     ['MODEL_NOT_ALLOWED', 7, 'configuration', 'not_allowed'],
     ['MODEL_SPEND_LIMIT', 8, 'configuration', 'spend_limit'],
+    ['CALLER_SPEND_LIMIT', 8, 'configuration', 'spend_limit'],
     ['MODEL_INVALID_REQUEST', 3, 'content', 'bad_input'],
     ['MODEL_INVALID_ANSWER', 13, 'content', 'bad_answer'],
     ['MODEL_REFUSED', 9, 'content', 'bad_answer'],
@@ -181,6 +182,7 @@ describe('Mailsort Model Router calls', () => {
     ['MODEL_MAINTENANCE', 14, 'infrastructure', 'unavailable'],
     ['MODEL_STORAGE_UNAVAILABLE', 14, 'infrastructure', 'unavailable'],
     ['MODEL_INTERNAL', 13, 'infrastructure', 'unavailable'],
+    ['CALLER_INFLIGHT_LIMIT', 8, 'infrastructure', 'rate_limit'],
     // A reason this build does not know goes by its google.rpc.Code.
     ['MODEL_SYNTHETIC_NEW', 3, 'content', 'bad_input'],
     ['MODEL_SYNTHETIC_NEW', 7, 'configuration', 'not_allowed'],
@@ -204,7 +206,7 @@ describe('Mailsort Model Router calls', () => {
     expect(error).toMatchObject({
       kind,
       code: `claude_${suffix}`,
-      spendLimited: reason === 'MODEL_SPEND_LIMIT',
+      spendLimited: reason === 'MODEL_SPEND_LIMIT' || reason === 'CALLER_SPEND_LIMIT',
       quota: reason === 'MODEL_QUOTA',
       retryAfterMs: 0,
       usage: { inputTokens: 150, costMicros: 1506 },
