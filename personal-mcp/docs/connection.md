@@ -76,8 +76,8 @@ preference. Both tables are in the backup (schema 5).
 ## Scheduled run reports
 
 `run_report` (`worker/src/run-reports.ts`) is how an unattended scheduled Claude session tells the owner what it
-changed: `run` names the run (`dependency_check`, the daily dependency check, or `dependency_upgrade`, the
-twice-monthly upgrade pass; [docs/dependency-upgrades.md](../../docs/dependency-upgrades.md)), `day` is the run's day
+changed: `run` names the run (`dependency_upgrade`, the weekly dependency upgrade run;
+[docs/dependency-upgrades.md](../../docs/dependency-upgrades.md)), `day` is the run's day
 and `summary` at most 600 characters of plain words. The first report for a run and day stands (`recorded` is false
 for a later one); a day more than two days from the call is refused, and the newest 60 days are kept per run. The
 morning brief relays the reports left since the last one; the owner approves nothing there. Summaries are untrusted

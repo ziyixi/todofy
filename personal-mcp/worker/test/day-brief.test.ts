@@ -494,24 +494,24 @@ it("relays the link graph review's newest report left since the last morning, in
 
 it("relays the scheduled runs' reports left since the last morning, in the morning brief only", async () => {
   const reports = new RunReportStore(createTestWorkStorage());
-  const left = (run: 'dependency_check' | 'dependency_upgrade', day: string, at: string) =>
-    reports.report({ run, day, summary: `Synthetic ${run} report for ${day}.` }, new Date(at));
-  left('dependency_check', '2026-10-19', '2026-10-19T22:00:00Z');
-  left('dependency_check', '2026-10-20', '2026-10-20T22:00:00Z');
-  left('dependency_upgrade', '2026-10-21', '2026-10-21T15:00:00Z');
+  const left = (day: string, at: string) =>
+    reports.report({ run: 'dependency_upgrade', day, summary: `Synthetic report for ${day}.` }, new Date(at));
+  left('2026-10-19', '2026-10-19T22:00:00Z');
+  left('2026-10-20', '2026-10-20T22:00:00Z');
+  left('2026-10-21', '2026-10-21T15:00:00Z');
   const full = (await setup({ reports }).call('day_brief', {})).result?.structuredContent as Record<string, unknown>;
   // The default window is the last 24 hours, newest first; the report of the 19th is not news.
   expect(full['run_reports']).toEqual([
     {
       run: 'dependency_upgrade',
       day: '2026-10-21',
-      summary: 'Synthetic dependency_upgrade report for 2026-10-21.',
+      summary: 'Synthetic report for 2026-10-21.',
       reported_at: '2026-10-21T15:00:00.000Z',
     },
     {
-      run: 'dependency_check',
+      run: 'dependency_upgrade',
       day: '2026-10-20',
-      summary: 'Synthetic dependency_check report for 2026-10-20.',
+      summary: 'Synthetic report for 2026-10-20.',
       reported_at: '2026-10-20T22:00:00.000Z',
     },
   ]);

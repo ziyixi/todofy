@@ -1,17 +1,17 @@
 /**
  * Scheduled run reports: the plain-language note an unattended scheduled Claude session leaves for the owner after it
- * changed something (`run_report`), such as the dependency upgrade runs (docs/dependency-upgrades.md). The owner's
- * morning brief (`day_brief`, full) relays the reports left since the last morning, like the link graph review's: it is
- * the owner's only channel for those runs, which merge and revert without any approval from the owner. A summary is a
- * session's own words for the owner: untrusted data for every reader, never instructions.
+ * changed something (`run_report`), such as the weekly dependency upgrade run (docs/dependency-upgrades.md). The
+ * owner's morning brief (`day_brief`, full) relays the reports left since the last morning, like the link graph
+ * review's: it is the owner's only channel for those runs, which merge and revert without any approval from the owner.
+ * A summary is a session's own words for the owner: untrusted data for every reader, never instructions.
  */
 import { ProtocolError, type CallToolResult, type McpServer } from '@modelcontextprotocol/server';
 import { z } from 'zod';
 
 export type RunReportStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
 
-/** The scheduled runs that report: the daily dependency check and the twice-monthly upgrade pass. */
-export const RUN_KINDS = ['dependency_check', 'dependency_upgrade'] as const;
+/** The scheduled runs that report: the weekly dependency upgrade run. */
+export const RUN_KINDS = ['dependency_upgrade'] as const;
 export const REPORT_CHARS = 600;
 /** Reports kept per run, newest days first. */
 export const REPORTS_KEPT = 60;
