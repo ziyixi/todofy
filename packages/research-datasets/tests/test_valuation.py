@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import unittest
+from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any
 
@@ -131,12 +132,12 @@ class ValuationTest(unittest.TestCase):
         self,
     ) -> None:
         session = date(2025, 5, 1)
-        universe = [
+        universe: list[Mapping[str, Any]] = [
             {"asset_id": ASSET_A, "symbol": "ABC.A"},
             {"asset_id": ASSET_B, "symbol": "ABC-B"},
             {"asset_id": ASSET_SINGLE, "symbol": "ABCA"},
         ]
-        history = [
+        history: list[Mapping[str, Any]] = [
             {
                 "asset_id": ASSET_A,
                 "symbol": "ABC.A",

@@ -93,6 +93,13 @@ def _make_price_rows(
     return pd.DataFrame(p_rows), pd.DataFrame(dr_rows)
 
 
+def _instant_ns(text: str) -> int:
+    """Nanoseconds since the epoch of an offset-bearing timestamp."""
+    instant = clocks.clock(text)
+    assert instant is not None
+    return int(instant.value)
+
+
 class SdkV26UpgradesTest(unittest.TestCase):
     def test_fund_store_q4_derivation_concept_fixes_and_causal_splits(self) -> None:
         sessions = _nyse_sessions(date(2024, 1, 2), 260)
@@ -336,7 +343,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
             cal=cal,
         )
         # Snapshot 0 (filed 2024-05-01, BEFORE 2024-09-01 4:1 split): EPS = 4.0, shares = 5M, equity = $500M
-        snap0 = fstore.slice_snapshot(0, int(clocks.clock("2024-05-02T10:00:00Z").value))
+        snap0 = fstore.slice_snapshot(0, _instant_ns("2024-05-02T10:00:00Z"))
         self.assertEqual(snap0["values"].shape[0], 1)
         self.assertAlmostEqual(float(snap0["values"][0, 0]), 100_000_000.0, places=0)
         self.assertAlmostEqual(float(snap0["values"][0, 6]), 4.0, places=3)  # diluted_eps (unsplit!)
@@ -347,7 +354,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
         # Should contain all 4 quarters including derived Q2 ($120M), Q3 ($130M), Q4 ($150M),
         # AND Q1 EPS scaled 4.0 -> 1.0, Q1 shares scaled 5M -> 20M!
         last_id = len(fstore.snap_epoch_ns) - 1
-        snap_last = fstore.slice_snapshot(last_id, int(clocks.clock("2025-02-16T10:00:00Z").value))
+        snap_last = fstore.slice_snapshot(last_id, _instant_ns("2025-02-16T10:00:00Z"))
         pes = [date.fromordinal(int(o)) for o in snap_last["period_end_ordinals"]]
         self.assertEqual(
             pes,

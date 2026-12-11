@@ -29,6 +29,10 @@ from research_datasets import (
     validate_recipe,
 )
 from research_datasets.stores import (
+    Anchors,
+    EventStore,
+    PriceStore,
+    Stores,
     build_event_store,
     build_fund_store,
     build_price_store,
@@ -231,6 +235,11 @@ def _minimal_recipe(
         "feature_groups": groups,
     }
     return yaml.safe_dump(payload, sort_keys=False)
+
+
+def _group_stores(anchors: Anchors, prices: PriceStore, events: EventStore | None = None) -> Stores:
+    """Stores for one group's test: the group reads only the stores given, so the others stay None."""
+    return Stores(anchors, prices, None, events, None)  # type: ignore[arg-type]  # the group never reads them
 
 
 class StoresAndMaterializeAdversarialTest(unittest.TestCase):
@@ -889,7 +898,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
 
         from research_datasets.feature_groups import GroupBuildContext
         from research_datasets.groups.price import build_price_range_anchor
-        from research_datasets.stores import PRICE_CHANNELS, Anchors, PriceStore, Stores
+        from research_datasets.stores import PRICE_CHANNELS, Anchors, PriceStore
 
         sessions = _nyse_sessions(date(2025, 1, 2), 30)
         n_sess = len(sessions)
@@ -934,7 +943,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="pit_v1",
             sampling="weekly",
         )
-        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None)
+        stores = _group_stores(anchors, pstore)
         ver = SimpleNamespace(calendar=sessions, manifest={"data_families": {}})
         ctx = GroupBuildContext(
             version=ver,
@@ -955,7 +964,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             build_price_momentum_reversal,
             build_price_range_anchor,
         )
-        from research_datasets.stores import Anchors, Stores
+        from research_datasets.stores import Anchors
 
         sessions = _nyse_sessions(date(2025, 1, 2), 30)
         asset_mix = ASSET_1
@@ -1057,7 +1066,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="pit_v1",
             sampling="weekly",
         )
-        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None)
+        stores = _group_stores(anchors, pstore)
         ctx = GroupBuildContext(
             version=SimpleNamespace(calendar=sessions, manifest={"data_families": {}}),
             stores=stores,
@@ -1078,7 +1087,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
 
         from research_datasets.feature_groups import GroupBuildContext
         from research_datasets.groups.price import build_price_liquidity_shock
-        from research_datasets.stores import PRICE_CHANNELS, Anchors, PriceStore, Stores
+        from research_datasets.stores import PRICE_CHANNELS, Anchors, PriceStore
 
         n_sess = 140
         sessions = _nyse_sessions(date(2025, 1, 2), n_sess)
@@ -1121,7 +1130,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="pit_v1",
             sampling="weekly",
         )
-        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None)
+        stores = _group_stores(anchors, pstore)
         ctx = GroupBuildContext(
             version=SimpleNamespace(calendar=sessions, manifest={"data_families": {}}),
             stores=stores,
@@ -1140,7 +1149,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         sessions = _nyse_sessions(date(2025, 1, 2), 40)
         asset_dlst = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
         cik_dlst = "0000999888"
-        universe = [
+        universe: list[dict[str, Any]] = [
             {
                 "asset_id": asset_dlst,
                 "symbol": "DLST",
@@ -1372,7 +1381,6 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             Anchors,
             EventStore,
             PriceStore,
-            Stores,
         )
 
         sessions = _nyse_sessions(date(2025, 1, 2), 10)
@@ -1434,7 +1442,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="public_reconstructed",
             sampling="weekly",
         )
-        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=estore, macro=None)
+        stores = _group_stores(anchors, pstore, estore)
         ver = _SyntheticVersion(
             calendar=sessions,
             universe=[
@@ -1508,7 +1516,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
 
         from research_datasets.feature_groups import GroupBuildContext
         from research_datasets.groups.domain import _sic_financial_mask
-        from research_datasets.stores import PRICE_CHANNELS, Anchors, PriceStore, Stores
+        from research_datasets.stores import PRICE_CHANNELS, Anchors, PriceStore
 
         sessions = _nyse_sessions(date(2025, 1, 2), 5)
         tensor = np.full((1, len(sessions), len(PRICE_CHANNELS)), np.nan, dtype=np.float32)
@@ -1537,7 +1545,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="public_reconstructed",
             sampling="weekly",
         )
-        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=None, macro=None)
+        stores = _group_stores(anchors, pstore)
         ver = _SyntheticVersion(
             calendar=sessions,
             universe=[{"asset_id": ASSET_1, "symbol": "FIN1", "cik": CIK_1}],
@@ -1560,7 +1568,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             build_earnings_pead_sue,
             build_news_intensity,
         )
-        from research_datasets.stores import PRICE_CHANNELS, Anchors, PriceStore, Stores
+        from research_datasets.stores import PRICE_CHANNELS, Anchors, PriceStore
 
         sessions = _nyse_sessions(date(2025, 1, 2), 20)
         cal = clocks.Calendar(sessions)
@@ -1705,7 +1713,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             time_policy="public_reconstructed",
             sampling="weekly",
         )
-        stores = Stores(anchors=anchors, prices=pstore, fundamentals=None, events=estore, macro=None)
+        stores = _group_stores(anchors, pstore, estore)
         ver = _SyntheticVersion(
             calendar=sessions,
             universe=[

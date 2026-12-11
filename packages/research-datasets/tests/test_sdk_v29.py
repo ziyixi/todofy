@@ -475,6 +475,7 @@ class DailyReturnsPanelTests(unittest.TestCase):
                 assert prices is not None
                 spy = prices.channel("ret_1d")[prices.benchmark_idx, 5:45]
                 np.testing.assert_array_equal(panel.returns[:, 0], spy.astype(np.float64))
+                assert panel.yang_zhang_vol is not None
                 self.assertEqual(panel.yang_zhang_vol.shape, (40, 3))
                 with self.assertRaisesRegex(ValueError, "LEAKAGE_GUARD"):
                     view.daily_returns_panel(as_of=sessions[45])

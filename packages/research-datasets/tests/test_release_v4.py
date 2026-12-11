@@ -13,7 +13,7 @@ import io
 import json
 import tempfile
 import unittest
-from typing import ClassVar
+from typing import Any, ClassVar
 from unittest import mock
 
 import pandas as pd
@@ -194,7 +194,7 @@ class Session:
 
 class SurrogateFormulaTest(unittest.TestCase):
     def test_fact_id_matches_json_dumps_for_every_kind_of_text(self) -> None:
-        values = [
+        values: list[list[str | None]] = [
             ["0000000101", "us-gaap", "Revenues", "USD", "", "2025-12-31", "0001-26-1"],
             ["0000000101", "dei", 'Tag"Quote', "USD", "2025-01-01", "2025-12-31", "a"],
             ["0000000101", "ifrs", "Back\\slash", "EUR", "", "2025-12-31", "b"],
@@ -413,7 +413,8 @@ class ReleaseV4Test(unittest.TestCase):
             Session(_manifest(objects, relocated_columns={})) as new,
         ):
             expected = old.event_observations().drop(columns=cut, errors="ignore")
-            for options in ({"with_text": True}, {}):
+            variants: tuple[dict[str, Any], ...] = ({"with_text": True}, {})
+            for options in variants:
                 assert_frame_equal(new.event_observations(**options), expected, check_exact=True)
 
     def test_fact_id_must_be_stored_or_derived(self) -> None:

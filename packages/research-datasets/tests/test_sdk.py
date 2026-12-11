@@ -570,7 +570,8 @@ class SyntheticDatasetServer:
     @property
     def base_url(self) -> str:
         assert self._server is not None
-        host, port = self._server.server_address
+        host, port = self._server.server_address[:2]
+        assert isinstance(host, str)
         return f"http://{host}:{port}/read/v1"
 
 

@@ -123,6 +123,8 @@ class LabelVersion:
 
     def prices(self, asset_ids: Sequence[str], adjusted: bool = True) -> pd.DataFrame:
         frame = self.price_rows
+        if frame is None:
+            raise TypeError("this fake version holds no price rows")
         return frame[frame["asset_id"].isin(list(asset_ids))].copy()
 
     def family(
@@ -620,7 +622,7 @@ class SplitTest(unittest.TestCase):
                 train_end=SESSIONS[10],
                 validation_end=SESSIONS[20],
                 cal=cal,
-                embargo_sessions=1.5,
+                embargo_sessions=1.5,  # type: ignore[arg-type]  # a fractional embargo is refused
             )
 
     def test_empty_middle_split_purges_train_against_test(self) -> None:
@@ -874,6 +876,7 @@ class FamilyLabelTest(unittest.TestCase):
             self.assertEqual(run["parameters"]["universe_rule"], V2)
             self.assertEqual(set(labels["return_basis"]), {"total_return"})
             self.assertTrue(labels["trainable_1d"].any())
+            assert splits is not None
             embargoed = splits[splits["purge_reason"] == "embargo"]
             # H=1 labels end before the next split; the embargo drops two sessions.
             self.assertEqual(

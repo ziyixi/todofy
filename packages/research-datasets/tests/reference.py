@@ -10,7 +10,8 @@ from bisect import bisect_right
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
-from typing import Any
+from typing import Any, TypeGuard
+from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
@@ -154,7 +155,17 @@ class EventIndex:
         for key, entries in placed.items():
             self.placed[key] = [instant for instant, _ in first_of_story(entries)]
 
-    def _reconstruct(self, placed, source, uid, versions, assets, *, story, zone) -> None:
+    def _reconstruct(
+        self,
+        placed: dict[tuple[str, str], list[Any]],
+        source: str,
+        uid: Any,
+        versions: list[dict[str, Any]],
+        assets: set[str],
+        *,
+        story: Any,
+        zone: ZoneInfo,
+    ) -> None:
         """``source`` is the spec name the counts are kept under."""
         links = [asset for asset in dict.fromkeys(versions[-1]["links"]) if asset in assets]
         if not links:
@@ -174,7 +185,7 @@ class EventIndex:
         for asset in links:
             self.missing.setdefault((asset, source), []).append((start, end))
 
-    def _observe(self, source, uid, versions, assets, story) -> None:
+    def _observe(self, source: str, uid: Any, versions: list[dict[str, Any]], assets: set[str], story: Any) -> None:
         history = []
         for version in versions:
             row, public = version["row"], version["public"]
@@ -280,7 +291,7 @@ def classify(status: str, code: str, source: str) -> tuple[str, str]:
 
 
 def parse_checks(rows: Iterable[Mapping[str, Any]]) -> list[tuple]:
-    parsed = []
+    parsed: list[tuple] = []
     for row in rows:
         checked = clocks.clock(row.get("checked_at"))
         if checked is None:
@@ -300,7 +311,9 @@ def parse_checks(rows: Iterable[Mapping[str, Any]]) -> list[tuple]:
     return parsed
 
 
-def coverage(checks, source, previous, decision, zone, *, policy) -> tuple[str, str]:
+def coverage(
+    checks: Sequence[tuple], source: str, previous: Any, decision: Any, zone: ZoneInfo, *, policy: str
+) -> tuple[str, str]:
     """Window label and basis ('' unless every day of (previous, decision] is countable)."""
     if pd.isna(decision):
         return "unknown", ""
@@ -342,7 +355,7 @@ def coverage(checks, source, previous, decision, zone, *, policy) -> tuple[str, 
                     first_ok = None
                     if kind == "countable":
                         countable = current is not None and current[0] == "countable"
-                        first_ok = current[2] if countable else checked
+                        first_ok = current[2] if current is not None and countable else checked
                     states[day] = (kind, label, first_ok)
                 elif current is None or current[0] != "countable":
                     states[day] = (kind, label, None)
@@ -393,8 +406,8 @@ def features(
         specs=specs,
     )
     grouped: dict[tuple[str, str], list] = {}
-    for row in material["source_checks"].to_dict("records"):
-        grouped.setdefault((str(row["asset_id"]), row["source"]), []).append(row)
+    for check in material["source_checks"].to_dict("records"):
+        grouped.setdefault((str(check["asset_id"]), check["source"]), []).append(check)
     first = calendar.index(clocks.day(start))
     last = calendar.index(clocks.day(end))
     rows = []
@@ -471,7 +484,7 @@ FLAT = {"cash": "cash", "worthless": "worthless", "last_close_proxy": "cash_prox
 STOCK = {"acquirer_close": "successor", "cash_and_acquirer_close": "cash_and_successor"}
 
 
-def _positive(value: Any) -> bool:
+def _positive(value: Any) -> TypeGuard[float]:
     return value is not None and pd.notna(value) and value > 0
 
 
@@ -510,6 +523,7 @@ def reference_labels(
                 if _positive(row["open_raw"]):
                     opens[key] = row["tr_index"] * row["open_raw"] / row["close_raw"]
     else:
+        assert prices is not None  # every caller passes prices when daily is absent
         for row in prices.to_dict("records"):
             key = (row["asset_id"], index[clocks.day(row["date"])])
             if _positive(row["open"]):
@@ -534,6 +548,7 @@ def reference_labels(
         delisted = not beyond and info is not None and t < x <= e
         terminal, post, unknown, heir = "", "", False, ""
         if delisted:
+            assert info is not None  # delisted is only true with an exit row
             basis = info["terminal_basis"] or "unknown"
             value = info["tr_index"]
             terminal = basis
@@ -578,8 +593,9 @@ def reference_labels(
         bench_missing = not beyond and not bench_ok
         pair = not beyond and entry_ok and not exit_missing and not bench_missing
         pair = pair and not unknown
-        asset_return = level / start - 1 if asset_ok else float("nan")
-        bench_return = b1 / b0 - 1 if not beyond and bench_ok else float("nan")
+        # asset_ok holds only with a positive entry price and an exit level; bench_ok is both benchmark prices positive.
+        asset_return = level / start - 1 if asset_ok and level is not None and start is not None else float("nan")
+        bench_return = b1 / b0 - 1 if not beyond and _positive(b0) and _positive(b1) else float("nan")
         stop = x if delisted else e
         interior = sum((asset, k) not in closes for k in range(t, stop))
         # Every leg: the asset to its exit, the successor it follows, the benchmark.

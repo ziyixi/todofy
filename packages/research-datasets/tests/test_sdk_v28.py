@@ -138,6 +138,7 @@ class SdkV28Tests(unittest.TestCase):
                     self.assertEqual(sequence.shape, (1, 128, 40, 7))
                     self.assertTrue(np.isfinite(sequence).all())
                     prices = batch._price_store
+                    assert prices is not None
                     self.assertEqual(set(prices.assets), set(version.resolve()))
                     subject = prices.assets.index(ASSET_1)
                     control = prices.assets.index(ASSET_2)
@@ -556,7 +557,7 @@ class SdkV28Tests(unittest.TestCase):
                     time_policy="public_reconstructed",
                     version=SimpleNamespace(family=frames.__getitem__),
                 )
-                result = build_llm_filing_semantics(ctx, {})
+                result = build_llm_filing_semantics(ctx, {})  # type: ignore[arg-type]  # a namespace stands in for the context
                 if known:
                     self.assertTrue((result == 0.0).all().all())
                 else:
