@@ -3,23 +3,5 @@
     "max-lines": {
       "count": 1
     }
-  },
-  "test/guardrails.test.ts": {
-    "max-lines": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 5
-    }
-  },
-  "test/op-queue.test.ts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
-  "test/ops-agent.test.ts": {
-    "max-lines": {
-      "count": 1
-    }
   }
 }

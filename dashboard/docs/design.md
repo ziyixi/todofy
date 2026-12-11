@@ -890,8 +890,9 @@ matches the policy's next rule or none, and so reaches the owner; an owner's que
 **Bounds.** Each request is one of the Alarm's four calls (§15); a tick makes none. Tests: `platform-ops-key.test.ts`
 (RFC 8032's first vector, known signatures of the daemon's canonical bytes by a synthetic key), `platform-ops-client.test.ts`
 and `op-queue.test.ts` against a fake daemon (`test/platform-daemon.ts`, the daemon's checks), `guardrails.test.ts`
-(both operations through the guardrails, the queue and the fake daemon) and the workerd suite (a run signed by
-workerd's own WebCrypto and checked by the fake daemon). No test reaches a real daemon, Access application or Notion.
+(both operations through the guardrails, the queue and the fake daemon, in `guardrails-owner-cases.ts`) and the
+workerd suite (a run signed by workerd's own WebCrypto and checked by the fake daemon). No test reaches a real daemon,
+Access application or Notion.
 
 ## 18. Passkeys
 
