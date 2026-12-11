@@ -1022,6 +1022,11 @@
           "source": "config"
         },
         {
+          "name": "GRAPH_REVIEW",
+          "type": "service",
+          "source": "config"
+        },
+        {
           "name": "HOME",
           "type": "service",
           "source": "config"

@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { registerTaskTools, type TaskToolEnv, type TaskWriteState } from './tasks.ts';
 import { registerContentTools, type ContentToolEnv } from './content.ts';
 import { registerGraphTools, type GraphToolEnv } from './graph.ts';
+import { registerGraphReviewTools, type GraphReviewToolEnv } from './graph-review.ts';
 import { registerNotesTools, type NotesToolEnv } from './notes.ts';
 import { SOURCE_NAMES } from './events.ts';
 import { registerWorkTools } from './work-tools.ts';
@@ -91,7 +92,12 @@ export interface GateApi extends TaskWriteState {
 export function createServer(
   api: GateApi,
   buildSha: string,
-  env: TaskToolEnv & ContentToolEnv & NotesToolEnv & GraphToolEnv & WatchToolEnv & { EVENTS_FROZEN?: string },
+  env: TaskToolEnv &
+    ContentToolEnv &
+    NotesToolEnv &
+    GraphToolEnv &
+    GraphReviewToolEnv &
+    WatchToolEnv & { EVENTS_FROZEN?: string },
 ): McpServer {
   const capabilities = { tools: {}, events: {} };
   const server = new McpServer({ name: 'personal-cloud', version: '0.1.0' }, { capabilities });
@@ -211,6 +217,7 @@ export function createServer(
   registerContentTools(server, env);
   registerNotesTools(server, env);
   registerGraphTools(server, env);
+  registerGraphReviewTools(server, env);
   registerWorkTools(
     server,
     api.work,
