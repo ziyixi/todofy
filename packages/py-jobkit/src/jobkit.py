@@ -44,9 +44,7 @@ def declare_codes(codes: Mapping[str, str]) -> Mapping[str, str]:
         if CODE.fullmatch(code) is None or not meaning:
             raise ValueError("a failure code is lowercase snake case with a meaning")
         if FAILURE_CODES.get(code, meaning) != meaning:
-            raise ValueError(
-                "failure code declared twice with different meanings: " + code
-            )
+            raise ValueError("failure code declared twice with different meanings: " + code)
         FAILURE_CODES[code] = meaning
     return codes
 
@@ -351,9 +349,7 @@ class StorageObjects:
         found: list[str] = []
         cursor = ""
         for _ in range(self.MAX_LIST_PAGES):
-            body = json.dumps(
-                {"prefix": prefix, "cursor": cursor, "page_size": self.PAGE_SIZE}
-            ).encode()
+            body = json.dumps({"prefix": prefix, "cursor": cursor, "page_size": self.PAGE_SIZE}).encode()
             answer = self._call(
                 "POST",
                 "/api/storage/v1/list",
@@ -362,9 +358,7 @@ class StorageObjects:
                 limit=1 << 20,
             )
             if answer.status != 200 or len(answer.body) > 1 << 20:
-                raise JobError(
-                    "list_refused" if answer.status else "storage_unreachable"
-                )
+                raise JobError("list_refused" if answer.status else "storage_unreachable")
             try:
                 page = json.loads(answer.body)
                 found.extend(str(item["key"]) for item in page["objects"])

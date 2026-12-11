@@ -16,21 +16,15 @@ def main() -> int:
         result = {"event": "fleet_observer", "status": "failed"}
         if error.args == ("unsafe_system_bus_authorization",):
             result["code"] = "UNSAFE_SYSTEM_BUS_AUTHORIZATION"
-        systemd_snapshot.write_termination(
-            "OBSERVER_FAILED", snapshot=systemd_snapshot.READ_CODE
-        )
+        systemd_snapshot.write_termination("OBSERVER_FAILED", snapshot=systemd_snapshot.READ_CODE)
         print(json.dumps(result))
         return 1
     except (OSError, ValueError, KeyError, TypeError):
-        systemd_snapshot.write_termination(
-            "OBSERVER_FAILED", snapshot=systemd_snapshot.READ_CODE
-        )
+        systemd_snapshot.write_termination("OBSERVER_FAILED", snapshot=systemd_snapshot.READ_CODE)
         print(json.dumps({"event": "fleet_observer", "status": "failed"}))
         return 1
     print(json.dumps({"event": "fleet_observer", "status": "accepted"}))
-    systemd_snapshot.write_termination(
-        "OBSERVER_ACCEPTED", snapshot=systemd_snapshot.READ_CODE
-    )
+    systemd_snapshot.write_termination("OBSERVER_ACCEPTED", snapshot=systemd_snapshot.READ_CODE)
     return 0
 
 

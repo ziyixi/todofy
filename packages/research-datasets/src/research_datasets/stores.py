@@ -106,9 +106,7 @@ _FUND_INSTANT_CONCEPT_MAP: tuple[tuple[str, str], ...] = (
     ("total_debt", "total_debt"),
     ("shares_outstanding", "shares_outstanding"),
 )
-_FUND_QUARTER_CONCEPTS: tuple[str, ...] = tuple(
-    c for _, c in _FUND_DURATION_CONCEPT_MAP
-)
+_FUND_QUARTER_CONCEPTS: tuple[str, ...] = tuple(c for _, c in _FUND_DURATION_CONCEPT_MAP)
 _FUND_ALL_TARGET_CONCEPTS: tuple[str, ...] = (
     *_FUND_QUARTER_CONCEPTS,
     *(c for _, c in _FUND_INSTANT_CONCEPT_MAP),
@@ -234,12 +232,9 @@ class Anchors:
         directory.mkdir(parents=True, exist_ok=True)
         out_df = self.frame.copy()
         out_df["asset_id"] = out_df["asset_id"].astype(str)
-        out_df["signal_session"] = [
-            clocks.day(v).isoformat() for v in out_df["signal_session"]
-        ]
+        out_df["signal_session"] = [clocks.day(v).isoformat() for v in out_df["signal_session"]]
         out_df["entry_session"] = [
-            clocks.day(v).isoformat() if pd.notna(v) and v is not None else ""
-            for v in out_df["entry_session"]
+            clocks.day(v).isoformat() if pd.notna(v) and v is not None else "" for v in out_df["entry_session"]
         ]
         tmp_pq = directory / ".anchors.parquet.tmp"
         final_pq = directory / "anchors.parquet"
@@ -269,19 +264,14 @@ class Anchors:
             dtype=object,
         )
         df["entry_session"] = pd.Series(
-            [
-                clocks.day(v) if isinstance(v, str) and v else None
-                for v in df["entry_session"]
-            ],
+            [clocks.day(v) if isinstance(v, str) and v else None for v in df["entry_session"]],
             index=df.index,
             dtype=object,
         )
         df["decision_at"] = pd.to_datetime(df["decision_at"], utc=True)
         order_sha = compute_anchor_order_sha256(df)
         if order_sha != meta["order_sha256"]:
-            raise ValueError(
-                "ANCHOR_ORDER_MISMATCH: cached anchors failed SHA-256 verification"
-            )
+            raise ValueError("ANCHOR_ORDER_MISMATCH: cached anchors failed SHA-256 verification")
         return cls(
             frame=df,
             order_sha256=order_sha,
@@ -393,9 +383,7 @@ def _fill_price_channels(
     for src_col, ch_idx in fields.items():
         if src_col not in frame.columns:
             continue
-        vals = pd.to_numeric(frame[src_col], errors="coerce").to_numpy(
-            dtype=np.float32
-        )[keep]
+        vals = pd.to_numeric(frame[src_col], errors="coerce").to_numpy(dtype=np.float32)[keep]
         tensor[ai, si, ch_idx] = vals
 
 
@@ -432,9 +420,7 @@ def _stream_parquet_prices(
     for batch_idx, batch in enumerate(scanner.to_batches()):
         if batch.num_rows == 0:
             continue
-        _fill_price_channels(
-            tensor, batch.to_pandas(), asset_pos, day_pos, fields=fields
-        )
+        _fill_price_channels(tensor, batch.to_pandas(), asset_pos, day_pos, fields=fields)
         del batch
         if (batch_idx + 1) % 16 == 0:
             pa.default_memory_pool().release_unused()
@@ -473,20 +459,12 @@ def _fill_daily_returns_batch(
     ai = aids[keep].to_numpy(dtype=np.int64)
     si = sids[keep].to_numpy(dtype=np.int64)
     if "flags" in dr_df.columns:
-        susp = (
-            dr_df["flags"]
-            .iloc[np.flatnonzero(keep)]
-            .map(_has_adjustment_suspect)
-            .to_numpy(dtype=np.float32)
-        )
+        susp = dr_df["flags"].iloc[np.flatnonzero(keep)].map(_has_adjustment_suspect).to_numpy(dtype=np.float32)
         tensor[ai, si, 12] = susp
     else:
         tensor[ai, si, 12] = np.float32(0.0)
     if "tr_status" in dr_df.columns:
-        disp = (
-            dr_df["tr_status"].iloc[np.flatnonzero(keep)].fillna("").astype(str)
-            == "disputed"
-        ).to_numpy(dtype=bool)
+        disp = (dr_df["tr_status"].iloc[np.flatnonzero(keep)].fillna("").astype(str) == "disputed").to_numpy(dtype=bool)
         disputed_mat[ai, si] = disp
 
 
@@ -522,9 +500,7 @@ def _stream_parquet_daily_returns(
     for batch_idx, batch in enumerate(scanner.to_batches()):
         if batch.num_rows == 0:
             continue
-        _fill_daily_returns_batch(
-            tensor, disputed_mat, batch.to_pandas(), asset_pos, day_pos
-        )
+        _fill_daily_returns_batch(tensor, disputed_mat, batch.to_pandas(), asset_pos, day_pos)
         del batch
         if (batch_idx + 1) % 16 == 0:
             pa.default_memory_pool().release_unused()
@@ -545,17 +521,11 @@ def build_price_store(
     if max_date is not None:
         cutoff_d = clocks.day(max_date)
         sessions = [d for d in sessions if clocks.day(d) <= cutoff_d]
-    asset_list = list(
-        dict.fromkeys(
-            [*map(str, assets), *([str(benchmark_id)] if benchmark_id else [])]
-        )
-    )
+    asset_list = list(dict.fromkeys([*map(str, assets), *([str(benchmark_id)] if benchmark_id else [])]))
     asset_pos = {aid: idx for idx, aid in enumerate(asset_list)}
     day_pos = {d.isoformat(): idx for idx, d in enumerate(sessions)}
     n_assets, n_sessions = len(asset_list), len(sessions)
-    tensor = np.full(
-        (n_assets, n_sessions, len(PRICE_CHANNELS)), np.nan, dtype=np.float32
-    )
+    tensor = np.full((n_assets, n_sessions, len(PRICE_CHANNELS)), np.nan, dtype=np.float32)
 
     raw_fields = {
         "open": 0,
@@ -566,18 +536,12 @@ def build_price_store(
         "vwap": 5,
         "trade_count": 6,
     }
-    if not _stream_parquet_prices(
-        tensor, version, "raw", asset_list, asset_pos, day_pos, raw_fields
-    ):
-        raw_df = _project_prices(
-            version, asset_list, adjusted=False, fields=tuple(raw_fields)
-        )
+    if not _stream_parquet_prices(tensor, version, "raw", asset_list, asset_pos, day_pos, raw_fields):
+        raw_df = _project_prices(version, asset_list, adjusted=False, fields=tuple(raw_fields))
         _fill_price_channels(tensor, raw_df, asset_pos, day_pos, fields=raw_fields)
         del raw_df
 
-    if not _stream_parquet_prices(
-        tensor, version, "all", asset_list, asset_pos, day_pos, {"close": 7}
-    ):
+    if not _stream_parquet_prices(tensor, version, "all", asset_list, asset_pos, day_pos, {"close": 7}):
         adj_df = _project_prices(version, asset_list, adjusted=True, fields=("close",))
         _fill_price_channels(tensor, adj_df, asset_pos, day_pos, fields={"close": 7})
         del adj_df
@@ -593,9 +557,7 @@ def build_price_store(
             "flags",
             "tr_status",
         ]
-        if not _stream_parquet_daily_returns(
-            tensor, disputed_mat, version, asset_list, asset_pos, day_pos, wanted_dr
-        ):
+        if not _stream_parquet_daily_returns(tensor, disputed_mat, version, asset_list, asset_pos, day_pos, wanted_dr):
             if hasattr(version, "_read_family"):
                 dr_df = version._read_family(
                     "daily_returns",
@@ -607,9 +569,7 @@ def build_price_store(
                 from .client import DatasetError
 
                 try:
-                    dr_df = version.family(
-                        "daily_returns", asset_list, columns=wanted_dr
-                    )
+                    dr_df = version.family("daily_returns", asset_list, columns=wanted_dr)
                 except (DatasetError, KeyError, ValueError):
                     dr_df = version.family(
                         "daily_returns",
@@ -645,12 +605,7 @@ def build_price_store(
         low_raw = tensor[sl, :, 2].astype(np.float64)
         close_raw = tensor[sl, :, 3].astype(np.float64)
         vol_raw = tensor[sl, :, 4].astype(np.float64)
-        ok_intra = (
-            np.isfinite(open_raw)
-            & (open_raw > 0)
-            & np.isfinite(close_raw)
-            & (close_raw > 0)
-        )
+        ok_intra = np.isfinite(open_raw) & (open_raw > 0) & np.isfinite(close_raw) & (close_raw > 0)
         intraday = np.full((m, n_sessions), np.nan, dtype=np.float64)
         intraday[ok_intra] = close_raw[ok_intra] / open_raw[ok_intra] - 1.0
         tensor[sl, :, 11] = intraday.astype(np.float32)
@@ -666,20 +621,13 @@ def build_price_store(
         zero_vol = np.isfinite(vol_raw) & (vol_raw <= 0.0)
         missing_lvl = ~(np.isfinite(base_lvl) & (base_lvl > 0.0))
         bar_invalid = suspect_mask | zero_vol | missing_lvl
-        bar_extreme = (~bar_invalid) & (
-            disputed_mat[sl] | (np.isfinite(ret_1d) & (np.abs(ret_1d) > 0.50))
-        )
+        bar_extreme = (~bar_invalid) & (disputed_mat[sl] | (np.isfinite(ret_1d) & (np.abs(ret_1d) > 0.50)))
         tensor[sl, :, 14] = bar_invalid.astype(np.float32)
         tensor[sl, :, 15] = bar_extreme.astype(np.float32)
 
         # Split-invariant channels: log_dollar_volume, hl_range_ratio, open_close_ratio
         dvol = np.full((m, n_sessions), np.nan, dtype=np.float64)
-        ok_dv = (
-            np.isfinite(close_raw)
-            & (close_raw > 0.0)
-            & np.isfinite(vol_raw)
-            & (vol_raw >= 0.0)
-        )
+        ok_dv = np.isfinite(close_raw) & (close_raw > 0.0) & np.isfinite(vol_raw) & (vol_raw >= 0.0)
         dvol[ok_dv] = np.log1p(close_raw[ok_dv] * vol_raw[ok_dv])
         tensor[sl, :, 16] = dvol.astype(np.float32)
 
@@ -764,9 +712,7 @@ class FundStore:
         pos = bisect_right(epochs.tolist(), int(decision_at_ns)) - 1
         return lo + pos if pos >= 0 else -1
 
-    def slice_snapshot(
-        self, snap_id: int, decision_at_ns: int | None = None
-    ) -> dict[str, Any]:
+    def slice_snapshot(self, snap_id: int, decision_at_ns: int | None = None) -> dict[str, Any]:
         """Return untruncated quarterly sequence for immutable ``snap_id``."""
         if snap_id < 0 or snap_id + 1 >= len(self.snap_offsets):
             return {
@@ -796,12 +742,8 @@ class FundStore:
             "period_end_ordinals": self.quarter_period_end_ordinals[start:end],
             "public_ns": self.quarter_public_ns[start:end],
             "pre_ret_21d": float(self.snap_pre_ret_21d[snap_id]),
-            "post_1d_ret": float(self.snap_post_1d_ret[snap_id])
-            if r1_ok
-            else float("nan"),
-            "post_3d_ret": float(self.snap_post_3d_ret[snap_id])
-            if r3_ok
-            else float("nan"),
+            "post_1d_ret": float(self.snap_post_1d_ret[snap_id]) if r1_ok else float("nan"),
+            "post_3d_ret": float(self.snap_post_3d_ret[snap_id]) if r3_ok else float("nan"),
             "reaction_1d_ready": bool(r1_ok),
             "reaction_3d_ready": bool(r3_ok),
         }
@@ -869,9 +811,7 @@ def _cutoff_close_ns(cal: clocks.Calendar, max_date: str | date | None) -> int |
     max_d = clocks.day(max_date)
     if not len(cal.days):
         return int(clocks.wall_instants([max_d], clocks.LABEL_CLOSE_TIME)[0])
-    pos = (
-        int(np.searchsorted(np.array(cal.days, dtype=object), max_d, side="right")) - 1
-    )
+    pos = int(np.searchsorted(np.array(cal.days, dtype=object), max_d, side="right")) - 1
     if pos < 0:
         return int(clocks.wall_instants([max_d], clocks.LABEL_CLOSE_TIME)[0])
     return int(cal.closes[pos])
@@ -899,11 +839,7 @@ def _reaction_window_metrics(
     inv = np.isfinite(inv_ch) & (inv_ch > 0.5)
 
     bench_idx = price_store.benchmark_idx
-    use_bench = (
-        bench_idx >= 0
-        and bench_idx < price_store.data.shape[0]
-        and bench_idx != asset_idx
-    )
+    use_bench = bench_idx >= 0 and bench_idx < price_store.data.shape[0] and bench_idx != asset_idx
     b_lvl: np.ndarray | None = None
     b_inv: np.ndarray | None = None
     if use_bench:
@@ -915,20 +851,14 @@ def _reaction_window_metrics(
         b_inv = np.isfinite(b_inv_ch) & (b_inv_ch > 0.5)
 
     def _valid_at(arr: np.ndarray, bad: np.ndarray, i: int) -> bool:
-        return bool(
-            0 <= i < n_sess and not bad[i] and np.isfinite(arr[i]) and arr[i] > 0
-        )
+        return bool(0 <= i < n_sess and not bad[i] and np.isfinite(arr[i]) and arr[i] > 0)
 
     r0_idx = int(np.searchsorted(cal.closes[:n_sess], int(public_ns), side="right"))
     pre_idx = r0_idx - 1
     while pre_idx >= 0 and not _valid_at(lvl, inv, pre_idx):
         pre_idx -= 1
     pre_ret = float("nan")
-    if (
-        pre_idx >= 21
-        and _valid_at(lvl, inv, pre_idx - 21)
-        and _valid_at(lvl, inv, pre_idx)
-    ):
+    if pre_idx >= 21 and _valid_at(lvl, inv, pre_idx - 21) and _valid_at(lvl, inv, pre_idx):
         pre_ret = float(lvl[pre_idx]) / float(lvl[pre_idx - 21]) - 1.0
         if (
             b_lvl is not None
@@ -1015,22 +945,12 @@ def build_fund_store(
 
     max_ns = _cutoff_close_ns(cal, max_date)
     manifest_obj = getattr(version, "manifest", None)
-    part_idx = (
-        manifest_obj.get("part_index") if isinstance(manifest_obj, Mapping) else None
-    )
+    part_idx = manifest_obj.get("part_index") if isinstance(manifest_obj, Mapping) else None
     has_cik_part_index = isinstance(part_idx, Sequence) and any(
-        isinstance(item, Mapping)
-        and item.get("family") == "fundamentals"
-        and "first_cik" in item
-        for item in part_idx
+        isinstance(item, Mapping) and item.get("family") == "fundamentals" and "first_cik" in item for item in part_idx
     )
-    batch_size = (
-        128 if (has_cik_part_index and len(unique_ciks) > 128) else len(unique_ciks)
-    )
-    cik_batches = [
-        unique_ciks[i : i + batch_size]
-        for i in range(0, len(unique_ciks), max(1, batch_size))
-    ]
+    batch_size = 128 if (has_cik_part_index and len(unique_ciks) > 128) else len(unique_ciks)
+    cik_batches = [unique_ciks[i : i + batch_size] for i in range(0, len(unique_ciks), max(1, batch_size))]
     cik_splits = _fund._cik_split_events(version, unique_ciks)
 
     totals = {
@@ -1056,11 +976,7 @@ def build_fund_store(
     c_idx_base = 0
     for cik_batch in cik_batches:
         manifest, frames = _fund._iter_fact_frames(version, cik_batch)
-        zones = (
-            manifest.get("source_timezones", {})
-            if isinstance(manifest, Mapping)
-            else {}
-        )
+        zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
         by_cik: dict[str, list[_fund.FactVersion]] = {}
         for chunk in frames:
             if chunk is None or chunk.empty:
@@ -1114,18 +1030,12 @@ def build_fund_store(
                 if v.public_ns != NAT:
                     prev_pub = batch_pub_map.get(ep)
                     pv_ns = int(v.public_ns)
-                    batch_pub_map[ep] = (
-                        pv_ns if prev_pub is None else max(prev_pub, pv_ns)
-                    )
+                    batch_pub_map[ep] = pv_ns if prev_pub is None else max(prev_pub, pv_ns)
 
             def _on_snapshot(
                 epoch_ns: int,
-                quarters_by_concept: Mapping[
-                    str, Mapping[tuple[date, int], _fund.PeriodValue]
-                ],
-                concept_periods: Mapping[
-                    str, Mapping[tuple[date | None, date], _fund.PeriodValue]
-                ],
+                quarters_by_concept: Mapping[str, Mapping[tuple[date, int], _fund.PeriodValue]],
+                concept_periods: Mapping[str, Mapping[tuple[date | None, date], _fund.PeriodValue]],
                 *,
                 _c_idx: int = c_idx,
                 _primary_aid: int = primary_aid,
@@ -1185,9 +1095,7 @@ def build_fund_store(
                 if not all_pes:
                     return
 
-                mat = np.full(
-                    (len(all_pes), len(FUND_CHANNELS)), np.nan, dtype=np.float32
-                )
+                mat = np.full((len(all_pes), len(FUND_CHANNELS)), np.nan, dtype=np.float32)
                 for row_i, pe in enumerate(all_pes):
                     d_row = dur_by_pe.get(pe, {})
                     i_row = inst_by_pe.get(pe, {})
@@ -1196,16 +1104,8 @@ def build_fund_store(
                         pv = d_row.get(ch_name)
                         if pv is None or pv.decimal_value is None:
                             continue
-                        if (
-                            ch_name == "diluted_eps"
-                            and _split_fn is not None
-                            and snap_day is not None
-                        ):
-                            val = float(
-                                _fund._scale_decimal_to_ref(
-                                    pv, "per_share", snap_day, _split_fn
-                                )
-                            )
+                        if ch_name == "diluted_eps" and _split_fn is not None and snap_day is not None:
+                            val = float(_fund._scale_decimal_to_ref(pv, "per_share", snap_day, _split_fn))
                         else:
                             val = pv.float_value
                         if math.isfinite(val):
@@ -1216,16 +1116,8 @@ def build_fund_store(
                         pv = i_row.get(ch_name)
                         if pv is None or pv.decimal_value is None:
                             continue
-                        if (
-                            ch_name == "shares_outstanding"
-                            and _split_fn is not None
-                            and snap_day is not None
-                        ):
-                            val = float(
-                                _fund._scale_decimal_to_ref(
-                                    pv, "shares", snap_day, _split_fn
-                                )
-                            )
+                        if ch_name == "shares_outstanding" and _split_fn is not None and snap_day is not None:
+                            val = float(_fund._scale_decimal_to_ref(pv, "shares", snap_day, _split_fn))
                         else:
                             val = pv.float_value
                         if math.isfinite(val):
@@ -1270,16 +1162,9 @@ def build_fund_store(
             while idx < total_v:
                 epoch_ns = int(versions[idx].available_ns)
                 end_idx = idx + 1
-                while (
-                    end_idx < total_v
-                    and int(versions[end_idx].available_ns) == epoch_ns
-                ):
+                while end_idx < total_v and int(versions[end_idx].available_ns) == epoch_ns:
                     end_idx += 1
-                cur_snap_day[0] = (
-                    pd.Timestamp(epoch_ns, unit="ns", tz="UTC")
-                    .tz_convert(clocks.NEW_YORK)
-                    .date()
-                )
+                cur_snap_day[0] = pd.Timestamp(epoch_ns, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
                 machine._apply_batch(versions[idx:end_idx], epoch_ns)
                 idx = end_idx
 
@@ -1359,18 +1244,12 @@ class EventStore:
         self.post_3d_ready_ns = post_3d_ready_ns
         self.time_policy = time_policy
         self.event_date_ordinals = (
-            event_date_ordinals
-            if event_date_ordinals is not None
-            else np.zeros(len(public_at_ns), dtype=np.int32)
+            event_date_ordinals if event_date_ordinals is not None else np.zeros(len(public_at_ns), dtype=np.int32)
         )
 
     def slice_asset_events(self, asset_idx: int, decision_at_ns: int) -> dict[str, Any]:
         """Return causal events visible at ``decision_at_ns`` with masked reactions."""
-        if (
-            asset_idx < 0
-            or asset_idx + 1 >= len(self.asset_offsets)
-            or decision_at_ns == NAT
-        ):
+        if asset_idx < 0 or asset_idx + 1 >= len(self.asset_offsets) or decision_at_ns == NAT:
             return {
                 "public_at_ns": np.empty(0, dtype=np.int64),
                 "available_at_ns": np.empty(0, dtype=np.int64),
@@ -1506,9 +1385,7 @@ def _build_cik_asset_intervals(
                     continue
                 eff_from = _parse_optional_iso_day(ih_row.get("effective_from"))
                 eff_to = _parse_optional_iso_day(ih_row.get("effective_to"))
-                intervals.setdefault(cik_raw.zfill(10), []).append(
-                    (a_idx, eff_from, eff_to)
-                )
+                intervals.setdefault(cik_raw.zfill(10), []).append((a_idx, eff_from, eff_to))
                 covered_assets.add(a_idx)
     uni_records = _candidates.records(getattr(version, "universe", []))
     for row in uni_records:
@@ -1595,20 +1472,15 @@ def build_event_store(
     asset_list = list(map(str, assets))
     asset_pos = {aid: idx for idx, aid in enumerate(asset_list)}
     manifest = getattr(version, "manifest", None)
-    zones = (
-        manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
-    )
+    zones = manifest.get("source_timezones", {}) if isinstance(manifest, Mapping) else {}
     sec_vocab = (
         manifest.get("sec_event_kinds")
-        if isinstance(manifest, Mapping)
-        and isinstance(manifest.get("sec_event_kinds"), Mapping)
+        if isinstance(manifest, Mapping) and isinstance(manifest.get("sec_event_kinds"), Mapping)
         else None
     )
     max_ns = _cutoff_close_ns(cal, max_date)
     kinds_map: dict[str, int] = {"event": 0}
-    per_asset: list[list[tuple[int, int, int, int, float, int]]] = [
-        [] for _ in asset_list
-    ]
+    per_asset: list[list[tuple[int, int, int, int, float, int]]] = [[] for _ in asset_list]
 
     def _kind_id(name: str) -> int:
         if name not in kinds_map:
@@ -1645,50 +1517,20 @@ def build_event_store(
             if "event_uid" in obs.columns:
                 obs = obs.drop_duplicates(["source", "event_uid"], keep="last")
             pub_ns, invalid = clocks.public_clocks(obs, zones)
-            cap_col = (
-                "observation_recorded_at"
-                if "observation_recorded_at" in obs.columns
-                else "content_first_seen_at"
-            )
+            cap_col = "observation_recorded_at" if "observation_recorded_at" in obs.columns else "content_first_seen_at"
             cap_ns = (
                 clocks.instants(obs[cap_col].to_numpy(dtype=object))
                 if cap_col in obs.columns
                 else np.full(len(obs), NAT, dtype=np.int64)
             )
             avail_base = clocks.available_at(pub_ns, invalid, time_policy, (cap_ns,))
-            srcs = (
-                obs["source"].astype(str).tolist()
-                if "source" in obs.columns
-                else ["sec"] * len(obs)
-            )
-            forms = (
-                obs["form"].fillna("").astype(str).tolist()
-                if "form" in obs.columns
-                else [""] * len(obs)
-            )
-            items_col = (
-                obs["items"].tolist() if "items" in obs.columns else [""] * len(obs)
-            )
-            ek_col = (
-                obs["event_kinds"].tolist()
-                if "event_kinds" in obs.columns
-                else [None] * len(obs)
-            )
-            ev_date_col = (
-                obs["event_date"].tolist()
-                if "event_date" in obs.columns
-                else [None] * len(obs)
-            )
-            filing_date_col = (
-                obs["filing_date"].tolist()
-                if "filing_date" in obs.columns
-                else [None] * len(obs)
-            )
-            links = (
-                obs["asset_ids"].tolist()
-                if "asset_ids" in obs.columns
-                else [[]] * len(obs)
-            )
+            srcs = obs["source"].astype(str).tolist() if "source" in obs.columns else ["sec"] * len(obs)
+            forms = obs["form"].fillna("").astype(str).tolist() if "form" in obs.columns else [""] * len(obs)
+            items_col = obs["items"].tolist() if "items" in obs.columns else [""] * len(obs)
+            ek_col = obs["event_kinds"].tolist() if "event_kinds" in obs.columns else [None] * len(obs)
+            ev_date_col = obs["event_date"].tolist() if "event_date" in obs.columns else [None] * len(obs)
+            filing_date_col = obs["filing_date"].tolist() if "filing_date" in obs.columns else [None] * len(obs)
+            links = obs["asset_ids"].tolist() if "asset_ids" in obs.columns else [[]] * len(obs)
             for idx_row in range(len(obs)):
                 av = int(avail_base[idx_row])
                 pb = int(pub_ns[idx_row])
@@ -1712,9 +1554,7 @@ def build_event_store(
                 ev_d = (
                     _parse_optional_iso_day(ev_date_col[idx_row])
                     or _parse_optional_iso_day(filing_date_col[idx_row])
-                    or pd.Timestamp(pb, unit="ns", tz="UTC")
-                    .tz_convert(clocks.NEW_YORK)
-                    .date()
+                    or pd.Timestamp(pb, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
                 )
                 ev_ord = ev_d.toordinal() if ev_d is not None else 0
                 row_links = links[idx_row]
@@ -1749,9 +1589,7 @@ def build_event_store(
 
     if "extraction_facts" in families:
         facts_df = (
-            version.extraction_facts()
-            if hasattr(version, "extraction_facts")
-            else version.family("extraction_facts")
+            version.extraction_facts() if hasattr(version, "extraction_facts") else version.family("extraction_facts")
         )
         if facts_df is not None and not facts_df.empty:
             valid = facts_df
@@ -1761,16 +1599,10 @@ def build_event_store(
             if "extractor_version" in valid.columns and resolved_ver is not None:
                 valid = valid[valid["extractor_version"].astype(str) == resolved_ver]
             if "run_index" in valid.columns:
-                valid = valid[
-                    pd.to_numeric(valid["run_index"], errors="coerce").fillna(1) == 1
-                ]
+                valid = valid[pd.to_numeric(valid["run_index"], errors="coerce").fillna(1) == 1]
             if not valid.empty and "cik" in valid.columns:
-                cik_intervals = _build_cik_asset_intervals(
-                    version, asset_list, asset_pos, families
-                )
-                acc_col = (
-                    "accepted_at" if "accepted_at" in valid.columns else "recorded_at"
-                )
+                cik_intervals = _build_cik_asset_intervals(version, asset_list, asset_pos, families)
+                acc_col = "accepted_at" if "accepted_at" in valid.columns else "recorded_at"
                 pub_arr = clocks.instants(valid[acc_col].to_numpy(dtype=object))
                 rec_arr = (
                     clocks.instants(valid["recorded_at"].to_numpy(dtype=object))
@@ -1784,49 +1616,27 @@ def build_event_store(
                     else ["fact"] * len(valid)
                 )
                 act_col = (
-                    valid["action"].fillna("").astype(str).tolist()
-                    if "action" in valid.columns
-                    else [""] * len(valid)
+                    valid["action"].fillna("").astype(str).tolist() if "action" in valid.columns else [""] * len(valid)
                 )
-                low_col = pd.to_numeric(
-                    valid.get("value_low_base"), errors="coerce"
-                ).to_numpy(dtype=np.float64)
+                low_col = pd.to_numeric(valid.get("value_low_base"), errors="coerce").to_numpy(dtype=np.float64)
                 for idx_row in range(len(valid)):
                     pb = int(pub_arr[idx_row])
                     rc = int(rec_arr[idx_row]) if rec_arr[idx_row] != NAT else pb
-                    av = (
-                        pb
-                        if time_policy == "public_reconstructed"
-                        else max(pb, rc - clocks.GRACE_NS)
-                    )
+                    av = pb if time_policy == "public_reconstructed" else max(pb, rc - clocks.GRACE_NS)
                     if pb == NAT or av == NAT:
                         continue
                     if max_ns is not None and (av > max_ns or pb > max_ns):
                         continue
-                    pub_day = (
-                        pd.Timestamp(pb, unit="ns", tz="UTC")
-                        .tz_convert(clocks.NEW_YORK)
-                        .date()
-                    )
+                    pub_day = pd.Timestamp(pb, unit="ns", tz="UTC").tz_convert(clocks.NEW_YORK).date()
                     pub_ord = pub_day.toordinal()
                     k_id = _kind_id(f"llm:{ft_col[idx_row]}:{act_col[idx_row]}")
-                    num_v = (
-                        float(low_col[idx_row])
-                        if np.isfinite(low_col[idx_row])
-                        else 1.0
-                    )
+                    num_v = float(low_col[idx_row]) if np.isfinite(low_col[idx_row]) else 1.0
                     matched_assets: set[int] = set()
-                    for a_idx, eff_from, eff_to in cik_intervals.get(
-                        ciks_col[idx_row], ()
-                    ):
-                        if (eff_from is None or eff_from <= pub_day) and (
-                            eff_to is None or pub_day <= eff_to
-                        ):
+                    for a_idx, eff_from, eff_to in cik_intervals.get(ciks_col[idx_row], ()):
+                        if (eff_from is None or eff_from <= pub_day) and (eff_to is None or pub_day <= eff_to):
                             matched_assets.add(a_idx)
                     for a_idx in sorted(matched_assets):
-                        per_asset[a_idx].append(
-                            (pb, av, _EV_SRC_ID["extraction"], k_id, num_v, pub_ord)
-                        )
+                        per_asset[a_idx].append((pb, av, _EV_SRC_ID["extraction"], k_id, num_v, pub_ord))
 
     offsets = np.zeros(len(asset_list) + 1, dtype=np.int64)
     flat_pub: list[int] = []
@@ -1960,11 +1770,7 @@ def _crypto_latest_value(
             best_val = v_cur
     if best_date is None:
         return float("nan")
-    if (
-        max_age_ref is not None
-        and max_age_days is not None
-        and (max_age_ref - best_date).days > max_age_days
-    ):
+    if max_age_ref is not None and max_age_days is not None and (max_age_ref - best_date).days > max_age_days:
         return float("nan")
     return best_val
 
@@ -2027,9 +1833,7 @@ def _build_crypto_macro_columns(
                         max_age_ref=d_entry,
                         max_age_days=3,
                     )
-                    v_f_sig = _crypto_latest_value(
-                        prep_fred, dec_t, exact_obs_date=d_sig
-                    )
+                    v_f_sig = _crypto_latest_value(prep_fred, dec_t, exact_obs_date=d_sig)
                     if math.isfinite(v_f_end) and math.isfinite(v_f_sig):
                         wgap[t_i] = math.log(v_f_end / v_f_sig)
             elif gap_days == 1 and (math.isfinite(v_c16) or math.isfinite(v_fred)):
@@ -2049,19 +1853,12 @@ def _build_crypto_macro_columns(
             ret_21d = np.full(n_sess, np.nan, dtype=np.float64)
             if n_sess > 21:
                 ok_c21 = np.isfinite(p_c16[21:]) & np.isfinite(p_c16[:-21])
-                ok_f21 = (
-                    (~ok_c21) & np.isfinite(p_fred[21:]) & np.isfinite(p_fred[:-21])
-                )
+                ok_f21 = (~ok_c21) & np.isfinite(p_fred[21:]) & np.isfinite(p_fred[:-21])
                 ret_21d[21:][ok_c21] = np.log(p_c16[21:][ok_c21] / p_c16[:-21][ok_c21])
-                ret_21d[21:][ok_f21] = np.log(
-                    p_fred[21:][ok_f21] / p_fred[:-21][ok_f21]
-                )
+                ret_21d[21:][ok_f21] = np.log(p_fred[21:][ok_f21] / p_fred[:-21][ok_f21])
             cols["crypto_ret_21d_btc"] = ret_21d.astype(np.float32)
             cols["crypto_rvol_21d_btc"] = (
-                pd.Series(ret_1d)
-                .rolling(21, min_periods=15)
-                .std(ddof=1)
-                .to_numpy(dtype=np.float32)
+                pd.Series(ret_1d).rolling(21, min_periods=15).std(ddof=1).to_numpy(dtype=np.float32)
             )
     return cols
 
@@ -2089,11 +1886,7 @@ def build_macro_store(
             time_policy=time_policy,
         )
     uni_records = _candidates.records(getattr(version, "universe", []))
-    rep_asset = (
-        str(uni_records[0]["asset_id"])
-        if uni_records
-        else "00000000-0000-4000-8000-000000000000"
-    )
+    rep_asset = str(uni_records[0]["asset_id"]) if uni_records else "00000000-0000-4000-8000-000000000000"
     n_sess = len(sess_list)
     dec_ns = cal.decisions[1 : n_sess + 1]
     if len(dec_ns) < n_sess:
@@ -2115,9 +1908,7 @@ def build_macro_store(
     families = _candidates.families(version)
     frames: list[pd.DataFrame] = []
     if "reference_series" in families:
-        frames.append(
-            _reference_features(version, rep_samples, time_policy=time_policy)
-        )
+        frames.append(_reference_features(version, rep_samples, time_policy=time_policy))
         raw_ref_df = (
             version.family(
                 "reference_series",
@@ -2134,12 +1925,8 @@ def build_macro_store(
             else None
         )
         if raw_ref_df is not None and not raw_ref_df.empty:
-            prepared = _prepare_reference_series(
-                raw_ref_df, _RAW_MACRO_SERIES, time_policy
-            )
-            ny_dates = (
-                pd.DatetimeIndex(eff_dec_ns, tz="UTC").tz_convert(clocks.NEW_YORK).date
-            )
+            prepared = _prepare_reference_series(raw_ref_df, _RAW_MACRO_SERIES, time_policy)
+            ny_dates = pd.DatetimeIndex(eff_dec_ns, tz="UTC").tz_convert(clocks.NEW_YORK).date
             raw_cols: dict[str, np.ndarray] = {}
             for sid in _RAW_MACRO_SERIES:
                 prep = prepared.get(sid)
@@ -2155,16 +1942,12 @@ def build_macro_store(
                         if math.isfinite(val):
                             arr[t_i] = np.float32(val)
                 raw_cols[f"raw_{sid.lower()}"] = arr
-            raw_cols.update(
-                _build_crypto_macro_columns(prepared, sess_list, eff_dec_ns, ny_dates)
-            )
+            raw_cols.update(_build_crypto_macro_columns(prepared, sess_list, eff_dec_ns, ny_dates))
             frames.append(pd.DataFrame(raw_cols))
 
     present_syms = {str(r.get("symbol", "")).upper() for r in uni_records}
     if any(sym in present_syms for sym in REFERENCE_ETFS):
-        frames.append(
-            _market_etf_features(version, rep_samples, time_policy=time_policy)
-        )
+        frames.append(_market_etf_features(version, rep_samples, time_policy=time_policy))
 
     if price_store is not None and price_store.data.shape[1] >= n_sess:
         sym_to_idx: dict[str, int] = {}
@@ -2191,12 +1974,7 @@ def build_macro_store(
 
         # SPY 21d realized volatility & QQQ-SPY 21d/63d spreads (strictly causal)
         spy_r = etf_cols["etf_ret_1d_spy"].astype(np.float64)
-        spy_rvol = (
-            pd.Series(spy_r)
-            .rolling(21, min_periods=15)
-            .std(ddof=1)
-            .to_numpy(dtype=np.float32)
-        )
+        spy_rvol = pd.Series(spy_r).rolling(21, min_periods=15).std(ddof=1).to_numpy(dtype=np.float32)
         etf_cols["etf_rvol_21d_spy"] = spy_rvol
 
         def _cum_ret(sym_name: str, win: int) -> np.ndarray:
@@ -2215,9 +1993,7 @@ def build_macro_store(
             return out
 
         for w in (21, 63):
-            etf_cols[f"etf_qqq_spy_{w}d"] = (
-                _cum_ret("QQQ", w) - _cum_ret("SPY", w)
-            ).astype(np.float32)
+            etf_cols[f"etf_qqq_spy_{w}d"] = (_cum_ret("QQQ", w) - _cum_ret("SPY", w)).astype(np.float32)
         frames.append(pd.DataFrame(etf_cols))
 
     if not frames:
@@ -2237,21 +2013,15 @@ def build_macro_store(
         col_s = merged[c]
         if isinstance(col_s, pd.DataFrame):
             col_s = col_s.iloc[:, 0]
-        if pd.api.types.is_numeric_dtype(col_s) and not pd.api.types.is_bool_dtype(
-            col_s
-        ):
+        if pd.api.types.is_numeric_dtype(col_s) and not pd.api.types.is_bool_dtype(col_s):
             num_cols.append(c)
     merged_dedup = merged.loc[:, ~merged.columns.duplicated()]
     mat = (
-        merged_dedup[num_cols]
-        .apply(pd.to_numeric, errors="coerce")
-        .to_numpy(dtype=np.float32)
+        merged_dedup[num_cols].apply(pd.to_numeric, errors="coerce").to_numpy(dtype=np.float32)
         if num_cols
         else np.empty((n_sess, 0), dtype=np.float32)
     )
-    return MacroStore(
-        mat, columns=num_cols, sessions=sess_list, time_policy=time_policy
-    )
+    return MacroStore(mat, columns=num_cols, sessions=sess_list, time_policy=time_policy)
 
 
 @dataclass
@@ -2268,23 +2038,15 @@ class Stores:
         """Hard physical holdout guard verifying all 4 stores and anchors are <= ``max_date``."""
         max_d = clocks.day(max_date)
         if self.anchors.sessions and max(self.anchors.sessions) > max_d:
-            raise ValueError(
-                f"CUTOFF_VIOLATION: anchors.sessions max {max(self.anchors.sessions)} > {max_d}"
-            )
+            raise ValueError(f"CUTOFF_VIOLATION: anchors.sessions max {max(self.anchors.sessions)} > {max_d}")
         if not self.anchors.frame.empty:
             sig_max = max(clocks.day(d) for d in self.anchors.frame["signal_session"])
             if sig_max > max_d:
-                raise ValueError(
-                    f"CUTOFF_VIOLATION: anchors signal_session max {sig_max} > {max_d}"
-                )
+                raise ValueError(f"CUTOFF_VIOLATION: anchors signal_session max {sig_max} > {max_d}")
         if self.prices.sessions and max(self.prices.sessions) > max_d:
-            raise ValueError(
-                f"CUTOFF_VIOLATION: prices.sessions max {max(self.prices.sessions)} > {max_d}"
-            )
+            raise ValueError(f"CUTOFF_VIOLATION: prices.sessions max {max(self.prices.sessions)} > {max_d}")
         if self.macro.sessions and max(self.macro.sessions) > max_d:
-            raise ValueError(
-                f"CUTOFF_VIOLATION: macro.sessions max {max(self.macro.sessions)} > {max_d}"
-            )
+            raise ValueError(f"CUTOFF_VIOLATION: macro.sessions max {max(self.macro.sessions)} > {max_d}")
         max_close_ns = int(
             clocks.Calendar([max_d], infer_early_closes=True).closes[0]
             if max_d.weekday() < 5
@@ -2292,24 +2054,18 @@ class Stores:
         )
         if len(self.fundamentals.snap_epoch_ns):
             if int(self.fundamentals.snap_epoch_ns.max()) > max_close_ns:
-                raise ValueError(
-                    "CUTOFF_VIOLATION: fundamentals.snap_epoch_ns exceeds cutoff"
-                )
+                raise ValueError("CUTOFF_VIOLATION: fundamentals.snap_epoch_ns exceeds cutoff")
             for arr_name, arr in (
                 ("snap_post_1d_ready_ns", self.fundamentals.snap_post_1d_ready_ns),
                 ("snap_post_3d_ready_ns", self.fundamentals.snap_post_3d_ready_ns),
             ):
                 fin = arr[(arr != NEVER) & (arr != NAT)]
                 if len(fin) and int(fin.max()) > max_close_ns:
-                    raise ValueError(
-                        f"CUTOFF_VIOLATION: fundamentals.{arr_name} exceeds cutoff"
-                    )
+                    raise ValueError(f"CUTOFF_VIOLATION: fundamentals.{arr_name} exceeds cutoff")
         if len(self.events.available_at_ns):
             av_fin = self.events.available_at_ns[self.events.available_at_ns != NAT]
             if len(av_fin) and int(av_fin.max()) > max_close_ns:
-                raise ValueError(
-                    "CUTOFF_VIOLATION: events.available_at_ns exceeds cutoff"
-                )
+                raise ValueError("CUTOFF_VIOLATION: events.available_at_ns exceeds cutoff")
             pb_fin = self.events.public_at_ns[self.events.public_at_ns != NAT]
             if len(pb_fin) and int(pb_fin.max()) > max_close_ns:
                 raise ValueError("CUTOFF_VIOLATION: events.public_at_ns exceeds cutoff")
@@ -2319,9 +2075,7 @@ class Stores:
             ):
                 fin = arr[(arr != NEVER) & (arr != NAT)]
                 if len(fin) and int(fin.max()) > max_close_ns:
-                    raise ValueError(
-                        f"CUTOFF_VIOLATION: events.{arr_name} exceeds cutoff"
-                    )
+                    raise ValueError(f"CUTOFF_VIOLATION: events.{arr_name} exceeds cutoff")
 
     def save(self, directory: Path) -> None:
         self.anchors.save(directory)

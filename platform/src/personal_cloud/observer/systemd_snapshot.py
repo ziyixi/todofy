@@ -25,9 +25,7 @@ READ_CODE = "NOT_READ"
 
 def configured_daemons(env=None):
     env = os.environ if env is None else env
-    return expected_daemons(
-        json.loads(env.get("FLEET_EXPECTED_DAEMONS", json.dumps(DAEMON_ALIASES)))
-    )
+    return expected_daemons(json.loads(env.get("FLEET_EXPECTED_DAEMONS", json.dumps(DAEMON_ALIASES))))
 
 
 def legacy_daemons(daemons):
@@ -100,11 +98,7 @@ def read() -> dict[str, dict[str, str]]:
                 READ_CODE = "INVALID"
                 return unknown
         else:
-            daemons = {
-                name: value["daemons"][name]
-                for name in aliases
-                if name in value["daemons"]
-            }
+            daemons = {name: value["daemons"][name] for name in aliases if name in value["daemons"]}
         if not set(daemons) <= set(aliases) or any(
             value["daemons"].get(name) != daemon for name, daemon in daemons.items()
         ):
@@ -119,9 +113,7 @@ def write(diagnostics=None) -> None:
     """No application configuration or credentials are read by this init command."""
     diagnostics = diagnostics if diagnostics is not None else []
     value = {
-        "observation_time": dt.datetime.now(dt.UTC)
-        .isoformat(timespec="seconds")
-        .replace("+00:00", "Z"),
+        "observation_time": dt.datetime.now(dt.UTC).isoformat(timespec="seconds").replace("+00:00", "Z"),
         "configured_daemons": {},
     }
     for name in configured_daemons():
@@ -130,9 +122,7 @@ def write(diagnostics=None) -> None:
         value["configured_daemons"][name] = daemon(name, diagnostic=detail)
     value["daemons"] = legacy_daemons(value["configured_daemons"])
     message = from_wire(SystemDaemonSnapshot, value, strict=True).message
-    raw = json.dumps(
-        to_wire(message), separators=(",", ":"), ensure_ascii=True
-    ).encode()
+    raw = json.dumps(to_wire(message), separators=(",", ":"), ensure_ascii=True).encode()
     if len(raw) > MAX_BYTES:
         raise ObserverError("systemd_snapshot_too_large")
     temporary = None

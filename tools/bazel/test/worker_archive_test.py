@@ -12,11 +12,7 @@ class WorkerArchive(unittest.TestCase):
         # The bundle itself (which budget tests read) still has it, so this archive really left it out.
         self.assertIn("generated at", (bundle / "README.md").read_text())
         with tarfile.open(os.environ["WORKER_ARCHIVE"]) as archive:
-            files = {
-                member.name.removeprefix("./")
-                for member in archive.getmembers()
-                if member.isfile()
-            }
+            files = {member.name.removeprefix("./") for member in archive.getmembers() if member.isfile()}
         self.assertEqual(
             files,
             {"fixture.toml", "worker/index.js", "worker/notes/README.md"},

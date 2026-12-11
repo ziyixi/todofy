@@ -25,9 +25,7 @@ class K3sAcceptance(unittest.TestCase):
             ca_file=str(directory / "ca.crt"),
         )
         self.addCleanup(kube.close)
-        resources = Renderer(CONFIGURATION, asset=asset()).render(
-            (TARGET,), TARGET.request_id
-        )
+        resources = Renderer(CONFIGURATION, asset=asset()).render((TARGET,), TARGET.request_id)
         self.assertEqual(len(resources), 3)
         for desired in resources:
             kube.apply(desired)
@@ -79,15 +77,9 @@ class K3sAcceptance(unittest.TestCase):
         )
         resources = Renderer(CONFIG, asset=asset()).render(TARGETS, IDENTITY)
         wanted = next(
-            item
-            for item in resources
-            if (item["kind"], item["metadata"]["name"]) == ("Deployment", "newsletter")
+            item for item in resources if (item["kind"], item["metadata"]["name"]) == ("Deployment", "newsletter")
         )
-        metadata = next(
-            item
-            for item in resources
-            if item["metadata"]["name"] == "platform-runtime-config"
-        )
+        metadata = next(item for item in resources if item["metadata"]["name"] == "platform-runtime-config")
         kube.apply(wanted)
         kube.apply(metadata)
 
@@ -98,9 +90,7 @@ class K3sAcceptance(unittest.TestCase):
             applied = kube.dry_run(declaration)
             self.assertEqual(declared_view(applied, declaration), declaration)
         self.assertEqual(
-            kube.get("ConfigMap", "platform-runtime-config")["metadata"][
-                "resourceVersion"
-            ],
+            kube.get("ConfigMap", "platform-runtime-config")["metadata"]["resourceVersion"],
             before["metadata"]["resourceVersion"],
         )
         current = kube.get("Deployment", "newsletter")["metadata"]
@@ -115,9 +105,7 @@ class K3sAcceptance(unittest.TestCase):
         pod["containers"][0]["readinessProbe"]["httpGet"]["path"] = "/broken"
         pod["containers"][0]["image"] = "example.invalid/fixture:wrong"
         kube.apply(drift)
-        self.assertNotEqual(
-            declared_view(kube.get("Deployment", "newsletter"), wanted), wanted
-        )
+        self.assertNotEqual(declared_view(kube.get("Deployment", "newsletter"), wanted), wanted)
         self.assertEqual(declared_view(kube.dry_run(wanted), wanted), wanted)
         kube.apply(wanted)
         restored = kube.get("Deployment", "newsletter")
@@ -141,18 +129,12 @@ class K3sAcceptance(unittest.TestCase):
             with self.assertRaises(DependencyUnavailable) as raised:
                 operation(wanted)
             self.assertTrue(raised.exception.conflict)
-        self.assertEqual(
-            declared_view(kube.get("Deployment", "newsletter"), drift), drift
-        )
+        self.assertEqual(declared_view(kube.get("Deployment", "newsletter"), drift), drift)
 
         # Object preservation is proven; this cluster has no mounted-volume proof.
         retained = core.read_namespaced_secret("newsletter-settings", CONFIG.namespace)
-        self.assertEqual(
-            (retained.metadata.uid, retained.data), (secret.metadata.uid, secret.data)
-        )
-        retained_pvc = core.read_namespaced_persistent_volume_claim(
-            "newsletter-data", CONFIG.namespace
-        )
+        self.assertEqual((retained.metadata.uid, retained.data), (secret.metadata.uid, secret.data))
+        retained_pvc = core.read_namespaced_persistent_volume_claim("newsletter-data", CONFIG.namespace)
         self.assertEqual(retained_pvc.metadata.uid, pvc.metadata.uid)
         self.assertEqual(retained_pvc.spec.to_dict(), pvc.spec.to_dict())
         self.assertEqual(core.list_node().items, [])

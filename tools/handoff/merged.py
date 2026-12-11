@@ -65,9 +65,7 @@ class Message:
 
 
 def git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess[str]:
-    result = subprocess.run(
-        ["git", "-C", str(repo), *args], capture_output=True, text=True, check=False
-    )
+    result = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False)
     if check and result.returncode != 0:
         raise GitError(f"git {' '.join(args[:2])} failed: {result.stderr.strip()}")
     return result
@@ -178,9 +176,7 @@ def check(
         if updated and valid_date(updated[0]):
             age = (today - dt.date.fromisoformat(updated[0])).days
             if age > STALE_DAYS:
-                warnings.append(
-                    Message(path, updated[1], f"was last updated {age} days ago; refresh it or archive it")
-                )
+                warnings.append(Message(path, updated[1], f"was last updated {age} days ago; refresh it or archive it"))
 
     if base:
         if not commit_exists(repo, base):
@@ -203,9 +199,7 @@ def check(
             before = file_at(repo, base, path)
             previous = header(before).get("Branch") if before is not None else None
             if previous and previous[0] not in own and branches.state(previous[0]) == "live":
-                errors.append(
-                    Message(path, 0, f"belongs to the live branch {previous[0]}; leave it to that branch")
-                )
+                errors.append(Message(path, 0, f"belongs to the live branch {previous[0]}; leave it to that branch"))
     return errors, warnings
 
 
@@ -268,11 +262,7 @@ def main(argv: list[str] | None = None) -> int:
             return list_files(arguments.repo, arguments.remote, arguments.main)
         if not arguments.branch:
             parser.error("--branch is required unless --list")
-        today = (
-            dt.date.fromisoformat(arguments.today)
-            if arguments.today
-            else dt.datetime.now(dt.timezone.utc).date()
-        )
+        today = dt.date.fromisoformat(arguments.today) if arguments.today else dt.datetime.now(dt.timezone.utc).date()
         errors, warnings = check(
             arguments.repo,
             branch=arguments.branch,

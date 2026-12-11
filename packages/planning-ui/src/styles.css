@@ -1,9 +1,9 @@
-@import "./planner.css";
-@import "./focus.css";
-@import "./planning-board.css";
-@import "./weekly-goals.css";
-@import "./dependencies.css";
-@import "./mail-categories.css";
+@import './planner.css';
+@import './focus.css';
+@import './planning-board.css';
+@import './weekly-goals.css';
+@import './dependencies.css';
+@import './mail-categories.css';
 
 .plus-root.plus-root-plan {
   max-width: 1900px;
@@ -21,40 +21,19 @@
   --plus-muted: var(--product-library-display-secondary-idle-tint, #77766f);
   --plus-line: var(--product-library-divider-primary, #ecece6);
   /* A translucent layer over whatever is underneath. */
-  --plus-hover: var(
-    --product-library-actionable-quaternary-hover-fill,
-    #f7f7f3
-  );
+  --plus-hover: var(--product-library-actionable-quaternary-hover-fill, #f7f7f3);
   /* Text, links, focus rings and drag indicators (insert lines, drop borders). */
   --plus-accent: var(--product-library-actionable-tertiary-idle-tint, #557921);
   /* Primary buttons and checkboxes; text on them is --plus-on-accent. */
-  --plus-accent-fill: var(
-    --product-library-actionable-primary-idle-fill,
-    #557921
-  );
-  --plus-on-accent: var(
-    --product-library-actionable-primary-on-idle-tint,
-    #fff
-  );
+  --plus-accent-fill: var(--product-library-actionable-primary-idle-fill, #557921);
+  --plus-on-accent: var(--product-library-actionable-primary-on-idle-tint, #fff);
   /* Todoist's selected sidebar row; all text on it, muted too, is --plus-selected-text. */
-  --plus-selected: var(
-    --product-library-selectable-secondary-selected-fill,
-    #f0f6df
-  );
-  --plus-selected-text: var(
-    --product-library-selectable-secondary-on-selected-tint,
-    #557921
-  );
+  --plus-selected: var(--product-library-selectable-secondary-selected-fill, #f0f6df);
+  --plus-selected-text: var(--product-library-selectable-secondary-on-selected-tint, #557921);
   /* The nav row copies the native sidebar exactly: on the live page Todoist's selected row text is this token (checked
      in Kale on 2026-10-16). Board text on the selected fill keeps the darker --plus-selected-text for 4.5:1. */
-  --plus-nav-selected-text: var(
-    --product-library-selectable-secondary-on-selected-fill,
-    #4c7a45
-  );
-  --plus-warning: var(
-    --product-library-info-warning-primary-on-idle-tint,
-    #a56e21
-  );
+  --plus-nav-selected-text: var(--product-library-selectable-secondary-on-selected-fill, #4c7a45);
+  --plus-warning: var(--product-library-info-warning-primary-on-idle-tint, #a56e21);
   /* Todoist's own overdue-date colour: days past a deadline (12px text, 4.5:1 in every public
      theme, which the attention tint misses) and the error edge. */
   --plus-danger: var(--product-library-schedule-overdue-tint, #c25546);
@@ -76,8 +55,8 @@
     --td-ui-font-family,
     -apple-system,
     BlinkMacSystemFont,
-    "Segoe UI",
-    "Noto Sans",
+    'Segoe UI',
+    'Noto Sans',
     system-ui,
     sans-serif
   );
@@ -173,7 +152,7 @@
   color: var(--plus-text) !important;
 }
 /* The timer bar's mini timer toggle takes the accent while its window is open, as a pressed toggle. */
-.plus-pip-toggle[aria-pressed="true"] {
+.plus-pip-toggle[aria-pressed='true'] {
   color: var(--plus-accent) !important;
 }
 .plus-muted {
@@ -346,7 +325,7 @@
 }
 /* One control height, so fields and buttons in a row line up; lists, checkboxes and the
    compact estimate chips keep their own size. */
-.plus-root input:not([type="checkbox"], .plus-custom-minutes),
+.plus-root input:not([type='checkbox'], .plus-custom-minutes),
 .plus-root select:not([size]) {
   height: var(--td-ui-button-normal-height, 32px);
   padding-block: 0;
@@ -414,7 +393,7 @@
   padding: 3px 5px !important;
   font-size: 12px !important;
 }
-.plus-custom-minutes[aria-invalid="true"] {
+.plus-custom-minutes[aria-invalid='true'] {
   border-color: var(--plus-danger);
 }
 /* A Step's panel (StepEditor): the note line, its parents, then the one row of time choices. While
@@ -441,7 +420,7 @@
 .plus-step-delete {
   color: var(--plus-danger) !important;
 }
-.plus-estimate-presets button[aria-disabled="true"] {
+.plus-estimate-presets button[aria-disabled='true'] {
   cursor: default;
 }
 .plus-editor-actions {
@@ -469,22 +448,18 @@
 .plus-checkbox:hover svg {
   opacity: 1;
 }
-.plus-checkbox[data-priority="4"],
-.plus-checkbox[data-priority="3"],
-.plus-checkbox[data-priority="2"] {
-  background: color-mix(
-    in srgb,
-    var(--plus-priority) 8%,
-    transparent
-  ) !important;
+.plus-checkbox[data-priority='4'],
+.plus-checkbox[data-priority='3'],
+.plus-checkbox[data-priority='2'] {
+  background: color-mix(in srgb, var(--plus-priority) 8%, transparent) !important;
 }
-.plus-checkbox[data-priority="4"] {
+.plus-checkbox[data-priority='4'] {
   --plus-priority: var(--plus-p1);
 }
-.plus-checkbox[data-priority="3"] {
+.plus-checkbox[data-priority='3'] {
   --plus-priority: var(--plus-p2);
 }
-.plus-checkbox[data-priority="2"] {
+.plus-checkbox[data-priority='2'] {
   --plus-priority: var(--plus-p3);
 }
 .plus-checkbox-slot {
@@ -696,7 +671,7 @@
   color: var(--plus-text);
   cursor: pointer;
 }
-.plus-task-option-group input[type="checkbox"] {
+.plus-task-option-group input[type='checkbox'] {
   flex: 0 0 14px;
   width: 14px;
   height: 14px;

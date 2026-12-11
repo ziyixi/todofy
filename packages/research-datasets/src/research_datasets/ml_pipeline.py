@@ -30,9 +30,7 @@ def weekly_run_context() -> WeeklyRunContext | None:
     revision = os.environ.get("RESEARCH_NOTEBOOK_REVISION", "")
     role = os.environ.get("RESEARCH_COMPANION_ROLE")
     if (
-        not all(
-            _IDENTITY.fullmatch(value) for value in (run_id, version_id, dataset_id)
-        )
+        not all(_IDENTITY.fullmatch(value) for value in (run_id, version_id, dataset_id))
         or not re.fullmatch(r"[a-f0-9]{64}", notebook_sha256)
         or not re.fullmatch(r"[1-9][0-9]{0,3}", revision)
         or not 1 <= int(revision) <= 1000
@@ -45,6 +43,4 @@ def weekly_run_context() -> WeeklyRunContext | None:
         }
     ):
         raise ValueError("Invalid weekly run identity")
-    return WeeklyRunContext(
-        run_id, version_id, dataset_id, notebook_sha256, int(revision), role
-    )
+    return WeeklyRunContext(run_id, version_id, dataset_id, notebook_sha256, int(revision), role)

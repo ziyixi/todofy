@@ -155,9 +155,7 @@ class Merged(unittest.TestCase):
         self.clone.git("fetch", "--quiet", "origin")
         self.base = self.clone.git("merge-base", "origin/main", "HEAD")
         self.assertErrors([("handoff/merged-work.md", "already merged into origin/main")])
-        self.clone.commit(
-            "Keep the owner step", **{"handoff__merged-work.md": handoff("none", status="follow-up")}
-        )
+        self.clone.commit("Keep the owner step", **{"handoff__merged-work.md": handoff("none", status="follow-up")})
         self.assertEqual(self.check(), ([], []))
 
     def test_follow_up_files_may_be_edited(self):
@@ -197,7 +195,9 @@ class Merged(unittest.TestCase):
         )
         errors, warnings = self.check()
         self.assertEqual(errors, [])
-        self.assertEqual(warnings, [("handoff/owner-steps.md", "was last updated 15 days ago; refresh it or archive it")])
+        self.assertEqual(
+            warnings, [("handoff/owner-steps.md", "was last updated 15 days ago; refresh it or archive it")]
+        )
         self.clone.commit(
             "Recent", **{"handoff__owner-steps.md": handoff("none", status="follow-up", updated="2026-11-19")}
         )
@@ -205,7 +205,16 @@ class Merged(unittest.TestCase):
 
     def test_command_line_and_actions_annotations(self):
         self.clone.commit("Stale", **{"handoff__gone-work.md": handoff("claude/never-pushed", updated="2026-10-01")})
-        arguments = ["--repo", str(self.clone.path), "--branch", "claude/current", "--base", self.base, "--today", "2026-12-03"]
+        arguments = [
+            "--repo",
+            str(self.clone.path),
+            "--branch",
+            "claude/current",
+            "--base",
+            self.base,
+            "--today",
+            "2026-12-03",
+        ]
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
             self.assertEqual(merged.main(arguments), 1)

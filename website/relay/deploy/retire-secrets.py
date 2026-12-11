@@ -12,20 +12,14 @@ from api import Api, ReleaseError
 
 def main():
     try:
-        config = tomllib.loads(
-            (Path(__file__).resolve().parents[1] / "wrangler.toml").read_text()
-        )
-        if (
-            config["name"] != "ziyixi-notion-publish"
-            or "DAILY_SYNC_CRON" not in config.get("vars", {})
-        ):
+        config = tomllib.loads((Path(__file__).resolve().parents[1] / "wrangler.toml").read_text())
+        if config["name"] != "ziyixi-notion-publish" or "DAILY_SYNC_CRON" not in config.get("vars", {}):
             raise ReleaseError("RELAY_RETIREMENT_CONFIG_INVALID")
         api = Api("cloudflare", os.environ.get("CLOUDFLARE_API_TOKEN", ""))
-        path = f'/accounts/{config["account_id"]}/workers/scripts/{config["name"]}/secrets'
+        path = f"/accounts/{config['account_id']}/workers/scripts/{config['name']}/secrets"
         current = api.call(path)
         if not isinstance(current, list) or any(
-            not isinstance(row, dict) or not isinstance(row.get("name"), str)
-            for row in current
+            not isinstance(row, dict) or not isinstance(row.get("name"), str) for row in current
         ):
             raise ReleaseError("RELAY_SECRET_LIST_INVALID")
         names = {row["name"] for row in current}

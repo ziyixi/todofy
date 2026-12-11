@@ -34,9 +34,7 @@ def configuration(value: object) -> dict | None:
                 if type(seconds) not in (int, float) or seconds < 0:
                     raise ValueError
                 normalized[target] = (
-                    dt.datetime.fromtimestamp(seconds, dt.UTC)
-                    .isoformat(timespec="milliseconds")
-                    .replace("+00:00", "Z")
+                    dt.datetime.fromtimestamp(seconds, dt.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
                 )
         return to_wire(from_wire(NewsletterConfigSync, normalized, strict=True).message)
     except (OSError, ValueError, TypeError, OverflowError):
@@ -69,11 +67,7 @@ def outcomes(value: dict) -> dict:
             timestamp = dt.datetime.fromisoformat(delivery["time"])
             if timestamp.tzinfo is None:
                 raise ValueError
-            normalized = (
-                timestamp.astimezone(dt.UTC)
-                .isoformat(timespec="milliseconds")
-                .replace("+00:00", "Z")
-            )
+            normalized = timestamp.astimezone(dt.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z")
         except (ValueError, OverflowError):
             raise ObserverError("NEWSLETTER_OUTCOMES_INVALID") from None
         result.update(

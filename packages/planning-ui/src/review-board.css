@@ -9,19 +9,19 @@
   gap: 12px;
   align-items: start;
 }
-.review-lanes[data-lanes="5"] {
+.review-lanes[data-lanes='5'] {
   --review-columns: 4;
 }
-.review-lanes[data-lanes="6"] {
+.review-lanes[data-lanes='6'] {
   --review-columns: 5;
 }
-.review-lanes[data-lanes="7"] {
+.review-lanes[data-lanes='7'] {
   --review-columns: 6;
 }
-.review-lane[data-lane="committed"] {
+.review-lane[data-lane='committed'] {
   grid-column: 1 / -1;
 }
-.review-lane[data-lane="committed"] .review-lane-cards {
+.review-lane[data-lane='committed'] .review-lane-cards {
   grid-template-columns: repeat(var(--review-columns), minmax(0, 1fr));
 }
 .review-lane {
@@ -107,8 +107,7 @@
 .planning-outcome-card:hover,
 .review-draggable:hover > .planning-outcome-card,
 .planning-commitment:hover > .planning-outcome-card {
-  background:
-    linear-gradient(var(--plus-hover), var(--plus-hover)), var(--plus-bg) !important;
+  background: linear-gradient(var(--plus-hover), var(--plus-hover)), var(--plus-bg) !important;
 }
 .planning-outcome-card.is-selected {
   border-color: var(--plus-accent) !important;
@@ -129,13 +128,13 @@
   color: var(--plus-priority);
   --plus-priority: var(--plus-p4);
 }
-.planning-priority-mark[data-priority="4"] {
+.planning-priority-mark[data-priority='4'] {
   --plus-priority: var(--plus-p1);
 }
-.planning-priority-mark[data-priority="3"] {
+.planning-priority-mark[data-priority='3'] {
   --plus-priority: var(--plus-p2);
 }
-.planning-priority-mark[data-priority="2"] {
+.planning-priority-mark[data-priority='2'] {
   --plus-priority: var(--plus-p3);
 }
 .planning-outcome-content {
@@ -241,7 +240,7 @@
 }
 /* Where a card moved inside its lane will land: the task list's 2px line, in the 7px gap. */
 .review-draggable:is(.is-insert-before, .is-insert-after)::before {
-  content: "";
+  content: '';
   position: absolute;
   left: 0;
   right: 0;
@@ -255,23 +254,23 @@
 .review-draggable.is-insert-after::before {
   bottom: -5px;
 }
-.review-lane[data-lane="committed"] .review-draggable::before {
+.review-lane[data-lane='committed'] .review-draggable::before {
   top: 0;
   bottom: 0;
   height: auto;
   width: 2px;
 }
-.review-lane[data-lane="committed"] .is-insert-before::before {
+.review-lane[data-lane='committed'] .is-insert-before::before {
   left: -5px;
   right: auto;
 }
-.review-lane[data-lane="committed"] .is-insert-after::before {
+.review-lane[data-lane='committed'] .is-insert-after::before {
   left: auto;
   right: -5px;
 }
 /* Week's Committed grid: the same vertical line, in the middle of its 10px gap. */
 .planning-commitment:is(.is-insert-before, .is-insert-after)::before {
-  content: "";
+  content: '';
   position: absolute;
   top: 0;
   bottom: 0;
@@ -308,7 +307,7 @@
 .review-drag-handle:active {
   cursor: grabbing;
 }
-.review-drag-handle[aria-disabled="true"] {
+.review-drag-handle[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;
 }
@@ -338,9 +337,7 @@
     linear-gradient(to right, transparent, var(--plus-hover) 12px),
     linear-gradient(to right, transparent, var(--plus-bg) 12px);
 }
-.plus-root
-  .review-draggable:is(:hover, :has(:focus-visible))
-  .review-card-action:enabled {
+.plus-root .review-draggable:is(:hover, :has(:focus-visible)) .review-card-action:enabled {
   opacity: 1;
 }
 .plus-root .review-card-action:hover {

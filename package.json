@@ -8,7 +8,7 @@
     "node": "26.x"
   },
   "scripts": {
-    "format": "prettier --write \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}\"",
+    "format": "prettier --write \"**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs,css}\"",
     "postinstall": "node proto/tools/ensure.mjs"
   },
   "devDependencies": {
@@ -19,6 +19,8 @@
     "eslint-plugin-react-hooks": "catalog:",
     "globals": "catalog:",
     "prettier": "catalog:",
+    "stylelint": "catalog:",
+    "stylelint-config-recommended": "catalog:",
     "tsx": "catalog:",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:"

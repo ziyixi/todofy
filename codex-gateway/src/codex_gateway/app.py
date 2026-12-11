@@ -53,9 +53,7 @@ def _baked_access_verifier() -> AccessVerifier:
     # Only an Access service token's assertion (packages/py-access, caller "service").
     verifier = policy_verifier(BUILD_INFO_FILE, caller="service")
     if verifier is None:
-        raise RpcError(
-            "UNAVAILABLE", "GATEWAY_NOT_CONFIGURED", "Inference is not configured"
-        )
+        raise RpcError("UNAVAILABLE", "GATEWAY_NOT_CONFIGURED", "Inference is not configured")
     return verifier
 
 
@@ -80,9 +78,7 @@ async def authorized_home(request: Request) -> pathlib.Path:
             "Inference authorization required",
         ) from None
     except AccessKeysUnavailableError:
-        raise RpcError(
-            "UNAVAILABLE", "ACCESS_KEYS_UNAVAILABLE", "Access signing keys unavailable"
-        ) from None
+        raise RpcError("UNAVAILABLE", "ACCESS_KEYS_UNAVAILABLE", "Access signing keys unavailable") from None
     # __main__ checked the login and set this private CLI home before serving.
     return pathlib.Path(os.environ["CODEX_HOME"])
 
@@ -93,10 +89,7 @@ async def request_bytes(
     reason: str = "INVALID_MODEL_REQUEST",
     max_bytes: int = MAX_BODY_BYTES,
 ) -> bytes:
-    if (
-        request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        != "application/json"
-    ):
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
         raise RpcError("INVALID_ARGUMENT", reason, "Use application/json")
     raw = bytearray()
     async for chunk in request.stream():
@@ -133,9 +126,7 @@ def create_app(
 
     @app.exception_handler(RpcError)
     async def rpc_error(_request: Request, error: RpcError) -> JSONResponse:
-        return JSONResponse(
-            status_body(error), status_code=error.http_status, headers=PRIVATE_HEADERS
-        )
+        return JSONResponse(status_body(error), status_code=error.http_status, headers=PRIVATE_HEADERS)
 
     @app.get("/healthz")
     async def health() -> JSONResponse:

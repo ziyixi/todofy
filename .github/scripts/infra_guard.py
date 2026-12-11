@@ -37,34 +37,38 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 # The monorepo boundary (owner rule 2026-10-01). Adding a type here is a deliberate scope decision.
-ALLOWED_TYPES = frozenset({
-    "cloudflare_zero_trust_access_application",
-    "cloudflare_zero_trust_access_policy",
-    "cloudflare_d1_database",
-    "cloudflare_r2_bucket",
-    "cloudflare_r2_bucket_lifecycle",
-    "cloudflare_zero_trust_access_service_token",
-    "cloudflare_zero_trust_tunnel_cloudflared",
-    "cloudflare_zero_trust_tunnel_cloudflared_config",
-    "cloudflare_dns_record",
-    "cloudflare_zero_trust_access_identity_provider",
-    "cloudflare_email_routing_rule",
-})
+ALLOWED_TYPES = frozenset(
+    {
+        "cloudflare_zero_trust_access_application",
+        "cloudflare_zero_trust_access_policy",
+        "cloudflare_d1_database",
+        "cloudflare_r2_bucket",
+        "cloudflare_r2_bucket_lifecycle",
+        "cloudflare_zero_trust_access_service_token",
+        "cloudflare_zero_trust_tunnel_cloudflared",
+        "cloudflare_zero_trust_tunnel_cloudflared_config",
+        "cloudflare_dns_record",
+        "cloudflare_zero_trust_access_identity_provider",
+        "cloudflare_email_routing_rule",
+    }
+)
 # New network resources are scoped by address as well as type. No unrelated DNS or tunnel is managed.
-PLATFORM_OBJECTS = frozenset({
-    "cloudflare_r2_bucket_lifecycle.model_router_request_bodies",
-    "cloudflare_r2_bucket_lifecycle.model_router_backups",
-    "cloudflare_zero_trust_access_service_token.codex_gateway",
-    "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
-    "cloudflare_zero_trust_access_service_token.platform_deploy",
-    "cloudflare_zero_trust_access_service_token.platform_ops",
-    "cloudflare_zero_trust_tunnel_cloudflared.platform",
-    "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
-    "cloudflare_dns_record.platform",
-    "cloudflare_zero_trust_access_identity_provider.github",
-    "cloudflare_zero_trust_access_identity_provider.email",
-    "cloudflare_email_routing_rule.mail_hero",
-})
+PLATFORM_OBJECTS = frozenset(
+    {
+        "cloudflare_r2_bucket_lifecycle.model_router_request_bodies",
+        "cloudflare_r2_bucket_lifecycle.model_router_backups",
+        "cloudflare_zero_trust_access_service_token.codex_gateway",
+        "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
+        "cloudflare_zero_trust_access_service_token.platform_deploy",
+        "cloudflare_zero_trust_access_service_token.platform_ops",
+        "cloudflare_zero_trust_tunnel_cloudflared.platform",
+        "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
+        "cloudflare_dns_record.platform",
+        "cloudflare_zero_trust_access_identity_provider.github",
+        "cloudflare_zero_trust_access_identity_provider.email",
+        "cloudflare_email_routing_rule.mail_hero",
+    }
+)
 PLATFORM_TYPES = frozenset(address.split(".", 1)[0] for address in PLATFORM_OBJECTS)
 
 # Addresses an apply never writes to (infra_state.py FROZEN; test_infra_config.py keeps the two equal).
@@ -183,7 +187,7 @@ def tokenize(text: str) -> list[tuple[str, str, int]]:
             close = marker.search(text, heredoc.end())
             if close is None:
                 raise ParseError("unterminated heredoc")
-            tokens.append(("HEREDOC", text[i:close.end()], line))
+            tokens.append(("HEREDOC", text[i : close.end()], line))
             line += text.count("\n", i, close.end())
             i = close.end()
         elif (word := _IDENT.match(text, i)) is not None:
@@ -288,14 +292,21 @@ def committed_files(infra: Path) -> list[str] | None:
     try:
         result = subprocess.run(
             ["git", "ls-files", "--cached", "--others", "--exclude-standard", "--full-name", "--", "."],
-            cwd=infra, capture_output=True, text=True, check=True,
+            cwd=infra,
+            capture_output=True,
+            text=True,
+            check=True,
         )
         prefix = subprocess.run(
-            ["git", "rev-parse", "--show-prefix"], cwd=infra, capture_output=True, text=True, check=True,
+            ["git", "rev-parse", "--show-prefix"],
+            cwd=infra,
+            capture_output=True,
+            text=True,
+            check=True,
         ).stdout.strip()
     except (OSError, subprocess.CalledProcessError):
         return None
-    return sorted({line[len(prefix):] for line in result.stdout.splitlines() if line.startswith(prefix)})
+    return sorted({line[len(prefix) :] for line in result.stdout.splitlines() if line.startswith(prefix)})
 
 
 def check(infra: Path) -> list[str]:
@@ -304,12 +315,15 @@ def check(infra: Path) -> list[str]:
     files = committed_files(infra)
     if files is None:
         files = sorted(
-            path.relative_to(infra).as_posix() for path in infra.rglob("*")
+            path.relative_to(infra).as_posix()
+            for path in infra.rglob("*")
             if path.is_file() and not {".terraform", "__pycache__"} & set(path.relative_to(infra).parts)
         )
     problems += [f"{name}: not a file kind infra/ may hold" for name in files if not ALLOWED_FILES.match(name)]
     for pattern in OTHER_CONFIG:  # even ignored ones: OpenTofu loads them locally all the same
-        problems += [f"{path.name}: OpenTofu would load this file; infra/ uses *.tf only" for path in infra.glob(pattern)]
+        problems += [
+            f"{path.name}: OpenTofu would load this file; infra/ uses *.tf only" for path in infra.glob(pattern)
+        ]
 
     roots = {}
     for path in sorted(infra.glob("*.tf")):
@@ -336,18 +350,34 @@ def check(infra: Path) -> list[str]:
             elif block.type == "resource":
                 resources += 1
                 declared.add(".".join(block.labels))
-                if (len(block.labels) != 2 or block.labels[0] not in ALLOWED_TYPES
-                    or (block.labels[0] in PLATFORM_TYPES and ".".join(block.labels) not in PLATFORM_OBJECTS)):
+                if (
+                    len(block.labels) != 2
+                    or block.labels[0] not in ALLOWED_TYPES
+                    or (block.labels[0] in PLATFORM_TYPES and ".".join(block.labels) not in PLATFORM_OBJECTS)
+                ):
                     problems.append(f"{where}: resource type outside the monorepo boundary (ALLOWED_TYPES)")
                 lifecycles = block.children("lifecycle")
                 if len(lifecycles) != 1 or not lifecycles[0].is_true("prevent_destroy"):
                     problems.append(f"{where}: resource without its own lifecycle {{ prevent_destroy = true }}")
             if block.type == "output" and block.labels == ["platform_bootstrap"] and not block.is_true("sensitive"):
                 problems.append(f"{where}: platform bootstrap output must be sensitive")
-            counted_backup = (block.attrs.get("from") == [("ID", "cloudflare_zero_trust_access_application"), ("P", "."), ("ID", "mail_hero_backup")]
-                              and block.attrs.get("to") == [("ID", "cloudflare_zero_trust_access_application"), ("P", "."), ("ID", "mail_hero_backup"), ("P", "["), ("NUM", "0"), ("P", "]")])
-            if (block.type == "moved" and not counted_backup
-                    and any(_reference(block.attrs.get(side, [])) in FROZEN for side in ("from", "to"))):
+            counted_backup = block.attrs.get("from") == [
+                ("ID", "cloudflare_zero_trust_access_application"),
+                ("P", "."),
+                ("ID", "mail_hero_backup"),
+            ] and block.attrs.get("to") == [
+                ("ID", "cloudflare_zero_trust_access_application"),
+                ("P", "."),
+                ("ID", "mail_hero_backup"),
+                ("P", "["),
+                ("NUM", "0"),
+                ("P", "]"),
+            ]
+            if (
+                block.type == "moved"
+                and not counted_backup
+                and any(_reference(block.attrs.get(side, [])) in FROZEN for side in ("from", "to"))
+            ):
                 problems.append(f"{where}: a moved block names a FROZEN address; it must never be renamed")
             if block.type == "moved" and not counted_backup:
                 moves.append((where, block))
@@ -364,11 +394,15 @@ def check(infra: Path) -> list[str]:
         if _reference(block.attrs.get("to", [])) in declared:
             continue
         if source.startswith(f"{ACCESS_POLICY}."):
-            problems.append(f"{where}: a retired Access policy is moved; it keeps its address so that the apply deletes "
-                            "it after the applications that use it")
+            problems.append(
+                f"{where}: a retired Access policy is moved; it keeps its address so that the apply deletes "
+                "it after the applications that use it"
+            )
         elif RETIRED.get(source) != target:
-            problems.append(f"{where}: a moved block's target is not declared, which deletes the object past "
-                            "prevent_destroy; only the exact RETIRED pairs may")
+            problems.append(
+                f"{where}: a moved block's target is not declared, which deletes the object past "
+                "prevent_destroy; only the exact RETIRED pairs may"
+            )
 
     backends = [b for t in terraform for b in t.blocks if b.type in ("backend", "cloud")]
     if backends:

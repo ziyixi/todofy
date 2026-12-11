@@ -18,9 +18,7 @@ from .transport import ObserverError, _request
 
 
 def atomic(path: Path, value: object) -> None:
-    with tempfile.NamedTemporaryFile(
-        dir=path.parent, prefix=".fleet-", mode="w", delete=False
-    ) as output:
+    with tempfile.NamedTemporaryFile(dir=path.parent, prefix=".fleet-", mode="w", delete=False) as output:
         os.chmod(output.name, 0o600)
         json.dump(value, output, separators=(",", ":"))
         output.flush()
@@ -59,9 +57,7 @@ def run(env: dict[str, str]) -> None:
         state = json.loads(path.read_text()) if path.exists() else {"sequence": 0}
         pending = state.get("pending")
         if pending:
-            observed = dt.datetime.fromisoformat(
-                json.loads(pending)["observation_time"]
-            )
+            observed = dt.datetime.fromisoformat(json.loads(pending)["observation_time"])
             if (dt.datetime.now(dt.UTC) - observed).total_seconds() > 540:
                 pending = None
         if not pending:

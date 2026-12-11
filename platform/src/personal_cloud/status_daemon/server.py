@@ -32,9 +32,7 @@ MAX_BODY_BYTES = 16 * 1024
 
 
 def _error(code, reason, message, **options):
-    return RpcError(
-        code, reason.name, message, domain="platform.ziyixi.science", **options
-    )
+    return RpcError(code, reason.name, message, domain="platform.ziyixi.science", **options)
 
 
 class Cache:
@@ -54,10 +52,7 @@ class Cache:
             try:
                 value = self.reader.collect()
             except ReadError:
-                if (
-                    self.value is not None
-                    and self.clock() - self.observed <= MAX_STALENESS_SECONDS
-                ):
+                if self.value is not None and self.clock() - self.observed <= MAX_STALENESS_SECONDS:
                     return self.value
                 raise _error(
                     "UNAVAILABLE",
@@ -84,9 +79,7 @@ def _offset(token: str, total: int) -> int:
             raise ValueError()
         return offset
     except (ValueError, UnicodeError):
-        raise _error(
-            "INVALID_ARGUMENT", CommonReason.BAD_REQUEST, "The page token is invalid."
-        ) from None
+        raise _error("INVALID_ARGUMENT", CommonReason.BAD_REQUEST, "The page token is invalid.") from None
 
 
 class Service:
@@ -103,8 +96,7 @@ class Service:
         return any(
             match_path(binding, path) is not None
             for binding in api.HTTP_BINDINGS
-            if binding.method == "GET"
-            and binding.rpc in {"GetNodeStatus", "GetWorkload", "ListWorkloads"}
+            if binding.method == "GET" and binding.rpc in {"GetNodeStatus", "GetWorkload", "ListWorkloads"}
         )
 
     def get(self, target: str):
@@ -151,20 +143,12 @@ class Service:
                         ErrorReason.WORKLOAD_NOT_FOUND,
                         "The configured workload was not found.",
                     )
-                return next(
-                    value
-                    for value in self.cache.get().workloads
-                    if value.workload_key == key
-                )
+                return next(value for value in self.cache.get().workloads if value.workload_key == key)
             if binding.rpc == "GetNodeStatus":
                 value = self.snapshot()
                 if self.summary is not None:
                     value = replace(value, current_release=self.summary())
-                return (
-                    replace(value, reconcile_plan=self.plan())
-                    if self.plan is not None
-                    else value
-                )
+                return replace(value, reconcile_plan=self.plan()) if self.plan is not None else value
             if binding.rpc == "ListWorkloads":
                 offset = _offset(request.page_token, len(self.keys))
                 size = request.page_size or 16
@@ -179,9 +163,7 @@ class Service:
                 CommonReason.METHOD_NOT_ALLOWED,
                 "The read method is not implemented.",
             )
-        raise _error(
-            "NOT_FOUND", CommonReason.NOT_FOUND, "The requested resource was not found."
-        )
+        raise _error("NOT_FOUND", CommonReason.NOT_FOUND, "The requested resource was not found.")
 
 
 async def _read_body(request: Request) -> bytes:
@@ -191,8 +173,7 @@ async def _read_body(request: Request) -> bytes:
         len(lengths) > 1
         or (lengths and not re.fullmatch(r"[0-9]{1,6}", lengths[0]))
         or (lengths and not 0 < int(lengths[0]) <= MAX_BODY_BYTES)
-        or request.headers.get("content-type", "").split(";", 1)[0].strip().lower()
-        != "application/json"
+        or request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json"
     ):
         raise _error(
             "INVALID_ARGUMENT",
@@ -348,9 +329,7 @@ def create_app(service: Service, router=None, ops=None) -> FastAPI:
 def main(controller_factory=None, ops_factory=None):
     try:
         with open(
-            os.environ.get(
-                "PLATFORM_RUNTIME_CONFIG", "/etc/personal-cloud/runtime.json"
-            ),
+            os.environ.get("PLATFORM_RUNTIME_CONFIG", "/etc/personal-cloud/runtime.json"),
             encoding="utf-8",
         ) as source:
             config = configuration(source.read(16 * 1024 + 1))

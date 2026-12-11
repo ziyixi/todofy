@@ -4,11 +4,22 @@
       "count": 1
     }
   },
+  "src/Overview.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "src/TimeChart.tsx": {
+    "complexity": {
+      "count": 1
+    },
     "jsx-a11y/no-noninteractive-element-interactions": {
       "count": 1
     },
     "jsx-a11y/no-noninteractive-tabindex": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   }

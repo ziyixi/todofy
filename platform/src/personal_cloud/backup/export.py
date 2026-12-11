@@ -97,11 +97,7 @@ def encode(value: object) -> object:
     if isinstance(value, bytes):
         return {"blob": base64.b64encode(value).decode()}
     if isinstance(value, float) and not math.isfinite(value):
-        return {
-            "real": "NaN"
-            if math.isnan(value)
-            else ("Infinity" if value > 0 else "-Infinity")
-        }
+        return {"real": "NaN" if math.isnan(value) else ("Infinity" if value > 0 else "-Infinity")}
     return value
 
 
@@ -122,9 +118,7 @@ def snapshot(source: Path, target: Path) -> None:
         live.close()
 
 
-def _parts(
-    rows: Iterator[Sequence[object]], key: str, store: "PartStore"
-) -> list[Part]:
+def _parts(rows: Iterator[Sequence[object]], key: str, store: "PartStore") -> list[Part]:
     parts: list[Part] = []
     buffer = bytearray()
     count = 0
@@ -168,9 +162,7 @@ class PartStore:
         path.write_bytes(data)
 
 
-def export_database(
-    database: sqlite3.Connection, name: str, prefix: str, store: PartStore
-) -> tuple[dict, list[dict]]:
+def export_database(database: sqlite3.Connection, name: str, prefix: str, store: PartStore) -> tuple[dict, list[dict]]:
     """One snapshot's schema and tables: the manifest's database entry and its table entries."""
     if DATABASE.fullmatch(name) is None:
         raise BackupError("database_name_invalid")
@@ -181,14 +173,9 @@ def export_database(
         )
     ]
     sequences: dict[str, int] = {}
-    if database.execute(
-        "SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'"
-    ).fetchone():
+    if database.execute("SELECT 1 FROM sqlite_master WHERE name = 'sqlite_sequence'").fetchone():
         sequences = {
-            table: value
-            for table, value in database.execute(
-                "SELECT name, seq FROM sqlite_sequence ORDER BY name"
-            )
+            table: value for table, value in database.execute("SELECT name, seq FROM sqlite_sequence ORDER BY name")
         }
     tables: list[dict] = []
     for entry in schema:
@@ -201,18 +188,11 @@ def export_database(
         if NAME.fullmatch(table) is None:
             raise BackupError("table_name_invalid")
         columns = [row[1] for row in database.execute(f'PRAGMA table_info("{table}")')]
-        if any(
-            NAME.fullmatch(column) is None or column.lower() == "rowid"
-            for column in columns
-        ):
+        if any(NAME.fullmatch(column) is None or column.lower() == "rowid" for column in columns):
             raise BackupError("column_name_invalid")
-        without_rowid = (
-            re.search(r"\bWITHOUT\s+ROWID\b", entry["sql"], re.IGNORECASE) is not None
-        )
+        without_rowid = re.search(r"\bWITHOUT\s+ROWID\b", entry["sql"], re.IGNORECASE) is not None
         selected = columns if without_rowid else ["rowid", *columns]
-        listed = ",".join(
-            column if column == "rowid" else f'"{column}"' for column in selected
-        )
+        listed = ",".join(column if column == "rowid" else f'"{column}"' for column in selected)
         order = "" if without_rowid else " ORDER BY rowid"
         cursor = database.execute(f'SELECT {listed} FROM "{table}"{order}')
         parts = _parts(iter(cursor), f"{prefix}{name}/{table}", store)
@@ -238,9 +218,7 @@ def export_database(
     }, tables
 
 
-def run_export(
-    databases: dict[str, Path], store: PartStore, *, started: dt.datetime, work: Path
-) -> dict:
+def run_export(databases: dict[str, Path], store: PartStore, *, started: dt.datetime, work: Path) -> dict:
     """Snapshots and exports every database, then writes the manifest last; answers it."""
     prefix = prefix_of(started)
     entries: list[dict] = []
@@ -263,7 +241,5 @@ def run_export(
         "databases": entries,
         "tables": tables,
     }
-    store.put(
-        prefix + MANIFEST, json.dumps(manifest, ensure_ascii=False, indent=1).encode()
-    )
+    store.put(prefix + MANIFEST, json.dumps(manifest, ensure_ascii=False, indent=1).encode())
     return manifest

@@ -61,9 +61,7 @@ def session_rows(
     return rows
 
 
-def terminal_row(
-    asset_id: str, at: int, basis: str, level: float, cash: float = 0.0
-) -> dict[str, Any]:
+def terminal_row(asset_id: str, at: int, basis: str, level: float, cash: float = 0.0) -> dict[str, Any]:
     return {
         "asset_id": asset_id,
         "date": SESSIONS[at].isoformat(),
@@ -77,9 +75,7 @@ def terminal_row(
     }
 
 
-def exit_row(
-    asset_id: str, kind: str, successor: str = "", sequence: int = 1
-) -> dict[str, Any]:
+def exit_row(asset_id: str, kind: str, successor: str = "", sequence: int = 1) -> dict[str, Any]:
     return {
         "asset_id": asset_id,
         "exit_type": kind,
@@ -104,12 +100,9 @@ class LabelVersion:
         self.id = DATASET
         self.calendar = [value.isoformat() for value in days]
         self.universe = pd.DataFrame(
-            universe
-            or [{"asset_id": item, "symbol": f"S{n}"} for n, item in enumerate(assets)]
+            universe or [{"asset_id": item, "symbol": f"S{n}"} for n, item in enumerate(assets)]
         )
-        self.frames = {
-            name: pd.DataFrame(rows) for name, rows in (families or {}).items()
-        }
+        self.frames = {name: pd.DataFrame(rows) for name, rows in (families or {}).items()}
         self.manifest = {
             "dataset_id": DATASET,
             "cutoff_date": self.calendar[-1],
@@ -155,9 +148,7 @@ def benchmark_rows(days: Sequence[date] = SESSIONS) -> list[dict[str, Any]]:
     return session_rows(BENCH, [400.0 + 2 * i for i in range(len(days))], days=days)
 
 
-def labels_for(
-    version: LabelVersion, rows: Sequence[tuple[str, int]], horizon: int, **options: Any
-) -> pd.DataFrame:
+def labels_for(version: LabelVersion, rows: Sequence[tuple[str, int]], horizon: int, **options: Any) -> pd.DataFrame:
     samples = pd.DataFrame(
         {
             "asset_id": [item for item, _ in rows],
@@ -202,10 +193,7 @@ def random_material(seed: int) -> dict[str, Any]:
         closes = 50 * np.exp(np.cumsum(rng.normal(0, 0.02, len(days))))
         opens = closes * np.exp(rng.normal(0, 0.01, len(days)))
         skip = set(rng.choice(len(days), size=int(rng.integers(0, 8)), replace=False))
-        status = {
-            int(k): str(rng.choice(["vendor", "disputed"]))
-            for k in rng.choice(len(days), size=4, replace=False)
-        }
+        status = {int(k): str(rng.choice(["vendor", "disputed"])) for k in rng.choice(len(days), size=4, replace=False)}
         end = len(days)
         if n < len(bases):
             end = int(rng.integers(20, len(days) - 5))
@@ -312,19 +300,15 @@ class HorizonTest(unittest.TestCase):
                                 samples.itertuples(index=False, name=None),
                                 horizon,
                                 BENCH,
-                                daily=material["daily"]
-                                if basis == "total_return"
-                                else None,
+                                daily=material["daily"] if basis == "total_return" else None,
                                 prices=material["prices"],
-                                delistings=material["delistings"]
-                                if basis == "total_return"
-                                else None,
+                                delistings=material["delistings"] if basis == "total_return" else None,
                                 policy=POLICY,
                             )
                         )
-                        actual = frame[
-                            [f"h{horizon}_{name}" for name in self.COLUMNS]
-                        ].set_axis(list(self.COLUMNS), axis=1)
+                        actual = frame[[f"h{horizon}_{name}" for name in self.COLUMNS]].set_axis(
+                            list(self.COLUMNS), axis=1
+                        )
                         for name in (
                             "return_status",
                             "terminal_basis",
@@ -338,12 +322,8 @@ class HorizonTest(unittest.TestCase):
                         ):
                             actual[name] = actual[name].astype("Float64")
                             expected[name] = expected[name].astype("Float64")
-                        assert_frame_equal(
-                            actual, expected[list(self.COLUMNS)], check_dtype=False
-                        )
-                        self.assertEqual(
-                            set(frame[f"h{horizon}_return_basis"]), {basis}
-                        )
+                        assert_frame_equal(actual, expected[list(self.COLUMNS)], check_dtype=False)
+                        self.assertEqual(set(frame[f"h{horizon}_return_basis"]), {basis})
                 if basis == "total_return":
                     # Not vacuous: exits of several kinds fall inside some windows.
                     kinds = set(frame["h21_terminal_basis"].astype(str)) - {""}
@@ -394,10 +374,7 @@ class HorizonTest(unittest.TestCase):
         closes = [100.0 + i for i in range(len(SESSIONS))]
         version = LabelVersion(
             [A, BENCH],
-            families={
-                "daily_returns": session_rows(A, closes, skip=[7, 12])
-                + benchmark_rows()
-            },
+            families={"daily_returns": session_rows(A, closes, skip=[7, 12]) + benchmark_rows()},
         )
         frame = labels_for(version, [(A, 3), (A, 6)], 4)
         interior, exit_gap = frame.iloc[0], frame.iloc[1]
@@ -410,9 +387,7 @@ class HorizonTest(unittest.TestCase):
         # Signal 5: entry 6, exit 10, session 7 inside -> counted, label kept.
         self.assertEqual(frame.iloc[0].interior_missing_sessions, 1)
         self.assertTrue(frame.iloc[0].pair_valid)
-        self.assertAlmostEqual(
-            frame.iloc[0].asset_return, closes[10] / (closes[6] - 0.5) - 1
-        )
+        self.assertAlmostEqual(frame.iloc[0].asset_return, closes[10] / (closes[6] - 0.5) - 1)
         self.assertEqual(frame.iloc[1].interior_missing_sessions, 1)
         self.assertTrue(frame["trainable_5d"].all())
 
@@ -474,14 +449,10 @@ class ExitTest(unittest.TestCase):
         # Half the consideration in cash: only the stock half follows the successor.
         worth = 1.2 / self.last_level() * self.CLOSES[self.LAST]
         row = self.run_exit("cash_and_acquirer_close", 1.2, cash=worth / 2)
-        self.assertAlmostEqual(
-            row.asset_return, 1.2 * (0.5 + 0.5 * growth) / self.entry() - 1
-        )
+        self.assertAlmostEqual(row.asset_return, 1.2 * (0.5 + 0.5 * growth) / self.entry() - 1)
         self.assertEqual(row.post_exit_basis, "cash_and_successor")
         # A mixed exit whose cash amount is unset (0) has an unknown split: flat.
-        row = self.run_exit(
-            "cash_and_acquirer_close", 1.2, kind="stock_and_cash_merger"
-        )
+        row = self.run_exit("cash_and_acquirer_close", 1.2, kind="stock_and_cash_merger")
         self.assertAlmostEqual(row.asset_return, 1.2 / self.entry() - 1)
         self.assertEqual(row.post_exit_basis, "cash_proxy")
         self.assertFalse(row.return_reliable)
@@ -493,9 +464,7 @@ class ExitTest(unittest.TestCase):
 
     def test_performance_exit_assumption_is_flagged(self) -> None:
         row = self.run_exit("unknown", float("nan"), kind="performance")
-        self.assertAlmostEqual(
-            row.asset_return, self.last_level() * 0.7 / self.entry() - 1
-        )
+        self.assertAlmostEqual(row.asset_return, self.last_level() * 0.7 / self.entry() - 1)
         self.assertEqual((row.terminal_basis, row.exit_type), ("policy", "performance"))
         self.assertEqual(row.post_exit_basis, "cash_proxy")
         self.assertTrue(row.pair_valid and row.trainable_8d)
@@ -514,9 +483,7 @@ class ExitTest(unittest.TestCase):
             kind="performance",
             terminal_policy={"performance": -0.5},
         )
-        self.assertAlmostEqual(
-            row.asset_return, self.last_level() * 0.5 / self.entry() - 1
-        )
+        self.assertAlmostEqual(row.asset_return, self.last_level() * 0.5 / self.entry() - 1)
         with self.assertRaisesRegex(ValueError, "terminal_policy"):
             self.run_exit("cash", 1.0, terminal_policy={"unknown": -2})
         with self.assertRaisesRegex(ValueError, "perfomance"):
@@ -526,9 +493,7 @@ class ExitTest(unittest.TestCase):
         row = self.run_exit("acquirer_close", 1.3, kind="stock_merger")
         growth = self.HEIR_CLOSES[13] / self.HEIR_CLOSES[self.EXIT]
         self.assertAlmostEqual(row.asset_return, 1.3 * growth / self.entry() - 1)
-        self.assertEqual(
-            (row.post_exit_basis, row.post_exit_sessions), ("successor", 3)
-        )
+        self.assertEqual((row.post_exit_basis, row.post_exit_sessions), ("successor", 3))
         self.assertTrue(row.return_reliable)
         # The same exit without a frozen successor is held flat and flagged.
         row = self.run_exit("acquirer_close", 1.3, kind="stock_merger", heir=False)
@@ -548,9 +513,7 @@ class ExitTest(unittest.TestCase):
             row.benchmark_return,
             (bench[13] / bench[0]) / ((bench[6] - 0.5) / bench[0]) - 1,
         )
-        self.assertAlmostEqual(
-            row.excess_return, row.asset_return - row.benchmark_return
-        )
+        self.assertAlmostEqual(row.excess_return, row.asset_return - row.benchmark_return)
         self.assertEqual(row.exit_session, SESSIONS[13])
         self.assertEqual(row.interior_missing_sessions, 0)
 
@@ -559,10 +522,7 @@ class ExitTest(unittest.TestCase):
         version = LabelVersion(
             [A, BENCH],
             families={
-                "daily_returns": session_rows(
-                    A, closes, status={8: "disputed", 15: "vendor"}
-                )
-                + benchmark_rows()
+                "daily_returns": session_rows(A, closes, status={8: "disputed", 15: "vendor"}) + benchmark_rows()
             },
         )
         frame = labels_for(version, [(A, 4), (A, 7), (A, 8), (A, 12)], 5)
@@ -580,10 +540,7 @@ class ExitTest(unittest.TestCase):
         bench = [400.0 + 2 * i for i in range(len(SESSIONS))]
         version = LabelVersion(
             [A, BENCH],
-            families={
-                "daily_returns": session_rows(A, closes)
-                + session_rows(BENCH, bench, status={20: "disputed"})
-            },
+            families={"daily_returns": session_rows(A, closes) + session_rows(BENCH, bench, status={20: "disputed"})},
         )
         frame = labels_for(version, [(A, 15), (A, 20)], 5)
         self.assertEqual(frame["disputed_sessions"].tolist(), [1, 0])
@@ -601,8 +558,7 @@ class ExitTest(unittest.TestCase):
                     [A, BENCH, HEIR],
                     families={
                         **families,
-                        "daily_returns": rows
-                        + session_rows(HEIR, heir, status={disputed_at: "disputed"}),
+                        "daily_returns": rows + session_rows(HEIR, heir, status={disputed_at: "disputed"}),
                     },
                 )
                 # Window 6..13, exit at 10: the successor counts over (10, 13].
@@ -643,9 +599,7 @@ class SplitTest(unittest.TestCase):
                 reasons = train["purge_reason"].value_counts().to_dict()
                 # A label purges when its end reaches the next split's first decision:
                 # signals i >= first + 1 - H.
-                self.assertEqual(
-                    reasons.get("label_end_not_before_next_split", 0), purged
-                )
+                self.assertEqual(reasons.get("label_end_not_before_next_split", 0), purged)
                 self.assertEqual(reasons.get("embargo", 0), embargoed)
                 kept = train.loc[~train["purged"], "signal_session"]
                 gap = max(horizon - 1, embargo)
@@ -657,11 +611,7 @@ class SplitTest(unittest.TestCase):
                 kept = validation.loc[~validation["purged"], "signal_session"]
                 self.assertEqual(len(kept), max(10 - gap, 0))
                 test_first = splits.loc[splits["split"] == "test", "decision_at"].min()
-                self.assertTrue(
-                    (
-                        validation.loc[~validation["purged"], "label_end"] < test_first
-                    ).all()
-                )
+                self.assertTrue((validation.loc[~validation["purged"], "label_end"] < test_first).all())
         with self.assertRaises(TypeError):
             research_datasets.split_membership(
                 frame,
@@ -706,9 +656,7 @@ class SplitTest(unittest.TestCase):
                 self.assertEqual(reasons.get("label_end_not_before_next_split"), 4)
                 self.assertEqual(reasons.get("embargo", 0), 11 - first_purged)
         with self.assertRaisesRegex(ValueError, "train_end < validation_end"):
-            research_datasets.split_membership(
-                frame, train_end=SESSIONS[19], validation_end=SESSIONS[14], cal=cal
-            )
+            research_datasets.split_membership(frame, train_end=SESSIONS[19], validation_end=SESSIONS[14], cal=cal)
 
 
 class NeutralizeTest(unittest.TestCase):
@@ -716,9 +664,7 @@ class NeutralizeTest(unittest.TestCase):
         ids = [asset(20 + n) for n in range(13)]
         rows = benchmark_rows()
         for n, item in enumerate(ids):
-            rows += session_rows(
-                item, [100.0 + (n + 1) * i for i in range(len(SESSIONS))]
-            )
+            rows += session_rows(item, [100.0 + (n + 1) * i for i in range(len(SESSIONS))])
         version = LabelVersion([*ids, BENCH], families={"daily_returns": rows})
         sectors = ["a"] * 6 + ["b"] * 5 + ["c"] * 2
         samples = pd.DataFrame(
@@ -743,30 +689,20 @@ class NeutralizeTest(unittest.TestCase):
         for group in ("a", "b"):
             members = [n for n, name in enumerate(sectors) if name == group]
             mean = population.iloc[members].mean()
-            np.testing.assert_allclose(
-                neutral.iloc[members], excess.iloc[members] - mean
-            )
+            np.testing.assert_allclose(neutral.iloc[members], excess.iloc[members] - mean)
             self.assertFalse(fallback.iloc[members].any())
         # Group c has two members: session-wide mean over the 13 non-benchmark rows.
-        np.testing.assert_allclose(
-            neutral.iloc[11:13], excess.iloc[11:13] - population.mean()
-        )
+        np.testing.assert_allclose(neutral.iloc[11:13], excess.iloc[11:13] - population.mean())
         self.assertTrue(fallback.iloc[11:13].all())
         # The benchmark row is demeaned but never part of a group mean.
-        self.assertAlmostEqual(
-            neutral.iloc[13], excess.iloc[13] - population.iloc[:6].mean()
-        )
-        self.assertFalse(
-            any("Neutralization" in line for line in frame.attrs["limitations"])
-        )
+        self.assertAlmostEqual(neutral.iloc[13], excess.iloc[13] - population.iloc[:6].mean())
+        self.assertFalse(any("Neutralization" in line for line in frame.attrs["limitations"]))
         # The same groups read from the universe entries are flagged as not PIT.
         universe = [
             {"asset_id": item, "symbol": f"S{n}", "sector": sector}
             for n, (item, sector) in enumerate(zip([*ids, BENCH], [*sectors, "a"]))
         ]
-        version = LabelVersion(
-            [*ids, BENCH], families={"daily_returns": rows}, universe=universe
-        )
+        version = LabelVersion([*ids, BENCH], families={"daily_returns": rows}, universe=universe)
         from_universe = research_datasets.forward_returns(
             version,
             samples.drop(columns="sector"),
@@ -777,8 +713,7 @@ class NeutralizeTest(unittest.TestCase):
         )
         np.testing.assert_allclose(from_universe["excess_return_5d_sector"], neutral)
         self.assertIn(
-            "Neutralization groups sector use the frozen universe entries' current "
-            "values, not point-in-time values.",
+            "Neutralization groups sector use the frozen universe entries' current values, not point-in-time values.",
             from_universe.attrs["limitations"],
         )
         with self.assertRaisesRegex(ValueError, "size"):
@@ -854,9 +789,7 @@ def membership_bundle() -> dict[str, bytes]:
             "daily_returns": rows,
             "delistings": delistings,
         },
-        manifest_updates={
-            "universe_rule": {"rule_version": V2, "export_rules": EXPORT_RULES}
-        },
+        manifest_updates={"universe_rule": {"rule_version": V2, "export_rules": EXPORT_RULES}},
     )
     return objects
 
@@ -884,23 +817,16 @@ class FamilyLabelTest(unittest.TestCase):
             )
             # January signals keep both; from the last January signal AAPL is out.
             aapl = frame[frame["asset_id"] == bundle.ASSET_A]
-            self.assertEqual(
-                str(aapl["signal_session"].max()), "2026-01-29"
-            )  # entry 01-30 is the last January session
+            self.assertEqual(str(aapl["signal_session"].max()), "2026-01-29")  # entry 01-30 is the last January session
             self.assertTrue(frame["in_universe"].all())
             self.assertEqual(set(frame["h5_return_basis"]), {"total_return"})
-            goog = frame[frame["asset_id"] == bundle.ASSET_G1].set_index(
-                "signal_session"
-            )
+            goog = frame[frame["asset_id"] == bundle.ASSET_G1].set_index("signal_session")
             exit_signal = date.fromisoformat(sessions[17])
             self.assertTrue(goog.loc[exit_signal, "h5_delisted_in_window"])
             self.assertEqual(goog.loc[exit_signal, "h5_post_exit_basis"], "cash")
-            self.assertTrue(
-                frame.loc[frame["asset_id"] == bundle.ASSET_A, "trainable_1d"].any()
-            )
+            self.assertTrue(frame.loc[frame["asset_id"] == bundle.ASSET_A, "trainable_1d"].any())
             disputed = frame[
-                (frame["asset_id"] == bundle.ASSET_A)
-                & (frame["signal_session"] == date.fromisoformat(sessions[2]))
+                (frame["asset_id"] == bundle.ASSET_A) & (frame["signal_session"] == date.fromisoformat(sessions[2]))
             ]
             self.assertEqual(disputed["h5_disputed_sessions"].tolist(), [1])
             self.assertFalse(disputed["trainable_5d"].iloc[0])
@@ -917,16 +843,10 @@ class FamilyLabelTest(unittest.TestCase):
             labels = ds.forward_returns(["AAPL", "GOOG"], horizons=1, **window)
             self.assertEqual(labels.attrs["parameters"]["universe_rule"], V2)
             self.assertEqual(labels.attrs["counts"]["not_in_universe_dropped"], 5)
-            liquid = ds.forward_returns(
-                ["AAPL"], universe="pit-liquid-v1", horizons=1, **window
-            )
+            liquid = ds.forward_returns(["AAPL"], universe="pit-liquid-v1", horizons=1, **window)
             self.assertEqual(len(liquid), 23)
-            self.assertEqual(
-                liquid.attrs["parameters"]["universe_rule"], "pit-liquid-v1"
-            )
-            static = ds.forward_returns(
-                ["AAPL"], universe="static", allow_static_universe=True, **window
-            )
+            self.assertEqual(liquid.attrs["parameters"]["universe_rule"], "pit-liquid-v1")
+            static = ds.forward_returns(["AAPL"], universe="static", allow_static_universe=True, **window)
             self.assertTrue(static["in_universe"].isna().all())
             with self.assertRaisesRegex(ValueError, "UNIVERSE_NOT_PIT"):
                 ds.forward_returns(["AAPL"], universe="static", **window)
@@ -968,9 +888,7 @@ class FamilyLabelTest(unittest.TestCase):
                     validation_end=sessions[22],
                     **{**selection, "asset_ids": [bundle.ASSET_A]},
                 )
-            weekly, _, _, run = research_datasets.prepare(
-                ds, horizon=5, sampling="weekly", **selection
-            )
+            weekly, _, _, run = research_datasets.prepare(ds, horizon=5, sampling="weekly", **selection)
             self.assertEqual(
                 {day.weekday() for day in weekly["signal_session"]}, {4}
             )  # Fridays: no holidays in the synthetic calendar
@@ -1022,9 +940,7 @@ class FamilyLabelTest(unittest.TestCase):
                 self.assertIn(name, frame)
             written = pd.read_parquet(Path(out) / "panel.parquet")
             self.assertEqual(list(written.columns), list(frame.columns))
-            self.assertEqual(
-                {day.weekday() for day in frame["signal_session"]}, {4}
-            )  # completed weeks end on Fridays
+            self.assertEqual({day.weekday() for day in frame["signal_session"]}, {4})  # completed weeks end on Fridays
             provenance = json.loads((Path(out) / "provenance.json").read_text())
             self.assertEqual(provenance["parameters"]["sampling"], "weekly")
             # AAPL's last weekly signal enters in February, where it is no member.
@@ -1063,14 +979,9 @@ class FamilyLabelTest(unittest.TestCase):
             provenance = live.attrs["provenance"]
             self.assertEqual(provenance["counts"]["membership_carried"], 1)
             self.assertEqual(provenance["counts"]["in_universe"], 1)
-            self.assertEqual(
-                provenance["parameters"]["membership_carried_from"], "2026-02"
-            )
+            self.assertEqual(provenance["parameters"]["membership_carried_from"], "2026-02")
             self.assertTrue(
-                any(
-                    "2026-02 membership (membership_carried)" in line
-                    for line in provenance["limitations"]
-                )
+                any("2026-02 membership (membership_carried)" in line for line in provenance["limitations"])
             )
             # The carried member is in the universe; only AAPL (dropped) is not.
             self.assertEqual(provenance["masks"]["5"]["not_in_universe"], 1)
@@ -1092,9 +1003,7 @@ class FamilyLabelTest(unittest.TestCase):
             provenance = stale.attrs["provenance"]
             self.assertTrue(provenance["parameters"]["live_membership_unknown"])
             self.assertEqual(provenance["masks"]["5"]["not_in_universe"], 2)
-            self.assertTrue(
-                any("is unknown" in line for line in provenance["limitations"])
-            )
+            self.assertTrue(any("is unknown" in line for line in provenance["limitations"]))
 
 
 if __name__ == "__main__":

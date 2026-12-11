@@ -68,13 +68,11 @@
   box-shadow: var(--plus-shadow-2);
   pointer-events: none;
 }
-.planning-full-title[data-cut="end"] > .planning-full-title-bubble {
+.planning-full-title[data-cut='end'] > .planning-full-title-bubble {
   left: auto;
   right: -1px;
 }
-button:is(:hover, :focus-visible)
-  .planning-full-title[data-cut]
-  > .planning-full-title-bubble {
+button:is(:hover, :focus-visible) .planning-full-title[data-cut] > .planning-full-title-bubble {
   display: -webkit-box;
   animation: planning-full-title-wait 350ms step-end both;
 }

@@ -42,17 +42,12 @@ def physical(config: Workload, deployment: dict | None, pods: dict | None) -> Ph
         return Physical("missing", True, False)
     if pods is None:
         return Physical("unknown", False, False)
-    metadata, spec, status = (
-        _object(deployment.get(key)) for key in ("metadata", "spec", "status")
-    )
+    metadata, spec, status = (_object(deployment.get(key)) for key in ("metadata", "spec", "status"))
     generation, observed = (
         _generation(metadata.get("generation")),
         _generation(status.get("observedGeneration")),
     )
-    replicas = [
-        status.get(key)
-        for key in ("replicas", "readyReplicas", "updatedReplicas", "availableReplicas")
-    ]
+    replicas = [status.get(key) for key in ("replicas", "readyReplicas", "updatedReplicas", "availableReplicas")]
     desired_replicas = spec.get("replicas")
     containers = _object(_object(spec.get("template")).get("spec")).get("containers")
     values = pods.get("items")
@@ -76,9 +71,7 @@ def physical(config: Workload, deployment: dict | None, pods: dict | None) -> Ph
     if len(values) != 1:
         return Physical("starting", True, False, generation, observed)
     pod = _object(values[0])
-    pod_meta, pod_spec, pod_status = (
-        _object(pod.get(key)) for key in ("metadata", "spec", "status")
-    )
+    pod_meta, pod_spec, pod_status = (_object(pod.get(key)) for key in ("metadata", "spec", "status"))
     pod_containers, states, conditions = (
         pod_spec.get("containers"),
         pod_status.get("containerStatuses"),
@@ -96,11 +89,7 @@ def physical(config: Workload, deployment: dict | None, pods: dict | None) -> Ph
     ):
         return Physical("unknown", False, False, generation, observed)
     container, state = pod_containers[0], states[0]
-    ready_conditions = [
-        item
-        for item in conditions
-        if isinstance(item, dict) and item.get("type") == "Ready"
-    ]
+    ready_conditions = [item for item in conditions if isinstance(item, dict) and item.get("type") == "Ready"]
     image_id = state.get("imageID")
     if (
         container.get("name") != config.container
@@ -117,13 +106,9 @@ def physical(config: Workload, deployment: dict | None, pods: dict | None) -> Ph
         return Physical("unknown", False, False, generation, observed)
     # Manifest identity must come from the running container, not template/annotation claims. Bare containerd
     # config IDs cannot prove a pulled manifest identity. Registry mirror names may differ, the digest cannot.
-    match = re.fullmatch(
-        r"(?:docker-pullable://)?[a-z0-9][a-z0-9._:/-]*@(sha256:[0-9a-f]{64})", image_id
-    )
+    match = re.fullmatch(r"(?:docker-pullable://)?[a-z0-9][a-z0-9._:/-]*@(sha256:[0-9a-f]{64})", image_id)
     digest = match.group(1) if match else None
-    actual_spec = re.fullmatch(
-        r"[a-z0-9][a-z0-9._:/-]*@(sha256:[0-9a-f]{64})", container["image"]
-    )
+    actual_spec = re.fullmatch(r"[a-z0-9][a-z0-9._:/-]*@(sha256:[0-9a-f]{64})", container["image"])
     ready = (
         observed >= generation
         and desired_replicas == 1
@@ -139,13 +124,7 @@ def physical(config: Workload, deployment: dict | None, pods: dict | None) -> Ph
         and digest is not None
         and digest == actual_spec.group(1)
     )
-    process = (
-        "running"
-        if ready
-        else "stopped"
-        if pod_status["phase"] in {"Succeeded", "Failed"}
-        else "starting"
-    )
+    process = "running" if ready else "stopped" if pod_status["phase"] in {"Succeeded", "Failed"} else "starting"
     return Physical(process, True, ready, generation, observed, digest)
 
 
@@ -155,9 +134,7 @@ def desired(
     data = _object(_object(target).get("data"))
     image = data.get("image")
     image_match = (
-        re.fullmatch(r"[a-z0-9][a-z0-9._:/-]*@(sha256:[0-9a-f]{64})", image)
-        if isinstance(image, str)
-        else None
+        re.fullmatch(r"[a-z0-9][a-z0-9._:/-]*@(sha256:[0-9a-f]{64})", image) if isinstance(image, str) else None
     )
     if image_match is None:
         return None, None
@@ -191,18 +168,10 @@ def workload(
     *,
     unavailable: bool = False,
 ) -> pb.WorkloadStatus:
-    observed = (
-        physical(config, deployment, pods)
-        if not unavailable
-        else Physical("unknown", False, False)
-    )
+    observed = physical(config, deployment, pods) if not unavailable else Physical("unknown", False, False)
     wanted, phase = desired(config, target, observed.generation)
     actual = None
-    if (
-        observed.ready
-        and business.source_sha is not None
-        and business.request_id is not None
-    ):
+    if observed.ready and business.source_sha is not None and business.request_id is not None:
         actual = pb.ReleaseTarget(
             workload_key=config.key,
             source_sha=business.source_sha,
@@ -211,11 +180,7 @@ def workload(
             generation=observed.observed_generation,
         )
     if unavailable or not observed.complete or wanted is None or phase is None:
-        state = (
-            "missing"
-            if not unavailable and (deployment is None or target is None)
-            else "unknown"
-        )
+        state = "missing" if not unavailable and (deployment is None or target is None) else "unknown"
     elif phase != "activated":
         state = "pending"
     elif actual is None:

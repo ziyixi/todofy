@@ -316,11 +316,7 @@ def observations(event):
     name = event.get("event")
     if name == "private_runtime_auth_probe":
         codes = event.get("codes")
-        if (
-            not isinstance(codes, list)
-            or not 0 < len(codes) <= 32
-            or not all(isinstance(code, str) for code in codes)
-        ):
+        if not isinstance(codes, list) or not 0 < len(codes) <= 32 or not all(isinstance(code, str) for code in codes):
             return set()
         return {(phase, "AUTH_PROBE", code) for code in codes if code in AUTH_PROBE_CODES}
     if name != "private_ingress_collector_logs_probe" or event.get("available") is not True:

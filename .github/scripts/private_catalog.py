@@ -92,11 +92,7 @@ def generate(root, output, expected=None):
             capture_output=True,
             check=False,
         )
-        if (
-            result.returncode
-            or not output.is_file()
-            or (output.stat().st_mode & 0o777) != 0o600
-        ):
+        if result.returncode or not output.is_file() or (output.stat().st_mode & 0o777) != 0o600:
             raise ValueError(GENERATION_ERROR)
         add_capabilities(root / "private", output)
     except Exception:

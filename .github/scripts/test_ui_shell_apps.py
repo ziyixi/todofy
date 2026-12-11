@@ -43,7 +43,9 @@ def hosts(directory):
 class UiShellApps(unittest.TestCase):
     def test_the_file_keeps_one_parsable_line_per_app(self):
         text = APPS_TS.read_text()
-        self.assertEqual(len(switcher_apps()), text.count("path: '"), "every app must be on one line in the checked shape")
+        self.assertEqual(
+            len(switcher_apps()), text.count("path: '"), "every app must be on one line in the checked shape"
+        )
         self.assertGreater(len(switcher_apps()), 0)
 
     def test_each_app_has_its_entry_name_icon_hue_and_host(self):

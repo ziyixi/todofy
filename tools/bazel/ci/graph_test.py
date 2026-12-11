@@ -21,9 +21,7 @@ def verify(bazel: str, determinator: str) -> dict:
     if capture([bazel, "--version"], Path.cwd()) != "bazel 9.3.1":
         raise RuntimeError("The integration fixture requires Bazel 9.3.1")
     if capture([determinator, "--version"], Path.cwd()) != plan.TD_VERSION:
-        raise RuntimeError(
-            "The integration fixture requires Target Determinator v0.34.0"
-        )
+        raise RuntimeError("The integration fixture requires Target Determinator v0.34.0")
     with tempfile.TemporaryDirectory(prefix="bazel-root-scope-") as temporary:
         root = Path(temporary)
         fixture = root / "repo"
@@ -64,9 +62,7 @@ test_suite(name = "check", tests = [":private_test"], visibility = ["//app:__sub
             "app/internal/source.txt": "private check\n",
         }
         for package in ["packages/new-lib", "proto", "tools", "infra"]:
-            files[
-                package + "/BUILD.bazel"
-            ] = """load("//:test_rule.bzl", "fixture_test")
+            files[package + "/BUILD.bazel"] = """load("//:test_rule.bzl", "fixture_test")
 fixture_test(name = "leaf_test", data = ["source.txt"])
 test_suite(name = "check", tests = [":leaf_test"], visibility = ["//visibility:public"])
 """
@@ -251,9 +247,7 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
             }
             if recipes != {"//tools:worker_recipe": expected_recipe}:
                 raise AssertionError(f"Wrong recipe metadata: {recipes}")
-            scope = plan.selection_query(
-                "set(" + " ".join(sorted(leaves)) + ")", releases
-            )
+            scope = plan.selection_query("set(" + " ".join(sorted(leaves)) + ")", releases)
 
             (fixture / "app/source.txt").write_text("after\n", encoding="utf-8")
             git("add", "app/source.txt")
@@ -261,35 +255,23 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
             source_head = git("rev-parse", "HEAD")
             selected_source = changed(baseline, scope)
             if selected_source != {"//app:covered_test", "//app:release"}:
-                raise AssertionError(
-                    f"Wrong affected source leaves: {sorted(selected_source)}"
-                )
+                raise AssertionError(f"Wrong affected source leaves: {sorted(selected_source)}")
 
-            (fixture / "notes.md").write_text(
-                "Unconsumed documentation only.\n", encoding="utf-8"
-            )
+            (fixture / "notes.md").write_text("Unconsumed documentation only.\n", encoding="utf-8")
             git("add", "notes.md")
             git("commit", "-qm", "Synthetic documentation change")
             selected_doc = changed(source_head, scope)
             if selected_doc:
-                raise AssertionError(
-                    f"Documentation selected work: {sorted(selected_doc)}"
-                )
+                raise AssertionError(f"Documentation selected work: {sorted(selected_doc)}")
             doc_head = git("rev-parse", "HEAD")
-            (fixture / "app/deploy.txt").write_text(
-                "after deploy input\n", encoding="utf-8"
-            )
+            (fixture / "app/deploy.txt").write_text("after deploy input\n", encoding="utf-8")
             git("add", "app/deploy.txt")
             git("commit", "-qm", "Synthetic release-input-only change")
             selected_release = changed(doc_head, scope)
             if selected_release != {"//app:release"}:
-                raise AssertionError(
-                    f"Wrong release-only selection: {sorted(selected_release)}"
-                )
+                raise AssertionError(f"Wrong release-only selection: {sorted(selected_release)}")
             image_base = git("rev-parse", "HEAD")
-            (fixture / "newsletter/source.txt").write_text(
-                "changed image source\n", encoding="utf-8"
-            )
+            (fixture / "newsletter/source.txt").write_text("changed image source\n", encoding="utf-8")
             git("add", "newsletter/source.txt")
             git("commit", "-qm", "Synthetic image source change")
             image_selected = changed(image_base, scope)
@@ -298,14 +280,10 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                 "//newsletter:container_test",
                 "//newsletter:release",
             }:
-                raise AssertionError(
-                    f"Normal image change lost checks/artifact: {sorted(image_selected)}"
-                )
+                raise AssertionError(f"Normal image change lost checks/artifact: {sorted(image_selected)}")
 
             worker_releases = plan.dispatch_releases(releases, "app")
-            worker_roots = plan.dispatch_check_roots(
-                sorted(roots), worker_releases, "app"
-            )
+            worker_roots = plan.dispatch_check_roots(sorted(roots), worker_releases, "app")
             worker_leaves = query(plan.leaf_query(worker_roots))
             if worker_leaves != expected_leaves - {
                 "//newsletter:source_test",
@@ -313,25 +291,17 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                 "//platform:source_test",
                 "//platform:container_test",
             }:
-                raise AssertionError(
-                    f"Worker dispatch selected unrelated image checks: {sorted(worker_leaves)}"
-                )
+                raise AssertionError(f"Worker dispatch selected unrelated image checks: {sorted(worker_leaves)}")
 
             resumed = plan.dispatch_releases(releases, "newsletter")
-            resume_roots = plan.dispatch_check_roots(
-                sorted(roots), resumed, "newsletter", True
-            )
+            resume_roots = plan.dispatch_check_roots(sorted(roots), resumed, "newsletter", True)
             resume_leaves = query(plan.leaf_query(resume_roots, True))
             resume_scope = "set(" + " ".join(sorted(resume_leaves)) + ")"
             if any("container" in label for label in resume_leaves):
-                raise AssertionError(
-                    f"Resume selected container checks: {sorted(resume_leaves)}"
-                )
+                raise AssertionError(f"Resume selected container checks: {sorted(resume_leaves)}")
             resume_selected = changed(image_base, resume_scope)
             if resume_selected != {"//newsletter:source_test"}:
-                raise AssertionError(
-                    f"Resume did not retain its changed source check: {sorted(resume_selected)}"
-                )
+                raise AssertionError(f"Resume did not retain its changed source check: {sorted(resume_selected)}")
             # Each image action exits 99. These real tests can pass only when no image is built.
             capture(
                 [
@@ -358,9 +328,7 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
             git("add", "app/BUILD.bazel")
             git("commit", "-qm", "Synthetic new and newly registered checks")
             check_plan = planned(checks_base)
-            added_checks = {
-                label for labels in check_plan["groups"].values() for label in labels
-            }
+            added_checks = {label for labels in check_plan["groups"].values() for label in labels}
             if (
                 added_checks != {"//app:new_test", "//app:orphan_test"}
                 or check_plan["releases"]
@@ -370,9 +338,7 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                     f"Added checks selected unrelated work: {check_plan['groups']}, {check_plan['releases']}, {check_plan['main_always']}"
                 )
             if check_plan["tree"] != git("rev-parse", "HEAD^{tree}"):
-                raise AssertionError(
-                    f"Plan recorded the wrong tree: {check_plan['tree']}"
-                )
+                raise AssertionError(f"Plan recorded the wrong tree: {check_plan['tree']}")
 
             release_base = git("rev-parse", "HEAD")
             with app_build.open("a", encoding="utf-8") as handle:
@@ -393,22 +359,16 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                 )
 
             container_base = git("rev-parse", "HEAD")
-            (fixture / "newsletter/source.txt").write_text(
-                "changed image source again\n", encoding="utf-8"
-            )
+            (fixture / "newsletter/source.txt").write_text("changed image source again\n", encoding="utf-8")
             git("add", "newsletter/source.txt")
             git("commit", "-qm", "Synthetic image source change for main_always")
             container_plan = planned(container_base)
             if container_plan["main_always"] != ["//newsletter:container_test"]:
-                raise AssertionError(
-                    f"Selected container check is not main_always: {container_plan['main_always']}"
-                )
+                raise AssertionError(f"Selected container check is not main_always: {container_plan['main_always']}")
             # A shared recipe change selects no release and no check, only the recipe (its canary and checks follow
             # in releases.py); one Worker's own release input selects that Worker alone.
             recipe_base = git("rev-parse", "HEAD")
-            (fixture / "tools/recipe.txt").write_text(
-                "changed shared release recipe\n", encoding="utf-8"
-            )
+            (fixture / "tools/recipe.txt").write_text("changed shared release recipe\n", encoding="utf-8")
             git("add", "tools/recipe.txt")
             git("commit", "-qm", "Synthetic shared recipe change")
             recipe_plan = planned(recipe_base)
@@ -423,22 +383,16 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                     f"{recipe_plan['recipes']}, {recipe_plan['release_all']}"
                 )
             manifest_base = git("rev-parse", "HEAD")
-            (fixture / "app2/manifest.txt").write_text(
-                "changed second worker manifest\n", encoding="utf-8"
-            )
+            (fixture / "app2/manifest.txt").write_text("changed second worker manifest\n", encoding="utf-8")
             git("add", "app2/manifest.txt")
             git("commit", "-qm", "Synthetic second worker manifest change")
             manifest_plan = planned(manifest_base)
-            if manifest_plan["releases"] != [
-                expected_releases["//app2:release"]
-            ] or manifest_plan["recipes"]:
+            if manifest_plan["releases"] != [expected_releases["//app2:release"]] or manifest_plan["recipes"]:
                 raise AssertionError(
                     f"Manifest change selected the wrong work: {manifest_plan['releases']}, {manifest_plan['recipes']}"
                 )
             trailer_base = git("rev-parse", "HEAD")
-            (fixture / "notes.md").write_text(
-                "Release every Worker.\n", encoding="utf-8"
-            )
+            (fixture / "notes.md").write_text("Release every Worker.\n", encoding="utf-8")
             git("add", "notes.md")
             git(
                 "commit",
@@ -448,11 +402,7 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                 "Release-All: true",
             )
             trailer_plan = planned(trailer_base)
-            if (
-                not trailer_plan["release_all"]
-                or trailer_plan["releases"]
-                or trailer_plan["recipes"]
-            ):
+            if not trailer_plan["release_all"] or trailer_plan["releases"] or trailer_plan["recipes"]:
                 raise AssertionError(
                     f"Release-All trailer was not read: {trailer_plan['release_all']}, {trailer_plan['releases']}"
                 )

@@ -137,16 +137,12 @@ def filing_material(seed: int) -> tuple[dict, pd.DataFrame]:
                         "tag": metric,
                         "unit": "USD",
                         "currency": "USD",
-                        "value": rng.choice(
-                            ["200", "80", "40", "0", "-15", "1e308", "1e-308", "100"]
-                        ),
+                        "value": rng.choice(["200", "80", "40", "0", "-15", "1e308", "1e-308", "100"]),
                         "period_start": f"{year}-{start}",
                         "period_end": f"{year}-{end}",
                         "period_kind": rng.choice(["quarter", "quarter", "annual"]),
                         "accession": filing,
-                        "public_time_precision": rng.choice(
-                            ["second"] * 5 + ["unknown"]
-                        ),
+                        "public_time_precision": rng.choice(["second"] * 5 + ["unknown"]),
                         "public_at": public.strftime("%Y-%m-%dT%H:%M:%SZ"),
                         "public_date": public.date().isoformat(),
                         "observed_at": observed.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -165,9 +161,7 @@ def filing_material(seed: int) -> tuple[dict, pd.DataFrame]:
                     elif roll < 0.18:
                         row["currency"] = "EUR"
                     rows.append(row)
-    source["fundamentals"] = pd.concat(
-        [source["fundamentals"], pd.DataFrame(rows)], ignore_index=True
-    )
+    source["fundamentals"] = pd.concat([source["fundamentals"], pd.DataFrame(rows)], ignore_index=True)
     return source, candidates
 
 
@@ -190,19 +184,12 @@ class DerivedFundamentalsTest(unittest.TestCase):
             {"operating_cash_flow-current"},
         )
         self.assertEqual(set(result.prior_revenue_fact_id), {"revenue-prior"})
-        self.assertFalse(
-            any(
-                isinstance(value, (pd.DataFrame, pd.Series))
-                for value in result.attrs.values()
-            )
-        )
+        self.assertFalse(any(isinstance(value, (pd.DataFrame, pd.Series)) for value in result.attrs.values()))
 
     def test_period_and_accession_mismatches_block_mixed_bases(self):
         source = material()
         facts = source["fundamentals"]
-        facts.loc[facts.metric == "operating_income", "accession"] = (
-            "0000000001-26-000002"
-        )
+        facts.loc[facts.metric == "operating_income", "accession"] = "0000000001-26-000002"
         facts.loc[facts.metric == "net_income", ["period_start", "period_end"]] = [
             "2025-07-01",
             "2025-09-30",
@@ -215,9 +202,7 @@ class DerivedFundamentalsTest(unittest.TestCase):
 
     def test_zero_revenue_does_not_zero_fill_margins_and_cash_flow_keeps_sign(self):
         source = material()
-        source["fundamentals"].loc[
-            source["fundamentals"].fact_id == "revenue-current", "value"
-        ] = "0"
+        source["fundamentals"].loc[source["fundamentals"].fact_id == "revenue-current", "value"] = "0"
         result = ratios(source, samples())
         for metric in (
             "gross_margin",
@@ -230,21 +215,15 @@ class DerivedFundamentalsTest(unittest.TestCase):
         self.assertEqual(result.iloc[0].free_cash_flow_value, 35)
         self.assertEqual(result.iloc[0].revenue_yoy_value, -1)
         source = material()
-        source["fundamentals"].loc[
-            source["fundamentals"].metric == "operating_cash_flow", "value"
-        ] = "-50"
-        source["fundamentals"].loc[
-            source["fundamentals"].metric == "capex", "value"
-        ] = "-15"
+        source["fundamentals"].loc[source["fundamentals"].metric == "operating_cash_flow", "value"] = "-50"
+        source["fundamentals"].loc[source["fundamentals"].metric == "capex", "value"] = "-15"
         result = ratios(source, samples())
         self.assertEqual(result.iloc[0].free_cash_flow_value, -35)
         self.assertAlmostEqual(result.iloc[0].free_cash_flow_margin_value, -0.175)
 
     def test_missing_metrics_and_wrong_units_are_explicit(self):
         source = material()
-        source["fundamentals"] = source["fundamentals"][
-            source["fundamentals"].metric != "capex"
-        ]
+        source["fundamentals"] = source["fundamentals"][source["fundamentals"].metric != "capex"]
         result = ratios(source, samples())
         self.assertEqual(set(result.free_cash_flow_status), {"input_unavailable"})
         self.assertEqual(set(result.source_capex_status), {"metric_missing"})
@@ -256,22 +235,18 @@ class DerivedFundamentalsTest(unittest.TestCase):
     def test_yoy_comparative_value_uses_current_decision_not_prior_year_clock(self):
         source = material()
         facts = source["fundamentals"]
-        facts.loc[
-            facts.fact_id == "revenue-prior", ["value", "public_at", "observed_at"]
-        ] = ["80", "2026-03-05T12:00:00Z", "2026-03-05T12:00:00Z"]
+        facts.loc[facts.fact_id == "revenue-prior", ["value", "public_at", "observed_at"]] = [
+            "80",
+            "2026-03-05T12:00:00Z",
+            "2026-03-05T12:00:00Z",
+        ]
         later = facts[facts.fact_id == "revenue-prior"].iloc[0].to_dict()
         # Captured 14:00Z, usable from 11:00Z: after the 10:00Z decision of 03-10.
-        later.update(
-            value="100", observation_sequence=2, observed_at="2026-03-10T14:00:00Z"
-        )
-        source["fundamentals"] = pd.concat(
-            [facts, pd.DataFrame([later])], ignore_index=True
-        )
+        later.update(value="100", observation_sequence=2, observed_at="2026-03-10T14:00:00Z")
+        source["fundamentals"] = pd.concat([facts, pd.DataFrame([later])], ignore_index=True)
         result = ratios(source, samples())
         self.assertEqual(result.revenue_yoy_value.iloc[:3].tolist(), [1.5, 1.5, 1.0])
-        self.assertEqual(
-            result.prior_revenue_raw_value.iloc[:3].tolist(), ["80", "80", "100"]
-        )
+        self.assertEqual(result.prior_revenue_raw_value.iloc[:3].tolist(), ["80", "80", "100"])
         self.assertEqual(set(result.prior_revenue_period_end), {"2024-12-31"})
         # The comparative is the latest report of the prior period at the same decision.
         assert_frame_equal(
@@ -296,14 +271,10 @@ class DerivedFundamentalsTest(unittest.TestCase):
             "2024-12-20",
         ]
         far_result = ratios(source_far, samples())
-        self.assertEqual(
-            set(far_result.revenue_yoy_status), {"unverified_prior_period"}
-        )
+        self.assertEqual(set(far_result.revenue_yoy_status), {"unverified_prior_period"})
         self.assertTrue(far_result.revenue_yoy_value.isna().all())
         source = material()
-        source["fundamentals"].loc[
-            source["fundamentals"].fact_id == "revenue-prior", "value"
-        ] = "0"
+        source["fundamentals"].loc[source["fundamentals"].fact_id == "revenue-prior", "value"] = "0"
         self.assertEqual(
             set(ratios(source, samples()).revenue_yoy_status),
             {"zero_prior_revenue"},
@@ -347,30 +318,22 @@ class DerivedFundamentalsTest(unittest.TestCase):
     def test_provenance_false_keeps_ratio_values_and_categorical_status(self):
         full = ratios(material(), samples())
         lean = ratios(material(), samples(), provenance=False)
-        self.assertFalse(
-            [name for name in lean if name.startswith(("source_", "prior_"))]
-        )
+        self.assertFalse([name for name in lean if name.startswith(("source_", "prior_"))])
         for name in ("gross_margin", "revenue_yoy"):
             self.assertIsInstance(lean[f"{name}_status"].dtype, pd.CategoricalDtype)
             assert_frame_equal(
-                lean[[f"{name}_value", f"{name}_status"]].astype(
-                    {f"{name}_status": object}
-                ),
+                lean[[f"{name}_value", f"{name}_status"]].astype({f"{name}_status": object}),
                 full[[f"{name}_value", f"{name}_status"]],
             )
 
     def test_ratios_port_matches_reference(self):
         statuses: dict[str, int] = {}
         for seed in range(40):
-            source, candidates = (
-                random_material(seed) if seed % 2 else filing_material(seed)
-            )
+            source, candidates = random_material(seed) if seed % 2 else filing_material(seed)
             for policy in ("public_reconstructed", "observed_content"):
                 for kind in ("quarter", "annual"):
                     for currency in ("USD", "EUR"):
-                        with self.subTest(
-                            seed=seed, policy=policy, kind=kind, currency=currency
-                        ):
+                        with self.subTest(seed=seed, policy=policy, kind=kind, currency=currency):
                             expected = reference.reference_fundamental_ratios(
                                 source,
                                 candidates,

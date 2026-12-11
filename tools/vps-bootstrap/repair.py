@@ -36,9 +36,7 @@ def current(identity):
     if not path.exists():
         return None
     require(
-        path.is_file()
-        and path.stat().st_uid == 0
-        and path.stat().st_mode & 0o777 == 0o600,
+        path.is_file() and path.stat().st_uid == 0 and path.stat().st_mode & 0o777 == 0o600,
         "REPAIR_MARKER_INVALID",
     )
     value = read_json(path, private=True)
@@ -63,11 +61,7 @@ def maintenance_job(directory, previous, public, *, interrupted=False):
         "metadata": {
             "name": "bootstrap-repair-" + public["source_sha"][:12],
             "namespace": public["profile"]["namespace"],
-            "annotations": {
-                "personal-cloud/repair-script": hashlib.sha256(
-                    script.encode()
-                ).hexdigest()
-            },
+            "annotations": {"personal-cloud/repair-script": hashlib.sha256(script.encode()).hexdigest()},
         },
         "spec": {
             "backoffLimit": 0,
@@ -97,9 +91,7 @@ def maintenance_job(directory, previous, public, *, interrupted=False):
                                 "requests": {"cpu": "25m", "memory": "64Mi"},
                                 "limits": {"cpu": "250m", "memory": "256Mi"},
                             },
-                            "volumeMounts": [
-                                {"name": "data", "mountPath": "/var/lib/newsletter"}
-                            ],
+                            "volumeMounts": [{"name": "data", "mountPath": "/var/lib/newsletter"}],
                         }
                     ],
                     "volumes": [
@@ -128,9 +120,7 @@ def repair(previous_directory, directory):
     jobs = runtime.daily_jobs()
     if value:
         require(jobs == value["daily_job_uids"], "REPAIR_NEW_DAILY_JOB")
-        runtime.expected(
-            old_runtime, new_runtime if value["phase"] == "gate_frozen" else None
-        )
+        runtime.expected(old_runtime, new_runtime if value["phase"] == "gate_frozen" else None)
     else:
         runtime.expected(old_runtime, first=True)
         runtime.admission(previous["source_sha"])
@@ -146,9 +136,7 @@ def repair(previous_directory, directory):
         interrupted = value["phase"] == "gate_transfer"
         if value["phase"] != "gate_frozen":
             checkpoint(identity, "gate_transfer", jobs)
-        receipt = runtime.gate_job(
-            maintenance_job(directory, previous, public, interrupted=interrupted)
-        )
+        receipt = runtime.gate_job(maintenance_job(directory, previous, public, interrupted=interrupted))
         require(
             receipt["request_key"] == "release-" + public["source_sha"],
             "REPAIR_GATE_RECEIPT_INVALID",

@@ -56,10 +56,12 @@ RECIPES = {"worker": "//tools/cloud-release:worker_recipe"}
 
 def worker_release(app):
     """The package, target name and tags of an app's tagged Worker release target."""
-    owner = next(build.parent.name for build in ROOT.glob("*/BUILD.bazel")
-                 if f'"release:worker:{app}"' in build.read_text())
-    name, strings = next((name, strings) for name, (strings, _) in build_targets(owner).items()
-                         if f"release:worker:{app}" in strings)
+    owner = next(
+        build.parent.name for build in ROOT.glob("*/BUILD.bazel") if f'"release:worker:{app}"' in build.read_text()
+    )
+    name, strings = next(
+        (name, strings) for name, (strings, _) in build_targets(owner).items() if f"release:worker:{app}" in strings
+    )
     return owner, name, strings
 
 
@@ -84,42 +86,24 @@ class CompositeActions(unittest.TestCase):
                 "cancel-in-progress": "false",
             },
         )
-        self.assertEqual(
-            job["timeout-minutes"], "${{ inputs.app == 'website-relay' && 10 || 15 }}"
-        )
+        self.assertEqual(job["timeout-minutes"], "${{ inputs.app == 'website-relay' && 10 || 15 }}")
         self.assertEqual(job["environment"]["name"], "production")
         sequence = job["steps"]
-        preflight = next(
-            i for i, step in enumerate(sequence) if step.get("id") == "preflight"
-        )
-        record = next(
-            i
-            for i, step in enumerate(sequence)
-            if "control.py record " in step.get("run", "")
-        )
-        calls = [
-            step
-            for step in sequence
-            if step.get("uses", "").startswith("./.github/actions/release-")
-        ]
+        preflight = next(i for i, step in enumerate(sequence) if step.get("id") == "preflight")
+        record = next(i for i, step in enumerate(sequence) if "control.py record " in step.get("run", ""))
+        calls = [step for step in sequence if step.get("uses", "").startswith("./.github/actions/release-")]
         apps = {
             path.parent.name.removeprefix("release-")
             for path in (ROOT / ".github/actions").glob("release-*/action.yml")
         }
         self.assertEqual(len(calls), len(apps))
         for app in apps:
-            call = next(
-                step
-                for step in calls
-                if step["uses"] == f"./.github/actions/release-{app}"
-            )
+            call = next(step for step in calls if step["uses"] == f"./.github/actions/release-{app}")
             self.assertEqual(
                 call["if"],
                 f"inputs.app == '{app}' && steps.preflight.outputs.required == 'true'",
             )
-            self.assertEqual(
-                call["with"]["required"], "${{ steps.preflight.outputs.required }}"
-            )
+            self.assertEqual(call["with"]["required"], "${{ steps.preflight.outputs.required }}")
             self.assertLess(preflight, sequence.index(call))
             self.assertLess(sequence.index(call), record)
         self.assertNotIn(
@@ -132,9 +116,7 @@ class CompositeActions(unittest.TestCase):
         self.assertNotIn("always()", sequence[record]["if"])
 
     def test_worker_calls_expand_one_release_job_not_all_apps(self):
-        self.assert_release_boundaries(
-            workflow_data(ROOT / ".github/workflows/worker-release.yml")
-        )
+        self.assert_release_boundaries(workflow_data(ROOT / ".github/workflows/worker-release.yml"))
 
     def test_release_guards_accept_layout_changes_and_reject_changed_locks_or_gates(
         self,
@@ -143,11 +125,7 @@ class CompositeActions(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "release.yml"
             for style in ("'", '"'):
-                path.write_text(
-                    yaml.safe_dump(
-                        release, indent=4, sort_keys=True, default_style=style
-                    )
-                )
+                path.write_text(yaml.safe_dump(release, indent=4, sort_keys=True, default_style=style))
                 self.assert_release_boundaries(workflow_data(path))
         for field, value in (
             ("if", "always()"),
@@ -170,12 +148,8 @@ class CompositeActions(unittest.TestCase):
             with self.subTest(action=path.parent.name):
                 action = workflow_data(path)
                 self.assertEqual(action["runs"]["using"], "composite")
-                expressions = " ".join(
-                    re.findall(r"\$\{\{(.*?)\}\}", path.read_text(), re.DOTALL)
-                )
-                self.assertNotRegex(
-                    expressions, r"\b(secrets|needs|matrix|strategy|vars)[.\[]"
-                )
+                expressions = " ".join(re.findall(r"\$\{\{(.*?)\}\}", path.read_text(), re.DOTALL))
+                self.assertNotRegex(expressions, r"\b(secrets|needs|matrix|strategy|vars)[.\[]")
                 referenced = set(re.findall(r"\binputs\.([a-z0-9-]+)", str(action)))
                 self.assertLessEqual(referenced, set(action.get("inputs", {})))
                 for step in action["runs"]["steps"]:
@@ -185,24 +159,25 @@ class CompositeActions(unittest.TestCase):
                         self.assertTrue(step["working-directory"])
                     if "uses" in step:
                         if step["uses"].startswith("./"):
-                            self.assertIn(step["uses"], {
-                                "./.github/actions/setup-workspace", "./.github/actions/setup-bazel",
-                                "./.github/actions/worker-prepare", "./.github/actions/worker-deploy",
-                                "./.github/actions/private-checkout",
-                            })
+                            self.assertIn(
+                                step["uses"],
+                                {
+                                    "./.github/actions/setup-workspace",
+                                    "./.github/actions/setup-bazel",
+                                    "./.github/actions/worker-prepare",
+                                    "./.github/actions/worker-deploy",
+                                    "./.github/actions/private-checkout",
+                                },
+                            )
                             installer = workflow_data(ROOT / step["uses"] / "action.yml")
                             self.assertEqual(set(step.get("with", {})), set(installer.get("inputs", {})))
                         else:
                             self.assertRegex(step["uses"], r"^[\w./-]+@[0-9a-f]{40}$")
-                    self.assertNotEqual(
-                        step.get("with", {}).get("persist-credentials"), "true"
-                    )
+                    self.assertNotEqual(step.get("with", {}).get("persist-credentials"), "true")
 
     def test_every_call_supplies_exact_declared_inputs(self):
         for filename in ("ci.yml", "worker-release.yml"):
-            for job in workflow_data(ROOT / ".github/workflows" / filename)[
-                "jobs"
-            ].values():
+            for job in workflow_data(ROOT / ".github/workflows" / filename)["jobs"].values():
                 for step in job.get("steps", []):
                     action_path = step.get("uses", "")
                     if not action_path.startswith("./.github/actions/"):
@@ -215,9 +190,7 @@ class CompositeActions(unittest.TestCase):
                     )
 
     def test_release_switches_inherit_the_resolved_workflow_environment(self):
-        job = workflow_data(ROOT / ".github/workflows/worker-release.yml")["jobs"][
-            "release"
-        ]
+        job = workflow_data(ROOT / ".github/workflows/worker-release.yml")["jobs"]["release"]
         # Only Mailsort's job gets its production mode.
         self.assertEqual(
             job["env"]["MAILSORT_MODE"],
@@ -227,7 +200,8 @@ class CompositeActions(unittest.TestCase):
             "todofy": ("TODOFY_MAINTENANCE_MODE", "TODOFY_PROCESSING_PAUSED"),
             "dashboard": ("DASHBOARD_CANARY_ENABLED", "DASHBOARD_PASSKEY_REGISTRATION_UNTIL"),
             "mail-hero": (
-                "MAIL_HERO_FORCE_SEND_PAUSED", "MAIL_HERO_MAINTENANCE_MODE",
+                "MAIL_HERO_FORCE_SEND_PAUSED",
+                "MAIL_HERO_MAINTENANCE_MODE",
                 "MAIL_HERO_NATIVE_BACKUP_ENABLED",
             ),
             "model-router": ("MODEL_ROUTER_MAINTENANCE_MODE",),
@@ -235,14 +209,12 @@ class CompositeActions(unittest.TestCase):
         }
         recipes = release_jobs()
         for app, names in switches.items():
-            call = next(
-                step for step in job["steps"]
-                if step.get("uses") == f"./.github/actions/release-{app}"
-            )
+            call = next(step for step in job["steps"] if step.get("uses") == f"./.github/actions/release-{app}")
             # vars is a workflow context; a composite, and the shared actions it calls, inherit the job's resolved
             # environment, so every step of the flattened recipe sees the switch and none may replace it.
-            recipe = yaml.load("steps:\n" + recipes[app + "-deploy"].split("    steps:\n", 1)[1],
-                               Loader=yaml.BaseLoader)["steps"]
+            recipe = yaml.load(
+                "steps:\n" + recipes[app + "-deploy"].split("    steps:\n", 1)[1], Loader=yaml.BaseLoader
+            )["steps"]
             for name in names:
                 with self.subTest(app=app, switch=name):
                     self.assertIn(f"vars.{name}", job["env"][name])
@@ -253,8 +225,17 @@ class CompositeActions(unittest.TestCase):
     def test_standard_worker_releases_pass_literal_differences_that_match_their_configs(self):
         """The release actions that call worker-deploy pass each app's differences as literals: the shared steps
         substitute them into their scripts, so no secret or runtime value may reach one. Each matches the app's files."""
-        literal = {"app", "worker", "worker-directory", "tools-directory", "bundle-size", "d1", "assets",
-                   "production", "access-paths"}
+        literal = {
+            "app",
+            "worker",
+            "worker-directory",
+            "tools-directory",
+            "bundle-size",
+            "d1",
+            "assets",
+            "production",
+            "access-paths",
+        }
         shared = workflow_data(ROOT / ".github/actions/worker-deploy/action.yml")
         self.assertEqual(set(shared["inputs"]), literal | {"cf-api-token", "host", "access-issuer"})
         for step in shared["runs"]["steps"]:
@@ -288,25 +269,37 @@ class CompositeActions(unittest.TestCase):
                     self.assertEqual(values["host"], "${{ steps.config.outputs.host }}")
                     self.assertEqual(values["access-issuer"], "${{ steps.config.outputs.access_issuer }}")
         # Todofy's two Workers and the website relay keep their own recipes.
-        self.assertEqual(set(found), {path.parent.name.removeprefix("release-")
-                                      for path in (ROOT / ".github/actions").glob("release-*/action.yml")}
-                         - {"todofy", "website-relay"})
+        self.assertEqual(
+            set(found),
+            {
+                path.parent.name.removeprefix("release-")
+                for path in (ROOT / ".github/actions").glob("release-*/action.yml")
+            }
+            - {"todofy", "website-relay"},
+        )
         # Home is the one without a production-version step, Personal MCP the one with its own Access check, and an app
         # whose Access application "Infra apply" has not created yet has none to check (ci_jobs.standard_action).
         self.assertEqual({app for app, values in found.items() if values["production"] != "true"}, {"dashboard"})
         manifests = [tomllib.loads(path.read_text()) for path in sorted(ROOT.glob("*/app.toml"))]
-        gated = {rule["worker"] for manifest in manifests for rule in manifest.get("access", []) if rule["kind"] == "owner"}
-        self.assertEqual({app for app, values in found.items() if not values["access-paths"]},
-                         {"personal-mcp"} | {app for app, values in found.items() if values["worker"] not in gated})
+        gated = {
+            rule["worker"] for manifest in manifests for rule in manifest.get("access", []) if rule["kind"] == "owner"
+        }
+        self.assertEqual(
+            {app for app, values in found.items() if not values["access-paths"]},
+            {"personal-mcp"} | {app for app, values in found.items() if values["worker"] not in gated},
+        )
 
     def test_home_checks_the_private_registration_it_deploys_before_the_deploy(self):
         """A registration Home's parser refuses fails the release, not Home's API: the step runs the bundle the archive
         carries on the secrets file every wrangler command reads, after that file is written and before the first."""
-        recipe = yaml.load("steps:\n" + release_jobs()["dashboard-deploy"].split("    steps:\n", 1)[1],
-                           Loader=yaml.BaseLoader)["steps"]
+        recipe = yaml.load(
+            "steps:\n" + release_jobs()["dashboard-deploy"].split("    steps:\n", 1)[1], Loader=yaml.BaseLoader
+        )["steps"]
         runs = [step.get("run", "") for step in recipe]
         written = runs.index('node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/home-secrets.json"')
-        check = runs.index('node ../.compiled/tools/private-catalog.mjs "$RUNNER_TEMP/home-secrets.json" "$PRIVATE_CATALOG_FILE"')
+        check = runs.index(
+            'node ../.compiled/tools/private-catalog.mjs "$RUNNER_TEMP/home-secrets.json" "$PRIVATE_CATALOG_FILE"'
+        )
         wrangler = [index for index, run in enumerate(runs) if "wrangler " in run]
         self.assertLess(written, check)
         self.assertLess(check, wrangler[0])
@@ -324,11 +317,16 @@ class CompositeActions(unittest.TestCase):
     def test_home_checks_the_ops_policy_it_deploys_before_the_deploy(self):
         """A compiled ops policy Home's parser or registry refuses fails the release: the step runs the bundle the archive
         carries on the secrets file, after the private registration it checks against is attached and before wrangler."""
-        recipe = yaml.load("steps:\n" + release_jobs()["dashboard-deploy"].split("    steps:\n", 1)[1],
-                           Loader=yaml.BaseLoader)["steps"]
+        recipe = yaml.load(
+            "steps:\n" + release_jobs()["dashboard-deploy"].split("    steps:\n", 1)[1], Loader=yaml.BaseLoader
+        )["steps"]
         runs = [step.get("run", "") for step in recipe]
-        catalogue = runs.index('node ../.compiled/tools/private-catalog.mjs "$RUNNER_TEMP/home-secrets.json" "$PRIVATE_CATALOG_FILE"')
-        policy = runs.index('node ../.compiled/tools/ops-policy.mjs "$RUNNER_TEMP/home-secrets.json" "$OPS_POLICY_FILE"')
+        catalogue = runs.index(
+            'node ../.compiled/tools/private-catalog.mjs "$RUNNER_TEMP/home-secrets.json" "$PRIVATE_CATALOG_FILE"'
+        )
+        policy = runs.index(
+            'node ../.compiled/tools/ops-policy.mjs "$RUNNER_TEMP/home-secrets.json" "$OPS_POLICY_FILE"'
+        )
         wrangler = [index for index, run in enumerate(runs) if "wrangler " in run]
         self.assertLess(catalogue, policy)
         self.assertLess(policy, wrangler[0])
@@ -390,15 +388,19 @@ class CompositeActions(unittest.TestCase):
                         with self.subTest(app=app, action=name, script=run):
                             self.assertNotIn("$", run)
                             self.assertTrue((ROOT / run).is_file())
-                            package = next(str(parent) for parent in PurePosixPath(run).parents
-                                           if (ROOT / parent / "BUILD.bazel").is_file())
+                            package = next(
+                                str(parent)
+                                for parent in PurePosixPath(run).parents
+                                if (ROOT / parent / "BUILD.bazel").is_file()
+                            )
                             package = "" if package == "." else package
                             relative = run.removeprefix(f"{package}/") if package else run
                             # In the app's own closure or in the shared recipe's that it names; never in neither.
                             declared = any(
                                 f"//{package}:{relative}" in closure
                                 or any(re.fullmatch(pattern, relative) for home, pattern in globs if home == package)
-                                for closure, globs in closures)
+                                for closure, globs in closures
+                            )
                             self.assertEqual(declared, (app, run) not in undeclared)
 
     def test_worker_releases_name_the_shared_recipe_by_tag_and_never_depend_on_it(self):
@@ -416,10 +418,20 @@ class CompositeActions(unittest.TestCase):
                         with self.subTest(target=f"//{package}:{name}", tag=tag):
                             self.assertNotIn("release:", tag)
         recipe_files = {label for label in recipe if label.startswith("//")} | {
-            RECIPES["worker"], "//tools/cloud-release:release_inputs",
-            "//tools/cloud-release:assets-session-retry.sh", "//tools/cloud-release:artifact"}
-        self.assertTrue({"//.github/workflows:worker-release.yml", "//.github/actions:worker-deploy/action.yml",
-                         "//.github/actions:worker-prepare/action.yml", "//tools:release_probes"} <= recipe_files)
+            RECIPES["worker"],
+            "//tools/cloud-release:release_inputs",
+            "//tools/cloud-release:assets-session-retry.sh",
+            "//tools/cloud-release:artifact",
+        }
+        self.assertTrue(
+            {
+                "//.github/workflows:worker-release.yml",
+                "//.github/actions:worker-deploy/action.yml",
+                "//.github/actions:worker-prepare/action.yml",
+                "//tools:release_probes",
+            }
+            <= recipe_files
+        )
         canaries = []
         for app in self.worker_apps():
             _, _, strings = worker_release(app)
@@ -431,8 +443,10 @@ class CompositeActions(unittest.TestCase):
         self.assertEqual(canaries, ["newsletter-console"])
 
     def worker_apps(self):
-        return sorted(path.parent.name.removeprefix("release-")
-                      for path in (ROOT / ".github/actions").glob("release-*/action.yml"))
+        return sorted(
+            path.parent.name.removeprefix("release-")
+            for path in (ROOT / ".github/actions").glob("release-*/action.yml")
+        )
 
     def test_home_declares_every_action_its_private_registration_runs(self):
         """Home's release runs the private catalogue action from worker-release.yml, outside release-dashboard, so
@@ -484,14 +498,18 @@ class CompositeActions(unittest.TestCase):
                 "    - name: Off\n      if: inputs.flag != 'true' && inputs.paths != ''\n      run: echo off ${{ inputs.paths }}\n"
                 "    - name: Always\n      if: always()\n      run: echo always\n"
             )
-            call = ("    steps:\n      - name: Example\n        if: steps.gate.outputs.ok == 'true'\n"
-                    "        uses: ./.github/actions/example\n        with:\n          flag: 'true'\n          paths: ''\n")
+            call = (
+                "    steps:\n      - name: Example\n        if: steps.gate.outputs.ok == 'true'\n"
+                "        uses: ./.github/actions/example\n        with:\n          flag: 'true'\n          paths: ''\n"
+            )
             expanded = expand_actions(call, root)
             self.assertIn("run: echo on", expanded)
             self.assertNotIn("echo off", expanded)
             self.assertIn("if: steps.gate.outputs.ok == 'true'\n        run: echo on", expanded)
             self.assertIn("if: always()\n        run: echo always", expanded)
-            expanded = expand_actions(call.replace("'true'\n          paths: ''", "'false'\n          paths: /a /b"), root)
+            expanded = expand_actions(
+                call.replace("'true'\n          paths: ''", "'false'\n          paths: /a /b"), root
+            )
             self.assertNotIn("echo on", expanded)
             self.assertIn("run: echo off /a /b", expanded)
             with self.assertRaisesRegex(ValueError, "Unresolved action input"):
@@ -499,16 +517,21 @@ class CompositeActions(unittest.TestCase):
 
     def test_image_publication_uses_the_checked_artifact_run(self):
         ci = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
-        for job_name, service in (("newsletter-deploy", "newsletter"), ("platform-image", "platform"),
-                                  ("codex-gateway-image", "codex-gateway")):
+        for job_name, service in (
+            ("newsletter-deploy", "newsletter"),
+            ("platform-image", "platform"),
+            ("codex-gateway-image", "codex-gateway"),
+        ):
             job = ci[job_name]
             self.assertEqual(job["outputs"]["image"], "${{ steps.publish.outputs.image }}")
             publish = next(step for step in job["steps"] if step.get("id") == "publish")
             self.assertEqual(publish["uses"], "./.github/actions/publish-image")
             self.assertEqual(publish["with"]["service"], service)
             # Images embed the commit: their own run ID names another run only when it built this very commit.
-            self.assertEqual(publish["with"]["artifact-run-id"],
-                             "${{ needs.changes.outputs.image_artifact_run_id || github.run_id }}")
+            self.assertEqual(
+                publish["with"]["artifact-run-id"],
+                "${{ needs.changes.outputs.image_artifact_run_id || github.run_id }}",
+            )
             # The tested artifact of this service, published by the image tool's choice of the same name.
             block = expand_actions(jobs((ROOT / ".github/workflows/ci.yml").read_text())[job_name])
             self.assertIn(f"name: {service}-image-${{{{ github.sha }}}}", block)
@@ -516,12 +539,11 @@ class CompositeActions(unittest.TestCase):
         image = (ROOT / "tools/container-release/image.py").read_text()
         self.assertIn('choices=("newsletter", "platform", "codex-gateway")', image)
 
-
     def test_worker_smokes_declare_the_built_ui_and_run_in_workerd_group(self):
         # The Worker's root package declares its smoke test through worker_package (tools/bazel/worker.bzl).
         macro = (ROOT / "tools/bazel/worker.bzl").read_text()
-        smoke = macro[macro.index('name = "smoke_test"'):]
-        smoke = smoke[:smoke.index("\n        )\n")]
+        smoke = macro[macro.index('name = "smoke_test"') :]
+        smoke = smoke[: smoke.index("\n        )\n")]
         self.assertIn('"//" + app + "/web:bundle"', smoke)
         self.assertIn('"workerd"', smoke)
         for app in ("recall", "mailsort"):
@@ -529,15 +551,12 @@ class CompositeActions(unittest.TestCase):
             self.assertIn("worker_package(", build)
             self.assertIn("smoke_test = tsx.tsx_test", build)
 
-
     def test_reader_follows_real_action_commands_and_refuses_missing_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             action = root / ".github/actions/example/action.yml"
             action.parent.mkdir(parents=True)
-            action.write_text(
-                "runs:\n  using: composite\n  steps:\n    - run: echo ${{ inputs.value }}\n"
-            )
+            action.write_text("runs:\n  using: composite\n  steps:\n    - run: echo ${{ inputs.value }}\n")
             call = "    steps:\n      - name: Example\n        uses: ./.github/actions/example\n        with:\n          value: hello\n"
             self.assertIn("run: echo hello", expand_actions(call, root))
             action.write_text(action.read_text().replace("echo", "printf"))

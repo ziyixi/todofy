@@ -14,8 +14,10 @@ def missing_connections(api, root=ROOT):
     config = tomllib.loads((root / "model-router/wrangler.toml").read_text())
     manifest = tomllib.loads((root / "model-router/app.toml").read_text())
     required = set(manifest["workers"][0]["owner_machine_secrets"])
-    listed = api.call(f'/accounts/{config["account_id"]}/workers/scripts/{config["name"]}/secrets')
-    if not isinstance(listed, list) or any(not isinstance(row, dict) or not isinstance(row.get("name"), str) for row in listed):
+    listed = api.call(f"/accounts/{config['account_id']}/workers/scripts/{config['name']}/secrets")
+    if not isinstance(listed, list) or any(
+        not isinstance(row, dict) or not isinstance(row.get("name"), str) for row in listed
+    ):
         raise ReleaseError("MODEL_ROUTER_SECRET_METADATA_INVALID")
     return sorted(required - {row["name"] for row in listed})
 

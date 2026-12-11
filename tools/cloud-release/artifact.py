@@ -23,9 +23,7 @@ def digest(path: Path) -> str:
 
 def source_tree(root: Path) -> str:
     """The code tree of the checkout at `root`: commits with one tree build one archive."""
-    tree = subprocess.check_output(
-        ["git", "-C", str(root), "rev-parse", "HEAD^{tree}"], text=True
-    ).strip()
+    tree = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD^{tree}"], text=True).strip()
     if not OBJECT_ID.fullmatch(tree):
         raise ValueError("The source checkout has no readable code tree")
     return tree
@@ -35,9 +33,7 @@ def build(app: str, sha: str, directory: Path, target: str) -> None:
     """Save the canonical Bazel target and its source identity for the release job."""
     if app not in WORKERS or not OBJECT_ID.fullmatch(sha):
         raise ValueError("A Worker application and full source SHA are required")
-    head = subprocess.check_output(
-        ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
-    ).strip()
+    head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     if head != sha:
         raise ValueError("The release SHA must match the checked-out source")
     tree = source_tree(ROOT)
@@ -92,12 +88,7 @@ def stage(app: str, sha: str, directory: Path, source: Path) -> None:
     }
     legacy = {"app": app, "sha": sha, "archive_sha256": checksum}
     if app not in WORKERS or not (
-        (
-            manifest == current
-            and isinstance(built_from, str)
-            and OBJECT_ID.fullmatch(built_from)
-        )
-        or manifest == legacy
+        (manifest == current and isinstance(built_from, str) and OBJECT_ID.fullmatch(built_from)) or manifest == legacy
     ):
         raise ValueError("Worker artifact identity or checksum mismatch")
     root = source / ("website" if app == "website-relay" else app)
@@ -110,9 +101,7 @@ def stage(app: str, sha: str, directory: Path, source: Path) -> None:
         relative = original.relative_to(root)
         packaged = destination / ("config" if app == "todofy" else "") / relative
         if original.read_bytes() != packaged.read_bytes():
-            raise ValueError(
-                "The archive configuration differs from the selected source"
-            )
+            raise ValueError("The archive configuration differs from the selected source")
     if app == "todofy":
         # base_dir stays `worker` in the authoritative Python config. These are only ephemeral checkout files.
         shutil.rmtree(root / "worker")
@@ -150,9 +139,7 @@ if __name__ == "__main__":
     args = parser.parse_args()
     if args.command == "build":
         if not args.target:
-            parser.error(
-                "--target is required when building the declared release archive"
-            )
+            parser.error("--target is required when building the declared release archive")
         build(args.app, args.sha, args.directory, args.target)
     else:
         stage(args.app, args.sha, args.directory, args.source_root)

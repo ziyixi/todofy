@@ -1,0 +1,724 @@
+{
+  ".github/scripts/check_regeneration.py": {
+    "no-untyped-def": 6
+  },
+  ".github/scripts/docs_audit.py": {
+    "no-untyped-def": 8
+  },
+  ".github/scripts/drift_desired.py": {
+    "assignment": 1,
+    "no-untyped-def": 1
+  },
+  ".github/scripts/infra_guard.py": {
+    "no-untyped-def": 2
+  },
+  ".github/scripts/private_catalog.py": {
+    "no-untyped-def": 7
+  },
+  ".github/scripts/private_lane.py": {
+    "no-untyped-def": 40
+  },
+  ".github/scripts/private_revision.py": {
+    "no-untyped-def": 15
+  },
+  ".github/scripts/private_source.py": {
+    "no-untyped-def": 12
+  },
+  ".github/scripts/test_audit_sources.py": {
+    "union-attr": 1
+  },
+  ".github/scripts/test_infra_config.py": {
+    "arg-type": 1,
+    "union-attr": 5
+  },
+  ".github/scripts/test_lint_coverage.py": {
+    "var-annotated": 1
+  },
+  ".github/scripts/test_newsletter_release.py": {
+    "arg-type": 1,
+    "union-attr": 2
+  },
+  ".github/scripts/test_proto.py": {
+    "misc": 1
+  },
+  ".github/scripts/test_wrangler_configs.py": {
+    "index": 1
+  },
+  ".github/scripts/workflow_sources.py": {
+    "no-untyped-def": 44
+  },
+  "codex-gateway/src/codex_gateway/_launch.py": {
+    "no-untyped-def": 2
+  },
+  "codex-gateway/src/codex_gateway/app.py": {
+    "no-untyped-def": 2
+  },
+  "codex-gateway/src/codex_gateway/model_api.py": {
+    "arg-type": 2,
+    "no-untyped-def": 8,
+    "var-annotated": 2
+  },
+  "codex-gateway/src/codex_gateway/model_events.py": {
+    "return-value": 2
+  },
+  "codex-gateway/src/codex_gateway/modelrouter.py": {
+    "arg-type": 2,
+    "assignment": 2,
+    "no-redef": 2,
+    "no-untyped-def": 2,
+    "union-attr": 2
+  },
+  "codex-gateway/tests/auth_fixtures.py": {
+    "no-untyped-def": 4
+  },
+  "codex-gateway/tests/image_probe.py": {
+    "no-untyped-def": 7
+  },
+  "codex-gateway/tests/model_fixtures.py": {
+    "no-untyped-def": 13
+  },
+  "infra/scripts/apply_diagnostics.py": {
+    "no-untyped-def": 8
+  },
+  "infra/scripts/bootstrap_state.py": {
+    "no-untyped-def": 6
+  },
+  "infra/scripts/infra_state.py": {
+    "assignment": 6,
+    "no-untyped-def": 8,
+    "union-attr": 4
+  },
+  "infra/scripts/local_tfvars.py": {
+    "no-untyped-def": 1
+  },
+  "infra/scripts/platform_export.py": {
+    "no-untyped-def": 2
+  },
+  "infra/scripts/reconcile_policy.py": {
+    "no-untyped-def": 2
+  },
+  "infra/tests/test_infra_state.py": {
+    "index": 2
+  },
+  "infra/tests/test_local_tfvars.py": {
+    "arg-type": 1,
+    "union-attr": 2
+  },
+  "mail-hero/deploy/backup/mailhero_backup.py": {
+    "no-untyped-def": 31
+  },
+  "mail-hero/deploy/backup/native_backup.py": {
+    "arg-type": 1,
+    "no-untyped-def": 17,
+    "union-attr": 3
+  },
+  "mail-hero/deploy/cloudflare-admin.py": {
+    "no-untyped-def": 8
+  },
+  "model-router/tools/check_connections.py": {
+    "no-untyped-def": 2
+  },
+  "model-router/tools/test/test_connections.py": {
+    "arg-type": 1,
+    "union-attr": 2
+  },
+  "packages/py-access/testing/ziyixi_access_testing/__init__.py": {
+    "unused-ignore": 2
+  },
+  "packages/py-jobkit/src/jobkit.py": {
+    "no-untyped-def": 2
+  },
+  "packages/research-datasets/src/research_datasets/candidates.py": {
+    "no-untyped-def": 2
+  },
+  "packages/research-datasets/src/research_datasets/client.py": {
+    "arg-type": 4
+  },
+  "packages/research-datasets/src/research_datasets/clocks.py": {
+    "assignment": 2,
+    "index": 2
+  },
+  "packages/research-datasets/src/research_datasets/events.py": {
+    "attr-defined": 8,
+    "operator": 4
+  },
+  "packages/research-datasets/src/research_datasets/fundamentals_derived.py": {
+    "arg-type": 2,
+    "assignment": 6,
+    "attr-defined": 2,
+    "operator": 2,
+    "type-var": 2,
+    "unused-ignore": 2
+  },
+  "packages/research-datasets/src/research_datasets/labels.py": {
+    "arg-type": 4
+  },
+  "packages/research-datasets/src/research_datasets/materialize.py": {
+    "arg-type": 2
+  },
+  "packages/research-datasets/src/research_datasets/ml_models.py": {
+    "no-untyped-def": 4,
+    "var-annotated": 2
+  },
+  "packages/research-datasets/src/research_datasets/release_features.py": {
+    "assignment": 2
+  },
+  "packages/research-datasets/src/research_datasets/stores.py": {
+    "assignment": 4
+  },
+  "packages/research-datasets/src/research_datasets/training.py": {
+    "arg-type": 6,
+    "assignment": 2,
+    "misc": 2,
+    "unused-ignore": 6
+  },
+  "packages/research-datasets/src/research_datasets/valuation.py": {
+    "assignment": 2,
+    "operator": 4
+  },
+  "packages/research-datasets/tests/bench_panel.py": {
+    "misc": 1
+  },
+  "packages/research-datasets/tests/reference.py": {
+    "arg-type": 1,
+    "index": 4,
+    "no-redef": 1,
+    "no-untyped-def": 3,
+    "operator": 8,
+    "union-attr": 1,
+    "var-annotated": 2
+  },
+  "packages/research-datasets/tests/test_candidates.py": {
+    "arg-type": 1
+  },
+  "packages/research-datasets/tests/test_events.py": {
+    "arg-type": 17,
+    "assignment": 3,
+    "dict-item": 6,
+    "var-annotated": 1
+  },
+  "packages/research-datasets/tests/test_industry.py": {
+    "arg-type": 3
+  },
+  "packages/research-datasets/tests/test_labels.py": {
+    "arg-type": 1,
+    "index": 2,
+    "var-annotated": 2
+  },
+  "packages/research-datasets/tests/test_regressions.py": {
+    "attr-defined": 7,
+    "call-arg": 2
+  },
+  "packages/research-datasets/tests/test_release_v4.py": {
+    "arg-type": 3,
+    "attr-defined": 25,
+    "call-overload": 1
+  },
+  "packages/research-datasets/tests/test_sdk.py": {
+    "attr-defined": 6,
+    "misc": 1,
+    "str-bytes-safe": 1
+  },
+  "packages/research-datasets/tests/test_sdk_v26.py": {
+    "union-attr": 2
+  },
+  "packages/research-datasets/tests/test_sdk_v27.py": {
+    "unused-ignore": 4
+  },
+  "packages/research-datasets/tests/test_sdk_v28.py": {
+    "arg-type": 1,
+    "union-attr": 6
+  },
+  "packages/research-datasets/tests/test_sdk_v29.py": {
+    "attr-defined": 12,
+    "union-attr": 1
+  },
+  "packages/research-datasets/tests/test_sec_events.py": {
+    "assignment": 1,
+    "union-attr": 1
+  },
+  "packages/research-datasets/tests/test_stores_and_materialize.py": {
+    "arg-type": 17,
+    "var-annotated": 3
+  },
+  "packages/research-datasets/tests/test_valuation.py": {
+    "arg-type": 3
+  },
+  "platform/src/personal_cloud/__main__.py": {
+    "no-untyped-def": 2
+  },
+  "platform/src/personal_cloud/deployment/admission.py": {
+    "no-untyped-def": 2
+  },
+  "platform/src/personal_cloud/deployment/controller.py": {
+    "no-untyped-def": 42,
+    "var-annotated": 2
+  },
+  "platform/src/personal_cloud/deployment/kubernetes.py": {
+    "attr-defined": 2,
+    "no-untyped-def": 4
+  },
+  "platform/src/personal_cloud/deployment/ops_commands.py": {
+    "arg-type": 2,
+    "no-untyped-def": 38
+  },
+  "platform/src/personal_cloud/deployment/reconcile.py": {
+    "no-untyped-def": 14
+  },
+  "platform/src/personal_cloud/deployment/resources.py": {
+    "no-untyped-def": 2
+  },
+  "platform/src/personal_cloud/deployment/router.py": {
+    "no-untyped-def": 16
+  },
+  "platform/src/personal_cloud/deployment/store.py": {
+    "no-untyped-def": 4
+  },
+  "platform/src/personal_cloud/observer/collector.py": {
+    "return-value": 6
+  },
+  "platform/src/personal_cloud/observer/discovery.py": {
+    "attr-defined": 2,
+    "return-value": 10
+  },
+  "platform/src/personal_cloud/observer/metrics.py": {
+    "arg-type": 2,
+    "assignment": 4,
+    "attr-defined": 4,
+    "return-value": 4,
+    "var-annotated": 2
+  },
+  "platform/src/personal_cloud/observer/state.py": {
+    "arg-type": 2,
+    "union-attr": 2
+  },
+  "platform/src/personal_cloud/observer/systemd.py": {
+    "no-untyped-def": 12
+  },
+  "platform/src/personal_cloud/observer/systemd_snapshot.py": {
+    "index": 2,
+    "no-untyped-def": 8,
+    "var-annotated": 4
+  },
+  "platform/src/personal_cloud/status_daemon/config.py": {
+    "no-untyped-def": 4
+  },
+  "platform/src/personal_cloud/status_daemon/evidence.py": {
+    "arg-type": 2,
+    "index": 4,
+    "operator": 6
+  },
+  "platform/src/personal_cloud/status_daemon/reader.py": {
+    "no-untyped-def": 6
+  },
+  "platform/src/personal_cloud/status_daemon/server.py": {
+    "misc": 2,
+    "no-untyped-def": 26
+  },
+  "platform/tests/deployment/fixtures.py": {
+    "no-untyped-def": 13
+  },
+  "platform/tests/deployment/k3s_acceptance_main.py": {
+    "no-untyped-def": 2
+  },
+  "platform/tests/status_daemon/test_transport.py": {
+    "no-redef": 7
+  },
+  "proto/python/build_backend.py": {
+    "no-untyped-def": 12
+  },
+  "proto/python/src/ziyixi_proto/http_routes.py": {
+    "assignment": 6
+  },
+  "proto/python/src/ziyixi_proto/wire_json.py": {
+    "assignment": 2,
+    "attr-defined": 6
+  },
+  "proto/test/python/test_doubles_and_maps.py": {
+    "unused-ignore": 4
+  },
+  "proto/test/python/test_gen_py.py": {
+    "unused-ignore": 1
+  },
+  "proto/test/python/test_generators.py": {
+    "assignment": 7
+  },
+  "proto/test/python/test_mail_received.py": {
+    "arg-type": 1
+  },
+  "proto/test/python/test_op_catalog.py": {
+    "operator": 1
+  },
+  "proto/test/python/test_profile_breaking.py": {
+    "assignment": 1,
+    "attr-defined": 1
+  },
+  "proto/test/python/test_wire_rules.py": {
+    "arg-type": 4,
+    "assignment": 2
+  },
+  "proto/tools/bazel_breaking.py": {
+    "assignment": 1,
+    "list-item": 1
+  },
+  "proto/tools/gen_wire_ts.py": {
+    "assignment": 2
+  },
+  "proto/tools/retired.py": {
+    "assignment": 4
+  },
+  "proto/tools/wire_rules.py": {
+    "union-attr": 2
+  },
+  "todofy/tests/fakes/server.py": {
+    "str-bytes-safe": 1
+  },
+  "todofy/tests/runtime/conftest.py": {
+    "attr-defined": 1
+  },
+  "todofy/tests/runtime/harness.py": {
+    "return": 1
+  },
+  "todofy/tests/runtime/reports_probe/entry.py": {
+    "arg-type": 1,
+    "type-var": 1
+  },
+  "todofy/tests/runtime/reports_support.py": {
+    "assignment": 1
+  },
+  "todofy/tests/runtime/test_ops.py": {
+    "attr-defined": 1,
+    "var-annotated": 1
+  },
+  "todofy/tests/runtime/test_owner_actions.py": {
+    "arg-type": 4
+  },
+  "todofy/tests/runtime/test_scenarios_email_models.py": {
+    "assignment": 2
+  },
+  "todofy/tests/unit/host_support.py": {
+    "attr-defined": 5
+  },
+  "todofy/tests/unit/mail_cases.py": {
+    "var-annotated": 1
+  },
+  "todofy/tests/unit/test_backup_job.py": {
+    "attr-defined": 1,
+    "valid-type": 1
+  },
+  "todofy/tests/unit/test_machine_api.py": {
+    "var-annotated": 1
+  },
+  "todofy/tests/unit/test_mail_received_schema_legacy.py": {
+    "arg-type": 1
+  },
+  "todofy/tests/unit/test_metrics.py": {
+    "var-annotated": 2
+  },
+  "todofy/tests/unit/test_op_catalog.py": {
+    "arg-type": 3,
+    "operator": 1
+  },
+  "todofy/tests/unit/test_ops_contract.py": {
+    "var-annotated": 1
+  },
+  "todofy/tests/unit/test_owner_ui.py": {
+    "arg-type": 5,
+    "attr-defined": 19,
+    "var-annotated": 1
+  },
+  "todofy/tests/unit/test_report_schema_legacy.py": {
+    "arg-type": 1
+  },
+  "todofy/tests/unit/test_second_copy.py": {
+    "attr-defined": 2,
+    "union-attr": 2
+  },
+  "todofy/tools/test_backup_restore.py": {
+    "var-annotated": 1
+  },
+  "todofy/tools/test_smoke_webhook.py": {
+    "attr-defined": 1
+  },
+  "todofy/worker/todofy/core/ops.py": {
+    "arg-type": 3,
+    "misc": 3,
+    "valid-type": 3
+  },
+  "todofy/worker/todofy/core/report_schema.py": {
+    "attr-defined": 8,
+    "misc": 4
+  },
+  "todofy/worker/todofy/core/second_copy.py": {
+    "arg-type": 3
+  },
+  "todofy/worker/todofy/core/sql/__init__.py": {
+    "assignment": 4
+  },
+  "todofy/worker/todofy/runtime/coordinator.py": {
+    "arg-type": 2
+  },
+  "todofy/worker/todofy/runtime/mail.py": {
+    "arg-type": 2
+  },
+  "todofy/worker/todofy/runtime/model.py": {
+    "assignment": 3,
+    "misc": 3
+  },
+  "todofy/worker/todofy/runtime/reports.py": {
+    "attr-defined": 18
+  },
+  "tools/bazel/ci/metrics.py": {
+    "arg-type": 1,
+    "assignment": 5,
+    "index": 1,
+    "no-untyped-def": 7,
+    "operator": 1,
+    "var-annotated": 2
+  },
+  "tools/bazel/ci/plan.py": {
+    "arg-type": 3,
+    "assignment": 1
+  },
+  "tools/bazel/ci/private_diagnostics.py": {
+    "no-untyped-def": 8
+  },
+  "tools/bazel/ci/private_target_index.py": {
+    "no-untyped-def": 13
+  },
+  "tools/bazel/ci/private_test_summary.py": {
+    "no-untyped-def": 12
+  },
+  "tools/bazel/ci/releases.py": {
+    "arg-type": 2,
+    "assignment": 3,
+    "no-untyped-def": 2,
+    "var-annotated": 2
+  },
+  "tools/bazel/python/check_infra.py": {
+    "index": 1
+  },
+  "tools/bazel/python/container_test.py": {
+    "arg-type": 1,
+    "no-untyped-def": 1,
+    "union-attr": 1
+  },
+  "tools/bazel/python/newsletter_smoke_test.py": {
+    "no-untyped-def": 1
+  },
+  "tools/bazel/python/newsletter_wheel_smoke.py": {
+    "no-untyped-def": 1
+  },
+  "tools/bazel/python/todofy_runtime_main.py": {
+    "no-untyped-def": 3
+  },
+  "tools/bazel/test/worker_archive_test.py": {
+    "no-untyped-def": 1
+  },
+  "tools/cloud-bootstrap/adopt_metadata.py": {
+    "no-untyped-def": 1
+  },
+  "tools/cloud-bootstrap/bootstrap.py": {
+    "no-untyped-def": 1
+  },
+  "tools/cloud-bootstrap/bootstrap_inventory.py": {
+    "no-untyped-def": 1
+  },
+  "tools/cloud-bootstrap/cloud_api.py": {
+    "no-untyped-def": 6
+  },
+  "tools/cloud-bootstrap/finalize.py": {
+    "no-untyped-def": 2,
+    "var-annotated": 1
+  },
+  "tools/cloud-bootstrap/fresh_collisions.py": {
+    "no-untyped-def": 6
+  },
+  "tools/cloud-bootstrap/fresh_drill.py": {
+    "no-untyped-def": 1
+  },
+  "tools/cloud-bootstrap/github_config.py": {
+    "no-untyped-def": 3,
+    "var-annotated": 1
+  },
+  "tools/cloud-bootstrap/github_secrets.py": {
+    "assignment": 1,
+    "no-untyped-def": 1,
+    "var-annotated": 1
+  },
+  "tools/cloud-bootstrap/private_input.py": {
+    "no-untyped-def": 1
+  },
+  "tools/cloud-bootstrap/state_imports.py": {
+    "no-untyped-def": 2
+  },
+  "tools/cloud-bootstrap/tofu_bootstrap.py": {
+    "no-untyped-def": 3
+  },
+  "tools/cloud-config/cloud_profile.py": {
+    "arg-type": 16,
+    "attr-defined": 24,
+    "call-overload": 16,
+    "index": 8,
+    "operator": 8,
+    "return-value": 32,
+    "union-attr": 8
+  },
+  "tools/cloud-config/generate.py": {
+    "arg-type": 12,
+    "no-untyped-def": 6
+  },
+  "tools/cloud-config/tests/test_cloud_config.py": {
+    "arg-type": 1,
+    "union-attr": 2
+  },
+  "tools/cloud-release/api.py": {
+    "no-untyped-def": 20
+  },
+  "tools/cloud-release/cloudflare.py": {
+    "no-untyped-def": 44
+  },
+  "tools/cloud-release/control.py": {
+    "no-untyped-def": 45
+  },
+  "tools/cloud-release/deployments.py": {
+    "no-untyped-def": 24
+  },
+  "tools/cloud-release/placeholders.py": {
+    "no-untyped-def": 6
+  },
+  "tools/cloud-release/tests/test_website_retirement.py": {
+    "arg-type": 1,
+    "union-attr": 2
+  },
+  "tools/cloud-release/vps_record.py": {
+    "no-untyped-def": 2
+  },
+  "tools/cloud-release/worker_release.py": {
+    "no-untyped-def": 7
+  },
+  "tools/handoff/handoff_check.py": {
+    "no-untyped-def": 1
+  },
+  "tools/handoff/merged.py": {
+    "no-untyped-def": 1
+  },
+  "tools/infra-plan-summary/summary.py": {
+    "var-annotated": 1
+  },
+  "tools/platform-build/smoke_systemd.py": {
+    "no-untyped-def": 1
+  },
+  "tools/service-catalog/catalog.py": {
+    "arg-type": 10,
+    "assignment": 15,
+    "attr-defined": 35,
+    "call-overload": 15,
+    "index": 60,
+    "operator": 45,
+    "return-value": 25,
+    "var-annotated": 20
+  },
+  "tools/service-catalog/completeness.py": {
+    "arg-type": 2,
+    "index": 3
+  },
+  "tools/service-catalog/inventory.py": {
+    "no-untyped-def": 9
+  },
+  "tools/service-catalog/rebuild_order.py": {
+    "arg-type": 20,
+    "no-untyped-def": 5,
+    "union-attr": 5
+  },
+  "tools/service-catalog/tests/test_rebuild_order.py": {
+    "attr-defined": 30
+  },
+  "tools/vps-bootstrap/binaries.py": {
+    "no-untyped-def": 3
+  },
+  "tools/vps-bootstrap/cluster.py": {
+    "no-untyped-def": 9
+  },
+  "tools/vps-bootstrap/config.py": {
+    "no-untyped-def": 6
+  },
+  "tools/vps-bootstrap/drill/clean_host.py": {
+    "attr-defined": 1,
+    "index": 1,
+    "return-value": 2,
+    "union-attr": 1,
+    "var-annotated": 1
+  },
+  "tools/vps-bootstrap/drill/registry.py": {
+    "index": 4
+  },
+  "tools/vps-bootstrap/firewall.py": {
+    "no-untyped-def": 2
+  },
+  "tools/vps-bootstrap/host.py": {
+    "no-untyped-def": 9
+  },
+  "tools/vps-bootstrap/install.py": {
+    "no-untyped-def": 4
+  },
+  "tools/vps-bootstrap/node_address.py": {
+    "no-untyped-def": 30
+  },
+  "tools/vps-bootstrap/observer_policy.py": {
+    "no-untyped-def": 5
+  },
+  "tools/vps-bootstrap/prepare.py": {
+    "no-untyped-def": 5
+  },
+  "tools/vps-bootstrap/reader.py": {
+    "no-untyped-def": 10
+  },
+  "tools/vps-bootstrap/recover.py": {
+    "no-untyped-def": 5
+  },
+  "tools/vps-bootstrap/repair.py": {
+    "no-untyped-def": 6
+  },
+  "tools/vps-bootstrap/repair_checks.py": {
+    "no-untyped-def": 6
+  },
+  "tools/vps-bootstrap/repair_gate.py": {
+    "no-untyped-def": 3
+  },
+  "tools/vps-bootstrap/repair_kube.py": {
+    "no-untyped-def": 9
+  },
+  "tools/vps-bootstrap/runner.py": {
+    "no-untyped-def": 1
+  },
+  "tools/vps-bootstrap/tests/test_observer_policy.py": {
+    "attr-defined": 1
+  },
+  "tools/vps-bootstrap/tests/test_reader.py": {
+    "attr-defined": 1
+  },
+  "tools/vps-bootstrap/tests/test_repair.py": {
+    "attr-defined": 1
+  },
+  "tools/vps-bootstrap/tests/test_repair_gate.py": {
+    "arg-type": 1,
+    "union-attr": 2
+  },
+  "tools/vps-release/deploy.py": {
+    "attr-defined": 7,
+    "no-untyped-def": 2,
+    "union-attr": 1,
+    "var-annotated": 1
+  },
+  "tools/vps-release/evidence.py": {
+    "no-untyped-def": 1
+  },
+  "tools/vps-release/reconcile.py": {
+    "attr-defined": 24,
+    "no-untyped-def": 5
+  },
+  "tools/vps-release/transport.py": {
+    "no-untyped-def": 2
+  }
+}

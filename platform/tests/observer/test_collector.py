@@ -48,9 +48,7 @@ class CollectorInventoryTests(unittest.TestCase):
                 )
             )
             if encode is not None:
-                stack.enter_context(
-                    patch.object(collector, "_encode", side_effect=encode)
-                )
+                stack.enter_context(patch.object(collector, "_encode", side_effect=encode))
             data = collector.observe({}, 1)
         self.assertLessEqual(len(data), 16_384)
         return json.loads(data)
@@ -72,9 +70,7 @@ class CollectorInventoryTests(unittest.TestCase):
         real = collector._encode
         for predicate, expected in (
             (
-                lambda value: bool(
-                    value.get("workload_inventory", {}).get("workloads")
-                ),
+                lambda value: bool(value.get("workload_inventory", {}).get("workloads")),
                 {"state": "truncated"},
             ),
             (lambda value: "workload_inventory" in value, None),
@@ -88,30 +84,18 @@ class CollectorInventoryTests(unittest.TestCase):
             self.assertEqual(report["version"], "fleet-report-v1")
 
     def test_legacy_report_without_inventory_still_decodes(self):
-        path = (
-            Path(__file__).resolve().parents[3]
-            / "contracts/fleet-report-v1/fixtures/healthy.json"
-        )
+        path = Path(__file__).resolve().parents[3] / "contracts/fleet-report-v1/fixtures/healthy.json"
         legacy = json.loads(path.read_text())
         self.assertNotIn("workload_inventory", legacy)
-        self.assertIsNone(
-            to_wire(from_wire(HostReport, legacy, strict=True).message).get(
-                "workload_inventory"
-            )
-        )
+        self.assertIsNone(to_wire(from_wire(HostReport, legacy, strict=True).message).get("workload_inventory"))
 
     def test_new_inventory_exceeding_budget_preserves_existing_metrics(self):
-        path = (
-            Path(__file__).resolve().parents[3]
-            / "contracts/fleet-report-v1/fixtures/node_metrics.json"
-        )
+        path = Path(__file__).resolve().parents[3] / "contracts/fleet-report-v1/fixtures/node_metrics.json"
         metrics = json.loads(path.read_text())["metrics"]
         real = collector._encode
 
         def encode(value):
-            inventory_has_rows = bool(
-                value.get("workload_inventory", {}).get("workloads")
-            )
+            inventory_has_rows = bool(value.get("workload_inventory", {}).get("workloads"))
             return real(value) + (b" " * 16_384 if inventory_has_rows else b"")
 
         report = self.observe(encode=encode, metrics=metrics)

@@ -38,14 +38,24 @@ def catalogue(*statuses, domains=(HOST,)):
     entries = [{"id": f"entry-{index}", "status": status} for index, status in enumerate(statuses)]
     return {
         "registry": {"entries": entries, "workers": [], "resources": []},
-        "desired": {"version": 1, "zones": ["example.invalid"],
-                    "workers": {"synthetic-worker": {"custom_domains": list(domains)}}},
+        "desired": {
+            "version": 1,
+            "zones": ["example.invalid"],
+            "workers": {"synthetic-worker": {"custom_domains": list(domains)}},
+        },
     }
 
 
 def health(url="https://" + HOST + "/healthz", **extra):
-    return {"type": "public_http", "enabled": True, "url": url, "expect": [200],
-            "content_type": "application/json", "outside_access": True, **extra}
+    return {
+        "type": "public_http",
+        "enabled": True,
+        "url": url,
+        "expect": [200],
+        "content_type": "application/json",
+        "outside_access": True,
+        **extra,
+    }
 
 
 class ProbeSelection(unittest.TestCase):
@@ -61,18 +71,28 @@ class ProbeSelection(unittest.TestCase):
         self.assertEqual(private_revision.probe_urls(value), ["https://" + HOST + "/healthz"])
 
     def test_a_probe_outside_the_catalogues_own_https_domains_is_refused(self):
-        for url in ("http://" + HOST + "/healthz", "https://" + HOST + ":8443/healthz",
-                    "https://user@" + HOST + "/healthz", "https://" + HOST + "/healthz?x=1",
-                    "https://" + HOST + "/healthz#x", "https://other.example.invalid/healthz",
-                    "https://" + HOST.upper() + "/healthz"):
+        for url in (
+            "http://" + HOST + "/healthz",
+            "https://" + HOST + ":8443/healthz",
+            "https://user@" + HOST + "/healthz",
+            "https://" + HOST + "/healthz?x=1",
+            "https://" + HOST + "/healthz#x",
+            "https://other.example.invalid/healthz",
+            "https://" + HOST.upper() + "/healthz",
+        ):
             with self.subTest(url=url), self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_CATALOG_INVALID$"):
                 private_revision.probe_urls(catalogue(health(url)))
 
     def test_missing_or_malformed_registrations_fail_instead_of_passing_vacuously(self):
         with self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_PROBE_MISSING$"):
             private_revision.probe_urls(catalogue(health("https://" + HOST + "/healthz/freshness")))
-        for value in ({}, {"registry": {"entries": []}}, catalogue(health(url=7)),
-                      catalogue(health(), domains=(7,)), {"registry": {"entries": [7]}, "desired": {"workers": {}}}):
+        for value in (
+            {},
+            {"registry": {"entries": []}},
+            catalogue(health(url=7)),
+            catalogue(health(), domains=(7,)),
+            {"registry": {"entries": [7]}, "desired": {"workers": {}}},
+        ):
             with self.subTest(value=value), self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_CATALOG_INVALID$"):
                 private_revision.probe_urls(value)
 
@@ -150,15 +170,19 @@ class LiveSources(unittest.TestCase):
 
     def test_an_answer_naming_neither_identity_reports_none_at_once(self):
         # Another private service's health answer, healthy or degraded: no identity, no retry.
-        for response in (answer(document={"status": "healthy", "build": PINNED}),
-                         answer(503, {"status": "unreachable", "build": ""}), answer(document={})):
+        for response in (
+            answer(document={"status": "healthy", "build": PINNED}),
+            answer(503, {"status": "unreachable", "build": ""}),
+            answer(document={}),
+        ):
             with self.subTest(response=response[:2]):
                 sources, paths, sleeps = self.probe(response)
                 self.assertEqual((sources, len(paths), sleeps), (set(), 1, []))
 
     def test_gateway_errors_retry_a_bounded_number_of_times(self):
-        sources, paths, sleeps = self.probe(answer(502, body=b"gateway"), answer(504, body=b"gateway"),
-                                            answer(document=identities()))
+        sources, paths, sleeps = self.probe(
+            answer(502, body=b"gateway"), answer(504, body=b"gateway"), answer(document=identities())
+        )
         self.assertEqual((sources, len(paths), sleeps), ({PINNED}, 3, [10, 10]))
         sources, paths, _ = self.probe(*[answer(503, content_type="text/html", body=b"<html>")] * 3)
         self.assertEqual((sources, len(paths)), ("PRIVATE_REVISION_UNAVAILABLE", 3))
@@ -184,8 +208,9 @@ class LiveSources(unittest.TestCase):
             url = service.url
         sleeps = []
         with self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_UNAVAILABLE$"):
-            private_revision.live_sources(url, urllib.request.build_opener(urllib.request.ProxyHandler({})),
-                                          sleeps.append)
+            private_revision.live_sources(
+                url, urllib.request.build_opener(urllib.request.ProxyHandler({})), sleeps.append
+            )
         self.assertEqual(sleeps, [10, 10])
 
 
@@ -194,8 +219,11 @@ class GitHubApi(unittest.TestCase):
         with FakeService([answer(document={})]) as target, FakeService([]) as api:
             api.responses.append(answer(302, headers={"Location": target.url}))
             environment = {"GITHUB_API_URL": api.url.removesuffix("/healthz"), "GH_TOKEN": "synthetic-token"}
-            with (patch.dict("os.environ", environment), patch.object(urllib.request, "getproxies", return_value={}),
-                  self.assertRaises(urllib.error.HTTPError) as raised):
+            with (
+                patch.dict("os.environ", environment),
+                patch.object(urllib.request, "getproxies", return_value={}),
+                self.assertRaises(urllib.error.HTTPError) as raised,
+            ):
                 private_revision.github("/repos/" + REPOSITORY + "/deployments")
             raised.exception.close()
         self.assertEqual(api.paths, [("/repos/" + REPOSITORY + "/deployments", "Bearer synthetic-token", None)])
@@ -212,8 +240,14 @@ class Comparison(unittest.TestCase):
         self.catalogue = Path(directory.name) / "catalogue.json"
         self.catalogue.write_text(json.dumps(catalogue(health(), health("https://" + HOST + "/healthz/freshness"))))
         self.calls = []
-        self.records = [{"id": 41, "sha": PARENT, "environment": "private",
-                         "payload": {"private_sha": RELEASED, "parent_sha": PARENT}}]
+        self.records = [
+            {
+                "id": 41,
+                "sha": PARENT,
+                "environment": "private",
+                "payload": {"private_sha": RELEASED, "parent_sha": PARENT},
+            }
+        ]
         self.statuses = [{"state": "success"}, {"state": "in_progress"}]
         self.comparison = {"status": "ahead"}
         self.contents = {"type": "submodule", "sha": RELEASED}
@@ -228,8 +262,9 @@ class Comparison(unittest.TestCase):
 
         def git(root, *arguments):
             self.assertEqual(root, "selected-source")
-            return {("ls-tree", "HEAD", "private"): f"160000 commit {PINNED}\tprivate",
-                    ("rev-parse", "HEAD"): SOURCE}[arguments]
+            return {("ls-tree", "HEAD", "private"): f"160000 commit {PINNED}\tprivate", ("rev-parse", "HEAD"): SOURCE}[
+                arguments
+            ]
 
         patcher = patch.object(private_revision.private_catalog, "git", side_effect=git)
         patcher.start()
@@ -237,13 +272,27 @@ class Comparison(unittest.TestCase):
 
     @staticmethod
     def ci_run(head, **extra):
-        return {"id": RUN_IDS.get(head, 699), "head_sha": head, "head_branch": "main", "event": "push",
-                "conclusion": "success", "run_started_at": stamp(80 / 60), "updated_at": stamp(70 / 60), **extra}
+        return {
+            "id": RUN_IDS.get(head, 699),
+            "head_sha": head,
+            "head_branch": "main",
+            "event": "push",
+            "conclusion": "success",
+            "run_started_at": stamp(80 / 60),
+            "updated_at": stamp(70 / 60),
+            **extra,
+        }
 
     @staticmethod
     def lane_run(identifier, head):
-        return {"id": identifier, "head_sha": head, "head_branch": "main", "status": "completed",
-                "conclusion": "success", "created_at": stamp(1)}
+        return {
+            "id": identifier,
+            "head_sha": head,
+            "head_branch": "main",
+            "status": "completed",
+            "conclusion": "success",
+            "created_at": stamp(1),
+        }
 
     def api(self, path):
         self.calls.append(path)
@@ -261,8 +310,11 @@ class Comparison(unittest.TestCase):
             base + f"/contents/private?ref={SETTLED}": self.settled_contents,
             base + "/actions/runs/901/jobs?filter=latest&per_page=100&page=1": self.lane_jobs,
         }
-        if re.fullmatch(re.escape(base) + r"/actions/workflows/(ci|private-deploy)\.yml/runs\?branch=main&status=\w+"
-                        r"&per_page=100", path):
+        if re.fullmatch(
+            re.escape(base) + r"/actions/workflows/(ci|private-deploy)\.yml/runs\?branch=main&status=\w+"
+            r"&per_page=100",
+            path,
+        ):
             # Nothing in flight on main.
             return {"workflow_runs": []}
         value = responses[path]
@@ -278,8 +330,9 @@ class Comparison(unittest.TestCase):
             return set(live)
 
         try:
-            code = private_revision.check("selected-source", self.catalogue, repository=REPOSITORY, api=self.api,
-                                          probe=probe, now=NOW)
+            code = private_revision.check(
+                "selected-source", self.catalogue, repository=REPOSITORY, api=self.api, probe=probe, now=NOW
+            )
         except Refused as refused:
             code = str(refused)
         self.assertEqual(probes, ["https://" + HOST + "/healthz"])
@@ -329,10 +382,14 @@ class Comparison(unittest.TestCase):
         self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_LANE_MISSING")
 
     def test_malformed_run_answers_are_invalid(self):
-        for value in ({}, {"workflow_runs": [{"head_sha": SETTLED}]}, {"workflow_runs": [self.ci_run(7)]},
-                      {"workflow_runs": [self.ci_run(SETTLED, id="601")]},
-                      {"workflow_runs": [self.ci_run(SETTLED, event="workflow_dispatch")]},
-                      {"workflow_runs": [self.ci_run(SETTLED, conclusion="failure")]}):
+        for value in (
+            {},
+            {"workflow_runs": [{"head_sha": SETTLED}]},
+            {"workflow_runs": [self.ci_run(7)]},
+            {"workflow_runs": [self.ci_run(SETTLED, id="601")]},
+            {"workflow_runs": [self.ci_run(SETTLED, event="workflow_dispatch")]},
+            {"workflow_runs": [self.ci_run(SETTLED, conclusion="failure")]},
+        ):
             with self.subTest(value=value):
                 self.runs = value
                 self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_RECORD_INVALID")
@@ -342,14 +399,21 @@ class Comparison(unittest.TestCase):
 
     def test_a_service_that_reports_no_source_identity_is_left_out(self):
         other = "other-private.example.invalid"
-        self.catalogue.write_text(json.dumps(catalogue(health(), health("https://" + other + "/healthz"),
-                                                       domains=(HOST, other))))
+        self.catalogue.write_text(
+            json.dumps(catalogue(health(), health("https://" + other + "/healthz"), domains=(HOST, other)))
+        )
         answers = {"https://" + HOST + "/healthz": {PINNED}, "https://" + other + "/healthz": set()}
 
         def check():
             try:
-                return private_revision.check("selected-source", self.catalogue, repository=REPOSITORY,
-                                              api=self.api, probe=answers.__getitem__, now=NOW)
+                return private_revision.check(
+                    "selected-source",
+                    self.catalogue,
+                    repository=REPOSITORY,
+                    api=self.api,
+                    probe=answers.__getitem__,
+                    now=NOW,
+                )
             except Refused as refused:
                 return str(refused)
 
@@ -397,16 +461,23 @@ class Comparison(unittest.TestCase):
 
     def test_source_and_catalogue_failures_have_fixed_codes(self):
         with self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_SOURCE_INVALID$"):
-            private_revision.check("selected-source", self.catalogue, repository="not a repository",
-                                   api=self.api, probe=lambda url: {PINNED})
+            private_revision.check(
+                "selected-source",
+                self.catalogue,
+                repository="not a repository",
+                api=self.api,
+                probe=lambda url: {PINNED},
+            )
         self.catalogue.write_text("{")
         with self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_CATALOG_INVALID$"):
-            private_revision.check("selected-source", self.catalogue, repository=REPOSITORY,
-                                   api=self.api, probe=lambda url: {PINNED})
+            private_revision.check(
+                "selected-source", self.catalogue, repository=REPOSITORY, api=self.api, probe=lambda url: {PINNED}
+            )
         with patch.object(private_revision.private_catalog, "git", side_effect=ValueError("synthetic")):
             with self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_SOURCE_INVALID$"):
-                private_revision.check("selected-source", self.catalogue, repository=REPOSITORY,
-                                       api=self.api, probe=lambda url: {PINNED})
+                private_revision.check(
+                    "selected-source", self.catalogue, repository=REPOSITORY, api=self.api, probe=lambda url: {PINNED}
+                )
         self.assertEqual(self.calls, [])
 
 
@@ -428,13 +499,23 @@ class LaneSettlement(unittest.TestCase):
         self.gitlinks = {SOURCE: PINNED, LANE_OLD: PINNED, LANE_NEW: PINNED, PARENT: RELEASED}
         # The newest successful CI push run on main started 80 minutes ago and completed 70 minutes ago, before the
         # lane run was created.
-        self.ci = [{"id": 601, "head_sha": SOURCE, "head_branch": "main", "event": "push", "conclusion": "success",
-                    "run_started_at": self.stamp(hours=80 / 60), "updated_at": self.stamp(hours=70 / 60)}]
+        self.ci = [
+            {
+                "id": 601,
+                "head_sha": SOURCE,
+                "head_branch": "main",
+                "event": "push",
+                "conclusion": "success",
+                "run_started_at": self.stamp(hours=80 / 60),
+                "updated_at": self.stamp(hours=70 / 60),
+            }
+        ]
         self.active = {}
 
         def git(root, *arguments):
-            return {("ls-tree", "HEAD", "private"): f"160000 commit {PINNED}\tprivate",
-                    ("rev-parse", "HEAD"): SOURCE}[arguments]
+            return {("ls-tree", "HEAD", "private"): f"160000 commit {PINNED}\tprivate", ("rev-parse", "HEAD"): SOURCE}[
+                arguments
+            ]
 
         patcher = patch.object(private_revision.private_catalog, "git", side_effect=git)
         patcher.start()
@@ -443,13 +524,21 @@ class LaneSettlement(unittest.TestCase):
     stamp = staticmethod(stamp)
 
     def lane_run(self, identifier, head, hours, status="completed", conclusion="success"):
-        return {"id": identifier, "head_sha": head, "head_branch": "main", "status": status,
-                "conclusion": conclusion, "created_at": self.stamp(hours)}
+        return {
+            "id": identifier,
+            "head_sha": head,
+            "head_branch": "main",
+            "status": status,
+            "conclusion": conclusion,
+            "created_at": self.stamp(hours),
+        }
 
     @staticmethod
     def lane_jobs(settled=None, deferred=None):
-        jobs = [{"name": "Select the private lane run", "conclusion": "success"},
-                {"name": "Admit the private release", "conclusion": "success"}]
+        jobs = [
+            {"name": "Select the private lane run", "conclusion": "success"},
+            {"name": "Admit the private release", "conclusion": "success"},
+        ]
         if settled:
             jobs.append({"name": private_lane.SETTLED_JOB, "conclusion": settled})
         if deferred:
@@ -462,8 +551,9 @@ class LaneSettlement(unittest.TestCase):
             value = self.lane if not isinstance(self.lane, list) else {"workflow_runs": self.lane}
         elif path == BASE + "/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=5":
             value = self.ci if not isinstance(self.ci, list) else {"workflow_runs": self.ci}
-        elif match := re.fullmatch(re.escape(BASE) + r"/actions/runs/(\d+)/jobs\?filter=latest&per_page=100&page=1",
-                                   path):
+        elif match := re.fullmatch(
+            re.escape(BASE) + r"/actions/runs/(\d+)/jobs\?filter=latest&per_page=100&page=1", path
+        ):
             value = self.jobs[int(match[1])]
         elif match := re.fullmatch(re.escape(BASE) + r"/compare/(\w+)\.\.\.(\w+)\?per_page=1", path):
             older, newer = match[1], match[2]
@@ -471,12 +561,14 @@ class LaneSettlement(unittest.TestCase):
                 value = {"status": "ahead" if newer in self.after_release else "behind"}
             else:
                 self.assertEqual(newer, SOURCE)
-                value = {"status": "identical" if older == SOURCE else "ahead" if older in self.history
-                         else "behind"}
+                value = {"status": "identical" if older == SOURCE else "ahead" if older in self.history else "behind"}
         elif match := re.fullmatch(re.escape(BASE) + r"/contents/private\?ref=(\w+)", path):
             value = {"type": "submodule", "sha": self.gitlinks[match[1]]}
-        elif match := re.fullmatch(re.escape(BASE) + r"/actions/workflows/(ci\.yml|private-deploy\.yml)/runs"
-                                   r"\?branch=main&status=(\w+)&per_page=100", path):
+        elif match := re.fullmatch(
+            re.escape(BASE) + r"/actions/workflows/(ci\.yml|private-deploy\.yml)/runs"
+            r"\?branch=main&status=(\w+)&per_page=100",
+            path,
+        ):
             value = {"workflow_runs": self.active.get((match[1], match[2]), [])}
         elif path == BASE + "/deployments?environment=private&per_page=1":
             value = [{"id": 41, "sha": PARENT, "payload": {"private_sha": RELEASED, "parent_sha": PARENT}}]
@@ -490,8 +582,14 @@ class LaneSettlement(unittest.TestCase):
 
     def check(self, live=PINNED):
         try:
-            return private_revision.check("selected-source", self.catalogue, repository=REPOSITORY,
-                                          api=self.api, probe=lambda url: {live}, now=NOW)
+            return private_revision.check(
+                "selected-source",
+                self.catalogue,
+                repository=REPOSITORY,
+                api=self.api,
+                probe=lambda url: {live},
+                now=NOW,
+            )
         except Refused as refused:
             return str(refused)
 
@@ -538,8 +636,12 @@ class LaneSettlement(unittest.TestCase):
             self.lane_run(902, SOURCE, hours=2.5, status="in_progress", conclusion=None),
             self.lane_run(900, LANE_OLD, hours=3),
         ]
-        self.jobs = {905: self.lane_jobs(settled="success"), 904: self.lane_jobs(), 903: self.lane_jobs(),
-                     900: self.lane_jobs(settled="success")}
+        self.jobs = {
+            905: self.lane_jobs(settled="success"),
+            904: self.lane_jobs(),
+            903: self.lane_jobs(),
+            900: self.lane_jobs(settled="success"),
+        }
         self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
         for skipped in (903, 902):
             self.assertNotIn(BASE + f"/actions/runs/{skipped}/jobs?filter=latest&per_page=100&page=1", self.calls)
@@ -592,8 +694,11 @@ class LaneSettlement(unittest.TestCase):
             ("timed out", "timed_out", None),
             ("failed to start", "startup_failure", None),
             ("cancelled after admit answered", "cancelled", self.lane_jobs()),
-            ("cancelled while admit failed", "cancelled",
-             {"jobs": [select, {"name": "Admit the private release", "conclusion": "failure"}]}),
+            (
+                "cancelled while admit failed",
+                "cancelled",
+                {"jobs": [select, {"name": "Admit the private release", "conclusion": "failure"}]},
+            ),
         ):
             with self.subTest(run=label):
                 self.deferred_lane(3)
@@ -609,8 +714,11 @@ class LaneSettlement(unittest.TestCase):
                     self.jobs[920] = jobs
                 self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
                 # A run still in flight on main is the warning left.
-                self.active = {("private-deploy.yml", "in_progress"): [
-                    {"id": 950, "run_number": 12, "event": "workflow_dispatch", "status": "in_progress"}]}
+                self.active = {
+                    ("private-deploy.yml", "in_progress"): [
+                        {"id": 950, "run_number": 12, "event": "workflow_dispatch", "status": "in_progress"}
+                    ]
+                }
                 self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_IN_FLIGHT")
                 self.active = {}
 
@@ -640,8 +748,12 @@ class LaneSettlement(unittest.TestCase):
 
     def test_a_run_in_flight_on_main_is_a_warning(self):
         self.jobs[901] = self.lane_jobs()
-        for workflow, state in (("ci.yml", "queued"), ("ci.yml", "in_progress"), ("private-deploy.yml", "waiting"),
-                                ("private-deploy.yml", "in_progress")):
+        for workflow, state in (
+            ("ci.yml", "queued"),
+            ("ci.yml", "in_progress"),
+            ("private-deploy.yml", "waiting"),
+            ("private-deploy.yml", "in_progress"),
+        ):
             with self.subTest(workflow=workflow, state=state):
                 self.active = {(workflow, state): [{"id": 950, "run_number": 12, "event": "push", "status": state}]}
                 self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_IN_FLIGHT")
@@ -765,37 +877,48 @@ class PublicOutput(unittest.TestCase):
 
         stdout, stderr = io.StringIO(), io.StringIO()
         argv = ["private_revision.py", "--source-root", ".", "--catalog-file", "synthetic.json"]
-        with (patch.object(private_revision, "check", side_effect=check), patch("sys.argv", argv),
-              patch.dict("os.environ", {"PRIVATE_LANE": variable, "GITHUB_REPOSITORY": REPOSITORY}),
-              contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr)):
+        with (
+            patch.object(private_revision, "check", side_effect=check),
+            patch("sys.argv", argv),
+            patch.dict("os.environ", {"PRIVATE_LANE": variable, "GITHUB_REPOSITORY": REPOSITORY}),
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+        ):
             status = private_revision.main()
         self.arguments = arguments
         return status, stdout.getvalue() + stderr.getvalue()
 
     def test_only_fixed_codes_reach_the_log(self):
         self.assertEqual(self.run_main("PRIVATE_REVISION_MATCHES_PIN"), (0, "::notice::PRIVATE_REVISION_MATCHES_PIN\n"))
-        self.assertEqual(self.run_main("PRIVATE_REVISION_MATCHES_RELEASE"),
-                         (0, "::notice::PRIVATE_REVISION_MATCHES_RELEASE\n"))
-        self.assertEqual(self.run_main(Refused("PRIVATE_REVISION_MISMATCH")),
-                         (1, "::error::PRIVATE_REVISION_MISMATCH\n"))
-        self.assertEqual(self.run_main(RuntimeError("https://" + HOST + "/healthz")),
-                         (1, "::error::PRIVATE_REVISION_CHECK_FAILED\n"))
-        self.assertEqual(self.run_main(Refused("PRIVATE_REVISION_LANE_MISSING")),
-                         (1, "::error::PRIVATE_REVISION_LANE_MISSING\n"))
+        self.assertEqual(
+            self.run_main("PRIVATE_REVISION_MATCHES_RELEASE"), (0, "::notice::PRIVATE_REVISION_MATCHES_RELEASE\n")
+        )
+        self.assertEqual(
+            self.run_main(Refused("PRIVATE_REVISION_MISMATCH")), (1, "::error::PRIVATE_REVISION_MISMATCH\n")
+        )
+        self.assertEqual(
+            self.run_main(RuntimeError("https://" + HOST + "/healthz")), (1, "::error::PRIVATE_REVISION_CHECK_FAILED\n")
+        )
+        self.assertEqual(
+            self.run_main(Refused("PRIVATE_REVISION_LANE_MISSING")), (1, "::error::PRIVATE_REVISION_LANE_MISSING\n")
+        )
 
     def test_the_lane_has_yet_to_settle_is_a_warning(self):
         for code in ("PRIVATE_REVISION_RELEASE_DEFERRED", "PRIVATE_REVISION_RELEASE_IN_FLIGHT"):
             with self.subTest(code=code):
                 self.assertEqual(self.run_main(Refused(code)), (0, "::warning::" + code + "\n"))
-        self.assertEqual(private_revision.WARNINGS,
-                         ("PRIVATE_REVISION_RELEASE_DEFERRED", "PRIVATE_REVISION_RELEASE_IN_FLIGHT"))
+        self.assertEqual(
+            private_revision.WARNINGS, ("PRIVATE_REVISION_RELEASE_DEFERRED", "PRIVATE_REVISION_RELEASE_IN_FLIGHT")
+        )
 
     def test_the_check_has_one_path_and_reads_no_repository_variable(self):
         # A leftover PRIVATE_LANE value, whatever it is, changes nothing.
         for value in ("", "old", "new", "New"):
             with self.subTest(value=value):
-                self.assertEqual(self.run_main("PRIVATE_REVISION_MATCHES_PIN", value),
-                                 (0, "::notice::PRIVATE_REVISION_MATCHES_PIN\n"))
+                self.assertEqual(
+                    self.run_main("PRIVATE_REVISION_MATCHES_PIN", value),
+                    (0, "::notice::PRIVATE_REVISION_MATCHES_PIN\n"),
+                )
                 self.assertEqual(self.arguments, [{"repository": REPOSITORY}])
         source = Path(private_revision.__file__).read_text()
         self.assertNotIn("PRIVATE_LANE", source)

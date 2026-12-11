@@ -179,18 +179,14 @@ def _sec_public_series(frame: pd.DataFrame) -> pd.Series:
     )
 
 
-def _avail_series(
-    public_at: pd.Series, recorded: pd.Series | None, policy: str
-) -> pd.Series:
+def _avail_series(public_at: pd.Series, recorded: pd.Series | None, policy: str) -> pd.Series:
     pub_s = public_at if isinstance(public_at, pd.Series) else pd.Series(public_at)
     if policy == "public_reconstructed" or recorded is None:
         return pub_s
     rec_s = (
         _parse_utc(recorded)
         if isinstance(recorded, pd.Series)
-        else pd.Series(
-            _parse_utc(pd.Series(recorded, index=pub_s.index)), index=pub_s.index
-        )
+        else pd.Series(_parse_utc(pd.Series(recorded, index=pub_s.index)), index=pub_s.index)
     )
     both = pd.concat([pub_s, rec_s], axis=1)
     return both.max(axis=1, skipna=False)
@@ -206,8 +202,7 @@ def _evidence_offset(raw_json: Any, fallback_index: Any) -> tuple[int, int]:
                 offsets = [
                     int(item["offset"])
                     for item in items
-                    if isinstance(item, Mapping)
-                    and isinstance(item.get("offset"), (int, float))
+                    if isinstance(item, Mapping) and isinstance(item.get("offset"), (int, float))
                 ]
                 if offsets:
                     return (min(offsets), idx)
@@ -253,9 +248,7 @@ def _previous_mid_from_row(row: Mapping[str, Any]) -> float:
                     return float(prev)
                 prev_low = parsed.get("previous_low_base")
                 prev_high = parsed.get("previous_high_base")
-                if isinstance(prev_low, (int, float)) and isinstance(
-                    prev_high, (int, float)
-                ):
+                if isinstance(prev_low, (int, float)) and isinstance(prev_high, (int, float)):
                     return 0.5 * (float(prev_low) + float(prev_high))
                 if isinstance(prev_low, (int, float)):
                     return float(prev_low)
@@ -267,13 +260,7 @@ def _previous_mid_from_row(row: Mapping[str, Any]) -> float:
 def _decision_cutoffs(calendar: Sequence[date]) -> tuple[list[date], np.ndarray]:
     sessions = [clocks.day(d) for d in calendar]
     cutoffs = np.array(
-        [
-            pd.Timestamp.combine(sess, DECISION_TIME)
-            .tz_localize(NEW_YORK)
-            .tz_convert("UTC")
-            .value
-            for sess in sessions
-        ],
+        [pd.Timestamp.combine(sess, DECISION_TIME).tz_localize(NEW_YORK).tz_convert("UTC").value for sess in sessions],
         dtype="int64",
     )
     return sessions, cutoffs
@@ -289,9 +276,7 @@ def _period_end(value: Any) -> date | None:
 def _matched_report_periods(
     version: Any, asset_ids: Sequence[str]
 ) -> dict[tuple[str, str, str], set[tuple[int, date, str]]]:
-    frame = _read_optional_family(
-        version, "earnings_announcements", identities=asset_ids
-    )
+    frame = _read_optional_family(version, "earnings_announcements", identities=asset_ids)
     columns = [
         "asset_id",
         "cik",
@@ -305,28 +290,19 @@ def _matched_report_periods(
     if frame is None or not set(columns).issubset(frame.columns):
         return {}
     out: dict[tuple[str, str, str], set[tuple[int, date, str]]] = {}
-    for aid, cik, ann_id, kind, basis, period, report_id, public in frame[
-        columns
-    ].itertuples(index=False, name=None):
+    for aid, cik, ann_id, kind, basis, period, report_id, public in frame[columns].itertuples(index=False, name=None):
         if str(kind) != "8k_item_2_02" or str(basis) != "matched_report":
             continue
         cik = _pad_cik(cik)
         if not cik or not isinstance(ann_id, str) or not ann_id.startswith(f"{cik}:"):
             continue
         accession = ann_id.split(":", 1)[1]
-        if (
-            not accession
-            or not isinstance(report_id, str)
-            or not report_id
-            or report_id == accession
-        ):
+        if not accession or not isinstance(report_id, str) or not report_id or report_id == accession:
             continue
         known_at = clocks.clock(public)
         end = _period_end(period)
         if known_at is not None and end is not None:
-            out.setdefault((str(aid), cik, accession), set()).add(
-                (int(known_at.value), end, report_id)
-            )
+            out.setdefault((str(aid), cik, accession), set()).add((int(known_at.value), end, report_id))
     return out
 
 
@@ -339,27 +315,17 @@ def _reported_period_end(
         explicit = _period_end(fact.get("target_period_end"))
         if explicit is not None:
             return explicit
-    matches = {
-        (period, report_id)
-        for known_ns, period, report_id in matched_reports
-        if known_ns <= decision_ns
-    }
+    matches = {(period, report_id) for known_ns, period, report_id in matched_reports if known_ns <= decision_ns}
     return next(iter(matches))[0] if len(matches) == 1 else None
 
 
-def _quarter_revenue(
-    version: Any, ciks: Sequence[str], policy: str
-) -> dict[tuple[str, date, str], tuple[int, float]]:
+def _quarter_revenue(version: Any, ciks: Sequence[str], policy: str) -> dict[tuple[str, date, str], tuple[int, float]]:
     if not ciks or "fundamentals" not in _candidates.families(version):
         return {}
-    ledger = _fundamentals_derived.fiscal_quarters(
-        version, time_policy=policy, concepts=("revenue",), ciks=list(ciks)
-    )
+    ledger = _fundamentals_derived.fiscal_quarters(version, time_policy=policy, concepts=("revenue",), ciks=list(ciks))
     out: dict[tuple[str, date, str], tuple[int, float]] = {}
     for row in ledger.itertuples(index=False):
-        if row.status_first not in {"ok", "approximate"} or not math.isfinite(
-            row.value_first
-        ):
+        if row.status_first not in {"ok", "approximate"} or not math.isfinite(row.value_first):
             continue
         if pd.notna(row.available_at_first):
             out[(row.cik, row.period_end, row.currency)] = (
@@ -409,11 +375,7 @@ def release_features(
         else default_extractor_version(version)
     )
     families = _candidates.families(version)
-    missing = [
-        name
-        for name in ("release_documents", "extraction_facts")
-        if name not in families
-    ]
+    missing = [name for name in ("release_documents", "extraction_facts") if name not in families]
     if resolved_version is None or "release_documents" not in families:
         return _empty_result(
             candidates,
@@ -425,9 +387,7 @@ def release_features(
             {col: pd.Series(dtype="float64") for col in RELEASE_COLUMNS},
             index=candidates.index,
         )
-        out["release_extraction_status"] = pd.Categorical(
-            [], categories=RELEASE_EXTRACTION_STATUSES
-        )
+        out["release_extraction_status"] = pd.Categorical([], categories=RELEASE_EXTRACTION_STATUSES)
         out.attrs["extractor_version"] = resolved_version
         out.attrs["release_missing"] = missing
         return out
@@ -435,9 +395,7 @@ def release_features(
     asset_ids = candidates["asset_id"].astype(str).tolist()
     signal_sessions = [clocks.day(s) for s in candidates["signal_session"].tolist()]
     decision_ts = _parse_utc(candidates["decision_at"])
-    decision_ns_arr = decision_ts.map(
-        lambda ts: int(ts.value) if pd.notna(ts) else -1
-    ).to_numpy(dtype="int64")
+    decision_ns_arr = decision_ts.map(lambda ts: int(ts.value) if pd.notna(ts) else -1).to_numpy(dtype="int64")
 
     ciks_series = _fundamentals_derived.cik_at(version, asset_ids, signal_sessions)
     cand_ciks = [_pad_cik(v) for v in ciks_series.tolist()]
@@ -448,9 +406,7 @@ def release_features(
     facts_df = _read_optional_family(version, "extraction_facts")
     results_df = _read_optional_family(version, "extraction_results")
 
-    cal_raw = getattr(version, "calendar", None) or _manifest_of(version).get(
-        "calendar", []
-    )
+    cal_raw = getattr(version, "calendar", None) or _manifest_of(version).get("calendar", [])
     cal_sessions, cal_cutoffs = _decision_cutoffs(cal_raw)
     sess_to_idx = {sess: idx for idx, sess in enumerate(cal_sessions)}
 
@@ -465,18 +421,12 @@ def release_features(
             pub_ts = _sec_public_series(docs)
             obs_col = docs["observed_at"] if "observed_at" in docs.columns else None
             avail_ts = _avail_series(pub_ts, obs_col, policy)
-            docs["_public_ns"] = pub_ts.map(
-                lambda ts: int(ts.value) if pd.notna(ts) else -1
-            )
-            docs["_avail_ns"] = avail_ts.map(
-                lambda ts: int(ts.value) if pd.notna(ts) else -1
-            )
+            docs["_public_ns"] = pub_ts.map(lambda ts: int(ts.value) if pd.notna(ts) else -1)
+            docs["_avail_ns"] = avail_ts.map(lambda ts: int(ts.value) if pd.notna(ts) else -1)
             docs = docs[docs["_avail_ns"] > 0]
             if "sequence" not in docs.columns:
                 docs["sequence"] = 1
-            docs["sequence"] = (
-                pd.to_numeric(docs["sequence"], errors="coerce").fillna(999).astype(int)
-            )
+            docs["sequence"] = pd.to_numeric(docs["sequence"], errors="coerce").fillna(999).astype(int)
             for (cik, accession), grp in docs.groupby(["cik", "accession"], sort=False):
                 role_col = (
                     grp["role"].fillna("").astype(str)
@@ -491,26 +441,16 @@ def release_features(
                 eligible = grp[role_col.isin(_ELIGIBLE_ROLES) & (cap_col == "captured")]
                 avail_ns = int(grp["_avail_ns"].min())
                 pub_ns = int(grp["_public_ns"].min())
-                first_sess_idx = (
-                    int(np.searchsorted(cal_cutoffs, avail_ns, side="left"))
-                    if len(cal_cutoffs)
-                    else 0
-                )
+                first_sess_idx = int(np.searchsorted(cal_cutoffs, avail_ns, side="left")) if len(cal_cutoffs) else 0
                 if not eligible.empty:
-                    chosen = eligible.sort_values(
-                        ["sequence", "document_id"], kind="stable"
-                    ).iloc[0]
+                    chosen = eligible.sort_values(["sequence", "document_id"], kind="stable").iloc[0]
                     releases_by_cik.setdefault(str(cik), []).append(
                         {
                             "accession": str(accession),
                             "document_id": str(chosen["document_id"]),
                             "avail_ns": int(chosen["_avail_ns"]),
                             "public_ns": int(chosen["_public_ns"]),
-                            "first_sess_idx": int(
-                                np.searchsorted(
-                                    cal_cutoffs, int(chosen["_avail_ns"]), side="left"
-                                )
-                            )
+                            "first_sess_idx": int(np.searchsorted(cal_cutoffs, int(chosen["_avail_ns"]), side="left"))
                             if len(cal_cutoffs)
                             else 0,
                             "captured": True,
@@ -547,11 +487,7 @@ def release_features(
                 else pd.Series(pd.Timestamp("1970-01-01", tz="UTC"), index=res.index)
             )
             for doc_id, ts in zip(res["document_id"].astype(str), rec_ts):
-                ns = (
-                    0
-                    if policy == "public_reconstructed" or pd.isna(ts)
-                    else int(ts.value)
-                )
+                ns = 0 if policy == "public_reconstructed" or pd.isna(ts) else int(ts.value)
                 prev = done_result_ns.get(doc_id)
                 if prev is None or ns < prev:
                     done_result_ns[doc_id] = ns
@@ -572,14 +508,10 @@ def release_features(
             f_pub = _sec_public_series(fdf)
             f_rec = fdf["recorded_at"] if "recorded_at" in fdf.columns else None
             f_avail = _avail_series(f_pub, f_rec, policy)
-            fdf["_avail_ns"] = f_avail.map(
-                lambda ts: int(ts.value) if pd.notna(ts) else -1
-            )
+            fdf["_avail_ns"] = f_avail.map(lambda ts: int(ts.value) if pd.notna(ts) else -1)
             fdf = fdf[fdf["_avail_ns"] > 0]
             for row_dict in fdf.to_dict("records"):
-                row_dict["_sort_key"] = _evidence_offset(
-                    row_dict.get("evidence_json"), row_dict.get("fact_index")
-                )
+                row_dict["_sort_key"] = _evidence_offset(row_dict.get("evidence_json"), row_dict.get("fact_index"))
                 row_dict["_mid_base"] = _fact_mid_base(row_dict)
                 doc_id = str(row_dict.get("document_id", ""))
                 if doc_id:
@@ -587,21 +519,15 @@ def release_features(
     for flist in facts_by_doc.values():
         flist.sort(key=lambda item: item["_sort_key"])
 
-    quarter_revenue = (
-        _quarter_revenue(version, unique_ciks, policy) if facts_by_doc else {}
-    )
+    quarter_revenue = _quarter_revenue(version, unique_ciks, policy) if facts_by_doc else {}
     # The frozen announcement only clocks its 8-K observation, not the matched report.
     report_periods = (
-        _matched_report_periods(version, unique_assets)
-        if quarter_revenue and policy == "public_reconstructed"
-        else {}
+        _matched_report_periods(version, unique_assets) if quarter_revenue and policy == "public_reconstructed" else {}
     )
 
     mcap_arr: np.ndarray | None = None
     if fundamentals is not None and "market_cap_issuer_value" in fundamentals.columns:
-        market_cap = pd.to_numeric(
-            fundamentals["market_cap_issuer_value"], errors="coerce"
-        )
+        market_cap = pd.to_numeric(fundamentals["market_cap_issuer_value"], errors="coerce")
         if "market_cap_issuer_status" in fundamentals.columns:
             unverified = fundamentals["market_cap_issuer_status"].eq("split_unverified")
             market_cap = market_cap.mask(unverified.fillna(False))
@@ -610,9 +536,7 @@ def release_features(
     n_rows = len(candidates)
     status_out = ["document_missing"] * n_rows
     num_cols: dict[str, np.ndarray] = {
-        col: np.full(n_rows, np.nan, dtype="float64")
-        for col in RELEASE_COLUMNS
-        if col != "release_extraction_status"
+        col: np.full(n_rows, np.nan, dtype="float64") for col in RELEASE_COLUMNS if col != "release_extraction_status"
     }
 
     day_365_ns = int(timedelta(days=365).total_seconds() * 1_000_000_000)
@@ -635,9 +559,7 @@ def release_features(
         if len(cal_sessions) and entry_idx > 0:
             sessions_since = max(0, entry_idx - latest["first_sess_idx"])
         else:
-            sessions_since = int(
-                max(0, (dec_ns - latest["avail_ns"]) // (86_400 * 1_000_000_000))
-            )
+            sessions_since = int(max(0, (dec_ns - latest["avail_ns"]) // (86_400 * 1_000_000_000)))
         if sessions_since > RELEASE_MAX_AGE_SESSIONS:
             continue
 
@@ -647,9 +569,7 @@ def release_features(
             continue
 
         doc_id = latest["document_id"]
-        vis_facts = [
-            f for f in facts_by_doc.get(doc_id, ()) if int(f["_avail_ns"]) <= dec_ns
-        ]
+        vis_facts = [f for f in facts_by_doc.get(doc_id, ()) if int(f["_avail_ns"]) <= dec_ns]
         if vis_facts:
             status_out[i] = "valid_facts"
         elif doc_id in done_result_ns and done_result_ns[doc_id] <= dec_ns:
@@ -676,20 +596,13 @@ def release_features(
                 basis = str(f.get("basis") or "unspecified")
                 sbasis = str(f.get("share_basis") or "")
                 if metric == "revenue" and basis in ("gaap", "unspecified"):
-                    if rev_fact is None or (
-                        rev_fact.get("basis") != "gaap" and basis == "gaap"
-                    ):
+                    if rev_fact is None or (rev_fact.get("basis") != "gaap" and basis == "gaap"):
                         rev_fact = f
                 elif metric == "net_income" and basis in ("gaap", "unspecified"):
-                    if ni_fact is None or (
-                        ni_fact.get("basis") != "gaap" and basis == "gaap"
-                    ):
+                    if ni_fact is None or (ni_fact.get("basis") != "gaap" and basis == "gaap"):
                         ni_fact = f
                 elif metric == "eps" and basis == "adjusted":
-                    if eps_adj_fact is None or (
-                        eps_adj_fact.get("share_basis") != "diluted"
-                        and sbasis == "diluted"
-                    ):
+                    if eps_adj_fact is None or (eps_adj_fact.get("share_basis") != "diluted" and sbasis == "diluted"):
                         eps_adj_fact = f
                 elif (
                     metric == "eps"
@@ -697,10 +610,7 @@ def release_features(
                     and sbasis in ("diluted", "", "None")
                     and (
                         eps_gaap_fact is None
-                        or (
-                            str(eps_gaap_fact.get("share_basis") or "") != "diluted"
-                            and sbasis == "diluted"
-                        )
+                        or (str(eps_gaap_fact.get("share_basis") or "") != "diluted" and sbasis == "diluted")
                     )
                 ):
                     eps_gaap_fact = f
@@ -716,31 +626,18 @@ def release_features(
                     and str(rev_fact.get("period_kind")) == "quarter"
                     and str(rev_fact.get("unit")) == "money"
                     and re.fullmatch(r"[A-Z]{3}", currency)
-                    and (
-                        policy == "public_reconstructed"
-                        or clocks.clock(rev_fact.get("recorded_at")) is not None
-                    )
+                    and (policy == "public_reconstructed" or clocks.clock(rev_fact.get("recorded_at")) is not None)
                 ):
                     end = _reported_period_end(
                         rev_fact,
-                        report_periods.get(
-                            (asset_ids[i], cik, latest["accession"]), ()
-                        ),
+                        report_periods.get((asset_ids[i], cik, latest["accession"]), ()),
                         dec_ns,
                     )
-                    release_day = (
-                        pd.Timestamp(latest["public_ns"], unit="ns", tz="UTC")
-                        .tz_convert(NEW_YORK)
-                        .date()
-                    )
+                    release_day = pd.Timestamp(latest["public_ns"], unit="ns", tz="UTC").tz_convert(NEW_YORK).date()
                     if end is not None and end <= release_day:
-                        prior_rev = _prior_revenue(
-                            quarter_revenue, cik, end, currency, dec_ns
-                        )
+                        prior_rev = _prior_revenue(quarter_revenue, cik, end, currency, dec_ns)
                         if math.isfinite(prior_rev):
-                            num_cols["release_revenue_yoy"][i] = (
-                                rev_val / prior_rev - 1.0
-                            )
+                            num_cols["release_revenue_yoy"][i] = rev_val / prior_rev - 1.0
 
             if ni_fact is not None:
                 num_cols["release_net_income"][i] = float(ni_fact["_mid_base"])
@@ -808,10 +705,7 @@ def release_features(
                     target_fy = int(cur_f["fiscal_year"])
                     target_basis = str(cur_f.get("basis") or "unspecified")
                     for earlier in reversed(avail_rels):
-                        if (
-                            earlier["avail_ns"] >= r["avail_ns"]
-                            or not earlier["document_id"]
-                        ):
+                        if earlier["avail_ns"] >= r["avail_ns"] or not earlier["document_id"]:
                             continue
                         e_matches = [
                             ef
@@ -829,17 +723,11 @@ def release_features(
                             prev_mid = float(e_matches[0]["_mid_base"])
                             break
                 if math.isfinite(prev_mid) and prev_mid != 0.0:
-                    num_cols["guidance_revenue_fy_mid_change"][i] = (
-                        cur_mid - prev_mid
-                    ) / abs(prev_mid)
+                    num_cols["guidance_revenue_fy_mid_change"][i] = (cur_mid - prev_mid) / abs(prev_mid)
             break
 
         # 365-day buyback authorizations scaled by market cap.
-        if (
-            mcap_arr is not None
-            and math.isfinite(float(mcap_arr[i]))
-            and float(mcap_arr[i]) > 0
-        ):
+        if mcap_arr is not None and math.isfinite(float(mcap_arr[i])) and float(mcap_arr[i]) > 0:
             bb_total = 0.0
             has_any_extracted_365 = False
             min_ns = dec_ns - day_365_ns
@@ -847,14 +735,8 @@ def release_features(
                 if r["avail_ns"] <= min_ns or not r["captured"] or not r["document_id"]:
                     continue
                 r_doc = r["document_id"]
-                r_vis = [
-                    f
-                    for f in facts_by_doc.get(r_doc, ())
-                    if int(f["_avail_ns"]) <= dec_ns
-                ]
-                if r_vis or (
-                    r_doc in done_result_ns and done_result_ns[r_doc] <= dec_ns
-                ):
+                r_vis = [f for f in facts_by_doc.get(r_doc, ()) if int(f["_avail_ns"]) <= dec_ns]
+                if r_vis or (r_doc in done_result_ns and done_result_ns[r_doc] <= dec_ns):
                     has_any_extracted_365 = True
                 for f in r_vis:
                     if (
@@ -866,9 +748,7 @@ def release_features(
                     ):
                         bb_total += float(f["_mid_base"])
             if has_any_extracted_365:
-                num_cols["buyback_authorized_365d_to_mcap"][i] = bb_total / float(
-                    mcap_arr[i]
-                )
+                num_cols["buyback_authorized_365d_to_mcap"][i] = bb_total / float(mcap_arr[i])
 
         # Dividend change pct from latest release within 120 sessions with raised/lowered dividend.
         for r in recent_rels:
@@ -890,9 +770,7 @@ def release_features(
             break
 
     out_data: dict[str, Any] = {
-        "release_extraction_status": pd.Categorical(
-            status_out, categories=RELEASE_EXTRACTION_STATUSES
-        )
+        "release_extraction_status": pd.Categorical(status_out, categories=RELEASE_EXTRACTION_STATUSES)
     }
     for col in RELEASE_COLUMNS:
         if col != "release_extraction_status":

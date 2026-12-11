@@ -9,16 +9,10 @@ from typing import Any
 import pandas as pd
 
 
-def projected_prices(
-    version: Any, asset_ids: Sequence[str], *, adjusted: bool, fields: Sequence[str]
-) -> pd.DataFrame:
+def projected_prices(version: Any, asset_ids: Sequence[str], *, adjusted: bool, fields: Sequence[str]) -> pd.DataFrame:
     reader = version.prices
     try:
         projected = "fields" in inspect.signature(reader).parameters
     except (TypeError, ValueError):
         projected = False
-    return (
-        reader(asset_ids, adjusted=adjusted, fields=fields)
-        if projected
-        else reader(asset_ids, adjusted=adjusted)
-    )
+    return reader(asset_ids, adjusted=adjusted, fields=fields) if projected else reader(asset_ids, adjusted=adjusted)

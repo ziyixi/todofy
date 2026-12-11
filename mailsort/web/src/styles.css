@@ -661,7 +661,11 @@ kbd {
   padding: 0 5px;
   border: 1px solid var(--line);
   border-radius: 4px;
-  font: 12px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font:
+    12px/1.6 ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    monospace;
 }
 
 /* 标签 (views/labels.ts, label-detail.ts): one flat list with a hairline between rows and the detail opened under its row. */

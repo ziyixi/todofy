@@ -1,6 +1,35 @@
 {
+  "src/App.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/components/AppSections.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/components/AttentionStrip.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "src/components/Canary.tsx": {
+    "complexity": {
+      "count": 1
+    },
     "jsx-a11y/no-noninteractive-tabindex": {
+      "count": 1
+    }
+  },
+  "src/components/GuardControls.tsx": {
+    "complexity": {
       "count": 1
     }
   },
@@ -9,20 +38,68 @@
       "count": 1
     }
   },
+  "src/components/QuotaBars.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
   "src/components/TabBar.tsx": {
     "react-hooks/set-state-in-effect": {
       "count": 1
     }
   },
+  "src/lib/alert-guidance.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
+  "src/router.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/test/fixtures.ts": {
+    "max-lines": {
+      "count": 1
+    }
+  },
+  "src/test/harness.tsx": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/views/AppsView.tsx": {
+    "complexity": {
+      "count": 1
+    },
+    "max-params": {
+      "count": 1
+    }
+  },
   "src/views/CloudflareView.tsx": {
+    "complexity": {
+      "count": 2
+    },
     "jsx-a11y/no-interactive-element-to-noninteractive-role": {
       "count": 16
     },
     "jsx-a11y/no-redundant-roles": {
       "count": 3
+    },
+    "max-lines-per-function": {
+      "count": 3
     }
   },
   "src/views/FlowsView.tsx": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 2
+    },
     "react-hooks/set-state-in-effect": {
       "count": 1
     }

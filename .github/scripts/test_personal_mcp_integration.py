@@ -21,33 +21,65 @@ class PersonalMcpIntegration(unittest.TestCase):
         config = tomllib.loads((ROOT / "personal-mcp/wrangler.toml").read_text())
         self.assertFalse(config["workers_dev"])
         self.assertFalse(config["preview_urls"])
-        self.assertEqual(config["durable_objects"]["bindings"], [
-            {"name": "SUBSCRIPTIONS", "class_name": "SubscriptionStore"},
-        ])
-        self.assertEqual(config["migrations"], [
-            {"tag": "v1", "new_sqlite_classes": ["SubscriptionStore"]},
-        ])
-        self.assertEqual(config["services"], [
-            {"binding": "TASKS", "service": "tasks", "entrypoint": "TasksApi", "props": {"access": "read-write"}},
-            # Todofy's Mail entry: reads and dismissal, never a deletion; Tasks converts the mail (through TASKS).
-            {"binding": "TODOFY_MAIL", "service": "todofy", "entrypoint": "Mail", "props": {"access": "triage"}},
-            {"binding": "RECALL", "service": "recall", "entrypoint": "RecallApi"},
-            {"binding": "HOME", "service": "home", "entrypoint": "HomeApi"},
-            # The notes gateway's NotesApi, its source only in the props (the gateway's notebook rule decides what answers).
-            {"binding": "NOTES", "service": "notes", "entrypoint": "NotesApi", "props": {"source": "personal-mcp"}},
-            # The link graph's read-only GraphQueryApi, its source only in the props (the gateway's policy decides).
-            {"binding": "GRAPH", "service": "graph", "entrypoint": "GraphQueryApi", "props": {"source": "personal-mcp"}},
-            # Its review entrypoint: the open packs and the verdicts a reviewing session leaves (same source rule).
-            {"binding": "GRAPH_REVIEW", "service": "graph", "entrypoint": "GraphReviewApi",
-             "props": {"source": "personal-mcp"}},
-            {"binding": "WATCH", "service": "watch", "entrypoint": "WatchApi", "props": {"access": "read-write"}},
-            # Home's ops entrypoint once per operations connection, its role only in the props (worker/src/ops-*-tools.ts).
-            {"binding": "HOME_OPS_AGENT", "service": "home", "entrypoint": "OpsAgentApi", "props": {"role": "agent"}},
-            {"binding": "HOME_OPS_OWNER", "service": "home", "entrypoint": "OpsAgentApi", "props": {"role": "owner"}},
-            # Storage's create-only BackupObjects: the backup's second copy (personal-mcp/docs/backup.md).
-            {"binding": "BACKUP_COPIES", "service": "storage", "entrypoint": "BackupObjects",
-             "props": {"app": "personal-mcp", "namespace": "personal-mcp-copies"}},
-        ])
+        self.assertEqual(
+            config["durable_objects"]["bindings"],
+            [
+                {"name": "SUBSCRIPTIONS", "class_name": "SubscriptionStore"},
+            ],
+        )
+        self.assertEqual(
+            config["migrations"],
+            [
+                {"tag": "v1", "new_sqlite_classes": ["SubscriptionStore"]},
+            ],
+        )
+        self.assertEqual(
+            config["services"],
+            [
+                {"binding": "TASKS", "service": "tasks", "entrypoint": "TasksApi", "props": {"access": "read-write"}},
+                # Todofy's Mail entry: reads and dismissal, never a deletion; Tasks converts the mail (through TASKS).
+                {"binding": "TODOFY_MAIL", "service": "todofy", "entrypoint": "Mail", "props": {"access": "triage"}},
+                {"binding": "RECALL", "service": "recall", "entrypoint": "RecallApi"},
+                {"binding": "HOME", "service": "home", "entrypoint": "HomeApi"},
+                # The notes gateway's NotesApi, its source only in the props (the gateway's notebook rule decides what answers).
+                {"binding": "NOTES", "service": "notes", "entrypoint": "NotesApi", "props": {"source": "personal-mcp"}},
+                # The link graph's read-only GraphQueryApi, its source only in the props (the gateway's policy decides).
+                {
+                    "binding": "GRAPH",
+                    "service": "graph",
+                    "entrypoint": "GraphQueryApi",
+                    "props": {"source": "personal-mcp"},
+                },
+                # Its review entrypoint: the open packs and the verdicts a reviewing session leaves (same source rule).
+                {
+                    "binding": "GRAPH_REVIEW",
+                    "service": "graph",
+                    "entrypoint": "GraphReviewApi",
+                    "props": {"source": "personal-mcp"},
+                },
+                {"binding": "WATCH", "service": "watch", "entrypoint": "WatchApi", "props": {"access": "read-write"}},
+                # Home's ops entrypoint once per operations connection, its role only in the props (worker/src/ops-*-tools.ts).
+                {
+                    "binding": "HOME_OPS_AGENT",
+                    "service": "home",
+                    "entrypoint": "OpsAgentApi",
+                    "props": {"role": "agent"},
+                },
+                {
+                    "binding": "HOME_OPS_OWNER",
+                    "service": "home",
+                    "entrypoint": "OpsAgentApi",
+                    "props": {"role": "owner"},
+                },
+                # Storage's create-only BackupObjects: the backup's second copy (personal-mcp/docs/backup.md).
+                {
+                    "binding": "BACKUP_COPIES",
+                    "service": "storage",
+                    "entrypoint": "BackupObjects",
+                    "props": {"app": "personal-mcp", "namespace": "personal-mcp-copies"},
+                },
+            ],
+        )
         # The one bucket is the store's own daily backup (personal-mcp/docs/backup.md); no D1, assets or cron.
         self.assertEqual(config["r2_buckets"], [{"binding": "BACKUPS", "bucket_name": "personal-mcp-backups"}])
         for key in ("d1_databases", "assets", "triggers"):
@@ -56,56 +88,69 @@ class PersonalMcpIntegration(unittest.TestCase):
     def test_managed_oauth_applies_only_to_the_private_mcp_and_exact_callback(self):
         source = (ROOT / "infra/access.tf").read_text()
         self.assertIn('oauth_configuration = each.key == "personal-mcp" ? {', source)
-        block = source.split('oauth_configuration = each.key == "personal-mcp" ? {', 1)[1].split('} : null', 1)[0]
-        self.assertIn('enabled = true', block)
-        self.assertIn('allow_any_on_localhost = false', block)
-        self.assertIn('allow_any_on_loopback  = false', block)
-        allowed = re.search(r'allowed_uris\s*=\s*\[([^\]]+)\]', block).group(1)
-        self.assertEqual(re.findall(r'"([^"\n]+)"', allowed), [
-            'https://chatgpt.com/connector_platform_oauth_redirect',
-            'https://chatgpt.com/connector/oauth/FSrczCNZCMHZ',
-            'https://claude.ai/api/mcp/auth_callback',
-        ])
-        self.assertNotIn('*', allowed)
+        block = source.split('oauth_configuration = each.key == "personal-mcp" ? {', 1)[1].split("} : null", 1)[0]
+        self.assertIn("enabled = true", block)
+        self.assertIn("allow_any_on_localhost = false", block)
+        self.assertIn("allow_any_on_loopback  = false", block)
+        allowed = re.search(r"allowed_uris\s*=\s*\[([^\]]+)\]", block).group(1)
+        self.assertEqual(
+            re.findall(r'"([^"\n]+)"', allowed),
+            [
+                "https://chatgpt.com/connector_platform_oauth_redirect",
+                "https://chatgpt.com/connector/oauth/FSrczCNZCMHZ",
+                "https://claude.ai/api/mcp/auth_callback",
+            ],
+        )
+        self.assertNotIn("*", allowed)
         # The owner applications' personal-mcp branch and the operations connections are the only Managed OAuth.
-        self.assertEqual(source.count('oauth_configuration'), 2)
+        self.assertEqual(source.count("oauth_configuration"), 2)
 
     def test_operations_connections_are_hosts_of_the_mcp_zone_admitting_only_claudes_callback(self):
         """The agent's and the owner's operations connections: whole hosts beside mcp.<zone>, each its own application
         (and audience) with the shared owner policies, Managed OAuth with the same grant as the private MCP, and only
         Claude's hosted callback (no ChatGPT redirect, no localhost or loopback client)."""
         source = (ROOT / "infra/access.tf").read_text()
-        apps = re.search(r'^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n', source, re.S | re.M).group(1)
-        rows = re.findall(r'^    "([^"]+)"\s*= \{ name = "[^"]+", domain = "([^"]+)", session = "([^"]+)" \}$', apps, re.M)
+        apps = re.search(r"^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n", source, re.S | re.M).group(1)
+        rows = re.findall(
+            r'^    "([^"]+)"\s*= \{ name = "[^"]+", domain = "([^"]+)", session = "([^"]+)" \}$', apps, re.M
+        )
         # The service catalog's region, from personal-mcp/app.toml's two [[access]] rules of kind "connection".
         self.assertIn("    # BEGIN service-catalog connections\n", apps)
         own = re.search(r'"personal-mcp"\s*= \{ name = "Personal MCP", domain = "mcp\.([^"]+)"', source).group(1)
-        self.assertEqual(rows, [
-            ('personal-mcp-ops', f'mcp-ops.{own}', '24h'),
-            ('personal-mcp-ops-owner', f'mcp-owner.{own}', '24h'),
-        ])
+        self.assertEqual(
+            rows,
+            [
+                ("personal-mcp-ops", f"mcp-ops.{own}", "24h"),
+                ("personal-mcp-ops-owner", f"mcp-owner.{own}", "24h"),
+            ],
+        )
         # The private MCP's zone, and each host is a Custom Domain of the Worker that the connection's vars name.
         zone = re.search(r'^\s*platform_zone\s*= "([^"]+)"$', (ROOT / "infra/platform-identity.tf").read_text(), re.M)
         self.assertEqual(own, zone.group(1))
         config = tomllib.loads((ROOT / "personal-mcp/wrangler.toml").read_text())
-        self.assertEqual([route["pattern"] for route in config["routes"]], [f"mcp.{own}", f"mcp-ops.{own}", f"mcp-owner.{own}"])
-        self.assertEqual((config["vars"]["OPS_HOST"], config["vars"]["OPS_OWNER_HOST"]), (f"mcp-ops.{own}", f"mcp-owner.{own}"))
-        application = re.search(r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}',
-                                source, re.S | re.M).group(1)
-        self.assertIn('for_each = local.personal_mcp_ops_apps', application)
+        self.assertEqual(
+            [route["pattern"] for route in config["routes"]], [f"mcp.{own}", f"mcp-ops.{own}", f"mcp-owner.{own}"]
+        )
+        self.assertEqual(
+            (config["vars"]["OPS_HOST"], config["vars"]["OPS_OWNER_HOST"]), (f"mcp-ops.{own}", f"mcp-owner.{own}")
+        )
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}', source, re.S | re.M
+        ).group(1)
+        self.assertIn("for_each = local.personal_mcp_ops_apps", application)
         self.assertIn('destinations               = [{ type = "public", uri = each.value.domain }]', application)
-        self.assertIn('session_duration           = each.value.session', application)
-        block = application.split('oauth_configuration = {', 1)[1].split('\n  }\n', 1)[0]
-        self.assertIn('enabled = true', block)
-        self.assertIn('allow_any_on_localhost = false', block)
-        self.assertIn('allow_any_on_loopback  = false', block)
-        allowed = re.search(r'allowed_uris\s*=\s*\[([^\]]+)\]', block).group(1)
-        self.assertEqual(re.findall(r'"([^"\n]+)"', allowed), ['https://claude.ai/api/mcp/auth_callback'])
+        self.assertIn("session_duration           = each.value.session", application)
+        block = application.split("oauth_configuration = {", 1)[1].split("\n  }\n", 1)[0]
+        self.assertIn("enabled = true", block)
+        self.assertIn("allow_any_on_localhost = false", block)
+        self.assertIn("allow_any_on_loopback  = false", block)
+        allowed = re.search(r"allowed_uris\s*=\s*\[([^\]]+)\]", block).group(1)
+        self.assertEqual(re.findall(r'"([^"\n]+)"', allowed), ["https://claude.ai/api/mcp/auth_callback"])
         self.assertIn('access_token_lifetime = "15m"', block)
         # A year: the owner's scheduled reads and rounds run in claude.ai, which cannot sign in again unattended. The
         # private MCP's grant is the same.
         self.assertIn('session_duration = "8760h"', block)
         private = re.search(r'oauth_configuration = each\.key == "personal-mcp" \? \{(.*?)\n  \} : null', source, re.S)
         self.assertIn('session_duration = "8760h"', private.group(1))
-        self.assertEqual(re.findall(r'policy\.(\w+)\.id', application), ['owner', 'github_owner', 'personal_mcp_ops'])
-        self.assertIn('prevent_destroy = true', application)
+        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["owner", "github_owner", "personal_mcp_ops"])
+        self.assertIn("prevent_destroy = true", application)

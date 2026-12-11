@@ -14,20 +14,14 @@ def release_id(sha: str, *, gateway_only: bool = False) -> str:
     """Same verified source SHA retains the existing canonical UUID4 across network retries."""
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
         raise ValueError("Invalid source identity")
-    prefix = (
-        "personal-cloud-codex-release-v1:"
-        if gateway_only
-        else "personal-cloud-release-v1:"
-    )
+    prefix = "personal-cloud-codex-release-v1:" if gateway_only else "personal-cloud-release-v1:"
     digest = hashlib.sha256((prefix + sha).encode()).digest()
     return str(UUID(bytes=digest[:16], version=4))
 
 
 def resume_id(name: str, etag: str) -> str:
     """An explicit continuation of the same observed revision retains its request identity."""
-    digest = hashlib.sha256(
-        ("personal-cloud-resume-v1:" + name + ":" + etag).encode()
-    ).digest()
+    digest = hashlib.sha256(("personal-cloud-resume-v1:" + name + ":" + etag).encode()).digest()
     return str(UUID(bytes=digest[:16], version=4))
 
 
@@ -41,9 +35,7 @@ def reconcile_id(repository: str, run_id: str, attempt: str) -> str:
     return str(UUID(bytes=hashlib.sha256(value.encode()).digest()[:16], version=4))
 
 
-def verified_images(
-    root: Path, sha: str, images: dict[str, str]
-) -> tuple[dict, dict[str, str]]:
+def verified_images(root: Path, sha: str, images: dict[str, str]) -> tuple[dict, dict[str, str]]:
     """Accept only the profile's fixed repositories, pinned by full SHA256."""
     profile = release_profile(root, sha)
     if set(images) not in (
@@ -60,9 +52,7 @@ def verified_images(
             image,
         ):
             raise ValueError("Invalid verified image")
-        digests["platform-runtime" if service == "platform" else service] = image.split(
-            "@", 1
-        )[1]
+        digests["platform-runtime" if service == "platform" else service] = image.split("@", 1)[1]
     return profile, digests
 
 

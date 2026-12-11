@@ -35,7 +35,10 @@ def result_event(label, attempt, status):
     identity = {"label": label, "run": 1, "shard": 1, "attempt": attempt, "configuration": {"id": "synthetic"}}
     return {
         "id": {"testResult": identity},
-        "testResult": {"status": status, "testActionOutput": [{"name": "test.log", "uri": "file:///synthetic/test.log"}]},
+        "testResult": {
+            "status": status,
+            "testActionOutput": [{"name": "test.log", "uri": "file:///synthetic/test.log"}],
+        },
     }
 
 
@@ -67,7 +70,10 @@ class PrivateTestSummaryTests(unittest.TestCase):
         names = ("one_test", "two_test", "three_test", "four_test", "five_test")
         bep = lines(
             {"id": {"started": {}}, "started": {"command": "test"}},
-            {"id": {"progress": {"opaqueCount": 1}}, "progress": {"stderr": f"INFO: From Testing {CANONICAL}one_test:\n"}},
+            {
+                "id": {"progress": {"opaqueCount": 1}},
+                "progress": {"stderr": f"INFO: From Testing {CANONICAL}one_test:\n"},
+            },
             result_event(CANONICAL + "one_test", 1, "PASSED"),
             summary_event(CANONICAL + "one_test", "PASSED", 1),
             result_event(CANONICAL + "two_test", 1, "FAILED"),
@@ -200,8 +206,14 @@ class PrivateTestSummaryTests(unittest.TestCase):
                 self.assertEqual((status, output), (0, "PRIVATE_TEST_SUMMARY_UNAVAILABLE\n"))
         self.assertFalse(self.step_summary.exists())
         result = subprocess.run(
-            [sys.executable, str(Path(summary.__file__)), "--bep", str(self.directory / "missing.json"),
-             "--targets", str(self.directory / "missing.txt")],
+            [
+                sys.executable,
+                str(Path(summary.__file__)),
+                "--bep",
+                str(self.directory / "missing.json"),
+                "--targets",
+                str(self.directory / "missing.txt"),
+            ],
             env={key: value for key, value in os.environ.items() if key != "GITHUB_STEP_SUMMARY"},
             capture_output=True,
             text=True,
@@ -227,7 +239,9 @@ class PrivateTestSummaryTests(unittest.TestCase):
         self.assertIn("10 more not listed.", written)
 
     def test_map_refuses_inside_actions_and_maps_locally(self):
-        labels = "@private//synthetic/gamma:x_test\n//public:y_test\n@@+local_repository+private//synthetic/gamma:x_test\n"
+        labels = (
+            "@private//synthetic/gamma:x_test\n//public:y_test\n@@+local_repository+private//synthetic/gamma:x_test\n"
+        )
         script = str(Path(summary.__file__))
         refused = subprocess.run(
             [sys.executable, script, "--map"],

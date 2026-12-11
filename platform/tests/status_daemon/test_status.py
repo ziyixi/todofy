@@ -19,9 +19,7 @@ DIGEST = "sha256:" + "b" * 64
 IMAGE = "ghcr.io/example/todofy-newsletter@" + DIGEST
 REQUEST = "a233fd9a-19d5-4f61-960d-884e1a490b8a"
 AT = datetime(2026, 10, 2, 12, 0, tzinfo=UTC)
-CONFIG = Workload(
-    "newsletter", "newsletter", "newsletter", "newsletter-release", "newsletter"
-)
+CONFIG = Workload("newsletter", "newsletter", "newsletter", "newsletter-release", "newsletter")
 
 
 def target(phase="activated"):
@@ -40,9 +38,7 @@ def deployment():
         "metadata": {"generation": 7},
         "spec": {
             "replicas": 1,
-            "template": {
-                "spec": {"containers": [{"name": "newsletter", "image": IMAGE}]}
-            },
+            "template": {"spec": {"containers": [{"name": "newsletter", "image": IMAGE}]}},
         },
         "status": {
             "observedGeneration": 7,
@@ -145,9 +141,7 @@ class Evidence(unittest.TestCase):
         }
         value = observe(
             deploy=deploy,
-            business=Business(
-                worker_healthy=True, admission="accepting", health="healthy"
-            ),
+            business=Business(worker_healthy=True, admission="accepting", health="healthy"),
         )
         self.assertIsNone(value.release.actual)
         self.assertEqual(value.release.state, "unknown")
@@ -204,18 +198,14 @@ class Evidence(unittest.TestCase):
                 self.assertEqual(result.release.state, "unknown")
                 self.assertIsNone(result.release.actual)
         running = pods()
-        running["items"][0]["status"]["containerStatuses"][0]["imageID"] = (
-            "containerd://" + DIGEST
-        )
+        running["items"][0]["status"]["containerStatuses"][0]["imageID"] = "containerd://" + DIGEST
         self.assertNotEqual(observe(running=running).release.state, "ready")
         self.assertIsNone(observe(running=running).release.actual)
 
     def test_pod_ready_does_not_mean_the_application_admits_work(self):
         for drain in ("draining", "frozen"):
             with self.subTest(drain=drain):
-                result = observe(
-                    business=newsletter({**monitor(), "drain_state": drain})
-                )
+                result = observe(business=newsletter({**monitor(), "drain_state": drain}))
                 self.assertEqual(
                     (result.process_state, result.health_state, result.release.state),
                     ("running", "healthy", "paused"),
@@ -228,9 +218,7 @@ class Evidence(unittest.TestCase):
         )
 
     def test_unknown_business_operations_and_release_success_are_separate(self):
-        result = observe(
-            business=newsletter({**monitor(), "unknown_count": 2, "inflight_count": 3})
-        )
+        result = observe(business=newsletter({**monitor(), "unknown_count": 2, "inflight_count": 3}))
         self.assertEqual(
             (
                 result.release.state,

@@ -61,7 +61,9 @@ class DesiredState(unittest.TestCase):
     def test_every_wrapper_value_and_manual_secret_is_listed(self):
         """The deploy values (vars and secrets) and the hand-set secrets of each Worker appear with their types."""
         home = {b["name"]: b for b in self.state["workers"]["home"]["bindings"]}
-        self.assertEqual(home["CF_ANALYTICS_TOKEN"], {"name": "CF_ANALYTICS_TOKEN", "type": "secret_text", "source": "deploy"})
+        self.assertEqual(
+            home["CF_ANALYTICS_TOKEN"], {"name": "CF_ANALYTICS_TOKEN", "type": "secret_text", "source": "deploy"}
+        )
         self.assertEqual(home["BUILD_SHA"]["type"], "plain_text")
         for worker, names in drift_desired.MANUAL_SECRETS.items():
             bindings = {b["name"]: b for b in self.state["workers"][worker]["bindings"]}
@@ -129,8 +131,15 @@ class DesiredState(unittest.TestCase):
             bindings = {b["name"]: b for b in self.state["workers"][worker]["bindings"]}
             for name in names:
                 with self.subTest(worker=worker, name=name):
-                    self.assertEqual(bindings[name], {"name": name, "type": "secret_text", "source": "deploy",
-                                                       **({"optional": True} if name == "ACCESS_OWNER_ALIASES" else {})})
+                    self.assertEqual(
+                        bindings[name],
+                        {
+                            "name": name,
+                            "type": "secret_text",
+                            "source": "deploy",
+                            **({"optional": True} if name == "ACCESS_OWNER_ALIASES" else {}),
+                        },
+                    )
             for name in switches[worker]:
                 with self.subTest(worker=worker, name=name):
                     self.assertEqual(bindings[name], {"name": name, "type": "plain_text", "source": "deploy"})
@@ -144,8 +153,15 @@ class DesiredState(unittest.TestCase):
         bindings = {b["name"]: b for b in worker["bindings"]}
         for name in ("RECEIVE_ADDRESS", "ACCESS_OWNER", "ACCESS_OWNER_ALIASES"):
             with self.subTest(name=name):
-                self.assertEqual(bindings[name], {"name": name, "type": "secret_text", "source": "deploy",
-                                                       **({"optional": True} if name == "ACCESS_OWNER_ALIASES" else {})})
+                self.assertEqual(
+                    bindings[name],
+                    {
+                        "name": name,
+                        "type": "secret_text",
+                        "source": "deploy",
+                        **({"optional": True} if name == "ACCESS_OWNER_ALIASES" else {}),
+                    },
+                )
         for name in ("FORCE_SEND_PAUSED", "MAINTENANCE_MODE", "BUILD_SHA"):
             with self.subTest(name=name):
                 self.assertEqual(bindings[name], {"name": name, "type": "plain_text", "source": "deploy"})
@@ -160,8 +176,15 @@ class DesiredState(unittest.TestCase):
         secrets = ("ACCESS_OWNER", "ACCESS_OWNER_ALIASES")
         for name in secrets:
             with self.subTest(name=name):
-                self.assertEqual(bindings[name], {"name": name, "type": "secret_text", "source": "deploy",
-                                                       **({"optional": True} if name == "ACCESS_OWNER_ALIASES" else {})})
+                self.assertEqual(
+                    bindings[name],
+                    {
+                        "name": name,
+                        "type": "secret_text",
+                        "source": "deploy",
+                        **({"optional": True} if name == "ACCESS_OWNER_ALIASES" else {}),
+                    },
+                )
         self.assertEqual(bindings["BUILD_SHA"], {"name": "BUILD_SHA", "type": "plain_text", "source": "deploy"})
         self.assertEqual({name for name, b in bindings.items() if b["source"] == "deploy"}, {*secrets, "BUILD_SHA"})
         self.assertEqual({name for name, b in bindings.items() if b["source"] == "manual"}, set())
@@ -196,17 +219,29 @@ class DesiredState(unittest.TestCase):
         bindings = {binding["name"]: binding for binding in self.state["workers"]["tasks"]["bindings"]}
         secrets = {"ACCESS_OWNER", "ACCESS_OWNER_ALIASES"}
         # BUILD_TREE: the code tree its web bundle is stamped with, which x-tasks-build answers (tasks/worker/src/http.ts).
-        self.assertEqual({name for name, binding in bindings.items() if binding["source"] == "deploy"},
-                         secrets | {"BUILD_SHA", "BUILD_TREE"})
+        self.assertEqual(
+            {name for name, binding in bindings.items() if binding["source"] == "deploy"},
+            secrets | {"BUILD_SHA", "BUILD_TREE"},
+        )
         for name in secrets:
-            self.assertEqual(bindings[name], {"name": name, "type": "secret_text", "source": "deploy",
-                                                       **({"optional": True} if name == "ACCESS_OWNER_ALIASES" else {})})
+            self.assertEqual(
+                bindings[name],
+                {
+                    "name": name,
+                    "type": "secret_text",
+                    "source": "deploy",
+                    **({"optional": True} if name == "ACCESS_OWNER_ALIASES" else {}),
+                },
+            )
         for name in ("BUILD_SHA", "BUILD_TREE"):
             self.assertEqual(bindings[name], {"name": name, "type": "plain_text", "source": "deploy"})
         # Only Tasks compares a stamped UI with its Worker's build; every other Worker answers its commit alone.
         self.assertEqual(
-            [worker for worker, state in self.state["workers"].items()
-             if any(binding["name"] == "BUILD_TREE" for binding in state["bindings"])],
+            [
+                worker
+                for worker, state in self.state["workers"].items()
+                if any(binding["name"] == "BUILD_TREE" for binding in state["bindings"])
+            ],
             ["tasks"],
         )
         self.assertNotIn("CSRF_SIGNING_KEY", bindings)
@@ -216,7 +251,9 @@ class DesiredState(unittest.TestCase):
     def test_watch_registers_browser_and_private_evidence_bindings(self):
         bindings = {binding["name"]: binding for binding in self.state["workers"]["watch"]["bindings"]}
         self.assertEqual(bindings["BROWSER"], {"name": "BROWSER", "type": "browser", "source": "config"})
-        self.assertEqual(bindings["EVIDENCE_STORE"], {"name": "EVIDENCE_STORE", "type": "r2_bucket", "source": "config"})
+        self.assertEqual(
+            bindings["EVIDENCE_STORE"], {"name": "EVIDENCE_STORE", "type": "r2_bucket", "source": "config"}
+        )
 
     def test_the_generator_refuses_an_unknown_binding_section(self):
         with self.assertRaises(drift_desired.GeneratorError):

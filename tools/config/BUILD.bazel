@@ -8,6 +8,12 @@ load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 # app's root must not have to edit this file. They are flags, not code.
 package(default_visibility = ["//visibility:public"])
 
+# The shared Ruff configuration: every ruff_test reads it, since each app's configuration extends it.
+filegroup(
+    name = "ruff_base",
+    srcs = ["ruff.toml"],
+)
+
 ts_config(
     name = "worker_tsconfig",
     src = "tsconfig.worker.json",

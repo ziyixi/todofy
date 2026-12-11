@@ -36,8 +36,11 @@ def literal_field(text: str, name: str, value: str, section: str | None = None) 
     start, end = 0, len(text)
     if section is not None:
         blocks = list(re.finditer(r"(?m)^\[\[?([^\]\n]+)\]\]?[ \t]*(?:#.*)?$", text))
-        found = [(index, match) for index, match in enumerate(blocks)
-                 if match.group(1) == section and not match.group(0).startswith("[[")]
+        found = [
+            (index, match)
+            for index, match in enumerate(blocks)
+            if match.group(1) == section and not match.group(0).startswith("[[")
+        ]
         require(len(found) == 1, "config section " + section)
         index, match = found[0]
         start = match.end()
@@ -54,12 +57,14 @@ def literal_field(text: str, name: str, value: str, section: str | None = None) 
 
 def d1_fields(text: str, resources: dict) -> str:
     pattern = re.compile(r"(?ms)^\[\[d1_databases\]\][^\n]*\n(.*?)(?=^\[|\Z)")
+
     def replace(match):
         body = match.group(1)
         names = re.findall(r'^database_name\s*=\s*"([^"\n]+)"', body, re.M)
         require(len(names) == 1 and names[0] in resources["d1_databases"], "D1 identity coverage")
         replacement = literal_field(body, "database_id", resources["d1_databases"][names[0]])
-        return match.group(0)[:len(match.group(0)) - len(body)] + replacement
+        return match.group(0)[: len(match.group(0)) - len(body)] + replacement
+
     return pattern.sub(replace, text)
 
 
@@ -71,15 +76,26 @@ def production_workers(root: Path) -> dict[str, list[str]]:
             relative = worker.get("config")
             require(isinstance(relative, str), "production config path")
             path = PurePosixPath(relative)
-            require(not path.is_absolute() and path.parts[0] == manifest.parent.name
-                    and path.name == "wrangler.toml" and "\\" not in relative
-                    and all(part and not part.startswith(".") for part in relative.split("/")),
-                    "production config path")
+            require(
+                not path.is_absolute()
+                and path.parts[0] == manifest.parent.name
+                and path.name == "wrangler.toml"
+                and "\\" not in relative
+                and all(part and not part.startswith(".") for part in relative.split("/")),
+                "production config path",
+            )
             require(relative not in result, "production config path")
             labels = worker.get("hosts")
-            require(isinstance(labels, list) and all(isinstance(label, str) and (
-                label == "" or re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label))
-                for label in labels) and len(labels) == len(set(labels)), "production host labels")
+            require(
+                isinstance(labels, list)
+                and all(
+                    isinstance(label, str)
+                    and (label == "" or re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label))
+                    for label in labels
+                )
+                and len(labels) == len(set(labels)),
+                "production host labels",
+            )
             result[relative] = labels
     require(bool(result), "production config coverage")
     return result
@@ -104,8 +120,9 @@ def worker_secret_manifests(root: Path) -> dict[str, dict]:
     manifests = {}
     for name, spec in specs.items():
         if not scripts[name]:
-            require(not spec["required"] and not spec["optional"] and name not in owner_machine,
-                    "worker secret manifest")
+            require(
+                not spec["required"] and not spec["optional"] and name not in owner_machine, "worker secret manifest"
+            )
             continue
         manifest = dict(spec)
         source = spec.get("identity_from")
@@ -125,19 +142,23 @@ def access_connections(root: Path) -> dict[str, list[tuple[str, str]]]:
                 continue
             worker, key, label = rule.get("worker"), rule.get("key"), rule.get("host")
             connection_vars(worker, key)
-            require(isinstance(label, str) and all(key != seen for rules in result.values() for seen, _ in rules),
-                    "Access connection")
+            require(
+                isinstance(label, str) and all(key != seen for rules in result.values() for seen, _ in rules),
+                "Access connection",
+            )
             result.setdefault(worker, []).append((key, label))
     return result
 
 
 def route_fields(text: str, config: dict, hosts: list[str]) -> str:
     routes = config.get("routes", [])
-    require(len(routes) == len(hosts) and all(route.get("custom_domain") is True for route in routes),
-            "production route coverage")
+    require(
+        len(routes) == len(hosts) and all(route.get("custom_domain") is True for route in routes),
+        "production route coverage",
+    )
     if not routes:
         return text
-    pattern = re.compile(r'(?ms)^routes\s*=\s*\[(.*?)\]')
+    pattern = re.compile(r"(?ms)^routes\s*=\s*\[(.*?)\]")
     matches = list(pattern.finditer(text))
     require(len(matches) == 1, "production routes")
     match = matches[0]
@@ -145,37 +166,46 @@ def route_fields(text: str, config: dict, hosts: list[str]) -> str:
     values = iter(hosts)
     require(len(re.findall(r'pattern\s*=\s*"[^"\n]+"', body)) == len(hosts), "production route patterns")
     body = re.sub(r'(pattern\s*=\s*)"[^"\n]+"', lambda item: item.group(1) + json.dumps(next(values)), body)
-    return text[:match.start(1)] + body + text[match.end(1):]
+    return text[: match.start(1)] + body + text[match.end(1) :]
 
 
 def identity_module(profile: dict, resources: dict) -> str:
     matches = {name + "-db": value for name, value in resources["d1_databases"].items()}
     require(not set(matches) & set(resources["durable_objects"]), "resource identity overlap")
     matches.update(resources["durable_objects"])
-    rows = "\n".join("  " + json.dumps(name) + ": " + json.dumps(value) + "," for name, value in sorted(matches.items()))
-    return ("// Generated by tools/cloud-config/generate.py; public resource identifiers only.\n"
-            "// Never imported by the UI or served by the public registry.\n"
-            "export const OWNER_ZONE = " + json.dumps(profile["zone"]) + ";\n"
-            "export const RESOURCE_IDENTITIES: Readonly<Record<string, string | null>> = {\n" + rows + "\n};\n")
+    rows = "\n".join(
+        "  " + json.dumps(name) + ": " + json.dumps(value) + "," for name, value in sorted(matches.items())
+    )
+    return (
+        "// Generated by tools/cloud-config/generate.py; public resource identifiers only.\n"
+        "// Never imported by the UI or served by the public registry.\n"
+        "export const OWNER_ZONE = " + json.dumps(profile["zone"]) + ";\n"
+        "export const RESOURCE_IDENTITIES: Readonly<Record<string, string | null>> = {\n" + rows + "\n};\n"
+    )
 
 
 def platform_identity(profile: dict, resources: dict) -> str:
     """Public DNS identity only; account credentials remain Terraform variables."""
-    values = {"platform_zone_id": resources["zone_id"], "platform_zone": profile["zone"],
-              "fleet_hostname": profile["platform_hostname"],
-              "platform_runtime_hostname": profile["vps"]["platform_runtime_host"],
-              "platform_k3s_api_hostname": profile["vps"]["k3s_api_host"],
-              "platform_access_team": profile["access_issuer"].removeprefix("https://").removesuffix(".cloudflareaccess.com")}
+    values = {
+        "platform_zone_id": resources["zone_id"],
+        "platform_zone": profile["zone"],
+        "fleet_hostname": profile["platform_hostname"],
+        "platform_runtime_hostname": profile["vps"]["platform_runtime_host"],
+        "platform_k3s_api_hostname": profile["vps"]["k3s_api_host"],
+        "platform_access_team": profile["access_issuer"].removeprefix("https://").removesuffix(".cloudflareaccess.com"),
+    }
     width = max(map(len, values))
     rows = "\n".join("  " + name.ljust(width) + " = " + json.dumps(value) for name, value in values.items())
-    return ("# Generated by tools/cloud-config/generate.py; public DNS identity only.\n"
-            "# Account credentials and private values remain sensitive Terraform variables.\n"
-            "locals {\n" + rows + "\n}\n")
+    return (
+        "# Generated by tools/cloud-config/generate.py; public DNS identity only.\n"
+        "# Account credentials and private values remain sensitive Terraform variables.\n"
+        "locals {\n" + rows + "\n}\n"
+    )
 
 
 def inventory_map(text: str, field: str, values: dict[str, str]) -> str:
     """Update one existing HCL inventory map without reformatting unrelated content."""
-    pattern = re.compile(r'(?ms)(^  ' + re.escape(field) + r'\s*=\s*\{\n)(.*?)(^  \})')
+    pattern = re.compile(r"(?ms)(^  " + re.escape(field) + r"\s*=\s*\{\n)(.*?)(^  \})")
     matches = list(pattern.finditer(text))
     require(len(matches) == 1, "infra inventory " + field)
     match = matches[0]
@@ -194,17 +224,19 @@ def inventory_map(text: str, field: str, values: dict[str, str]) -> str:
         return item.group(1) + json.dumps(name) + item.group(3) + json.dumps(values[name]) + item.group(4)
 
     body = row.sub(replace, body)
-    body += "".join("    " + json.dumps(name).ljust(width) + " = " + json.dumps(values[name]) + "\n"
-                    for name in sorted(set(values) - seen))
+    body += "".join(
+        "    " + json.dumps(name).ljust(width) + " = " + json.dumps(values[name]) + "\n"
+        for name in sorted(set(values) - seen)
+    )
+
     # HCL aligns contiguous entries; comments split the alignment groups.
     def align_group(group):
         lines = [line.split("=", 1) for line in group.group().splitlines()]
         width = max(len(key.strip()) for key, _ in lines)
-        return "".join("    " + key.strip().ljust(width) + " = " + value.lstrip() + "\n"
-                       for key, value in lines)
+        return "".join("    " + key.strip().ljust(width) + " = " + value.lstrip() + "\n" for key, value in lines)
 
     body = re.sub(r'(?m)(?:^    "[^"\n]+"[ \t]*=[^\n]*\n)+', align_group, body)
-    return text[:match.start(2)] + body + text[match.end(2):]
+    return text[: match.start(2)] + body + text[match.end(2) :]
 
 
 def infrastructure_ids(text: str, resources: dict) -> str:
@@ -220,8 +252,8 @@ def infrastructure_ids(text: str, resources: dict) -> str:
         text = inventory_map(text, field, values)
     standalone = resources.get("standalone_access_app_ids", {})
     for field, key in (("mail_hero_backup_app_id", "mail-hero-backup"), ("fleet_receipt_app_id", "fleet-receipt")):
-        pattern = re.compile(r'(?m)^(  ' + field + r'\s*=\s*)(?:"[^"\n]+"|null)([ \t]*(?:#.*)?$)')
-        text, count = pattern.subn(r'\g<1>' + json.dumps(standalone.get(key)) + r'\g<2>', text)
+        pattern = re.compile(r"(?m)^(  " + field + r'\s*=\s*)(?:"[^"\n]+"|null)([ \t]*(?:#.*)?$)')
+        text, count = pattern.subn(r"\g<1>" + json.dumps(standalone.get(key)) + r"\g<2>", text)
         require(count == 1, "infra inventory " + field)
     return text
 
@@ -237,19 +269,27 @@ def application_files(root: Path, profile: dict) -> dict[str, str]:
     if watch_path.is_dir():
         outputs["watch/worker/src/deployment.ts"] = (
             "// Generated by tools/cloud-config/generate.py; deployment host policy only.\n"
-            "export const OWN_SUFFIXES: readonly string[] = " + json.dumps([
-                profile["zone"], profile["workers_dev_subdomain"] + ".workers.dev"]) + ";\n")
+            "export const OWN_SUFFIXES: readonly string[] = "
+            + json.dumps([profile["zone"], profile["workers_dev_subdomain"] + ".workers.dev"])
+            + ";\n"
+        )
     if (root / "fleet/web/src").is_dir():
         github = "https://github.com/" + profile["repository"]
         outputs["fleet/web/src/deployment.ts"] = (
             "// Generated by tools/cloud-config/generate.py; public repair links only.\n"
-            "export const ACTIONS_RECONCILE_URL = " + json.dumps(github + "/actions/workflows/personal-cloud-reconcile.yml") + ";\n"
-            "export const REBUILD_DOC_URL = " + json.dumps(github + "/blob/main/docs/rebuild.md#host-recovery") + ";\n")
+            "export const ACTIONS_RECONCILE_URL = "
+            + json.dumps(github + "/actions/workflows/personal-cloud-reconcile.yml")
+            + ";\n"
+            "export const REBUILD_DOC_URL = " + json.dumps(github + "/blob/main/docs/rebuild.md#host-recovery") + ";\n"
+        )
     site_path = root / "website/content/site.config.ts"
     if site_path.is_file():
         site = site_path.read_text()
-        site, count = re.subn(r'(canonicalOrigin:\s*)"[^"\n]+"',
-                             lambda match: match.group(1) + json.dumps("https://www." + profile["zone"]), site)
+        site, count = re.subn(
+            r'(canonicalOrigin:\s*)"[^"\n]+"',
+            lambda match: match.group(1) + json.dumps("https://www." + profile["zone"]),
+            site,
+        )
         require(count == 1, "website canonical origin")
         outputs[site_path.relative_to(root).as_posix()] = site
     return outputs
@@ -353,8 +393,7 @@ def bootstrap_infra_files(root: Path) -> dict[str, str]:
     from catalog import access_file, load_catalog
 
     profile, resources = load_profile(root), load_resources(root)
-    resources = {**resources, **{field: resources.get(field, {}) for field in
-                                ("access_policy_ids", "access_app_ids")}}
+    resources = {**resources, **{field: resources.get(field, {}) for field in ("access_policy_ids", "access_app_ids")}}
     catalog = load_catalog(root, bootstrap=True)
     return {
         PLATFORM_IDENTITY: platform_identity(profile, resources),
@@ -368,14 +407,21 @@ def extra(root: Path, outputs: dict[str, str]) -> list[str]:
     directory = root / SECRET_MANIFESTS
     if not directory.is_dir():
         return []
-    return sorted(relative for path in directory.iterdir()
-                  if path.name.endswith(".json") and (relative := path.relative_to(root).as_posix()) not in outputs)
+    return sorted(
+        relative
+        for path in directory.iterdir()
+        if path.name.endswith(".json") and (relative := path.relative_to(root).as_posix()) not in outputs
+    )
 
 
 def check(root: Path, outputs: dict[str, str]) -> list[str]:
-    return [relative for relative, text in outputs.items()
-            if not (root / relative).is_file() or (root / relative).is_symlink()
-            or (root / relative).read_text(encoding="utf-8") != text] + extra(root, outputs)
+    return [
+        relative
+        for relative, text in outputs.items()
+        if not (root / relative).is_file()
+        or (root / relative).is_symlink()
+        or (root / relative).read_text(encoding="utf-8") != text
+    ] + extra(root, outputs)
 
 
 def write(root: Path, outputs: dict[str, str]) -> list[str]:
@@ -414,7 +460,10 @@ def main(argv: list[str] | None = None) -> int:
         print("Cloud configuration: " + ("checked" if args.check else "generated") + f" {len(outputs)} files")
         return 0
     except (ProfileError, OSError) as error:
-        print(str(error) if isinstance(error, ProfileError) else "Cannot access cloud configuration files", file=sys.stderr)
+        print(
+            str(error) if isinstance(error, ProfileError) else "Cannot access cloud configuration files",
+            file=sys.stderr,
+        )
         return 2
 
 

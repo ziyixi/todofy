@@ -1,0 +1,19 @@
+# The shared Python style: every ruff configuration in the repository extends this file (newsletter keeps its own,
+# stricter one). The code runs on 3.14; a 3.13 target keeps `except (A, B):` parenthesised.
+line-length = 120
+target-version = "py313"
+
+[lint]
+# pycodestyle, pyflakes, isort, pyupgrade, bugbear, simplify, Ruff's own rules, and ceilings on size: McCabe
+# complexity (C901), statements per function (PLR0915) and positional parameters (PLR0917; keyword-only ones are free).
+# The ESLint presets hold TypeScript to the same complexity ceiling.
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "C90", "PLR0915", "PLR0917"]
+# Chinese UI strings and the codec's tests use full-width punctuation and look-alikes on purpose.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[lint.mccabe]
+max-complexity = 20
+
+[lint.pylint]
+max-positional-args = 5
+max-statements = 80

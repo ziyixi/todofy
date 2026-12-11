@@ -39,19 +39,14 @@ def identity(repository, app, sha=None):
 def last_good(api, repository, app):
     identity(repository, app)
     base = "/repos/" + repository + "/deployments"
-    records = api.call(
-        base + "?environment=production&task=deploy:" + app + "&per_page=100"
-    )
+    records = api.call(base + "?environment=production&task=deploy:" + app + "&per_page=100")
     if not isinstance(records, list):
         raise ReleaseError("DEPLOYMENT_RECORD_INVALID")
     for record in records:
         if not isinstance(record, dict) or type(record.get("id")) is not int:
             raise ReleaseError("DEPLOYMENT_RECORD_INVALID")
         payload = record.get("payload")
-        if (
-            not isinstance(payload, dict)
-            or payload.get("format") != "personal-cloud-release-v1"
-        ):
+        if not isinstance(payload, dict) or payload.get("format") != "personal-cloud-release-v1":
             continue
         # An inactive status can follow the release's recorded verification success.
         statuses = api.call(base + "/" + str(record["id"]) + "/statuses?per_page=10")
@@ -73,9 +68,7 @@ def last_good(api, repository, app):
 
 def _receipt_call(api, path, phase, *, method="GET", body=None):
     try:
-        return api.call(
-            path, **({"method": method, "body": body} if method != "GET" else {})
-        )
+        return api.call(path, **({"method": method, "body": body} if method != "GET" else {}))
     except ReleaseError as error:
         print(
             json.dumps(
@@ -96,9 +89,7 @@ def receipt(api, repository, app, deployment_id):
     identity(repository, app)
     if not re.fullmatch(r"[1-9][0-9]{0,19}", str(deployment_id)):
         raise ReleaseError("DEPLOYMENT_RECORD_INVALID")
-    value = _receipt_call(
-        api, "/repos/" + repository + "/deployments/" + str(deployment_id), "readback"
-    )
+    value = _receipt_call(api, "/repos/" + repository + "/deployments/" + str(deployment_id), "readback")
     if (
         not isinstance(value, dict)
         or type(value.get("id")) is not int
@@ -138,10 +129,7 @@ def _statuses(api, base):
 def _succeeded(statuses):
     return bool(statuses) and (
         statuses[0]["state"] == "success"
-        or (
-            statuses[0]["state"] == "inactive"
-            and any(item["state"] == "success" for item in statuses[1:])
-        )
+        or (statuses[0]["state"] == "inactive" and any(item["state"] == "success" for item in statuses[1:]))
     )
 
 
@@ -178,12 +166,7 @@ def record_success(api, repository, app, sha, evidence, run_url, *, resume_id=No
                 raise
             values = _receipt_call(
                 api,
-                base
-                + "?environment=production&task=deploy:"
-                + app
-                + "&sha="
-                + sha
-                + "&per_page=100",
+                base + "?environment=production&task=deploy:" + app + "&sha=" + sha + "&per_page=100",
                 "readback",
             )
             if not isinstance(values, list):

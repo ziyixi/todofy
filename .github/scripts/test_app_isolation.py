@@ -214,7 +214,9 @@ def violation(app: str, importer: PurePosixPath, target: Path) -> str | None:
     if not target.is_relative_to(REPO):
         return "leaves the repository"
     relative = target.relative_to(REPO)
-    test_importer = bool(NOT_SHIPPED & set(importer.parts[1:-1])) or re.search(r"\.(test|spec)\.[cm]?[jt]sx?$", importer.name)
+    test_importer = bool(NOT_SHIPPED & set(importer.parts[1:-1])) or re.search(
+        r"\.(test|spec)\.[cm]?[jt]sx?$", importer.name
+    )
     if {"test", "tests", "__tests__"} & set(relative.parts) and not test_importer:
         return "ships, so it may not import a check-only test directory"
     parts = relative.parts
@@ -459,24 +461,56 @@ class Rules(unittest.TestCase):
     def test_the_rule(self):
         cases = {
             ("watch", "watch/worker/src/a.ts", "watch/web/src/b.ts"): None,
-            ("watch", "watch/worker/src/a.ts", "watch/worker/test/fake.ts"): "ships, so it may not import a check-only test directory",
-            ("watch", "watch/worker/src/a.ts", "watch/worker/test"): "ships, so it may not import a check-only test directory",
+            (
+                "watch",
+                "watch/worker/src/a.ts",
+                "watch/worker/test/fake.ts",
+            ): "ships, so it may not import a check-only test directory",
+            (
+                "watch",
+                "watch/worker/src/a.ts",
+                "watch/worker/test",
+            ): "ships, so it may not import a check-only test directory",
             ("watch", "watch/worker/test/a.test.ts", "watch/worker/test/fake.ts"): None,
             ("watch", "watch/deploy/smoke.mjs", "watch/worker/test/fake.ts"): None,
-            ("newsletter", "newsletter/src/newsletter/service.py", "newsletter/tests/support/fakes.py"): "ships, so it may not import a check-only test directory",
+            (
+                "newsletter",
+                "newsletter/src/newsletter/service.py",
+                "newsletter/tests/support/fakes.py",
+            ): "ships, so it may not import a check-only test directory",
             ("watch", "watch/worker/src/a.ts", "proto/ts/x.ts"): None,
             ("watch", "watch/worker/src/a.ts", "contracts/ops-v1/ops-v1.ts"): None,
             ("watch", "watch/worker/src/a.ts", "packages/edge-auth/src/index.ts"): None,
             ("watch", "watch/worker/test/a.test.ts", "tools/workerd-cpu/workerd-cpu.mts"): None,
             ("watch", "watch/deploy/bundle-size.mjs", "tools/bundle-size/bundle-size.mjs"): None,
-            ("watch", "watch/worker/src/a.ts", "tools/bundle-size/bundle-size.mjs"): "ships, so it may not import tools/",
+            (
+                "watch",
+                "watch/worker/src/a.ts",
+                "tools/bundle-size/bundle-size.mjs",
+            ): "ships, so it may not import tools/",
             ("watch", "watch/tools/backup-restore.ts", "tools/backup-restore/restore-kit.mts"): None,
-            ("watch", "watch/worker/src/tools/a.ts", "tools/backup-restore/restore-kit.mts"): "ships, so it may not import tools/",
+            (
+                "watch",
+                "watch/worker/src/tools/a.ts",
+                "tools/backup-restore/restore-kit.mts",
+            ): "ships, so it may not import tools/",
             ("watch", "watch/worker/tsconfig.json", "tools/config/tsconfig.worker.json"): None,
-            ("watch", "watch/worker/src/a.ts", "tools/config/tsconfig.worker.json"): "ships, so it may not import tools/",
-            ("watch", "watch/worker/tsconfig.json", "tools/bundle-size/bundle-size.mjs"): "ships, so it may not import tools/",
+            (
+                "watch",
+                "watch/worker/src/a.ts",
+                "tools/config/tsconfig.worker.json",
+            ): "ships, so it may not import tools/",
+            (
+                "watch",
+                "watch/worker/tsconfig.json",
+                "tools/bundle-size/bundle-size.mjs",
+            ): "ships, so it may not import tools/",
             ("watch", "watch/worker/eslint.config.js", "tools/config/eslint.mjs"): None,
-            ("watch", "watch/worker/eslint.config.js", "tools/bundle-size/bundle-size.mjs"): "ships, so it may not import tools/",
+            (
+                "watch",
+                "watch/worker/eslint.config.js",
+                "tools/bundle-size/bundle-size.mjs",
+            ): "ships, so it may not import tools/",
             ("watch", "watch/worker/src/a.ts", "todofy/gateway/src/ops.ts"): "reaches todofy/",
             ("watch", "watch/worker/test/a.test.ts", "dashboard/worker/test/fake.ts"): "reaches dashboard/",
             ("watch", "watch/worker/src/a.ts", ".github/scripts/x.py"): "reaches .github/",
@@ -488,7 +522,9 @@ class Rules(unittest.TestCase):
         for (app, importer, target), expected in cases.items():
             with self.subTest(importer=importer, target=target):
                 self.assertEqual(violation(app, PurePosixPath(importer), REPO / target), expected)
-        self.assertEqual(violation("watch", PurePosixPath("watch/a.ts"), REPO.parent / "elsewhere"), "leaves the repository")
+        self.assertEqual(
+            violation("watch", PurePosixPath("watch/a.ts"), REPO.parent / "elsewhere"), "leaves the repository"
+        )
 
     def test_every_catalog_app_is_scanned(self):
         tops = {name.parts[0] for name in tracked_files()}

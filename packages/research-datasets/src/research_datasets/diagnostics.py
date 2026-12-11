@@ -46,9 +46,7 @@ def _mann_whitney_auc(y_true: np.ndarray, score: np.ndarray) -> float:
     return (sum_pos_ranks - n_pos * (n_pos + 1) / 2.0) / float(n_pos * n_neg)
 
 
-def _population_stability_index(
-    ref_vals: np.ndarray, cur_vals: np.ndarray, *, n_bins: int = 10
-) -> float:
+def _population_stability_index(ref_vals: np.ndarray, cur_vals: np.ndarray, *, n_bins: int = 10) -> float:
     """Compute clipped 10-bin Population Stability Index (PSI) between two distributions."""
     r = ref_vals[np.isfinite(ref_vals)].astype(np.float64)
     c = cur_vals[np.isfinite(cur_vals)].astype(np.float64)
@@ -60,8 +58,7 @@ def _population_stability_index(
         p_r = np.clip(float(np.mean(r != 0.0)), 1e-4, 1.0 - 1e-4)
         p_c = np.clip(float(np.mean(c != 0.0)), 1e-4, 1.0 - 1e-4)
         return float(
-            (p_c - p_r) * math.log(p_c / p_r)
-            + ((1.0 - p_c) - (1.0 - p_r)) * math.log((1.0 - p_c) / (1.0 - p_r))
+            (p_c - p_r) * math.log(p_c / p_r) + ((1.0 - p_c) - (1.0 - p_r)) * math.log((1.0 - p_c) / (1.0 - p_r))
         )
     edges[0] = -np.inf
     edges[-1] = np.inf
@@ -143,9 +140,7 @@ def continuous_feature_scorecard(
     y_col_name = f"h{int(horizon)}_gauss_rank"
     tr_col_name = f"trainable_{int(horizon)}d"
     prev_y = (
-        pd.to_numeric(view_prev.y[y_col_name], errors="coerce").to_numpy(
-            dtype=np.float64
-        )
+        pd.to_numeric(view_prev.y[y_col_name], errors="coerce").to_numpy(dtype=np.float64)
         if y_col_name in view_prev.y.columns
         else np.full(len(prev_ord), np.nan, dtype=np.float64)
     )
@@ -155,9 +150,7 @@ def continuous_feature_scorecard(
         else np.zeros(len(prev_ord), dtype=bool)
     )
     curr_y = (
-        pd.to_numeric(view_curr.y[y_col_name], errors="coerce").to_numpy(
-            dtype=np.float64
-        )
+        pd.to_numeric(view_curr.y[y_col_name], errors="coerce").to_numpy(dtype=np.float64)
         if y_col_name in view_curr.y.columns
         else np.full(len(curr_ord), np.nan, dtype=np.float64)
     )
@@ -174,11 +167,7 @@ def continuous_feature_scorecard(
         vc_new = vc_all[new_window_mask]
 
         nz_prev = float(np.mean(np.isfinite(vp) & (vp != 0.0))) if len(vp) else 0.0
-        nz_curr = (
-            float(np.mean(np.isfinite(vc_new) & (vc_new != 0.0)))
-            if len(vc_new)
-            else 0.0
-        )
+        nz_curr = float(np.mean(np.isfinite(vc_new) & (vc_new != 0.0))) if len(vc_new) else 0.0
         cov_delta = nz_curr - nz_prev
         psi = _population_stability_index(vp, vc_new)
         ic_prev = _mean_cross_sectional_rank_ic(vp, prev_y, prev_ord, prev_tr)
@@ -188,11 +177,7 @@ def continuous_feature_scorecard(
             curr_ord[new_window_mask],
             curr_tr[new_window_mask],
         )
-        ic_delta = (
-            ic_curr - ic_prev
-            if math.isfinite(ic_prev) and math.isfinite(ic_curr)
-            else float("nan")
-        )
+        ic_delta = ic_curr - ic_prev if math.isfinite(ic_prev) and math.isfinite(ic_curr) else float("nan")
         rows.append(
             {
                 "feature": col,
@@ -203,10 +188,7 @@ def continuous_feature_scorecard(
                 "ic_prev": round(ic_prev, 6) if math.isfinite(ic_prev) else np.nan,
                 "ic_curr": round(ic_curr, 6) if math.isfinite(ic_curr) else np.nan,
                 "ic_delta": round(ic_delta, 6) if math.isfinite(ic_delta) else np.nan,
-                "drift_alert": bool(
-                    (psi > psi_alert_threshold)
-                    or (abs(cov_delta) > coverage_delta_threshold)
-                ),
+                "drift_alert": bool((psi > psi_alert_threshold) or (abs(cov_delta) > coverage_delta_threshold)),
             }
         )
     df = pd.DataFrame(rows)
@@ -259,12 +241,7 @@ def source_coverage_placebo_audit(
         aid_u = str(rec.get("asset_id") or "")
         st_u = str(rec.get("status") or "").lower()
         lt_u = rec.get("listed_to")
-        if (
-            aid_u
-            and aid_u not in exit_day_by_asset
-            and st_u not in {"", "active"}
-            and lt_u
-        ):
+        if aid_u and aid_u not in exit_day_by_asset and st_u not in {"", "active"} and lt_u:
             try:
                 exit_day_by_asset[aid_u] = clocks.day(str(lt_u)[:10])
             except ValueError:
@@ -273,9 +250,7 @@ def source_coverage_placebo_audit(
     exits_2y = np.zeros(n, dtype=np.float64)
     for i, (aid_i, sd_i) in enumerate(zip(aids, sig_days, strict=True)):
         ex_d = exit_day_by_asset.get(aid_i)
-        if ex_d is not None and sd_i <= ex_d <= (
-            sd_i + timedelta(days=int(horizon_days))
-        ):
+        if ex_d is not None and sd_i <= ex_d <= (sd_i + timedelta(days=int(horizon_days))):
             exits_2y[i] = 1.0
 
     benign_tup = tuple(benign_zero_prefixes)
@@ -296,9 +271,7 @@ def source_coverage_placebo_audit(
                 "feature": str(col),
                 "category": category,
                 "missing_rate": round(float(is_missing.mean()), 6) if n else 0.0,
-                "delist_placebo_auc": round(auc_val, 6)
-                if math.isfinite(auc_val)
-                else np.nan,
+                "delist_placebo_auc": round(auc_val, 6) if math.isfinite(auc_val) else np.nan,
                 "gate_passed": bool(passed),
             }
         )
@@ -372,9 +345,7 @@ def ev8k_model_mix(version: Any) -> pd.DataFrame:
     if day_col is None:
         years = pd.Series(np.full(n, -1, dtype=np.int64), index=df.index)
     else:
-        stamps = pd.to_datetime(
-            df[day_col].astype(str).str.slice(0, 10), format="%Y-%m-%d", errors="coerce"
-        )
+        stamps = pd.to_datetime(df[day_col].astype(str).str.slice(0, 10), format="%Y-%m-%d", errors="coerce")
         years = stamps.dt.year.fillna(-1).astype(np.int64)
     work = pd.DataFrame(
         {

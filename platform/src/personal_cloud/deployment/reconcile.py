@@ -35,23 +35,14 @@ def declared_view(value, declaration):
     if isinstance(declaration, dict):
         if not isinstance(value, dict):
             return None
-        return {
-            key: declared_view(value.get(key), child)
-            for key, child in declaration.items()
-        }
+        return {key: declared_view(value.get(key), child) for key, child in declaration.items()}
     if isinstance(declaration, list):
         if not isinstance(value, list):
             return None
-        named = declaration and all(
-            isinstance(item, dict) and "name" in item for item in declaration
-        )
+        named = declaration and all(isinstance(item, dict) and "name" in item for item in declaration)
         if named:
-            actual = {
-                item.get("name"): item for item in value if isinstance(item, dict)
-            }
-            return [
-                declared_view(actual.get(item["name"]), item) for item in declaration
-            ]
+            actual = {item.get("name"): item for item in value if isinstance(item, dict)}
+            return [declared_view(actual.get(item["name"]), item) for item in declaration]
         return (
             [declared_view(item, wanted) for item, wanted in zip(value, declaration)]
             if len(value) == len(declaration)
@@ -88,17 +79,13 @@ class Planner:
         return min(5, remaining)
 
     def targets(self):
-        return self.store.accepted_targets(
-            {item.key for item in self.renderer.workloads.values()}
-        )
+        return self.store.accepted_targets({item.key for item in self.renderer.workloads.values()})
 
     def _plan(self, record, *, state, changes=(), reason=None, fingerprint=None):
         value = pb.ReconcilePlan(
             name="reconcilePlan",
             state=state,
-            observed_at=self.clock()
-            .isoformat(timespec="seconds")
-            .replace("+00:00", "Z"),
+            observed_at=self.clock().isoformat(timespec="seconds").replace("+00:00", "Z"),
             base_release="releases/" + record.identity if record else None,
             base_etag=record.etag if record else None,
             changes=tuple(changes),
@@ -112,32 +99,19 @@ class Planner:
         if record is None:
             return self._plan(None, state="unavailable", reason="NO_ACCEPTED_RELEASE")
         if record.phase != "ready":
-            return self._plan(
-                record, state="manual_required", reason="RELEASE_IN_PROGRESS"
-            )
+            return self._plan(record, state="manual_required", reason="RELEASE_IN_PROGRESS")
         changes, live = [], []
         deadline = self.monotonic() + PLAN_SECONDS
         try:
-            targets = tuple(
-                from_wire(pb.ReleaseTarget, value, strict=True).message
-                for value in self.targets()
-            )
+            targets = tuple(from_wire(pb.ReleaseTarget, value, strict=True).message for value in self.targets())
             platform = self.renderer.workloads["personal-cloud"].key
             if self.source_sha is not None and any(
-                target.workload_key == platform
-                and target.source_sha != self.source_sha()
-                for target in targets
+                target.workload_key == platform and target.source_sha != self.source_sha() for target in targets
             ):
-                return self._plan(
-                    record, state="manual_required", reason="RUNTIME_SOURCE_MISMATCH"
-                )
-            resources = self.renderer.render(
-                targets, record.identity, gate_key=record.gate_key or None
-            )
+                return self._plan(record, state="manual_required", reason="RUNTIME_SOURCE_MISMATCH")
+            resources = self.renderer.render(targets, record.identity, gate_key=record.gate_key or None)
             daily = None
-            for source, desired in zip(
-                self.renderer.sources(targets), resources, strict=True
-            ):
+            for source, desired in zip(self.renderer.sources(targets), resources, strict=True):
                 key = RESOURCE_KEYS[(source["kind"], source["metadata"]["name"])]
                 change, fields, actual = self._compare(desired, key, deadline)
                 live.append((key, fields))
@@ -145,9 +119,7 @@ class Planner:
                     changes.append(change)
                 if key == "newsletter-daily":
                     daily = actual
-            admission = self.admission.call(
-                "status", "", timeout=self._remaining(deadline)
-            )
+            admission = self.admission.call("status", "", timeout=self._remaining(deadline))
             paused = admission["state"] != "active" or (
                 daily is not None and daily.get("spec", {}).get("suspend") is True
             )
@@ -227,9 +199,7 @@ class Planner:
                 reason_code="RUNTIME_RESOURCE_MISSING",
             )
         elif live_fields != wanted_fields:
-            change = pb.ReconcileChange(
-                resource_key=key, action="update", reason_code="RUNTIME_FIELDS_CHANGED"
-            )
+            change = pb.ReconcileChange(resource_key=key, action="update", reason_code="RUNTIME_FIELDS_CHANGED")
         else:
             change = None
         return change, live_fields, actual

@@ -168,9 +168,7 @@ def _generate_synthetic_material(
                 {
                     "asset_id": asset_id,
                     "signal_session": sig,
-                    "decision_at": pd.Timestamp(
-                        f"{(sig + timedelta(days=1)).isoformat()}T11:00:00Z"
-                    ),
+                    "decision_at": pd.Timestamp(f"{(sig + timedelta(days=1)).isoformat()}T11:00:00Z"),
                 }
             )
 
