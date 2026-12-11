@@ -16,8 +16,15 @@ final class NativeSurfaces {
     var timeZone = ""
     var timer: TasksApi.FocusTimer? {
         // Pause when away follows every confirmed change of the timer.
-        didSet { IdleWatcher.shared.timerChanged(timer) }
+        didSet {
+            IdleWatcher.shared.timerChanged(timer)
+            updateTicker()
+        }
     }
+    /// The menu bar clock's second, ticking only while a timer runs. A TimelineView inside the menu bar label kept the
+    /// status item re-rendering without pause, so the label reads this instead.
+    var tick = Date()
+    @ObservationIgnored private var ticker: Timer?
     var timerTitle = ""
     var lastError = ""
     /// The account's reminder settings, the same ones the web's Notifications dialog edits.
@@ -122,6 +129,18 @@ final class NativeSurfaces {
             }
         } else {
             timerTitle = ""
+        }
+    }
+
+    private func updateTicker() {
+        let running = timer?.state == .running
+        if running, ticker == nil {
+            ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                Task { @MainActor in NativeSurfaces.shared.tick = Date() }
+            }
+        } else if !running {
+            ticker?.invalidate()
+            ticker = nil
         }
     }
 

@@ -7,10 +7,8 @@ struct MenuBarLabel: View {
 
     var body: some View {
         if let timer = surfaces.timer, timer.state == .running {
-            TimelineView(.periodic(from: Clock.tickStart, by: 1)) { context in
-                Label(Clock.duration(surfaces.elapsed(now: context.date)), systemImage: "timer")
-                    .monospacedDigit()
-            }
+            Label(Clock.duration(surfaces.elapsed(now: surfaces.tick)), systemImage: "timer")
+                .monospacedDigit()
         } else {
             let today = TaskDates.today(surfaces.timeZone)
             let overdue = surfaces.todayTasks.contains { let due = TaskDates.due($0); return !due.isEmpty && due < today }
