@@ -7,7 +7,7 @@ import { changeId } from './ids.ts';
 import { SNAPSHOTS_KEPT } from './limits.ts';
 import type { CaptureDocument } from './evidence-extract.ts';
 import { maskLine } from './normalize.ts';
-import type { Store } from './store.ts';
+import type { Store, WatchRow } from './store.ts';
 
 interface EvidenceRow extends Record<string, SqlStorageValue> {
   id: string;
@@ -58,8 +58,7 @@ export function latestEvidence(store: Store, watch: string): string {
 export async function saveEvidence(
   store: Store,
   bucket: R2Bucket,
-  watch: string,
-  readHash: string,
+  { id: watch, read_hash: readHash }: Pick<WatchRow, 'id' | 'read_hash'>,
   now: number,
   document: CaptureDocument,
 ): Promise<EvidencePair | null> {

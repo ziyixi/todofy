@@ -28,9 +28,6 @@
   "src/evidence.ts": {
     "complexity": {
       "count": 1
-    },
-    "max-params": {
-      "count": 1
     }
   },
   "src/extract/html.ts": {
@@ -59,17 +56,6 @@
       "count": 1
     }
   },
-  "src/pipeline.ts": {
-    "complexity": {
-      "count": 2
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 5
-    }
-  },
   "src/preview.ts": {
     "complexity": {
       "count": 1
@@ -80,11 +66,6 @@
       "count": 1
     },
     "max-depth": {
-      "count": 1
-    }
-  },
-  "src/store.ts": {
-    "max-params": {
       "count": 1
     }
   },
