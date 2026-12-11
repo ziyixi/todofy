@@ -69,7 +69,7 @@ def namespaces(
                 expected = workers.get(config["name"])
                 if expected is None:
                     raise BootstrapError("FIRST_RELEASE_WORKER_UNVERIFIED")
-                actual = observe(cloud, config, desired[config["name"]], resources, sha, expected, tree=tree)
+                actual = observe(cloud, config, desired[config["name"]], resources, sha, baseline=expected, tree=tree)
                 if actual["changes"]:
                     raise BootstrapError("FIRST_RELEASE_CHANGED_DO_NOT_CAPTURE")
                 for name, identifier in actual["namespaces"].items():

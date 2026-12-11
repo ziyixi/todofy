@@ -536,8 +536,8 @@ class ReleaseTests(unittest.TestCase):
                 "example/cloud",
                 "model-router",
                 SHA,
-                {"workers": []},
-                "https://github.com/example/cloud/actions/runs/1",
+                evidence={"workers": []},
+                run_url="https://github.com/example/cloud/actions/runs/1",
             ),
             1,
         )
@@ -554,8 +554,8 @@ class ReleaseTests(unittest.TestCase):
                 "example/cloud",
                 "fleet",
                 SHA,
-                {"workers": []},
-                "https://github.com/example/cloud/actions/runs/1",
+                evidence={"workers": []},
+                run_url="https://github.com/example/cloud/actions/runs/1",
             ),
             1,
         )
@@ -636,17 +636,17 @@ class ReleaseTests(unittest.TestCase):
             ]
 
         changed = [{"field": "BUILD_TREE", "reason": "BUILD_IDENTITY_CHANGED"}]
-        self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA, TREE), [])
-        self.assertEqual(binding_differences({}, declared, {}, live("d" * 40), SHA, TREE), changed)
+        self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA, tree=TREE), [])
+        self.assertEqual(binding_differences({}, declared, {}, live("d" * 40), SHA, tree=TREE), changed)
         # A caller that cannot name the tree never accepts a live one.
         self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA), changed)
-        missing = binding_differences({}, declared, {}, live(TREE)[:1], SHA, TREE)
+        missing = binding_differences({}, declared, {}, live(TREE)[:1], SHA, tree=TREE)
         self.assertIn({"field": "BUILD_TREE", "reason": "BINDING_MISSING"}, missing)
         self.assertIn(changed[0], missing)
         # A Worker that does not declare the tree is checked by its commit alone.
         commit_only = {"bindings": identity[:1]}
         self.assertEqual(binding_differences({}, commit_only, {}, live(TREE)[:1], SHA), [])
-        self.assertEqual(binding_differences({}, commit_only, {}, live(TREE)[:1], SHA, TREE), [])
+        self.assertEqual(binding_differences({}, commit_only, {}, live(TREE)[:1], SHA, tree=TREE), [])
 
     def test_build_identities_are_never_operational_inputs(self):
         desired = {

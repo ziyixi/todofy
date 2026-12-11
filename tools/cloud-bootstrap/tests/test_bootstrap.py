@@ -946,7 +946,7 @@ class Finalize(unittest.TestCase):
             mock.patch.object(
                 finalize,
                 "observe",
-                side_effect=lambda cloud, cfg, des, res, s, exp, *, tree: {
+                side_effect=lambda cloud, cfg, des, res, s, *, baseline, tree: {
                     "changes": [] if (s, tree) == (sha, checked_tree) else [{"field": "BUILD_TREE"}],
                     "namespaces": (
                         {k: expected_ns[k] for k in app_keys[:1]}

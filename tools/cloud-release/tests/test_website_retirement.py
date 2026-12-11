@@ -18,6 +18,8 @@ ROOT = Path(__file__).absolute().parents[3]
 SPEC = importlib.util.spec_from_file_location(
     "website_relay_retirement", ROOT / "website/relay/deploy/retire-secrets.py"
 )
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("retire-secrets.py has no module loader")
 retirement = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(retirement)
 

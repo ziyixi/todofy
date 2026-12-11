@@ -61,11 +61,11 @@ RETIRED_BINDINGS: dict[str, set[str]] = {
 }
 
 
-def read_toml(path):
+def read_toml(path: Path) -> dict:
     return tomllib.loads(path.read_text())
 
 
-def secret_manifest(source, worker):
+def secret_manifest(source: Path, worker: object) -> dict:
     """The Worker's declared secret names in the release source: its own manifest,
     tools/cloud-config/secrets/<worker>.json. A source older than the per-Worker manifests (an app's last_good
     tree, which the daily reconcile still checks or repairs with this code) has only the shared
@@ -82,7 +82,7 @@ def secret_manifest(source, worker):
     return specs[worker]
 
 
-def release_inputs(source, app):
+def release_inputs(source: Path, app: str) -> tuple[dict, dict, list[dict], dict]:
     profile = read_toml(source / "config/cloud.toml")
     resources = read_toml(source / "config/resources.toml")
     target_profile = read_toml(ROOT / "config/cloud.toml")
@@ -125,7 +125,7 @@ def release_inputs(source, app):
     return profile, resources, configs, desired
 
 
-def operational_values(app, desired):
+def operational_values(app: str, desired: dict) -> dict[str, str]:
     prefix = app.upper().replace("-", "_")
     result = {}
     for item in desired["bindings"]:
@@ -138,7 +138,7 @@ def operational_values(app, desired):
     return result
 
 
-def source_tree(source):
+def source_tree(source: Path) -> str:
     """The code tree of the selected source checkout: what a BUILD_TREE binding must answer."""
     try:
         result = subprocess.run(
@@ -155,14 +155,14 @@ def source_tree(source):
     return tree
 
 
-def declared_tree(source, configs, desired):
+def declared_tree(source: Path, configs: list[dict], desired: dict) -> str | None:
     """The source tree when one of the release's Workers declares BUILD_TREE; otherwise None."""
     if any(binding["name"] == "BUILD_TREE" for config in configs for binding in desired[config["name"]]["bindings"]):
         return source_tree(source)
     return None
 
 
-def _latest_jobs(github, repository, run_id):
+def _latest_jobs(github: Api, repository: str, run_id: int) -> list[object]:
     """Every job of the run's latest execution, page by page; an incomplete listing fails closed.
 
     A main run has about 55 jobs: filter=all would list a rerun's attempts twice and exceed one page,
@@ -191,7 +191,7 @@ def _latest_jobs(github, repository, run_id):
     return jobs
 
 
-def _checked_receipt_source(github, repository, sha, main_sha):
+def _checked_receipt_source(github: Api, repository: str, sha: str, main_sha: str) -> None:
     if sha != main_sha:
         comparison = github.call("/repos/" + repository + "/compare/" + sha + "..." + main_sha)
         if (
@@ -237,7 +237,7 @@ def _checked_receipt_source(github, repository, sha, main_sha):
         raise ReleaseError("RECEIPT_CI_GATE_NOT_VERIFIED")
 
 
-def _require_ci_success(github, repository, sha):
+def _require_ci_success(github: Api, repository: str, sha: str) -> None:
     """The newest completed main push or dispatch run of CI at the source must have succeeded."""
     listing = github.call(
         "/repos/"
@@ -263,7 +263,7 @@ def _require_ci_success(github, repository, sha):
         raise ReleaseError("RELEASE_CI_NOT_GREEN")
 
 
-def _recorded_private_sha(app, saved):
+def _recorded_private_sha(app: str, saved: dict) -> str:
     """The private commit Home's receipt recorded, or empty for any other app or a receipt from before it did."""
     payload = saved.get("payload")
     value = payload.get("private_sha") if app == PRIVATE_SOURCE_APP and isinstance(payload, dict) else None
@@ -271,16 +271,16 @@ def _recorded_private_sha(app, saved):
 
 
 def select_source(
-    app,
-    source_sha,
-    repair,
-    github,
-    expected_main_sha="",
+    app: str,
+    source_sha: str,
+    repair: bool,
+    github: Api,
+    expected_main_sha: str = "",
     *,
-    record_only=False,
-    deployment_id="",
-    require_ci_success=False,
-):
+    record_only: bool = False,
+    deployment_id: str = "",
+    require_ci_success: bool = False,
+) -> dict[str, str]:
     """The release's source, {"source_sha", "private_sha"}: `private_sha` is Home's recorded private commit for a
     repair or a receipt (empty when the receipt has none, so the release reads the source's gitlink instead), and
     empty for a normal release, which reads the newest released private source."""
@@ -290,7 +290,7 @@ def select_source(
     if expected_main_sha:
         identity(repository, app, expected_main_sha)
         current = github.call("/repos/" + repository + "/git/ref/heads/main")
-        if current.get("object", {}).get("sha") != expected_main_sha:
+        if not isinstance(current, dict) or current.get("object", {}).get("sha") != expected_main_sha:
             raise ReleaseError("RECONCILE_MAIN_CHANGED")
     if record_only:
         if repair or not expected_main_sha or os.environ.get("GITHUB_SHA") != expected_main_sha:
@@ -313,12 +313,34 @@ def select_source(
     return {"source_sha": source_sha, "private_sha": ""}
 
 
-def prepare(app, source_sha, repair, github, expected_main_sha="", **options):
+def prepare(
+    app: str,
+    source_sha: str,
+    repair: bool,
+    github: Api,
+    expected_main_sha: str = "",
+    *,
+    record_only: bool = False,
+    deployment_id: str = "",
+    require_ci_success: bool = False,
+) -> str:
     """The release's source SHA; see select_source."""
-    return select_source(app, source_sha, repair, github, expected_main_sha, **options)["source_sha"]
+    return select_source(
+        app,
+        source_sha,
+        repair,
+        github,
+        expected_main_sha,
+        record_only=record_only,
+        deployment_id=deployment_id,
+        require_ci_success=require_ci_success,
+    )["source_sha"]
 
 
-def preflight(source, app, sha, repair, cloud, github, check_only=False):
+# The release workflow's test (.github/scripts/test_worker_release_workflow.py) passes the two clients positionally.
+def preflight(  # noqa: PLR0917
+    source: Path, app: str, sha: str, repair: bool, cloud: Api, github: Api, check_only: bool = False
+) -> bool:
     profile, resources, configs, desired = release_inputs(source, app)
     accepted = last_good(github, profile["repository"], app) if repair else None
     baseline = accepted["payload"] if accepted else None
@@ -337,28 +359,28 @@ def preflight(source, app, sha, repair, cloud, github, check_only=False):
         if repair and (saved is None or saved.get("config_hash") != digest(config)):
             raise ReleaseError("REPAIR_CONFIG_CHANGED")
         try:
-            status = observe(
+            found = observe(
                 cloud,
                 config,
                 desired[config["name"]],
                 resources,
                 sha,
-                saved,
-                operational_values(app, desired[config["name"]]),
-                tree,
-            )
+                baseline=saved,
+                operational=operational_values(app, desired[config["name"]]),
+                tree=tree,
+            )["changes"]
         except ReleaseError as error:
             if str(error) != "PROVIDER_HTTP_404" or repair:
                 raise
-            status = {"changes": [{"field": "script", "reason": "FIRST_DEPLOYMENT"}]}
-        status["changes"] += routes_differences(
+            found = [{"field": "script", "reason": "FIRST_DEPLOYMENT"}]
+        found += routes_differences(
             cloud,
             resources["account_id"],
             resources["zone_id"],
             config["name"],
             desired[config["name"]],
         )
-        changes += [{"script": config["name"], **change} for change in status["changes"]]
+        changes += [{"script": config["name"], **change} for change in found]
     if not repair:
         # Normal releases apply the owner's GitHub variables; repair cannot change live switches.
         for change in changes:
@@ -382,7 +404,16 @@ def preflight(source, app, sha, repair, cloud, github, check_only=False):
     return not check_only and (not repair or bool(changes))
 
 
-def record(source, app, sha, cloud, github, *, resume_id=None, private_sha=None):
+def record(
+    source: Path,
+    app: str,
+    sha: str,
+    cloud: Api,
+    github: Api,
+    *,
+    resume_id: int | None = None,
+    private_sha: str | None = None,
+) -> dict[str, object]:
     """Verify the release and write its receipt. Home's names the private commit it was registered from; a resumed
     receipt keeps what it recorded, which a receipt from before that record does not have."""
     if private_sha is not None and (
@@ -392,7 +423,7 @@ def record(source, app, sha, cloud, github, *, resume_id=None, private_sha=None)
     if app == PRIVATE_SOURCE_APP and private_sha is None and resume_id is None:
         raise ReleaseError("RELEASE_PRIVATE_SOURCE_INVALID")
     profile, resources, configs, desired = release_inputs(source, app)
-    evidence = []
+    evidence: list[dict[str, object]] = []
     persistent = verify_resources(cloud, resources, configs)
     tree = declared_tree(source, configs, desired)
     for config in configs:
@@ -402,8 +433,8 @@ def record(source, app, sha, cloud, github, *, resume_id=None, private_sha=None)
             desired[config["name"]],
             resources,
             sha,
-            operational_values(app, desired[config["name"]]),
-            tree,
+            operational=operational_values(app, desired[config["name"]]),
+            tree=tree,
         )
         if routes_differences(
             cloud,
@@ -415,7 +446,7 @@ def record(source, app, sha, cloud, github, *, resume_id=None, private_sha=None)
             raise ReleaseError("WORKER_ROUTES_NOT_VERIFIED")
         evidence.append(item)
     run_url = "https://github.com/" + profile["repository"] + "/actions/runs/" + os.environ["GITHUB_RUN_ID"]
-    proof = {"workers": evidence, "persistent_resources": persistent}
+    proof: dict[str, object] = {"workers": evidence, "persistent_resources": persistent}
     if private_sha is not None:
         proof["private_sha"] = private_sha
     identifier = record_success(
@@ -423,9 +454,9 @@ def record(source, app, sha, cloud, github, *, resume_id=None, private_sha=None)
         profile["repository"],
         app,
         sha,
-        proof,
-        run_url,
-        **({"resume_id": resume_id} if resume_id is not None else {}),
+        evidence=proof,
+        run_url=run_url,
+        resume_id=resume_id,
     )
     return {
         "deployment_id": identifier,
@@ -435,7 +466,7 @@ def record(source, app, sha, cloud, github, *, resume_id=None, private_sha=None)
     }
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("prepare", "preflight", "placeholders", "record"))
     parser.add_argument("--app", required=True, choices=sorted(WORKERS))
@@ -490,9 +521,9 @@ def main():
                     args.app,
                     args.source_sha,
                     args.repair,
-                    cloud,
-                    github,
-                    args.check_only,
+                    cloud=cloud,
+                    github=github,
+                    check_only=args.check_only,
                 )
                 output = {"required": str(required).lower()}
             else:
@@ -519,7 +550,7 @@ def main():
                             cloud,
                             github,
                             private_sha=private_sha,
-                            **({"resume_id": int(args.deployment_id)} if args.record_only else {}),
+                            resume_id=int(args.deployment_id) if args.record_only else None,
                         )
                     )
                 )
