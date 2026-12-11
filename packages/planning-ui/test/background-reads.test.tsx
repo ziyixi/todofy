@@ -81,7 +81,7 @@ it('shows confirmed queue, deadline and Bet results without reading the week or 
   fireEvent.click(screen.getByRole('tab', { name: 'Review' }));
   fireEvent.click(
     screen.getByRole('button', {
-      name: 'Prepare the next research check-in, Work, No priority, 2 days left, Thu, Oct 15',
+      name: 'Prepare the next research check-in, 2 days left, Thu, Oct 15, Work, No priority',
     }),
   );
   const editor = within(screen.getByRole('region', { name: 'Steps & timing' }));

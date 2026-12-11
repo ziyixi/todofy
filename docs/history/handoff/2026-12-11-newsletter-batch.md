@@ -1,8 +1,9 @@
 # Newsletter through Claude Message Batches
 
-Branch: none
-Status: follow-up
-Updated: 2026-12-10
+Branch: claude/project-thread-m1hsgw
+Status: merged
+Updated: 2026-12-11
+Archived: 2026-12-11
 
 Owner decision 2026-12-10: cut Newsletter's API cost with the Batch API (half the token price) and keep every search and
 fetch as it is (fewer searches or fetches would lower quality). Model Router's batch contexts landed first (archived as
@@ -21,9 +22,18 @@ twice the Codex-era length since the move to Claude (briefs ~550-930 characters 
 drop inline cite tags, and the writer has explicit length targets with hard paragraph bounds (brief 300, deep 320
 characters; deep at most 8 paragraphs).
 
-## Remaining
+## Results
 
-1. The next runs: no inline cite tags in the body, shorter articles (brief about 350 characters, deep about 1000),
-   no writer lost to the new paragraph bounds (a correction turn is fine), streamed fallbacks and delivery time.
-2. The Console's cost page for those days: Newsletter's real cost against ~$1.7-2.2 a run before (expected ~half the
-   token part; web search fees are not discounted).
+- 2026-12-11 run: 06:00-06:28 PT, delivered; 29 Router calls, all submitted as batch turns. Router estimate $1.31
+  (12-10 $1.38, 12-09 streamed $2.11). No inline cite tags. Section lengths fell to the targets: briefs 194-279
+  characters (12-10: 651-883), the deep piece 567 characters in 6 paragraphs (12-10: 774). Two writers needed a
+  correction turn and both recovered, so no writer was lost to the paragraph bounds. 4 of 6 stories published: one was
+  withheld by review, and one writer was lost because a single AwaitTurn call failed with `DEADLINE_EXCEEDED` after
+  about 3 minutes (the Router then recorded the batch turn as cancelled when the context closed). One deep writer
+  reran streamed at 06:26 PT because the VPS release drained the worker, as designed.
+- Console, 2026-12-10 UTC (the first batch day): $1.57 for the whole organization (Haiku $0.51, Sonnet $0.62, web
+  search $0.43) against $1.83 on 12-09 (Sonnet $1.05). Sonnet, almost all of it Newsletter's writers, fell by 41%;
+  search fees are not discounted.
+- A batch turn now survives a failed check: the editor keeps polling after a failed AwaitTurn, reruns the job
+  streamed after three failed checks in a row, and still ends at once on a refused caller (authentication,
+  permission, quota, invalid argument).

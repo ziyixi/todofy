@@ -58,7 +58,7 @@ it("shows a step's own start window in Parked while its parent occupies the comm
   const parked = within(screen.getByRole('region', { name: 'Parked' }));
   // Its area, in its name and edge colour, comes from its parent.
   const card = parked.getByRole('button', {
-    name: 'Write the introduction, Work, No priority, Deadline tomorrow, Wed, Oct 14',
+    name: 'Write the introduction, Deadline tomorrow, Wed, Oct 14, Work, No priority',
   });
   expect(card.style.getPropertyValue('--area-color')).toBe('var(--plus-area-work)');
   expect(screen.getByText(/3\/5 work/)).toBeTruthy();

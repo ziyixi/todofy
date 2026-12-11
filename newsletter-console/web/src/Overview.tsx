@@ -153,9 +153,6 @@ function DayStrip({ days }: { days: readonly DayStatus[] }) {
           const label = `${issueDate(day.issue_date, true)}：${dayDetail(day)}`;
           const body = (
             <>
-              <span className="strip-weekday" aria-hidden="true">
-                {weekday}
-              </span>
               <span className="strip-day" aria-hidden="true">
                 {dayOfMonth}
               </span>
@@ -166,12 +163,16 @@ function DayStrip({ days }: { days: readonly DayStatus[] }) {
           );
           return (
             <li key={day.issue_date} className={day === days[0] ? 'today' : undefined}>
+              {/* Outside the link: its name (10月24日 周六) holds the day it shows, not the single-character weekday. */}
+              <span className="strip-weekday" aria-hidden="true">
+                {weekday}
+              </span>
               {day.run ? (
-                <a href={runHref(day.run)} aria-label={label} title={label}>
+                <a className="strip-cell" href={runHref(day.run)} aria-label={label} title={label}>
                   {body}
                 </a>
               ) : (
-                <span role="img" aria-label={label} title={label}>
+                <span className="strip-cell" role="img" aria-label={label} title={label}>
                   {body}
                 </span>
               )}

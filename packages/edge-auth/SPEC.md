@@ -6,7 +6,9 @@ formats that must never change (§3), why each difference between the apps is a 
 unified (§4), the API (§5) with each app's values (§5.4), and how the package is consumed, checked and
 rolled out (§6–§9). Section numbers are referenced from the apps' code and docs; keep them.
 
-Implementation lives in `src/`, with synthetic JWT, mutation and header cases in `test/`. Application adapters own
+Implementation lives in `src/`, with synthetic JWT, mutation and header cases in `test/`. The claim and dev-bypass
+rules of §2 are also stated in Lean ([access-admission-v1](../../contracts/access-admission-v1/README.md)), whose
+exported cases `test/admission-contract.test.ts` runs. Application adapters own
 their failure mappings and production acceptance.
 
 ## 1. Scope and form
