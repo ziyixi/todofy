@@ -110,7 +110,7 @@ namespace = "mail-hero-copies"
 [platform.restore_drill]
 opt_out = "pending"
 handoff = "mail-hero-copy-drill"
-note = "副本是原生快照格式，Storage 月度演练还读不了"
+note = "Storage 已月度演练副本，但副本轮换会删掉演练过的快照"
 
 [platform.switcher]
 group = "daily"

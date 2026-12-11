@@ -13,6 +13,8 @@
  * are null, numbers, strings, `{"blob": base64}`, `{"base64": base64}` or `{"real": "Infinity"}`) that go into the
  * scratch database in batches; at its end its size, SHA-256 and row count must be the manifest's. When every part is
  * in, each table's row count must equal the manifest's and SQLite's quick_check must pass; then the scratch is wiped.
+ * A copy without such folders may hold native snapshots instead (Mail Hero's, drill-snapshot.ts): the newest complete
+ * one's files are each read through and checked against their size and SHA-256 (CHECK_ONLY parts), loading nothing.
  *
  * The scratch is a second StorageState object (SCRATCH_NAME), which runs no Alarm and answers only the drill's calls
  * (state.ts): its tables are `drill_t<n>` with untyped columns, so a drill checks the data, not each app's schema or
@@ -21,6 +23,7 @@
  */
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import { folderNames, newestSnapshot, SNAPSHOT_FORMAT, snapshotFiles } from './drill-snapshot.ts';
 import type { Dropbox } from './dropbox.ts';
 import { providerPath, providerRoot } from './keys.ts';
 
@@ -30,11 +33,8 @@ export const DRILL_INTERVAL_MS = 30 * DAY_MS;
 export const DRILL_RETRY_MS = DAY_MS;
 /** restore_drill_stale: no passed drill for this long (counted from the first drill state while there is none). */
 export const DRILL_STALE_MS = 35 * DAY_MS;
-/**
- * The second copies that are not this layout: the private application drills its own repository every month; Mail
- * Hero's native snapshots (`snapshots-v2/`, shared `objects/`) wait for a drill of their own (handoff/mail-hero-copy-drill.md).
- */
-export const DRILL_EXCLUDED: ReadonlySet<string> = new Set(['mail-hero', 'private-backup']);
+/** The second copies a drill leaves out: the private application drills its own repository every month. */
+export const DRILL_EXCLUDED: ReadonlySet<string> = new Set(['private-backup']);
 /** Storage itself: its own backup's drill (restore.ts) counts as this app in drillOps. */
 export const SELF = 'storage';
 export const SCRATCH_NAME = 'restore-drill';
@@ -62,9 +62,10 @@ export const MAX_ERRORS = 3;
 const PREFIX = /^backups\/\d{4}-\d{2}-\d{2}T\d{6}Z\/$/;
 const SHA256 = /^[0-9a-f]{64}$/;
 const KV_FAMILY = '__kv';
-/** Backup folders a drill lists at most (pages), and how many of the newest it tries for a manifest. */
-const MAX_LIST_PAGES = 10;
+/** How many of the newest backup folders a drill tries for a manifest. */
 const NEWEST_TRIES = 3;
+/** A part's table for a file a drill only checks (size and SHA-256), loading nothing: a native snapshot's files. */
+export const CHECK_ONLY = -1;
 /** Per-app counters stop past this many apps, so the status keeps within ops-v1's 32 counters. */
 const MAX_APP_COUNTERS = 12;
 
@@ -205,11 +206,18 @@ function dueApp(state: DrillState, apps: readonly string[], now: number): string
   return found;
 }
 
+/** A manifest's plan: a native snapshot's check-only files (snapshotPlan), or the tables of the shared shape. */
+export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
+  return isRecord(manifest) && manifest.format === SNAPSHOT_FORMAT
+    ? snapshotPlan(manifest, backup)
+    : tablesPlan(manifest, backup);
+}
+
 /**
  * The tables a manifest names, in its order, with their parts: a `tables` list at the top, or under the one key whose
  * value holds it (Tasks' `tasks`, the links app's `links`), and a `kv` family.
  */
-export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
+function tablesPlan(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
   if (
     !isRecord(manifest) ||
     typeof manifest.format !== 'string' ||
@@ -280,6 +288,15 @@ export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]
     );
   }
   return { tables, parts };
+}
+
+/** A native snapshot's plan (drill-snapshot.ts): no tables, and every file it names a CHECK_ONLY part. */
+function snapshotPlan(manifest: Record<string, unknown>, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
+  const files = snapshotFiles(manifest, backup);
+  if (files === null) throw new DrillFailure('manifest_invalid');
+  if (files.length > MAX_PARTS || files.some((file) => file.bytes > MAX_PART_BYTES))
+    throw new DrillFailure('too_large');
+  return { tables: [], parts: files.map((file) => ({ table: CHECK_ONLY, rows: 0, ...file })) };
 }
 
 /** A manifest's bytes, parsed and planned (planOf); DrillFailure `manifest_invalid` when they are no JSON. */
@@ -447,6 +464,17 @@ async function loadPart(
   await flush();
 }
 
+/** Reads one CHECK_ONLY part to its end: its size and SHA-256 must be the manifest's. */
+async function checkPart(body: ReadableStream<Uint8Array>, part: PlanPart): Promise<void> {
+  const source = measured(body, part);
+  const reader = source.stream.getReader();
+  for (;;) {
+    const { done } = await reader.read();
+    if (done) break;
+  }
+  await source.checked();
+}
+
 function finished(state: DrillState, job: DrillJob, now: number, reason: DrillReason | null): void {
   const previous = state.apps[job.app];
   state.apps[job.app] = {
@@ -585,7 +613,7 @@ async function load(state: DrillState, job: DrillJob, deps: DrillDeps, now: numb
     for (let taken = 0; taken < STEP_PARTS; taken += 1) {
       const part = parts[job.next];
       if (part === undefined || (taken > 0 && bytes + part.bytes > STEP_BYTES)) break;
-      const table = job.tables[part.table];
+      const table = part.table === CHECK_ONLY ? null : job.tables[part.table];
       if (table === undefined) throw new DrillFailure('manifest_changed');
       let body: ReadableStream<Uint8Array> | null;
       try {
@@ -596,18 +624,11 @@ async function load(state: DrillState, job: DrillJob, deps: DrillDeps, now: numb
       }
       if (body === null) throw new DrillFailure('part_missing');
       try {
-        await loadPart(body, part, table, deps.scratch);
+        await (table === null ? checkPart(body, part) : loadPart(body, part, table, deps.scratch));
       } catch (error) {
         if (!(error instanceof SourceFailure)) throw error;
         // The provider failed mid-part: drop the part's rows already in (a fresh table's rowids are 1..n), then retry.
-        const before = parts
-          .slice(0, job.next)
-          .reduce((sum, earlier) => sum + (earlier.table === part.table ? earlier.rows : 0), 0);
-        try {
-          await deps.scratch.drillTrim(part.table, before);
-        } catch {
-          throw new DrillFailure('scratch_error');
-        }
+        if (table !== null) await trim(deps.scratch, parts.slice(0, job.next), part.table);
         retry(job, now);
         return;
       }
@@ -620,29 +641,43 @@ async function load(state: DrillState, job: DrillJob, deps: DrillDeps, now: numb
       job.due = now + CONTINUE_MS;
       return;
     }
-    // Every part is in: each table must hold exactly the manifest's rows, and the database must be sound.
-    for (const [index, table] of job.tables.entries()) {
-      if (table.rows === 0) continue;
-      let count: number;
-      try {
-        count = await deps.scratch.drillLoad(index, table.width, []);
-      } catch {
-        throw new DrillFailure('scratch_error');
-      }
-      if (count !== table.rows) throw new DrillFailure('count_mismatch');
-    }
-    let check: string;
-    try {
-      check = await deps.scratch.drillCheck();
-    } catch {
-      throw new DrillFailure('scratch_error');
-    }
-    if (check === 'failed') throw new DrillFailure('integrity_failed');
+    await verify(job, deps.scratch);
     await wipe(deps.scratch);
     finished(state, job, now, null);
   } catch (error) {
     await wipe(deps.scratch);
     finished(state, job, now, reasonOf(error, 'scratch_error'));
+  }
+}
+
+/** Every part is in: each table must hold exactly the manifest's rows, and the database must be sound. */
+async function verify(job: DrillJob, scratch: Scratch): Promise<void> {
+  for (const [index, table] of job.tables.entries()) {
+    if (table.rows === 0) continue;
+    let count: number;
+    try {
+      count = await scratch.drillLoad(index, table.width, []);
+    } catch {
+      throw new DrillFailure('scratch_error');
+    }
+    if (count !== table.rows) throw new DrillFailure('count_mismatch');
+  }
+  let check: string;
+  try {
+    check = await scratch.drillCheck();
+  } catch {
+    throw new DrillFailure('scratch_error');
+  }
+  if (check === 'failed') throw new DrillFailure('integrity_failed');
+}
+
+/** Keeps only the rows the parts `before` loaded into `table`. */
+async function trim(scratch: Scratch, before: readonly PlanPart[], table: number): Promise<void> {
+  const rows = before.reduce((sum, earlier) => sum + (earlier.table === table ? earlier.rows : 0), 0);
+  try {
+    await scratch.drillTrim(table, rows);
+  } catch {
+    throw new DrillFailure('scratch_error');
   }
 }
 
@@ -748,7 +783,8 @@ const notFound = (error: unknown) => error instanceof RpcError && error.code ===
 
 /**
  * An app's second copy in Dropbox (`<app>-copies`): the newest `backups/<job start>/` folder whose manifest is there
- * (a copy writes its manifest last, so a folder without one is incomplete).
+ * (a copy writes its manifest last, so a folder without one is incomplete); without one, the newest complete native
+ * snapshot (drill-snapshot.ts, Mail Hero's layout).
  */
 export function dropboxSource(dropbox: Pick<Dropbox, 'json' | 'download'>, namespace: string): DrillSource {
   const open = async (key: string): Promise<ReadableStream<Uint8Array> | null> => {
@@ -765,37 +801,22 @@ export function dropboxSource(dropbox: Pick<Dropbox, 'json' | 'download'>, names
     }
     return download.response.body ?? emptyBody();
   };
+  const read = async (key: string): Promise<Uint8Array | null> => {
+    const body = await open(key);
+    return body === null ? null : readBounded(body, MAX_MANIFEST_BYTES);
+  };
+  const newestBackup = async (): Promise<{ backup: string; manifest: Uint8Array } | null> => {
+    const names = (await folderNames(dropbox, providerRoot(namespace) + '/backups')) ?? [];
+    const folders = names.map((name) => backupPrefix('backups/' + name + '/')).filter((name) => name !== null);
+    for (const backup of folders.sort().reverse().slice(0, NEWEST_TRIES)) {
+      const manifest = await read(backup + MANIFEST);
+      if (manifest !== null) return { backup, manifest };
+    }
+    return null;
+  };
   return {
     async newest() {
-      const folders: string[] = [];
-      let answer: Record<string, unknown>;
-      try {
-        answer = await dropbox.json('files/list_folder', {
-          path: providerRoot(namespace) + '/backups',
-          recursive: false,
-          include_deleted: false,
-          limit: 2000,
-        });
-      } catch (error) {
-        if (notFound(error)) return null;
-        throw error;
-      }
-      for (let page = 1; ; page += 1) {
-        if (!Array.isArray(answer.entries)) throw new Error('PROVIDER_RESPONSE_INVALID');
-        for (const entry of answer.entries as unknown[]) {
-          if (!isRecord(entry) || entry['.tag'] !== 'folder' || typeof entry.name !== 'string') continue;
-          const backup = backupPrefix('backups/' + entry.name + '/');
-          if (backup !== null) folders.push(backup);
-        }
-        if (answer.has_more !== true || page >= MAX_LIST_PAGES) break;
-        answer = await dropbox.json('files/list_folder/continue', { cursor: answer.cursor });
-      }
-      folders.sort().reverse();
-      for (const backup of folders.slice(0, NEWEST_TRIES)) {
-        const body = await open(backup + MANIFEST);
-        if (body !== null) return { backup, manifest: await readBounded(body, MAX_MANIFEST_BYTES) };
-      }
-      return null;
+      return (await newestBackup()) ?? (await newestSnapshot(dropbox, namespace, read));
     },
     open,
   };

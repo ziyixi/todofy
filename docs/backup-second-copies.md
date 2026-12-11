@@ -18,8 +18,8 @@ into Storage's namespace `vps-copies` in Dropbox, and Storage copies each one in
 under `vps-copies/`, keeping the newest seven ([VPS backup](../storage/docs/vps-backup.md#the-second-copy)).
 
 Storage restores the newest copy in each namespace into a scratch database every month and checks it against its
-manifest ([restore drills](../storage/docs/restore-drill.md)); a finding or a month without a pass warns on Storage's
-Home tile.
+manifest (Mail Hero's snapshots file by file; [restore drills](../storage/docs/restore-drill.md)); a finding or a month
+without a pass warns on Storage's Home tile.
 
 What each stateful public app declares (generated from its `[platform]` by
 [`catalog.py`](../tools/service-catalog/catalog.py); a pending capability names the handoff that tracks it):
@@ -237,5 +237,8 @@ Mail Hero's namespace would otherwise keep every snapshot's object files, the ma
   file (the copy finds the file there and does not create it again). Mail Hero's keys are new for each mail, and a
   batch moves within minutes, while the next copy waits for the next day's snapshot.
 
-Storage's monthly drill does not read Mail Hero's snapshot layout yet (`storage/worker/src/drill.ts`
-`DRILL_EXCLUDED`; `handoff/mail-hero-copy-drill.md`).
+Storage's monthly drill takes the newest complete snapshot in `mail-hero-copies` and checks every file its manifest
+names, the object files at their shared path, against its size and SHA-256
+([restore drills](../storage/docs/restore-drill.md#native-snapshots)): no file is loaded, so it checks the copy, not
+Mail Hero's restore code. Mail Hero's drill stays declared pending until the copy's rotation keeps the snapshot a drill
+proved (`handoff/mail-hero-copy-drill.md`).
