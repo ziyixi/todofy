@@ -1509,6 +1509,7 @@ class Workflow(unittest.TestCase):
                 "private-ops.yml",
                 "vps-drill.yml",
                 "content-config.yml",
+                "code-backup.yml",
             },
         )
         for file in files:
