@@ -237,7 +237,9 @@ def inventory(
     unavailable = {"state": "unavailable", "workloads": [], "jobs": []}
     deployments, deployment_truncated = _items(deployments)
     pods, pod_truncated = _items(pods, pods=True)
-    schedules, schedule_truncated = _items(cronjobs) if cronjobs is not None else ([], True)
+    schedules, schedule_truncated = (
+        _items(cronjobs) if cronjobs is not None else ([], True)
+    )
     if deployments is None or pods is None or schedules is None:
         return unavailable, []
     # Partial lists cannot establish unique aliases or complete per-workload counts.
@@ -286,7 +288,11 @@ def inventory(
             row["app"] = app
         rows[kind].append(row)
     workloads, jobs = rows["deployment"], rows["cronjob"]
-    complete = len(workloads) <= MAX_DEPLOYMENTS and len(jobs) <= MAX_JOBS and not schedule_truncated
+    complete = (
+        len(workloads) <= MAX_DEPLOYMENTS
+        and len(jobs) <= MAX_JOBS
+        and not schedule_truncated
+    )
     return {
         "state": "observed" if complete else "truncated",
         "workloads": workloads[:MAX_DEPLOYMENTS],

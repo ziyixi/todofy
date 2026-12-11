@@ -59,7 +59,11 @@ def cronjob(key="nightly-job", namespace="private-space", *, app=None, **status)
         labels[discovery.PART_OF_LABEL] = app
     return {
         "kind": "CronJob",
-        "metadata": {"name": "internal-cronjob", "namespace": namespace, "labels": labels},
+        "metadata": {
+            "name": "internal-cronjob",
+            "namespace": namespace,
+            "labels": labels,
+        },
         "spec": {"suspend": status.pop("suspend", False), "schedule": "0 1 * * *"},
         "status": status,
     }
@@ -187,7 +191,9 @@ class DiscoveryTests(unittest.TestCase):
             value, selected = discovery.inventory(
                 {"items": deployments}, {"items": pods}
             )
-            self.assertEqual(value, {"state": "unavailable", "workloads": [], "jobs": []})
+            self.assertEqual(
+                value, {"state": "unavailable", "workloads": [], "jobs": []}
+            )
             self.assertEqual(selected, [])
 
     def test_lists_and_inventory_are_bounded_and_cronjob_pods_only_feed_usage(self):
@@ -205,7 +211,10 @@ class DiscoveryTests(unittest.TestCase):
         self.assertEqual(value["state"], "truncated")
         self.assertEqual(len(value["jobs"]), 24)
         value = inventory(many[:16], [], jobs[:24])
-        self.assertEqual((value["state"], len(value["workloads"]), len(value["jobs"])), ("observed", 16, 24))
+        self.assertEqual(
+            (value["state"], len(value["workloads"]), len(value["jobs"])),
+            ("observed", 16, 24),
+        )
         for deployments, pods in (
             (
                 {"metadata": {"continue": "next"}, "items": [deployment()]},
@@ -247,11 +256,17 @@ class DiscoveryTests(unittest.TestCase):
         cases = {
             "never run": ({}, "ready"),
             "succeeded": (
-                {"lastScheduleTime": earlier, "lastSuccessfulTime": "2026-12-10T03:04:10Z"},
+                {
+                    "lastScheduleTime": earlier,
+                    "lastSuccessfulTime": "2026-12-10T03:04:10Z",
+                },
                 "ready",
             ),
             "failed": (
-                {"lastScheduleTime": later, "lastSuccessfulTime": "2026-12-10T03:04:10Z"},
+                {
+                    "lastScheduleTime": later,
+                    "lastSuccessfulTime": "2026-12-10T03:04:10Z",
+                },
                 "degraded",
             ),
             "never succeeded": ({"lastScheduleTime": later}, "degraded"),
@@ -275,7 +290,11 @@ class DiscoveryTests(unittest.TestCase):
         row = inventory(
             [],
             [],
-            [cronjob(lastScheduleTime=later, lastSuccessfulTime="2026-12-11T03:02:00Z")],
+            [
+                cronjob(
+                    lastScheduleTime=later, lastSuccessfulTime="2026-12-11T03:02:00Z"
+                )
+            ],
         )["jobs"][0]
         self.assertEqual(
             row,
