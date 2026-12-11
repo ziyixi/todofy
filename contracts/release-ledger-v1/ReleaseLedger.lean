@@ -492,7 +492,8 @@ def Gen.call (g : Gen) (steady : Bool) : Event × Gen := Id.run do
     return (.create id req (if bit == 0 then [0, 1] else [2]) src, g)
   | 3, _ =>
     match pick l.releases r with
-    | some x => return (.create x.id x.body.req x.body.workloads (if bit == 0 then x.body.source else x.body.source + 1), g)
+    | some x =>
+      return (.create x.id x.body.req x.body.workloads (if bit == 0 then x.body.source else x.body.source + 1), g)
     | none => return (.create 7 8 [0, 1] 9, g)
   | 4, _ =>
     let (id, g) := g.new
@@ -641,7 +642,8 @@ def opt (o : Option Nat) : String := match o with | some n => toString n | none 
 def nats (xs : List Nat) : String := "[" ++ ",".intercalate (xs.map toString) ++ "]"
 
 def eventJson : Event → String
-  | .create id req ws src => s!"\"call\":\"create\",\"release\":{id},\"request\":{req},\"workloads\":{nats ws},\"source\":{src}"
+  | .create id req ws src =>
+    s!"\"call\":\"create\",\"release\":{id},\"request\":{req},\"workloads\":{nats ws},\"source\":{src}"
   | .advance w cp => s!"\"call\":\"checkpoint\",\"phase\":\"{w.phase.name}\",\"checkpoint\":\"{cp}\""
   | .finish => "\"call\":\"checkpoint\",\"phase\":\"ready\",\"checkpoint\":\"done\""
   | .hold failed => s!"\"call\":\"hold\",\"phase\":\"{if failed then "failed" else "held"}\""
@@ -662,7 +664,8 @@ def afterJson (a : After) : String :=
   s!"\"answer\":{outcome},\"releases\":[{rs}],\"active\":{opt a.active},\"latest\":{opt a.latest},\"accepted\":[{acc}]"
 
 def caseJson (i : Nat) (t : List Event) : String :=
-  let steps := ",\n  ".intercalate ((t.zip (replay {} t)).map fun (e, a) => "{" ++ eventJson e ++ "," ++ afterJson a ++ "}")
+  let steps := ",\n  ".intercalate ((t.zip (replay {} t)).map fun (e, a) =>
+    "{" ++ eventJson e ++ "," ++ afterJson a ++ "}")
   s!"\{\"id\":{i},\"steps\":[\n  {steps}]}"
 
 def json : String :=

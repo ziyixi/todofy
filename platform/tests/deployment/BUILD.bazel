@@ -289,10 +289,6 @@ unittest_test(
         "../status_daemon",
     ],
     modules = ["tests.deployment.test_release_ledger_contract"],
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
     deps = [
         ":package",
         "//platform/src/personal_cloud/deployment:store",

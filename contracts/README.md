@@ -17,6 +17,7 @@ IDL and codecs live in [proto](../proto/README.md); shared authentication lives 
 | [backup-retention-v1](backup-retention-v1/README.md) | Every backup cleanup → the copies its application keeps; a Lean gate over every app.toml | Platform |
 | [model-budget-v1](model-budget-v1/README.md) | Model Router admission → every caller's monthly bound | Model Router |
 | [release-ledger-v1](release-ledger-v1/README.md) | Release client and controller → the VPS release daemon's ledger | Platform |
+| [mail-events-v1](mail-events-v1/README.md) | Todofy's mail event ledger → the owner's retry and dismiss actions | Todofy |
 | [platform.ops.v1](../platform/src/personal_cloud/deployment/README.md#operations-channel) | Home's signed client → deployment daemon → the VPS application's own route | Platform |
 
 ## Sources and changes
@@ -49,9 +50,11 @@ evidence: do not regenerate, reformat or delete them. Each contract states its u
 - Newsletter fixtures are reader output from a synthetic SQLite world. Python and TypeScript round-trip the same
   answers; records omitted before instrumentation remain unknown, rather than becoming zero.
 
-Lean contracts ([research-clock-v1](research-clock-v1/README.md)) state rules and prove what they guarantee in one
-Lean file; `lean_contract` (`tools/bazel/lean/defs.bzl`) checks the proofs and exports cases that each hand-written
-implementation's test runs. The calendar such a contract reads is external fact, sourced in its own file.
+Lean contracts ([research-clock-v1](research-clock-v1/README.md), [backup-retention-v1](backup-retention-v1/README.md),
+[release-ledger-v1](release-ledger-v1/README.md), [mail-events-v1](mail-events-v1/README.md)) state rules and prove what
+they guarantee in one Lean file; `lean_contract` (`tools/bazel/lean/defs.bzl`) checks the proofs and exports cases that
+each hand-written implementation's test runs. The calendar such a contract reads is external fact, sourced in its own
+file.
 
 A schema or fixture check does not establish external business success. Mail's 2xx means durable consumer takeover;
 provider acceptance, a verified release and an archived blob each retain their own documented meaning.
