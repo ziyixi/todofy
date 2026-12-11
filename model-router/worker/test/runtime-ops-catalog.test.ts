@@ -43,22 +43,23 @@ const input = (runId: string, fields: Record<string, unknown> = {}) => ({
   ...fields,
 });
 
-/** Home's calls through the probe's Ops binding: the answer, or the rejection's code. */
-async function ops<T>(
-  h: Harness,
-  path: string,
-  body?: unknown,
-): Promise<{ status: number; body: T & { error?: string } }> {
+/** Home's calls through the probe's Ops binding: the HTTP status and the decoded answer. */
+async function ops(h: Harness, path: string, body?: unknown): Promise<{ status: number; body: unknown }> {
   const probe = await h.mf.getWorker('router-ops-probe');
   const response = await probe.fetch(
     origin + path,
     body === undefined ? {} : { method: 'POST', body: JSON.stringify(body) },
   );
-  return { status: response.status, body: (await response.json()) as T & { error?: string } };
+  return { status: response.status, body: await response.json() };
 }
-const status = async (h: Harness) => (await ops<Status>(h, '/')).body;
-const runOp = async (h: Harness, value: unknown) => ops<Run>(h, '/run-op', value);
-const getOpRun = async (h: Harness, runId: unknown) => ops<Run>(h, '/op-run', { run_id: runId });
+/** An op answer: the run, or the rejection's code. */
+interface RunAnswer {
+  status: number;
+  body: Run & { error?: string };
+}
+const status = async (h: Harness) => (await ops(h, '/')).body as Status;
+const runOp = async (h: Harness, value: unknown) => (await ops(h, '/run-op', value)) as RunAnswer;
+const getOpRun = async (h: Harness, runId: unknown) => (await ops(h, '/op-run', { run_id: runId })) as RunAnswer;
 async function hook(h: Harness, path: string, body: unknown): Promise<void> {
   const response = await h.mf.dispatchFetch(origin + path, {
     method: 'POST',
@@ -243,12 +244,10 @@ describe('pause_background_callers through the Ops binding', () => {
   it("refuses the background callers new calls until its end, the owner's console goes on, and an until at or before now ends it", async () => {
     const held = await runOp(h, pause('op-2026-11-28-0000c001', Date.now() + 2 * HOUR));
     expect([held.body.state, held.body.code, held.body.counters]).toEqual(['succeeded', null, {}]);
-    const paused = (
-      await ops<{ health: string; signals: { code: string; severity: string; metrics: Record<string, number> }[] }>(
-        h,
-        '/',
-      )
-    ).body;
+    const paused = (await ops(h, '/')).body as {
+      health: string;
+      signals: { code: string; severity: string; metrics: Record<string, number> }[];
+    };
     const signal = paused.signals.find((item) => item.code === 'op_paused');
     expect(signal?.severity).toBe('info');
     expect(signal?.metrics.seconds_left).toBeGreaterThan(7000);

@@ -856,7 +856,7 @@ test('a copy pruned while the drill reads it is planned again, not reported', as
   for (const key of [...backups.objects.keys()]) if (key.startsWith(prefix)) backups.objects.delete(key);
   const { state } = await drill(env, scratch, planned);
   assert.equal(state.last?.outcome, 'ok');
-  assert.equal(state.last?.requests, 205);
+  assert.equal(state.last.requests, 205);
 });
 
 test('drills are due monthly after a pass, daily after anything else, and go stale 35 days without a pass', () => {

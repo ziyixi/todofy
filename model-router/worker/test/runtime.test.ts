@@ -1091,7 +1091,7 @@ it('maintenance returns standard UNAVAILABLE before parsing while history, healt
           ...(caller === 'newsletter' ? { authorization: `Bearer ${machineToken}` } : {}),
         };
         const worker = caller === 'binding' ? await harness.mf.getWorker('caller-todofy') : null;
-        const init = { method, headers, ...(method === 'POST' ? { body: '{broken synthetic JSON' } : {}) };
+        const init = { method, headers, body: '{broken synthetic JSON' };
         const response = worker
           ? await worker.fetch(`${origin}/api/model/v1${path}`, init)
           : await harness.mf.dispatchFetch(`${origin}/api/model/v1${path}`, init);

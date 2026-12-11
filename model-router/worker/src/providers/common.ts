@@ -101,9 +101,7 @@ export async function readJson(response: Response, maxBytes = 4 * 1024 * 1024): 
   const chunks: Uint8Array[] = [];
   let size = 0;
   try {
-    while (true) {
-      const part = await reader.read();
-      if (part.done) break;
+    for (let part = await reader.read(); !part.done; part = await reader.read()) {
       size += part.value.byteLength;
       if (size > maxBytes) throw new Error('provider_response_too_large');
       chunks.push(part.value);

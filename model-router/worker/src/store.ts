@@ -477,7 +477,7 @@ export class Store {
     )
       .bind(value.state, millis(value.completedAt), metadata(value), id)
       .run();
-    return (result.meta.changes ?? 0) > 0;
+    return result.meta.changes > 0;
   }
   async detail(id: string): Promise<RequestRecord> {
     const row = await this.env.DB.prepare('SELECT * FROM requests WHERE id = ?').bind(id).first<RequestRow>();
@@ -520,7 +520,7 @@ export class Store {
       ['app', query.app],
       ['model', query.model],
       ['state', query.state],
-    ]) {
+    ] as const) {
       if (value) {
         where.push(`${column} = ?`);
         values.push(value);

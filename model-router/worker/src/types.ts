@@ -10,7 +10,7 @@ export interface Env {
   AI?: { run(model: string, input: unknown): Promise<unknown> };
   BUILD_SHA?: string;
   MAINTENANCE_MODE?: string;
-  PUBLIC_HOST?: string;
+  PUBLIC_HOST: string;
   ACCESS_ISSUER?: string;
   ACCESS_AUDIENCE?: string;
   ACCESS_OWNER?: string;

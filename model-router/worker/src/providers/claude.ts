@@ -380,7 +380,7 @@ function setup(
   const parameters = {
     effort: request.effort || (haiku && !conversation ? 'low' : 'medium'),
     maxOutputTokens: request.maxOutputTokens || (conversation ? 64_000 : haiku ? 4096 : 16_384),
-    allowFallback: request.allowFallback ?? false,
+    allowFallback: request.allowFallback,
   };
   if (
     !context.route.efforts.includes(parameters.effort) ||
@@ -582,16 +582,17 @@ export async function generateClaude(
 
   /** One request; failures keep whatever usage the provider reported before them. */
   const send = async (params: MessageCreateParamsBase): Promise<Sent> => {
-    let partialUsage: Record<string, unknown> | null = null;
+    // The stream's callbacks fill this in, so it is held in an object whose field the compiler does not narrow.
+    const observed: { usage: Record<string, unknown> | null } = { usage: null };
     try {
       if (useStream) {
         const stream = client.beta.messages.stream(params, { signal: controller.signal });
         stream.on('streamEvent', (event) => {
           if (event.type === 'message_start') {
             turn.reportedModel = event.message.model;
-            partialUsage = record(event.message.usage);
+            observed.usage = record(event.message.usage);
           } else if (event.type === 'message_delta') {
-            partialUsage = { ...partialUsage, ...record(event.usage) };
+            observed.usage = { ...observed.usage, ...record(event.usage) };
           }
         });
         return { message: await stream.finalMessage() };
@@ -601,13 +602,13 @@ export async function generateClaude(
       };
     } catch (error) {
       // Counts observed before interruption remain useful, but are not complete billing usage.
-      const partial = claudeUsage(partialUsage, context.route.upstreamModel, turn.reportedModel);
+      const partial = claudeUsage(observed.usage, context.route.upstreamModel, turn.reportedModel);
       const usage: TokenUsage = { ...partial, available: false };
       delete usage.estimatedCostMicrousd;
       const base = resultOf(turn);
       const failure = (code: number, message: string, reason?: string): Sent => ({
         failure: { ...base, usage, error: providerStatus(code, message, reason) },
-        partial: partialUsage !== null,
+        partial: observed.usage !== null,
       });
       if (context.signal.aborted)
         return timedOut(context.signal) ? failure(4, 'claude_deadline') : failure(1, 'claude_cancelled');
@@ -615,14 +616,14 @@ export async function generateClaude(
       if (stalled) return failure(4, 'claude_stream_stalled');
       if (error instanceof APIUserAbortError) return failure(1, 'claude_cancelled');
       if (error instanceof APIConnectionTimeoutError) return failure(4, 'claude_headers_timeout');
-      if (isApiError(error) && error.status !== undefined && partialUsage === null) {
+      if (isApiError(error) && error.status !== undefined && observed.usage === null) {
         const refused = refusedBeforeGeneration(error.status) ? zeroUsage() : usage;
         return {
           failure: { ...base, usage: refused, error: apiErrorStatus(error.status, error.error, error.headers) },
           partial: false,
         };
       }
-      if (partialUsage !== null) return failure(14, 'claude_stream_interrupted');
+      if (observed.usage !== null) return failure(14, 'claude_stream_interrupted');
       if (error instanceof APIConnectionError) return failure(14, 'claude_connection');
       return failure(13, 'claude_invalid_response');
     }
