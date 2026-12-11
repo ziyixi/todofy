@@ -114,6 +114,7 @@ function deps(
     hostnames: cloudflare.hostnames,
     config: { name: "ziyixi-website", accountId: "f".repeat(32), hostnames },
     log: () => undefined,
+    sleep: async () => undefined,
   };
 }
 
@@ -553,6 +554,47 @@ describe("upload, deploy and rollback", () => {
     ).rejects.toThrow(`After the deploy, production serves none, not ${V3}.`);
     expect(first.wrangler.deployVersion).not.toHaveBeenCalled();
     expect(first.wrangler.deployTriggers).not.toHaveBeenCalled();
+  });
+
+  // Run 48780341723: the activation succeeded and www served the new build, but Cloudflare's
+  // deployments list still named the previous version 0.3 s and 1 s later.
+  it("reads the deployments list again until it catches up with an activation", async () => {
+    const { github } = fakeGitHub({ rows: [], states: {} });
+    const cloudflare = fakeWorker(V1);
+    // After an activation, the next `reads` reads still list the version it replaced.
+    let stale = { reads: 0, version: V1 };
+    const read = cloudflare.worker.activeVersion.bind(cloudflare.worker);
+    cloudflare.worker.activeVersion = async () => {
+      if (stale.reads > 0) {
+        stale.reads -= 1;
+        return stale.version;
+      }
+      return read();
+    };
+    const activateLagging = (reads: number) => async (versionId: string) => {
+      stale = { reads, version: (await read()) ?? V1 };
+      cloudflare.setActive(versionId);
+    };
+    vi.mocked(cloudflare.wrangler.deployVersion).mockImplementation(activateLagging(2));
+    const waits: number[] = [];
+    const d = { ...deps(github, cloudflare), sleep: async (ms: number) => void waits.push(ms) };
+    const uploaded = { versionId: V2, firstDeploy: false, previousVersionId: V1 };
+    await deploy(d, { upload: uploaded, identity: NEW });
+    expect(waits).toEqual([2_000, 5_000]);
+    expect(cloudflare.wrangler.deployTriggers).toHaveBeenCalled();
+    // The rollback's own activation is waited for the same way.
+    vi.mocked(cloudflare.wrangler.deployVersion).mockImplementation(activateLagging(3));
+    waits.length = 0;
+    const verifyIdentity = vi.fn(async () => undefined);
+    await expect(
+      rollback(d, {
+        upload: uploaded,
+        message: "m",
+        baseline: releaseState().baseline,
+        verifyIdentity,
+      }),
+    ).resolves.toBe(V1);
+    expect(waits).toEqual([2_000, 5_000, 10_000]);
   });
 
   it("reports a rollback that did not settle as failed, without verifying the baseline", async () => {
