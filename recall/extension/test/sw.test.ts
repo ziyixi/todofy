@@ -129,7 +129,10 @@ describe('the service worker', () => {
     const db = await openDb();
     const page = await pageOf(tab.url, { patterns: { noText: [], siteOnly: [] }, ownHosts: [] });
     if (page === null) throw new Error('synthetic page excluded');
-    const visit = newVisit('synthetic-visit', tab.id, tab.documentId, page, 'Synthetic guide', T0);
+    const visit = newVisit(
+      { id: 'synthetic-visit', tabId: tab.id, documentId: tab.documentId, page, title: 'Synthetic guide' },
+      T0,
+    );
     await saveVisit(db, visit);
     const open = { visitId: visit.id, tabId: tab.id, documentId: tab.documentId, start: T0 };
     await browser.session.set({ focus: { open, windowId: 1, idle: 'active' } });
