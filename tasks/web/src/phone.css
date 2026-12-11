@@ -1,0 +1,259 @@
+/*
+ * The phone layout (phone.ts PHONE_QUERY), for the app installed on a phone's home screen: the page sits inside the
+ * safe area (notch, home indicator), navigation is a bottom tab bar with More for the sidebar as a sheet, a round add
+ * button floats above it, and dialogs rise as bottom sheets. Fields use 16px type, below which iOS zooms the page on
+ * focus. Colours and shadows are the shared tokens; nothing here applies above the phone width.
+ */
+.phone-tabs,
+.phone-add,
+.pull-indicator,
+.sheet-grabber {
+  display: none;
+}
+
+/* feature: phone.safe-area */
+@media (max-width: 760px) {
+  :root {
+    --phone-tabs-height: 56px;
+    --phone-bottom: calc(var(--phone-tabs-height) + env(safe-area-inset-bottom, 0px));
+
+    /* The page's own bounce would hide the pull indicator; the pull replaces it. */
+    overscroll-behavior-y: none;
+  }
+  body {
+    min-width: 0;
+    -webkit-tap-highlight-color: transparent;
+  }
+  /* Above a compact control's own size: iOS zooms into any field under 16px when it takes focus. */
+  :root :is(input, textarea, select) {
+    font-size: 16px;
+  }
+  .app-shell {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: var(--phone-bottom);
+  }
+  .main-content {
+    padding: 10px max(16px, env(safe-area-inset-right, 0px)) 96px max(16px, env(safe-area-inset-left, 0px));
+  }
+  .planning-content {
+    padding-right: max(8px, env(safe-area-inset-right, 0px));
+    padding-left: max(8px, env(safe-area-inset-left, 0px));
+  }
+  .sidebar-backdrop,
+  .list-add,
+  .view-refresh {
+    display: none;
+  }
+
+  /* feature: phone.tab-bar */
+  .phone-tabs {
+    position: fixed;
+    z-index: 11;
+    inset: auto 0 0;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    height: var(--phone-bottom);
+    padding: 0 env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px);
+    border-top: 1px solid var(--line);
+    background: var(--pc-bg);
+  }
+  .phone-tab {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    min-height: var(--pc-touch);
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .phone-tab[aria-current='page'],
+  .phone-tab[aria-expanded='true'] {
+    color: var(--accent);
+  }
+  .phone-add {
+    position: fixed;
+    z-index: 11;
+    right: max(18px, calc(env(safe-area-inset-right, 0px) + 12px));
+    bottom: calc(var(--phone-bottom) + 18px);
+    display: grid;
+    place-items: center;
+    width: 56px;
+    height: 56px;
+    border-radius: 50%;
+    background: var(--accent-fill);
+    color: var(--pc-on-accent);
+    box-shadow: var(--pc-shadow-overlay);
+  }
+  .sidebar-open .phone-add {
+    display: none;
+  }
+
+  /* More: the sidebar rises as a sheet over the page, above the tab bar. */
+  .sidebar {
+    position: fixed;
+    z-index: 12;
+    inset: auto 0 var(--phone-bottom);
+    width: auto;
+    height: min(78dvh, calc(100dvh - var(--phone-bottom) - env(safe-area-inset-top, 0px) - 24px));
+    padding: 8px max(16px, env(safe-area-inset-right, 0px)) 16px max(16px, env(safe-area-inset-left, 0px));
+    border-top: 1px solid var(--line);
+    border-radius: var(--pc-radius-l) var(--pc-radius-l) 0 0;
+    box-shadow: var(--pc-shadow-overlay);
+    transform: translateY(calc(100% + var(--phone-bottom)));
+    visibility: hidden;
+    transition:
+      transform var(--pc-motion),
+      visibility var(--pc-motion);
+    overscroll-behavior: contain;
+  }
+  .sidebar-open .sidebar {
+    transform: none;
+    visibility: visible;
+  }
+  .sidebar-open .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    z-index: 11;
+    inset: 0 0 var(--phone-bottom);
+    width: 100%;
+    height: auto;
+    border-radius: 0;
+    background: var(--pc-backdrop);
+  }
+  .sidebar .nav-item {
+    min-height: var(--pc-touch);
+  }
+  .sidebar .add-task-nav kbd {
+    display: none;
+  }
+
+  /* Rows: the name at 16px, the circle a whole fingertip, actions by swipe or a long press. */
+  .task-row {
+    min-height: 60px;
+    padding: 12px 0 11px;
+    gap: 10px;
+  }
+  .task-title {
+    font-size: 16px;
+    line-height: 1.4;
+  }
+  .task-description {
+    font-size: 13px;
+  }
+  .task-meta {
+    font-size: 12px;
+  }
+  .drag-handle {
+    opacity: 0.5;
+  }
+  .complete-button {
+    width: 24px;
+    height: 24px;
+  }
+  .complete-button::after {
+    content: '';
+    position: absolute;
+    inset: -10px;
+  }
+  h1 {
+    font-size: 28px;
+  }
+  .view-header {
+    margin: 4px 0 14px;
+  }
+  .view-tools {
+    gap: 6px;
+  }
+  .sort-select {
+    max-width: none;
+  }
+  .icon-button {
+    width: 36px;
+    height: 36px;
+  }
+
+  /* The undo snackbar and the bulk bar sit above the tab bar and the add button. */
+  .notice {
+    bottom: calc(var(--phone-bottom) + 86px);
+  }
+
+  /* feature: phone.pull-refresh */
+  .pull-indicator {
+    position: fixed;
+    z-index: 9;
+    top: calc(env(safe-area-inset-top, 0px) - 36px);
+    left: 50%;
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
+    margin-left: -18px;
+    border: 1px solid var(--pc-border);
+    border-radius: 50%;
+    background: var(--pc-surface);
+    color: var(--accent);
+    box-shadow: var(--pc-shadow-overlay);
+    pointer-events: none;
+  }
+  .pull-indicator.is-ready,
+  .pull-indicator.is-refreshing {
+    color: var(--pc-on-accent);
+    background: var(--accent-fill);
+  }
+
+  /* feature: phone.details-sheet */
+  .dialog {
+    width: 100%;
+    max-width: none;
+    max-height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px);
+    margin: auto 0 0;
+    border-width: 1px 0 0;
+    border-radius: var(--pc-radius-l) var(--pc-radius-l) 0 0;
+    transition: transform var(--pc-motion);
+  }
+  .dialog.is-dragging {
+    transition: none;
+  }
+  .sheet-grabber {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    display: block;
+    width: 36px;
+    height: 5px;
+    margin-left: -18px;
+    border-radius: 3px;
+    background: var(--pc-border-strong);
+  }
+  .dialog-header {
+    position: relative;
+    padding-top: 18px;
+    touch-action: none;
+  }
+  .task-dialog:not(.quick-add-dialog),
+  .task-detail-dialog {
+    width: 100%;
+    height: calc(100dvh - env(safe-area-inset-top, 0px) - 12px);
+  }
+  .dialog-footer {
+    padding-bottom: max(12px, env(safe-area-inset-bottom, 0px));
+  }
+  .dialog-footer .primary-button,
+  .dialog-footer .secondary-button {
+    min-height: var(--pc-touch);
+  }
+}
+
+/* A phone without hover: the row's "…" gives way to the long press and swipes it shares its menu with. */
+@media (max-width: 760px) and (hover: none) {
+  .task-row .task-more-button {
+    display: none;
+  }
+}

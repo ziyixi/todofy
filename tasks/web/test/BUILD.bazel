@@ -373,6 +373,14 @@ tasks_browser_test(
 )
 
 tasks_browser_test(
+    name = "browser_phone_layout_test",
+    config = "//tasks/web:browser_test_config",
+    data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,
+    project = "tasks/web",
+    spec = ":browser/phone-layout.spec.ts",
+)
+
+tasks_browser_test(
     name = "browser_task_touch_test",
     config = "//tasks/web:browser_test_config",
     data = ["//tasks/web:package_json"] + _BROWSER_RUNTIME_DATA,
