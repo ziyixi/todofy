@@ -3,6 +3,7 @@ import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { gunzipSync } from 'node:zlib';
 import { startHarness, machineToken, origin } from './runtime-harness.ts';
 import { newBackup, type BackupStep, type BackupComplete } from '../src/backup.ts';
+import { callerBudget, PROVIDER_STOP_MICROUSD } from '../src/budget.ts';
 
 const generatePath = '/api/model/v1/generations:generate';
 const sol = 'gpt-6.1-sol';
@@ -640,7 +641,8 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
   });
 
   it('allows a call just below the estimated limit and stops the next call after its cost is recorded', async () => {
-    await seedCost(harness, 79_999_999);
+    // Another caller's spend, so the console's own cap (budget.json) stays out of the way.
+    await seedCost(harness, PROVIDER_STOP_MICROUSD.openai - 1, { app: 'newsletter' });
     expect(
       (await harness.models.generate({ model: api, input: 'Synthetic below-limit request' })).error,
     ).toBeUndefined();
@@ -657,10 +659,11 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     const now = new Date();
     const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
     const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
-    await seedCost(harness, 80_000_000, { started: start - 1 });
-    await seedCost(harness, 80_000_000, { started: next });
-    await seedCost(harness, 80_000_000, { model: sol, started: start });
-    await seedCost(harness, 79_000_000, { started: start });
+    const stop = PROVIDER_STOP_MICROUSD.openai;
+    await seedCost(harness, stop, { started: start - 1 });
+    await seedCost(harness, stop, { started: next });
+    await seedCost(harness, stop, { model: sol, started: start });
+    await seedCost(harness, stop - 1_000_000, { started: start, app: 'newsletter' });
     expect(
       (await harness.models.generate({ model: api, input: 'Synthetic current-month request' })).error,
     ).toBeUndefined();
@@ -668,7 +671,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
   });
 
   it('leaves Codex and Claude on their existing paths when the OpenAI API estimate is at the limit', async () => {
-    await seedCost(harness, 80_000_000);
+    await seedCost(harness, PROVIDER_STOP_MICROUSD.openai, { app: 'newsletter' });
     expect(
       (await harness.models.generate({ model: sol, input: 'Synthetic Codex request at API limit' })).error,
     ).toBeUndefined();
@@ -1450,11 +1453,12 @@ describe('Claude research contexts', () => {
     harness.calls.length = 0;
     const haiku = 'claude-haiku-5-5';
     const now = new Date();
-    await seedCost(harness, 150_000_000, {
+    const stop = PROVIDER_STOP_MICROUSD.anthropic;
+    await seedCost(harness, stop, {
       model: haiku,
       started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1,
     });
-    await seedCost(harness, 149_999_999, { model: 'claude-sonnet-5-5' });
+    await seedCost(harness, stop - 1, { model: 'claude-sonnet-5-5', app: 'newsletter' });
     const below = await harness.models.generate({
       model: haiku,
       input: 'Synthetic below-limit Claude request',
@@ -1560,9 +1564,11 @@ describe('the second private caller', () => {
   }, 30000);
 
   it('yields once the account reaches the yield level while the other callers go on', async () => {
+    const level = callerBudget('private-jobs').yieldAnthropicMicrousd ?? 0;
+    expect(level).toBeGreaterThan(0);
     for (const [account, yielded] of [
-      [89_999_999, false],
-      [90_000_000, true],
+      [level - 1, false],
+      [level, true],
     ] as const) {
       const harness = await startHarness({ anthropic: true });
       try {

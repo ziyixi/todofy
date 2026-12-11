@@ -1,14 +1,30 @@
+load("@rules_python//python:defs.bzl", "py_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lean:defs.bzl", "lean_contract")
 
 package(default_visibility = ["//contracts:__pkg__"])
 
-# The Model Router's admission test joins `implementations` when its rule becomes an exported function
-# (docs/history/handoff/2026-12-11-lean-contracts.md, step 3).
+# Shared code never names an application's targets: the Router's admission test (//model-router/worker/test:budget_test)
+# reads the cases in the Router's own check.
 lean_contract(
     name = "check",
     src = "ModelBudget.lean",
     cases = "cases",
+    cases_visibility = ["//model-router/worker/test:__pkg__"],
+)
+
+# The budget gate's rules and the reader of budget.json; the test that runs them on the Router's budget.json is the
+# Router's (//model-router:budget_gate_test).
+py_library(
+    name = "gate",
+    srcs = [
+        "budget_facts.py",
+        "budget_gate.py",
+    ],
+    data = ["Gate.lean"],
+    imports = ["."],
+    visibility = ["//model-router:__pkg__"],
+    deps = ["//tools/bazel/lean:check_lean"],
 )
 
 source_audit_files()

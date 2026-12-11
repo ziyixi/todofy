@@ -34,7 +34,8 @@ import {
   RequestRecordSchema,
   type RequestRecord,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
-import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp, type BatchRow, type SpendProvider } from './store.ts';
+import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp, type BatchRow } from './store.ts';
+import { admit, callerBudget, PROVIDER_STOP_MICROUSD, SPEND_PROVIDERS, type SpendProvider } from './budget.ts';
 import {
   validateConfig,
   outputProblem,
@@ -144,33 +145,31 @@ interface DailyPrune {
 /** The restore drill's state (backup.ts DrillState), armed by the first daily job. */
 const DRILL_KEY = 'restore-drill';
 // The owner's console and the callers pause_background_callers holds: a caller in neither list gets a 403, so a new one
-// is never left outside the pause.
+// is never left outside the pause. Each has a budget.json entry (budget.ts ROUTER_CALLERS, test/budget.test.ts).
 const knownApps = new Set(['console', ...BACKGROUND_CALLERS, PRIVATE_INFERENCE_APP]);
 
-/** The API providers whose recorded UTC-month estimate stops new calls at a configured amount. */
-const SPEND_LIMITS: Record<
-  SpendProvider,
-  { variable: 'OPENAI_MONTHLY_LIMIT_USD' | 'ANTHROPIC_MONTHLY_LIMIT_USD'; fallbackUsd: number; label: string }
-> = {
-  openai: { variable: 'OPENAI_MONTHLY_LIMIT_USD', fallbackUsd: 80, label: 'OpenAI' },
-  anthropic: { variable: 'ANTHROPIC_MONTHLY_LIMIT_USD', fallbackUsd: 150, label: 'Anthropic' },
-};
+const PROVIDER_LABELS: Record<SpendProvider, string> = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini' };
 
 function spendProvider(provider: string): SpendProvider | null {
-  return provider === 'openai' || provider === 'anthropic' ? provider : null;
+  return provider === 'openai' || provider === 'anthropic' || provider === 'gemini' ? provider : null;
 }
 
-/** The limit in microusd: the configured amount, or the provider's fallback when it is missing or not positive. */
-export function spendLimitMicrousd(env: Env, provider: SpendProvider): number {
-  const { variable, fallbackUsd } = SPEND_LIMITS[provider];
-  const configured = Number(env[variable] ?? fallbackUsd);
-  return (Number.isFinite(configured) && configured > 0 ? configured : fallbackUsd) * 1_000_000;
+/** A provider's monthly stop in microusd (budget.json `providers`). */
+export function spendLimitMicrousd(provider: SpendProvider): number {
+  return PROVIDER_STOP_MICROUSD[provider];
 }
 
 interface SpendHooks {
   readMonthCost(provider: SpendProvider, started: number, monthSuffix: string): Promise<number>;
-  /** The caller's own recorded estimate for the month (private callers with a monthly limit). */
-  readCallerMonthCost?(provider: SpendProvider, started: number, monthSuffix: string): Promise<number>;
+  /** The caller's own recorded estimate for the month over every limited provider (its budget.json cap's spend). */
+  readCallerMonthCost(started: number, monthSuffix: string): Promise<number>;
+  /** The caller's ordinary calls running now (its budget.json in-flight limit's count). */
+  readInflight(started: number): Promise<number>;
+  /**
+   * Runs admission and the registration of the admitted call as one step for the caller, so two of its calls cannot
+   * both pass on the same count; returns a release for an in-flight count kept in memory (the private route's).
+   */
+  admitting<T>(work: () => Promise<T>): Promise<{ value: T; release: () => void }>;
   recordMonthCost(
     provider: SpendProvider,
     monthSuffix: string,
@@ -219,6 +218,8 @@ interface Begun {
   spendMonthSuffix: string | null;
   value: Generation;
   trace: RequestRecord;
+  /** Ends the call's in-flight count where admission keeps it in memory; called once its cost is recorded. */
+  release: () => void;
 }
 
 /** A running generation's answer and record, before any provider result. */
@@ -249,33 +250,69 @@ function running(
 }
 
 /**
- * A private caller's own stops, after the provider limit: it yields once the account's recorded Anthropic estimate for
- * the month reaches its yield level (the other apps keep the rest), and stops at its own monthly limit. Both are
- * RESOURCE_EXHAUSTED until the UTC month ends; the caller's own budget and retries stay in the caller.
+ * The caller's own stops, after the provider limit (contracts/model-budget-v1, budget.json): a caller with a yield level
+ * yields once the account's recorded Anthropic estimate for the month reaches it (the other apps keep the rest); every
+ * caller stops at its monthly cap, and an ordinary call also waits while the caller's in-flight limit of calls run. A
+ * reserved call (`reservation`, a private batch) must fit under the cap whole and takes no in-flight slot. The stops are
+ * RESOURCE_EXHAUSTED until the UTC month ends; the in-flight wait is RESOURCE_EXHAUSTED with a short retry-after.
  */
-async function checkCallerSpend(
-  policy: ReturnType<typeof privateCaller>,
-  provider: SpendProvider,
-  accountMonthCost: number,
-  callerMonthCost: () => Promise<number>,
+async function checkCaller(
+  hooks: SpendHooks,
+  call: {
+    app: string;
+    provider: SpendProvider;
+    accountMonthCost: number;
+    started: number;
+    monthSuffix: string;
+    reservation?: number;
+  },
 ): Promise<void> {
-  if (!policy) return;
+  const { app, provider, accountMonthCost, started, monthSuffix, reservation } = call;
+  const own = callerBudget(app);
   if (
-    policy.yieldAnthropicUsd !== null &&
+    own.yieldAnthropicMicrousd !== null &&
     provider === 'anthropic' &&
-    accountMonthCost >= policy.yieldAnthropicUsd * 1_000_000
+    accountMonthCost + (reservation ?? 0) >= own.yieldAnthropicMicrousd
   )
     throw new RpcError(
       Code.RESOURCE_EXHAUSTED,
       'CALLER_YIELDED',
       'This caller yields to the other apps for the rest of the UTC month.',
     );
-  if (policy.monthlyLimitUsd !== null && (await callerMonthCost()) >= policy.monthlyLimitUsd * 1_000_000)
+  const spent = await hooks.readCallerMonthCost(started, monthSuffix);
+  const inflight = reservation === undefined ? await hooks.readInflight(started) : 0;
+  const verdict = admit(own.capMicrousd, own.inflight, spent, inflight, reservation);
+  if (verdict === 'CALLER_SPEND_LIMIT')
     throw new RpcError(
       Code.RESOURCE_EXHAUSTED,
       'CALLER_SPEND_LIMIT',
       'This caller has reached its monthly usage limit.',
     );
+  if (verdict === 'CALLER_INFLIGHT_LIMIT')
+    throw new RpcError(
+      Code.RESOURCE_EXHAUSTED,
+      'CALLER_INFLIGHT_LIMIT',
+      'This caller already has its limit of model calls running; retry shortly.',
+      { headers: { 'retry-after': String(INFLIGHT_RETRY_SECONDS) } },
+    );
+}
+
+/** How long a caller at its in-flight limit waits before trying again. */
+const INFLIGHT_RETRY_SECONDS = 30;
+
+/**
+ * Runs `work` after every earlier admission of the same key has settled: admission reads counts across awaits, so two
+ * of a caller's calls admitted at once would otherwise both pass on the same count.
+ */
+async function serialized<T>(chains: Map<string, Promise<unknown>>, key: string, work: () => Promise<T>): Promise<T> {
+  const run = (chains.get(key) ?? Promise.resolve()).catch(() => undefined).then(work);
+  const tail = run.catch(() => undefined);
+  chains.set(key, tail);
+  try {
+    return await run;
+  } finally {
+    if (chains.get(key) === tail) chains.delete(key);
+  }
 }
 
 /** Checks the request and the monthly spend, then registers the running request. */
@@ -298,24 +335,7 @@ async function beginGeneration(
     ? context.expireMs - started
     : Math.min(timeout, context ? context.expireMs - started : 840000);
   const limited = spendProvider(route.provider);
-  let spendMonthSuffix: string | null = null;
-  if (limited) {
-    spendMonthSuffix = new Date(started).toISOString().slice(0, 7);
-    const monthCost = await spendHooks.readMonthCost(limited, started, spendMonthSuffix);
-    if (monthCost >= spendLimitMicrousd(env, limited))
-      throw new RpcError(
-        Code.RESOURCE_EXHAUSTED,
-        'MODEL_SPEND_LIMIT',
-        `The Router monthly estimated ${SPEND_LIMITS[limited].label} usage limit has been reached.`,
-      );
-    const monthSuffix = spendMonthSuffix;
-    await checkCallerSpend(
-      privateCaller(app),
-      limited,
-      monthCost,
-      async () => (await spendHooks.readCallerMonthCost?.(limited, started, monthSuffix)) ?? 0,
-    );
-  }
+  const spendMonthSuffix = limited ? new Date(started).toISOString().slice(0, 7) : null;
   const { value, trace } = running(
     `requests/${crypto.randomUUID()}`,
     effective.model,
@@ -324,14 +344,35 @@ async function beginGeneration(
     started,
     context?.request.batch ?? false,
   );
-  if (privateCaller(app) === null) {
-    try {
-      await store.start(trace, effective);
-    } catch {
-      throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The request could not be registered.');
+  const register = async (): Promise<void> => {
+    if (limited && spendMonthSuffix !== null) {
+      const monthCost = await spendHooks.readMonthCost(limited, started, spendMonthSuffix);
+      if (monthCost >= spendLimitMicrousd(limited))
+        throw new RpcError(
+          Code.RESOURCE_EXHAUSTED,
+          'MODEL_SPEND_LIMIT',
+          `The Router monthly estimated ${PROVIDER_LABELS[limited]} usage limit has been reached.`,
+        );
+      await checkCaller(spendHooks, {
+        app,
+        provider: limited,
+        accountMonthCost: monthCost,
+        started,
+        monthSuffix: spendMonthSuffix,
+      });
     }
-  }
-  return { effective, app, route, started, duration, limited, spendMonthSuffix, value, trace };
+    if (privateCaller(app) === null) {
+      try {
+        await store.start(trace, effective);
+      } catch {
+        throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The request could not be registered.');
+      }
+    }
+  };
+  let release = (): void => undefined;
+  if (limited) ({ release } = await spendHooks.admitting(register));
+  else await register();
+  return { effective, app, route, started, duration, limited, spendMonthSuffix, value, trace, release };
 }
 
 /** The provider's result as the caller's answer: its output checked against the requested format. */
@@ -474,7 +515,11 @@ async function executeGeneration(
   } finally {
     clearTimeout(timer);
   }
-  return completeGeneration(begun, store, spendHooks);
+  try {
+    return await completeGeneration(begun, store, spendHooks);
+  } finally {
+    begun.release();
+  }
 }
 
 /** Each private caller's recorded estimate per provider for the UTC month, cached like privateSpendCache. */
@@ -482,6 +527,50 @@ const callerSpendCache = new Map<
   string,
   { month: string; costMicrousd: number; syncedAt: number; unrecorded: number }
 >();
+
+/**
+ * A private caller's ordinary calls running in this isolate, and its admissions in progress (contracts/model-budget-v1's
+ * in-flight count). The stateless route has no shared running record, so each isolate counts its own: a caller spread
+ * over several isolates may run more than its limit at once (a premise model-budget-v1's README names).
+ */
+const privateInflight = new Map<string, number>();
+const privateAdmissions = new Map<string, Promise<unknown>>();
+
+/** Counts one more of `app`'s ordinary calls running in `counts`, until the returned release (once). */
+function holdSlot(counts: Map<string, number>, app: string): () => void {
+  counts.set(app, (counts.get(app) ?? 0) + 1);
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    counts.set(app, Math.max(0, (counts.get(app) ?? 1) - 1));
+  };
+}
+
+/** One provider's share of a private caller's recorded estimate for the month, cached like privateSpendCache. */
+async function privateCallerCost(
+  store: Store,
+  app: string,
+  provider: SpendProvider,
+  started: number,
+  monthSuffix: string,
+): Promise<number> {
+  const now = Date.now();
+  const key = `${app}:${provider}`;
+  const cache = callerSpendCache.get(key);
+  const unrecorded = cache?.month === monthSuffix ? cache.unrecorded : 0;
+  if (!cache || cache.month !== monthSuffix || now - cache.syncedAt >= PRIVATE_CACHE_SYNC_MS) {
+    const d1Cost = await store.monthlyCallerCost(app, provider, started).catch(() => cache?.costMicrousd ?? 0);
+    const prevCost = cache?.month === monthSuffix ? cache.costMicrousd : 0;
+    callerSpendCache.set(key, {
+      month: monthSuffix,
+      costMicrousd: Math.max(prevCost, d1Cost + pendingPrivateCost(provider, monthSuffix, app) + unrecorded),
+      syncedAt: now,
+      unrecorded,
+    });
+  }
+  return callerSpendCache.get(key)?.costMicrousd ?? 0;
+}
 
 /**
  * Stateless worker entrypoint for the private callers (catalog.ts privateCaller): no Durable Object wall-clock
@@ -516,23 +605,18 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
       }
       return privateSpendCache[provider]?.costMicrousd ?? 0;
     },
-    readCallerMonthCost: async (provider, started, monthSuffix) => {
-      const now = Date.now();
-      const key = `${app}:${provider}`;
-      const cache = callerSpendCache.get(key);
-      const unrecorded = cache?.month === monthSuffix ? cache.unrecorded : 0;
-      if (!cache || cache.month !== monthSuffix || now - cache.syncedAt >= PRIVATE_CACHE_SYNC_MS) {
-        const d1Cost = await store.monthlyCallerCost(app, provider, started).catch(() => cache?.costMicrousd ?? 0);
-        const prevCost = cache?.month === monthSuffix ? cache.costMicrousd : 0;
-        callerSpendCache.set(key, {
-          month: monthSuffix,
-          costMicrousd: Math.max(prevCost, d1Cost + pendingPrivateCost(provider, monthSuffix, app) + unrecorded),
-          syncedAt: now,
-          unrecorded,
-        });
-      }
-      return callerSpendCache.get(key)?.costMicrousd ?? 0;
+    readCallerMonthCost: async (started, monthSuffix) => {
+      let total = 0;
+      for (const provider of SPEND_PROVIDERS)
+        total += await privateCallerCost(store, app, provider, started, monthSuffix);
+      return total;
     },
+    readInflight: () => Promise.resolve(privateInflight.get(app) ?? 0),
+    admitting: (work) =>
+      serialized(privateAdmissions, app, async () => {
+        const value = await work();
+        return { value, release: holdSlot(privateInflight, app) };
+      }),
     recordMonthCost: (provider, monthSuffix, cost, recordedInD1) => {
       const cache = privateSpendCache[provider];
       if (!cache || cache.month !== monthSuffix) {
@@ -683,37 +767,45 @@ async function createBatch(
   const { model, route, reservation } = batchEntries(req, app);
   const started = Date.now();
   const monthSuffix = new Date(started).toISOString().slice(0, 7);
-  const monthCost = await hooks.readMonthCost('anthropic', started, monthSuffix);
-  if (monthCost + reservation >= spendLimitMicrousd(env, 'anthropic'))
-    throw new RpcError(
-      Code.RESOURCE_EXHAUSTED,
-      'MODEL_SPEND_LIMIT',
-      'The Router monthly estimated Anthropic usage limit leaves no room for this batch.',
+  // The reservation is checked and recorded as one step, so two batches cannot both fit the same room; a reserved call
+  // takes no in-flight slot, so its count is released at once.
+  const { value: batch, release } = await hooks.admitting(async () => {
+    const monthCost = await hooks.readMonthCost('anthropic', started, monthSuffix);
+    if (monthCost + reservation >= spendLimitMicrousd('anthropic'))
+      throw new RpcError(
+        Code.RESOURCE_EXHAUSTED,
+        'MODEL_SPEND_LIMIT',
+        'The Router monthly estimated Anthropic usage limit leaves no room for this batch.',
+      );
+    await checkCaller(hooks, {
+      app,
+      provider: 'anthropic',
+      accountMonthCost: monthCost,
+      started,
+      monthSuffix,
+      reservation,
+    });
+    const submitted = await submitClaudeEntries(
+      req.entries.map((entry) => ({ id: entry.id, request: entry.request! })),
+      batchCallContext(env, app, route),
     );
-  await checkCallerSpend(
-    privateCaller(app),
-    'anthropic',
-    monthCost + reservation,
-    async () => ((await hooks.readCallerMonthCost?.('anthropic', started, monthSuffix)) ?? 0) + reservation,
-  );
-  const submitted = await submitClaudeEntries(
-    req.entries.map((entry) => ({ id: entry.id, request: entry.request! })),
-    batchCallContext(env, app, route),
-  );
-  if ('error' in submitted) throw batchCallRefused(submitted.error);
-  const id = crypto.randomUUID();
-  const usage = create(UsageSchema, { billingKind: 'api', estimatedCostMicrousd: reservation });
-  const { value, trace } = running(`requests/${id}`, model, app, route.provider, started, true);
-  trace.generation = { ...value, usage };
-  try {
-    await store.startBatch(trace, submitted.batchId, req.entries.length);
-  } catch {
-    // A batch nobody can collect would only cost: stop it.
-    await cancelClaudeBatch(batchCallContext(env, app, route), submitted.batchId);
-    throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be registered.');
-  }
-  await hooks.recordMonthCost('anthropic', monthSuffix, reservation, true);
-  return create(BatchSchema, { name: `batches/${id}`, model, done: false, entryCount: req.entries.length, usage });
+    if ('error' in submitted) throw batchCallRefused(submitted.error);
+    const id = crypto.randomUUID();
+    const usage = create(UsageSchema, { billingKind: 'api', estimatedCostMicrousd: reservation });
+    const { value, trace } = running(`requests/${id}`, model, app, route.provider, started, true);
+    trace.generation = { ...value, usage };
+    try {
+      await store.startBatch(trace, submitted.batchId, req.entries.length);
+    } catch {
+      // A batch nobody can collect would only cost: stop it.
+      await cancelClaudeBatch(batchCallContext(env, app, route), submitted.batchId);
+      throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be registered.');
+    }
+    await hooks.recordMonthCost('anthropic', monthSuffix, reservation, true);
+    return create(BatchSchema, { name: `batches/${id}`, model, done: false, entryCount: req.entries.length, usage });
+  });
+  release();
+  return batch;
 }
 
 /** The caller's own private batch, or BATCH_NOT_FOUND. */
@@ -1071,6 +1163,9 @@ export class RouterEngine extends DurableObject<Env> {
   /** One provider check per batch context at a time: a second AwaitTurn shares the running one. */
   private readonly checks = new Map<string, Promise<Generation>>();
   private readonly runs: OpRunStore;
+  /** Admissions in progress per caller, and a private caller's ordinary calls running here (it keeps no running row). */
+  private readonly admissions = new Map<string, Promise<unknown>>();
+  private readonly privateInflight = new Map<string, number>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.environment = env;
@@ -1137,7 +1232,20 @@ export class RouterEngine extends DurableObject<Env> {
   }
   /** Storage keys are <provider>_monthly:<month> and <provider>_unrecorded:<month>; OpenAI's keep their old names. */
   private spendHooks(app: string): SpendHooks {
+    const kept = privateCaller(app) !== null;
     return {
+      readCallerMonthCost: async (started, monthSuffix) => {
+        let pending = 0;
+        for (const provider of SPEND_PROVIDERS) pending += pendingPrivateCost(provider, monthSuffix, app);
+        return (await this.store.monthlyCallerTotal(app, started)) + pending;
+      },
+      readInflight: async (started) =>
+        kept ? (this.privateInflight.get(app) ?? 0) : this.store.runningCount(app, started),
+      admitting: (work) =>
+        serialized(this.admissions, app, async () => {
+          const value = await work();
+          return { value, release: kept ? holdSlot(this.privateInflight, app) : () => undefined };
+        }),
       readMonthCost: async (provider, started, monthSuffix) => {
         const unrecorded = (await this.ctx.storage.get<number>(`${provider}_unrecorded:${monthSuffix}`)) ?? 0;
         if (app === PRIVATE_INFERENCE_APP) {
@@ -1333,6 +1441,8 @@ export class RouterEngine extends DurableObject<Env> {
       limited: spendProvider(route.provider),
       spendMonthSuffix: pending.spendMonthSuffix,
       ...running(pending.generation, effective.model, context.app, route.provider, pending.startedMs, true),
+      // A submitted turn was admitted in a call before; nothing is counted in memory for it.
+      release: () => undefined,
     };
   }
   /** Ends a batch turn with the provider's result: the context's history, then the request record and its cost. */

@@ -146,14 +146,16 @@ interface RollupEntry {
 const privateRollups = new Map<string, RollupEntry>();
 let privateCallCount = 0;
 
-/** A provider whose API spend the Router limits per UTC month. */
-export type SpendProvider = 'openai' | 'anthropic';
-const SPEND_PREFIX: Record<SpendProvider, string> = { openai: 'openai/', anthropic: 'claude-' };
-// Each total names its provider's partial index (migrations 0005 and 0006): the GLOB must stay a literal that
+import type { SpendProvider } from './budget.ts';
+
+export type { SpendProvider };
+const SPEND_PREFIX: Record<SpendProvider, string> = { openai: 'openai/', anthropic: 'claude-', gemini: 'gemini-' };
+// Each total names its provider's partial index (migrations 0005, 0006 and 0008): the GLOB must stay a literal that
 // matches the index's WHERE clause, or SQLite scans requests_started instead.
 const MONTHLY_COST: Record<SpendProvider, string> = {
   openai: monthlyCostSql("model GLOB 'openai/*'"),
   anthropic: monthlyCostSql("model GLOB 'claude-*'"),
+  gemini: monthlyCostSql("model GLOB 'gemini-*'"),
 };
 export function monthlyCostSql(models: string): string {
   return `SELECT COALESCE(sum(json_extract(
@@ -200,6 +202,42 @@ export class Store {
     return (
       (await this.env.DB.prepare(`${MONTHLY_COST[provider]} AND app = ?`)
         .bind(start, end, app)
+        .first<number>('cost')) ?? 0
+    );
+  }
+
+  /**
+   * A binding caller's limited-provider calls running now (contracts/model-budget-v1's in-flight count): its running
+   * request rows of OpenAI, Claude and Gemini models not past
+   * their time, a batch turn's context lifetime or an ordinary call's STUCK_MS (the daily cleanup's bounds), so a row a
+   * deploy cut off stops counting once it could no longer be running. Private callers' rows are batches, reserved in
+   * their spend instead; engine.ts counts their ordinary calls in the isolate.
+   */
+  async runningCount(app: string, now = Date.now()): Promise<number> {
+    return (
+      (await this.env.DB.prepare(
+        `SELECT count(*) AS running FROM requests WHERE app = ?1 AND state = 'running' AND started_ms >= ?2
+        AND (json_extract(generation_json,'$.batch') IS 1 OR started_ms >= ?3)
+        AND (model GLOB 'openai/*' OR model GLOB 'claude-*' OR model GLOB 'gemini-*')`,
+      )
+        .bind(app, now - BATCH_STUCK_MS, now - STUCK_MS)
+        .first<number>('running')) ?? 0
+    );
+  }
+
+  /**
+   * One caller's recorded estimate for the UTC month of `now` over every limited provider, in microusd: its budget.json
+   * cap's spend. Read through requests_app_started, the caller's own rows of the month.
+   */
+  async monthlyCallerTotal(app: string, now = Date.now()): Promise<number> {
+    const date = new Date(now);
+    const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+    const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+    return (
+      (await this.env.DB.prepare(
+        monthlyCostSql(`app = ? AND (model GLOB 'openai/*' OR model GLOB 'claude-*' OR model GLOB 'gemini-*')`),
+      )
+        .bind(app, start, end)
         .first<number>('cost')) ?? 0
     );
   }
