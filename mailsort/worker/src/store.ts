@@ -702,6 +702,23 @@ export function utcDay(ms: number): string {
   return new Date(ms).toISOString().slice(0, 10);
 }
 
+/** The statements of each schema version, version 1 first; version 9 changes data only (Store.migrateV9). */
+const MIGRATIONS: readonly (readonly string[])[] = [
+  SCHEMA_V1,
+  SCHEMA_V2,
+  SCHEMA_V3,
+  SCHEMA_V4,
+  SCHEMA_V5,
+  SCHEMA_V6,
+  SCHEMA_V7,
+  SCHEMA_V8,
+  [],
+  SCHEMA_V10,
+  SCHEMA_V11,
+  SCHEMA_V12,
+  SCHEMA_V13,
+];
+
 export class Store {
   private meter: RowMeter = { read: 0, written: 0 };
   private readonly sql: SqlStorage;
@@ -719,51 +736,48 @@ export class Store {
     transact(() => {
       this.sql.exec(`CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`);
       const version = this.schemaVersion();
-      if (version < 1) for (const statement of SCHEMA_V1) this.sql.exec(statement);
-      if (version < 2) for (const statement of SCHEMA_V2) this.sql.exec(statement);
-      if (version < 3) for (const statement of SCHEMA_V3) this.sql.exec(statement);
-      if (version < 4) for (const statement of SCHEMA_V4) this.sql.exec(statement);
-      if (version < 5) {
-        for (const statement of SCHEMA_V5) this.sql.exec(statement);
-        // A shared mailbox provider's domain (a rule for one person's address there) is never a trusted domain.
-        for (const row of this.sql
-          .exec<{ label_id: string; domain: string }>(`SELECT label_id, domain FROM trusted_domains`)
-          .toArray()) {
-          if (sharedMailbox(row.domain))
-            this.sql.exec(`DELETE FROM trusted_domains WHERE label_id = ? AND domain = ?`, row.label_id, row.domain);
-        }
-        for (const [messageId, hash] of senderHashes)
-          this.sql.exec(
-            `UPDATE decisions SET sender_hash = ? WHERE message_id = ? AND sender_hash IS NULL`,
-            hash,
-            messageId,
-          );
+      for (const [index, statements] of MIGRATIONS.entries()) {
+        if (version > index) continue;
+        for (const statement of statements) this.sql.exec(statement);
+        if (index === 4) this.migrateV5(senderHashes);
+        else if (index === 8) this.migrateV9();
       }
-      if (version < 6) for (const statement of SCHEMA_V6) this.sql.exec(statement);
-      if (version < 7) for (const statement of SCHEMA_V7) this.sql.exec(statement);
-      if (version < 8) for (const statement of SCHEMA_V8) this.sql.exec(statement);
-      if (version < 9) {
-        this.restorePriorityEvidence();
-        if (Number(this.getMeta('priority_started_at') ?? 0) > 0) {
-          for (const label of PRIORITY_LABELS) {
-            if (
-              this.run(
-                `UPDATE labels SET description = ?, desc_version = desc_version + 1 WHERE id = ? AND description != ?`,
-                label.description,
-                label.id,
-                label.description,
-              ) > 0
-            )
-              this.touchLabel(label.id, Date.now());
-          }
-        }
-      }
-      if (version < 10) for (const statement of SCHEMA_V10) this.sql.exec(statement);
-      if (version < 11) for (const statement of SCHEMA_V11) this.sql.exec(statement);
-      if (version < 12) for (const statement of SCHEMA_V12) this.sql.exec(statement);
-      if (version < 13) for (const statement of SCHEMA_V13) this.sql.exec(statement);
       if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
     });
+  }
+
+  private migrateV5(senderHashes: ReadonlyMap<string, string>): void {
+    // Version 5's data: a shared mailbox provider's domain (a rule for one person's address there) is never a trusted
+    // domain, and the decisions that still hold an address get its hash.
+    for (const row of this.sql
+      .exec<{ label_id: string; domain: string }>(`SELECT label_id, domain FROM trusted_domains`)
+      .toArray()) {
+      if (sharedMailbox(row.domain))
+        this.sql.exec(`DELETE FROM trusted_domains WHERE label_id = ? AND domain = ?`, row.label_id, row.domain);
+    }
+    for (const [messageId, hash] of senderHashes)
+      this.sql.exec(
+        `UPDATE decisions SET sender_hash = ? WHERE message_id = ? AND sender_hash IS NULL`,
+        hash,
+        messageId,
+      );
+  }
+
+  private migrateV9(): void {
+    // Version 9: the priority-era evidence restored, and the priority labels' descriptions brought to the current text.
+    this.restorePriorityEvidence();
+    if (Number(this.getMeta('priority_started_at') ?? 0) === 0) return;
+    for (const label of PRIORITY_LABELS) {
+      if (
+        this.run(
+          `UPDATE labels SET description = ?, desc_version = desc_version + 1 WHERE id = ? AND description != ?`,
+          label.description,
+          label.id,
+          label.description,
+        ) > 0
+      )
+        this.touchLabel(label.id, Date.now());
+    }
   }
 
   /**

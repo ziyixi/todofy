@@ -63,11 +63,6 @@
       "count": 1
     }
   },
-  "src/store.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/writes.ts": {
     "complexity": {
       "count": 1
