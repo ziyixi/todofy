@@ -466,6 +466,17 @@ _BATCH_LIFETIME_LIMIT = 21600
 # Room after a batch context's patience for the last check and the close.
 _BATCH_LIFETIME_MARGIN = 300
 _BATCH_PATIENCE_LIMIT = _BATCH_LIFETIME_LIMIT - _BATCH_LIFETIME_MARGIN
+# Failed batch checks in a row after which the job reruns streamed.
+_BATCH_CHECK_FAILURES = 3
+# A failed batch check that ends the job: the caller itself was refused.
+_REFUSED_CHECKS = frozenset(
+    {
+        "UNAUTHENTICATED",
+        "PERMISSION_DENIED",
+        "RESOURCE_EXHAUSTED",
+        "INVALID_ARGUMENT",
+    }
+)
 
 
 class _BatchTooSlowError(Exception):
@@ -479,9 +490,10 @@ class ModelEditor:
     (half the token price, same requests): each turn is submitted, then polled
     every ``poll_seconds``. A turn still pending after its patience
     (``batch_patience_seconds``), at ``batch_until`` (a wall-clock time, the
-    run's cut-off) or once a deployment starts draining closes that context and
-    the whole execution runs again in an ordinary streamed context, so a slow
-    queue costs time, never the edition, and never holds a release.
+    run's cut-off), once a deployment starts draining, or after three failed
+    checks in a row closes that context and the whole execution runs again in
+    an ordinary streamed context, so a slow queue or a lost check costs time,
+    never the edition, and never holds a release.
     """
 
     def __init__(
@@ -722,6 +734,7 @@ class ModelEditor:
             )
         )
         loop = asyncio.get_running_loop()
+        failed_checks = 0
         while result.pending:
             if deadline is None:
                 # Only a batch context answers pending.
@@ -730,9 +743,21 @@ class ModelEditor:
             if remaining <= 0 or drain.draining():
                 raise _BatchTooSlowError
             await asyncio.sleep(min(self.poll_seconds, remaining))
-            result = await self.client.await_turn(
-                models.AwaitTurnRequest(name=name)
-            )
+            try:
+                result = await self.client.await_turn(
+                    models.AwaitTurnRequest(name=name)
+                )
+            except models.ModelRouterError as error:
+                # A lost check (a slow answer, a restart) leaves the turn
+                # running: the next check reads it again. Checks that keep
+                # failing rerun the job streamed instead of losing it.
+                if error.code in _REFUSED_CHECKS:
+                    raise
+                failed_checks += 1
+                if failed_checks >= _BATCH_CHECK_FAILURES:
+                    raise _BatchTooSlowError from None
+                continue
+            failed_checks = 0
         usage.observe_generation(result)
         return result
 
