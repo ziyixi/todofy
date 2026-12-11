@@ -1460,44 +1460,52 @@ def capability_reports(catalog: Catalog) -> list[dict]:
     callers = {namespace: caller for caller, namespace in copy_callers(catalog).items()}
     rows = []
     for app, block in sorted(catalog.platform.items()):
-        if block is None:
-            continue
-        own = {entry["id"] for entry in catalog.apps[app]["entries"]}
-        statuses = [e for e in catalog.entries if e["id"] in own and e["status"]["type"] in {"ops_v1", "self"}]
-        require(len(statuses) <= 1, f"{app}.platform status entry")
-        home = bool(statuses) and statuses[0]["status"]["type"] == "self"
-        reporter = None if not statuses or home else statuses[0]["id"]
-        source = HOME_SOURCE if home else reporter or next(e["id"] for e in catalog.entries if e["id"] in own)
+        if block is not None:
+            rows += app_capability_reports(catalog, app, block, storage[0] if storage else None, callers)
+    return rows
 
-        def expect(capability: str, origin: str | None, counter: str | None) -> None:
-            require(origin is not None, f"{app}.platform {capability} report")
-            rows.append({"source": source, "capability": capability, "from": origin, "counter": counter})
 
-        capabilities = {name: item for name, item in block["capabilities"].items() if item["opt_out"] is None}
-        backup, copy, drill = (capabilities.get(name) for name in ("backup", "second_copy", "restore_drill"))
-        if backup is not None and not home:
-            if backup["form"] == "job":
-                expect("backup", storage[0] if storage else None, "vps_backup_age_hours")
-            elif backup["form"] in {"binding", "process"}:
-                expect("backup", reporter, None)
-        if copy is not None and not home:
-            if copy["by"] == STORAGE_APP:
-                expect("second_copy", storage[0] if storage else None, "vps_copy_age_hours")
-            else:
-                expect("second_copy", reporter, "second_copy_at_ms")
-        if drill is not None:
-            if drill["by"] == STORAGE_APP:
-                caller = (
-                    VPS_DRILL_CALLER
-                    if copy is not None and copy["by"] == STORAGE_APP
-                    else callers.get(copy["namespace"])
-                    if copy
-                    else None
-                )
-                require(caller is not None, f"{app}.restore_drill caller")
-                expect("restore_drill", storage[0] if storage else None, drill_counter(caller))
-            elif not home:
-                expect("restore_drill", reporter, SELF_DRILL_COUNTERS.get(app, "restore_drill_age_hours"))
+def app_capability_reports(
+    catalog: Catalog, app: str, block: dict, storage: str | None, callers: dict[str, str]
+) -> list[dict]:
+    """capability_reports' rows of one app with a `[platform]`; `storage` is Storage's status entry, if any."""
+    own = {entry["id"] for entry in catalog.apps[app]["entries"]}
+    statuses = [e for e in catalog.entries if e["id"] in own and e["status"]["type"] in {"ops_v1", "self"}]
+    require(len(statuses) <= 1, f"{app}.platform status entry")
+    home = bool(statuses) and statuses[0]["status"]["type"] == "self"
+    reporter = None if not statuses or home else statuses[0]["id"]
+    source = HOME_SOURCE if home else reporter or next(e["id"] for e in catalog.entries if e["id"] in own)
+    rows = []
+
+    def expect(capability: str, origin: str | None, counter: str | None) -> None:
+        require(origin is not None, f"{app}.platform {capability} report")
+        rows.append({"source": source, "capability": capability, "from": origin, "counter": counter})
+
+    capabilities = {name: item for name, item in block["capabilities"].items() if item["opt_out"] is None}
+    backup, copy, drill = (capabilities.get(name) for name in ("backup", "second_copy", "restore_drill"))
+    if backup is not None and not home:
+        if backup["form"] == "job":
+            expect("backup", storage, "vps_backup_age_hours")
+        elif backup["form"] in {"binding", "process"}:
+            expect("backup", reporter, None)
+    if copy is not None and not home:
+        if copy["by"] == STORAGE_APP:
+            expect("second_copy", storage, "vps_copy_age_hours")
+        else:
+            expect("second_copy", reporter, "second_copy_at_ms")
+    if drill is not None:
+        if drill["by"] == STORAGE_APP:
+            caller = (
+                VPS_DRILL_CALLER
+                if copy is not None and copy["by"] == STORAGE_APP
+                else callers.get(copy["namespace"])
+                if copy
+                else None
+            )
+            require(caller is not None, f"{app}.restore_drill caller")
+            expect("restore_drill", storage, drill_counter(caller))
+        elif not home:
+            expect("restore_drill", reporter, SELF_DRILL_COUNTERS.get(app, "restore_drill_age_hours"))
     return rows
 
 

@@ -29,6 +29,7 @@ stderr and exits with status 1, and a usage error exits with status 2.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import hmac
 import json
@@ -114,10 +115,8 @@ def write(path, text):
             output.write(text)
         os.replace(temporary, path)
     except OSError:
-        try:
+        with contextlib.suppress(OSError):
             os.unlink(temporary)
-        except OSError:
-            pass
         raise Failure(UNWRITABLE) from None
 
 

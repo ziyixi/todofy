@@ -102,7 +102,7 @@ class Merged(unittest.TestCase):
     def assertErrors(self, expected, branch="claude/current", base=None):
         errors, _ = self.check(branch=branch, base=base)
         self.assertEqual(len(errors), len(expected), errors)
-        for (path, text), (expected_path, fragment) in zip(errors, expected):
+        for (path, text), (expected_path, fragment) in zip(errors, expected, strict=True):
             self.assertEqual(path, expected_path)
             self.assertIn(fragment, text)
 

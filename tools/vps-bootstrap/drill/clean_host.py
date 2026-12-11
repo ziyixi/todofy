@@ -236,7 +236,7 @@ def restored_rows(state_root: Path, expected: dict) -> None:
 
 
 def manifests(storage: fake_storage.Storage) -> set[str]:
-    return {key for key in storage.keys() if key.endswith("/manifest.json")}
+    return {key for key in storage.object_keys() if key.endswith("/manifest.json")}
 
 
 def backup_round_trip(storage: fake_storage.Storage, namespace: str, expected: dict) -> dict:

@@ -54,10 +54,7 @@ def worker_secret_values(
         if worker in {"home", "links", "watch", "mailsort", "recall", "tasks", "todofy", "model-router"}:
             bindings.pop("CSRF_SIGNING_KEY", None)
         prefix = spec["github_secret"].removesuffix("_WORKER_SECRETS")
-        if worker in {"links", "watch", "mailsort", "recall", "model-router"}:
-            identity_prefix = "DASHBOARD"
-        else:
-            identity_prefix = prefix
+        identity_prefix = "DASHBOARD" if worker in {"links", "watch", "mailsort", "recall", "model-router"} else prefix
         for name in set(spec["required"]) | set(spec["optional"]):
             source = identity_prefix + "_" + name if name.startswith("ACCESS_OWNER") else prefix + "_" + name
             if source in scalar:

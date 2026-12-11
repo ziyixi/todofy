@@ -60,7 +60,7 @@ class RuntimeResults:
 
 
 results = RuntimeResults()
-arguments = sys.argv[1:] + ["--basetemp=" + str(Path(os.environ["TEST_TMPDIR"]) / "pytest")]
+arguments = [*sys.argv[1:], "--basetemp=" + str(Path(os.environ["TEST_TMPDIR"]) / "pytest")]
 if output := os.environ.get("XML_OUTPUT_FILE"):
     arguments += ["--junitxml=" + output, "-o", "junit_family=xunit2"]
 status = pytest.main(arguments, plugins=[results])

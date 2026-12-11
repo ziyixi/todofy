@@ -1,6 +1,7 @@
 """Optional namespace-only diagnostics; native token issuance never copies admin credentials."""
 
 import base64
+import contextlib
 import json
 import os
 import pwd
@@ -228,10 +229,8 @@ def _write(directory, owner, namespace, certificate, token):
             )
         os.fsync(directory)
     finally:
-        try:
+        with contextlib.suppress(FileNotFoundError):
             os.unlink(temporary, dir_fd=directory)
-        except FileNotFoundError:
-            pass
 
 
 def _response(raw):
@@ -247,19 +246,7 @@ def _response(raw):
 def _ensure_resources(namespace):
     selected = resources(namespace)
     for desired in selected:
-        result = command(
-            KUBECTL
-            + [
-                "get",
-                desired["kind"],
-                NAME,
-                "-n",
-                namespace,
-                "--ignore-not-found",
-                "-o",
-                "json",
-            ]
-        )
+        result = command([*KUBECTL, "get", desired["kind"], NAME, "-n", namespace, "--ignore-not-found", "-o", "json"])
         if not result.stdout.strip():
             continue
         current = _response(result.stdout)
@@ -279,13 +266,13 @@ def _ensure_resources(namespace):
                 "READER_RESOURCE_CONFLICT",
             )
     command(
-        KUBECTL + ["apply", "--server-side", "--field-manager=" + NAME, "-f", "-"],
+        [*KUBECTL, "apply", "--server-side", "--field-manager=" + NAME, "-f", "-"],
         data=json.dumps({"apiVersion": "v1", "kind": "List", "items": selected}).encode(),
     )
 
 
 def _certificate(namespace):
-    result = command(KUBECTL + ["get", "configmap", "kube-root-ca.crt", "-n", namespace, "-o", "json"])
+    result = command([*KUBECTL, "get", "configmap", "kube-root-ca.crt", "-n", namespace, "-o", "json"])
     data = _response(result.stdout).get("data", {})
     require(isinstance(data, dict), "READER_CA_INVALID")
     value = data.get("ca.crt")
@@ -306,14 +293,7 @@ def _token(namespace):
     }
     # Kubernetes defaults empty audiences to its own API audiences and may shorten the requested lifetime.
     result = command(
-        KUBECTL
-        + [
-            "create",
-            "--raw",
-            f"/api/v1/namespaces/{namespace}/serviceaccounts/{NAME}/token",
-            "-f",
-            "-",
-        ],
+        [*KUBECTL, "create", "--raw", f"/api/v1/namespaces/{namespace}/serviceaccounts/{NAME}/token", "-f", "-"],
         data=json.dumps(request).encode(),
     )
     status = _response(result.stdout).get("status", {})

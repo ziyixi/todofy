@@ -118,7 +118,7 @@ def pack(labels: Iterable[str], shards: Sequence[str], seconds: Mapping[str, int
         index = min(range(len(shards)), key=lambda index: (loads[index], index))
         loads[index] += weight[label]
         members[index].append(label)
-    return {shard: sorted(group) for shard, group in zip(shards, members) if group}
+    return {shard: sorted(group) for shard, group in zip(shards, members, strict=True) if group}
 
 
 def target_groups(xml: str, selected: set[str], durations: Mapping[str, int] | None = None) -> dict[str, list[str]]:
@@ -616,7 +616,7 @@ def affected_targets(
         "--bazel-opts=" + repository_cache,
     ]
     command += ["--bazel-startup-opts=" + option for option in startup]
-    selected = run(command + [base]).splitlines()
+    selected = run([*command, base]).splitlines()
     return added | shared.intersection(selected), "Target Determinator v0.34.0"
 
 

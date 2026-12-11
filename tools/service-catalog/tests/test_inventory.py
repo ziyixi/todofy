@@ -189,7 +189,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(compare(wanted, wanted, allowed), [])
         self.assertEqual({item["identity"] for item in compare(wanted, before)}, {"recall", "recall-store"})
         for kind in wanted:
-            actual = {**before, kind: before[kind][1:] + ["synthetic-extra"]}
+            actual = {**before, kind: [*before[kind][1:], "synthetic-extra"]}
             changes = compare(wanted, actual, allowed)
             with self.subTest(kind=kind):
                 self.assertEqual([item["change"] for item in changes], ["missing", "unregistered"])

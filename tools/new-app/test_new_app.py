@@ -96,7 +96,7 @@ def main(manifests: list[str]) -> int:
     ]
 
     for command in CHECKS:
-        result = subprocess.run([sys.executable, *command], cwd=root, capture_output=True, text=True)
+        result = subprocess.run([sys.executable, *command], cwd=root, capture_output=True, text=True, check=False)
         if result.returncode:
             problems.append(f"{' '.join(command)} failed:\n{result.stdout}{result.stderr}")
 

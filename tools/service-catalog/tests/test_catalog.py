@@ -668,7 +668,10 @@ class CatalogTests(unittest.TestCase):
             root = self.fixture(text)
             # Home's binding of the Ops entrypoint, outside the configs the catalog discovers (as for the VPS monitor).
             (root / "bindings.toml").write_text(bindings)
-            read = lambda path: original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
+            def read(path):
+                return original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
             with mock.patch.object(catalog, "read_toml", read):
                 return catalog.load_catalog(root)
 
@@ -966,7 +969,10 @@ guard = false
             '[[services]]\nbinding = "NEWSLETTER"\nservice = "fleet"\nentrypoint = "NewsletterOps"\n'
         )
         original = catalog.read_toml
-        read = lambda path: original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
+        def read(path):
+            return original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
         with mock.patch.object(catalog, "read_toml", read):
             return catalog.load_catalog(root)
 
@@ -1043,7 +1049,10 @@ guard = false
         root = self.operations_fixture(operations, test, f'type = "ops_v1"\nbinding = "DEMO"\nguard = {guard}')
         (root / "bindings.toml").write_text('[[services]]\nbinding = "DEMO"\nservice = "demo"\nentrypoint = "Ops"\n')
         original = catalog.read_toml
-        read = lambda path: original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
+        def read(path):
+            return original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
         with mock.patch.object(catalog, "read_toml", read):
             return catalog.load_catalog(root)
 

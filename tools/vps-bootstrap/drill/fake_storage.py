@@ -48,11 +48,11 @@ class Storage:
         with self.lock:
             self.counts[name] += 1
 
-    def keys(self) -> list[str]:
+    def object_keys(self) -> list[str]:
         return sorted(path.relative_to(self.root).as_posix() for path in self.root.rglob("*") if path.is_file())
 
     def page(self, prefix: str, cursor: str, size: int) -> dict:
-        found = [key for key in self.keys() if key.startswith(prefix) and key > cursor]
+        found = [key for key in self.object_keys() if key.startswith(prefix) and key > cursor]
         chosen = found[:size]
         return {
             "objects": [{"key": key} for key in chosen],

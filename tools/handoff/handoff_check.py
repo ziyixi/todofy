@@ -37,6 +37,7 @@ the git half of the merged-branch rule and runs in CI on branch pushes only.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import posixpath
 import re
@@ -410,10 +411,8 @@ def read(path: Path, display: str | None = None) -> Document:
     if display is None:
         display = path.as_posix()
         if path.is_absolute():
-            try:
+            with contextlib.suppress(ValueError):
                 display = path.relative_to(Path.cwd()).as_posix()
-            except ValueError:
-                pass
     return Document(display, path.read_bytes())
 
 

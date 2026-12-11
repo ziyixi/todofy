@@ -199,7 +199,7 @@ class GitHub(unittest.TestCase):
     def test_owner_machine_secrets_never_reach_github(self):
         specs = {"app": {"github_secret": "APP_WORKER_SECRETS", "required": ["KEY"], "optional": []}}
         owner_machine = {"app": ["GRANT_TOKEN"]}
-        maps, missing = github_secrets.worker_secret_values(
+        maps, _missing = github_secrets.worker_secret_values(
             {"worker_secrets": {"app": {"KEY": "existing"}}}, {}, specs, owner_machine=owner_machine
         )
         self.assertEqual(json.loads(maps["APP_WORKER_SECRETS"]), {"KEY": "existing"})
@@ -1050,9 +1050,11 @@ class InventoryPullRequest(unittest.TestCase):
                 self.assertEqual(inventory_pr.create(repo, "owner/cloud"), "")
 
             _, forbidden_runner = make_runner("config/resources.toml\nsecret.txt")
-            with mock.patch.object(inventory_pr, "_run", side_effect=forbidden_runner):
-                with self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_SCOPE_INVALID"):
-                    inventory_pr.create(repo, "owner/cloud")
+            with (
+                mock.patch.object(inventory_pr, "_run", side_effect=forbidden_runner),
+                self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_SCOPE_INVALID"),
+            ):
+                inventory_pr.create(repo, "owner/cloud")
 
             calls, valid_runner = make_runner("config/resources.toml\ninfra/ids.tf")
             with mock.patch.object(inventory_pr, "_run", side_effect=valid_runner):

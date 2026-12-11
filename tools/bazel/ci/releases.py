@@ -295,7 +295,7 @@ def expires_after(expires_at: object, deadline: dt.datetime) -> bool:
     if not isinstance(expires_at, str):
         return False
     try:
-        moment = dt.datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        moment = dt.datetime.fromisoformat(expires_at)
     except ValueError:
         return False
     return moment.tzinfo is not None and moment > deadline

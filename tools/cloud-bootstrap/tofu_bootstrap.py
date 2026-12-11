@@ -70,7 +70,7 @@ def output(session, name: str) -> dict:
     try:
         value = json.loads(result.stdout)
         if not isinstance(value, dict):
-            raise ValueError
+            raise TypeError
         return value
     except (TypeError, ValueError):
         raise BootstrapError("BOOTSTRAP_OUTPUT_INVALID") from None

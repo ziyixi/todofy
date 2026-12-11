@@ -11,6 +11,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 import plan
@@ -250,9 +251,11 @@ class MainAlwaysTest(unittest.TestCase):
 
     def test_a_rerun_leaf_that_bazel_could_cache_fails_even_when_unselected(self):
         for tags in (["cpu", "exclusive", "workerd"], ["container"], ["main_always"]):
-            with self.subTest(tags=tags):
-                with self.assertRaisesRegex(ValueError, "//a:leaf.*external or no-cache"):
-                    plan.main_always_targets(self.xml([("leaf", "js_test", tags)]), set())
+            with (
+                self.subTest(tags=tags),
+                self.assertRaisesRegex(ValueError, "//a:leaf.*external or no-cache"),
+            ):
+                plan.main_always_targets(self.xml([("leaf", "js_test", tags)]), set())
 
     def test_the_tree_is_read_from_the_checked_out_commit(self):
         with patch.object(plan, "run", return_value="e" * 40) as run:
@@ -1004,7 +1007,7 @@ class VerifiedPlanTest(unittest.TestCase):
     TREE = "d" * 40
     BASE = "b" * 40
     RECIPE_LABEL = "//tools/cloud-release:worker_recipe"
-    CATALOG = {
+    CATALOG: ClassVar[dict[str, dict[str, str]]] = {
         "//newsletter-console:release": {
             "app": "newsletter-console",
             "kind": "worker",
@@ -1013,7 +1016,7 @@ class VerifiedPlanTest(unittest.TestCase):
         "//platform:release": {"app": "platform", "kind": "image", "target": "//platform:platform"},
         "//tasks:release": {"app": "tasks", "kind": "worker", "target": "//tasks:tasks"},
     }
-    RECIPES = {
+    RECIPES: ClassVar[dict[str, dict[str, object]]] = {
         RECIPE_LABEL: {
             "kind": "worker",
             "target": RECIPE_LABEL,
@@ -1021,7 +1024,7 @@ class VerifiedPlanTest(unittest.TestCase):
             "canary": "newsletter-console",
         }
     }
-    LEAVES = [
+    LEAVES: ClassVar[list[tuple[str, str, list[str]]]] = [
         ("//tasks:unit_test", "js_test", []),
         ("//tasks:clock_test", "js_test", ["main_always", "external"]),
         ("//tasks:bound_test", "js_test", ["cpu", "external", "workerd"]),
@@ -1230,7 +1233,7 @@ class VerifiedPlanTest(unittest.TestCase):
             "//platform:release",
         }
         branch = self.branch_plan(base="e" * 40)
-        result, written, mocks, stdout = self.run_plan(branch, "--verified-scope", "partial", selected=selected)
+        result, written, mocks, _stdout = self.run_plan(branch, "--verified-scope", "partial", selected=selected)
         mocks["affected"].assert_called_once()
         self.assertEqual(mocks["affected"].call_args.args[0], self.BASE)
         self.assertEqual(

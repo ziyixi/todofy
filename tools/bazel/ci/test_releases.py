@@ -13,6 +13,7 @@ import urllib.error
 import urllib.request
 import zipfile
 from functools import partial
+from typing import ClassVar
 from unittest import mock
 
 import releases
@@ -1158,7 +1159,7 @@ class BaselineOutputTests(unittest.TestCase):
 
 
 class ShadowReportTests(unittest.TestCase):
-    SHADOW = {"mode": "sha", "tree": TREE, "base": MAIN_BASE, **FULL}
+    SHADOW: ClassVar[dict[str, object]] = {"mode": "sha", "tree": TREE, "base": MAIN_BASE, **FULL}
 
     def test_one_machine_readable_line_without_urls_or_branch_names(self):
         line = shadow_line(self.SHADOW)
@@ -1208,7 +1209,14 @@ class ShadowReportTests(unittest.TestCase):
 class BaselineCommandTests(unittest.TestCase):
     """`releases.py baseline` as the workflow runs it: GITHUB_OUTPUT, one REUSE_SHADOW line and the step summary."""
 
-    EXPECTED_KEYS = ["base", "proto_breaking", "private_verified", "reuse_scope", "reuse_run_id", "reuse_run_url"]
+    EXPECTED_KEYS: ClassVar[list[str]] = [
+        "base",
+        "proto_breaking",
+        "private_verified",
+        "reuse_scope",
+        "reuse_run_id",
+        "reuse_run_url",
+    ]
 
     def run_main(self, argv, env, decision):
         with tempfile.TemporaryDirectory() as directory:
@@ -1590,7 +1598,7 @@ EXACT_SHA_BEFORE = {
 class SelectCommandReuseTests(unittest.TestCase):
     """`releases.py select` as ci.yml runs it on a main push, with and without the baseline's reuse run."""
 
-    PLAN = {
+    PLAN: ClassVar[dict[str, object]] = {
         "tree": TREE,
         "release_catalog": TREE_CATALOG,
         "releases": [
@@ -1907,7 +1915,7 @@ class FastLaneTests(unittest.TestCase):
                     self.assertEqual(verified, EMPTY_FULL_PLAN)
                 self.assertEqual(written[-1], "fast_lane=" + fast)
                 self.assertEqual(
-                    [line.split("=", 1)[0] for line in written], BaselineCommandTests.EXPECTED_KEYS + ["fast_lane"]
+                    [line.split("=", 1)[0] for line in written], [*BaselineCommandTests.EXPECTED_KEYS, "fast_lane"]
                 )
                 lines = [line for line in stdout.splitlines() if line.startswith("REUSE_FAST_LANE=")]
                 self.assertEqual(len(lines), 1)

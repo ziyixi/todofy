@@ -152,7 +152,7 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                 "--bazel-opts=--lockfile_mode=off",
             ]
             command += ["--bazel-startup-opts=" + option for option in startup]
-            return set(capture(command + [base], fixture).splitlines())
+            return set(capture([*command, base], fixture).splitlines())
 
         def planned(base: str) -> dict:
             output = root / "plan.json"

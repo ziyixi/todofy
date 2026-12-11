@@ -115,7 +115,7 @@ def exported_resources(previous: dict, plan: dict, *, fresh: bool) -> dict:
         audiences = output["access_aud"]["value"]
         databases = output["d1_database_ids"]["value"]
         if not isinstance(audiences, dict) or not isinstance(databases, dict):
-            raise ValueError
+            raise TypeError
         result = {
             "version": 1,
             "account_id": previous["account_id"],

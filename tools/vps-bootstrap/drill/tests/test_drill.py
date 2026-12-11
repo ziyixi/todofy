@@ -110,7 +110,7 @@ class DrillTests(unittest.TestCase):
         storage_root.mkdir()
         expected = prepare_drill.backups(self.base, storage_root, NOW)
         self.assertEqual(expected["backup"], "2026-12-09T080000Z")
-        listed = sorted({key.split("/")[1] for key in fake_storage.Storage(storage_root, "k").keys()})
+        listed = sorted({key.split("/")[1] for key in fake_storage.Storage(storage_root, "k").object_keys()})
         self.assertEqual(listed, ["2026-12-08T080000Z", "2026-12-09T080000Z", "2026-12-10T070000Z"])
         key = storage_key("d" * 64)
         storage = fake_storage.Storage(storage_root, key)

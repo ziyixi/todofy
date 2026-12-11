@@ -166,7 +166,7 @@ def write_app(root: Path, values: dict[str, str]) -> list[Path]:
 
 def regenerate(root: Path, lock: bool) -> None:
     for command in GENERATORS:
-        result = subprocess.run([sys.executable, *command], cwd=root, capture_output=True, text=True)
+        result = subprocess.run([sys.executable, *command], cwd=root, capture_output=True, text=True, check=False)
         if result.returncode != 0:
             raise NewAppError(f"{command[0]} failed:\n{result.stdout}{result.stderr}")
     if lock:
