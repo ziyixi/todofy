@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from catalog import (  # noqa: E402,F401
+from catalog import (
     CAPABILITIES,
     Catalog,
     CatalogError,
@@ -889,7 +889,7 @@ def main(argv: list[str] | None = None) -> int:
             except CatalogError as error:
                 print(error if args.names else "::error::PRIVATE_PLATFORM_INVALID")
                 return 1
-            except Exception:  # noqa: BLE001
+            except Exception:
                 if args.names:
                     raise
                 print("::error::PRIVATE_PLATFORM_UNREADABLE")

@@ -8,12 +8,13 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import call, patch
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 
 import observer_policy as policy
 
 from config import BootstrapError
+
+ROOT = Path(__file__).absolute().parents[3]
 
 SOURCE = ROOT / "platform/apparmor" / policy.PROFILE
 

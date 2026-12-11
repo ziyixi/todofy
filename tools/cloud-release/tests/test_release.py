@@ -24,7 +24,7 @@ from control import WORKERS, declared_tree, operational_values, prepare, select_
 from deployments import APPS, last_good, record_success, release_units
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[2] / "service-catalog"))
-from catalog import REPO, load_catalog  # noqa: E402
+from catalog import REPO, load_catalog
 
 SHA = "a" * 40
 TREE = "c" * 40

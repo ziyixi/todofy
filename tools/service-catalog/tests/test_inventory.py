@@ -1,19 +1,19 @@
 """Exact inventory fails on new objects and on missing registered resources."""
 
-import sys
-import json
-import copy
 import contextlib
+import copy
 import io
-import unittest
+import json
+import sys
 import tempfile
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
-from catalog import CatalogError
 import inventory
+from catalog import CatalogError
 from inventory import (
     compare,
     configuration_changes,

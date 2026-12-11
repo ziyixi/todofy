@@ -41,10 +41,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-import fake_router  # noqa: E402 - after the drill's own directory is importable
-import fake_storage  # noqa: E402
-import registry  # noqa: E402
-import rows  # noqa: E402
+import fake_router
+import fake_storage
+import registry
+import rows
 
 REGISTRY_PORT = 5055
 STORAGE_PORT = 8790

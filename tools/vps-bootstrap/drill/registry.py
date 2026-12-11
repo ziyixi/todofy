@@ -56,7 +56,7 @@ def handler(layouts: Layouts, pulls: dict[str, int]) -> type[BaseHTTPRequestHand
     class Handler(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
 
-        def log_message(self, format: str, *args: object) -> None:  # noqa: A002 - the base class's name
+        def log_message(self, format: str, *args: object) -> None:
             return
 
         def headers_for(self, status: HTTPStatus, length: int, kind: str, digest: str = "") -> None:

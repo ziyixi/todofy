@@ -262,7 +262,7 @@ def main(argv: list[str] | None = None) -> int:
             return list_files(arguments.repo, arguments.remote, arguments.main)
         if not arguments.branch:
             parser.error("--branch is required unless --list")
-        today = dt.date.fromisoformat(arguments.today) if arguments.today else dt.datetime.now(dt.timezone.utc).date()
+        today = dt.date.fromisoformat(arguments.today) if arguments.today else dt.datetime.now(dt.UTC).date()
         errors, warnings = check(
             arguments.repo,
             branch=arguments.branch,

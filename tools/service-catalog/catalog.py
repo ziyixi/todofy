@@ -13,7 +13,8 @@ import os
 import re
 import sys
 import unicodedata
-from dataclasses import dataclass, field as dataclass_field
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path, PurePosixPath
 
 try:

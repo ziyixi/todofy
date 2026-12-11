@@ -10,6 +10,7 @@ from pathlib import Path
 
 import infra_state
 from adopt_metadata import prepare
+from bootstrap_inventory import exported_resources, import_hcl, known_imports
 from bootstrap_state import ensure_bucket, state_exists
 from cloud_api import (
     create_state_bucket,
@@ -20,7 +21,6 @@ from cloud_api import (
 )
 from fresh_collisions import refuse_conflicts, refuse_hostname_conflicts
 from generate import bootstrap_infra_files
-from bootstrap_inventory import exported_resources, import_hcl, known_imports
 from private_input import BootstrapError
 from state_imports import adopt as import_state
 

@@ -15,12 +15,13 @@ from subprocess import CompletedProcess
 from types import SimpleNamespace
 from unittest.mock import patch
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 
 import reader
 
 from config import BootstrapError
+
+ROOT = Path(__file__).absolute().parents[3]
 
 NAMESPACE = "personal-cloud"
 CERTIFICATE = "-----BEGIN CERTIFICATE-----\nsynthetic-ca\n-----END CERTIFICATE-----\n"

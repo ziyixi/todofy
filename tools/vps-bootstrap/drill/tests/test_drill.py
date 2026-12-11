@@ -16,11 +16,10 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-ROOT = Path(__file__).absolute().parents[4]
-sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
-sys.path.insert(0, str(ROOT / "tools/vps-bootstrap/drill"))
-sys.path.insert(0, str(ROOT / "platform/src"))
-sys.path.insert(0, str(ROOT / "packages/py-jobkit/src"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "tools/vps-bootstrap/drill"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "platform/src"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[4] / "packages/py-jobkit/src"))
 
 import clean_host
 import cluster
@@ -38,6 +37,8 @@ from personal_cloud.backup.recovery import recover
 from personal_cloud.backup.upload import UploadStore, storage_key
 
 import config
+
+ROOT = Path(__file__).absolute().parents[4]
 
 SHA = "a" * 40
 IMAGES = {

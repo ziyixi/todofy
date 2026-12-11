@@ -12,7 +12,7 @@ from cloud_profile import load_resources
 
 sys.path.insert(0, str(REPO / "tools/cloud-release"))
 # Durable Object class -> its config/resources.toml key: the one list the release comparison also uses.
-from cloudflare import DO_KEYS, binding_differences, routes_differences  # noqa: E402
+from cloudflare import DO_KEYS, binding_differences, routes_differences
 
 # Workers awaiting namespace capture. Their Worker and buckets stay registered but may be absent;
 # namespaces are ignored until their first deployment assigns IDs. Record those IDs in config/resources.toml
@@ -84,7 +84,7 @@ def expected(root=REPO):
 def pending(root=REPO):
     """The registered identities that may still be absent: each FIRST_DEPLOY_PENDING Worker and the buckets it binds."""
     configs = load_catalog(root).configs
-    require(FIRST_DEPLOY_PENDING <= set(configs), "first-deploy pending Worker")
+    require(set(configs) >= FIRST_DEPLOY_PENDING, "first-deploy pending Worker")
     return {
         "workers": sorted(FIRST_DEPLOY_PENDING),
         "r2": sorted(

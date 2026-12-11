@@ -7,14 +7,15 @@ import shutil
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "tools/vps-release"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "tools/vps-release"))
 import node_address
 from firewall import rules
 from release_identity import verified_images
 from render import render
 
 from config import BootstrapError, checksum, require
+
+ROOT = Path(__file__).resolve().parents[2]
 
 CONTROLLED = {
     "NEWSLETTER_DATA_DIR",

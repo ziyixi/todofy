@@ -13,8 +13,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import Mock, patch
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 
 import firewall
 import host
@@ -23,6 +22,8 @@ import prepare
 import recover
 
 import config
+
+ROOT = Path(__file__).absolute().parents[3]
 
 SHA = "a" * 40
 IMAGES = {

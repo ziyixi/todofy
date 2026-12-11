@@ -12,7 +12,7 @@ from api import ReleaseError
 from deployments import release_units
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[2] / "service-catalog"))
-from catalog import REPO, load_catalog  # noqa: E402
+from catalog import REPO, load_catalog
 
 ACCOUNT = "a" * 32
 

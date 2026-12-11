@@ -12,8 +12,7 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import patch
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 import install
 import reader
 import repair
@@ -21,6 +20,8 @@ import repair_checks
 import repair_kube
 
 from config import BootstrapError
+
+ROOT = Path(__file__).absolute().parents[3]
 
 SHA = "b" * 40
 PROFILE = {
