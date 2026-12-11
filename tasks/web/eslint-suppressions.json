@@ -88,17 +88,6 @@
       "count": 3
     }
   },
-  "src/components/TaskDependencyFields.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "max-nested-callbacks": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
   "src/components/TaskDialog.tsx": {
     "complexity": {
       "count": 2
