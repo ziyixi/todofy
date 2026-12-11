@@ -615,7 +615,7 @@ th[scope='rowgroup'] {
   font-weight: 600;
   padding-top: 10px;
 }
-td.details span + span {
+td.details > * + * {
   margin-left: 12px;
 }
 thead th {
