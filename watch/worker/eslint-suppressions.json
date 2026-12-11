@@ -28,11 +28,6 @@
       "count": 1
     }
   },
-  "src/obtain.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/ops-status.ts": {
     "complexity": {
       "count": 1
