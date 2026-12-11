@@ -24,7 +24,7 @@ MANAGED_LABEL = "app.kubernetes.io/managed-by"
 KUBECTL = ["/usr/local/bin/k3s", "kubectl"]
 
 
-def resources(namespace):
+def resources(namespace: str) -> list[dict]:
     """Only the selected namespace; no token creation, logs, exec or private ConfigMaps."""
     metadata = {
         "name": NAME,
@@ -84,7 +84,7 @@ def resources(namespace):
     ]
 
 
-def _owner():
+def _owner() -> pwd.struct_passwd:
     require(os.geteuid() == 0, "READER_ROOT_REQUIRED")
     identifier = os.environ.get("SUDO_UID", "")
     require(identifier.isdigit() and int(identifier) >= 1000, "READER_OWNER_INVALID")
@@ -100,7 +100,8 @@ def _owner():
     return owner
 
 
-def _directory(name, owner, *, parent=None, create=False):
+def _directory(name: str, owner: pwd.struct_passwd, *, parent: int | None = None, create: bool = False) -> int | None:
+    """An open descriptor of the owner's directory, or None when it is missing below `parent` and not created."""
     created = False
     if create:
         try:
@@ -132,7 +133,15 @@ def _directory(name, owner, *, parent=None, create=False):
         raise
 
 
-def _kubeconfig(namespace, certificate, token):
+def _required_directory(name: str, owner: pwd.struct_passwd, *, parent: int | None = None, create: bool = False) -> int:
+    """_directory where the directory must exist: the home directory itself, or one just created."""
+    descriptor = _directory(name, owner, parent=parent, create=create)
+    if descriptor is None:
+        raise BootstrapError("READER_DIRECTORY_INVALID")
+    return descriptor
+
+
+def _kubeconfig(namespace: str, certificate: str, token: str) -> dict:
     return {
         "apiVersion": "v1",
         "kind": "Config",
@@ -157,7 +166,7 @@ def _kubeconfig(namespace, certificate, token):
     }
 
 
-def _existing(directory, owner, namespace, certificate=None):
+def _existing(directory: int | None, owner: pwd.struct_passwd, namespace: str, certificate: str | None = None) -> bool:
     if directory is None:
         return False
     try:
@@ -201,7 +210,7 @@ def _existing(directory, owner, namespace, certificate=None):
     return True
 
 
-def _write(directory, owner, namespace, certificate, token):
+def _write(directory: int, owner: pwd.struct_passwd, namespace: str, certificate: str, token: str) -> None:
     temporary = "." + NAME + "-" + uuid.uuid4().hex
     descriptor = os.open(
         temporary,
@@ -233,7 +242,7 @@ def _write(directory, owner, namespace, certificate, token):
             os.unlink(temporary, dir_fd=directory)
 
 
-def _response(raw):
+def _response(raw: bytes) -> dict:
     require(len(raw) <= 65536, "READER_RESPONSE_INVALID")
     try:
         value = json.loads(raw)
@@ -243,7 +252,7 @@ def _response(raw):
     return value
 
 
-def _ensure_resources(namespace):
+def _ensure_resources(namespace: str) -> None:
     selected = resources(namespace)
     for desired in selected:
         result = command([*KUBECTL, "get", desired["kind"], NAME, "-n", namespace, "--ignore-not-found", "-o", "json"])
@@ -271,7 +280,7 @@ def _ensure_resources(namespace):
     )
 
 
-def _certificate(namespace):
+def _certificate(namespace: str) -> str:
     result = command([*KUBECTL, "get", "configmap", "kube-root-ca.crt", "-n", namespace, "-o", "json"])
     data = _response(result.stdout).get("data", {})
     require(isinstance(data, dict), "READER_CA_INVALID")
@@ -285,7 +294,7 @@ def _certificate(namespace):
     return base64.b64encode(value.encode()).decode()
 
 
-def _token(namespace):
+def _token(namespace: str) -> tuple[str, str]:
     request = {
         "apiVersion": "authentication.k8s.io/v1",
         "kind": "TokenRequest",
@@ -325,7 +334,7 @@ def install_reader(namespace: str) -> str:
         "READER_NAMESPACE_INVALID",
     )
     owner = _owner()
-    home = _directory(owner.pw_dir, owner)
+    home = _required_directory(owner.pw_dir, owner)
     directory = None
     try:
         directory = _directory(".kube", owner, parent=home)
@@ -335,7 +344,7 @@ def install_reader(namespace: str) -> str:
         _ensure_resources(namespace)
         token, expiration = _token(namespace)
         if directory is None:
-            directory = _directory(".kube", owner, parent=home, create=True)
+            directory = _required_directory(".kube", owner, parent=home, create=True)
         current = os.stat(".kube", dir_fd=home, follow_symlinks=False)
         opened = os.fstat(directory)
         require(

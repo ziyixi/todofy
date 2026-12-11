@@ -12,7 +12,7 @@ from config import checksum, require
 CONNECTOR = Path("/usr/local/libexec/personal-cloud/cloudflared")
 
 
-def pinned_binary(path, url, expected, conflict_code):
+def pinned_binary(path: str | Path, url: str, expected: str, conflict_code: str) -> None:
     path = host.real_path(path)
     if path.exists():
         require(path.is_file() and checksum(path) == expected, conflict_code)
@@ -40,7 +40,7 @@ def pinned_binary(path, url, expected, conflict_code):
             temporary.unlink(missing_ok=True)
 
 
-def connector_preflight(versions):
+def connector_preflight(versions: dict) -> str:
     path = host.real_path(CONNECTOR)
     for directory in path.parents:
         if directory.exists():
@@ -64,7 +64,7 @@ def connector_preflight(versions):
     return str(path)
 
 
-def install_connector(versions):
+def install_connector(versions: dict) -> None:
     connector_preflight(versions)
     # This project-owned directory is independent of /usr/bin/cloudflared,
     # /usr/local/bin/cloudflared and all existing connector services.

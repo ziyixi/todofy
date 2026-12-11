@@ -37,7 +37,9 @@ import sys
 import tempfile
 import time
 import urllib.parse
+from http.server import ThreadingHTTPServer
 from pathlib import Path
+from typing import NoReturn
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -71,9 +73,14 @@ class DrillError(Exception):
     """A fixed code."""
 
 
+def fail(code: str) -> NoReturn:
+    raise DrillError(code)
+
+
 def require(condition: object, code: str) -> None:
+    """`fail` unless `condition`; where the type checker must learn from the check, `if not ...: fail(...)`."""
     if not condition:
-        raise DrillError(code)
+        fail(code)
 
 
 def log(value: dict) -> None:
@@ -133,18 +140,20 @@ def router_models(runtime: dict) -> list[str]:
     """The two models Newsletter's preflight requires, from its Deployment's environment."""
     environment = {item["name"]: item.get("value") for item in newsletter_pod(runtime)["containers"][0].get("env", [])}
     models = [environment.get("NEWSLETTER_MODEL"), environment.get("NEWSLETTER_WRITING_MODEL")]
-    require(all(isinstance(model, str) and model for model in models), "BUNDLE_NEWSLETTER_MODELS_MISSING")
-    return models
+    named = [model for model in models if isinstance(model, str) and model]
+    require(len(named) == len(models), "BUNDLE_NEWSLETTER_MODELS_MISSING")
+    return named
 
 
 def router_origin(url: str) -> tuple[str, int]:
     """The synthetic settings' Router: https on an address and port of this host."""
     parts = urllib.parse.urlsplit(url)
-    require(parts.scheme == "https" and parts.hostname and parts.port and parts.path in ("", "/"), "ROUTER_URL_INVALID")
+    if not (parts.scheme == "https" and parts.hostname and parts.port and parts.path in ("", "/")):
+        fail("ROUTER_URL_INVALID")
     return parts.hostname, parts.port
 
 
-def start_router(work: Path, runtime: dict, settings: dict) -> tuple[fake_router.Router, object]:
+def start_router(work: Path, runtime: dict, settings: dict) -> tuple[fake_router.Router, ThreadingHTTPServer]:
     """The run's CA and certificate, the CA in Newsletter's host directory, and the Router on every address."""
     address, port = router_origin(settings["NEWSLETTER_MODEL_ROUTER_URL"])
     paths = fake_router.certificates(work / "router", address)
@@ -266,15 +275,17 @@ def backup_round_trip(storage: fake_storage.Storage, namespace: str, expected: d
             and value.get("event") in {"done", "failed"}
         ):
             outcome = value
-    require(status.get("succeeded") and outcome is not None and outcome.get("event") == "done", "BACKUP_FAILED")
+    if not (status.get("succeeded") and outcome is not None and outcome.get("event") == "done"):
+        fail("BACKUP_FAILED")
     added = sorted(manifests(storage) - before)
     require(len(added) == 1, "BACKUP_NOT_WRITTEN")
     manifest = json.loads(storage.read(added[0]) or b"{}")
     tables = {table["name"]: table for table in manifest.get("tables", [])}
     require("newsletter/packets" in tables, "BACKUP_WITHOUT_NEWSLETTER_TABLES")
     table = tables.get("newsletter/" + rows.TABLE)
-    require(table is not None, "BACKUP_WITHOUT_DRILL_TABLE")
-    found = []
+    if table is None:
+        fail("BACKUP_WITHOUT_DRILL_TABLE")
+    found: list[list] = []
     for part in table["parts"]:
         data = storage.read(part["key"]) or b""
         require(hashlib.sha256(data).hexdigest() == part["sha256"], "BACKUP_PART_MISMATCH")

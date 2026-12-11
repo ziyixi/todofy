@@ -27,9 +27,9 @@ CONTROLLED = {
 }
 
 
-def allowed_keys(root):
+def allowed_keys(root: Path) -> dict[str, list[str]]:
     tree = ast.parse((root / "newsletter/src/newsletter/settings.py").read_text())
-    names = set()
+    names: set[str] = set()
     for node in ast.walk(tree):
         if isinstance(node, ast.Call) and node.args and isinstance(node.args[0], ast.Constant):
             function = node.func
@@ -60,7 +60,7 @@ def allowed_keys(root):
     }
 
 
-def foundation(root, profile):
+def foundation(root: Path, profile: dict) -> dict:
     import yaml
 
     items = []
@@ -88,7 +88,7 @@ def foundation(root, profile):
     return {"apiVersion": "v1", "kind": "List", "items": items}
 
 
-def prepare(root, sha, images, output):
+def prepare(root: Path, sha: str, images: dict[str, str], output: Path) -> None:
     profile, _ = verified_images(root, sha, images)
     require(not output.exists(), "OUTPUT_ALREADY_EXISTS")
     runtime = render(root, sha, images)
@@ -98,7 +98,7 @@ def prepare(root, sha, images, output):
     output.mkdir(parents=True)
     (output / "units").mkdir()
 
-    def write(name, value):
+    def write(name: str, value: object) -> None:
         (output / name).write_text(json.dumps(value, indent=2, sort_keys=True) + "\n")
 
     write("foundation.json", foundation(root, profile))
@@ -202,7 +202,7 @@ WantedBy=multi-user.target
     )
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--sha", required=True)
     parser.add_argument("--newsletter-image", required=True)

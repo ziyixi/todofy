@@ -12,7 +12,7 @@ sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstr
 
 import observer_policy as policy
 
-from config import BootstrapError
+import config
 
 ROOT = Path(__file__).absolute().parents[3]
 
@@ -74,12 +74,12 @@ class ObserverPolicyTests(unittest.TestCase):
 
         def command(argv, **kwargs):
             if "--skip-kernel-load" in argv:
-                raise BootstrapError("SYSTEM_COMMAND_FAILED")
+                raise config.BootstrapError("SYSTEM_COMMAND_FAILED")
 
         with (
             patch.object(policy, "command", side_effect=command),
             patch.object(policy.host, "write_file") as writer,
-            self.assertRaises(BootstrapError),
+            self.assertRaises(config.BootstrapError),
         ):
             policy.install(self.bundle)
         writer.assert_not_called()
@@ -140,7 +140,7 @@ class ObserverPolicyTests(unittest.TestCase):
                 with (
                     patch.object(policy, "command") as commands,
                     patch.object(policy.host, "write_file") as writer,
-                    self.assertRaises(BootstrapError),
+                    self.assertRaises(config.BootstrapError),
                 ):
                     policy.install(self.bundle)
                 writer.assert_not_called()
@@ -154,7 +154,7 @@ class ObserverPolicyTests(unittest.TestCase):
             with (
                 patch.object(policy, "command") as commands,
                 patch.object(policy.host, "write_file") as writer,
-                self.assertRaisesRegex(BootstrapError, "FOREIGN_OBSERVER_POLICY"),
+                self.assertRaisesRegex(config.BootstrapError, "FOREIGN_OBSERVER_POLICY"),
             ):
                 policy.install(self.bundle)
             writer.assert_not_called()
@@ -166,7 +166,7 @@ class ObserverPolicyTests(unittest.TestCase):
         with (
             patch.object(policy, "command"),
             patch.object(policy.host, "write_file") as writer,
-            self.assertRaisesRegex(BootstrapError, "OBSERVER_POLICY_NOT_ENFORCING"),
+            self.assertRaisesRegex(config.BootstrapError, "OBSERVER_POLICY_NOT_ENFORCING"),
         ):
             policy.install(self.bundle)
         writer.assert_not_called()
@@ -184,12 +184,12 @@ class ObserverPolicyTests(unittest.TestCase):
                     "stat",
                     return_value=SimpleNamespace(st_uid=uid, st_gid=gid, st_mode=0o100000 | mode),
                 ),
-                self.assertRaisesRegex(BootstrapError, "OBSERVER_POLICY_PATH_INVALID"),
+                self.assertRaisesRegex(config.BootstrapError, "OBSERVER_POLICY_PATH_INVALID"),
             ):
                 policy.secure_path(self.source, mode=0o644)
         self.source.unlink()
         self.source.symlink_to(self.base / "missing")
-        with self.assertRaisesRegex(BootstrapError, "HOST_SYMLINK_REFUSED"):
+        with self.assertRaisesRegex(config.BootstrapError, "HOST_SYMLINK_REFUSED"):
             policy.secure_path(self.source)
 
 

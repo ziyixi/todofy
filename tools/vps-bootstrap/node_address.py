@@ -17,14 +17,17 @@ import ipaddress
 import json
 import os
 import platform
+import subprocess
 import time
+from collections.abc import Callable
 from pathlib import Path
+from typing import Literal, TypedDict
 
 import cluster
 import host
 from runner import command
 
-from config import BootstrapError, load_bundle, read_json, require
+from config import BootstrapError, fail, load_bundle, read_json, require
 
 INTERFACE = "pcloud0"
 # One RFC 1918 /32 outside K3s's 10.42/16 Pod and 10.43/16 Service CIDRs, Docker's default pools
@@ -129,14 +132,22 @@ for server in sys.argv[2:]:
 UPSTREAM_UNREACHABLE = 3
 
 
-def event(phase, status):
+class LinkState(TypedDict):
+    """The fixed interface as iproute2 reports it."""
+
+    kind: str | None
+    up: bool
+    addresses: list[str]
+
+
+def event(phase: str, status: str) -> None:
     print(
         json.dumps({"event": "node_address", "phase": phase, "status": status}),
         flush=True,
     )
 
 
-def k3s_files():
+def k3s_files() -> tuple[tuple[str, Path, int], ...]:
     """Bundle file, installed path and mode, as cluster.start and recover write them."""
     return (
         ("k3s.service", SYSTEMD / "k3s.service", 0o644),
@@ -146,7 +157,7 @@ def k3s_files():
     )
 
 
-def legacy(name, content):
+def legacy(name: str, content: bytes) -> bytes:
     """The same bundle file as rendered before this address; hosts installed earlier hold it."""
     if name == "k3s-config.yaml":
         value = json.loads(content)
@@ -164,12 +175,12 @@ def legacy(name, content):
     return content.replace(marker, b"")
 
 
-def accepted(name, current, desired):
+def accepted(name: str, current: bytes, desired: bytes) -> bool:
     """The bundle's host file, or exactly its pre-address form; any other change needs review."""
     return current in (desired, legacy(name, desired))
 
 
-def own_files(bundle):
+def own_files(bundle: str | Path) -> list[tuple[Path, bytes]]:
     """The address unit, the resolver list and, where NetworkManager runs, its unmanaged drop-in."""
     listed = read_json(Path(bundle) / "manifest.json")["files"]
     files = [(UNIT, SYSTEMD / UNIT), (RESOLV_CONF, K3S / "resolv.conf")]
@@ -187,7 +198,7 @@ def own_files(bundle):
     return selected
 
 
-def ip_links(argv):
+def ip_links(argv: list[str]) -> list | None:
     """iproute2 JSON for the queried links, or None when the named link does not exist."""
     result = command(argv, check=False)
     if result.returncode:
@@ -200,7 +211,7 @@ def ip_links(argv):
     return value
 
 
-def interface():
+def interface() -> LinkState | None:
     """None when absent; otherwise its kind, UP flag and IPv4 interface addresses."""
     links = ip_links(["ip", "-j", "-d", "address", "show", "dev", INTERFACE])
     if links is None:
@@ -218,12 +229,12 @@ def interface():
     }
 
 
-def ready():
+def ready() -> bool:
     state = interface()
     return state is not None and state["kind"] == "dummy" and state["up"] and state["addresses"] == [ADDRESS + "/32"]
 
 
-def preflight(bundle, *, restore=False):
+def preflight(bundle: str | Path, *, restore: bool = False) -> None:
     """No writes: the interface is ours or absent, and no other network contains the address."""
     require(not ETCD.exists(), "NODE_ADDRESS_ETCD_UNSUPPORTED")
     for destination, content in own_files(bundle):
@@ -239,7 +250,8 @@ def preflight(bundle, *, restore=False):
         "NODE_ADDRESS_INTERFACE_CONFLICT",
     )
     links = ip_links(["ip", "-j", "-4", "address", "show"])
-    require(links is not None, "NODE_ADDRESS_STATUS_INVALID")
+    if links is None:
+        fail("NODE_ADDRESS_STATUS_INVALID")
     fixed = ipaddress.ip_address(ADDRESS)
     for link in links:
         if link.get("ifname") == INTERFACE:
@@ -250,7 +262,7 @@ def preflight(bundle, *, restore=False):
                 require(fixed not in network, "NODE_ADDRESS_CONFLICT")
 
 
-def install(bundle, *, restore=False):
+def install(bundle: str | Path, *, restore: bool = False) -> None:
     """Write the unit and resolver list, then create-or-keep the address before K3s needs either."""
     if not host.real_path(K3S).exists():
         # A fresh host; cluster.start keeps this same root-only directory.
@@ -266,7 +278,7 @@ def install(bundle, *, restore=False):
         require(ready(), "NODE_ADDRESS_UNAVAILABLE")
 
 
-def succeeds(check):
+def succeeds[T](check: Callable[[], T]) -> T | Literal[False]:
     """A check that times out while K3s restarts is simply not true yet."""
     try:
         return check()
@@ -274,7 +286,7 @@ def succeeds(check):
         return False
 
 
-def until(check, code):
+def until[T](check: Callable[[], T | None], code: str) -> T:
     """The check's first true value within the deadline."""
     deadline = time.monotonic() + DEADLINE
     while time.monotonic() < deadline:
@@ -285,7 +297,7 @@ def until(check, code):
     raise BootstrapError(code)
 
 
-def json_output(result):
+def json_output(result: subprocess.CompletedProcess[bytes]) -> dict | None:
     if result.returncode or len(result.stdout) > 1024 * 1024:
         return None
     try:
@@ -295,11 +307,11 @@ def json_output(result):
     return value if isinstance(value, dict) else None
 
 
-def node_object(node_name):
+def node_object(node_name: str) -> dict | None:
     return json_output(cluster.kubectl(["get", "node", node_name, "-o", "json"], check=False, timeout=10))
 
 
-def running_address(node_name):
+def running_address(node_name: str) -> str | None:
     """The node-ip K3s was last started with, or None while the API cannot say."""
     try:
         node = node_object(node_name)
@@ -310,7 +322,7 @@ def running_address(node_name):
     return node.get("metadata", {}).get("annotations", {}).get(RUNNING_ADDRESS)
 
 
-def advertised(node_name):
+def advertised(node_name: str) -> bool:
     """Node InternalIP and the API Service endpoints both name only the fixed address."""
     node = node_object(node_name)
     slices = json_output(
@@ -334,7 +346,8 @@ def advertised(node_name):
     internal = [
         item.get("address") for item in node.get("status", {}).get("addresses", []) if item.get("type") == "InternalIP"
     ]
-    endpoints, ports = set(), set()
+    endpoints: set[str] = set()
+    ports: set[object] = set()
     for item in slices.get("items", []):
         for endpoint in item.get("endpoints") or []:
             endpoints.update(endpoint.get("addresses", []))
@@ -342,16 +355,16 @@ def advertised(node_name):
     return internal == [ADDRESS] and endpoints == {ADDRESS} and ports == {6443}
 
 
-def api_ready():
+def api_ready() -> bool:
     return cluster.kubectl(["get", "--raw=/readyz"], check=False, timeout=10).returncode == 0
 
 
-def wait_cluster(node_name):
+def wait_cluster(node_name: str) -> None:
     until(api_ready, "NODE_ADDRESS_CLUSTER_UNAVAILABLE")
     until(lambda: advertised(node_name), "NODE_ADDRESS_NOT_ADVERTISED")
 
 
-def coredns():
+def coredns() -> dict | None:
     """K3s's CoreDNS Deployment, or None while the API cannot return it."""
     return json_output(
         cluster.kubectl(
@@ -362,7 +375,7 @@ def coredns():
     )
 
 
-def upstream_dns(*, fixed=True):
+def upstream_dns(*, fixed: bool = True) -> bool:
     """After K3s runs the wanted resolv-conf, recreate CoreDNS once so it forwards to that list.
 
     The kubelet copies its resolver list into a Pod only when it creates the Pod, and CoreDNS reads
@@ -407,7 +420,7 @@ def upstream_dns(*, fixed=True):
     return current != desired
 
 
-def daemon_python(namespace, script, *arguments):
+def daemon_python(namespace: str, script: str, *arguments: str) -> int:
     """Run a short stdlib script in the daemon's own container; returns its exit code, never output."""
     return cluster.kubectl(
         [
@@ -430,7 +443,7 @@ def daemon_python(namespace, script, *arguments):
     ).returncode
 
 
-def in_cluster_read(namespace):
+def in_cluster_read(namespace: str) -> None:
     """The daemon reaches https://kubernetes.default.svc from its own Pod, as in normal releases."""
     until(
         lambda: daemon_python(namespace, PROBE, namespace) == 0,
@@ -438,7 +451,7 @@ def in_cluster_read(namespace):
     )
 
 
-def public_lookup(namespace, name):
+def public_lookup(namespace: str, name: str) -> None:
     """The daemon's Pod resolves a public name it needs through CoreDNS and its upstreams."""
     until(
         lambda: daemon_python(namespace, LOOKUP, name + ".") == 0,
@@ -446,7 +459,7 @@ def public_lookup(namespace, name):
     )
 
 
-def upstreams_reachable(namespace, name):
+def upstreams_reachable(namespace: str, name: str) -> bool:
     """No writes: stop when the Pod network definitely cannot reach a fixed resolver.
 
     Returns whether the check ran. It cannot while the daemon's Pod is unreachable, for example
@@ -460,7 +473,7 @@ def upstreams_reachable(namespace, name):
     return code == 0
 
 
-def supported():
+def supported() -> None:
     require(platform.system() == "Linux", "PLATFORM_UNSUPPORTED")
     distribution = platform.freedesktop_os_release()
     require(
@@ -469,7 +482,7 @@ def supported():
     )
 
 
-def reviewed(bundle):
+def reviewed(bundle: str | Path) -> tuple[dict, list[tuple[str, Path, bytes, int]]]:
     """Root on an installed host, this bundle's own script, and only reviewed K3s host files."""
     require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_NODE_ADDRESS")
     supported()
@@ -491,7 +504,7 @@ def reviewed(bundle):
     return public, files
 
 
-def restart_k3s(planned):
+def restart_k3s(planned: list[tuple[Path, bytes, int]]) -> None:
     for path, content, mode in planned:
         host.write_file(path, content, mode=mode, replace=True)
     command(["systemctl", "daemon-reload"])
@@ -500,7 +513,7 @@ def restart_k3s(planned):
     event("k3s", "restarted")
 
 
-def migrate(bundle):
+def migrate(bundle: str | Path) -> dict[str, object]:
     """Move an installed host to the fixed address and DNS with one K3s restart; repeats verify."""
     public, files = reviewed(bundle)
     preflight(bundle)
@@ -538,7 +551,7 @@ def migrate(bundle):
     }
 
 
-def rollback(bundle):
+def rollback(bundle: str | Path) -> dict[str, object]:
     """Restore the DHCP-derived K3s files and CoreDNS upstreams; unit, file and interface stay."""
     public, files = reviewed(bundle)
     event("inputs", "verified")
@@ -560,7 +573,7 @@ def rollback(bundle):
     }
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument(

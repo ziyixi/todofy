@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstr
 
 import reader
 
-from config import BootstrapError
+import config
 
 ROOT = Path(__file__).absolute().parents[3]
 
@@ -227,7 +227,7 @@ class ReaderTests(unittest.TestCase):
                 self.calls.clear()
                 self.path.write_text(json.dumps(value))
                 before = self.path.read_bytes()
-                with self.synthetic_owner(), self.assertRaises(BootstrapError):
+                with self.synthetic_owner(), self.assertRaises(config.BootstrapError):
                     reader.install_reader(NAMESPACE)
                 self.assertEqual(self.calls, [])
                 self.assertEqual(self.path.read_bytes(), before)
@@ -237,7 +237,7 @@ class ReaderTests(unittest.TestCase):
         self.path.write_text(json.dumps(reader._kubeconfig(NAMESPACE, "different-ca", OLD_TOKEN)))
         with (
             self.synthetic_owner(),
-            self.assertRaisesRegex(BootstrapError, "READER_CLUSTER_CONFLICT"),
+            self.assertRaisesRegex(config.BootstrapError, "READER_CLUSTER_CONFLICT"),
         ):
             reader.install_reader(NAMESPACE)
         self.assert_no_grants()
@@ -256,7 +256,7 @@ class ReaderTests(unittest.TestCase):
                 self.calls.clear()
                 with (
                     self.synthetic_owner(unsafe=path, uid=uid, mode=mode),
-                    self.assertRaises(BootstrapError),
+                    self.assertRaises(config.BootstrapError),
                 ):
                     reader.install_reader(NAMESPACE)
                 self.assertEqual(self.calls, [])
@@ -264,7 +264,7 @@ class ReaderTests(unittest.TestCase):
             with (
                 self.subTest(namespace=namespace),
                 self.synthetic_owner(),
-                self.assertRaisesRegex(BootstrapError, "READER_NAMESPACE_INVALID"),
+                self.assertRaisesRegex(config.BootstrapError, "READER_NAMESPACE_INVALID"),
             ):
                 reader.install_reader(namespace)
 
@@ -274,16 +274,16 @@ class ReaderTests(unittest.TestCase):
                 with (
                     self.subTest(identifier=identifier),
                     patch.dict(os.environ, {"SUDO_UID": identifier}),
-                    self.assertRaisesRegex(BootstrapError, "READER_OWNER_INVALID"),
+                    self.assertRaisesRegex(config.BootstrapError, "READER_OWNER_INVALID"),
                 ):
                     reader.install_reader(NAMESPACE)
             with (
                 patch.object(os, "geteuid", return_value=1000),
-                self.assertRaisesRegex(BootstrapError, "READER_ROOT_REQUIRED"),
+                self.assertRaisesRegex(config.BootstrapError, "READER_ROOT_REQUIRED"),
             ):
                 reader.install_reader(NAMESPACE)
             self.owner.pw_dir = str(self.base / "nonstandard")
-            with self.assertRaisesRegex(BootstrapError, "READER_HOME_INVALID"):
+            with self.assertRaisesRegex(config.BootstrapError, "READER_HOME_INVALID"):
                 reader.install_reader(NAMESPACE)
         self.assertEqual(self.calls, [])
 
@@ -294,7 +294,7 @@ class ReaderTests(unittest.TestCase):
         self.path.symlink_to(foreign)
         with (
             self.synthetic_owner(),
-            self.assertRaisesRegex(BootstrapError, "READER_FILE_INVALID"),
+            self.assertRaisesRegex(config.BootstrapError, "READER_FILE_INVALID"),
         ):
             reader.install_reader(NAMESPACE)
         self.path.unlink()
@@ -302,7 +302,7 @@ class ReaderTests(unittest.TestCase):
         self.directory.symlink_to(self.base, target_is_directory=True)
         with (
             self.synthetic_owner(),
-            self.assertRaisesRegex(BootstrapError, "READER_DIRECTORY_INVALID"),
+            self.assertRaisesRegex(config.BootstrapError, "READER_DIRECTORY_INVALID"),
         ):
             reader.install_reader(NAMESPACE)
         self.assertEqual(self.calls, [])
@@ -324,7 +324,7 @@ class ReaderTests(unittest.TestCase):
         self.token_hook = swap
         with (
             self.synthetic_owner(),
-            self.assertRaisesRegex(BootstrapError, "READER_DIRECTORY_CHANGED"),
+            self.assertRaisesRegex(config.BootstrapError, "READER_DIRECTORY_CHANGED"),
         ):
             reader.install_reader(NAMESPACE)
         self.assertEqual(list(foreign.iterdir()), [default])
@@ -344,7 +344,7 @@ class ReaderTests(unittest.TestCase):
 
             with (
                 patch.object(os, "open", side_effect=bounded_open),
-                self.assertRaisesRegex(BootstrapError, "READER_FILE_INVALID"),
+                self.assertRaisesRegex(config.BootstrapError, "READER_FILE_INVALID"),
             ):
                 reader.install_reader(NAMESPACE)
         self.assertEqual(self.calls, [])
@@ -374,7 +374,7 @@ class ReaderTests(unittest.TestCase):
                 self.existing = {value["kind"]: value}
                 with (
                     self.synthetic_owner(),
-                    self.assertRaisesRegex(BootstrapError, "READER_RESOURCE_CONFLICT"),
+                    self.assertRaisesRegex(config.BootstrapError, "READER_RESOURCE_CONFLICT"),
                 ):
                     reader.install_reader(NAMESPACE)
                 self.assert_no_grants()
@@ -398,7 +398,7 @@ class ReaderTests(unittest.TestCase):
                     self.synthetic_owner(),
                     contextlib.redirect_stdout(io.StringIO()) as output,
                     contextlib.redirect_stderr(io.StringIO()) as error,
-                    self.assertRaisesRegex(BootstrapError, "READER_TOKEN_INVALID"),
+                    self.assertRaisesRegex(config.BootstrapError, "READER_TOKEN_INVALID"),
                 ):
                     reader.install_reader(NAMESPACE)
                 self.assertFalse(self.path.exists())
