@@ -222,22 +222,28 @@ def passphrase(env: dict[str, str]) -> str:
     return value
 
 
+def _tfvars_lines(text: str) -> dict[str, Any]:
+    """local_tfvars.py's `name = <json>` lines, skipping blank lines and comments."""
+    values = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        match = re.fullmatch(r"\s*([a-z_]+)\s*=\s*(.+?)\s*", line)
+        if not match:
+            raise Refused(f"values line {number} is not `name = <json value>`") from None
+        try:
+            values[match.group(1)] = json.loads(match.group(2))
+        except ValueError:
+            raise Refused(f"values line {number} has a value that is not JSON") from None
+    return values
+
+
 def parse_values(text: str) -> dict[str, Any]:
     """Values in JSON or in local_tfvars.py's `name = <json>` lines. Exactly the variables of variables.tf."""
     try:
         values = json.loads(text)
     except ValueError:
-        values = {}
-        for number, line in enumerate(text.splitlines(), 1):
-            if not line.strip() or line.lstrip().startswith("#"):
-                continue
-            match = re.fullmatch(r"\s*([a-z_]+)\s*=\s*(.+?)\s*", line)
-            if not match:
-                raise Refused(f"values line {number} is not `name = <json value>`") from None
-            try:
-                values[match.group(1)] = json.loads(match.group(2))
-            except ValueError:
-                raise Refused(f"values line {number} has a value that is not JSON") from None
+        values = _tfvars_lines(text)
     if not isinstance(values, dict):
         raise Refused("the values are not an object of variables")
     for name in RETIRED_VALUES:

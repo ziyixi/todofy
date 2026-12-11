@@ -309,9 +309,8 @@ def committed_files(infra: Path) -> list[str] | None:
     return sorted({line[len(prefix) :] for line in result.stdout.splitlines() if line.startswith(prefix)})
 
 
-def check(infra: Path) -> list[str]:
-    """Every problem found under infra/ (empty when it is within the boundary). Messages never quote values."""
-    problems = []
+def _file_problems(infra: Path) -> list[str]:
+    """Files infra/ may not hold, and OpenTofu configuration other than *.tf."""
     files = committed_files(infra)
     if files is None:
         files = sorted(
@@ -319,11 +318,123 @@ def check(infra: Path) -> list[str]:
             for path in infra.rglob("*")
             if path.is_file() and not {".terraform", "__pycache__"} & set(path.relative_to(infra).parts)
         )
-    problems += [f"{name}: not a file kind infra/ may hold" for name in files if not ALLOWED_FILES.match(name)]
+    problems = [f"{name}: not a file kind infra/ may hold" for name in files if not ALLOWED_FILES.match(name)]
     for pattern in OTHER_CONFIG:  # even ignored ones: OpenTofu loads them locally all the same
         problems += [
             f"{path.name}: OpenTofu would load this file; infra/ uses *.tf only" for path in infra.glob(pattern)
         ]
+    return problems
+
+
+def _counted_backup(block: Block) -> bool:
+    """The moved block that put the Mail Hero backup application behind a count."""
+    return block.attrs.get("from") == [
+        ("ID", "cloudflare_zero_trust_access_application"),
+        ("P", "."),
+        ("ID", "mail_hero_backup"),
+    ] and block.attrs.get("to") == [
+        ("ID", "cloudflare_zero_trust_access_application"),
+        ("P", "."),
+        ("ID", "mail_hero_backup"),
+        ("P", "["),
+        ("NUM", "0"),
+        ("P", "]"),
+    ]
+
+
+def _resource_problems(where: str, block: Block) -> list[str]:
+    problems = []
+    if (
+        len(block.labels) != 2
+        or block.labels[0] not in ALLOWED_TYPES
+        or (block.labels[0] in PLATFORM_TYPES and ".".join(block.labels) not in PLATFORM_OBJECTS)
+    ):
+        problems.append(f"{where}: resource type outside the monorepo boundary (ALLOWED_TYPES)")
+    lifecycles = block.children("lifecycle")
+    if len(lifecycles) != 1 or not lifecycles[0].is_true("prevent_destroy"):
+        problems.append(f"{where}: resource without its own lifecycle {{ prevent_destroy = true }}")
+    return problems
+
+
+def _block_problems(where: str, block: Block) -> list[str]:
+    """The problems of one top-level block on its own, in the order the guard reports them."""
+    problems = []
+    if block.type not in TOP_LEVEL:
+        problems.append(f"{where}: top-level block {block.type} is not allowed in infra/")
+    if block.type == "provider" and block.labels != ["cloudflare"]:
+        problems.append(f"{where}: only the cloudflare provider is configured here")
+    elif block.type == "resource":
+        problems += _resource_problems(where, block)
+    if block.type == "output" and block.labels == ["platform_bootstrap"] and not block.is_true("sensitive"):
+        problems.append(f"{where}: platform bootstrap output must be sensitive")
+    if (
+        block.type == "moved"
+        and not _counted_backup(block)
+        and any(_reference(block.attrs.get(side, [])) in FROZEN for side in ("from", "to"))
+    ):
+        problems.append(f"{where}: a moved block names a FROZEN address; it must never be renamed")
+    if block.type == "output" and _reads_a_variable(block):
+        problems.append(f"{where}: an output reads a variable; outputs read managed objects only")
+    for nested in block.walk():
+        kinds = {nested.type} | ({nested.labels[0]} if nested.type == "dynamic" and nested.labels else set())
+        if kinds & NEVER_NESTED:
+            problems.append(f"{where}: nested {'/'.join(sorted(kinds & NEVER_NESTED))} block is not allowed")
+    return problems
+
+
+def _move_problems(moves: list[tuple[str, Block]], declared: set[str]) -> list[str]:
+    """Moved blocks whose target is not declared: only the exact RETIRED pairs and retired Access policies."""
+    problems = []
+    for where, block in moves:
+        source, target = (_address(block.attrs.get(side, [])) for side in ("from", "to"))
+        if _reference(block.attrs.get("to", [])) in declared:
+            continue
+        if source.startswith(f"{ACCESS_POLICY}."):
+            problems.append(
+                f"{where}: a retired Access policy is moved; it keeps its address so that the apply deletes "
+                "it after the applications that use it"
+            )
+        elif RETIRED.get(source) != target:
+            problems.append(
+                f"{where}: a moved block's target is not declared, which deletes the object past "
+                "prevent_destroy; only the exact RETIRED pairs may"
+            )
+    return problems
+
+
+def _backend_problems(terraform: list[Block], variables: dict[str, Block]) -> list[str]:
+    """With a backend, state and plans must be encrypted with the sensitive state passphrase, without fallback."""
+    backends = [b for t in terraform for b in t.blocks if b.type in ("backend", "cloud")]
+    if not backends:
+        return []
+    problems = []
+    encryption = [b for t in terraform for b in t.children("encryption")]
+    enforced = len(encryption) == 1 and all(
+        len(encryption[0].children(kind)) == 1
+        and encryption[0].children(kind)[0].is_true("enforced")
+        and "method" in encryption[0].children(kind)[0].attrs
+        for kind in ("state", "plan")
+    )
+    if not enforced:
+        problems.append("a backend is configured without one encryption block enforcing both state and plan")
+    for block in encryption:
+        nested = [block, *block.walk()]
+        if any(b.type == "fallback" for b in nested):
+            problems.append("the encryption block has a fallback: state or plans could be read unencrypted")
+        if any(b.type == "method" and b.labels[:1] == ["unencrypted"] for b in nested):
+            problems.append("the encryption block declares the unencrypted method")
+        for provider in block.children("key_provider"):
+            if provider.attrs.get("passphrase") != PASSPHRASE_REFERENCE:
+                problems.append("a key_provider passphrase is not exactly var.state_passphrase")
+    passphrase = variables.get("state_passphrase")
+    if passphrase is None or not passphrase.is_true("sensitive"):
+        problems.append("a backend is configured without a sensitive state_passphrase variable")
+    return problems
+
+
+def check(infra: Path) -> list[str]:
+    """Every problem found under infra/ (empty when it is within the boundary). Messages never quote values."""
+    problems = _file_problems(infra)
 
     roots = {}
     for path in sorted(infra.glob("*.tf")):
@@ -339,94 +450,20 @@ def check(infra: Path) -> list[str]:
     for name, root in roots.items():
         for block in root.blocks:
             where = f"{name}:{block.line}"
-            if block.type not in TOP_LEVEL:
-                problems.append(f"{where}: top-level block {block.type} is not allowed in infra/")
+            problems += _block_problems(where, block)
             if block.type == "terraform":
                 terraform.append(block)
             elif block.type == "variable" and block.labels:
                 variables[block.labels[0]] = block
-            elif block.type == "provider" and block.labels != ["cloudflare"]:
-                problems.append(f"{where}: only the cloudflare provider is configured here")
             elif block.type == "resource":
                 resources += 1
                 declared.add(".".join(block.labels))
-                if (
-                    len(block.labels) != 2
-                    or block.labels[0] not in ALLOWED_TYPES
-                    or (block.labels[0] in PLATFORM_TYPES and ".".join(block.labels) not in PLATFORM_OBJECTS)
-                ):
-                    problems.append(f"{where}: resource type outside the monorepo boundary (ALLOWED_TYPES)")
-                lifecycles = block.children("lifecycle")
-                if len(lifecycles) != 1 or not lifecycles[0].is_true("prevent_destroy"):
-                    problems.append(f"{where}: resource without its own lifecycle {{ prevent_destroy = true }}")
-            if block.type == "output" and block.labels == ["platform_bootstrap"] and not block.is_true("sensitive"):
-                problems.append(f"{where}: platform bootstrap output must be sensitive")
-            counted_backup = block.attrs.get("from") == [
-                ("ID", "cloudflare_zero_trust_access_application"),
-                ("P", "."),
-                ("ID", "mail_hero_backup"),
-            ] and block.attrs.get("to") == [
-                ("ID", "cloudflare_zero_trust_access_application"),
-                ("P", "."),
-                ("ID", "mail_hero_backup"),
-                ("P", "["),
-                ("NUM", "0"),
-                ("P", "]"),
-            ]
-            if (
-                block.type == "moved"
-                and not counted_backup
-                and any(_reference(block.attrs.get(side, [])) in FROZEN for side in ("from", "to"))
-            ):
-                problems.append(f"{where}: a moved block names a FROZEN address; it must never be renamed")
-            if block.type == "moved" and not counted_backup:
+            elif block.type == "moved" and not _counted_backup(block):
                 moves.append((where, block))
-            if block.type == "output" and _reads_a_variable(block):
-                problems.append(f"{where}: an output reads a variable; outputs read managed objects only")
-            for nested in block.walk():
-                kinds = {nested.type} | ({nested.labels[0]} if nested.type == "dynamic" and nested.labels else set())
-                if kinds & NEVER_NESTED:
-                    problems.append(f"{where}: nested {'/'.join(sorted(kinds & NEVER_NESTED))} block is not allowed")
     if roots and not resources:
         problems.append("no resource found")
-    for where, block in moves:
-        source, target = (_address(block.attrs.get(side, [])) for side in ("from", "to"))
-        if _reference(block.attrs.get("to", [])) in declared:
-            continue
-        if source.startswith(f"{ACCESS_POLICY}."):
-            problems.append(
-                f"{where}: a retired Access policy is moved; it keeps its address so that the apply deletes "
-                "it after the applications that use it"
-            )
-        elif RETIRED.get(source) != target:
-            problems.append(
-                f"{where}: a moved block's target is not declared, which deletes the object past "
-                "prevent_destroy; only the exact RETIRED pairs may"
-            )
-
-    backends = [b for t in terraform for b in t.blocks if b.type in ("backend", "cloud")]
-    if backends:
-        encryption = [b for t in terraform for b in t.children("encryption")]
-        enforced = len(encryption) == 1 and all(
-            len(encryption[0].children(kind)) == 1
-            and encryption[0].children(kind)[0].is_true("enforced")
-            and "method" in encryption[0].children(kind)[0].attrs
-            for kind in ("state", "plan")
-        )
-        if not enforced:
-            problems.append("a backend is configured without one encryption block enforcing both state and plan")
-        for block in encryption:
-            nested = [block, *block.walk()]
-            if any(b.type == "fallback" for b in nested):
-                problems.append("the encryption block has a fallback: state or plans could be read unencrypted")
-            if any(b.type == "method" and b.labels[:1] == ["unencrypted"] for b in nested):
-                problems.append("the encryption block declares the unencrypted method")
-            for provider in block.children("key_provider"):
-                if provider.attrs.get("passphrase") != PASSPHRASE_REFERENCE:
-                    problems.append("a key_provider passphrase is not exactly var.state_passphrase")
-        passphrase = variables.get("state_passphrase")
-        if passphrase is None or not passphrase.is_true("sensitive"):
-            problems.append("a backend is configured without a sensitive state_passphrase variable")
+    problems += _move_problems(moves, declared)
+    problems += _backend_problems(terraform, variables)
     return problems
 
 
