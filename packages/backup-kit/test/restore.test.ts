@@ -162,7 +162,12 @@ it('leaves out a table an older backup holds that this release excludes from its
   // Backed up while items was still in the backups; this release leaves it out.
   const { bucket } = await backedUp(rowidConfig, SOURCE);
   const later = { ...rowidConfig, excludedTables: ['derived', 'items'] };
-  const restore = sqlRestore(sqlBackup(later));
+  // Without naming it retired, a manifest that lists an excluded table is refused.
+  const strict = sqlRestore(sqlBackup(later));
+  expect(await strict.startRestore(objectStorage(ROWID).storage, bucket.bucket, PREFIX, NOW)).toMatchObject({
+    ok: false,
+  });
+  const restore = sqlRestore(sqlBackup(later), { retiredTables: ['items'] });
   const target = objectStorage(ROWID);
   expect(await restore.startRestore(target.storage, bucket.bucket, PREFIX, NOW)).toMatchObject({ ok: true });
   await restoreAll(restore, target.storage, bucket);

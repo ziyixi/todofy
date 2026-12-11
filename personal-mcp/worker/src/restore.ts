@@ -33,7 +33,7 @@ import {
   type RestoreState,
   type Verification,
 } from '@ziyixi/backup-kit';
-import { BACKUP_FORMAT, backupJob, backupStatus, MANIFEST, type BackupStorage } from './backup.ts';
+import { BACKUP_FORMAT, backupJob, backupStatus, MANIFEST, PUSH_TABLES, type BackupStorage } from './backup.ts';
 import { RESTORED } from './events.ts';
 
 export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, type RestoreState, type Verification };
@@ -75,7 +75,7 @@ function freshStart(sql: SqlStorage, state: RestoreState): void {
   if (tables.has('work')) sql.exec('UPDATE work SET etag = etag + ?', WORK_SEQ_GAP);
 }
 
-const restore = sqlRestore(backupJob, { unbound: 'backups_not_bound', finish: freshStart });
+const restore = sqlRestore(backupJob, { unbound: 'backups_not_bound', finish: freshStart, retiredTables: PUSH_TABLES });
 
 /** restoreUnfinished: a restore that has not finished, failed included; the store refuses other requests until it is done. */
 export const { restoreState, restoreUnfinished, restoreDue, restoreStep } = restore;
