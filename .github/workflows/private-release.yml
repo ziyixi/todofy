@@ -22,18 +22,20 @@ on:
     secrets:
       private_ssh_key:
         required: true
+      # The infrastructure secrets and the deploy settings are optional: a caller passes them only for an operation
+      # whose pinned entry point keeps them (its NEEDS table), so a cluster-only operation's runner never holds them.
       CF_API_TOKEN:
-        required: true
+        required: false
       INFRA_STATE_PASSPHRASE:
-        required: true
+        required: false
       INFRA_TFVARS:
-        required: true
+        required: false
       PLATFORM_ACCESS_CLIENT_ID:
         required: true
       PLATFORM_ACCESS_CLIENT_SECRET:
         required: true
       PRIVATE_DEPLOY_VARS:
-        required: true
+        required: false
       K3S_CLUSTER_CA:
         required: true
       # The owner's vault copies of values a new server cannot make again (JSON). Optional: the private entry point

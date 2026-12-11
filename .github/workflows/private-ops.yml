@@ -60,7 +60,29 @@ jobs:
     timeout-minutes: 5
     outputs:
       revision: ${{ steps.source.outputs.revision }}
+      infra: ${{ steps.needs.outputs.infra }}
+      settings: ${{ steps.needs.outputs.settings }}
     steps:
+      # Which secrets the operation keeps, as the pinned entry point's NEEDS table declares: the infrastructure
+      # secrets and the deploy settings reach Private release only for the operations that use them.
+      - name: Select the secrets the operation needs
+        id: needs
+        env:
+          OPERATION: ${{ github.event_name == 'schedule' && 'restore-check' || inputs.operation }}
+        run: |
+          infra=false
+          settings=false
+          case "$OPERATION" in
+            infra-plan|infra-apply|verify|notes-infra-plan|notes-infra-apply|notes-release|graph-infra-plan|graph-infra-apply|graph-release)
+              infra=true ;;
+            release|finish-worker|private-migration-cutover|private-migration-rollback)
+              infra=true
+              settings=true ;;
+          esac
+          {
+            echo "infra=$infra"
+            echo "settings=$settings"
+          } >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
@@ -99,14 +121,14 @@ jobs:
       require_current_main: ${{ inputs.operation == 'release' }}
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
-      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-      INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
-      INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
+      CF_API_TOKEN: ${{ needs.context.outputs.infra == 'true' && secrets.CF_API_TOKEN || '' }}
+      INFRA_STATE_PASSPHRASE: ${{ needs.context.outputs.infra == 'true' && secrets.INFRA_STATE_PASSPHRASE || '' }}
+      INFRA_TFVARS: ${{ needs.context.outputs.infra == 'true' && secrets.INFRA_TFVARS || '' }}
       PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
       PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-      PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
+      PRIVATE_DEPLOY_VARS: ${{ needs.context.outputs.settings == 'true' && secrets.PRIVATE_DEPLOY_VARS || '' }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
-      PRIVATE_RECOVERY_SECRETS: ${{ secrets.PRIVATE_RECOVERY_SECRETS }}
+      PRIVATE_RECOVERY_SECRETS: ${{ inputs.operation == 'notes-release' && secrets.PRIVATE_RECOVERY_SECRETS || '' }}
     permissions:
       contents: read
       checks: read

@@ -596,14 +596,11 @@ jobs:
       revision: ${{ needs.changes.outputs.private_sha }}
       operation: k3s-apply
       manifests: platform/k3s/observer-discovery
+    # A cluster-only operation: no infrastructure secret or deploy setting reaches its runner.
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
-      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-      INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
-      INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
       PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
       PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-      PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
 
   vps-deploy:
