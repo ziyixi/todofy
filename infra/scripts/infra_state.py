@@ -1393,6 +1393,11 @@ def command_reconcile(args: argparse.Namespace, env: dict[str, str]) -> int:
 
 def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
     require_apply_context(env)  # before the values, the token or a request: a local slip does nothing at all
+    from platform_export import recipient_problem
+
+    problem = recipient_problem(env)  # a handoff to an unexpected recipient refuses before anything is written
+    if problem:
+        raise Refused(problem)
     values = read_values_argument(args.var_file, env)
     expected, fingerprint = parse_expect(args.expect if args.expect is not None else env.get(EXPECT_ENV, ""))
     confirm = env.get(CONFIRM_ENV, "")

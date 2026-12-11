@@ -27,6 +27,16 @@ on:
         required: false
         default: ''
         type: string
+      export_handoff:
+        description: Export the encrypted credential handoff for the recipient certificate in VPS_BOOTSTRAP_CERT
+        required: false
+        default: false
+        type: boolean
+      export_recipient_sha256:
+        description: With export_handoff, the recipient certificate's SHA-256 fingerprint you expect; a certificate with another one is refused before the apply
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -70,10 +80,12 @@ jobs:
           INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
           INFRA_APPLY_EXPECT: ${{ inputs.expect }}
           INFRA_CONFIRM_DESTRUCTIVE: ${{ inputs.confirm_destructive }}
-          VPS_BOOTSTRAP_CERT: ${{ vars.VPS_BOOTSTRAP_CERT }}
+          # The handoff is exported only when this dispatch asks for it.
+          VPS_BOOTSTRAP_CERT: ${{ inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT || '' }}
+          VPS_BOOTSTRAP_CERT_SHA256: ${{ inputs.export_recipient_sha256 }}
         run: python3 infra/scripts/infra_state.py apply --environment production
       - name: Preserve only the encrypted one-time bootstrap handoff
-        if: vars.VPS_BOOTSTRAP_CERT != ''
+        if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: platform-bootstrap-${{ github.run_id }}
@@ -81,7 +93,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - name: Preserve only the encrypted inference Access handoff
-        if: vars.VPS_BOOTSTRAP_CERT != ''
+        if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: codex-gateway-bootstrap-${{ github.run_id }}
@@ -89,7 +101,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - name: Preserve only the encrypted operations agent Access handoff
-        if: vars.VPS_BOOTSTRAP_CERT != ''
+        if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: personal-mcp-ops-bootstrap-${{ github.run_id }}
@@ -97,7 +109,7 @@ jobs:
           retention-days: 1
           if-no-files-found: error
       - name: Preserve only the encrypted platform operations Access handoff
-        if: vars.VPS_BOOTSTRAP_CERT != ''
+        if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: platform-ops-bootstrap-${{ github.run_id }}
