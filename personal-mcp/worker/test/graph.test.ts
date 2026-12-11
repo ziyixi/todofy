@@ -81,6 +81,25 @@ it('resolves a name and lists a thing\'s links with contract-checked requests an
   ]);
 });
 
+it('passes technologies, places and the general relations through', async () => {
+  const LITHIUM = `e${'4'.repeat(31)}`;
+  const client = tools({
+    resolveEntity: { replica: REPLICA, exact_external_id_match: false,
+      candidates: [entity(LITHIUM, 'Synthetic cell chemistry', 'technology')] },
+    listEntityLinks: { replica: REPLICA, next_page_token: '', entity: entity(LITHIUM, 'Synthetic cell chemistry',
+      'technology'), edges: [{ ...LINK, predicate: 'located_in',
+      object: entity(WIDGET, 'Synthetic Valley', 'place') as GraphEdge['object'] }] },
+  });
+  const found = await client.call('graph_resolve', { query: 'Synthetic cell chemistry', node_kind: 'technology' });
+  expect(found.result?.structuredContent).toMatchObject({ candidates: [{ node_kind: 'technology' }] });
+  const links = await client.call('graph_links', { entity_id: LITHIUM, predicates: ['acquires', 'located_in'] });
+  expect(links.result?.structuredContent).toMatchObject({ edges: [{ predicate: 'located_in',
+    object: { node_kind: 'place' } }] });
+  expect(client.seen.map(([method, sent]) => [method, (sent as { predicates?: string[] }).predicates])).toEqual([
+    ['resolveEntity', undefined], ['listEntityLinks', ['acquires', 'located_in']],
+  ]);
+});
+
 it('finds paths and lists recent links with their defaults', async () => {
   const client = tools({
     findPaths: { replica: REPLICA, paths: [{ edges: [LINK], path_score: 0.41 }] },

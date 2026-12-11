@@ -106,6 +106,10 @@ enum NodeKind {
   NODE_KIND_RESOURCE_CONSTRAINT = 6;
   // A dated occurrence.
   NODE_KIND_EVENT = 7;
+  // A technical method, material, scientific field or class of products, named generically.
+  NODE_KIND_TECHNOLOGY = 8;
+  // A country, region, city or site, as a location.
+  NODE_KIND_PLACE = 9;
 }
 
 // Where a node stands in the graph.
@@ -156,6 +160,26 @@ enum Predicate {
   PREDICATE_PARTICIPATES_IN = 14;
   // The subject is a wider thing than the object.
   PREDICATE_BROADER_THAN = 15;
+  // The subject buys or takes control of the object.
+  PREDICATE_ACQUIRES = 16;
+  // The subject puts money into the object for a stake in it.
+  PREDICATE_INVESTS_IN = 17;
+  // The subject pays for the object without buying it (a grant, a subsidy, a sponsorship).
+  PREDICATE_FUNDS = 18;
+  // The subject works with the object under an agreement.
+  PREDICATE_PARTNERS_WITH = 19;
+  // The subject and the object are rivals for the same customers or use.
+  PREDICATE_COMPETES_WITH = 20;
+  // The subject makes, builds or researches the object.
+  PREDICATE_DEVELOPS = 21;
+  // The subject uses the object.
+  PREDICATE_USES = 22;
+  // The subject belongs to the object (an alliance, an association, a standards body).
+  PREDICATE_MEMBER_OF = 23;
+  // The subject is in the object place.
+  PREDICATE_LOCATED_IN = 24;
+  // The subject does business or operates in the object place.
+  PREDICATE_OPERATES_IN = 25;
 }
 
 // Whether the evidence says the relation holds.
