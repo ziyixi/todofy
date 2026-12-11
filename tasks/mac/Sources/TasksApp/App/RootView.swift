@@ -40,6 +40,7 @@ struct RootView: View {
         .task {
             await model.loadCatalog()
             await model.read()
+            await PreviewSnapshots.run(model)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
             // useReturnRefresh: coming back to the app reads the page again.

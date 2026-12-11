@@ -149,7 +149,7 @@ final class NativeSurfaces {
         }
         // feature: mac.widget
         let snapshot = WidgetSnapshot(updated: Date(), today: today, count: todayTasks.count, rows: Array(rows))
-        if (try? snapshot.save()) != nil { WidgetCenter.shared.reloadAllTimelines() }
+        if !TasksServer.isDevelopment, (try? snapshot.save()) != nil { WidgetCenter.shared.reloadAllTimelines() }
         scheduleNotifications()
     }
 
@@ -158,6 +158,7 @@ final class NativeSurfaces {
     /// task the lead before its time, and today's summary at the summary hour. They are rebuilt on every refresh, so the
     /// summary always counts the Today list as it is now.
     func scheduleNotifications() {
+        guard !TasksServer.isDevelopment else { return }
         let center = UNUserNotificationCenter.current()
         let now = Date()
         let zone = catalog.timeZone
