@@ -1,81 +1,32 @@
-"""The ledger's readers behind the owner API, and the previous owner API's routes, inside the coordinator.
+"""The ledger's readers behind the owner API, inside the coordinator.
 
 The readers (``overview_data``, ``event_page``, ``event_summary``, ``legacy_text_data``, ``setup``) build the
 dicts that ``runtime/owner_ui.py`` maps to todofy.ui.v1's messages (proto/todofy/ui/v1, the owner API since
-2026-10-02). The rest serves the owner API before todofy.ui.v1 (its routes under /api/v1, the RPC
-``coordinator.owner_api``) for one release only, so that the previous gateway keeps working while CI deploys
-this core before the new gateway (docs/gateway-contract.md §3.5.1 and §6.4); the next Todofy release removes
-it. Everything runs in the Durable Object (30 s of CPU), the single writer of the ledger.
+2026-10-02). Everything runs in the Durable Object (30 s of CPU), the single writer of the ledger.
 """
 
-import base64
-import binascii
-import json
-import re
 from collections.abc import Mapping
-from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
-from urllib.parse import parse_qs, unquote
 
-from todofy.core.api_errors import ApiError
 from todofy.core.backoff import DAY
-from todofy.core.contract import UUID
 from todofy.core.render import rfc3339
-from todofy.core.report_schema import MAX_TOP_N
 from todofy.core.sql import ACTIVE_STATES, views
 from todofy.core.vocab import (
     ALWAYS_ATTENTION_STATES,
     ATTENTION_AGE_SECONDS,
     TERMINAL_STATES,
     EventState,
-    Reconcile,
 )
-from todofy.runtime import backup, metrics, reports
-from todofy.runtime.config import flag, report_default_top, source_id, var
-from todofy.runtime.http import Result, failed, ok
-from todofy.runtime.interop import now_ms, read_capped
+from todofy.runtime import backup
+from todofy.runtime.config import flag, source_id, var
+from todofy.runtime.interop import now_ms
 
-DEFAULT_LIMIT = 50
-MAX_LIMIT = 100
-MAX_CURSOR_CHARS = 256
-MAX_BODY_BYTES = 16 << 10
 # Beyond any timestamp or version, yet still passed to D1 as a JS Number (larger
 # ints become BigInt, which D1 rejects).
 MAX_INTEGER = 2**52
 NEWEST_FIRST_START = (MAX_INTEGER, "")
 OLDEST_FIRST_START = (-1, "")
-
-LEGACY_ID = re.compile(r"legacy:[0-9A-Za-z-]{1,128}")
-TASK_ID = re.compile(r"[0-9A-Za-z_-]{1,64}")
-EVENT_PATH = re.compile(r"/api/v1/events/([^/]+)")
-RECONCILE_PATH = re.compile(r"/api/v1/events/([^/]+)/reconcile")
-LEGACY_TEXT_PATH = re.compile(r"/api/v1/legacy_text/([^/]+)")
-
-REPORT_KINDS = frozenset({"summary", "recommendation"})
-# additionalProperties: false in ReconcileRequest and RecomputeRequest.
-RECONCILE_REQUIRED = frozenset({"action", "version", "action_request_id"})
-RECONCILE_FIELDS = RECONCILE_REQUIRED | {"task_id"}
-RECOMPUTE_REQUIRED = frozenset({"kind", "action_request_id"})
-RECOMPUTE_FIELDS = RECOMPUTE_REQUIRED | {"top"}
-
-
-class InvalidRequest(Exception):
-    """A query or body the OpenAPI contract rejects: 400 invalid_request."""
-
-
-@dataclass(frozen=True)
-class OwnerRequest:
-    """One /api/v1 request as the gateway passes it over RPC."""
-
-    method: str
-    path: str
-    # The query string without "?".
-    query: str
-    # The declared Content-Length, checked before the body is read.
-    content_length: str | None
-    # The unread JS ReadableStream of a write, or None.
-    body: Any
 
 
 def timestamp(seconds: int) -> str:
@@ -100,84 +51,6 @@ def event_summary(row: Mapping[str, Any], now: int) -> dict[str, Any]:
         or (state not in TERMINAL_STATES and row["created_at"] <= now - ATTENTION_AGE_SECONDS),
         "imported": bool(row["imported"]),
     }
-
-
-def _query(request: OwnerRequest) -> dict[str, str]:
-    pairs = parse_qs(request.query, keep_blank_values=True)
-    if any(len(values) > 1 for values in pairs.values()):
-        raise InvalidRequest
-    return {name: values[0] for name, values in pairs.items()}
-
-
-def _limit(value: str | None) -> int:
-    if value is None:
-        return DEFAULT_LIMIT
-    if not value.isascii() or not value.isdigit() or not 1 <= int(value) <= MAX_LIMIT:
-        raise InvalidRequest
-    return int(value)
-
-
-def _encode_cursor(text: str) -> str:
-    return base64.urlsafe_b64encode(text.encode()).rstrip(b"=").decode()
-
-
-def _decode_cursor(value: str) -> str:
-    if len(value) > MAX_CURSOR_CHARS:
-        raise InvalidRequest
-    try:
-        return base64.urlsafe_b64decode(value + "=" * (-len(value) % 4)).decode()
-    except (binascii.Error, UnicodeDecodeError):
-        raise InvalidRequest from None
-
-
-def _event_cursor(value: str | None, start: tuple[int, str]) -> tuple[int, str]:
-    if value is None:
-        return start
-    created_at, _, event_id = _decode_cursor(value).partition(":")
-    if not created_at.isascii() or not created_at.isdigit() or int(created_at) > MAX_INTEGER:
-        raise InvalidRequest
-    if not UUID.fullmatch(event_id):
-        raise InvalidRequest
-    return int(created_at), event_id
-
-
-async def _json_body(request: OwnerRequest) -> dict[str, Any]:
-    length = request.content_length
-    if length and (not length.isdigit() or int(length) > MAX_BODY_BYTES):
-        raise InvalidRequest
-    # A chunked body has no Content-Length: stop reading past the cap instead of buffering it all in
-    # the object, which also runs ingest and the alarm loop.
-    raw = await read_capped(request.body, MAX_BODY_BYTES)
-    if raw is None:
-        raise InvalidRequest
-    try:
-        body = json.loads(raw)
-    except ValueError:
-        raise InvalidRequest from None
-    if not isinstance(body, dict):
-        raise InvalidRequest
-    return body
-
-
-def _integer(value: Any, low: int, high: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
-        raise InvalidRequest
-    return value
-
-
-def _action_request_id(body: Mapping[str, Any]) -> str:
-    value = body.get("action_request_id")
-    if not isinstance(value, str) or not UUID.fullmatch(value):
-        raise InvalidRequest
-    return value
-
-
-def _path_id(match: re.Match[str], *, legacy: bool = False) -> str | None:
-    """The decoded path parameter, or None when it cannot name a row (→ 404)."""
-    value = unquote(match.group(1))
-    if UUID.fullmatch(value) or (legacy and LEGACY_ID.fullmatch(value)):
-        return value
-    return None
 
 
 async def overview_data(env: Any, coordinator: Any) -> dict[str, Any]:
@@ -218,10 +91,6 @@ async def overview_data(env: Any, coordinator: Any) -> dict[str, Any]:
     }
 
 
-async def overview(env: Any, coordinator: Any) -> Result:
-    return ok(await overview_data(env, coordinator))
-
-
 async def event_page(
     env: Any, *, attention: bool, state: str | None, after: tuple[int, str] | None, limit: int
 ) -> tuple[list[dict[str, Any]], tuple[int, str] | None]:
@@ -251,68 +120,6 @@ async def event_page(
     return [event_summary(row, now) for row in rows[:limit]], following
 
 
-async def events(env: Any, query: dict[str, str]) -> Result:
-    limit = _limit(query.get("limit"))
-    view, state = query.get("view", "recent"), query.get("state")
-    if view == "attention":
-        if state is not None:
-            raise InvalidRequest
-        start = OLDEST_FIRST_START
-    elif view == "recent":
-        if state is not None and state not in set(EventState):
-            raise InvalidRequest
-        start = NEWEST_FIRST_START
-    else:
-        raise InvalidRequest
-    after = _event_cursor(query.get("cursor"), start)
-    items, following = await event_page(env, attention=view == "attention", state=state, after=after, limit=limit)
-    next_cursor = None if following is None else _encode_cursor(f"{following[0]}:{following[1]}")
-    return ok({"items": items, "next_cursor": next_cursor})
-
-
-async def reconcile(request: OwnerRequest, coordinator: Any, owner: str, event_id: str) -> Result:
-    body = await _json_body(request)
-    if not RECONCILE_REQUIRED <= body.keys() <= RECONCILE_FIELDS:
-        raise InvalidRequest
-    action = body["action"]
-    if action not in set(Reconcile):
-        raise InvalidRequest
-    version = _integer(body["version"], 1, MAX_INTEGER)
-    action_request_id = _action_request_id(body)
-    task_id = None
-    if action == Reconcile.TASK_CREATED:
-        task_id = body.get("task_id")
-        if not isinstance(task_id, str) or not TASK_ID.fullmatch(task_id):
-            raise InvalidRequest
-    elif "task_id" in body:
-        raise InvalidRequest
-    return await coordinator.reconcile(owner, event_id, action, version, action_request_id, task_id)
-
-
-async def recompute(request: OwnerRequest, env: Any, coordinator: Any, owner: str) -> Result:
-    body = await _json_body(request)
-    if not RECOMPUTE_REQUIRED <= body.keys() <= RECOMPUTE_FIELDS:
-        raise InvalidRequest
-    kind = body["kind"]
-    if kind not in REPORT_KINDS or (kind == "summary" and "top" in body):
-        raise InvalidRequest
-    top_n = 0
-    if kind == "recommendation":
-        top_n = _integer(body["top"], 1, MAX_TOP_N) if "top" in body else report_default_top(env)
-    return await coordinator.recompute(owner, _action_request_id(body), kind, top_n)
-
-
-async def daily_metrics(env: Any, query: dict[str, str]) -> Result:
-    """GET /api/v1/metrics/daily?days=: finished UTC days from daily_metrics, oldest first."""
-    value = query.get("days")
-    days = metrics.DEFAULT_API_DAYS
-    if value is not None:
-        if not value.isascii() or not value.isdigit() or not 1 <= int(value) <= metrics.MAX_API_DAYS:
-            raise InvalidRequest
-        days = int(value)
-    return ok(await metrics.daily(env.DB, days, now_ms() // 1000))
-
-
 async def legacy_text_data(env: Any, key: str) -> dict[str, Any] | None:
     """The OpenAPI LegacyText of ``key``, or None when there is none or it expired."""
     row = await env.DB.prepare(views.LEGACY_TEXT.sql).bind(key).first()
@@ -327,54 +134,9 @@ async def legacy_text_data(env: Any, key: str) -> dict[str, Any] | None:
     }
 
 
-async def legacy_text(env: Any, key: str) -> Result:
-    """GET /api/v1/legacy_text/{key}: imported texts reach 1.9 MB, fine for the object's 30 s of CPU."""
-    data = await legacy_text_data(env, key)
-    return failed(404, ApiError.NOT_FOUND) if data is None else ok(data)
-
-
 def setup(env: Any) -> dict[str, Any]:
     """The core's facts for the setup page (the gateway adds its own): whether each secret is set, never its value."""
     return {
         "mail_source_id": source_id(env),
         "configured": {"model_router": getattr(env, "MODEL_ROUTER", None) is not None},
     }
-
-
-async def _route(request: OwnerRequest, env: Any, coordinator: Any, owner: str) -> Result:
-    method, path = request.method, request.path
-    match method, path:
-        case "GET", "/api/v1/overview":
-            return await overview(env, coordinator)
-        case "GET", "/api/v1/events":
-            return await events(env, _query(request))
-        case "GET", "/api/v1/metrics/daily":
-            return await daily_metrics(env, _query(request))
-        case "GET", "/api/v1/reports/latest":
-            return ok(await reports.latest(env.DB))
-        case "POST", "/api/v1/reports/recompute":
-            return await recompute(request, env, coordinator, owner)
-    if method == "GET" and (match := EVENT_PATH.fullmatch(path)):
-        event_id = _path_id(match)
-        if event_id is None:
-            return failed(404, ApiError.NOT_FOUND)
-        return await coordinator.event(event_id)
-    if method == "POST" and (match := RECONCILE_PATH.fullmatch(path)):
-        event_id = _path_id(match)
-        if event_id is None:
-            return failed(404, ApiError.NOT_FOUND)
-        return await reconcile(request, coordinator, owner, event_id)
-    if method == "GET" and (match := LEGACY_TEXT_PATH.fullmatch(path)):
-        key = _path_id(match, legacy=True)
-        if key is None:
-            return failed(404, ApiError.NOT_FOUND)
-        return await legacy_text(env, key)
-    return failed(404, ApiError.NOT_FOUND)
-
-
-async def handle(request: OwnerRequest, env: Any, coordinator: Any, owner: str) -> Result:
-    """Every /api/v1/* path the gateway forwards (it answers csrf and setup itself: 404 here)."""
-    try:
-        return await _route(request, env, coordinator, owner)
-    except InvalidRequest:
-        return failed(400, ApiError.INVALID_REQUEST)

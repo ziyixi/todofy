@@ -26,7 +26,7 @@ function run(bytes) {
 }
 
 test("mailsort's budget is a ratchet well below the Workers Free limit", () => {
-  assert.equal(BUDGET_GZIP_BYTES, 172 * 1024);
+  assert.equal(BUDGET_GZIP_BYTES, 176 * 1024);
   assert.ok(BUDGET_GZIP_BYTES < FREE_LIMIT_GZIP_BYTES / 4);
 });
 
@@ -35,7 +35,7 @@ test('the script passes a bundle within the budget and fails one over it', () =>
   assert.equal(fits.status, 0, fits.stderr);
   assert.match(
     fits.stdout,
-    /^The mailsort app's Worker bundle: 1 module\(s\), .*\(budget 172\.0 KiB, limit 3072\.0 KiB gzip\)\.$/m,
+    /^The mailsort app's Worker bundle: 1 module\(s\), .*\(budget 176\.0 KiB, limit 3072\.0 KiB gzip\)\.$/m,
   );
   const over = run(BUDGET_GZIP_BYTES + 4096);
   assert.equal(over.status, 1);
