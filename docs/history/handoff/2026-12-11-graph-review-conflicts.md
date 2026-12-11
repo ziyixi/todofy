@@ -1,8 +1,9 @@
 # Let review packs carry the formal links that contradict one another
 
 Branch: claude/graph-review-conflicts-1796988949
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Done
 
