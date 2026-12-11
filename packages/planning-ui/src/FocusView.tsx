@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { DragDropProvider, DragOverlay, useDragOperation } from '@dnd-kit/react';
 import { useSortable } from '@dnd-kit/react/sortable';
 import { SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
@@ -91,13 +91,12 @@ export function FocusView(props: Props) {
   const date = props.date ?? today;
   const onToday = date === today;
   const read = useFocusDay(actions, date, written, onToday);
-  const current: FocusRange | undefined = onToday ? { days: [focus], tasks: focus.tasks, today } : read.range;
+  const todayRange = useMemo<FocusRange>(() => ({ days: [focus], tasks: focus.tasks, today }), [focus, today]);
+  const current = onToday ? todayRange : read.range;
   // Keep the last day on screen while another one loads.
-  const last = useRef<FocusRange | undefined>(undefined);
-  useEffect(() => {
-    if (current) last.current = current;
-  });
-  const shown = current ?? last.current;
+  const [last, setLast] = useState(current);
+  if (current && current !== last) setLast(current);
+  const shown = current ?? last;
   const waiting = !current && Boolean(shown);
   // Confirm-first: a record shows its new value once Tasks saved it; until then its row waits.
   const writeRecord: RecordWrite = (key, write) =>
@@ -137,16 +136,21 @@ export function FocusView(props: Props) {
   );
 }
 
+/** A day read from Tasks, and the confirmed write count it was read after. */
+interface CachedDay {
+  range: FocusRange;
+  written: number;
+}
+
 /**
  * Other days from Tasks, cached while Focus is open. Confirmed writes refresh the displayed day;
  * record writes also merge into every cached day.
  */
 function useFocusDay(actions: PlusActions, date: string, written: number, skip: boolean) {
-  const cache = useRef(new Map<string, { range: FocusRange; written: number }>());
-  const [, setReads] = useState(0);
+  const [cache, setCache] = useState<ReadonlyMap<string, CachedDay>>(() => new Map());
   const [failed, setFailed] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const saved = skip ? undefined : cache.current.get(date);
+  const saved = skip ? undefined : cache.get(date);
   const fresh = saved?.written === written;
   useEffect(() => {
     if (skip || fresh) return;
@@ -154,9 +158,8 @@ function useFocusDay(actions: PlusActions, date: string, written: number, skip: 
     actions.readFocus(date).then(
       (range) => {
         if (!current) return;
-        cache.current.set(date, { range, written });
+        setCache((days) => new Map(days).set(date, { range, written }));
         setFailed('');
-        setReads((count) => count + 1);
       },
       () => {
         if (current) setFailed(date);
@@ -170,22 +173,25 @@ function useFocusDay(actions: PlusActions, date: string, written: number, skip: 
     range: saved?.range,
     loading: !skip && !fresh && failed !== date,
     failed: !skip && failed === date,
-    retry() {
+    retry: () => {
       setFailed('');
       setAttempt((count) => count + 1);
     },
-    merge(result: SavedEntry | DeletedEntry) {
+    merge: (result: SavedEntry | DeletedEntry) => {
       const entry = 'savedEntry' in result ? result.savedEntry : undefined;
       const removed = 'deletedEntry' in result ? result.deletedEntry : undefined;
-      for (const [range, value] of cache.current)
-        cache.current.set(range, {
-          ...value,
-          range: {
-            ...value.range,
-            days: value.range.days.map((day) => withRecord(day, entry, removed)),
-          },
-        });
-      setReads((count) => count + 1);
+      setCache(
+        (days) =>
+          new Map(
+            [...days].map(([range, value]) => [
+              range,
+              {
+                ...value,
+                range: { ...value.range, days: value.range.days.map((day) => withRecord(day, entry, removed)) },
+              },
+            ]),
+          ),
+      );
     },
   };
 }
@@ -227,46 +233,54 @@ function FocusToolbar({
   );
 }
 
-/**
- * One day's steps. Today they run: Start, the timer and completion. Any other day is read-only,
- * though records of today and past days can still be changed.
- */
-function FocusDay({
+/** The day's queue, its time and its records, which the summary and the cards share. */
+function dayFacts({
   plan,
   focus,
   day,
   tasks,
-  days = [focus],
-  onShowStart,
-  language,
-  busy,
-  pending,
-  completing,
-  actions,
-  run,
-  writeRecord,
-  showCompleted = false,
-  onOpenTask,
-  editTask,
-  complete,
-  onOpenPlan,
-  onTimer,
-  idlePause,
-  away,
-}: Props & {
+}: {
+  plan: PlanState;
+  focus: FocusState;
   day: DayPlan;
   tasks: FocusRange['tasks'];
-  writeRecord: RecordWrite;
 }) {
-  const text = words(language);
-  const doneHeading = useId();
-  const otherHeading = useId();
-  // The drag instructions every grip names.
-  const hintId = useId();
+  const byId = taskIndex(plan.tasks);
+  const future = day.date > focus.date;
+  const queue = day.taskIds.filter((id) => !day.completedTaskIds.includes(id));
+  const minutesOf = (id: string) =>
+    focus.estimates[id] ?? byId.get(id)?.estimatedMinutes ?? tasks[id]?.estimatedMinutes ?? 0;
+  // Steps with records here that left the day's queue (moved on, removed): their time still counts
+  // and stays editable, so every record of the day has a card.
+  const others = future
+    ? []
+    : [...new Set(day.entries.map((entry) => entry.taskId))].filter(
+        (id) => !day.taskIds.includes(id) && !day.completedTaskIds.includes(id),
+      );
+  return {
+    byId,
+    future,
+    isToday: day.date === focus.date,
+    queue,
+    minutesOf,
+    others,
+    totalMinutes: queue.reduce((sum, id) => sum + minutesOf(id), 0),
+    // The day's records, and the session when it counts on this day.
+    logged: day.entries.reduce((sum, entry) => sum + entry.seconds, 0),
+    session: focus.timer?.day === day.date ? focus : undefined,
+    unknown: queue.filter((id) => !minutesOf(id) && !byId.get(id)?.planningFlags?.includes('quick')).length,
+  };
+}
+
+type DayFacts = ReturnType<typeof dayFacts>;
+
+/**
+ * A step reordered keeps keyboard focus on its grip, though React moves its node. Returns the list's
+ * ref and the call that names the moved step.
+ */
+function useGripFocus() {
   const list = useRef<HTMLOListElement>(null);
-  // A step reordered keeps keyboard focus on its grip, though React moves its node.
   const [focusMoved, setFocusMoved] = useState<string>();
-  const plugins = useMemo(() => spokenDrags(language, focusDragName(language)), [language]);
   useEffect(() => {
     if (!focusMoved || !list.current) return;
     setFocusMoved(undefined);
@@ -278,38 +292,132 @@ function FocusDay({
       ?.querySelector<HTMLElement>('.plus-focus-grip')
       ?.focus();
   }, [focusMoved]);
+  return { list, setFocusMoved };
+}
+
+type DayProps = Props & {
+  day: DayPlan;
+  tasks: FocusRange['tasks'];
+  writeRecord: RecordWrite;
+};
+
+/**
+ * One day's steps. Today they run: Start, the timer and completion. Any other day is read-only,
+ * though records of today and past days can still be changed.
+ */
+function FocusDay(props: DayProps) {
+  const { plan, focus, day, days = [focus], onShowStart, language, run, actions, showCompleted = false } = props;
+  const text = words(language);
+  // The drag instructions every grip names.
+  const hintId = useId();
+  const { list, setFocusMoved } = useGripFocus();
   // Counting up is the default: Start, work, then complete the step, which saves its time.
   const [targetSeconds, setTargetSeconds] = useState(0);
-  const isToday = day.date === focus.date;
-  const future = day.date > focus.date;
-  const byId = taskIndex(plan.tasks);
-  const queue = day.taskIds.filter((id) => !day.completedTaskIds.includes(id));
-  const minutesOf = (id: string) =>
-    focus.estimates[id] ?? byId.get(id)?.estimatedMinutes ?? tasks[id]?.estimatedMinutes ?? 0;
-  const totalMinutes = queue.reduce((sum, id) => sum + minutesOf(id), 0);
-  // The day's records, and the session when it counts on this day.
-  const logged = day.entries.reduce((sum, entry) => sum + entry.seconds, 0);
-  // Steps with records here that left the day's queue (moved on, removed): their time still counts
-  // and stays editable, so every record of the day has a card.
-  const others = future
-    ? []
-    : [...new Set(day.entries.map((entry) => entry.taskId))].filter(
-        (id) => !day.taskIds.includes(id) && !day.completedTaskIds.includes(id),
-      );
-  const session = focus.timer?.day === day.date ? focus : undefined;
-  const unknown = queue.filter((id) => !minutesOf(id) && !byId.get(id)?.planningFlags?.includes('quick')).length;
-  let stepLabel = language === 'zh' ? '个步骤' : 'steps';
-  if (language === 'en' && queue.length === 1) stepLabel = 'step';
+  const facts = dayFacts(props);
+  const { queue, isToday, others } = facts;
   // A hint only: something that should have started has nothing planned this week. Only what
   // Plan shows counts, so the jump to Review finds every one.
   const due = unplannedDue(planVisibility(plan).tasks, days, focus.date, plan.dependencies);
   const openPlan = (
-    <button className="plus-button" onClick={onOpenPlan}>
+    <button className="plus-button" onClick={props.onOpenPlan}>
       <ArrowLeft size={15} />
       {language === 'zh' ? '调整计划' : 'Adjust plan'}
     </button>
   );
-  const block = (id: string, index: number, mode: 'today' | 'readonly' | 'done'): FocusBlockProps => ({
+  const block = blockProps(props, facts, targetSeconds);
+  const steps = (
+    <ol
+      ref={list}
+      className={`plus-focus-stack ${isToday ? 'is-sortable' : ''}`}
+      aria-label={stepsLabel(day.date, isToday, language)}
+    >
+      {queue.map((id, index) =>
+        isToday ? (
+          <SortableFocusBlock key={id} {...block(id, index, 'today')} hint={hintId} />
+        ) : (
+          <FocusBlock key={id} {...block(id, index, 'readonly')} />
+        ),
+      )}
+    </ol>
+  );
+  return (
+    <>
+      <FocusSummary
+        {...props}
+        facts={facts}
+        targetSeconds={targetSeconds}
+        onTargetSeconds={setTargetSeconds}
+        openPlan={openPlan}
+      />
+      {isToday && focus.finishedPomodoro && (
+        <p className="plus-muted" role="status">
+          {formattedMinutes(focus.finishedPomodoro.targetSeconds / 60)}{' '}
+          {language === 'zh' ? '专注已完成' : 'focus completed'}
+        </p>
+      )}
+      {isToday && due.past + due.window + due.dependencies > 0 && (
+        <button className="planning-runway plus-focus-runway" title={text.showInPlan} onClick={onShowStart}>
+          {unplannedText(due, language)}
+        </button>
+      )}
+      {queue.length > 0 && !isToday && steps}
+      {queue.length > 0 && isToday && (
+        <FocusDragArea
+          language={language}
+          plan={plan}
+          facts={facts}
+          hintId={hintId}
+          onDrop={(id, beforeId) => {
+            // The step shows in its new place at once and waits there until Tasks confirms.
+            void run(() => actions.moveTaskToDay(id, day, day, beforeId), {
+              pending: [pendingStep(day.date, id)],
+              predict: predictMove(id, day.date, day.date, beforeId),
+            });
+            setFocusMoved(id);
+          }}
+        >
+          {steps}
+        </FocusDragArea>
+      )}
+      {queue.length === 0 && (
+        <section className="plus-focus-empty">
+          <p>
+            {isToday ? (language === 'zh' ? '今天还没有安排步骤。' : 'No steps planned for today.') : text.noStepsDay}
+          </p>
+          {openPlan}
+        </section>
+      )}
+      {showCompleted && day.completedTaskIds.length > 0 && (
+        // Never inside the queue: completed steps are not reordered or started.
+        <FocusSection className="plus-focus-done" heading={text.completed}>
+          {day.completedTaskIds.map((id, index) => (
+            <FocusBlock key={id} {...block(id, index, 'done')} />
+          ))}
+        </FocusSection>
+      )}
+      {others.length > 0 && (
+        // Read-only: only their records change here.
+        <FocusSection className="plus-focus-other" heading={text.otherTime}>
+          {others.map((id, index) => (
+            <FocusBlock key={id} {...block(id, index, 'readonly')} />
+          ))}
+        </FocusSection>
+      )}
+    </>
+  );
+}
+
+/** The steps list's name: today's steps, or the steps of the day shown. */
+function stepsLabel(date: string, isToday: boolean, language: Language) {
+  if (isToday) return language === 'zh' ? '今天的步骤' : "Today's steps";
+  return `${language === 'zh' ? '步骤' : 'Steps'}: ${readableDate(date, language)}`;
+}
+
+/** The card props of one step on the day, in the given mode. */
+function blockProps(props: DayProps, facts: DayFacts, targetSeconds: number) {
+  const { plan, focus, day, tasks, language, busy, pending, completing, actions, writeRecord, onTimer } = props;
+  const { byId, future, minutesOf } = facts;
+  return (id: string, index: number, mode: 'today' | 'readonly' | 'done'): FocusBlockProps => ({
     mode,
     taskId: id,
     task: byId.get(id),
@@ -330,190 +438,175 @@ function FocusDay({
       if (action !== 'start') onTimer(action, taskId);
       else if (task) onTimer(action, taskId, targetSeconds || undefined, effectiveArea(task, plan.tasks));
     },
-    away,
-    editTask,
-    complete,
-    onOpenTask,
+    away: props.away,
+    editTask: props.editTask,
+    complete: props.complete,
+    onOpenTask: props.onOpenTask,
     index,
     minutes: minutesOf(id),
   });
-  const steps = (
-    <ol
-      ref={list}
-      className={`plus-focus-stack ${isToday ? 'is-sortable' : ''}`}
-      aria-label={
-        isToday
-          ? language === 'zh'
-            ? '今天的步骤'
-            : "Today's steps"
-          : `${language === 'zh' ? '步骤' : 'Steps'}: ${readableDate(day.date, language)}`
-      }
-    >
-      {queue.map((id, index) =>
-        isToday ? (
-          <SortableFocusBlock key={id} {...block(id, index, 'today')} hint={hintId} />
-        ) : (
-          <FocusBlock key={id} {...block(id, index, 'readonly')} />
-        ),
-      )}
-    </ol>
-  );
+}
+
+/** The day's totals, and today's timer length and Pause when away toggle. */
+function FocusSummary({
+  language,
+  focus,
+  busy,
+  idlePause,
+  facts,
+  targetSeconds,
+  onTargetSeconds,
+  openPlan,
+}: DayProps & {
+  facts: DayFacts;
+  targetSeconds: number;
+  onTargetSeconds: (seconds: number) => void;
+  openPlan: ReactNode;
+}) {
+  const text = words(language);
+  const { queue, totalMinutes, unknown, logged, session, isToday } = facts;
+  let stepLabel = language === 'zh' ? '个步骤' : 'steps';
+  if (language === 'en' && queue.length === 1) stepLabel = 'step';
   return (
-    <>
-      <div className="plus-focus-summary">
-        <div className="plus-focus-totals">
-          <strong>{formattedMinutes(totalMinutes)}</strong>
+    <div className="plus-focus-summary">
+      <div className="plus-focus-totals">
+        <strong>{formattedMinutes(totalMinutes)}</strong>
+        <span>
+          {queue.length} {stepLabel}
+        </span>
+        {unknown > 0 && (
           <span>
-            {queue.length} {stepLabel}
+            {unknown} {text.unknown.toLowerCase()}
           </span>
-          {unknown > 0 && (
-            <span>
-              {unknown} {text.unknown.toLowerCase()}
-            </span>
-          )}
-          {(logged > 0 || session) && (
-            <span>
-              · <LoggedTime seconds={logged} session={session} label={text.logged} />
-            </span>
-          )}
-        </div>
-        {queue.length > 0 && (
-          <div className="plus-focus-controls">
-            {isToday && (
-              <label className="plus-focus-duration">
-                {language === 'zh' ? '计时' : 'Timer'}
-                <select
-                  aria-label={language === 'zh' ? '计时方式' : 'Timer duration'}
-                  value={targetSeconds}
-                  disabled={busy || Boolean(focus.timer)}
-                  onChange={(event) => setTargetSeconds(Number(event.target.value))}
-                >
-                  <option value={0}>{language === 'zh' ? '正计时' : 'Count up'}</option>
-                  <option value={25 * 60}>{language === 'zh' ? '25 分钟' : '25 min'}</option>
-                  <option value={50 * 60}>{language === 'zh' ? '50 分钟' : '50 min'}</option>
-                </select>
-              </label>
-            )}
-            {isToday && idlePause && (
-              <label className="plus-completed-toggle" title={text.pauseWhenAwayHint}>
-                <input
-                  type="checkbox"
-                  checked={idlePause.checked}
-                  onChange={(event) => idlePause.onChange(event.target.checked)}
-                />
-                {text.pauseWhenAway}
-              </label>
-            )}
-            {isToday && idlePause?.refused && <span className="plus-idle-refused">{text.awayRefused}</span>}
-            {openPlan}
-          </div>
+        )}
+        {(logged > 0 || session) && (
+          <span>
+            · <LoggedTime seconds={logged} session={session} label={text.logged} />
+          </span>
         )}
       </div>
-      {isToday && focus.finishedPomodoro && (
-        <p className="plus-muted" role="status">
-          {formattedMinutes(focus.finishedPomodoro.targetSeconds / 60)}{' '}
-          {language === 'zh' ? '专注已完成' : 'focus completed'}
-        </p>
-      )}
-      {isToday && due.past + due.window + due.dependencies > 0 && (
-        <button className="planning-runway plus-focus-runway" title={text.showInPlan} onClick={onShowStart}>
-          {unplannedText(due, language)}
-        </button>
-      )}
-      {queue.length > 0 && !isToday && steps}
-      {queue.length > 0 && isToday && (
-        // Only today's open steps reorder: one MoveFocusStep within the day per drop.
-        <DragDropProvider
-          key={language}
-          plugins={plugins}
-          sensors={planningSensors}
-          onDragEnd={({ canceled, operation }) => {
-            if (canceled) return;
-            const source = operation.source?.data as { taskId?: string; position?: number } | undefined;
-            const target = operation.target?.data as { taskId?: string; position?: number } | undefined;
-            if (
-              !source?.taskId ||
-              source.position === undefined ||
-              target?.position === undefined ||
-              source.taskId === target.taskId
-            )
-              return;
-            const id = source.taskId;
-            const next = moved(queue, source.position, target.position);
-            const beforeId = next[next.indexOf(id) + 1];
-            // The step shows in its new place at once and waits there until Tasks confirms.
-            void run(() => actions.moveTaskToDay(id, day, day, beforeId), {
-              pending: [pendingStep(day.date, id)],
-              predict: predictMove(id, day.date, day.date, beforeId),
-            });
-            setFocusMoved(id);
-          }}
-        >
-          {/* Hidden, like dnd-kit's own: read only as the grips' description. */}
-          <span id={hintId} hidden>
-            {dragInstructions(language)}
-          </span>
-          {steps}
-          {/* Finish preview cleanup at once, keeping dnd-kit's keyboard focus restoration. */}
-          <DragOverlay style={{ pointerEvents: 'none' }} dropAnimation={() => undefined}>
-            {(source) => {
-              const id = String(source.data?.taskId ?? '');
-              const task = byId.get(id);
-              const outcome = task ? outcomeForTask(task, plan.tasks) : undefined;
-              return (
-                <div
-                  className="planning-step-overlay plus-focus-overlay"
-                  aria-hidden="true"
-                  inert
-                  style={
-                    {
-                      '--area-color': task ? areaColor(task, plan.tasks) : 'var(--plus-area-none)',
-                    } as CSSProperties
-                  }
-                >
-                  <strong>{String(source.data?.title ?? '')}</strong>
-                  {outcome && outcome.id !== id && <small>{displayedTitle(outcome.title)}</small>}
-                </div>
-              );
-            }}
-          </DragOverlay>
-        </DragDropProvider>
-      )}
-      {queue.length === 0 && (
-        <section className="plus-focus-empty">
-          <p>
-            {isToday ? (language === 'zh' ? '今天还没有安排步骤。' : 'No steps planned for today.') : text.noStepsDay}
-          </p>
+      {queue.length > 0 && (
+        <div className="plus-focus-controls">
+          {isToday && (
+            <label className="plus-focus-duration">
+              {language === 'zh' ? '计时' : 'Timer'}
+              <select
+                aria-label={language === 'zh' ? '计时方式' : 'Timer duration'}
+                value={targetSeconds}
+                disabled={busy || Boolean(focus.timer)}
+                onChange={(event) => onTargetSeconds(Number(event.target.value))}
+              >
+                <option value={0}>{language === 'zh' ? '正计时' : 'Count up'}</option>
+                <option value={25 * 60}>{language === 'zh' ? '25 分钟' : '25 min'}</option>
+                <option value={50 * 60}>{language === 'zh' ? '50 分钟' : '50 min'}</option>
+              </select>
+            </label>
+          )}
+          {isToday && idlePause && (
+            <label className="plus-completed-toggle" title={text.pauseWhenAwayHint}>
+              <input
+                type="checkbox"
+                checked={idlePause.checked}
+                onChange={(event) => idlePause.onChange(event.target.checked)}
+              />
+              {text.pauseWhenAway}
+            </label>
+          )}
+          {isToday && idlePause?.refused && <span className="plus-idle-refused">{text.awayRefused}</span>}
           {openPlan}
-        </section>
+        </div>
       )}
-      {showCompleted && day.completedTaskIds.length > 0 && (
-        <section className="plus-focus-done" aria-labelledby={doneHeading}>
-          <h2 id={doneHeading} className="plus-focus-divider">
-            {text.completed}
-          </h2>
-          {/* Never inside the queue: completed steps are not reordered or started. */}
-          <ul className="plus-focus-stack">
-            {day.completedTaskIds.map((id, index) => (
-              <FocusBlock key={id} {...block(id, index, 'done')} />
-            ))}
-          </ul>
-        </section>
-      )}
-      {others.length > 0 && (
-        <section className="plus-focus-other" aria-labelledby={otherHeading}>
-          <h2 id={otherHeading} className="plus-focus-divider">
-            {text.otherTime}
-          </h2>
-          {/* Read-only: only their records change here. */}
-          <ul className="plus-focus-stack">
-            {others.map((id, index) => (
-              <FocusBlock key={id} {...block(id, index, 'readonly')} />
-            ))}
-          </ul>
-        </section>
-      )}
-    </>
+    </div>
+  );
+}
+
+/** Where a dragged Focus step came from or is over. */
+type FocusDragData = { taskId?: string; position?: number } | undefined;
+
+/**
+ * Today's open steps reorder: one MoveFocusStep within the day per drop, named by the moved step and
+ * the step it now comes before.
+ */
+function FocusDragArea({
+  language,
+  plan,
+  facts,
+  hintId,
+  onDrop,
+  children,
+}: {
+  language: Language;
+  plan: PlanState;
+  facts: DayFacts;
+  hintId: string;
+  onDrop: (id: string, beforeId: string | undefined) => void;
+  children: ReactNode;
+}) {
+  const plugins = useMemo(() => spokenDrags(language, focusDragName(language)), [language]);
+  const { queue, byId } = facts;
+  return (
+    <DragDropProvider
+      key={language}
+      plugins={plugins}
+      sensors={planningSensors}
+      onDragEnd={({ canceled, operation }) => {
+        if (canceled) return;
+        const source = operation.source?.data as FocusDragData;
+        const target = operation.target?.data as FocusDragData;
+        if (
+          !source?.taskId ||
+          source.position === undefined ||
+          target?.position === undefined ||
+          source.taskId === target.taskId
+        )
+          return;
+        const id = source.taskId;
+        const next = moved(queue, source.position, target.position);
+        onDrop(id, next[next.indexOf(id) + 1]);
+      }}
+    >
+      {/* Hidden, like dnd-kit's own: read only as the grips' description. */}
+      <span id={hintId} hidden>
+        {dragInstructions(language)}
+      </span>
+      {children}
+      {/* Finish preview cleanup at once, keeping dnd-kit's keyboard focus restoration. */}
+      <DragOverlay style={{ pointerEvents: 'none' }} dropAnimation={() => undefined}>
+        {(source) => {
+          const id = String(source.data?.taskId ?? '');
+          const task = byId.get(id);
+          const outcome = task ? outcomeForTask(task, plan.tasks) : undefined;
+          return (
+            <div
+              className="planning-step-overlay plus-focus-overlay"
+              aria-hidden="true"
+              inert
+              style={
+                {
+                  '--area-color': task ? areaColor(task, plan.tasks) : 'var(--plus-area-none)',
+                } as CSSProperties
+              }
+            >
+              <strong>{String(source.data?.title ?? '')}</strong>
+              {outcome && outcome.id !== id && <small>{displayedTitle(outcome.title)}</small>}
+            </div>
+          );
+        }}
+      </DragOverlay>
+    </DragDropProvider>
+  );
+}
+
+/** A titled list of read-only cards below the day's queue. */
+function FocusSection({ className, heading, children }: { className: string; heading: string; children: ReactNode }) {
+  const headingId = useId();
+  return (
+    <section className={className} aria-labelledby={headingId}>
+      <h2 id={headingId} className="plus-focus-divider">
+        {heading}
+      </h2>
+      <ul className="plus-focus-stack">{children}</ul>
+    </section>
   );
 }
 

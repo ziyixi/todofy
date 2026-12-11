@@ -108,50 +108,15 @@ export interface MiniTimerProps {
  * A compact session: task identity, a steady clock, visible controls and logged time against the estimate.
  * The same content reflows down to Chrome's 64px viewport. Only this component ticks once a second.
  */
-export function MiniTimer({
-  clock,
-  language,
-  focus,
-  title,
-  outcome,
-  estimate,
-  recorded,
-  busy,
-  failed,
-  onTimer,
-  onComplete,
-  away,
-}: MiniTimerProps) {
-  const [, tick] = useState(0);
+export function MiniTimer(props: MiniTimerProps) {
+  const { clock, language, focus, title, estimate, recorded, busy, failed, away } = props;
   const timer = focus.timer;
   const running = timer.status === 'running';
-  useEffect(() => {
-    if (!running) return;
-    const started = Date.parse(timer.startedAt);
-    let id = 0;
-    // Each tick lands just after the session's next whole second, so the shown second never lags.
-    const schedule = () => {
-      const into = Number.isNaN(started) ? 0 : (((Date.now() - started) % 1000) + 1000) % 1000;
-      id = clock.setTimeout(() => {
-        tick((value) => value + 1);
-        schedule();
-      }, 1000 - into);
-    };
-    schedule();
-    return () => clock.clearTimeout(id);
-  }, [clock, running, timer.startedAt]);
-  const text = words(language);
+  useSecondTick(clock, running, timer.startedAt);
   const seconds = elapsed(focus);
-  // A pomodoro shows the time left.
-  const time = duration(timer.mode === 'pomodoro' && timer.targetSeconds ? timer.targetSeconds - seconds : seconds);
-  const rule = miniRule(timer, seconds, recorded + seconds, estimate, language);
-  const name = title ?? text.focus;
-  const pomodoro = timer.mode === 'pomodoro' && Boolean(timer.targetSeconds);
-  const total = pomodoro ? seconds : recorded + seconds;
-  const target = pomodoro ? (timer.targetSeconds ?? 0) / 60 : estimate;
-  const clockLabel = pomodoro ? text.miniRemaining : text.miniSession;
-  const ratio = target ? `${formattedMinutes(Math.floor(total / 60))} / ${formattedMinutes(target)}` : '';
-  const progressLabel = rule.label || ratio;
+  const figures = miniFigures({ timer, seconds, recorded, estimate, language });
+  const { rule } = figures;
+  const name = title ?? words(language).focus;
   return (
     <div
       className="mini"
@@ -171,94 +136,180 @@ export function MiniTimer({
         } as CSSProperties
       }
     >
-      <div className="mini-heading">
-        {outcome && (
-          <p className="mini-outcome" title={outcome}>
-            {outcome}
-          </p>
-        )}
-        {away ? (
-          <p className="mini-message mini-question" role="status">
-            {text.away(away.minutes)}
-          </p>
-        ) : (
-          <>
-            <p
-              className={`mini-title${title ? '' : ' is-fallback'}`}
-              title={title && outcome ? `${outcome} / ${title}` : title}
-            >
-              {name}
-            </p>
-            <span className="mini-status">
-              <span className="mini-mode">{running ? clockLabel : text.paused}</span>
-              {running && ratio && (
-                <span className="mini-compact-label" aria-hidden="true">
-                  {ratio}
-                </span>
-              )}
-            </span>
-          </>
-        )}
+      <MiniHeading {...props} figures={figures} name={name} />
+      <div className="mini-time" role="timer" aria-label={figures.clockLabel}>
+        {figures.time}
       </div>
-      <div className="mini-time" role="timer" aria-label={clockLabel}>
-        {time}
-      </div>
-      {away ? (
-        <div className="mini-answers">
-          <button type="button" disabled={busy} onClick={away.keep}>
-            {text.keep}
-          </button>
-          <button type="button" disabled={busy} onClick={away.discard}>
-            {text.discard}
-          </button>
-        </div>
-      ) : (
-        <>
-          <div className="mini-controls">
-            <Control
-              primary
-              label={running ? text.pause : text.resume}
-              title={name}
-              busy={busy}
-              onClick={() => onTimer(running ? 'pause' : 'resume')}
-            >
-              {running ? <Pause /> : <Play />}
-            </Control>
-            <Control label={text.stop} title={name} busy={busy} onClick={() => onTimer('stop')}>
-              <Square />
-            </Control>
-            {onComplete && (
-              <Control label={text.complete} title={name} busy={busy} onClick={onComplete}>
-                <Check />
-              </Control>
-            )}
-          </div>
-        </>
+      <MiniControls {...props} name={name} />
+      <MiniFoot language={language} failed={failed} figures={figures} />
+    </div>
+  );
+}
+
+/**
+ * Re-renders just after each of the session's whole seconds while it runs, on the mini timer's
+ * own window, so the shown second never lags.
+ */
+function useSecondTick(clock: Window, running: boolean, startedAt: string) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    if (!running) return;
+    const started = Date.parse(startedAt);
+    let id = 0;
+    const schedule = () => {
+      const into = Number.isNaN(started) ? 0 : (((Date.now() - started) % 1000) + 1000) % 1000;
+      id = clock.setTimeout(() => {
+        tick((value) => value + 1);
+        schedule();
+      }, 1000 - into);
+    };
+    schedule();
+    return () => clock.clearTimeout(id);
+  }, [clock, running, startedAt]);
+}
+
+/** What the mini timer shows of a session `seconds` along: the clock, the rule and the ratio. */
+function miniFigures({
+  timer,
+  seconds,
+  recorded,
+  estimate,
+  language,
+}: {
+  timer: Timer;
+  seconds: number;
+  recorded: number;
+  estimate: number;
+  language: Language;
+}) {
+  const text = words(language);
+  const pomodoro = timer.mode === 'pomodoro' && Boolean(timer.targetSeconds);
+  const total = pomodoro ? seconds : recorded + seconds;
+  const target = pomodoro ? (timer.targetSeconds ?? 0) / 60 : estimate;
+  return {
+    // A pomodoro shows the time left.
+    time: duration(pomodoro && timer.targetSeconds ? timer.targetSeconds - seconds : seconds),
+    rule: miniRule(timer, seconds, recorded + seconds, estimate, language),
+    total,
+    target,
+    clockLabel: pomodoro ? text.miniRemaining : text.miniSession,
+    ratio: target ? `${formattedMinutes(Math.floor(total / 60))} / ${formattedMinutes(target)}` : '',
+  };
+}
+
+type MiniFigures = ReturnType<typeof miniFigures>;
+
+/** The outcome, then the step and its mode, or the away question in their place. */
+function MiniHeading({
+  language,
+  focus,
+  title,
+  outcome,
+  away,
+  figures,
+  name,
+}: MiniTimerProps & { figures: MiniFigures; name: string }) {
+  const text = words(language);
+  const running = focus.timer.status === 'running';
+  return (
+    <div className="mini-heading">
+      {outcome && (
+        <p className="mini-outcome" title={outcome}>
+          {outcome}
+        </p>
       )}
-      {failed ? (
-        <p className="mini-message mini-error" role="alert">
-          {text.notSaved}
+      {away ? (
+        <p className="mini-message mini-question" role="status">
+          {text.away(away.minutes)}
         </p>
       ) : (
-        <div className="mini-foot">
-          {target > 0 && (
-            <div
-              className="mini-rule"
-              role="progressbar"
-              aria-label={text.miniProgress}
-              aria-valuemin={0}
-              aria-valuemax={target}
-              aria-valuenow={Math.min(target, total / 60)}
-              aria-valuetext={ratio}
-            >
-              <i className="mini-fill" />
-            </div>
-          )}
-          <span className="mini-label" title={target ? text.miniProgress : undefined}>
-            {progressLabel || text.unknown}
+        <>
+          <p
+            className={`mini-title${title ? '' : ' is-fallback'}`}
+            title={title && outcome ? `${outcome} / ${title}` : title}
+          >
+            {name}
+          </p>
+          <span className="mini-status">
+            <span className="mini-mode">{running ? figures.clockLabel : text.paused}</span>
+            {running && figures.ratio && (
+              <span className="mini-compact-label" aria-hidden="true">
+                {figures.ratio}
+              </span>
+            )}
           </span>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Pause or Resume, Stop and Complete; Keep and Discard while the away question waits. */
+function MiniControls({ language, focus, busy, onTimer, onComplete, away, name }: MiniTimerProps & { name: string }) {
+  const text = words(language);
+  const running = focus.timer.status === 'running';
+  if (away)
+    return (
+      <div className="mini-answers">
+        <button type="button" disabled={busy} onClick={away.keep}>
+          {text.keep}
+        </button>
+        <button type="button" disabled={busy} onClick={away.discard}>
+          {text.discard}
+        </button>
+      </div>
+    );
+  return (
+    <div className="mini-controls">
+      <Control
+        primary
+        label={running ? text.pause : text.resume}
+        title={name}
+        busy={busy}
+        onClick={() => onTimer(running ? 'pause' : 'resume')}
+      >
+        {running ? <Pause /> : <Play />}
+      </Control>
+      <Control label={text.stop} title={name} busy={busy} onClick={() => onTimer('stop')}>
+        <Square />
+      </Control>
+      {onComplete && (
+        <Control label={text.complete} title={name} busy={busy} onClick={onComplete}>
+          <Check />
+        </Control>
+      )}
+    </div>
+  );
+}
+
+/** The rule against the estimate or the pomodoro, or one line when the last write failed. */
+function MiniFoot({ language, failed, figures }: { language: Language; failed: boolean; figures: MiniFigures }) {
+  const text = words(language);
+  const { target, total, ratio } = figures;
+  if (failed)
+    return (
+      <p className="mini-message mini-error" role="alert">
+        {text.notSaved}
+      </p>
+    );
+  return (
+    <div className="mini-foot">
+      {target > 0 && (
+        <div
+          className="mini-rule"
+          role="progressbar"
+          aria-label={text.miniProgress}
+          aria-valuemin={0}
+          aria-valuemax={target}
+          aria-valuenow={Math.min(target, total / 60)}
+          aria-valuetext={ratio}
+        >
+          <i className="mini-fill" />
         </div>
       )}
+      <span className="mini-label" title={target ? text.miniProgress : undefined}>
+        {figures.rule.label || ratio || text.unknown}
+      </span>
     </div>
   );
 }

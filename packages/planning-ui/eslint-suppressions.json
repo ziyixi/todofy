@@ -32,54 +32,7 @@
       "count": 1
     }
   },
-  "src/FocusBlock.tsx": {
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/FocusEntries.tsx": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 1
-    },
-    "jsx-a11y/no-autofocus": {
-      "count": 1
-    },
-    "jsx-a11y/no-noninteractive-element-interactions": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/FocusView.tsx": {
-    "@typescript-eslint/unbound-method": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "react-hooks/refs": {
-      "count": 6
-    }
-  },
   "src/MailCategories.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/MiniTimer.tsx": {
-    "complexity": {
-      "count": 1
-    },
     "max-lines-per-function": {
       "count": 1
     }
