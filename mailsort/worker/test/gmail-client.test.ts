@@ -44,9 +44,9 @@ function clientFor(gmail: FakeGmail, own: Ownership, retired: ReadonlySet<string
   gmail.grants.set('synthetic-refresh', scope);
   const fetcher: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
-    return gmail.handle(request.method, new URL(request.url), request.headers, await request.text(), undefined, [
-      ...retired,
-    ]);
+    return gmail.handle(request.method, new URL(request.url), request.headers, await request.text(), {
+      priorityDeletes: [...retired],
+    });
   };
   return new GmailClient({
     fetch: fetcher,
