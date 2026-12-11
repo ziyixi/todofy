@@ -91,7 +91,7 @@ class Controller:
         self.wake.set()
         return self.release(record)
 
-    def _base_changed(self, identity, keys, expected):
+    def _base_changed(self, identity: str, keys: set[str], expected: str) -> bool:
         """Whether the selected workloads' deployed source (each one's newest ready release) is not `expected`.
         A retry of an accepted creation is answered by the store as before, whatever has finished since."""
         try:

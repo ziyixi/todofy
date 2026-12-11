@@ -177,7 +177,7 @@ class Deployment:
             if expect_current:
                 # The daemon refuses the release if these workloads deploy another source by the time it arrives.
                 node = self.call("GetNodeStatus", service.GetNodeStatusRequest(name="nodeStatus"), deadline)
-                expected = deployed_source(node, set(digests))
+                expected = deployed_source(node, {target.workload_key for target in targets})
             release = self.call(
                 "CreateRelease",
                 service.CreateReleaseRequest(
