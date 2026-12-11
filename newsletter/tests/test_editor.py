@@ -443,6 +443,56 @@ async def test_batch_turn_past_its_patience_reruns_streamed(
     assert records[-1]["turns_completed"] == 1
 
 
+async def test_a_failed_batch_check_keeps_reading_the_turn(
+    tmp_path, fake_router
+):
+    fake_router.batch_polls = 1
+    fake_router.poll_errors = [
+        models.ModelRouterError("DEADLINE_EXCEEDED"),
+        models.ModelRouterError("UNAVAILABLE"),
+    ]
+    workspace = tmp_path / "job"
+    workspace.mkdir()
+    text, _, _ = await editor.live_editor(
+        tmp_path, batch=True, batch_patience_seconds=60, poll_seconds=0.01
+    ).execute("{}", {}, "fixture", workspace)
+    assert json.loads(text)["review"]["passed"]
+    assert [c.batch for c in fake_router.conversations] == [True]
+    assert fake_router.polls == 4
+
+
+async def test_batch_checks_that_keep_failing_rerun_streamed(
+    tmp_path, fake_router
+):
+    fake_router.batch_polls = None
+    fake_router.poll_errors = [
+        models.ModelRouterError("DEADLINE_EXCEEDED") for _ in range(3)
+    ]
+    workspace = tmp_path / "job"
+    workspace.mkdir()
+    text, _, _ = await editor.live_editor(
+        tmp_path, batch=True, batch_patience_seconds=60, poll_seconds=0.01
+    ).execute("{}", {}, "fixture", workspace)
+    assert json.loads(text)["review"]["passed"]
+    assert [c.batch for c in fake_router.conversations] == [True, False]
+    assert fake_router.polls == 3
+    assert fake_router.closed
+
+
+async def test_a_refused_batch_check_ends_the_job(tmp_path, fake_router):
+    fake_router.batch_polls = None
+    fake_router.poll_errors = [models.ModelRouterError("UNAUTHENTICATED")]
+    workspace = tmp_path / "job"
+    workspace.mkdir()
+    with pytest.raises(newsletter_errors.EditorError) as error:
+        await editor.live_editor(
+            tmp_path, batch=True, batch_patience_seconds=60, poll_seconds=0.01
+        ).execute("{}", {}, "fixture", workspace)
+    assert error.value.code == "authentication"
+    assert [c.batch for c in fake_router.conversations] == [True]
+    assert fake_router.closed
+
+
 async def test_no_batch_wait_starts_after_the_run_cut_off(
     tmp_path, fake_router
 ):
