@@ -65,6 +65,7 @@ import { briefPolicy, type AgentMode, type PolicyRule, type PolicyState } from '
 import { NO_CHANGES_VIEW, type InfraChangesView } from './infra-changes.ts';
 import type { Switches } from './guardrails/switches.ts';
 import { iso, isoOrNull, parseTimestamp } from './time.ts';
+import { slotAt } from './guardrails/windows.ts';
 
 /** The connection a binding's props name. */
 export type OpsRole = 'agent' | 'owner';
@@ -389,7 +390,11 @@ export class OpsCalls {
 
   private overview(now: number): W.ReadOverviewResponse {
     const state = this.deps.policy();
-    const prompts = state.policy?.prompts ?? null;
+    const policy = state.policy;
+    // The round's instructions only inside an ops-round window: a run that starts outside one gets none and ends
+    // without checking in, as its fixed stub says.
+    const inWindow = policy !== null && slotAt(policy.policy.windows.ops_round, policy.policy.time_zone, now) !== null;
+    const prompts = inWindow ? policy.prompts : null;
     return answer(ReadOverviewResponseSchema, {
       generated_at: iso(now),
       agent_mode: this.deps.switches.effective('agent_mode', state) as AgentMode,

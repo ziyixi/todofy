@@ -61,7 +61,7 @@ import { hashProof, type PasskeyProofs, type PasskeyPurpose, type ProofRefusal }
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '../time.ts';
 import { agentCapHit, commandCapHit, ownerCapHit, type OwnerClass } from './caps.ts';
 import { cappedUntil, parseCommand, type OwnerCommand } from './command.ts';
-import { agentMissing, CAP_EXHAUSTED_CODE, OUT_OF_WINDOW_CODE } from './conditions.ts';
+import { agentMissing, CAP_EXHAUSTED_CODE, OUT_OF_WINDOW_CODE, recentOutOfWindow } from './conditions.ts';
 import { fingerprintHolds, hoursOf, optionOf, sealPlan } from './fingerprint.ts';
 import { Requests } from './idempotency.ts';
 import { effectEnd, inEffect, Ledger, type LedgerRow } from './ledger.ts';
@@ -718,8 +718,12 @@ export class Guardrails {
       this.leases.expire(now);
       const slot = this.leases.slot(policy.policy, now);
       if (slot === null) {
-        this.switches.incident('out_of_window', now);
-        this.switches.trigger('agent_mode', 'out_of_window', state, now);
+        // A lone check-in outside the windows (a late or repeated scheduled run) is only refused and audited; a second
+        // within the span opens the incident and lowers the agent mode when the policy's triggers name it.
+        if (recentOutOfWindow(this.readRows, now) > 0) {
+          this.switches.incident('out_of_window', now);
+          this.switches.trigger('agent_mode', 'out_of_window', state, now);
+        }
         return this.refuse(ref, null, 'checkin_start', now, 'out_of_window');
       }
       if (this.switches.effective('agent_mode', state) === 'off')

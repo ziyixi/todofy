@@ -249,9 +249,24 @@ describe('the round and its lease', () => {
     expect(code(await h.guard.checkin('ops', { action: 'start' }, close))).toBe('ok');
   });
 
-  it('refuses a check-in outside its windows, opens its critical item and lowers the agent mode', async () => {
+  it('only refuses and audits a lone check-in outside its windows, leaving the mode and opening no item', async () => {
+    const h = await ready();
+    const late = ROUND + 2 * HOUR;
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, late))).toBe('out_of_window');
+    expect(switches(h).agent_mode?.value).toBe('allow_t1');
+    expect(h.guard.switches.incidents()).toEqual({});
+    expect(guardConditions(h.guard.switches, h.readRows, h.state, late)).toEqual([]);
+    expect(audit(h).at(-1)).toMatchObject({ via: 'ops', op: 'checkin_start', result: 'out_of_window' });
+    // A round in the next window still checks in; one more stray check-in a day after the first is again lone.
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, late + DAY + MINUTE))).toBe('out_of_window');
+    expect(switches(h).agent_mode?.value).toBe('allow_t1');
+    expect(h.guard.switches.incidents()).toEqual({});
+  });
+
+  it('refuses a second check-in outside its windows within a day, opens its critical item and lowers the agent mode', async () => {
     const h = await ready();
     const outside = ROUND + 3 * HOUR;
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, outside - HOUR))).toBe('out_of_window');
     expect(code(await h.guard.checkin('ops', { action: 'start' }, outside))).toBe('out_of_window');
     expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', via: 'system', reason: 'out_of_window' });
     expect(guardConditions(h.guard.switches, h.readRows, h.state, outside)).toEqual([
@@ -262,6 +277,7 @@ describe('the round and its lease', () => {
     const quiet = await ready((value) => {
       policyOf(value).auto_read_only = { agent_mode: ['cap_exhausted'], mcp_command: ['forbidden_request'] };
     });
+    expect(code(await quiet.guard.checkin('ops', { action: 'start' }, outside - HOUR))).toBe('out_of_window');
     expect(code(await quiet.guard.checkin('ops', { action: 'start' }, outside))).toBe('out_of_window');
     expect(switches(quiet).agent_mode?.value).toBe('allow_t1');
     expect(
@@ -2530,6 +2546,7 @@ describe('the owner on Home', () => {
 
   it('keeps a switch down while an incident that lowered it is open, until the owner clears it with a proof', async () => {
     const h = await ready();
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, ROUND + 2 * HOUR))).toBe('out_of_window');
     expect(code(await h.guard.checkin('ops', { action: 'start' }, ROUND + 3 * HOUR))).toBe('out_of_window');
     expect(switches(h).agent_mode).toMatchObject({ value: 'read_only', via: 'system' });
     const now = ROUND + 4 * HOUR;

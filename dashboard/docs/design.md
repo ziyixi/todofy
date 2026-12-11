@@ -637,8 +637,10 @@ zone through Intl, so a daylight-saving change moves no slot; a window may reach
 time, a slot at most twice. The lease's id and token are server-random, the token stored only as its SHA-256; it runs
 out at the policy's lease maximum, and a round that did not end normally by then has failed (`expired`). Every other
 `/ops` write carries the lease and needs the agent mode `allow_t1`; read-only takes only check-ins. A check-in outside
-the windows is refused, opens Home's critical item `ops_out_of_window` and lowers the agent mode to read-only when the
-policy's automatic triggers name it. Agent missing counts the slots missed since the last normally ended round checked
+the windows is refused and audited (the brief counts it among the refused calls), and `readOverview` serves the round's
+instructions only inside a window, so a late or repeated run ends without checking in. A second such check-in within a
+day opens Home's critical item `ops_out_of_window` and lowers the agent mode to read-only when the policy's automatic
+triggers name it. Agent missing counts the slots missed since the last normally ended round checked
 in (before any, from the first round's own slot on; never before the agent mode's last change; nothing before any round)
 and opens `agent_missing` at the policy's number, while the agent is not off. The newest round and the newest normally
 ended one outlive the audit retention, so an agent gone longer than it stays missing.

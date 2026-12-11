@@ -693,12 +693,14 @@ describe("Home's self-test item", () => {
     expect(brief.speak).toEqual({ level: 'report', reasons: ['new_critical', 'home_tick_stale'] });
   });
 
-  it("serves the policy's instructions for the round in the overview and for each read in the brief, and none without them", async () => {
+  it("serves the policy's instructions for the round in the overview inside its window and for each read in the brief, and none without them", async () => {
     const prompts = { ops_round: '## 步骤\n\n1. 先签到。', duet_full: '完整汇报的说明。', duet_light: '轻读的说明。' };
     const c = await setUp((value) => {
       value.prompts = prompts;
     });
     expect((await call(c, 'agent', 'readOverview', {})).instructions).toBe(prompts.ops_round);
+    // Outside every ops-round window the overview carries no instructions, so a late or repeated run does nothing.
+    expect((await call(c, 'agent', 'readOverview', {}, ROUND + 3 * HOUR)).instructions).toBeUndefined();
     expect((await call(c, 'owner', 'readBrief', { mode: 'full' }, ROUND + 2 * MINUTE)).instructions).toBe(
       prompts.duet_full,
     );
