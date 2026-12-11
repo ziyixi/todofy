@@ -137,6 +137,11 @@
   stroke-width: 1.65;
   pointer-events: none;
 }
+.task-detail-dialog .start-ahead-controls > svg {
+  color: var(--muted);
+  margin-right: 4px;
+  stroke-width: 1.65;
+}
 .task-select-control > svg:last-child:not(:first-child) {
   position: absolute;
   right: 7px;
@@ -159,11 +164,6 @@
   min-height: 34px;
   gap: 5px;
   padding-left: 7px;
-}
-.task-detail-dialog .start-ahead-controls > svg {
-  color: var(--muted);
-  margin-right: 4px;
-  stroke-width: 1.65;
 }
 .task-detail-dialog .start-ahead-controls input {
   flex: 0 0 36px;

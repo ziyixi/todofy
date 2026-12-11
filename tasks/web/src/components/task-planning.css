@@ -112,6 +112,12 @@
   gap: 6px;
   font-size: 12px;
 }
+.task-dependency-results button {
+  padding: 7px;
+  text-align: left;
+  font-size: 12px;
+  border-radius: 4px;
+}
 .task-dependency-row > button:first-child {
   flex: 1;
   min-width: 0;
@@ -136,12 +142,6 @@
   overflow-y: auto;
   display: grid;
   margin-top: 4px;
-}
-.task-dependency-results button {
-  padding: 7px;
-  text-align: left;
-  font-size: 12px;
-  border-radius: 4px;
 }
 .task-dependency-results button:hover {
   background: var(--pc-surface-2);

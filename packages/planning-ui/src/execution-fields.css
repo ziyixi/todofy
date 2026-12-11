@@ -58,6 +58,11 @@
 .task-execution-option + .task-execution-option {
   margin-left: -1px;
 }
+.task-execution-routine > span {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .task-execution-option:first-child > span {
   border-radius: 5px 0 0 5px;
 }
@@ -101,11 +106,6 @@
   color: var(--plus-text, var(--pc-plan-text));
   font-size: 13px;
   cursor: pointer;
-}
-.task-execution-routine > span {
-  display: flex;
-  align-items: center;
-  gap: 10px;
 }
 .task-execution .task-execution-routine input {
   appearance: none;

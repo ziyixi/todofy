@@ -48,12 +48,12 @@
   cursor: grab;
   opacity: 0;
 }
+.child-drag:active {
+  cursor: grabbing;
+}
 .task-child-row:hover .child-drag,
 .child-drag:focus-visible {
   opacity: 1;
-}
-.child-drag:active {
-  cursor: grabbing;
 }
 @media (hover: none) {
   .child-drag {

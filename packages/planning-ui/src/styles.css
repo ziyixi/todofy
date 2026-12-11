@@ -319,6 +319,14 @@
 .plus-deadline-fields {
   flex-wrap: wrap;
 }
+.plus-button {
+  height: var(--td-ui-button-normal-height, 32px);
+  border-radius: 5px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
 .plus-deadline-fields .plus-button {
   white-space: nowrap;
 }
@@ -351,14 +359,6 @@
   resize: vertical;
   margin-top: 12px;
   font-size: 13px;
-}
-.plus-button {
-  height: var(--td-ui-button-normal-height, 32px);
-  border-radius: 5px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
 }
 .plus-root .plus-button,
 .plus-mail-categories .plus-button {
