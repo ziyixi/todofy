@@ -1,9 +1,10 @@
 """The SDK keeps contract research-clock-v1 (contracts/research-clock-v1).
 
 Every case Lean exported is checked against the SDK's filing date, public instant (row,
-vectorized and release-document forms) and as-of join on a frozen calendar; the SDK's holiday helpers must
-list the contract's closures; and copies of the rules with one deliberate mistake must
-fail the same cases. RESEARCH_CLOCK_CASES names the cases file (Bazel sets it).
+vectorized, release-document and `sec_clock: public` forms) and as-of join on a frozen
+calendar; the SDK's holiday helpers must list the contract's closures; and copies of the
+rules with one deliberate mistake must fail the same cases. RESEARCH_CLOCK_CASES names the
+cases file (Bazel sets it).
 """
 
 from __future__ import annotations
@@ -92,6 +93,28 @@ class CasesTest(unittest.TestCase):
         module = importlib.import_module("research_datasets.release_features")
         public = module._sec_public_series(frame)
         np.testing.assert_array_equal(clocks.nanos(public), expected_public())
+
+    def test_public_sec_filings_view(self) -> None:
+        """Recipe `sec_clock: public` hands feature builders each filing's public instant in `accepted_at`."""
+        module = importlib.import_module("research_datasets.materialize")
+        frame = pd.DataFrame(
+            {
+                "accepted_at": [value.isoformat() for value in accepted()],
+                "filing_date": [case["filing_date"] for case in contract()["cases"]],
+            }
+        )
+
+        class Version:
+            def family(self, name: str, *, columns: object = None) -> pd.DataFrame:
+                return frame.copy() if name == "sec_8k_events" else frame.drop(columns="filing_date")
+
+        view = module.PublicSecFilings(Version())
+        # With EDGAR's filing date, and without one (the general rule dates it).
+        for name in ("sec_8k_events", "extraction_facts"):
+            public = clocks.instants(view.family(name)["accepted_at"].to_numpy(dtype=object))
+            with self.subTest(family=name):
+                np.testing.assert_array_equal(public, expected_public())
+        self.assertEqual(clocks.sec_public_instants(accepted()).tolist(), expected_public().tolist())
 
     def test_vectorized_public_clocks(self) -> None:
         frame = pd.DataFrame(

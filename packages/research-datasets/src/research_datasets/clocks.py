@@ -444,6 +444,40 @@ def _sec_floor(value: Any) -> int:
     return NAT if parsed is None else _ns(sec_floor(parsed))
 
 
+def _inferred_sec_floor(accepted_ns: int) -> int:
+    return _ns(sec_floor(sec_filing_date_from_acceptance(pd.Timestamp(int(accepted_ns), tz="UTC"))))
+
+
+def sec_public_instants(accepted: Any, filing_dates: Any = None) -> np.ndarray:
+    """Contract research-clock-v1's public instant per row: UTC int64 nanoseconds, NAT when unknown.
+
+    max(acceptance, 06:00 New York on the filing date). A row whose filing date is missing or unreadable (or every
+    row, when ``filing_dates`` is None) takes the date EDGAR's general rule gives its acceptance
+    (``sec_filing_date_from_acceptance``); a row without an offset-bearing acceptance instant is NAT.
+    """
+    accepted_ns = instants(accepted)
+    floors = (
+        np.full(len(accepted_ns), NAT, dtype=np.int64)
+        if filing_dates is None
+        else map_unique(np.asarray(filing_dates, dtype=object), _sec_floor)
+    )
+    inferred = (accepted_ns != NAT) & (floors == NAT)
+    if inferred.any():
+        floors[inferred] = map_unique(accepted_ns[inferred], _inferred_sec_floor)
+    return np.where(accepted_ns == NAT, NAT, np.maximum(accepted_ns, floors))
+
+
+def new_york_text(values: np.ndarray) -> np.ndarray:
+    """UTC int64 nanoseconds as ISO 8601 New York wall time with its offset (``''`` for NAT), so a value's first ten
+    characters are its New York date."""
+    known = values != NAT
+    out = np.full(len(values), "", dtype=object)
+    if known.any():
+        local = utc(values[known]).tz_convert(NEW_YORK)
+        out[known] = [stamp.isoformat() for stamp in local]
+    return out
+
+
 def public_clocks(
     frame: pd.DataFrame,
     zones: Mapping[str, str],

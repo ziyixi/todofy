@@ -359,9 +359,13 @@ class ContractRegressionTest(unittest.TestCase):
             ("2.8.5", True),
             ("2.9.0rc1", True),
             ("2.9.0", True),
-            ("2.9.1rc1", False),
-            ("2.9.1", False),
-            ("2.10.0", False),
+            ("2.9.1rc1", True),
+            ("2.9.1", True),
+            ("2.10.0rc1", True),
+            ("2.10.0", True),
+            ("2.10.1rc1", False),
+            ("2.10.1", False),
+            ("2.11.0", False),
             ("next", False),
         ):
             manifest = {"schema_version": 2, "client_min_version": minimum}

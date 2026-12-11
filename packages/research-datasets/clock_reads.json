@@ -7,6 +7,7 @@
     "src/research_datasets"
   ],
   "registered": [
+    "src/research_datasets/materialize.py::PublicSecFilings._public",
     "src/research_datasets/release_features.py::_sec_public_series"
   ],
   "baseline": {
