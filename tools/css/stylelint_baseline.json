@@ -6,9 +6,6 @@
   "dashboard/web/src/styles/base.css": {
     "no-descending-specificity": 1
   },
-  "fleet/web/src/style.css": {
-    "no-descending-specificity": 5
-  },
   "mail-hero/web/src/styles.css": {
     "block-no-empty": 1,
     "declaration-no-important": 6,
@@ -43,9 +40,6 @@
   },
   "packages/planning-ui/src/weekly-review.css": {
     "no-descending-specificity": 1
-  },
-  "recall/web/src/styles.css": {
-    "no-descending-specificity": 5
   },
   "tasks/web/src/components/recurrence-picker.css": {
     "no-descending-specificity": 2
