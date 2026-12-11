@@ -184,14 +184,18 @@ Work 摘要保存必要的决定、结果和来源引用，不复制整封邮件
    停了）、`connection_renewal_due`（有连接需要续期，名字见 `health.renewal_due`）和 `brief_unread_long`（汇报
    很久没人读）；`ops_brief` 读不到（工具报错）时把「读不到」本身告诉 owner。
 2. 需要你处理：`needs_owner.items` 每条写编号（M-n）、应用、严重度、一句话结论、建议的类型（运行时操作、改代码或只有你能
-   做）和存在了多久；`omitted` 不为 0 时说还有几条；`security.count` 不为 0 时只说条数和「详情只在 Home」。
+   做）和存在了多久；`omitted` 不为 0 时说还有几条；`security.count` 不为 0 时只说条数和「详情只在 Home」。不问 owner
+   「要不要修」：改代码的方案 Home 会按策略自动交给修复运行，还留在这里的是安全类、守护路径或自动修复没修好的。
 3. agent 做了什么：`activity` 的要点和计数，`truncated` 时说明有省略。
 4. 当前生效的改动：`changes.entries` 每项写到期时间（`until` 为空即「直到你恢复」）和撤销方式。
 5. 头条：`headline` 有数的写出来，`not_connected` 里的写「未接入」。
 6. CI 和基础设施的合并：`infra_changes.entries` 每项一行，写 PR 编号（`pull_request` 为空时写提交的前 7 位）和改了什么
    （`areas`：workflows 工作流、actions 复合动作、infra OpenTofu、cluster 集群清单）。只是告知，不当成问题，也不建议操作；
    `omitted` 不为 0 时说还有几条；`status` 为 `unavailable` 或 `truncated` 为 true 时说「列表可能不全」；`not_configured`
-   或没有条目时不提。完整汇报只因为这一项而讲时（`speak.reasons` 为空），只讲这一步。
+   或没有条目时不提。
+7. 自动修复：`fixes.entries` 每项一行，写编号、应用和结果：`merged` 已修好（带 PR 编号）、`failed` 没修好（回到需要你
+   处理）、`explained` 不用改代码并按 `reason` 说原因（`dev_change` 开发中的改动引起，`handed_off` 已交给 Claude 的线程，
+   `transient` 一时波动，`expected` 预期行为），`queued` 和 `waiting` 合成一句「还有 n 个等着自动修」。只是告知，不问 owner。
 
 owner 说的话这样转成调用：
 

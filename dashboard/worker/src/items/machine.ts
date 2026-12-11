@@ -35,8 +35,15 @@ export type ItemEvent =
   | { readonly kind: 'verified' }
   | { readonly kind: 'verify_failed' }
   | { readonly kind: 'approve'; readonly plan_id: string; readonly fingerprint: string }
-  | { readonly kind: 'fix_merged'; readonly commit?: string }
+  | { readonly kind: 'fix_merged'; readonly commit?: string; readonly pull_request?: number }
   | { readonly kind: 'fix_failed'; readonly plan: unknown }
+  | { readonly kind: 'auto_approve' }
+  | {
+      readonly kind: 'fix_explained';
+      readonly reason: string;
+      readonly until: number;
+      readonly pull_request?: number;
+    }
   | { readonly kind: 'owner_done' }
   | { readonly kind: 'reject'; readonly note?: string }
   | { readonly kind: 'shelve'; readonly until: number }
@@ -66,9 +73,14 @@ export const EDGES: readonly Edge[] = [
   // The approved option decides: a runtime operation runs and the agent verifies it, a code change waits for the fix run.
   { event: 'approve', from: 'needs_owner', to: 'in_progress', actor: 'owner' },
   { event: 'approve', from: 'needs_owner', to: 'approved_pending_fix', actor: 'owner' },
+  // Home approves the agent's code change itself when the policy says so (../guardrails/gate.ts autoApprove).
+  { event: 'auto_approve', from: 'needs_owner', to: 'approved_pending_fix', actor: 'system' },
   { event: 'fix_merged', from: 'approved_pending_fix', to: 'fixed_pending_verify', actor: 'agent' },
   // A fix run that cannot pass CI writes its new diagnosis back; the old approval is void.
   { event: 'fix_failed', from: 'approved_pending_fix', to: 'needs_owner', actor: 'agent' },
+  // A fix run that finds no change of its own is needed (work in progress causes it, a project thread takes it, it went
+  // away, or it is intended) sets the item aside until its time; a condition still present then opens it again.
+  { event: 'fix_explained', from: 'approved_pending_fix', to: 'harmless', actor: 'agent' },
   { event: 'owner_done', from: 'needs_owner', to: 'fixed_pending_verify', actor: 'owner' },
   // The agent tries another plan or drives the item to closed; the owner's note guides it.
   { event: 'reject', from: 'needs_owner', to: 'in_progress', actor: 'owner' },
@@ -83,6 +95,10 @@ export const EDGES: readonly Edge[] = [
   { event: 'recovered', from: 'needs_owner', to: 'closed', actor: 'system' },
   { event: 'recovered', from: 'fixed_pending_verify', to: 'closed', actor: 'system' },
 ];
+
+/** Why a fix run found no change of its own is needed (`fix_explained`). */
+export const EXPLAINED_REASONS = ['dev_change', 'handed_off', 'transient', 'expected'] as const;
+export type ExplainedReason = (typeof EXPLAINED_REASONS)[number];
 
 /** The reason Home writes when it closes an item whose condition recovered (`recovered`). */
 export const RECOVERED_REASON = 'recovered';
@@ -177,8 +193,11 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
   switch (event.kind) {
     case 'start':
     case 'fixed':
-    case 'fix_merged':
     case 'owner_done':
+      return { ok: true, changes: base };
+    case 'fix_merged':
+      if (event.pull_request !== undefined && !(Number.isSafeInteger(event.pull_request) && event.pull_request > 0))
+        return refuse('invalid_input');
       return { ok: true, changes: base };
     case 'verified':
       // A closed item whose condition persists would stay closed until its signature changed (project.ts).
@@ -204,6 +223,32 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
       const refusal = runtimeRefusal([plan.recommendation, ...plan.alternatives], item.app, context.runtime_ops);
       if (refusal !== null) return refuse(refusal);
       return { ok: true, changes: { ...base, plan, approved: null } };
+    }
+    case 'auto_approve': {
+      if (context.policy === null) return refuse('policy_unavailable');
+      if (context.policy.status === 'draft') return refuse('policy_draft');
+      // Only the recommendation, and only a code change: Home never picks an alternative or runs an operation by itself.
+      const option = item.plan?.recommendation;
+      if (option === undefined) return refuse('plan_not_found');
+      if (option.type !== 'code_change') return refuse('not_approvable');
+      const approved: Approval = {
+        plan_id: option.plan_id,
+        version: option.version,
+        fingerprint: option.fingerprint,
+        type: option.type,
+        at: now,
+        by: 'policy',
+      };
+      return { ok: true, changes: { ...base, approved } };
+    }
+    case 'fix_explained': {
+      if (context.policy === null) return refuse('policy_unavailable');
+      if (!(EXPLAINED_REASONS as readonly string[]).includes(event.reason)) return refuse('invalid_input');
+      if (!Number.isSafeInteger(event.until) || event.until <= now || event.until > now + context.policy.shelve_max_ms)
+        return refuse('invalid_input');
+      if (event.pull_request !== undefined && !(Number.isSafeInteger(event.pull_request) && event.pull_request > 0))
+        return refuse('invalid_input');
+      return { ok: true, changes: { ...base, reason: event.reason, harmless_until: event.until } };
     }
     case 'approve': {
       if (context.policy === null) return refuse('policy_unavailable');

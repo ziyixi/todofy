@@ -25,6 +25,7 @@ import { iso, isoOrNull, DAY_MS } from '../time.ts';
 import type { ActivityRow } from './audit.ts';
 import {
   awaitsClose,
+  conditionRecovered,
   isCode,
   isId,
   isSource,
@@ -36,6 +37,7 @@ import {
   type Via,
 } from './schema.ts';
 import { CHANGES_AREAS, CHANGES_ENTRIES_MAX, NO_CHANGES_VIEW, type InfraChangesView } from '../infra-changes.ts';
+import { EXPLAINED_REASONS, type ExplainedReason } from './machine.ts';
 
 export type BriefMode = 'full' | 'light';
 export type SpeakLevel = 'none' | 'critical' | 'report';
@@ -61,6 +63,8 @@ export const NEEDS_OWNER_MAX = 20;
 export const NEW_CRITICAL_MAX = 20;
 export const ACTIVITY_MAX = 50;
 export const CHANGES_MAX = 20;
+/** What the fix runs did: at most this many entries, newest first. */
+export const FIXES_MAX = 20;
 /** Activity counts, headlines and connections due for renewal: at most this many each. */
 export const LIST_MAX = 32;
 /** A window reaches back at most this far. */
@@ -135,6 +139,34 @@ export interface BriefInput {
   readonly selftest?: { readonly id: string; readonly state: Item['state'] } | null;
   /** The window's CI and infrastructure merges on main (../infra-changes.ts changesView); absent: not connected. */
   readonly infra_changes?: InfraChangesView;
+  /**
+   * The window's approvals by the policy and fix-run reports, newest first (more than FIXES_MAX: some left out), with the
+   * codes and numbers their audit rows keep; absent: none.
+   */
+  readonly fix_events?: readonly FixEvent[];
+}
+
+/** One audit row of the fix runs' work as the caller reads it (../ops-calls.ts fixEvents). */
+export interface FixEvent {
+  readonly at: number;
+  readonly item: number;
+  readonly app: string;
+  readonly code: string;
+  readonly op: 'auto_approve' | 'fix_merged' | 'fix_explained' | 'fix_failed';
+  readonly reason: string | null;
+  readonly pull_request: number | null;
+}
+
+export type FixOutcome = 'queued' | 'merged' | 'explained' | 'failed';
+
+export interface FixEntry {
+  readonly at: string;
+  readonly id: string;
+  readonly app: string;
+  readonly code: string;
+  readonly outcome: FixOutcome;
+  readonly reason: ExplainedReason | null;
+  readonly pull_request: number | null;
 }
 
 export interface NeedsOwnerEntry {
@@ -208,6 +240,8 @@ export interface Brief {
   readonly selftest: { readonly id: string; readonly state: Item['state'] } | null;
   /** The window's merges to main that changed CI or infrastructure, newest first: information, never a warning. */
   readonly infra_changes: InfraChangesView;
+  /** What the fix runs did in the window, newest first, and the code changes waiting for one now (never security items'). */
+  readonly fixes: { readonly entries: readonly FixEntry[]; readonly omitted: number; readonly waiting: number };
 }
 
 export interface ChangeEntry {
@@ -293,9 +327,13 @@ function closing(policy: BriefPolicy, item: Item): boolean {
   return awaitsClose(item, policy.security(item.app, item.code));
 }
 
-/** An item that waits for the owner: one in needs_owner (not shelved) that does not only wait for Home to close it. */
-function ownerAction(policy: BriefPolicy, item: Item): boolean {
-  return item.state === 'needs_owner' && !closing(policy, item);
+/**
+ * An item that waits for the owner: one in needs_owner (not shelved) whose condition is still present. One that recovered
+ * either only waits for Home to close it, or is of the security class and stays on Home's pages for the owner, but is no
+ * reason to speak: what went away by itself needs nothing of the owner now.
+ */
+function ownerAction(item: Item): boolean {
+  return item.state === 'needs_owner' && !conditionRecovered(item);
 }
 
 /** A critical item new in the window and still open, but not one that only waits for Home to close it (it went away by itself). */
@@ -312,7 +350,7 @@ function isNewCritical(policy: BriefPolicy, item: Item, since: number, now: numb
 function reasons(input: BriefInput, since: number): SpeakReason[] {
   const { now, items, health, headline, policy } = input;
   const found = new Set<SpeakReason>();
-  if (items.some((item) => ownerAction(policy, item))) found.add('owner_action_open');
+  if (items.some((item) => ownerAction(item))) found.add('owner_action_open');
   // New in the window: opened (or reopened) there, or risen to critical there.
   if (items.some((item) => isNewCritical(policy, item, since, now))) found.add('new_critical');
   if ((input.activity_counts.fix_merged ?? 0) > 0) found.add('fix_merged');
@@ -334,28 +372,70 @@ function reasons(input: BriefInput, since: number): SpeakReason[] {
 
 /**
  * The reasons `mode`'s list names (without a policy: all of them for a full read, a new critical item for a light one).
- * A full read whose window holds CI or infrastructure merges reports even without a reason: they are information, so they
- * are never a reason and a light read (whose level is `critical`) never speaks for them.
+ * CI and infrastructure merges are information the brief carries but never a reason to speak: the owner's own
+ * development makes them every day.
  */
-function speak(policy: BriefPolicy, mode: BriefMode, all: readonly SpeakReason[], merged: boolean): Brief['speak'] {
+function speak(policy: BriefPolicy, mode: BriefMode, all: readonly SpeakReason[]): Brief['speak'] {
   const named: readonly SpeakReason[] = policy.speak?.[mode] ?? (mode === 'light' ? ['new_critical'] : SPEAK_REASONS);
   const listed = all.filter((reason) => named.includes(reason));
   if (mode === 'light') return { level: listed.length === 0 ? 'none' : 'critical', reasons: listed };
-  return { level: listed.length === 0 && !merged ? 'none' : 'report', reasons: listed };
+  return { level: listed.length === 0 ? 'none' : 'report', reasons: listed };
+}
+
+const OUTCOMES: Readonly<Record<FixEvent['op'], FixOutcome>> = {
+  auto_approve: 'queued',
+  fix_merged: 'merged',
+  fix_explained: 'explained',
+  fix_failed: 'failed',
+};
+
+/** The fix runs' entries in their closed formats only (another row is left out), never a security item's. */
+function fixEntries(policy: BriefPolicy, events: readonly FixEvent[], since: number): FixEntry[] {
+  return events.flatMap((event) => {
+    const outcome = Object.hasOwn(OUTCOMES, event.op) ? OUTCOMES[event.op] : undefined;
+    const reason = (EXPLAINED_REASONS as readonly string[]).includes(event.reason ?? '')
+      ? (event.reason as ExplainedReason)
+      : null;
+    const valid =
+      outcome !== undefined &&
+      event.at >= since &&
+      Number.isSafeInteger(event.at) &&
+      Number.isSafeInteger(event.item) &&
+      event.item > 0 &&
+      isSource(event.app) &&
+      isCode(event.code) &&
+      !policy.security(event.app, event.code) &&
+      isPullRequest(event.pull_request);
+    if (!valid) return [];
+    return [
+      {
+        at: iso(event.at),
+        id: itemId(event.item),
+        app: event.app,
+        code: event.code,
+        outcome,
+        reason: outcome === 'explained' ? reason : null,
+        pull_request: event.pull_request,
+      },
+    ];
+  });
 }
 
 const bytes = (brief: Brief): number => new TextEncoder().encode(JSON.stringify(brief)).byteLength;
+const isPullRequest = (value: number | null): boolean => value === null || (Number.isSafeInteger(value) && value > 0);
 
 /**
- * Within BRIEF_MAX_BYTES: the oldest activity goes first, then the last changes, then the oldest CI and infrastructure
- * merges, then the least urgent items needing the owner.
+ * Within BRIEF_MAX_BYTES: the oldest activity goes first, then the oldest fix-run entries, then the last changes, then
+ * the oldest CI and infrastructure merges, then the least urgent items needing the owner.
  */
 function fit(brief: Brief): Brief {
   let out = brief;
   while (bytes(out) > BRIEF_MAX_BYTES) {
-    const { activity, changes, infra_changes: merges, needs_owner: waiting, new_critical: critical } = out;
+    const { activity, changes, fixes, infra_changes: merges, needs_owner: waiting, new_critical: critical } = out;
     if (activity.entries.length > 0)
       out = { ...out, activity: { ...activity, entries: activity.entries.slice(0, -1), truncated: true } };
+    else if (fixes.entries.length > 0)
+      out = { ...out, fixes: { ...fixes, entries: fixes.entries.slice(0, -1), omitted: fixes.omitted + 1 } };
     else if (changes.entries.length > 0)
       out = { ...out, changes: { entries: changes.entries.slice(0, -1), omitted: changes.omitted + 1 } };
     else if (merges.entries.length > 0)
@@ -428,7 +508,6 @@ function bounded(input: BriefInput): BriefInput {
 }
 
 const COMMIT = /^[0-9a-f]{40}$/;
-const isPullRequest = (value: number | null): boolean => value === null || (Number.isSafeInteger(value) && value > 0);
 
 /** The merges in their closed formats only (an entry outside them is left out, counted), newest first, at most CHANGES_ENTRIES_MAX. */
 function boundedChanges(view: InfraChangesView): InfraChangesView {
@@ -455,7 +534,7 @@ export function buildBrief(facts: BriefInput): Brief {
     ? Math.min(Math.max(input.since, now - WINDOW_MAX_MS), now)
     : now - WINDOW_MAX_MS;
   const waiting = input.items
-    .filter((item) => ownerAction(input.policy, item))
+    .filter((item) => ownerAction(item))
     .sort((a, b) => RANK[a.severity] - RANK[b.severity] || a.number - b.number);
   const security = input.policy.security;
   const listed = waiting.filter((item) => !security(item.app, item.code));
@@ -482,11 +561,12 @@ export function buildBrief(facts: BriefInput): Brief {
   }));
   const merges = input.infra_changes ?? NO_CHANGES_VIEW;
   const merged = merges.entries.filter((entry) => Date.parse(entry.at) >= since);
+  const fixes = fixEntries(input.policy, input.fix_events ?? [], since);
   return fit({
     generated_at: iso(now),
     mode: input.mode,
     window: { since: iso(since), until: iso(now) },
-    speak: speak(input.policy, input.mode, reasons(input, since), merged.length > 0),
+    speak: speak(input.policy, input.mode, reasons(input, since)),
     needs_owner: {
       items: shown.slice(0, NEEDS_OWNER_MAX),
       omitted: Math.max(shown.length - NEEDS_OWNER_MAX, 0),
@@ -526,5 +606,12 @@ export function buildBrief(facts: BriefInput): Brief {
     headline: headlineView(input.headline),
     selftest: input.selftest ?? null,
     infra_changes: { ...merges, entries: merged, omitted: merges.omitted + merges.entries.length - merged.length },
+    fixes: {
+      entries: fixes.slice(0, FIXES_MAX),
+      omitted: Math.max(fixes.length - FIXES_MAX, 0),
+      waiting: input.items.filter(
+        (item) => item.state === 'approved_pending_fix' && !input.policy.security(item.app, item.code),
+      ).length,
+    },
   });
 }
