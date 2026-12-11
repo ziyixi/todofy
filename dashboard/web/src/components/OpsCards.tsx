@@ -1,4 +1,4 @@
-import { Info, ShieldAlert } from 'lucide-react';
+import { Info, KeyRound, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import type {
   OpsActivity,
@@ -7,6 +7,7 @@ import type {
   OpsInbox,
   OpsItemSummary,
   OpsSwitch,
+  PasskeyActivity,
 } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { api } from '../api/client';
 import { failureText } from '../api/passkey-proof';
@@ -19,6 +20,8 @@ import {
   itemIdOf,
   ITEM_STATE,
   optionLabel,
+  passkeyLabel,
+  passkeyPurposeLabel,
   PLAN_TYPE,
   switchOrigin,
   SWITCHES,
@@ -118,9 +121,10 @@ export function OpsStatusLine({ inbox, now }: { inbox: OpsInbox; now: Date }) {
 
 /**
  * 「生效中的改动」 (DESIGN 4.10's 「agent 当前生效的改动」): one slim line, only while there are any, each with its end or
- * 「直到你恢复」, and an undo when Home can. A switch lowered by Duet or by Home's own triggers is one too, held until the
- * owner raises it in 开关 (with a passkey): Duet's brief lists it the same way (guardrails/gate.ts briefFacts). A window
- * of expected usage has no undo here: it ends on 用量 (EndUsageWindow), which the line links to.
+ * 「直到你恢复」, and an undo when Home can, with a passkey (an undo ends a shed early). A switch lowered by Duet or by
+ * Home's own triggers is one too, held until the owner raises it in 开关 (with a passkey): Duet's brief lists it the same
+ * way (guardrails/gate.ts briefFacts). A window of expected usage has no undo here: it ends on 用量 (EndUsageWindow),
+ * which the line links to.
  */
 export function ChangesLine({
   reg,
@@ -133,8 +137,6 @@ export function ChangesLine({
   switches: readonly OpsSwitch[];
   now: Date;
 }) {
-  const undo = useOpsWrite((name: string) => api.undoOpsChange(name));
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const held = switches.filter(
     (entry) => entry.stored !== null && entry.changed_via !== null && entry.changed_via !== 'home',
   );
@@ -163,19 +165,15 @@ export function ChangesLine({
                   ) : null}
                 </span>
                 {change.undoable ? (
-                  <Button
-                    className="btn-small"
-                    disabled={undo.isPending}
-                    onClick={() => {
-                      setMessage(null);
-                      undo.mutate(change.name ?? '', {
-                        onSuccess: () => setMessage({ ok: true, text: '已撤销，下一次 Alarm 执行。' }),
-                        onError: (error) => setMessage({ ok: false, text: failureText(error) }),
-                      });
-                    }}
+                  <ConfirmAction
+                    label="撤销"
+                    title={`撤销：${change.op_title ?? change.op}`}
+                    purpose={{ kind: 'undo', change: (change.name ?? '').replace(/^opsChanges\//, '') }}
+                    run={(proof) => attempt(() => api.undoOpsChange(change.name ?? '', proof ?? undefined))}
+                    done="已撤销，下一次 Alarm 执行。"
                   >
-                    撤销
-                  </Button>
+                    <p>撤销后这个改动提前结束（降载解除，延后的工作恢复执行）。</p>
+                  </ConfirmAction>
                 ) : null}
               </li>
             ))}
@@ -190,7 +188,54 @@ export function ChangesLine({
             })}
           </ul>
         </div>
-        <ActionMessage message={message} />
+      </div>
+    </section>
+  );
+}
+
+/** One entry of the passkeys' line in words: what was registered or removed, or which passkey proved what. */
+export function passkeyActivityText(entry: PasskeyActivity): string {
+  const key = entry.label === null ? '通行密钥' : `「${passkeyLabel(entry.label)}」`;
+  if (entry.event === 'registered') return `登记了${key}`;
+  if (entry.event === 'removed') return `移除了${key}`;
+  const details = [entry.item === null ? null : itemIdOf(entry.item), entry.target].filter((part) => part !== null);
+  const purpose = entry.purpose === null ? '' : passkeyPurposeLabel(entry.purpose);
+  return `${key}验证：${purpose}${details.length > 0 ? `（${details.join(' · ')}）` : ''}`;
+}
+
+/**
+ * 「通行密钥」: one slim line, only while there is any, of what the owner's passkeys did lately (worker/src/ops-home.ts
+ * passkeyActivity): the registrations and removals of the last 7 days and the proofs of the last 24 hours, newest first,
+ * each with what it was for, and a link to the passkeys on 应用 › Home. Duet's brief lists the same rows as activity.
+ */
+export function PasskeyActivityLine({
+  reg,
+  activity,
+  now,
+}: {
+  reg: Reg;
+  activity: readonly PasskeyActivity[];
+  now: Date;
+}) {
+  if (activity.length === 0) return null;
+  const href = sourceHash(reg, 'dashboard');
+  return (
+    <section className="notice notice-info" aria-labelledby="passkey-activity-title">
+      <KeyRound size={16} aria-hidden="true" />
+      <div className="stack">
+        <div className="cluster">
+          <h2 id="passkey-activity-title" className="small strong">
+            通行密钥
+          </h2>
+          <ul className="cluster" aria-labelledby="passkey-activity-title">
+            {activity.map((entry, index) => (
+              <li key={`${entry.at}-${String(index)}`}>
+                {passkeyActivityText(entry)} · <span className="nowrap">{formatTime(entry.at, now)}</span>
+              </li>
+            ))}
+          </ul>
+          {href === null ? null : <a href={href}>管理通行密钥 →</a>}
+        </div>
       </div>
     </section>
   );

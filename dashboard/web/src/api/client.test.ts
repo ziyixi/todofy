@@ -6,7 +6,7 @@
 import { HttpEncodeError } from '@ziyixi/proto/http-client';
 import { WireJsonError } from '@ziyixi/proto/wire-json';
 import { ApiError, NETWORK_MESSAGE, api, toApiError } from './client';
-import { apiError, installFetch, json, PATHS } from '../test/harness';
+import { apiError, installFetch, json, PATHS, SECRET } from '../test/harness';
 import { GEMINI_ITEM, healthy } from '../test/fixtures';
 
 const REQUEST_ID = '0d8f7a9e-1c2b-4d3e-8f4a-5b6c7d8e9f0a';
@@ -42,12 +42,17 @@ describe('api client', () => {
 
   it('sends same-origin JSON mutations directly with the request_id', async () => {
     const calls = installFetch(() => json({ guard: scenario.ops.guard }));
-    expect(await api.setGuard('shed', 'mail-hero', REQUEST_ID)).toEqual({ guard: scenario.ops.guard });
-    await api.setGuard('normal', 'mail-hero', REQUEST_ID);
+    expect(await api.setGuard('shed', 'mail-hero', undefined, REQUEST_ID)).toEqual({ guard: scenario.ops.guard });
+    // A clear carries the owner's passkey proof.
+    await api.setGuard('normal', 'mail-hero', SECRET, REQUEST_ID);
     expect(calls.map((call) => `${call.method} ${call.path}`)).toEqual([`POST ${PATHS.guard}`, `POST ${PATHS.guard}`]);
     expect(calls.map((call) => [call.headers['x-csrf-token'], call.headers['content-type'], call.body])).toEqual([
       ['1', 'application/json', `{"level":"shed","request_id":"${REQUEST_ID}","app":"mail-hero"}`],
-      ['1', 'application/json', `{"level":"normal","request_id":"${REQUEST_ID}","app":"mail-hero"}`],
+      [
+        '1',
+        'application/json',
+        `{"level":"normal","request_id":"${REQUEST_ID}","app":"mail-hero","proof":"${SECRET}"}`,
+      ],
     ]);
   });
 

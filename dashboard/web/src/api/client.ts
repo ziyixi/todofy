@@ -279,15 +279,28 @@ export const api = {
   refreshCloudflare: (): Promise<CloudflareView> =>
     wire(CloudflareViewSchema, () => client.refreshCloudflareView({ name: 'cloudflareView' })),
   /** Switches the active Cloudflare billing plan and returns the updated Cloudflare view. */
-  switchQuotaPlan: (plan: QuotaPlan, requestId: string = newRequestId()): Promise<CloudflareView> =>
+  /** The active quota plan, with a passkey proof for exactly that plan (purpose `quota_plan`). */
+  switchQuotaPlan: (plan: QuotaPlan, proof: string, requestId: string = newRequestId()): Promise<CloudflareView> =>
     wire(CloudflareViewSchema, () =>
-      client.switchQuotaPlan({ name: 'cloudflareView', plan: QUOTA_PLANS[plan], requestId }),
+      client.switchQuotaPlan({ name: 'cloudflareView', plan: QUOTA_PLANS[plan], requestId, proof }),
     ),
   startCanary: (canaryId: string, requestId: string = newRequestId()): Promise<RunCanaryResponse> =>
     wire(RunCanaryResponseSchema, () => client.runCanary({ name: `canaries/${canaryId}`, requestId })),
-  setGuard: (level: GuardLevel, app: string, requestId: string = newRequestId()): Promise<OverrideGuardResponse> =>
+  /** An app's guard override; `normal` with a passkey proof for exactly that app (purpose `guard_clear`). */
+  setGuard: (
+    level: GuardLevel,
+    app: string,
+    proof?: string,
+    requestId: string = newRequestId(),
+  ): Promise<OverrideGuardResponse> =>
     wire(OverrideGuardResponseSchema, () =>
-      client.overrideGuard({ name: 'guard', level: GUARD_LEVELS[level], requestId, app }),
+      client.overrideGuard({
+        name: 'guard',
+        level: GUARD_LEVELS[level],
+        requestId,
+        app,
+        ...(proof === undefined ? {} : { proof }),
+      }),
     ),
   requestWebsiteSync: (requestId: string): Promise<RequestWebsiteSyncResponse> =>
     wire(RequestWebsiteSyncResponseSchema, () => client.requestWebsiteSync({ name: 'websiteSync', requestId })),
@@ -334,8 +347,11 @@ export const api = {
         ...(proof === undefined ? {} : { proof }),
       }),
     ),
-  undoOpsChange: (name: string, requestId: string = newRequestId()): Promise<UndoOpsChangeResponse> =>
-    wire(UndoOpsChangeResponseSchema, () => client.undoOpsChange({ name, requestId })),
+  /** Undoes a change in effect, with a passkey proof for exactly it (purpose `undo`). */
+  undoOpsChange: (name: string, proof?: string, requestId: string = newRequestId()): Promise<UndoOpsChangeResponse> =>
+    wire(UndoOpsChangeResponseSchema, () =>
+      client.undoOpsChange({ name, requestId, ...(proof === undefined ? {} : { proof }) }),
+    ),
   clearOpsIncident: (
     name: string,
     proof: string,
@@ -383,8 +399,11 @@ export const api = {
   // The owner's passkeys (docs/design.md "Passkeys"); the ceremonies take no request id.
   passkeyStatus: (): Promise<PasskeyStatus> =>
     wire(PasskeyStatusSchema, () => client.getPasskeyStatus({ name: 'passkeyStatus' })),
-  startPasskeyRegistration: (): Promise<StartPasskeyRegistrationResponse> =>
-    wire(StartPasskeyRegistrationResponseSchema, () => client.startPasskeyRegistration({ name: 'passkeyStatus' })),
+  /** Once a passkey is registered, with a proof of one (purpose `register_passkey`). */
+  startPasskeyRegistration: (proof?: string): Promise<StartPasskeyRegistrationResponse> =>
+    wire(StartPasskeyRegistrationResponseSchema, () =>
+      client.startPasskeyRegistration({ name: 'passkeyStatus', ...(proof === undefined ? {} : { proof }) }),
+    ),
   finishPasskeyRegistration: (
     fields: { credential_id: string; client_data_json: string; attestation_object: string },
     label: string,
