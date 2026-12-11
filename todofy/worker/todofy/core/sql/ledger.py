@@ -8,7 +8,7 @@ above them won. The version alone is not enough: a writer one version behind
 would still match the row that another writer has just moved to that version.
 """
 
-from ..vocab import MODEL_FAILURE_CODES, EventState
+from ..vocab import MODEL_FAILURE_CODES, Code, EventState
 from . import DUE, REAL_MAIL, Query, sql_list
 
 EVENT = Query("SELECT * FROM mail_events WHERE source_id = ? AND event_id = ?", "sqlite_autoindex_mail_events_1")
@@ -60,8 +60,10 @@ COMPLETE_SUMMARY = Query(
     "sqlite_autoindex_mail_events_1",
 )
 
+# Mail the day's budget deferred goes last, and the newest first: a backlog never holds up mail that just arrived.
 NEXT_DUE = Query(
-    f"SELECT * FROM mail_events WHERE {DUE} AND next_attempt_at <= ? ORDER BY created_at LIMIT 1",
+    f"SELECT * FROM mail_events WHERE {DUE} AND next_attempt_at <= ?"
+    f" ORDER BY last_error_code IS '{Code.LLM_BUDGET_EXHAUSTED}', created_at DESC LIMIT 1",
     "mail_events_due",
     sort_allowed=True,
 )

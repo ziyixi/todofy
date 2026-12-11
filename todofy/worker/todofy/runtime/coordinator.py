@@ -93,6 +93,9 @@ DEFAULT_BACKOFF_BASE_MS = BACKOFF_BASE * 1000
 DEFAULT_WATCHDOG_MS = WATCHDOG * 1000
 # Room for the model's answer on top of the prompt estimate (v2 plan §5.3 step A).
 OUTPUT_TOKEN_ALLOWANCE = 4096
+# Automatic summaries reserve tokens only while the UTC day's use of the budget (every summary and report, reserved and
+# used) stays within this share of it, so on-demand reports keep the rest however much mail arrives.
+SUMMARY_SHARE_PERCENT = 80
 MAX_SUMMARY_BYTES = 64 << 10
 REPORT_HOURLY_LIMIT = 30
 # An owner recompute's claim older than this whose run never finished (the object was evicted, or releasing it
@@ -582,6 +585,9 @@ class TodofyCore(DurableObject):
     def _run_token_limit(self) -> int:
         return catalog_rules.run_token_limit(self._token_budget())
 
+    def _summary_token_limit(self) -> int:
+        return self._token_budget() * SUMMARY_SHARE_PERCENT // 100
+
     def _control(self) -> dict[str, int]:
         row = self.sql.exec("SELECT * FROM control WHERE id = 1").toArray()[0]
         return {name: int(getattr(row, name)) for name in TICK_COLUMNS}
@@ -697,7 +703,8 @@ class TodofyCore(DurableObject):
             return
         content, preface = model_input.summary_content(event), content_notice(event)
         reserved = math.ceil(len((prompts.SUMMARY_EMAIL + preface + content).encode()) / 2) + OUTPUT_TOKEN_ALLOWANCE
-        if not self.reserve_tokens(reserved, now, None if attempt is None else self._run_token_limit()):
+        limit = self._summary_token_limit() if attempt is None else self._run_token_limit()
+        if not self.reserve_tokens(reserved, now, limit):
             if attempt is not None:
                 attempt.no_budget()
                 return

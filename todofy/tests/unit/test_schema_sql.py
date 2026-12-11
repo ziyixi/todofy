@@ -299,6 +299,21 @@ def test_the_metrics_walk_sees_which_arrivals_and_completions_are_canaries(db):
     ]
 
 
+def test_next_due_takes_fresh_mail_newest_first_and_budget_deferred_mail_last(db):
+    from todofy.core.sql import ledger as ledger_sql
+
+    insert_event(db, "deferred-new", created_at=40, next_attempt_at=0, last_error_code="llm_budget_exhausted")
+    insert_event(db, "retrying-old", created_at=10, next_attempt_at=0, last_error_code="summary_failed")
+    insert_event(db, "fresh-new", created_at=30, next_attempt_at=0)
+    insert_event(db, "fresh-old", created_at=20, next_attempt_at=0)
+    insert_event(db, "not-yet", created_at=50, next_attempt_at=99)
+    order = []
+    while (row := db.execute(ledger_sql.NEXT_DUE.sql, (5,)).fetchone()) is not None:
+        order.append(row[1])
+        db.execute("UPDATE mail_events SET state = 'complete' WHERE event_id = ?", (row[1],))
+    assert order == ["fresh-new", "fresh-old", "retrying-old", "deferred-new"]
+
+
 # Rows from bound values: VALUES, or json_each over one bound JSON text.
 INSERT_BOUND = re.compile(r"INSERT INTO (\w+) \([^)]*\) (?:VALUES |SELECT .+ FROM json_each\(\?\))")
 
