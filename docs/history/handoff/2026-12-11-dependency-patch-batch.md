@@ -14,6 +14,8 @@ Archived: 2026-12-11
   6.3.1, `chrono-node` 2.10.3, `fake-indexeddb` 6.2.9, `jose` 6.3.1, `lucide-react` 1.89.0, `parse5` 8.1.1, `react`
   and `react-dom` 19.3.1, `react-router` 7.18.7, `sharp` 0.35.6, `shiki` 4.6.1, `standardwebhooks` 1.4.2, `zod`
   4.6.7.
+- `@base-ui/react` 1.9.0 prefers a popup's own `aria-label` over its trigger's label, so the Tasks row's More menu
+  is now named by its popup ("Actions for …", the same name as the right-click menu); its browser test follows.
 - Python constraints (root pyproject.toml, uv.lock): httpx 0.29.0, pytest 9.2.0, pytest-asyncio 1.5.0, PyYAML
   6.0.4, types-PyYAML 6.0.12.20261206, build setuptools 84.2.1.
 - Each npm bump was locked on its own and kept only if the lockfile kept the exact Vitest variant that
