@@ -1,0 +1,56 @@
+# Known gaps the Lean gate (Gate.lean) lets through, each with why it is still open. This list only shrinks: a waiver
+# that no finding needs fails the gate, so fixing a gap means deleting its entry in the same change. Never add an
+# entry to get a new gap past the gate; fix the gap instead.
+
+# Cleanups whose tests do not run cases/backup-retention.json yet (handoff/lean-contracts.md, step 2).
+[[waiver]]
+rule = "backup.checked"
+subject = "mailsort"
+reason = "contract test not written yet"
+
+[[waiver]]
+rule = "backup.checked"
+subject = "watch"
+reason = "contract test not written yet"
+
+[[waiver]]
+rule = "backup.checked"
+subject = "links"
+reason = "contract test not written yet"
+
+[[waiver]]
+rule = "backup.checked"
+subject = "tasks"
+reason = "contract test not written yet"
+
+[[waiver]]
+rule = "backup.checked"
+subject = "model-router"
+reason = "contract test not written yet"
+
+[[waiver]]
+rule = "backup.checked"
+subject = "mail-hero"
+reason = "contract test not written yet"
+
+[[waiver]]
+rule = "backup.checked"
+subject = "mail-hero-copy"
+reason = "contract test not written yet"
+
+[[waiver]]
+rule = "backup.checked"
+subject = "storage-vps-copy"
+reason = "contract test not written yet"
+
+# Drilled from their own bucket, which rotates the drill-proven copy out, and no never-deleted second copy by design.
+# The fix pins the newest drill-proven copy in both cleanups (handoff/lean-contracts.md, step 2).
+[[waiver]]
+rule = "backup.proven-copy"
+subject = "model-router"
+reason = "keeps 7 daily copies; the proven one is gone by day 8"
+
+[[waiver]]
+rule = "backup.proven-copy"
+subject = "storage"
+reason = "keeps 30 copies; the proven one is gone when the next monthly drill runs"

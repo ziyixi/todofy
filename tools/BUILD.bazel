@@ -55,6 +55,13 @@ APP_TEST_DATA = [
 ]
 # END service-catalog app-test-data
 
+# Every app's app.toml (and Worker configs), for checks that read every declaration: a new app joins by itself.
+filegroup(
+    name = "app_configs",
+    srcs = APP_TEST_DATA,
+    visibility = ["//contracts:__subpackages__"],
+)
+
 filegroup(
     name = "repository_test_data",
     srcs = [

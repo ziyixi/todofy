@@ -98,6 +98,8 @@ source_audit_files(
         "recall-archive-v1/**",
     ],
     deps = [
+        "//contracts/backup-retention-v1:source_audit_files",
+        "//contracts/model-budget-v1:source_audit_files",
         "//contracts/research-clock-v1:source_audit_files",
         "//contracts/storage-objects-v1:source_audit_files",
     ],
@@ -108,6 +110,8 @@ test_suite(
     tests = [
         ":ops_v1_types_typecheck_test",
         ":ops_v1_validate_test",
+        "//contracts/backup-retention-v1:check",
+        "//contracts/model-budget-v1:check",
         "//contracts/research-clock-v1:check",
         "//contracts/storage-objects-v1:check",
     ],
