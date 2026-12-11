@@ -18,6 +18,7 @@ copied_source_files(
         "env.ts",
         "http.ts",
         "index.ts",
+        "node-buffer.d.ts",
         "ops.ts",
         "ops-status.ts",
         "upstream.ts",
@@ -51,7 +52,10 @@ ts_source_library(
 
 ts_source_library(
     name = "upstream",
-    srcs = [":upstream.ts"],
+    srcs = [
+        ":node-buffer.d.ts",
+        ":upstream.ts",
+    ],
     deps = [
         "//proto/ts:http-transcoder",
         "//proto/ts:rpc-status",

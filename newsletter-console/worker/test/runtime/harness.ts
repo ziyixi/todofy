@@ -45,7 +45,7 @@ export interface Harness {
   dispose(): Promise<void>;
 }
 
-const workerBundle = workerBundler(build, resolve('.'), { mainFields: [], external: ['cloudflare:*'] });
+const workerBundle = workerBundler(build, resolve('.'), { mainFields: [], external: ['cloudflare:*', 'node:*'] });
 
 export async function startHarness(jwks: unknown, options: HarnessOptions = {}): Promise<Harness> {
   const script = await workerBundle();
@@ -76,6 +76,7 @@ export async function startHarness(jwks: unknown, options: HarnessOptions = {}):
           modules: true,
           script,
           compatibilityDate: '2026-09-29',
+          compatibilityFlags: ['nodejs_compat'],
           bindings: vars,
           serviceBindings: { ASSETS: (request: Request) => assets(request) },
           outboundService: (request: Request) => {

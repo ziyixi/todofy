@@ -14,7 +14,7 @@ from todofy.core import backup
 from todofy.core.sql import backup as sql
 
 MIGRATIONS = sorted((Path(__file__).parents[2] / "migrations").glob("*.sql"))
-# What `wrangler d1 migrations apply` creates (wrangler 4.142.0).
+# What `wrangler d1 migrations apply` creates (wrangler 4.172.1; unchanged since 4.142.0).
 D1_MIGRATIONS = (
     "CREATE TABLE d1_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT UNIQUE,"
     " applied_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP NOT NULL)"
