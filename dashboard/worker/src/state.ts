@@ -164,6 +164,7 @@ import {
 import { ItemStore } from './items/store.ts';
 import { GUARD_CODES, guardConditions, pruneGuardrails } from './guardrails/conditions.ts';
 import { VERIFY_DUE_CODE, verifyDueConditions } from './verify-due.ts';
+import { RENEWAL_CODE, renewalConditions } from './connection-renewal.ts';
 import { homeCredentials, vaultCopy, type ReportedCredential } from './vault-copy.ts';
 import { Guardrails } from './guardrails/gate.ts';
 import { withSelftest, withSelftestOps } from './guardrails/selftest.ts';
@@ -2180,6 +2181,7 @@ export class HomeState extends DurableObject<Env> {
               now,
             ),
             ...(this.policyState.status === 'approved' ? this.verifyDue(now) : []),
+            ...renewalConditions(this.policyState, now),
           ];
     this.projectInbox(now, [...rawItems, ...observedConditions(observed), ...own], resolved);
     const doc: DigestDoc = { items: rawItems };
@@ -2223,7 +2225,7 @@ export class HomeState extends DurableObject<Env> {
         ? (this.policyState?.policy ?? null) !== null
         : app === 'dashboard' && GUARD_CODES.includes(code)
           ? true
-          : code === VERIFY_DUE_CODE
+          : code === VERIFY_DUE_CODE || (app === 'dashboard' && code === RENEWAL_CODE)
             ? true
             : app === 'newsletter' && NEWSLETTER_BATCH_CODES.includes(code)
               ? this.newsletterBatchRecovered(code, now)

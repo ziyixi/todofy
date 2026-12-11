@@ -66,6 +66,7 @@ import { NO_CHANGES_VIEW, type InfraChangesView } from './infra-changes.ts';
 import type { Switches } from './guardrails/switches.ts';
 import { iso, isoOrNull, parseTimestamp } from './time.ts';
 import { slotAt } from './guardrails/windows.ts';
+import { renewalDue } from './connection-renewal.ts';
 
 /** The connection a binding's props name. */
 export type OpsRole = 'agent' | 'owner';
@@ -805,7 +806,7 @@ export class OpsCalls {
         ...facts.health,
         last_tick_at: this.deps.lastTickAt(),
         last_read_at: reads.last_read_at,
-        renewal_due: [],
+        renewal_due: renewalDue(this.deps.policy(), now),
       },
       headline: this.headline(items, now),
       selftest: selftest === null ? null : { id: selftest.id, state: selftest.state },
