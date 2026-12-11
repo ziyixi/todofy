@@ -74,6 +74,15 @@ copied_source_files(
 )
 
 js_library(
+    name = "src__useLatestRead",
+    srcs = [":useLatestRead.ts"],
+    deps = [
+        ":src__api",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__outdated",
     srcs = [":outdated.ts"],
     deps = [
@@ -902,6 +911,7 @@ js_library(
         ":src__gtd__GtdCompletion",
         ":src__gtd__GtdTime",
         ":src__gtd__model",
+        ":src__useLatestRead",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/lucide-react",
@@ -971,6 +981,7 @@ js_library(
         ":src__components__GoalProgress",
         ":src__components__GoalRelatedTasks",
         ":src__goals-client",
+        ":src__useLatestRead",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:protobuf",
         "//tasks/web:node_modules/@base-ui/react",
