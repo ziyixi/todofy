@@ -18,12 +18,13 @@ import tomllib
 import urllib.error
 import urllib.request
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TOKEN = Path.home() / ".config/mail-hero/cloudflare-bootstrap-20260926.token"
 
 
-def account():
+def account() -> str:
     """The account Mail Hero's own configuration names; tools/cloud-config/generate.py writes it from config/."""
     value = tomllib.loads((ROOT / "wrangler.toml").read_text()).get("account_id")
     if not isinstance(value, str) or not re.fullmatch(r"[0-9a-f]{32}", value):
@@ -31,11 +32,11 @@ def account():
     return value
 
 
-def valid_token(value):
+def valid_token(value: str) -> bool:
     return 20 <= len(value) <= 512 and all(c.isascii() and (c.isalnum() or c in "_-") for c in value)
 
 
-def save_token(path):
+def save_token(path: Path) -> None:
     if not sys.stdin.isatty():
         raise ValueError("Run save-token in your local interactive terminal.")
     if path.exists() or path.is_symlink():
@@ -52,7 +53,7 @@ def save_token(path):
     print("Saved owner-only Mail Hero credential. Existing Wrangler login was not changed.")
 
 
-def credential(path):
+def credential(path: Path) -> str:
     info = path.stat()
     if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
         raise ValueError("Token must be an owner-only regular file (chmod 600).")
@@ -62,7 +63,7 @@ def credential(path):
     return value
 
 
-def api(token, path, method="GET", body=None):
+def api(token: str, path: str, method: str = "GET", body: object = None) -> Any:
     payload = None if body is None else json.dumps(body).encode()
     request = urllib.request.Request(
         "https://api.cloudflare.com/client/v4" + path,
@@ -85,7 +86,7 @@ def api(token, path, method="GET", body=None):
     return result.get("result")
 
 
-def error_codes(error):
+def error_codes(error: urllib.error.HTTPError) -> list[object]:
     """The codes in a Cloudflare API error body; none when it is unreadable or not the documented shape."""
     try:
         data = json.load(error)
@@ -97,7 +98,7 @@ def error_codes(error):
     return [item.get("code") for item in errors]
 
 
-def inspect(token):
+def inspect(token: str) -> None:
     prefix = "/accounts/" + account()
     tasks = [
         ("token", prefix + "/tokens/verify", lambda v: {"status": v.get("status"), "expires_on": v.get("expires_on")}),
@@ -127,7 +128,7 @@ def inspect(token):
 VALUE_OPTIONS = {"-c", "--config", "-e", "--env", "--cwd", "--env-file"}
 
 
-def wrangler_command(argv):
+def wrangler_command(argv: list[str]) -> str:
     """The wrangler command argv names, after any global options: `--config x deploy` and `-e y versions
     upload` name "deploy" and "versions upload" as much as `deploy` does."""
     position = 0
@@ -137,7 +138,7 @@ def wrangler_command(argv):
     return " ".join(words) if words[:1] == ["versions"] else " ".join(words[:1])
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--token-file", type=Path, default=DEFAULT_TOKEN)
     parser.add_argument("command", choices=["save-token", "inspect", "wrangler"])

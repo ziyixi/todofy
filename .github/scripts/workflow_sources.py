@@ -10,6 +10,7 @@ import functools
 import json
 import math
 import re
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).absolute().parents[2]
@@ -57,10 +58,10 @@ def select_by_literal_inputs(children, values, action):
     return selected
 
 
-def _input_substitution(values, action):
+def _input_substitution(values: dict[str, str], action: str) -> Callable[[re.Match[str]], str]:
     """re.sub's replacement for an action's input expression: the composite call's value, or an error naming it."""
 
-    def substitute(match):
+    def substitute(match: re.Match[str]) -> str:
         key = match.group(1)
         if key not in values:
             raise ValueError(f"Unresolved action input: {action} / {key}")
