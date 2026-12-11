@@ -94,6 +94,9 @@ enum Stratum {
   STRATUM_SUSPECT = 2;
   // A candidate from statutory or official text, not yet formal.
   STRATUM_CANDIDATE = 3;
+  // An assertion one of the application's checks holds out of the graph: a verdict of supported means the check
+  // holds what it should not.
+  STRATUM_HELD = 4;
 }
 
 // What drew an item.
@@ -110,6 +113,8 @@ enum ReviewReason {
   REVIEW_REASON_REFUTED_ELSEWHERE = 4;
   // Its source has the lowest grade among the graph's formal links.
   REVIEW_REASON_LOW_GRADE = 5;
+  // A check holds it.
+  REVIEW_REASON_HELD = 6;
 }
 
 // Whether the quote, read closed book, states the relation.
@@ -214,6 +219,8 @@ message ReviewMeasurement {
   map<string, Tally> by_predicate = 4 [(google.api.field_behavior) = REQUIRED];
   // Every verdict not supported, audit and review, by problem (Problem wire names).
   map<string, int32> problems = 5 [(google.api.field_behavior) = REQUIRED];
+  // The assertions each check holds now, by the check's name.
+  map<string, int32> held = 6 [(google.api.field_behavior) = REQUIRED];
 }
 
 // The relations the extraction's gates dropped since the pack before (the first pack: the week before).
