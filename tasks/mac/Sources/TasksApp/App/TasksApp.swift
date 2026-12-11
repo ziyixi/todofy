@@ -76,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// A credential file the owner's setup step left (Application Support/…/credential.json, mode 0600) moves into the
-/// app's own Keychain item on launch and is deleted, so no other process ever owns the Keychain item.
+/// Keychain (`CredentialStore`) on launch and is deleted.
 enum CredentialImport {
     static var url: URL {
         WidgetSnapshot.url.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("credential.json")
