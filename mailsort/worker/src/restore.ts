@@ -36,7 +36,6 @@ import {
   drillTick,
   tableCount,
   wireTime,
-  type DrillRecord,
   type DrillState,
   type RestoreRefusal,
   type RestoreView,
@@ -74,7 +73,7 @@ const STATE_KEY = 'restore';
  * The monthly restore drill (../../docs/backup.md "Restore drill"; @ziyixi/backup-kit drill.ts): the scratch object's
  * name, the store's record of its drills in the KV, and its call to the scratch.
  */
-export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
+export { DRILL_OBJECT, drillRecord, drillTick };
 
 /** When the store's next call to its drill's scratch is due: never without the bucket or before its first complete backup. */
 export function storeDrillDue(bucket: R2Bucket | undefined, kv: Kv, now: number): number {

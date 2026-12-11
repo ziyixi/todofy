@@ -13,8 +13,6 @@ import {
   ErrorCode,
   ErrorCodeSchema,
   file_ops_v1_ops,
-  GuardLevel,
-  GuardLevelSchema,
   GuardStateSchema,
   OpsReportItemSchema,
   OpsService,
@@ -52,8 +50,6 @@ const OPS_SOURCES: ReadonlyMap<string, OpsSource> = new Map(
 );
 /** Every ops-v1 app Home binds, in registry order (OpsStatus.app is open: any app may answer ops-v1). */
 export const OPS_APPS = [...OPS_SOURCES.keys()] as readonly OpsApp[];
-/** The guard's levels by wire name. */
-export const GUARD_LEVELS: readonly ops.GuardLevel[] = wireEnum(GuardLevelSchema, GuardLevel).names;
 /** The codes an Ops method rejects with (`new Error(code)`). */
 export const OPS_ERROR_CODES: readonly ops.ErrorCode[] = wireEnum(ErrorCodeSchema, ErrorCode).names;
 /** At most this many metrics per digest item. */

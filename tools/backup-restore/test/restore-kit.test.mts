@@ -26,6 +26,7 @@ import {
   restoreConfig,
   safeKey,
   sqlLiteral,
+  stderrTail,
   type Bucket,
 } from '../restore-kit.mts';
 
@@ -295,12 +296,41 @@ test("wrangler runs in the app's directory through --wrangler, never echoing its
     assert.throws(() => failing.get('latest.json', file), refused(/^wrangler r2 object get failed: latest\.json$/));
     assert.equal(failing.has('k', join(app, 'probe')), false);
     assert.throws(
-      () => d1Query(app, [...wrangler, '--config', 'c'], 'SELECT 1'),
+      () => d1Query(app, [...wrangler, '--config', 'c', '--remote'], 'SELECT 1'),
       refused(/^wrangler d1 execute failed$/),
     );
+    // A failure against a local target prints the end of wrangler's standard error (a local run names no account),
+    // so a failed rehearsal or test says why; a remote target's, and a probe whose failure is its answer, print nothing.
+    const printed: string[] = [];
+    const write = process.stderr.write.bind(process.stderr);
+    process.stderr.write = ((chunk: string | Uint8Array) => {
+      printed.push(String(chunk));
+      return true;
+    }) as typeof process.stderr.write;
+    try {
+      assert.throws(() => failing.get('latest.json', file), refused(/^wrangler r2 object get failed: latest\.json$/));
+      const local = bucketThrough(app, [...wrangler, '--local', '--persist-to', '/tmp/state'], 'app-backups');
+      assert.equal(local.has('k', join(app, 'probe')), false);
+      assert.deepEqual(printed, []);
+      assert.throws(() => local.get('latest.json', file), refused(/^wrangler r2 object get failed: latest\.json$/));
+    } finally {
+      process.stderr.write = write;
+    }
+    assert.deepEqual(printed, ['wrangler (local) said:\nsecret detail\n']);
   } finally {
     delete process.env.KIT_LOG;
     delete process.env.KIT_FAIL;
     cleanup();
   }
+});
+
+test("the end of a failed command's standard error, without terminal colours", () => {
+  const escape = String.fromCharCode(27);
+  assert.equal(
+    stderrTail({ stderr: `${escape}[31m✘ ${escape}[41;97mERROR${escape}[0m no such key\n\n` }),
+    '✘ ERROR no such key',
+  );
+  assert.equal(stderrTail({ stderr: 'x'.repeat(5000) + 'end' }), 'x'.repeat(1997) + 'end');
+  assert.equal(stderrTail(new Error('no output')), '');
+  assert.equal(stderrTail(null), '');
 });

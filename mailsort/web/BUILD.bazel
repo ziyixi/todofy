@@ -11,7 +11,6 @@ web_package(
     npm = [
         "@ziyixi/ui-dom",
         "d3-sankey",
-        "d3-shape",
     ],
     postbuild = "//mailsort/web/scripts:finish-dist.mjs",
     protos = [

@@ -41,17 +41,7 @@ import { BACKUP_FORMAT, type BackupState, type BackupStore, type SyncBackupStore
 import type { Env } from './env.ts';
 import { OPERATION_TABLE, type OpHost, type Progress } from './op-runs.ts';
 
-export {
-  checkPart,
-  CONTINUE_MS,
-  MAX_MANIFEST_BYTES,
-  MAX_PARTS,
-  PARTS_PER_STEP,
-  STEP_BYTES,
-  VERIFY_ERRORS,
-  VERIFY_RETRY_MS,
-  type VerifyCounters,
-} from '@ziyixi/backup-kit';
+export { checkPart, CONTINUE_MS, MAX_PARTS, PARTS_PER_STEP, VERIFY_ERRORS, VERIFY_RETRY_MS } from '@ziyixi/backup-kit';
 export type ManifestPart = CheckedPart;
 
 export const VERIFY_KEY = 'verify';

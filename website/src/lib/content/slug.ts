@@ -42,14 +42,3 @@ export function validateSlug(input: string): string {
   }
   return input;
 }
-
-export function assertUniqueSlugs(slugs: Iterable<string>): void {
-  const seen = new Set<string>();
-  for (const slug of slugs) {
-    validateSlug(slug);
-    if (seen.has(slug)) {
-      throw new ContentError("DUPLICATE_SLUG", `Duplicate slug: ${slug}`, { slug });
-    }
-    seen.add(slug);
-  }
-}

@@ -620,6 +620,17 @@ export class Guardrails {
     if (unique.length > 0) this.inbox.expect(item.number, unique, until, now, runId);
   }
 
+  /**
+   * Whether a run of `op`'s timed operation on `target` ending at `until` would end its pause in force sooner (docs/design.md
+   * §12): the app takes the newest run's end in place of the pause, so a sooner one loosens it, which only an undo of Home's
+   * may. A shed is the queue's to refuse (override_active); Home's own operations hold no pause another run replaces.
+   */
+  private shortensPause(op: Offered, target: string | null, until: number | null, now: number): boolean {
+    if (until === null || op.def.method === 'set_guard' || op.def.method === 'home') return false;
+    const end = this.ledger.pauseEnd(op.policy.app, op.policy.op, target, now);
+    return end !== null && end > until;
+  }
+
   /** How a `verify` of `run`'s rule judges it (a rule without one, an owner's approval's: `cleared`). */
   private verifyOf(policy: OpsPolicy, run: LedgerRow): VerifySpec {
     const what = policy.rules.find((rule) => rule.id === run.rule_id)?.disposition;
@@ -838,6 +849,7 @@ export class Guardrails {
         kind === 'run' && op.def.undo === 'expires' && hours !== null
           ? now + Math.min(hours, op.def.until_max_hours ?? hours) * HOUR_MS
           : null;
+      if (this.shortensPause(op, target, until, now)) return this.refuse(ref, number, audited, now, 'pause_in_force');
       const runId = newId('op');
       this.ledger.record({
         run_id: runId,
@@ -1550,6 +1562,8 @@ export class Guardrails {
         found.op.def.undo === 'expires' && bound !== null
           ? now + Math.min(typeof hours === 'number' ? hours : bound, bound) * HOUR_MS
           : null;
+      if (this.shortensPause(found.op, target, until, now))
+        return this.refuse(approval, number, op, now, 'pause_in_force');
       run = { offered: found.op, target, until };
     }
     // The passkey's proof is for exactly this option: the item, the option's id and fingerprint, and whether only Home takes it.
@@ -1724,6 +1738,8 @@ export class Guardrails {
     if (this.ledger.reversedAt(app, command.op, null, now - policy.policy.opposite_op_block_hours * HOUR_MS) !== null) {
       return this.refuse(ref, null, command.op, now, 'opposite_op');
     }
+    if (this.shortensPause(found.op, null, until, now))
+      return this.refuse(ref, null, command.op, now, 'pause_in_force');
     const runId = newId('op');
     this.ledger.record({
       run_id: runId,

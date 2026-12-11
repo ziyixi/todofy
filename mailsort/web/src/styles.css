@@ -585,42 +585,6 @@ button.link {
   opacity: 0.8;
 }
 
-/* The searchable label picker (其他…). */
-.picker {
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-2);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--bg);
-}
-
-.picker ul {
-  display: grid;
-  max-height: 14rem;
-  margin: 0;
-  padding: 0;
-  overflow-y: auto;
-  list-style: none;
-}
-
-.picker li {
-  padding: var(--space-2) 12px;
-  border-radius: 8px;
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.picker li[aria-selected='true'] {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.picker li.none {
-  color: var(--muted);
-  cursor: default;
-}
-
 /* The undo's own range: two pickers side by side, stacked on a phone. */
 .range {
   display: grid;

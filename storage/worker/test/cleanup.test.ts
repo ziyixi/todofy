@@ -20,6 +20,7 @@ import {
   MOVES_PER_STEP,
   parseManifest,
   parseTarget,
+  PURGE_RETRY_MS,
   PURGES_PER_STEP,
   RETRY_MS,
   STEP_MS,
@@ -359,6 +360,36 @@ describe('a cleanup run', () => {
     await run(state, purgeAt + 10 * STEP_MS);
     expect(state.cleanup.batch('quant', ID)).toMatchObject({ phase: 'purged', purged: PURGES_PER_STEP + 2 });
     expect(deletes()).toBe(PURGES_PER_STEP + 2);
+  });
+
+  it('purges only the trashed revision: an object written again in the trash stays, and the batch waits a day', async () => {
+    const state = world(2);
+    state.cleanup.start('quant', ID, 'op-2026-11-28-00000013', NOW);
+    await run(state, NOW);
+    const purgeAt = state.cleanup.batch('quant', ID)?.purge_after ?? 0;
+    const [first, second] = state.entries;
+    if (!first || !second) throw new Error('no entries');
+    // A revision-matched write by the namespace's key replaced the second trashed object meanwhile.
+    const rewritten = path('quant', trashKey(ID, second.key));
+    state.dropbox.put(rewritten, 'pack-1-rewritten');
+    for (let index = 0; index < MAX_ERRORS; index++)
+      await state.cleanup.step(state.dropbox.dropbox, state.store.quota, purgeAt + index * RETRY_MS);
+    // The untouched entry went at its trashed revision; the rewritten one was refused every time and is kept.
+    expect(state.dropbox.files.has(path('quant', trashKey(ID, first.key)))).toBe(false);
+    expect(state.dropbox.files.get(rewritten)?.text).toBe('pack-1-rewritten');
+    expect(state.dropbox.calls.filter((call) => call === 'files/delete_v2')).toHaveLength(1 + MAX_ERRORS);
+    expect(state.cleanup.entries({ namespace: 'quant', manifest_id: ID }).map((entry) => entry.state)).toEqual([
+      'purged',
+      'trashed',
+    ]);
+    // Only the purged entry's bytes left the total, and nothing more is deleted for a day.
+    expect(state.store.quota.row('quant').bytes).toBe(10_000 - first.size_bytes);
+    const retryAt = purgeAt + (MAX_ERRORS - 1) * RETRY_MS + PURGE_RETRY_MS;
+    expect(state.cleanup.batch('quant', ID)).toMatchObject({ phase: 'trashed', purged: 1, purge_after: retryAt });
+    expect(state.cleanup.due()).toBe(retryAt);
+    await state.cleanup.step(state.dropbox.dropbox, state.store.quota, retryAt - 1);
+    expect(state.dropbox.calls.filter((call) => call === 'files/delete_v2')).toHaveLength(1 + MAX_ERRORS);
+    expect(state.dropbox.files.get(rewritten)?.text).toBe('pack-1-rewritten');
   });
 
   it('fails with nothing moved when the manifest is missing, a root moved on or an entry changed', async () => {

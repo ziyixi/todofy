@@ -85,6 +85,10 @@ code {
 a {
   color: var(--accent);
 }
+/* Before every rule that also styles a span, which all carry more specificity. */
+td.details span + span {
+  margin-left: 12px;
+}
 a:focus-visible,
 button:focus-visible,
 [tabindex]:focus-visible,
@@ -614,9 +618,6 @@ th[scope='rowgroup'] {
   text-align: left;
   font-weight: 600;
   padding-top: 10px;
-}
-td.details span + span {
-  margin-left: 12px;
 }
 thead th {
   position: sticky;

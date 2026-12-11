@@ -8,7 +8,8 @@ only test*.py, so it never loads this module. The cases moved here from the audi
 - DocDevCommands: test_wrangler_configs.LocalDev's `wrangler dev` check, on Markdown (todofy/docs/dev-notes.md).
 - RollbackNote: the docs/history.md committed-config rollback note (was test_wrangler_configs.Workflow).
 - InfraDocPrivacy: test_infra_config.Boundary's account-ID and email scan, on infra's Markdown.
-- PrivateName: test_private_release_workflow's private-name scan (word and substring), on all Markdown.
+- PrivateName: test_private_release_workflow's private-name scan (word and substring), on all Markdown. The scan and
+  shown() live in private_name_scan.py, which contracts/private-name-v1's cases test.
 
 A privacy finding names its file, line and rule only, never the text that matched, because CI logs are public.
 Every failure message passes its paths (and any document text it shows) through shown(), so a file named after the
@@ -22,15 +23,13 @@ import re
 import unittest
 from collections.abc import Callable, Iterable
 
+from private_name_scan import PRIVATE_NAME_RULES, PRIVATE_SUBSTRING, PRIVATE_TERM, shown
+from private_name_scan import findings as scan
 from test_doc_references import REPO, stale_references, tracked_files
 from test_infra_config import ACCOUNT_ID, EMAIL
 from test_wrangler_configs import LEGACY_VARIABLES, TOGGLES, assert_dev_commands_pin_their_origin, dev_commands
 from workflow_sources import effective_ci
 
-# The private application's name, built like test_private_release_workflow.py so that no public file spells it.
-PRIVATE_TERM = "quan" + "t"
-PRIVATE_WORD = re.compile(rf"(?<![A-Za-z0-9_]){PRIVATE_TERM}(?![A-Za-z0-9_])", re.IGNORECASE)
-PRIVATE_SUBSTRING = re.compile(PRIVATE_TERM, re.IGNORECASE)
 MIGRATION = re.compile(r"(?:[\w.-]+/)*migrations/\d{4}_[A-Za-z0-9_]+\.sql")
 
 
@@ -42,9 +41,9 @@ def read_file(path: str) -> str:
     return (REPO / path).read_text(errors="replace")
 
 
-def shown(path: str) -> str:
-    """A path safe to print: a file named after the private application does not spell it in logs."""
-    return PRIVATE_SUBSTRING.sub("***", path)
+def findings(paths: Iterable[str], rules: dict[str, re.Pattern], read: Callable[[str], str] = read_file) -> list[str]:
+    """`path:line: rule` for each line that matches a rule (private_name_scan.findings), reading tracked files."""
+    return scan(paths, rules, read)
 
 
 def missing(required: Iterable[str], documents: Iterable[str]) -> list[str]:
@@ -52,22 +51,6 @@ def missing(required: Iterable[str], documents: Iterable[str]) -> list[str]:
     return sorted(shown(path) for path in set(required) - set(documents))
 
 
-def findings(paths: Iterable[str], rules: dict[str, re.Pattern], read: Callable[[str], str] = read_file) -> list[str]:
-    """`path:line: rule` for each line that matches a rule (the first that matches), never the matched text."""
-    found = []
-    for path in paths:
-        for number, line in enumerate(read(path).splitlines(), 1):
-            for rule, pattern in rules.items():
-                if pattern.search(line):
-                    found.append(f"{shown(path)}:{number}: {rule}")
-                    break
-    return found
-
-
-PRIVATE_NAME_RULES = {
-    "private application name (word)": PRIVATE_WORD,
-    "private application name (substring)": PRIVATE_SUBSTRING,
-}
 INFRA_PRIVACY_RULES = {"32-hex account or zone ID": ACCOUNT_ID, "email address": EMAIL}
 
 

@@ -30,17 +30,13 @@ import {
   drillTick,
   RESTORE_MAX_ERRORS,
   RESTORE_RETRY_MS,
-  RESTORE_STEP_BYTES,
-  RESTORE_STEP_PARTS,
   restoreView,
   secondCopyView,
   sqlRestore,
   startDrill,
   verificationView,
   type DrillRecord,
-  type DrillScratch,
   type RestoreState,
-  type Verification,
 } from '@ziyixi/backup-kit';
 import type { BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_wire';
 import { ATTENTION_SEQUENCE_KEY } from './attention-state.ts';
@@ -49,15 +45,8 @@ import { endRestoredRuns } from './guardrails/ledger.ts';
 import { ITEMS_TABLE } from './items/schema.ts';
 import { secondCopyStale } from './second-copy.ts';
 
-export {
-  RESTORE_MAX_ERRORS,
-  RESTORE_RETRY_MS,
-  RESTORE_STEP_BYTES,
-  RESTORE_STEP_PARTS,
-  type RestoreState,
-  type Verification,
-};
-export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord, type DrillScratch };
+export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, type RestoreState };
+export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
 /**
  * Attention occurrence numbers a restored store skips: far more new occurrences than Home records in years (a few a
  * day), and far below the sequence's 2^31 bound.

@@ -51,6 +51,100 @@ test('persists CRUD, refuses stale etags, and replays a lost-response mutation e
   expect(((await read.json()) as WireTask).title).toBe('Changed task');
 });
 
+test('an update writes only the fields its mask names; no mask, or a completion by mask, is refused', async () => {
+  const label = (await (
+    await harness.mutate('POST', `/api/tasks/v1/labels?request_id=${randomUUID()}`, { title: 'Synthetic mask label' })
+  ).json()) as { id: string };
+  const task = await createTask('Synthetic masked task', {
+    description: 'Synthetic kept description',
+    priority: 3,
+    due_date: '2030-05-01',
+    label_ids: [label.id],
+  });
+  const stored = () =>
+    harness.db
+      .prepare(
+        'SELECT title,description,priority,due_date,label_ids,recurrence,completed,revision FROM tasks WHERE id=?',
+      )
+      .bind(task.id)
+      .first();
+  const before = await stored();
+  // A client that sends its whole draft changes only what the mask names.
+  const draft = {
+    title: 'Synthetic masked title',
+    description: 'Synthetic overwritten description',
+    priority: 1,
+    due_date: '2030-06-01',
+    label_ids: [],
+    recurrence: 'every day',
+  };
+  const saved = await harness.mutate(
+    'PATCH',
+    `/api/tasks/v1/${task.name}?request_id=${randomUUID()}&update_mask=title&etag=${task.etag}`,
+    draft,
+  );
+  expect(saved.status, await saved.clone().text()).toBe(200);
+  const after = await stored();
+  expect(after).toEqual({ ...before, title: 'Synthetic masked title', revision: Number(task.etag) + 1 });
+  const etag = ((await saved.json()) as WireTask).etag;
+
+  const unmasked = await harness.mutate(
+    'PATCH',
+    `/api/tasks/v1/${task.name}?request_id=${randomUUID()}&etag=${etag}`,
+    draft,
+  );
+  expect(unmasked.status).toBe(400);
+  expect(await unmasked.text()).toContain('update_mask');
+  // Completion goes through CompleteTask, which records the occurrence; a mask cannot set it.
+  const completed = await harness.mutate(
+    'PATCH',
+    `/api/tasks/v1/${task.name}?request_id=${randomUUID()}&update_mask=completed&etag=${etag}`,
+    { completed: true },
+  );
+  expect(completed.status).toBe(400);
+  expect(await stored()).toEqual(after);
+  expect(await completions(task)).toHaveLength(0);
+});
+
+test('a stale etag refuses delete, complete and reopen, which then change nothing', async () => {
+  const task = await createTask('Synthetic guarded task');
+  const renamed = await harness.mutate(
+    'PATCH',
+    `/api/tasks/v1/${task.name}?request_id=${randomUUID()}&update_mask=title&etag=${task.etag}`,
+    { title: 'Synthetic guarded task, renamed elsewhere' },
+  );
+  expect(renamed.status, await renamed.clone().text()).toBe(200);
+  const current = (await renamed.json()) as WireTask;
+
+  // Another tab still holds the first etag: its delete and its completion would discard the rename.
+  const staleDelete = await harness.mutate(
+    'DELETE',
+    `/api/tasks/v1/${task.name}?etag=${task.etag}&request_id=${randomUUID()}`,
+  );
+  expect(staleDelete.status).toBe(409);
+  const unguarded = await harness.mutate('DELETE', `/api/tasks/v1/${task.name}?request_id=${randomUUID()}`);
+  expect(unguarded.status).toBe(400);
+  const staleComplete = await harness.mutate('POST', `/api/tasks/v1/${task.name}:complete`, {
+    etag: task.etag,
+    request_id: randomUUID(),
+  });
+  expect(staleComplete.status).toBe(409);
+  const kept = await readTask(task);
+  expect(kept).toMatchObject({ title: 'Synthetic guarded task, renamed elsewhere', etag: current.etag });
+  expect(kept.completed).toBeFalsy();
+  expect(await completions(task)).toHaveLength(0);
+
+  const done = await complete(current);
+  expect(done.completed).toBe(true);
+  const staleReopen = await harness.mutate('POST', `/api/tasks/v1/${task.name}:reopen`, {
+    etag: current.etag,
+    request_id: randomUUID(),
+  });
+  expect(staleReopen.status).toBe(409);
+  expect(await readTask(task)).toMatchObject({ completed: true, etag: done.etag });
+  expect(await completions(task)).toHaveLength(1);
+});
+
 test('completion preserves history and advances a recurring task only once', async () => {
   const task = await createTask('Recurring task', {
     due_date: '2026-10-20',
@@ -138,6 +232,56 @@ test('a recurring deadline moves with its occurrence and a month-end rule is sto
   const monthEnd = await createTask('Synthetic month-end bill', { due_date: '2030-01-31', recurrence: 'every month' });
   expect(monthEnd.recurrence).toBe('RRULE:FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=31,-1;BYSETPOS=1');
   expect((await complete(monthEnd)).due_date).toBe('2030-02-28');
+});
+
+test('two tabs completing a recurring task under one etag advance it once; the other records nothing', async () => {
+  const task = await createTask('Synthetic two-tab routine', { due_date: '2030-10-22', recurrence: 'every Tue' });
+  const finish = () =>
+    harness.mutate('POST', `/api/tasks/v1/${task.name}:complete`, { etag: task.etag, request_id: randomUUID() });
+  const answers = await Promise.all([finish(), finish()]);
+  expect(answers.map((answer) => answer.status).sort()).toEqual([200, 409]);
+  const winner = answers.find((answer) => answer.status === 200);
+  const next = (await winner?.json()) as WireTask;
+  expect(next).toMatchObject({ due_date: '2030-10-29', completed_count: 1 });
+  expect(await readTask(task)).toMatchObject({ due_date: '2030-10-29', completed_count: 1, etag: next.etag });
+  expect(await completions(task)).toHaveLength(1);
+});
+
+test("Undo of a recurring completion puts its dates back over the result's etag and keeps the occurrence", async () => {
+  const task = await createTask('Synthetic undone routine', {
+    due_date: '2030-10-22',
+    deadline: '2030-10-24',
+    lead_days: 1,
+    recurrence: 'every Tue',
+  });
+  const next = await complete(task);
+  expect([next.due_date, next.deadline, next.completed_count]).toEqual(['2030-10-29', '2030-10-31', 1]);
+  // The list's Undo (web/src/useTaskActions.ts restoreCompletion): the earlier dates, by mask, over the new etag.
+  const restore = () =>
+    harness.mutate(
+      'PATCH',
+      `/api/tasks/v1/${task.name}?request_id=${randomUUID()}&update_mask=due_date,due_datetime,due_timezone,deadline,lead_days&etag=${next.etag}`,
+      { due_date: '2030-10-22', due_datetime: '', due_timezone: '', deadline: '2030-10-24', lead_days: 1 },
+    );
+  const undone = await restore();
+  expect(undone.status, await undone.clone().text()).toBe(200);
+  const restored = await readTask(task);
+  expect(restored).toMatchObject({
+    due_date: '2030-10-22',
+    deadline: '2030-10-24',
+    recurrence: next.recurrence,
+    completed_count: 1,
+  });
+  expect(restored.completed).toBeFalsy();
+  expect(await harness.db.prepare('SELECT lead_days FROM tasks WHERE id=?').bind(task.id).first()).toEqual({
+    lead_days: 1,
+  });
+  // The occurrence stays in the history, and a second Undo under the same etag is refused.
+  expect(await completions(task)).toHaveLength(1);
+  expect((await restore()).status).toBe(409);
+  // Completing it again advances from the restored date, as the first time.
+  expect((await complete(restored)).due_date).toBe('2030-10-29');
+  expect(await completions(task)).toHaveLength(2);
 });
 
 test('reopening a child reopens its completed parents, and children of a completed parent stay editable', async () => {
@@ -230,6 +374,43 @@ test('undelete restores exactly what one delete removed and refuses a child of a
   expect(((await replayed.json()) as WireTask).id).toBe(parent.id);
   const live = await harness.mutate('POST', `/api/tasks/v1/${parent.name}:undelete`, { request_id: randomUUID() });
   expect(live.status).toBe(400);
+});
+
+test("Undo of a delete is refused once the task's project or label is gone, and restores nothing", async () => {
+  const post = async (kind: string, body: Record<string, unknown>) => {
+    const response = await harness.mutate('POST', `/api/tasks/v1/${kind}?request_id=${randomUUID()}`, body);
+    expect(response.status, await response.clone().text()).toBe(200);
+    return (await response.json()) as WireTask;
+  };
+  const remove = (resource: WireTask) =>
+    harness.mutate('DELETE', `/api/tasks/v1/${resource.name}?etag=${resource.etag}&request_id=${randomUUID()}`);
+  const project = await post('projects', { title: 'Synthetic vanishing project' });
+  const label = await post('labels', { title: 'Synthetic vanishing label' });
+  const filed = await createTask('Synthetic filed task', { project_id: project.id });
+  const child = await createTask('Synthetic filed child', { parent_id: filed.id, kind: 'step' });
+  const labelled = await createTask('Synthetic labelled task', { label_ids: [label.id] });
+  const now = Date.now();
+  await harness.db
+    .prepare('INSERT INTO day_steps(day,task_id,position,created_at,updated_at) VALUES(?,?,?,?,?)')
+    .bind('2030-10-22', child.id, 1, now, now)
+    .run();
+  // The tasks are deleted (each notice offers Undo), then their project and label, before Undo is pressed.
+  expect((await remove(await readTask(filed))).status).toBe(200);
+  expect((await remove(labelled)).status).toBe(200);
+  expect((await remove(project)).status).toBe(200);
+  expect((await remove(label)).status).toBe(200);
+  for (const task of [filed, labelled]) {
+    const refused = await harness.mutate('POST', `/api/tasks/v1/${task.name}:undelete`, { request_id: randomUUID() });
+    expect(refused.status, task.title).toBe(400);
+    expect(await refused.text()).toContain('PRECONDITION_FAILED');
+  }
+  for (const task of [filed, child, labelled])
+    expect((await harness.fetch(`/api/tasks/v1/${task.name}`)).status, task.title).toBe(404);
+  const queued = await harness.db
+    .prepare('SELECT deleted_at IS NOT NULL AS gone FROM day_steps WHERE task_id=?')
+    .bind(child.id)
+    .first();
+  expect(queued).toEqual({ gone: 1 });
 });
 
 test('project archive reaches the change feed without losing task identity', async () => {

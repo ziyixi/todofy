@@ -8,6 +8,7 @@ npm_link_all_packages(name = "node_modules")
 
 worker_package(
     app = "storage",
+    deps = ["//tools/backup-contract:types"],
     # The owner console inlines the shared stylesheets and the server-written switcher (src/ui.ts).
     kits = [
         "backup-kit",
