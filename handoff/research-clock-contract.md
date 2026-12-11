@@ -7,9 +7,12 @@ Updated: 2026-12-11
 ## Done
 
 - `contracts/research-clock-v1/`: `ResearchClock.lean` states the SEC filing-date, public-instant and decision rules,
-  the collector's exit contract and the consumer's entry contract, proves they compose into no lookahead
-  (`no_lookahead`), and proves that comparing the acceptance instant alone breaks the entry contract on any weekday
-  NYSE trades while EDGAR is closed (`acceptanceConsumer_breaks`). `calendar.txt` lists the NYSE and EDGAR weekday
+  the collector's exit contract (filing date on an open EDGAR day, not before acceptance; EDGAR's own date wins, the
+  general rule only infers a missing one, because some forms accepted until 22:00 keep that day) and the consumer's
+  entry contract, proves they compose into no lookahead (`no_lookahead`), that a contract-keeping row is public on
+  its filing date (`public_on_filing_date`, the collector's quality summary check), and that comparing the
+  acceptance instant alone breaks the entry contract on any weekday NYSE trades while EDGAR is closed
+  (`acceptanceConsumer_breaks`). `calendar.txt` lists the NYSE and EDGAR weekday
   closures for 2013–2031, with the SEC announcements behind the closures no holiday rule produces. `README.md` has
   the rules, cases and versioning.
 - `tools/bazel/lean/defs.bzl` `lean_contract`: `<name>_proofs` (compile with warnings as errors, refuse declared
@@ -41,7 +44,7 @@ application's PR that reads the cases.
 
 ## Evidence
 
-- Locally on Linux x86-64 with the toolchain trimmed the same way: `check_lean.py` on the contract (11 theorems,
+- Locally on Linux x86-64 with the toolchain trimmed the same way: `check_lean.py` on the contract (13 theorems,
   only `propext`/`Quot.sound`), `test_lean_tools.py` (11 tests), the exporter (49,672 cases, about 5 s), and the
   SDK's 317 tests with the locked pandas 2.3.3 / numpy 2.5.4 / pyarrow 22.0.0 all pass.
 - With `clocks.py` as on main, `test_clock_contract.py` fails five tests (104 case mismatches, both closure lists).
