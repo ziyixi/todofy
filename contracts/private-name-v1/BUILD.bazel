@@ -20,6 +20,8 @@ lean_contract(
     cases_visibility = [
         "//.github/scripts:__pkg__",
         "//tools/handoff:__pkg__",
+        # The private repository's deny-list scan and path mask (its ci/test_private_name_contract.py).
+        "@private//ci:__pkg__",
     ],
     # .github/scripts/test_private_name_guards.py holds every file that builds the name to this list or a waiver.
     implementations = [
@@ -36,6 +38,7 @@ py_library(
     visibility = [
         "//.github/scripts:__pkg__",
         "//tools/handoff:__pkg__",
+        "@private//ci:__pkg__",
     ],
 )
 
