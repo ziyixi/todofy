@@ -56,6 +56,9 @@ import {
   type AuditCall,
   refused,
   options,
+  securityClass,
+  approvalHomeOnly,
+  verifyOf,
 } from './gate-base.ts';
 import { ITEM_RUNS_MAX, isObject, itemRef } from './gate-round.ts';
 import type { AuditRef } from '../items/audit.ts';
@@ -143,7 +146,7 @@ export class Guardrails extends GuardOwner {
       verify: runVerdict(
         run,
         item,
-        policy === null ? CLEARED : this.verifyOf(policy, run),
+        policy === null ? CLEARED : verifyOf(policy, run),
         observedAfter(this.docs, this.registry, item.app, item.code, run.finished_at ?? run.at),
       ),
     }));
@@ -155,7 +158,7 @@ export class Guardrails extends GuardOwner {
     return {
       ok: true,
       item,
-      security: this.security(policy, item),
+      security: securityClass(policy, item),
       runs,
       approvable: this.homeApprovable(item),
       incidents,
@@ -176,7 +179,7 @@ export class Guardrails extends GuardOwner {
       .map((option) => ({
         plan_id: option.plan_id,
         fingerprint: option.fingerprint,
-        home_only: this.approvalHomeOnly(policy, item, option),
+        home_only: approvalHomeOnly(policy, item, option),
       }));
   }
 

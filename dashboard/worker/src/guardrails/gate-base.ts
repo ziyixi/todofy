@@ -448,6 +448,31 @@ export function options(plan: FixPlan | null): PlanOption[] {
   return plan === null ? [] : [plan.recommendation, ...plan.alternatives];
 }
 
+/** How a `verify` of `run`'s rule judges it (a rule without one, an owner's approval's: `cleared`). */
+export function verifyOf(policy: OpsPolicy, run: LedgerRow): VerifySpec {
+  const what = policy.rules.find((rule) => rule.id === run.rule_id)?.disposition;
+  return what?.kind === 't1_op' ? what.verify : CLEARED;
+}
+
+/**
+ * Whether `item` is of the security class: by its rules (any marked `security`), by its code's name where none covers
+ * it; without a valid policy every item is (its rules are unknown, so nothing shows more than the policy let it).
+ */
+export function securityClass(policy: OpsPolicy | null, item: Item): boolean {
+  return policy === null || (securityOf(policy, item.app, item.code) ?? isSecurityCode(item.code));
+}
+
+/**
+ * Whether approving `option` of `item` is Home's only: a Home-only operation, any operation of an owner's question, or
+ * a code change that touches a guarded path (or names no file, which a checked plan never does).
+ */
+export function approvalHomeOnly(policy: OpsPolicy | null, item: Item, option: PlanOption): boolean {
+  if (option.type === 'code_change')
+    return policy === null || option.scope.length === 0 || touchesGuarded(policy, option.scope);
+  if (option.type !== 'runtime_op') return false;
+  return item.code === OWNER_QUESTION || policy === null || isHomeOnly(policy, appOfSource(option.target), option.op);
+}
+
 /**
  * The most hours `app`'s `op` may run for under `rule`: its bound, within a `t2_proposal` rule's own hours for the
  * rule's operation (ops_run's proposal takes them; any plan naming that operation and its approval keep within them).
@@ -562,10 +587,6 @@ export abstract class GuardBase {
     return this.state().policy;
   }
 
-  protected dayStart(policy: OpsPolicy, now: number): number {
-    return capDayStart(policy.policy, now);
-  }
-
   /** The `<target>:<op>` keys a plan for `item` may recommend now. */
   protected allowedOps(policy: OpsPolicy, item: Item): Set<string> {
     return runtimeOps(policy, this.registry, item, ruleOf(policy, item, this.inbox.openCodes(item)));
@@ -626,7 +647,7 @@ export abstract class GuardBase {
    * never lower a switch: they touch nothing real (selftest.ts).
    */
   protected capHit(policy: OpsPolicy, { item, op, leaseId }: Take, kind: 'run' | 'proposal', now: number): boolean {
-    const counts = this.ledger.counts(this.dayStart(policy, now), leaseId, op.policy.app, op.policy.op);
+    const counts = this.ledger.counts(capDayStart(policy.policy, now), leaseId, op.policy.app, op.policy.op);
     if (isSelftest(item)) return kind === 'run' && counts.op >= op.policy.agent_per_day;
     if (agentCapHit(policy, counts, op.policy, kind) === null) return false;
     this.exhausted('agent_mode', now);
@@ -677,18 +698,12 @@ export abstract class GuardBase {
     return end !== null && end > until;
   }
 
-  /** How a `verify` of `run`'s rule judges it (a rule without one, an owner's approval's: `cleared`). */
-  protected verifyOf(policy: OpsPolicy, run: LedgerRow): VerifySpec {
-    const what = policy.rules.find((rule) => rule.id === run.rule_id)?.disposition;
-    return what?.kind === 't1_op' ? what.verify : CLEARED;
-  }
-
   /** `run`'s verdict on `item` (verify.ts): its rule's verify, on the condition as Home read it after the run ended. */
   protected verdict(policy: OpsPolicy, run: LedgerRow, item: Item): RunVerdict {
     return runVerdict(
       run,
       item,
-      this.verifyOf(policy, run),
+      verifyOf(policy, run),
       observedAfter(this.docs, this.registry, item.app, item.code, run.finished_at ?? run.at),
     );
   }
@@ -730,24 +745,5 @@ export abstract class GuardBase {
     )[0]?.params;
     const until: unknown = params === undefined ? undefined : (JSON.parse(params) as Record<string, unknown>).until;
     return typeof until === 'number' ? until : null;
-  }
-
-  /**
-   * Whether `item` is of the security class: by its rules (any marked `security`), by its code's name where none covers
-   * it; without a valid policy every item is (its rules are unknown, so nothing shows more than the policy let it).
-   */
-  protected security(policy: OpsPolicy | null, item: Item): boolean {
-    return policy === null || (securityOf(policy, item.app, item.code) ?? isSecurityCode(item.code));
-  }
-
-  /**
-   * Whether approving `option` of `item` is Home's only: a Home-only operation, any operation of an owner's question, or
-   * a code change that touches a guarded path (or names no file, which a checked plan never does).
-   */
-  protected approvalHomeOnly(policy: OpsPolicy | null, item: Item, option: PlanOption): boolean {
-    if (option.type === 'code_change')
-      return policy === null || option.scope.length === 0 || touchesGuarded(policy, option.scope);
-    if (option.type !== 'runtime_op') return false;
-    return item.code === OWNER_QUESTION || policy === null || isHomeOnly(policy, appOfSource(option.target), option.op);
   }
 }

@@ -21,7 +21,7 @@ import type { ReadRows } from '../items/audit.ts';
 import type { PolicySection } from '../ops-policy.ts';
 import { MINUTE_MS } from '../time.ts';
 import { ROUNDS_MAX } from './schema.ts';
-import { slotAt, slotsBetween, type Slot } from './windows.ts';
+import { slotsBetween } from './windows.ts';
 
 /** Check-ins one slot takes at most (a retry after a round that ended). */
 export const ROUNDS_PER_SLOT = 2;
@@ -143,11 +143,6 @@ export class Leases {
       "UPDATE ops_rounds SET outcome = 'expired', ended_at = expires_at WHERE outcome = 'running' AND expires_at <= ?",
       now,
     );
-  }
-
-  /** The slot whose `ops_round` window holds `now`, or null (a check-in then is refused). */
-  slot(policy: PolicySection, now: number): Slot | null {
-    return slotAt(policy.windows.ops_round, policy.time_zone, now);
   }
 
   /** Check-ins of slot `slot` so far. */

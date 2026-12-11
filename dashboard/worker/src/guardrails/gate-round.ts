@@ -27,6 +27,8 @@ import {
   type FixFailure,
   refused,
   options,
+  securityClass,
+  approvalHomeOnly,
 } from './gate-base.ts';
 import type { AuditRef } from '../items/audit.ts';
 import { decide, EXPLAINED_REASONS, type ItemEvent } from '../items/machine.ts';
@@ -61,7 +63,7 @@ import {
   type Offered,
 } from './rules.ts';
 import { isSecret, newId, newSecret, sha256 } from './tokens.ts';
-import { slotAt } from './windows.ts';
+import { capDayStart, slotAt } from './windows.ts';
 
 /** The runs of an item the agent's view lists. */
 export const ITEM_RUNS_MAX = 4;
@@ -101,6 +103,16 @@ function fixReportValid(input: FixReportInput): boolean {
         Number.isSafeInteger(input.days) &&
         input.days >= 1))
   );
+}
+
+/**
+ * Whether a report's lock (its `approval`) does not fit its item: an explanation lock only explains an item that waits
+ * for the owner, never one of the security class; a fix's lock only reports on its approved item.
+ */
+function lockMisused(approval: string | undefined, policy: OpsPolicy, item: Item, input: FixReportInput): boolean {
+  const explaining = approval === EXPLAIN_LOCK;
+  if (explaining !== (item.state === 'needs_owner')) return true;
+  return explaining && (input.result !== 'explained' || securityClass(policy, item));
 }
 
 /** A T1 run's end: the rule's hours (else the operation's bound) within the bound, for an operation that expires. */
@@ -176,7 +188,7 @@ export abstract class GuardRound extends GuardBase {
       const policy = state.policy;
       if (policy === null) return this.refuse(call, 'agent_off');
       this.leases.expire(now);
-      const slot = this.leases.slot(policy.policy, now);
+      const slot = slotAt(policy.policy.windows.ops_round, policy.policy.time_zone, now);
       if (slot === null) {
         // A lone check-in outside the windows (a late or repeated scheduled run) is only refused and audited; a second
         // within the span opens the incident and lowers the agent mode when the policy's triggers name it.
@@ -456,8 +468,8 @@ export abstract class GuardRound extends GuardBase {
   private autoApprove(policy: OpsPolicy, item: Item, now: number): Item {
     if (!policy.policy.fix_run.auto_approve || item.state !== 'needs_owner' || item.plan === null) return item;
     const option = item.plan.recommendation;
-    if (option.type !== 'code_change' || isSelftest(item) || this.security(policy, item)) return item;
-    if (this.approvalHomeOnly(policy, item, option)) return item;
+    if (option.type !== 'code_change' || isSelftest(item) || securityClass(policy, item)) return item;
+    if (approvalHomeOnly(policy, item, option)) return item;
     if (this.switches.effective('agent_mode', this.state()) !== 'allow_t1') return item;
     const since = now - policy.policy.attempts.window_days * DAY_MS;
     if (this.autoApprovals(item.number, since) >= policy.policy.attempts.max_per_item_rule) return item;
@@ -537,7 +549,7 @@ export abstract class GuardRound extends GuardBase {
       if (slotAt(policy.policy.windows.fix_run, policy.policy.time_zone, now) === null)
         return this.refuse(call, 'out_of_window');
       const locked = this.leases.locked(now);
-      let left = policy.policy.fix_run.merges_per_day - this.handoutsUsed(this.dayStart(policy, now), now);
+      let left = policy.policy.fix_run.merges_per_day - this.handoutsUsed(capDayStart(policy.policy, now), now);
       const fixes: FixAssignment[] = [];
       for (const [index, number] of waiting.entries()) {
         const item = this.inbox.get(number);
@@ -630,7 +642,7 @@ export abstract class GuardRound extends GuardBase {
         item.state !== 'needs_owner' ||
         item.plan === null ||
         conditionRecovered(item) ||
-        this.security(policy, item)
+        securityClass(policy, item)
       )
         continue;
       const until = now + policy.policy.fix_run.item_lock_max_minutes * MINUTE_MS;
@@ -719,7 +731,8 @@ export abstract class GuardRound extends GuardBase {
       const item = this.inbox.get(number);
       if (item === null) return this.refuse(call, 'item_not_found');
       if (item.etag !== input.etag || before?.etag !== item.etag) return this.refuse(call, 'item_changed');
-      if (this.lockMisused(policy, item, input)) return this.refuse(call, 'lock_invalid');
+      if (lockMisused(this.leases.lock(number)?.approval, policy, item, input))
+        return this.refuse(call, 'lock_invalid');
       if (input.result === 'merged' || input.result === 'explained') return this.fixEnded(call, input, item);
       const failures = (this.leases.lock(number)?.ci_failures ?? 0) + (input.result === 'ci_failed' ? 1 : 0);
       if (input.result === 'ci_failed' && failures < policy.policy.fix_run.ci_failures_max) {
@@ -729,16 +742,6 @@ export abstract class GuardRound extends GuardBase {
       }
       return this.fixFailed(call, policy, { input, item, sealed, failures });
     });
-  }
-
-  /**
-   * Whether a report's lock does not fit its item: an explanation lock only explains an item that waits for the owner,
-   * never one of the security class; a fix's lock only reports on its approved item.
-   */
-  private lockMisused(policy: OpsPolicy, item: Item, input: FixReportInput): boolean {
-    const explaining = this.leases.lock(item.number)?.approval === EXPLAIN_LOCK;
-    if (explaining !== (item.state === 'needs_owner')) return true;
-    return explaining && (input.result !== 'explained' || this.security(policy, item));
   }
 
   private fixEnded(call: AuditCall, input: FixReportInput, item: Item): Outcome<{ item: ItemRef }> {

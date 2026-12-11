@@ -22,6 +22,8 @@ import {
   refused,
   options,
   hoursBound,
+  securityClass,
+  approvalHomeOnly,
 } from './gate-base.ts';
 import type { AuditRef } from '../items/audit.ts';
 import { decide, type ItemEvent } from '../items/machine.ts';
@@ -37,7 +39,7 @@ import {
   type PlanOption,
   type Via,
 } from '../items/schema.ts';
-import type { OpsPolicy, PolicyRule, PolicyState } from '../ops-policy.ts';
+import type { OpsPolicy, PolicyRule } from '../ops-policy.ts';
 import { hashProof, type PasskeyPurpose } from '../passkeys.ts';
 import { HOUR_MS, MINUTE_MS } from '../time.ts';
 import { commandCapHit, ownerCapHit, type OwnerClass } from './caps.ts';
@@ -55,8 +57,9 @@ import {
   runtimeOps,
   targetOf,
 } from './rules.ts';
-import { SWITCH_ORDER } from './switches.ts';
+import { SWITCH_ORDER, type SwitchValue } from './switches.ts';
 import { isSecret, newId, newSecret, sha256 } from './tokens.ts';
+import { capDayStart } from './windows.ts';
 
 /** Operations that run only after a green verification of their object. */
 const VERIFIED_OPS: ReadonlySet<string> = new Set(['storage:cleanup_by_manifest']);
@@ -91,6 +94,13 @@ export async function digestOf(value: unknown): Promise<string> {
   return sha256(JSON.stringify(sorted(value)));
 }
 
+/** Why `/ops-owner`'s switch (`command`) refuses a decision: it takes `allow`, or `read_only` on the self-test item. */
+function ownerSwitchDenied(command: SwitchValue, before: Item | null): GuardCode | null {
+  const selftest = command === 'read_only' && before !== null && isSelftest(before);
+  if (command !== 'allow' && !selftest) return command === 'off' ? 'switch_off' : 'switch_read_only';
+  return null;
+}
+
 export abstract class GuardOwner extends GuardRound {
   /**
    * `/ops-owner`'s ops_item_get: a security item only as Home's pointer; any other with its plan, what may be
@@ -110,7 +120,7 @@ export abstract class GuardOwner extends GuardRound {
     return this.storage.transactionSync((): Outcome<OwnerItemView> => {
       const item = this.inbox.get(number);
       if (item === null) return refused('item_not_found');
-      if (via === 'ops_owner' && this.security(policy, item))
+      if (via === 'ops_owner' && securityClass(policy, item))
         return { ok: true, id: item.id, security: true, details: 'home_only' };
       const approvable =
         item.state !== 'needs_owner'
@@ -120,7 +130,7 @@ export abstract class GuardOwner extends GuardRound {
               .map((option) => ({
                 plan_id: option.plan_id,
                 fingerprint: option.fingerprint,
-                home_only: this.approvalHomeOnly(policy, item, option),
+                home_only: approvalHomeOnly(policy, item, option),
               }));
       const issue =
         via === 'ops_owner' &&
@@ -207,18 +217,18 @@ export abstract class GuardOwner extends GuardRound {
     const state = this.state();
     const policy = state.policy;
     if (via === 'ops_owner') {
-      const denied = this.ownerSwitchDenied(state, before);
+      const denied = ownerSwitchDenied(this.switches.effective('mcp_command', state), before);
       if (denied !== null) return this.refuse(call, denied);
     }
     if (policy === null) return this.refuse(call, 'policy_unavailable');
     const item = this.inbox.get(d.number);
     if (item === null) return this.refuse(call, 'item_not_found');
     if (item.etag !== d.etag || before?.etag !== item.etag) return this.refuse(call, 'item_changed');
-    if (via === 'ops_owner' && this.security(policy, item)) {
+    if (via === 'ops_owner' && securityClass(policy, item)) {
       this.forbidden('mcp_command', now);
       return this.refuse(call, 'security_home_only', true);
     }
-    if (via === 'ops_owner' && ownerCapHit(policy, this.requests.counts(this.dayStart(policy, now)), d.kind)) {
+    if (via === 'ops_owner' && ownerCapHit(policy, this.requests.counts(capDayStart(policy.policy, now)), d.kind)) {
       this.exhausted('mcp_command', now);
       return this.refuse(call, 'cap_exhausted');
     }
@@ -227,14 +237,6 @@ export abstract class GuardOwner extends GuardRound {
     }
     if (decision.kind !== 'approve') return this.otherDecided(call, d, decision, item);
     return this.approved(call, d, decision, policy, item);
-  }
-
-  /** `/ops-owner`'s switch for a decision: `allow`, or `read_only` on the self-test item. */
-  private ownerSwitchDenied(state: PolicyState, before: Item | null): GuardCode | null {
-    const command = this.switches.effective('mcp_command', state);
-    const selftest = command === 'read_only' && before !== null && isSelftest(before);
-    if (command !== 'allow' && !selftest) return command === 'off' ? 'switch_off' : 'switch_read_only';
-    return null;
   }
 
   private otherDecided(
@@ -277,7 +279,7 @@ export abstract class GuardOwner extends GuardRound {
       const dry = decide(item, event, 'owner', now, { policy: this.inbox.policy() });
       if (!dry.ok) return this.refuse(approval, dry.code);
       const purpose: PasskeyPurpose = {
-        kind: this.approvalHomeOnly(policy, item, option) ? 'home_op' : 'approve',
+        kind: approvalHomeOnly(policy, item, option) ? 'home_op' : 'approve',
         item: item.id,
         plan_id: option.plan_id,
         fingerprint: option.fingerprint,
@@ -323,7 +325,7 @@ export abstract class GuardOwner extends GuardRound {
   ): Refused | ApprovalChecked {
     const { now } = call;
     const option = optionOf(item, decision.plan_id);
-    if (d.via === 'ops_owner' && option !== undefined && this.approvalHomeOnly(policy, item, option)) {
+    if (d.via === 'ops_owner' && option !== undefined && approvalHomeOnly(policy, item, option)) {
       this.forbidden('mcp_command', now);
       return this.refuse(call, 'home_only', true);
     }
@@ -438,7 +440,7 @@ export abstract class GuardOwner extends GuardRound {
       return { ok: true, applied: command.switch };
     }
     if (policy === null) return this.refuse(call, 'policy_unavailable');
-    if (ownerCapHit(policy, this.requests.counts(this.dayStart(policy, now)), kind)) {
+    if (ownerCapHit(policy, this.requests.counts(capDayStart(policy.policy, now)), kind)) {
       this.exhausted('mcp_command', now);
       return this.refuse(call, 'cap_exhausted');
     }
@@ -492,7 +494,9 @@ export abstract class GuardOwner extends GuardRound {
       now,
     );
     if (until === null) return this.refuse(call, 'invalid_input');
-    if (commandCapHit(policy, this.ledger.counts(this.dayStart(policy, now), null, app, command.op), found.op.policy)) {
+    if (
+      commandCapHit(policy, this.ledger.counts(capDayStart(policy.policy, now), null, app, command.op), found.op.policy)
+    ) {
       this.exhausted('mcp_command', now);
       return this.refuse(call, 'cap_exhausted');
     }
@@ -609,7 +613,7 @@ export abstract class GuardOwner extends GuardRound {
 
   /** Whether `item` is of the security class, as `/ops-owner` judges it (on Home it is shown and decided in full). */
   isSecurity(item: Item): boolean {
-    return this.security(this.validPolicy(), item);
+    return securityClass(this.validPolicy(), item);
   }
 
   /** Whether closing or shelving `item` on Home takes the owner's passkey: one of the security class, or critical and present. */
