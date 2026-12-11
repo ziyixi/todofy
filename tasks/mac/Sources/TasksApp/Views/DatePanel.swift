@@ -243,7 +243,6 @@ struct DatePanel: View {
                         .lineLimit(1)
                     Spacer()
                 }
-                .padding(.leading, 26)
             }
             if !value.time.isEmpty {
                 Button("Clear time") {
@@ -251,7 +250,6 @@ struct DatePanel: View {
                     setTime("")
                 }
                 .buttonStyle(.kitLink)
-                .padding(.leading, 26)
             }
         }
         .padding(.horizontal, 10)
