@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 import numpy as np
@@ -15,6 +16,8 @@ from tests import test_sdk as fixture
 
 
 class PanelRegressionTest(unittest.TestCase):
+    objects: ClassVar[dict[str, bytes]]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.objects, _ = fixture._build_synthetic_bundle()
@@ -565,6 +568,8 @@ class ProvenanceAndAsofTest(unittest.TestCase):
 
 
 class TransportRegressionTest(unittest.TestCase):
+    objects: ClassVar[dict[str, bytes]]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.objects, _ = fixture._build_synthetic_bundle()

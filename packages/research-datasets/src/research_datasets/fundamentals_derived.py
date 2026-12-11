@@ -359,7 +359,7 @@ def normalize_facts(
         p_start: date | None = None
         if concept.kind == "duration":
             p_start = _parse_iso_date(p_starts[idx])
-            if not retracted and (p_start is None or p_start > p_end):
+            if not retracted and p_end is not None and (p_start is None or p_start > p_end):
                 continue
 
         pub_ns = int(public_ns_arr[idx])
@@ -1625,12 +1625,12 @@ class IssuerStateMachine:
         is_eps = spec.name in {"eps_diluted", "eps_basic"}
 
         fy_by_end: dict[date, PeriodValue] = {}
-        for ps, pe in sorted(fy_periods):
-            pv = period_map.get((ps, pe))
+        for fy_start, fy_end in sorted(fy_periods):
+            pv = period_map.get((fy_start, fy_end))
             if pv is not None:
-                prev = fy_by_end.get(pe)
+                prev = fy_by_end.get(fy_end)
                 if prev is None or (pv.period_start or date.min) >= (prev.period_start or date.min):
-                    fy_by_end[pe] = pv
+                    fy_by_end[fy_end] = pv
 
         usable_quarters_by_end: dict[date, PeriodValue] = {}
         for (ps, pe), pv in period_map.items():
@@ -2583,9 +2583,7 @@ def _iter_fact_frames(
     ciks: Sequence[str] | None,
 ) -> tuple[Mapping[str, Any], Iterable[pd.DataFrame]]:
     manifest, universe = _extract_manifest_and_universe(version_or_material)
-    wanted_ciks = (
-        None if ciks is None else sorted({_valid_cik(str(c)) for c in ciks} - {None})  # type: ignore[arg-type]
-    )
+    wanted_ciks = None if ciks is None else sorted({cik for c in ciks if (cik := _valid_cik(str(c))) is not None})
     if wanted_ciks is not None and not wanted_ciks:
         return manifest, []
     if isinstance(version_or_material, Mapping):
@@ -2867,8 +2865,8 @@ def fundamental_states(
             )
             for key, count in stats.items():
                 totals[key] = totals.get(key, 0) + count
-            for v in versions:
-                by_cik_buffer.setdefault(v.cik, []).append(v)
+            for fact in versions:
+                by_cik_buffer.setdefault(fact.cik, []).append(fact)
             versions.clear()
 
         batch_rows: list[_StateRow] = []
@@ -2999,8 +2997,8 @@ def _fiscal_quarter_ledger(
                 source_timezones=zones,
                 concepts=base_needed,
             )
-            for v in versions:
-                by_cik_buffer.setdefault(v.cik, []).append(v)
+            for fact in versions:
+                by_cik_buffer.setdefault(fact.cik, []).append(fact)
             versions.clear()
 
         for cik in sorted(by_cik_buffer):

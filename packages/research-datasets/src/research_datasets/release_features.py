@@ -546,7 +546,7 @@ def release_features(
         dec_ns = int(decision_ns_arr[i])
         if not cik or dec_ns <= 0:
             continue
-        rels = releases_by_cik.get(cik)
+        rels = releases_by_cik.get(cik, [])
         if not rels:
             continue
         sig_sess = signal_sessions[i]

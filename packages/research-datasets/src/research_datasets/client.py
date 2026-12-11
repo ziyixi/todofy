@@ -286,10 +286,10 @@ class LocalClient:
     def usage(self) -> dict[str, int]:
         return dict(self._stats)
 
-    def _say(self, before: tuple[int, int, int], label: str) -> None:
+    def _say(self, before: tuple[int, ...], label: str) -> None:
         del before, label
 
-    def _mark(self) -> tuple[int, int, int]:
+    def _mark(self) -> tuple[int, ...]:
         return (
             self._stats["requests"],
             self._stats["bytes"],
@@ -948,7 +948,7 @@ def _copy_frame(frame: pd.DataFrame) -> pd.DataFrame:
 class Dataset:
     """One immutable frozen research dataset version (dataset UUID): every read here is reproducible."""
 
-    def __init__(self, client: Client, manifest: dict[str, Any], manifest_sha256: str = "") -> None:
+    def __init__(self, client: Client | LocalClient, manifest: dict[str, Any], manifest_sha256: str = "") -> None:
         check_manifest(manifest)
         self._client, self.manifest = client, manifest
         self.manifest_sha256 = manifest_sha256
@@ -1437,7 +1437,7 @@ class Dataset:
             identities, unmapped = self._issuer_ids(symbols)
             attrs.update(unmapped_asset_ids=unmapped, unmapped_asset_count=len(unmapped))
         elif identity_column == "series_id":
-            if whole:
+            if whole or symbols is None:
                 identities = None
             else:
                 raw_ids = [symbols] if isinstance(symbols, str) else list(symbols)

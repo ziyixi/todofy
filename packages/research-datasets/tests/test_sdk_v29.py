@@ -13,7 +13,7 @@ import warnings
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
@@ -955,6 +955,12 @@ class ResidualVolatilityTests(unittest.TestCase):
 
 
 class ResidualLabelViewTests(unittest.TestCase):
+    _tmp: ClassVar[tempfile.TemporaryDirectory[str]]
+    version: ClassVar[_SyntheticVersion]
+    sessions: ClassVar[list[date]]
+    ids: ClassVar[list[str]]
+    loaded: ClassVar[_LoadedTrainingBundle]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls._tmp = tempfile.TemporaryDirectory()

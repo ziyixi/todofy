@@ -13,6 +13,7 @@ import io
 import json
 import tempfile
 import unittest
+from typing import ClassVar
 from unittest import mock
 
 import pandas as pd
@@ -268,6 +269,9 @@ class SurrogateFormulaTest(unittest.TestCase):
 
 
 class ReleaseV4Test(unittest.TestCase):
+    v3: ClassVar[dict[str, bytes]]
+    v4: ClassVar[dict[str, bytes]]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.v3 = v3_bundle()

@@ -656,7 +656,7 @@ def _cover_symbol_resolver(
                 for start, end, aid, status in exact_history.get(target, ()):
                     if start <= day <= end:
                         (verified if status == "verified" else provisional).add(aid)
-                exact = verified or provisional
+                exact: set[str] | None = verified or provisional
             else:
                 exact = exact_universe.get(target)
             if exact and len(exact) == 1:
@@ -1493,7 +1493,8 @@ def valuation(
                 debt_approx = False
                 debt_err: str | None = None
                 if debt_s[i] in {"ok", "approximate"}:
-                    if debt_pe[i] is None or abs((debt_pe[i] - cash_pe_i).days) > 7:
+                    debt_end = debt_pe[i]
+                    if debt_end is None or abs((debt_end - cash_pe_i).days) > 7:
                         debt_err = "period_mismatch"
                     else:
                         d_conv, d_ok = _convert_currency(float(debt_v[i]), debt_c[i], sig, fx_lookup)
@@ -1539,7 +1540,7 @@ def valuation(
                         opt_approx = opt_approx or (ost == "approximate")
                     elif ost in {"metric_missing", "not_captured", "not_yet_available"}:
                         continue
-                    elif ost == "stale" and (opt_pe_arr[i] is None or opt_pe_arr[i] < cash_pe_i):
+                    elif ost == "stale" and ((stale_end := opt_pe_arr[i]) is None or stale_end < cash_pe_i):
                         opt_approx = True
                         continue
                     else:

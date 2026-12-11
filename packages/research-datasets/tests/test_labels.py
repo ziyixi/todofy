@@ -41,7 +41,7 @@ def session_rows(
     skip: Sequence[int] = (),
 ) -> list[dict[str, Any]]:
     """daily_returns rows without actions: tr_index = close / first close."""
-    rows = []
+    rows: list[dict[str, Any]] = []
     for index, close in enumerate(closes):
         if index in skip:
             continue
@@ -170,7 +170,9 @@ def random_material(seed: int) -> dict[str, Any]:
     rng = np.random.default_rng(seed)
     days = pd.bdate_range("2025-01-06", periods=160).date.tolist()
     ids = [asset(10 + n) for n in range(8)]
-    daily, prices, exits = [], [], []
+    daily: list[dict[str, Any]] = []
+    prices: list[dict[str, Any]] = []
+    exits: list[dict[str, Any]] = []
     bases = [
         "cash",
         "worthless",

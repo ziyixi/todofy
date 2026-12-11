@@ -547,9 +547,9 @@ class Calendar:
         # Label clocks per session: the 09:30 open and the frozen close (16:00 default).
         self.opens = wall_instants(self.days, LABEL_OPEN_TIME)
         self.closes = wall_instants(self.days, LABEL_CLOSE_TIME)
-        for value, close in self._closes.items():
-            if value in self._index:
-                self.closes[self._index[value]] = _ns(at(value, close.hour, close.minute))
+        for close_day, close in self._closes.items():
+            if close_day in self._index:
+                self.closes[self._index[close_day]] = _ns(at(close_day, close.hour, close.minute))
 
     def __len__(self) -> int:
         return len(self.days)

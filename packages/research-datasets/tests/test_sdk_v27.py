@@ -360,8 +360,8 @@ def _build_rich_synthetic_version(
             "universe_membership": pd.DataFrame(uni_rows),
         },
     )
-    ver._fri_d = fri_d  # type: ignore[attr-defined]
-    ver._mon_d = mon_d  # type: ignore[attr-defined]
+    ver._fri_d = fri_d
+    ver._mon_d = mon_d
     return ver
 
 
@@ -369,7 +369,7 @@ class SdkV27Tests(unittest.TestCase):
     def test_crypto_7x24_weekend_gap_and_btc_beta_strictly_causal(self) -> None:
         sessions = _nyse_sessions(date(2024, 1, 2), 140)
         ver = _build_rich_synthetic_version(sessions=sessions)
-        fri_d: date = ver._fri_d  # type: ignore[attr-defined]
+        fri_d: date = ver._fri_d
         recipe = {
             "schema_version": 1,
             "name": "crypto-test",
@@ -395,7 +395,7 @@ class SdkV27Tests(unittest.TestCase):
             self.assertAlmostEqual(float(wgap_eth), math.log(2850.0 / 3000.0), places=5)
 
             # Ordinary weekday transition (e.g. Monday -> Tuesday) has weekend_gap == 0.0
-            tue_sig_rows = af["signal_session"] == ver._mon_d  # type: ignore[attr-defined]
+            tue_sig_rows = af["signal_session"] == ver._mon_d
             if tue_sig_rows.any():
                 self.assertAlmostEqual(
                     float(X.loc[tue_sig_rows, "crypto_weekend_gap_btc"].iloc[0]),

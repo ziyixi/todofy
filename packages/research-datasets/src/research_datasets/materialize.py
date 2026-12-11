@@ -596,7 +596,7 @@ def _compute_labels(
     *,
     cal: clocks.Calendar,
     horizons: Sequence[int],
-    benchmark: str,
+    benchmark: str | None,
     universe: str,
     time_policy: str,
     max_date: date | None = None,
@@ -710,7 +710,7 @@ def materialize(
     sampling: str | None = None,
     time_policy: str | None = None,
     universe: str = "pit",
-    benchmark: str = "SPY",
+    benchmark: str | None = "SPY",
     deduplicate_issuers: bool = True,
     include_news_events: bool = False,
     include_stores: bool = True,
@@ -886,7 +886,7 @@ def materialize(
 
         _check_cancel()
         _emit("building_stores", "MacroStore", 4, 5)
-        if use_preloaded_macro:
+        if use_preloaded_macro and _preloaded_macro_store is not None:
             mstore = _preloaded_macro_store
         else:
             mstore = build_macro_store(

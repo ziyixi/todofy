@@ -258,7 +258,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             },
         ]
         price_rows = []
-        dr_rows = []
+        dr_rows: list[dict[str, Any]] = []
         for aid in (ASSET_1, ASSET_SPY):
             lvl = 100.0
             for idx, d in enumerate(sessions):
@@ -540,7 +540,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             },
         ]
         price_rows = []
-        dr_rows = []
+        dr_rows: list[dict[str, Any]] = []
         for aid in (ASSET_1, ASSET_SPY):
             for idx, d in enumerate(sessions):
                 px = 50.0 + 0.1 * idx
@@ -962,7 +962,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
         asset_susp = "22222222-2222-4222-8222-222222222222"
         all_rows = []
         raw_rows = []
-        dr_rows = []
+        dr_rows: list[dict[str, Any]] = []
         for idx, d in enumerate(sessions):
             ds = d.isoformat()
             # asset_mix: first 2 sessions have dollar close_adj=50 without daily_returns, then tr_index starts at 1.0
@@ -1162,7 +1162,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             },
         ]
         price_rows = []
-        dr_rows = []
+        dr_rows: list[dict[str, Any]] = []
         for aid in (asset_dlst, ASSET_SPY):
             for idx, d in enumerate(sessions):
                 px = 100.0 + idx
@@ -1276,7 +1276,7 @@ class StoresAndMaterializeAdversarialTest(unittest.TestCase):
             }
         ]
         price_rows = []
-        dr_rows = []
+        dr_rows: list[dict[str, Any]] = []
         for idx, d in enumerate(sessions):
             # Jump at session 25 (1st reaction close after public_at at session 24 post-close) vs different move at
             # session 31+ (after observed_at at session 30)

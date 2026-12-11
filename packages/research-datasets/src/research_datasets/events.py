@@ -1063,10 +1063,10 @@ def event_features(
         sources=list(dict.fromkeys(spec.source for spec in specs)),
     )
     labels, bases = np.array(vocabulary, dtype=object), np.array(BASES, dtype=object)
-    population = np.asarray(population, dtype=np.int64)
+    positions = np.asarray(population, dtype=np.int64)
     rank_windows = slice(first_signal, windows) if output_windows is None else output_windows
     rank_count = windows - first_signal if output_windows is None else len(output_windows)
-    selected_population = population < selected
+    selected_population = positions < selected
 
     def full(matrix: np.ndarray, fill: Any) -> np.ndarray:
         if decided < windows:
@@ -1123,14 +1123,14 @@ def event_features(
             columns[f"{name}_events_{size}d"] = rows(total)
             if size == RANK_WINDOW:
                 ranks = np.full((selected, rank_count), np.nan)
-                if population.size:
+                if positions.size:
                     rank_input = (
-                        total[population, rank_windows]
+                        total[positions, rank_windows]
                         if output_windows is None
-                        else total[np.ix_(population, output_windows)]
+                        else total[np.ix_(positions, output_windows)]
                     )
                     ranked = pd.DataFrame(rank_input.T).rank(axis=1, pct=True).to_numpy().T
-                    ranks[population[selected_population]] = ranked[selected_population]
+                    ranks[positions[selected_population]] = ranked[selected_population]
                 columns[f"{name}_events_rank_{size}d"] = ranks.ravel()
         if name == spec.source:
             columns[f"{name}_new_event_count"] = columns[f"{name}_events_1d"].copy()
@@ -1146,9 +1146,9 @@ def event_features(
         },
         "rank_population": {
             "basis": "universe_non_benchmark",
-            "members": int(population.size),
-            "selected": int((population < selected).sum()),
-            "ranked": bool(population.size),
+            "members": int(positions.size),
+            "selected": int((positions < selected).sum()),
+            "ranked": bool(positions.size),
         },
     }
     return columns, summary

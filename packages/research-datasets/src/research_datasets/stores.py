@@ -1106,29 +1106,29 @@ def build_fund_store(
                     i_row = inst_by_pe.get(pe, {})
                     pe_pub = -1
                     for ch_name, _ in _FUND_DURATION_CONCEPT_MAP:
-                        pv = d_row.get(ch_name)
-                        if pv is None or pv.decimal_value is None:
+                        snapshot_value = d_row.get(ch_name)
+                        if snapshot_value is None or snapshot_value.decimal_value is None:
                             continue
                         if ch_name == "diluted_eps" and _split_fn is not None and snap_day is not None:
-                            val = float(_fund._scale_decimal_to_ref(pv, "per_share", snap_day, _split_fn))
+                            val = float(_fund._scale_decimal_to_ref(snapshot_value, "per_share", snap_day, _split_fn))
                         else:
-                            val = pv.float_value
+                            val = snapshot_value.float_value
                         if math.isfinite(val):
                             mat[row_i, _FUND_INDEX[ch_name]] = np.float32(val)
-                            if pv.available_ns > pe_pub:
-                                pe_pub = int(pv.available_ns)
+                            if snapshot_value.available_ns > pe_pub:
+                                pe_pub = int(snapshot_value.available_ns)
                     for ch_name, _ in _FUND_INSTANT_CONCEPT_MAP:
-                        pv = i_row.get(ch_name)
-                        if pv is None or pv.decimal_value is None:
+                        snapshot_value = i_row.get(ch_name)
+                        if snapshot_value is None or snapshot_value.decimal_value is None:
                             continue
                         if ch_name == "shares_outstanding" and _split_fn is not None and snap_day is not None:
-                            val = float(_fund._scale_decimal_to_ref(pv, "shares", snap_day, _split_fn))
+                            val = float(_fund._scale_decimal_to_ref(snapshot_value, "shares", snap_day, _split_fn))
                         else:
-                            val = pv.float_value
+                            val = snapshot_value.float_value
                         if math.isfinite(val):
                             mat[row_i, _FUND_INDEX[ch_name]] = np.float32(val)
-                            if pv.available_ns > pe_pub:
-                                pe_pub = int(pv.available_ns)
+                            if snapshot_value.available_ns > pe_pub:
+                                pe_pub = int(snapshot_value.available_ns)
                     q_pe_ords.append(pe.toordinal())
                     q_pub_ns.append(pe_pub if pe_pub >= 0 else int(epoch_ns))
 

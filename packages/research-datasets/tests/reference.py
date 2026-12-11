@@ -670,7 +670,7 @@ def reference_fundamental_features(
     frozen = {row["asset_id"]: row for row in universe}
     if len(frozen) != len(universe):
         raise ValueError("Frozen universe contains duplicate security UUIDs")
-    zones, chains = manifest.get("source_timezones", {}), {}
+    zones, chains = manifest.get("source_timezones", {}), dict[tuple[Any, ...], list[dict[str, Any]]]()
     for source_row in facts.to_dict("records"):
         row = {**source_row, "source": source_row.get("source", "sec")}
         sequence = row.get("observation_sequence")
@@ -780,7 +780,7 @@ def reference_fundamental_features(
         elif decision is None:
             feature["status"] = "clock_unknown"
         else:
-            selected, unknown, retracted = [], [], False
+            selected, unknown, retracted = list[dict[str, Any]](), list[dict[str, Any]](), False
             for versions in grouped.get((cik_padded, metric), []):
                 eligible = [row for row in versions if row["_available"] is not None and row["_available"] <= decision]
                 chosen = eligible[-1] if eligible else None

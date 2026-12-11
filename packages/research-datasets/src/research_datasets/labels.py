@@ -15,7 +15,7 @@ import math
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date
-from typing import Any
+from typing import Any, TypeIs
 
 import numpy as np
 import pandas as pd
@@ -119,10 +119,15 @@ def terminal_policy(overrides: Mapping[str, Any] | None = None) -> dict[str, Any
     return policy
 
 
+def _single_horizon(value: int | Iterable[int]) -> TypeIs[int]:
+    """Whether ``value`` is one horizon: an int (NumPy's too) that is not a bool; a bool goes to list() and fails."""
+    return isinstance(value, (int, np.integer)) and not isinstance(value, bool)
+
+
 def horizons(value: int | Iterable[int]) -> tuple[list[int], bool]:
     """Validated horizons and whether a single int was given."""
-    single = isinstance(value, (int, np.integer)) and not isinstance(value, bool)
-    found = [value] if single else list(value)
+    single = _single_horizon(value)
+    found = [value] if _single_horizon(value) else list(value)
     if not found or any(
         isinstance(item, bool) or not isinstance(item, (int, np.integer)) or not 1 <= item <= MAX_HORIZON
         for item in found

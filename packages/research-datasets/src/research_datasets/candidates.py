@@ -51,7 +51,7 @@ def flagged(row: Mapping[str, Any]) -> bool:
     return isinstance(value, (bool, np.bool_)) and bool(value)
 
 
-def calendar(version_or_manifest: Any, sessions: Sequence[Any], **options: Any):
+def calendar(version_or_manifest: Any, sessions: Sequence[Any], **options: Any) -> clocks.Calendar:
     """A ``clocks.Calendar`` with the manifest's early closes, falling back to NYSE
     half-day rules when ``calendar_closes_complete`` is absent or False."""
     manifest = getattr(version_or_manifest, "manifest", version_or_manifest)
