@@ -1,5 +1,4 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@npm//links/web:eslint/package_json.bzl", eslint = "bin")
 load("@npm//links/web:vite/package_json.bzl", vite = "bin")
 load("//tools/bazel:web.bzl", "web_package")
 
@@ -24,7 +23,6 @@ web_package(
         "//proto/ts:rpc-status",
         "//proto/ts:wire-json",
     ],
-    eslint = eslint.eslint_binary,
     kits = ["owner-client"],
     vite = vite.vite_binary,
 )

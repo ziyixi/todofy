@@ -21,9 +21,6 @@
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
     "@types/node": "catalog:",
-    "@eslint/js": "catalog:",
-    "eslint": "catalog:",
-    "typescript-eslint": "catalog:",
     "esbuild": "catalog:",
     "jose": "catalog:",
     "miniflare": "catalog:",

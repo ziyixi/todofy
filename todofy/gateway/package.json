@@ -14,13 +14,10 @@
   },
   "devDependencies": {
     "@cloudflare/workers-types": "catalog:",
-    "@eslint/js": "catalog:",
     "@types/node": "catalog:",
     "esbuild": "catalog:",
-    "eslint": "catalog:",
     "miniflare": "catalog:",
     "typescript": "catalog:",
-    "typescript-eslint": "catalog:",
     "vitest": "catalog:"
   },
   "dependencies": {

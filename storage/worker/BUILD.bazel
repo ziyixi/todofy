@@ -1,5 +1,4 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@npm//storage/worker:eslint/package_json.bzl", eslint = "bin")
 load("@npm//storage/worker:wrangler/package_json.bzl", wrangler = "bin")
 load("//tools/bazel:worker.bzl", "worker_package")
 
@@ -19,6 +18,5 @@ worker_package(
     ],
     protos = [],
     types_npm = ["smol-toml"],
-    eslint = eslint.eslint_binary,
     wrangler = wrangler.wrangler_binary,
 )

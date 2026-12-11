@@ -1,5 +1,4 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@npm//watch/web:eslint/package_json.bzl", eslint = "bin")
 load("@npm//watch/web:vite/package_json.bzl", vite = "bin")
 load("//tools/bazel:web.bzl", "web_package")
 
@@ -23,7 +22,6 @@ web_package(
         "//proto/ts:wire-json",
         "//proto/watch/ui/v1:ts",
     ],
-    eslint = eslint.eslint_binary,
     kits = ["owner-client"],
     npm = ["@ziyixi/ui-dom"],
     vite = vite.vite_binary,

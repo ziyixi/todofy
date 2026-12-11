@@ -29,9 +29,6 @@
     "typescript": "catalog:",
     "vitest": "catalog:",
     "wrangler": "catalog:",
-    "@eslint/js": "catalog:",
-    "eslint": "catalog:",
-    "typescript-eslint": "catalog:",
     "prettier": "catalog:",
     "smol-toml": "catalog:"
   }

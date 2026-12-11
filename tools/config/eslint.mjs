@@ -16,7 +16,7 @@ import reactHooks from 'eslint-plugin-react-hooks';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-export { defineConfig, tseslint };
+export { defineConfig, globals, tseslint };
 
 /** Type information from the nearest tsconfig of each file (test/runtime/tsconfig.json for workerd suites). */
 function typed(dir) {
