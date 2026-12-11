@@ -37,6 +37,7 @@ import os
 import re
 import sys
 import tempfile
+from collections.abc import Mapping
 
 VERSION = 1
 KEYS = ("version", "universe_hmac", "universe_count", "selected")
@@ -59,12 +60,12 @@ KEY_INVALID = "PRIVATE_TARGET_INDEX_KEY_INVALID"
 class Failure(Exception):
     """A failure that reaches the log as its fixed code alone."""
 
-    def __init__(self, code):
+    def __init__(self, code: str) -> None:
         super().__init__(code)
         self.code = code
 
 
-def normalize(label):
+def normalize(label: str) -> str:
     """The private planner's normalization: `@private//<rest>` for a private label in any spelling."""
     text = label.strip()
     if "//" not in text:
@@ -75,7 +76,7 @@ def normalize(label):
     return text
 
 
-def read_labels(path):
+def read_labels(path: str) -> list[str]:
     """The normalized non-blank lines of a file, in order."""
     try:
         with open(path, encoding="utf-8") as source:
@@ -84,7 +85,7 @@ def read_labels(path):
         raise Failure(UNREADABLE) from None
 
 
-def read_key(environment):
+def read_key(environment: Mapping[str, str]) -> bytes:
     """The index key, the private checkout's tree id, from `environment`; anything else is KEY_INVALID."""
     value = environment.get(KEY_VARIABLE, "")
     if not KEY.fullmatch(value):
@@ -92,18 +93,18 @@ def read_key(environment):
     return value.encode("ascii")
 
 
-def keyed(key, purpose, text):
+def keyed(key: bytes, purpose: bytes, text: str) -> str:
     """The hex HMAC-SHA256 under `key` of `text`, separated by `purpose` from the key's other uses."""
     return hmac.new(key, purpose + b"\0" + text.encode("utf-8"), hashlib.sha256).hexdigest()
 
 
-def universe(path, key):
+def universe(path: str, key: bytes) -> tuple[list[str], str]:
     """The distinct normalized labels of a query's output in the key's order and the list's keyed digest."""
     labels = sorted(set(read_labels(path)), key=lambda label: (keyed(key, b"position", label), label))
     return labels, keyed(key, b"universe", "\n".join(labels))
 
 
-def write(path, text):
+def write(path: str, text: str) -> None:
     """Replace `path` with `text` in one step, so a failure never leaves a partial file."""
     directory = os.path.dirname(os.path.abspath(path))
     try:
@@ -120,11 +121,12 @@ def write(path, text):
         raise Failure(UNWRITABLE) from None
 
 
-def encode(universe_path, targets_path, key):
+def encode(universe_path: str, targets_path: str, key: bytes) -> dict[str, object]:
     """The index document of the planner's selection against the query's universe, keyed with `key`."""
     labels, digest = universe(universe_path, key)
     positions = {label: position for position, label in enumerate(labels)}
-    selected, seen = [], set()
+    selected: list[int] = []
+    seen: set[str] = set()
     for label in read_labels(targets_path):
         if label not in positions:
             raise Failure(UNKNOWN_TARGET)
@@ -135,11 +137,11 @@ def encode(universe_path, targets_path, key):
     return {"version": VERSION, "universe_hmac": digest, "universe_count": len(labels), "selected": selected}
 
 
-def integer(value):
+def integer(value: object) -> bool:
     return type(value) is int
 
 
-def read_index(path):
+def read_index(path: str) -> dict:
     """The index document after its shape checks; anything else is INVALID."""
     try:
         with open(path, encoding="utf-8") as source:
@@ -164,7 +166,7 @@ def read_index(path):
     return document
 
 
-def decode(universe_path, index_path, shard_index, shard_count, key):
+def decode(universe_path: str, index_path: str, shard_index: int, shard_count: int, key: bytes) -> list[str]:
     """The labels of shard `shard_index` of `shard_count`, in the planner's order; `key` must be the encoder's."""
     document = read_index(index_path)
     labels, digest = universe(universe_path, key)
@@ -176,7 +178,7 @@ def decode(universe_path, index_path, shard_index, shard_count, key):
     return [labels[position] for place, position in enumerate(selected) if place % shard_count == shard_index]
 
 
-def parser():
+def parser() -> argparse.ArgumentParser:
     result = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     commands = result.add_subparsers(dest="command", required=True)
     encoder = commands.add_parser("encode", help="index the planner's selection against the private test list")
@@ -192,7 +194,7 @@ def parser():
     return result
 
 
-def main(argv=None):
+def main(argv: list[str] | None = None) -> int:
     command_line = parser()
     arguments = command_line.parse_args(argv)
     if arguments.command == "decode" and not 0 <= arguments.shard_index < arguments.shard_count:

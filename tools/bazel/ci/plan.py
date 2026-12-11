@@ -130,7 +130,7 @@ def target_groups(xml: str, selected: set[str], durations: Mapping[str, int] | N
         tags = {item.attrib["value"] for item in rule.findall("./list[@name='tags']/string")}
         if "manual" in tags:
             continue
-        group = next(
+        group: str | None = next(
             (tag for tag in ("cpu", "browser", "workerd", "container") if tag in tags),
             None,
         )
@@ -576,6 +576,7 @@ def affected_targets(
     bazel: str,
     determinator: str,
     startup: list[str],
+    *,
     candidates: set[str],
     before: set[str] | None,
 ) -> tuple[set[str], str]:
@@ -678,7 +679,7 @@ def main() -> None:
     # Read and shape-check the verified plan before any Bazel work.
     verified = verified_plan(args.verified_plan) if args.verified_plan else None
     base, reason = (args.base, "explicit baseline") if args.base is not None else baseline()
-    if args.fast_lane:
+    if args.fast_lane and verified is not None:
         # The Changes job skipped the Bazel set-up and the repository cache for it, so no Bazel command runs here.
         print("Fast lane: the verified branch plan reruns and releases nothing; planned without Bazel")
         write_plan(
@@ -695,7 +696,7 @@ def main() -> None:
     # A dispatch names its releases; only a push compares the shared recipes and reads the Release-All trailer.
     pushed = args.release_input_query is not None and not args.app
     recipes = recipe_scope(args.bazel, args.bazel_startup_option, args.release_input_query) if pushed else {}
-    if args.verified_scope == "full":
+    if args.verified_scope == "full" and verified is not None:
         write_plan(
             args.output,
             full_scope_plan(
@@ -725,8 +726,8 @@ def main() -> None:
         args.bazel,
         args.determinator,
         args.bazel_startup_option,
-        candidates | releases.keys() | recipes.keys(),
-        before,
+        candidates=candidates | releases.keys() | recipes.keys(),
+        before=before,
     )
     main_always = main_always_targets(xml, selected)
     tree = source_tree()

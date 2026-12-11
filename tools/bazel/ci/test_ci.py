@@ -296,8 +296,8 @@ class SelectionTest(unittest.TestCase):
                 "bazel",
                 "target-determinator",
                 [],
-                {"//a:one"},
-                before,
+                candidates={"//a:one"},
+                before=before,
             )
         self.assertEqual(targets, {"//a:one"})
         self.assertIn("no MODULE.bazel", why)
@@ -321,14 +321,14 @@ class SelectionTest(unittest.TestCase):
                 "bazel",
                 "target-determinator",
                 ["--output_user_root=/tmp/cache"],
-                {
+                candidates={
                     "//a:one",
                     "//a:two",
                     "//a:new_test",
                     "//a:incompatible_test",
                     "//a:release",
                 },
-                {"//a:one", "//a:two", "//a:removed_test", "//a:release"},
+                before={"//a:one", "//a:two", "//a:removed_test", "//a:release"},
             )
         self.assertEqual(targets, {"//a:two", "//a:new_test"})
         command = run.call_args.args[0]
@@ -343,7 +343,7 @@ class SelectionTest(unittest.TestCase):
             patch.object(plan, "run", return_value="target-determinator v0.33.2"),
             self.assertRaisesRegex(RuntimeError, "v0.34.0"),
         ):
-            plan.affected_targets("base", "bazel", "td", [], {"//a:one"}, {"//a:one"})
+            plan.affected_targets("base", "bazel", "td", [], candidates={"//a:one"}, before={"//a:one"})
 
     def test_no_affected_leaves_produces_no_runner_work(self):
         xml = '<query><rule name="//new-app:leaf_test" class="js_test"/></query>'
@@ -356,8 +356,8 @@ class SelectionTest(unittest.TestCase):
                 "bazel",
                 "td",
                 [],
-                {"//new-app:leaf_test"},
-                {"//new-app:leaf_test"},
+                candidates={"//new-app:leaf_test"},
+                before={"//new-app:leaf_test"},
             )
         self.assertEqual(plan.target_groups(xml, selected), {})
 
@@ -508,7 +508,7 @@ class DispatchTest(unittest.TestCase):
                 plan.main()
             result = json.loads(output.read_text())
         affected.assert_called_once()
-        candidates, _ = affected.call_args.args[4:]
+        candidates = affected.call_args.kwargs["candidates"]
         self.assertEqual(candidates, {"//newsletter:source_test"})
         self.assertEqual(result["groups"], {"python": ["//newsletter:source_test"]})
         self.assertEqual(len(result["release_catalog"]), len(self.catalog))
@@ -526,8 +526,8 @@ class DispatchTest(unittest.TestCase):
             "bazel",
             "td",
             [],
-            {"//newsletter:image_test"},
-            None,
+            candidates={"//newsletter:image_test"},
+            before=None,
         )
         self.assertEqual(
             plan.target_groups(xml, selected),
@@ -663,8 +663,8 @@ class ReleaseTest(unittest.TestCase):
                 "bazel",
                 "td",
                 [],
-                candidates,
-                candidates,
+                candidates=candidates,
+                before=candidates,
             )
         self.assertEqual(selected, {"//tasks/private:leaf_test", "//tasks:release"})
         self.assertEqual(run.call_count, 2)  # version check and one native comparison
@@ -952,7 +952,9 @@ class RecipeTest(unittest.TestCase):
                     plan.main()
                 result = json.loads(output.read_text())
                 # The recipe facade is a Target Determinator candidate beside the releases and the leaves.
-                self.assertEqual(affected.call_args.args[4], {"//tasks/private:leaf_test", *catalog, self.RECIPE})
+                self.assertEqual(
+                    affected.call_args.kwargs["candidates"], {"//tasks/private:leaf_test", *catalog, self.RECIPE}
+                )
                 release_all.assert_called_once_with("base")
                 self.assertEqual(result["recipes"], [recipes[self.RECIPE]] if self.RECIPE in selected else [])
                 self.assertEqual(result["release_all"], trailer)

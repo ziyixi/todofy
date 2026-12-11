@@ -156,7 +156,7 @@ class ReleaseTests(unittest.TestCase):
                 ]
             }
 
-        self.assertEqual(reusable_artifacts("owner/repo", "99", "a" * 40, TREE, [artifact], get), {})
+        self.assertEqual(reusable_artifacts("owner/repo", "99", "a" * 40, TREE, [artifact], get=get), {})
 
     def test_green_exact_revision_branch_artifact_is_reused(self):
         artifact = release("tasks")
@@ -197,7 +197,7 @@ class ReleaseTests(unittest.TestCase):
             }
 
         self.assertEqual(
-            reusable_artifacts("owner/repo", "99", "a" * 40, TREE, [artifact], get)["id"],
+            reusable_artifacts("owner/repo", "99", "a" * 40, TREE, [artifact], get=get)["id"],
             "42",
         )
 
@@ -208,7 +208,7 @@ class ReleaseTests(unittest.TestCase):
             return result
 
         self.assertEqual(
-            reusable_artifacts("owner/repo", "99", "a" * 40, TREE, [artifact], expired),
+            reusable_artifacts("owner/repo", "99", "a" * 40, TREE, [artifact], get=expired),
             {},
         )
 
@@ -262,7 +262,7 @@ class ReleaseTests(unittest.TestCase):
             return get
 
         def reuse(names):
-            return reusable_artifacts("owner/repo", "99", "a" * 40, TREE, selected, get_with(names))
+            return reusable_artifacts("owner/repo", "99", "a" * 40, TREE, selected, get=get_with(names))
 
         self.assertEqual(
             reuse(["worker-tasks-" + TREE, "newsletter-image-" + "a" * 40])["id"],
@@ -746,7 +746,7 @@ class World:
         return self.archives[artifact]
 
     def decide(self, base=MAIN_BASE, tree=TREE):
-        return reuse_decision(REPOSITORY, CURRENT, tree, base, self.get, self.download)
+        return reuse_decision(REPOSITORY, CURRENT, tree, base, get=self.get, download=self.download)
 
     def read_runs(self):
         return [path.rsplit("/", 1)[1] for path in self.paths if path.count("/") == 6 and "/actions/runs/" in path]
@@ -910,7 +910,7 @@ class ReuseDecisionTests(unittest.TestCase):
         ):
             with self.subTest(get=get, download=download):
                 self.assertEqual(
-                    reuse_decision(REPOSITORY, CURRENT, TREE, MAIN_BASE, get, download),
+                    reuse_decision(REPOSITORY, CURRENT, TREE, MAIN_BASE, get=get, download=download),
                     releases.not_reused(REUSE_LOOKUP_FAILED),
                 )
         for tree in ("", "c" * 39, "C" * 40):
@@ -1058,7 +1058,9 @@ class BaselineOutputTests(unittest.TestCase):
                             },
                         )
                         private.assert_called_once_with(REPOSITORY, CURRENT, "d" * 40)
-                        decide.assert_called_once_with(REPOSITORY, CURRENT, TREE, MAIN_BASE, "get", "download")
+                        decide.assert_called_once_with(
+                            REPOSITORY, CURRENT, TREE, MAIN_BASE, get="get", download="download"
+                        )
                         self.assertEqual(shadow, {"mode": "sha", "tree": TREE, "base": MAIN_BASE, **decision})
 
     def test_without_shadow_only_tree_mode_looks_the_decision_up(self):
@@ -1082,7 +1084,7 @@ class BaselineOutputTests(unittest.TestCase):
         for mode in ({}, {"CI_REUSE_MODE": ""}, {"CI_REUSE_MODE": "tree"}):
             with self.subTest(mode=mode):
                 values, shadow, _, _, decide = self.outputs({**MAIN_PUSH, **mode}, decision=FULL, shadow=False)
-                decide.assert_called_once_with(REPOSITORY, CURRENT, TREE, MAIN_BASE, "get", "download")
+                decide.assert_called_once_with(REPOSITORY, CURRENT, TREE, MAIN_BASE, get="get", download="download")
                 self.assertEqual((values["private_verified"], values["reuse_scope"]), ("true", "full"))
                 self.assertEqual(shadow["reason"], "SAME_TREE_SAME_BASE")
 
@@ -1384,7 +1386,7 @@ class ArtifactWorld(World):
 
     def reuse(self, sha=MAIN_SHA, artifacts=TREE_ARTIFACTS, run=REUSE_RUN, now=None):
         return releases.tree_reusable_artifacts(
-            REPOSITORY, CURRENT, run, sha, TREE, artifacts, self.get, now=now or self.now
+            REPOSITORY, CURRENT, run, sha, TREE, artifacts=artifacts, get=self.get, now=now or self.now
         )
 
 
@@ -1637,7 +1639,7 @@ class SelectCommandReuseTests(unittest.TestCase):
                     {"id": run_id, "url": f"https://github.com/{REPOSITORY}/actions/runs/{run_id}"} if run_id else {}
                 )
                 written, sha_rule = self.run_select(*args, exact=exact)
-                sha_rule.assert_called_once_with(REPOSITORY, CURRENT, MAIN_SHA, TREE, TREE_ARTIFACTS, github_get)
+                sha_rule.assert_called_once_with(REPOSITORY, CURRENT, MAIN_SHA, TREE, TREE_ARTIFACTS, get=github_get)
                 before = EXACT_SHA_BEFORE[run_id]
                 self.assertTrue(written.startswith(before), written)
                 url = exact.get("url", "")
@@ -1682,7 +1684,9 @@ class VerifiedPlanTests(unittest.TestCase):
             created_at="2026-12-01T00:05:00Z",
         )
         documents = {}
-        decision = reuse_decision(REPOSITORY, CURRENT, TREE, MAIN_BASE, world.get, world.download, documents=documents)
+        decision = reuse_decision(
+            REPOSITORY, CURRENT, TREE, MAIN_BASE, get=world.get, download=world.download, documents=documents
+        )
         self.assertEqual((decision["scope"], decision["run_id"]), ("full", "50"))
         self.assertEqual(
             documents,
@@ -1695,11 +1699,13 @@ class VerifiedPlanTests(unittest.TestCase):
         world = World()
         world.add(50, document=plan(tree=OTHER_TREE))
         documents = {}
-        reuse_decision(REPOSITORY, CURRENT, TREE, MAIN_BASE, world.get, world.download, documents=documents)
+        reuse_decision(
+            REPOSITORY, CURRENT, TREE, MAIN_BASE, get=world.get, download=world.download, documents=documents
+        )
         self.assertEqual(documents, {})
 
     def run_main(self, env, decision, document=None, argv=("baseline", "--shadow")):
-        def decide(*args, documents=None):
+        def decide(*args, get, download, documents=None):
             if documents is not None and document is not None:
                 documents[decision["run_id"]] = document
             return decision
@@ -1740,7 +1746,7 @@ class VerifiedPlanTests(unittest.TestCase):
         # sha mode makes the shadow lookup exactly as before (no plan kept) and acts on nothing.
         written, called = self.run_main({**MAIN_PUSH, "CI_REUSE_MODE": "sha"}, FULL, document)
         self.assertIsNone(written)
-        called.assert_called_once_with(REPOSITORY, CURRENT, TREE, MAIN_BASE, "get", "download")
+        called.assert_called_once_with(REPOSITORY, CURRENT, TREE, MAIN_BASE, get="get", download="download")
         written, called = self.run_main(BRANCH_PUSH, FULL, document)
         self.assertIsNone(written)
         called.assert_not_called()
@@ -1794,7 +1800,14 @@ class FastLaneTests(unittest.TestCase):
     """The Changes baseline takes the fast lane only when every condition holds; any doubt is the normal path."""
 
     def decide(
-        self, env=MAIN_PUSH, values=FULL_VALUES, report=TREE_REPORT, document=EMPTY_FULL_PLAN, hit="true", trailer=False
+        self,
+        *,
+        env=MAIN_PUSH,
+        values=FULL_VALUES,
+        report=TREE_REPORT,
+        document=EMPTY_FULL_PLAN,
+        hit="true",
+        trailer=False,
     ):
         documents = {} if document is None else {"50": document}
         with mock.patch.object(releases.plan, "release_all", return_value=trailer) as release_all:
@@ -1866,7 +1879,7 @@ class FastLaneTests(unittest.TestCase):
             )
 
     def run_main(self, env, decision, document, *extra):
-        def decide(*args, documents=None):
+        def decide(*args, get, download, documents=None):
             if documents is not None and document is not None:
                 documents[decision["run_id"]] = document
             return decision

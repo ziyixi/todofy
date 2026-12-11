@@ -47,14 +47,14 @@ os.environ["BAZEL_WORKERD"] = subprocess.check_output([os.environ["BAZEL_WORKERD
 
 
 class RuntimeResults:
-    def __init__(self):
-        self.skipped = []
+    def __init__(self) -> None:
+        self.skipped: list[str] = []
 
-    def pytest_runtest_logreport(self, report):
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.skipped:
             self.skipped.append(report.nodeid)
 
-    def pytest_collectreport(self, report):
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         if report.skipped:
             self.skipped.append(report.nodeid)
 
