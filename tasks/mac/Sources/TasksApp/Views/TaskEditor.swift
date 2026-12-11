@@ -21,7 +21,7 @@ struct TaskForm {
 
     /// The draft as saved: the date with its clock (PreviewDate "date at time" in the task's zone), only for an
     /// executable task.
-    func resolved(_ model: AppModel) async throws -> TaskItem {
+    @MainActor func resolved(_ model: AppModel) async throws -> TaskItem {
         var value = draft
         value.title = draft.title.trimmingCharacters(in: .whitespacesAndNewlines)
         let zone = draft.dueTimezone.isEmpty ? model.timeZone : draft.dueTimezone
