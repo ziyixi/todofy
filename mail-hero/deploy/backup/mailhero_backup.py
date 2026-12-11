@@ -684,7 +684,7 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
                 )
                 # sqlite_schema exports CREATE statements only. Prohibit external
                 # attachment/extension side effects even in an altered archive.
-                require(re.match(r"^CREATE\s+", item["sql"], re.I), "invalid_schema_sql")
+                require(re.match(r"^CREATE\s+", item["sql"], re.IGNORECASE), "invalid_schema_sql")
                 if item["type"] == "table":
                     conn.execute(item["sql"])
             for table in tables:

@@ -9,7 +9,6 @@
     "RUF005": 1
   },
   ".github/scripts/drift_desired.py": {
-    "FURB167": 1,
     "PLW1510": 1
   },
   ".github/scripts/infra_guard.py": {
@@ -34,8 +33,7 @@
     "SIM105": 1
   },
   ".github/scripts/test_audit_sources.py": {
-    "E501": 1,
-    "FURB167": 1
+    "E501": 1
   },
   ".github/scripts/test_bazel_ci.py": {
     "E501": 2,
@@ -55,9 +53,6 @@
   ".github/scripts/test_composite_actions.py": {
     "E501": 5
   },
-  ".github/scripts/test_doc_references.py": {
-    "FURB167": 1
-  },
   ".github/scripts/test_drift_desired.py": {
     "E501": 4,
     "RUF100": 2
@@ -65,7 +60,6 @@
   ".github/scripts/test_infra_config.py": {
     "E501": 2,
     "F401": 1,
-    "FURB167": 46,
     "RUF005": 2,
     "RUF012": 1,
     "RUF100": 2
@@ -81,7 +75,6 @@
   },
   ".github/scripts/test_personal_mcp_integration.py": {
     "E501": 2,
-    "FURB167": 7,
     "I001": 1
   },
   ".github/scripts/test_private_catalog.py": {
@@ -90,7 +83,6 @@
   },
   ".github/scripts/test_private_checkout.py": {
     "E501": 2,
-    "FURB167": 1,
     "ISC004": 1
   },
   ".github/scripts/test_private_lane.py": {
@@ -125,12 +117,6 @@
     "E402": 1,
     "E501": 1
   },
-  ".github/scripts/test_tsconfig_strictness.py": {
-    "FURB167": 1
-  },
-  ".github/scripts/test_ui_check_coverage.py": {
-    "FURB167": 2
-  },
   ".github/scripts/test_ui_shell_apps.py": {
     "E501": 1,
     "I001": 1
@@ -146,7 +132,6 @@
   },
   ".github/scripts/test_wrangler_configs.py": {
     "E501": 12,
-    "FURB167": 14,
     "I001": 2,
     "RUF012": 1,
     "RUF100": 2
@@ -154,7 +139,6 @@
   ".github/scripts/workflow_sources.py": {
     "B023": 3,
     "B905": 1,
-    "FURB167": 10,
     "RUF005": 3,
     "UP033": 1
   },
@@ -234,7 +218,6 @@
     "C901": 1,
     "E501": 10,
     "FURB162": 3,
-    "FURB167": 1,
     "I001": 1,
     "PLR0915": 1,
     "PLR0917": 1,
@@ -481,7 +464,6 @@
   },
   "proto/python/src/ziyixi_proto/http_routes.py": {
     "B905": 1,
-    "FURB167": 1,
     "UP035": 1
   },
   "proto/python/src/ziyixi_proto/wire_json.py": {
@@ -495,7 +477,6 @@
     "E501": 1
   },
   "proto/test/python/test_platform_runtime.py": {
-    "FURB167": 1,
     "I001": 1,
     "RUF005": 2
   },
@@ -561,11 +542,7 @@
     "ISC004": 1
   },
   "todofy/tools/backup_restore.py": {
-    "FURB167": 4,
     "PLW1510": 1
-  },
-  "todofy/tools/legacy_migration/test_legacy_to_d1.py": {
-    "FURB167": 1
   },
   "todofy/tools/legacy_migration/test_roundtrip_d1.py": {
     "PLW1510": 1
@@ -713,8 +690,7 @@
     "E501": 1
   },
   "tools/cloud-config/generate.py": {
-    "C901": 1,
-    "FURB167": 1
+    "C901": 1
   },
   "tools/cloud-config/tests/test_cloud_config.py": {
     "ISC004": 1
@@ -776,7 +752,6 @@
   },
   "tools/new_app.py": {
     "E501": 2,
-    "FURB167": 4,
     "PLR0917": 1,
     "PLW1510": 1
   },
@@ -789,13 +764,11 @@
     "PLR0917": 1
   },
   "tools/service-catalog/ci_jobs.py": {
-    "E501": 3,
-    "FURB167": 3
+    "E501": 3
   },
   "tools/service-catalog/completeness.py": {
     "C901": 2,
     "E501": 13,
-    "FURB167": 1,
     "RUF100": 2
   },
   "tools/service-catalog/inventory.py": {

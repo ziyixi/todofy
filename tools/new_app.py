@@ -63,19 +63,19 @@ def icon_names(root: Path) -> set[str]:
         .split("const ENTRY_ICONS", 1)[1]
         .split("\n}", 1)[0]
     )
-    return set(re.findall(r"^  '?([a-z][a-z-]*)'?:(?: |$)", switcher, re.M)) & set(
-        re.findall(r"^  '?([a-z][a-z-]*)'?: [A-Z]", tiles, re.M)
+    return set(re.findall(r"^  '?([a-z][a-z-]*)'?:(?: |$)", switcher, re.MULTILINE)) & set(
+        re.findall(r"^  '?([a-z][a-z-]*)'?: [A-Z]", tiles, re.MULTILINE)
     )
 
 
 def hue_names(root: Path) -> set[str]:
     """The accents an entry already uses that are also the switcher's hues (packages/ui-tokens HUES)."""
     tokens = "".join(path.read_text() for path in sorted((root / "packages/ui-tokens/src").glob("*.ts")))
-    block = re.search(r"export const HUES = \{\n(.*?)\n\}", tokens, re.S)
+    block = re.search(r"export const HUES = \{\n(.*?)\n\}", tokens, re.DOTALL)
     if block is None:
         raise NewAppError("packages/ui-tokens has no HUES")
     used = {entry["accent"] for manifest in manifests(root) for entry in manifest.get("entries", [])}
-    return set(re.findall(r"^  ([a-z]+): ", block.group(1), re.M)) & used
+    return set(re.findall(r"^  ([a-z]+): ", block.group(1), re.MULTILINE)) & used
 
 
 def fields(

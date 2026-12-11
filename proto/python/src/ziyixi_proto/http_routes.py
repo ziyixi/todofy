@@ -32,7 +32,7 @@ def match_path(binding: HttpBinding, path: str) -> dict[str, str] | None:
     """Match a bounded absolute path; reject encoded separators and unsupported templates."""
     if len(path) > 2048 or not path.startswith("/") or "?" in path or "#" in path:
         return None
-    if re.search(r"%(?:2f|5c|00)", path, re.I) or "\\" in path:
+    if re.search(r"%(?:2f|5c|00)", path, re.IGNORECASE) or "\\" in path:
         return None
     try:
         decoded = unquote(path, errors="strict")

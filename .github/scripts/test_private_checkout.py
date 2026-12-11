@@ -488,7 +488,7 @@ class PrivateCheckout(unittest.TestCase):
         script = checkout_script()
         self.assertNotRegex(script, r"set -[a-z]*x")
         self.assertEqual(
-            re.findall(r"^.*PRIVATE_CHECKOUT_KEY.*$", script, re.M),
+            re.findall(r"^.*PRIVATE_CHECKOUT_KEY.*$", script, re.MULTILINE),
             [
                 '[ -n "$PRIVATE_CHECKOUT_KEY" ] || refuse PRIVATE_CHECKOUT_INPUT_INVALID',
                 "(umask 077 && printf '%s\\n' \"$(printf '%s' \"$PRIVATE_CHECKOUT_KEY\" | tr -d '\\r')\" > \"$credentials/key\")",

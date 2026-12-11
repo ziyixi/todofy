@@ -60,7 +60,7 @@ def d1_fields(text: str, resources: dict) -> str:
 
     def replace(match):
         body = match.group(1)
-        names = re.findall(r'^database_name\s*=\s*"([^"\n]+)"', body, re.M)
+        names = re.findall(r'^database_name\s*=\s*"([^"\n]+)"', body, re.MULTILINE)
         require(len(names) == 1 and names[0] in resources["d1_databases"], "D1 identity coverage")
         replacement = literal_field(body, "database_id", resources["d1_databases"][names[0]])
         return match.group(0)[: len(match.group(0)) - len(body)] + replacement

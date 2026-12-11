@@ -231,11 +231,11 @@ def release_action(root: Path, unit: str, text: str | None = None) -> tuple[list
         if not path.is_file():
             raise CatalogError(f"release unit {unit} has no action {action_path(unit)}")
         text = path.read_text()
-    sections = dict(re.findall(r"^([a-z]+):\n((?:(?: .*)?\n)*)", text, re.M))
-    inputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("inputs", ""), re.M)
+    sections = dict(re.findall(r"^([a-z]+):\n((?:(?: .*)?\n)*)", text, re.MULTILINE))
+    inputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("inputs", ""), re.MULTILINE)
     if "required" not in inputs or any(not INPUT.fullmatch(name) for name in inputs):
         raise CatalogError(f"release-{unit} inputs: lowercase names, one of them `required`")
-    outputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("outputs", ""), re.M)
+    outputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("outputs", ""), re.MULTILINE)
     return inputs, "url" in outputs
 
 

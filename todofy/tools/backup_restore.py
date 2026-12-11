@@ -106,13 +106,15 @@ def production_database(config: Path = PRODUCTION_CONFIG) -> dict[str, str]:
     """account_id and the DB binding's database_name / database_id from the committed production config
     (stdlib only: read with patterns, not a TOML parser)."""
     text = config.read_text()
-    account = re.search(r'^account_id\s*=\s*"([0-9a-f]{32})"', text, re.M)
-    blocks = [block for block in text.split("[[d1_databases]]")[1:] if re.search(r'^binding\s*=\s*"DB"', block, re.M)]
+    account = re.search(r'^account_id\s*=\s*"([0-9a-f]{32})"', text, re.MULTILINE)
+    blocks = [
+        block for block in text.split("[[d1_databases]]")[1:] if re.search(r'^binding\s*=\s*"DB"', block, re.MULTILINE)
+    ]
     if account is None or len(blocks) != 1:
         raise RestoreError(f"{config} has no account_id or not exactly one DB binding")
     block = blocks[0].split("\n[", 1)[0]
-    name = re.search(r'^database_name\s*=\s*"([^"]+)"', block, re.M)
-    uuid = re.search(r'^database_id\s*=\s*"([^"]+)"', block, re.M)
+    name = re.search(r'^database_name\s*=\s*"([^"]+)"', block, re.MULTILINE)
+    uuid = re.search(r'^database_id\s*=\s*"([^"]+)"', block, re.MULTILINE)
     if name is None or uuid is None:
         raise RestoreError(f"{config} has no database_name or database_id for DB")
     return {"account_id": account.group(1), "database_name": name.group(1), "database_id": uuid.group(1)}

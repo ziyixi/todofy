@@ -158,7 +158,7 @@ DEPLOY_JOBS = tuple(
     name
     for name, block in source_jobs(WORKFLOW.read_text()).items()
     if "uses: ./.github/workflows/worker-release.yml" in block
-    and not re.search(r"^      check_only: true$", block, re.M)
+    and not re.search(r"^      check_only: true$", block, re.MULTILINE)
 )
 # The retired generators' required GitHub variables, still set in production: a revert of the committed-config
 # layout needs them (README "Rolling back the committed-config layout"), and nothing may read them now.
@@ -206,8 +206,8 @@ def registry_entries(registry: str) -> dict[str, dict]:
     object per `  {` line, fields at four spaces, so comments and nested objects are never read as fields."""
     block = registry.split("const ENTRIES", 1)[1].split("\n];", 1)[0]
     entries = {}
-    for row in re.split(r"^  \{$", block, flags=re.M)[1:]:
-        fields = dict(re.findall(r"^    (id|group|url): (null|'[^']*')", row, re.M))
+    for row in re.split(r"^  \{$", block, flags=re.MULTILINE)[1:]:
+        fields = dict(re.findall(r"^    (id|group|url): (null|'[^']*')", row, re.MULTILINE))
         entries[fields["id"].strip("'")] = {
             "group": fields["group"].strip("'"),
             "url": None if fields["url"] == "null" else fields["url"].strip("'"),
@@ -243,7 +243,9 @@ def wrapper_mode(call: str) -> str:
 def markers(wrapper: str) -> dict[str, list[str]]:
     """The wrapper's `deploy-vars-inputs <mode>: NAMES` lines, by mode (a mode may take several lines)."""
     found: dict[str, list[str]] = {}
-    for mode, names in re.findall(r"^(?:#|//) deploy-vars-inputs (\w+): (.+)$", (REPO / wrapper).read_text(), re.M):
+    for mode, names in re.findall(
+        r"^(?:#|//) deploy-vars-inputs (\w+): (.+)$", (REPO / wrapper).read_text(), re.MULTILINE
+    ):
         found.setdefault(mode, []).extend(names.split())
     return found
 
@@ -287,18 +289,18 @@ def wrangler_commands(line: str) -> list[str]:
 def workflow_jobs() -> dict[str, str]:
     text = effective_ci()
     body = text.split("\njobs:\n", 1)[1]
-    parts = re.split(r"^  ([a-z0-9-]+):\n", body, flags=re.M)
+    parts = re.split(r"^  ([a-z0-9-]+):\n", body, flags=re.MULTILINE)
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 
 
 def job_environment(job: str) -> dict[str, str]:
-    return dict(re.findall(r"^      ([A-Z0-9_]+): ?(.*)$", job.split("    steps:\n", 1)[0], re.M))
+    return dict(re.findall(r"^      ([A-Z0-9_]+): ?(.*)$", job.split("    steps:\n", 1)[0], re.MULTILINE))
 
 
 def steps(job: str) -> list[dict]:
     """Each step of a job: its name, env (NAME -> raw value) and run script."""
     found = []
-    for chunk in re.split(r"^      - ", job, flags=re.M)[1:]:
+    for chunk in re.split(r"^      - ", job, flags=re.MULTILINE)[1:]:
         lines = ("      - " + chunk).splitlines()
         step = {"name": "", "env": {}, "run": "", "working-directory": ""}
         index = 0
@@ -330,7 +332,7 @@ def steps(job: str) -> list[dict]:
 
 def needs(job: str) -> list[str]:
     """The jobs a job block needs (`needs: x` or `needs: [x, y]`)."""
-    match = re.search(r"^    needs: (?:\[(.*)\]|(\S+))$", job, re.M)
+    match = re.search(r"^    needs: (?:\[(.*)\]|(\S+))$", job, re.MULTILINE)
     if not match:
         return []
     return [name.strip() for name in (match.group(1) or match.group(2)).split(",")]
@@ -350,9 +352,9 @@ def production_reach(block: str) -> list[str]:
     found = []
     if any(re.search(r"\bsecrets\b", expression) for expression in re.findall(r"\$\{\{(.*?)\}\}", block)):
         found.append("reads a secret")
-    if re.search(r"^ +secrets:", block, re.M):
+    if re.search(r"^ +secrets:", block, re.MULTILINE):
         found.append("passes secrets to a called workflow")
-    if re.search(r"^ +environment:", block, re.M):
+    if re.search(r"^ +environment:", block, re.MULTILINE):
         found.append("runs in a deployment environment")
     for step in steps(block):
         for line in step["run"].replace("\\\n", " ").splitlines():
@@ -938,7 +940,7 @@ class Hosts(unittest.TestCase):
     def test_the_dashboard_links_to_the_app_hosts(self):
         """Each app tile opens its Worker's PUBLIC_HOST; the links tile opens the launcher /_/ (links/docs/design.md)."""
         registry = (REPO / "dashboard" / "worker" / "src" / "registry.ts").read_text()
-        urls = dict(re.findall(r"id: '(mail-hero|todofy|links)',[^}]*?url: '([^']+)'", registry, re.S))
+        urls = dict(re.findall(r"id: '(mail-hero|todofy|links)',[^}]*?url: '([^']+)'", registry, re.DOTALL))
         links = load(PRODUCTION["links"])["vars"]["PUBLIC_HOST"]
         self.assertEqual(
             urls,
@@ -1037,7 +1039,9 @@ class Workflow(unittest.TestCase):
         """A missing --var deletes that var: each wrapper receives each input through the job or step env, or from an
         earlier step of the job that appends it to $GITHUB_ENV (GITHUB_* come from Actions itself), and each app's
         checks and deploy both call it."""
-        exported_pattern = re.compile(r"""^printf '([A-Z][A-Z0-9_]*)=%s\\n' "\$[a-z_]+" >> "\$GITHUB_ENV"$""", re.M)
+        exported_pattern = re.compile(
+            r"""^printf '([A-Z][A-Z0-9_]*)=%s\\n' "\$[a-z_]+" >> "\$GITHUB_ENV"$""", re.MULTILINE
+        )
         for app, (wrapper, pattern, _) in WRAPPERS.items():
             inputs = markers(wrapper)
             calls = 0
@@ -1442,7 +1446,7 @@ class Workflow(unittest.TestCase):
         A wrapper built on the shared core (WRAPPER_CORE) is held to the core's lines."""
         rules = r"^(?:const ACCESS_EMAIL|const MAX_ALIASES|const MAX_LIST_CHARS) = .+$"
         dashboard, links, watch, console = (
-            re.findall(rules, wrapper_rules(WRAPPERS[app][0]), re.M)
+            re.findall(rules, wrapper_rules(WRAPPERS[app][0]), re.MULTILINE)
             for app in ("dashboard", "links", "watch", "newsletter-console")
         )
         self.assertEqual(len(dashboard), 3)
@@ -1458,7 +1462,7 @@ class Workflow(unittest.TestCase):
         source = source_jobs(WORKFLOW.read_text())
         deploys = {}
         for name in DEPLOY_JOBS:
-            app = re.search(r"^      app: (\S+)$", source[name], re.M)
+            app = re.search(r"^      app: (\S+)$", source[name], re.MULTILINE)
             self.assertIsNotNone(app, name)
             deploys[app.group(1)] = name
         home = source["dashboard-deploy"]

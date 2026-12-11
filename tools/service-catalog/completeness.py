@@ -643,7 +643,7 @@ PRIVATE_SOURCES = (".py", ".ts", ".tsx", ".mjs", ".js")
 PRIVATE_WORKLOADS_CHECKED = False
 # A volume claim a Python installer creates: resource("PersistentVolumeClaim", "<name>", ...) and the like.
 GENERATED_CLAIM = re.compile(r"[\"']PersistentVolumeClaim[\"'],\s*[\"']([a-z0-9-]+)[\"'](?!\s*:)")
-SWITCHER_EXTRA = re.compile(r"mountAppSwitcher\(.*extra:", re.S)
+SWITCHER_EXTRA = re.compile(r"mountAppSwitcher\(.*extra:", re.DOTALL)
 
 
 TEST_FILE = re.compile(r"(?:^test_.*|.*_test\.py|.*\.test\.[jt]sx?)$")
