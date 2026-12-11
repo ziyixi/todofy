@@ -1,7 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@npm//tasks/worker:eslint/package_json.bzl", eslint = "bin")
 load("@npm//tasks/worker:wrangler/package_json.bzl", wrangler = "bin")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_package_link")
@@ -102,7 +101,6 @@ eslint_test(
     name = "lint",
     data = [
         ":node_modules/@cloudflare/workers-types",
-        ":node_modules/@eslint/js",
         ":node_modules/@types/node",
         ":node_modules/@ziyixi/backup-copy",
         ":node_modules/@ziyixi/backup-kit",
@@ -110,11 +108,9 @@ eslint_test(
         ":node_modules/@ziyixi/edge-auth",
         ":node_modules/@ziyixi/task-dates",
         ":node_modules/esbuild",
-        ":node_modules/eslint",
         ":node_modules/miniflare",
         ":node_modules/smol-toml",
         ":node_modules/typescript",
-        ":node_modules/typescript-eslint",
         ":node_modules/vitest",
         ":package.json",
         ":tsconfig.json",
@@ -129,7 +125,6 @@ eslint_test(
         "//tools/worker-test:types",
         "//tools/workerd-cpu:lib",
     ],
-    runner = eslint.eslint_binary,
     sources = ["//tasks/worker/src:lint_sources"] + ["//tasks/worker/test:lint_sources"] + glob([
         "*.ts",
         "*.js",

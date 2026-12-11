@@ -1,6 +1,5 @@
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@npm//fleet/worker:eslint/package_json.bzl", eslint = "bin")
 load("@npm//fleet/worker:wrangler/package_json.bzl", wrangler = "bin")
 load("//tools/bazel:worker.bzl", "worker_package")
 
@@ -28,7 +27,6 @@ worker_package(
         "//proto/ts:rpc-status",
         "//proto/ts:wire-json",
     ],
-    eslint = eslint.eslint_binary,
     wrangler = wrangler.wrangler_binary,
 )
 

@@ -51,8 +51,10 @@ outside every `eslint.config.js` in a directory that `lint_coverage_baseline.jso
 A package whose code predates a rule keeps the old findings in its `eslint-suppressions.json` (ESLint's bulk
 suppressions, counted per file and rule): a count that rises fails, one that falls passes.
 `ESLINT_SUPPRESSIONS=prune bazel run //<package>:lint` lowers the counts after a fix; `ESLINT_SUPPRESSIONS=all` freezes
-every current finding, only when a rule or a package is first turned on. `eslint_test` defaults to the root's ESLint, and
-every `web_package` lints.
+every current finding, only when a rule or a package is first turned on. Every lint runs the root's ESLint: an app's
+`package.json` lists no ESLint package, `worker_package` and `web_package` take no `eslint`, and a config imports only
+`tools/config/eslint.mjs` (which re-exports `tseslint` and `globals`); `test_lint_coverage.py` fails otherwise. Only
+the website keeps its own ESLint, for Next.js's configuration.
 
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s

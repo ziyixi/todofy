@@ -1,7 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@npm//model-router/worker:eslint/package_json.bzl", eslint = "bin")
 load("@npm//model-router/worker:wrangler/package_json.bzl", wrangler = "bin")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_link", "workspace_package_link")
@@ -154,15 +153,12 @@ eslint_test(
         ":node_modules/@anthropic-ai/sdk",
         ":node_modules/@cfworker/json-schema",
         ":node_modules/@cloudflare/workers-types",
-        ":node_modules/@eslint/js",
         ":node_modules/@types/node",
         ":node_modules/esbuild",
-        ":node_modules/eslint",
         ":node_modules/jose",
         ":node_modules/miniflare",
         ":node_modules/smol-toml",
         ":node_modules/typescript",
-        ":node_modules/typescript-eslint",
         ":node_modules/vitest",
         ":node_modules/wrangler",
         ":package.json",
@@ -174,7 +170,6 @@ eslint_test(
         "//tools/worker-test:types",
         "//tools/workerd-cpu:types",
     ],
-    runner = eslint.eslint_binary,
     sources = ["//model-router/worker/src:lint_sources"] + ["//model-router/worker/test:lint_sources"] + glob(
         [
             "scripts/**/*.mjs",

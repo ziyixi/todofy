@@ -1,5 +1,4 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@npm//watch/worker:eslint/package_json.bzl", eslint = "bin")
 load("@npm//watch/worker:wrangler/package_json.bzl", wrangler = "bin")
 load("//tools/bazel:worker.bzl", "WORKER_PROTOS", "worker_package")
 
@@ -26,6 +25,5 @@ worker_package(
     ],
     web_limits = True,
     types_npm = ["smol-toml"],
-    eslint = eslint.eslint_binary,
     wrangler = wrangler.wrangler_binary,
 )

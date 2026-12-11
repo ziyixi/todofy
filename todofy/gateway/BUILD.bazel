@@ -1,7 +1,6 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_run_binary")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@npm//todofy/gateway:eslint/package_json.bzl", eslint = "bin")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
@@ -210,13 +209,10 @@ eslint_test(
         ":edge_auth_types_link",
         ":ops_kit_types_link",
         ":node_modules/@cloudflare/workers-types",
-        ":node_modules/@eslint/js",
         ":node_modules/@types/node",
         ":node_modules/esbuild",
-        ":node_modules/eslint",
         ":node_modules/miniflare",
         ":node_modules/typescript",
-        ":node_modules/typescript-eslint",
         ":node_modules/vitest",
         ":package.json",
         ":proto_types_link",
@@ -232,7 +228,6 @@ eslint_test(
         "//todofy/worker/todofy/core:gateway_error_contract",
         "//tools/workerd-cpu:types",
     ],
-    runner = eslint.eslint_binary,
     sources = ["//todofy/gateway/src:lint_sources"] + ["//todofy/gateway/test:lint_sources"] + glob(
         [
             "scripts/**/*.mjs",

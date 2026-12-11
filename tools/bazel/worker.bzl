@@ -44,7 +44,6 @@ def kit_link(kit):
 
 def worker_package(
         app,
-        eslint,
         wrangler,
         protos,
         kits,
@@ -66,7 +65,6 @@ def worker_package(
 
     Args:
       app: the app's directory, e.g. "mailsort".
-      eslint: the package's `eslint.eslint_binary` (from its own `@npm//<app>/worker:eslint/package_json.bzl`).
       wrangler: the package's `wrangler.wrangler_binary`.
       protos: the proto libraries of `:proto_types_package` besides its `src:lib` (often `WORKER_PROTOS + [...]`).
       kits: the workspace packages under //packages the Worker imports (`edge-auth`, `ops-kit`, ...).
@@ -188,13 +186,10 @@ def worker_package(
         data = links + node_modules + types_node_modules + deps + lint_data + [
             ":application_sources",
             ":node_modules/@cloudflare/workers-types",
-            ":node_modules/@eslint/js",
             ":node_modules/@types/node",
             ":node_modules/esbuild",
-            ":node_modules/eslint",
             ":node_modules/miniflare",
             ":node_modules/typescript",
-            ":node_modules/typescript-eslint",
             ":node_modules/vitest",
             ":node_modules/wrangler",
             ":package.json",
@@ -209,7 +204,6 @@ def worker_package(
             "//tools/worker-test:types",
             "//tools/workerd-cpu:types",
         ],
-        runner = eslint,
         sources = [worker + "/src:lint_sources", worker + "/test:lint_sources"] + native.glob(
             [
                 "scripts/**/*.mjs",

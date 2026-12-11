@@ -23,12 +23,9 @@
     "@ziyixi/ui-tokens": "workspace:*"
   },
   "devDependencies": {
-    "@eslint/js": "catalog:",
     "@types/node": "catalog:",
-    "eslint": "catalog:",
     "jsdom": "catalog:",
     "typescript": "catalog:",
-    "typescript-eslint": "catalog:",
     "vite": "catalog:",
     "vitest": "catalog:"
   }

@@ -1,5 +1,4 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
-load("@npm//model-router/web:eslint/package_json.bzl", eslint = "bin")
 load("@npm//model-router/web:vite/package_json.bzl", vite = "bin")
 load("//tools/bazel:web.bzl", "web_package")
 
@@ -36,6 +35,5 @@ web_package(
         "@types/react",
         "@types/react-dom",
     ],
-    eslint = eslint.eslint_binary,
     vite = vite.vite_binary,
 )
