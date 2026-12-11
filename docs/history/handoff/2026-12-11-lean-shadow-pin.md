@@ -1,8 +1,9 @@
 # Pin a private application's shadow Lean check of its formal links
 
 Branch: claude/graph-shadow-pin-179697858329135
-Status: in-progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 ## Done
 
@@ -12,10 +13,11 @@ Updated: 2026-12-11
   records each result in a cache table and reports counts. A failure there never fails the job, and nothing it
   finds changes the application's output.
 - The private tests use the parent's `@lean_toolchain` (merged in #461).
+- Re-pinned to the private merge commit.
 
 ## Remaining
 
-- Re-pin to the private merge commit before merging.
+- None in this repository; the private application's handoff carries its follow-ups.
 
 ## Merge order
 
