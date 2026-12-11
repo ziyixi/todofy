@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { writeIndexRow } from '../src/fts.ts';
 import { DAY, RETENTION_BATCH, TEXT_RETENTION_DEFAULT_DAYS } from '../src/limits.ts';
-import { deletePage, purgeStep, retentionStep } from '../src/retention.ts';
+import { deletePage, deletePageBlobs, purgeStep, retentionStep } from '../src/retention.ts';
 import { readRetention, writeSettings } from '../src/settings.ts';
 import { hostKey, SCHEMA_VERSION, utcDay, type Store } from '../src/store.ts';
 import { memoryStore } from './sqlite.ts';
@@ -68,6 +68,8 @@ interface DocOptions {
   readonly day?: 'written' | 'dirty' | 'unwritten';
   /** The page's latest text, indexed with these words. */
   readonly latest?: string;
+  /** A viewport screenshot beside the text (none by default), written to Dropbox like `blob`. */
+  readonly screenshot?: 'confirmed' | 'other_target' | 'conflict' | 'none';
 }
 
 let docs = 0;
@@ -96,15 +98,27 @@ function doc(store: Store, pageRowid: number, options: DocOptions): string {
     text_bytes: 3000,
     text_sha256: `digest-${id}`,
     truncated: 0,
+    ...(options.screenshot === undefined
+      ? {}
+      : {
+          screenshot_path: `2026/10/${id}.webp`,
+          screenshot_sha256: 'd'.repeat(64),
+          screenshot_bytes: 400,
+          screenshot_width: 1,
+          screenshot_height: 1,
+        }),
   });
-  store.addCounters({ document_count: 1, blob_bytes: 1000 });
-  const blob = options.blob ?? 'confirmed';
-  if (blob !== 'none')
-    store.insert('archive_blobs', {
-      path,
-      target: blob === 'other_target' ? 'dbid:other otherappkey2' : TARGET,
-      content_hash: blob === 'conflict' ? '' : 'b'.repeat(64),
-    });
+  store.addCounters({ document_count: 1, blob_bytes: 1000 + (options.screenshot === undefined ? 0 : 400) });
+  const ledger = (blobPath: string, written: 'confirmed' | 'other_target' | 'conflict' | 'none') => {
+    if (written !== 'none')
+      store.insert('archive_blobs', {
+        path: blobPath,
+        target: written === 'other_target' ? 'dbid:other otherappkey2' : TARGET,
+        content_hash: written === 'conflict' ? '' : 'b'.repeat(64),
+      });
+  };
+  ledger(path, options.blob ?? 'confirmed');
+  if (options.screenshot !== undefined) ledger(`2026/10/${id}.webp`, options.screenshot);
   const day = utcDay(seqMs);
   const state = options.day ?? 'written';
   store.run(
@@ -218,6 +232,31 @@ describe('a retention step', () => {
     for (const id of [...kept, gone]) expect(archived(store, id)).toBeNull();
   });
 
+  it('keeps a snapshot in Cloudflare until the archive confirmed its screenshot too, then takes both in one call', async () => {
+    const store = connectedStore();
+    const conflict = doc(store, page(store), { captureMs: old - 2 * DAY, seq: 3, screenshot: 'conflict' });
+    const kept = [
+      doc(store, page(store), { captureMs: old, seq: 1, screenshot: 'none' }),
+      doc(store, page(store), { captureMs: old - DAY, seq: 2, screenshot: 'other_target' }),
+      conflict,
+      // The image is archived but its text is not: the text keeps the pair.
+      doc(store, page(store), { captureMs: old - 3 * DAY, seq: 4, blob: 'none', screenshot: 'confirmed' }),
+    ];
+    const taken = doc(store, page(store), { captureMs: old - 4 * DAY, seq: 5, screenshot: 'confirmed' });
+    const r2 = bucket();
+    expect(await retentionStep(store, r2.bucket, transact, NOW)).toBe(false);
+    expect(r2.calls).toEqual([[`blobs/2026/10/${taken}.txt.gz`, `blobs/2026/10/${taken}.webp`]]);
+    expect(archived(store, taken)).toBe(NOW);
+    for (const id of kept) expect(archived(store, id)).toBeNull();
+    // The totals lose the text and its image; the four kept pairs stay.
+    expect([store.counter('archived_count'), store.counter('blob_bytes')]).toEqual([1, 4 * 1400]);
+    // Once the archive confirms a kept screenshot, the next step takes that pair.
+    store.run(`UPDATE archive_blobs SET content_hash = ? WHERE path = ?`, 'e'.repeat(64), `2026/10/${conflict}.webp`);
+    const later = bucket();
+    await retentionStep(store, later.bucket, transact, NOW);
+    expect(later.calls).toEqual([[`blobs/2026/10/${conflict}.txt.gz`, `blobs/2026/10/${conflict}.webp`]]);
+  });
+
   it('keeps a text captured exactly at the window, and takes one a millisecond older', async () => {
     const store = connectedStore();
     writeSettings(store, { retentionDays: 30 }, NOW);
@@ -275,6 +314,34 @@ describe('a retention step', () => {
       `blobs/2026/10/${store.one<{ id: string }>(`SELECT id FROM documents ORDER BY capture_ms LIMIT 1`)?.id ?? ''}.txt.gz`,
     );
     expect(store.counter('archived_count')).toBe(total);
+  });
+});
+
+describe('deleting a page with screenshots', () => {
+  it('takes its texts and screenshots out of R2 at once, and the purge deletes any left before the rows', async () => {
+    const store = connectedStore();
+    const rowid = page(store);
+    const archivedPair = doc(store, rowid, { captureMs: old - DAY, seq: 1, screenshot: 'confirmed' });
+    await retentionStep(store, bucket().bucket, transact, NOW);
+    expect(archived(store, archivedPair)).toBe(NOW);
+    const recent = doc(store, rowid, { captureMs: NOW - DAY, seq: 2, screenshot: 'none' });
+    const textOnly = doc(store, rowid, { captureMs: NOW - 2 * DAY, seq: 3 });
+    store.run(`UPDATE pages SET document_count = 3 WHERE rowid = ?`, rowid);
+    deletePage(store, store.one<{ id: string }>(`SELECT id FROM pages WHERE rowid = ?`, rowid)?.id ?? '', NOW);
+    // Right after the deletion: every file R2 still holds, an image beside its text, never one only Dropbox keeps.
+    const atOnce = bucket();
+    await deletePageBlobs(store, atOnce.bucket, rowid);
+    expect(atOnce.calls.map((keys) => [...keys].sort())).toEqual([
+      [`blobs/2026/10/${recent}.txt.gz`, `blobs/2026/10/${recent}.webp`, `blobs/2026/10/${textOnly}.txt.gz`].sort(),
+    ]);
+    // The purge deletes them again (a failed delete above leaves them to it), then the rows, and the totals reach zero.
+    const purge = bucket();
+    expect(await purgeStep(store, purge.bucket, transact)).toBe(false);
+    expect(purge.calls.map((keys) => [...keys].sort())).toEqual(atOnce.calls.map((keys) => [...keys].sort()));
+    expect(store.count(`SELECT count(*) AS n FROM documents WHERE page_rowid = ?`, rowid)).toBe(0);
+    expect([store.counter('blob_bytes'), store.counter('document_count'), store.counter('archived_count')]).toEqual([
+      0, 0, 0,
+    ]);
   });
 });
 

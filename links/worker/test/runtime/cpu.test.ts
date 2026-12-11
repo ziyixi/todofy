@@ -60,10 +60,17 @@ const API_INIT_BOUND_MS = 0.9 * FREE_CPU_MS;
 const API_COLD_BOUND_MS = 0.7 * FREE_CPU_MS;
 const API_BOUND_MS = 0.5 * FREE_CPU_MS;
 /**
- * Export advances the cursor between samples. Its warm upper median needs the same headroom as its first run, and so
- * does the copy step's (one run: its median is its first; measured 4.6-5.9 ms per isolate on the reference machine).
+ * Export advances the cursor between samples. Its warm upper median needs the same headroom as its first run.
  */
 const BACKUP_EXPORT_WARM_BOUND_MS = 0.7 * FREE_CPU_MS;
+/**
+ * A step of the second copy (one run: its median is its first), in reference milliseconds. It measured 4.6-5.9 ms per
+ * isolate on the reference machine, and its median of three read 7.13-7.37 on GitHub runners four times between
+ * 2026-12-08 and 2026-12-11, against the owner API's 7 ms first-run bound: the cold reading on a runner, about 1.3 times
+ * the reference (tools/workerd-cpu/README.md), puts 5.9 ms at 7.7. Allow 8.5 ms: an injected 5 ms of work still fails
+ * (4.6 + 5 > 8.5), and an Alarm's step stays below the old cron trigger's 10 ms.
+ */
+const COPY_STEP_BOUND_MS = 0.85 * FREE_CPU_MS;
 const RUNS = 11;
 const ISSUER = SYNTHETIC_BINDINGS['ACCESS_ISSUER'] ?? '';
 const AUDIENCE = SYNTHETIC_BINDINGS['ACCESS_AUDIENCE'] ?? '';
@@ -337,7 +344,8 @@ describe('CPU per request (Workers Free: 10 ms)', () => {
       console.log(
         `cpu bounds (reference ms, medians of ${String(COLD_ISOLATES)} isolates): redirect first < ${REDIRECT_COLD_BOUND_MS.toFixed(2)}, ` +
           `median < ${REDIRECT_BOUND_MS.toFixed(2)}; API's first request < ${API_INIT_BOUND_MS.toFixed(2)}, API first < ${API_COLD_BOUND_MS.toFixed(2)}, ` +
-          `median < ${API_BOUND_MS.toFixed(2)}; backup export warm median < ${BACKUP_EXPORT_WARM_BOUND_MS.toFixed(2)}`,
+          `median < ${API_BOUND_MS.toFixed(2)}; backup export warm median < ${BACKUP_EXPORT_WARM_BOUND_MS.toFixed(2)}; ` +
+          `second copy step < ${COPY_STEP_BOUND_MS.toFixed(2)}`,
       );
       for (const { label, first, median } of reference.values()) {
         if (label === REDIRECT_COLD) expect(first, label).toBeLessThan(REDIRECT_COLD_BOUND_MS);
@@ -345,9 +353,11 @@ describe('CPU per request (Workers Free: 10 ms)', () => {
         else if (REDIRECTS.has(label)) {
           expect(first, `${label}: first run`).toBeLessThan(REDIRECT_COLD_BOUND_MS);
           expect(median, `${label}: warm median`).toBeLessThan(REDIRECT_BOUND_MS);
+        } else if (label === COPY_STEP) {
+          expect(first, `${label}: first run`).toBeLessThan(COPY_STEP_BOUND_MS);
         } else {
           expect(first, `${label}: first run`).toBeLessThan(API_COLD_BOUND_MS);
-          const warmBound = label === BACKUP_EXPORT || label === COPY_STEP ? BACKUP_EXPORT_WARM_BOUND_MS : API_BOUND_MS;
+          const warmBound = label === BACKUP_EXPORT ? BACKUP_EXPORT_WARM_BOUND_MS : API_BOUND_MS;
           expect(median, `${label}: warm median`).toBeLessThan(warmBound);
         }
       }
