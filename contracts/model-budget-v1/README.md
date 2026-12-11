@@ -21,7 +21,7 @@ in-flight limit of its calls are running (`AdmitOk`; `admitRule` is that answer)
 cap (nothing, one dollar, thirty dollars, in micro-dollars), in-flight limit (1, 12), spend and in-flight count below,
 at and above each, with the rule's answer `admit`. The Router's admission test will read them once its rule is an
 exported function, and the platform gate will check every caller declares a cap, an in-flight limit and a per-call
-bound that add up to at most the total (the next steps in `handoff/lean-contracts.md`).
+bound that add up to at most the total (the next steps in `docs/history/handoff/2026-12-11-lean-contracts.md`).
 
 `bazel test //contracts/model-budget-v1:check` runs the proofs: warnings as errors, no declared axioms, every theorem
 on Lean's three standard axioms only. Linux x86-64 only (`@lean_toolchain`).

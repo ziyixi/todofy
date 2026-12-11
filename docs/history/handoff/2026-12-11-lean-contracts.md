@@ -1,8 +1,8 @@
 # Hold backup cleanups and model admission to Lean contracts
 
 Branch: claude/project-thread-d2m1za
-Status: in-progress
-Updated: 2026-12-11
+Status: merged
+Archived: 2026-12-11
 
 ## Done
 
@@ -35,15 +35,13 @@ Updated: 2026-12-11
 
 ## Remaining
 
+Carried to the branch's next PR (its own handoff):
+
 1. A shape lint that every file deleting backup objects is a registered cleanup's source.
 2. Step 3: model budget declarations in app.toml (total, each caller's cap, in-flight limit, per-call bound), a
    generated Router caller table, an exported admission function with an in-flight cap whose test reads the cases,
    and a budget gate like the backup one.
 3. Register both contracts' checks in the rules registry once the code standards work lands it.
-
-## Merge order
-
-After the research clock PR (it adds `lean_contract` and the toolchain IR this branch uses).
 
 ## Evidence
 
