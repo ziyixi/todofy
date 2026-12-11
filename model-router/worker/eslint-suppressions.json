@@ -1,12 +1,4 @@
 {
-  "src/engine.ts": {
-    "max-lines": {
-      "count": 1
-    },
-    "max-params": {
-      "count": 3
-    }
-  },
   "test/ops-catalog.test.ts": {
     "max-params": {
       "count": 1

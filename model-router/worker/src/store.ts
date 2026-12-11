@@ -30,7 +30,7 @@ export const STUCK_MS = 20 * 60_000;
 /** A batch turn (RequestRecord.batch) runs at most its context's six hours; one still running after seven lost its context. */
 export const BATCH_STUCK_MS = 7 * 3_600_000;
 /**
- * A private batch (engine.ts createBatch, a batch row of a private caller: they have no contexts) runs at most the
+ * A private batch (private-batch.ts createBatch, a batch row of a private caller: they have no contexts) runs at most the
  * provider's 24 hours, then waits for its caller to collect it; one still running after 25 was not collected.
  */
 export const PRIVATE_BATCH_STUCK_MS = 25 * 3_600_000;
