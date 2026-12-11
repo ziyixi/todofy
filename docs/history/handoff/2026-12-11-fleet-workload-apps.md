@@ -1,8 +1,8 @@
 # Fleet shows VPS workloads by app, with CronJobs, generic alerts and one VPS status entrypoint
 
 Branch: claude/project-thread-jczo2x
-Status: ready-to-merge
-Updated: 2026-12-11
+Status: merged
+Archived: 2026-12-11
 
 ## Done
 
