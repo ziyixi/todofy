@@ -137,14 +137,14 @@ def job(unit: str, after: list[str]) -> str:
       {condition}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: {unit}
       source_sha: ${{{{ github.sha }}}}
       artifact_run_id: ${{{{ needs.changes.outputs.artifact_run_id || github.run_id }}}}
-    secrets: inherit"""
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name"""
 
 
 def jobs_region(catalog: Catalog) -> str:
@@ -178,14 +178,14 @@ def home_region(catalog: Catalog) -> str:
       {condition}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: {HOME}
       source_sha: ${{{{ github.sha }}}}
       artifact_run_id: ${{{{ needs.changes.outputs.artifact_run_id || github.run_id }}}}
-    secrets: inherit"""
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name"""
 
 
 def release_table_region(catalog: Catalog) -> str:

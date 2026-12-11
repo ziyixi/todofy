@@ -86,7 +86,7 @@ class RecallExtensionRelease(unittest.TestCase):
         block = blocks[self.JOB]
         self.assertEqual(
             re.findall(
-                r"^      (\w+): (\w+)$",
+                r"^      (\w+): (\w+)(?: #.*)?$",
                 block.split("    permissions:\n", 1)[1].split("    steps:", 1)[0],
                 re.MULTILINE,
             ),
@@ -399,8 +399,9 @@ class WebsiteRelease(unittest.TestCase):
             "-f trigger=push",
         ):
             self.assertIn(flag, block)
-        self.assertIn("      actions: write\n", block)
-        self.assertIn("      contents: read\n", block)
+        # Each permission may carry its explanatory comment.
+        self.assertRegex(block, r"(?m)^      actions: write(?: #.*)?$")
+        self.assertRegex(block, r"(?m)^      contents: read(?: #.*)?$")
         for absent in ("deployments:", "concurrency:", "environment:", "secrets."):
             self.assertNotIn(absent, block)
         self.assertNotIn("workflow_call:", self.RELEASE.read_text())

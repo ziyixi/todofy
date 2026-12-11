@@ -7,7 +7,7 @@ name: Private lane
 # deploys nothing. .github/scripts/private_lane.py makes every decision; dispatch inputs reach it only through the
 # select step's environment, and every later job reads select's validated outputs.
 on:
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] main's own CI only; private_lane.py decides each event
     workflows: [CI and deploy]
     branches: [main]
     types: [completed]
@@ -62,8 +62,8 @@ jobs:
     # contents: main's head, and the comparisons and gitlinks those records are checked against.
     permissions:
       contents: read
-      actions: read
-      deployments: read
+      actions: read # the CI and Private operations runs
+      deployments: read # the private release records and Home's receipts
     outputs:
       proceed: ${{ steps.select.outputs.proceed }}
       reason: ${{ steps.select.outputs.reason }}
@@ -108,7 +108,7 @@ jobs:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:
       contents: read
-      packages: read
+      packages: read # the storage rollback drill pulls a pinned private image
 
   # Whether this run may release now (a rehearsal answers as main would). Main still at this commit (not asked in a
   # rehearsal), the newest completed CI run here green and, when the plan selected a release, nothing else at the
@@ -127,7 +127,7 @@ jobs:
     # actions: the CI and Private operations runs; contents: main's head.
     permissions:
       contents: read
-      actions: read
+      actions: read # the CI and Private operations runs
     outputs:
       go: ${{ steps.admit.outputs.go }}
       reason: ${{ steps.admit.outputs.reason }}
@@ -182,10 +182,10 @@ jobs:
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
     permissions:
       contents: read
-      checks: read
-      packages: write
-      deployments: write
-      id-token: write
+      checks: read # the private release reads the commit's checks
+      packages: write # publishes the private images
+      deployments: write # records the private release
+      id-token: write # the cluster identity of the protected private publisher
 
   # Whether Home is redeployed, against R: the gitlink when this run released it, else the newest released private
   # commit. It runs once admit went (a rehearsal once admit answered) and after the release when one was needed.
@@ -328,8 +328,8 @@ jobs:
       && needs.home.outputs.redeploy == 'true'
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: dashboard
@@ -337,7 +337,7 @@ jobs:
       artifact_run_id: ${{ github.run_id }}
       expected_main_sha: ${{ github.sha }}
       require_ci_success: true
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   # A release admit deferred for a busy private release lock; the next CI run, the daily run or a dispatch picks it
   # up.

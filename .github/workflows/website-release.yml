@@ -43,9 +43,9 @@ on:
 # (deployments). Only the steps that need it get it (step env), never install, build or test steps.
 permissions:
   contents: read
-  deployments: write
-  checks: read
-  actions: read
+  deployments: write # writes the release records # zizmor: ignore[excessive-permissions] the workflow's one job needs it
+  checks: read # reads the CI gate results
+  actions: read # reads the CI gate results
 
 env:
   CI: "true"

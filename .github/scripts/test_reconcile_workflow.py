@@ -80,8 +80,16 @@ class ReconcileWorkflow(unittest.TestCase):
     def test_scheduled_inventory_compares_live_private_sources_without_naming_them(self):
         block = job(self.text, "inventory")
         # Deployment records and CI runs on main, read with the job token only.
-        self.assertIn(
-            "    permissions:\n      contents: read\n      actions: read\n      deployments: read\n    steps:\n", block
+        # Each permission may carry its explanatory comment.
+        commented = r"(?: #.*)?\n"
+        self.assertRegex(
+            block,
+            r"    permissions:\n      contents: read\n"
+            + r"      actions: read"
+            + commented
+            + r"      deployments: read"
+            + commented
+            + r"    steps:\n",
         )
         step = block.split("      - name: Compare the live private sources with the pinned gitlink\n", 1)[1]
         step = step.split("\n      - ", 1)[0]
@@ -263,7 +271,9 @@ class ReconcileWorkflow(unittest.TestCase):
     def test_worker_repair_reuses_last_good_recipe_and_app_locks(self):
         block = job(self.text, "workers")
         self.assertIn("uses: ./.github/workflows/worker-release.yml", block)
-        self.assertIn("permissions:\n      contents: read\n      actions: read\n      deployments: write", block)
+        self.assertRegex(
+            block, r"permissions:\n      contents: read\n      actions: read(?: #.*)?\n      deployments: write"
+        )
         self.assertIn("repair: true", block)
         self.assertIn("check_only: ${{ needs.context.outputs.operation == 'check' }}", block)
         self.assertIn("expected_main_sha: ${{ needs.context.outputs.source_sha }}", block)

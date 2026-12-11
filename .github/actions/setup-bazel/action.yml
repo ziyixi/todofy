@@ -6,7 +6,7 @@ runs:
     - name: Install fixed Bazel
       working-directory: .
       shell: bash -e {0}
-      run: |
+      run: | # zizmor: ignore[github-env] adds the checksum-verified Bazel's own directory under RUNNER_TEMP
         set -uo pipefail
         test "$(cat .bazelversion)" = 9.3.1
         mkdir -p "$RUNNER_TEMP/bazel-tools"
