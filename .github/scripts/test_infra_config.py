@@ -489,6 +489,30 @@ class MatchesTheApps(unittest.TestCase):
         )
         self.assertNotIn("client_", outputs)
 
+    def test_the_tasks_mac_identity_is_its_own_token_on_tasks_only(self):
+        """The Tasks Mac app's service token (non-identity) is admitted on the Tasks owner application only, next to
+        the owner policies; its credentials leave only through the sensitive handoff output."""
+        code = (INFRA / "access.tf").read_text()
+        application = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "owner" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        policy = re.search(
+            r'resource "cloudflare_zero_trust_access_policy" "tasks_mac" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        handoff = re.search(r'^output "tasks_mac_bootstrap" \{(.*?)^\}', code, re.S | re.M).group(1)
+        self.assertIn('decision   = "non_identity"', policy)
+        self.assertIn("token_id = cloudflare_zero_trust_access_service_token.tasks_mac.id", policy)
+        self.assertNotIn('"bypass"', application + policy)
+        self.assertNotIn("everyone", application + policy)
+        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.tasks_mac.id"), 1)
+        self.assertIn(
+            'each.key == "tasks" ? [{ id = cloudflare_zero_trust_access_policy.tasks_mac.id, precedence = 3 }] : []',
+            application,
+        )
+        self.assertIn("sensitive = true", handoff)
+        self.assertIn('cloudflare_zero_trust_access_application.owner["tasks"].aud', handoff)
+        self.assertNotIn("client_", (INFRA / "outputs.tf").read_text())
+
     def test_home_platform_operations_identity_is_limited_to_the_operations_path(self):
         """Home's own service token reaches only the deployment daemon's operations path: a path application with a
         non-identity policy for that token, and a tunnel rule to the daemon that requires this application's audience,

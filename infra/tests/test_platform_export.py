@@ -72,12 +72,13 @@ class EncryptedBootstrap(unittest.TestCase):
             platform_export.encrypted_export(self.session, self.env, fetch, self.root, output_name=output_name)
 
     def test_machine_identity_handoff_has_only_its_token_and_app_identity(self):
-        """The inference gateway's, the operations agent's and Home's platform operations tokens, each with the
-        application that admits it."""
+        """The inference gateway's, the operations agent's, Home's platform operations and the Tasks Mac app's tokens,
+        each with the application that admits it."""
         for output_name, artifact in (
             ("codex_gateway_bootstrap", "codex-gateway-bootstrap.cms"),
             ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.cms"),
             ("platform_ops_bootstrap", "platform-ops-bootstrap.cms"),
+            ("tasks_mac_bootstrap", "tasks-mac-bootstrap.cms"),
         ):
             with self.subTest(output=output_name):
                 self.value = {
@@ -121,6 +122,7 @@ class EncryptedBootstrap(unittest.TestCase):
         for output_name, artifact in (
             ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.cms"),
             ("platform_ops_bootstrap", "platform-ops-bootstrap.cms"),
+            ("tasks_mac_bootstrap", "tasks-mac-bootstrap.cms"),
         ):
             with self.subTest(output=output_name):
                 with self.assertRaisesRegex(platform_export.ExportFailed, "^Invalid bootstrap output$"):
