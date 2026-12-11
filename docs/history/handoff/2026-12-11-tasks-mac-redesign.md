@@ -1,8 +1,8 @@
 # Mac Tasks app: redesign
 
 Branch: claude/project-thread-pidcuk
-Status: in-progress
-Updated: 2026-12-11
+Status: merged
+Archived: 2026-12-11
 
 The owner found the first Mac app cramped against the sidebar, small and "default AppKit". This branch restyles it
 after an approved design (main window Today with details beside the list, the Plan board, the menu bar window).
@@ -31,4 +31,4 @@ after an approved design (main window Today with details beside the list, the Pl
 
 ## Remaining
 
-- Compile on the Mac (SwiftPM) and the macOS runner, merge, release, and compare screenshots with the web.
+- The installed app takes this release through Sparkle (`handoff/tasks-mac-followup.md`).
