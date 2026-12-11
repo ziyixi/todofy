@@ -1,5 +1,6 @@
 """Shared synthetic deployment fixtures without cluster or network access."""
 
+import dataclasses
 import tempfile
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -219,9 +220,7 @@ class Fixture:
 
     def create(self, **changes):
         request = api.CreateReleaseRequest(release_id=IDENTITY, request_id=REQUEST, release=pb.Release(targets=TARGETS))
-        return self.controller.create(
-            request if not changes else api.CreateReleaseRequest(**{**request.__dict__, **changes})
-        )
+        return self.controller.create(dataclasses.replace(request, **changes))
 
     def until(self, checkpoint):
         for _ in range(25):

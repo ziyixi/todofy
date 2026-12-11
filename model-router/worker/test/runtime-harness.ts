@@ -39,7 +39,8 @@ export async function startHarness({
   ownerBypass = true,
   maintenance = false,
   anthropic = false,
-}: { ownerBypass?: boolean; maintenance?: boolean; anthropic?: boolean } = {}) {
+  previousToken = '',
+}: { ownerBypass?: boolean; maintenance?: boolean; anthropic?: boolean; previousToken?: string } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'model-router-runtime-'));
   const calls: UpstreamCall[] = [];
   const geminiOutputs: string[] = [];
@@ -332,6 +333,7 @@ export async function startHarness({
             ...(anthropic ? { ANTHROPIC_API_KEY: 'synthetic-claude-key' } : {}),
             OPENAI_API_KEY: 'synthetic-openai-key',
             MODEL_ROUTER_NEWSLETTER_TOKEN: machineToken,
+            ...(previousToken ? { MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS: previousToken } : {}),
           },
           serviceBindings: {
             ASSETS: () => new Response('Synthetic private assets'),

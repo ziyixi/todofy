@@ -393,6 +393,7 @@ proto_vitest_test(
     tests = [":ops-golden.test.ts"],
     deps = [
         "//contracts:ops-v1/validate",
+        "//mailsort/worker/src:classification-prompt",
         "//mailsort/worker/src:module_group_17",
         "//mailsort/worker/src:module_group_6",
         "//proto/ops/v1:ts",

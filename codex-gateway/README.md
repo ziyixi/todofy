@@ -56,9 +56,12 @@ old Bearer cannot authorize a localhost request. See [JWT validation](https://de
 and [service-token claims](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/).
 
 The image bakes public issuer/audience from `config/cloud.toml` and `config/resources.toml` alongside its source
-SHA. No auth environment overrides or extra shared token are used. Privileged Platform authentication is separate.
-`/healthz` stays an unauthenticated, content-free local liveness probe with the baked source SHA and release request
-ID only. It does not verify login or model access.
+SHA, and the inference token's client digest (`access_client_digests`, the SHA-256 of its client ID from the infra
+output `codex_gateway_client_digest`) once it is recorded: then only that token's assertions pass. No auth environment
+overrides or extra shared token are used. Privileged Platform authentication is separate.
+`/healthz` stays an unauthenticated, content-free local liveness probe with the baked source SHA, release request
+ID and `login_state`. It makes no call of its own: `login_state` is `unknown` until a call settles it, `ok` after
+a turn ran, and `invalid` after three model-auth failures in a row with no success since.
 
 `CODEX_HOME` is the existing login-only mount. Startup makes a private temporary CLI home and links only
 `auth.json` into it; token refresh writes through that link. Caches, skills and SQLite files stay out of the
@@ -79,8 +82,8 @@ bazel build //codex-gateway --platforms=//tools/bazel/images:linux_amd64 --embed
 
 ## Home and usage
 
-Home's Codex gateway row shows only the process and release evidence that the five-minute Platform/Fleet observer
-reads from `/healthz`, like Newsletter's. The gateway keeps no usage store. Requests, tokens, failures and
+Home's Codex gateway row shows only the process, release and login evidence that the five-minute Platform/Fleet
+observer reads from `/healthz`, like Newsletter's; an `invalid` login shows as `codex_login_invalid`. The gateway keeps no usage store. Requests, tokens, failures and
 durations are the Model Router's request records; its console is the one usage view.
 
 ## Offline checks

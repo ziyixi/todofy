@@ -274,6 +274,32 @@ class DiscoveryTests(unittest.TestCase):
             },
         )
 
+    def test_a_pod_waiting_on_its_image_marks_its_deployment_or_cronjob_row(self):
+        def waiting(key, reason, *, init=False):
+            item = pod(key, phase="Pending", ready=False)
+            item["metadata"]["name"] = "internal-" + key
+            statuses = [{"ready": False, "restartCount": 0, "state": {"waiting": {"reason": reason}}}]
+            item["status"]["initContainerStatuses" if init else "containerStatuses"] = statuses
+            return item
+
+        desired = deployment()
+        desired["status"]["readyReplicas"] = 0
+        for reason, init in (("ImagePullBackOff", False), ("ErrImagePull", True)):
+            with self.subTest(reason):
+                value = inventory(
+                    [desired],
+                    [waiting("new-service", reason, init=init), waiting("nightly-job", reason)],
+                    [cronjob(active=[{"name": "run"}])],
+                )
+                self.assertEqual(value["workloads"][0]["state"], "starting")
+                self.assertTrue(value["workloads"][0]["image_pull_failed"])
+                self.assertTrue(value["jobs"][0]["image_pull_failed"])
+                self.assertNotIn(reason, json.dumps(value))
+        # Other waits, a ready Pod and a malformed status leave the field out.
+        for item in (waiting("new-service", "ContainerCreating"), pod()):
+            self.assertNotIn("image_pull_failed", inventory([desired], [item])["workloads"][0])
+        self.assertFalse(discovery._pull_failed([{"status": {"containerStatuses": [{"state": "waiting"}]}}]))
+
     def test_a_cronjob_alias_shared_with_a_deployment_or_another_namespace_refuses_all(
         self,
     ):

@@ -228,6 +228,64 @@ test('a derived row writes only its derivation, also for a borrowed identity, an
   });
 });
 
+test('a clear row (a previous key slot) is sent while set and as one space once unset, derived or not', () => {
+  scratch((dir, url) => {
+    const derive = (value) => 'derived-' + value.slice(0, 4);
+    const deploy = standard(url, {
+      worker: 'fleet',
+      owner: 'FLEET_ACCESS_OWNER',
+      secrets: [
+        { name: 'REPORT_HMAC_KEY', from: 'FLEET_KEY', pattern: /^[0-9a-f]{64}$/ },
+        { name: 'REPORT_HMAC_KEY_PREVIOUS', from: 'FLEET_KEY_PREVIOUS', pattern: /^[0-9a-f]{64}$/, clear: true },
+      ],
+      derived: [
+        { name: 'DERIVED_PREVIOUS', from: 'FLEET_KEY_PREVIOUS', pattern: /^[0-9a-f]{64}$/, derive, clear: true },
+      ],
+    });
+    const env = { FLEET_ACCESS_OWNER: 'owner@example.org', FLEET_ACCESS_OWNER_ALIASES: '', FLEET_KEY: 'd'.repeat(64) };
+    const base = { ACCESS_OWNER: 'owner@example.org', ACCESS_OWNER_ALIASES: ' ', REPORT_HMAC_KEY: 'd'.repeat(64) };
+    for (const unset of [env, { ...env, FLEET_KEY_PREVIOUS: '' }]) {
+      assert.deepEqual(deploy.generateSecrets(unset), {
+        ...base,
+        REPORT_HMAC_KEY_PREVIOUS: ' ',
+        DERIVED_PREVIOUS: ' ',
+      });
+    }
+    assert.deepEqual(deploy.generateSecrets({ ...env, FLEET_KEY_PREVIOUS: 'e'.repeat(64) }), {
+      ...base,
+      REPORT_HMAC_KEY_PREVIOUS: 'e'.repeat(64),
+      DERIVED_PREVIOUS: 'derived-eeee',
+    });
+    assert.throws(
+      () => deploy.generateSecrets({ ...env, FLEET_KEY_PREVIOUS: 'nope' }),
+      (error) => error instanceof SettingError && error.setting === 'FLEET_KEY_PREVIOUS',
+    );
+    // A map entry of the same name is replaced by the cleared value, so a replaced key never outlives its slot.
+    const map = {
+      FLEET_WORKER_SECRETS: JSON.stringify({
+        ACCESS_OWNER: 'x@example.org',
+        REPORT_HMAC_KEY: 'd'.repeat(64),
+        REPORT_HMAC_KEY_PREVIOUS: 'f'.repeat(64),
+      }),
+    };
+    assert.equal(deploy.generateSecrets({ ...env, ...map }).REPORT_HMAC_KEY_PREVIOUS, ' ');
+    // The report names the clear rows, which every secrets file holds.
+    const path = join(dir, 'secrets.json');
+    const log = [];
+    const original = console.log;
+    console.log = (line) => log.push(line);
+    try {
+      deploy.run(['secrets', path], env);
+    } finally {
+      console.log = original;
+    }
+    assert.deepEqual(log, [
+      'Wrote the secrets file: ACCESS_OWNER, ACCESS_OWNER_ALIASES, REPORT_HMAC_KEY, REPORT_HMAC_KEY_PREVIOUS, ' +
+        'DERIVED_PREVIOUS (values not printed).',
+    ]);
+  });
+});
+
 test('a null owner takes the owner and optional aliases from the complete map, which is then required', () => {
   scratch((_, url) => {
     const deploy = standard(url, { worker: 'tasks', owner: null });

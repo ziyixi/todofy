@@ -1,7 +1,7 @@
 # Storage
 
 Storage gives applications a namespace-scoped HTTP interface to a separate Dropbox App-folder connection.
-The owner console connects Dropbox and creates independently revocable read-only or read/write keys.
+The owner console connects Dropbox and creates independently revocable read-only, read/write or append keys.
 Each key selects a fixed namespace on the server. File data lives in Dropbox; the native SQLite Durable Object
 holds the connection state, key hashes, a cursor-signing key, the last provider error reason, request counters, the
 cached Dropbox space, the newest object scan, the [quota](#quota) with each namespace's tier and bytes, and the
@@ -20,8 +20,12 @@ authorization, disconnecting removes the local connection, and connecting replac
 ## HTTP protocol
 
 Machine requests use `Authorization: Bearer <application key>`. Owner cookies and Access assertions do not replace
-that key. Authentication precedes reading JSON or binary bodies, and the ordinary Worker refuses a malformed key
-with 401 before waking the Durable Object. The three machine paths are:
+that key. Authentication precedes reading JSON or binary bodies. The ordinary Worker refuses a malformed key, and a
+well-formed key that is not one in force, with 401 before any Durable Object request (`worker/src/machine-gate.ts`):
+it compares the key's SHA-256 with the two derived keys' below, hashed in the Worker, and with the digests of the
+unrevoked keys, which each isolate reads from the object at most once a minute, and again at most once per 10 seconds
+for a key it does not know (a key created since). The object still checks every key it receives. Only the exact
+paths below are routes; a path under one is 404 for a key in force. The three machine paths are:
 
 | Method and path | Request | Response |
 | --- | --- | --- |
@@ -35,6 +39,17 @@ with 401 before waking the Durable Object. The three machine paths are:
 Application keys come from the owner console, except two that the deployment derives, each of which may only create
 objects in batches, stat, list and read them in its own namespace: the [VPS backup](docs/vps-backup.md) job's key
 (`vps-copies`) and the [code backup](docs/code-backup.md) workflow's key (`code-copies`).
+
+### Keys and write access
+
+A key is read-only, read/write or append (`worker/src/access.ts`). A read-only key's write is 403 `READ_ONLY`. A
+read/write key creates and replaces revision-matched. An append key reads and creates (`If-None-Match: *` and
+batches), and replaces revision-matched only a key that matches one of the up to eight `update_keys` patterns the owner
+gave when creating it (each `*` stands for any run of characters, `/` included), such as a newest-backup pointer; any
+other `If-Match` write is 403 `WRITE_MODE_NOT_ALLOWED` before the body is read. Use an append key for an application
+whose data objects never change once written. A key's access and patterns are fixed: to change them, create a new key
+and revoke the old one. The two derived keys, the VPS backup job's and the code backup workflow's, are append keys
+without patterns.
 
 Control JSON uses the repository wire profile in `storage.objects.v1`; failures use `google.rpc.Status`.
 Keys are relative, at most 1,024 ASCII characters. Segments cannot be empty, `.` or `..`; absolute paths,
@@ -226,10 +241,12 @@ Dropbox:
 | `vps_copy_stale` | warning | A newer VPS backup waited 3 days for its [second copy](docs/vps-backup.md#the-second-copy) in the bucket (metric `has_copy`) |
 | `code_backup_stale` | warning | With the [code backup](docs/code-backup.md) key, no run committed for 36 hours (metric `has_backup`) |
 | `code_drill_stale` | warning | With that key, no run's restore drill passed for 8 days (metric `has_drill`) |
+| `machine_auth_refused` | warning | At least 100 well-formed application keys that are not in force were refused in a UTC day, today or yesterday (metric `refused`) |
 
 A provider error still occurs while it is newer than the last success, for a full Dropbox the last successful write.
-Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes` and
-`backup_age_seconds`; with restore drills on, `restore_drill_passed_apps`, `restore_drill_failed_apps` and
+Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes`,
+`backup_age_seconds` and `machine_refused_today` (refused keys this UTC day, counted by the Worker's isolates and the
+object; a lower bound); with restore drills on, `restore_drill_passed_apps`, `restore_drill_failed_apps` and
 `drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`, and with the bucket too, `vps_copy_age_hours`; with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`. `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
 operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
 it is refused with `not_configured` while Dropbox is disconnected. Its run reads `running` until the scan ends, then

@@ -10,6 +10,7 @@ import { Code } from '@ziyixi/proto/rpc-status';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   backupPrefix,
+  CHECK_ONLY,
   CONTINUE_MS,
   DRILL_INTERVAL_MS,
   DRILL_KEY,
@@ -82,6 +83,8 @@ interface Part {
 interface Fixture {
   objects: Map<string, Uint8Array>;
   manifest: Record<string, unknown>;
+  /** The backup's prefix: PREFIX unless set. */
+  backup?: string;
 }
 
 /** One gzip part of rows, stored under `key`. */
@@ -116,7 +119,29 @@ function fixture(shape: 'top' | 'nested' = 'top'): Fixture {
 
 function setManifest(fixture: Fixture, manifest: Record<string, unknown>): void {
   fixture.manifest = manifest;
-  fixture.objects.set(PREFIX + 'manifest.json', bytes(JSON.stringify(manifest)));
+  fixture.objects.set((fixture.backup ?? PREFIX) + 'manifest.json', bytes(JSON.stringify(manifest)));
+}
+
+const SNAPSHOT = 'snapshots-v2/2026-12-09/0b6f6c2e-6d1a-4e0b-9a59-3f1c2d4e5a6b/';
+const objectPath = (name: string) => `objects/${sha256(bytes(name))}.bin`;
+
+/** A native snapshot like Mail Hero's copy holds: control and database files under its prefix, objects at the root. */
+function snapshotFixture(): Fixture {
+  const objects = new Map<string, Uint8Array>();
+  const file = (path: string, kind: string, key = SNAPSHOT + path) => {
+    const data = bytes(`synthetic ${path}`);
+    objects.set(key, data);
+    return { path, bytes: data.byteLength, sha256: sha256(data), kind };
+  };
+  const files = [
+    file('control.json', 'control'),
+    file('database/messages/0.json', 'database'),
+    file(objectPath('mail-1'), 'object', objectPath('mail-1')),
+    file(objectPath('mail-2'), 'object', objectPath('mail-2')),
+  ];
+  const manifest = { version: 2, format: 'mailhero.native-backup.v2', created_at: '2026-12-09T03:00:00Z', files };
+  objects.set(SNAPSHOT + 'manifest.json', bytes(JSON.stringify(manifest)));
+  return { objects, manifest, backup: SNAPSHOT };
 }
 
 /** A source over the fixture: `failOpen` failed opens first, `breakKey` errors mid-body once. */
@@ -130,8 +155,9 @@ function source(
   return {
     opened,
     newest() {
-      const manifest = fixture.objects.get(PREFIX + 'manifest.json');
-      return Promise.resolve(manifest === undefined ? null : { backup: PREFIX, manifest });
+      const backup = fixture.backup ?? PREFIX;
+      const manifest = fixture.objects.get(backup + 'manifest.json');
+      return Promise.resolve(manifest === undefined ? null : { backup, manifest });
     },
     open(key) {
       opened.push(key);
@@ -283,6 +309,36 @@ describe('a manifest plan', () => {
       })),
     };
     expect(fail({ ...good, tables: [many] })).toBe('too_large');
+  });
+
+  it("plans a native snapshot's files as check-only parts: objects at their shared path, the rest under its prefix", () => {
+    const { manifest } = snapshotFixture();
+    const plan = planOf(manifest, SNAPSHOT);
+    expect(plan.tables).toEqual([]);
+    expect(plan.parts.map((entry) => [entry.table, entry.key, entry.rows])).toEqual([
+      [CHECK_ONLY, SNAPSHOT + 'control.json', 0],
+      [CHECK_ONLY, SNAPSHOT + 'database/messages/0.json', 0],
+      [CHECK_ONLY, objectPath('mail-1'), 0],
+      [CHECK_ONLY, objectPath('mail-2'), 0],
+    ]);
+    const files = manifest.files as Record<string, unknown>[];
+    const fail = (value: Record<string, unknown>, backup = SNAPSHOT) => {
+      try {
+        planOf(value, backup);
+      } catch (error) {
+        return (error as { reason?: string }).reason;
+      }
+      return null;
+    };
+    expect(fail(manifest, PREFIX)).toBe('manifest_invalid');
+    expect(fail({ ...manifest, version: 1 })).toBe('manifest_invalid');
+    // An object file outside objects/, a control file posing as one, a path that climbs, a bad hash.
+    expect(fail({ ...manifest, files: [{ ...files[2], path: 'mail.bin' }] })).toBe('manifest_invalid');
+    expect(fail({ ...manifest, files: [{ ...files[0], path: objectPath('x') }] })).toBe('manifest_invalid');
+    expect(fail({ ...manifest, files: [{ ...files[0], path: '../control.json' }] })).toBe('manifest_invalid');
+    expect(fail({ ...manifest, files: [{ ...files[0], sha256: 'x' }] })).toBe('manifest_invalid');
+    const many = Array.from({ length: MAX_PARTS + 1 }, () => files[0]);
+    expect(fail({ ...manifest, files: many })).toBe('too_large');
   });
 
   it('decodes each value form, and a KV row as its key and the value JSON', () => {
@@ -475,6 +531,35 @@ describe('a drill', () => {
     expect(result(drill.state())).toMatchObject({ ok: true, rows: 4 });
   });
 
+  it('checks every file of a native snapshot, loading nothing, and finds a changed or missing one', async () => {
+    const drill = deps(snapshotFixture());
+    await run(drill.value);
+    expect(result(drill.state())).toMatchObject({ ok: true, backup: SNAPSHOT, tables: 0, rows: 0, parts: 4 });
+    expect(drill.from.opened).toContain(objectPath('mail-2'));
+    expect(drill.scratch.tables.size).toBe(0);
+
+    // Same size, other bytes: only the hash can tell.
+    const changed = snapshotFixture();
+    const flipped = (changed.objects.get(objectPath('mail-1')) ?? new Uint8Array(1)).slice();
+    flipped[0] = (flipped[0] ?? 0) ^ 1;
+    changed.objects.set(objectPath('mail-1'), flipped);
+    const wrong = deps(changed);
+    await run(wrong.value);
+    expect(result(wrong.state())).toMatchObject({ ok: false, reason: 'sha256_mismatch' });
+
+    const missing = snapshotFixture();
+    missing.objects.delete(objectPath('mail-2'));
+    const gone = deps(missing);
+    await run(gone.value);
+    expect(result(gone.state())).toMatchObject({ ok: false, reason: 'part_missing' });
+
+    const broken = deps(snapshotFixture(), { breakKey: SNAPSHOT + 'database/messages/0.json' });
+    const trim = vi.spyOn(broken.scratch, 'drillTrim');
+    await run(broken.value);
+    expect(result(broken.state())).toMatchObject({ ok: true, parts: 4 });
+    expect(trim).not.toHaveBeenCalled();
+  });
+
   it('drills each due app in turn: never drilled first, then the oldest', async () => {
     const drill = deps(fixture(), { apps: ['alpha', 'beta'] });
     const end = await run(drill.value);
@@ -488,7 +573,7 @@ describe('a drill', () => {
 });
 
 describe('which apps, and when', () => {
-  it("drills every second copy but the private one and Mail Hero's, never Storage itself (its own restore drills it)", () => {
+  it('drills every second copy but the private one, never Storage itself (its own restore drills it)', () => {
     const callers = new Map([
       ['tasks', 'tasks-copies'],
       ['private-backup', 'private-backup-copies'],
@@ -496,8 +581,8 @@ describe('which apps, and when', () => {
       ['mail-hero', 'mail-hero-copies'],
       ['storage', 'storage-copies'],
     ]);
-    expect(drilledApps(callers)).toEqual(['home', 'tasks']);
-    expect(drilledApps(callers, ['vps'])).toEqual(['home', 'tasks', 'vps']);
+    expect(drilledApps(callers)).toEqual(['home', 'mail-hero', 'tasks']);
+    expect(drilledApps(callers, ['vps'])).toEqual(['home', 'mail-hero', 'tasks', 'vps']);
     expect(drillDue(null, [], NOW)).toBe(Infinity);
     expect(drillDue(null, ['tasks'], NOW)).toBe(NOW);
   });
@@ -636,5 +721,41 @@ describe('the sources', () => {
       'json' | 'download'
     >;
     expect(await dropboxSource(missing, 'tasks-copies').newest()).toBeNull();
+  });
+
+  it('without backup folders, finds the newest complete native snapshot: newest date, then newest manifest', async () => {
+    const root = '/namespaces/mail-hero-copies/snapshots-v2';
+    const id = (n: number) => `0b6f6c2e-6d1a-4e0b-9a59-3f1c2d4e5a6${String(n)}`;
+    const manifest = (at: string) => bytes(JSON.stringify({ format: 'mailhero.native-backup.v2', created_at: at }));
+    const files = new Map<string, Uint8Array>([
+      [`${root}/2026-12-08/${id(1)}/manifest.json`, manifest('2026-12-08T03:00:00Z')],
+      [`${root}/2026-12-09/${id(2)}/manifest.json`, manifest('2026-12-09T03:00:00Z')],
+      [`${root}/2026-12-09/${id(3)}/manifest.json`, manifest('2026-12-09T09:00:00Z')],
+    ]);
+    const folders = new Map<string, string[]>([
+      [root, ['2026-12-08', '2026-12-09', '2026-12-10', 'junk']],
+      [`${root}/2026-12-08`, [id(1)]],
+      [`${root}/2026-12-09`, [id(3), id(2), 'not-an-id']],
+      // The newest date holds only a snapshot still being copied (no manifest yet).
+      [`${root}/2026-12-10`, [id(4)]],
+    ]);
+    const listed: string[] = [];
+    const dropbox = {
+      json(_method: string, args: Record<string, unknown>) {
+        const path = String(args.path);
+        listed.push(path);
+        const names = folders.get(path);
+        if (names === undefined) return Promise.reject(failure(Code.NOT_FOUND, 'NOT_FOUND'));
+        return Promise.resolve({ entries: names.map((name) => ({ '.tag': 'folder', name })), has_more: false });
+      },
+      download(path: string) {
+        const data = files.get(path);
+        if (data === undefined) return Promise.reject(failure(Code.NOT_FOUND, 'NOT_FOUND'));
+        return Promise.resolve({ response: new Response(data), metadata: {} });
+      },
+    } as unknown as Pick<Dropbox, 'json' | 'download'>;
+    const newest = await dropboxSource(dropbox, 'mail-hero-copies').newest();
+    expect(newest?.backup).toBe(`snapshots-v2/2026-12-09/${id(3)}/`);
+    expect(listed).toEqual(['/namespaces/mail-hero-copies/backups', root, `${root}/2026-12-10`, `${root}/2026-12-09`]);
   });
 });

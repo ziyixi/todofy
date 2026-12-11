@@ -30,7 +30,10 @@ The job authenticates as an ordinary application key, `sto_` and 43 characters, 
 HKDF-SHA256 of the Fleet report key, which the VPS already holds for the observer, under the info string
 `todofy storage vps-backup v1`. Storage's deploy (`storage/deploy/deploy-vars.mjs`) derives the same key from the same
 input and uploads only the result, as the Worker secret `VPS_BACKUP_KEY`; Storage never holds the Fleet key, and the
-Fleet key cannot be recovered from the derived one.
+Fleet key cannot be recovered from the derived one. While the Fleet key changes, the GitHub secret
+`FLEET_REPORT_HMAC_KEY_PREVIOUS` holds the key being replaced: the deploy derives `VPS_BACKUP_KEY_PREVIOUS` from it the
+same way, and Storage admits either key beside a configured current one. Unset, the deploy clears that slot (one space,
+which admits nothing). Fleet accepts reports signed with `REPORT_HMAC_KEY_PREVIOUS` under the same rule.
 
 The key reaches the namespace `vps-copies` only, and only to create objects in batches, stat, list and read them: a
 replacing PUT is refused with 403. Like every write, nothing it does can delete or overwrite an object. It reads so that

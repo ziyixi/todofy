@@ -139,9 +139,14 @@ export function reportCodes(report: Report): string[] {
   if (plan?.state === 'repairable') codes.push('runtime_drift');
   if (plan?.state === 'manual_required' && plan.changes.length > 0) codes.push('runtime_repair_manual');
   if (plan?.state === 'unavailable') codes.push('runtime_comparison_unavailable');
+  // The daemon refused its operations settings at startup and serves with that channel off.
+  if (report.runtime?.ops_channel === 'invalid') codes.push('ops_channel_invalid');
+  // A host component older than the observer image's pin (platform/versions.json) waits for the host's upgrade.
+  if ((report.host_components ?? []).some((item) => item.state === 'outdated')) codes.push('host_component_outdated');
   const inventory = report.workload_inventory;
   if (unreadyWorkloads(report).length) codes.push('workload_unready');
   if (failedJobs(report).length) codes.push('workload_job_failed');
+  if (pullFailedWorkloads(report).length) codes.push('workload_image_pull_failed');
   if (inventory && inventory.state !== 'observed') codes.push('workload_inventory_incomplete');
   return codes.sort();
 }
@@ -158,4 +163,12 @@ export function unreadyWorkloads(report: Report): WorkloadObservation[] {
 
 export function failedJobs(report: Report): WorkloadObservation[] {
   return (report.workload_inventory?.jobs ?? []).filter(failedJob);
+}
+
+/** A labelled Deployment or CronJob with a current Pod waiting on its image. */
+export const pullFailed = (item: WorkloadObservation): boolean => item.image_pull_failed === true;
+
+export function pullFailedWorkloads(report: Report): WorkloadObservation[] {
+  const inventory = report.workload_inventory;
+  return [...(inventory?.workloads ?? []), ...(inventory?.jobs ?? [])].filter(pullFailed);
 }

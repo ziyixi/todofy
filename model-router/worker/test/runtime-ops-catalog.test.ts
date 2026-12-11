@@ -260,10 +260,11 @@ describe('pause_background_callers through the Ops binding', () => {
       expect(Number(response.headers.get('retry-after')), app).toBeGreaterThan(7000);
       expect(await reason(response), app).toBe('MODEL_MAINTENANCE');
     }
-    // The private app's stateless route reaches no Durable Object, so the pause does not hold it.
-    const privateCall = await h.caller('private-app', generate, { model: gemini, input: 'Synthetic unpaused input' });
-    expect(privateCall.status).not.toBe(503);
-    expect(await reason(privateCall)).not.toBe('MODEL_MAINTENANCE');
+    // The private callers' stateless route reads the pause from the engine, at most once a minute per isolate.
+    for (const app of ['private-app', 'private-jobs']) {
+      const privateCall = await h.caller(app, generate, { model: 'claude-haiku-5-5', input: 'Synthetic paused input' });
+      expect([privateCall.status, await reason(privateCall)], app).toEqual([503, 'MODEL_MAINTENANCE']);
+    }
     const newsletter = await h.mf.dispatchFetch(origin + generate, {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${machineToken}` },

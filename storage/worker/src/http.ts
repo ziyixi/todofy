@@ -1,7 +1,8 @@
 import { accessRelogin, createAccessVerifier, verifyCsrf, withPrivateHeaders } from '@ziyixi/edge-auth';
 import { Code } from '@ziyixi/proto/rpc-status';
-import { MACHINE_AUTHORIZATION, STATE_NAME, type Env } from './env.ts';
+import { STATE_NAME, type Env } from './env.ts';
 import { errorResponse, failure } from './errors.ts';
+import { machineGate } from './machine-gate.ts';
 import { SCRIPT, page } from './ui.ts';
 
 const verifier = createAccessVerifier();
@@ -20,9 +21,8 @@ export async function handleRequest(request: Request, env: Env): Promise<Respons
     if (url.pathname === '/health' && request.method === 'GET')
       return Response.json({ ok: true, build_sha: env.BUILD_SHA ?? 'dev' });
     if (url.pathname.startsWith('/api/storage/v1/')) {
-      // Machine routes bypass Access; a request without a well-formed key never wakes the Durable Object.
-      if (!MACHINE_AUTHORIZATION.test(request.headers.get('authorization') ?? ''))
-        throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
+      // Machine routes bypass Access; a key the Worker does not know never reaches the Durable Object (machine-gate.ts).
+      await machineGate(request, env, local);
     } else {
       const auth = await verifier.verify(request, {
         issuer: env.ACCESS_ISSUER,

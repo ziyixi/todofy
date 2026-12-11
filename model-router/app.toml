@@ -12,8 +12,9 @@ personal_secrets = ["ACCESS_OWNER", "ACCESS_OWNER_ALIASES"]
 # stays declared (optional) to keep the drift check quiet. Remove it here once the Worker no longer has it.
 manual_secrets = ["ANTHROPIC_ADMIN_KEY"]
 optional_secrets = ["ACCESS_OWNER_ALIASES", "ANTHROPIC_ADMIN_KEY"]
-# Put by the owner, preserved by the release recipe, never sent through GitHub.
-owner_machine_secrets = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_CLIENT_ID", "CODEX_ACCESS_CLIENT_SECRET", "MODEL_ROUTER_NEWSLETTER_TOKEN"]
+# Put by the owner, preserved by the release recipe, never sent through GitHub. The Newsletter token's _PREVIOUS slot is
+# accepted beside it while the owner changes the token, and is absent otherwise.
+owner_machine_secrets = ["ANTHROPIC_API_KEY", "GEMINI_API_KEY", "OPENAI_API_KEY", "CODEX_ACCESS_CLIENT_ID", "CODEX_ACCESS_CLIENT_SECRET", "MODEL_ROUTER_NEWSLETTER_TOKEN", "MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS"]
 hosts = ["models"]
 entry = "model-router"
 role = "统一模型推理与私有控制台"
@@ -27,7 +28,7 @@ group = "apps"
 icon = "gauge"
 accent = "green"
 access = true
-app_only_signals = ["model_execution_unknown", "backup_stale", "restore_drill_failed", "restore_drill_stale", "budget_premise_broken"]
+app_only_signals = ["model_execution_unknown", "backup_stale", "restore_drill_failed", "restore_drill_stale", "budget_premise_broken", "provider_auth_failed", "anthropic_spend_80", "api_spend_limit", "caller_spend_limit", "machine_credential_short"]
 order = 31
 worker = "model-router"
 url_path = "/"

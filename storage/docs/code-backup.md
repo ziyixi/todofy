@@ -12,7 +12,9 @@ HKDF-SHA256 of the Fleet report key, which the workflow already holds as a GitHu
 `todofy storage code-backup v1`. Storage's deploy (`storage/deploy/deploy-vars.mjs`) derives the same key from the same
 input and uploads only the result, as the Worker secret `CODE_BACKUP_KEY`, exactly as it does for the
 [VPS backup](vps-backup.md) key under its own info string: the two keys differ and neither reaches the other's
-namespace. Without the secret, no such key exists.
+namespace. Without the secret, no such key exists. While the Fleet key changes, the deploy derives
+`CODE_BACKUP_KEY_PREVIOUS` from `FLEET_REPORT_HMAC_KEY_PREVIOUS` the same way, under the same rule as the
+[VPS backup's](vps-backup.md) previous key.
 
 The key reaches the namespace `code-copies` only, and only to create objects in batches, stat, list and read them: a
 replacing PUT is refused with 403, and nothing it does can delete or overwrite an object. It reads so that the job

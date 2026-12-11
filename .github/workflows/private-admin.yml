@@ -70,6 +70,8 @@ jobs:
           K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+          K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
+          K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
           GITHUB_TOKEN: ${{ github.token }}
         # As in private-release.yml: the operation's output names private resources, so it stays in a runner file;
         # the public log shows the exit status, fixed codes and the bounded plan result.

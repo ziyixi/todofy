@@ -79,6 +79,19 @@ class VerifyTests(unittest.TestCase):
             ):
                 verifier.verify(token)
 
+    def test_a_client_digest_admits_that_service_token_alone(self):
+        pinned = fx.verifier(caller="service", client_digest=fx.client_digest())
+        pinned.verify(fx.assertion(caller="service"))
+        for name, token in {
+            "another token": fx.assertion(caller="service", common_name="another-client.access"),
+            "a case variant": fx.assertion(caller="service", common_name="Synthetic-Client.access"),
+            "a login": fx.assertion(),
+        }.items():
+            with self.subTest(case=name), self.assertRaises(access.InvalidAccessTokenError):
+                pinned.verify(token)
+        # Without a digest, any service token of the application (the behaviour before one is recorded).
+        fx.verifier(caller="service").verify(fx.assertion(caller="service", common_name="another-client.access"))
+
     def test_a_minute_of_clock_skew_is_tolerated(self):
         now = int(time.time())
         for caller in CALLERS:
@@ -122,6 +135,18 @@ class VerifyTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "Invalid Access"),
             ):
                 access.AccessVerifier(issuer, audience, caller=caller)
+        for digest, caller in (
+            (fx.client_digest().upper(), "service"),
+            (fx.client_digest()[:63], "service"),
+            ("", "service"),
+            (64, "service"),
+            (fx.client_digest(), "identity"),
+        ):
+            with (
+                self.subTest(digest=digest, caller=caller),
+                self.assertRaisesRegex(ValueError, "Invalid Access client digest"),
+            ):
+                access.AccessVerifier(fx.ISSUER, fx.AUDIENCE, caller=caller, client_digest=digest)
 
 
 class PolicyFileTests(unittest.TestCase):
@@ -145,9 +170,23 @@ class PolicyFileTests(unittest.TestCase):
         verifier = access.policy_verifier(self.path, caller="service")
         self.assertIsNotNone(verifier)
         self.assertEqual(
-            (verifier.issuer, verifier.audience, verifier.caller),
-            (fx.ISSUER, fx.AUDIENCE, "service"),
+            (verifier.issuer, verifier.audience, verifier.caller, verifier.client_digest),
+            (fx.ISSUER, fx.AUDIENCE, "service", None),
         )
+
+    def test_a_baked_client_digest_pins_the_service_token(self):
+        policy = {
+            "access_issuer": fx.ISSUER,
+            "access_audience": fx.AUDIENCE,
+            "access_client_digest": fx.client_digest(),
+        }
+        self.path.write_text(json.dumps(policy))
+        verifier = access.policy_verifier(self.path, caller="service")
+        self.assertEqual(verifier.client_digest, fx.client_digest())
+        # A digest the verifier refuses, or one beside a login's policy, is no policy at all.
+        self.assertIsNone(access.policy_verifier(self.path, caller="identity"))
+        self.path.write_text(json.dumps({**policy, "access_client_digest": "z" * 64}))
+        self.assertIsNone(access.policy_verifier(self.path, caller="service"))
 
     def test_a_missing_invalid_or_oversized_file_is_no_policy(self):
         self.assertIsNone(access.policy_verifier(self.path, caller="identity"))

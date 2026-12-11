@@ -102,6 +102,37 @@ describe('Storage in workerd with native SQLite', () => {
     expect(current.provider.files.size).toBe(1);
   });
 
+  it('lets an append key create objects and replace only the keys its update patterns match', async () => {
+    current = await harness();
+    await current.connect();
+    const active = current;
+    const created = await current.owner('clients?request_id=' + crypto.randomUUID(), 'POST', {
+      label: 'Synthetic append',
+      namespace: 'synthetic',
+      access: 'append',
+      update_keys: ['datasets/*latest.json'],
+    });
+    expect(created.status).toBe(200);
+    const key = await created.json<{ api_key: string; access: string; update_keys: string[] }>();
+    expect(key).toMatchObject({ access: 'append', update_keys: ['datasets/*latest.json'] });
+    const bytes = new TextEncoder().encode('synthetic-object');
+    const put = (path: string, headers: Record<string, string>) =>
+      active.machine('content?key=' + path, key.api_key, {
+        method: 'PUT',
+        body: bytes,
+        headers: { 'content-length': String(bytes.byteLength), 'x-storage-content-hash': HASH(bytes), ...headers },
+      });
+    const part = await put('datasets/part.bin', { 'if-none-match': '*' });
+    expect(part.status).toBe(200);
+    const partRevision = (await part.json<{ revision: string }>()).revision;
+    const refused = await put('datasets/part.bin', { 'if-match': partRevision });
+    expect(refused.status).toBe(403);
+    expect(await refused.text()).toContain('WRITE_MODE_NOT_ALLOWED');
+    const pointer = await put('datasets/latest.json', { 'if-none-match': '*' });
+    const pointerRevision = (await pointer.json<{ revision: string }>()).revision;
+    expect((await put('datasets/latest.json', { 'if-match': pointerRevision })).status).toBe(200);
+  });
+
   it('streams a multi-block 8 MiB object and zero-byte object through native FixedLengthStream', async () => {
     current = await harness();
     await current.connect();

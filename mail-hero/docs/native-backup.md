@@ -92,8 +92,10 @@ Workers Free 对一次 DO 调用的限制是30秒CPU、15分钟、1,000次Cloudf
   `get`、manifest 不在或没有序号），这一轮就什么都不退役，从第一次发现起暂缓 60 天，Home 报
   `second_copy_retention_held`（`lineage_changed` 或 `lineage_unchecked`、`hold_days_left`）。期间按下面的方法从副本
   下载恢复；60 天后照常退役（再进回收站 14 天）。恢复时带回了收件序号的新快照会让它提前恢复。每次计划多读两份
-  manifest：刚复制的那份从 `BACKUP_STORE`，要退役的最新一份经 `BackupObjects.get` 从命名空间。存储应用的月度演练还读不了这种快照格式
-  （`handoff/mail-hero-copy-drill.md`）。
+  manifest：刚复制的那份从 `BACKUP_STORE`，要退役的最新一份经 `BackupObjects.get` 从命名空间。存储应用的月度演练每月取副本里最新一份完整快照，
+  按 manifest 逐个文件（对象文件在命名空间根目录的 `objects/`）核对大小和 SHA-256，不灌库，所以只核对副本、不走本应用的恢复代码
+  （[恢复演练](../../storage/docs/restore-drill.md#native-snapshots)）。轮换还会在一周内退役演练过的那份，所以本应用的
+  恢复演练仍声明为待办（`handoff/mail-hero-copy-drill.md`）。
 - 从副本恢复时，把快照目录和它的 manifest 列出的
   `objects/…` 放回同一快照目录的 `objects/` 下，就是 `BACKUP_STORE` 里的那份快照；完成记录可由 manifest 重建
   （哈希、大小、文件数）后按下面的离线恢复流程恢复，并照常应用最新删除清单。但这只核对文件与复制来的 manifest

@@ -55,7 +55,7 @@
     "RUF100": 2
   },
   ".github/scripts/test_infra_config.py": {
-    "E501": 2,
+    "E501": 1,
     "F401": 1,
     "RUF005": 2,
     "RUF012": 1,

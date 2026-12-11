@@ -121,6 +121,7 @@ class InfraApplyWorkflow(unittest.TestCase):
         )
         self.assertIn("path: ${{ runner.temp }}/platform-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/codex-gateway-bootstrap.cms", self.code)
+        self.assertIn("path: ${{ runner.temp }}/k3s-api-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/personal-mcp-ops-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/platform-ops-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/tasks-mac-bootstrap.cms", self.code)

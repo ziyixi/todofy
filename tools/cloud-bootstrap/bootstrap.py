@@ -31,14 +31,16 @@ from tofu_bootstrap import run as cloud_bootstrap  # noqa: E402
 from finalize import namespaces  # noqa: E402
 from inventory_pr import create as inventory_pr
 
-# The GitHub secret (<PREFIX>_<NAME>, which github_secrets.worker_secret_values copies into the Worker's map) each
-# captured service token fills: Home presents the platform operations token, Personal MCP accepts its operations token
-# by client id. The Codex gateway's token is one of Model Router's owner-machine secrets, so it stays in the private
-# file only.
+# The GitHub secret each captured service token fills: Home presents the platform operations token and Personal MCP
+# accepts its operations token by client id (<PREFIX>_<NAME>, which github_secrets.worker_secret_values copies into the
+# Worker's map); the jobs that reach the Kubernetes API present its transport token (K3S_ACCESS_*, workflow secrets).
+# The Codex gateway's token is one of Model Router's owner-machine secrets, so it stays in the private file only.
 SERVICE_TOKEN_SECRETS = {
     "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": ("platform_ops_bootstrap", "client_id"),
     "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_SECRET": ("platform_ops_bootstrap", "client_secret"),
     "PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS": ("personal_mcp_ops_bootstrap", "client_id"),
+    "K3S_ACCESS_CLIENT_ID": ("k3s_api_bootstrap", "client_id"),
+    "K3S_ACCESS_CLIENT_SECRET": ("k3s_api_bootstrap", "client_secret"),
 }
 GENERATORS = (
     ["tools/cloud-config/generate.py"],

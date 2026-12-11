@@ -100,6 +100,14 @@ jobs:
           path: ${{ runner.temp }}/codex-gateway-bootstrap.cms
           retention-days: 1
           if-no-files-found: error
+      - name: Preserve only the encrypted Kubernetes API transport Access handoff
+        if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: k3s-api-bootstrap-${{ github.run_id }}
+          path: ${{ runner.temp }}/k3s-api-bootstrap.cms
+          retention-days: 1
+          if-no-files-found: error
       - name: Preserve only the encrypted operations agent Access handoff
         if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

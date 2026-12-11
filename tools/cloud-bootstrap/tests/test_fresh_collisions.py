@@ -126,6 +126,47 @@ class FreshCollisions(unittest.TestCase):
             target, [page([{"id": "managed-dns", "name": "k3s-api.example.invalid"}]), page([]), page([])]
         )
 
+    def test_the_runtime_application_can_hand_the_hostname_to_its_own_transport_application(self):
+        hostname = "k3s-api.example.invalid"
+        runtime = {
+            "id": "managed-app",
+            "domain": "runtime.example.invalid",
+            "destinations": [{"type": "public", "uri": "runtime.example.invalid"}],
+        }
+        target = {
+            "resource_changes": [
+                {
+                    "address": 'cloudflare_dns_record.platform["k3s-api"]',
+                    "change": {"actions": ["no-op"], "after": {"id": "managed-dns", "name": hostname}},
+                },
+                {
+                    "address": 'cloudflare_zero_trust_access_application.platform_machine["runtime"]',
+                    "change": {
+                        "actions": ["update"],
+                        "before": {**runtime, "destinations": [*runtime["destinations"], {"uri": hostname}]},
+                        "after": runtime,
+                    },
+                },
+                {
+                    "address": "cloudflare_zero_trust_access_application.k3s_api",
+                    "change": {
+                        "actions": ["create"],
+                        "before": None,
+                        "after": {"domain": hostname, "destinations": [{"type": "public", "uri": hostname}]},
+                    },
+                },
+            ]
+        }
+        held = {"id": "managed-app", "destinations": [{"type": "public", "uri": hostname}]}
+        self.hostname_guard(target, [page([{"id": "managed-dns", "name": hostname}]), page([]), page([held])])
+        self.assertEqual(len(self.calls), 3)
+        with self.assertRaisesRegex(BootstrapError, "PLATFORM_HOSTNAME_CONFLICT"):
+            self.hostname_guard(target, [page([]), page([]), page([{**held, "id": "another-app"}])])
+        # Giving the hostname up alone introduces nothing.
+        target["resource_changes"].pop()
+        self.hostname_guard(target, [])
+        self.assertEqual(self.calls, [])
+
     def test_hostname_preflight_requires_complete_inventories_and_checks_later_pages(self):
         target = self.hostname_plan(dns_actions=["create"])
         with self.assertRaisesRegex(BootstrapError, "FRESH_RESOURCE_INVENTORY_INCOMPLETE"):

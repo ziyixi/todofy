@@ -269,8 +269,8 @@ A capability that is not there says why, with a Chinese note of at most 40 chara
 ```toml
 [platform.restore_drill]
 opt_out = "pending"
-handoff = "mail-hero-copy-drill"
-note = "副本是原生快照格式，Storage 月度演练还读不了"
+handoff = "demo-copy-drill"
+note = "副本格式特殊，Storage 月度演练还读不了"
 ```
 
 | Profile | Backup, second copy, restore drill | Switcher |

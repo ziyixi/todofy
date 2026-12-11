@@ -1,7 +1,8 @@
 /**
  * Minimizing and masking (../../docs/design.md §4.2): what leaves the object for the model, the review queue and the
  * examples. Email addresses become [email], six or more digits in a row (codes, amounts, card and account numbers,
- * also when grouped by spaces, dashes or dots, and in full-width digits) [number], and URLs, with or without a scheme,
+ * also when grouped by spaces, dashes or dots, and in full-width digits) [number], a standalone run of 6-12 ASCII
+ * letters and digits that holds both (one-time codes such as A7K9Q2) [code], and URLs, with or without a scheme,
  * only their domain ([link example.com]). Every pattern is linear (no nested quantifiers over overlapping classes),
  * since the text is untrusted and may be built to make a regular expression slow.
  *
@@ -21,10 +22,22 @@ const EMAIL_PATTERN = /[a-z0-9._%+-]{1,64}@[a-z0-9.-]{1,253}\.[a-z]{2,24}/gi;
  */
 const DIGITS_PATTERN = /\d(?:[ .-]?\d){5,}/g;
 
+/**
+ * 6-12 ASCII letters and digits that are not part of a longer word, a host name or a dashed token: neither side touches
+ * a letter or digit, nor a dot or dash joined to one. A sentence's full stop after it still ends it. Each look-around
+ * reads at most two characters and the run at most twelve, so this stays linear.
+ */
+const CODE_PATTERN = /(?<![A-Za-z0-9]|[A-Za-z0-9][.-])[A-Za-z0-9]{6,12}(?![A-Za-z0-9]|[.-][A-Za-z0-9])/g;
+
+/** A CODE_PATTERN run is a code when it holds a letter and a digit (words and plain numbers stay as they are). */
+function maskCode(run: string): string {
+  return /[A-Za-z]/.test(run) && /\d/.test(run) ? '[code]' : run;
+}
+
 /** Full-width digits (０-９, common in Chinese mail) as ASCII digits, so the digit pattern sees them. */
 const FULL_WIDTH_DIGITS = /[\uff10-\uff19]/g;
 
-/** The text with URLs, addresses and long digit runs masked, cut to `max` characters (code points). */
+/** The text with URLs, addresses, codes and long digit runs masked, cut to `max` characters (code points). */
 export function mask(text: string, max: number): string {
   // Addresses before scheme-less URLs: `a@mail.example.com?` must become [email]?, not a@[link mail.example.com].
   const masked = text
@@ -39,6 +52,7 @@ export function mask(text: string, max: number): string {
     )
     .replace(EMAIL_PATTERN, '[email]')
     .replace(BARE_URL_PATTERN, (_match, host: string) => `[link ${host.toLowerCase()}]`)
+    .replace(CODE_PATTERN, maskCode)
     .replace(DIGITS_PATTERN, '[number]');
   return cut(masked, max);
 }
@@ -112,7 +126,7 @@ export async function aliasCode(address: string): Promise<string> {
 
 /** What the pipeline knows of one mail: the exact sender for its hash and domain, and the masked text for the rest. */
 export interface Features {
-  /** Exact, for senderHash only: never stored, never sent to the model. */
+  /** Exact, for senderHash and the security-sender check (dmarc.ts) only: never stored, never sent to the model. */
   readonly senderAddress: string;
   /** The From domain: DMARC's alignment, the trusted domains, kept with the content for 14 days. */
   readonly senderDomain: string;

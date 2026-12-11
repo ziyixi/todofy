@@ -1,6 +1,6 @@
 /**
  * What an app reports of its second copy (README "Status"): a closed status, the newest complete copy and the failed
- * job's code in its own status, and in ops-v1 two counters and two warnings. Without the binding the copy is
+ * job's code in its own status, and in ops-v1 two counters and three warnings. Without the binding the copy is
  * `not_configured` and reports nothing to ops-v1: a release that has not bound it yet raises no signal.
  */
 import { COPY_KEY, type CopyDeps, type CopyState } from './copy.ts';
@@ -34,6 +34,15 @@ export interface CopyFacts {
   readonly code: string | null;
   /** When the copy first found its binding (ms). */
   readonly since: number | null;
+  /** The files the last check of a complete copy found gone or changed; absent when none (or no check yet). */
+  readonly missing?: number;
+}
+
+/** A configured copy's status: copying, failed, ok when it holds the newest backup (`newest`), else waiting. */
+function statusOf(state: CopyState | undefined, newest: string | undefined): CopyStatus {
+  if (state?.job) return 'copying';
+  if (state?.failed) return 'failed';
+  return state?.copied && state.copied.prefix === newest ? 'ok' : 'waiting';
 }
 
 /** The copy's facts at the moment: `newest` is the app's newest complete backup. */
@@ -43,30 +52,25 @@ export function copyFacts(deps: CopyDeps): CopyFacts {
   const state = deps.kv.get<CopyState>(COPY_KEY);
   const copied = state?.copied ?? null;
   const code = state?.failed?.code ?? null;
-  const status: CopyStatus = state?.job
-    ? 'copying'
-    : code !== null
-      ? 'failed'
-      : copied !== null && copied.prefix === deps.newest?.prefix
-        ? 'ok'
-        : 'waiting';
   return {
-    status,
+    status: statusOf(state, deps.newest?.prefix),
     copied_at: copied?.copied_at ?? null,
     backup_at: copied?.backup_at ?? null,
     code,
     since: state?.since ?? null,
+    ...(state?.missing ? { missing: state.missing.files } : {}),
   };
 }
 
 export interface CopyWarning {
-  readonly code: 'second_copy_failed' | 'second_copy_stale';
+  readonly code: 'second_copy_failed' | 'second_copy_stale' | 'second_copy_missing';
   readonly metrics: Record<string, number>;
 }
 
 /**
  * ops-v1's view: the counters second_copy_at_ms and second_copy_backup_at_ms once a copy completed; the warning
- * second_copy_failed (its code counted) while the last job failed and none completed since; and the warning
+ * second_copy_failed (its code counted) while the last job failed and none completed since; the warning
+ * second_copy_missing (`copy_missing`) while the last check of a complete copy found files gone; and the warning
  * second_copy_stale when the backup the newest complete copy holds completed more than `staleMs` ago (`age_seconds`),
  * or there is none `staleMs` after the copy found its binding (`has_copy` 0). Nothing when not configured.
  */
@@ -83,6 +87,8 @@ export function copyOps(
     counters.second_copy_backup_at_ms = facts.backup_at;
   }
   if (facts.code !== null) warnings.push({ code: 'second_copy_failed', metrics: { [facts.code]: 1 } });
+  if ((facts.missing ?? 0) > 0)
+    warnings.push({ code: 'second_copy_missing', metrics: { copy_missing: facts.missing ?? 0 } });
   const since = facts.backup_at ?? facts.since;
   if (since !== null && now - since > staleMs) {
     warnings.push({

@@ -17,6 +17,10 @@ inputs:
     description: "fleet report hmac key"
     required: false
     default: ''
+  fleet-report-hmac-key-previous:
+    description: "fleet report hmac key previous"
+    required: false
+    default: ''
   fleet-worker-secrets:
     description: "fleet worker secrets"
     required: false
@@ -47,6 +51,7 @@ runs:
         FLEET_ACCESS_OWNER: ${{ inputs.fleet-access-owner }}
         FLEET_ACCESS_OWNER_ALIASES: ${{ inputs.fleet-access-owner-aliases }}
         FLEET_REPORT_HMAC_KEY: ${{ inputs.fleet-report-hmac-key }}
+        FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ inputs.fleet-report-hmac-key-previous }}
       shell: bash -e {0}
       run: node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/fleet-secrets.json"
     # The whole owner host stays behind Access; the sole receipt path uses independent HMAC authentication.

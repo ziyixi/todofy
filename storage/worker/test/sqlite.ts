@@ -98,6 +98,7 @@ export function seedNamespaceAndKey(overrides: Partial<ClientRow> = {}, store?: 
     create_time: 0,
     revoked: 0,
     last_use_time: 0,
+    update_keys: '[]',
     ...overrides,
   };
   if (store !== undefined) store.addClient(row);

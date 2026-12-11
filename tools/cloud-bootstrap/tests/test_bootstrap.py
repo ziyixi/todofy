@@ -261,6 +261,7 @@ class GitHub(unittest.TestCase):
             "platform_ops_bootstrap": {"client_id": "ops-id.access", "client_secret": "synthetic-ops-secret"},
             "personal_mcp_ops_bootstrap": {"client_id": "mcp-id.access", "client_secret": "synthetic-mcp-secret"},
             "codex_gateway_bootstrap": {"client_id": "codex-id.access", "client_secret": "synthetic-codex-secret"},
+            "k3s_api_bootstrap": {"client_id": "k3s-id.access", "client_secret": "synthetic-k3s-secret"},
         }
         credentials = {"client_id": "deploy-id", "client_secret": "deploy-secret", "service_tokens": tokens}
         stale = {"DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": "old-account.access", "PLATFORM_ACCESS_CLIENT_ID": "old"}
@@ -273,9 +274,13 @@ class GitHub(unittest.TestCase):
                 "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": "ops-id.access",
                 "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_SECRET": "synthetic-ops-secret",
                 "PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS": "mcp-id.access",
+                "K3S_ACCESS_CLIENT_ID": "k3s-id.access",
+                "K3S_ACCESS_CLIENT_SECRET": "synthetic-k3s-secret",
             },
         )
         adopted = bootstrap.captured_secrets(credentials, stale, fresh=False)
+        # An adopted account without the transport pair takes it from the apply.
+        self.assertEqual(adopted["K3S_ACCESS_CLIENT_SECRET"], "synthetic-k3s-secret")
         self.assertNotIn("DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID", adopted)
         self.assertEqual(adopted["PLATFORM_ACCESS_CLIENT_ID"], "deploy-id")
         with self.assertRaisesRegex(BootstrapError, "PLATFORM_CREDENTIAL_OUTPUT_MISSING"):
@@ -671,6 +676,31 @@ class Cloud(unittest.TestCase):
         imports = inventory.known_imports({"account_id": ACCOUNT, "zone_id": ZONE, "managed_ids": ids}, {})
         for address, identifier in ids.items():
             self.assertEqual(imports[address], ACCOUNT + "/" + identifier)
+
+    def test_the_inference_client_digest_is_exported_from_its_public_output(self):
+        """The Codex gateway's image bakes config/resources.toml access_client_digests: the exporter takes it from the
+        public output (a digest of the client ID; the ID and secret stay in the sensitive handoff output)."""
+        digest = "e" * 64
+        previous = {"account_id": ACCOUNT, "zone_id": ZONE, "d1_databases": {}, "durable_objects": {}}
+
+        def exported(outputs, base, fresh):
+            plan = {
+                "planned_values": {
+                    "outputs": {"access_aud": {"value": {}}, "d1_database_ids": {"value": {}}, **outputs},
+                    "root_module": {"resources": []},
+                }
+            }
+            return inventory.exported_resources(base, plan, fresh=fresh)
+
+        output = {"codex_gateway_client_digest": {"value": digest}}
+        self.assertEqual(exported(output, previous, False)["access_client_digests"], {"codex-gateway": digest})
+        recorded = {**previous, "access_client_digests": {"codex-gateway": "f" * 64}}
+        self.assertEqual(exported(output, recorded, False)["access_client_digests"], {"codex-gateway": digest})
+        # Unknown before a fresh account's apply: an extension keeps the recorded value, a fresh account has none.
+        unknown = {"codex_gateway_client_digest": {"sensitive": False}}
+        self.assertEqual(exported(unknown, recorded, False)["access_client_digests"], {"codex-gateway": "f" * 64})
+        self.assertNotIn("access_client_digests", exported(unknown, recorded, True))
+        self.assertNotIn("access_client_digests", exported({}, previous, False))
 
     def test_platform_operations_identities_are_managed_ids_and_never_owner_tables(self):
         """Home's platform operations token, its policy and path application are created by IaC, like the inference

@@ -11,24 +11,33 @@ import reconcile_policy
 
 
 class Classification(unittest.TestCase):
-    def test_k3s_api_route_uses_only_its_declared_hostname_loopback_and_runtime_audience(self):
+    def test_k3s_api_route_uses_only_its_declared_hostname_loopback_and_own_audience(self):
         app, apps, gateway, console, runtime, missing = self.path_rules()
         hostname = "k3s-api.example.invalid"
-        app = {**app, "destinations": [{"type": "public", "uri": app["domain"]}, {"type": "public", "uri": hostname}]}
+        k3s_app = {"domain": hostname, "aud": "d" * 64, "destinations": [{"type": "public", "uri": hostname}]}
+        apps = {**apps, reconcile_policy.K3S_APP: k3s_app}
         api = {
             "hostname": hostname,
             "path": None,
             "service": "tcp://127.0.0.1:6443",
-            "origin_request": runtime["origin_request"],
+            "origin_request": {"access": {"required": True, "team_name": "synthetic", "aud_tag": [k3s_app["aud"]]}},
         }
 
-        def check(rules, application=app, expected_host=hostname):
-            return reconcile_policy._loopback_ingress({"ingress": rules}, application, "synthetic", apps, expected_host)
+        def check(rules, applications=apps, expected_host=hostname):
+            return reconcile_policy._loopback_ingress({"ingress": rules}, app, "synthetic", applications, expected_host)
 
         self.assertTrue(check([gateway, console, runtime, api, missing]))
         self.assertFalse(check([gateway, console, runtime, missing]))
         self.assertFalse(check([gateway, console, runtime, api, missing], expected_host="other.example.invalid"))
-        self.assertFalse(check([gateway, console, runtime, api, missing], application={**app, "destinations": []}))
+        no_app = {key: value for key, value in apps.items() if key != reconcile_policy.K3S_APP}
+        self.assertFalse(check([gateway, console, runtime, api, missing], applications=no_app))
+        elsewhere = {
+            **apps,
+            reconcile_policy.K3S_APP: {**k3s_app, "domain": "other.example.invalid", "destinations": []},
+        }
+        self.assertFalse(check([gateway, console, runtime, api, missing], applications=elsewhere))
+        # The transport's audience does not admit the runtime host (nor the runtime's the transport: below).
+        self.assertFalse(check([gateway, console, {**runtime, "origin_request": api["origin_request"]}, api, missing]))
         for field, value in (
             ("hostname", "*.example.invalid"),
             ("hostname", app["domain"]),
@@ -45,7 +54,8 @@ class Classification(unittest.TestCase):
             {"required": False},
             {"team_name": "foreign"},
             {"aud_tag": ["b" * 64]},
-            {"aud_tag": [app["aud"], "b" * 64]},
+            {"aud_tag": [app["aud"]]},
+            {"aud_tag": [k3s_app["aud"], "b" * 64]},
         ):
             with self.subTest(access=changed):
                 origin = {"access": {**api["origin_request"]["access"], **changed}}
@@ -81,7 +91,7 @@ class Classification(unittest.TestCase):
         gateway_origin = {"access": {"required": True, "team_name": "synthetic", "aud_tag": [gateway_app["aud"]]}}
         gateway = {
             "hostname": app["domain"],
-            "path": "/api/codex/v1/.*",
+            "path": "^/api/codex/v1/",
             "service": "http://127.0.0.1:18766",
             "origin_request": gateway_origin,
         }
@@ -91,11 +101,13 @@ class Classification(unittest.TestCase):
         self.assertFalse(reconcile_policy._loopback_ingress(ingress, app, "synthetic"))
         for field, value in (
             ("path", "/.*"),
+            # An unanchored regex also matches the prefix further into a path.
+            ("path", "/api/codex/v1/.*"),
             ("service", "http://127.0.0.1:6443"),
             ("hostname", "another.example.invalid"),
             ("origin_request", {}),
         ):
-            with self.subTest(field=field):
+            with self.subTest(field=field, value=value):
                 changed = {"ingress": [{**gateway, field: value}, runtime, {"service": "http_status:404"}]}
                 self.assertFalse(reconcile_policy._loopback_ingress(changed, app, "synthetic", apps))
 
@@ -122,13 +134,13 @@ class Classification(unittest.TestCase):
 
         gateway = {
             "hostname": app["domain"],
-            "path": "/api/codex/v1/.*",
+            "path": "^/api/codex/v1/",
             "service": "http://127.0.0.1:18766",
             "origin_request": origin(gateway_app["aud"]),
         }
         console = {
             "hostname": app["domain"],
-            "path": "/api/newsletter/v1/.*",
+            "path": "^/api/newsletter/v1/",
             "service": "http://127.0.0.1:18767",
             "origin_request": origin(console_app["aud"]),
         }
@@ -193,7 +205,7 @@ class Classification(unittest.TestCase):
         apps = {**apps, "cloudflare_zero_trust_access_application.platform_ops": ops_app}
         ops = {
             "hostname": app["domain"],
-            "path": "/api/ops/v1/.*",
+            "path": "^/api/ops/v1/",
             "service": "http://127.0.0.1:18765",
             "origin_request": {"access": {"required": True, "team_name": "synthetic", "aud_tag": [ops_app["aud"]]}},
         }

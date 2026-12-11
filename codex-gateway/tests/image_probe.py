@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 import jwt
 from cryptography.hazmat.primitives.asymmetric import rsa
+from ziyixi_access import AccessVerifier
 from ziyixi_proto.modelrouter.inference.v1.inference_pb import Generation
 
 from codex_gateway.app import create_app
@@ -104,6 +105,12 @@ async def main():
         ):
             app = create_app(model_executor=Executor())
             assert await request(app, None) == (401, False)
+            if "access_client_digest" in info:
+                # The baked policy admits the inference token alone: a synthetic client is refused before its body,
+                # and the same assertion passes the baked issuer and audience without the client pin.
+                assert await request(app, token) == (401, False)
+                unpinned = AccessVerifier(info["access_issuer"], info["access_audience"], caller="service")
+                app = create_app(model_executor=Executor(), access_verifier=unpinned)
             assert await request(app, token) == (200, True)
             assert calls == [True]
     print(
