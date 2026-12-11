@@ -1,0 +1,299 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "description": "Dependency upgrades (docs/dependency-upgrades.md). Renovate opens grouped pull requests; green minor and patch updates of the automerge groups merge by themselves. Majors, toolchains and the groups below marked for the upgrade pass wait for the scheduled upgrade runs, which fix, merge or revert them.",
+  "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
+  "timezone": "America/Los_Angeles",
+  "schedule": ["* 0-5 * * *"],
+  "minimumReleaseAge": "3 days",
+  "internalChecksFilter": "strict",
+  "prConcurrentLimit": 12,
+  "prHourlyLimit": 4,
+  "rebaseWhen": "conflicted",
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "platformAutomerge": false,
+  "semanticCommits": "disabled",
+  "commitBody": "Dependency-Upgrade: renovate",
+  "labels": ["dependencies"],
+  "dependencyDashboard": {
+    "enabled": true,
+    "title": "Dependency Dashboard"
+  },
+  "ignorePaths": ["**/node_modules/**", "**/__fixtures__/**", "**/fixtures/**", "docs/history/**", "private/**"],
+  "postUpdateOptions": ["gomodTidy"],
+  "git-submodules": {
+    "enabled": false
+  },
+  "osvVulnerabilityAlerts": true,
+  "vulnerabilityAlerts": {
+    "description": "Security fixes skip the schedule and the release age. They merge by themselves like any update of their kind (minor and patch outside the upgrade-pass groups); the rest is the daily upgrade run's, the same day.",
+    "enabled": true,
+    "labels": ["dependencies", "security"],
+    "minimumReleaseAge": null,
+    "schedule": ["at any time"]
+  },
+  "lockFileMaintenance": {
+    "enabled": true,
+    "schedule": ["* 0-5 * * 1"],
+    "automerge": true,
+    "addLabels": ["deps:auto"]
+  },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Root uv constraint pins: Renovate's pep621 manager does not read [tool.uv] constraint-dependencies, so uv.lock stays stale until the daily upgrade run runs uv lock (test_dependency_workspaces fails until then).",
+      "managerFilePatterns": ["/^pyproject\\.toml$/"],
+      "matchStringsStrategy": "recursive",
+      "matchStrings": [
+        "constraint-dependencies = \\[[^\\]]*\\]",
+        "\"(?<depName>[A-Za-z0-9_.-]+)==(?<currentValue>[^\"]+)\""
+      ],
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "The uv version the workspace requires.",
+      "managerFilePatterns": ["/^pyproject\\.toml$/"],
+      "matchStrings": ["required-version = \"==(?<currentValue>[^\"]+)\""],
+      "depNameTemplate": "uv",
+      "datasourceTemplate": "pypi"
+    },
+    {
+      "customType": "regex",
+      "description": "Bazel's TypeScript, kept equal to the pnpm catalog's (tools/bazel/test/toolchain-versions.mjs).",
+      "managerFilePatterns": ["/^MODULE\\.bazel$/"],
+      "matchStrings": ["typescript\\.deps\\(version = \"(?<currentValue>[^\"]+)\"\\)"],
+      "depNameTemplate": "typescript",
+      "datasourceTemplate": "npm"
+    },
+    {
+      "customType": "regex",
+      "description": "Bazel's Node toolchain, kept equal to .node-version.",
+      "managerFilePatterns": ["/^MODULE\\.bazel$/"],
+      "matchStrings": ["node\\.toolchain\\(node_version = \"(?<currentValue>[^\"]+)\"\\)"],
+      "depNameTemplate": "node",
+      "datasourceTemplate": "node-version",
+      "versioningTemplate": "node"
+    },
+    {
+      "customType": "regex",
+      "description": "Bazel's Go SDK, kept equal to go.mod's toolchain line.",
+      "managerFilePatterns": ["/^MODULE\\.bazel$/"],
+      "matchStrings": ["go_sdk\\.download\\(version = \"(?<currentValue>[^\"]+)\"\\)"],
+      "depNameTemplate": "go",
+      "datasourceTemplate": "golang-version"
+    }
+  ],
+  "packageRules": [
+    {
+      "description": "Default: minor and patch updates merge by themselves once every check is green.",
+      "matchUpdateTypes": ["minor", "patch", "pin", "digest"],
+      "automerge": true,
+      "addLabels": ["deps:auto"]
+    },
+    {
+      "description": "npm minor and patch updates, one pull request.",
+      "matchManagers": ["npm"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "npm packages (minor and patch)",
+      "groupSlug": "npm-minor-patch"
+    },
+    {
+      "description": "Python minor and patch updates (root uv constraints and dependency groups), one pull request.",
+      "matchDatasources": ["pypi"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Python packages (minor and patch)",
+      "groupSlug": "python-minor-patch"
+    },
+    {
+      "description": "Go module minor and patch updates, one pull request.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["require", "indirect"],
+      "matchUpdateTypes": ["minor", "patch", "digest"],
+      "groupName": "Go modules (minor and patch)",
+      "groupSlug": "go-minor-patch"
+    },
+    {
+      "description": "GitHub Actions pins outside the Worker release recipe.",
+      "matchManagers": ["github-actions"],
+      "groupName": "GitHub Actions",
+      "groupSlug": "github-actions"
+    },
+    {
+      "description": "Formatters and linters in their own pull request: a new version that reformats or flags code is fixed by the daily run without holding the other packages.",
+      "matchPackageNames": [
+        "prettier",
+        "eslint",
+        "@eslint/js",
+        "/^eslint-/",
+        "typescript-eslint",
+        "globals",
+        "stylelint",
+        "/^stylelint-/",
+        "ruff",
+        "mypy",
+        "zizmor",
+        "shellcheck-py"
+      ],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "Formatters and linters (minor and patch)",
+      "groupSlug": "lint-minor-patch"
+    },
+    {
+      "description": "TypeScript in the pnpm catalog and in MODULE.bazel together.",
+      "matchPackageNames": ["typescript"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "TypeScript",
+      "groupSlug": "typescript"
+    },
+    {
+      "description": "Majors never merge by themselves; the upgrade pass reads the changelog and does them.",
+      "matchUpdateTypes": ["major"],
+      "automerge": false,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "description": "Before 1.0 a minor release may break; the upgrade pass does it.",
+      "matchCurrentVersion": "/^v?0\\./",
+      "matchUpdateTypes": ["minor"],
+      "automerge": false,
+      "groupName": null,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "description": "Wrangler, workerd, Miniflare and the Workers types redeploy every Worker, and esbuild must equal wrangler's own pin: the upgrade pass does them together and watches each release.",
+      "matchPackageNames": ["wrangler", "workerd", "miniflare", "@cloudflare/workers-types", "esbuild"],
+      "groupName": "Cloudflare toolchain",
+      "groupSlug": "cloudflare-toolchain",
+      "automerge": false,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "description": "Playwright's version selects the WebKit builds pinned with checksums in MODULE.bazel.",
+      "matchPackageNames": ["@playwright/test"],
+      "groupName": "Playwright",
+      "groupSlug": "playwright",
+      "automerge": false,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "description": "Python's protobuf runtime must match the protobuf module Bazel generates code with.",
+      "matchPackageNames": ["protobuf", "types-protobuf"],
+      "groupName": "Protobuf",
+      "groupSlug": "protobuf",
+      "automerge": false,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "description": "googleapis' Go code is bumped together with proto/buf.lock (//proto:api_lint_test).",
+      "matchManagers": ["gomod"],
+      "matchPackageNames": ["google.golang.org/genproto", "google.golang.org/genproto/**", "cloud.google.com/go/**"],
+      "groupName": "googleapis",
+      "groupSlug": "googleapis",
+      "automerge": false,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "description": "Node.js and pnpm: MODULE.bazel, .node-version, package.json and the module lock's facts move together.",
+      "matchPackageNames": ["node", "pnpm"],
+      "groupName": "Node.js toolchain",
+      "groupSlug": "node-toolchain",
+      "automerge": false,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "description": "package.json engines names the supported Node major only; the Node.js toolchain group moves it.",
+      "matchDepTypes": ["engines"],
+      "enabled": false
+    },
+    {
+      "description": "Go toolchain: MODULE.bazel's SDK and go.mod's toolchain line together.",
+      "matchPackageNames": ["go"],
+      "groupName": "Go toolchain",
+      "groupSlug": "go-toolchain",
+      "automerge": false,
+      "addLabels": ["deps:pass"],
+      "matchDatasources": ["golang-version"]
+    },
+    {
+      "description": "go.mod's go line is the minimum language version, not the toolchain.",
+      "matchManagers": ["gomod"],
+      "matchDepTypes": ["golang"],
+      "enabled": false
+    },
+    {
+      "description": "Python itself: .python-version, the python-build-standalone release and checksums in MODULE.bazel, the image base and uv move together in the upgrade pass.",
+      "matchManagers": ["pyenv"],
+      "groupName": "Python toolchain",
+      "groupSlug": "python-toolchain",
+      "separateMinorPatch": true,
+      "automerge": false,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "matchPackageNames": ["uv"],
+      "groupName": "Python toolchain",
+      "groupSlug": "python-toolchain",
+      "automerge": false,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "description": "Bazel and its rules: the module lock is refreshed with bazel mod deps, which Renovate cannot run here.",
+      "matchManagers": ["bazelisk", "bazel-module"],
+      "groupName": "Bazel and rules",
+      "groupSlug": "bazel",
+      "automerge": false,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "description": "Actions inside the shared Worker release recipe: a change may need the Release-All trailer (docs/ci-cd.md).",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": [".github/workflows/worker-release.yml", ".github/actions/**"],
+      "groupName": "GitHub Actions in the release recipe",
+      "groupSlug": "github-actions-recipe",
+      "automerge": false,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "description": "The Mac app builds in its own workflow, outside the CI gate.",
+      "matchManagers": ["xcodegen", "swift"],
+      "groupName": "Mac app packages",
+      "groupSlug": "mac",
+      "automerge": false,
+      "addLabels": ["deps:pass"]
+    },
+    {
+      "description": "The Cloudflare provider is upgraded only deliberately, with a zero-diff infrastructure plan (infra/versions.tf).",
+      "matchManagers": ["terraform"],
+      "dependencyDashboardApproval": true,
+      "automerge": false
+    },
+    {
+      "description": "Installed from a GitHub release URL, not from PyPI.",
+      "matchPackageNames": ["ziyixi-protos"],
+      "enabled": false
+    },
+    {
+      "description": "The notebook library's dependencies are compatibility floors, not pins (docs/dependencies.md).",
+      "matchFileNames": ["packages/research-datasets/pyproject.toml"],
+      "enabled": false
+    },
+    {
+      "description": "requires-python is the supported interpreter range, moved only with the Python toolchain.",
+      "matchDepTypes": ["requires-python"],
+      "enabled": false
+    },
+    {
+      "description": "The Python image base is pinned by digest only; it moves with the Python toolchain in the upgrade pass, never to Docker Hub's latest tag.",
+      "matchManagers": ["bazel-module"],
+      "matchDatasources": ["docker"],
+      "enabled": false
+    },
+    {
+      "description": "Renovate cannot run bazel mod deps here: no lock file maintenance for the module lock.",
+      "matchUpdateTypes": ["lockFileMaintenance"],
+      "matchManagers": ["bazel-module", "bazelisk"],
+      "enabled": false
+    }
+  ]
+}
