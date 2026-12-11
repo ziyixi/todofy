@@ -769,8 +769,10 @@ class Outputs(InfraTestCase):
         self.assertEqual(
             problems,
             [
-                "new/wrangler.toml: vars.ACCESS_AUDIENCE names an Access application this plan "
-                "creates (its AUD is known only after the apply)"
+                (
+                    "new/wrangler.toml: vars.ACCESS_AUDIENCE names an Access application this plan "
+                    "creates (its AUD is known only after the apply)"
+                )
             ],
         )
         database = {
@@ -794,8 +796,10 @@ class Outputs(InfraTestCase):
         self.assertEqual(
             problems,
             [
-                "new/wrangler.toml: a d1_databases entry names a database this plan creates "
-                "(its id is known only after the apply)"
+                (
+                    "new/wrangler.toml: a d1_databases entry names a database this plan creates "
+                    "(its id is known only after the apply)"
+                )
             ],
         )
         for value in (AUD, "db-id-1"):
@@ -848,8 +852,10 @@ class Outputs(InfraTestCase):
             (
                 "0" * 64,
                 [
-                    "app/wrangler.toml: vars.OPS_ACCESS_AUDIENCE names an Access "
-                    "application this plan creates (its AUD is known only after the apply)"
+                    (
+                        "app/wrangler.toml: vars.OPS_ACCESS_AUDIENCE names an Access "
+                        "application this plan creates (its AUD is known only after the apply)"
+                    )
                 ],
             ),
         ):
@@ -1536,9 +1542,11 @@ class Backups(InfraTestCase):
     def test_lists_every_page_and_prints_backup_keys_only(self):
         first = (
             200,
-            b"<ListBucketResult><Contents><Key>backups/production/terraform.tfstate.20260930T010203Z-run3"
-            b"</Key></Contents><IsTruncated>true</IsTruncated>"
-            b"<NextContinuationToken>page-2</NextContinuationToken></ListBucketResult>",
+            (
+                b"<ListBucketResult><Contents><Key>backups/production/terraform.tfstate.20260930T010203Z-run3"
+                b"</Key></Contents><IsTruncated>true</IsTruncated>"
+                b"<NextContinuationToken>page-2</NextContinuationToken></ListBucketResult>"
+            ),
         )
         code, out, err, requests = self.run_list([first, (200, LISTING)])
         self.assertEqual(code, 0, err)

@@ -74,9 +74,9 @@ PLATFORM_TYPES = frozenset(address.split(".", 1)[0] for address in PLATFORM_OBJE
 # Addresses an apply never writes to (infra_state.py FROZEN; test_infra_config.py keeps the two equal).
 FROZEN = frozenset({"cloudflare_zero_trust_access_application.mail_hero_backup"})
 # Objects being deleted on purpose (infra/README.md "Retiring an app", infra/retired.tf): the only moves whose `to` no
-# resource block declares, as exact `from` -> `to` addresses. Such a move takes the object out of prevent_destroy's reach,
-# so the next plan deletes it, and "Infra apply" still refuses that unless confirm_destructive is given. Remove a pair
-# with its moved block after the apply that deleted the object. No pair moves an Access policy (ACCESS_POLICY).
+# resource block declares, as exact `from` -> `to` addresses. Such a move takes the object out of prevent_destroy's
+# reach, so the next plan deletes it, and "Infra apply" still refuses that unless confirm_destructive is given. Remove a
+# pair with its moved block after the apply that deleted the object. No pair moves an Access policy (ACCESS_POLICY).
 RETIRED: dict[str, str] = {}
 # A reusable Access policy is never moved out of the configuration: OpenTofu does not rewrite the dependency an
 # application's state records on its policies, so the move would drop the order "application first, then policy".

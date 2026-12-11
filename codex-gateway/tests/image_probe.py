@@ -107,7 +107,8 @@ async def main():
         assert await request(app, token) == (200, True)
         assert calls == [True]
     print(
-        "Image acceptance passed: baked public policy, verified machine JWT, unauthenticated localhost denied; no SDK/model call."
+        "Image acceptance passed: baked public policy, verified machine JWT, unauthenticated localhost denied; "
+        "no SDK/model call."
     )
 
 

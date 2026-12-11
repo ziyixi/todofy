@@ -23,13 +23,17 @@ from todofy.runtime.config import flag, source_id, var
 
 DO_SCHEMA = (
     # Absent row: normal. Times in epoch ms (the caller's own precision is kept).
-    "CREATE TABLE IF NOT EXISTS ops_guard (id INTEGER PRIMARY KEY CHECK (id = 1), level TEXT NOT NULL,"
-    " reason TEXT, until INTEGER, set_at INTEGER)",
+    (
+        "CREATE TABLE IF NOT EXISTS ops_guard (id INTEGER PRIMARY KEY CHECK (id = 1), level TEXT NOT NULL,"
+        " reason TEXT, until INTEGER, set_at INTEGER)"
+    ),
     # The last run of each deferrable job (Unix seconds), for its bound.
     "CREATE TABLE IF NOT EXISTS ops_job_runs (job TEXT PRIMARY KEY, at INTEGER NOT NULL)",
     # pause_processing's hold (core/op_catalog.py): at most one row, epoch ms; in force while now < until.
-    "CREATE TABLE IF NOT EXISTS ops_pause (op TEXT PRIMARY KEY, run_id TEXT NOT NULL, until INTEGER NOT NULL,"
-    " since INTEGER NOT NULL) WITHOUT ROWID",
+    (
+        "CREATE TABLE IF NOT EXISTS ops_pause (op TEXT PRIMARY KEY, run_id TEXT NOT NULL, until INTEGER NOT NULL,"
+        " since INTEGER NOT NULL) WITHOUT ROWID"
+    ),
 )
 STATUS_STATEMENTS = 5
 

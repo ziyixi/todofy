@@ -31,9 +31,10 @@ Used by .github/workflows/personal-cloud-reconcile.yml (`reconcile`: the drift c
 
 Values come from --var-file (a tfvars file written by local_tfvars.py, or JSON) or from the INFRA_TFVARS
 environment variable (the GitHub secret, JSON). `values-json --var-file F | gh secret set INFRA_TFVARS ...`
-turns a local values file into that secret without showing it (it refuses to write to a terminal). Errors are fixed messages;
-an apply failure adds only its gated/redacted managed addresses, HTTP status and bounded API numeric codes from the
-private JSON UI log. Other failed tofu steps retain sanitised "Error:" headlines (no quoted strings, ids or long tokens).
+turns a local values file into that secret without showing it (it refuses to write to a terminal). Errors are fixed
+messages; an apply failure adds only its gated/redacted managed addresses, HTTP status and bounded API numeric codes
+from the private JSON UI log. Other failed tofu steps retain sanitised "Error:" headlines (no quoted strings, ids or
+long tokens).
 
 Exit codes: 0 no planned action (plan) or done (apply); 1 error or a refused apply; 2 planned actions (drift); 3 a
 delete, replace or forget; 5 an output differs from a wrangler.toml.
@@ -1159,8 +1160,9 @@ def utc_now() -> datetime.datetime:
 
 
 def backup_state(session: Session, environment: str, env: dict[str, str]) -> str:
-    """Copy the (already OpenTofu-encrypted) state object to backups/<environment>/terraform.tfstate.<UTC time>[-run<id>]
-    in the same private bucket, read it back and compare. Refuses a missing or unencrypted state. Returns the key."""
+    """Copy the (already OpenTofu-encrypted) state object to
+    backups/<environment>/terraform.tfstate.<UTC time>[-run<id>] in the same private bucket, read it back and compare.
+    Refuses a missing or unencrypted state. Returns the key."""
     status, body = session.s3("GET", state_key(environment))
     if status != 200:
         raise Refused(f"cannot read the remote state object (HTTP {status}); bootstrap it first")

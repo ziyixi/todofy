@@ -787,7 +787,8 @@ class LaneSettlement(unittest.TestCase):
         self.ci[0]["updated_at"] = self.stamp(hours=1.5 - 3 / 60)
         self.ci[0]["run_started_at"] = self.stamp(hours=1.5 - 3 / 60)
         self.assertEqual(self.check(), "PRIVATE_REVISION_LANE_MISSING")
-        # Any lane run created since counts, whatever it concluded; with no successful CI run there is nothing to follow.
+        # Any lane run created since counts, whatever it concluded; with no successful CI run there is nothing to
+        # follow.
         self.lane.insert(0, self.lane_run(902, SOURCE, hours=0.5, conclusion="skipped"))
         self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
         self.lane.pop(0)

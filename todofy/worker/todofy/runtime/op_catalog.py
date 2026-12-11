@@ -31,9 +31,11 @@ from todofy.runtime.interop import now_ms as clock_ms
 from todofy.runtime.ops import set_pause, switches
 
 DO_SCHEMA = (
-    "CREATE TABLE IF NOT EXISTS op_runs (run_id TEXT PRIMARY KEY, input TEXT NOT NULL, op TEXT NOT NULL,"
-    " day TEXT NOT NULL, started_ms INTEGER NOT NULL, outcome TEXT, code TEXT, finished_ms INTEGER, work TEXT)"
-    " WITHOUT ROWID",
+    (
+        "CREATE TABLE IF NOT EXISTS op_runs (run_id TEXT PRIMARY KEY, input TEXT NOT NULL, op TEXT NOT NULL,"
+        " day TEXT NOT NULL, started_ms INTEGER NOT NULL, outcome TEXT, code TEXT, finished_ms INTEGER, work TEXT)"
+        " WITHOUT ROWID"
+    ),
     "CREATE INDEX IF NOT EXISTS op_runs_day ON op_runs (op, day)",
     "CREATE INDEX IF NOT EXISTS op_runs_started ON op_runs (started_ms)",
     # The one unfinished run, read by every alarm that has no due mail.

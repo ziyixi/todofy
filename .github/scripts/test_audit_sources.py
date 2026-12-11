@@ -1,4 +1,5 @@
-"""The repository audits read every public package: one AUDIT_ROOTS entry per package root, which names its subpackages."""
+"""The repository audits read every public package: one AUDIT_ROOTS entry per package root, which names its
+subpackages."""
 
 import json
 import re

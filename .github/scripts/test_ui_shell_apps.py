@@ -1,4 +1,5 @@
-"""The shared app switcher (packages/ui-shell/src/apps.ts) matches each app's own app.toml (name, icon, accent) and Worker routes."""
+"""The shared app switcher (packages/ui-shell/src/apps.ts) matches each app's own app.toml (name, icon, accent) and
+Worker routes."""
 
 import re
 import tomllib

@@ -417,9 +417,9 @@ def event_context(
 
 
 class ReconcileFollowsTheLane(unittest.TestCase):
-    """Which events reconcile follows: a Private lane run on main that decided, a successful CI run on main the lane does
-    not follow (a dispatch), the daily run and a dispatch on main; every other event is decided at job level, so its
-    run concludes skipped (Home passes over a skipped run, while a success would clear a real failure)."""
+    """Which events reconcile follows: a Private lane run on main that decided, a successful CI run on main the lane
+    does not follow (a dispatch), the daily run and a dispatch on main; every other event is decided at job level, so
+    its run concludes skipped (Home passes over a skipped run, while a success would clear a real failure)."""
 
     @classmethod
     def setUpClass(cls):

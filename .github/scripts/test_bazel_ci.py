@@ -1944,7 +1944,8 @@ exec "$SYNTHETIC_GIT" "$@"
 
     def test_private_check_gates_the_compiled_ops_policy_without_keeping_it(self):
         """The pinned private revision's compiled ops policy is checked with Home's parser and registry before the
-        private targets run, from runner-local files that never outlive the step, and skipped for a revision without it."""
+        private targets run, from runner-local files that never outlive the step, and skipped for a revision without
+        it."""
         steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
         names = [step.get("name") for step in steps]
         step = next(
@@ -2595,7 +2596,8 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_a_changed_shared_recipe_holds_every_worker_but_its_canary_on_the_recipe_check(self):
         """releases.py really releases a changed shared recipe's canary and lists its other users for a check_only
         preflight. The check is post-gate and main-only; the canary, named by its BUILD tag, does not wait for it, every
-        other Worker deploy the recipe releases (Home included) does, and neither the gate nor the private publisher waits for it."""
+        other Worker deploy the recipe releases (Home included) does, and neither the gate nor the private publisher
+        waits for it."""
         canaries = sorted(
             path.parent.name for path in ROOT.glob("*/BUILD.bazel") if '"recipe-canary:worker"' in path.read_text()
         )

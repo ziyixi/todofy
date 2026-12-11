@@ -166,7 +166,10 @@ class PrivateCatalogue(unittest.TestCase):
     def test_an_older_or_failed_entry_has_no_fallback_and_removes_partial_output(self):
         scripts = [
             "import sys\nprint('synthetic-private-error', file=sys.stderr)\nsys.exit(2)\n",
-            "import os, sys\nfd = os.open(sys.argv[4], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)\nos.write(fd, b'synthetic-private-value')\nos.close(fd)\nsys.exit(1)\n",
+            (
+                "import os, sys\nfd = os.open(sys.argv[4], os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)\n"
+                "os.write(fd, b'synthetic-private-value')\nos.close(fd)\nsys.exit(1)\n"
+            ),
         ]
         for script in scripts:
             with (

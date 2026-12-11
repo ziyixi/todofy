@@ -5,14 +5,14 @@ This is rule ISOLATION of tools/rules/rules.toml (what it means and how to fix a
 Root AGENTS.md: an app imports only its own code and the shared code in proto/ (the npm package @ziyixi/proto and the
 Python package ziyixi-proto), contracts/ and packages/. tools/ is test, build and deploy tooling: an app's tests and
 its build and deploy scripts may import it, the sources it ships never do; its tsconfig files may extend the shared
-flags in tools/config, and its eslint.config.js may import the lint presets there. The website is stricter: of the shared
-code it uses only proto/.
+flags in tools/config, and its eslint.config.js may import the lint presets there. The website is stricter: of the
+shared code it uses only proto/.
 
 For every app of the service catalog this resolves
 - the relative imports of its TypeScript and JavaScript files (static, re-export, side-effect, dynamic, require),
 - the paths its Python files add to sys.path or load with importlib's spec_from_file_location, and
-- the local dependencies of its package.json files (workspace:, file:, link:), the "paths" and "extends" of its tsconfig files
-  and the path sources and workspace members of its pyproject.toml files,
+- the local dependencies of its package.json files (workspace:, file:, link:), the "paths" and "extends" of its tsconfig
+  files and the path sources and workspace members of its pyproject.toml files,
 and requires every target to lie in the app itself or in a directory the app may use. A bare specifier is an installed
 package (covered by the package.json check) or a path alias. tsconfig "paths" are checked to stay in the app; the vite
 and vitest aliases, which this does not read, map the same in-app prefixes ("@" to "." or "./src"). An alias followed

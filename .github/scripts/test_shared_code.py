@@ -382,7 +382,8 @@ class SharedCodeTest(unittest.TestCase):
                 (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
                 (Path(tmp) / name).write_text(text)
             counts, pairs, by_file = measure([PurePosixPath(name) for name in files], Path(tmp))
-        # One window in SAMPLE is sampled, so a stretch's first or last few tokens may fall outside every sampled window.
+        # One window in SAMPLE is sampled, so a stretch's first or last few tokens may fall outside every sampled
+        # window.
         self.assertIn(counts["source"]["mailsort"], range(body.count("\n") - 1, body.count("\n") + 2))
         self.assertGreater(counts["source"]["watch"], 0)
         self.assertGreater(counts["test"]["watch"], 0)

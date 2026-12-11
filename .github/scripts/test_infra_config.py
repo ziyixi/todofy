@@ -1,4 +1,4 @@
-"""Static checks of infra/ against the apps' production wrangler.toml files: python3 -m unittest discover -s .github/scripts
+"""Static checks of infra/ against the production wrangler.toml files: python3 -m unittest discover -s .github/scripts
 
 They live here, not in infra/, for the reason test_wrangler_configs.py does: they read other apps' folders,
 and the Changes job runs this directory on every push, so a wrangler.toml change that infra/ no longer
@@ -381,8 +381,8 @@ class MatchesTheApps(unittest.TestCase):
                 self.assertEqual("outside_access: true" in body, on_access_host)
 
     def test_recall_machine_routes_bypass_only_their_three_exact_paths(self):
-        """The Bypass of recall's machine routes (recall/docs/design.md section 2.1): its own everyone-bypass policy, the
-        two exact routes and the blobs below the third, never the owner API, the UI or the whole host."""
+        """The Bypass of recall's machine routes (recall/docs/design.md section 2.1): its own everyone-bypass policy,
+        the two exact routes and the blobs below the third, never the owner API, the UI or the whole host."""
         code = (INFRA / "access.tf").read_text()
         application = re.search(
             r'resource "cloudflare_zero_trust_access_application" "recall_machine" \{(.*?)^\}',

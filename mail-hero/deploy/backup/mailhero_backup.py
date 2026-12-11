@@ -701,10 +701,8 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
                             all(value is None or isinstance(value, (str, int, float)) for value in values),
                             "unsupported_database_value",
                         )
-                        conn.execute(
-                            f"INSERT INTO {quote_identifier(table)} ({','.join(quote_identifier(c) for c in columns)}) VALUES ({','.join('?' for _ in columns)})",
-                            values,
-                        )
+                        names, marks = ",".join(quote_identifier(c) for c in columns), ",".join("?" for _ in columns)
+                        conn.execute(f"INSERT INTO {quote_identifier(table)} ({names}) VALUES ({marks})", values)
                     if page["next_offset"] is None:
                         break
                     require(page["next_offset"] == offset + 100, "database_page_cursor_invalid")
@@ -724,7 +722,8 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
                 conn.execute("UPDATE webhook_endpoints SET paused=1")
             if "deliveries" in tables:
                 conn.execute(
-                    "UPDATE deliveries SET state='failed',last_error='restore_reconciliation_required',claim_token=NULL,lease_until=NULL WHERE state='sending'"
+                    "UPDATE deliveries SET state='failed',last_error='restore_reconciliation_required',"
+                    "claim_token=NULL,lease_until=NULL WHERE state='sending'"
                 )
             captured = json.loads((extracted / "snapshot-deletions.json").read_bytes())
             require(
@@ -736,7 +735,8 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
             deletions = captured["items"] + [
                 {"id": row[0], "scope": "content" if row[1] else "raw", "deleted_at": row[1] or row[2]}
                 for row in conn.execute(
-                    "SELECT id,content_deleted_at,raw_expired_at FROM messages WHERE content_deleted_at IS NOT NULL OR raw_expired_at IS NOT NULL"
+                    "SELECT id,content_deleted_at,raw_expired_at FROM messages"
+                    " WHERE content_deleted_at IS NOT NULL OR raw_expired_at IS NOT NULL"
                 )
             ]
             if deletion_journal:
@@ -793,36 +793,45 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
                             for row in conn.execute("SELECT event_id FROM deliveries WHERE message_id=?", (item["id"],))
                         )
                         conn.execute(
-                            "UPDATE deliveries SET payload_key=NULL,payload_size_bytes=0,state=CASE WHEN state='delivered' THEN state ELSE 'cancelled' END WHERE message_id=?",
+                            "UPDATE deliveries SET payload_key=NULL,payload_size_bytes=0,"
+                            "state=CASE WHEN state='delivered' THEN state ELSE 'cancelled' END WHERE message_id=?",
                             (item["id"],),
                         )
                     conn.execute(
-                        "UPDATE messages SET content_deleted_at=?,raw_key=NULL,parsed_key=NULL,subject=NULL,from_text=NULL,search_text=NULL,has_attachment=0,parse_error=NULL,parsed_size_bytes=0,content_bytes=0,claim_token=NULL,lease_until=NULL WHERE id=?",
+                        "UPDATE messages SET content_deleted_at=?,raw_key=NULL,parsed_key=NULL,subject=NULL,"
+                        "from_text=NULL,search_text=NULL,has_attachment=0,parse_error=NULL,parsed_size_bytes=0,"
+                        "content_bytes=0,claim_token=NULL,lease_until=NULL WHERE id=?",
                         (item["deleted_at"], item["id"]),
                     )
                     if "message_search" in tables:
                         conn.execute("DELETE FROM message_search WHERE message_id=?", (item["id"],))
                     if "delivery_attempts" in tables:
                         conn.execute(
-                            "UPDATE delivery_attempts SET response_preview=NULL WHERE event_id IN(SELECT event_id FROM deliveries WHERE message_id=?)",
+                            "UPDATE delivery_attempts SET response_preview=NULL"
+                            " WHERE event_id IN(SELECT event_id FROM deliveries WHERE message_id=?)",
                             (item["id"],),
                         )
                 else:
                     conn.execute(
-                        "UPDATE messages SET raw_expired_at=?,content_bytes=max(0,content_bytes-CASE WHEN raw_key IS NULL THEN 0 ELSE size_bytes END),raw_key=NULL WHERE id=?",
+                        "UPDATE messages SET raw_expired_at=?,"
+                        "content_bytes=max(0,content_bytes-CASE WHEN raw_key IS NULL THEN 0 ELSE size_bytes END),"
+                        "raw_key=NULL WHERE id=?",
                         (item["deleted_at"], item["id"]),
                     )
             # This is a fresh isolated object set, not a continuation of an
             # interrupted source purge. Recompute logical accounting from the
             # surviving records; DO capacity state remains diagnostic-only.
             conn.execute(
-                "UPDATE messages SET pending_delete_bytes=0,content_purge_pending=0,raw_capacity_pending_key=NULL,raw_capacity_remaining_bytes=NULL"
+                "UPDATE messages SET pending_delete_bytes=0,content_purge_pending=0,raw_capacity_pending_key=NULL,"
+                "raw_capacity_remaining_bytes=NULL"
             )
             conn.execute(
-                "UPDATE messages SET raw_purged_at=COALESCE(raw_purged_at,raw_expired_at) WHERE raw_expired_at IS NOT NULL AND raw_key IS NULL"
+                "UPDATE messages SET raw_purged_at=COALESCE(raw_purged_at,raw_expired_at)"
+                " WHERE raw_expired_at IS NOT NULL AND raw_key IS NULL"
             )
             conn.execute(
-                "UPDATE app_settings SET logical_bytes=COALESCE((SELECT sum(content_bytes) FROM messages),0)+COALESCE((SELECT sum(payload_size_bytes) FROM deliveries),0) WHERE id=1"
+                "UPDATE app_settings SET logical_bytes=COALESCE((SELECT sum(content_bytes) FROM messages),0)"
+                "+COALESCE((SELECT sum(payload_size_bytes) FROM deliveries),0) WHERE id=1"
             )
             conn.commit()
 

@@ -111,12 +111,16 @@ USAGE_KEEP_DAYS = 7
 DO_SCHEMA = (
     # Neither todoist_blocked_until nor next_reminder_check is read any more: Tasks has no account-wide block, and
     # Home sends the daily reminder.
-    "CREATE TABLE IF NOT EXISTS control (id INTEGER PRIMARY KEY CHECK (id = 1),"
-    " next_reminder_check INTEGER NOT NULL DEFAULT 0, next_report INTEGER NOT NULL DEFAULT 0,"
-    " next_maintenance INTEGER NOT NULL DEFAULT 0, todoist_blocked_until INTEGER NOT NULL DEFAULT 0)",
+    (
+        "CREATE TABLE IF NOT EXISTS control (id INTEGER PRIMARY KEY CHECK (id = 1),"
+        " next_reminder_check INTEGER NOT NULL DEFAULT 0, next_report INTEGER NOT NULL DEFAULT 0,"
+        " next_maintenance INTEGER NOT NULL DEFAULT 0, todoist_blocked_until INTEGER NOT NULL DEFAULT 0)"
+    ),
     "INSERT INTO control (id) VALUES (1) ON CONFLICT DO NOTHING",
-    "CREATE TABLE IF NOT EXISTS llm_usage (day TEXT PRIMARY KEY, reserved_tokens INTEGER NOT NULL DEFAULT 0,"
-    " used_tokens INTEGER NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0)",
+    (
+        "CREATE TABLE IF NOT EXISTS llm_usage (day TEXT PRIMARY KEY, reserved_tokens INTEGER NOT NULL DEFAULT 0,"
+        " used_tokens INTEGER NOT NULL DEFAULT 0, calls INTEGER NOT NULL DEFAULT 0)"
+    ),
     # The Todoist call window, the Plus metadata cache and the one-time brief backfill of the releases before.
     "DROP TABLE IF EXISTS todoist_calls",
     "DROP TABLE IF EXISTS plus_cache",
@@ -131,8 +135,10 @@ DO_SCHEMA = (
     "DROP TABLE IF EXISTS ops_report",
     "CREATE TABLE IF NOT EXISTS report_requests (hour_bucket INTEGER PRIMARY KEY, count INTEGER NOT NULL)",
     # Failed precompute attempts per report and UTC day (reports.tick caps them).
-    "CREATE TABLE IF NOT EXISTS report_failures (kind TEXT NOT NULL, top_n INTEGER NOT NULL, day TEXT NOT NULL,"
-    " count INTEGER NOT NULL, PRIMARY KEY (kind, top_n, day))",
+    (
+        "CREATE TABLE IF NOT EXISTS report_failures (kind TEXT NOT NULL, top_n INTEGER NOT NULL, day TEXT NOT NULL,"
+        " count INTEGER NOT NULL, PRIMARY KEY (kind, top_n, day))"
+    ),
     # Summary reservations whose Gemini call is in flight: settled by the step itself, or
     # by the next alarm after an eviction (counted as spent, like reports._generate).
     "CREATE TABLE IF NOT EXISTS llm_inflight (event_id TEXT PRIMARY KEY, day TEXT NOT NULL, reserved INTEGER NOT NULL)",

@@ -51,7 +51,8 @@ class SyntheticSnapshot:
         self.database.execute(
             """INSERT INTO messages(id,received_at,last_received_at,envelope_from,envelope_recipient,
             raw_key,size_bytes,receive_mode,parse_state,parsed_key,subject,content_bytes)
-            VALUES(?,?,?,'sender@example.test','hero@example.test',?,42,'archive','ready',?,'Synthetic backup fixture',1000)""",
+            VALUES(?,?,?,'sender@example.test','hero@example.test',?,42,'archive','ready',?,
+            'Synthetic backup fixture',1000)""",
             (MESSAGE, NOW, NOW, f"raw/{MESSAGE}.eml", parsed_key),
         )
         self.database.execute(
@@ -116,7 +117,8 @@ class SyntheticSnapshot:
             schema = [
                 dict(row)
                 for row in self.database.execute(
-                    "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND sql IS NOT NULL ORDER BY type,name"
+                    "SELECT type,name,tbl_name,sql FROM sqlite_schema"
+                    " WHERE name NOT LIKE 'sqlite_%' AND sql IS NOT NULL ORDER BY type,name"
                 )
             ]
             name, value = (
@@ -265,7 +267,8 @@ class BackupTests(unittest.TestCase):
 
     def test_event_construction_failure_is_not_a_missing_payload(self):
         self.client.database.execute(
-            "UPDATE deliveries SET state='failed',last_error='invalid_payload',payload_key=NULL,payload_size_bytes=0,payload_sha256=?",
+            "UPDATE deliveries SET state='failed',last_error='invalid_payload',payload_key=NULL,payload_size_bytes=0,"
+            "payload_sha256=?",
             (backup.digest(b""),),
         )
         self.client.content.pop(f"payload/{EVENT}.json")

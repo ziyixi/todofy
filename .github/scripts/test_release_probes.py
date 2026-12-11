@@ -222,7 +222,8 @@ class RecallExtensionRelease(unittest.TestCase):
                     else ";;\n"
                 )
                 + f'  "release download") mkdir -p "$5"; cp "{root}"/previous/*.zip "$5"/ ;;\n'
-                + f'  "release create") cp "$4" "{root}/published.zip"; cp "$5" "{root}/orion.zip"; cp "${{11}}" "{root}/notes.md" ;;\n'
+                + f'  "release create") cp "$4" "{root}/published.zip"; cp "$5" "{root}/orion.zip";'
+                f' cp "${{11}}" "{root}/notes.md" ;;\n'
                 '  *) echo "unexpected gh call" >&2; exit 3 ;;\n'
                 "esac\n"
             )
@@ -288,7 +289,8 @@ class RecallExtensionRelease(unittest.TestCase):
                 self.assertRegex(
                     calls[2],
                     rf"^release create {re.escape(self.TAG)} \S+/recall-extension-v{re.escape(self.VERSION)}\.zip "
-                    rf"\S+/recall-orion-v{re.escape(self.VERSION)}\.zip --target {SHA} --title recall extension {re.escape(self.VERSION)} --notes-file \S+$",
+                    rf"\S+/recall-orion-v{re.escape(self.VERSION)}\.zip --target {SHA} "
+                    rf"--title recall extension {re.escape(self.VERSION)} --notes-file \S+$",
                 )
                 # The files at the zip's root, as `npm run install-extension -- <zip>` reads them.
                 self.assertEqual(
@@ -567,7 +569,9 @@ class AccessProbe(unittest.TestCase):
                 f'answers="{root}/answers"\n'
                 # The last answer repeats for every later request.
                 'line=$(head -n 1 "$answers")\n'
-                'if [ "$(wc -l < "$answers")" -gt 1 ]; then tail -n +2 "$answers" > "$answers.next"; mv "$answers.next" "$answers"; fi\n'
+                'if [ "$(wc -l < "$answers")" -gt 1 ]; then\n'
+                '  tail -n +2 "$answers" > "$answers.next"; mv "$answers.next" "$answers"\n'
+                "fi\n"
                 # "<answer>|<status>": curl prints what it has, then exits with that status, as on a timeout.
                 'printf "%s" "${line%%|*}"\n'
                 'case "$line" in *"|"*) exit "${line##*|}" ;; esac\n'
@@ -1152,9 +1156,9 @@ class LinksProductionCheck(unittest.TestCase):
         fail_reads=99,
     ):
         """Runs the step; the stub answers `deployments status`, `versions view` and `d1 migrations list`, or exits 1
-        for the command named in `fail` (its first `fail_reads` calls). The first deployment reads answer `earlier`, one each, as Cloudflare can for a
-        few seconds after a deploy; a stubbed sleep records the waits in self.sleeps. Returns (exit code, output, the
-        commands npx was asked to run)."""
+        for the command named in `fail` (its first `fail_reads` calls). The first deployment reads answer `earlier`, one
+        each, as Cloudflare can for a few seconds after a deploy; a stubbed sleep records the waits in self.sleeps.
+        Returns (exit code, output, the commands npx was asked to run)."""
         if shutil.which("jq") is None and os.environ.get("GITHUB_ACTIONS") != "true":
             self.skipTest("needs jq (the runner has it)")
         with tempfile.TemporaryDirectory() as root:
@@ -1176,7 +1180,9 @@ class LinksProductionCheck(unittest.TestCase):
                 f'echo "$*" >> "{root}/calls"\n'
                 'args=" $* "\n'
                 + (
-                    f'case "$args" in *" {fail} "*) [ "$(grep -c -- " {fail} " "{root}/calls")" -gt {fail_reads} ] || exit 1 ;; esac\n'
+                    f'case "$args" in *" {fail} "*)\n'
+                    f'  [ "$(grep -c -- " {fail} " "{root}/calls")" -gt {fail_reads} ] || exit 1 ;;\n'
+                    "esac\n"
                     if fail
                     else ""
                 )
@@ -1412,6 +1418,10 @@ class HostnameGuard(unittest.TestCase):
 
     def test_each_deploy_guards_its_configs_before_changing_production(self):
         blocks = workflow_jobs()
+        compiled_deploy = (
+            'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" '
+            "--no-bundle --config"
+        )
         for job, configs, token, first_change in (
             (
                 "todofy-deploy",
@@ -1429,7 +1439,7 @@ class HostnameGuard(unittest.TestCase):
                 "dashboard-deploy",
                 ["dashboard/wrangler.toml"],
                 "CF_DEPLOY_TOKEN",
-                'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config',
+                compiled_deploy,
             ),
             (
                 "links-deploy",
@@ -1441,13 +1451,13 @@ class HostnameGuard(unittest.TestCase):
                 "watch-deploy",
                 ["watch/wrangler.toml"],
                 "CF_DEPLOY_TOKEN",
-                'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config',
+                compiled_deploy,
             ),
             (
                 "fleet-deploy",
                 ["fleet/wrangler.toml"],
                 "CF_DEPLOY_TOKEN",
-                'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config',
+                compiled_deploy,
             ),
         ):
             block = blocks[job]

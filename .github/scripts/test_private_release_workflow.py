@@ -413,7 +413,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         python.write_text(
             "#!/bin/sh\n"
             'if [ "$1" = tools/bazel/ci/private_diagnostics.py ]; then\n'
-            '  if [ "$SYNTHETIC_DIAGNOSTIC_FAILURE" = true ]; then echo synthetic-private-helper-error >&2; exit 9; fi\n'
+            '  if [ "$SYNTHETIC_DIAGNOSTIC_FAILURE" = true ]; then\n'
+            "    echo synthetic-private-helper-error >&2; exit 9\n"
+            "  fi\n"
             '  exec "$SYNTHETIC_PYTHON" "$@"\n'
             "fi\n"
             '[ "$1" = private/ci/release.py ] && [ "$2" = --operation ] && '

@@ -115,9 +115,9 @@ class DesiredState(unittest.TestCase):
 
     def test_todofy_personal_values_are_deploy_secrets(self):
         """Todofy writes the gateway's owner addresses with --secrets-file; an empty alias list is uploaded too (as
-        unset), while the manifest and CI comparison permit the alias binding to be absent. The core has no personal value since 2026-10-21: its
-        Todoist key and Tasks projects are retired, so it has no secret at all. The vars it adds are the switches and
-        BUILD_SHA."""
+        unset), while the manifest and CI comparison permit the alias binding to be absent. The core has no personal
+        value since 2026-10-21: its Todoist key and Tasks projects are retired, so it has no secret at all. The vars it
+        adds are the switches and BUILD_SHA."""
         workers = {"todofy-core": (), "todofy": ("ACCESS_OWNER", "ACCESS_OWNER_ALIASES")}
         switches = {
             "todofy-core": ("BUILD_SHA", "MAINTENANCE_MODE", "PROCESSING_PAUSED"),
@@ -148,7 +148,8 @@ class DesiredState(unittest.TestCase):
 
     def test_mail_hero_personal_values_are_deploy_secrets(self):
         """Mail Hero writes its receive address and owner addresses with --secrets-file (as the dashboard and the
-        links app write theirs), so they are wanted as secret_text bindings; the vars it adds are the switches and BUILD_SHA."""
+        links app write theirs), so they are wanted as secret_text bindings; the vars it adds are the switches and
+        BUILD_SHA."""
         worker = self.state["workers"]["mail-hero"]
         bindings = {b["name"]: b for b in worker["bindings"]}
         for name in ("RECEIVE_ADDRESS", "ACCESS_OWNER", "ACCESS_OWNER_ALIASES"):
@@ -169,8 +170,9 @@ class DesiredState(unittest.TestCase):
 
     def test_links_secrets_all_come_from_its_deploy(self):
         """The links app's wrapper writes the owner addresses with --secrets-file and adds BUILD_SHA as
-        a var; no secret is set by hand. Without its WRAPPERS entry these owner bindings would be missing from the desired state
-        and the daily check would report them. Its one hostname is the Custom Domain s.ziyixi.science (L2)."""
+        a var; no secret is set by hand. Without its WRAPPERS entry these owner bindings would be missing from the
+        desired state and the daily check would report them. Its one hostname is the Custom Domain s.ziyixi.science
+        (L2)."""
         worker = self.state["workers"]["links"]
         bindings = {b["name"]: b for b in worker["bindings"]}
         secrets = ("ACCESS_OWNER", "ACCESS_OWNER_ALIASES")
@@ -218,7 +220,8 @@ class DesiredState(unittest.TestCase):
     def test_tasks_enrolls_its_complete_owner_secret_map_and_verified_build(self):
         bindings = {binding["name"]: binding for binding in self.state["workers"]["tasks"]["bindings"]}
         secrets = {"ACCESS_OWNER", "ACCESS_OWNER_ALIASES"}
-        # BUILD_TREE: the code tree its web bundle is stamped with, which x-tasks-build answers (tasks/worker/src/http.ts).
+        # BUILD_TREE: the code tree its web bundle is stamped with, which x-tasks-build answers
+        # (tasks/worker/src/http.ts).
         self.assertEqual(
             {name for name, binding in bindings.items() if binding["source"] == "deploy"},
             secrets | {"BUILD_SHA", "BUILD_TREE"},
