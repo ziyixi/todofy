@@ -292,7 +292,8 @@ resource "cloudflare_zero_trust_access_application" "fleet_receipt" {
 # Only the browser extension's uploads bypass interactive Access (recall/docs/design.md section 2.1); the archive
 # export routes stay behind the application "recall" with the owner API and the UI. The route has its own bearer
 # token, which the Worker compares by its SHA-256 digest before anything else, answering every other method and path
-# under /api/machine/ itself (404, 405). An exact path, as Fleet's receipt has.
+# under /api/machine/ itself (404, 405). Access lets the paths under the route through too; the Worker routes the exact
+# path and answers any other 404.
 resource "cloudflare_zero_trust_access_policy" "recall_machine" {
   account_id = var.account_id
   name       = "recall machine routes only"
