@@ -12,6 +12,9 @@ Archived: 2026-12-11
   truncation, and whose collector, model and web calendar tests run every case of
   `//contracts/research-clock-v1:cases`; its web calendar gains NYSE's unscheduled closures, and its model package
   runs `clock_reads_test`.
+- The pinned private commit also carries the web calendar contract test's type fix (its loop bounds failed the
+  web project's `tsc` with `noUncheckedIndexedAccess`) and the private main commit before it (the release scope's
+  grant of the observer's CronJob list, whose own pin PR is open).
 - The private commit is on the private main (squash merge) before this PR merges.
 
 ## Remaining
