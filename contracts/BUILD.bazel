@@ -100,6 +100,7 @@ source_audit_files(
     deps = [
         "//contracts/backup-retention-v1:source_audit_files",
         "//contracts/mail-events-v1:source_audit_files",
+        "//contracts/mailsort-lifecycle-v1:source_audit_files",
         "//contracts/model-budget-v1:source_audit_files",
         "//contracts/private-name-v1:source_audit_files",
         "//contracts/release-ledger-v1:source_audit_files",
@@ -116,6 +117,7 @@ test_suite(
         ":ops_v1_validate_test",
         "//contracts/backup-retention-v1:check",
         "//contracts/mail-events-v1:check",
+        "//contracts/mailsort-lifecycle-v1:check",
         "//contracts/model-budget-v1:check",
         "//contracts/private-name-v1:check",
         "//contracts/release-ledger-v1:check",

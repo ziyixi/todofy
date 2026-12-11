@@ -247,7 +247,9 @@ export async function startHarness(options: HarnessOptions = {}): Promise<Harnes
     ])) as { gmail_id: string }[];
     const ids = new Set(priorities.map((row) => row.gmail_id));
     const rows = (await probe('sql', [
-      'SELECT gmail_label_id, state, archived, base_labels, base_inbox FROM ledger WHERE message_id = ?',
+      // A mail may have several rows of one label (an undone write, then the owner's): the one in flight first.
+      `SELECT gmail_label_id, state, archived, base_labels, base_inbox FROM ledger WHERE message_id = ?
+      ORDER BY state NOT IN ('intended', 'undo_intended'), create_time DESC, id DESC`,
       messageId,
     ])) as { gmail_label_id: string; state: string; archived: number; base_labels: string; base_inbox: number }[];
     return rows.map((row) => ({
