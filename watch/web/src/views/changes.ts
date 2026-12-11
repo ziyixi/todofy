@@ -45,13 +45,11 @@ export interface CardOptions {
   readonly onChange: () => void;
 }
 
-/** The card of a change. */
-export function changeCard(ctx: ViewContext, change: Change, options: CardOptions): HTMLElement {
-  const watchName = `watches/${watchIdOf(change.name)}`;
-  // A chip without a label (a change older than its trigger kind) is left out, not drawn empty.
+/** The change's chips; one without a label (a change older than its trigger kind) is left out, not drawn empty. */
+function badgesOf(change: Change): (HTMLElement | false | null)[] {
   const chip = (className: string, label: string | undefined) =>
     label === undefined || label === '' ? null : el('span', { class: className }, label);
-  const badges = [
+  return [
     chip(`chip state-${String(change.state)}`, CHANGE_STATES[change.state]),
     change.shadow && chip('chip warn', '影子模式'),
     change.reverted && chip('chip', '已恢复原样'),
@@ -60,61 +58,10 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
       : null,
     chip('chip muted', TRIGGERS[change.triggerKind]),
   ];
-  const title = options.showWatch
-    ? el('a', { href: `/${watchName}`, class: 'watch-name' }, change.watchDisplayName)
-    : null;
-  title?.addEventListener('click', (event) => {
-    event.preventDefault();
-    ctx.go(`/${watchName}`);
-  });
-  const valueText = values(change);
-  const lines = el('ul', { class: 'diff' });
-  const renderLines = (all: boolean) => {
-    const shown = all ? change.diffLines : change.diffLines.slice(0, LINES_SHOWN);
-    lines.replaceChildren(
-      ...shown.map((line) => {
-        const added = line.kind === DiffLine_Kind.ADDED;
-        const row = el(
-          'li',
-          { class: added ? 'added' : 'removed' },
-          el('span', { class: 'sign', 'aria-hidden': 'true' }, added ? '+' : '−'),
-          el('span', { class: 'visually-hidden' }, added ? '新增：' : '删除：'),
-          el('span', { class: 'text' }, line.text),
-        );
-        const short = line.text.slice(0, 40);
-        if (options.ignorable && (options.ignoredLines ?? []).includes(line.text)) {
-          row.append(
-            button(
-              '取消忽略',
-              () => {
-                void unignore(line.text);
-              },
-              { class: 'link small', 'aria-label': `取消忽略：${short}` },
-            ),
-          );
-        } else if (options.ignorable) {
-          row.append(
-            button(
-              '忽略这一行',
-              () => {
-                void ignore(line.text);
-              },
-              { class: 'link small', 'aria-label': `忽略这一行：${short}` },
-            ),
-          );
-        }
-        return row;
-      }),
-    );
-    if (!all && change.diffLines.length > LINES_SHOWN)
-      lines.append(
-        el(
-          'li',
-          { class: 'more' },
-          button(`展开全部 ${String(change.diffLines.length)} 行`, () => renderLines(true), { class: 'link' }),
-        ),
-      );
-  };
+}
+
+/** Ignoring a line of the watch (with 撤销) and taking an ignored one back; each tells the list on success. */
+function lineActions(watchName: string, options: CardOptions) {
   const ignore = async (line: string) => {
     try {
       await setIgnored(watchName, line, true);
@@ -140,6 +87,74 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
     } catch (error) {
       toast(errorMessage(error));
     }
+  };
+  return { ignore, unignore };
+}
+
+/** A diff line, with 忽略这一行 (or 取消忽略 for an ignored one) where the card offers it. */
+function lineRow(
+  line: Change['diffLines'][number],
+  options: CardOptions,
+  actions: ReturnType<typeof lineActions>,
+): HTMLElement {
+  const added = line.kind === DiffLine_Kind.ADDED;
+  const row = el(
+    'li',
+    { class: added ? 'added' : 'removed' },
+    el('span', { class: 'sign', 'aria-hidden': 'true' }, added ? '+' : '−'),
+    el('span', { class: 'visually-hidden' }, added ? '新增：' : '删除：'),
+    el('span', { class: 'text' }, line.text),
+  );
+  const short = line.text.slice(0, 40);
+  if (options.ignorable && (options.ignoredLines ?? []).includes(line.text)) {
+    row.append(
+      button(
+        '取消忽略',
+        () => {
+          void actions.unignore(line.text);
+        },
+        { class: 'link small', 'aria-label': `取消忽略：${short}` },
+      ),
+    );
+  } else if (options.ignorable) {
+    row.append(
+      button(
+        '忽略这一行',
+        () => {
+          void actions.ignore(line.text);
+        },
+        { class: 'link small', 'aria-label': `忽略这一行：${short}` },
+      ),
+    );
+  }
+  return row;
+}
+
+/** The card of a change. */
+export function changeCard(ctx: ViewContext, change: Change, options: CardOptions): HTMLElement {
+  const watchName = `watches/${watchIdOf(change.name)}`;
+  const badges = badgesOf(change);
+  const title = options.showWatch
+    ? el('a', { href: `/${watchName}`, class: 'watch-name' }, change.watchDisplayName)
+    : null;
+  title?.addEventListener('click', (event) => {
+    event.preventDefault();
+    ctx.go(`/${watchName}`);
+  });
+  const valueText = values(change);
+  const lines = el('ul', { class: 'diff' });
+  const actionsOf = lineActions(watchName, options);
+  const renderLines = (all: boolean) => {
+    const shown = all ? change.diffLines : change.diffLines.slice(0, LINES_SHOWN);
+    lines.replaceChildren(...shown.map((line) => lineRow(line, options, actionsOf)));
+    if (!all && change.diffLines.length > LINES_SHOWN)
+      lines.append(
+        el(
+          'li',
+          { class: 'more' },
+          button(`展开全部 ${String(change.diffLines.length)} 行`, () => renderLines(true), { class: 'link' }),
+        ),
+      );
   };
   renderLines(false);
   const actions = el('div', { class: 'actions' });
