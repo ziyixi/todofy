@@ -14,36 +14,22 @@ struct TaskListPage: View {
     }
 
     var body: some View {
-        @Bindable var model = model
-        VStack(alignment: .leading, spacing: 0) {
-            header.padding(.horizontal, 28).padding(.top, 20).padding(.bottom, 10)
-            if model.route.page == .search {
-                HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
-                    TextField("Search tasks", text: $model.search).textFieldStyle(.plain).focused($searchFocused)
-                }
-                .padding(8)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Palette.surface))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.border))
-                .padding(.horizontal, 28)
-                .padding(.bottom, 8)
-                .onAppear { searchFocused = true }
-            }
-            if model.route.page == .upcoming { weekSwitcher.padding(.horizontal, 28).padding(.bottom, 8) }
-            if model.selecting { SelectionBar(visibleIds: visibleIds).padding(.horizontal, 28).padding(.bottom, 8) }
-            if !model.listError.isEmpty {
-                HStack {
-                    Text(model.listError).foregroundStyle(Palette.danger)
-                    Button("Retry") { Task { await model.read() } }.buttonStyle(.link)
-                }
-                .padding(.horizontal, 28)
-            }
+        Group {
             if board {
-                // feature: view.upcoming.board
-                UpcomingBoard(start: model.effectiveUpcomingDate, context: context).padding(.horizontal, 20)
+                VStack(alignment: .leading, spacing: 10) {
+                    top
+                    // feature: view.upcoming.board
+                    UpcomingBoard(start: model.effectiveUpcomingDate, context: context)
+                }
+                .frame(maxWidth: Theme.boardWidth, maxHeight: .infinity, alignment: .topLeading)
+                .padding(.horizontal, 32)
+                .padding(.top, 18)
+                .padding(.bottom, 20)
+                .frame(maxWidth: .infinity)
             } else {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 0) {
+                        top
                         if model.catalogLoading || (model.loading && model.tasks.isEmpty) {
                             Label("Loading tasks…", systemImage: "hourglass").foregroundStyle(Palette.muted).padding(.vertical, 12)
                         }
@@ -54,11 +40,17 @@ struct TaskListPage: View {
                             Button {
                                 model.addTask()
                             } label: {
-                                Label("Add task", systemImage: "plus").foregroundStyle(Palette.accent)
+                                HStack(spacing: 12) {
+                                    Image(systemName: "plus").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accent)
+                                        .frame(width: 18)
+                                    Text("Add task").foregroundStyle(Palette.muted)
+                                }
+                                .font(Theme.rowFont)
+                                .frame(maxWidth: .infinity, minHeight: 42, alignment: .leading)
+                                .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
-                            .padding(.vertical, 10)
-                            .padding(.leading, 6)
+                            .padding(.leading, 32)
                             .dropDestination(for: String.self) { ids, _ in
                                 // feature: task.drag.detach
                                 guard let id = ids.first, let task = model.tasks.first(where: { $0.id == id }) else { return false }
@@ -86,14 +78,58 @@ struct TaskListPage: View {
                             if historyVisible { CompletedHistory() }
                         }
                     }
-                    .padding(.horizontal, 22)
-                    .padding(.bottom, 40)
-                    .frame(maxWidth: 900, alignment: .leading)
+                    .pageColumn()
                 }
             }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(Palette.bg)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .background(Palette.surface)
+    }
+
+    /// The page title and what sits under it: the search field, the week switcher, the selection bar and errors.
+    private var top: some View {
+        @Bindable var model = model
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 12) {
+                PageTitle(title: model.title, subtitle: subtitle)
+                Spacer()
+                actions.padding(.top, 4)
+            }
+            if model.route.page == .search {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
+                    TextField("Search tasks", text: $model.search).textFieldStyle(.plain).focused($searchFocused)
+                }
+                .font(.system(size: 14))
+                .padding(.horizontal, 12)
+                .frame(height: 36)
+                .background(RoundedRectangle(cornerRadius: 9).fill(Palette.surface2))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.border))
+                .onAppear { searchFocused = true }
+            }
+            if model.route.page == .upcoming { weekSwitcher }
+            if model.selecting { SelectionBar(visibleIds: visibleIds) }
+            if !model.listError.isEmpty {
+                HStack {
+                    Text(model.listError).foregroundStyle(Palette.danger)
+                    Button("Retry") { Task { await model.read() } }.buttonStyle(.link)
+                }
+            }
+        }
+        .padding(.bottom, 10)
+    }
+
+    /// Today's date and how many tasks are open, an archived project's note, or a plain count.
+    private var subtitle: String {
+        let open = model.tasks.filter { !$0.completed }.count
+        let count = open == 1 ? "1 task" : "\(open) tasks"
+        switch model.route.page {
+        case .today: return "\(TaskDates.longDate(model.today)) · \(count)"
+        case .project where model.catalog.projects.first(where: { $0.id == model.route.id })?.archived == true:
+            return "Archived project"
+        case .search, .completed: return ""
+        default: return model.loading && model.tasks.isEmpty ? "" : count
+        }
     }
 
     private var context: RowContext {
@@ -103,40 +139,44 @@ struct TaskListPage: View {
 
     private var visibleIds: [String] { model.tasks.map(\.id) }
 
-    private var header: some View {
+    /// The page's controls beside its title: Display (completed tasks, sort), Select, project edits, Refresh.
+    private var actions: some View {
         @Bindable var model = model
         let project = model.catalog.projects.first { $0.id == model.route.id }
-        return HStack(alignment: .firstTextBaseline) {
-            PageTitle(
-                title: model.title,
-                subtitle: model.route.page == .today ? TaskDates.longDate(model.today)
-                    : (model.route.page == .project && project?.archived == true ? "Archived project" : "")
-            )
-            Spacer()
+        return HStack(spacing: 2) {
+            Menu {
+                if model.route.page != .completed {
+                    // feature: view.include-completed
+                    Toggle("Show completed tasks", isOn: $model.includeCompleted)
+                }
+                // feature: view.sort
+                Picker("Sort by", selection: $model.orderBy) {
+                    Text("Custom order").tag("sort_order")
+                    Text("Name").tag("title")
+                    Text("Priority").tag("priority")
+                    Text("Date").tag("due_date")
+                }
+                .pickerStyle(.inline)
+            } label: {
+                Label("Display", systemImage: "slider.horizontal.3").labelStyle(.titleAndIcon)
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Display options")
             if model.route.page != .completed {
-                // feature: view.include-completed
-                Toggle("Completed", isOn: $model.includeCompleted).toggleStyle(.checkbox)
                 Button {
                     if model.selecting { model.stopSelecting() } else { model.selectMode = true }
                 } label: {
-                    Image(systemName: model.selecting ? "checkmark.square.fill" : "checkmark.square")
+                    Label("Select tasks", systemImage: model.selecting ? "checkmark.square.fill" : "checkmark.square")
                 }
                 .help("Select tasks")
             }
-            // feature: view.sort
-            Picker("Sort tasks", selection: $model.orderBy) {
-                Text("Custom order").tag("sort_order")
-                Text("Name").tag("title")
-                Text("Priority").tag("priority")
-                Text("Date").tag("due_date")
-            }
-            .labelsHidden()
-            .frame(width: 130)
             if model.route.page == .project {
                 Button {
                     model.editCatalog(.project, id: model.route.id)
                 } label: {
-                    Image(systemName: "pencil")
+                    Label("Edit project", systemImage: "pencil")
                 }
                 .help("Edit project")
                 .disabled(project == nil)
@@ -145,23 +185,26 @@ struct TaskListPage: View {
                     request.projectId = model.route.id
                     model.catalogEditor = request
                 } label: {
-                    Label("Section", systemImage: "plus")
+                    Label("Add section", systemImage: "rectangle.stack.badge.plus")
                 }
+                .help("Add section")
             }
             Button {
                 Task { await model.read() }
             } label: {
-                Image(systemName: "arrow.clockwise")
+                Label("Refresh", systemImage: "arrow.clockwise")
             }
             .help("Refresh tasks")
             .disabled(model.loading)
         }
+        .buttonStyle(PageActionStyle())
+        .labelStyle(.iconOnly)
     }
 
     private var weekSwitcher: some View {
         @Bindable var model = model
         return HStack {
-            Label(TaskDates.monthYear(model.effectiveUpcomingDate), systemImage: "calendar").font(.headline)
+            Text(TaskDates.monthYear(model.effectiveUpcomingDate)).font(.system(size: 15, weight: .semibold))
             Spacer()
             Picker("Upcoming layout", selection: Binding(get: { board ? "board" : "list" }, set: { layout = $0 })) {
                 Text("List").tag("list")
@@ -190,17 +233,18 @@ struct TaskListPage: View {
     /// a project, otherwise one group.
     @ViewBuilder
     private var groups: some View {
-        let groupBy = model.route.page == .upcoming ? "date" : (model.route.page == .project ? "section" : "none")
-        ForEach(TaskGrouping.groups(model.tasks, by: groupBy), id: \.key) { group in
-            if groupBy != "none" {
-                HStack {
-                    Text(heading(group.key, by: groupBy)).font(.system(size: 13, weight: .semibold))
-                    Text("\(group.tasks.count)").font(.system(size: 12)).foregroundStyle(Palette.muted)
-                }
-                .padding(.top, 18)
-                .padding(.bottom, 4)
-                .padding(.leading, 6)
-                Divider()
+        let groupBy = switch model.route.page {
+        case .upcoming: "date"
+        case .project: "section"
+        case .today: "today"
+        default: "none"
+        }
+        ForEach(TaskGrouping.groups(model.tasks, by: groupBy, today: model.today), id: \.key) { group in
+            if groupBy != "none", !group.key.isEmpty {
+                SectionHeading(title: heading(group.key, by: groupBy), count: group.tasks.count,
+                               color: (groupBy == "date" && group.key < model.today && group.key != TaskGrouping.noDate)
+                                   || group.key == TaskGrouping.overdue ? Palette.tasksOverdue : Palette.fg)
+                    .padding(.bottom, 2)
             }
             ForEach(group.tasks, id: \.id) { task in
                 TaskTreeRow(task: task, peers: group.tasks, context: context,
@@ -213,7 +257,7 @@ struct TaskListPage: View {
         if groupBy == "section" {
             return model.catalog.sections.first { $0.id == key }?.title ?? "Tasks"
         }
-        if key == TaskGrouping.noDate { return key }
+        if groupBy == "today" || key == TaskGrouping.noDate { return key }
         let today = model.today
         return key < today ? "Overdue · \(TaskDates.label(key, today: today))"
             : "\(TaskDates.label(key, today: today)) · \(TaskDates.weekdayName(key))"
@@ -237,20 +281,27 @@ struct TaskListPage: View {
 /// TaskList's grouping, kept apart from the view so it is unit-tested against the same rules.
 enum TaskGrouping {
     static let noDate = "No date"
+    static let overdue = "Overdue"
 
-    static func groups(_ tasks: [TaskItem], by groupBy: String) -> [(key: String, tasks: [TaskItem])] {
+    /// `today`: Today's overdue tasks apart from today's, only while something is overdue (the key is empty otherwise).
+    static func groups(_ tasks: [TaskItem], by groupBy: String, today: String = "") -> [(key: String, tasks: [TaskItem])] {
         var order: [String] = []
         var buckets: [String: [TaskItem]] = [:]
+        let late = { (task: TaskItem) in !TaskDates.due(task).isEmpty && TaskDates.due(task) < today }
+        // feature: view.today.overdue
+        let split = groupBy == "today" && tasks.contains(where: late)
         for task in tasks {
             let key: String
             switch groupBy {
             case "date": key = TaskDates.due(task).isEmpty ? noDate : TaskDates.due(task)
             case "section": key = task.sectionId
+            case "today" where split: key = late(task) ? overdue : "Today"
             default: key = ""
             }
             if buckets[key] == nil { order.append(key) }
             buckets[key, default: []].append(task)
         }
+        if split { order.sort { left, right in left == overdue && right != overdue } }
         if groupBy == "date" {
             order.sort { left, right in
                 if left == noDate { return false }
@@ -300,10 +351,11 @@ struct UpcomingBoard: View {
                                 .padding(.vertical, 8)
                                 .accessibilityLabel("Add task on \(TaskDates.longDate(day))")
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .padding(10)
-                    .frame(width: 240)
+                    .frame(width: 264)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .background(RoundedRectangle(cornerRadius: 10).fill(day == model.today ? Palette.accentBg.opacity(0.4) : Palette.surface))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border))

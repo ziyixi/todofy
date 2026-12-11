@@ -39,7 +39,6 @@ struct TaskForm {
 /// parent link. A step shows its parent's goal.
 struct TaskEditorSheet: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     let request: EditorRequest
     @State private var current: TaskItem?
     @State private var form: TaskForm
@@ -70,12 +69,10 @@ struct TaskEditorSheet: View {
                     }
                     titleFields
                     Form { properties }
-                        .formStyle(.grouped)
-                        .scrollDisabled(true)
+                        .detailsForm()
                     if !form.isStep {
                         Form { planningFields }
-                            .formStyle(.grouped)
-                            .scrollDisabled(true)
+                            .detailsForm()
                     } else if let goal = current?.effectiveKeyResultId, !goal.isEmpty {
                         Text("Goal from parent: \(current?.keyResultTitle.isEmpty == false ? current!.keyResultTitle : "Linked goal")")
                             .font(.callout).foregroundStyle(Palette.muted)
@@ -97,15 +94,15 @@ struct TaskEditorSheet: View {
             Divider()
             footer
         }
-        .frame(minWidth: 560, idealWidth: 620, minHeight: 520, idealHeight: 720)
-        .background(Palette.surface)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.surface2)
         .confirmationDialog("Delete", isPresented: $confirmDelete) {
             Button(form.isStep ? "Delete step" : "Delete task", role: .destructive) {
                 guard let current else { return }
                 Task {
                     do {
                         try await model.deleteTask(current)
-                        dismiss()
+                        closeDetails()
                     } catch {
                         self.error = describeError(error)
                     }
@@ -115,6 +112,11 @@ struct TaskEditorSheet: View {
             Text("Delete this \(form.isStep ? "step" : "task and its children")?")
         }
         .sheet(isPresented: Binding(get: { pasted != nil }, set: { if !$0 { pasted = nil } })) { pasteChoice }
+    }
+
+    /// Closes the details beside the page (the web's dialog close).
+    private func closeDetails() {
+        model.editor = nil
     }
 
     private var header: some View {
@@ -140,7 +142,7 @@ struct TaskEditorSheet: View {
             Text(current == nil ? "Add task" : (form.isStep ? "Step details" : "Task details")).font(.headline)
             Spacer()
             Button {
-                dismiss()
+                closeDetails()
             } label: {
                 Image(systemName: "xmark")
             }
@@ -212,7 +214,7 @@ struct TaskEditorSheet: View {
         if form.executable {
             LabeledContent("Estimate") {
                 HStack {
-                    TextField("Minutes", value: $form.draft.durationMinutes, format: .number).frame(width: 70)
+                    TextField("Minutes", value: $form.draft.durationMinutes, format: .number).labelsHidden().frame(width: 70)
                     Text("min").foregroundStyle(Palette.muted)
                 }
             }
@@ -270,7 +272,7 @@ struct TaskEditorSheet: View {
             }
             Spacer()
             if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(Palette.ok).font(.callout) }
-            Button("Cancel") { dismiss() }
+            Button("Cancel") { closeDetails() }
             Button(current == nil ? "Add task" : "Save changes") { Task { await save(close: true) } }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
@@ -293,7 +295,7 @@ struct TaskEditorSheet: View {
                                                   planning: changes.paths.isEmpty ? nil : changes)
             requestId = TasksConnection.requestId()
             if current == nil || close {
-                dismiss()
+                closeDetails()
                 return
             }
             current = result
@@ -340,7 +342,7 @@ struct TaskEditorSheet: View {
             }
             try await model.addTasks(drafts, planning: changes.paths.isEmpty ? nil : changes)
             pasted = nil
-            dismiss()
+            closeDetails()
         } catch {
             pasted = nil
             self.error = describeError(error)
@@ -386,6 +388,7 @@ struct StartAheadField: View {
                     TextField("0", value: Binding(get: { days == 0 ? 0 : days / (weeks ? 7 : 1) }, set: {
                         days = min(365, max(0, $0) * (weeks ? 7 : 1))
                     }), format: .number)
+                        .labelsHidden()
                         .frame(width: 50)
                     Picker("", selection: Binding(get: { weeks }, set: { value in
                         let amount = Double(days) / (weeks ? 7 : 1)
@@ -641,5 +644,17 @@ struct TaskDependenciesSection: View {
         } catch {
             self.error = describeError(error)
         }
+    }
+}
+
+extension View {
+    /// A grouped form laid straight on the details panel: no second backdrop, and its own inset taken back so its
+    /// rows line up with the title above.
+    func detailsForm() -> some View {
+        formStyle(.grouped)
+            .scrollDisabled(true)
+            .scrollContentBackground(.hidden)
+            .padding(.horizontal, -20)
+            .padding(.vertical, -14)
     }
 }

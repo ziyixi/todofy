@@ -20,7 +20,8 @@ struct TasksApp: App {
                 .onOpenURL { url in model.open(url) }
                 .frame(minWidth: 860, minHeight: 560)
         }
-        .defaultSize(width: 1180, height: 780)
+        .defaultSize(width: 1320, height: 820)
+        .windowToolbarStyle(.unified(showsTitle: false))
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { updater.checkForUpdates() }.disabled(!updater.available)
