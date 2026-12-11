@@ -479,6 +479,7 @@ js_library(
     ],
     deps = [
         ":src__api",
+        ":src__components__DeleteChoice",
         ":src__components__TaskDrag",
         ":src__components__TaskRow",
         ":src__dates",
@@ -541,6 +542,7 @@ js_library(
     ],
     deps = [
         ":src__api",
+        ":src__components__DeleteChoice",
         ":src__components__Dialog",
         ":src__components__SchedulePicker",
         ":src__useDeleteConfirmation",

@@ -120,28 +120,6 @@
       "count": 1
     }
   },
-  "src/components/TaskSelectionBar.tsx": {
-    "jsx-a11y/no-noninteractive-element-interactions": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "react-hooks/refs": {
-      "count": 2
-    }
-  },
-  "src/components/TaskTreeParts.tsx": {
-    "jsx-a11y/no-noninteractive-element-interactions": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 2
-    },
-    "react-hooks/refs": {
-      "count": 2
-    }
-  },
   "src/components/TaskWorkspace.tsx": {
     "complexity": {
       "count": 1
