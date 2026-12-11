@@ -1,12 +1,4 @@
 {
-  "src/views/CloudflareView.tsx": {
-    "complexity": {
-      "count": 2
-    },
-    "max-lines-per-function": {
-      "count": 3
-    }
-  },
   "src/views/FlowsView.tsx": {
     "complexity": {
       "count": 2
