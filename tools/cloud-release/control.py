@@ -9,7 +9,7 @@ import sys
 import tomllib
 from pathlib import Path
 
-from api import Api, ReleaseError
+from api import COMPARE_PAGE, Api, ReleaseError
 from cloudflare import digest, observe, routes_differences, verify, verify_resources
 from deployments import identity, last_good, receipt, record_success, release_units
 import placeholders
@@ -200,7 +200,7 @@ def _latest_jobs(github, repository, run_id):
 
 def _checked_receipt_source(github, repository, sha, main_sha):
     if sha != main_sha:
-        comparison = github.call("/repos/" + repository + "/compare/" + sha + "..." + main_sha)
+        comparison = github.call("/repos/" + repository + "/compare/" + sha + "..." + main_sha + COMPARE_PAGE)
         if (
             not isinstance(comparison, dict)
             or comparison.get("status") != "ahead"
@@ -274,7 +274,7 @@ def _on_history(github: Api, repository: str, older: str, newer: str) -> bool:
     """Whether `older` is `newer` or one of its ancestors."""
     if older == newer:
         return True
-    comparison = github.call("/repos/" + repository + "/compare/" + older + "..." + newer)
+    comparison = github.call("/repos/" + repository + "/compare/" + older + "..." + newer + COMPARE_PAGE)
     status = comparison.get("status") if isinstance(comparison, dict) else None
     if status not in {"ahead", "identical", "behind", "diverged"}:
         raise ReleaseError("RELEASE_SOURCE_NOT_VERIFIED")

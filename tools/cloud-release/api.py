@@ -6,6 +6,10 @@ import urllib.error
 import urllib.request
 
 MAX_BYTES = 1_000_000
+# A comparison's second page of one commit: GitHub lists the changed files (with their patches) only on the first
+# page, so this answer keeps `status`, the counts and `merge_base_commit` and stays small however far apart the two
+# commits are; the first page of a day's merges passed MAX_BYTES (2026-12-11).
+COMPARE_PAGE = "?per_page=1&page=2"
 
 
 class ReleaseError(ValueError):
@@ -37,7 +41,8 @@ class Api:
     def send(self, path, *, method="GET", data=None, content_type="application/json", include_metadata=False):
         """The same bounded request with a raw body (a Worker script upload's multipart form)."""
         comparison = self.provider == "github" and re.fullmatch(
-            r"/repos/[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*/compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}",
+            r"/repos/[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*/compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}"
+            + re.escape(COMPARE_PAGE),
             path,
         )
         if not path.startswith("/") or (".." in path and not comparison) or "\n" in path:
