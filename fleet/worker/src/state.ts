@@ -156,16 +156,12 @@ export class FleetState extends DurableObject<Env> {
   status(app: 'fleet' | 'newsletter' | 'codex-gateway', now: number): ops.OpsStatus {
     const doc = this.latest();
     const report: Report | null = doc ? (JSON.parse(doc.report) as Report) : null;
-    return statusSnapshot(
-      app,
-      report,
-      doc?.received_at ?? null,
-      now,
-      this.env.PUBLIC_HOST,
-      (code) =>
+    return statusSnapshot(app, report, doc?.received_at ?? null, now, {
+      publicHost: this.env.PUBLIC_HOST,
+      since: (code) =>
         this.ctx.storage.sql
           .exec<{ at: number }>('SELECT at FROM changes WHERE code=? ORDER BY id DESC LIMIT 1', code)
           .toArray()[0]?.at ?? null,
-    );
+    });
   }
 }

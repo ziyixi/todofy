@@ -30,6 +30,7 @@ copied_source_files(
         "cloudflare-workers.ts",
         "metrics.test.ts",
         "report.test.ts",
+        "state-http.test.ts",
     ],
 )
 
@@ -87,6 +88,42 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":report.test.ts"],
+    deps = COMMON_TEST_DEPS + [
+        "//contracts:fleet-report-v1/fixtures/workload_inventory.json_data",
+        "//fleet/worker/src:http",
+        "//fleet/worker/src:metrics",
+        "//fleet/worker/src:module_group_5",
+        "//fleet/worker/src:newsletter-config",
+        "//fleet/worker/src:ops",
+        "//fleet/worker/src:receipt",
+        "//fleet/worker/src:runtime",
+        "//packages/edge-auth:lib",
+        "//proto/common/errors/v1:ts",
+        "//proto/fleet/telemetry/v1:ts",
+        "//proto/fleet/ui/v1:ts",
+        "//proto/ops/v1:ts",
+        "//proto/platform/runtime/v1:ts",
+        "//proto/ts:http-transcoder",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+        "//proto/ts:rpc-status",
+        "//proto/ts:wire-json",
+    ],
+)
+
+proto_vitest_test(
+    name = "state_http_test",
+    config = "//fleet/worker:test_config",
+    data = [
+        ":cloudflare-workers.ts",
+        "//fleet/worker:edge_auth_types_link",
+        "//fleet/worker:node_modules/vitest",
+        "//fleet/worker:package_json",
+    ],
+    project = "fleet/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":state-http.test.ts"],
     deps = COMMON_TEST_DEPS + [
         "//contracts:fleet-report-v1/fixtures/workload_inventory.json_data",
         "//fleet/worker/src:http",

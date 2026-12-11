@@ -44,30 +44,35 @@ export class ReceiptError extends Error {
   }
 }
 
+/** Throws when the decoded report breaks a rule its schema cannot state (order, cross-field agreement). */
+function checkReportShape(input: unknown, report: Report): void {
+  if (!validNewsletter(report.newsletter)) throw new Error('invalid_newsletter_outcomes');
+  if (report.metrics && !validMetrics(report.metrics)) throw new Error('invalid_metrics');
+  if (report.workload_inventory) {
+    const keys = (report.workload_inventory.workloads ?? []).map((item) => item.workload_key);
+    if (keys.some((key, index) => index > 0 && key <= (keys[index - 1] ?? ''))) {
+      throw new Error('invalid_workload_inventory');
+    }
+  }
+  if (typeof input === 'object' && input !== null && 'configured_daemons' in input) {
+    const daemons = report.configured_daemons;
+    if (
+      !daemons?.k3s ||
+      !daemons.ssh ||
+      Object.entries(daemons).some(([name, daemon]) => report.daemons[name]?.state !== daemon.state)
+    ) {
+      throw new Error('invalid_configured_daemons');
+    }
+  }
+}
+
 export function parseReport(text: string, host: string, epoch: string, now: number): Report {
   let report: Report;
   try {
     const input: unknown = JSON.parse(text);
     const decoded = fromWire(HostReportSchema, input, { strict: true });
     report = toWire(HostReportSchema, decoded.message);
-    if (!validNewsletter(report.newsletter)) throw new Error('invalid_newsletter_outcomes');
-    if (report.metrics && !validMetrics(report.metrics)) throw new Error('invalid_metrics');
-    if (report.workload_inventory) {
-      const keys = (report.workload_inventory.workloads ?? []).map((item) => item.workload_key);
-      if (keys.some((key, index) => index > 0 && key <= (keys[index - 1] ?? ''))) {
-        throw new Error('invalid_workload_inventory');
-      }
-    }
-    if (typeof input === 'object' && input !== null && 'configured_daemons' in input) {
-      const daemons = report.configured_daemons;
-      if (
-        !daemons?.k3s ||
-        !daemons.ssh ||
-        Object.entries(daemons).some(([name, daemon]) => report.daemons[name]?.state !== daemon.state)
-      ) {
-        throw new Error('invalid_configured_daemons');
-      }
-    }
+    checkReportShape(input, report);
   } catch {
     throw new ReceiptError('invalid_report', 400);
   }
@@ -98,15 +103,19 @@ export function reportCodes(report: Report): string[] {
     if (daemon.state !== 'active') codes.push(`daemon_${name}_${daemon.state}`);
   }
   if (report.cluster.state !== 'ready') codes.push(`cluster_${report.cluster.state}`);
-  if (report.newsletter.state !== 'healthy' || report.newsletter.worker_healthy !== true) {
-    codes.push('newsletter_unavailable');
-  }
-  if (['draining', 'frozen'].includes(report.newsletter.drain_state)) {
-    codes.push('newsletter_paused');
-  }
-  if ((report.newsletter.unknown_count ?? 0) > 0) {
-    codes.push('newsletter_unknown');
-  }
+  return [...codes, ...newsletterCodes(report), ...resourceCodes(report), ...runtimeCodes(report)].sort();
+}
+
+function newsletterCodes({ newsletter }: Report): string[] {
+  const codes: string[] = [];
+  if (newsletter.state !== 'healthy' || newsletter.worker_healthy !== true) codes.push('newsletter_unavailable');
+  if (['draining', 'frozen'].includes(newsletter.drain_state)) codes.push('newsletter_paused');
+  if ((newsletter.unknown_count ?? 0) > 0) codes.push('newsletter_unknown');
+  return codes;
+}
+
+function resourceCodes(report: Report): string[] {
+  const codes: string[] = [];
   // Any observed filesystem: the observer's own volume (legacy percent) and, from metrics, the root and K3s ones.
   const filesystems = Object.values(report.metrics?.filesystems ?? {});
   if (
@@ -115,26 +124,21 @@ export function reportCodes(report: Report): string[] {
   ) {
     codes.push('disk_high');
   }
-  if ((report.memory_used_percent ?? 0) >= 90) {
-    codes.push('memory_high');
-  }
-  const workloads = report.runtime?.workloads ?? [];
-  if (!workloads.length || workloads.some((item) => !releaseReady(item))) {
-    codes.push('deployment_pending');
-  }
-  const phase = report.runtime?.current_release?.phase;
-  if (phase === 'held') {
-    codes.push('release_held');
-  }
-  if (phase === 'failed') {
-    codes.push('release_failed');
-  }
-  if (phase && !['ready', 'held', 'failed'].includes(phase)) {
-    codes.push('release_in_progress');
-  }
-  const plan = report.runtime?.reconcile_plan;
+  if ((report.memory_used_percent ?? 0) >= 90) codes.push('memory_high');
+  return codes;
+}
+
+function runtimeCodes({ runtime }: Report): string[] {
+  const codes: string[] = [];
+  const workloads = runtime?.workloads ?? [];
+  if (!workloads.length || workloads.some((item) => !releaseReady(item))) codes.push('deployment_pending');
+  const phase = runtime?.current_release?.phase;
+  if (phase === 'held') codes.push('release_held');
+  if (phase === 'failed') codes.push('release_failed');
+  if (phase && !['ready', 'held', 'failed'].includes(phase)) codes.push('release_in_progress');
+  const plan = runtime?.reconcile_plan;
   if (plan?.state === 'repairable') codes.push('runtime_drift');
   if (plan?.state === 'manual_required' && plan.changes.length > 0) codes.push('runtime_repair_manual');
   if (plan?.state === 'unavailable') codes.push('runtime_comparison_unavailable');
-  return codes.sort();
+  return codes;
 }
