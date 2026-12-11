@@ -148,6 +148,11 @@ class ActionDeployment(unittest.TestCase):
         self.assertEqual(body["targets"], [to_wire(target)])
         self.assertTrue(verified_snapshot(snapshot, (target,), response.name, NOW))
         self.assertTrue(verified_snapshot(replace(snapshot, state="unknown"), (target,), response.name, NOW))
+        # A degraded gateway reports its login, which says nothing about the release.
+        login = replace(snapshot, workloads=(replace(status, health_state="degraded"), *node().workloads))
+        self.assertTrue(verified_snapshot(login, (target,), response.name, NOW))
+        unhealthy = replace(snapshot, workloads=(replace(status, health_state="unhealthy"), *node().workloads))
+        self.assertFalse(verified_snapshot(unhealthy, (target,), response.name, NOW))
         forged = replace(
             status,
             release=replace(

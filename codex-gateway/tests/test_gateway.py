@@ -142,8 +142,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             set(response.json()),
-            {"service", "status", "source_sha", "release_request_id"},
+            {"service", "status", "source_sha", "release_request_id", "login_state"},
         )
+        self.assertEqual(response.json()["login_state"], "unknown")
         self.assertEqual(response.json()["service"], "codex-gateway")
         info = self.home / "build-info.json"
         info.write_text(json.dumps({"source_sha": "a" * 40}))

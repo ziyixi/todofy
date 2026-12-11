@@ -56,6 +56,8 @@ def verified_snapshot(node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...]
                     and type(item.unknown_count) is int
                     and item.unknown_count > 0
                 )
+                # The gateway's degraded health is its login, not its release.
+                and not (item.workload_key == "codex-gateway" and item.health_state == "degraded")
             )
             or not fresh(item.observed_at, now)
         ):

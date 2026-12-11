@@ -256,8 +256,13 @@ class Controller:
             ):
                 return False
             newsletter = wanted.workload_key == self.workloads["newsletter"].key
-            if value.health_state == "degraded" and (
-                not newsletter or value.unknown_count is None or value.unknown_count <= 0
+            gateway = self.workloads.get("codex-gateway")
+            # The gateway's degraded health is its login (status_daemon adapters.codex_gateway), not its release.
+            login = gateway is not None and wanted.workload_key == gateway.key
+            if (
+                value.health_state == "degraded"
+                and not login
+                and (not newsletter or value.unknown_count is None or value.unknown_count <= 0)
             ):
                 return False
             if newsletter:

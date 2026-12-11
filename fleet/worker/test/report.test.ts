@@ -848,6 +848,14 @@ describe('Codex gateway process projection', () => {
     expect(status.health).toBe('degraded');
     expect(status.signals.map((item) => item.code)).toEqual(['codex_gateway_unavailable', 'deployment_pending']);
   });
+  it('shows a degraded gateway as its login, not as an outage or a pending release', () => {
+    const report = gatewayReport('degraded');
+    const status = statusSnapshot('codex-gateway', report, NOW, NOW, 'fleet.example.test');
+    expect(status.signals).toEqual([{ code: 'codex_login_invalid', severity: 'warning', metrics: {} }]);
+    const fleetCodes = (value: ReturnType<typeof gatewayReport>) =>
+      statusSnapshot('fleet', value, NOW, NOW, 'fleet.example.test').signals.map((item) => item.code);
+    expect(fleetCodes(report)).toEqual(fleetCodes(gatewayReport()));
+  });
 });
 
 describe('Newsletter configuration observation', () => {

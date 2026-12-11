@@ -170,8 +170,10 @@ export function statusSnapshot(
   if (age === 'fresh' && report) {
     if (app === 'codex-gateway') {
       const runtime = workload(report, app);
-      if (!runtime || runtime.process_state !== 'running' || runtime.health_state !== 'healthy')
-        add('codex_gateway_unavailable', 'critical');
+      const running = runtime?.process_state === 'running';
+      // degraded: the gateway serves, but its own calls saw repeated model-auth failures (its /healthz login_state).
+      if (running && runtime.health_state === 'degraded') add('codex_login_invalid');
+      else if (!running || runtime.health_state !== 'healthy') add('codex_gateway_unavailable', 'critical');
       if (!runtime || !releaseReady(runtime)) add('deployment_pending');
     } else if (app === 'newsletter') {
       const runtime = workload(report, 'newsletter');
