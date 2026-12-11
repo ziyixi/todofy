@@ -5,6 +5,11 @@ import { coordinatorRequest } from './capacity.ts';
 export const MAX_RAW_BYTES = 25 * 1024 * 1024;
 export const RAW_KEY = /^raw\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.eml$/i;
 
+/** A reservation field as R2 metadata text: empty when absent (the coordinator sends strings). */
+function metadataText(value: unknown): string {
+  return typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean' ? String(value) : '';
+}
+
 /** The R2 object is the durable receipt. The scheduler and D1 are repairable indexes. */
 export async function emailHandler(message: ForwardableEmailMessage, env: Env, ctx: ExecutionContext): Promise<void> {
   if (env.MAINTENANCE_MODE === 'true') throw new Error('maintenance');
@@ -23,7 +28,7 @@ export async function emailHandler(message: ForwardableEmailMessage, env: Env, c
   const reservation = await coordinatorRequest(env, '/reserve-ingest', { key, size: message.rawSize });
   if (!reservation.ok)
     throw new Error(reservation.status === 429 ? 'logical_or_daily_capacity' : 'scheduler_unavailable');
-  const policy = (await reservation.json()) as Record<string, unknown>;
+  const policy = await reservation.json<Record<string, unknown>>();
   if (
     !Number.isSafeInteger(policy.ingest_seq) ||
     Number(policy.ingest_seq) < 1 ||
@@ -50,8 +55,8 @@ export async function emailHandler(message: ForwardableEmailMessage, env: Env, c
       received_at: new Date().toISOString(),
       raw_size: String(message.rawSize),
       mode: String(policy.mode),
-      revision: String(policy.revision ?? ''),
-      policy_error: String(policy.policy_error ?? ''),
+      revision: metadataText(policy.revision),
+      policy_error: metadataText(policy.policy_error),
       ingest_seq: String(policy.ingest_seq),
       ...lifecycle,
     },
@@ -64,7 +69,7 @@ export async function emailHandler(message: ForwardableEmailMessage, env: Env, c
       }
       return value;
     },
-    (error) => {
+    (error: unknown) => {
       abort.abort();
       void fixed.readable.cancel().catch(() => undefined);
       throw error;

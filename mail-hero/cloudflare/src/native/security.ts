@@ -31,11 +31,12 @@ function hex(bytes: Uint8Array): string {
 }
 function unhex(value: string): Uint8Array<ArrayBuffer> {
   if (!/^(?:[0-9a-f]{2})+$/i.test(value)) throw new Error('invalid_ciphertext');
-  return Uint8Array.from(value.match(/../g)!, (s) => parseInt(s, 16));
+  return Uint8Array.from(value.match(/../g) ?? [], (s) => parseInt(s, 16));
 }
 function master(env: Env): Uint8Array<ArrayBuffer> {
-  if (!/^[0-9a-f]{64}$/i.test(env.CREDENTIAL_KEY ?? '')) throw new Error('credential_key_not_configured');
-  return unhex(env.CREDENTIAL_KEY);
+  const value = env.CREDENTIAL_KEY ?? '';
+  if (!/^[0-9a-f]{64}$/i.test(value)) throw new Error('credential_key_not_configured');
+  return unhex(value);
 }
 async function encryptionKey(env: Env): Promise<CryptoKey> {
   return crypto.subtle.importKey('raw', master(env), 'AES-GCM', false, ['encrypt', 'decrypt']);
@@ -116,9 +117,10 @@ export async function verifyToken<T extends Record<string, unknown> = Record<str
       !(await crypto.subtle.verify('HMAC', await signingKey(env), decode64(sig), encoder.encode(body)))
     )
       return null;
-    const value = JSON.parse(new TextDecoder().decode(decode64(body)));
+    const value: unknown = JSON.parse(new TextDecoder().decode(decode64(body)));
     if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
-    if (typeof value.exp !== 'number' || value.exp <= Date.now() / 1000) return null;
+    const exp = 'exp' in value ? value.exp : undefined;
+    if (typeof exp !== 'number' || exp <= Date.now() / 1000) return null;
     return value as T;
   } catch {
     return null;
@@ -147,7 +149,7 @@ export function validateTarget(env: Env, value: string): URL {
     (url.port && url.port !== '443') ||
     !host.includes('.') ||
     host.endsWith('.') ||
-    /[\[\]:]/.test(host) ||
+    /[[\]:]/.test(host) ||
     /^\d+(\.\d+){3}$/.test(host) ||
     host === 'localhost' ||
     /\.(localhost|local|internal|invalid|test)$/.test(host) ||

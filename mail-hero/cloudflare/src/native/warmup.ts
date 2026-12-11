@@ -370,7 +370,8 @@ export const WARM_CALLS: Readonly<Record<string, WarmCall>> = {
 function setPath(wire: JsonObject, path: readonly string[], value: JsonValue): void {
   let node = wire;
   for (const name of path.slice(0, -1)) node = (node[name] ??= {}) as JsonObject;
-  node[path[path.length - 1]!] = value;
+  const last = path.at(-1);
+  if (last !== undefined) node[last] = value;
 }
 
 /** One call: routed, its request read, its answer mapped and written. Returns the request read and the answer's text. */

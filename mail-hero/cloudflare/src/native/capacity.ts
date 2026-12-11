@@ -238,12 +238,7 @@ export class CapacityLedger {
       .exec<Allocation>('SELECT * FROM capacity_allocations WHERE key=?', key)
       .toArray()[0];
     if (previous?.released) return bytes === 0;
-    const transferred =
-      releaseKey && releaseKey !== key
-        ? this.storage.sql
-            .exec<Allocation>('SELECT * FROM capacity_allocations WHERE key=? AND released=0', releaseKey)
-            .toArray()[0]
-        : null;
+    const transferred = this.transferable(key, releaseKey);
     if (previous && bytes > previous.bytes + (transferred?.bytes ?? 0)) return false;
     if (!previous && legacyBytes === 0) return false;
     const usage = this.snapshot();
@@ -260,6 +255,13 @@ export class CapacityLedger {
     this.adjust(bytes - (previous?.bytes ?? 0));
     if (transferred) this.release(transferred.key, 0);
     return true;
+  }
+  /** The live allocation of `releaseKey` that settling `key` takes over: none for no other key. */
+  private transferable(key: string, releaseKey: string | undefined): Allocation | undefined {
+    if (!releaseKey || releaseKey === key) return undefined;
+    return this.storage.sql
+      .exec<Allocation>('SELECT * FROM capacity_allocations WHERE key=? AND released=0', releaseKey)
+      .toArray()[0];
   }
   release(key: string, legacyBytes: number): void {
     const previous = this.storage.sql
