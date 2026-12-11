@@ -5,6 +5,7 @@ import TasksKit
 /// A ListTasks page (TaskWorkspace): Inbox, Today, Upcoming, a project, label, saved filter, Search and Completed.
 struct TaskListPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.compactPage) private var compactPage
     @AppStorage("tasks.upcoming-layout") private var layout = ""
     @State private var historyVisible = false
     @State private var displayAnchor = KitAnchorBox()
@@ -101,8 +102,8 @@ struct TaskListPage: View {
             HStack(alignment: .top, spacing: 12) {
                 PageTitle(title: model.title, subtitle: subtitle)
                 Spacer()
-                if model.route.page == .upcoming { weekSwitcher.padding(.top, 4) }
-                actions.padding(.top, 4)
+                if model.route.page == .upcoming { weekSwitcher.fixedSize().padding(.top, 4) }
+                actions.fixedSize().padding(.top, 4)
             }
             if model.route.page == .search {
                 KitTextField(prompt: "Search tasks", text: $model.search, icon: "magnifyingglass", font: .system(size: 14), height: 36,
@@ -149,7 +150,7 @@ struct TaskListPage: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "slider.horizontal.3").font(.system(size: 11.5))
-                    Text("Display")
+                    if !compactPage { Text("Display") }
                 }
             }
             .buttonStyle(.kit(.quiet, small: true))

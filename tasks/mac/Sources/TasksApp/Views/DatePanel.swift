@@ -123,9 +123,17 @@ struct DatePanel: View {
     static let presets = ["09:00", "12:00", "14:00", "18:00"]
 
     var body: some View {
+        // A short window gets the same panel with a scrolling body instead of one that runs off the bottom.
+        ViewThatFits(in: .vertical) {
+            panel.glass()
+            ScrollView(.vertical, showsIndicators: false) { panel }.frame(width: 296).glass()
+        }
+    }
+
+    private var panel: some View {
         let today = model.today
         let shown = month.isEmpty ? String(today.prefix(7)) + "-01" : month
-        VStack(alignment: .leading, spacing: 0) {
+        return VStack(alignment: .leading, spacing: 0) {
             KitTextField(prompt: deadline ? "Type a deadline, like Dec 18" : "Type a date, like next fri", text: $text,
                          icon: "calendar", height: 32, autofocus: false) { parse() }
                 .padding(2)
@@ -165,7 +173,6 @@ struct DatePanel: View {
         }
         .padding(6)
         .frame(width: 296)
-        .glass()
     }
 
     private struct Quick {
@@ -218,11 +225,17 @@ struct DatePanel: View {
                 Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(Palette.muted).frame(width: 16)
                 Text("Time").font(.system(size: 13)).foregroundStyle(Palette.fg)
                 Spacer(minLength: 4)
+                Text(value.time.isEmpty ? "No time" : value.time)
+                    .font(.system(size: 12.5)).monospacedDigit()
+                    .foregroundStyle(value.time.isEmpty ? Palette.subtle : Palette.accentFg)
+            }
+            HStack(spacing: 5) {
                 ForEach(Self.presets, id: \.self) { preset in
                     timeChip(preset, on: value.time == preset && !customTime) { setTime(preset) }
                 }
                 timeChip("Other", on: customTime) { customTime.toggle() }
             }
+            .padding(.leading, 26)
             if customTime {
                 HStack(spacing: 8) {
                     KitTextField(prompt: "HH:mm", text: Binding(get: { value.time }, set: { setTime($0) }), height: 28)
@@ -254,8 +267,10 @@ struct DatePanel: View {
                 .font(.system(size: 11.5, weight: on ? .semibold : .regular))
                 .monospacedDigit()
                 .foregroundStyle(on ? Palette.accentFg : Palette.muted)
-                .padding(.horizontal, 6)
-                .frame(height: 22)
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 7)
+                .frame(height: 24)
                 .background(RoundedRectangle(cornerRadius: 6).fill(on ? Palette.accentBg : .clear))
                 .overlay { if !on { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.border) } }
                 .contentShape(Rectangle())
