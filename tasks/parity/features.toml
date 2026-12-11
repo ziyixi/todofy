@@ -1,0 +1,408 @@
+# What Tasks does, and which client does it: the web app (tasks/web with packages/planning-ui) and the Mac app
+# (tasks/mac). The rule (tasks/AGENTS.md): a feature exists in both clients unless its entry says otherwise.
+# - id: lowercase words and dots; each client marks its code with a comment `feature: <id>`.
+# - rpcs: the API methods the feature calls; each client that has the feature calls every one of them.
+# - only = "web" | "mac" with why: a feature that belongs to one client by nature (a phone gesture, the menu bar).
+# - todo = "web" | "mac" with why: a client that does not have it yet. tasks/parity/todo_baseline.json lists today's
+#   todos; the check refuses a new one, so the list only shrinks (`--write-baseline` after closing one).
+# check_features.py (//tasks/parity:check) checks all of it, and that every TasksUiService and MailService method belongs to
+# a feature or to [unused].
+
+# --- Lists, search and navigation ---------------------------------------------------------------------------------
+
+[[feature]]
+id = "view.lists"
+title = "Inbox, Today, Upcoming, project, label and filter lists"
+rpcs = ["GetCatalog", "ListTasks"]
+
+[[feature]]
+id = "nav.search"
+title = "Search tasks"
+rpcs = ["ListTasks"]
+
+[[feature]]
+id = "view.sort"
+title = "Sort a list"
+
+[[feature]]
+id = "view.include-completed"
+title = "Show completed tasks in a list"
+
+[[feature]]
+id = "view.completed.history"
+title = "Completion history"
+rpcs = ["ListCompletions"]
+
+[[feature]]
+id = "view.upcoming.board"
+title = "Upcoming as a week board or a list, remembered"
+
+[[feature]]
+id = "catalog.browse"
+title = "Browse projects, labels and filters, with archived ones"
+
+[[feature]]
+id = "catalog.edit"
+title = "Create and edit projects, sections, labels and filters"
+rpcs = [
+  "CreateProject", "UpdateProject", "CreateSection", "UpdateSection",
+  "CreateLabel", "UpdateLabel", "CreateSavedFilter", "UpdateSavedFilter",
+]
+
+[[feature]]
+id = "catalog.delete"
+title = "Delete a project, section, label or filter"
+rpcs = ["DeleteProject", "DeleteSection", "DeleteLabel", "DeleteSavedFilter"]
+
+[[feature]]
+id = "catalog.favorite"
+title = "Favorite a project, label or filter"
+
+[[feature]]
+id = "catalog.archive"
+title = "Archive and unarchive a project"
+
+# --- Tasks --------------------------------------------------------------------------------------------------------
+
+[[feature]]
+id = "task.add"
+title = "Add a task (title only, never parsed)"
+rpcs = ["CreateTask"]
+
+[[feature]]
+id = "task.paste-lines"
+title = "Paste several lines as several tasks"
+
+[[feature]]
+id = "task.details"
+title = "Task details with every field"
+rpcs = ["GetTask", "UpdateTask"]
+
+[[feature]]
+id = "task.quick-edit"
+title = "Quick edit a row in place"
+rpcs = ["UpdateTask"]
+
+[[feature]]
+id = "task.complete"
+title = "Complete and reopen"
+rpcs = ["CompleteTask", "ReopenTask"]
+
+[[feature]]
+id = "task.delete"
+title = "Delete behind a confirmation"
+rpcs = ["DeleteTask"]
+
+[[feature]]
+id = "task.undo"
+title = "Undo a delete, completion or change"
+rpcs = ["UndeleteTask"]
+
+[[feature]]
+id = "task.expand"
+title = "Expand subtasks, remembered"
+
+[[feature]]
+id = "task.children"
+title = "Subtasks in the details"
+
+[[feature]]
+id = "task.dependencies"
+title = "Dependencies in the details"
+
+[[feature]]
+id = "task.field.schedule"
+title = "Date, time and typed dates"
+rpcs = ["PreviewDate"]
+
+[[feature]]
+id = "task.field.recurrence"
+title = "Repeat rules"
+
+[[feature]]
+id = "task.field.start-ahead"
+title = "Start ahead window"
+
+[[feature]]
+id = "task.field.goal"
+title = "Key result of a task"
+rpcs = ["GetGoalCatalog"]
+
+[[feature]]
+id = "task.planning"
+title = "Planning fields: stage, area, flags, lead and estimate"
+
+[[feature]]
+id = "task.menu.priority"
+title = "Set priority from the row menu"
+
+[[feature]]
+id = "task.menu.schedule"
+title = "Reschedule from the row menu"
+
+[[feature]]
+id = "task.menu.deadline"
+title = "Set a deadline from the row menu"
+
+[[feature]]
+id = "task.menu.move"
+title = "Move to a project or section"
+
+[[feature]]
+id = "task.menu.duplicate"
+title = "Duplicate"
+rpcs = ["DuplicateTask"]
+
+[[feature]]
+id = "task.menu.copy-link"
+title = "Copy a link to the task"
+
+[[feature]]
+id = "task.drag.reorder"
+title = "Drag to reorder or nest"
+rpcs = ["ReorderTasks"]
+
+[[feature]]
+id = "task.drag.detach"
+title = "Drag a subtask out to the top level"
+
+[[feature]]
+id = "task.drag.sidebar"
+title = "Drop tasks on Inbox, Today, a project or a label"
+
+[[feature]]
+id = "task.select"
+title = "Select several tasks"
+
+[[feature]]
+id = "task.bulk"
+title = "Bulk complete, date, deadline, priority, label, move, duplicate, delete"
+
+[[feature]]
+id = "task.swipe"
+title = "Swipe a row to complete or date it, long-press menu"
+only = "web"
+why = "A touch gesture of the phone web app; the Mac app has the row menu and the context menu."
+
+[[feature]]
+id = "app.outdated"
+title = "Ask an open tab to reload after a deploy"
+only = "web"
+why = "A browser tab outlives a deploy; the Mac app updates itself (mac.updates)."
+
+[[feature]]
+id = "phone.tab-bar"
+title = "Bottom tab bar on phones"
+only = "web"
+why = "The phone web app's navigation; the Mac app has a sidebar."
+
+[[feature]]
+id = "phone.quick-add-sheet"
+title = "Quick add sheet on phones"
+only = "web"
+why = "A phone layout; the Mac app adds from the list and the menu bar."
+
+[[feature]]
+id = "phone.details-sheet"
+title = "Task details as a sheet on phones"
+only = "web"
+why = "A phone layout of task.details."
+
+[[feature]]
+id = "phone.pull-refresh"
+title = "Pull to refresh on phones"
+only = "web"
+why = "A touch gesture; the Mac app refreshes on activation and with its Refresh command."
+
+[[feature]]
+id = "phone.safe-area"
+title = "Respect the phone's safe areas"
+only = "web"
+why = "Phone screens only."
+
+# --- Plan and Focus -----------------------------------------------------------------------------------------------
+
+[[feature]]
+id = "plan.board"
+title = "Review board of outcomes by stage"
+rpcs = ["GetPlan"]
+
+[[feature]]
+id = "plan.board.lane-order"
+title = "Drag to reorder a lane"
+rpcs = ["ReorderTasks"]
+
+[[feature]]
+id = "plan.weekly-bets"
+title = "Weekly bets"
+rpcs = ["UpdateWeeklyBet"]
+
+[[feature]]
+id = "plan.week"
+title = "Week view with next steps and days"
+
+[[feature]]
+id = "plan.add-steps"
+title = "Add steps to an outcome"
+rpcs = ["CreateTask"]
+
+[[feature]]
+id = "plan.day-queue"
+title = "A day's Focus queue"
+rpcs = ["ListFocusDays", "MoveFocusStep"]
+
+[[feature]]
+id = "plan.weekly-review"
+title = "Weekly review checklist"
+rpcs = ["GetWeeklyReview"]
+
+[[feature]]
+id = "plan.quick-tray"
+title = "Quick tasks tray in Plan"
+
+[[feature]]
+id = "plan.dependencies"
+title = "Pick dependencies from Plan"
+
+[[feature]]
+id = "focus.timer"
+title = "Focus timer: start, pause, resume, stop"
+rpcs = ["GetFocusTimer", "CommandFocusTimer"]
+
+[[feature]]
+id = "focus.records"
+title = "Focus records of a day"
+rpcs = ["CreateFocusEntry", "UpdateFocusEntry", "DeleteFocusEntry"]
+
+[[feature]]
+id = "focus.mini-timer"
+title = "A small always-visible timer"
+
+[[feature]]
+id = "focus.idle-pause"
+title = "Pause the timer while away"
+
+[[feature]]
+id = "focus.pip"
+title = "Timer in a picture-in-picture window"
+only = "web"
+why = "The browser's way to float the timer; the Mac app shows it in the menu bar (focus.mini-timer)."
+
+# --- Mail, Goals and GTD ------------------------------------------------------------------------------------------
+
+[[feature]]
+id = "mail.review"
+title = "Mail summaries waiting for a decision"
+rpcs = ["ListMailItems", "GetMailItem"]
+
+[[feature]]
+id = "mail.convert"
+title = "Convert a mail into a task"
+rpcs = ["ConvertMailItem"]
+
+[[feature]]
+id = "mail.delete"
+title = "Delete mail summaries"
+rpcs = ["DeleteMailSummaries"]
+
+[[feature]]
+id = "mail.categories"
+title = "Mail categories (label and priority shortcuts)"
+rpcs = ["GetMailCategories", "UpdateMailCategories"]
+
+[[feature]]
+id = "goals.view"
+title = "Objectives and key results of a year"
+rpcs = ["GetGoalCatalog", "GetKeyResult"]
+
+[[feature]]
+id = "goals.edit"
+title = "Edit objectives and key results"
+rpcs = ["CreateObjective", "UpdateObjective", "CreateKeyResult", "UpdateKeyResult"]
+
+[[feature]]
+id = "goals.milestones"
+title = "Confirm milestones"
+rpcs = ["UpdateKeyResult"]
+
+[[feature]]
+id = "goals.progress"
+title = "Progress notes"
+rpcs = ["ListGoalProgress", "CreateGoalProgress", "DeleteGoalProgress"]
+
+[[feature]]
+id = "goals.progress.edit"
+title = "Edit a progress note"
+rpcs = ["UpdateGoalProgress"]
+
+[[feature]]
+id = "goals.related-tasks"
+title = "Tasks of a key result"
+rpcs = ["ListTasks"]
+
+[[feature]]
+id = "gtd.report"
+title = "GTD overview, completion and time"
+rpcs = ["GetGtdReport"]
+
+# --- Mac only -----------------------------------------------------------------------------------------------------
+
+[[feature]]
+id = "mac.menu-bar"
+title = "Menu bar: today's count, timer and today's tasks"
+only = "mac"
+why = "A macOS menu bar extra; a web page cannot place one."
+
+[[feature]]
+id = "mac.quick-add"
+title = "Quick add from the menu bar"
+only = "mac"
+why = "Part of the menu bar; the web adds tasks in the page (task.add)."
+
+[[feature]]
+id = "mac.dock-badge"
+title = "Dock badge with today's count"
+only = "mac"
+why = "A Dock icon belongs to the Mac app."
+
+[[feature]]
+id = "mac.notifications"
+title = "Local notifications at timed tasks"
+only = "mac"
+why = "Scheduled on the Mac itself; the web would need push."
+
+[[feature]]
+id = "mac.widget"
+title = "Today widget"
+only = "mac"
+why = "A WidgetKit widget."
+
+[[feature]]
+id = "mac.shortcuts"
+title = "Shortcuts and Spotlight actions"
+only = "mac"
+why = "App Intents exist only for native apps."
+
+[[feature]]
+id = "mac.login-item"
+title = "Open at login"
+only = "mac"
+why = "A login item belongs to the Mac app."
+
+[[feature]]
+id = "mac.sign-in"
+title = "Sign in with a service token or the browser"
+only = "mac"
+why = "The browser signs in through Cloudflare Access by itself."
+
+[[feature]]
+id = "mac.updates"
+title = "Update itself from GitHub Releases"
+only = "mac"
+why = "The web is always the deployed version (app.outdated)."
+
+# --- API methods no client feature calls --------------------------------------------------------------------------
+
+[unused]
+rpcs = ["ListChanges", "MarkMailConverted", "DismissMailItems", "GetMailInbox", "PollMailReady"]
+why = "ListChanges is the incremental feed for machine readers; the other four are Todofy's mail API for its own UI and Home. Tasks converts mail with ConvertMailItem."

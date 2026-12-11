@@ -25,6 +25,7 @@ interface Props {
   editTask: (task: PlanningTask) => void;
   completeTask: CompletePlanningTask;
 }
+// feature: plan.quick-tray
 /**
  * The native Quick / Ops filter's tasks, as a quiet line under Next steps: equal-width one-line
  * cards on the step cards' surface that drag into a day exactly as a step does. "N more" follows

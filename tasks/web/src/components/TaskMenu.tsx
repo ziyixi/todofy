@@ -77,6 +77,12 @@ function TaskMenuIcon({
   );
 }
 
+// feature: task.menu.priority
+// feature: task.menu.schedule
+// feature: task.menu.deadline
+// feature: task.menu.move
+// feature: task.menu.duplicate
+// feature: task.menu.copy-link
 export function TaskMenuItems({
   task,
   catalog,

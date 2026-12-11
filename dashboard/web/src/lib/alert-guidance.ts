@@ -67,6 +67,12 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         explanation: '有推理请求超过 15 分钟没有留下最终结果。',
         next: '先在模型路由查看对应请求的时间与结果，核对后再发起新请求。',
       };
+    case 'budget_premise_broken':
+      return {
+        explanation:
+          '模型路由本月有调用的估算超过了它调用方在 budget.json 的单次上限，或近 7 天有私有批量结算时超过了预留。月度预算的上限证明依赖这两条前提，这时每个调用方的月末上限不再有保证；调用不受影响。',
+        next: '在模型路由按调用方查看本月最贵的请求：上限确实偏低就在 budget.json 调高 per_call_usd（预算检查会核对总和），发布后该问题恢复；批量超过预留则修正批量的预留估算，7 天内不再超过后恢复。',
+      };
     case 'website_sync_stale':
       return {
         explanation: '超过 26 小时没有完整的 Notion 内容检查记录。网站可访问不能证明内容同步正常。',

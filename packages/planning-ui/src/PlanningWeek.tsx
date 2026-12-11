@@ -81,6 +81,7 @@ export function weekDragName(language: Language): SpokenName {
   };
 }
 
+// feature: plan.week
 export function PlanningWeek(props: Props) {
   const {
     plan,

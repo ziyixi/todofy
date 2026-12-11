@@ -1,0 +1,12 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//tasks:__subpackages__"])
+
+# The Mac app builds and tests with Xcode on macOS runners (.github/workflows/tasks-mac.yml), not with Bazel. This
+# package hands its sources to the feature check (//tasks/parity) and to the repository audits.
+filegroup(
+    name = "sources",
+    srcs = glob(["Sources/**/*.swift"]),
+)
+
+source_audit_files(patterns = ["**"])

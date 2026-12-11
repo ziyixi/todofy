@@ -17,6 +17,7 @@ interface Props {
   renderGoalPicker?: RenderGoalPicker;
 }
 
+// feature: plan.weekly-bets
 /**
  * This account week's Work and Personal Bets: one line of the owner's own text each, kept by
  * Tasks and tied to no task, edited in place. An empty one shows last week's, with Keep. The week

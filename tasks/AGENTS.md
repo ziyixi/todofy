@@ -15,6 +15,13 @@ Read the root rules, [README](README.md), [design](docs/design.md) and [verifica
 - Tasks owns task content, planning facts, dependencies, Plan, Focus and time, the GTD days and the weekly review;
   Todofy owns mail. Share code
   only through `packages/` and contracts through root `proto/`. Never import another app's implementation.
+- Web and Mac stay in step. Every user-facing feature is in both clients (the web app with `packages/planning-ui`,
+  and the native app in [mac/](mac/README.md)) unless [parity/features.toml](parity/features.toml) says why it
+  belongs to one. A change that adds or alters a feature updates its entry, marks the code with `feature: <id>`,
+  and changes both clients in the same PR, or records a `todo` with a reason; the todo list only shrinks
+  (`//tasks/parity:check`). Behaviour both clients compute is pinned by `parity/fixtures`, which both test suites read.
+  Both take colours and spacing from the same tokens (the Mac app generates them from `packages/ui-tokens` and the
+  web's `styles.css`) and the same generated API types.
 - The installed PWA uses online task data. Do not add offline writes or private-data caching without a real need.
 - Todoist is not a task source; no code reads or writes it.
 - Preserve imported IDs, archived state, history and source completion counts. API access and a green build

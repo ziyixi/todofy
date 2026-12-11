@@ -52,6 +52,21 @@ describe('labels', () => {
     expect(guidance.next).toContain('模型路由');
     expect(guidance.next).toContain('对应请求');
   });
+  it("names the Router's model budget premise warning, its counters and metrics, and how it clears", () => {
+    expect(signalLabel('budget_premise_broken')).toBe('模型预算的前提被打破');
+    const guidance = guide('budget_premise_broken', 'model-router');
+    expect(guidance.explanation).toContain('单次上限');
+    expect(guidance.next).toContain('per_call_usd');
+    expect(guidance.next).toContain('7 天');
+    for (const name of [
+      'budget_calls_over_bound_month',
+      'budget_batches_over_reservation_month',
+      'calls_over_bound',
+      'batches_over_reservation',
+    ])
+      expect(isKnownCounter(name), name).toBe(true);
+    expect(counterShort('budget_calls_over_bound_month', 2)).toBe('本月超过单次上限的调用 2');
+  });
   it("guides Home's own backup alerts to its automatic retries, an app's to a requested backup", () => {
     for (const code of ['backup_stale', 'backup_failed']) {
       const home = guide(code, 'dashboard');
