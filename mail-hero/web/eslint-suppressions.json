@@ -25,34 +25,6 @@
       "count": 1
     }
   },
-  "src/pages/InboxPage.tsx": {
-    "@typescript-eslint/no-floating-promises": {
-      "count": 1
-    },
-    "@typescript-eslint/no-misused-promises": {
-      "count": 2
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
-  },
-  "src/pages/MessagePage.tsx": {
-    "@typescript-eslint/no-misused-promises": {
-      "count": 5
-    },
-    "complexity": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "src/pages/SettingsPage.tsx": {
     "@typescript-eslint/no-misused-promises": {
       "count": 5
