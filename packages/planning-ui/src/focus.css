@@ -100,8 +100,8 @@
   gap: 8px 12px;
   margin-left: auto;
 }
-.plus-focus-summary .plus-button {
-  padding: 0 9px !important;
+.plus-root .plus-focus-summary .plus-button {
+  padding: 0 9px;
 }
 /* Week's quiet runway line, under the summary. */
 .plus-root .planning-runway.plus-focus-runway {
@@ -123,9 +123,6 @@
    cannot be used now stays hidden until hover shows it. */
 .plus-focus-stack.is-sortable > .plus-focus-slot {
   cursor: grab;
-}
-.plus-focus-stack.is-sortable .plus-focus-title {
-  cursor: inherit;
 }
 .plus-root .plus-focus-slot .plus-focus-grip {
   position: absolute;
@@ -232,12 +229,18 @@
 .plus-focus-title {
   display: block;
   text-align: left;
-  padding: 2px 0 5px !important;
-  color: var(--plus-text) !important;
-  font-size: 14px !important;
   line-height: 1.4;
-  font-weight: 500 !important;
   overflow-wrap: anywhere;
+}
+.plus-root .plus-focus-title {
+  padding: 2px 0 5px;
+  color: var(--plus-text);
+  font-size: 14px;
+  font-weight: 500;
+}
+/* A sortable row's title keeps the row's grab cursor. */
+.plus-focus-stack.is-sortable .plus-focus-title {
+  cursor: inherit;
 }
 /* "Est. 30m · 35m logged": the card's one time number is its logged time, which opens the
    day's records. The records popover is pinned under this line, at the content column's edge. */
@@ -354,14 +357,16 @@
   justify-content: center;
   gap: 5px;
   min-height: 32px;
-  padding: 5px 8px !important;
-  font-size: 12px !important;
-  border: 1px solid var(--plus-line) !important;
   border-radius: 5px;
-  background: var(--plus-bg) !important;
 }
-.plus-focus-timer-action.is-primary {
-  color: var(--plus-accent) !important;
+.plus-root .plus-focus-timer-action {
+  padding: 5px 8px;
+  font-size: 12px;
+  border: 1px solid var(--plus-line);
+  background: var(--plus-bg);
+}
+.plus-root .plus-focus-timer-action.is-primary {
+  color: var(--plus-accent);
 }
 /* The day's completed steps, after the queue: muted and struck through, with what they logged. */
 .plus-root .plus-focus-divider {
@@ -388,13 +393,15 @@
   opacity: 0.72;
 }
 .plus-root .plus-focus-block.is-done .plus-focus-title {
-  color: var(--plus-muted) !important;
+  color: var(--plus-muted);
   text-decoration: line-through;
 }
 .plus-checkbox.is-done {
-  border-color: var(--plus-accent-fill) !important;
   background: var(--plus-accent-fill);
   color: var(--plus-on-accent);
+}
+.plus-root .plus-checkbox.is-done {
+  border-color: var(--plus-accent-fill);
 }
 .plus-checkbox.is-done svg {
   opacity: 1;

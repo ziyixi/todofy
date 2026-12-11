@@ -61,6 +61,8 @@
   }
 }
 .task-child-title {
+  display: grid;
+  gap: 4px;
   flex: 1;
   min-width: 80px;
   padding: 8px 0;
@@ -108,10 +110,6 @@
   font-size: 11px;
 }
 
-.task-child-title {
-  display: grid;
-  gap: 4px;
-}
 .task-child-meta {
   display: flex;
   align-items: center;

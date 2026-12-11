@@ -146,15 +146,24 @@
   height: 28px;
   border-radius: 5px;
   padding: 0;
-  color: var(--plus-muted) !important;
+}
+/* Rules that set a control's own colour, size or frame name .plus-root (or the Mail categories panel, which Tasks
+   also shows outside it) as well as their class, so they rank above the `.plus-root button` and `.plus-root input`
+   resets and Tasks' own element rules. */
+.plus-root .plus-icon,
+.plus-mail-categories .plus-icon {
+  color: var(--plus-muted);
 }
 .plus-icon:hover {
   background: var(--plus-hover);
-  color: var(--plus-text) !important;
+}
+.plus-root .plus-icon:hover,
+.plus-mail-categories .plus-icon:hover {
+  color: var(--plus-text);
 }
 /* The timer bar's mini timer toggle takes the accent while its window is open, as a pressed toggle. */
-.plus-pip-toggle[aria-pressed='true'] {
-  color: var(--plus-accent) !important;
+.plus-root .plus-pip-toggle[aria-pressed='true'] {
+  color: var(--plus-accent);
 }
 .plus-muted {
   color: var(--plus-muted);
@@ -219,8 +228,11 @@
   font-size: 13px;
 }
 .plus-warning {
-  color: var(--plus-warning) !important;
   font-size: 12px;
+}
+.plus-root .plus-warning,
+.plus-mail-categories .plus-warning {
+  color: var(--plus-warning);
 }
 .plus-content-fieldset {
   min-width: 0;
@@ -287,9 +299,12 @@
   display: inline-flex;
   gap: 5px;
   align-items: center;
-  color: var(--plus-accent) !important;
   padding: 0;
-  font-size: 12px !important;
+}
+.plus-root .plus-text-button,
+.plus-mail-categories .plus-text-button {
+  color: var(--plus-accent);
+  font-size: 12px;
 }
 .plus-text-button:hover {
   text-decoration: underline;
@@ -339,20 +354,24 @@
 }
 .plus-button {
   height: var(--td-ui-button-normal-height, 32px);
-  padding: 0 11px !important;
-  border: 1px solid var(--plus-line) !important;
   border-radius: 5px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 5px;
-  font-size: 12px !important;
-  font-weight: 600 !important;
 }
-.plus-primary {
-  background: var(--plus-accent-fill) !important;
-  color: var(--plus-on-accent) !important;
-  border-color: var(--plus-accent-fill) !important;
+.plus-root .plus-button,
+.plus-mail-categories .plus-button {
+  padding: 0 11px;
+  border: 1px solid var(--plus-line);
+  font-size: 12px;
+  font-weight: 600;
+}
+.plus-root .plus-primary,
+.plus-mail-categories .plus-primary {
+  background: var(--plus-accent-fill);
+  color: var(--plus-on-accent);
+  border-color: var(--plus-accent-fill);
 }
 .plus-steps li {
   display: flex;
@@ -365,7 +384,9 @@
   flex: 1;
   text-align: left;
   padding: 0;
-  font-size: 13px !important;
+}
+.plus-root .plus-child-title {
+  font-size: 13px;
 }
 .plus-steps .plus-muted {
   font-size: 12px;
@@ -391,8 +412,10 @@
 }
 .plus-custom-minutes {
   width: 62px;
-  padding: 3px 5px !important;
-  font-size: 12px !important;
+}
+.plus-root .plus-custom-minutes {
+  padding: 3px 5px;
+  font-size: 12px;
 }
 .plus-custom-minutes[aria-invalid='true'] {
   border-color: var(--plus-danger);
@@ -418,8 +441,8 @@
   flex: 1 1 auto;
   font-size: 13px;
 }
-.plus-step-delete {
-  color: var(--plus-danger) !important;
+.plus-root .plus-step-delete {
+  color: var(--plus-danger);
 }
 .plus-estimate-presets button[aria-disabled='true'] {
   cursor: default;
@@ -435,7 +458,6 @@
   width: 18px;
   height: 18px;
   color: var(--plus-priority);
-  border: 1px solid var(--plus-priority) !important;
   border-radius: 50%;
   display: flex;
   justify-content: center;
@@ -443,16 +465,14 @@
   padding: 0;
   flex: 0 0 auto;
 }
+.plus-root .plus-checkbox {
+  border: 1px solid var(--plus-priority);
+}
 .plus-checkbox svg {
   opacity: 0;
 }
 .plus-checkbox:hover svg {
   opacity: 1;
-}
-.plus-checkbox[data-priority='4'],
-.plus-checkbox[data-priority='3'],
-.plus-checkbox[data-priority='2'] {
-  background: color-mix(in srgb, var(--plus-priority) 8%, transparent) !important;
 }
 .plus-checkbox[data-priority='4'] {
   --plus-priority: var(--plus-p1);
@@ -463,11 +483,13 @@
 .plus-checkbox[data-priority='2'] {
   --plus-priority: var(--plus-p3);
 }
+.plus-root .plus-checkbox[data-priority='4'],
+.plus-root .plus-checkbox[data-priority='3'],
+.plus-root .plus-checkbox[data-priority='2'] {
+  background: color-mix(in srgb, var(--plus-priority) 8%, transparent);
+}
 .plus-checkbox-slot {
   flex: 0 0 18px;
-}
-.plus-play {
-  color: var(--plus-accent) !important;
 }
 .plus-timer-bar {
   position: fixed;
@@ -568,16 +590,17 @@
     animation: none;
   }
 }
-.plus-sr-only {
-  position: absolute !important;
-  width: 1px !important;
-  height: 1px !important;
-  margin: -1px !important;
-  padding: 0 !important;
-  overflow: hidden !important;
-  clip: rect(0, 0, 0, 0) !important;
-  white-space: nowrap !important;
-  border: 0 !important;
+/* `.planning-ui`, the host's wrapper, as the live status line sits beside `.plus-root`. */
+.planning-ui .plus-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
 }
 .plus-board-labels {
   padding: 24px 28px;

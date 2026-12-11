@@ -67,7 +67,7 @@
   font-size: 14px;
 }
 .start-ahead-field {
-  display: grid !important;
+  display: grid;
   gap: 6px;
 }
 .start-ahead-controls {

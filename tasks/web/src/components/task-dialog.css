@@ -65,15 +65,13 @@
 }
 .task-detail-dialog .task-description-detail {
   width: calc(100% - 38px);
+  margin-top: 12px;
   margin-left: 38px;
 }
 .task-detail-dialog .task-planning-fields,
 .task-detail-dialog .task-children,
 .task-detail-dialog .task-dependencies {
   margin-left: 0;
-}
-.task-detail-dialog .task-description-detail {
-  margin-top: 12px;
 }
 .task-detail-dialog .description-preview {
   font-size: 15px;
