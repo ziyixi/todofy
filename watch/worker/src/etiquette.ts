@@ -50,7 +50,7 @@ export function confirmAt(watchId: string, now: number, delayMinutes: number): n
 /** The earliest time a page may be fetched again, given its host's state and its own last fetch. */
 export function earliestFetch(
   now: number,
-  host: { readonly next_at: number; readonly backoff_until: number | null } | null,
+  host: { readonly next_at: number; readonly backoff_until: number | null } | null | undefined,
   lastFetchAt: number | null,
 ): number {
   return Math.max(now, host?.next_at ?? 0, host?.backoff_until ?? 0, (lastFetchAt ?? 0) + URL_MIN_SPACING_MS);

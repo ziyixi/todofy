@@ -318,24 +318,17 @@ async function textOf(k: Compared, snapshotId: number | null): Promise<Content> 
     : viewOf(await decodeSnapshot(row.body), k.config.normalize.ignoredLines).content;
 }
 
-/**
- * When etiquette lets the watch's request start: the host's spacing and backoff, the page's own 15 minutes (a
- * preview's fetch too), the browser's spacing.
- */
-function fetchAllowedAt(deps: CheckDeps, row: WatchRow, config: WatchConfig, now: number): number {
-  let earliest = earliestFetch(now, deps.store.host(row.host) ?? null, row.last_fetch_at);
-  const urlFetched = deps.store.urlFetchedAt(config.uri, now);
-  if (urlFetched !== null) earliest = Math.max(earliest, urlFetched + URL_MIN_SPACING_MS);
-  if (config.fetcher === 'browser') earliest = Math.max(earliest, browserNextAt(deps.store));
-  return earliest;
-}
-
 /** One check of the watch `id`, started at `now`. */
 export async function runCheck(deps: CheckDeps, id: string, now: number, budget: Budget): Promise<CheckOutcome> {
   const row = deps.store.watch(id);
   if (row === undefined) return 'missing';
   const config = storedConfig(row);
-  const earliest = fetchAllowedAt(deps, row, config, now);
+
+  // Etiquette: the host's spacing and backoff, the page's own 15 minutes (a preview's fetch too), the browser's spacing.
+  let earliest = earliestFetch(now, deps.store.host(row.host), row.last_fetch_at);
+  const urlFetched = deps.store.urlFetchedAt(config.uri, now);
+  if (urlFetched !== null) earliest = Math.max(earliest, urlFetched + URL_MIN_SPACING_MS);
+  if (config.fetcher === 'browser') earliest = Math.max(earliest, browserNextAt(deps.store));
   if (earliest > now) {
     deps.store.updateWatch(id, { next_check_at: earliest });
     return 'deferred';
