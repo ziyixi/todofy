@@ -397,7 +397,7 @@ class Coordinator:
             raise self.error
         return self.detail
 
-    async def apply_reconcile(self, *_args: object) -> object:
+    async def apply_reconcile(self, *_args: object, **_kwargs: object) -> object:
         return self.reconcile_refused
 
     async def recompute_outcome(self, *_args: object) -> tuple[int, object]:
@@ -425,6 +425,7 @@ class Coordinator:
 def handle(
     runtime: Stubs,
     coordinator: Coordinator,
+    *,
     method: str = "GetMailEvent",
     request: str = GET_EVENT,
     env: object = None,
@@ -435,7 +436,9 @@ def handle(
     import types
 
     env_obj = env or types.SimpleNamespace()
-    return asyncio.run(runtime.owner_ui.handle(env_obj, coordinator, owner, method, request, cursor))
+    return asyncio.run(
+        runtime.owner_ui.handle(env_obj, coordinator, owner, method, request_json=request, cursor_json=cursor)
+    )
 
 
 def refusal(reason: str, detail: str | None = None, retry_after: int | None = None) -> dict[str, object]:

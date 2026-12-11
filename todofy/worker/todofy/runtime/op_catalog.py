@@ -194,7 +194,7 @@ async def run(core: Any, request: Any, now_ms: int) -> dict[str, Any]:
     if (known := runs.known(request, key, now_ms, switch)) is not None:
         return known
     if request.op == rules.PAUSE_PROCESSING:
-        return _pause(core, runs, request, key, now_ms, switch)
+        return _pause(core, runs, request, key, now_ms=now_ms, switch=switch)
 
     def facts() -> rules.Facts:
         op_known = request.op in rules.OPERATION_TABLE
@@ -220,7 +220,9 @@ async def run(core: Any, request: Any, now_ms: int) -> dict[str, Any]:
     return runs.view(row, now_ms, switch)
 
 
-def _pause(core: Any, runs: OpRuns, request: Any, key: str, now_ms: int, switch: ops_rules.Switches) -> dict[str, Any]:
+def _pause(
+    core: Any, runs: OpRuns, request: Any, key: str, *, now_ms: int, switch: ops_rules.Switches
+) -> dict[str, Any]:
     """A new pause_processing run: refused, or recorded with the hold it set or ended, in one sequence."""
     code = rules.pause_refusal(request, maintenance=switch.maintenance, now_ms=now_ms)
     row = runs.record(request, key, code, [], now_ms)

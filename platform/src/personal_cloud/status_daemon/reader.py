@@ -156,9 +156,9 @@ class Reader:
             # Configuration changes during the observation cannot lend their identity to a different physical pod.
             if self._optional("ConfigMap", item.release_configmap, deadline) != target:
                 raise ReadError()
-            return workload(item, target, deployment, pods, business, self.clock()), False
+            return workload(item, target, deployment, pods, business, at=self.clock()), False
         except ReadError:
-            return workload(item, None, None, None, Business(), self.clock(), unavailable=True), True
+            return workload(item, None, None, None, Business(), at=self.clock(), unavailable=True), True
 
     def collect(self) -> pb.NodeStatus:
         # One bounded collection cannot spend sixteen per-workload network timeout budgets.

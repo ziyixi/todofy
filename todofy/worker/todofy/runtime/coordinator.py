@@ -227,7 +227,7 @@ class TodofyCore(DurableObject):
         """A newsletter request whose Basic credential the gateway rejected."""
         return await self._answer(reports.count_auth_failure(self.env.DB, now_s()))
 
-    async def owner_api(
+    async def owner_api(  # noqa: PLR0917  # the previous gateway calls it over JS RPC with positional arguments
         self, owner: str, method: str, path: str, query: str, content_length: str | None, body: Any
     ) -> dict[str, Any]:
         """One request of the owner API before todofy.ui.v1, for the canonical owner the gateway verified with Access.
@@ -249,7 +249,7 @@ class TodofyCore(DurableObject):
         ``request`` is the decoded request as wire JSON, ``cursor`` the JSON of its page token's cursor. Answers
         {"ok", "next_cursor"} or {"error", "detail", "retry_after"} (runtime/owner_ui.py), never raises for an
         expected outcome."""
-        return await handle_owner_ui(self.env, self, owner, method, request, cursor)
+        return await handle_owner_ui(self.env, self, owner, method, request_json=request, cursor_json=cursor)
 
     def setup(self) -> dict[str, Any]:
         """The core's facts for the setup page (never secret values)."""
@@ -354,7 +354,13 @@ class TodofyCore(DurableObject):
             return failed(400, ApiError.INVALID_PAYLOAD)
         digest = await sha256_hex(body)
         stored = await ledger.ingest(
-            self.env.DB, source_id(self.env), event.event_id, body.decode(), digest, now_s(), event.canary_run_id
+            self.env.DB,
+            source_id(self.env),
+            event.event_id,
+            body.decode(),
+            digest,
+            now=now_s(),
+            canary_run_id=event.canary_run_id,
         )
         _log(ingest=stored, event_id=event.event_id, canary=event.canary_run_id is not None)
         if stored == ledger.Stored.CONFLICT:
@@ -374,16 +380,18 @@ class TodofyCore(DurableObject):
             await self.ctx.storage.setAlarm(now)
 
     async def reconcile(
-        self, owner: str, event_id: str, action: str, version: int, action_request_id: str, task_id: str | None
+        self, owner: str, event_id: str, action: str, version: int, *, action_request_id: str, task_id: str | None
     ) -> Result:
         """An owner action on one event (api.reconcile validated the request)."""
-        refused = await self.apply_reconcile(owner, event_id, action, version, action_request_id, task_id)
+        refused = await self.apply_reconcile(
+            owner, event_id, action, version, action_request_id=action_request_id, task_id=task_id
+        )
         if refused is not None:
             return failed(409 if refused != ApiError.NOT_FOUND else 404, refused)
         return await self.event(event_id)
 
     async def apply_reconcile(
-        self, owner: str, event_id: str, action: str, version: int, action_request_id: str, task_id: str | None
+        self, owner: str, event_id: str, action: str, version: int, *, action_request_id: str, task_id: str | None
     ) -> ApiError | None:
         """Apply (or replay) an owner action; the refusal's code, or None when the event now reflects it.
 
@@ -435,14 +443,16 @@ class TodofyCore(DurableObject):
         RECOMPUTE_CLAIM_STALE_S)."""
         db, now = self.env.DB, now_s()
         request_hash = _request_hash({"kind": kind, "top_n": top_n})
-        claim = await ledger.claim_action(db, owner, action_request_id, "recompute", request_hash, now)
+        claim = await ledger.claim_action(db, owner, action_request_id, "recompute", request_hash, now=now)
         if claim.claim == ledger.Claim.CONFLICT:
             return 409, ApiError.ACTION_REQUEST_CONFLICT
         if claim.claim == ledger.Claim.REPLAY:
             if claim.http_status == 200:
                 return 200, json.loads(claim.result_ref or "null")
             stale_before = now - RECOMPUTE_CLAIM_STALE_S
-            if not await ledger.take_over_action(db, owner, action_request_id, request_hash, now, stale_before):
+            if not await ledger.take_over_action(
+                db, owner, action_request_id, request_hash, now=now, stale_before=stale_before
+            ):
                 return 503, ApiError.UNAVAILABLE
         status, result = await self.compute_report(kind, top_n, now)
         if status == 200:
@@ -454,7 +464,9 @@ class TodofyCore(DurableObject):
     async def compute_report(self, kind: str, top_n: int, now: int) -> tuple[int, Any]:
         """(200, report) or (status, ApiError) for one on-demand report (newsletter or owner)."""
         try:
-            return 200, await reports.compute(self.env, self, kind, top_n, now, REPORT_ON_DEMAND_BUDGET * 1000)
+            return 200, await reports.compute(
+                self.env, self, kind, top_n, now, budget_ms=REPORT_ON_DEMAND_BUDGET * 1000
+            )
         except reports.ReportError as exc:
             return exc.status, exc.code
         except Exception as exc:  # noqa: BLE001  # any other failure answers 503

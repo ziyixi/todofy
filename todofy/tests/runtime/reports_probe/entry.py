@@ -97,7 +97,9 @@ class Budget:
     async def compute_report(self, kind: str, top_n: int, now: int) -> tuple[int, Any]:
         """The coordinator's on-demand computation, as reports.serve calls it."""
         try:
-            return 200, await reports.compute(self.env, self, kind, top_n, now, REPORT_ON_DEMAND_BUDGET * 1000)
+            return 200, await reports.compute(
+                self.env, self, kind, top_n, now, budget_ms=REPORT_ON_DEMAND_BUDGET * 1000
+            )
         except reports.ReportError as exc:
             return exc.status, exc.code
 
@@ -140,7 +142,7 @@ class Default(WorkerEntrypoint):
             case "/reports/compute":
                 try:
                     data["report"] = await reports.compute(
-                        env, budget, args["kind"], args["top_n"], args["now"], args["budget_ms"]
+                        env, budget, args["kind"], args["top_n"], args["now"], budget_ms=args["budget_ms"]
                     )
                 except reports.ReportError as exc:
                     data["error"] = [exc.status, exc.code]

@@ -172,7 +172,7 @@ class Fixture:
             self.kube,
             self.admission,
             Renderer(CONFIG, asset=options.pop("asset", asset())),
-            self.reads,
+            reads=self.reads,
             source_sha=options.pop("source_sha", lambda: SHA),
             process_request_id=options.pop("process_request_id", REQUEST),
             clock=lambda: self.at,
