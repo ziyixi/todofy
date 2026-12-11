@@ -18,8 +18,7 @@ from personal_cloud.deployment.resources import Renderer
 from personal_cloud.status_daemon.config import configuration
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 
 import binaries
 import cluster
@@ -31,6 +30,8 @@ import observer_policy
 import prepare
 
 import config
+
+ROOT = Path(__file__).absolute().parents[3]
 
 SHA = "a" * 40
 IMAGES = {
@@ -832,9 +833,9 @@ with patch.object(socket, "socket", side_effect=AssertionError("Network use is f
 
     def patch_install_steps(self, stack, *, skip=(), record_order=None, forbid=False):
         steps = (
-            ((install, "credentials", None),) + self.INSTALL_STEPS
+            ((install, "credentials", None), *self.INSTALL_STEPS)
             if forbid
-            else ((host, "bootstrap_completed", False),) + self.INSTALL_STEPS
+            else ((host, "bootstrap_completed", False), *self.INSTALL_STEPS)
         )
         for module, name, result in steps:
             if name in skip:

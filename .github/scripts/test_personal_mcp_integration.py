@@ -110,9 +110,9 @@ class PersonalMcpIntegration(unittest.TestCase):
         (and audience) with the shared owner policies, Managed OAuth with the same grant as the private MCP, and only
         Claude's hosted callback (no ChatGPT redirect, no localhost or loopback client)."""
         source = (ROOT / "infra/access.tf").read_text()
-        apps = re.search(r"^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n", source, re.S | re.M).group(1)
+        apps = re.search(r"^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n", source, re.DOTALL | re.MULTILINE).group(1)
         rows = re.findall(
-            r'^    "([^"]+)"\s*= \{ name = "[^"]+", domain = "([^"]+)", session = "([^"]+)" \}$', apps, re.M
+            r'^    "([^"]+)"\s*= \{ name = "[^"]+", domain = "([^"]+)", session = "([^"]+)" \}$', apps, re.MULTILINE
         )
         # The service catalog's region, from personal-mcp/app.toml's two [[access]] rules of kind "connection".
         self.assertIn("    # BEGIN service-catalog connections\n", apps)
@@ -125,7 +125,9 @@ class PersonalMcpIntegration(unittest.TestCase):
             ],
         )
         # The private MCP's zone, and each host is a Custom Domain of the Worker that the connection's vars name.
-        zone = re.search(r'^\s*platform_zone\s*= "([^"]+)"$', (ROOT / "infra/platform-identity.tf").read_text(), re.M)
+        zone = re.search(
+            r'^\s*platform_zone\s*= "([^"]+)"$', (ROOT / "infra/platform-identity.tf").read_text(), re.MULTILINE
+        )
         self.assertEqual(own, zone.group(1))
         config = tomllib.loads((ROOT / "personal-mcp/wrangler.toml").read_text())
         self.assertEqual(
@@ -135,7 +137,9 @@ class PersonalMcpIntegration(unittest.TestCase):
             (config["vars"]["OPS_HOST"], config["vars"]["OPS_OWNER_HOST"]), (f"mcp-ops.{own}", f"mcp-owner.{own}")
         )
         application = re.search(
-            r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}', source, re.S | re.M
+            r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}',
+            source,
+            re.DOTALL | re.MULTILINE,
         ).group(1)
         self.assertIn("for_each = local.personal_mcp_ops_apps", application)
         self.assertIn('destinations               = [{ type = "public", uri = each.value.domain }]', application)
@@ -150,7 +154,9 @@ class PersonalMcpIntegration(unittest.TestCase):
         # A year: the owner's scheduled reads and rounds run in claude.ai, which cannot sign in again unattended. The
         # private MCP's grant is the same.
         self.assertIn('session_duration = "8760h"', block)
-        private = re.search(r'oauth_configuration = each\.key == "personal-mcp" \? \{(.*?)\n  \} : null', source, re.S)
+        private = re.search(
+            r'oauth_configuration = each\.key == "personal-mcp" \? \{(.*?)\n  \} : null', source, re.DOTALL
+        )
         self.assertIn('session_duration = "8760h"', private.group(1))
         self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["owner", "github_owner", "personal_mcp_ops"])
         self.assertIn("prevent_destroy = true", application)

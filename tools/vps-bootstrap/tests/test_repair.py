@@ -12,15 +12,16 @@ from pathlib import Path
 from subprocess import CompletedProcess
 from unittest.mock import patch
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 import install
 import reader
 import repair
 import repair_checks
 import repair_kube
 
-from config import BootstrapError
+import config
+
+ROOT = Path(__file__).absolute().parents[3]
 
 SHA = "b" * 40
 PROFILE = {
@@ -54,12 +55,12 @@ class FakeRuntime:
     def expected(self, old, new=None, *, first=False):
         self.calls.append(("expected", first))
         if self.failure == "precheck":
-            raise BootstrapError("REPAIR_RUNTIME_CHANGED")
+            raise config.BootstrapError("REPAIR_RUNTIME_CHANGED")
 
     def admission(self, previous_sha):
         self.calls.append("admission")
         if self.failure == "busy":
-            raise BootstrapError("REPAIR_ADMISSION_NOT_QUIET")
+            raise config.BootstrapError("REPAIR_ADMISSION_NOT_QUIET")
         return {"unknown": {"historical": 1}, "queued": {"editions": 2}}
 
     def stop(self):
@@ -68,7 +69,7 @@ class FakeRuntime:
     def gate_job(self, value):
         self.calls.append(("job", value))
         if self.failure == "gate":
-            raise BootstrapError("REPAIR_GATE_JOB_FAILED")
+            raise config.BootstrapError("REPAIR_GATE_JOB_FAILED")
         return {"request_key": "release-" + SHA}
 
 
@@ -117,7 +118,7 @@ class RepairTests(unittest.TestCase):
 
     def test_running_business_is_not_stopped_or_interrupted(self):
         self.runtime.failure = "busy"
-        with self.assertRaisesRegex(BootstrapError, "REPAIR_ADMISSION_NOT_QUIET"):
+        with self.assertRaisesRegex(config.BootstrapError, "REPAIR_ADMISSION_NOT_QUIET"):
             repair.repair(self.directory, self.directory)
         self.assertNotIn("stop", self.runtime.calls)
         self.assertFalse(self.checkpoints)
@@ -125,15 +126,15 @@ class RepairTests(unittest.TestCase):
 
     def test_gate_failure_never_applies_and_keeps_every_process_stopped(self):
         self.runtime.failure = "gate"
-        with self.assertRaisesRegex(BootstrapError, "REPAIR_GATE_JOB_FAILED"):
+        with self.assertRaisesRegex(config.BootstrapError, "REPAIR_GATE_JOB_FAILED"):
             repair.repair(self.directory, self.directory)
         self.assertEqual(self.runtime.calls.count("stop"), 2)
         self.apply.assert_not_called()
         self.assertEqual(self.marker["phase"], "gate_transfer")
 
     def test_partial_new_apply_failure_returns_business_to_zero(self):
-        self.apply.side_effect = BootstrapError("SYSTEM_COMMAND_FAILED")
-        with self.assertRaises(BootstrapError):
+        self.apply.side_effect = config.BootstrapError("SYSTEM_COMMAND_FAILED")
+        with self.assertRaises(config.BootstrapError):
             repair.repair(self.directory, self.directory)
         self.assertEqual(self.runtime.calls.count("stop"), 2)
         self.assertEqual(self.marker["phase"], "gate_frozen")
@@ -157,7 +158,7 @@ class RepairTests(unittest.TestCase):
 
     def test_new_daily_job_or_precondition_failure_is_not_ignored(self):
         self.marker = {**IDENTITY, "phase": "stopped", "daily_job_uids": ["expected"]}
-        with self.assertRaisesRegex(BootstrapError, "REPAIR_NEW_DAILY_JOB"):
+        with self.assertRaisesRegex(config.BootstrapError, "REPAIR_NEW_DAILY_JOB"):
             repair.repair(self.directory, self.directory)
         self.apply.assert_not_called()
         self.assertFalse(self.checkpoints)
@@ -200,7 +201,7 @@ class RepairMetadataTests(unittest.TestCase):
             repair_checks.empty_ledger(profile)
             connection.execute("INSERT INTO releases VALUES('existing','must-not-be-read')")
             connection.commit()
-            with self.assertRaisesRegex(BootstrapError, "REPAIR_API_RELEASE_EXISTS"):
+            with self.assertRaisesRegex(config.BootstrapError, "REPAIR_API_RELEASE_EXISTS"):
                 repair_checks.empty_ledger(profile)
             connection.close()
 
@@ -209,7 +210,7 @@ class RepairMetadataTests(unittest.TestCase):
             patch.object(repair_checks, "checksum", return_value="wrong"),
             patch.object(repair_checks, "load_bundle") as load,
         ):
-            with self.assertRaisesRegex(BootstrapError, "REPAIR_PREVIOUS_BUNDLE_MISMATCH"):
+            with self.assertRaisesRegex(config.BootstrapError, "REPAIR_PREVIOUS_BUNDLE_MISMATCH"):
                 repair_checks.inputs("old", "new")
             load.assert_not_called()
 
@@ -256,7 +257,7 @@ class RepairMetadataTests(unittest.TestCase):
             ):
                 attributes.return_value.st_uid = 0
                 attributes.return_value.st_mode = 0o100600
-                with self.assertRaisesRegex(BootstrapError, "REPAIR_MARKER_CONFLICT"):
+                with self.assertRaisesRegex(config.BootstrapError, "REPAIR_MARKER_CONFLICT"):
                     repair.current(IDENTITY)
 
 
@@ -334,19 +335,19 @@ class RuntimePreconditionTests(unittest.TestCase):
 
     def test_wrong_service_account_is_rejected_even_if_image_labels_match(self):
         self.deployments["platform-runtime"]["spec"]["template"]["spec"]["serviceAccountName"] = "admin"
-        with self.assertRaisesRegex(BootstrapError, "REPAIR_RUNTIME_CHANGED"):
+        with self.assertRaisesRegex(config.BootstrapError, "REPAIR_RUNTIME_CHANGED"):
             self.runtime.expected(self.resources, first=True)
 
     def test_bare_container_config_id_does_not_prove_actual_manifest(self):
         self.pods["platform-runtime"]["items"][0]["status"]["containerStatuses"][0]["imageID"] = (
             "containerd://sha256:" + "e" * 64
         )
-        with self.assertRaisesRegex(BootstrapError, "REPAIR_PHYSICAL_IMAGE_INVALID"):
+        with self.assertRaisesRegex(config.BootstrapError, "REPAIR_PHYSICAL_IMAGE_INVALID"):
             self.runtime.expected(self.resources, first=True)
 
     def test_wrong_release_configmap_is_never_replaced_silently(self):
         self.maps["newsletter-release"]["data"]["identity"] = "another-operation"
-        with self.assertRaisesRegex(BootstrapError, "REPAIR_RELEASE_CHANGED"):
+        with self.assertRaisesRegex(config.BootstrapError, "REPAIR_RELEASE_CHANGED"):
             self.runtime.expected(self.resources, first=True)
 
     def test_pre_stop_admission_checks_actual_inflight_without_printing_response(self):
@@ -367,7 +368,7 @@ class RuntimePreconditionTests(unittest.TestCase):
             {"delivery": 3},
         )
         value["inflight"]["activities"] = 1
-        with self.assertRaisesRegex(BootstrapError, "REPAIR_ADMISSION_NOT_QUIET"):
+        with self.assertRaisesRegex(config.BootstrapError, "REPAIR_ADMISSION_NOT_QUIET"):
             self.runtime.admission(repair_checks.PREVIOUS_SHA)
 
     def test_active_daily_job_or_unsuspended_schedule_refuses_repair(self):
@@ -386,10 +387,10 @@ class RuntimePreconditionTests(unittest.TestCase):
             },
         }
         self.runtime.get = lambda kind, name=None: values[kind]
-        with self.assertRaisesRegex(BootstrapError, "REPAIR_DAILY_JOB_RUNNING"):
+        with self.assertRaisesRegex(config.BootstrapError, "REPAIR_DAILY_JOB_RUNNING"):
             self.runtime.daily_jobs()
         values["cronjob"]["spec"]["suspend"] = False
-        with self.assertRaisesRegex(BootstrapError, "REPAIR_DAILY_NOT_SUSPENDED"):
+        with self.assertRaisesRegex(config.BootstrapError, "REPAIR_DAILY_NOT_SUSPENDED"):
             self.runtime.daily_jobs()
 
     def test_runtime_and_inputs_validate_bundle_resources_images_and_host_files(self):
@@ -460,7 +461,7 @@ class RuntimePreconditionTests(unittest.TestCase):
             self.assertEqual(repair_checks.runtime(new_dir, new_public)["kind"], "List")
 
             bad_images = {**new_public, "images": {**images, "newsletter": "bad"}}
-            with self.assertRaisesRegex(BootstrapError, "REPAIR_IMAGES_INVALID"):
+            with self.assertRaisesRegex(config.BootstrapError, "REPAIR_IMAGES_INVALID"):
                 repair_checks.runtime(new_dir, bad_images)
 
             unsuspended = make_runtime_doc(SHA)
@@ -468,7 +469,7 @@ class RuntimePreconditionTests(unittest.TestCase):
                 if item["kind"] == "CronJob" and item["metadata"]["name"] == "newsletter-daily":
                     item["spec"]["suspend"] = False
             (new_dir / "runtime.json").write_text(json.dumps(unsuspended))
-            with self.assertRaisesRegex(BootstrapError, "REPAIR_RUNTIME_NOT_HELD"):
+            with self.assertRaisesRegex(config.BootstrapError, "REPAIR_RUNTIME_NOT_HELD"):
                 repair_checks.runtime(new_dir, new_public)
 
             bad_cm = make_runtime_doc(SHA)
@@ -476,7 +477,7 @@ class RuntimePreconditionTests(unittest.TestCase):
                 if item["kind"] == "ConfigMap" and item["metadata"]["name"] == "newsletter-release":
                     item["data"]["phase"] = "ready"
             (new_dir / "runtime.json").write_text(json.dumps(bad_cm))
-            with self.assertRaisesRegex(BootstrapError, "REPAIR_RELEASE_INVALID"):
+            with self.assertRaisesRegex(config.BootstrapError, "REPAIR_RELEASE_INVALID"):
                 repair_checks.runtime(new_dir, new_public)
 
             (new_dir / "runtime.json").write_text(json.dumps(make_runtime_doc(SHA)))
@@ -500,11 +501,11 @@ class RuntimePreconditionTests(unittest.TestCase):
                 self.assertEqual(new_rt["kind"], "List")
 
                 (new_dir / "units/k3s.service").write_text("changed\n")
-                with self.assertRaisesRegex(BootstrapError, "REPAIR_HOST_CONFIGURATION_CHANGED"):
+                with self.assertRaisesRegex(config.BootstrapError, "REPAIR_HOST_CONFIGURATION_CHANGED"):
                     repair_checks.inputs(old_dir, new_dir)
 
                 (new_dir / "foundation.json").write_text(json.dumps({"items": [1]}))
-                with self.assertRaisesRegex(BootstrapError, "REPAIR_FOUNDATION_CHANGED"):
+                with self.assertRaisesRegex(config.BootstrapError, "REPAIR_FOUNDATION_CHANGED"):
                     repair_checks.inputs(old_dir, new_dir)
 
 
@@ -600,7 +601,7 @@ class RepairCliTests(unittest.TestCase):
             patch.object(
                 repair,
                 "repair",
-                side_effect=BootstrapError("REPAIR_ADMISSION_NOT_QUIET"),
+                side_effect=config.BootstrapError("REPAIR_ADMISSION_NOT_QUIET"),
             ),
             patch.object(repair, "install_reader") as reader_fn,
             contextlib.redirect_stdout(io.StringIO()) as output,

@@ -11,6 +11,7 @@ import tempfile
 import unittest
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from typing import ClassVar
 from unittest.mock import patch
 
 import plan
@@ -69,7 +70,10 @@ class GroupsTest(unittest.TestCase):
         self.assertNotIn("//a:manual", [label for group in groups.values() for label in group])
 
     def test_workerd_shards_share_one_cache_and_omit_empty_shards(self):
-        xml = '<query><rule name="//a:worker" class="js_test"><list name="tags"><string value="workerd"/></list></rule></query>'
+        xml = (
+            '<query><rule name="//a:worker" class="js_test">'
+            '<list name="tags"><string value="workerd"/></list></rule></query>'
+        )
         groups = plan.target_groups(xml, {"//a:worker"})
         self.assertEqual(groups, {"workerd-1": ["//a:worker"]})
         self.assertEqual(
@@ -247,9 +251,11 @@ class MainAlwaysTest(unittest.TestCase):
 
     def test_a_rerun_leaf_that_bazel_could_cache_fails_even_when_unselected(self):
         for tags in (["cpu", "exclusive", "workerd"], ["container"], ["main_always"]):
-            with self.subTest(tags=tags):
-                with self.assertRaisesRegex(ValueError, "//a:leaf.*external or no-cache"):
-                    plan.main_always_targets(self.xml([("leaf", "js_test", tags)]), set())
+            with (
+                self.subTest(tags=tags),
+                self.assertRaisesRegex(ValueError, "//a:leaf.*external or no-cache"),
+            ):
+                plan.main_always_targets(self.xml([("leaf", "js_test", tags)]), set())
 
     def test_the_tree_is_read_from_the_checked_out_commit(self):
         with patch.object(plan, "run", return_value="e" * 40) as run:
@@ -290,8 +296,8 @@ class SelectionTest(unittest.TestCase):
                 "bazel",
                 "target-determinator",
                 [],
-                {"//a:one"},
-                before,
+                candidates={"//a:one"},
+                before=before,
             )
         self.assertEqual(targets, {"//a:one"})
         self.assertIn("no MODULE.bazel", why)
@@ -315,14 +321,14 @@ class SelectionTest(unittest.TestCase):
                 "bazel",
                 "target-determinator",
                 ["--output_user_root=/tmp/cache"],
-                {
+                candidates={
                     "//a:one",
                     "//a:two",
                     "//a:new_test",
                     "//a:incompatible_test",
                     "//a:release",
                 },
-                {"//a:one", "//a:two", "//a:removed_test", "//a:release"},
+                before={"//a:one", "//a:two", "//a:removed_test", "//a:release"},
             )
         self.assertEqual(targets, {"//a:two", "//a:new_test"})
         command = run.call_args.args[0]
@@ -337,7 +343,7 @@ class SelectionTest(unittest.TestCase):
             patch.object(plan, "run", return_value="target-determinator v0.33.2"),
             self.assertRaisesRegex(RuntimeError, "v0.34.0"),
         ):
-            plan.affected_targets("base", "bazel", "td", [], {"//a:one"}, {"//a:one"})
+            plan.affected_targets("base", "bazel", "td", [], candidates={"//a:one"}, before={"//a:one"})
 
     def test_no_affected_leaves_produces_no_runner_work(self):
         xml = '<query><rule name="//new-app:leaf_test" class="js_test"/></query>'
@@ -350,8 +356,8 @@ class SelectionTest(unittest.TestCase):
                 "bazel",
                 "td",
                 [],
-                {"//new-app:leaf_test"},
-                {"//new-app:leaf_test"},
+                candidates={"//new-app:leaf_test"},
+                before={"//new-app:leaf_test"},
             )
         self.assertEqual(plan.target_groups(xml, selected), {})
 
@@ -502,7 +508,7 @@ class DispatchTest(unittest.TestCase):
                 plan.main()
             result = json.loads(output.read_text())
         affected.assert_called_once()
-        candidates, _ = affected.call_args.args[4:]
+        candidates = affected.call_args.kwargs["candidates"]
         self.assertEqual(candidates, {"//newsletter:source_test"})
         self.assertEqual(result["groups"], {"python": ["//newsletter:source_test"]})
         self.assertEqual(len(result["release_catalog"]), len(self.catalog))
@@ -511,14 +517,17 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual((result["recipes"], result["release_all"]), ([], False))
 
     def test_normal_changed_selection_keeps_container_checks(self):
-        xml = '<query><rule name="//newsletter:image_test" class="py_test"><list name="tags"><string value="container"/></list></rule></query>'
+        xml = (
+            '<query><rule name="//newsletter:image_test" class="py_test">'
+            '<list name="tags"><string value="container"/></list></rule></query>'
+        )
         selected, _ = plan.affected_targets(
             "",
             "bazel",
             "td",
             [],
-            {"//newsletter:image_test"},
-            None,
+            candidates={"//newsletter:image_test"},
+            before=None,
         )
         self.assertEqual(
             plan.target_groups(xml, selected),
@@ -654,8 +663,8 @@ class ReleaseTest(unittest.TestCase):
                 "bazel",
                 "td",
                 [],
-                candidates,
-                candidates,
+                candidates=candidates,
+                before=candidates,
             )
         self.assertEqual(selected, {"//tasks/private:leaf_test", "//tasks:release"})
         self.assertEqual(run.call_count, 2)  # version check and one native comparison
@@ -894,7 +903,9 @@ class RecipeTest(unittest.TestCase):
                 "--allow-empty",
                 "-F",
                 "-",
-                message="Release everything\n\nWhy.\n\nRelease-All: true\nCo-Authored-By: Fixture <fixture@example.com>\n",
+                message=(
+                    "Release everything\n\nWhy.\n\nRelease-All: true\nCo-Authored-By: Fixture <fixture@example.com>\n"
+                ),
             )
             self.assertTrue(plan.release_all(base))
             # An earlier commit of the compared range still counts; without a base the whole graph is selected anyway.
@@ -941,7 +952,9 @@ class RecipeTest(unittest.TestCase):
                     plan.main()
                 result = json.loads(output.read_text())
                 # The recipe facade is a Target Determinator candidate beside the releases and the leaves.
-                self.assertEqual(affected.call_args.args[4], {"//tasks/private:leaf_test", *catalog, self.RECIPE})
+                self.assertEqual(
+                    affected.call_args.kwargs["candidates"], {"//tasks/private:leaf_test", *catalog, self.RECIPE}
+                )
                 release_all.assert_called_once_with("base")
                 self.assertEqual(result["recipes"], [recipes[self.RECIPE]] if self.RECIPE in selected else [])
                 self.assertEqual(result["release_all"], trailer)
@@ -996,7 +1009,7 @@ class VerifiedPlanTest(unittest.TestCase):
     TREE = "d" * 40
     BASE = "b" * 40
     RECIPE_LABEL = "//tools/cloud-release:worker_recipe"
-    CATALOG = {
+    CATALOG: ClassVar[dict[str, dict[str, str]]] = {
         "//newsletter-console:release": {
             "app": "newsletter-console",
             "kind": "worker",
@@ -1005,7 +1018,7 @@ class VerifiedPlanTest(unittest.TestCase):
         "//platform:release": {"app": "platform", "kind": "image", "target": "//platform:platform"},
         "//tasks:release": {"app": "tasks", "kind": "worker", "target": "//tasks:tasks"},
     }
-    RECIPES = {
+    RECIPES: ClassVar[dict[str, dict[str, object]]] = {
         RECIPE_LABEL: {
             "kind": "worker",
             "target": RECIPE_LABEL,
@@ -1013,7 +1026,7 @@ class VerifiedPlanTest(unittest.TestCase):
             "canary": "newsletter-console",
         }
     }
-    LEAVES = [
+    LEAVES: ClassVar[list[tuple[str, str, list[str]]]] = [
         ("//tasks:unit_test", "js_test", []),
         ("//tasks:clock_test", "js_test", ["main_always", "external"]),
         ("//tasks:bound_test", "js_test", ["cpu", "external", "workerd"]),
@@ -1222,7 +1235,7 @@ class VerifiedPlanTest(unittest.TestCase):
             "//platform:release",
         }
         branch = self.branch_plan(base="e" * 40)
-        result, written, mocks, stdout = self.run_plan(branch, "--verified-scope", "partial", selected=selected)
+        result, written, mocks, _stdout = self.run_plan(branch, "--verified-scope", "partial", selected=selected)
         mocks["affected"].assert_called_once()
         self.assertEqual(mocks["affected"].call_args.args[0], self.BASE)
         self.assertEqual(

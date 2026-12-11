@@ -42,7 +42,7 @@ EXCLUDED = ("website",)
 
 def read_jsonc(path: Path) -> dict:
     """tsconfig JSON: line and block comments and trailing commas allowed (strings never hold `//` here)."""
-    text = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.S)
+    text = re.sub(r"/\*.*?\*/", "", path.read_text(encoding="utf-8"), flags=re.DOTALL)
     text = re.sub(r'(?m)^(\s*(?:[^"\n]|"(?:[^"\\\n]|\\.)*")*?)//.*$', r"\1", text)
     return json.loads(re.sub(r",(\s*[}\]])", r"\1", text))
 

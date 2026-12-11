@@ -33,7 +33,10 @@ with tempfile.TemporaryDirectory(prefix="infra-static-") as temporary:
         raise SystemExit(1)
     if args.tofu:
         lock = (root / ".terraform.lock.hcl").read_text()
-        version = re.search(r'\bversion\s*=\s*"([^"]+)"', lock)[1]
+        locked = re.search(r'\bversion\s*=\s*"([^"]+)"', lock)
+        if locked is None:
+            raise ValueError("The existing Infra lock must name the provider version")
+        version = locked[1]
         provider_files = [Path(name).absolute() for group in args.provider_files for name in shlex.split(group)]
         binary = next(path for path in provider_files if path.name.startswith("terraform-provider-cloudflare_v"))
         if not binary.name.startswith("terraform-provider-cloudflare_v" + version):

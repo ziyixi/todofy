@@ -3,20 +3,33 @@
 import base64
 import copy
 import json
+import subprocess
 import time
+from collections.abc import Callable, Sequence
 from pathlib import Path
+from typing import TypedDict
 
 import binaries
 from host import directory, write_file
 from runner import command
 
-from config import BootstrapError, read_json, require
+from config import BootstrapError, fail, read_json, require
 
 BINARY = Path("/usr/local/bin/k3s")
 KUBECONFIG = "/etc/rancher/k3s/k3s.yaml"
 
 
-def kubectl(args, *, data=None, timeout=60, check=True):
+class KubectlOptions(TypedDict, total=False):
+    """kubectl's keyword options, for callers that pass them through."""
+
+    data: bytes | None
+    timeout: float
+    check: bool
+
+
+def kubectl(
+    args: Sequence[str], *, data: bytes | None = None, timeout: float = 60, check: bool = True
+) -> subprocess.CompletedProcess[bytes]:
     return command(
         [str(BINARY), "kubectl", "--kubeconfig", KUBECONFIG, *args],
         data=data,
@@ -25,7 +38,7 @@ def kubectl(args, *, data=None, timeout=60, check=True):
     )
 
 
-def pinned_binary(versions):
+def pinned_binary(versions: dict) -> None:
     version = versions["k3s"]["version"].replace("+", "%2B")
     url = "https://github.com/k3s-io/k3s/releases/download/" + version + "/k3s"
     binaries.pinned_binary(
@@ -36,7 +49,7 @@ def pinned_binary(versions):
     )
 
 
-def start(bundle):
+def start(bundle: str | Path) -> None:
     bundle = Path(bundle)
     pinned_binary(read_json(bundle / "versions.json"))
     directory("/etc/rancher/k3s", mode=0o700)
@@ -60,7 +73,7 @@ def start(bundle):
     raise BootstrapError("K3S_READY_TIMEOUT")
 
 
-def apply(value):
+def apply(value: dict) -> None:
     kubectl(
         ["apply", "--server-side", "--field-manager=personal-cloud", "-f", "-"],
         data=json.dumps(value).encode(),
@@ -68,7 +81,7 @@ def apply(value):
     )
 
 
-def secrets(profile, private):
+def secrets(profile: dict, private: dict) -> None:
     namespace = profile["namespace"]
     items = []
     environments = (
@@ -105,7 +118,7 @@ RESTORE_OUTCOMES = {"current", "nothing_recorded", "restored"}
 RESTORE_DEADLINE_SECONDS = 3600
 
 
-def restore_job(runtime, namespace):
+def restore_job(runtime: dict, namespace: str) -> dict:
     cronjobs = [
         item for item in runtime["items"] if item["kind"] == "CronJob" and item["metadata"]["name"] == "platform-backup"
     ]
@@ -136,7 +149,13 @@ def restore_job(runtime, namespace):
     }
 
 
-def restore_state(bundle, namespace, *, sleep=time.sleep, clock=time.monotonic):
+def restore_state(
+    bundle: str | Path,
+    namespace: str,
+    *,
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], float] = time.monotonic,
+) -> str:
     """Runs the restore Job once and answers its outcome; a failure stops the install before Newsletter starts."""
     job = restore_job(read_json(Path(bundle) / "runtime.json"), namespace)
     kubectl(
@@ -170,17 +189,17 @@ def restore_state(bundle, namespace, *, sleep=time.sleep, clock=time.monotonic):
             continue
         if isinstance(value, dict) and value.get("event") == "vps_restore":
             result = value
-    require(
+    if not (
         bool(status.get("succeeded"))
         and result is not None
         and result.get("ok") is True
-        and result.get("outcome") in RESTORE_OUTCOMES,
-        "STATE_RESTORE_FAILED",
-    )
+        and result.get("outcome") in RESTORE_OUTCOMES
+    ):
+        fail("STATE_RESTORE_FAILED")
     return result["outcome"]
 
 
-def held_runtime(bundle, namespace):
+def held_runtime(bundle: str | Path, namespace: str) -> None:
     runtime = read_json(Path(bundle) / "runtime.json")
     apply(runtime)
     names = [item["metadata"]["name"] for item in runtime["items"] if item["kind"] == "Deployment"]
@@ -198,7 +217,7 @@ def held_runtime(bundle, namespace):
         )
 
 
-def services(bundle, private, cloudflared):
+def services(bundle: str | Path, private: dict, cloudflared: str) -> None:
     bundle = Path(bundle)
     connector_directory = Path("/etc/cloudflared")
     if not connector_directory.exists():

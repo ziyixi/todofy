@@ -15,8 +15,10 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import zipfile
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
+from http.client import HTTPMessage
 from pathlib import Path
+from typing import IO, TextIO
 
 import plan
 
@@ -96,7 +98,7 @@ def github_request(
         method="GET",
     )
     for delay in (*GET_RETRY_DELAYS, None):
-        timeout = REQUEST_TIMEOUT
+        timeout: float = REQUEST_TIMEOUT
         if deadline is not None:
             timeout = min(timeout, deadline - clock())
             if timeout <= 0:
@@ -134,7 +136,16 @@ def github_get(
 class AnonymousRedirect(urllib.request.HTTPRedirectHandler):
     """An artifact download redirects to a signed storage URL, which must never receive the GitHub token."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    # The signature is urllib's: the override must accept what HTTPRedirectHandler passes positionally.
+    def redirect_request(  # noqa: PLR0917
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
         redirected = super().redirect_request(req, fp, code, msg, headers, newurl)
         if redirected is not None:
             redirected.remove_header("Authorization")
@@ -186,7 +197,7 @@ def select(
     affected: list[Release],
     requested: str = "",
     *,
-    recipes: list[dict] = (),
+    recipes: Sequence[dict] = (),
     release_all: bool = False,
 ) -> list[Release]:
     """Keep independent releases; Newsletter and Platform still roll out together.
@@ -260,6 +271,7 @@ def reusable_artifacts(
     sha: str,
     tree: str,
     artifacts: list[Release],
+    *,
     get: Callable[[str], dict],
 ) -> dict:
     """Reuse only a green branch run of this workflow and this exact source revision (and so its tree)."""
@@ -295,7 +307,7 @@ def expires_after(expires_at: object, deadline: dt.datetime) -> bool:
     if not isinstance(expires_at, str):
         return False
     try:
-        moment = dt.datetime.fromisoformat(expires_at.replace("Z", "+00:00"))
+        moment = dt.datetime.fromisoformat(expires_at)
     except ValueError:
         return False
     return moment.tzinfo is not None and moment > deadline
@@ -307,9 +319,9 @@ def tree_reusable_artifacts(
     reuse_run: str,
     sha: str,
     tree: str,
+    *,
     artifacts: list[Release],
     get: Callable[[str], dict],
-    *,
     now: dt.datetime | None = None,
 ) -> dict[str, dict]:
     """The artifact kinds main takes from the reused branch run of its code tree: {kind: {"id", "url"}}.
@@ -501,9 +513,9 @@ def reuse_decision(
     run_id: str,
     tree: str,
     base: str,
+    *,
     get: Callable[[str], dict],
     download: Callable[[str], bytes],
-    *,
     documents: dict[str, dict] | None = None,
 ) -> dict:
     """Which green branch run of this code tree a main push could reuse, read-only.
@@ -550,7 +562,7 @@ def reuse_decision(
 def successful_main_base(commits: list[str], repository: str, run_id: str, get: Callable[[str], dict]) -> str:
     """A failed publication stays in the cumulative release diff on the next push."""
     workflow = get(f"/repos/{repository}/actions/runs/{run_id}")["workflow_id"]
-    successful = set()
+    successful: set[str] = set()
     for page in range(1, 4):
         query = urllib.parse.urlencode(
             {
@@ -643,16 +655,21 @@ def baseline_outputs(
     if not main_push(env):
         decision = not_reused(NOT_MAIN_PUSH)
     elif mode == "tree" and documents is not None:
+        get, download = bounded_reads()
         decision = reuse_decision(
             env["GITHUB_REPOSITORY"],
             env["GITHUB_RUN_ID"],
             tree,
             base,
-            *bounded_reads(),
+            get=get,
+            download=download,
             documents=documents,
         )
     elif mode == "tree" or shadow:
-        decision = reuse_decision(env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], tree, base, *bounded_reads())
+        get, download = bounded_reads()
+        decision = reuse_decision(
+            env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], tree, base, get=get, download=download
+        )
     else:
         decision = not_reused(NOT_COMPUTED)
     applied = decision if mode == "tree" else not_reused(decision["reason"])
@@ -735,7 +752,7 @@ def shadow_summary(shadow: Mapping[str, str]) -> str:
     )
 
 
-def report_shadow(shadow: dict, summary_path: str = "", stream=None) -> None:
+def report_shadow(shadow: dict, summary_path: str = "", stream: TextIO | None = None) -> None:
     """One `REUSE_SHADOW {json}` log line always; a step summary when a main push made the lookup. Neither can fail
     the step."""
     print(shadow_line(shadow), file=stream or sys.stdout, flush=True)
@@ -754,7 +771,7 @@ def outputs(
     reused: dict,
     *,
     resume: str = "",
-    checks: list[Release] = (),
+    checks: Sequence[Release] = (),
     release_all: bool = False,
     tree_reuse: dict[str, dict] | None = None,
 ) -> dict[str, str]:
@@ -827,8 +844,8 @@ def tree_artifacts(reuse_run: str, tree: str, artifacts: list[Release]) -> dict[
             reuse_run,
             os.environ["GITHUB_SHA"],
             tree,
-            artifacts,
-            bounded_reads()[0],
+            artifacts=artifacts,
+            get=bounded_reads()[0],
         )
     except Exception:  # noqa: BLE001 - a failed lookup only means "build every artifact here".
         print("REUSE_ARTIFACTS_LOOKUP_FAILED: main builds every selected artifact", flush=True)
@@ -888,13 +905,13 @@ def main(argv: list[str] | None = None) -> None:
     if args.repository_cache_hit is not None and args.verified_plan is None:
         parser.error("--repository-cache-hit only applies to the Changes baseline, with --verified-plan")
     if args.command == "baseline":
-        documents = {} if args.verified_plan is not None else None
+        documents: dict[str, dict] | None = {} if args.verified_plan is not None else None
         try:
             values, shadow = baseline_outputs(dict(os.environ), shadow=args.shadow, documents=documents)
         except ReuseModeError as error:
             parser.exit(2, f"::error::{error}\n")
         report_shadow(shadow, os.environ.get("GITHUB_STEP_SUMMARY", ""))
-        if args.verified_plan is not None:
+        if documents is not None:
             write_verified_plan(args.verified_plan, values, documents)
             # Only the Changes baseline decides the fast lane; its other outputs keep their values and order.
             reason = fast_lane(os.environ, values, shadow, documents, args.repository_cache_hit or "")
@@ -936,7 +953,7 @@ def main(argv: list[str] | None = None) -> None:
                     os.environ["GITHUB_SHA"],
                     plan["tree"],
                     artifacts,
-                    github_get,
+                    get=github_get,
                 )
         write_outputs(
             outputs(

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import tempfile
+from collections.abc import Collection
 from pathlib import Path
 
 from runner import command
@@ -13,7 +14,7 @@ from config import BootstrapError, read_json, require
 COMPLETION_MARKER = Path("/etc/rancher/k3s/personal-cloud-bootstrap.json")
 
 
-def completion_marker():
+def completion_marker() -> dict | None:
     """The root-owned record of a finished install, or None on a host never installed."""
     marker = real_path(COMPLETION_MARKER)
     if not marker.exists():
@@ -30,7 +31,7 @@ def completion_marker():
     return value
 
 
-def bootstrap_completed(bundle_sha256):
+def bootstrap_completed(bundle_sha256: str) -> bool:
     value = completion_marker()
     if value is None:
         return False
@@ -41,14 +42,14 @@ def bootstrap_completed(bundle_sha256):
     return True
 
 
-def complete_bootstrap(bundle_sha256):
+def complete_bootstrap(bundle_sha256: str) -> None:
     write_file(
         COMPLETION_MARKER,
         json.dumps({"schema_version": 1, "bundle_sha256": bundle_sha256}, sort_keys=True).encode(),
     )
 
 
-def real_path(path):
+def real_path(path: str | Path) -> Path:
     path = Path(path)
     require(path.is_absolute() and ".." not in path.parts, "HOST_PATH_INVALID")
     require(
@@ -58,7 +59,9 @@ def real_path(path):
     return path
 
 
-def write_file(path, content, *, mode=0o600, uid=0, gid=0, replace=False):
+def write_file(
+    path: str | Path, content: bytes, *, mode: int = 0o600, uid: int = 0, gid: int = 0, replace: bool = False
+) -> None:
     path = real_path(path)
     require(path.parent.is_dir(), "HOST_DIRECTORY_MISSING")
     if path.exists():
@@ -85,7 +88,7 @@ def write_file(path, content, *, mode=0o600, uid=0, gid=0, replace=False):
             Path(name).unlink(missing_ok=True)
 
 
-def directory(path, *, uid=0, gid=0, mode=0o700):
+def directory(path: str | Path, *, uid: int = 0, gid: int = 0, mode: int = 0o700) -> Path:
     path = real_path(path)
     path.mkdir(parents=True, exist_ok=True)
     require(path.is_dir(), "HOST_DIRECTORY_INVALID")
@@ -94,7 +97,7 @@ def directory(path, *, uid=0, gid=0, mode=0o700):
     return path
 
 
-def stopped_sources(sources):
+def stopped_sources(sources: Collection[Path]) -> None:
     if not sources or shutil.which("docker") is None:
         return
     result = command(["docker", "ps", "-q"], check=False)
@@ -124,7 +127,7 @@ def stopped_sources(sources):
                 )
 
 
-def migrate(state_root, old_paths, sha):
+def migrate(state_root: str | Path, old_paths: dict[str, str], sha: str) -> None:
     root = real_path(state_root)
     sources = {name: real_path(path) for name, path in old_paths.items()}
     for source in sources.values():
@@ -151,11 +154,11 @@ def migrate(state_root, old_paths, sha):
             not target.exists() or (target.is_dir() and not any(target.iterdir())),
             "DESTINATION_STATE_CONFLICT",
         )
-        source = sources.get(name)
-        if source:
+        origin = sources.get(name)
+        if origin:
             staging = target.with_name("." + name + ".bootstrap-" + sha[:12])
             require(not staging.exists(), "PARTIAL_MIGRATION_REQUIRES_REVIEW")
-            shutil.copytree(source, staging, symlinks=False)
+            shutil.copytree(origin, staging, symlinks=False)
             if target.exists():
                 target.rmdir()
             os.replace(staging, target)
@@ -173,7 +176,7 @@ def migrate(state_root, old_paths, sha):
     )
 
 
-def retire_legacy_runtime():
+def retire_legacy_runtime() -> None:
     """Retire authorized Compose runtime units after preserving state; keep files/images."""
     units = []
     for unit in ("docker.socket", "docker.service"):

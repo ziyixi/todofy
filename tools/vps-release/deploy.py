@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -82,17 +83,17 @@ class Deployment:
         self,
         transport: Transport,
         *,
-        monotonic=time.monotonic,
-        sleep=time.sleep,
-        now=lambda: datetime.now(UTC),
-    ):
+        monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self.transport, self.monotonic, self.sleep, self.now = (
             transport,
             monotonic,
             sleep,
             now,
         )
-        self.business_state = {}
+        self.business_state: dict[str, dict[str, object]] = {}
 
     def call(self, method: str, request: object, deadline: float) -> object:
         while True:
@@ -109,6 +110,14 @@ class Deployment:
             if self.monotonic() >= deadline:
                 raise ReleaseFailure("RELEASE_OBSERVATION_TIMEOUT")
             return result
+
+    def call_as[T](self, kind: type[T], method: str, request: object, deadline: float) -> T:
+        """`call` for an RPC that answers a `kind` message. The bindings decode exactly the RPC's response message,
+        so any other answer is an invalid response."""
+        result = self.call(method, request, deadline)
+        if not isinstance(result, kind):
+            raise ReleaseFailure("DEPLOYMENT_RESPONSE_INVALID")
+        return result
 
     def wait(self, deadline: float) -> None:
         remaining = deadline - self.monotonic()
@@ -136,11 +145,13 @@ class Deployment:
         gateway_only = gateway_only or (digests is not None and set(digests) == {"codex-gateway"})
         identity = release_id(sha, gateway_only=gateway_only)
         name = "releases/" + identity
-        if resume:
-            release = self.call("GetRelease", service.GetReleaseRequest(name=name), deadline)
+        # The checks above leave `digests` None exactly when resuming.
+        if digests is None:
+            release = self.call_as(pb.Release, "GetRelease", service.GetReleaseRequest(name=name), deadline)
             targets = self.frozen_targets(release, sha, name)
             if release.phase in {"held", "failed"}:
-                release = self.call(
+                release = self.call_as(
+                    pb.Release,
                     "ResumeRelease",
                     service.ResumeReleaseRequest(
                         name=name,
@@ -159,7 +170,8 @@ class Deployment:
                 )
                 for key, digest in sorted(digests.items())
             )
-            release = self.call(
+            release = self.call_as(
+                pb.Release,
                 "CreateRelease",
                 service.CreateReleaseRequest(
                     release_id=identity,
@@ -173,7 +185,8 @@ class Deployment:
             if release.phase in {"held", "failed"}:
                 raise ReleaseFailure(release.error_code or "RELEASE_HELD")
             if release.phase == "ready":
-                node = self.call(
+                node = self.call_as(
+                    pb.NodeStatus,
                     "GetNodeStatus",
                     service.GetNodeStatusRequest(name="nodeStatus"),
                     deadline,
@@ -195,14 +208,16 @@ class Deployment:
             if self.monotonic() >= deadline:
                 raise ReleaseFailure("RELEASE_OBSERVATION_TIMEOUT")
             self.wait(deadline)
-            release = self.call("GetRelease", service.GetReleaseRequest(name=name), deadline)
+            release = self.call_as(pb.Release, "GetRelease", service.GetReleaseRequest(name=name), deadline)
 
-    def ready_repair(self, node, targets, original_name, deadline):
+    def ready_repair(
+        self, node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...], original_name: str, deadline: float
+    ) -> pb.Release | None:
         """Adopt a physically verified later repair of the same frozen images/source."""
         summary = node.current_release
         if summary is None or summary.phase != "ready" or summary.name == original_name:
             return None
-        candidate = self.call("GetRelease", service.GetReleaseRequest(name=summary.name), deadline)
+        candidate = self.call_as(pb.Release, "GetRelease", service.GetReleaseRequest(name=summary.name), deadline)
         expected = {(x.workload_key, x.source_sha, x.image_digest) for x in targets}
         actual = {(x.workload_key, x.source_sha, x.image_digest) for x in candidate.targets}
         if (

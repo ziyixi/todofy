@@ -689,7 +689,7 @@ class Collection(unittest.TestCase):
             },
             texts={"repos/o/r/actions/jobs/9001/logs": raw["log"]},
         )
-        snapshot = metrics.collect(github, FakeGit(), "o/r", "ci.yml", "A", "B", workers=1)
+        snapshot = metrics.collect(github, FakeGit(), "o/r", "ci.yml", since="A", until="B", workers=1)
         stored = snapshot["runs"][0]
         self.assertEqual(
             stored["outputs"],
@@ -771,7 +771,7 @@ class Collection(unittest.TestCase):
 
             def collect(git):
                 github = FakeGitHub(routes, texts)
-                return metrics.collect(github, git, "o/r", "ci.yml", "A", "B", cache=cache, workers=1)
+                return metrics.collect(github, git, "o/r", "ci.yml", since="A", until="B", cache=cache, workers=1)
 
             before = collect(FakeGit())
             self.assertFalse(before["runs"][0]["gitlinks_read"])
@@ -1307,7 +1307,7 @@ class ReuseShadow(unittest.TestCase):
 def lane_snapshot():
     """Synthetic: an old-mode pin, eleven quiet new-mode pushes (one a pin), and the lane runs that followed."""
 
-    def ci(identifier, sha, created, mode="new", pin="no-pin", release=False, artifact=False, deferred=False):
+    def ci(identifier, sha, created, *, mode="new", pin="no-pin", release=False, artifact=False, deferred=False):
         return {
             "id": identifier,
             "head_sha": sha,
@@ -1324,6 +1324,7 @@ def lane_snapshot():
         identifier,
         sha,
         created,
+        *,
         event="workflow_run",
         mode="new",
         conclusion="success",

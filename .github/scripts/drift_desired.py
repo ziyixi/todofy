@@ -216,7 +216,7 @@ def markers(path: str) -> dict[str, list[str]]:
     """The wrapper's `deploy-vars-inputs <mode>: NAMES` lines, by mode."""
     found: dict[str, list[str]] = {}
     text = (REPO / path).read_text()
-    for mode, names in re.findall(r"^(?:#|//) deploy-vars-inputs (\w+): (.+)$", text, re.M):
+    for mode, names in re.findall(r"^(?:#|//) deploy-vars-inputs (\w+): (.+)$", text, re.MULTILINE):
         found.setdefault(mode, []).extend(names.split())
     if not found:
         raise GeneratorError(f"{path} has no deploy-vars-inputs header")

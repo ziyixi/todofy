@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cloud_api import list_page
+from cloud_api import PageFetch, list_page
 from private_input import BootstrapError
 
 PAGE_SIZE = 50
@@ -23,11 +23,14 @@ ENDPOINTS = {
 }
 
 
-def _inventory(token, path, kind, page_fetch):
+def _inventory(token: str, path: str, kind: str, page_fetch: PageFetch) -> list[dict]:
     """Bound both supported pagination forms; incomplete inventories cannot authorize create."""
-    items, total, cursor, seen_cursors = [], None, None, set()
+    items: list[dict] = []
+    total: int | None = None
+    cursor: str | None = None
+    seen_cursors: set[str] = set()
     for page in range(1, MAX_PAGES + 1):
-        parameters = {"per_page": PAGE_SIZE}
+        parameters: dict[str, str | int] = {"per_page": PAGE_SIZE}
         if kind == "cloudflare_r2_bucket":
             if cursor is not None:
                 parameters["cursor"] = cursor
@@ -82,7 +85,7 @@ def _inventory(token, path, kind, page_fetch):
     raise BootstrapError("FRESH_RESOURCE_INVENTORY_INCOMPLETE")
 
 
-def _domains(item):
+def _domains(item: dict) -> set[str]:
     """Access exposes primary, legacy and public destination domains."""
     domains = []
     if item.get("domain"):
@@ -106,7 +109,7 @@ def _domains(item):
     }
 
 
-def _recipients(item):
+def _recipients(item: dict) -> set[str]:
     matchers = item.get("matchers")
     if not isinstance(matchers, list) or any(not isinstance(value, dict) for value in matchers):
         raise BootstrapError("FRESH_RESOURCE_INVENTORY_INVALID")
@@ -118,7 +121,7 @@ def _recipients(item):
     return set(recipients)
 
 
-def _collision(kind, wanted, actual):
+def _collision(kind: str, wanted: dict, actual: dict) -> bool:
     if kind == "cloudflare_email_routing_rule":
         return bool(_recipients(wanted) & _recipients(actual))
     if not isinstance(actual.get("name"), str):
@@ -131,7 +134,7 @@ def _collision(kind, wanted, actual):
     return kind == "cloudflare_zero_trust_access_application" and bool(_domains(wanted) & _domains(actual))
 
 
-def refuse_conflicts(plan, token, account, zone, *, page_fetch=list_page):
+def refuse_conflicts(plan: dict, token: str, account: str, zone: str, *, page_fetch: PageFetch = list_page) -> None:
     """Call after the existing scope/action gate and before applying a fresh saved plan."""
     inventories = {}
     for resource in plan.get("resource_changes", []):
@@ -156,7 +159,9 @@ def refuse_conflicts(plan, token, account, zone, *, page_fetch=list_page):
             raise BootstrapError(str(error), {"address": address}) from None
 
 
-def refuse_hostname_conflicts(plan, token, account, zone, hostname, *, page_fetch=list_page):
+def refuse_hostname_conflicts(
+    plan: dict, token: str, account: str, zone: str, hostname: str, *, page_fetch: PageFetch = list_page
+) -> None:
     """Check the Kubernetes hostname only when its DNS or Access destination is introduced."""
     changes = {item.get("address"): item.get("change", {}) for item in plan.get("resource_changes", [])}
     dns = changes.get('cloudflare_dns_record.platform["k3s-api"]', {})

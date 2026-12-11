@@ -386,7 +386,7 @@ class RpcStatus(unittest.TestCase):
     def test_google_code_and_http_tables_match_the_shared_typescript_runtime(self):
         source = (PROTO / "ts/rpc-status.ts").read_text()
         for name, expected in (("Code", CODE), ("HTTP_STATUS", HTTP_STATUS)):
-            block = re.search(r"export const " + name + r"[^=]*= \{(.*?)\}", source, re.S).group(1)
+            block = re.search(r"export const " + name + r"[^=]*= \{(.*?)\}", source, re.DOTALL).group(1)
             actual = {key: int(value) for key, value in re.findall(r"(\w+): (\d+)", block)}
             self.assertEqual(actual, expected)
         body = status_body(RpcError("NOT_FOUND", "WORKLOAD_NOT_FOUND", "Configured workload was not found."))

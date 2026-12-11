@@ -37,6 +37,7 @@ the git half of the merged-branch rule and runs in CI on branch pushes only.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import datetime as dt
 import posixpath
 import re
@@ -45,6 +46,7 @@ import urllib.parse
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TextIO
 
 ROOT_MAX_BYTES = 6144
 HANDOFF_MAX_BYTES = 8192
@@ -413,10 +415,8 @@ def read(path: Path, display: str | None = None) -> Document:
     if display is None:
         display = path.as_posix()
         if path.is_absolute():
-            try:
+            with contextlib.suppress(ValueError):
                 display = path.relative_to(Path.cwd()).as_posix()
-            except ValueError:
-                pass
     return Document(display, path.read_bytes())
 
 
@@ -453,7 +453,7 @@ def from_repo(repo: Path) -> tuple[Document | None, list[Document], list[Documen
     return root, handoffs, archives + archived, handoff_entries, archive_entries
 
 
-def report(findings: list[Finding], files: int, out=None, *, profile: str = "public") -> int:
+def report(findings: list[Finding], files: int, out: TextIO | None = None, *, profile: str = "public") -> int:
     out = out or sys.stdout
     errors, warnings = split(findings, profile=profile)
     switch = "PRIVATE_ROOT_RULES_ENFORCED" if profile == "private" else "ROOT_RULES_ENFORCED"

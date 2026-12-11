@@ -1,18 +1,25 @@
 """Exact account inventory derived from public deployment inputs; no automatic adoption."""
 
+from __future__ import annotations
+
 import argparse
 import json
 import os
 import re
 import sys
+from collections.abc import Collection
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from catalog import REPO, load_catalog, read_toml, require
+from catalog import REPO, fail, load_catalog, read_toml, require
 from cloud_profile import load_resources
 
 sys.path.insert(0, str(REPO / "tools/cloud-release"))
 # Durable Object class -> its config/resources.toml key: the one list the release comparison also uses.
-from cloudflare import DO_KEYS, binding_differences, routes_differences  # noqa: E402
+from cloudflare import DO_KEYS, binding_differences, routes_differences
+
+if TYPE_CHECKING:
+    from api import Api
 
 # Workers awaiting namespace capture. Their Worker and buckets stay registered but may be absent;
 # namespaces are ignored until their first deployment assigns IDs. Record those IDs in config/resources.toml
@@ -25,7 +32,7 @@ PAGE_LIMIT = 100
 PRIVATE_CATALOG_ERROR = "PRIVATE_CATALOG_INVALID"
 
 
-def private_catalog_input(path):
+def private_catalog_input(path: str | None) -> str | None:
     if path is None:
         return os.environ.get("PRIVATE_CATALOG")
     try:
@@ -37,10 +44,10 @@ def private_catalog_input(path):
         raise ValueError(PRIVATE_CATALOG_ERROR) from None
 
 
-def expected(root=REPO):
+def expected(root: Path = REPO) -> dict[str, list[str]]:
     catalog = load_catalog(root)
     identities = load_resources(root)
-    result = {"workers": sorted(catalog.configs), "d1": [], "do": [], "r2": []}
+    result: dict[str, list[str]] = {"workers": sorted(catalog.configs), "d1": [], "do": [], "r2": []}
     for script, config in catalog.configs.items():
         result["d1"].extend(b["database_id"] for b in config.get("d1_databases", []))
         result["r2"].extend(b["bucket_name"] for b in config.get("r2_buckets", []))
@@ -81,10 +88,10 @@ def expected(root=REPO):
     return {kind: sorted(set(names)) for kind, names in result.items()}
 
 
-def pending(root=REPO):
+def pending(root: Path = REPO) -> dict[str, list[str]]:
     """The registered identities that may still be absent: each FIRST_DEPLOY_PENDING Worker and the buckets it binds."""
     configs = load_catalog(root).configs
-    require(FIRST_DEPLOY_PENDING <= set(configs), "first-deploy pending Worker")
+    require(set(configs) >= FIRST_DEPLOY_PENDING, "first-deploy pending Worker")
     return {
         "workers": sorted(FIRST_DEPLOY_PENDING),
         "r2": sorted(
@@ -93,7 +100,7 @@ def pending(root=REPO):
     }
 
 
-def private_attachment(raw):
+def private_attachment(raw: str | None) -> dict | None:
     """The optional PRIVATE_CATALOG registration, read for this comparison only.
 
     Home's TypeScript parsePrivateCatalog is its one validator: the Home release runs it before every deploy, and the
@@ -128,7 +135,7 @@ def private_attachment(raw):
         raise ValueError(PRIVATE_CATALOG_ERROR) from None
 
 
-def supplemental_expected(wanted, attachment):
+def supplemental_expected(wanted: dict[str, list[str]], attachment: dict | None) -> dict[str, list[str]]:
     if attachment is None:
         return wanted
     registration = attachment["registry"]
@@ -142,7 +149,7 @@ def supplemental_expected(wanted, attachment):
     }
 
 
-def configuration_changes(api, account, zone_id, attachment):
+def configuration_changes(api: Api, account: str, zone_id: str, attachment: dict | None) -> int:
     """Read only: the private desired supplement uses Home's name/type/flag comparison semantics."""
     if attachment is None or not attachment["desired"]["workers"]:
         return 0
@@ -151,14 +158,15 @@ def configuration_changes(api, account, zone_id, attachment):
         for script, desired in attachment["desired"]["workers"].items():
             base = "/accounts/" + account + "/workers/scripts/" + script
             settings = api.call(base + "/settings")
-            require(isinstance(settings, dict), "PRIVATE_CATALOG_OBSERVATION_INVALID")
+            if not isinstance(settings, dict):
+                fail("PRIVATE_CATALOG_OBSERVATION_INVALID")
             bindings = settings.get("bindings")
-            require(
+            if not (
                 isinstance(bindings, list)
                 and len(bindings) <= 100
-                and all(isinstance(binding, dict) for binding in bindings),
-                "PRIVATE_CATALOG_OBSERVATION_INVALID",
-            )
+                and all(isinstance(binding, dict) for binding in bindings)
+            ):
+                fail("PRIVATE_CATALOG_OBSERVATION_INVALID")
             # Source identity belongs to the private release job; this comparison observes binding names/types only.
             expected_bindings = [
                 {**binding, "type": "secret_text" if binding["name"] in desired["personal"] else binding["type"]}
@@ -168,14 +176,14 @@ def configuration_changes(api, account, zone_id, attachment):
             names = binding_differences({}, {**desired, "bindings": expected_bindings}, {}, bindings, build)
             schedules, flags = api.call(base + "/schedules"), api.call(base + "/subdomain")
             rows = schedules.get("schedules") if isinstance(schedules, dict) else schedules
-            require(
+            if not (
                 isinstance(rows, list)
                 and len(rows) <= 10
                 and all(isinstance(row, dict) and isinstance(row.get("cron"), str) for row in rows)
                 and isinstance(flags, dict)
-                and all(type(flags.get(key)) is bool for key in ("enabled", "previews_enabled")),
-                "PRIVATE_CATALOG_OBSERVATION_INVALID",
-            )
+                and all(type(flags.get(key)) is bool for key in ("enabled", "previews_enabled"))
+            ):
+                fail("PRIVATE_CATALOG_OBSERVATION_INVALID")
             changes += len(names) + (sorted(row["cron"] for row in rows) != sorted(desired["crons"]))
             changes += (flags["enabled"] != desired["workers_dev"]) + (
                 flags["previews_enabled"] != desired["preview_urls"]
@@ -187,7 +195,9 @@ def configuration_changes(api, account, zone_id, attachment):
     return changes
 
 
-def compare(wanted, observed, may_be_absent=None):
+def compare(
+    wanted: dict[str, list[str]], observed: dict[str, list[str]], may_be_absent: dict[str, list[str]] | None = None
+) -> list[dict[str, str]]:
     allowed = may_be_absent or {}
     return [
         {"kind": kind, "identity": name, "change": change}
@@ -200,7 +210,7 @@ def compare(wanted, observed, may_be_absent=None):
     ]
 
 
-def observe(api, account, pending_scripts=frozenset()):
+def observe(api: Api, account: str, pending_scripts: Collection[str] = frozenset()) -> dict[str, list[str]]:
     base = "/accounts/" + account
     paths = {
         "workers": ("/workers/scripts", "id"),
@@ -208,22 +218,26 @@ def observe(api, account, pending_scripts=frozenset()):
         "do": ("/workers/durable_objects/namespaces?per_page=100", "id"),
         "r2": ("/r2/buckets?per_page=100", "name"),
     }
-    result = {}
+    result: dict[str, list[str]] = {}
     for kind, (path, key) in paths.items():
         response = api.call(base + path, include_metadata=True)
-        require(isinstance(response, dict), "account inventory response: " + kind)
+        if not isinstance(response, dict):
+            fail("account inventory response: " + kind)
         value = response.get("result")
         rows = value.get("buckets") if kind == "r2" and isinstance(value, dict) else value
-        require(isinstance(rows, list) and len(rows) < PAGE_LIMIT, "bounded account inventory: " + kind)
+        if not (isinstance(rows, list) and len(rows) < PAGE_LIMIT):
+            fail("bounded account inventory: " + kind)
         info = response.get("result_info")
         if kind != "workers":
             if kind == "r2":
                 # R2 omits result_info when there is no continuation cursor.
                 info = response.get("result_info", {})
-                require(isinstance(info, dict), "account inventory pagination: " + kind)
+                if not isinstance(info, dict):
+                    fail("account inventory pagination: " + kind)
                 require(info.get("cursor") in (None, ""), "incomplete account inventory: " + kind)
             else:
-                require(isinstance(info, dict), "account inventory pagination: " + kind)
+                if not isinstance(info, dict):
+                    fail("account inventory pagination: " + kind)
                 require(
                     type(info.get("total_count")) is int
                     and info["total_count"] == len(rows)
@@ -247,7 +261,7 @@ def observe(api, account, pending_scripts=frozenset()):
     return result
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--generate", action="store_true")

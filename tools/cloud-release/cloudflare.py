@@ -4,8 +4,9 @@ import hashlib
 import json
 import re
 import time
+from typing import TypedDict
 
-from api import ReleaseError, http_status
+from api import Api, ReleaseError, http_status
 
 DO_KEYS = {
     "RouterEngine": "model-router-engine",
@@ -28,22 +29,33 @@ DO_KEYS = {
 READBACK_WAITS = (5, 10, 15)
 
 
-def read_back(api, path):
+class Observation(TypedDict):
+    """One deployed Worker as observe() reads it: its live version, what differs from the release, and the Durable
+    Object namespaces its bindings name."""
+
+    script: str
+    version_id: str
+    changes: list[dict[str, str]]
+    namespaces: dict[str, object]
+
+
+def read_back(api: Api, path: str) -> object:
     """A read after a deploy: a 404 is read again after READBACK_WAITS before it fails the release."""
-    for wait in (*READBACK_WAITS, None):
+    for wait in READBACK_WAITS:
         try:
             return api.call(path)
         except ReleaseError as error:
-            if http_status(error) != 404 or wait is None:
+            if http_status(error) != 404:
                 raise
         time.sleep(wait)
+    return api.call(path)
 
 
-def digest(value):
+def digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
 
 
-def deployment_version(result):
+def deployment_version(result: object) -> str:
     deployments = result.get("deployments") if isinstance(result, dict) else None
     if not isinstance(deployments, list) or not deployments:
         raise ReleaseError("WORKER_DEPLOYMENT_MISSING")
@@ -56,7 +68,7 @@ def deployment_version(result):
     return version
 
 
-def target(binding):
+def target(binding: dict) -> object:
     kind = binding.get("type")
     if kind == "d1":
         return binding.get("id", binding.get("database_id"))
@@ -69,7 +81,7 @@ def target(binding):
     return None
 
 
-def service_target(binding):
+def service_target(binding: dict) -> list[object]:
     # Default environments are equivalent; props are compared only when the API exposes them.
     return [
         binding.get("service"),
@@ -79,7 +91,7 @@ def service_target(binding):
     ]
 
 
-def expected_targets(config, resources):
+def expected_targets(config: dict, resources: dict) -> dict[str, tuple[str, object]]:
     result = {}
     for binding in config.get("d1_databases", []):
         result[binding["binding"]] = ("d1", binding["database_id"])
@@ -94,12 +106,22 @@ def expected_targets(config, resources):
     return result
 
 
-def binding_differences(config, desired, resources, bindings, sha, tree=None):
+def live_bindings(bindings: object) -> dict[str, dict]:
+    """A version's bindings by name; anything but a bounded list of uniquely named bindings is refused."""
     if not isinstance(bindings, list) or len(bindings) > 100:
         raise ReleaseError("WORKER_BINDINGS_INVALID")
     live = {item["name"]: item for item in bindings if isinstance(item, dict) and isinstance(item.get("name"), str)}
     if len(live) != len(bindings):
         raise ReleaseError("WORKER_BINDINGS_INVALID")
+    return live
+
+
+def binding_differences(
+    config: dict, desired: dict, resources: dict, bindings: object, sha: str | None, *, tree: str | None = None
+) -> list[dict[str, str]]:
+    """What differs between the desired bindings and a version's live ones. A `sha` of None, as the account inventory
+    passes for a Worker without a live BUILD_SHA, matches only a missing build identity."""
+    live = live_bindings(bindings)
     changes = []
     expected = {item["name"]: item for item in desired["bindings"]}
     for name, binding in expected.items():
@@ -142,7 +164,7 @@ def binding_differences(config, desired, resources, bindings, sha, tree=None):
             continue
         actual = live.get(name, {})
         actual_target = target(actual)
-        if kind == "service" and "props" not in actual:
+        if kind == "service" and "props" not in actual and isinstance(wanted, list):
             # Both version and settings APIs can omit deployed service props.
             # Absence supplies no evidence about their value.
             actual_target = service_target(actual)[:3]
@@ -159,13 +181,23 @@ def binding_differences(config, desired, resources, bindings, sha, tree=None):
     return changes
 
 
-def observe(api, config, desired, resources, sha, baseline=None, operational=None, tree=None):
+def observe(
+    api: Api,
+    config: dict,
+    desired: dict,
+    resources: dict,
+    sha: str,
+    *,
+    baseline: dict | None = None,
+    operational: dict[str, str] | None = None,
+    tree: str | None = None,
+) -> Observation:
     base = "/accounts/" + config["account_id"] + "/workers/scripts/" + config["name"]
     version = deployment_version(api.call(base + "/deployments"))
     details = api.call(base + "/versions/" + version)
     bindings = details.get("resources", {}).get("bindings") if isinstance(details, dict) else None
-    changes = binding_differences(config, desired, resources, bindings, sha, tree)
-    live = {item["name"]: item for item in bindings}
+    changes = binding_differences(config, desired, resources, bindings, sha, tree=tree)
+    live = live_bindings(bindings)
     for name, value in (operational or {}).items():
         if live.get(name, {}).get("text") != value:
             changes.append({"field": name, "reason": "OPERATIONAL_SWITCH_CHANGED"})
@@ -204,20 +236,17 @@ def observe(api, config, desired, resources, sha, baseline=None, operational=Non
     }
 
 
-def verify(api, config, desired, resources, sha, operational=None, tree=None):
-    for wait in (*READBACK_WAITS, None):
-        try:
-            result = observe(api, config, desired, resources, sha, operational=operational, tree=tree)
-        except ReleaseError as error:
-            # The Worker was just deployed: a 404 (its new version not readable yet) is a lag, like a mismatch.
-            if http_status(error) != 404 or wait is None:
-                raise
-            result = None
-        if result is not None and not result["changes"]:
-            break
-        if wait is None:
-            raise ReleaseError("WORKER_CONFIGURATION_NOT_VERIFIED")
-        time.sleep(wait)
+def verify(
+    api: Api,
+    config: dict,
+    desired: dict,
+    resources: dict,
+    sha: str,
+    *,
+    operational: dict[str, str] | None = None,
+    tree: str | None = None,
+) -> dict[str, object]:
+    result = settled_observation(api, config, desired, resources, sha, operational=operational, tree=tree)
     return {
         "script": result["script"],
         "version_id": result["version_id"],
@@ -226,17 +255,46 @@ def verify(api, config, desired, resources, sha, operational=None, tree=None):
     }
 
 
-def verify_resources(api, resources, configs):
+def settled_observation(
+    api: Api,
+    config: dict,
+    desired: dict,
+    resources: dict,
+    sha: str,
+    *,
+    operational: dict[str, str] | None,
+    tree: str | None,
+) -> Observation:
+    """The just-deployed Worker once it matches the release: a mismatch or a 404 (its new version not readable yet)
+    is a lag, read again after READBACK_WAITS; the last read's error or mismatch fails the release."""
+    for wait in READBACK_WAITS:
+        try:
+            result = observe(api, config, desired, resources, sha, operational=operational, tree=tree)
+        except ReleaseError as error:
+            if http_status(error) != 404:
+                raise
+        else:
+            if not result["changes"]:
+                return result
+        time.sleep(wait)
+    result = observe(api, config, desired, resources, sha, operational=operational, tree=tree)
+    if result["changes"]:
+        raise ReleaseError("WORKER_CONFIGURATION_NOT_VERIFIED")
+    return result
+
+
+def verify_resources(api: Api, resources: dict, configs: list[dict]) -> dict[str, object]:
     """Missing persistent resources need recovery; never recreate them during a release."""
     account = resources["account_id"]
     databases = {item["database_id"] for config in configs for item in config.get("d1_databases", [])}
     buckets = {item["bucket_name"] for config in configs for item in config.get("r2_buckets", [])}
-    identities = {"account_id": account, "databases": [], "buckets": {}}
+    verified_databases: list[str] = []
+    verified_buckets: dict[str, str] = {}
     for identifier in sorted(databases):
         value = read_back(api, "/accounts/" + account + "/d1/database/" + identifier)
         if not isinstance(value, dict) or value.get("uuid") != identifier:
             raise ReleaseError("D1_IDENTITY_CHANGED")
-        identities["databases"].append(identifier)
+        verified_databases.append(identifier)
     for name in sorted(buckets):
         value = read_back(api, "/accounts/" + account + "/r2/buckets/" + name)
         if not isinstance(value, dict) or value.get("name") != name:
@@ -244,11 +302,11 @@ def verify_resources(api, resources, configs):
         created = value.get("creation_date")
         if not isinstance(created, str) or len(created) > 64:
             raise ReleaseError("R2_IDENTITY_UNAVAILABLE")
-        identities["buckets"][name] = created
-    return identities
+        verified_buckets[name] = created
+    return {"account_id": account, "databases": verified_databases, "buckets": verified_buckets}
 
 
-def routes_differences(api, account, zone_id, worker, desired):
+def routes_differences(api: Api, account: str, zone_id: str, worker: str, desired: dict) -> list[dict[str, str]]:
     domains = read_back(api, "/accounts/" + account + "/workers/domains")
     if not isinstance(domains, list):
         raise ReleaseError("WORKER_DOMAINS_INVALID")

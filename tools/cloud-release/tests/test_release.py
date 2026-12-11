@@ -24,7 +24,7 @@ from control import WORKERS, declared_tree, operational_values, prepare, select_
 from deployments import APPS, last_good, record_success, release_units
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[2] / "service-catalog"))
-from catalog import REPO, load_catalog  # noqa: E402
+from catalog import REPO, load_catalog
 
 SHA = "a" * 40
 TREE = "c" * 40
@@ -556,9 +556,11 @@ class ReleaseTests(unittest.TestCase):
             for app, text in (
                 (
                     "demo",
-                    'id = "demo"\n[[workers]]\nconfig = "demo/edge/wrangler.toml"\n'
-                    '[[workers]]\nconfig = "demo/wrangler.toml"\n'
-                    '[[workers]]\nconfig = "demo/relay/wrangler.toml"\nrelease = "demo-relay"\n',
+                    (
+                        'id = "demo"\n[[workers]]\nconfig = "demo/edge/wrangler.toml"\n'
+                        '[[workers]]\nconfig = "demo/wrangler.toml"\n'
+                        '[[workers]]\nconfig = "demo/relay/wrangler.toml"\nrelease = "demo-relay"\n'
+                    ),
                 ),
                 ("image", 'id = "image"\ntarget = "vps"\n'),
             ):
@@ -577,8 +579,8 @@ class ReleaseTests(unittest.TestCase):
                 "example/cloud",
                 "model-router",
                 SHA,
-                {"workers": []},
-                "https://github.com/example/cloud/actions/runs/1",
+                evidence={"workers": []},
+                run_url="https://github.com/example/cloud/actions/runs/1",
             ),
             1,
         )
@@ -595,8 +597,8 @@ class ReleaseTests(unittest.TestCase):
                 "example/cloud",
                 "fleet",
                 SHA,
-                {"workers": []},
-                "https://github.com/example/cloud/actions/runs/1",
+                evidence={"workers": []},
+                run_url="https://github.com/example/cloud/actions/runs/1",
             ),
             1,
         )
@@ -677,17 +679,17 @@ class ReleaseTests(unittest.TestCase):
             ]
 
         changed = [{"field": "BUILD_TREE", "reason": "BUILD_IDENTITY_CHANGED"}]
-        self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA, TREE), [])
-        self.assertEqual(binding_differences({}, declared, {}, live("d" * 40), SHA, TREE), changed)
+        self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA, tree=TREE), [])
+        self.assertEqual(binding_differences({}, declared, {}, live("d" * 40), SHA, tree=TREE), changed)
         # A caller that cannot name the tree never accepts a live one.
         self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA), changed)
-        missing = binding_differences({}, declared, {}, live(TREE)[:1], SHA, TREE)
+        missing = binding_differences({}, declared, {}, live(TREE)[:1], SHA, tree=TREE)
         self.assertIn({"field": "BUILD_TREE", "reason": "BINDING_MISSING"}, missing)
         self.assertIn(changed[0], missing)
         # A Worker that does not declare the tree is checked by its commit alone.
         commit_only = {"bindings": identity[:1]}
         self.assertEqual(binding_differences({}, commit_only, {}, live(TREE)[:1], SHA), [])
-        self.assertEqual(binding_differences({}, commit_only, {}, live(TREE)[:1], SHA, TREE), [])
+        self.assertEqual(binding_differences({}, commit_only, {}, live(TREE)[:1], SHA, tree=TREE), [])
 
     def test_build_identities_are_never_operational_inputs(self):
         desired = {
@@ -784,7 +786,8 @@ class ReleaseTests(unittest.TestCase):
                 {"account_id": "a" * 32},
                 [{"d1_databases": [{"database_id": UUID}]}],
             )
-        # Read again after each of cloudflare.READBACK_WAITS (a 404 can be Cloudflare's lag after a deploy), and only read.
+        # Read again after each of cloudflare.READBACK_WAITS (a 404 can be Cloudflare's lag after a deploy), and only
+        # read.
         self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (10,), (15,)])
         self.assertEqual([kwargs for _, kwargs in api.requests], [{}] * 4)
 

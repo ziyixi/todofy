@@ -8,21 +8,22 @@
   ".github/scripts/docs_audit.py": {
     "RUF005": 1
   },
+  ".github/scripts/drift_desired.py": {
+    "PLW1510": 1
+  },
   ".github/scripts/infra_guard.py": {
     "C901": 1,
     "E501": 1,
     "UP037": 2
   },
+  ".github/scripts/private_catalog.py": {
+    "BLE001": 2
+  },
   ".github/scripts/private_lane.py": {
-    "RUF100": 1,
     "SIM108": 1
   },
   ".github/scripts/private_revision.py": {
-    "PLR0917": 1,
-    "RUF100": 1
-  },
-  ".github/scripts/private_source.py": {
-    "RUF100": 2
+    "PLR0917": 1
   },
   ".github/scripts/test_app_isolation.py": {
     "C901": 1,
@@ -37,6 +38,8 @@
   ".github/scripts/test_bazel_ci.py": {
     "E501": 2,
     "I001": 1,
+    "PLC0206": 1,
+    "PLW1510": 1,
     "RUF005": 4,
     "RUF059": 2,
     "UP031": 1
@@ -79,7 +82,8 @@
     "SIM117": 3
   },
   ".github/scripts/test_private_checkout.py": {
-    "E501": 2
+    "E501": 2,
+    "ISC004": 1
   },
   ".github/scripts/test_private_lane.py": {
     "RUF012": 1
@@ -93,6 +97,9 @@
     "RUF100": 1,
     "SIM117": 1
   },
+  ".github/scripts/test_python_lint.py": {
+    "PLW1510": 1
+  },
   ".github/scripts/test_reconcile_workflow.py": {
     "E402": 2,
     "E501": 1,
@@ -102,6 +109,9 @@
     "E501": 8,
     "E731": 2,
     "PLR0917": 2
+  },
+  ".github/scripts/test_rules_registry.py": {
+    "ISC004": 1
   },
   ".github/scripts/test_shared_code.py": {
     "E402": 1,
@@ -117,6 +127,9 @@
   ".github/scripts/test_worker_release_workflow.py": {
     "E501": 2
   },
+  ".github/scripts/test_workflow_lint.py": {
+    "PLW1510": 4
+  },
   ".github/scripts/test_wrangler_configs.py": {
     "E501": 12,
     "I001": 2,
@@ -129,8 +142,13 @@
     "RUF005": 3,
     "UP033": 1
   },
+  "codex-gateway/src/codex_gateway/modelrouter.py": {
+    "BLE001": 4
+  },
   "codex-gateway/src/codex_gateway/runtime.py": {
+    "BLE001": 1,
     "RUF021": 1,
+    "S110": 1,
     "SIM105": 1
   },
   "codex-gateway/tests/image_probe.py": {
@@ -151,6 +169,7 @@
     "E501": 3,
     "I001": 2,
     "PLR0917": 3,
+    "PLW1510": 2,
     "SIM105": 1,
     "UP017": 2,
     "UP035": 1,
@@ -172,8 +191,11 @@
   },
   "infra/tests/test_infra_state.py": {
     "B905": 1,
+    "C408": 9,
     "F401": 1,
     "I001": 1,
+    "ISC004": 4,
+    "PIE810": 1,
     "PLR0917": 5,
     "RUF005": 2,
     "RUF059": 6,
@@ -184,24 +206,31 @@
     "SIM117": 1
   },
   "infra/tests/test_platform_export.py": {
-    "I001": 1
+    "I001": 1,
+    "PLW1510": 3
   },
   "infra/tests/test_reconcile.py": {
     "E501": 1
   },
   "mail-hero/deploy/backup/mailhero_backup.py": {
     "B905": 1,
+    "BLE001": 3,
     "C901": 1,
     "E501": 10,
+    "FURB162": 3,
     "I001": 1,
     "PLR0915": 1,
     "PLR0917": 1,
+    "PLW1510": 1,
+    "S110": 3,
     "SIM102": 1,
     "SIM105": 3,
     "SIM300": 1,
     "UP017": 2
   },
   "mail-hero/deploy/backup/native_backup.py": {
+    "BLE001": 1,
+    "FURB162": 1,
     "I001": 1,
     "RUF021": 3
   },
@@ -215,16 +244,15 @@
     "I001": 1
   },
   "mail-hero/deploy/cloudflare-admin.py": {
-    "I001": 1
+    "BLE001": 1,
+    "I001": 1,
+    "PLW1510": 1
   },
   "model-router/tools/check_connections.py": {
     "I001": 1
   },
   "model-router/tools/test/test_connections.py": {
     "I001": 1
-  },
-  "packages/py-jobkit/src/jobkit.py": {
-    "RUF100": 1
   },
   "packages/research-datasets/src/research_datasets/client.py": {
     "B905": 3,
@@ -259,8 +287,7 @@
     "C901": 9,
     "PLR0915": 7,
     "PLR0917": 5,
-    "RUF005": 2,
-    "RUF100": 1
+    "RUF005": 2
   },
   "packages/research-datasets/src/research_datasets/groups/domain.py": {
     "C901": 3,
@@ -285,8 +312,7 @@
   "packages/research-datasets/src/research_datasets/materialize.py": {
     "C901": 3,
     "E501": 1,
-    "PLR0915": 2,
-    "RUF100": 2
+    "PLR0915": 2
   },
   "packages/research-datasets/src/research_datasets/ml_publish.py": {
     "SIM105": 1
@@ -300,8 +326,7 @@
   },
   "packages/research-datasets/src/research_datasets/raw_diagnostics.py": {
     "C901": 2,
-    "PLR0915": 1,
-    "RUF100": 1
+    "PLR0915": 1
   },
   "packages/research-datasets/src/research_datasets/release_features.py": {
     "B905": 1,
@@ -407,9 +432,6 @@
   "platform/src/personal_cloud/backup/export.py": {
     "E501": 2
   },
-  "platform/src/personal_cloud/backup/recovery.py": {
-    "RUF100": 1
-  },
   "platform/src/personal_cloud/backup/restore.py": {
     "RUF021": 1
   },
@@ -417,11 +439,7 @@
     "C901": 1,
     "PLR0915": 1,
     "PLR0917": 1,
-    "RUF100": 3,
     "SIM105": 1
-  },
-  "platform/src/personal_cloud/deployment/ops_commands.py": {
-    "RUF100": 2
   },
   "platform/src/personal_cloud/deployment/reconcile.py": {
     "B905": 1
@@ -432,17 +450,11 @@
   "platform/src/personal_cloud/deployment/store.py": {
     "E501": 1
   },
-  "platform/src/personal_cloud/observer/collector.py": {
-    "RUF100": 2
-  },
   "platform/src/personal_cloud/observer/systemd_snapshot.py": {
     "SIM105": 1
   },
   "platform/src/personal_cloud/status_daemon/evidence.py": {
     "PLR0917": 1
-  },
-  "platform/src/personal_cloud/status_daemon/server.py": {
-    "RUF100": 1
   },
   "platform/tests/deployment/test_ops_commands.py": {
     "E731": 1
@@ -455,6 +467,7 @@
     "UP035": 1
   },
   "proto/python/src/ziyixi_proto/wire_json.py": {
+    "DTZ001": 1,
     "PLR0917": 3
   },
   "proto/test/python/roundtrip.py": {
@@ -467,11 +480,16 @@
     "I001": 1,
     "RUF005": 2
   },
+  "proto/test/python/test_selected_generation.py": {
+    "S102": 1
+  },
   "proto/tools/bazel_breaking.py": {
-    "I001": 1
+    "I001": 1,
+    "PLW1510": 1
   },
   "proto/tools/bazel_checks.py": {
-    "I001": 1
+    "I001": 1,
+    "PLW1510": 1
   },
   "proto/tools/bazel_codegen.py": {
     "I001": 1
@@ -496,271 +514,94 @@
   "proto/tools/wire_rules.py": {
     "C901": 1
   },
+  "todofy/tests/runtime/test_backup.py": {
+    "PLW1510": 2
+  },
+  "todofy/tests/runtime/test_metrics_daily.py": {
+    "ISC004": 1
+  },
   "todofy/tests/unit/mail_cases.py": {
     "C901": 1
   },
   "todofy/tests/unit/report_cases.py": {
     "PLR0917": 1
   },
+  "todofy/tests/unit/test_mail_received_schema_legacy.py": {
+    "DTZ001": 1
+  },
+  "todofy/tests/unit/test_notes_archive.py": {
+    "FLY002": 1
+  },
   "todofy/tests/unit/test_owner_ui.py": {
     "PLR0917": 1
+  },
+  "todofy/tests/unit/test_report_schema_legacy.py": {
+    "DTZ001": 1
+  },
+  "todofy/tests/unit/test_reports_retention.py": {
+    "ISC004": 1
+  },
+  "todofy/tools/backup_restore.py": {
+    "PLW1510": 1
+  },
+  "todofy/tools/legacy_migration/test_roundtrip_d1.py": {
+    "PLW1510": 1
+  },
+  "todofy/tools/legacy_migration/verify_d1.py": {
+    "PLW1510": 1
+  },
+  "todofy/tools/test_backup_restore.py": {
+    "ISC004": 1
+  },
+  "todofy/worker/todofy/core/backup.py": {
+    "DTZ007": 1
+  },
+  "todofy/worker/todofy/core/ops.py": {
+    "FURB162": 1,
+    "PYI041": 1
   },
   "todofy/worker/todofy/core/report_schema.py": {
     "PLR0917": 2
   },
+  "todofy/worker/todofy/runtime/backup.py": {
+    "BLE001": 2
+  },
   "todofy/worker/todofy/runtime/coordinator.py": {
+    "BLE001": 10,
+    "ISC004": 3,
     "PLR0917": 3
   },
   "todofy/worker/todofy/runtime/ledger.py": {
     "PLR0917": 3
   },
+  "todofy/worker/todofy/runtime/mail.py": {
+    "BLE001": 1
+  },
+  "todofy/worker/todofy/runtime/metrics.py": {
+    "BLE001": 2,
+    "ISC004": 2
+  },
+  "todofy/worker/todofy/runtime/notes_archive.py": {
+    "BLE001": 2
+  },
   "todofy/worker/todofy/runtime/op_catalog.py": {
+    "ISC004": 1,
     "PLR0917": 1
   },
+  "todofy/worker/todofy/runtime/ops.py": {
+    "BLE001": 1,
+    "ISC004": 2
+  },
   "todofy/worker/todofy/runtime/owner_ui.py": {
+    "BLE001": 1,
     "PLR0917": 2
   },
   "todofy/worker/todofy/runtime/reports.py": {
+    "BLE001": 1,
     "PLR0917": 3
   },
-  "tools/bazel/ci/graph_test.py": {
-    "C901": 1,
-    "E501": 4,
-    "PLR0915": 1,
-    "RUF005": 1
-  },
-  "tools/bazel/ci/metrics.py": {
-    "E501": 5,
-    "PLR0917": 1
-  },
-  "tools/bazel/ci/plan.py": {
-    "B905": 1,
-    "E501": 3,
-    "PLR0917": 1,
-    "RUF005": 1
-  },
-  "tools/bazel/ci/private_diagnostics.py": {
-    "E501": 1
-  },
-  "tools/bazel/ci/private_target_index.py": {
-    "RUF100": 1,
-    "SIM105": 1
-  },
-  "tools/bazel/ci/private_test_summary.py": {
-    "RUF100": 1
-  },
-  "tools/bazel/ci/releases.py": {
-    "PLR0917": 4,
-    "RUF100": 3
-  },
-  "tools/bazel/ci/test_ci.py": {
-    "E501": 3,
-    "RUF012": 3,
-    "RUF059": 1,
-    "SIM117": 1
-  },
-  "tools/bazel/ci/test_metrics.py": {
-    "PLR0917": 2
-  },
-  "tools/bazel/ci/test_private_target_index.py": {
-    "RUF005": 1
-  },
-  "tools/bazel/ci/test_releases.py": {
-    "PLR0917": 1,
-    "RUF005": 1,
-    "RUF012": 3
-  },
-  "tools/bazel/python/todofy_runtime_main.py": {
-    "RUF005": 1
-  },
-  "tools/cloud-bootstrap/bootstrap.py": {
-    "E402": 4,
-    "E501": 1,
-    "I001": 1,
-    "RUF100": 1
-  },
-  "tools/cloud-bootstrap/cloud_api.py": {
-    "PLR0917": 1
-  },
-  "tools/cloud-bootstrap/github_secrets.py": {
-    "SIM108": 1
-  },
-  "tools/cloud-bootstrap/private_input.py": {
-    "C901": 1,
-    "I001": 1
-  },
-  "tools/cloud-bootstrap/tests/test_bootstrap.py": {
-    "E402": 11,
-    "I001": 1,
-    "RUF059": 1,
-    "SIM117": 8
-  },
-  "tools/cloud-bootstrap/tests/test_fresh_collisions.py": {
-    "I001": 1
-  },
-  "tools/cloud-bootstrap/tofu_bootstrap.py": {
-    "C901": 1,
-    "I001": 1
-  },
-  "tools/cloud-config/cloud_profile.py": {
-    "E501": 1
-  },
-  "tools/cloud-config/generate.py": {
-    "C901": 1
-  },
-  "tools/cloud-release/api.py": {
-    "PLR0917": 1
-  },
-  "tools/cloud-release/cloudflare.py": {
-    "PLR0917": 3
-  },
-  "tools/cloud-release/control.py": {
-    "I001": 1,
-    "PLR0917": 1
-  },
-  "tools/cloud-release/deployments.py": {
-    "PLR0917": 1
-  },
-  "tools/cloud-release/tests/test_assets_session_retry.py": {
-    "E501": 1
-  },
-  "tools/cloud-release/tests/test_placeholders.py": {
-    "E501": 1,
-    "RUF100": 1
-  },
-  "tools/cloud-release/tests/test_release.py": {
-    "E501": 1,
-    "RUF100": 1
-  },
-  "tools/cloud-release/tests/test_website_retirement.py": {
-    "E402": 1
-  },
-  "tools/cloud-release/worker_release.py": {
-    "RUF100": 1
-  },
-  "tools/container-release/image.py": {
-    "I001": 1
-  },
-  "tools/container-release/test_build.py": {
-    "SIM117": 2
-  },
-  "tools/handoff/handoff_check.py": {
-    "SIM105": 1
-  },
-  "tools/handoff/merged.py": {
-    "UP017": 1
-  },
-  "tools/handoff/test_handoff_check.py": {
-    "E501": 1
-  },
-  "tools/handoff/test_merged.py": {
-    "B905": 1
-  },
-  "tools/infra-plan-summary/test_summary.py": {
-    "RUF100": 1
-  },
-  "tools/new_app.py": {
-    "E501": 2,
-    "PLR0917": 1
-  },
-  "tools/service-catalog/catalog.py": {
-    "B023": 2,
-    "C901": 1,
-    "E501": 17,
-    "I001": 1,
-    "PLR0915": 1,
-    "PLR0917": 1
-  },
-  "tools/service-catalog/ci_jobs.py": {
-    "E501": 3
-  },
-  "tools/service-catalog/completeness.py": {
-    "C901": 2,
-    "E501": 13,
-    "RUF100": 2
-  },
-  "tools/service-catalog/inventory.py": {
-    "RUF100": 1,
-    "SIM300": 1
-  },
-  "tools/service-catalog/rebuild_order.py": {
-    "E501": 2
-  },
-  "tools/service-catalog/tests/test_catalog.py": {
-    "E501": 12,
-    "E731": 3
-  },
-  "tools/service-catalog/tests/test_completeness.py": {
-    "E501": 7
-  },
-  "tools/service-catalog/tests/test_inventory.py": {
-    "I001": 2,
-    "RUF005": 1
-  },
-  "tools/vps-bootstrap/drill/clean_host.py": {
-    "RUF100": 4,
-    "SIM118": 1
-  },
-  "tools/vps-bootstrap/drill/fake_router.py": {
-    "RUF100": 1
-  },
-  "tools/vps-bootstrap/drill/fake_storage.py": {
-    "RUF100": 1
-  },
-  "tools/vps-bootstrap/drill/registry.py": {
-    "RUF100": 1
-  },
-  "tools/vps-bootstrap/drill/rows.py": {
-    "E501": 2
-  },
-  "tools/vps-bootstrap/drill/tests/test_drill.py": {
-    "E402": 15,
-    "SIM118": 1
-  },
-  "tools/vps-bootstrap/prepare.py": {
-    "E402": 5
-  },
-  "tools/vps-bootstrap/reader.py": {
-    "RUF005": 4,
-    "SIM105": 1
-  },
-  "tools/vps-bootstrap/repair.py": {
-    "RUF100": 1
-  },
-  "tools/vps-bootstrap/repair_gate.py": {
-    "RUF100": 1
-  },
-  "tools/vps-bootstrap/tests/test_binaries.py": {
-    "E402": 5
-  },
-  "tools/vps-bootstrap/tests/test_bootstrap.py": {
-    "E402": 9,
-    "RUF005": 2
-  },
-  "tools/vps-bootstrap/tests/test_node_address.py": {
-    "E402": 6,
-    "E501": 1
-  },
-  "tools/vps-bootstrap/tests/test_observer_policy.py": {
-    "E402": 2
-  },
-  "tools/vps-bootstrap/tests/test_reader.py": {
-    "E402": 2
-  },
-  "tools/vps-bootstrap/tests/test_recover.py": {
-    "E402": 3
-  },
-  "tools/vps-bootstrap/tests/test_repair.py": {
-    "E402": 6
-  },
-  "tools/vps-bootstrap/tests/test_repair_gate.py": {
-    "E402": 1
-  },
-  "tools/vps-release/reconcile.py": {
-    "PLR0917": 1
-  },
-  "tools/vps-release/tests/test_deploy.py": {
-    "E402": 3
+  "todofy/worker/todofy/runtime/second_copy.py": {
+    "BLE001": 1
   },
   "website/relay/deploy/retire-secrets.py": {
     "E402": 1

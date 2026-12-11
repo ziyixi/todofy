@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from cloud_api import request
+from cloud_api import Fetch, request
 from private_input import BootstrapError
 
 GITHUB = "cloudflare_zero_trust_access_identity_provider.github[0]"
@@ -10,7 +10,7 @@ EMAIL = "cloudflare_zero_trust_access_identity_provider.email[0]"
 MAIL_RULE = "cloudflare_email_routing_rule.mail_hero[0]"
 
 
-def prepare(private: dict, resources: dict, zone: str, mode: str, fetch=request) -> None:
+def prepare(private: dict, resources: dict, zone: str, mode: str, fetch: Fetch = request) -> None:
     values = private.get("infra_values")
     if not isinstance(values, dict):
         raise BootstrapError("INFRA_PRIVATE_INPUT_INVALID")
@@ -32,7 +32,7 @@ def prepare(private: dict, resources: dict, zone: str, mode: str, fetch=request)
     if not github_id:
         raise BootstrapError("ADOPT_GITHUB_ID_REQUIRED")
     github = fetch(token, f"/accounts/{account}/access/identity_providers/{github_id}")
-    if github.get("type") != "github" or not github.get("config", {}).get("client_id"):
+    if not isinstance(github, dict) or github.get("type") != "github" or not github.get("config", {}).get("client_id"):
         raise BootstrapError("ADOPT_GITHUB_IDENTITY_MISMATCH")
     oauth = dict(values.get("access_github_oauth") or {})
     oauth.update({"client_id": github["config"]["client_id"], "name": github["name"]})
@@ -45,7 +45,7 @@ def prepare(private: dict, resources: dict, zone: str, mode: str, fetch=request)
     matches = []
     for identifier in allowed:
         email = fetch(token, f"/accounts/{account}/access/identity_providers/{identifier}")
-        if email.get("type") == "onetimepin":
+        if isinstance(email, dict) and email.get("type") == "onetimepin":
             matches.append((identifier, email.get("name")))
     if len(matches) != 1 or not isinstance(matches[0][1], str):
         raise BootstrapError("ADOPT_EMAIL_IDENTITY_AMBIGUOUS")
@@ -53,7 +53,8 @@ def prepare(private: dict, resources: dict, zone: str, mode: str, fetch=request)
     if MAIL_RULE in imports:
         rule = fetch(token, "/zones/" + resources["zone_id"] + "/email/routing/rules/" + imports[MAIL_RULE])
         if (
-            rule.get("actions") != [{"type": "worker", "value": ["mail-hero"]}]
+            not isinstance(rule, dict)
+            or rule.get("actions") != [{"type": "worker", "value": ["mail-hero"]}]
             or len(rule.get("matchers", [])) != 1
             or rule.get("enabled") is not True
             or rule.get("priority") != 0

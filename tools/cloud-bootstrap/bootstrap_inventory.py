@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from private_input import BootstrapError
@@ -61,7 +62,7 @@ MANAGED_ADDRESSES = (
 
 
 def resource_values(plan: dict) -> dict[str, dict]:
-    def collect(module: dict):
+    def collect(module: dict) -> Iterator[tuple[str, dict]]:
         for item in module.get("resources", []):
             if item.get("mode") == "managed":
                 yield item["address"], item.get("values", {})
@@ -115,7 +116,7 @@ def exported_resources(previous: dict, plan: dict, *, fresh: bool) -> dict:
         audiences = output["access_aud"]["value"]
         databases = output["d1_database_ids"]["value"]
         if not isinstance(audiences, dict) or not isinstance(databases, dict):
-            raise ValueError
+            raise TypeError
         result = {
             "version": 1,
             "account_id": previous["account_id"],

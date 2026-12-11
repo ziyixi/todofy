@@ -15,7 +15,7 @@ import json
 import re
 import uuid
 
-from api import ReleaseError
+from api import Api, ReleaseError
 
 # A fixed, released runtime date: a placeholder uses nothing newer than WorkerEntrypoint.
 COMPATIBILITY_DATE = "2025-06-01"
@@ -76,7 +76,7 @@ def form(entrypoints: set[str], boundary: str | None = None) -> tuple[bytes, str
     return body + b"--" + boundary.encode() + b"--\r\n", "multipart/form-data; boundary=" + boundary
 
 
-def existing(cloud, account: str) -> set[str]:
+def existing(cloud: Api, account: str) -> set[str]:
     scripts = cloud.call(f"/accounts/{account}/workers/scripts")
     if not isinstance(scripts, list) or not all(
         isinstance(item, dict) and isinstance(item.get("id"), str) for item in scripts
@@ -85,7 +85,7 @@ def existing(cloud, account: str) -> set[str]:
     return {item["id"] for item in scripts}
 
 
-def ensure(cloud, account: str, configs: list[dict]) -> dict:
+def ensure(cloud: Api, account: str, configs: list[dict]) -> dict[str, int]:
     """Upload a placeholder for each bound Worker the account does not have; returns counts for the log."""
     wanted = bound(configs)
     if not wanted:

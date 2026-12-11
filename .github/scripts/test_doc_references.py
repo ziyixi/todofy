@@ -17,7 +17,7 @@ from pathlib import Path
 REPO = Path(__file__).absolute().parents[2]
 REFERENCE = re.compile(r"(?<![\w.-])((?:[\w.-]+/)*migrations/)?(\d{4}_[A-Za-z0-9_]+\.sql)\b")
 # A line that records an old name on purpose.
-RENUMBERED = re.compile(r"renumbered", re.I)
+RENUMBERED = re.compile(r"renumbered", re.IGNORECASE)
 TEXT_SUFFIXES = {".md", ".py", ".ts", ".tsx", ".mjs", ".js", ".toml", ".yml", ".yaml", ".sql", ".json", ".txt"}
 
 

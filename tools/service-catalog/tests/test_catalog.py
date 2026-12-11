@@ -167,8 +167,14 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(
             catalog.operation_table_rows(watch).splitlines(),
             [
-                "  backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, perUtcDay: 1, via: null },",
-                "  pause_checks: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 24, perUtcDay: null, via: null },",
+                (
+                    "  backup_now: { tier: 'T1', undo: 'idempotent', target: null, untilMaxHours: null, "
+                    "perUtcDay: 1, via: null },"
+                ),
+                (
+                    "  pause_checks: { tier: 'T2', undo: 'expires', target: null, untilMaxHours: 24, "
+                    "perUtcDay: null, via: null },"
+                ),
             ],
         )
         with tempfile.TemporaryDirectory() as directory:
@@ -266,7 +272,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(keyed[("links", "restore_drill")], ("storage", "drill_links_age_hours"))
         self.assertEqual(keyed[("model-router", "restore_drill")], ("model-router", "restore_drill_age_hours"))
         self.assertEqual(keyed[("storage", "restore_drill")], ("storage", "drill_storage_age_hours"))
-        # The VPS backup job's evidence is Storage's, for each app it backs up, under the app's status entry or first entry.
+        # The VPS backup job's evidence is Storage's, for each app it backs up, under the app's status entry or first
+        # entry.
         for source in ("newsletter", "platform-runtime"):
             self.assertEqual(keyed[(source, "backup")], ("storage", "vps_backup_age_hours"))
             self.assertEqual(keyed[(source, "second_copy")], ("storage", "vps_copy_age_hours"))
@@ -365,8 +372,8 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(entry["tile_metric"], {"kind": "counter", "name": "active_subscriptions"})
 
     def test_newsletter_engine_row_and_console_tile_are_named_apart(self):
-        """The engine keeps its Fleet-backed services row; the console is the app tile its pages are read from. Notion is
-        named as the engine's backup, never its destination."""
+        """The engine keeps its Fleet-backed services row; the console is the app tile its pages are read from. Notion
+        is named as the engine's backup, never its destination."""
         entries = {entry["id"]: entry for entry in catalog.load_catalog().entries}
         engine, console = entries["newsletter"], entries["newsletter-console"]
         self.assertEqual(
@@ -467,8 +474,8 @@ class CatalogTests(unittest.TestCase):
             DEMO.replace('name = "Demo"', 'name = "Demo"\nextra = 1'),
             DEMO.replace(NONE, NONE + "\nextra = 1"),
             DEMO + '\n[entries.tile_metric]\nkind = "latency"\nextra = 1\n',
-            DEMO
-            + '\n[[access]]\nkey = "demo"\nkind = "owner"\nworker = "demo"\nname = "Demo"\npaths = [""]\nsession = "24h"\nextra = 1\n',
+            DEMO + '\n[[access]]\nkey = "demo"\nkind = "owner"\nworker = "demo"\nname = "Demo"\n'
+            'paths = [""]\nsession = "24h"\nextra = 1\n',
         ]
         for manifest in mutations:
             with self.subTest(level=mutations.index(manifest)), self.assertRaises(catalog.CatalogError):
@@ -661,7 +668,10 @@ class CatalogTests(unittest.TestCase):
             root = self.fixture(text)
             # Home's binding of the Ops entrypoint, outside the configs the catalog discovers (as for the VPS monitor).
             (root / "bindings.toml").write_text(bindings)
-            read = lambda path: original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
+            def read(path):
+                return original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
             with mock.patch.object(catalog, "read_toml", read):
                 return catalog.load_catalog(root)
 
@@ -693,8 +703,14 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(
             region.splitlines(),
             [
-                '    "personal-mcp-ops"       = { name = "Personal MCP operations", domain = "mcp-ops.ziyixi.science", session = "24h" }',
-                '    "personal-mcp-ops-owner" = { name = "Personal MCP owner operations", domain = "mcp-owner.ziyixi.science", session = "24h" }',
+                (
+                    '    "personal-mcp-ops"       = { name = "Personal MCP operations", '
+                    'domain = "mcp-ops.ziyixi.science", session = "24h" }'
+                ),
+                (
+                    '    "personal-mcp-ops-owner" = { name = "Personal MCP owner operations", '
+                    'domain = "mcp-owner.ziyixi.science", session = "24h" }'
+                ),
             ],
         )
         self.assertNotIn("personal-mcp-ops", catalog.owner_region(catalog.load_catalog()))
@@ -903,7 +919,8 @@ guard = false
                 catalog.load_catalog(self.fixture(DEMO.replace(NONE, status)))
 
     def test_a_vps_app_shown_by_fleet_offers_no_operation(self):
-        """Only an entry whose own Ops entrypoint Home will bind carries operation runs; Fleet's view of one does not."""
+        """Only an entry whose own Ops entrypoint Home will bind carries operation runs; Fleet's view of one does
+        not."""
         root = self.fixture()
         (root / "platform").mkdir()
         manifest = """version = 1
@@ -965,13 +982,16 @@ guard = false
             'props = { app = "newsletter" }\n'
         )
         original = catalog.read_toml
-        read = lambda path: original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
+        def read(path):
+            return original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
         with mock.patch.object(catalog, "read_toml", read):
             return catalog.load_catalog(root)
 
     def test_a_vps_apps_operations_go_through_the_deployment_daemon(self):
-        """A VPS app whose status Fleet provides declares the daemon's operations (`platform_op`), with nothing the daemon
-        takes no part in, and names its own test as an operation run does; any other entry never declares one."""
+        """A VPS app whose status Fleet provides declares the daemon's operations (`platform_op`), with nothing the
+        daemon takes no part in, and names its own test as an operation run does; any other entry never declares one."""
         daemon = self.OPERATION.replace('method = "run_op"', 'method = "platform_op"')
         loaded = self.vps(daemon)
         self.assertEqual(
@@ -1042,7 +1062,10 @@ guard = false
         root = self.operations_fixture(operations, test, f'type = "ops_v1"\nbinding = "DEMO"\nguard = {guard}')
         (root / "bindings.toml").write_text('[[services]]\nbinding = "DEMO"\nservice = "demo"\nentrypoint = "Ops"\n')
         original = catalog.read_toml
-        read = lambda path: original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
+        def read(path):
+            return original(root / "bindings.toml" if path == root / "dashboard/wrangler.toml" else path)
+
         with mock.patch.object(catalog, "read_toml", read):
             return catalog.load_catalog(root)
 
@@ -1079,7 +1102,8 @@ guard = false
             'undo = "expires"\nuntil_max_hours = 33\n'
             'target = "folder"\nper_utc_day = 2\nvia = ["owner_home", "agent"]\n'
             "cost = { storage_requests = 40, model_microusd = 0 }\n"
-            'expected_signals = [{ source = "demo", code = "sync_active" }, { source = "dashboard", code = "sync_late" }]',
+            'expected_signals = [{ source = "demo", code = "sync_active" }, '
+            '{ source = "dashboard", code = "sync_late" }]',
         )
         row = catalog.load_catalog(self.operations_fixture(full)).operations[0]
         self.assertEqual(
@@ -1203,7 +1227,8 @@ guard = false
         shed = (
             '\n[[operations]]\nid = "shed"\ntitle = "延后后台任务"\ndescription = "合成的守护：到期前延后后台任务。"\n'
             'method = "set_guard"\ntier = "T1"\nundo = "expires"\nuntil_max_hours = 36\ncost = { model_microusd = 0 }\n'
-            'expected_signals = [{ source = "demo", code = "guard_shed" }, { source = "dashboard", code = "guard_shed" }]\n'
+            'expected_signals = [{ source = "demo", code = "guard_shed" }, '
+            '{ source = "dashboard", code = "guard_shed" }]\n'
         )
         self.assertEqual(
             [(op["entry"], op["id"], op["method"]) for op in self.guarded(shed).operations],
@@ -1276,7 +1301,10 @@ guard = false
         for original in ["unmarked", "// BEGIN service-catalog x\nmissing end"]:
             with self.assertRaises(catalog.CatalogError):
                 catalog.replace_region(original, "x", "safe", "//")
-        original = "# BEGIN service-catalog a\na\n# END service-catalog a\n# BEGIN service-catalog a-b\nb\n# END service-catalog a-b\n"
+        original = (
+            "# BEGIN service-catalog a\na\n# END service-catalog a\n"
+            "# BEGIN service-catalog a-b\nb\n# END service-catalog a-b\n"
+        )
         result = catalog.replace_region(original, "a", "new", "#")
         self.assertIn("\nb\n# END service-catalog a-b", result)
 

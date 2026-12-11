@@ -87,13 +87,15 @@ and no declaration is `!important`. Older findings are frozen per file and rule 
 only a rise fails. `pnpm format` or `CSS_CHECK=format bazel run //tools/css:check` formats the files;
 `CSS_CHECK=baseline bazel run //tools/css:check` records lower counts after a fix.
 
-Python has one style too: `tools/config/ruff.toml` (120 columns, pycodestyle, pyflakes, isort, pyupgrade, bugbear,
-simplify, Ruff's own rules and the size ceilings, a 3.13 target). Every other ruff configuration extends it (Newsletter keeps its own,
-stricter one); a `pyproject.toml` with `requires-python` sets `target-version` itself, because Ruff would otherwise
-format for 3.14 (`except A, B:`). `.github/scripts/test_python_lint.py` (part of `//.github/scripts:audit_test`, with
+Python has one style too: `tools/config/ruff.toml` (120 columns, a 3.13 target; the locked Ruff's own default rules plus
+all of pycodestyle, pyflakes, isort, pyupgrade, bugbear, simplify, Ruff's own rules and the size ceilings). Every other
+ruff configuration extends it (Newsletter keeps its own, stricter one) and none may drop a rule with `select`, `ignore`
+or `extend-ignore` (a single finding takes a `# noqa: <code>` that says why); a `pyproject.toml` with `requires-python`
+sets `target-version` itself, because Ruff would otherwise format for 3.14 (`except A, B:`). `.github/scripts/test_python_lint.py` (part of `//.github/scripts:audit_test`, with
 the locked Ruff) checks every tracked Python file: `ruff format` must leave it unchanged, and `ruff check` counts per
 file and rule must not rise above `python_lint_baseline.json`, where findings that predate the shared rules are frozen.
-An app's `ruff_test` (`tools/bazel/python/tests.bzl`) judges its own files against the same counts.
+An app's `ruff_test` (`tools/bazel/python/tests.bzl`) judges its own files against the same counts (the private
+checkout passes its own `baseline`, keyed by paths from its root).
 `python3 .github/scripts/test_python_lint.py --write-baseline` records lower counts after a fix.
 Python is type-checked too: `.github/scripts/test_python_types.py` (in the same audit, with the pinned mypy) runs mypy
 with `tools/config/mypy.ini` over every tracked Python file outside Newsletter (whose own `mypy_test` is stricter).

@@ -25,12 +25,12 @@ def workflow_data(path):
 
 def jobs(text):
     body = text.split("\njobs:\n", 1)[1]
-    parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", body, flags=re.M)
+    parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", body, flags=re.MULTILINE)
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 
 
 def steps(body):
-    return ["      - " + part for part in re.split(r"^      - ", body, flags=re.M)[1:]]
+    return ["      - " + part for part in re.split(r"^      - ", body, flags=re.MULTILINE)[1:]]
 
 
 def select_by_literal_inputs(children, values, action):
@@ -39,7 +39,7 @@ def select_by_literal_inputs(children, values, action):
     term = r"inputs\.([a-z0-9-]+) ([!=]=) '([^']*)'"
     selected = []
     for child in children:
-        condition = re.search(r"^        if: (.+)\n", child, re.M)
+        condition = re.search(r"^        if: (.+)\n", child, re.MULTILINE)
         terms = condition and re.fullmatch(term + r"(?: && " + term + r")*", condition.group(1))
         if not terms:
             selected.append(child)
@@ -64,12 +64,12 @@ def expand_actions(block, root=ROOT):
     header, body = block.split("    steps:\n", 1)
     expanded = []
     for step in steps(body):
-        call = re.search(r"^        uses: (\./\.github/actions/[a-z0-9-]+)$", step, re.M)
+        call = re.search(r"^        uses: (\./\.github/actions/[a-z0-9-]+)$", step, re.MULTILINE)
         if not call:
             expanded.append(step)
             continue
         action = (root / call.group(1) / "action.yml").read_text()
-        values = dict(re.findall(r"^          ([a-z0-9-]+): (.+)$", step, re.M))
+        values = dict(re.findall(r"^          ([a-z0-9-]+): (.+)$", step, re.MULTILINE))
         inner = action.split("  steps:\n", 1)[1]
         inner = "\n".join("  " + line if line else line for line in inner.splitlines()) + "\n"
 
@@ -86,12 +86,12 @@ def expand_actions(block, root=ROOT):
         if "inputs.required" in inner:
             required = values["required"]
             inner = inner.replace("inputs.required", required.removeprefix("${{ ").removesuffix(" }}"))
-        guard = re.search(r"^        if: (.+)$", step, re.M)
+        guard = re.search(r"^        if: (.+)$", step, re.MULTILINE)
         if guard:
             # The shared installer has no per-step guard; its composite call supplies it.
             guarded = []
             for child in steps(inner):
-                if not re.search(r"^        if:", child, re.M):
+                if not re.search(r"^        if:", child, re.MULTILINE):
                     first, rest = child.split("\n", 1)
                     child = first + "\n        if: " + guard.group(1) + "\n" + rest
                 guarded.append(child)
@@ -117,7 +117,9 @@ def release_jobs():
         for step in calls:
             if ".github/actions/release-" in step and step != call:
                 continue
-            target = re.search(r"^        if: (?:always\(\) && )?inputs.app == '([a-z-]+)'(?: && .+)?$", step, re.M)
+            target = re.search(
+                r"^        if: (?:always\(\) && )?inputs.app == '([a-z-]+)'(?: && .+)?$", step, re.MULTILINE
+            )
             if target and target.group(1) != app:
                 continue
             if target:
@@ -129,7 +131,7 @@ def release_jobs():
             r"^      url: .*",
             "      url: ${{ steps.config.outputs.url }}",
             concrete,
-            flags=re.M,
+            flags=re.MULTILINE,
         )
         concrete = concrete.replace(
             "${{ inputs.app == 'website-relay' && 10 || 15 }}",
@@ -143,7 +145,7 @@ def effective_ci():
     source = (ROOT / ".github/workflows/ci.yml").read_text()
     releases = release_jobs()
     for name, caller in jobs(source).items():
-        if re.search(r"^      check_only: true$", caller, re.M):
+        if re.search(r"^      check_only: true$", caller, re.MULTILINE):
             # The shared recipe check runs every recipe user's read-only preflight and deploys nothing, so it has no
             # single app to expand; test_worker_release_workflow checks that check_only stops before any release step.
             continue
