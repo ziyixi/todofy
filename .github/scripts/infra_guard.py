@@ -33,6 +33,7 @@ from __future__ import annotations
 import re
 import subprocess
 import sys
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -112,7 +113,7 @@ class Block:
     def is_true(self, name: str) -> bool:
         return self.attrs.get(name) == [("ID", "true")]
 
-    def walk(self):
+    def walk(self) -> Iterator[Block]:
         for block in self.blocks:
             yield block
             yield from block.walk()
@@ -208,7 +209,7 @@ def _label(token: tuple[str, str, int]) -> str:
     return value[1:-1] if kind == "STR" else value
 
 
-def _body(tokens, i: int, block: Block, closing: bool) -> int:
+def _body(tokens: list[tuple[str, str, int]], i: int, block: Block, closing: bool) -> int:
     while True:
         while i < len(tokens) and tokens[i][0] == "NL":
             i += 1
