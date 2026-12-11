@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 import { createTask } from './planning-stub';
+import { readTask } from './seed';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -166,7 +167,7 @@ test('inline Subtask and Step confirmations keep Enter away from the parent Save
       path: `/api/tasks/v1/tasks/${child.id}`,
     })),
   );
-  expect((await (await request.get(`/api/tasks/v1/tasks/${parent.id}`)).json()).title).toBe(parent.title);
+  expect((await readTask(request, parent.id)).title).toBe(parent.title);
 });
 
 test('a failed delete refocuses its confirmation for a keyboard retry', async ({ page, request }) => {

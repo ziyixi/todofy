@@ -1,5 +1,5 @@
 import { dragTask } from './drag';
-import { seedTask } from './seed';
+import { seedTask, csrfToken, jsonBody, type WireTask, type WireTaskList, type WireCatalogItem } from './seed';
 import { expect, test, type APIRequestContext } from '@playwright/test';
 
 test('retrying Quick Add after a lost response keeps one persisted task', async ({ page, request }) => {
@@ -23,8 +23,8 @@ test('retrying Quick Add after a lost response keeps one persisted task', async 
   await expect(dialog).not.toBeVisible();
   const result = await request.get(`/api/tasks/v1/tasks?view=search&query=${encodeURIComponent(title)}`);
   expect(result.status()).toBe(200);
-  const body = await result.json();
-  expect(body.tasks.filter((task: { title: string }) => task.title === title)).toHaveLength(1);
+  const body = await jsonBody<WireTaskList>(result);
+  expect(body.tasks.filter((task) => task.title === title)).toHaveLength(1);
 });
 
 async function createTask(request: APIRequestContext, title: string, fields: Record<string, unknown> = {}) {
@@ -176,7 +176,7 @@ test('moving a timed date preserves the local clock time across daylight saving'
   await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Save changes' }).click();
   await expect(dialog).not.toBeVisible();
-  const saved = await (await request.get(`/api/tasks/v1/${task.name}`)).json();
+  const saved = await jsonBody<WireTask>(await request.get(`/api/tasks/v1/${task.name}`));
   expect(saved.due_date).toBe('2026-11-03');
   expect(saved.due_datetime).toBe('2026-11-03T19:00:00.000Z');
   expect(saved.due_timezone).toBe('America/Los_Angeles');
@@ -186,20 +186,20 @@ test('property menus search colored project sections, support keyboard choices a
   page,
   request,
 }) => {
-  const { token } = await (await request.get('/api/tasks/csrf')).json();
+  const token = await csrfToken(request);
   const headers = { 'x-csrf-token': token, origin: 'http://127.0.0.1:8798' };
   const projectResponse = await request.post(`/api/tasks/v1/projects?request_id=${crypto.randomUUID()}`, {
     headers,
     data: { title: 'Synthetic menu studio', color: '#db4035' },
   });
   expect(projectResponse.status()).toBe(200);
-  const project = await projectResponse.json();
+  const project = await jsonBody<WireCatalogItem>(projectResponse);
   const sectionResponse = await request.post(`/api/tasks/v1/sections?request_id=${crypto.randomUUID()}`, {
     headers,
     data: { title: 'Synthetic next steps', project_id: project.id },
   });
   expect(sectionResponse.status()).toBe(200);
-  const section = await sectionResponse.json();
+  const section = await jsonBody<WireCatalogItem>(sectionResponse);
   await page.goto('/#/inbox');
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
   await page.keyboard.press('q');
@@ -239,12 +239,12 @@ test('property menus search colored project sections, support keyboard choices a
   const response = await request.get(
     `/api/tasks/v1/tasks?view=search&query=${encodeURIComponent('Synthetic selected properties')}`,
   );
-  const saved = (await response.json()).tasks.find(
-    (task: { title: string }) => task.title === 'Synthetic selected properties',
+  const saved = (await jsonBody<WireTaskList>(response)).tasks.find(
+    (task) => task.title === 'Synthetic selected properties',
   );
-  expect(saved.project_id).toBe(project.id);
-  expect(saved.section_id).toBe(section.id);
-  expect(saved.priority).toBe(2);
+  expect(saved?.project_id).toBe(project.id);
+  expect(saved?.section_id).toBe(section.id);
+  expect(saved?.priority).toBe(2);
 });
 
 test('project and label edits appear in task picker and filter views', async ({ page }) => {
@@ -331,7 +331,7 @@ test('a completion that fails shows its reason inside the open editor', async ({
   });
   await expect(complete).toBeVisible();
   // Another window edits the task after this editor read it.
-  const { token } = await (await request.get('/api/tasks/csrf')).json();
+  const token = await csrfToken(request);
   const changed = await request.patch(
     `/api/tasks/v1/tasks/${task.id}?request_id=${crypto.randomUUID()}&update_mask=title&etag=${task.etag}`,
     {
@@ -344,7 +344,7 @@ test('a completion that fails shows its reason inside the open editor', async ({
   await expect(dialog.getByRole('alert').filter({ hasText: 'Resource changed' })).toBeVisible();
   await expect(dialog).toBeVisible();
   const saved = await request.get(`/api/tasks/v1/tasks/${task.id}`);
-  expect((await saved.json()).completed ?? false).toBe(false);
+  expect((await jsonBody<WireTask>(saved)).completed ?? false).toBe(false);
 });
 
 test('task descriptions render Markdown, edit and persist without loading remote images', async ({ page, request }) => {
@@ -454,10 +454,10 @@ test.describe('account calendar', () => {
         response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/tasks/v1/tasks',
     );
     await dialog.getByRole('button', { name: 'Add task', exact: true }).click();
-    const task = await (await saved).json();
+    const task = await jsonBody<WireTask>(await saved);
     expect(task.due_date).toBe('2026-10-17');
     const stored = await request.get(`/api/tasks/v1/${task.name}`);
-    expect((await stored.json()).due_date).toBe('2026-10-17');
+    expect((await jsonBody<WireTask>(stored)).due_date).toBe('2026-10-17');
     const upcoming = page.waitForRequest((request) => new URL(request.url()).searchParams.get('view') === 'upcoming');
     await page.getByRole('link', { name: 'Upcoming', exact: true }).click();
     expect(new URL((await upcoming).url()).searchParams.get('date')).toBe('2026-10-17');

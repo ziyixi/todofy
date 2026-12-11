@@ -1,10 +1,16 @@
 import { expect, test, type APIRequestContext, type Locator } from '@playwright/test';
-import { createResource } from './seed';
+import { createResource, csrfToken, readTask, jsonBody } from './seed';
+
+/** Plan's week as the Tasks API answers it: its start and the week's Bets. */
+interface WirePlan {
+  week_start: string;
+  weekly_bets?: { week_start: string; area: string; etag?: string; key_result_id?: string }[];
+}
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1100 } });
 
 async function seedGoal(request: APIRequestContext) {
-  const catalog = await (await request.get('/api/tasks/v1/goalCatalog')).json();
+  const catalog = await jsonBody<{ year: number }>(await request.get('/api/tasks/v1/goalCatalog'));
   const objective = await createResource(request, 'objectives', {
     title: `Synthetic linked objective ${crypto.randomUUID()}`,
     year: catalog.year,
@@ -136,7 +142,7 @@ test('Task goal assignments survive description, stage and date edits; Steps inh
   await description.getByRole('button', { name: 'Done', exact: true }).click();
   await expect(dialog.locator('.task-save-status')).toHaveText('Saved');
   await expect(description.getByText('Synthetic description retains its annual goal.')).toBeVisible();
-  const saved = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+  const saved = await readTask(request, task.id);
   expect(saved.key_result_id).toBe(goal.id);
   expect(saved.stage).toBe('weekly');
   expect(saved.due_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -156,7 +162,7 @@ test('Task goal assignments survive description, stage and date edits; Steps inh
   await expect(stepDialog).not.toBeVisible();
   await page.goto(`/?task=${step.id}#/inbox`);
   await expect(stepDialog).toBeVisible();
-  expect((await (await request.get(`/api/tasks/v1/tasks/${step.id}`)).json()).effective_key_result_id).toBe(goal.id);
+  expect((await readTask(request, step.id)).effective_key_result_id).toBe(goal.id);
   await stepDialog.getByRole('link', { name: goal.title, exact: true }).click();
   await expect(stepDialog).toHaveCount(0);
   await expect(page).toHaveURL(new RegExp(`#/goals/${goal.id}$`));
@@ -165,7 +171,7 @@ test('Task goal assignments survive description, stage and date edits; Steps inh
   await popup.getByRole('button', { name: 'No goal', exact: true }).click();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  expect((await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).key_result_id ?? '').toBe('');
+  expect((await readTask(request, task.id)).key_result_id ?? '').toBe('');
 });
 
 test('Plan reads joined Bet titles without a catalog read and text edits and clearing text keep the annual link', async ({
@@ -173,11 +179,9 @@ test('Plan reads joined Bet titles without a catalog read and text edits and cle
   request,
 }) => {
   const goal = await seedGoal(request);
-  const plan = await (await request.get('/api/tasks/v1/plan')).json();
-  const { token } = await (await request.get('/api/tasks/csrf')).json();
-  const current = plan.weekly_bets?.find(
-    (bet: { week_start: string; area: string }) => bet.week_start === plan.week_start && bet.area === 'work',
-  );
+  const plan = await jsonBody<WirePlan>(await request.get('/api/tasks/v1/plan'));
+  const token = await csrfToken(request);
+  const current = plan.weekly_bets?.find((bet) => bet.week_start === plan.week_start && bet.area === 'work');
   const seed = await request.patch(
     `/api/tasks/v1/weeklyBets/${plan.week_start}-work?update_mask=text,key_result_id&etag=${current?.etag ?? ''}`,
     {
@@ -234,12 +238,10 @@ test('Plan reads joined Bet titles without a catalog read and text edits and cle
     }),
   ).toBeVisible();
   await expect(picker).toContainText(goal.title);
-  const updated = await (await request.get('/api/tasks/v1/plan')).json();
-  expect(
-    updated.weekly_bets.find(
-      (bet: { week_start: string; area: string }) => bet.week_start === plan.week_start && bet.area === 'work',
-    ),
-  ).toMatchObject({ key_result_id: goal.id });
+  const updated = await jsonBody<WirePlan>(await request.get('/api/tasks/v1/plan'));
+  expect(updated.weekly_bets?.find((bet) => bet.week_start === plan.week_start && bet.area === 'work')).toMatchObject({
+    key_result_id: goal.id,
+  });
   await picker.click();
   await page
     .getByRole('dialog', { name: 'Goal picker', exact: true })

@@ -1,5 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
-import { seedTask, type SeededResource } from './seed';
+import { seedTask, type SeededResource, csrfToken, readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', viewport: { width: 1440, height: 1000 } });
 
@@ -80,7 +80,7 @@ test('description Done persists one task write and reopens as Markdown without a
   await expect(input).toHaveCount(0);
   await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toBeEnabled();
   await expect(dialog.locator('.task-save-status')).toHaveText('Saved');
-  const saved = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+  const saved = await readTask(request, task.id);
   expect(saved.description).toBe(markdown);
   expect(saved.stage).toBe('weekly');
   expect(writes).toBe(1);
@@ -156,7 +156,7 @@ test('failed Done keeps its description draft open and reports no Saved state', 
   await expect(description.getByRole('button', { name: 'Done', exact: true })).toBeEnabled();
   await expect(dialog.locator('.task-save-status')).toHaveText('');
   await expect(dialog.getByRole('button', { name: 'Save changes', exact: true })).toHaveText('Save changes');
-  const saved = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+  const saved = await readTask(request, task.id);
   expect(saved.description).toBe('Original saved description.');
   expect(saved.etag).toBe(task.etag);
 });
@@ -179,7 +179,7 @@ test('explicit Save closes after confirmation and a cached reopen saves with the
   await expect(dialog).toHaveCount(0);
   await expect(page).not.toHaveURL(/task=/u);
   expect(writes).toBe(1);
-  expect((await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).title).toBe(changedTitle);
+  expect((await readTask(request, task.id)).title).toBe(changedTitle);
   await page.getByText(changedTitle, { exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Synthetic saved notes', exact: true })).toBeVisible();
   const reopened = await geometry(dialog);
@@ -208,7 +208,7 @@ test('explicit Save closes after confirmation and a cached reopen saves with the
   await title.press('Control+Enter');
   await expect(dialog).toHaveCount(0);
   expect(writes).toBe(2);
-  expect((await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).title).toBe(`${changedTitle} again`);
+  expect((await readTask(request, task.id)).title).toBe(`${changedTitle} again`);
 });
 
 test('failed explicit Save keeps the task draft open', async ({ page, request }) => {
@@ -225,7 +225,7 @@ test('failed explicit Save keeps the task draft open', async ({ page, request })
   await expect(dialog.getByRole('alert')).toContainText('Could not confirm');
   await expect(title).toHaveValue('Synthetic unsaved title');
   await expect(title).toBeEnabled();
-  expect((await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).title).toBe(task.title);
+  expect((await readTask(request, task.id)).title).toBe(task.title);
 });
 
 test('a delayed child Save cannot replace the task opened after closing its editor', async ({ page, request }) => {
@@ -270,7 +270,7 @@ test('a delayed child Save cannot replace the task opened after closing its edit
   );
   await expect(title).toHaveValue(other.title);
   expect(parentReads).toBe(1);
-  expect((await (await request.get(`/api/tasks/v1/tasks/${child.id}`)).json()).title).toBe(`${child.title} saved late`);
+  expect((await readTask(request, child.id)).title).toBe(`${child.title} saved late`);
 });
 
 test('saving a Step returns to its Subtask, then saving the Subtask returns to its parent', async ({
@@ -361,7 +361,7 @@ test('saving unchanged task and planning fields writes nothing and does not relo
   const readsBefore = catalogReads;
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
-  const after = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+  const after = await readTask(request, task.id);
   expect(after.etag).toBe(task.etag);
   expect(after.description).toBe('Keep the complete description.');
   expect(writes).toBe(0);
@@ -410,7 +410,7 @@ test('Date and Deadline explain accepted input in task details and contextual ch
   await expect(deadlinePicker).not.toBeVisible();
   await details.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(details).not.toBeVisible();
-  let saved = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+  let saved = await readTask(request, task.id);
   expect(saved.due_date).toBe('2030-04-15');
   expect(saved.deadline).toBe('2030-04-22');
 
@@ -427,7 +427,7 @@ test('Date and Deadline explain accepted input in task details and contextual ch
   await contextDateInput.fill('2030-04-16');
   await contextDateInput.press('Enter');
   await expect(datePicker).not.toBeVisible();
-  saved = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+  saved = await readTask(request, task.id);
   expect(saved.due_date).toBe('2030-04-16');
   expect(saved.deadline).toBe('2030-04-22');
 
@@ -442,7 +442,7 @@ test('Date and Deadline explain accepted input in task details and contextual ch
   await contextDeadlineInput.fill('2030-04-30');
   await contextDeadlineInput.press('Enter');
   await expect(deadlinePicker).not.toBeVisible();
-  saved = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+  saved = await readTask(request, task.id);
   expect(saved.deadline).toBe('2030-04-30');
   expect(saved.due_date).toBe('2030-04-16');
   await page.reload();
@@ -460,8 +460,8 @@ async function make(request: APIRequestContext, title: string, description = '')
   return seedTask(request, { title, description });
 }
 async function externalRename(request: APIRequestContext, id: string, title: string) {
-  const current = (await (await request.get(`/api/tasks/v1/tasks/${id}`)).json()) as SeededResource;
-  const { token } = await (await request.get('/api/tasks/csrf')).json();
+  const current = (await readTask(request, id)) as SeededResource;
+  const token = await csrfToken(request);
   const response = await request.patch(
     `/api/tasks/v1/tasks/${id}?request_id=${crypto.randomUUID()}&etag=${current.etag}&update_mask=title`,
     {
@@ -531,7 +531,7 @@ test('the dialog opens on the full GetTask reply, each open reads the task again
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog.getByRole('alert')).toContainText('Resource changed');
   await expect(dialog.getByRole('textbox', { name: 'Task name', exact: true })).toHaveValue(unsaved);
-  const current = (await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()) as SeededResource;
+  const current = (await readTask(request, task.id)) as SeededResource;
   expect(current.title).toBe(`${title} newer external`);
   expect(reads).toBe(2);
 });

@@ -1,4 +1,5 @@
 import { expect, request as apiRequest, type APIRequestContext, type Page } from '@playwright/test';
+import { jsonBody, sentBody, type SeededResource } from './seed';
 
 export type Json = Record<string, unknown>;
 export interface PlanningRequest {
@@ -169,8 +170,10 @@ export async function stubPlanning(
     for (const bet of bets) {
       const name = `weeklyBets/${bet.week_start}-${bet.area}`;
       const current = (await api.read('/api/tasks/v1/plan'))!.weekly_bets as Json[] | undefined;
-      const etag = current?.find((saved) => saved.name === name)?.etag ?? '';
-      await api.patch(`/api/tasks/v1/${name}?update_mask=text&etag=${String(etag)}`, { text: bet.text });
+      const etag = current?.find((saved) => saved.name === name)?.etag;
+      await api.patch(`/api/tasks/v1/${name}?update_mask=text&etag=${typeof etag === 'string' ? etag : ''}`, {
+        text: bet.text,
+      });
     }
     for (const order of laneOrders)
       await api.write('/api/tasks/v1/tasks:reorder', {
@@ -187,7 +190,7 @@ export async function stubPlanning(
     const recorded = {
       path: url.pathname + url.search,
       method: request.method(),
-      body: (request.method() === 'GET' ? {} : request.postDataJSON()) ?? {},
+      body: request.method() === 'GET' ? {} : sentBody<Json>(request),
       authorization: request.headers()['authorization'] ?? null,
     };
     if (reachesTodofy(url.pathname)) state.requests.push(recorded);
@@ -305,7 +308,7 @@ export async function createTask(
     data: task,
   });
   expect(response.status()).toBe(200);
-  return response.json();
+  return jsonBody<SeededResource>(response);
 }
 
 /** The dev server's own Tasks API with the same keyless JSON mutation headers as the page. */
@@ -315,15 +318,15 @@ interface TasksApi {
   patch(path: string, data: Json): Promise<Json>;
   remove(path: string): Promise<void>;
 }
-async function withTasks<T>(use: (api: TasksApi) => Promise<T>): Promise<T> {
+async function withTasks<T>(work: (api: TasksApi) => Promise<T>): Promise<T> {
   const context = await apiRequest.newContext({ baseURL: ORIGIN });
   try {
-    return await use({
+    return await work({
       async read(path) {
         const response = await context.get(path);
         if (response.status() === 404) return undefined;
         expect(response.status(), `GET ${path}`).toBe(200);
-        return response.json();
+        return jsonBody<Json>(response);
       },
       async write(path, data) {
         const response = await context.post(path, {
@@ -335,7 +338,7 @@ async function withTasks<T>(use: (api: TasksApi) => Promise<T>): Promise<T> {
           data,
         });
         expect(response.status(), `POST ${path}`).toBe(200);
-        return response.json();
+        return jsonBody<Json>(response);
       },
       async patch(path, data) {
         const response = await context.patch(path, {
@@ -347,7 +350,7 @@ async function withTasks<T>(use: (api: TasksApi) => Promise<T>): Promise<T> {
           data,
         });
         expect(response.status(), `PATCH ${path}: ${await response.text()}`).toBe(200);
-        return response.json();
+        return jsonBody<Json>(response);
       },
       async remove(path) {
         const response = await context.delete(path, {

@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { stubPlanning } from './planning-stub';
-import { createResource } from './seed';
+import { createResource, jsonBody, type WireTask, type WireCatalog } from './seed';
 
 async function width(page: Page) {
   return (await page.locator('.sidebar').boundingBox())!.width;
@@ -108,7 +108,7 @@ test('Plan Review and Week fit the window after navigation resizing', async ({ p
         ]
           .filter((element) => element.clientWidth > 0 && element.scrollWidth > element.clientWidth + 1)
           .map((element) => ({
-            className: element.className,
+            className: element.getAttribute('class') ?? '',
             available: element.clientWidth,
             contents: element.scrollWidth,
           }));
@@ -196,7 +196,7 @@ test('task edits and property popups remain usable in narrow and short windows',
     await save.click();
     await expect(dialog).not.toBeVisible();
     const response = await request.get(`/api/tasks/v1/tasks/${task.id}`);
-    const saved = await response.json();
+    const saved = await jsonBody<WireTask>(response);
     expect(saved.title).toBe(`${task.title} edited`);
     expect(saved.project_id).toBe(project.id);
     expect(saved.due_date).toMatch(/^\d{4}-\d{2}-\d{2}$/);
@@ -214,8 +214,6 @@ test('task edits and property popups remain usable in narrow and short windows',
   await colors.getByRole('option', { name: 'Blue', exact: true }).click();
   await label.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(label).not.toBeVisible();
-  const catalog = await (await request.get('/api/tasks/v1/catalog')).json();
-  expect(catalog.labels.find((item: { title: string }) => item.title === 'SyntheticResponsiveLabel').color).toBe(
-    '#4073ff',
-  );
+  const catalog = await jsonBody<WireCatalog>(await request.get('/api/tasks/v1/catalog'));
+  expect(catalog.labels?.find((item) => item.title === 'SyntheticResponsiveLabel')?.color).toBe('#4073ff');
 });
