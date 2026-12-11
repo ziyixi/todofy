@@ -35,10 +35,5 @@
     "max-lines-per-function": {
       "count": 1
     }
-  },
-  "src/triggers.ts": {
-    "complexity": {
-      "count": 1
-    }
   }
 }
