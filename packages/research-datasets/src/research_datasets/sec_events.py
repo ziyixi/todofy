@@ -1076,6 +1076,57 @@ def earnings_calendar_asof(
     return joined
 
 
+def _fill_observed_next_ordinals(
+    out: np.ndarray,
+    *,
+    assets_col: np.ndarray,
+    valid_samples: np.ndarray,
+    dec_ns: np.ndarray,
+    ref_ord: np.ndarray,
+    p_star_ord: np.ndarray,
+    prim_pub_ord: np.ndarray,
+    event_observations: pd.DataFrame,
+    earnings_observations: pd.DataFrame,
+) -> None:
+    """Write into out the next linked earnings date ordinal per sample, from the calendar as of its decision."""
+    # Evaluate at each distinct sample decision_at timestamp
+    unique_cutoffs = np.unique(dec_ns[valid_samples])
+    for c_val in unique_cutoffs.tolist():
+        cal_df = earnings_calendar_asof(
+            event_observations,
+            earnings_observations,
+            pd.Timestamp(int(c_val), tz="UTC"),
+        )
+        if cal_df.empty or "event_date" not in cal_df.columns:
+            continue
+        by_asset: dict[str, list[int]] = {}
+        for aid, ev_date in zip(cal_df["asset_id"].astype(str), cal_df["event_date"], strict=True):
+            if isinstance(ev_date, str) and ev_date:
+                try:
+                    by_asset.setdefault(aid, []).append(_clocks.day_str(ev_date).toordinal())
+                except ValueError:
+                    continue
+            elif isinstance(ev_date, date):
+                by_asset.setdefault(aid, []).append(ev_date.toordinal())
+        if not by_asset:
+            continue
+        for ev_list in by_asset.values():
+            ev_list.sort()
+        at_c = np.flatnonzero(dec_ns == c_val)
+        for idx in at_c.tolist():
+            cands = by_asset.get(str(assets_col[idx]))
+            if not cands:
+                continue
+            floor_ord = max(
+                int(ref_ord[idx]),
+                int(p_star_ord[idx]) + 1 if p_star_ord[idx] > 0 else 0,
+                int(prim_pub_ord[idx]) + 14 if prim_pub_ord[idx] > 0 else 0,
+            )
+            pos = int(np.searchsorted(cands, floor_ord, "left"))
+            if pos < len(cands):
+                out[idx] = cands[pos]
+
+
 def _calendar_next_ordinals_per_sample(
     samples: pd.DataFrame,
     dec_ns: np.ndarray,
@@ -1105,42 +1156,17 @@ def _calendar_next_ordinals_per_sample(
         return out
 
     if event_observations is not None and earnings_observations is not None:
-        # Evaluate at each distinct sample decision_at timestamp
-        unique_cutoffs = np.unique(dec_ns[valid_samples])
-        for c_val in unique_cutoffs.tolist():
-            cal_df = earnings_calendar_asof(
-                event_observations,
-                earnings_observations,
-                pd.Timestamp(int(c_val), tz="UTC"),
-            )
-            if cal_df.empty or "event_date" not in cal_df.columns:
-                continue
-            by_asset: dict[str, list[int]] = {}
-            for aid, ev_date in zip(cal_df["asset_id"].astype(str), cal_df["event_date"], strict=True):
-                if isinstance(ev_date, str) and ev_date:
-                    try:
-                        by_asset.setdefault(aid, []).append(_clocks.day_str(ev_date).toordinal())
-                    except ValueError:
-                        continue
-                elif isinstance(ev_date, date):
-                    by_asset.setdefault(aid, []).append(ev_date.toordinal())
-            if not by_asset:
-                continue
-            for ev_list in by_asset.values():
-                ev_list.sort()
-            at_c = np.flatnonzero(dec_ns == c_val)
-            for idx in at_c.tolist():
-                cands = by_asset.get(str(assets_col[idx]))
-                if not cands:
-                    continue
-                floor_ord = max(
-                    int(ref_ord[idx]),
-                    int(p_star_ord[idx]) + 1 if p_star_ord[idx] > 0 else 0,
-                    int(prim_pub_ord[idx]) + 14 if prim_pub_ord[idx] > 0 else 0,
-                )
-                pos = int(np.searchsorted(cands, floor_ord, "left"))
-                if pos < len(cands):
-                    out[idx] = cands[pos]
+        _fill_observed_next_ordinals(
+            out,
+            assets_col=assets_col,
+            valid_samples=valid_samples,
+            dec_ns=dec_ns,
+            ref_ord=ref_ord,
+            p_star_ord=p_star_ord,
+            prim_pub_ord=prim_pub_ord,
+            event_observations=event_observations,
+            earnings_observations=earnings_observations,
+        )
         return out
 
     assert calendar_rows is not None
