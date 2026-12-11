@@ -20,7 +20,7 @@ from workflow_sources import ROOT, evaluate, job_condition, success_gaps, workfl
 WORKFLOW = ROOT / ".github/workflows/private-deploy.yml"
 SHA = "d" * 40
 OTHER = "3" * 40
-JOBS = {"select", "plan", "admit", "release", "home", "home-artifact", "home-deploy", "deferred", "settle"}
+JOBS = {"select", "source", "plan", "admit", "release", "home", "home-artifact", "home-deploy", "deferred", "settle"}
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 # The files this change adds; the private-name scan below reads them directly, tracked or not.
 # The new sources. The new Markdown (the handoff and the docs section) is not in the audit tests' repository copy:
@@ -65,6 +65,7 @@ def lane_context(event="workflow_run", **changes):
             "needs.select.result": "success",
             "needs.select.outputs.proceed": "true",
             "needs.select.outputs.reason": "ready",
+            "needs.select.outputs.source": SHA,
             "needs.select.outputs.shadow_base": OTHER,
             "needs.plan.result": "success",
             "needs.admit.result": "success",
@@ -169,6 +170,7 @@ class Workflow(unittest.TestCase):
             {name: job["permissions"] for name, job in self.jobs.items()},
             {
                 "select": {"contents": "read", "actions": "read", "deployments": "read"},
+                "source": {},
                 "plan": self.ci["jobs"]["private"]["permissions"],
                 "admit": {"contents": "read", "actions": "read"},
                 # Exactly Private release's permissions, which CI's Observer workload access declares too.
@@ -201,7 +203,7 @@ class Workflow(unittest.TestCase):
                     self.assertRegex(job["timeout-minutes"], r"^[0-9]+$")
                     self.assertEqual(job["runs-on"], "ubuntu-24.04")
 
-    def test_select_runs_only_for_a_dispatch_or_a_successful_main_push_ci_run_at_mains_head(self):
+    def test_select_runs_only_for_a_dispatch_or_a_successful_main_push_ci_run(self):
         self.assertEqual(self.jobs["select"].get("needs"), None)
         rows = [
             ({}, True),
@@ -224,8 +226,8 @@ class Workflow(unittest.TestCase):
             ({"github.event.workflow_run.event": "workflow_dispatch"}, False),
             ({"github.event.workflow_run.head_branch": "feature"}, False),
             ({"github.event.workflow_run.head_branch": None}, False),
-            # Superseded: main moved on before the event fired.
-            ({"github.event.workflow_run.head_sha": OTHER}, False),
+            # main moved on before the event fired: the run still releases the newest green commit.
+            ({"github.event.workflow_run.head_sha": OTHER}, True),
             ({"github.repository": "synthetic-fork/todofy"}, False),
         ]
         for changes, expected in rows:
@@ -262,8 +264,8 @@ class Workflow(unittest.TestCase):
             # A CI dispatch (of `all`, or of one app such as Home) or a pull request run on main.
             ({"github.event.workflow_run.event": "workflow_dispatch"}, idle),
             ({"github.event.workflow_run.event": "pull_request"}, idle),
-            # Superseded: main moved on before the event fired.
-            ({"github.event.workflow_run.head_sha": OTHER}, idle),
+            # main moved on before the event fired: the run still releases, so it joins main's group.
+            ({"github.event.workflow_run.head_sha": OTHER}, main),
             ({"github.event.workflow_run.head_repository.full_name": "synthetic-fork/todofy"}, idle),
         ]
         for changes, expected in workflow_runs:
@@ -331,6 +333,7 @@ class Workflow(unittest.TestCase):
         self.assertEqual(
             plan["with"],
             {
+                "source": "${{ needs.select.outputs.source }}",
                 "revision": "${{ needs.select.outputs.revision }}",
                 "base": "${{ needs.select.outputs.shadow_base }}",
                 "verified": "true",
@@ -341,6 +344,19 @@ class Workflow(unittest.TestCase):
         self.assertEqual(plan["secrets"], self.ci["jobs"]["private"]["secrets"])
         self.assertTrue(self.runs("plan", lane_context()))
         self.assertFalse(self.runs("plan", lane_context(**{"needs.select.outputs.shadow_base": SHA})))
+        # From the source, not the run's commit: an older source that is the released parent plans nothing.
+        older = {"needs.select.outputs.source": OTHER, "needs.select.outputs.shadow_base": OTHER}
+        self.assertFalse(self.runs("plan", lane_context(**older)))
+        self.assertTrue(self.runs("plan", lane_context(**{**older, "needs.select.outputs.shadow_base": SHA})))
+        # private-check.yml plans at the source it is handed (empty is the caller's commit, CI's call).
+        check = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        self.assertEqual(
+            check["on"]["workflow_call"]["inputs"]["source"], {"type": "string", "required": "false", "default": ""}
+        )
+        self.assertNotIn("source", self.ci["jobs"]["private"]["with"])
+        for job in ("plan", "shards"):
+            checkout = next(step for step in check["jobs"][job]["steps"] if step.get("uses", "").startswith(CHECKOUT))
+            self.assertEqual(checkout["with"]["ref"], "${{ inputs.source }}")
         self.assertFalse(self.runs("plan", lane_context(**{"needs.select.outputs.proceed": "false"})))
         self.assertFalse(self.runs("plan", lane_context(**{"needs.select.result": "failure"})))
         # A rehearsal and a dispatch plan too.
@@ -464,11 +480,15 @@ class Workflow(unittest.TestCase):
         ci_steps = self.ci["jobs"]["artifacts"]["steps"]
         build = next(step for step in steps if step.get("name") == "Build the checked Home archive")
         ci_build = next(step for step in ci_steps if step.get("name") == "Build the declared Worker archive")
+        # From the run's source, the commit the lane's Dashboard deploy releases.
         self.assertEqual(
             build["run"],
-            ci_build["run"].replace('"$RELEASE_APP"', "dashboard").replace('"$RELEASE_TARGET"', "//dashboard"),
+            ci_build["run"]
+            .replace('"$RELEASE_APP"', "dashboard")
+            .replace('"$RELEASE_TARGET"', "//dashboard")
+            .replace('"$GITHUB_SHA"', '"$LANE_SOURCE"'),
         )
-        self.assertNotIn("env", build)
+        self.assertEqual(build["env"], {"LANE_SOURCE": "${{ needs.select.outputs.source }}"})
         upload = steps[-1]
         ci_upload = next(
             step
@@ -517,6 +537,7 @@ class Workflow(unittest.TestCase):
             step["env"],
             {
                 "GH_TOKEN": "${{ github.token }}",
+                "LANE_SOURCE": "${{ needs.select.outputs.source }}",
                 "LANE_PLAN_RESULT": "${{ needs.plan.result }}",
                 "LANE_RELEASE_REQUIRED": "${{ needs.plan.outputs.release_required }}",
                 "LANE_SHADOW_BASE": "${{ needs.select.outputs.shadow_base }}",
@@ -562,14 +583,19 @@ class Workflow(unittest.TestCase):
                 )
                 self.assertIs(self.runs("release", context), reason == "ready")
 
-    def test_release_calls_the_publisher_with_mains_gitlink_only(self):
+    def test_release_calls_the_publisher_with_the_sources_gitlink_only(self):
         release = self.jobs["release"]
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         self.assertEqual(release["uses"], "./.github/workflows/private-release.yml")
-        # A release (the publisher's default operation) of main's gitlink, and main must still be this run's commit
-        # when the release holds the lock.
+        # A release (the publisher's default operation) of the source's gitlink from the source, which must still be on
+        # main and forward of the newest release when the release holds the lock.
         self.assertEqual(
-            release["with"], {"revision": "${{ needs.select.outputs.revision }}", "require_current_main": "true"}
+            release["with"],
+            {
+                "revision": "${{ needs.select.outputs.revision }}",
+                "source": "${{ needs.select.outputs.source }}",
+                "require_forward": "true",
+            },
         )
         self.assertLessEqual(set(release["with"]), set(publisher["on"]["workflow_call"]["inputs"]))
         self.assertEqual(publisher["on"]["workflow_call"]["inputs"]["operation"]["default"], "release")
@@ -589,7 +615,7 @@ class Workflow(unittest.TestCase):
         text = json.dumps({key: release.get(key) for key in ("with", "secrets", "if")})
         self.assertNotIn("inputs.", text)
         self.assertNotRegex(text, r"github\.event\.")
-        # select's revision is the gitlink private_lane.py reads at the checked-out github.sha.
+        # select's revision is the gitlink private_lane.py reads at the source, on the checked-out history.
         self.assertEqual(self.jobs["select"]["outputs"]["revision"], "${{ steps.select.outputs.revision }}")
         step = next(step for step in self.steps("select") if step.get("id") == "select")
         self.assertNotIn("revision", json.dumps(step.get("env", {})).lower())
@@ -664,13 +690,14 @@ class Workflow(unittest.TestCase):
         self.assertEqual(deploy["uses"], caller["uses"])
         self.assertEqual(deploy["secrets"], caller["secrets"])
         self.assertEqual(deploy["permissions"], caller["permissions"])
+        # From the run's source: on main, CI green there, and never older than Home's release (`forward_only`).
         self.assertEqual(
             deploy["with"],
             {
                 "app": "dashboard",
-                "source_sha": "${{ github.sha }}",
+                "source_sha": "${{ needs.select.outputs.source }}",
                 "artifact_run_id": "${{ github.run_id }}",
-                "expected_main_sha": "${{ github.sha }}",
+                "forward_only": "true",
                 "require_ci_success": "true",
             },
         )
@@ -882,6 +909,7 @@ class Workflow(unittest.TestCase):
             step["env"],
             {
                 "LANE_REASON": "${{ needs.select.outputs.reason }}",
+                "LANE_SOURCE": "${{ needs.select.outputs.source }}",
                 "LANE_PLAN_RESULT": "${{ needs.plan.result }}",
                 "LANE_RELEASE_REQUIRED": "${{ needs.plan.outputs.release_required }}",
                 "LANE_SHADOW_BASE": "${{ needs.select.outputs.shadow_base }}",
@@ -903,6 +931,7 @@ class Workflow(unittest.TestCase):
         settled = {
             "LANE_REASON": "ready",
             "GITHUB_SHA": SHA,
+            "LANE_SOURCE": SHA,
             "LANE_PLAN_RESULT": "success",
             "LANE_RELEASE_REQUIRED": "true",
             "LANE_SHADOW_BASE": OTHER,
@@ -957,7 +986,6 @@ class Workflow(unittest.TestCase):
                 "github.event.workflow_run.conclusion",
                 "github.event.workflow_run.event",
                 "github.event.workflow_run.head_repository.full_name",
-                "github.event.workflow_run.head_sha",
             ],
         )
         self.assertEqual(
@@ -968,7 +996,6 @@ class Workflow(unittest.TestCase):
                     "github.event.workflow_run.event",
                     "github.event.workflow_run.head_branch",
                     "github.event.workflow_run.head_repository.full_name",
-                    "github.event.workflow_run.head_sha",
                     "github.event.workflow_run.id",
                 ]
             ),
@@ -982,7 +1009,7 @@ class Workflow(unittest.TestCase):
                         self.assertNotIn("${{", step["run"])
                         self.assertNotRegex(step["run"], r"inputs\.|github\.event")
 
-    def test_every_checkout_is_mains_head_without_credentials(self):
+    def test_every_checkout_is_the_runs_commit_or_its_source_without_credentials(self):
         checkouts = 0
         for name, job in self.jobs.items():
             for step in job.get("steps", []):
@@ -990,7 +1017,11 @@ class Workflow(unittest.TestCase):
                     checkouts += 1
                     with self.subTest(job=name):
                         self.assertEqual(step["uses"], CHECKOUT)
-                        self.assertEqual(step["with"]["ref"], "${{ github.sha }}")
+                        # The lane's own scripts come from the run's commit; Home's archive is built from the source.
+                        expected = (
+                            "${{ needs.select.outputs.source }}" if name == "home-artifact" else "${{ github.sha }}"
+                        )
+                        self.assertEqual(step["with"]["ref"], expected)
                         self.assertEqual(step["with"]["persist-credentials"], "false")
                         self.assertEqual(step["with"].get("submodules", "false"), "false")
                         self.assertEqual(set(step["with"]) - {"ref", "persist-credentials", "fetch-depth"}, set())
@@ -1102,6 +1133,21 @@ class Workflow(unittest.TestCase):
                 text = (ROOT / relative).read_text().lower()
                 self.assertTrue(forbidden not in text, "a new file names the private application")
                 self.assertTrue(repository not in text, "a new file names the private repository")
+
+    def test_the_source_job_names_the_runs_source_for_every_proceeding_run(self):
+        source = self.jobs["source"]
+        self.assertEqual(source["needs"], "select")
+        self.assertEqual(source["name"], private_lane.SOURCE_JOB + " ${{ needs.select.outputs.source }}")
+        self.assertEqual(source["permissions"], {})
+        for context in (lane_context(), lane_context("schedule"), rehearsal_context()):
+            with self.subTest(context=context["github.event_name"]):
+                self.assertTrue(self.runs("source", context))
+        self.assertFalse(self.runs("source", lane_context(**{"needs.select.outputs.proceed": "false"})))
+        # The name private_lane.lane_source reads back.
+        named = private_lane.SOURCE_JOB + " " + SHA
+        api = lambda path: {"jobs": [{"name": named, "status": "completed"}]}  # noqa: E731
+        self.assertEqual(private_lane.lane_source(api, "ziyixi/todofy", {"id": 1, "head_sha": OTHER}), SHA)
+        self.assertNotIn("${{", source["steps"][0]["run"])
 
     def test_the_select_condition_reads_as_actions_reads_it(self):
         # The folded multi-line condition parses as one expression (no stray token after a line break).
