@@ -328,6 +328,9 @@ main > .notice {
 
 .field input,
 .field select {
+  /* A long option must not widen the page on a phone: the control shrinks to its column. */
+  min-width: 0;
+  max-width: 100%;
   min-height: 44px;
   padding: 0 var(--space-3);
   border: 1px solid var(--border);
@@ -954,6 +957,8 @@ pre.pre {
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  /* Steps name secrets such as MAIL_WEBHOOK_TOKEN_SHA256_PREVIOUS, one word wider than a phone. */
+  overflow-wrap: anywhere;
 }
 
 .command {

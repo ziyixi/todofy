@@ -1,0 +1,418 @@
+{
+  "origin": "https://router.test",
+  "now": "2026-10-26T12:00:00Z",
+  "pages": [
+    {"name": "home", "path": "/"},
+    {"name": "requests", "path": "/#/requests"},
+    {"name": "playground", "path": "/#/playground"}
+  ],
+  "api": {
+    "GET /api/model/v1/models": {
+      "status": 200,
+      "body": {
+        "models": [
+          {
+            "id": "claude-opus-5-5",
+            "display_name": "Claude Opus 5.5",
+            "provider": "anthropic",
+            "kind": "text",
+            "configured": true,
+            "efforts": ["low", "high"]
+          },
+          {"id": "gpt-6.1-sol", "display_name": "Sol 6.1", "provider": "codex", "kind": "text", "configured": true},
+          {
+            "id": "openai/gpt-6.1-sol",
+            "display_name": "Sol 6.1",
+            "provider": "openai",
+            "kind": "text",
+            "configured": true,
+            "efforts": ["low", "medium", "high"]
+          },
+          {
+            "id": "gemini-3.8-flash",
+            "display_name": "Gemini 3.8 Flash",
+            "provider": "google",
+            "kind": "text",
+            "configured": false
+          },
+          {
+            "id": "@cf/baai/bge-m3",
+            "display_name": "BGE-M3",
+            "provider": "cloudflare",
+            "kind": "embedding",
+            "configured": true
+          }
+        ]
+      }
+    },
+    "GET /api/model/v1/requests?page_size=25&from_time=2026-10-19T12%3A00%3A00Z&to_time=2026-10-26T12%3A00%3A00Z": {
+      "status": 200,
+      "body": {
+        "requests": [
+          {
+            "generation": {
+              "name": "requests/00000000-0000-4000-8000-000000000001",
+              "model": "claude-opus-5-5",
+              "usage": {
+                "available": true,
+                "input_tokens": 100,
+                "output_tokens": 20,
+                "billing_kind": "api",
+                "estimated_cost_microusd": 220
+              }
+            },
+            "app": "synthetic-app",
+            "provider": "anthropic",
+            "state": "succeeded",
+            "started_at": "2026-10-26T09:07:00Z",
+            "completed_at": "2026-10-26T09:07:01Z",
+            "duration_ms": 950,
+            "content_expire_time": "2026-11-02T10:00:00Z",
+            "content_available": false
+          },
+          {
+            "generation": {
+              "name": "requests/00000000-0000-4000-8000-000000000002",
+              "model": "claude-opus-5-5",
+              "usage": {
+                "available": true,
+                "input_tokens": 1800,
+                "output_tokens": 240,
+                "billing_kind": "api",
+                "estimated_cost_microusd": 3100
+              }
+            },
+            "app": "synthetic-mail",
+            "provider": "anthropic",
+            "state": "succeeded",
+            "started_at": "2026-10-26T10:14:00Z",
+            "completed_at": "2026-10-26T10:14:01Z",
+            "duration_ms": 1100,
+            "content_expire_time": "2026-11-02T10:00:00Z",
+            "content_available": false
+          },
+          {
+            "generation": {"name": "requests/00000000-0000-4000-8000-000000000003", "model": "gpt-6.1-sol"},
+            "app": "synthetic-app",
+            "provider": "codex",
+            "state": "failed",
+            "started_at": "2026-10-26T10:21:00Z",
+            "completed_at": "2026-10-26T10:21:01Z",
+            "duration_ms": 120,
+            "content_expire_time": "2026-11-02T10:00:00Z",
+            "content_available": false
+          },
+          {
+            "generation": {
+              "name": "requests/00000000-0000-4000-8000-000000000004",
+              "model": "@cf/baai/bge-m3",
+              "usage": {
+                "available": true,
+                "input_tokens": 640,
+                "output_tokens": 0,
+                "billing_kind": "api",
+                "estimated_cost_microusd": 4
+              }
+            },
+            "app": "synthetic-notes",
+            "provider": "cloudflare",
+            "state": "succeeded",
+            "started_at": "2026-10-26T11:28:00Z",
+            "completed_at": "2026-10-26T11:28:01Z",
+            "duration_ms": 1400,
+            "content_expire_time": "2026-11-02T10:00:00Z",
+            "content_available": false
+          }
+        ]
+      }
+    },
+    "GET /api/model/v1/usage?days=7": {
+      "status": 200,
+      "body": {
+        "buckets": [
+          {
+            "time": "2026-10-20T00:00:00Z",
+            "model": "claude-opus-5-5",
+            "provider": "anthropic",
+            "billing_kind": "api",
+            "request_count": 9,
+            "success_count": 9,
+            "failure_count": 0,
+            "input_tokens": 9000,
+            "output_tokens": 1300,
+            "usage_available_count": 9,
+            "estimated_cost_microusd": 21000,
+            "cost_available_count": 9
+          },
+          {
+            "time": "2026-10-20T00:00:00Z",
+            "model": "gpt-6.1-sol",
+            "provider": "codex",
+            "billing_kind": "subscription",
+            "request_count": 3,
+            "success_count": 3,
+            "failure_count": 0,
+            "input_tokens": 4000,
+            "output_tokens": 600,
+            "usage_available_count": 3
+          },
+          {
+            "time": "2026-10-20T00:00:00Z",
+            "model": "@cf/baai/bge-m3",
+            "provider": "cloudflare",
+            "billing_kind": "api",
+            "request_count": 20,
+            "success_count": 20,
+            "failure_count": 0,
+            "input_tokens": 12000,
+            "output_tokens": 0,
+            "usage_available_count": 20,
+            "estimated_cost_microusd": 40,
+            "cost_available_count": 20
+          },
+          {
+            "time": "2026-10-21T00:00:00Z",
+            "model": "claude-opus-5-5",
+            "provider": "anthropic",
+            "billing_kind": "api",
+            "request_count": 10,
+            "success_count": 10,
+            "failure_count": 0,
+            "input_tokens": 18000,
+            "output_tokens": 2600,
+            "usage_available_count": 10,
+            "estimated_cost_microusd": 42000,
+            "cost_available_count": 10
+          },
+          {
+            "time": "2026-10-21T00:00:00Z",
+            "model": "gpt-6.1-sol",
+            "provider": "codex",
+            "billing_kind": "subscription",
+            "request_count": 3,
+            "success_count": 2,
+            "failure_count": 1,
+            "input_tokens": 4000,
+            "output_tokens": 600,
+            "usage_available_count": 2
+          },
+          {
+            "time": "2026-10-21T00:00:00Z",
+            "model": "@cf/baai/bge-m3",
+            "provider": "cloudflare",
+            "billing_kind": "api",
+            "request_count": 20,
+            "success_count": 20,
+            "failure_count": 0,
+            "input_tokens": 12000,
+            "output_tokens": 0,
+            "usage_available_count": 20,
+            "estimated_cost_microusd": 40,
+            "cost_available_count": 20
+          },
+          {
+            "time": "2026-10-22T00:00:00Z",
+            "model": "claude-opus-5-5",
+            "provider": "anthropic",
+            "billing_kind": "api",
+            "request_count": 11,
+            "success_count": 11,
+            "failure_count": 0,
+            "input_tokens": 27000,
+            "output_tokens": 3900,
+            "usage_available_count": 11,
+            "estimated_cost_microusd": 63000,
+            "cost_available_count": 11
+          },
+          {
+            "time": "2026-10-22T00:00:00Z",
+            "model": "gpt-6.1-sol",
+            "provider": "codex",
+            "billing_kind": "subscription",
+            "request_count": 3,
+            "success_count": 3,
+            "failure_count": 0,
+            "input_tokens": 4000,
+            "output_tokens": 600,
+            "usage_available_count": 3
+          },
+          {
+            "time": "2026-10-22T00:00:00Z",
+            "model": "@cf/baai/bge-m3",
+            "provider": "cloudflare",
+            "billing_kind": "api",
+            "request_count": 20,
+            "success_count": 20,
+            "failure_count": 0,
+            "input_tokens": 12000,
+            "output_tokens": 0,
+            "usage_available_count": 20,
+            "estimated_cost_microusd": 40,
+            "cost_available_count": 20
+          },
+          {
+            "time": "2026-10-23T00:00:00Z",
+            "model": "claude-opus-5-5",
+            "provider": "anthropic",
+            "billing_kind": "api",
+            "request_count": 12,
+            "success_count": 12,
+            "failure_count": 0,
+            "input_tokens": 36000,
+            "output_tokens": 5200,
+            "usage_available_count": 12,
+            "estimated_cost_microusd": 84000,
+            "cost_available_count": 12
+          },
+          {
+            "time": "2026-10-23T00:00:00Z",
+            "model": "gpt-6.1-sol",
+            "provider": "codex",
+            "billing_kind": "subscription",
+            "request_count": 3,
+            "success_count": 2,
+            "failure_count": 1,
+            "input_tokens": 4000,
+            "output_tokens": 600,
+            "usage_available_count": 2
+          },
+          {
+            "time": "2026-10-23T00:00:00Z",
+            "model": "@cf/baai/bge-m3",
+            "provider": "cloudflare",
+            "billing_kind": "api",
+            "request_count": 20,
+            "success_count": 20,
+            "failure_count": 0,
+            "input_tokens": 12000,
+            "output_tokens": 0,
+            "usage_available_count": 20,
+            "estimated_cost_microusd": 40,
+            "cost_available_count": 20
+          },
+          {
+            "time": "2026-10-24T00:00:00Z",
+            "model": "claude-opus-5-5",
+            "provider": "anthropic",
+            "billing_kind": "api",
+            "request_count": 13,
+            "success_count": 13,
+            "failure_count": 0,
+            "input_tokens": 45000,
+            "output_tokens": 6500,
+            "usage_available_count": 13,
+            "estimated_cost_microusd": 105000,
+            "cost_available_count": 13
+          },
+          {
+            "time": "2026-10-24T00:00:00Z",
+            "model": "gpt-6.1-sol",
+            "provider": "codex",
+            "billing_kind": "subscription",
+            "request_count": 3,
+            "success_count": 3,
+            "failure_count": 0,
+            "input_tokens": 4000,
+            "output_tokens": 600,
+            "usage_available_count": 3
+          },
+          {
+            "time": "2026-10-24T00:00:00Z",
+            "model": "@cf/baai/bge-m3",
+            "provider": "cloudflare",
+            "billing_kind": "api",
+            "request_count": 20,
+            "success_count": 20,
+            "failure_count": 0,
+            "input_tokens": 12000,
+            "output_tokens": 0,
+            "usage_available_count": 20,
+            "estimated_cost_microusd": 40,
+            "cost_available_count": 20
+          },
+          {
+            "time": "2026-10-25T00:00:00Z",
+            "model": "claude-opus-5-5",
+            "provider": "anthropic",
+            "billing_kind": "api",
+            "request_count": 14,
+            "success_count": 14,
+            "failure_count": 0,
+            "input_tokens": 54000,
+            "output_tokens": 7800,
+            "usage_available_count": 14,
+            "estimated_cost_microusd": 126000,
+            "cost_available_count": 14
+          },
+          {
+            "time": "2026-10-25T00:00:00Z",
+            "model": "gpt-6.1-sol",
+            "provider": "codex",
+            "billing_kind": "subscription",
+            "request_count": 3,
+            "success_count": 2,
+            "failure_count": 1,
+            "input_tokens": 4000,
+            "output_tokens": 600,
+            "usage_available_count": 2
+          },
+          {
+            "time": "2026-10-25T00:00:00Z",
+            "model": "@cf/baai/bge-m3",
+            "provider": "cloudflare",
+            "billing_kind": "api",
+            "request_count": 20,
+            "success_count": 20,
+            "failure_count": 0,
+            "input_tokens": 12000,
+            "output_tokens": 0,
+            "usage_available_count": 20,
+            "estimated_cost_microusd": 40,
+            "cost_available_count": 20
+          },
+          {
+            "time": "2026-10-26T00:00:00Z",
+            "model": "claude-opus-5-5",
+            "provider": "anthropic",
+            "billing_kind": "api",
+            "request_count": 15,
+            "success_count": 15,
+            "failure_count": 0,
+            "input_tokens": 63000,
+            "output_tokens": 9100,
+            "usage_available_count": 15,
+            "estimated_cost_microusd": 147000,
+            "cost_available_count": 15
+          },
+          {
+            "time": "2026-10-26T00:00:00Z",
+            "model": "gpt-6.1-sol",
+            "provider": "codex",
+            "billing_kind": "subscription",
+            "request_count": 3,
+            "success_count": 3,
+            "failure_count": 0,
+            "input_tokens": 4000,
+            "output_tokens": 600,
+            "usage_available_count": 3
+          },
+          {
+            "time": "2026-10-26T00:00:00Z",
+            "model": "@cf/baai/bge-m3",
+            "provider": "cloudflare",
+            "billing_kind": "api",
+            "request_count": 20,
+            "success_count": 20,
+            "failure_count": 0,
+            "input_tokens": 12000,
+            "output_tokens": 0,
+            "usage_available_count": 20,
+            "estimated_cost_microusd": 40,
+            "cost_available_count": 20
+          }
+        ]
+      }
+    }
+  },
+  "known": []
+}

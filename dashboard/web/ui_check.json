@@ -1,0 +1,3350 @@
+{
+  "origin": "https://home.test",
+  "now": "2026-09-29T17:00:00.000Z",
+  "pages": [
+    {"name": "home", "path": "/#/"},
+    {"name": "items", "path": "/#/items"},
+    {"name": "apps", "path": "/#/apps"},
+    {"name": "app", "path": "/#/apps/mail-hero"},
+    {"name": "usage", "path": "/#/usage"},
+    {"name": "backups", "path": "/#/backups"},
+    {"name": "flows", "path": "/#/flows"},
+    {"name": "flow", "path": "/#/flows/mail-to-task"}
+  ],
+  "api": {
+    "GET /api/v1/registry": {
+      "status": 200,
+      "body": {
+        "name": "registry",
+        "build": "0123456789abcdef0123456789abcdef01234567",
+        "entry_groups": [
+          {"id": "apps", "name": "应用", "order": 1},
+          {"id": "sites", "name": "站点", "order": 2},
+          {"id": "services", "name": "后台服务", "order": 3},
+          {"id": "hidden", "name": "平台", "order": 9}
+        ],
+        "flow_groups": [
+          {"id": "mail", "name": "邮件与任务", "order": 1},
+          {"id": "content", "name": "内容与发布", "order": 2}
+        ],
+        "entries": [
+          {
+            "id": "mail-hero",
+            "name": "邮件 › 收件",
+            "description": "固定地址收件、归档与 webhook 投递",
+            "group": "apps",
+            "icon": "mail",
+            "accent": "blue",
+            "url": "https://mail-hero.ziyixi.science/",
+            "access": true,
+            "tile_metric": {"kind": "counter", "name": "ingest_today_messages"},
+            "app_only_signals": ["backup_stale", "backup_active", "second_copy_failed", "second_copy_stale", "second_copy_retention_held"],
+            "order": 1,
+            "status_type": "ops_v1",
+            "host": "mail-hero.ziyixi.science",
+            "scripts": ["mail-hero"]
+          },
+          {
+            "id": "todofy",
+            "name": "邮件 › 摘要",
+            "description": "邮件摘要与每日报告",
+            "group": "apps",
+            "icon": "list-checks",
+            "accent": "green",
+            "url": "https://todofy.ziyixi.science/",
+            "access": true,
+            "tile_metric": {"kind": "counter", "name": "received_24h"},
+            "app_only_signals": [
+              "backup_stale",
+              "backup_failed",
+              "backup_disabled",
+              "backup_active",
+              "second_copy_failed",
+              "second_copy_stale"
+            ],
+            "order": 2,
+            "status_type": "ops_v1",
+            "host": "todofy.ziyixi.science",
+            "scripts": ["todofy", "todofy-core"]
+          },
+          {
+            "id": "links",
+            "name": "短链接",
+            "description": "s.ziyixi.science 短链接与启动器",
+            "group": "apps",
+            "icon": "link",
+            "accent": "slate",
+            "url": "https://s.ziyixi.science/_/",
+            "access": true,
+            "tile_metric": {"kind": "latency"},
+            "app_only_signals": ["backup_stale", "backup_failed", "second_copy_failed", "second_copy_stale"],
+            "order": 6,
+            "status_type": "ops_v1",
+            "host": "s.ziyixi.science",
+            "scripts": ["links"]
+          },
+          {
+            "id": "watch",
+            "name": "网页监视",
+            "description": "网页、订阅与接口的变化收件箱",
+            "group": "apps",
+            "icon": "eye",
+            "accent": "blue",
+            "url": "https://watch.ziyixi.science/",
+            "access": true,
+            "tile_metric": {"kind": "counter", "name": "changes_new"},
+            "app_only_signals": [
+              "maintenance_mode",
+              "backup_stale",
+              "backup_failed",
+              "second_copy_failed",
+              "second_copy_stale",
+              "restore_drill_failed",
+              "restore_drill_stale"
+            ],
+            "order": 7,
+            "status_type": "ops_v1",
+            "host": "watch.ziyixi.science",
+            "scripts": ["watch"]
+          },
+          {
+            "id": "website",
+            "name": "个人网站",
+            "description": "ziyixi.science，内容来自 Notion",
+            "group": "sites",
+            "icon": "globe",
+            "accent": "violet",
+            "url": "https://www.ziyixi.science/",
+            "access": false,
+            "tile_metric": {"kind": "latency"},
+            "app_only_signals": [],
+            "order": 1,
+            "status_type": "public_http",
+            "host": "www.ziyixi.science",
+            "scripts": ["ziyixi-website"]
+          },
+          {
+            "id": "notion-publish",
+            "name": "网站同步",
+            "description": "每日检查 Notion 内容并同步静态网站",
+            "group": "services",
+            "icon": "upload-cloud",
+            "accent": "slate",
+            "url": null,
+            "access": false,
+            "tile_metric": null,
+            "app_only_signals": [],
+            "order": 1,
+            "status_type": "ops_v1",
+            "host": null,
+            "scripts": ["ziyixi-notion-publish"]
+          },
+          {
+            "id": "newsletter",
+            "name": "Newsletter 引擎",
+            "description": "每日中文简报引擎：采编与投递；Notion 为异步备份",
+            "group": "services",
+            "icon": "newspaper",
+            "accent": "amber",
+            "url": null,
+            "access": false,
+            "tile_metric": null,
+            "app_only_signals": [
+              "newsletter_config_current",
+              "newsletter_config_pending",
+              "newsletter_config_failed",
+              "newsletter_config_stale",
+              "newsletter_config_pinned",
+              "newsletter_config_unobserved"
+            ],
+            "order": 2,
+            "status_type": "ops_v1",
+            "host": null,
+            "scripts": []
+          },
+          {
+            "id": "home",
+            "name": "个人控制台",
+            "description": "本页面：巡检、用量、金丝雀与摘要",
+            "group": "hidden",
+            "icon": "gauge",
+            "accent": "slate",
+            "url": null,
+            "access": true,
+            "tile_metric": null,
+            "app_only_signals": [],
+            "order": 1,
+            "status_type": "self",
+            "host": null,
+            "scripts": ["home"]
+          },
+          {
+            "id": "fleet",
+            "name": "服务器",
+            "description": "k3s、系统 daemon 与后台服务状态",
+            "group": "apps",
+            "icon": "server",
+            "accent": "slate",
+            "url": "https://fleet.ziyixi.science/",
+            "access": true,
+            "tile_metric": null,
+            "app_only_signals": [
+              "host_never_seen",
+              "host_stale",
+              "host_missing",
+              "daemon_k3s_inactive",
+              "daemon_k3s_failed",
+              "daemon_k3s_missing",
+              "daemon_k3s_unknown",
+              "daemon_k3s_activating",
+              "daemon_k3s_deactivating",
+              "daemon_cloudflared_inactive",
+              "daemon_cloudflared_failed",
+              "daemon_cloudflared_missing",
+              "daemon_cloudflared_unknown",
+              "daemon_cloudflared_activating",
+              "daemon_cloudflared_deactivating",
+              "daemon_ssh_inactive",
+              "daemon_ssh_failed",
+              "daemon_ssh_missing",
+              "daemon_ssh_unknown",
+              "daemon_ssh_activating",
+              "daemon_ssh_deactivating",
+              "daemon_cloudflared_platform_inactive",
+              "daemon_cloudflared_platform_failed",
+              "daemon_cloudflared_platform_missing",
+              "daemon_cloudflared_platform_unknown",
+              "daemon_cloudflared_platform_activating",
+              "daemon_cloudflared_platform_deactivating",
+              "cluster_degraded",
+              "cluster_unavailable",
+              "cluster_unknown",
+              "disk_high",
+              "memory_high",
+              "deployment_pending",
+              "release_held",
+              "release_failed",
+              "release_in_progress",
+              "runtime_drift",
+              "runtime_repair_manual",
+              "runtime_comparison_unavailable"
+            ],
+            "order": 8,
+            "status_type": "ops_v1",
+            "host": "fleet.ziyixi.science",
+            "scripts": ["fleet"]
+          },
+          {
+            "id": "platform-runtime",
+            "name": "平台运行时",
+            "description": "k3s 发布与运行状态 API；由 Fleet 展示状态",
+            "group": "hidden",
+            "icon": "server",
+            "accent": "slate",
+            "url": null,
+            "access": false,
+            "tile_metric": null,
+            "app_only_signals": [],
+            "order": 3,
+            "status_type": "none",
+            "host": null,
+            "scripts": []
+          },
+          {
+            "id": "mailsort",
+            "name": "邮件 › 分拣",
+            "description": "Gmail 按阅读时效分级与归档",
+            "group": "apps",
+            "icon": "mail",
+            "accent": "teal",
+            "url": "https://sort.ziyixi.science/",
+            "access": true,
+            "tile_metric": {"kind": "counter", "name": "pending"},
+            "app_only_signals": [
+              "backup_stale",
+              "backup_failed",
+              "second_copy_failed",
+              "second_copy_stale",
+              "restore_drill_failed",
+              "restore_drill_stale"
+            ],
+            "order": 9,
+            "status_type": "ops_v1",
+            "host": "sort.ziyixi.science",
+            "scripts": ["mailsort"]
+          },
+          {
+            "id": "recall",
+            "name": "浏览记录",
+            "description": "浏览时间线、读过内容的全文搜索与 Dropbox 归档",
+            "group": "apps",
+            "icon": "notebook-pen",
+            "accent": "violet",
+            "url": "https://recall.ziyixi.science/",
+            "access": true,
+            "tile_metric": null,
+            "app_only_signals": ["device_stale", "restore_drill_failed", "restore_drill_stale"],
+            "order": 10,
+            "status_type": "ops_v1",
+            "host": "recall.ziyixi.science",
+            "scripts": ["recall"]
+          },
+          {
+            "id": "tasks",
+            "name": "任务",
+            "description": "个人任务与规划",
+            "group": "apps",
+            "icon": "list-checks",
+            "accent": "green",
+            "url": "https://tasks.ziyixi.science/",
+            "access": true,
+            "tile_metric": null,
+            "app_only_signals": ["backup_stale", "backup_failed", "backup_verify_failed", "second_copy_failed", "second_copy_stale"],
+            "order": 30,
+            "status_type": "ops_v1",
+            "host": "tasks.ziyixi.science",
+            "scripts": ["tasks"]
+          },
+          {
+            "id": "personal-mcp",
+            "name": "个人 MCP",
+            "description": "ChatGPT 私有工具与事件订阅",
+            "group": "services",
+            "icon": "server",
+            "accent": "slate",
+            "url": null,
+            "access": true,
+            "tile_metric": {"kind": "counter", "name": "active_subscriptions"},
+            "app_only_signals": [
+              "backup_stale",
+              "backup_failed",
+              "backup_verify_failed",
+              "maintenance_mode",
+              "second_copy_failed",
+              "second_copy_stale",
+              "restore_drill_failed",
+              "restore_drill_stale"
+            ],
+            "order": 4,
+            "status_type": "ops_v1",
+            "host": null,
+            "scripts": ["personal-mcp"]
+          },
+          {
+            "id": "codex-gateway",
+            "name": "Codex 推理",
+            "description": "VPS Codex 结构化推理服务",
+            "group": "services",
+            "icon": "server",
+            "accent": "slate",
+            "url": null,
+            "access": false,
+            "tile_metric": null,
+            "app_only_signals": ["host_never_seen", "host_stale", "host_missing", "codex_gateway_unavailable", "deployment_pending"],
+            "order": 5,
+            "status_type": "ops_v1",
+            "host": null,
+            "scripts": []
+          },
+          {
+            "id": "model-router",
+            "name": "模型路由",
+            "description": "模型调用、请求记录与试运行",
+            "group": "apps",
+            "icon": "gauge",
+            "accent": "green",
+            "url": "https://models.ziyixi.science/",
+            "access": true,
+            "tile_metric": null,
+            "app_only_signals": ["model_execution_unknown", "backup_stale", "restore_drill_failed", "restore_drill_stale"],
+            "order": 31,
+            "status_type": "ops_v1",
+            "host": "models.ziyixi.science",
+            "scripts": ["model-router"]
+          },
+          {
+            "id": "newsletter-console",
+            "name": "每日简报",
+            "description": "期刊正文、运行、来源、模型调用与 Notion 备份",
+            "group": "apps",
+            "icon": "newspaper",
+            "accent": "amber",
+            "url": "https://news.ziyixi.science/",
+            "access": true,
+            "tile_metric": null,
+            "app_only_signals": ["access_not_configured", "ui_unavailable", "upstream_not_configured"],
+            "order": 11,
+            "status_type": "ops_v1",
+            "host": "news.ziyixi.science",
+            "scripts": ["newsletter-console"]
+          },
+          {
+            "id": "storage",
+            "name": "存储",
+            "description": "应用文件与 Dropbox 连接",
+            "group": "apps",
+            "icon": "database",
+            "accent": "slate",
+            "url": "https://storage.ziyixi.science/",
+            "access": true,
+            "tile_metric": null,
+            "app_only_signals": [
+              "maintenance_mode",
+              "backup_stale",
+              "backup_failed",
+              "provider_not_connected",
+              "provider_connection_invalid",
+              "provider_insufficient_space",
+              "provider_unavailable",
+              "provider_error",
+              "quota_warning",
+              "quota_exceeded",
+              "scan_stale",
+              "restore_drill_failed",
+              "restore_drill_stale",
+              "vps_backup_stale",
+              "vps_copy_stale"
+            ],
+            "order": 35,
+            "status_type": "ops_v1",
+            "host": "storage.ziyixi.science",
+            "scripts": ["storage"]
+          },
+          {
+            "id": "self-hosted",
+            "name": "自托管服务器",
+            "description": "VPS 与家中服务器；只登记其 R2 备份桶，无磁贴",
+            "group": "hidden",
+            "icon": "server",
+            "accent": "slate",
+            "url": null,
+            "access": false,
+            "tile_metric": null,
+            "app_only_signals": [],
+            "order": 2,
+            "status_type": "none",
+            "host": null,
+            "scripts": []
+          }
+        ],
+        "workers": [
+          {
+            "script": "mail-hero",
+            "entry": "mail-hero",
+            "role": "收件、投递与 UI",
+            "flows": ["mail-to-task"]
+          },
+          {
+            "script": "todofy",
+            "entry": "todofy",
+            "role": "网关与 UI",
+            "flows": ["mail-to-task", "daily-newsletter"]
+          },
+          {
+            "script": "todofy-core",
+            "entry": "todofy",
+            "role": "处理核心（TodofyCore）",
+            "flows": ["mail-to-task", "gtd"]
+          },
+          {
+            "script": "home",
+            "entry": "home",
+            "role": "本面板",
+            "flows": []
+          },
+          {
+            "script": "links",
+            "entry": "links",
+            "role": "短链接跳转与启动器",
+            "flows": []
+          },
+          {
+            "script": "watch",
+            "entry": "watch",
+            "role": "网页监视与 UI",
+            "flows": ["web-watch"]
+          },
+          {
+            "script": "ziyixi-notion-publish",
+            "entry": "notion-publish",
+            "role": "发布 Worker",
+            "flows": ["site-publish"]
+          },
+          {
+            "script": "ziyixi-website",
+            "entry": "website",
+            "role": "静态网站（仅静态资源）",
+            "flows": ["site-publish"]
+          },
+          {
+            "script": "fleet",
+            "entry": "fleet",
+            "role": "VPS 与后台服务监控",
+            "flows": []
+          },
+          {
+            "script": "mailsort",
+            "entry": "mailsort",
+            "role": "Gmail 分拣与 UI",
+            "flows": []
+          },
+          {
+            "script": "recall",
+            "entry": "recall",
+            "role": "浏览记录、搜索与归档",
+            "flows": []
+          },
+          {
+            "script": "tasks",
+            "entry": "tasks",
+            "role": "任务存储与桌面规划",
+            "flows": ["gtd"]
+          },
+          {
+            "script": "personal-mcp",
+            "entry": "personal-mcp",
+            "role": "私有工具与事件订阅",
+            "flows": []
+          },
+          {
+            "script": "model-router",
+            "entry": "model-router",
+            "role": "统一模型推理与私有控制台",
+            "flows": []
+          },
+          {
+            "script": "newsletter-console",
+            "entry": "newsletter-console",
+            "role": "每日简报的只读控制台",
+            "flows": []
+          },
+          {
+            "script": "storage",
+            "entry": "storage",
+            "role": "共享文件存储",
+            "flows": []
+          }
+        ],
+        "resources": [
+          {"id": "model-router-db", "kind": "d1", "name": "Model Router 请求元数据", "entry": "model-router"},
+          {
+            "id": "model-router-engine",
+            "kind": "do",
+            "name": "RouterEngine",
+            "entry": "model-router",
+            "script": "model-router"
+          },
+          {"id": "model-router-request-bodies", "kind": "r2", "name": "Model Router 七天请求内容", "entry": "model-router"},
+          {"id": "model-router-backups", "kind": "r2", "name": "Model Router 每日备份", "entry": "model-router"},
+          {"id": "infra-state", "kind": "r2", "name": "基础设施状态存储", "entry": "home"},
+          {"id": "fleet-state", "kind": "do", "name": "FleetState", "entry": "fleet", "script": "fleet"},
+          {"id": "mailsort-state", "kind": "do", "name": "MailsortState", "entry": "mailsort", "script": "mailsort"},
+          {"id": "recall-state", "kind": "do", "name": "RecallState", "entry": "recall", "script": "recall"},
+          {"id": "storage-state", "kind": "do", "name": "StorageState", "entry": "storage", "script": "storage"},
+          {
+            "id": "personal-mcp-subscriptions",
+            "kind": "do",
+            "name": "SubscriptionStore",
+            "entry": "personal-mcp",
+            "script": "personal-mcp"
+          },
+          {"id": "mail-hero-db", "kind": "d1", "name": "mail-hero 主库", "entry": "mail-hero"},
+          {"id": "todofy-db", "kind": "d1", "name": "todofy 主库", "entry": "todofy"},
+          {
+            "id": "mail-coordinator",
+            "kind": "do",
+            "name": "MailCoordinator",
+            "entry": "mail-hero",
+            "script": "mail-hero"
+          },
+          {"id": "todofy-core-do", "kind": "do", "name": "TodofyCore", "entry": "todofy", "script": "todofy-core"},
+          {"id": "home-state", "kind": "do", "name": "HomeState", "entry": "home", "script": "home"},
+          {"id": "links-db", "kind": "d1", "name": "links 短链接库", "entry": "links"},
+          {"id": "links-backup", "kind": "do", "name": "LinksBackup", "entry": "links", "script": "links"},
+          {"id": "tasks-db", "kind": "d1", "name": "Tasks 任务库", "entry": "tasks"},
+          {"id": "tasks-jobs", "kind": "do", "name": "TaskJobs", "entry": "tasks", "script": "tasks"},
+          {"id": "watch-state", "kind": "do", "name": "WatchState", "entry": "watch", "script": "watch"},
+          {"id": "mail-hero-store", "kind": "r2", "name": "mail-hero 邮件存储", "entry": "mail-hero"},
+          {"id": "mail-hero-backup", "kind": "r2", "name": "mail-hero 备份", "entry": "mail-hero"},
+          {"id": "todofy-backups", "kind": "r2", "name": "todofy 备份", "entry": "todofy"},
+          {"id": "recall-store", "kind": "r2", "name": "recall 正文存储", "entry": "recall"},
+          {"id": "tasks-backups", "kind": "r2", "name": "Tasks 备份", "entry": "tasks"},
+          {"id": "mailsort-backups", "kind": "r2", "name": "mailsort 备份", "entry": "mailsort"},
+          {"id": "personal-mcp-backups", "kind": "r2", "name": "Personal MCP 备份", "entry": "personal-mcp"},
+          {"id": "links-backups", "kind": "r2", "name": "links 备份", "entry": "links"},
+          {"id": "watch-evidence", "kind": "r2", "name": "Watch 页面证据与截图", "entry": "watch"},
+          {"id": "watch-backups", "kind": "r2", "name": "Watch 备份", "entry": "watch"},
+          {"id": "home-backups", "kind": "r2", "name": "Home 备份", "entry": "home"},
+          {"id": "storage-backups", "kind": "r2", "name": "Storage 备份", "entry": "storage"},
+          {"id": "vps-backup", "kind": "r2", "name": "VPS 备份", "entry": "self-hosted"}
+        ],
+        "flows": [
+          {
+            "id": "mail-to-task",
+            "name": "邮件 → 任务",
+            "group": "mail",
+            "description": "来源邮箱转发的邮件经 Mail Hero 保存、解析、投递给 Todofy，生成摘要，出现在 Tasks 的 Mail 页。",
+            "order": 1,
+            "stages": [
+              {
+                "id": "forward",
+                "name": "来源转发",
+                "entry": null,
+                "signals": [],
+                "note": "来源邮箱的转发在面板之外"
+              },
+              {
+                "id": "ingest",
+                "name": "收件与保存",
+                "entry": "mail-hero",
+                "signals": ["maintenance_mode", "ingest_quota_80", "capacity_70", "capacity_85", "capacity_95"],
+                "counters": ["ingest_today_messages", "capacity_used_bytes"],
+                "analytics": true
+              },
+              {
+                "id": "parse",
+                "name": "解析",
+                "entry": "mail-hero",
+                "signals": ["parse_failed", "pending_stale"],
+                "counters": ["jobs_pending", "oldest_pending_age_seconds"]
+              },
+              {
+                "id": "deliver",
+                "name": "Webhook 投递",
+                "entry": "mail-hero",
+                "signals": [
+                  "endpoint_blocked",
+                  "endpoint_paused",
+                  "delivery_failed",
+                  "policy_error",
+                  "force_send_paused",
+                  "send_paused",
+                  "forwarding_off"
+                ],
+                "hold_signals": ["endpoint_paused", "force_send_paused", "send_paused", "forwarding_off"],
+                "counters": ["delivery_failed", "blocked_waiting"]
+              },
+              {
+                "id": "consume",
+                "name": "Todofy 摘要",
+                "entry": "todofy",
+                "workers": ["todofy", "todofy-core"],
+                "signals": ["maintenance_mode", "processing_paused", "gemini_budget_80", "gemini_budget_95", "due_backlog"],
+                "hold_signals": ["processing_paused"],
+                "counters": ["received_24h", "gemini_calls", "active_events"],
+                "analytics": true
+              },
+              {
+                "id": "tasks",
+                "name": "待处理邮件",
+                "entry": "todofy",
+                "workers": ["todofy-core"],
+                "signals": ["attention"],
+                "counters": ["attention_events"],
+                "note": "在 Tasks 的 Mail 页转成任务"
+              }
+            ],
+            "canary": {
+              "id": "mail-todofy",
+              "runner": "mail_todofy_v1",
+              "stage_map": {"delivery": "deliver", "consumer": "consume"},
+              "fresh_hours": 30,
+              "scope_note": "由 Mail Hero 直接创建合成邮件，验证投递与 Todofy 处理；不经过来源转发、收件和解析，也不创建任务。"
+            }
+          },
+          {
+            "id": "gtd",
+            "name": "GTD 循环",
+            "group": "mail",
+            "description": "邮件在 Tasks 的 Mail 页转成任务后，Tasks 每日计数、每周日生成回顾任务；理清与组织在 Tasks 中手动完成。",
+            "order": 2,
+            "stages": [
+              {
+                "id": "capture",
+                "name": "收集",
+                "entry": "todofy",
+                "workers": ["todofy-core"],
+                "signals": [],
+                "counters": ["received_24h", "carryover_open"]
+              },
+              {
+                "id": "clarify",
+                "name": "理清",
+                "entry": "tasks",
+                "workers": ["tasks"],
+                "signals": [],
+                "counters": ["inbox_open", "inbox_oldest_days"],
+                "note": "标题仍是邮件主题；理清靠人工"
+              },
+              {
+                "id": "organize",
+                "name": "组织",
+                "entry": "tasks",
+                "workers": ["tasks"],
+                "signals": [],
+                "counters": ["overdue"],
+                "note": "在 Tasks 中手动整理"
+              },
+              {
+                "id": "reflect",
+                "name": "回顾",
+                "entry": "tasks",
+                "workers": ["tasks"],
+                "signals": ["review_overdue", "gtd_stale"],
+                "counters": ["review_age_days", "completed_7d"]
+              },
+              {
+                "id": "engage",
+                "name": "执行",
+                "entry": null,
+                "signals": [],
+                "note": "在 Tasks 中完成，面板之外"
+              }
+            ],
+            "canary": null
+          },
+          {
+            "id": "site-publish",
+            "name": "网站发布",
+            "group": "content",
+            "description": "Notion 内容经发布 Worker 上线到个人网站。",
+            "order": 1,
+            "stages": [
+              {
+                "id": "source",
+                "name": "Notion",
+                "entry": null,
+                "signals": [],
+                "note": "内容源在面板之外"
+              },
+              {
+                "id": "publish",
+                "name": "内容同步",
+                "entry": "notion-publish",
+                "signals": [
+                  "website_sync_stale",
+                  "website_sync_failed",
+                  "website_sync_blocked",
+                  "website_sync_unconfirmed",
+                  "website_sync_provider_unavailable"
+                ]
+              },
+              {
+                "id": "serve",
+                "name": "网站可用",
+                "entry": "website",
+                "signals": []
+              }
+            ],
+            "canary": null
+          },
+          {
+            "id": "daily-newsletter",
+            "name": "每日 Newsletter",
+            "group": "content",
+            "description": "每日 07:00（洛杉矶）采编并投递，可选读取 Todofy 个人事项；Notion 是异步备份，详情见 Newsletter 控制台。",
+            "order": 2,
+            "stages": [
+              {
+                "id": "report",
+                "name": "Todofy 个人事项",
+                "entry": "todofy",
+                "workers": ["todofy"],
+                "signals": []
+              },
+              {
+                "id": "fetch",
+                "name": "采编与投递",
+                "entry": "newsletter",
+                "signals": [
+                  "host_never_seen",
+                  "host_stale",
+                  "host_missing",
+                  "newsletter_unavailable",
+                  "newsletter_side_effect_unknown",
+                  "newsletter_unknown",
+                  "newsletter_delivery_rejected",
+                  "newsletter_delivery_overdue",
+                  "newsletter_delivery_accepted",
+                  "newsletter_paused",
+                  "deployment_pending"
+                ],
+                "hold_signals": ["newsletter_paused"],
+                "counters": ["queued_count", "inflight_count", "unknown_count"],
+                "note": "监督进程与发布排空，不证明采编或模型成功"
+              }
+            ],
+            "canary": null
+          },
+          {
+            "id": "web-watch",
+            "name": "网页监视",
+            "group": "content",
+            "description": "网页、订阅与接口按计划检查，确认的变化进收件箱，每日摘要与紧急变化在 Tasks 创建任务。",
+            "order": 3,
+            "stages": [
+              {
+                "id": "source",
+                "name": "网站",
+                "entry": null,
+                "signals": [],
+                "note": "被监视的网站在面板之外"
+              },
+              {
+                "id": "check",
+                "name": "检查",
+                "entry": "watch",
+                "signals": ["scheduler_stale", "watches_broken"],
+                "counters": ["fetches_today", "watches_failing"]
+              },
+              {
+                "id": "inbox",
+                "name": "变化收件箱",
+                "entry": "watch",
+                "signals": [],
+                "counters": ["changes_new"]
+              },
+              {
+                "id": "send",
+                "name": "交给 Tasks",
+                "entry": "watch",
+                "signals": ["notify_unsettled"],
+                "counters": ["intents_sent_today"]
+              }
+            ],
+            "canary": null
+          }
+        ]
+      }
+    },
+    "GET /api/v1/homeView": {
+      "status": 200,
+      "body": {
+        "name": "homeView",
+        "generated_at": "2026-09-29T16:30:04.000Z",
+        "rev": 7,
+        "build": "0123456789abcdef0123456789abcdef01234567",
+        "attention": {
+          "level": "warning",
+          "items": [
+            {
+              "source": "todofy",
+              "code": "gemini_budget_80",
+              "severity": "warning",
+              "since": "2026-09-29T03:20:00.000Z",
+              "metrics": {"percent": 82.4},
+              "target": {"view": "flows", "flow": "mail-to-task", "stage": "consume", "entry": "todofy"}
+            }
+          ],
+          "info": [],
+          "held": []
+        },
+        "badges": {"home": 0, "flows": 1, "cloudflare": 0, "ops": 0},
+        "refresh": {
+          "last_tick_at": "2026-09-29T16:30:04.000Z",
+          "next_tick_at": "2026-09-29T17:30:00.000Z",
+          "last_refresh_at": null,
+          "next_refresh_at": "2026-09-29T16:31:04.000Z",
+          "refreshed": false
+        },
+        "entries": [
+          {
+            "id": "mail-hero",
+            "level": "ok",
+            "reason": null,
+            "checked_at": "2026-09-29T16:30:04.000Z",
+            "consecutive_failures": 0,
+            "top_signals": [],
+            "metric": {"kind": "counter", "name": "ingest_today_messages", "value": 37}
+          },
+          {
+            "id": "todofy",
+            "level": "warning",
+            "reason": "gemini_budget_80",
+            "checked_at": "2026-09-29T16:30:04.000Z",
+            "consecutive_failures": 0,
+            "top_signals": [
+              {"code": "gemini_budget_80", "severity": "warning", "since": "2026-09-29T03:20:00.000Z"}
+            ],
+            "metric": {"kind": "counter", "name": "received_24h", "value": 41}
+          },
+          {
+            "id": "links",
+            "level": "ok",
+            "reason": null,
+            "checked_at": "2026-09-29T16:30:04.000Z",
+            "consecutive_failures": 0,
+            "top_signals": [],
+            "metric": {"kind": "latency", "ms": 40}
+          },
+          {
+            "id": "website",
+            "level": "ok",
+            "reason": null,
+            "checked_at": "2026-09-29T16:30:04.000Z",
+            "consecutive_failures": 0,
+            "top_signals": [],
+            "metric": {"kind": "latency", "ms": 180}
+          },
+          {
+            "id": "notion-publish",
+            "level": "ok",
+            "reason": null,
+            "checked_at": "2026-09-29T16:30:04.000Z",
+            "consecutive_failures": 0,
+            "top_signals": [],
+            "metric": null
+          },
+          {
+            "id": "newsletter",
+            "level": "unmonitored",
+            "reason": null,
+            "checked_at": null,
+            "consecutive_failures": 0,
+            "top_signals": [],
+            "metric": null
+          },
+          {
+            "id": "newsletter-console",
+            "level": "ok",
+            "reason": null,
+            "checked_at": "2026-09-29T16:30:04.000Z",
+            "consecutive_failures": 0,
+            "top_signals": [],
+            "metric": null
+          },
+          {
+            "id": "storage",
+            "level": "ok",
+            "reason": null,
+            "checked_at": "2026-09-29T16:30:04.000Z",
+            "consecutive_failures": 0,
+            "top_signals": [],
+            "metric": null
+          }
+        ],
+        "flows": [
+          {
+            "id": "mail-to-task",
+            "level": "warning",
+            "partial": false,
+            "coverage": {"monitored": 5, "total": 6},
+            "first_issue": {"stage": "consume", "code": "gemini_budget_80"},
+            "freshness": {"kind": "canary", "at": "2026-09-29T16:06:02.000Z", "ok_runs": 13, "runs": 14}
+          },
+          {
+            "id": "site-publish",
+            "level": "ok",
+            "partial": false,
+            "coverage": {"monitored": 2, "total": 3},
+            "first_issue": null,
+            "freshness": {"kind": "content_check", "at": "2026-09-29T16:00:00.000Z"}
+          },
+          {
+            "id": "daily-newsletter",
+            "level": "ok",
+            "partial": false,
+            "coverage": {"monitored": 1, "total": 2},
+            "first_issue": null,
+            "freshness": {"kind": "none", "at": null}
+          }
+        ],
+        "cloudflare": {
+          "usage_status": "ok",
+          "fetched_at": "2026-09-29T16:30:02.000Z",
+          "quota": [
+            {
+              "used": 712,
+              "percent": 0.7,
+              "projected": 790,
+              "projected_percent": 0.8,
+              "guard_trigger": true,
+              "truncated": false,
+              "breakdown": [
+                {"name": "mail-hero", "value": 268},
+                {"name": "todofy", "value": 214},
+                {"name": "new-worker", "value": 3}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "workers_requests",
+              "period": "daily",
+              "unit": "requests",
+              "limit": 100000
+            },
+            {
+              "used": 7142,
+              "percent": 0.1,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": true,
+              "truncated": false,
+              "breakdown": [
+                {"name": "3c59dc04-8b3a-4f1e-9d2c-0000000000cc", "value": 5210, "kind": "d1", "resource": "mail-hero-db"},
+                {"name": "8f14e45f-ceea-467a-9575-0000000000aa", "value": 1932, "kind": "d1"}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "d1_rows_read",
+              "period": "daily",
+              "unit": "rows",
+              "limit": 5000000
+            },
+            {
+              "used": 300,
+              "percent": 3,
+              "projected": 423.5,
+              "projected_percent": 4.2,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "@cf/meta/llama-3.1-8b-instruct", "value": 225},
+                {"name": "@cf/baai/bge-m3", "value": 75}
+              ],
+              "source": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+              "id": "ai_neurons",
+              "period": "daily",
+              "unit": "neurons",
+              "limit": 10000
+            },
+            {
+              "used": 837000000,
+              "percent": 8.4,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "mail-hero-store", "value": 781000000, "kind": "r2", "resource": "mail-hero-store"},
+                {"name": "todofy-backups", "value": 52000000, "kind": "r2", "resource": "todofy-backups"},
+                {"name": "scratch-bucket", "value": 4000000, "kind": "r2"}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "r2_storage",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 10000000000
+            }
+          ],
+          "workers": 5,
+          "errors_today": 3,
+          "guard_level": "normal",
+          "plan": "free",
+          "billing_period_start": "2026-09-24",
+          "billing_period_end": "2026-10-23"
+        },
+        "digest": {"last_sent_at": null, "accepted": null}
+      }
+    },
+    "GET /api/v1/flowsView": {
+      "status": 200,
+      "body": {
+        "name": "flowsView",
+        "generated_at": "2026-09-29T16:30:04.000Z",
+        "rev": 7,
+        "build": "0123456789abcdef0123456789abcdef01234567",
+        "attention": {
+          "level": "warning",
+          "items": [
+            {
+              "source": "todofy",
+              "code": "gemini_budget_80",
+              "severity": "warning",
+              "since": "2026-09-29T03:20:00.000Z",
+              "metrics": {"percent": 82.4},
+              "target": {"view": "flows", "flow": "mail-to-task", "stage": "consume", "entry": "todofy"}
+            }
+          ],
+          "info": [],
+          "held": []
+        },
+        "badges": {"home": 0, "flows": 1, "cloudflare": 0, "ops": 0},
+        "refresh": {
+          "last_tick_at": "2026-09-29T16:30:04.000Z",
+          "next_tick_at": "2026-09-29T17:30:00.000Z",
+          "last_refresh_at": null,
+          "next_refresh_at": "2026-09-29T16:31:04.000Z",
+          "refreshed": false
+        },
+        "flows": [
+          {
+            "id": "mail-to-task",
+            "level": "warning",
+            "partial": false,
+            "coverage": {"monitored": 5, "total": 6},
+            "first_issue": {"stage": "consume", "code": "gemini_budget_80"},
+            "freshness": {"kind": "canary", "at": "2026-09-29T16:06:02.000Z", "ok_runs": 13, "runs": 14},
+            "stages": [
+              {
+                "id": "forward",
+                "level": "unmonitored",
+                "reason": null,
+                "held": false,
+                "signals": [],
+                "counters": [],
+                "canary": null,
+                "analytics": null,
+                "probe": null,
+                "checked_at": null
+              },
+              {
+                "id": "ingest",
+                "level": "ok",
+                "reason": null,
+                "held": false,
+                "signals": [],
+                "counters": [
+                  {"name": "ingest_today_messages", "value": 37},
+                  {"name": "capacity_used_bytes", "value": 1288490188}
+                ],
+                "canary": null,
+                "analytics": {"requests": 268, "errors": 0, "error_percent": 0, "last_active_hour": "2026-09-29T16:00:00.000Z"},
+                "probe": null,
+                "checked_at": "2026-09-29T16:30:04.000Z"
+              },
+              {
+                "id": "parse",
+                "level": "ok",
+                "reason": null,
+                "held": false,
+                "signals": [],
+                "counters": [
+                  {"name": "jobs_pending", "value": 0},
+                  {"name": "oldest_pending_age_seconds", "value": 0}
+                ],
+                "canary": null,
+                "analytics": null,
+                "probe": null,
+                "checked_at": "2026-09-29T16:30:04.000Z"
+              },
+              {
+                "id": "deliver",
+                "level": "ok",
+                "reason": null,
+                "held": false,
+                "signals": [],
+                "counters": [
+                  {"name": "delivery_failed", "value": 0},
+                  {"name": "blocked_waiting", "value": 0}
+                ],
+                "canary": "verified",
+                "analytics": null,
+                "probe": null,
+                "checked_at": "2026-09-29T16:30:04.000Z"
+              },
+              {
+                "id": "consume",
+                "level": "warning",
+                "reason": "gemini_budget_80",
+                "held": false,
+                "signals": [
+                  {
+                    "code": "gemini_budget_80",
+                    "severity": "warning",
+                    "since": "2026-09-29T03:20:00.000Z",
+                    "metrics": {"percent": 82.4}
+                  }
+                ],
+                "counters": [
+                  {"name": "received_24h", "value": 41},
+                  {"name": "gemini_calls", "value": 43},
+                  {"name": "active_events", "value": 0}
+                ],
+                "canary": "verified",
+                "analytics": {"requests": 310, "errors": 2, "error_percent": 0.6, "last_active_hour": "2026-09-29T16:00:00.000Z"},
+                "probe": null,
+                "checked_at": "2026-09-29T16:30:04.000Z"
+              },
+              {
+                "id": "tasks",
+                "level": "ok",
+                "reason": null,
+                "held": false,
+                "signals": [],
+                "counters": [
+                  {"name": "attention_events", "value": 0}
+                ],
+                "canary": null,
+                "analytics": null,
+                "probe": null,
+                "checked_at": "2026-09-29T16:30:04.000Z"
+              }
+            ],
+            "unclassified": [],
+            "canary": {
+              "id": "mail-todofy",
+              "enabled": true,
+              "hour_utc": 16,
+              "next_scheduled_at": "2026-09-30T16:00:00.000Z",
+              "today": {
+                "kind": "scheduled",
+                "phase": "done",
+                "outcome": "ok",
+                "stage": null,
+                "code": null,
+                "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                "queued_at": "2026-09-29T16:00:06.000Z",
+                "delivered_at": "2026-09-29T16:02:09.000Z",
+                "completed_at": "2026-09-29T16:06:01.000Z",
+                "finished_at": "2026-09-29T16:06:02.000Z",
+                "deadline_at": "2026-09-29T18:00:05.000Z",
+                "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                "polls": 3,
+                "start_code": null,
+                "last_call_error": null,
+                "run_id": "canary-2026-09-29",
+                "day": "2026-09-29",
+                "created_at": "2026-09-29T16:00:05.000Z"
+              },
+              "active": null,
+              "recent": [
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": "2026-09-29T16:00:06.000Z",
+                  "delivered_at": "2026-09-29T16:02:09.000Z",
+                  "completed_at": "2026-09-29T16:06:01.000Z",
+                  "finished_at": "2026-09-29T16:06:02.000Z",
+                  "deadline_at": "2026-09-29T18:00:05.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-29",
+                  "day": "2026-09-29",
+                  "created_at": "2026-09-29T16:00:05.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-28T16:06:00.000Z",
+                  "deadline_at": "2026-09-28T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-28",
+                  "day": "2026-09-28",
+                  "created_at": "2026-09-28T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-27T16:06:00.000Z",
+                  "deadline_at": "2026-09-27T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-27",
+                  "day": "2026-09-27",
+                  "created_at": "2026-09-27T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-26T16:06:00.000Z",
+                  "deadline_at": "2026-09-26T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-26",
+                  "day": "2026-09-26",
+                  "created_at": "2026-09-26T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-25T16:06:00.000Z",
+                  "deadline_at": "2026-09-25T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-25",
+                  "day": "2026-09-25",
+                  "created_at": "2026-09-25T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-24T16:06:00.000Z",
+                  "deadline_at": "2026-09-24T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-24",
+                  "day": "2026-09-24",
+                  "created_at": "2026-09-24T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-23T16:06:00.000Z",
+                  "deadline_at": "2026-09-23T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-23",
+                  "day": "2026-09-23",
+                  "created_at": "2026-09-23T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "skipped",
+                  "stage": "consumer",
+                  "code": "processing_paused",
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-22T16:30:05.000Z",
+                  "deadline_at": "2026-09-22T18:00:04.000Z",
+                  "delivery": {"state": null, "attempts": 0, "last_http_status": null, "error_code": null},
+                  "consumer": {"state": null, "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-22",
+                  "day": "2026-09-22",
+                  "created_at": "2026-09-22T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-21T16:06:00.000Z",
+                  "deadline_at": "2026-09-21T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-21",
+                  "day": "2026-09-21",
+                  "created_at": "2026-09-21T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-20T16:06:00.000Z",
+                  "deadline_at": "2026-09-20T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-20",
+                  "day": "2026-09-20",
+                  "created_at": "2026-09-20T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-19T16:06:00.000Z",
+                  "deadline_at": "2026-09-19T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-19",
+                  "day": "2026-09-19",
+                  "created_at": "2026-09-19T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-18T16:06:00.000Z",
+                  "deadline_at": "2026-09-18T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-18",
+                  "day": "2026-09-18",
+                  "created_at": "2026-09-18T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-17T16:06:00.000Z",
+                  "deadline_at": "2026-09-17T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-17",
+                  "day": "2026-09-17",
+                  "created_at": "2026-09-17T16:00:04.000Z"
+                },
+                {
+                  "kind": "scheduled",
+                  "phase": "done",
+                  "outcome": "ok",
+                  "stage": null,
+                  "code": null,
+                  "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+                  "queued_at": null,
+                  "delivered_at": null,
+                  "completed_at": null,
+                  "finished_at": "2026-09-16T16:06:00.000Z",
+                  "deadline_at": "2026-09-16T18:00:04.000Z",
+                  "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+                  "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+                  "polls": 3,
+                  "start_code": null,
+                  "last_call_error": null,
+                  "run_id": "canary-2026-09-16",
+                  "day": "2026-09-16",
+                  "created_at": "2026-09-16T16:00:04.000Z"
+                }
+              ],
+              "manual_today": 0,
+              "manual_limit": 3,
+              "last_ok_at": "2026-09-29T16:06:02.000Z"
+            }
+          },
+          {
+            "id": "site-publish",
+            "level": "ok",
+            "partial": false,
+            "coverage": {"monitored": 2, "total": 3},
+            "first_issue": null,
+            "freshness": {"kind": "content_check", "at": "2026-09-29T16:00:00.000Z"},
+            "stages": [
+              {
+                "id": "source",
+                "level": "unmonitored",
+                "reason": null,
+                "held": false,
+                "signals": [],
+                "counters": [],
+                "canary": null,
+                "analytics": null,
+                "probe": null,
+                "checked_at": null
+              },
+              {
+                "id": "publish",
+                "level": "ok",
+                "reason": null,
+                "held": false,
+                "signals": [],
+                "counters": [],
+                "canary": null,
+                "analytics": null,
+                "probe": null,
+                "checked_at": "2026-09-29T16:30:04.000Z"
+              },
+              {
+                "id": "serve",
+                "level": "ok",
+                "reason": null,
+                "held": false,
+                "signals": [],
+                "counters": [],
+                "canary": null,
+                "analytics": null,
+                "probe": {"checked_at": "2026-09-29T16:30:04.000Z", "ok": true, "http_status": 200, "latency_ms": 180},
+                "checked_at": "2026-09-29T16:30:04.000Z"
+              }
+            ],
+            "unclassified": [],
+            "canary": null
+          },
+          {
+            "id": "daily-newsletter",
+            "level": "ok",
+            "partial": false,
+            "coverage": {"monitored": 1, "total": 2},
+            "first_issue": null,
+            "freshness": {"kind": "none", "at": null},
+            "stages": [
+              {
+                "id": "report",
+                "level": "ok",
+                "reason": null,
+                "held": false,
+                "signals": [],
+                "counters": [],
+                "canary": null,
+                "analytics": null,
+                "probe": null,
+                "checked_at": "2026-09-29T16:30:04.000Z"
+              },
+              {
+                "id": "fetch",
+                "level": "unmonitored",
+                "reason": null,
+                "held": false,
+                "signals": [],
+                "counters": [],
+                "canary": null,
+                "analytics": null,
+                "probe": null,
+                "checked_at": null
+              }
+            ],
+            "unclassified": [],
+            "canary": null
+          }
+        ]
+      }
+    },
+    "GET /api/v1/cloudflareView": {
+      "status": 200,
+      "body": {
+        "name": "cloudflareView",
+        "generated_at": "2026-09-29T16:30:04.000Z",
+        "rev": 7,
+        "build": "0123456789abcdef0123456789abcdef01234567",
+        "attention": {
+          "level": "warning",
+          "items": [
+            {
+              "source": "todofy",
+              "code": "gemini_budget_80",
+              "severity": "warning",
+              "since": "2026-09-29T03:20:00.000Z",
+              "metrics": {"percent": 82.4},
+              "target": {"view": "flows", "flow": "mail-to-task", "stage": "consume", "entry": "todofy"}
+            }
+          ],
+          "info": [],
+          "held": []
+        },
+        "badges": {"home": 0, "flows": 1, "cloudflare": 0, "ops": 0},
+        "refresh": {
+          "last_tick_at": "2026-09-29T16:30:04.000Z",
+          "next_tick_at": "2026-09-29T17:30:00.000Z",
+          "last_refresh_at": null,
+          "next_refresh_at": "2026-09-29T16:31:04.000Z",
+          "refreshed": false
+        },
+        "drift": {
+          "status": "ok",
+          "checked_at": "2026-09-29T02:30:05.000Z",
+          "in_progress": false,
+          "desired_workers": 7,
+          "counts": {"scripts": 0, "custom_domains": 0, "routes": 0, "crons": 0, "bindings": 0, "workers_dev": 0, "personal": 0},
+          "findings": [],
+          "findings_omitted": 0,
+          "zones_unchecked": 0,
+          "truncated": false,
+          "last_error": null,
+          "last_error_step": null,
+          "last_error_at": null,
+          "consecutive_failed_days": 0
+        },
+        "usage": {
+          "status": "ok",
+          "fetched_at": "2026-09-29T16:30:02.000Z",
+          "day": "2026-09-29",
+          "month": "2026-09-01",
+          "last_error": null,
+          "last_error_at": null,
+          "consecutive_failures": 0,
+          "rows": [
+            {
+              "used": 712,
+              "percent": 0.7,
+              "projected": 790,
+              "projected_percent": 0.8,
+              "guard_trigger": true,
+              "truncated": false,
+              "breakdown": [
+                {"name": "mail-hero", "value": 268},
+                {"name": "todofy", "value": 214},
+                {"name": "new-worker", "value": 3}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "workers_requests",
+              "period": "daily",
+              "unit": "requests",
+              "limit": 100000
+            },
+            {
+              "used": 7142,
+              "percent": 0.1,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": true,
+              "truncated": false,
+              "breakdown": [
+                {"name": "3c59dc04-8b3a-4f1e-9d2c-0000000000cc", "value": 5210, "kind": "d1", "resource": "mail-hero-db"},
+                {"name": "8f14e45f-ceea-467a-9575-0000000000aa", "value": 1932, "kind": "d1"}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "d1_rows_read",
+              "period": "daily",
+              "unit": "rows",
+              "limit": 5000000
+            },
+            {
+              "used": 486,
+              "percent": 0.5,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": true,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "d1_rows_written",
+              "period": "daily",
+              "unit": "rows",
+              "limit": 100000
+            },
+            {
+              "used": 1380,
+              "percent": 1.4,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": true,
+              "truncated": false,
+              "breakdown": [
+                {"name": "mail-hero", "value": 1020},
+                {"name": "todofy-core", "value": 360}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "do_requests",
+              "period": "daily",
+              "unit": "requests",
+              "limit": 100000
+            },
+            {
+              "used": 212,
+              "percent": 1.6,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": true,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "do_duration",
+              "period": "daily",
+              "unit": "gb_seconds",
+              "limit": 13000
+            },
+            {
+              "used": 21400,
+              "percent": 0.4,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": true,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "do_rows_read",
+              "period": "daily",
+              "unit": "rows",
+              "limit": 5000000
+            },
+            {
+              "used": 1920,
+              "percent": 1.9,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": true,
+              "truncated": false,
+              "breakdown": [
+                {"name": "a87ff679a2f3471d8c2b0000000000dd", "value": 1020, "kind": "do", "resource": "mail-coordinator"},
+                {"name": "e4da3b7fbbce4a5c9f7e0000000000ee", "value": 610, "kind": "do", "resource": "todofy-core-do"},
+                {"name": "1679091c5a884faf9fb50000000000ff", "value": 240, "kind": "do", "resource": "home-state"},
+                {"name": "0123456789abcdef0123456789abcdef", "value": 50, "kind": "do"}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "do_rows_written",
+              "period": "daily",
+              "unit": "rows",
+              "limit": 100000
+            },
+            {
+              "used": 300,
+              "percent": 3,
+              "projected": 423.5,
+              "projected_percent": 4.2,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "@cf/meta/llama-3.1-8b-instruct", "value": 225},
+                {"name": "@cf/baai/bge-m3", "value": 75}
+              ],
+              "source": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+              "id": "ai_neurons",
+              "period": "daily",
+              "unit": "neurons",
+              "limit": 10000
+            },
+            {
+              "used": 18450,
+              "percent": 1.8,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": true,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "r2_class_a",
+              "period": "monthly",
+              "unit": "operations",
+              "limit": 1000000
+            },
+            {
+              "used": 61200,
+              "percent": 0.6,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": true,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "r2_class_b",
+              "period": "monthly",
+              "unit": "operations",
+              "limit": 10000000
+            },
+            {
+              "used": 46200000,
+              "percent": 0.9,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "d1_storage",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 5000000000
+            },
+            {
+              "used": 38900000,
+              "percent": 7.8,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "d1_database_max",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 500000000
+            },
+            {
+              "used": 12400000,
+              "percent": 0.2,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "do_storage",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 5000000000
+            },
+            {
+              "used": 837000000,
+              "percent": 8.4,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "mail-hero-store", "value": 781000000, "kind": "r2", "resource": "mail-hero-store"},
+                {"name": "todofy-backups", "value": 52000000, "kind": "r2", "resource": "todofy-backups"},
+                {"name": "scratch-bucket", "value": 4000000, "kind": "r2"}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "r2_storage",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 10000000000
+            }
+          ],
+          "unclassified_r2_operations": 0,
+          "plan": "free",
+          "alternate_rows": [
+            {
+              "used": 712,
+              "percent": 0,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/pricing/",
+              "id": "workers_requests",
+              "period": "monthly",
+              "unit": "requests",
+              "limit": 10000000
+            },
+            {
+              "used": 12000,
+              "percent": 0,
+              "projected": 600000,
+              "projected_percent": 2,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/pricing/",
+              "id": "workers_cpu_ms",
+              "period": "monthly",
+              "unit": "milliseconds",
+              "limit": 30000000
+            },
+            {
+              "used": 7142,
+              "percent": 0,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "3c59dc04-8b3a-4f1e-9d2c-0000000000cc", "value": 5210, "kind": "d1", "resource": "mail-hero-db"},
+                {"name": "8f14e45f-ceea-467a-9575-0000000000aa", "value": 1932, "kind": "d1"}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "d1_rows_read",
+              "period": "monthly",
+              "unit": "rows",
+              "limit": 25000000000
+            },
+            {
+              "used": 486,
+              "percent": 0,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "d1_rows_written",
+              "period": "monthly",
+              "unit": "rows",
+              "limit": 50000000
+            },
+            {
+              "used": 1380,
+              "percent": 0.1,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "mail-hero", "value": 1020},
+                {"name": "todofy-core", "value": 360}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "do_requests",
+              "period": "monthly",
+              "unit": "requests",
+              "limit": 1000000
+            },
+            {
+              "used": 212,
+              "percent": 0.1,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "do_duration",
+              "period": "monthly",
+              "unit": "gb_seconds",
+              "limit": 400000
+            },
+            {
+              "used": 21400,
+              "percent": 0,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "do_rows_read",
+              "period": "monthly",
+              "unit": "rows",
+              "limit": 25000000000
+            },
+            {
+              "used": 1920,
+              "percent": 0,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "a87ff679a2f3471d8c2b0000000000dd", "value": 1020, "kind": "do", "resource": "mail-coordinator"},
+                {"name": "e4da3b7fbbce4a5c9f7e0000000000ee", "value": 610, "kind": "do", "resource": "todofy-core-do"},
+                {"name": "1679091c5a884faf9fb50000000000ff", "value": 240, "kind": "do", "resource": "home-state"},
+                {"name": "0123456789abcdef0123456789abcdef", "value": 50, "kind": "do"}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "do_rows_written",
+              "period": "monthly",
+              "unit": "rows",
+              "limit": 50000000
+            },
+            {
+              "used": 300,
+              "percent": 3,
+              "projected": 423.5,
+              "projected_percent": 4.2,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "@cf/meta/llama-3.1-8b-instruct", "value": 225},
+                {"name": "@cf/baai/bge-m3", "value": 75}
+              ],
+              "source": "https://developers.cloudflare.com/workers-ai/platform/pricing/",
+              "id": "ai_neurons",
+              "period": "daily",
+              "unit": "neurons",
+              "limit": 10000
+            },
+            {
+              "used": 18450,
+              "percent": 1.8,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "r2_class_a",
+              "period": "monthly",
+              "unit": "operations",
+              "limit": 1000000
+            },
+            {
+              "used": 61200,
+              "percent": 0.6,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "r2_class_b",
+              "period": "monthly",
+              "unit": "operations",
+              "limit": 10000000
+            },
+            {
+              "used": 46200000,
+              "percent": 0.9,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "d1_storage",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 5000000000
+            },
+            {
+              "used": 38900000,
+              "percent": 0.4,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "d1_database_max",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 10000000000
+            },
+            {
+              "used": 12400000,
+              "percent": 0.2,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "do_storage",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 5000000000
+            },
+            {
+              "used": 837000000,
+              "percent": 8.4,
+              "projected": null,
+              "projected_percent": null,
+              "guard_trigger": false,
+              "truncated": false,
+              "breakdown": [
+                {"name": "mail-hero-store", "value": 781000000, "kind": "r2", "resource": "mail-hero-store"},
+                {"name": "todofy-backups", "value": 52000000, "kind": "r2", "resource": "todofy-backups"},
+                {"name": "scratch-bucket", "value": 4000000, "kind": "r2"}
+              ],
+              "source": "https://developers.cloudflare.com/workers/platform/limits/",
+              "id": "r2_storage",
+              "period": "storage",
+              "unit": "bytes",
+              "limit": 10000000000
+            }
+          ],
+          "billing_period_start": "2026-09-24",
+          "billing_period_end": "2026-10-23"
+        },
+        "workers": [
+          {
+            "script": "todofy",
+            "entry": "todofy",
+            "requests": 214,
+            "errors": 2,
+            "error_percent": 0.9,
+            "level": "ok",
+            "subrequests": 58,
+            "cpu_p50_us": 900,
+            "cpu_p99_us": 3600,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-09-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "ziyixi-notion-publish",
+            "entry": "notion-publish",
+            "requests": 16,
+            "errors": 1,
+            "error_percent": null,
+            "level": "ok",
+            "subrequests": 48,
+            "cpu_p50_us": 2300,
+            "cpu_p99_us": 8400,
+            "do_requests": null,
+            "do_errors": null,
+            "first_seen_day": "2026-09-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "mail-hero",
+            "entry": "mail-hero",
+            "requests": 268,
+            "errors": 0,
+            "error_percent": 0,
+            "level": "ok",
+            "subrequests": 41,
+            "cpu_p50_us": 1100,
+            "cpu_p99_us": 4800,
+            "do_requests": 612,
+            "do_errors": 0,
+            "first_seen_day": "2026-09-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "home",
+            "entry": "home",
+            "requests": 118,
+            "errors": 0,
+            "error_percent": 0,
+            "level": "ok",
+            "subrequests": 29,
+            "cpu_p50_us": 800,
+            "cpu_p99_us": 2900,
+            "do_requests": 136,
+            "do_errors": 0,
+            "first_seen_day": "2026-09-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          },
+          {
+            "script": "todofy-core",
+            "entry": "todofy",
+            "requests": 96,
+            "errors": 0,
+            "error_percent": 0,
+            "level": "ok",
+            "subrequests": 37,
+            "cpu_p50_us": 1400,
+            "cpu_p99_us": 6200,
+            "do_requests": 632,
+            "do_errors": 0,
+            "first_seen_day": "2026-09-01",
+            "last_seen_day": "2026-09-29",
+            "last_active_hour": "2026-09-29T16:00:00.000Z"
+          }
+        ],
+        "workers_omitted": 0,
+        "workers_truncated": false,
+        "resources": [
+          {
+            "kind": "d1",
+            "id": "8f14e45f-ceea-467a-9575-0000000000aa",
+            "resource": null,
+            "entry": null,
+            "size_bytes": 38900000,
+            "requests": null,
+            "rows_read": 5210,
+            "rows_written": 318
+          },
+          {
+            "kind": "d1",
+            "id": "c9f0f895-fb98-4b91-9f0a-0000000000bb",
+            "resource": null,
+            "entry": null,
+            "size_bytes": 7300000,
+            "requests": null,
+            "rows_read": 1932,
+            "rows_written": 168
+          },
+          {
+            "kind": "do",
+            "id": "0123456789abcdef0123456789abcdef",
+            "resource": null,
+            "entry": null,
+            "size_bytes": null,
+            "requests": null,
+            "rows_read": 4100,
+            "rows_written": 1020
+          },
+          {
+            "kind": "r2",
+            "id": "mail-hero-store",
+            "resource": "mail-hero-store",
+            "entry": "mail-hero",
+            "size_bytes": 781000000,
+            "requests": null,
+            "class_a": 15900,
+            "class_b": 52800
+          },
+          {
+            "kind": "r2",
+            "id": "unclassified",
+            "resource": null,
+            "entry": null,
+            "size_bytes": null,
+            "requests": null,
+            "class_a": 1340,
+            "class_b": 5300
+          }
+        ],
+        "do_storage_bytes": 12400000,
+        "guard": {
+          "desired": {"level": "normal", "reason": "quota_normal", "until": null, "source": "auto"},
+          "override": null,
+          "thresholds": {"shed_percent": 80, "clear_percent": 70},
+          "apps": {
+            "mail-hero": {
+              "state": {
+                "level": "normal",
+                "reason": null,
+                "until": null,
+                "set_at": null,
+                "deferred": []
+              },
+              "last_call_at": null,
+              "last_error": null
+            },
+            "todofy": {
+              "state": {
+                "level": "normal",
+                "reason": null,
+                "until": null,
+                "set_at": null,
+                "deferred": []
+              },
+              "last_call_at": null,
+              "last_error": null
+            }
+          }
+        }
+      }
+    },
+    "GET /api/v1/opsView": {
+      "status": 200,
+      "body": {
+        "name": "opsView",
+        "generated_at": "2026-09-29T16:30:04.000Z",
+        "rev": 7,
+        "build": "0123456789abcdef0123456789abcdef01234567",
+        "attention": {
+          "level": "warning",
+          "items": [
+            {
+              "source": "todofy",
+              "code": "gemini_budget_80",
+              "severity": "warning",
+              "since": "2026-09-29T03:20:00.000Z",
+              "metrics": {"percent": 82.4},
+              "target": {"view": "flows", "flow": "mail-to-task", "stage": "consume", "entry": "todofy"}
+            }
+          ],
+          "info": [],
+          "held": []
+        },
+        "badges": {"home": 0, "flows": 1, "cloudflare": 0, "ops": 0},
+        "refresh": {
+          "last_tick_at": "2026-09-29T16:30:04.000Z",
+          "next_tick_at": "2026-09-29T17:30:00.000Z",
+          "last_refresh_at": null,
+          "next_refresh_at": "2026-09-29T16:31:04.000Z",
+          "refreshed": false
+        },
+        "guard": {
+          "desired": {"level": "normal", "reason": "quota_normal", "until": null, "source": "auto"},
+          "override": null,
+          "thresholds": {"shed_percent": 80, "clear_percent": 70},
+          "apps": {
+            "mail-hero": {
+              "state": {
+                "level": "normal",
+                "reason": null,
+                "until": null,
+                "set_at": null,
+                "deferred": []
+              },
+              "last_call_at": null,
+              "last_error": null
+            },
+            "todofy": {
+              "state": {
+                "level": "normal",
+                "reason": null,
+                "until": null,
+                "set_at": null,
+                "deferred": []
+              },
+              "last_call_at": null,
+              "last_error": null
+            }
+          }
+        },
+        "canary": {
+          "id": "mail-todofy",
+          "enabled": true,
+          "hour_utc": 16,
+          "next_scheduled_at": "2026-09-30T16:00:00.000Z",
+          "today": {
+            "kind": "scheduled",
+            "phase": "done",
+            "outcome": "ok",
+            "stage": null,
+            "code": null,
+            "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+            "queued_at": "2026-09-29T16:00:06.000Z",
+            "delivered_at": "2026-09-29T16:02:09.000Z",
+            "completed_at": "2026-09-29T16:06:01.000Z",
+            "finished_at": "2026-09-29T16:06:02.000Z",
+            "deadline_at": "2026-09-29T18:00:05.000Z",
+            "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+            "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+            "polls": 3,
+            "start_code": null,
+            "last_call_error": null,
+            "run_id": "canary-2026-09-29",
+            "day": "2026-09-29",
+            "created_at": "2026-09-29T16:00:05.000Z"
+          },
+          "active": null,
+          "recent": [
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": "2026-09-29T16:00:06.000Z",
+              "delivered_at": "2026-09-29T16:02:09.000Z",
+              "completed_at": "2026-09-29T16:06:01.000Z",
+              "finished_at": "2026-09-29T16:06:02.000Z",
+              "deadline_at": "2026-09-29T18:00:05.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-29",
+              "day": "2026-09-29",
+              "created_at": "2026-09-29T16:00:05.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-28T16:06:00.000Z",
+              "deadline_at": "2026-09-28T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-28",
+              "day": "2026-09-28",
+              "created_at": "2026-09-28T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-27T16:06:00.000Z",
+              "deadline_at": "2026-09-27T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-27",
+              "day": "2026-09-27",
+              "created_at": "2026-09-27T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-26T16:06:00.000Z",
+              "deadline_at": "2026-09-26T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-26",
+              "day": "2026-09-26",
+              "created_at": "2026-09-26T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-25T16:06:00.000Z",
+              "deadline_at": "2026-09-25T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-25",
+              "day": "2026-09-25",
+              "created_at": "2026-09-25T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-24T16:06:00.000Z",
+              "deadline_at": "2026-09-24T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-24",
+              "day": "2026-09-24",
+              "created_at": "2026-09-24T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-23T16:06:00.000Z",
+              "deadline_at": "2026-09-23T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-23",
+              "day": "2026-09-23",
+              "created_at": "2026-09-23T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "skipped",
+              "stage": "consumer",
+              "code": "processing_paused",
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-22T16:30:05.000Z",
+              "deadline_at": "2026-09-22T18:00:04.000Z",
+              "delivery": {"state": null, "attempts": 0, "last_http_status": null, "error_code": null},
+              "consumer": {"state": null, "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-22",
+              "day": "2026-09-22",
+              "created_at": "2026-09-22T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-21T16:06:00.000Z",
+              "deadline_at": "2026-09-21T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-21",
+              "day": "2026-09-21",
+              "created_at": "2026-09-21T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-20T16:06:00.000Z",
+              "deadline_at": "2026-09-20T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-20",
+              "day": "2026-09-20",
+              "created_at": "2026-09-20T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-19T16:06:00.000Z",
+              "deadline_at": "2026-09-19T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-19",
+              "day": "2026-09-19",
+              "created_at": "2026-09-19T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-18T16:06:00.000Z",
+              "deadline_at": "2026-09-18T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-18",
+              "day": "2026-09-18",
+              "created_at": "2026-09-18T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-17T16:06:00.000Z",
+              "deadline_at": "2026-09-17T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-17",
+              "day": "2026-09-17",
+              "created_at": "2026-09-17T16:00:04.000Z"
+            },
+            {
+              "kind": "scheduled",
+              "phase": "done",
+              "outcome": "ok",
+              "stage": null,
+              "code": null,
+              "event_id": "3f1d2c4b-5a69-4e7f-8a1b-2c3d4e5f6a7b",
+              "queued_at": null,
+              "delivered_at": null,
+              "completed_at": null,
+              "finished_at": "2026-09-16T16:06:00.000Z",
+              "deadline_at": "2026-09-16T18:00:04.000Z",
+              "delivery": {"state": "delivered", "attempts": 1, "last_http_status": 204, "error_code": null},
+              "consumer": {"state": "ok", "waiting_code": null, "error_code": null},
+              "polls": 3,
+              "start_code": null,
+              "last_call_error": null,
+              "run_id": "canary-2026-09-16",
+              "day": "2026-09-16",
+              "created_at": "2026-09-16T16:00:04.000Z"
+            }
+          ],
+          "manual_today": 0,
+          "manual_limit": 3
+        },
+        "digest": {
+          "items": [],
+          "enabled": false,
+          "last_sent_at": null,
+          "last_generated_at": null,
+          "last_receipt": null,
+          "last_error": null,
+          "next_due_at": null
+        },
+        "apps": [
+          {
+            "entry": "mail-hero",
+            "reachable": true,
+            "checked_at": "2026-09-29T16:30:01.000Z",
+            "error": null,
+            "consecutive_failures": 0,
+            "status": {
+              "version": "ops-v1",
+              "app": "mail-hero",
+              "generated_at": "2026-09-29T16:30:01.000Z",
+              "health": "ok",
+              "modes": {
+                "maintenance": false,
+                "force_send_paused": false,
+                "send_paused": false,
+                "forwarding": true,
+                "backup_active": false
+              },
+              "guard": {
+                "level": "normal",
+                "reason": null,
+                "until": null,
+                "set_at": null,
+                "deferred": []
+              },
+              "signals": [],
+              "counters": {
+                "jobs_pending": 0,
+                "jobs_failed": 0,
+                "parse_failed": 0,
+                "delivery_failed": 0,
+                "policy_error": 0,
+                "blocked_waiting": 0,
+                "paused_waiting": 0,
+                "oldest_pending_age_seconds": 0,
+                "capacity_used_bytes": 1288490188,
+                "capacity_limit_bytes": 5368709120,
+                "logical_bytes": 1181116006,
+                "ingest_today_messages": 41,
+                "ingest_today_bytes": 9437184,
+                "ingest_limit_messages": 300,
+                "ingest_limit_bytes": 268435456
+              },
+              "last_backup_at": "2026-09-29T03:10:00.000Z",
+              "ui_url": "https://mail.example.com/",
+              "capabilities": ["canary_producer", "guard"]
+            },
+            "status_at": "2026-09-29T16:30:01.000Z"
+          },
+          {
+            "entry": "todofy",
+            "reachable": true,
+            "checked_at": "2026-09-29T16:30:01.000Z",
+            "error": null,
+            "consecutive_failures": 0,
+            "status": {
+              "version": "ops-v1",
+              "app": "todofy",
+              "generated_at": "2026-09-29T16:30:01.000Z",
+              "health": "ok",
+              "modes": {"maintenance": false, "processing_paused": false, "backup_active": false},
+              "guard": {
+                "level": "normal",
+                "reason": null,
+                "until": null,
+                "set_at": null,
+                "deferred": []
+              },
+              "signals": [],
+              "counters": {
+                "active_events": 2,
+                "attention_events": 0,
+                "received_24h": 63,
+                "oldest_due_age_seconds": 0,
+                "gemini_used_tokens": 412880,
+                "gemini_reserved_tokens": 0,
+                "gemini_token_budget": 3000000,
+                "gemini_calls": 64,
+                "carryover_open": 9,
+                "backup_age_seconds": 363600
+              },
+              "last_backup_at": "2026-09-27T10:00:02Z",
+              "ui_url": "https://todofy.example.com/",
+              "capabilities": ["canary_consumer", "guard", "op_catalog"]
+            },
+            "status_at": "2026-09-29T16:30:01.000Z"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/platformOpsKey": {
+      "status": 200,
+      "body": {
+        "name": "platformOpsKey",
+        "key_id": "home_0a1b2c3d4e5f",
+        "public_key": "c3ludGhldGljLXB1YmxpYy1rZXktZm9yLXRoZS11aQA",
+        "created_at": "2026-09-28T08:00:00.000Z"
+      }
+    },
+    "GET /api/v1/opsInbox": {
+      "status": 200,
+      "body": {
+        "name": "opsInbox",
+        "generated_at": "2026-09-29T17:00:00.000Z",
+        "policy": "active",
+        "needs_owner": [],
+        "needs_owner_omitted": 0,
+        "activity": [],
+        "changes": [],
+        "switches": [
+          {
+            "name": "opsSwitches/agent_mode",
+            "value": "allow_t1",
+            "stored": "allow_t1",
+            "changed_at": "2026-09-20T08:00:00.000Z",
+            "changed_via": "home",
+            "reason": "owner",
+            "blocked_by": []
+          },
+          {
+            "name": "opsSwitches/mcp_command",
+            "value": "allow",
+            "stored": "allow",
+            "changed_at": "2026-09-20T08:00:00.000Z",
+            "changed_via": "home",
+            "reason": "owner",
+            "blocked_by": []
+          }
+        ],
+        "incidents": [],
+        "health": {
+          "last_round_result": "ok",
+          "last_round_at": "2026-09-29T13:35:00.000Z",
+          "round_running": false,
+          "agent_stopped": false,
+          "agent_missing": false,
+          "brief_read_at": "2026-09-29T14:00:00.000Z",
+          "last_tick_at": "2026-09-29T16:30:04.000Z"
+        },
+        "states": {}
+      }
+    },
+    "GET /api/v1/passkeyStatus": {
+      "status": 200,
+      "body": {
+        "name": "passkeyStatus",
+        "registration_open_until": null,
+        "max_passkeys": 4,
+        "passkeys": [
+          {
+            "name": "passkeys/c3ludGhldGlj",
+            "label": "phone",
+            "created_at": "2026-09-20T08:00:00.000Z",
+            "last_used_at": "2026-09-28T09:00:00.000Z"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/backupStatus": {
+      "status": 200,
+      "body": {
+        "name": "backupStatus",
+        "state": "succeeded",
+        "last_backup_time": "2026-09-29T16:00:00Z",
+        "last_backup": "backups/2026-09-29T155800Z/",
+        "second_copy": {"state": "succeeded", "copy_time": "2026-09-29T16:00:20Z", "backup_time": "2026-09-29T16:00:00Z"}
+      }
+    },
+    "GET /api/v1/backupOverview": {
+      "status": 200,
+      "body": {
+        "name": "backupOverview",
+        "apps": [
+          {
+            "entry": "home",
+            "status_at": null,
+            "backup": {
+              "name": "backupStatus",
+              "state": "succeeded",
+              "last_backup_time": "2026-09-29T16:00:00Z",
+              "last_backup": "backups/2026-09-29T155800Z/",
+              "second_copy": {"state": "succeeded", "copy_time": "2026-09-29T16:00:20Z", "backup_time": "2026-09-29T16:00:00Z"}
+            }
+          }
+        ]
+      }
+    },
+    "GET /api/v1/appRecords/mail-hero": {
+      "status": 200,
+      "body": {
+        "name": "appRecords/mail-hero",
+        "generated_at": "2026-09-29T17:00:00.000Z",
+        "operations": [
+          {
+            "id": "shed",
+            "title": "延后后台任务",
+            "description": "到期前延后原件对账、保留期清理和金丝雀清理（各自距上次完整执行最长 48 小时）；收件、解析、投递及其重试照常，到期自动恢复。",
+            "tier": "T1",
+            "undo": "expires",
+            "until_max_hours": 36,
+            "per_utc_day": null,
+            "home_only": false,
+            "runs": []
+          },
+          {
+            "id": "backup_now",
+            "title": "立即备份",
+            "description": "立即做一次原生快照，只保留最新一份、不占定时轮转；期间最长 30 分钟暂停解析、投递、清理和管理写入，收件照常。每个 UTC 日最多一次，20 小时内已有完整备份时拒绝。",
+            "tier": "T1",
+            "undo": "idempotent",
+            "until_max_hours": null,
+            "per_utc_day": 1,
+            "home_only": false,
+            "runs": []
+          },
+          {
+            "id": "retry_failed_deliveries",
+            "title": "重试失败投递",
+            "description": "把当前目标上可重试的失败投递按原事件 ID、冻结请求和目标版本各重发一次：限 30 天内、尚无送达或在途事件的邮件，每次最多 20 封；结构性、认证和策略错误不重试；遇 404/405/3xx 如 owner 重试立即阻断目标 6 小时。每个 UTC 日最多 4 次；发送或目标暂停、目标阻断、备份中或无可重试时拒绝。",
+            "tier": "T1",
+            "undo": "idempotent",
+            "until_max_hours": null,
+            "per_utc_day": 4,
+            "home_only": false,
+            "runs": []
+          },
+          {
+            "id": "pause_sending",
+            "title": "暂停投递",
+            "description": "到期前暂停向消费者投递（同部署变量 FORCE_SEND_PAUSED），收件、解析和归档照常；必须带到期时间，最长 24 小时，到期自动恢复，到期时间不晚于现在即提前结束。只叠加在部署变量和 owner 的暂停之上，不解除它们；维护模式时拒绝。",
+            "tier": "T2",
+            "undo": "expires",
+            "until_max_hours": 24,
+            "per_utc_day": null,
+            "home_only": false,
+            "runs": []
+          }
+        ],
+        "items": [],
+        "items_omitted": 0
+      }
+    },
+    "GET /api/v1/usageHistory?quota=do_requests&days=30": {
+      "status": 200,
+      "body": {
+        "name": "usageHistory",
+        "generated_at": "2026-09-29T17:00:00.000Z",
+        "quota": "do_requests",
+        "first_day": "2026-08-30",
+        "plan": "paid",
+        "forecast_at": "2026-09-29T16:30:00.000Z",
+        "days": [
+          {
+            "day": "2026-08-30",
+            "used": 3000,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1800},
+              {"app": null, "name": "retired-worker", "value": 300}
+            ]
+          },
+          {
+            "day": "2026-08-31",
+            "used": 3100,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1860},
+              {"app": null, "name": "retired-worker", "value": 310}
+            ]
+          },
+          {
+            "day": "2026-09-01",
+            "used": 3200,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1920},
+              {"app": null, "name": "retired-worker", "value": 320}
+            ]
+          },
+          {
+            "day": "2026-09-02",
+            "used": 3300,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1980},
+              {"app": null, "name": "retired-worker", "value": 330}
+            ]
+          },
+          {
+            "day": "2026-09-03",
+            "used": 3400,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2040},
+              {"app": null, "name": "retired-worker", "value": 340}
+            ]
+          },
+          {
+            "day": "2026-09-04",
+            "used": 3500,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2100},
+              {"app": null, "name": "retired-worker", "value": 350}
+            ]
+          },
+          {
+            "day": "2026-09-05",
+            "used": 3600,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2160},
+              {"app": null, "name": "retired-worker", "value": 360}
+            ]
+          },
+          {
+            "day": "2026-09-06",
+            "used": 3000,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1800},
+              {"app": null, "name": "retired-worker", "value": 300}
+            ]
+          },
+          {
+            "day": "2026-09-07",
+            "used": 3100,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1860},
+              {"app": null, "name": "retired-worker", "value": 310}
+            ]
+          },
+          {
+            "day": "2026-09-08",
+            "used": 3200,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1920},
+              {"app": null, "name": "retired-worker", "value": 320}
+            ]
+          },
+          {
+            "day": "2026-09-09",
+            "used": 3300,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1980},
+              {"app": null, "name": "retired-worker", "value": 330}
+            ]
+          },
+          {
+            "day": "2026-09-10",
+            "used": 3400,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2040},
+              {"app": null, "name": "retired-worker", "value": 340}
+            ]
+          },
+          {
+            "day": "2026-09-11",
+            "used": 3500,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2100},
+              {"app": null, "name": "retired-worker", "value": 350}
+            ]
+          },
+          {
+            "day": "2026-09-12",
+            "used": 3600,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2160},
+              {"app": null, "name": "retired-worker", "value": 360}
+            ]
+          },
+          {
+            "day": "2026-09-13",
+            "used": 3000,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1800},
+              {"app": null, "name": "retired-worker", "value": 300}
+            ]
+          },
+          {
+            "day": "2026-09-14",
+            "used": 3100,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1860},
+              {"app": null, "name": "retired-worker", "value": 310}
+            ]
+          },
+          {
+            "day": "2026-09-15",
+            "used": 3200,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1920},
+              {"app": null, "name": "retired-worker", "value": 320}
+            ]
+          },
+          {
+            "day": "2026-09-16",
+            "used": 3300,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1980},
+              {"app": null, "name": "retired-worker", "value": 330}
+            ]
+          },
+          {
+            "day": "2026-09-17",
+            "used": 3400,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2040},
+              {"app": null, "name": "retired-worker", "value": 340}
+            ]
+          },
+          {
+            "day": "2026-09-18",
+            "used": 3500,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2100},
+              {"app": null, "name": "retired-worker", "value": 350}
+            ]
+          },
+          {
+            "day": "2026-09-19",
+            "used": 3600,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2160},
+              {"app": null, "name": "retired-worker", "value": 360}
+            ]
+          },
+          {
+            "day": "2026-09-20",
+            "used": 3000,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1800},
+              {"app": null, "name": "retired-worker", "value": 300}
+            ]
+          },
+          {
+            "day": "2026-09-21",
+            "used": 9600,
+            "baseline": null,
+            "high": true,
+            "explained": true,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 5760},
+              {"app": null, "name": "retired-worker", "value": 960}
+            ]
+          },
+          {
+            "day": "2026-09-22",
+            "used": 3200,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1920},
+              {"app": null, "name": "retired-worker", "value": 320}
+            ]
+          },
+          {
+            "day": "2026-09-23",
+            "used": 3300,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1980},
+              {"app": null, "name": "retired-worker", "value": 330}
+            ]
+          },
+          {
+            "day": "2026-09-24",
+            "used": 3400,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2040},
+              {"app": null, "name": "retired-worker", "value": 340}
+            ]
+          },
+          {
+            "day": "2026-09-25",
+            "used": 3500,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2100},
+              {"app": null, "name": "retired-worker", "value": 350}
+            ]
+          },
+          {
+            "day": "2026-09-26",
+            "used": 3600,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 2160},
+              {"app": null, "name": "retired-worker", "value": 360}
+            ]
+          },
+          {
+            "day": "2026-09-27",
+            "used": 3000,
+            "baseline": 3000,
+            "high": false,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 1800},
+              {"app": null, "name": "retired-worker", "value": 300}
+            ]
+          },
+          {
+            "day": "2026-09-28",
+            "used": 12000,
+            "baseline": 3100,
+            "high": true,
+            "explained": false,
+            "partial": false,
+            "top": [
+              {"app": "mail-hero", "name": null, "value": 7200},
+              {"app": null, "name": "retired-worker", "value": 1200}
+            ]
+          },
+          {
+            "day": "2026-09-29",
+            "used": 2100,
+            "baseline": null,
+            "high": false,
+            "explained": false,
+            "partial": true,
+            "top": []
+          }
+        ],
+        "windows": [
+          {
+            "name": "usageWindows/w-synthetic-open",
+            "quota": "do_requests",
+            "starts_at": "2026-09-29T12:00:00.000Z",
+            "ends_at": "2026-10-01T12:00:00.000Z",
+            "expected_extra": 40000,
+            "via": "owner_home",
+            "created_at": "2026-09-29T11:00:00.000Z",
+            "open": true
+          },
+          {
+            "name": "usageWindows/op-synthetic",
+            "quota": null,
+            "starts_at": "2026-09-21T00:00:00.000Z",
+            "ends_at": "2026-09-22T00:00:00.000Z",
+            "expected_extra": null,
+            "via": "agent",
+            "created_at": "2026-09-21T00:00:00.000Z",
+            "open": false
+          }
+        ],
+        "forecasts": [
+          {
+            "quota": "do_requests",
+            "used": 700000,
+            "limit": 1000000,
+            "period_end": "2026-10-23",
+            "period_days_left": 24,
+            "rate": 25000,
+            "rate_days": 7,
+            "window_extra": 40000,
+            "days_left": 10.4,
+            "runs_out": true,
+            "remaining_at_period_end": -340000,
+            "window_ends_at": "2026-10-01T12:00:00.000Z",
+            "remaining_after_window": 165000,
+            "windows": 1
+          },
+          {
+            "quota": "workers_requests",
+            "used": 1000000,
+            "limit": 10000000,
+            "period_end": "2026-10-23",
+            "period_days_left": 24,
+            "rate": 50000,
+            "rate_days": 7,
+            "window_extra": 0,
+            "days_left": null,
+            "runs_out": false,
+            "remaining_at_period_end": 7800000,
+            "window_ends_at": null,
+            "remaining_after_window": null,
+            "windows": 0
+          }
+        ],
+        "anomalies": [
+          {"quota": "do_requests", "day": "2026-09-28", "used": 12000, "baseline": 3100, "ratio": 3.9}
+        ]
+      }
+    },
+    "GET /api/v1/opsItems?page_size=50": {
+      "status": 200,
+      "body": {
+        "ops_items": [],
+        "next_page_token": ""
+      }
+    }
+  },
+  "known": []
+}

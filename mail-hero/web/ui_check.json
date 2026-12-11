@@ -1,0 +1,226 @@
+{
+  "origin": "https://mailhero.test",
+  "now": "2026-11-03T20:00:00Z",
+  "pages": [
+    {"name": "dashboard", "path": "/dashboard"},
+    {"name": "inbox", "path": "/inbox"},
+    {"name": "message", "path": "/messages/0b6b4c3e-1111-4222-8333-444455556666"},
+    {"name": "deliveries", "path": "/deliveries"},
+    {"name": "endpoints", "path": "/endpoints"},
+    {"name": "settings", "path": "/settings"},
+    {"name": "setup", "path": "/setup"}
+  ],
+  "api": {
+    "GET /api/v2/overview": {
+      "status": 200,
+      "body": {
+        "name": "overview",
+        "logical_limit_bytes": 5368709120,
+        "receive_address": "hero@example.test",
+        "message_count": 128,
+        "pending_delivery_count": 1,
+        "failed_delivery_count": 1,
+        "delivered_count": 126,
+        "parse_failed_count": 0,
+        "logical_bytes": 734003200,
+        "database_bytes": 9437184,
+        "pending_physical_delete_bytes": 0,
+        "last_backup_time": "2026-11-03T11:20:00Z",
+        "alert_webhook_configured": true
+      }
+    },
+    "GET /api/v2/settings": {
+      "status": 200,
+      "body": {
+        "name": "settings",
+        "receive_address": "hero@example.test",
+        "mode": "forward",
+        "raw_retention_days": 7,
+        "content_retention_days": 30,
+        "ledger_retention_days": 180,
+        "resolved_retention_days": 60,
+        "logical_limit_bytes": 5368709120,
+        "etag": "1"
+      }
+    },
+    "GET /api/v2/setupStatus": {
+      "status": 200,
+      "body": {"name": "setupStatus"}
+    },
+    "GET /api/v2/messages?page_size=50": {
+      "status": 200,
+      "body": {
+        "messages": [
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "subject": "Synthetic subject",
+            "sender": "sender@example.test",
+            "receive_time": "2026-09-26T00:00:00Z",
+            "parse_state": "ready",
+            "delivery_state": "unarranged",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/raw",
+            "etag": "1"
+          },
+          {
+            "name": "messages/0b6b4c3e-1111-4222-8333-444455550002",
+            "subject": "Synthetic invoice",
+            "sender": "sender@example.test",
+            "receive_time": "2026-11-03T18:10:00Z",
+            "parse_state": "ready",
+            "delivery_state": "unarranged",
+            "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/raw",
+            "etag": "1"
+          }
+        ]
+      }
+    },
+    "GET /api/v2/deliveries?page_size=50": {
+      "status": 200,
+      "body": {
+        "deliveries": [
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899990000",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "Synthetic consumer",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-09-29T00:00:00Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899990002",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "Synthetic consumer",
+            "state": "failed",
+            "effective_state": "failed",
+            "attempt_count": 3,
+            "create_time": "2026-09-29T00:00:00Z"
+          }
+        ]
+      }
+    },
+    "GET /api/v2/endpoints?page_size=100": {
+      "status": 200,
+      "body": {
+        "endpoints": [
+          {
+            "name": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "display_name": "Synthetic consumer",
+            "uri": "https://consumer.example.test/hooks/mail",
+            "auth_type": "bearer",
+            "credential_configured": true,
+            "rate_per_minute": 2,
+            "timeout_seconds": 20,
+            "etag": "4"
+          }
+        ]
+      }
+    },
+    "GET /api/v2/deliveries/-/attempts:summarize?start_time=2026-10-28T07%3A00%3A00Z&end_time=2026-11-03T20%3A00%3A00Z&granularity=day&time_zone=America%2FLos_Angeles": {
+      "status": 200,
+      "body": {
+        "start_time": "2026-10-28T07:00:00Z",
+        "end_time": "2026-11-03T20:00:00Z",
+        "granularity": "day",
+        "time_zone": "America/Los_Angeles",
+        "buckets": [
+          {
+            "start_time": "2026-10-28T07:00:00Z",
+            "end_time": "2026-10-29T07:00:00Z",
+            "counts": {"succeeded_count": 18, "retried_count": 1, "failed_count": 0, "unknown_count": 0}
+          },
+          {
+            "start_time": "2026-10-29T07:00:00Z",
+            "end_time": "2026-10-30T07:00:00Z",
+            "counts": {"succeeded_count": 22, "retried_count": 0, "failed_count": 0, "unknown_count": 0}
+          },
+          {
+            "start_time": "2026-10-30T07:00:00Z",
+            "end_time": "2026-10-31T07:00:00Z",
+            "counts": {"succeeded_count": 15, "retried_count": 2, "failed_count": 1, "unknown_count": 0}
+          },
+          {
+            "start_time": "2026-10-31T07:00:00Z",
+            "end_time": "2026-11-01T07:00:00Z",
+            "counts": {"succeeded_count": 9, "retried_count": 0, "failed_count": 0, "unknown_count": 0}
+          },
+          {
+            "start_time": "2026-11-01T07:00:00Z",
+            "end_time": "2026-11-02T08:00:00Z",
+            "counts": {"succeeded_count": 11, "retried_count": 0, "failed_count": 0, "unknown_count": 0}
+          },
+          {
+            "start_time": "2026-11-02T08:00:00Z",
+            "end_time": "2026-11-03T08:00:00Z",
+            "counts": {"succeeded_count": 24, "retried_count": 1, "failed_count": 0, "unknown_count": 0}
+          },
+          {
+            "start_time": "2026-11-03T08:00:00Z",
+            "end_time": "2026-11-03T20:00:00Z",
+            "counts": {"succeeded_count": 12, "retried_count": 0, "failed_count": 0, "unknown_count": 0}
+          }
+        ],
+        "totals": {"succeeded_count": 111, "retried_count": 4, "failed_count": 1, "unknown_count": 0}
+      }
+    },
+    "GET /api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666": {
+      "status": 200,
+      "body": {
+        "name": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+        "subject": "Synthetic subject",
+        "sender": "sender@example.test",
+        "receive_time": "2026-09-26T00:00:00Z",
+        "parse_state": "ready",
+        "delivery_state": "unarranged",
+        "raw_download_uri": "/api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/raw",
+        "etag": "1"
+      }
+    },
+    "GET /api/v2/messages/0b6b4c3e-1111-4222-8333-444455556666/content": {
+      "status": 200,
+      "body": {
+        "name": "messages/0b6b4c3e-1111-4222-8333-444455556666/content",
+        "recipients": [
+          {"address": "hero@example.test"}
+        ],
+        "send_time": "2026-09-25T23:59:58Z",
+        "rfc_message_id": "<synthetic-1@example.test>",
+        "text": "Synthetic body.\n\nA second synthetic paragraph for the reader.",
+        "headers": [
+          {"key": "From", "value": "sender@example.test"},
+          {"key": "Subject", "value": "Synthetic subject"}
+        ]
+      }
+    },
+    "GET /api/v2/deliveries?page_size=100&filter=message%20%3D%20%22messages%2F0b6b4c3e-1111-4222-8333-444455556666%22": {
+      "status": 200,
+      "body": {
+        "deliveries": [
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899990000",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "Synthetic consumer",
+            "state": "delivered",
+            "effective_state": "delivered",
+            "attempt_count": 1,
+            "create_time": "2026-09-29T00:00:00Z"
+          },
+          {
+            "name": "deliveries/7d1c2b3a-5555-4666-8777-888899990002",
+            "message": "messages/0b6b4c3e-1111-4222-8333-444455556666",
+            "endpoint": "endpoints/3a2b1c0d-9999-4888-9777-666655554444",
+            "endpoint_display_name": "Synthetic consumer",
+            "state": "failed",
+            "effective_state": "failed",
+            "attempt_count": 3,
+            "create_time": "2026-09-29T00:00:00Z"
+          }
+        ]
+      }
+    }
+  },
+  "known": []
+}

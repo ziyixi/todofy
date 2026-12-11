@@ -1,11 +1,5 @@
 {
   "unchecked": [
-    "dashboard/web",
-    "fleet/web",
-    "mail-hero/web",
-    "model-router/web",
-    "newsletter-console/web",
-    "tasks/web",
-    "todofy/web"
+    "tasks/web"
   ]
 }

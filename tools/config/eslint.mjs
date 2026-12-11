@@ -127,6 +127,16 @@ const react = [
   jsxA11y.flatConfigs.recommended,
   // A warning is a finding nobody fixes: a missing dependency fails like every other rule.
   { rules: { 'react-hooks/exhaustive-deps': 'error' } },
+  // A box that scrolls must take focus so a keyboard can scroll it (axe scrollable-region-focusable, which ui_check
+  // runs): the pattern is a labelled `role="region"` with tabIndex 0, so that role may take focus too.
+  {
+    rules: {
+      'jsx-a11y/no-noninteractive-tabindex': [
+        'error',
+        { tags: [], roles: ['tabpanel', 'region'], allowExpressionValues: true },
+      ],
+    },
+  },
 ];
 
 /** Type-checked rules for a browser UI and its build scripts. */

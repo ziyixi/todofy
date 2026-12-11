@@ -121,7 +121,7 @@ function ModelBreakdown({ buckets }: { buckets: readonly UsageBucket[] }) {
       {!groups.size ? (
         <p className="muted">此期间暂无用量记录。</p>
       ) : (
-        <div className="table-scroll">
+        <div className="table-scroll" role="region" aria-label="按模型汇总表格" tabIndex={0}>
           <table>
             <thead>
               <tr>

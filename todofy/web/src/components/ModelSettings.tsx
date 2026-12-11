@@ -48,13 +48,13 @@ function Choices({ data }: { data: GetModelSettingsResponse }) {
   const configured = (selected: string) => options.some((model) => model.id === selected && model.configured);
   return (
     <div className="stack">
-      <label>
+      <label className="field">
         逐封邮件摘要
         <select value={email} onChange={(event) => setEmail(event.target.value)}>
           {choices(email)}
         </select>
       </label>
-      <label>
+      <label className="field">
         日报与推荐
         <select value={report} onChange={(event) => setReport(event.target.value)}>
           {choices(report)}

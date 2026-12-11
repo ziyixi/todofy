@@ -105,11 +105,43 @@ async function inspect(page, label) {
     const where = violation.nodes.slice(0, 3).map((node) => node.target.join(' '));
     findings.push({ key: `${label}: axe ${violation.id}`, detail: where.join(' | ') });
   }
-  const overflow = await page.evaluate(
-    // Runs in the page.
-    () => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth,
+  const { overflow, culprits } = await page.evaluate(
+    // Runs in the page: how far it scrolls sideways, and the innermost elements that reach past the right edge.
+    () => {
+      const { document, getComputedStyle, innerWidth } = globalThis;
+      const beyond = (rect) => rect.right > innerWidth + 0.5;
+      // Inside a box that clips or scrolls, nothing widens the page.
+      const contained = (element) => {
+        for (let box = element; box !== null && box !== document.body; box = box.parentElement)
+          if (getComputedStyle(box).overflowX !== 'visible') return true;
+        return false;
+      };
+      const past = (element) => beyond(element.getBoundingClientRect()) && !contained(element.parentElement);
+      const name = (element) =>
+        [element.tagName.toLowerCase(), ...[...element.classList].slice(0, 2)].join('.') +
+        (element.id === '' ? '' : `#${element.id}`);
+      const innermost = [...document.body.querySelectorAll('*')].filter(
+        (element) => past(element) && ![...element.children].some(past),
+      );
+      // A word too long for its line overflows as text, while its element's own box stays inside.
+      const words = [];
+      const walker = document.createTreeWalker(document.body, globalThis.NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+        const parent = node.parentElement;
+        if (parent === null || innermost.includes(parent) || contained(parent)) continue;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        if ([...range.getClientRects()].some(beyond))
+          words.push(`${name(parent)} "${node.textContent.trim().slice(0, 30)}"`);
+      }
+      return {
+        overflow: document.documentElement.scrollWidth - innerWidth,
+        culprits: [...innermost.map(name), ...words].slice(0, 3),
+      };
+    },
   );
-  if (overflow > 0) findings.push({ key: `${label}: scrolls sideways`, detail: `${String(overflow)} px` });
+  if (overflow > 0)
+    findings.push({ key: `${label}: scrolls sideways`, detail: [`${String(overflow)} px`, ...culprits].join(' | ') });
   return findings;
 }
 
