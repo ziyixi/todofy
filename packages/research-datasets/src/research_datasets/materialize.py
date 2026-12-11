@@ -301,7 +301,8 @@ def _read_verified_part(
     if got_order != anchor_order_sha256:
         raise DatasetError(
             "INTEGRITY",
-            f"ANCHOR_ORDER_MISMATCH: {group_name} part anchor_order_sha256 {got_order[:12]} != {anchor_order_sha256[:12]}",
+            f"ANCHOR_ORDER_MISMATCH: {group_name} part anchor_order_sha256 {got_order[:12]} "
+            f"!= {anchor_order_sha256[:12]}",
         )
     if meta.get(b"manifest_sha256", b"").decode("utf-8") != manifest_sha256:
         raise DatasetError("INTEGRITY", f"{group_name} part manifest_sha256 mismatch")

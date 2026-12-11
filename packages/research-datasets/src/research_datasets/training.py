@@ -2407,7 +2407,8 @@ class TrainingView:
         max_w = int(np.max(ends - starts))
         if max_w > eff_pad:
             raise ValueError(
-                f"Cross-section size {max_w} exceeds pad_to={eff_pad}; pass a larger pad_to (e.g. {((max_w + 127) // 128) * 128})."
+                f"Cross-section size {max_w} exceeds pad_to={eff_pad}; "
+                f"pass a larger pad_to (e.g. {((max_w + 127) // 128) * 128})."
             )
 
         x_tab = np.zeros((t_weeks, eff_pad, d_tab), dtype=np.float32)

@@ -952,7 +952,10 @@ def reference_fundamental_features(
         *manifest.get("limitations", []),
         "Frozen verified issuer mappings are static; share classes retain separate candidate UUIDs.",
         "Public reconstruction keeps first saved states per fact/public clock; unknown public withdrawals are ignored.",
-        "SEC as-filed facts are not a restatement-complete PIT ledger; no FX, EPS or YTD-to-quarter derivation is performed.",
+        (
+            "SEC as-filed facts are not a restatement-complete PIT ledger; no FX, EPS or YTD-to-quarter derivation is "
+            "performed."
+        ),
     ]
     return result
 
@@ -1119,6 +1122,9 @@ def reference_fundamental_ratios(
         "time_policy": time_policy,
     }
     result.attrs["limitations"] = current.attrs["limitations"] + [
-        "YoY requires exact one-calendar-year-shifted actual periods, with February 29 clamped; unverified 52/53-week comparisons stay missing.",
+        (
+            "YoY requires exact one-calendar-year-shifted actual periods, with February 29 clamped; unverified "
+            "52/53-week comparisons stay missing."
+        ),
     ]
     return result

@@ -252,7 +252,8 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "5.00",
         )
 
-        # Q3 2024 (9M YTD only, post-split 20M shares, filed 2024-11-01): Rev YTD=$350M (Q3=$130M), NI YTD=$75M (Q3=$30M)
+        # Q3 2024 (9M YTD only, post-split 20M shares, filed 2024-11-01): Rev YTD=$350M (Q3=$130M), NI YTD=$75M
+        # (Q3=$30M)
         add_fact(
             "us-gaap",
             "Revenues",
@@ -659,7 +660,8 @@ class SdkV26UpgradesTest(unittest.TestCase):
         rng = np.random.default_rng(7)
         t_len = 280
         mkt = rng.normal(0.0004, 0.01, size=t_len)
-        # Asset 0: beta=1.5 with one extreme +80% outlier day; Asset 1: beta=0.8; Asset 2: dead-water low vol; Asset 3: IPO last 40d
+        # Asset 0: beta=1.5 with one extreme +80% outlier day; Asset 1: beta=0.8; Asset 2: dead-water low vol; Asset 3:
+        # IPO last 40d
         r0 = 1.5 * mkt + rng.normal(0.0, 0.005, size=t_len)
         r0[120] = 0.80  # extreme outlier clipped by Welch symmetric bounds
         r1 = 0.8 * mkt + rng.normal(0.0, 0.012, size=t_len)

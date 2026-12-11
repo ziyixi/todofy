@@ -965,7 +965,8 @@ class Dataset:
         rows = self.manifest.get("bar_counts", {})
         return (
             f"<research_datasets version {self.id} · 截止 {self.cutoff} · {len(self.manifest['universe']):,} 个证券 · "
-            f"原始 {rows.get('raw', 0):,} / 复权 {rows.get('all', 0):,} 行 · 事件 {self.manifest.get('event_count', 0):,}>"
+            f"原始 {rows.get('raw', 0):,} / 复权 {rows.get('all', 0):,} 行 · "
+            f"事件 {self.manifest.get('event_count', 0):,}>"
         )
 
     def usage(self) -> dict[str, int]:

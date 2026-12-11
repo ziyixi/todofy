@@ -243,10 +243,13 @@ def validate_live_references(read_rows, objects, stage, deletions=()):
         counts["messages"] += 1
         if deleted:
             continue
-        if not message.get("raw_expired_at") and message_id not in expired_raw_ids:
-            # Synthetic endpoint tests intentionally have no RFC822 original.
-            if message.get("origin", "cloudflare") != "synthetic_test" or message.get("raw_key"):
-                referenced(message.get("raw_key"), "raw")
+        # Synthetic endpoint tests intentionally have no RFC822 original.
+        if (
+            not message.get("raw_expired_at")
+            and message_id not in expired_raw_ids
+            and (message.get("origin", "cloudflare") != "synthetic_test" or message.get("raw_key"))
+        ):
+            referenced(message.get("raw_key"), "raw")
         parsed_key = message.get("parsed_key")
         if parsed_key or message.get("parse_state") == "ready":
             parsed = referenced(parsed_key, "parsed")

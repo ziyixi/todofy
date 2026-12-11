@@ -607,7 +607,8 @@ class SdkV27Tests(unittest.TestCase):
                 self.assertFalse(bool(train.y.loc[near_end, "trainable_63d"].any()))
                 self.assertTrue(bool(train.y.loc[near_end, "h21_gauss_rank"].isna().all()))
                 self.assertTrue(bool(train.y.loc[near_end, "h63_gauss_rank"].isna().all()))
-                # Earlier row (e.g. 2024-05-31): h5 exits 2024-06-07 <= 2024-06-14 (mature!), h21 exits > 2024-06-14 (immature!)
+                # Earlier row (e.g. 2024-05-31): h5 exits 2024-06-07 <= 2024-06-14 (mature!), h21 exits > 2024-06-14
+                # (immature!)
                 mid_row = train.anchors["signal_session"] == date(2024, 5, 31)
                 if mid_row.any():
                     self.assertTrue(bool(train.y.loc[mid_row, "trainable_5d"].any()))
@@ -638,7 +639,8 @@ class SdkV27Tests(unittest.TestCase):
                 self.assertEqual(seq_b["x_seq"].shape, (2, 128, 60, 7))
                 self.assertTrue(np.all(np.isfinite(seq_b["x_seq"])))
 
-                # Tier-2 fit_end isolation check: modifying future sparse values > fit_end leaves sparse_scales identical
+                # Tier-2 fit_end isolation check: modifying future sparse values > fit_end leaves sparse_scales
+                # identical
                 loaded = load_training_bundle(ds2, progress=False)
                 v1 = slice_training_view(loaded, as_of=as_of_d, fit_end=fit_end_d, pad_to=128)
                 post_fit = loaded.sig_ordinals > fit_end_d.toordinal()

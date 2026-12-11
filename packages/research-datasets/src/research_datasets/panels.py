@@ -93,13 +93,31 @@ OBSERVATION_COLUMNS = (
 LIMITATIONS = [
     "Vendor-adjusted prices can be revised; this is not a strict price-PIT dataset.",
     "Labels are analytical open-to-close returns, not fills or net PnL.",
-    "A row is decided at 06:00 New York on its entry session and sees information public at or before then; its event window is (06:00 on the signal session, 06:00 on the entry session].",
-    "SEC filings are public at max(acceptance, 06:00 New York on the SEC filing date); observed_content also requires each capture by 09:00 New York on the entry session.",
-    "Under public_reconstructed, event links come from each event's latest saved version and coverage comes from saved check windows regardless of when they ran.",
-    "Unverified-identity, not-listed and truncated check windows stay missing, never 0; source coverage describes saved checks, not publication completeness.",
-    "sec counts keep the 8-K, 10-K, 10-Q, 6-K and 20-F forms; sources without a publication clock produce no count features.",
+    (
+        "A row is decided at 06:00 New York on its entry session and sees information public at or before then; its "
+        "event window is (06:00 on the signal session, 06:00 on the entry session]."
+    ),
+    (
+        "SEC filings are public at max(acceptance, 06:00 New York on the SEC filing date); observed_content also "
+        "requires each capture by 09:00 New York on the entry session."
+    ),
+    (
+        "Under public_reconstructed, event links come from each event's latest saved version and coverage comes from "
+        "saved check windows regardless of when they ran."
+    ),
+    (
+        "Unverified-identity, not-listed and truncated check windows stay missing, never 0; source coverage describes "
+        "saved checks, not publication completeness."
+    ),
+    (
+        "sec counts keep the 8-K, 10-K, 10-Q, 6-K and 20-F forms; sources without a publication clock produce no count "
+        "features."
+    ),
     "21-session event ranks are percentiles over the universe's non-benchmark securities, whatever the selection.",
-    "Quarterly cash-flow facts are year-to-date in 10-Q filings, so default quarterly columns omit operating cash flow, capex and free cash flow.",
+    (
+        "Quarterly cash-flow facts are year-to-date in 10-Q filings, so default quarterly columns omit operating cash "
+        "flow, capex and free cash flow."
+    ),
 ]
 
 
@@ -899,7 +917,8 @@ def panel(
     provenance_columns: bool = False,
     output_dir: str | Path | None = None,
 ) -> pd.DataFrame:
-    """Build a unified PIT research ``pd.DataFrame`` combining daily features, fundamentals, ratios, and forward returns.
+    """Build a unified PIT research ``pd.DataFrame`` combining daily features, fundamentals, ratios, and forward
+    returns.
 
     Candidates are built once (sampling, point-in-time membership, default securities
     without benchmarks); features are computed on the daily grid and kept for those

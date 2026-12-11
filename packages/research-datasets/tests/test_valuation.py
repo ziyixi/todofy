@@ -702,7 +702,8 @@ class ValuationTest(unittest.TestCase):
         self.assertEqual(by_concept["eps_diluted"], date(2025, 5, 5))
 
     def test_ratios_use_issuer_market_cap_and_period_alignment(self) -> None:
-        """All 14 valuation outputs compute cleanly including debt-free approximate EV and split-adjusted net_issuance_1y."""
+        """All 14 valuation outputs compute cleanly including debt-free approximate EV and split-adjusted
+        net_issuance_1y."""
         cal = _business_days("2024-04-01", "2025-05-30")
         facts = [
             # Prior year cover shares (1000 pre-split -> 2000 post 2:1 split)

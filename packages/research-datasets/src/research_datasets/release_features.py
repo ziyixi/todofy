@@ -653,7 +653,8 @@ def release_features(
                 for act in GUIDANCE_ACTIONS:
                     num_cols[f"guidance_{m_prefix}_{act}"][i] = 0.0
 
-        # Guidance from the latest available release within 120 sessions carrying next_quarter / current_fiscal_year guidance.
+        # Guidance from the latest available release within 120 sessions carrying next_quarter / current_fiscal_year
+        # guidance.
         recent_rels = []
         for r in reversed(avail_rels):
             if not r["captured"] or not r["document_id"]:

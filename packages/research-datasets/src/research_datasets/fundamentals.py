@@ -152,9 +152,15 @@ RATIO_MISMATCHES = (
 LIMITATIONS = [
     "Frozen verified issuer mappings are static; share classes retain separate candidate UUIDs.",
     "Public reconstruction keeps first saved states per fact/public clock; unknown public withdrawals are ignored.",
-    "SEC as-filed facts are not a restatement-complete PIT ledger; no FX, EPS or YTD-to-quarter derivation is performed.",
+    (
+        "SEC as-filed facts are not a restatement-complete PIT ledger; no FX, EPS or YTD-to-quarter derivation is "
+        "performed."
+    ),
 ]
-YOY_LIMITATION = "YoY requires exact one-calendar-year-shifted actual periods, with February 29 clamped; unverified 52/53-week comparisons stay missing."
+YOY_LIMITATION = (
+    "YoY requires exact one-calendar-year-shifted actual periods, with February 29 clamped; unverified 52/53-week "
+    "comparisons stay missing."
+)
 _PERIOD_SPAN = date.max.toordinal() + 1
 _UNVERIFIED = -2  # issuer code of a sample without a verified frozen mapping
 

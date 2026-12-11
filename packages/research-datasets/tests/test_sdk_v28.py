@@ -1,4 +1,5 @@
-"""Unit tests for SDK 2.8.0: Data v2 source gates, PIT mcap/ADV anchors, Qwen3 peers, LLM semantics, macro separation & MLOps publish."""
+"""Unit tests for SDK 2.8.0: Data v2 source gates, PIT mcap/ADV anchors, Qwen3 peers, LLM semantics, macro separation &
+MLOps publish."""
 
 from __future__ import annotations
 
