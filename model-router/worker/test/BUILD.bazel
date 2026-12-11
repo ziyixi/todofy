@@ -30,12 +30,15 @@ copied_source_files(
     name = "typecheck_project_srcs",
     srcs = [
         "backup.test.ts",
+        "claude-turns.test.ts",
         "executor.test.ts",
         "openai.test.ts",
         "ops-catalog.test.ts",
         "pricing.test.ts",
+        "provider-fixtures.ts",
         "providers.test.ts",
         "runtime.test.ts",
+        "runtime-callers.test.ts",
         "runtime-entry.ts",
         "runtime-harness.ts",
         "runtime-ops-catalog.test.ts",
@@ -74,6 +77,27 @@ proto_vitest_test(
         "//model-router/tools:backup-restore",
         "//model-router/worker/src:backup",
         "//model-router/worker/src:store",
+    ],
+)
+
+proto_vitest_test(
+    name = "claude_turns_test",
+    config = "//model-router/worker:test_config",
+    data = [
+        ":provider-fixtures.ts",
+        "//model-router/worker:node_modules/vitest",
+        "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
+    ],
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":claude-turns.test.ts"],
+    deps = [
+        "//model-router/worker/src:module_group_2",
+        "//model-router/worker/src:providers_claude",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ts:protobuf",
     ],
 )
 
@@ -161,6 +185,7 @@ proto_vitest_test(
     name = "providers_test",
     config = "//model-router/worker:test_config",
     data = [
+        ":provider-fixtures.ts",
         "//model-router/worker:node_modules/vitest",
         "//model-router/worker:package_json",
         "//model-router/worker:runtime_ops_kit_link",
@@ -191,6 +216,22 @@ proto_vitest_test(
     tests = [":runtime.test.ts"],
     deps = [
         "//model-router/worker/src:backup",
+        "//model-router/worker/src:lib",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:rpc-status",
+    ],
+)
+
+proto_vitest_test(
+    name = "runtime_callers_test",
+    config = "//model-router/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":runtime-callers.test.ts"],
+    deps = [
         "//model-router/worker/src:lib",
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:http-client",
