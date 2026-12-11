@@ -191,4 +191,114 @@ describe('fixed priority labels and owner corrections', () => {
       ),
     ).toBe(true);
   });
+
+  it('answers a repeated undo request with its first answer and no second write; a later undo is NOT_UNDOABLE', async () => {
+    const id = 'abc0000000000207';
+    await classified(id, 'p3');
+    const entry = (await h.api.listLedgerEntries({})).ledgerEntries.find((row) => row.messageId === id);
+    const name = entry?.name ?? '';
+    const requestId = op();
+    const first = await h.api.undoLedgerEntry({ name, requestId });
+    expect(first).toMatchObject({ undoable: false });
+    expect(gmailLabels(h, id)).toEqual(['CATEGORY_UPDATES', 'INBOX', 'UNREAD']);
+    const writes = modifies(h).length;
+    // A retry after a lost response replays the answer; Gmail is not asked again.
+    expect(await h.api.undoLedgerEntry({ name, requestId })).toEqual(first);
+    expect(modifies(h)).toHaveLength(writes);
+    // Another request for the undone entry is refused before any Gmail request.
+    expect(reasonOf(await rejection(h.api.undoLedgerEntry({ name, requestId: op() })))).toBe('NOT_UNDOABLE');
+    expect(modifies(h)).toHaveLength(writes);
+    expect(gmailLabels(h, id)).toEqual(['CATEGORY_UPDATES', 'INBOX', 'UNREAD']);
+    expect(await h.sql(`SELECT state FROM ledger WHERE message_id = ?`, id)).toEqual([{ state: 'undone' }]);
+  });
+
+  it('a legacy review answer moves the mail to the chosen priority once; a replay, a second answer and a skip write nothing', async () => {
+    const id = 'abc0000000000208';
+    await classified(id, 'p2');
+    const review = async (reviewId: string, messageId: string) =>
+      h.sql(
+        `INSERT INTO review (id, message_id, kind, state, suggested_label, decider, subject, sender, receive_time, create_time)
+         VALUES (?, ?, 'suggestion', 'pending', 'p2', 'claude', 'Synthetic statement', 'bank.example.com', ?, ?)`,
+        reviewId,
+        messageId,
+        now - HOUR,
+        now - HOUR,
+      );
+    await review('rv-legacy-1', id);
+    const p2 = h.up.gmail.labelIdByName('P2') ?? '';
+    const p4 = h.up.gmail.labelIdByName('P4') ?? '';
+    const before = modifies(h).length;
+    const requestId = op();
+    const answer = await h.api.resolveReviewItem({ name: 'reviewItems/rv-legacy-1', label: 'labels/p4', requestId });
+    expect(answer).toMatchObject({ resolvedLabel: 'labels/p4' });
+    // The standing P2 is undone and P4 written: the mail stays archived, unread, with its other labels.
+    expect(gmailLabels(h, id)).toEqual(['CATEGORY_UPDATES', p4, 'UNREAD'].sort());
+    expect(gmailLabels(h, id)).not.toContain(p2);
+    expect(
+      await h.sql(`SELECT label_id, origin, state FROM ledger WHERE message_id = ? ORDER BY create_time, id`, id),
+    ).toEqual([
+      { label_id: 'p2', origin: 'auto', state: 'undone' },
+      { label_id: 'p4', origin: 'owner', state: 'applied' },
+    ]);
+    expect(await decision(h, id)).toMatchObject({
+      verdict: 'corrected',
+      verdict_label: 'p4',
+      verdict_source: 'review',
+    });
+    const writes = modifies(h).length;
+    expect(writes).toBeGreaterThan(before);
+
+    // The same request again answers the first answer without another Gmail write or ledger row.
+    expect(await h.api.resolveReviewItem({ name: 'reviewItems/rv-legacy-1', label: 'labels/p4', requestId })).toEqual(
+      answer,
+    );
+    // A new answer for the resolved item is refused.
+    expect(
+      reasonOf(
+        await rejection(
+          h.api.resolveReviewItem({ name: 'reviewItems/rv-legacy-1', label: 'labels/p1', requestId: op() }),
+        ),
+      ),
+    ).toBe('ALREADY_RESOLVED');
+    expect(modifies(h)).toHaveLength(writes);
+    expect(await h.sql(`SELECT count(*) AS n FROM ledger WHERE message_id = ?`, id)).toEqual([{ n: 2 }]);
+
+    // Skipping another legacy item changes its state alone: no Gmail request, no ledger row, no verdict.
+    const other = 'abc0000000000209';
+    await classified(other, 'p3');
+    await review('rv-legacy-2', other);
+    const skipWrites = modifies(h).length;
+    const labelsBefore = gmailLabels(h, other);
+    await h.api.skipReviewItem({ name: 'reviewItems/rv-legacy-2', requestId: op() });
+    expect(await h.sql(`SELECT state FROM review WHERE id = 'rv-legacy-2'`)).toEqual([{ state: 'skipped' }]);
+    expect(modifies(h)).toHaveLength(skipWrites);
+    expect(gmailLabels(h, other)).toEqual(labelsBefore);
+    expect(await decision(h, other)).toMatchObject({ verdict: null });
+    expect(await h.sql(`SELECT count(*) AS n FROM ledger WHERE message_id = ?`, other)).toEqual([{ n: 1 }]);
+  });
+
+  it('deletes a historical example once per request ID, leaving the others; an unknown one is NOT_FOUND', async () => {
+    for (const [exampleId, messageId] of [
+      ['ex-delete-a', 'abc000000000020a'],
+      ['ex-delete-b', 'abc000000000020b'],
+    ] as const)
+      await h.sql(
+        `INSERT INTO examples (id, label_id, summary, origin, message_id, create_time) VALUES (?, 'p4', 'Synthetic summary', 'correction', ?, ?)`,
+        exampleId,
+        messageId,
+        now,
+      );
+    const requestId = op();
+    await h.api.deleteExample({ name: 'examples/ex-delete-a', requestId });
+    expect(await h.sql(`SELECT id FROM examples WHERE id LIKE 'ex-delete-%' ORDER BY id`)).toEqual([
+      { id: 'ex-delete-b' },
+    ]);
+    // A retry after a lost response succeeds again; a new request for the deleted one is NOT_FOUND.
+    await h.api.deleteExample({ name: 'examples/ex-delete-a', requestId });
+    expect(reasonOf(await rejection(h.api.deleteExample({ name: 'examples/ex-delete-a', requestId: op() })))).toBe(
+      'NOT_FOUND',
+    );
+    expect(reasonOf(await rejection(h.api.getExample({ name: 'examples/ex-delete-a' })))).toBe('NOT_FOUND');
+    expect((await h.api.getExample({ name: 'examples/ex-delete-b' })).summary).toBe('Synthetic summary');
+  });
 });
