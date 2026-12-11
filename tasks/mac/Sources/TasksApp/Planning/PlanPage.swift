@@ -215,6 +215,7 @@ struct WeeklyBets: View {
     }
 }
 
+// feature: plan.week
 /// Week (PlanningWeek): pick a commitment, see its steps (Add steps), drag them onto the seven days; a day lists
 /// what is planned on it and takes a step back off.
 struct PlanWeek: View {

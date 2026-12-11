@@ -1771,6 +1771,22 @@ proto_vitest_test(
     ],
 )
 
+# The fixtures both clients run (tasks/parity); the Mac app's ParityFixtureTests reads the same files.
+proto_vitest_test(
+    name = "src__parity_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":parity.test.ts"],
+    deps = [
+        ":src__pasted-tasks",
+        ":src__recurrence-controls",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
 proto_vitest_test(
     name = "src__task-date-actions_test",
     config = "//tasks/web:test_config",

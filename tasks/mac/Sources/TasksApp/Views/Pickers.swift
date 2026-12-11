@@ -1,6 +1,7 @@
 import SwiftUI
 import TasksKit
 
+// feature: task.field.schedule
 /// Date choice (SchedulePicker): Today, Tomorrow, This weekend, Next week, No date, a typed date ("tomorrow",
 /// "next fri", "YYYY-MM-DD") read by the server's PreviewDate, a calendar, and for a task's date the time and repeat
 /// rule. The typed text is only a date field's input; titles are never parsed.

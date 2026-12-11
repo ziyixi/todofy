@@ -53,6 +53,7 @@ const navigationGroups = [
   },
 ] as const;
 
+// feature: task.drag.sidebar
 export function Sidebar({
   route,
   catalog,

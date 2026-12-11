@@ -22,6 +22,7 @@ function focusPeriod(goal: KeyResult) {
   return `${format(goal.focusStartMonth)}${goal.focusEndMonth !== goal.focusStartMonth ? ` – ${format(goal.focusEndMonth)}` : ''} focus`;
 }
 
+// feature: goals.view
 export default function GoalsPage({
   selectedId,
   refreshRevision,

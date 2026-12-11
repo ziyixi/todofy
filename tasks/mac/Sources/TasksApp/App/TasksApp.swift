@@ -90,6 +90,7 @@ enum CredentialImport {
     }
 }
 
+// feature: mac.updates
 /// Sparkle's updater (appcast on the fixed `tasks-mac-appcast` release), started only in a build that carries the
 /// release signing key. A build without Sparkle (a SwiftPM compile check) has no updater.
 @MainActor

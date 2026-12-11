@@ -15,6 +15,8 @@ const deleteConsequences: Record<CatalogKind, string> = {
   label: 'It will be removed from tasks; the tasks will stay.',
   filter: 'The saved view will be removed; tasks will stay.',
 };
+// feature: catalog.edit
+// feature: catalog.delete
 export function CatalogEditor({
   kind,
   item,

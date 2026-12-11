@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Builds Tasks.app (Release, unsigned) into tasks/mac/build/Tasks.app: generated sources, then the Xcode project from
 # project.yml (XcodeGen, pinned below and fetched once), then xcodebuild. `--test` also runs the unit tests.
-# Version and build number: TASKS_MAC_VERSION (default 0.0.0-dev) and the commit count of HEAD.
+# Build number: the commit count of HEAD (Sparkle compares it); version: VERSION's major.minor and that count.
 set -euo pipefail
 mac="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 repo="$(cd "$mac/../.." && pwd)"
@@ -24,8 +24,8 @@ if [ -z "$xcodegen" ]; then
 fi
 (cd "$mac" && "$xcodegen" generate --quiet)
 
-version="${TASKS_MAC_VERSION:-0.0.0}"
 build_number="$(git -C "$repo" rev-list --count HEAD 2>/dev/null || echo 1)"
+version="$(tr -d '[:space:]' <"$mac/VERSION").$build_number"
 commit="$(git -C "$repo" rev-parse HEAD 2>/dev/null || echo unknown)"
 # Sparkle's EdDSA public key; without it the app builds with updates off (Updater only starts with a key).
 public_key=""
@@ -56,4 +56,5 @@ fi
 xcode -configuration Release -destination 'generic/platform=macOS' build
 rm -rf "$mac/build/Tasks.app"
 cp -R "$derived/Build/Products/Release/Tasks.app" "$mac/build/Tasks.app"
+printf "%s %s\n" "$version" "$build_number" >"$mac/build/version"
 echo "built $mac/build/Tasks.app ($version, build $build_number)"

@@ -127,6 +127,7 @@ struct ColorField: View {
     }
 }
 
+// feature: catalog.browse
 /// Labels & filters (CatalogView): every label and saved filter, with add and edit.
 struct CatalogPage: View {
     @Environment(AppModel.self) private var model

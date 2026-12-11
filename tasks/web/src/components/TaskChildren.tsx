@@ -8,6 +8,7 @@ import { TaskDragProvider } from './TaskDrag';
 import { TaskChildRow } from './TaskChildRow';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
 
+// feature: task.children
 export function TaskChildren({
   task,
   timeZone,

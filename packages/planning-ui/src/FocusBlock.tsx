@@ -56,6 +56,7 @@ export interface FocusBlockProps {
   insert?: 'before' | 'after';
 }
 
+// feature: focus.timer
 export function FocusBlock({
   mode = 'today',
   taskId,
