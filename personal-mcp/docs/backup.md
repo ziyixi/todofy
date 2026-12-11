@@ -15,8 +15,8 @@ the Alarm when a backup is due, so a quiet store gets its first backup within Ho
 secret, service or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
 
 - **Everything the store keeps but the push path.** Every table: `test_events`, `step_batches`, `own_changes`,
-  `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below) and the private
-  action and newsletter tables, with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
+  `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below), the private
+  action and newsletter tables and the scheduled runs' reports `run_reports`, with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
   `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
   run is a row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each
   callback URL and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see

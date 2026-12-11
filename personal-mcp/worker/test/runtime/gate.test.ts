@@ -624,7 +624,7 @@ it('discovers tools/events and preserves the subscription across a restart, then
     'work.attention',
   ]);
   const tools = await call<{ tools: { name: string }[] }>(first, 'tools/list');
-  expect(tools.tools).toHaveLength(56);
+  expect(tools.tools).toHaveLength(57);
   expect(tools.tools.map((tool) => tool.name)).toEqual(
     expect.arrayContaining([
       'action_notice_get',
@@ -649,6 +649,7 @@ it('discovers tools/events and preserves the subscription across a restart, then
       'graph_review_pack',
       'graph_review_submit',
       'graph_review_report',
+      'run_report',
     ]),
   );
   const catalogStatus = await call<ToolReply>(first, 'tools/call', { name: 'connection_status', arguments: {} });
