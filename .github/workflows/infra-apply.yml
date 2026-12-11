@@ -64,8 +64,7 @@ jobs:
       # The inputs reach the script through the environment only, never through the run line.
       - name: Back up the state, plan, gate and apply the saved plan (redacted summary only)
         env:
-          # The existing deploy token for now (owner decision 2026-10-01); CF_INFRA_TOKEN replaces it later
-          # (infra/README.md "Replacing the token"). The R2 S3 credentials are derived from it and masked.
+          # The R2 S3 credentials are derived from the token and masked.
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
           INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}

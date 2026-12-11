@@ -412,6 +412,46 @@ class Credentials(InfraTestCase):
         with self.assertRaisesRegex(infra_state.Refused, "INFRA_R2_ACCESS_KEY_ID"):
             infra_state.token_id(ACCOUNT, nothing)
 
+    def test_a_token_expiring_within_30_days_fails_the_check_without_its_date(self):
+        now = datetime.datetime.fromisoformat("2026-12-11T00:00:00+00:00")
+        verify = {"id": TOKEN_ID, "status": "active"}
+        self.assertIsNone(infra_state.token_days_left(ACCOUNT, lambda path: verify, now))
+        for expires, days in (("2027-01-10T00:00:00Z", 30), ("2027-01-09T23:00:00Z", 29), ("2026-12-01T00:00:00Z", 0)):
+            self.assertEqual(
+                infra_state.token_days_left(ACCOUNT, lambda path, at=expires: {**verify, "expires_on": at}, now), days
+            )
+        for unreadable in ("soon", "2027-01-10T00:00:00"):
+            with self.assertRaisesRegex(infra_state.Refused, "unreadable expiry"):
+                infra_state.token_days_left(ACCOUNT, lambda path, at=unreadable: {**verify, "expires_on": at}, now)
+        answers = {
+            TOKEN: {**verify, "expires_on": "2027-06-01T00:00:00Z"},
+            "deploy": {**verify, "expires_on": "2027-01-01T00:00:00Z"},
+        }
+
+        def fetch(token, path):
+            return answers[token]
+
+        def run(names):
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                code = infra_state.command_token_check(
+                    mock.Mock(token_env=names), {"CLOUDFLARE_API_TOKEN": TOKEN, "CF_DEPLOY_TOKEN": "deploy"}, fetch, now
+                )
+            return code, out.getvalue()
+
+        code, out = run(["CLOUDFLARE_API_TOKEN"])
+        self.assertEqual((code, json.loads(out)["status"]), (infra_state.EXIT_OK, "ok"))
+        code, out = run(["CLOUDFLARE_API_TOKEN", "CF_DEPLOY_TOKEN"])
+        self.assertEqual(code, infra_state.EXIT_ERROR)
+        self.assertEqual(
+            json.loads(out),
+            {"event": "infra_token", "status": "expiring", "code": "INFRA_TOKEN_EXPIRING", "token": "CF_DEPLOY_TOKEN"},
+        )
+        self.assertNotIn("2027", out)
+        self.assert_clean(out)
+        with self.assertRaisesRegex(infra_state.Refused, "set MISSING"):
+            run(["MISSING"])
+
     def test_the_explicit_fallback_pair(self):
         env = {"INFRA_R2_ACCESS_KEY_ID": "key-id", "INFRA_R2_SECRET_ACCESS_KEY": "key-secret"}
         self.assertEqual(infra_state.s3_credentials(env, ACCOUNT, fake_fetch), ("key-id", "key-secret"))

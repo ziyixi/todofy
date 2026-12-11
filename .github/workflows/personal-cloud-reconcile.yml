@@ -210,6 +210,12 @@ jobs:
           python3 infra/scripts/infra_state.py reconcile --environment production \
             --github-output "$GITHUB_OUTPUT" "${args[@]}" || status=$?
           if [ "$status" != 0 ] && [ "$status" != 2 ]; then exit "$status"; fi
+      # A token with an expiry fails here 30 days ahead with INFRA_TOKEN_EXPIRING (the variable's name, never the date).
+      - name: Check the infrastructure token's expiry
+        if: ${{ !cancelled() }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
+        run: python3 infra/scripts/infra_state.py token-check
       # The fresh-account drill (tools/cloud-bootstrap/fresh_drill.py): the same HCL planned from empty state, the way
       # a new account's first bootstrap starts, under a state key nothing writes. Every managed change must create.
       - name: Plan a new account from empty state
@@ -356,6 +362,11 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
         run: python3 tools/service-catalog/inventory.py --private-catalog-file "$RUNNER_TEMP/private-catalog.json"
+      - name: Check the deploy token's expiry
+        if: ${{ !cancelled() }}
+        env:
+          CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+        run: python3 infra/scripts/infra_state.py token-check --token-env CF_DEPLOY_TOKEN
       # Scheduled runs and the run after each settled or deferred private lane run, not a CI-triggered one (a CI
       # dispatch releases nothing private). A settled lane run settles a pin (.github/scripts/private_revision.py).
       - name: Compare the live private sources with the pinned gitlink
