@@ -1,8 +1,9 @@
 # Let fix runs explain items Home may not approve
 
 Branch: claude/ops-explain-1797020118
-Status: in progress
+Status: merged
 Updated: 2026-12-11
+Archived: 2026-12-11
 
 After the first fix runs, Duet's brief still listed every item waiting for the owner whose change Home may not approve
 itself (a guarded path, an owner-only rule, attempts used up), most of them development side effects other threads
@@ -18,9 +19,8 @@ already handle.
 - Tests: `test/guardrails.test.ts` (handout, once a day, merges, security, recovered, lock kinds, owner approval
   during the lock), `test/ops-agent.test.ts` (through the IDL), `items-machine`, runtime and PMCP fixtures.
 - Docs: Home design §11, AGENTS (the fix runs' standing grant), the personal-cloud skill; PMCP tool description.
-- Private: fix-run prompt v5 takes the `explain` list (private pull request, pinned here).
+- Private: fix-run prompt v5 takes the `explain` list (private pull request merged, its merge commit pinned here).
 
 ## Remaining
 
-- Merge the private pull request, pin its merge commit, merge this one; the acceptance on live data stays in
-  `handoff/ops-autofix-acceptance.md`.
+- The acceptance on live data stays in `handoff/ops-autofix-acceptance.md`.
