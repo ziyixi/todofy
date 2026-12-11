@@ -247,6 +247,36 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     ).toBeUndefined();
   });
 
+  it('refuses a wrong Newsletter token on every machine path before the body, even beside the owner bypass', async () => {
+    const wrong = ['synthetic-wrong-token', `${machineToken}x`, machineToken.slice(0, -1), machineToken.toUpperCase()];
+    for (const token of wrong)
+      for (const [method, path] of [
+        ['GET', '/api/model/v1/models'],
+        ['POST', generatePath],
+        ['POST', '/api/model/v1/embeddings:embed'],
+        ['POST', '/api/model/v1/conversations'],
+        ['POST', `/api/model/v1/conversations/${crypto.randomUUID()}:close`],
+        ['POST', '/api/model/v1/batches'],
+      ] as const) {
+        const response = await harness.mf.dispatchFetch(origin + path, {
+          method,
+          headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json' },
+          ...(method === 'POST' ? { body: '{broken synthetic body' } : {}),
+        });
+        expect(response.status, `${token} ${path}`).toBe(401);
+        expect(response.headers.get('cache-control')).toContain('no-store');
+        const text = await response.text();
+        expect(parseStatus(response.status, JSON.parse(text))).toMatchObject({
+          status: 'UNAUTHENTICATED',
+          reason: 'MODEL_AUTH',
+        });
+        expect(text).not.toContain(token);
+      }
+    expect(harness.calls).toHaveLength(0);
+    expect(await harness.db.prepare('SELECT count(*) AS n FROM requests').first('n')).toBe(0);
+    expect((await harness.bucket.list()).objects).toHaveLength(0);
+  });
+
   it('validates embedding requests and records Workers AI embeddings in D1 and R2', async () => {
     for (const invalidReq of [
       { model: sol, inputs: ['Synthetic non-embedding model'] },
@@ -1763,6 +1793,42 @@ describe('private batches', () => {
       await harness.dispose();
     }
   }, 60000);
+
+  it("refuses a batch whose reservation the account's Anthropic limit cannot hold, and stops private calls at each provider limit", async () => {
+    const harness = await startHarness({ anthropic: true });
+    try {
+      const app = harness.forCaller('private-app');
+      // Other apps spent this month's Anthropic limit (150 USD) but one microusd; OpenAI's (80 USD) is spent.
+      await seedCost(harness, 149_999_999, { model: 'claude-sonnet-5-5', app: 'todofy' });
+      await seedCost(harness, 80_000_000, { model: 'openai/gpt-6-luna', app: 'console' });
+      await expect(app.createBatch({ entries: [entry('e-1')] })).rejects.toMatchObject({
+        status: {
+          status: 'RESOURCE_EXHAUSTED',
+          reason: 'MODEL_SPEND_LIMIT',
+          message: 'The Router monthly estimated Anthropic usage limit leaves no room for this batch.',
+        },
+      });
+      await expect(
+        app.generate({ model: 'openai/gpt-6-luna', input: 'Synthetic private call', maxOutputTokens: 1024 }),
+      ).rejects.toMatchObject({ status: { status: 'RESOURCE_EXHAUSTED', reason: 'MODEL_SPEND_LIMIT' } });
+      expect(harness.calls).toHaveLength(0);
+      expect(await harness.db.prepare('SELECT count(*) AS n FROM batches').first('n')).toBe(0);
+
+      // One call still fits under the Anthropic limit; its recorded cost stops the next one on the stateless route.
+      const below = await app.generate({ model: haiku, input: 'Synthetic private call', maxOutputTokens: 1024 });
+      expect(below.error, JSON.stringify(below.error)).toBeUndefined();
+      expect(below.usage?.estimatedCostMicrousd).toBeGreaterThan(0);
+      await expect(
+        app.generate({ model: haiku, input: 'Synthetic private call after the limit', maxOutputTokens: 1024 }),
+      ).rejects.toMatchObject({ status: { status: 'RESOURCE_EXHAUSTED', reason: 'MODEL_SPEND_LIMIT' } });
+      await expect(harness.forCaller('private-jobs').createBatch({ entries: [entry('e-1')] })).rejects.toMatchObject({
+        status: { reason: 'MODEL_SPEND_LIMIT' },
+      });
+      expect(harness.calls.map((call) => call.path)).toEqual(['/v1/messages']);
+    } finally {
+      await harness.dispose();
+    }
+  }, 30000);
 
   it('sweeps an uncollected batch after a day and still settles it when its caller collects it', async () => {
     const harness = await startHarness({ anthropic: true });
