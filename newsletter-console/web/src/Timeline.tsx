@@ -205,7 +205,8 @@ function Axis({ frame }: { frame: Frame }) {
  * a hairline at the node's frozen budget, and the part past it in red. Mapped nodes open into their items, which
  * carry the budget instead: each item's attempt runs under it. A table follows with the same numbers.
  */
-export function Timeline({ run, now = Date.now() }: { run: Run; now?: number }) {
+/** `now` ends the bars of nodes still running: the time the run was read. */
+export function Timeline({ run, now }: { run: Run; now: number }) {
   const nodes = run.nodes ?? [];
   const starts = nodes
     .map((node) => node.start_time)

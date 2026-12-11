@@ -6,14 +6,14 @@ import { Timeline } from './Timeline.tsx';
 describe('节点时间线 (Timeline)', () => {
   it('shows the unstarted notice when nodes are empty, unstarted, or have a degenerate time span', () => {
     const emptyRun: Run = { name: 'runs/1', nodes: [] };
-    const { rerender } = render(<Timeline run={emptyRun} />);
+    const { rerender } = render(<Timeline run={emptyRun} now={Date.now()} />);
     expect(screen.getByText('这次运行还没有节点开始。')).toBeVisible();
 
     const unstartedRun: Run = {
       name: 'runs/2',
       nodes: [{ node_id: 'feeds', state: 'pending', budget_seconds: 120 }],
     };
-    rerender(<Timeline run={unstartedRun} />);
+    rerender(<Timeline run={unstartedRun} now={Date.now()} />);
     expect(screen.getByText('这次运行还没有节点开始。')).toBeVisible();
 
     const zeroSpanRun: Run = {
@@ -24,7 +24,7 @@ describe('节点时间线 (Timeline)', () => {
         { node_id: 'feeds', state: 'succeeded', start_time: '2026-10-28T07:00:00Z', end_time: '2026-10-28T07:00:00Z' },
       ],
     };
-    rerender(<Timeline run={zeroSpanRun} />);
+    rerender(<Timeline run={zeroSpanRun} now={Date.now()} />);
     expect(screen.getByText('这次运行还没有节点开始。')).toBeVisible();
   });
 
@@ -163,7 +163,7 @@ describe('节点时间线 (Timeline)', () => {
       end_time: '2026-10-27T15:20:00Z',
       nodes: [discovery(last)],
     });
-    const { container, rerender } = render(<Timeline run={run('2026-10-27T15:10:30Z')} />);
+    const { container, rerender } = render(<Timeline run={run('2026-10-27T15:10:30Z')} now={Date.now()} />);
     let row = screen.getByRole('list', { name: '节点时间线' }).querySelector('li');
     // 570 seconds in all, no item past 240: within budget.
     expect(row).toHaveTextContent('9 分 30 秒 · 每项预算 240 秒');
@@ -171,7 +171,7 @@ describe('节点时间线 (Timeline)', () => {
     expect(container.querySelector('.bar.over')).toBeNull();
     expect(container.querySelector('details.twin tbody tr')).toHaveTextContent('每项 240 秒');
 
-    rerender(<Timeline run={run('2026-10-27T15:11:20Z')} />);
+    rerender(<Timeline run={run('2026-10-27T15:11:20Z')} now={Date.now()} />);
     row = screen.getByRole('list', { name: '节点时间线' }).querySelector('li');
     expect(row).toHaveTextContent('超出预算');
     fireEvent.click(screen.getByRole('button', { name: '3/3 完成' }));
@@ -196,7 +196,7 @@ describe('节点时间线 (Timeline)', () => {
         },
       ],
     };
-    const { container } = render(<Timeline run={longRun} />);
+    const { container } = render(<Timeline run={longRun} now={Date.now()} />);
     const ticks = Array.from(container.querySelectorAll('.axis-tick')).map((el) => el.textContent);
     expect(ticks).toEqual(['0', '+1 小时', '+2 小时', '+3 小时', '+4 小时', '+5 小时', '+6 小时', '+7 小时']);
   });
