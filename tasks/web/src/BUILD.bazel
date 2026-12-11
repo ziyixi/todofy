@@ -74,6 +74,14 @@ copied_source_files(
 )
 
 js_library(
+    name = "src__components__DeleteChoice",
+    srcs = [":components/DeleteChoice.tsx"],
+    deps = [
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__useLatestRead",
     srcs = [":useLatestRead.ts"],
     deps = [
@@ -689,11 +697,13 @@ js_library(
     ],
     deps = [
         ":src__api",
+        ":src__components__DeleteChoice",
         ":src__components__TaskChildRow",
         ":src__components__TaskDrag",
         ":src__dates",
         ":src__task-order",
         ":src__useDeleteConfirmation",
+        ":src__useLatestRead",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
