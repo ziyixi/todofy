@@ -12,11 +12,12 @@ import tomllib
 import unittest
 from pathlib import Path
 
+import private_lane
+from workflow_sources import evaluate, job_condition, workflow_data
+
 REPO = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
-import private_lane
-from catalog import load_catalog  # noqa: E402
-from workflow_sources import evaluate, job_condition, workflow_data
+from catalog import load_catalog  # noqa: E402  # importable once the line above extends sys.path
 
 WORKFLOW = REPO / ".github/workflows/personal-cloud-reconcile.yml"
 LANE = REPO / ".github/workflows/private-deploy.yml"

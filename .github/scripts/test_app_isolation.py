@@ -139,9 +139,14 @@ def python_paths(source: str, file: Path) -> list[Path]:
                     return evaluate(base, scope, depth + 1).joinpath(*map(constant, node.args))
         if isinstance(node, ast.Attribute) and node.attr == "parent":
             return evaluate(node.value, scope, depth + 1).parent
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "parents":
-            if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int):
-                return evaluate(node.value.value, scope, depth + 1).parents[node.slice.value]
+        if (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.value, ast.Attribute)
+            and node.value.attr == "parents"
+            and isinstance(node.slice, ast.Constant)
+            and isinstance(node.slice.value, int)
+        ):
+            return evaluate(node.value.value, scope, depth + 1).parents[node.slice.value]
         if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
             return evaluate(node.left, scope, depth + 1) / constant(node.right)
         raise Unresolved(ast.unparse(node))

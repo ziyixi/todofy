@@ -232,7 +232,7 @@ def _timestamp_in(text: str) -> str | None:
     year, month, day, hour, minute, second = (int(part) for part in match.groups()[:6])
     millis = int((match.group(7) or "").ljust(3, "0"))
     try:
-        datetime.datetime(year, month, day, hour, minute, second)  # refuses 02-30, 24:00 and :60
+        datetime.datetime(year, month, day, hour, minute, second, tzinfo=datetime.UTC)  # refuses 02-30, 24:00 and :60
     except ValueError:
         return None
     whole = text[:19]

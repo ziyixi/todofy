@@ -66,7 +66,7 @@ def retained(complete: Sequence[str]) -> set[str]:
     weeks: set[tuple[int, int]] = set()
     for prefix in newest:
         day = prefix[len(BACKUP_ROOT) : len(BACKUP_ROOT) + 10]
-        year, week, _ = datetime.strptime(day, "%Y-%m-%d").isocalendar()
+        year, week, _ = datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=UTC).isocalendar()
         if (year, week) not in weeks and len(weeks) < KEEP_WEEKS:
             weeks.add((year, week))
             kept.add(prefix)

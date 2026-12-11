@@ -50,7 +50,7 @@ def rfc3339(value: object) -> bool:
     if match is None:
         return False
     try:
-        datetime.datetime(*(int(part) for part in match.groups()[:6]))
+        datetime.datetime(*(int(part) for part in match.groups()[:6]), tzinfo=datetime.UTC)
     except ValueError:
         return False
     return True

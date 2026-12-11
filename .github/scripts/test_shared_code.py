@@ -52,7 +52,7 @@ except ModuleNotFoundError:
 
 REPO = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
-from catalog import load_catalog
+from catalog import load_catalog  # noqa: E402  # importable once the line above extends sys.path
 
 BASELINE = Path(__file__).with_name("shared_code_baseline.json")
 APPS = frozenset(load_catalog(REPO).apps)

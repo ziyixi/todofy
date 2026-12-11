@@ -2942,8 +2942,7 @@ class PrivateLaneOnly(unittest.TestCase):
         )
         names = [entry.get("id") for entry in changes["steps"]]
         self.assertLess(names.index("private"), names.index("pending"))
-        for event in CI_EVENTS:
-            name, ref, app, resume = CI_EVENTS[event]
+        for event, (name, ref, app, resume) in CI_EVENTS.items():
             context = {
                 "github.ref": ref,
                 "github.event_name": name,

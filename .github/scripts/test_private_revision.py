@@ -473,11 +473,13 @@ class Comparison(unittest.TestCase):
             private_revision.check(
                 "selected-source", self.catalogue, repository=REPOSITORY, api=self.api, probe=lambda url: {PINNED}
             )
-        with patch.object(private_revision.private_catalog, "git", side_effect=ValueError("synthetic")):
-            with self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_SOURCE_INVALID$"):
-                private_revision.check(
-                    "selected-source", self.catalogue, repository=REPOSITORY, api=self.api, probe=lambda url: {PINNED}
-                )
+        with (
+            patch.object(private_revision.private_catalog, "git", side_effect=ValueError("synthetic")),
+            self.assertRaisesRegex(Refused, "^PRIVATE_REVISION_SOURCE_INVALID$"),
+        ):
+            private_revision.check(
+                "selected-source", self.catalogue, repository=REPOSITORY, api=self.api, probe=lambda url: {PINNED}
+            )
         self.assertEqual(self.calls, [])
 
 

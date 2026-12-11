@@ -57,6 +57,18 @@ def select_by_literal_inputs(children, values, action):
     return selected
 
 
+def _input_substitution(values, action):
+    """re.sub's replacement for an action's input expression: the composite call's value, or an error naming it."""
+
+    def substitute(match):
+        key = match.group(1)
+        if key not in values:
+            raise ValueError(f"Unresolved action input: {action} / {key}")
+        return values[key]
+
+    return substitute
+
+
 def expand_actions(block, root=ROOT):
     """Expose action steps at workflow indentation, resolving their explicit inputs."""
     if "    steps:\n" not in block:
@@ -72,13 +84,7 @@ def expand_actions(block, root=ROOT):
         values = dict(re.findall(r"^          ([a-z0-9-]+): (.+)$", step, re.MULTILINE))
         inner = action.split("  steps:\n", 1)[1]
         inner = "\n".join("  " + line if line else line for line in inner.splitlines()) + "\n"
-
-        def substitute(match):
-            key = match.group(1)
-            if key not in values:
-                raise ValueError(f"Unresolved action input: {call.group(1)} / {key}")
-            return values[key]
-
+        substitute = _input_substitution(values, call.group(1))
         inner = re.sub(r"\$\{\{ fromJSON\(inputs\.([a-z0-9-]+)\) \}\}", substitute, inner)
         inner = re.sub(r"\$\{\{ inputs\.([a-z0-9-]+) \}\}", substitute, inner)
         inner = "".join(select_by_literal_inputs(steps(inner), values, call.group(1)))

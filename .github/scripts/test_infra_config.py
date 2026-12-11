@@ -36,6 +36,7 @@ import re
 import sys
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 try:
     import tomllib
@@ -673,7 +674,7 @@ class MatchesTheApps(unittest.TestCase):
     # Buckets declared before any production config binds them: an "Infra apply" creates them between the release
     # that declares them and the one that binds them, whose preflight stops on a missing bucket. None today: Home and
     # Storage bind their backup buckets. Until bound, each is registered in config/account-resources.toml.
-    AHEAD_OF_BINDING: set[str] = set()
+    AHEAD_OF_BINDING: ClassVar[set[str]] = set()
 
     def test_d1_databases_and_buckets_are_the_ones_the_production_configs_bind(self):
         storage = (INFRA / "storage.tf").read_text()

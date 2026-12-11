@@ -180,9 +180,9 @@ class PrivateCatalogue(unittest.TestCase):
                     self.pinned(root),
                     contextlib.redirect_stdout(stdout),
                     contextlib.redirect_stderr(stderr),
+                    self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_GENERATION_FAILED$"),
                 ):
-                    with self.assertRaisesRegex(ValueError, "^PRIVATE_CATALOG_GENERATION_FAILED$"):
-                        private_catalog.generate(root, output)
+                    private_catalog.generate(root, output)
                 self.assertFalse(output.exists())
                 self.assertEqual(stdout.getvalue() + stderr.getvalue(), "")
 

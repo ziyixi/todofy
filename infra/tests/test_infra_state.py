@@ -285,9 +285,8 @@ class InfraTestCase(unittest.TestCase):
 class Inputs(InfraTestCase):
     def test_passphrase_is_required_and_there_is_no_fallback(self):
         for env in ({}, {"INFRA_STATE_PASSPHRASE": ""}, {"TF_VAR_state_passphrase": ""}):
-            with self.subTest(env=sorted(env)):
-                with self.assertRaisesRegex(infra_state.Refused, "no unencrypted fallback"):
-                    infra_state.passphrase(env)
+            with self.subTest(env=sorted(env)), self.assertRaisesRegex(infra_state.Refused, "no unencrypted fallback"):
+                infra_state.passphrase(env)
         with self.assertRaisesRegex(infra_state.Refused, "at least 16"):
             infra_state.passphrase({"INFRA_STATE_PASSPHRASE": "short"})
         with self.assertRaisesRegex(infra_state.Refused, "differ"):
@@ -376,9 +375,8 @@ class WorkDirectory(InfraTestCase):
             root = Path(directory)
             parent = existing_parent(root)
             for path in (parent, root / "missing"):  # not empty and not private; missing
-                with self.subTest(path=path.name):
-                    with self.assertRaisesRegex(infra_state.Refused, "work directory"):
-                        infra_state.require_fresh_private_dir(path)
+                with self.subTest(path=path.name), self.assertRaisesRegex(infra_state.Refused, "work directory"):
+                    infra_state.require_fresh_private_dir(path)
             loose = root / "loose"
             loose.mkdir(mode=0o755)
             loose.chmod(0o755)
@@ -1250,7 +1248,7 @@ class ApplyCommand(InfraTestCase):
 
     def test_a_destructive_plan_needs_the_confirmation(self):
         replace = plan((["delete", "create"], False))
-        code, out, err, calls, _, _ = self.run_apply(replace)
+        code, _out, err, calls, _, _ = self.run_apply(replace)
         self.assertEqual(code, 3)
         self.assertIn("delete-replace-forget", err)
         self.assertFalse([c for c in calls if c["args"][:1] == ["apply"]])

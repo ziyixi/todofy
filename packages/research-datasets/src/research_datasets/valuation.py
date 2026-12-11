@@ -931,7 +931,7 @@ def valuation(
             if aid not in existing:
                 existing.append(aid)
 
-    for c, aids in sibling_assets_by_cik.items():
+    for aids in sibling_assets_by_cik.values():
         aids.sort(key=lambda a: (symbol_by_asset.get(a, "~"), a))
 
     all_needed_assets = list(

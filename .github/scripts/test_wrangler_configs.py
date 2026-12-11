@@ -24,6 +24,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 from workflow_sources import effective_ci, workflow_data
 from workflow_sources import jobs as source_jobs
@@ -762,7 +763,7 @@ class Undeployed(unittest.TestCase):
     A new app starts here, as the links app did until L2 and the watch app until W2."""
 
     # Worker name -> its deploy wrapper, for every UNDEPLOYED config (none since W2).
-    WRAPPER: dict[str, str] = {}
+    WRAPPER: ClassVar[dict[str, str]] = {}
 
     def test_every_undeployed_config_names_its_wrapper(self):
         self.assertEqual(set(self.WRAPPER), set(UNDEPLOYED))

@@ -1004,7 +1004,7 @@ class InsiderOpportunisticTests(unittest.TestCase):
         )
         self.assertEqual(out_chair["ins_opp_csuite_buy_90d"].tolist(), [1.0, 1.0])
         for frame in (out, out_chair):
-            self.assertFalse(any(dt == object for dt in frame.dtypes))
+            self.assertFalse(any(pd.api.types.is_object_dtype(dt) for dt in frame.dtypes))
             text = frame.to_csv()
             for secret in (OWNER_A, OWNER_B, "Chairman", "Vice", "CFO"):
                 self.assertNotIn(secret, text)
