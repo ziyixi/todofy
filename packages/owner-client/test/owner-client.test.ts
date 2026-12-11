@@ -31,7 +31,7 @@ afterEach(() => {
 
 describe('sameOriginSend', () => {
   it('sends reads without a body or CSRF header, and mutations as JSON with it, never following redirects', async () => {
-    const fetch = vi.fn(async () => new Response('{}'))
+    const fetch = vi.fn(() => Promise.resolve(new Response('{}')))
     vi.stubGlobal('fetch', fetch)
     const send = sameOriginSend()
     await send({ httpMethod: 'GET', url: '/api/v1/things' } as HttpCall)
@@ -51,14 +51,14 @@ describe('sameOriginSend', () => {
   })
 
   it('turns a failed fetch (no network, or an expired Access session) into NETWORK_ERROR', async () => {
-    vi.stubGlobal('fetch', vi.fn(async () => { throw new TypeError('redirect') }))
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('redirect'))))
     const failure = await sameOriginSend()({ httpMethod: 'GET', url: '/x' } as HttpCall).catch((error: unknown) => error)
     expect(failure).toMatchObject({ status: 0, reason: 'NETWORK_ERROR', message: NETWORK_MESSAGE, transient: true })
   })
 
   it('shows every answer to onResponse before the client reads it', async () => {
     const answer = new Response('{}')
-    vi.stubGlobal('fetch', vi.fn(async () => answer))
+    vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(answer)))
     const seen: Response[] = []
     expect(await sameOriginSend((response) => { seen.push(response) })({ httpMethod: 'GET', url: '/x' } as HttpCall)).toBe(answer)
     expect(seen).toEqual([answer])
@@ -91,7 +91,7 @@ describe('toApiError', () => {
   })
 
   it('withApiErrors wraps every rpc of a client and errorMessage reads the copy', async () => {
-    const client = withApiErrors({ getThing: async () => { throw new RpcStatusError(status(404, 'NOT_FOUND', '找不到')) } }, {})
+    const client = withApiErrors({ getThing: () => Promise.reject(new RpcStatusError(status(404, 'NOT_FOUND', '找不到'))) }, {})
     const failure = await client.getThing().catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(ApiError)
     expect(errorMessage(failure)).toBe('找不到')
@@ -106,7 +106,7 @@ describe('request helpers', () => {
 
   it('listAll follows page tokens up to maxPages', async () => {
     const pages: Record<string, { items: number[]; next: string }> = { '': { items: [1, 2], next: 'b' }, b: { items: [3], next: 'c' }, c: { items: [4], next: '' } }
-    const get = vi.fn(async (token: string) => pages[token] ?? { items: [], next: '' })
+    const get = vi.fn((token: string) => Promise.resolve(pages[token] ?? { items: [], next: '' }))
     expect(await listAll(get)).toEqual([1, 2, 3, 4])
     expect(await listAll(get, 2)).toEqual([1, 2, 3])
   })
@@ -114,14 +114,13 @@ describe('request helpers', () => {
   it('withRetry repeats a transient failure once and gives up on others', async () => {
     vi.useFakeTimers()
     let calls = 0
-    const flaky = withRetry(async () => {
+    const flaky = withRetry(() => {
       calls += 1
-      if (calls === 1) throw new ApiError(503, 'UNAVAILABLE', 'x')
-      return 'ok'
+      return calls === 1 ? Promise.reject(new ApiError(503, 'UNAVAILABLE', 'x')) : Promise.resolve('ok')
     }, 10)
     await vi.advanceTimersByTimeAsync(10)
     expect(await flaky).toBe('ok')
-    await expect(withRetry(async () => { throw new ApiError(400, 'INVALID', 'x') })).rejects.toMatchObject({ reason: 'INVALID' })
+    await expect(withRetry(() => Promise.reject(new ApiError(400, 'INVALID', 'x')))).rejects.toMatchObject({ reason: 'INVALID' })
     expect(calls).toBe(2)
   })
 })

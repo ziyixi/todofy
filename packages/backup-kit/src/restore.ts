@@ -25,6 +25,11 @@
 import { type CheckedPart, MANIFEST, sha256Hex } from './verify.ts';
 import { BACKUP_KEY, LATEST, rowLine, timestamp, type BackupStorage, type SqlBackup, type StoreTable } from './write.ts';
 
+/** A JSON object (not null, not an array) whose fields are still unchecked. */
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
 /** The restore's state in the object's KV (every app stored it under this key). */
 export const RESTORE_KEY = 'restore';
 /** Row JSON a step loads (at least one part), from at most RESTORE_STEP_PARTS parts. */
@@ -224,8 +229,8 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
   /** The manifest's families when this release has each table with its columns (and primary key). */
   function manifestTables(manifest: Record<string, unknown>, store: readonly StoreTable[], prefix: string): RestoreTable[] | StartedRestore {
     if (!Array.isArray(manifest.tables)) return refused('backup_unreadable');
-    const listed = manifest.tables as Record<string, unknown>[];
-    if (!listed.every((table) => typeof table === 'object' && table !== null && typeof table.name === 'string' && strings(table.columns)))
+    const listed: unknown[] = manifest.tables;
+    if (!listed.every((table) => isRecord(table) && typeof table.name === 'string' && strings(table.columns)))
       return refused('backup_unreadable');
     // A table or columns this release does not have first, whatever else is wrong with the backup.
     for (const table of listed as { name: string; columns: string[]; key?: unknown }[]) {
@@ -242,8 +247,8 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
         parts: table.parts, sequence: typeof table.sequence === 'number' ? table.sequence : null });
     }
     if (withKv) {
-      const kv = manifest.kv as Record<string, unknown> | undefined;
-      if (typeof kv !== 'object' || kv === null || !count(kv.rows) || !parts(kv.parts, prefix)) return refused('backup_unreadable');
+      const kv = manifest.kv;
+      if (!isRecord(kv) || !count(kv.rows) || !parts(kv.parts, prefix)) return refused('backup_unreadable');
       tables.push({ name: KV_FAMILY, columns: null, rows: kv.rows, parts: kv.parts, sequence: null });
     }
     return tables;
@@ -266,9 +271,9 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
     }
     const object = await bucket.get(prefix + MANIFEST);
     if (!object) return refused('backup_not_found');
-    let manifest: Record<string, unknown>;
+    let manifest: unknown;
     try { manifest = await object.json(); } catch { return refused('backup_unreadable'); }
-    if (typeof manifest !== 'object' || manifest === null || manifest.format !== format
+    if (!isRecord(manifest) || manifest.format !== format
       || typeof manifest.created_at !== 'string' || !TIMESTAMP.test(manifest.created_at)) return refused('backup_unreadable');
     // A backup newer than this release: deploy the release that made it first.
     const schema = manifest.schema_version;

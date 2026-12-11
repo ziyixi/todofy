@@ -49,7 +49,9 @@ describe('pauses', () => {
     const meta: PauseMeta = {
       getMeta: (key) => rows.get(key) ?? null,
       setMeta: (key, value) => void rows.set(key, value),
-      deleteMeta: (...keys) => keys.forEach((key) => rows.delete(key)),
+      deleteMeta: (...keys) => {
+        for (const key of keys) rows.delete(key);
+      },
     };
     const keys = { run: 'x_paused_run', until: 'x_paused_until', since: 'x_paused_since' };
     expect(activePause(meta, keys, NOW)).toBeNull();

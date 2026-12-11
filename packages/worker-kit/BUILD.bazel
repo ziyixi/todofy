@@ -5,6 +5,7 @@ load("@npm//:defs.bzl", "npm_link_all_packages")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "package_lint")
 
 package(default_visibility = ["//packages/worker-kit:__subpackages__"])
 
@@ -58,7 +59,10 @@ alias(
 
 test_suite(
     name = "check",
-    tests = ["//packages/worker-kit/test:check"],
+    tests = [
+        ":lint",
+        "//packages/worker-kit/test:check",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -103,10 +107,10 @@ ts_project(
     no_emit = True,
     tsconfig = "//packages/worker-kit:compiler_config",
     deps = [
+        "//packages/worker-kit:edge_auth_typecheck_link",
         "//packages/worker-kit:node_modules/@cloudflare/workers-types",
         "//packages/worker-kit:node_modules/@types/node",
         "//packages/worker-kit:node_modules/vitest",
-        "//packages/worker-kit:edge_auth_typecheck_link",
         "//packages/worker-kit:proto_typecheck_link",
     ],
 )
@@ -114,4 +118,14 @@ ts_project(
 alias(
     name = "typecheck",
     actual = ":types_typecheck",
+)
+
+package_lint(
+    deps = [
+        "//packages/worker-kit:edge_auth_typecheck_link",
+        "//packages/worker-kit:node_modules/@cloudflare/workers-types",
+        "//packages/worker-kit:node_modules/@types/node",
+        "//packages/worker-kit:node_modules/vitest",
+        "//packages/worker-kit:proto_typecheck_link",
+    ],
 )

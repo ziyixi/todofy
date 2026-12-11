@@ -101,7 +101,7 @@ export class Bucket {
   }
   lines(key: string): unknown[] {
     const data = this.objects.get(key)?.data;
-    return gunzipSync(data ?? new Uint8Array()).toString().trimEnd().split('\n').map((line) => JSON.parse(line));
+    return gunzipSync(data ?? new Uint8Array()).toString().trimEnd().split('\n').map((line): unknown => JSON.parse(line));
   }
   get bucket(): R2Bucket {
     return this as unknown as R2Bucket;

@@ -14,6 +14,13 @@ const PREFIX = 'backups/2026-11-28T052300Z/';
 const FORMAT = 'synthetic-backup-v1';
 const sha = (data: Uint8Array) => createHash('sha256').update(data).digest('hex');
 
+/** The item at `index`, which the test put there. */
+function item<T>(items: readonly T[], index: number): T {
+  const value = items[index];
+  if (value === undefined) throw new Error(`no item ${index}`);
+  return value;
+}
+
 /** R2's get as the steps use it: size, body.cancel, arrayBuffer and text; `failing` keys reject once. */
 class Bucket {
   readonly objects = new Map<string, Uint8Array<ArrayBuffer>>();
@@ -71,16 +78,16 @@ it('lists every family part in order and names what is wrong with a manifest', a
   const broken = (change: (copy: typeof document) => void) => {
     const copy = structuredClone(document);
     change(copy);
-    return checkedParts(families(copy as unknown as Record<string, unknown>), PREFIX);
+    return checkedParts(families(copy), PREFIX);
   };
   expect(checkedParts(undefined, PREFIX)).toBe('manifest_invalid');
   expect(broken(copy => { copy.kv.rows += 1; })).toBe('manifest_invalid');
   expect(broken(copy => { copy.kv.parts = []; })).toBe('manifest_invalid');
   expect(broken(copy => { const [first] = copy.tables; if (first) first.bytes -= 1; })).toBe('manifest_invalid');
-  expect(broken(copy => { const [first] = copy.tables; if (first) first.parts = [{ ...entries[0]!, key: 'latest.json' }]; }))
+  expect(broken(copy => { const [first] = copy.tables; if (first) first.parts = [{ ...item(entries, 0), key: 'latest.json' }]; }))
     .toBe('manifest_invalid');
-  expect(broken(copy => { copy.kv.parts = [{ ...entries[2]!, sha256: 'A'.repeat(64) }]; })).toBe('manifest_invalid');
-  const many = Array.from({ length: MAX_PARTS + 1 }, (_, index) => ({ ...entries[0]!, key: `${PREFIX}${String(index)}` }));
+  expect(broken(copy => { copy.kv.parts = [{ ...item(entries, 2), sha256: 'A'.repeat(64) }]; })).toBe('manifest_invalid');
+  const many = Array.from({ length: MAX_PARTS + 1 }, (_, index) => ({ ...item(entries, 0), key: `${PREFIX}${String(index)}` }));
   expect(checkedParts([{ rows: 0, bytes: 0, parts: many }], PREFIX)).toBe('too_many_parts');
 
   bucket.put(PREFIX + MANIFEST, JSON.stringify({ ...document, format: 'other-backup-v1' }));
@@ -113,8 +120,8 @@ it('takes bounded steps, checks every part after a problem and keeps the first c
   const bucket = new Bucket();
   const parts = Array.from({ length: PARTS_PER_STEP + 5 }, (_, index) => part(`${PREFIX}p${String(index)}`, index % 3));
   for (const item of parts) bucket.put(item.entry.key, item.data);
-  bucket.objects.delete(parts[3]!.entry.key);
-  bucket.put(parts[7]!.entry.key, part('other', 9).data);
+  bucket.objects.delete(item(parts, 3).entry.key);
+  bucket.put(item(parts, 7).entry.key, part('other', 9).data);
   const entries = parts.map(item => item.entry);
   const progress = startProgress();
   expect(await verifyStep(bucket.bucket, entries, progress)).toBe(false);
@@ -141,7 +148,7 @@ it('reads at most STEP_BYTES a step after its first part, and a failed read keep
   const progress = startProgress();
   expect(await verifyStep(bucket.bucket, entries, progress)).toBe(false);
   expect(progress.offset).toBe(1);
-  bucket.failing.add(entries[1]!.key);
+  bucket.failing.add(item(entries, 1).key);
   await expect(verifyStep(bucket.bucket, entries, progress)).rejects.toThrow('synthetic R2 failure');
   expect(progress.offset).toBe(1);
   expect(await verifyStep(bucket.bucket, entries, progress)).toBe(false);

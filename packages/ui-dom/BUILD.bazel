@@ -3,6 +3,7 @@ load("@aspect_rules_js//npm:defs.bzl", "npm_package")
 load("@aspect_rules_ts//ts:defs.bzl", "ts_config", "ts_project")
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lint:defs.bzl", "package_lint")
 
 package(default_visibility = ["//packages/ui-dom:__subpackages__"])
 
@@ -40,7 +41,10 @@ alias(
 
 test_suite(
     name = "check",
-    tests = ["//packages/ui-dom/test:check"],
+    tests = [
+        ":lint",
+        "//packages/ui-dom/test:check",
+    ],
     visibility = ["//visibility:public"],
 )
 
@@ -90,4 +94,11 @@ ts_project(
 alias(
     name = "typecheck",
     actual = ":types_typecheck",
+)
+
+package_lint(
+    deps = [
+        "//packages/ui-dom:node_modules/@types/node",
+        "//packages/ui-dom:node_modules/vitest",
+    ],
 )

@@ -73,7 +73,9 @@ describe('withPrivateHeaders', () => {
 
   it('accepts an immutable response (for example from fetch or Response.redirect)', () => {
     const redirect = Response.redirect('https://mail.example.org/', 302);
-    expect(() => redirect.headers.set('x-test', '1')).toThrow();
+    expect(() => {
+      redirect.headers.set('x-test', '1');
+    }).toThrow();
     const response = withPrivateHeaders(redirect);
     expect(response.status).toBe(302);
     expect(response.headers.get('location')).toBe('https://mail.example.org/');

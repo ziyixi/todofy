@@ -16,6 +16,7 @@ export function icon(name: IconName, className = 'pc-icon'): SVGSVGElement {
   svg.setAttribute('aria-hidden', 'true')
   svg.setAttribute('focusable', 'false')
   svg.setAttribute('class', className)
+  // eslint-disable-next-line no-restricted-syntax -- ICONS is this package's own constant path markup
   svg.innerHTML = ICONS[name]
   return svg
 }

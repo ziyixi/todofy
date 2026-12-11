@@ -43,6 +43,8 @@
   各工具的共享配置（如 Worker 的 TypeScript 选项 `tools/config/tsconfig.worker.json`）放 `tools/config/`，应用的 tsconfig
   用 `extends` 继承它、只写自己的 include/exclude，不再逐字复制。ESLint 规则只在 `tools/config/eslint.mjs` 的预设里
   （`worker`、`web`）：应用的 `eslint.config.js` 只调用预设，两个应用都要的规则加进预设，不在应用里各写一份。
+  每个 TS/JS 文件都要落在某个 `eslint.config.js` 之下：`.github/scripts/test_lint_coverage.py` 只放过
+  `lint_coverage_baseline.json` 里仍待接入的目录，新目录不能加入名单；共享包用 `package_lint`。
 - 第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本。
   `.github/scripts/test_shared_code.py` 按应用统计与其他应用逐词相同的代码行，超过基线 `shared_code_baseline.json`
   20 行以上即失败，并要求 BUILD 标签不指向其他应用、共享代码不指向应用；去掉副本的改动用 `--write-baseline` 记下新基线。

@@ -84,7 +84,7 @@ function frontDoor(extra: Partial<FrontDoorOptions<Env>> = {}, mixins?: readonly
 }
 
 async function reason(response: Response): Promise<string> {
-  const body = (await response.json()) as { error: { details: { reason?: string }[] } };
+  const body = await response.json<{ error: { details: { reason?: string }[] } }>();
   return body.error.details.find((detail) => detail.reason !== undefined)?.reason ?? '';
 }
 
@@ -170,7 +170,7 @@ describe('createFrontDoor', () => {
     const csrf = await handle(mutation('{}'), env({ csrf: 'failed' }));
     expect([csrf.status, await reason(csrf)]).toEqual([403, 'CSRF_FAILED']);
     const large = await handle(mutation('x'.repeat(17)), env());
-    const body = (await large.json()) as { error: { message: string } };
+    const body = await large.json<{ error: { message: string } }>();
     expect([large.status, body.error.message]).toEqual([400, 'the request body is too large']);
     const down = await handle(mutation('{}'), env({ objectFails: true }));
     expect([down.status, await reason(down)]).toEqual([503, 'UNAVAILABLE']);
