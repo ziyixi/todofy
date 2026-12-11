@@ -48,7 +48,7 @@
 // (worker/src/passkeys.ts's purposes, registration proof and audit, the guardrails' purposeOpen, the inbox's passkey
 // activity and their dashboard.ui.v1 descriptors) took it to 304.9 KiB gzip as Bazel's node measures it. Splitting the
 // shared wire codec (proto/ts), edge auth's policy check and the backup copy into named helpers for the lint size
-// ceilings adds about 0.8 KiB gzip on top (each helper adds its call and esbuild's name wrapper), which fits under the
+// ceilings brings it to 305.9 KiB gzip (each helper adds its call and esbuild's name wrapper), which fits under the
 // same 310.0 KiB. Raise it only in the commit that needs it, saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)

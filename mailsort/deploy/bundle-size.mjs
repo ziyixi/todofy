@@ -32,7 +32,7 @@ import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.m
 // Router client carries) bring it from 167.9 to 168.3 KiB in Linux CI. 172 KiB keeps the same modest build headroom.
 // December 11: the backup kit's retention contract and drill-proven copy (packages/backup-kit write.ts) bring it to
 // 172.1 KiB in Linux CI. 176 KiB keeps the same modest build headroom. Splitting the shared wire codec (proto/ts), edge
-// auth's policy check and the backup copy into named helpers for the lint size ceilings adds about 0.9 KiB on top, which
+// auth's policy check and the backup copy into named helpers for the lint size ceilings brings it to 173.2 KiB, which
 // fits under the same 176 KiB.
 export const BUDGET_GZIP_BYTES = 176 * 1024;
 
