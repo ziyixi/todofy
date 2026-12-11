@@ -1,6 +1,7 @@
 load("@rules_python//python:packaging.bzl", "py_package", "py_wheel")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/python:tests.bzl", "ruff_test")
+load("//tools/clock-reads:defs.bzl", "clock_reads_test")
 
 package(default_visibility = ["//packages/research-datasets:__subpackages__"])
 
@@ -82,9 +83,17 @@ ruff_test(
     ],
 )
 
+# A new read of a filing's raw acceptance instant fails unless a function tested on research-clock-v1's cases does it.
+clock_reads_test(
+    name = "clock_reads_test",
+    config = "clock_reads.json",
+    srcs = ["//packages/research-datasets/src/research_datasets:python_sources"],
+)
+
 test_suite(
     name = "check",
     tests = [
+        ":clock_reads_test",
         ":ruff_check_test",
         ":ruff_format_test",
         "//packages/research-datasets/tests",

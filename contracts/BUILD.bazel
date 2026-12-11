@@ -97,7 +97,10 @@ source_audit_files(
         "platform-runtime-v1/**",
         "recall-archive-v1/**",
     ],
-    deps = ["//contracts/storage-objects-v1:source_audit_files"],
+    deps = [
+        "//contracts/research-clock-v1:source_audit_files",
+        "//contracts/storage-objects-v1:source_audit_files",
+    ],
 )
 
 test_suite(
@@ -105,6 +108,7 @@ test_suite(
     tests = [
         ":ops_v1_types_typecheck_test",
         ":ops_v1_validate_test",
+        "//contracts/research-clock-v1:check",
         "//contracts/storage-objects-v1:check",
     ],
     visibility = ["//visibility:public"],
