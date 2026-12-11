@@ -4,6 +4,7 @@ metadata:
   name: newsletter-config-sync
   labels:
     fleet.ziyixi.science/workload: newsletter-config-sync
+    app.kubernetes.io/part-of: newsletter
 spec:
   replicas: 1
   strategy:

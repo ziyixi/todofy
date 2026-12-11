@@ -57,9 +57,10 @@ relinquishes it, preserving suspension throughout the first release. Each releas
 The observer's enabled state remains in its canonical manifest.
 
 Deployments and CronJobs declare their Fleet alias with `fleet.ziyixi.science/workload` on both
-the resource and its Pod template. Primary Deployments use the configured workload key; the config
-sync Deployment and CronJobs use their existing resource names. These aliases fit the 32-character
-safe-alias contract. Discovery reads these declarations across namespaces, so a newly declared
+the resource and its Pod template, and the app they belong to with `app.kubernetes.io/part-of` (an
+app.toml id; `tools/service-catalog/completeness.py` checks both). Primary Deployments use the configured
+workload key; the config sync Deployment and CronJobs use their existing resource names. These aliases fit
+the 32-character safe-alias contract. Discovery reads these declarations across namespaces, so a newly declared
 service does not require a separate Fleet endpoint registry. Labels do not alter workload selectors
 or release provenance annotations.
 

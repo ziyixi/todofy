@@ -112,6 +112,21 @@ APPS_TS = '''export const APPS: readonly ShellApp[] = [
 '''
 
 
+def workload(kind: str, name: str, app: str | None, alias: str | None = None, pods: str | None = None) -> str:
+    """A k3s workload document: Fleet's alias (`alias`, default its name) on it and on its Pods (`pods`, default the
+    same; "" leaves it off), and the app it is part of (None leaves the label off)."""
+    alias = name if alias is None else alias
+    pods = alias if pods is None else pods
+    own = "".join(f"\n    {key}: {value}" for key, value in
+                  (("app.kubernetes.io/part-of", app), ("fleet.ziyixi.science/workload", alias)) if value)
+    template = f"\n      labels:\n        fleet.ziyixi.science/workload: {pods}" if pods else ""
+    body = f"template:\n    metadata:{template}\n    spec:\n      containers: []"
+    if kind == "CronJob":
+        template = template.replace("\n      ", "\n          ")
+        body = f"jobTemplate:\n    spec:\n      template:\n        metadata:{template}\n        spec:\n          containers: []"
+    return f"kind: {kind}\nmetadata:\n  name: {name}\n  labels:{own or ' {}'}\nspec:\n  {body}\n"
+
+
 class Fixture:
     def __init__(self, test: unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
@@ -339,18 +354,61 @@ metadata:
         findings = fixture.findings()
         self.assertIn(("PLATFORM_UNOWNED", "", "backup"), findings)
         self.assertIn(("PLATFORM_UNOWNED", "", "vps"), findings)
+        # Fleet cannot see the job (no alias) nor place it under an app (no part-of).
+        self.assertIn(("PLATFORM_WORKLOAD_UNLABELLED", "", "vps"), findings)
+        self.assertIn(("PLATFORM_WORKLOAD_UNOWNED", "", "vps"), findings)
         self.assertEqual(completeness.k3s_objects(fixture.root), [
-            {"kind": "CronJob", "name": "vps-backup", "databases": ["demo", "other"]},
-            {"kind": "PersistentVolumeClaim", "name": "demo-data", "databases": []},
+            {"kind": "CronJob", "name": "vps-backup", "databases": ["demo", "other"], "labels": {"x": "y"}, "pod_labels": {}},
+            {"kind": "PersistentVolumeClaim", "name": "demo-data", "databases": [], "labels": {}, "pod_labels": {}},
         ])
+
+    def test_vps_workloads_carry_their_alias_and_app(self):
+        """Fleet finds a workload by its alias, on it and on its Pods, and shows it under the app its part-of label
+        names, which must declare [platform.vps]; aliases are unique."""
+        fixture = Fixture(self)
+        fixture.demo(platform=DEMO_PLATFORM + "[platform.vps]\nvolumes = []\n")
+        fixture.write("platform/k3s/demo.yaml", workload("Deployment", "demo-web", "demo", alias="demo")
+                      + "---\n" + workload("CronJob", "demo-sync", "demo"))
+        self.assertEqual(fixture.findings(), [])
+        objects = completeness.k3s_objects(fixture.root)
+        self.assertEqual([(o["labels"], o["pod_labels"]) for o in objects], [
+            ({"app.kubernetes.io/part-of": "demo", "fleet.ziyixi.science/workload": "demo"}, {"fleet.ziyixi.science/workload": "demo"}),
+            ({"app.kubernetes.io/part-of": "demo", "fleet.ziyixi.science/workload": "demo-sync"},
+             {"fleet.ziyixi.science/workload": "demo-sync"}),
+        ])
+        cases = {
+            "no alias": (workload("Deployment", "demo-web", "demo", alias=""), ("PLATFORM_WORKLOAD_UNLABELLED", "demo", "vps")),
+            "alias not on the Pods": (workload("CronJob", "demo-sync", "demo", pods=""), ("PLATFORM_WORKLOAD_UNLABELLED", "demo", "vps")),
+            "another alias on the Pods": (workload("Deployment", "demo-web", "demo", pods="other"),
+                                          ("PLATFORM_WORKLOAD_UNLABELLED", "demo", "vps")),
+            "not an alias": (workload("Deployment", "demo-web", "demo", alias="Demo.Web"), ("PLATFORM_WORKLOAD_UNLABELLED", "demo", "vps")),
+            "no app": (workload("Deployment", "demo-web", None), ("PLATFORM_WORKLOAD_UNOWNED", "", "vps")),
+            "no such app": (workload("Deployment", "demo-web", "nobody"), ("PLATFORM_WORKLOAD_UNOWNED", "", "vps")),
+            "an app off the VPS": (workload("Deployment", "demo-web", "storage"), ("PLATFORM_WORKLOAD_UNOWNED", "storage", "vps")),
+            "one alias twice": (workload("Deployment", "demo-web", "demo", alias="demo-sync"), ("PLATFORM_WORKLOAD_DUPLICATE", "demo", "vps")),
+        }
+        for name, (document, finding) in cases.items():
+            with self.subTest(name):
+                fixture.write("platform/k3s/demo.yaml", document + "---\n" + workload("CronJob", "demo-sync", "demo"))
+                self.assertEqual(fixture.findings(), [finding])
+        # Flow-style labels, and a part-of label the directory's kustomization adds to the objects it lists.
+        fixture.write("platform/k3s/demo.yaml", "kind: Deployment\nmetadata:\n  name: demo-web\n  labels: {fleet.ziyixi.science/workload: demo}\n"
+                      "spec:\n  template:\n    metadata:\n      labels: {app: web, 'fleet.ziyixi.science/workload': demo}\n")
+        self.assertEqual(fixture.findings(), [("PLATFORM_WORKLOAD_UNOWNED", "", "vps")])
+        fixture.write("platform/k3s/kustomization.yaml", "resources:\n  - demo.yaml\nlabels:\n  - pairs:\n      app.kubernetes.io/part-of: demo\n")
+        self.assertEqual(fixture.findings(), [])
+        fixture.write("platform/k3s/kustomization.yaml", "resources:\n  - other.yaml\ncommonLabels:\n  app.kubernetes.io/part-of: demo\n")
+        self.assertEqual(fixture.findings(), [("PLATFORM_WORKLOAD_UNOWNED", "", "vps")])
+        fixture.write("platform/k3s/kustomization.yaml", "resources:\n  - demo.yaml\ncommonLabels:\n  app.kubernetes.io/part-of: demo\n")
+        self.assertEqual(fixture.findings(), [])
 
     def test_a_vps_backup_copied_by_storage(self):
         """by = "storage": Storage copies the VPS backup job's backups into its R2 bucket; it says so by reporting
         vps_copy_stale, and only a backup job's backups are copied."""
         fixture = Fixture(self)
-        fixture.write("platform/k3s/demo.yaml", "kind: CronJob\nmetadata:\n  name: vps-backup\n")
+        fixture.write("platform/k3s/demo.yaml", workload("CronJob", "vps-backup", "demo"))
         platform = (DEMO_PLATFORM.replace('binding = "BACKUPS"', 'job = "vps-backup"')
-                    .replace('namespace = "demo-copies"', 'by = "storage"'))
+                    .replace('namespace = "demo-copies"', 'by = "storage"')) + "[platform.vps]\nvolumes = []\n"
         fixture.demo(platform=platform, bindings="")
         fixture.storage(callers={"private-backup": "private-backup-copies"})
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "demo", "second_copy")])
@@ -368,12 +426,13 @@ metadata:
 
     def test_a_self_drill_run_by_a_cronjob(self):
         fixture = Fixture(self)
-        platform = STORAGE_PLATFORM.replace('by = "self"', 'by = "self"\njob = "storage-drill"')
+        on_vps = STORAGE_PLATFORM + "[platform.vps]\nvolumes = []\n"
+        platform = on_vps.replace('by = "self"', 'by = "self"\njob = "storage-drill"')
         fixture.storage(platform=platform, signals="[]")
         self.assertEqual(fixture.findings(), [("PLATFORM_EVIDENCE_MISSING", "storage", "restore_drill")])
-        fixture.write("platform/k3s/demo.yaml", "kind: CronJob\nmetadata:\n  name: storage-drill\n")
+        fixture.write("platform/k3s/demo.yaml", workload("CronJob", "storage-drill", "storage"))
         self.assertEqual(fixture.findings(), [])
-        fixture.storage(signals='["restore_drill_failed", "restore_drill_stale"]')
+        fixture.storage(platform=on_vps, signals='["restore_drill_failed", "restore_drill_stale"]')
         self.assertEqual(fixture.findings(), [("PLATFORM_UNOWNED", "", "backup")])
 
     def test_a_backup_its_own_process_writes_reports_staleness(self):
@@ -407,6 +466,31 @@ metadata:
         self.assertEqual([(f.code, f.capability) for f in completeness.ownership_findings(cronjobs, volumes, {"other": other}, "other/k3s")],
                          [("PLATFORM_UNOWNED", "backup")])
 
+    def test_private_workloads_under_the_same_rules(self):
+        """The workload rule for a private checkout (enabled once the pinned private revision carries the labels)."""
+        if not completeness.PRIVATE_WORKLOADS_CHECKED:
+            self.skipTest("the private workload rule is not on yet")
+        fixture = Fixture(self)
+        private = fixture.root / "private"
+        fixture.write("private/alpha/app.toml", 'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n'
+                      'note = "合成"\n[platform.vps]\nvolumes = []\n')
+        fixture.write("private/alpha/k3s/kustomization.yaml", "labels:\n  - pairs:\n      app.kubernetes.io/part-of: alpha\nresources:\n  - jobs.yaml\n")
+        fixture.write("private/alpha/k3s/jobs.yaml", workload("CronJob", "alpha-sync", None))
+        public = catalog.load_catalog(fixture.root).platform
+
+        def findings(taken: frozenset[str] = frozenset()) -> list[tuple[str, str, str]]:
+            return [(f.code, f.app, f.capability) for f in completeness.private_check(private, public, taken)]
+
+        self.assertEqual(findings(), [])
+        self.assertEqual(findings(frozenset({"alpha-sync"})), [("PLATFORM_WORKLOAD_DUPLICATE", "alpha", "vps")])
+        fixture.write("private/beta/app.toml", 'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n')
+        fixture.write("private/beta/k3s/run.yaml", workload("CronJob", "beta-sync", "alpha"))
+        self.assertEqual(findings(), [("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")])
+        fixture.write("private/beta/k3s/run.yaml", workload("CronJob", "beta-sync", "beta"))
+        self.assertEqual(findings(), [("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")])
+        fixture.write("private/beta/k3s/run.yaml", workload("CronJob", "beta-sync", "beta", pods=""))
+        self.assertEqual(findings(), [("PLATFORM_WORKLOAD_UNLABELLED", "beta", "vps"), ("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")])
+
     def test_private_checkout_under_the_same_rules(self):
         """A synthetic private checkout: each directory with an app.toml is an application; its files are the evidence,
         and a Worker config or workload outside any application is a finding. The CLI prints codes only."""
@@ -420,8 +504,11 @@ metadata:
         fixture.write("private/alpha/gateway/wrangler.toml", 'name = "alpha"\n[[r2_buckets]]\nbinding = "BACKUPS"\nbucket_name = "b"\n'
                       '[[services]]\nbinding = "BACKUP_COPIES"\nservice = "storage"\nentrypoint = "BackupObjects"\n'
                       'props = { app = "private-backup", namespace = "private-backup-copies" }\n')
-        fixture.write("private/alpha/k3s/jobs.yaml", "kind: CronJob\nmetadata:\n  name: alpha-snapshot\n---\nkind: CronJob\nmetadata:\n"
-                      "  name: alpha-drill\n---\nkind: PersistentVolumeClaim\nmetadata:\n  name: alpha-data\n")
+        # The directory's kustomization names the app; each job carries its own alias.
+        fixture.write("private/alpha/k3s/kustomization.yaml", "namespace: alpha\nlabels:\n  - pairs:\n      app.kubernetes.io/part-of: alpha\n"
+                      "resources:\n  - jobs.yaml\n")
+        fixture.write("private/alpha/k3s/jobs.yaml", workload("CronJob", "alpha-snapshot", None) + "---\n"
+                      + workload("CronJob", "alpha-drill", None) + "---\nkind: PersistentVolumeClaim\nmetadata:\n  name: alpha-data\n")
         fixture.write("private/alpha/deploy/install.py", 'resource(\n    "PersistentVolumeClaim",\n    "alpha-state",\n)\n'
                       '{"kind": "PersistentVolumeClaim", "metadata": {}}\n')
         fixture.write("private/alpha/deploy/tests/test_install.py", 'resource("PersistentVolumeClaim", "fixture-only")\n')
@@ -433,10 +520,12 @@ metadata:
 
         self.assertEqual(findings(), [])
         fixture.write("private/beta/wrangler.toml", 'name = "beta"\n')
-        fixture.write("private/beta/k3s/run.yaml", "kind: CronJob\nmetadata:\n  name: beta-backup\n")
+        fixture.write("private/beta/k3s/run.yaml", workload("CronJob", "beta-backup", "beta"))
         self.assertEqual(findings(), [("PLATFORM_UNOWNED", "", ""), ("PLATFORM_UNOWNED", "", ""), ("PLATFORM_UNOWNED", "", "backup")])
         fixture.write("private/beta/app.toml", 'target = "cloudflare"\n[platform]\nprofile = "service"\nstate = "stateless"\n')
-        self.assertEqual(findings(), [("PLATFORM_UNOWNED", "", "backup")])
+        # beta declares nothing on the VPS, so its job belongs to no app there either.
+        unowned = [("PLATFORM_WORKLOAD_UNOWNED", "beta", "vps")] if completeness.PRIVATE_WORKLOADS_CHECKED else []
+        self.assertEqual(findings(), [("PLATFORM_UNOWNED", "", "backup"), *unowned])
         (private / "beta/k3s/run.yaml").unlink()
         self.assertEqual(findings(), [])
         fixture.write("private/alpha/app.toml", app_toml.replace('"alpha-data", "alpha-state"', '"alpha-data"')
