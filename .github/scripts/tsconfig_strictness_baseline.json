@@ -1,35 +1,4 @@
 {
-  "mail-hero/cloudflare/tsconfig.json": [
-    "noUncheckedIndexedAccess",
-    "noFallthroughCasesInSwitch",
-    "noUnusedLocals",
-    "noUnusedParameters",
-    "verbatimModuleSyntax",
-    "isolatedModules",
-    "erasableSyntaxOnly"
-  ],
-  "mail-hero/web/tsconfig.json": [
-    "noUncheckedIndexedAccess",
-    "noFallthroughCasesInSwitch",
-    "verbatimModuleSyntax",
-    "isolatedModules",
-    "erasableSyntaxOnly"
-  ],
-  "model-router/worker/tsconfig.json": [
-    "noFallthroughCasesInSwitch",
-    "noUnusedLocals",
-    "noUnusedParameters",
-    "isolatedModules"
-  ],
-  "packages/model-router-client/tsconfig.json": [
-    "noUncheckedIndexedAccess",
-    "noFallthroughCasesInSwitch",
-    "noUnusedLocals",
-    "noUnusedParameters",
-    "verbatimModuleSyntax",
-    "isolatedModules",
-    "erasableSyntaxOnly"
-  ],
   "packages/planning-ui/tsconfig.json": [
     "noFallthroughCasesInSwitch",
     "noUnusedLocals",
