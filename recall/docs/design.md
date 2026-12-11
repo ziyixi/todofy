@@ -138,9 +138,10 @@ The synthetic corpus and hostile-input tests protect these rules. Notices remain
 `shared/denylist.ts` matches host/subdomains and optional case-insensitive path prefixes, including hash routes:
 
 - Recall itself is never recorded.
-- Mail, messaging/AI chat, identity, password managers, financial sites and account/API consoles keep only site-root
-  identity, with no path, title, text or screenshot.
-- The owner's other apps, login/auth paths and no-text list keep scrubbed URL/title without capture.
+- Mail, messaging/AI chat, identity, password managers, financial sites and account/API consoles (code hosts'
+  repository and organization settings included) keep only site-root identity, with no path, title, text or screenshot.
+- The owner's other apps, login/auth paths, secret/token/credential/API-key paths and no-text list keep scrubbed
+  URL/title without capture.
 
 Private owner patterns stay in two settings lists, at most 200 together. Upload answers include both lists and their
 etag; the Worker enforces them on every received item, including old clients. Site-only reduction recomputes page ID

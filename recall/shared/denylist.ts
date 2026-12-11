@@ -82,6 +82,12 @@ export const SITE_ONLY_PATTERNS: readonly string[] = [
   'hub.docker.com/settings',
   'app.docker.com/settings',
   'vercel.com/account',
+  'dropbox.com/developers',
+  'dropbox.com/account',
+  'notion.so/my-integrations',
+  'notion.so/profile/integrations',
+  'todoist.com/app/settings',
+  'todoist.com/prefs',
   // identity and accounts
   'accounts.google.com',
   'myaccount.google.com',
@@ -139,6 +145,14 @@ export const NO_TEXT_SEGMENTS: readonly string[] = [
   'authorize',
   'sso',
   'saml',
+  // where secrets, API keys and access tokens are shown or pasted
+  'secrets',
+  'tokens',
+  'credentials',
+  'apikey',
+  'apikeys',
+  'api-keys',
+  'api_keys',
 ];
 
 /** The owner's patterns, both lists together: at most this many, each at most PATTERN_MAX_CHARS. */
@@ -204,6 +218,19 @@ export function matches(pattern: Pattern, host: string, paths: string | readonly
   });
 }
 
+/**
+ * A code host's repository, group or organization settings (secrets, deploy keys, tokens), wherever the owner and
+ * repository names put them: GitHub's `/<owner>/<repo>/settings/…` and `/organizations/<org>/settings/…`, GitLab's
+ * `/<group>/<project>/-/settings/…` at any depth. Recorded by their site alone, like `github.com/settings`.
+ */
+export function codeHostSettings(host: string, path: string): boolean {
+  const segments = path.toLowerCase().split('/');
+  if (hostMatches(host, 'github.com')) return segments[3] === 'settings';
+  if (hostMatches(host, 'gitlab.com'))
+    return segments.some((segment, index) => segment === '-' && segments[index + 1] === 'settings');
+  return false;
+}
+
 const SITE_ONLY = compilePatterns(SITE_ONLY_PATTERNS);
 const NO_TEXT = compilePatterns(NO_TEXT_PATTERNS);
 const SEGMENTS = new Set(NO_TEXT_SEGMENTS);
@@ -237,6 +264,7 @@ export function denyLevel(
   const all = typeof paths === 'string' ? [paths] : paths;
   if (ownHosts.some((own) => own !== '' && hostMatches(bare, own))) return 'never';
   if ([...SITE_ONLY, ...owner.siteOnly].some((pattern) => matches(pattern, bare, all))) return 'site_only';
+  if (all.some((path) => codeHostSettings(bare, path))) return 'site_only';
   if ([...NO_TEXT, ...owner.noText].some((pattern) => matches(pattern, bare, all))) return 'no_text';
   return all.some(hasSignInSegment) ? 'no_text' : 'record';
 }
