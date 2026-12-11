@@ -46,6 +46,7 @@ import time
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from types import ModuleType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import infra_state
@@ -109,8 +110,10 @@ def read_passphrase_file(path: Path) -> str:
     return path.expanduser().read_text().strip()
 
 
-def load_admin():
+def load_admin() -> ModuleType:
     spec = importlib.util.spec_from_file_location("cloudflare_admin", ADMIN)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {ADMIN}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -136,7 +139,9 @@ def create_bucket(token: str, account: str) -> int:
     return 0
 
 
-def ensure_bucket(session: infra_state.Session, create: Callable[[], int], sleep=time.sleep) -> str:
+def ensure_bucket(
+    session: infra_state.Session, create: Callable[[], int], sleep: Callable[[float], object] = time.sleep
+) -> str:
     status, _ = session.s3("HEAD", "")
     if status == 200:
         return "exists"
@@ -165,7 +170,7 @@ def probe_conditional_writes(session: infra_state.Session) -> str:
     return f"not proven (HTTP {first} then {second}); keep the concurrency group, no use_lockfile"
 
 
-def bootstrap(args: argparse.Namespace, env: dict[str, str], admin=None) -> int:
+def bootstrap(args: argparse.Namespace, env: dict[str, str], admin: ModuleType | None = None) -> int:
     expected = args.expect
     step(1, "preconditions: OpenTofu, passphrase, values, token")
     version = tofu_version()

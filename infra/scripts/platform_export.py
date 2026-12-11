@@ -4,11 +4,18 @@ Only the encrypted artifact leaves the runner. This module never emits a secret 
 provider response, and does not need a GitHub token with permission to write secrets.
 """
 
+from __future__ import annotations
+
 import json
 import os
 import re
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from infra_state import Session
 
 
 class ExportFailed(RuntimeError):
@@ -25,7 +32,14 @@ ARTIFACTS = {
 }
 
 
-def encrypted_export(session, env: dict[str, str], fetch, directory: Path, *, output_name="platform_bootstrap") -> None:
+def encrypted_export(
+    session: Session,
+    env: dict[str, str],
+    fetch: Callable[[str], object],
+    directory: Path,
+    *,
+    output_name: str = "platform_bootstrap",
+) -> None:
     """Read only the managed bootstrap output and this tunnel's connector token."""
     certificate = env.get("VPS_BOOTSTRAP_CERT", "")
     if not certificate:

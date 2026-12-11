@@ -63,14 +63,15 @@ import urllib.parse
 import urllib.request
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from types import ModuleType
+from typing import Any, TextIO
 
 from apply_diagnostics import MAX_CAPTURE_BYTES, diagnostics
 
 try:
     import tomllib
 except ModuleNotFoundError:  # Python < 3.11: the wrangler.toml check is skipped locally (check_outputs)
-    tomllib = None
+    tomllib = None  # type: ignore[assignment]  # the fallback for Python < 3.11, which has no tomllib
 
 REPO = Path(__file__).resolve().parents[2]
 INFRA = REPO / "infra"
@@ -312,6 +313,7 @@ def new_work_dir(parent: Path | None, env: dict[str, str], prefix: str = "infra-
     --work-dir names its PARENT, never the work directory itself: an existing parent is not chmodded,
     emptied or removed (only a missing one is created), so `--work-dir ~` cannot cost the home directory.
     Without --work-dir the parent is $RUNNER_TEMP on a runner, else the system temp directory."""
+    base: str | Path | None
     if parent is None:
         base = env.get("RUNNER_TEMP") or None
     else:
@@ -406,7 +408,7 @@ def _command_data(value: str) -> str:
     return value.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
-def mask(values: list[str], env: dict[str, str], out=None) -> None:
+def mask(values: list[str], env: dict[str, str], out: TextIO | None = None) -> None:
     """Ask the GitHub Actions runner to mask each value in every later log line (no-op anywhere else).
 
     Only for values the runner does not know as a whole: the token and the passphrase come from `secrets.*`,
@@ -598,7 +600,7 @@ class Tofu:
     def __init__(self, env: dict[str, str], log: Path, binary: str = "tofu", directory: Path | None = None):
         self.env, self.log, self.binary = env, log, binary
         self.directory = directory or INFRA
-        self.apply_diagnostic_addresses = None
+        self.apply_diagnostic_addresses: dict[str, str] | None = None
         self.apply_log_offset = 0
 
     def run(self, *args: str) -> int:
@@ -698,8 +700,10 @@ class Tofu:
             raise Refused("tofu apply -refresh-only failed")
 
 
-def load_summary_module():
+def load_summary_module() -> ModuleType:
     spec = importlib.util.spec_from_file_location("infra_plan_summary", SUMMARY)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {SUMMARY}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -903,7 +907,7 @@ class Session:
         payload: bytes = b"",
         extra: dict[str, str] | None = None,
         query: dict[str, str] | None = None,
-    ):
+    ) -> tuple[int, bytes]:
         """One request to the state bucket (key "" is the bucket itself)."""
         path = f"{BUCKET}/{key}" if key else BUCKET
         return s3_request(method, self.endpoint, path, self.credentials, payload=payload, extra=extra, query=query)
@@ -1549,7 +1553,7 @@ def read_secret_file(path: Path) -> str:
         raise Refused("cannot read the passphrase file") from None
 
 
-def command_values_json(args: argparse.Namespace, out=None) -> int:
+def command_values_json(args: argparse.Namespace, out: TextIO | None = None) -> int:
     """The values as one line of JSON on stdout, for `| gh secret set INFRA_TFVARS`. Refuses a terminal."""
     out = out or sys.stdout
     if out.isatty():

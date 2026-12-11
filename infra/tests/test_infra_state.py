@@ -18,6 +18,7 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from typing import Any
 from unittest import mock
 
 SCRIPTS = Path(__file__).absolute().parents[1] / "scripts"
@@ -78,7 +79,7 @@ CONFIGS = {
     },
     "site/wrangler.toml": {"name": "site"},
 }
-OUTPUTS = {
+OUTPUTS: dict[str, dict[str, Any]] = {
     "access_aud": {"value": {"app": AUD, "app-backup": "b" * 64}},
     "d1_database_ids": {"value": {"app": "db-id-1"}},
     "r2_bucket_names": {"value": ["app-store"]},

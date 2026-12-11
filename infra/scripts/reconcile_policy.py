@@ -198,7 +198,7 @@ def _unknown_required(unknown: object) -> bool:
     if not isinstance(unknown, dict):
         return bool(unknown)
 
-    def has_unknown(value):
+    def has_unknown(value: object) -> bool:
         if isinstance(value, dict):
             return any(has_unknown(item) for item in value.values())
         if isinstance(value, list):

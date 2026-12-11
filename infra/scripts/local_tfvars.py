@@ -20,6 +20,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -69,7 +70,7 @@ def identity_source() -> dict:
         ) from None
 
 
-def values(account_id: str, fetch) -> dict:
+def values(account_id: str, fetch: Callable[[str], dict]) -> dict:
     source = identity_source()
     if account_id != source["account_id"]:
         raise Refused("--account-id must match config/resources.toml before any policy GET")
