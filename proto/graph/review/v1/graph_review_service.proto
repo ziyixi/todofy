@@ -77,9 +77,9 @@ option (common.wire.v1.formats) = {
 };
 option (common.wire.v1.formats) = {
   name: "ReportText"
-  pattern: "[\\s\\S]*\\S[\\s\\S]*"
+  pattern: "[\\s\\S]*"
   max_length: 600
-  description: "A plain-language report for the owner, 1 to 600 characters, not only spaces."
+  description: "A plain-language report for the owner, at most 600 characters; the service refuses a blank one."
 };
 
 // Reads the review packs and takes the reviewer's verdicts.
