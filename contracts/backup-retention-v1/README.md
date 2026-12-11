@@ -46,7 +46,11 @@ instead of days fail too.
 [implementations.json](implementations.json) lists every cleanup: where it deletes (`bucket` or the second `copy`),
 the applications it serves, its `keep`, whether it pins the drill-proven copy and the test that runs the cases. Each
 test also checks its entry against its code, and `.github/scripts/test_backup_cleanups.py` checks every entry's
-source and test files.
+source and test files. That test also finds every file that deletes from a backup bucket by its shape (a delete
+through a bucket-like receiver in an app that declares `[platform.backup]`, in a file naming that binding or named
+for backups, and shared packages about backups): each must be a cleanup's source, an `executors` entry (it deletes
+only what a registered cleanup chose) or an `other_deleters` entry with a reason, so a new deletion path cannot skip
+the contract.
 
 Every cleanup runs the cases today; the one waiver left is Model Router's proven copy (above).
 
