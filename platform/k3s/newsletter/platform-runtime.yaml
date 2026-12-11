@@ -4,6 +4,7 @@ metadata:
   name: platform-runtime
   labels:
     fleet.ziyixi.science/workload: platform-runtime
+    app.kubernetes.io/part-of: platform
 spec:
   replicas: 1
   strategy:
