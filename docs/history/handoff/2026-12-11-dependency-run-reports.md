@@ -1,8 +1,8 @@
 # Dependency run reports in the morning brief
 
 Branch: claude/project-thread-lethzq
-Status: in-progress
-Updated: 2026-12-11
+Status: merged
+Archived: 2026-12-11
 
 ## Done
 
@@ -16,6 +16,5 @@ Updated: 2026-12-11
 
 ## Next
 
-1. CI gate green, then squash-merge; main releases the Personal MCP.
-2. After the release, a live `run_report` from the first scheduled dependency run answers `recorded: true` and the
-   next morning's `day_brief({})` carries it under `run_reports`.
+- The first live report is part of the natural-run acceptance in
+  [handoff/dependency-upgrades-acceptance.md](../../../handoff/dependency-upgrades-acceptance.md).
