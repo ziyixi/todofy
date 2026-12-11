@@ -24,7 +24,6 @@ import {
   type Watch,
   type WatchSource,
 } from '@ziyixi/proto/watch/ui/v1/watch_pb';
-import { create } from '@ziyixi/proto/protobuf';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { parsePath } from './extract/jsonpath.ts';
 import {
@@ -303,11 +302,6 @@ export function settingsWire(watch: Watch): Record<string, unknown> {
 /** The Watch of stored settings (no name, state or health: model.ts adds those). */
 export function settingsWatch(settings: string): Watch {
   return fromWire(WatchSchema, JSON.parse(settings) as unknown).message;
-}
-
-/** An empty Watch (for tests and defaults). */
-export function emptyWatch(): Watch {
-  return create(WatchSchema);
 }
 
 /** Compact JSON with object keys sorted. */

@@ -8,7 +8,7 @@
 import type { ReadRows } from '../items/audit.ts';
 import { checkParams, METRICS_MAX, SELFTEST_CODE, type Scalar, type Via } from '../items/schema.ts';
 import type { Tier, Undo } from '../ops-policy.ts';
-import { FINAL_STATES, type RunState } from './schema.ts';
+import { type RunState } from './schema.ts';
 
 export type RunKind = 'run' | 'proposal' | 'undo';
 
@@ -164,11 +164,6 @@ export function inEffect(row: LedgerRow, now: number): boolean {
     acting &&
     ((row.undo === 'expires' && end !== null && end > now) || row.undo === 'manual')
   );
-}
-
-/** Whether a run in `state` has ended. */
-export function isFinal(state: RunState): boolean {
-  return FINAL_STATES.includes(state);
 }
 
 export class Ledger {

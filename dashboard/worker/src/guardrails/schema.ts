@@ -36,8 +36,6 @@ const VIAS_SQL = VIAS.map((via) => `'${via}'`).join(',');
  */
 export const RUN_STATES = ['proposed', 'queued', 'sent', 'running', 'succeeded', 'failed', 'refused', 'lost'] as const;
 export type RunState = (typeof RUN_STATES)[number];
-/** The states a run ends in. */
-export const FINAL_STATES: readonly RunState[] = ['succeeded', 'failed', 'refused', 'lost'];
 const RUN_STATES_SQL = RUN_STATES.map((state) => `'${state}'`).join(',');
 
 /** The tables (state.ts SCHEMA), created at every start; the backup copies all but ops_tokens (backup.ts EXCLUDED_TABLES). */

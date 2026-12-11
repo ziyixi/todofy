@@ -8,21 +8,12 @@ import {
   RpcStatusError,
   type HttpCall,
 } from '@ziyixi/proto/http-client';
-import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
-import type { ErrorReason } from '@ziyixi/proto/mailhero/ui/v2/errors_pb';
 import { MailHeroUiService } from '@ziyixi/proto/mailhero/ui/v2/mail_hero_ui_service_pb';
 import type { Delivery, DeliveryAttempt, DeliveryPayload } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import type { Message, MessageContent } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import { quoteLiteral } from '@ziyixi/proto/filter';
 
 import { timestampDate, timestampFromDate, type Timestamp } from '@ziyixi/proto/protobuf/wkt';
-
-export const CSRF_HEADER = 'X-CSRF-Token';
-
-/** An ErrorInfo reason Mail Hero answers: its own (errors.proto) or one every API shares (CommonReason). */
-export type Reason = Exclude<keyof typeof ErrorReason | keyof typeof CommonReason, 'UNSPECIFIED'>;
-/** Codes the browser produces itself when no Status is available. */
-export type ClientCode = 'NETWORK_ERROR' | 'BAD_RESPONSE';
 
 export class ApiError extends Error {
   readonly status: number;

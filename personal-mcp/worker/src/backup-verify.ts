@@ -43,11 +43,9 @@ export {
   CONTINUE_MS,
   MAX_MANIFEST_BYTES,
   MAX_PARTS,
-  PARTS_PER_STEP,
   STEP_BYTES,
   VERIFY_ERRORS,
   VERIFY_RETRY_MS,
-  type VerifyCounters,
 } from '@ziyixi/backup-kit';
 export type ManifestPart = CheckedPart;
 

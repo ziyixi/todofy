@@ -23,10 +23,9 @@ import {
 import { ReportStatus, ReportStatusSchema } from '@ziyixi/proto/todofy/report/v1/report_pb';
 import { wireEnum, type WireName } from '@ziyixi/proto/wire-json';
 
-export type { LegacyText, MailEvent, Transition } from '@ziyixi/proto/todofy/ui/v1/mail_event_pb';
+export type { MailEvent, Transition } from '@ziyixi/proto/todofy/ui/v1/mail_event_pb';
 export type { MetricDay } from '@ziyixi/proto/todofy/ui/v1/history_pb';
 export type { BackupStatus, Integration, ServiceStatus, Switches } from '@ziyixi/proto/todofy/ui/v1/status_pb';
-export type { LatestReports } from '@ziyixi/proto/todofy/ui/v1/reports_pb';
 export type { RecommendationReport, SummaryReport } from '@ziyixi/proto/todofy/report/v1/report_pb';
 export { ReconcileAction, ReportStatus };
 export { ReportKind } from '@ziyixi/proto/todofy/ui/v1/reports_pb';

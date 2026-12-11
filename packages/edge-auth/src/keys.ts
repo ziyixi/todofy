@@ -31,8 +31,3 @@ export async function deriveHmacKeyHkdf(ikm: Uint8Array<ArrayBuffer>, salt: stri
     ['sign', 'verify'],
   );
 }
-
-/** The key itself, or the key its function resolves (errors propagate). */
-export async function resolveHmacKey(key: HmacKey): Promise<CryptoKey> {
-  return typeof key === 'function' ? key() : key;
-}

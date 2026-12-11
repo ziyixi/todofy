@@ -24,8 +24,6 @@ import { slotAt, slotsBetween, type Slot } from './windows.ts';
 
 /** Check-ins one slot takes at most (a retry after a round that ended). */
 export const ROUNDS_PER_SLOT = 2;
-/** A normal end; any other outcome is the round's failure code. */
-export const ROUND_OK = 'ok';
 export const ROUND_RUNNING = 'running';
 export const ROUND_EXPIRED = 'expired';
 

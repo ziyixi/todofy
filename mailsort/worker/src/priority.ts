@@ -34,7 +34,6 @@ export const PRIORITY_LABELS = [
 
 export const P1_ID = 'p1';
 export const PRIORITY_IDS: ReadonlySet<string> = new Set(PRIORITY_LABELS.map((label) => label.id));
-export const MAIL_TIME_ZONE = 'America/Los_Angeles';
 
 export interface PrioritySetup {
   readonly remaining: string[];
