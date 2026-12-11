@@ -271,8 +271,9 @@ outcome. Home reads that outcome back every 5 minutes while it runs and keeps th
 (`own_restore_drill`, not in its backups).
 
 - The first drill starts after the first complete backup; a passed drill repeats 30 days later, a failed one (or a start
-  the scratch refused) a day later. A drill still running after 6 hours fails `drill_timeout`; a scratch that cannot be
-  reached is tried again 5 minutes later and never counts as a failed drill.
+  the scratch refused) a day later, or at the first tick of a new release (`BUILD_SHA`), so a fix is proved when it
+  ships. A drill still running after 6 hours fails `drill_timeout`; a scratch that cannot be reached is tried again 5
+  minutes later and never counts as a failed drill.
 - `restore_drill_failed` (warning, source `dashboard`): the newest drill failed; its code is the metric (a start's
   refusal such as `backup_not_found`, a step's failure such as `part_missing`, `verification_failed` or `drill_timeout`).
 - `restore_drill_stale` (warning): no passed drill for 35 days, counted from the first drill while none has passed.

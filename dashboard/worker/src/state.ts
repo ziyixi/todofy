@@ -1438,7 +1438,7 @@ export class HomeState extends DurableObject<Env> {
 
   /** When the main object's next drill call is due (restore.ts homeDrillDue): Infinity before its first backup. */
   private drillDue(now: number): number {
-    return homeDrillDue(this.ctx.storage, this.env.HOME_BACKUPS, now);
+    return homeDrillDue(this.ctx.storage, this.env.HOME_BACKUPS, now, buildSha(this.env));
   }
 
   /** The main object's drill call (@ziyixi/backup-kit drillTick): start a drill in the scratch, or read it back. */
@@ -1451,6 +1451,7 @@ export class HomeState extends DurableObject<Env> {
         drillState: () => scratch.drillState(),
       },
       now,
+      buildSha(this.env),
     );
   }
 

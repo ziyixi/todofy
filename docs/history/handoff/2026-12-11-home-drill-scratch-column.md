@@ -12,13 +12,19 @@ Archived: 2026-12-11
   target lacked.
 - `worker/src/state.ts` `migrateCanaryId` adds the column (the same ALTER as the 2026-09 one) at every store's start
   when it is missing, so the scratch, and any other store made between 2026-10-05 and 2026-12-10, matches SCHEMA.
-- `dashboard/docs/backup.md` "Restore drill": an existing store needs an ALTER for a column SCHEMA brings back.
+- `packages/backup-kit` drill: an app that passes its release (`BUILD_SHA`) to `drillTick` and `drillDue` tries a
+  failed drill again at once under a new release, not a day later, so a fix is proved when it ships. Home passes it;
+  the other apps keep the day's retry until they do.
+- `dashboard/docs/backup.md` "Restore drill": an existing store needs an ALTER for a column SCHEMA brings back, and the
+  retry under a new release.
 
 ## Tests
 
 - `test/restore.test.ts`: a store made without the column refuses the restore, gets it from `migrateCanaryId`
   (twice, as a restart would), then restores row for row.
+- `packages/backup-kit/test/drill.test.ts`: a failed drill is due at once under another release (also for a record kept
+  before releases were), a day later under the same one, and a passed drill waits its 30 days whatever the release.
 
 ## After release
 
-- `handoff/own-restore-drills-followup.md`: Home's next retry, a day after the last failure, should pass.
+- `handoff/own-restore-drills-followup.md`: Home's drill runs again at the release's first tick and should pass.
