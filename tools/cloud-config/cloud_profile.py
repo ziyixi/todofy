@@ -182,7 +182,8 @@ def connection_vars(worker: str, key: str) -> tuple[str, str]:
 
 
 def connection_key(worker: str, variable: str) -> str | None:
-    """The access_aud key of the connection whose audience the Worker var `variable` holds, or None for any other var."""
+    """The access_aud key of the connection whose audience the Worker var `variable` holds, or None for any other
+    var."""
     match = CONNECTION_AUDIENCE.fullmatch(variable)
     return None if match is None else worker + "-" + match.group(1).lower().replace("_", "-")
 

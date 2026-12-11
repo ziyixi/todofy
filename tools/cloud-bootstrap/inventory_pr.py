@@ -56,8 +56,10 @@ def create(repository: Path, remote: str) -> str:
                 "--title",
                 "Record verified Cloudflare bootstrap identities",
                 "--body",
-                "Record namespace IDs from the first verified full release and its exact mail rule. "
-                "Only public inventory and generated files change. Merge after the full CI gate passes.",
+                (
+                    "Record namespace IDs from the first verified full release and its exact mail rule. "
+                    "Only public inventory and generated files change. Merge after the full CI gate passes."
+                ),
             ],
             work,
         )

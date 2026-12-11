@@ -598,8 +598,10 @@ SAFETY_BUDGET = "10"
         for name, extra, config in (
             (
                 "reader",
-                'identity_from = "demo"\npersonal_secrets = ["ACCESS_OWNER"]\nmanual_secrets = []\n'
-                "optional_secrets = []\n",
+                (
+                    'identity_from = "demo"\npersonal_secrets = ["ACCESS_OWNER"]\nmanual_secrets = []\n'
+                    "optional_secrets = []\n"
+                ),
                 'main = "src/index.ts"\n',
             ),
             (

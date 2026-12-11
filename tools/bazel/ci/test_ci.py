@@ -69,7 +69,10 @@ class GroupsTest(unittest.TestCase):
         self.assertNotIn("//a:manual", [label for group in groups.values() for label in group])
 
     def test_workerd_shards_share_one_cache_and_omit_empty_shards(self):
-        xml = '<query><rule name="//a:worker" class="js_test"><list name="tags"><string value="workerd"/></list></rule></query>'
+        xml = (
+            '<query><rule name="//a:worker" class="js_test">'
+            '<list name="tags"><string value="workerd"/></list></rule></query>'
+        )
         groups = plan.target_groups(xml, {"//a:worker"})
         self.assertEqual(groups, {"workerd-1": ["//a:worker"]})
         self.assertEqual(
@@ -511,7 +514,10 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual((result["recipes"], result["release_all"]), ([], False))
 
     def test_normal_changed_selection_keeps_container_checks(self):
-        xml = '<query><rule name="//newsletter:image_test" class="py_test"><list name="tags"><string value="container"/></list></rule></query>'
+        xml = (
+            '<query><rule name="//newsletter:image_test" class="py_test">'
+            '<list name="tags"><string value="container"/></list></rule></query>'
+        )
         selected, _ = plan.affected_targets(
             "",
             "bazel",
@@ -894,7 +900,9 @@ class RecipeTest(unittest.TestCase):
                 "--allow-empty",
                 "-F",
                 "-",
-                message="Release everything\n\nWhy.\n\nRelease-All: true\nCo-Authored-By: Fixture <fixture@example.com>\n",
+                message=(
+                    "Release everything\n\nWhy.\n\nRelease-All: true\nCo-Authored-By: Fixture <fixture@example.com>\n"
+                ),
             )
             self.assertTrue(plan.release_all(base))
             # An earlier commit of the compared range still counts; without a base the whole graph is selected anyway.

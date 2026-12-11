@@ -33,13 +33,15 @@ def encode(value: object) -> object:
 
 
 def digest(rows: list[list]) -> str:
-    """SHA-256 of the encoded rows in order; a part's decoded lines give the same value as the database they came from."""
+    """SHA-256 of the encoded rows in order; a part's decoded lines give the same value as the database they came
+    from."""
     text = json.dumps(rows, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     return hashlib.sha256(text.encode()).hexdigest()
 
 
 def database_rows(path: Path) -> list[list]:
-    """The drill table's rows of a database file (a copy: opening it may checkpoint its WAL), encoded as parts hold them."""
+    """The drill table's rows of a database file (a copy: opening it may checkpoint its WAL), encoded as parts hold
+    them."""
     database = sqlite3.connect(path, timeout=30)
     try:
         return [

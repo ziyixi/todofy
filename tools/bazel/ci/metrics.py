@@ -751,7 +751,8 @@ def render_text(report: dict, compared: dict | None = None) -> str:
         ),
         (
             f"reuse eligibility of main runs: same SHA {reuse['sha_eligible']}/{reuse['main_runs']}"
-            f" ({percent(reuse['sha_eligible'], reuse['main_runs'])}), same tree {reuse['tree_eligible']}/{reuse['main_runs']}"
+            f" ({percent(reuse['sha_eligible'], reuse['main_runs'])}),"
+            f" same tree {reuse['tree_eligible']}/{reuse['main_runs']}"
             f" ({percent(reuse['tree_eligible'], reuse['main_runs'])}), same tree and base"
             f" {reuse['tree_base_eligible']}/{reuse['main_runs']}; actual: artifacts {actual['artifacts_reused']}"
             f"/{actual['known_artifacts']}, private check {actual['private_verified']}/{actual['known_private']},"
@@ -762,7 +763,8 @@ def render_text(report: dict, compared: dict | None = None) -> str:
             f"runner minutes: {number(minutes_['total'])}; pin runs {percent(minutes_['pin_share'])}"
             f" ({classes});"
             f" pure pin {minutes_['pure_pin']['runs']} runs, {percent(minutes_['pure_pin']['runner_share'])} of runner"
-            f" minutes, {percent(minutes_['pure_pin']['wall_share'])} of wall; private jobs {percent(minutes_['private_share'])}"
+            f" minutes, {percent(minutes_['pure_pin']['wall_share'])} of wall;"
+            f" private jobs {percent(minutes_['private_share'])}"
         ),
         (
             f"app releases without an app change: {releases['without_app_change']}/{releases['app_releases']}"
@@ -771,7 +773,8 @@ def render_text(report: dict, compared: dict | None = None) -> str:
             f" {releases['extension_jobs']}"
         ),
         (
-            f"Home: release jobs {home['release_jobs']} (runs succeeded {home['runs_succeeded']}, uploads {home['uploads']});"
+            f"Home: release jobs {home['release_jobs']} (runs succeeded {home['runs_succeeded']},"
+            f" uploads {home['uploads']});"
             f" own {home['own']}, private-triggered {home['private_triggered']}; first-parent dashboard/ commits"
             f" {number(home['dashboard_commits'])}"
         ),
@@ -780,10 +783,14 @@ def render_text(report: dict, compared: dict | None = None) -> str:
             + (f" ({categories})" if categories else "")
             + (f"; public failed steps: {steps}" if steps else "")
         ),
-        f"reruns: {reruns['recovered']}/{reruns['runs']} recovered (main {reruns['main_recovered']}/{reruns['main_runs']})",
+        (
+            f"reruns: {reruns['recovered']}/{reruns['runs']} recovered"
+            f" (main {reruns['main_recovered']}/{reruns['main_runs']})"
+        ),
         (
             f"private re-tests: {retests['tested']} of {retests['main_moved']} main gitlink moves ran private tests"
-            f" ({retests['sharded']} sharded); {retests['already_passed_on_branch']} re-tested a revision already passed"
+            f" ({retests['sharded']} sharded); {retests['already_passed_on_branch']} re-tested a revision"
+            " already passed"
             f" on a branch ({number(retests['runner_minutes'])} runner min)"
         ),
         (
@@ -1512,20 +1519,28 @@ def render_reuse(report: dict) -> str:
     ran = report["still_ran_minutes"]
     archives = report["archives"]
     lines = [
-        f"Tree reuse shadow: {report['main_runs']} main push runs, {report['decisions']} with a decision "
-        f"({report['without_decision']} without: older than the shadow or expired logs)",
+        (
+            f"Tree reuse shadow: {report['main_runs']} main push runs, {report['decisions']} with a decision "
+            f"({report['without_decision']} without: older than the shadow or expired logs)"
+        ),
         "  modes: " + (", ".join(f"{mode} {count}" for mode, count in report["modes"].items()) or "none"),
-        f"  scope: full {scopes['full']} ({percent(report['full_share'])}), partial {scopes['partial']}, "
-        f"none {scopes['none']}",
+        (
+            f"  scope: full {scopes['full']} ({percent(report['full_share'])}), partial {scopes['partial']}, "
+            f"none {scopes['none']}"
+        ),
         "  reasons: " + (", ".join(f"{reason} {count}" for reason, count in report["reasons"].items()) or "none"),
-        f"  sha mode (shadow), would-be saved on {saved['full_runs']} full-scope runs: {number(saved['total'])} "
-        f"runner min (public checks {number(saved['public_checks'])}, Worker archives "
-        f"{number(saved['worker_artifacts'])}, private tests {number(saved['private_tests'])}); per run p50 "
-        f"{number(saved['per_full_run']['p50'])}, p90 {number(saved['per_full_run']['p90'])}",
-        f"  tree mode (acted on), still ran on {ran['full_runs']} full-scope runs: {number(ran['total'])} runner min "
-        f"(public checks {number(ran['public_checks'])}, Worker archives {number(ran['worker_artifacts'])}, "
-        f"private tests {number(ran['private_tests'])}); per run p50 {number(ran['per_full_run']['p50'])}, "
-        f"p90 {number(ran['per_full_run']['p90'])}",
+        (
+            f"  sha mode (shadow), would-be saved on {saved['full_runs']} full-scope runs: {number(saved['total'])} "
+            f"runner min (public checks {number(saved['public_checks'])}, Worker archives "
+            f"{number(saved['worker_artifacts'])}, private tests {number(saved['private_tests'])}); per run p50 "
+            f"{number(saved['per_full_run']['p50'])}, p90 {number(saved['per_full_run']['p90'])}"
+        ),
+        (
+            f"  tree mode (acted on), still ran on {ran['full_runs']} full-scope runs: {number(ran['total'])} "
+            f"runner min (public checks {number(ran['public_checks'])}, Worker archives "
+            f"{number(ran['worker_artifacts'])}, private tests {number(ran['private_tests'])}); per run p50 "
+            f"{number(ran['per_full_run']['p50'])}, p90 {number(ran['per_full_run']['p90'])}"
+        ),
     ]
     if archives["checked"]:
         lines.append(

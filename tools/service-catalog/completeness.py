@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Every app's cross-cutting platform capabilities: declared, or not there for a stated reason; and each declaration backed
-by the repository. No credentials, network calls or deployment commands. This is rule PLATFORM of
+"""Every app's cross-cutting platform capabilities: declared, or not there for a stated reason; and each declaration
+backed by the repository. No credentials, network calls or deployment commands. This is rule PLATFORM of
 tools/rules/rules.toml.
 
-Python 3.11+. catalog.py reads each app.toml's `[platform]` (the one loader); this module checks it against the matrix in
-docs/service-catalog.md "Platform capabilities" and against the files that wire each capability up: the app's
+Python 3.11+. catalog.py reads each app.toml's `[platform]` (the one loader); this module checks it against the matrix
+in docs/service-catalog.md "Platform capabilities" and against the files that wire each capability up: the app's
 wrangler.toml bindings, Storage's second-copy allowlist, the switcher's app list, the VPS manifests and the open
-handoffs. The reverse holds too: a backup bucket, a second-copy caller, a switcher row, a backup CronJob, a backed-up VPS
-database or a VPS volume that no app.toml declares is a finding. `--vault-checklist` prints what a rebuild must find
+handoffs. The reverse holds too: a backup bucket, a second-copy caller, a switcher row, a backup CronJob, a backed-up
+VPS database or a VPS volume that no app.toml declares is a finding. `--vault-checklist` prints what a rebuild must find
 outside the account: every manually set Worker secret and every held credential marked for the vault.
 """
 
@@ -362,7 +362,8 @@ def declaration_findings(
                     "PLATFORM_PENDING_WITHOUT_HANDOFF",
                     app,
                     name,
-                    f"handoff/{item['handoff']}.md 不在（已归档或没建）：补上 {name}，或把它记在一个未归档的 handoff 里",
+                    f"handoff/{item['handoff']}.md 不在（已归档或没建）："
+                    f"补上 {name}，或把它记在一个未归档的 handoff 里",
                 )
             )
         elif item["opt_out"] == "covered_by" and declared(platforms.get(item["app"]), name) is None:
@@ -388,7 +389,8 @@ def active(platform: dict | None, name: str) -> dict | None:
 
 
 def job_findings(app: str, platform: dict, cronjobs: dict[str, dict], volumes: set[str], where: str) -> list[Finding]:
-    """The k3s side of a declaration: its backup job, its drill job and its volume claims exist in `where`'s manifests."""
+    """The k3s side of a declaration: its backup job, its drill job and its volume claims exist in `where`'s
+    manifests."""
     findings = []
     backup, drill = active(platform, "backup"), active(platform, "restore_drill")
     if backup is not None and backup["form"] == "job":
@@ -421,8 +423,9 @@ def job_findings(app: str, platform: dict, cronjobs: dict[str, dict], volumes: s
 def ownership_findings(
     cronjobs: dict[str, dict], volumes: set[str], platforms: dict[str, dict | None], where: str
 ) -> list[Finding]:
-    """No unowned k3s unit in `where`: every CronJob named for a backup, drill or snapshot is an app's declared backup or
-    drill job, every database a backup job names declares that job, and every volume claim belongs to exactly one app."""
+    """No unowned k3s unit in `where`: every CronJob named for a backup, drill or snapshot is an app's declared backup
+    or drill job, every database a backup job names declares that job, and every volume claim belongs to exactly one
+    app."""
     findings = []
     backups = {app: active(platforms[app], "backup") for app in platforms}
     jobs = {app: item["name"] for app, item in backups.items() if item is not None and item["form"] == "job"}
@@ -438,7 +441,8 @@ def ownership_findings(
                     "PLATFORM_UNOWNED",
                     "",
                     "backup",
-                    f"{where} 的 CronJob {name} 没有应用在 [platform.backup] job 或 [platform.restore_drill] job 里认领",
+                    f"{where} 的 CronJob {name} 没有应用在 "
+                    "[platform.backup] job 或 [platform.restore_drill] job 里认领",
                 )
             )
         for database in job["databases"]:
@@ -462,7 +466,8 @@ def ownership_findings(
                     "PLATFORM_UNOWNED",
                     "",
                     "vps",
-                    f"{where} 的卷 {volume} 要正好属于一个应用的 [platform.vps] volumes（现在：{len(claimed.get(volume, []))} 个）",
+                    f"{where} 的卷 {volume} 要正好属于一个应用的 [platform.vps] volumes"
+                    f"（现在：{len(claimed.get(volume, []))} 个）",
                 )
             )
     return findings
@@ -580,7 +585,8 @@ def check(catalog: Catalog) -> list[Finding]:
                     "PLATFORM_UNDECLARED",
                     app,
                     "second_copy",
-                    f"有 Storage BackupObjects 绑定（{props.get('namespace')}）：在 [platform.second_copy] 写 namespace",
+                    f"有 Storage BackupObjects 绑定（{props.get('namespace')}）："
+                    "在 [platform.second_copy] 写 namespace",
                 )
         if platform["state"] == "stateless" and platform["note"] is None and (stores(configs) or platform["vps"]):
             find(
@@ -777,7 +783,8 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
                     "PLATFORM_EVIDENCE_MISSING",
                     app,
                     "second_copy",
-                    f'要有一个 Storage BackupObjects 绑定（props.app 以 private- 开头，namespace = "{copy["namespace"]}"）',
+                    "要有一个 Storage BackupObjects 绑定（props.app 以 private- 开头，"
+                    f'namespace = "{copy["namespace"]}"）',
                 )
             )
         if drill is not None and drill["by"] == "storage":
@@ -820,7 +827,8 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
                         "PLATFORM_UNDECLARED",
                         app,
                         "second_copy",
-                        f"有 Storage BackupObjects 绑定（{props.get('namespace')}）：在 [platform.second_copy] 写 namespace",
+                        f"有 Storage BackupObjects 绑定（{props.get('namespace')}）："
+                        "在 [platform.second_copy] 写 namespace",
                     )
                 )
         if platform["state"] == "stateless" and platform["note"] is None and (stores(configs[app]) or platform["vps"]):
@@ -834,7 +842,8 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
 def private_capabilities(root: Path, entries: list[dict]) -> list[dict]:
     """The capability reports of the private checkout `root`'s applications, for Home's private catalogue: each app's
     `[platform]` (its app.toml) against its entries of the catalogue, those whose id is the app's directory name or
-    starts with it and a hyphen. An entry Home reads as an ops-v1 status that belongs to no app, or to two, is refused."""
+    starts with it and a hyphen. An entry Home reads as an ops-v1 status that belongs to no app, or to two, is
+    refused."""
     apps = {}
     for path in private_files(root, "app.toml"):
         app = path.parent.name
@@ -860,7 +869,7 @@ def private_capabilities(root: Path, entries: list[dict]) -> list[dict]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--root", type=Path, default=None)
     parser.add_argument(
         "--vault-checklist", action="store_true", help="print the names a rebuild needs from the vault, as JSON"

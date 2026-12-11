@@ -513,9 +513,11 @@ class ReleaseTests(unittest.TestCase):
             for app, text in (
                 (
                     "demo",
-                    'id = "demo"\n[[workers]]\nconfig = "demo/edge/wrangler.toml"\n'
-                    '[[workers]]\nconfig = "demo/wrangler.toml"\n'
-                    '[[workers]]\nconfig = "demo/relay/wrangler.toml"\nrelease = "demo-relay"\n',
+                    (
+                        'id = "demo"\n[[workers]]\nconfig = "demo/edge/wrangler.toml"\n'
+                        '[[workers]]\nconfig = "demo/wrangler.toml"\n'
+                        '[[workers]]\nconfig = "demo/relay/wrangler.toml"\nrelease = "demo-relay"\n'
+                    ),
                 ),
                 ("image", 'id = "image"\ntarget = "vps"\n'),
             ):
@@ -741,7 +743,8 @@ class ReleaseTests(unittest.TestCase):
                 {"account_id": "a" * 32},
                 [{"d1_databases": [{"database_id": UUID}]}],
             )
-        # Read again after each of cloudflare.READBACK_WAITS (a 404 can be Cloudflare's lag after a deploy), and only read.
+        # Read again after each of cloudflare.READBACK_WAITS (a 404 can be Cloudflare's lag after a deploy), and only
+        # read.
         self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (10,), (15,)])
         self.assertEqual([kwargs for _, kwargs in api.requests], [{}] * 4)
 

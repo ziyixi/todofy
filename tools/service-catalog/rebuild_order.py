@@ -240,8 +240,14 @@ def doc_region(catalog: Catalog) -> str:
         "<!-- 由 tools/service-catalog/rebuild_order.py --write 按绑定和 app.toml 的 [platform] 生成，不要手改。 -->",
         "",
         "Cloudflare 拒绝绑定账户里还没有的 Worker。每次正常发布前，发布配方先给缺的被绑定 Worker 发一个占位",
-        "（只导出绑定用到的入口、一律回 503，随后被它自己的发布覆盖，见 [发布配方](../tools/cloud-release/README.md)），",
-        "所以新账户上 CI 的发布顺序不受服务绑定限制。按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前：",
+        (
+            "（只导出绑定用到的入口、一律回 503，随后被它自己的发布覆盖，"
+            "见 [发布配方](../tools/cloud-release/README.md)），"
+        ),
+        (
+            "所以新账户上 CI 的发布顺序不受服务绑定限制。"
+            "按绑定排出的最少占位顺序如下，Durable Object 的宿主总在使用者之前："
+        ),
         "",
     ]
     if stand_ins:

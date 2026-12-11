@@ -44,11 +44,25 @@ fixture_test(name = "covered_test", data = ["source.txt"])
 fixture_test(name = "orphan_test", data = ["orphan.txt"])
 test_suite(name = "check", tests = [":covered_test"], visibility = ["//visibility:public"])
 filegroup(name = "artifact", srcs = ["source.txt"], visibility = ["//visibility:public"])
-filegroup(name = "release", srcs = [":artifact", "deploy.txt"], visibility = ["//visibility:public"], tags = ["release:worker:app", "artifact://app:artifact", "recipe-user:worker", "recipe-canary:worker"])
+filegroup(
+    name = "release",
+    srcs = [":artifact", "deploy.txt"],
+    visibility = ["//visibility:public"],
+    tags = ["release:worker:app", "artifact://app:artifact", "recipe-user:worker", "recipe-canary:worker"],
+)
 """,
             # A second Worker that runs the shared recipe, which neither release depends on.
-            "app2/BUILD.bazel": """filegroup(name = "artifact", srcs = ["source.txt"], visibility = ["//visibility:public"])
-filegroup(name = "release", srcs = [":artifact", "manifest.txt"], visibility = ["//visibility:public"], tags = ["release:worker:app2", "artifact://app2:artifact", "recipe-user:worker"])
+            "app2/BUILD.bazel": """filegroup(
+    name = "artifact",
+    srcs = ["source.txt"],
+    visibility = ["//visibility:public"],
+)
+filegroup(
+    name = "release",
+    srcs = [":artifact", "manifest.txt"],
+    visibility = ["//visibility:public"],
+    tags = ["release:worker:app2", "artifact://app2:artifact", "recipe-user:worker"],
+)
 """,
             "app2/source.txt": "second worker\n",
             "app2/manifest.txt": "second worker manifest\n",
@@ -335,7 +349,8 @@ filegroup(name = "release", srcs = [":artifact"], visibility = ["//visibility:pu
                 or check_plan["main_always"]
             ):
                 raise AssertionError(
-                    f"Added checks selected unrelated work: {check_plan['groups']}, {check_plan['releases']}, {check_plan['main_always']}"
+                    f"Added checks selected unrelated work: {check_plan['groups']}, {check_plan['releases']}, "
+                    f"{check_plan['main_always']}"
                 )
             if check_plan["tree"] != git("rev-parse", "HEAD^{tree}"):
                 raise AssertionError(f"Plan recorded the wrong tree: {check_plan['tree']}")

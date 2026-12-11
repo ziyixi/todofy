@@ -294,7 +294,10 @@ class HandoffCheck(unittest.TestCase):
                 self.assertEqual(found[path], [line + offset - 1 for line in expected_lines])
 
     def test_r8_run_links_and_version_ids_only_in_live_files(self):
-        text = "Run https://github.com/example/repo/actions/runs/41047291998 and version 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b.\n"
+        text = (
+            "Run https://github.com/example/repo/actions/runs/41047291998 "
+            "and version 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b.\n"
+        )
         self.tree.write("handoff/ledger.md", handoff(body="## Evidence\n\n" + text))
         self.tree.write("docs/history/handoff/2026-12-02-ledger-kept.md", archive(body="## Evidence\n\n" + text))
         self.tree.write("docs/history/handoff-2026-11-01.md", text)

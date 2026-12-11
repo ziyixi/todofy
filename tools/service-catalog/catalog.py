@@ -120,9 +120,9 @@ def production_configs(root: Path) -> set[str]:
 
 PROBE_FIELDS = {"path", "expect", "content_type", "outside_access", "error_rate"}
 
-# An application's runtime operations (docs/service-catalog.md "Operations"): what Home may ask its Ops entrypoint to do,
-# with the facts the operations automation decides by. Each is the app's own code acting on its own state; the catalog
-# declares it, the app implements it and its own test (`operations_test`) compares the two.
+# An application's runtime operations (docs/service-catalog.md "Operations"): what Home may ask its Ops entrypoint to
+# do, with the facts the operations automation decides by. Each is the app's own code acting on its own state; the
+# catalog declares it, the app implements it and its own test (`operations_test`) compares the two.
 OPERATION_FIELDS = {
     "id",
     "title",
@@ -139,16 +139,17 @@ OPERATION_FIELDS = {
 }
 OPERATION_REQUIRED = {"id", "title", "description", "method", "tier", "undo"}
 OPERATIONS_MAX = 32
-# ops.catalog.v1's `Code` (proto/ops/catalog/v1/op_catalog.proto): an operation id, a target kind. ops-v1's signal `Code`
-# and `Source` (proto/ops/v1/ops.proto) name an expected signal. Home's registry check reads the same formats from the
-# IDL.
+# ops.catalog.v1's `Code` (proto/ops/catalog/v1/op_catalog.proto): an operation id, a target kind. ops-v1's signal
+# `Code` and `Source` (proto/ops/v1/ops.proto) name an expected signal. Home's registry check reads the same formats
+# from the IDL.
 CODE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 SOURCE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 # Who asks Home for a run: RunOpInput.via of ops.catalog.v1.
 VIA = ("home", "agent", "owner_mcp", "owner_home")
 # How Home reaches the operation: ops.catalog.v1 runOp, ops-v1 setGuard (the guard's `shed`), Home's own code (`home`,
 # only on Home's own entry, whose status is `self`), or the deployment daemon's signed platform.ops.v1 method
-# (`platform_op`, only on a VPS app's entry, whose status Fleet provides; Home's registry check holds its id to the IDL).
+# (`platform_op`, only on a VPS app's entry, whose status Fleet provides; Home's registry check holds its id to the
+# IDL).
 METHODS = {"run_op", "set_guard", "home", "platform_op"}
 # T3 (security settings, permanent deletion, spending beyond a cap, outside messages, credentials) never enters the
 # catalog: it stays in the owner's own session.
@@ -173,7 +174,8 @@ UNMONITORED_NOTE_MAX = 40
 
 
 def probe(status: dict, host: str | None, field: str) -> dict:
-    """A same-origin probe path becomes its URL on the entry's host (a public_http status, or an ops_v1 status's probe)."""
+    """A same-origin probe path becomes its URL on the entry's host (a public_http status, or an ops_v1 status's
+    probe)."""
     require(host is not None, f"{field} host")
     require(
         isinstance(status["expect"], list)
@@ -293,7 +295,8 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
         # Home's own operations: its own code on its own state, reached through no binding.
         require(status["type"] == "self", f"{field} Home entry")
     elif op["method"] == "platform_op":
-        # A VPS app's: the deployment daemon calls the app's own route, and takes no target, until, daily limit or caller.
+        # A VPS app's: the deployment daemon calls the app's own route, and takes no target, until, daily limit or
+        # caller.
         require(status["type"] == "ops_v1" and status.get("provider") == "fleet", f"{field} VPS entry")
         require(target is None and until is None and per_day is None and via is None, f"{field} daemon parameters")
     else:
@@ -357,8 +360,8 @@ def operations(data: dict, app: str, entries: list[dict]) -> list[dict]:
 PROFILES = {"owner-app", "service", "site", "vps-service"}
 STATES = {"stateful", "stateless"}
 CAPABILITIES = ("backup", "second_copy", "restore_drill", "switcher")
-# Why a capability is not there. `pending` names the open handoff/<slug>.md that tracks the gap (the check turns red once
-# that handoff is archived with the capability still pending); `covered_by` names the app that provides it instead.
+# Why a capability is not there. `pending` names the open handoff/<slug>.md that tracks the gap (the check turns red
+# once that handoff is archived with the capability still pending); `covered_by` names the app that provides it instead.
 OPT_OUTS = {
     "pending": set(CAPABILITIES),
     "covered_by": set(CAPABILITIES),
@@ -422,8 +425,8 @@ def capability(raw: object, name: str, app: str) -> dict:
             bounded(every, 1, 24 * 7, f"{field} every_hours")
         return {"opt_out": None, "form": form, "name": value, "every_hours": every}
     if name == "second_copy":
-        # namespace: the app's Storage BackupObjects binding writes it into Dropbox. by = "storage": Storage copies the VPS
-        # backup job's backups from `vps-copies` (Dropbox) into its own R2 bucket (storage/docs/vps-backup.md).
+        # namespace: the app's Storage BackupObjects binding writes it into Dropbox. by = "storage": Storage copies the
+        # VPS backup job's backups from `vps-copies` (Dropbox) into its own R2 bucket (storage/docs/vps-backup.md).
         fields(raw, {"namespace", "by"}, set(), field)
         require(("namespace" in raw) != ("by" in raw), f"{field} form")
         if "by" in raw:
@@ -451,7 +454,8 @@ def capability(raw: object, name: str, app: str) -> dict:
 
 
 def platform_block(data: dict, app: str) -> dict | None:
-    """The manifest's `[platform]`, normalized, or None while the app has not declared one (completeness.py refuses that)."""
+    """The manifest's `[platform]`, normalized, or None while the app has not declared one (completeness.py refuses
+    that)."""
     raw = data.get("platform")
     if raw is None:
         return None
@@ -1003,7 +1007,8 @@ def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
 
 def connection(rule: dict, worker: dict, config: dict, zone: str, bootstrap: bool, app: str) -> dict:
     """A further whole-host Access application of an owner Worker with an audience of its own: one of the Worker's other
-    hosts, which the Worker's [vars] name (cloud_profile.connection_vars). No paths: a connection gates its whole host."""
+    hosts, which the Worker's [vars] name (cloud_profile.connection_vars). No paths: a connection gates its whole
+    host."""
     require("host" in rule and "paths" not in rule and "runtime_paths" not in rule, f"{app}.access connection fields")
     require(rule["worker"] in CONNECTION_WORKERS, f"{app}.access connection worker")
     label = rule.pop("host")
@@ -1099,13 +1104,15 @@ def owner_region(catalog: Catalog) -> str:
         destinations = rule["destinations"]
         key = json.dumps(rule["key"]).ljust(width)
         rows.append(
-            f"    {key} = {{ name = {json.dumps(rule['name'])}, domain = {json.dumps(destinations[0])}, more = {json.dumps(destinations[1:])}, session = {json.dumps(rule['session'])} }}"
+            f"    {key} = {{ name = {json.dumps(rule['name'])}, domain = {json.dumps(destinations[0])}, "
+            f"more = {json.dumps(destinations[1:])}, session = {json.dumps(rule['session'])} }}"
         )
     return "\n".join(rows)
 
 
 def connections_region(catalog: Catalog) -> str:
-    """The further connections' applications (infra/access.tf `personal_mcp_ops_apps`), keyed like the access_aud output."""
+    """The further connections' applications (infra/access.tf `personal_mcp_ops_apps`), keyed like the access_aud
+    output."""
     rules = [rule for rule in catalog.access if rule["kind"] == "connection"]
     width = max((len(json.dumps(rule["key"])) for rule in rules), default=0)
     return "\n".join(
@@ -1116,9 +1123,9 @@ def connections_region(catalog: Catalog) -> str:
 
 
 # An app's ops.catalog.v1 operations (`run_op`) are also its run ledger's OPERATION_TABLE (packages/ops-kit
-# OperationFacts): the rows between these markers, in the one TypeScript source of the app that holds them, are generated
-# here, so the code that refuses a run reads the facts app.toml declares. An app whose ledger is not TypeScript (Todofy's
-# core) keeps its own table and the test that compares it.
+# OperationFacts): the rows between these markers, in the one TypeScript source of the app that holds them, are
+# generated here, so the code that refuses a run reads the facts app.toml declares. An app whose ledger is not
+# TypeScript (Todofy's core) keeps its own table and the test that compares it.
 OPERATION_TABLE_REGION = "operation-table"
 
 
@@ -1352,8 +1359,8 @@ def replace_region(original: str, name: str, body: str, prefix: str) -> str:
 
 
 def copy_callers(catalog: Catalog) -> dict[str, str]:
-    """Each declared second copy's BackupObjects binding props, caller -> namespace (the caller is the name Storage keeps
-    the copy and its drill under)."""
+    """Each declared second copy's BackupObjects binding props, caller -> namespace (the caller is the name Storage
+    keeps the copy and its drill under)."""
     pairs = {}
     for app, block in sorted(catalog.platform.items()):
         copy = (block or {}).get("capabilities", {}).get("second_copy")
@@ -1428,8 +1435,8 @@ def switcher_region(catalog: Catalog) -> str:
 # The counters that show a declared capability runs, which Home reads from the statuses it keeps
 # (dashboard/worker/src/capability-report.ts `capability_unreported`). An app's own: `last_backup_at` (a binding or a
 # process backup), its second copy's `second_copy_at_ms`, its own drill's `restore_drill_age_hours`. Storage's: the VPS
-# backup job's `vps_backup_age_hours` and its copy's `vps_copy_age_hours`, and `drill_<caller>_age_hours` of each drill it
-# runs (storage/worker/src/drill.ts drillOps; `vps` for the VPS backup's). An archive reports nothing Home reads.
+# backup job's `vps_backup_age_hours` and its copy's `vps_copy_age_hours`, and `drill_<caller>_age_hours` of each drill
+# it runs (storage/worker/src/drill.ts drillOps; `vps` for the VPS backup's). An archive reports nothing Home reads.
 CAPABILITY_REPORT_REGION = "capability-reports"
 STORAGE_APP = "storage"
 VPS_DRILL_CALLER = "vps"
@@ -1494,7 +1501,8 @@ def capability_reports(catalog: Catalog) -> list[dict]:
     return rows
 
 
-# A private app's status counters (dashboard private-catalog.ts `capabilities`): the same evidence as a public app's own.
+# A private app's status counters (dashboard private-catalog.ts `capabilities`): the same evidence as a public app's
+# own.
 PRIVATE_COPY_COUNTER = "second_copy_at_ms"
 PRIVATE_DRILL_COUNTER = "restore_drill_age_hours"
 
@@ -1721,8 +1729,8 @@ def main(argv: list[str] | None = None) -> int:
                 (catalog.root / path).parent.mkdir(parents=True, exist_ok=True)
                 (catalog.root / path).write_text(outputs[path])
         print(
-            f"Service catalog: {len(catalog.apps)} apps, {len(catalog.workers)} Workers, {len(catalog.operations)} operations; "
-            "generated regions current."
+            f"Service catalog: {len(catalog.apps)} apps, {len(catalog.workers)} Workers, "
+            f"{len(catalog.operations)} operations; generated regions current."
         )
         return 0
     except CatalogError as error:

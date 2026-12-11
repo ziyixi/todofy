@@ -54,17 +54,19 @@ TasksMax=infinity
 [Install]
 WantedBy=multi-user.target
 """
-LEGACY_FIREWALL_V4 = """*filter
+# The comment the bootstrap tags its own rules with.
+TAG = "-m comment --comment personal-cloud-bootstrap"
+LEGACY_FIREWALL_V4 = f"""*filter
 :PCLOUD-K3S - [0:0]
 -F PCLOUD-K3S
--A PCLOUD-K3S -p tcp -m multiport --dports 6443,10250 -i lo -m comment --comment personal-cloud-bootstrap -j ACCEPT
--A PCLOUD-K3S -p tcp -m multiport --dports 6443,10250 -i cni0 -s 10.42.0.0/16 -m comment --comment personal-cloud-bootstrap -j ACCEPT
--A PCLOUD-K3S -p tcp -m multiport --dports 6443,10250 -m comment --comment personal-cloud-bootstrap -j DROP
--A PCLOUD-K3S -p udp --dport 8472 -i lo -m comment --comment personal-cloud-bootstrap -j ACCEPT
--A PCLOUD-K3S -p udp --dport 8472 -i cni0 -s 10.42.0.0/16 -m comment --comment personal-cloud-bootstrap -j ACCEPT
--A PCLOUD-K3S -p udp --dport 8472 -m comment --comment personal-cloud-bootstrap -j DROP
+-A PCLOUD-K3S -p tcp -m multiport --dports 6443,10250 -i lo {TAG} -j ACCEPT
+-A PCLOUD-K3S -p tcp -m multiport --dports 6443,10250 -i cni0 -s 10.42.0.0/16 {TAG} -j ACCEPT
+-A PCLOUD-K3S -p tcp -m multiport --dports 6443,10250 {TAG} -j DROP
+-A PCLOUD-K3S -p udp --dport 8472 -i lo {TAG} -j ACCEPT
+-A PCLOUD-K3S -p udp --dport 8472 -i cni0 -s 10.42.0.0/16 {TAG} -j ACCEPT
+-A PCLOUD-K3S -p udp --dport 8472 {TAG} -j DROP
 -I INPUT 1 -j PCLOUD-K3S
--A PCLOUD-K3S -m comment --comment personal-cloud-bootstrap -j RETURN
+-A PCLOUD-K3S {TAG} -j RETURN
 COMMIT
 """
 

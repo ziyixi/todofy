@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Make a new owner app from tools/new-app/template, then regenerate everything that follows from its files.
 
-    python3 tools/new_app.py <id> --name 名称 --description "一句话说明" [--group daily|ops] [--icon NAME] [--accent HUE]
+    python3 tools/new_app.py <id> --name 名称 --description "一句话说明"
+        [--group daily|ops] [--icon NAME] [--accent HUE]
 
 It writes `<id>/` (a Worker on `<id>.<zone>` that answers the owner's page behind Access and an `Ops` entrypoint Home
 reads; README.md there says what comes next), then runs the generators, which write every file outside that directory:
-tools/cloud-config/generate.py (the Worker's literals and its secrets manifest), tools/service-catalog/catalog.py (Home's
-entry, status binding and type, the app switcher, CI's release job, the release recipe and the standard release action,
-the reconcile's list, the pnpm workspace, audit roots and test data), inventory.py, rebuild_order.py, drift_desired.py
-and `pnpm install --lockfile-only` (left out with --no-lock). Nothing outside `<id>/` is edited by hand: the
-acceptance test (tools/new-app/test_new_app.py) checks that every other changed file is one of these outputs.
+tools/cloud-config/generate.py (the Worker's literals and its secrets manifest), tools/service-catalog/catalog.py
+(Home's entry, status binding and type, the app switcher, CI's release job, the release recipe and the standard release
+action, the reconcile's list, the pnpm workspace, audit roots and test data), inventory.py, rebuild_order.py,
+drift_desired.py and `pnpm install --lockfile-only` (left out with --no-lock). Nothing outside `<id>/` is edited by
+hand: the acceptance test (tools/new-app/test_new_app.py) checks that every other changed file is one of these outputs.
 
 It refuses an id that names an existing directory, Worker, host or Home binding, and a name or description that would
 need escaping in TOML, TypeScript or HTML. Its Access application is the next step (README.md there), because "Infra

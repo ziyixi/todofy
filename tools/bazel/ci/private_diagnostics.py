@@ -99,9 +99,9 @@ RETRY_REASONS = frozenset(
 )
 
 # The private cluster session's scope and its failed commands, in fixed words only. They carry no phase: they are
-# evidence about the release's own cluster access. While cluster-admin remains, a rehearsal run shows K3S,SCOPE,REHEARSAL
-# and any command outside the release scope as K3S,FAILURE,<OPERATION>_PERMISSION. The administration workflow's own
-# user shows K3S,SCOPE,ADMINISTRATION.
+# evidence about the release's own cluster access. While cluster-admin remains, a rehearsal run shows
+# K3S,SCOPE,REHEARSAL and any command outside the release scope as K3S,FAILURE,<OPERATION>_PERMISSION. The
+# administration workflow's own user shows K3S,SCOPE,ADMINISTRATION.
 K3S_SCOPES = frozenset({"administrator", "administration", "rehearsal", "release"})
 K3S_OPERATIONS = frozenset(
     {
