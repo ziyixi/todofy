@@ -32,8 +32,10 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
-  backup:
-    name: Back up both repositories and restore them from the copy
+  # Every run but a scheduled or dispatched one on main: the same backup and drill in a local folder, no Storage key.
+  dry-run:
+    name: Back up both repositories and restore them from a local copy
+    if: github.ref != 'refs/heads/main' || github.event_name == 'push'
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
@@ -43,16 +45,44 @@ jobs:
           sparse-checkout: |
             tools/code-backup
             packages/py-jobkit/src
-      # The Storage key is derived from the Fleet report key (storage/deploy/deploy-vars.mjs derives the same one) and
-      # reaches only uploading runs; the private repository's read-only deploy key reaches the job's own key folder.
-      # Git's output never reaches the log: the job prints counts and fixed codes only.
+      # The private repository's read-only deploy key reaches the job's own key folder only. Git's output never
+      # reaches the log: the job prints counts and fixed codes only.
+      - name: Back up, then restore from the local copy
+        env:
+          CODE_BACKUP_MODE: dry-run
+          CODE_BACKUP_WORK: ${{ runner.temp }}/code-backup
+          CODE_BACKUP_SSH_KEY: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONPATH: packages/py-jobkit/src
+        run: python3 tools/code-backup/backup.py
+
+  upload:
+    name: Back up both repositories and restore them from the copy
+    if: github.ref == 'refs/heads/main' && github.event_name != 'push'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # The Fleet report key is a production secret; `deployment: false` reads it without recording a deployment, so the
+    # release receipts (task deploy:<app>) never see this job.
+    environment:
+      name: production
+      deployment: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/code-backup
+            packages/py-jobkit/src
+      # The Storage key is derived from the Fleet report key (storage/deploy/deploy-vars.mjs derives the same one); the
+      # private repository's read-only deploy key reaches the job's own key folder only. Git's output never reaches the
+      # log: the job prints counts and fixed codes only.
       - name: Back up, then restore from the copy
         env:
-          CODE_BACKUP_MODE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'push' && 'upload' || 'dry-run' }}
+          CODE_BACKUP_MODE: upload
           CODE_BACKUP_FULL: ${{ inputs.full && '1' || '' }}
           CODE_BACKUP_WORK: ${{ runner.temp }}/code-backup
           CODE_BACKUP_SSH_KEY: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
-          FLEET_REPORT_HMAC_KEY: ${{ github.ref == 'refs/heads/main' && github.event_name != 'push' && secrets.FLEET_REPORT_HMAC_KEY || '' }}
+          FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           PYTHONPATH: packages/py-jobkit/src
           STORAGE_ORIGIN: https://storage.ziyixi.science
