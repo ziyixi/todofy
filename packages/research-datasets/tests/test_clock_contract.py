@@ -1,13 +1,14 @@
 """The SDK keeps contract research-clock-v1 (contracts/research-clock-v1).
 
-Every case Lean exported is checked against the SDK's filing date, public instant (row
-and vectorized forms) and as-of join on a frozen calendar; the SDK's holiday helpers must
+Every case Lean exported is checked against the SDK's filing date, public instant (row,
+vectorized and release-document forms) and as-of join on a frozen calendar; the SDK's holiday helpers must
 list the contract's closures; and copies of the rules with one deliberate mistake must
 fail the same cases. RESEARCH_CLOCK_CASES names the cases file (Bazel sets it).
 """
 
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import unittest
@@ -78,6 +79,19 @@ class CasesTest(unittest.TestCase):
         for position, (instant, filed) in enumerate(zip(accepted(), filing_dates())):
             public = clocks.sec_public_fallback(instant, filed)
             self.assertEqual(public.value, expected_public()[position], instant)
+
+    def test_release_documents_public_series(self) -> None:
+        """Release features time a document from its acceptance and filing date."""
+        frame = pd.DataFrame(
+            {
+                "accepted_at": [value.isoformat() for value in accepted()],
+                "filing_date": [case["filing_date"] for case in contract()["cases"]],
+            }
+        )
+        # The package exports a function of the same name, so import the module itself.
+        module = importlib.import_module("research_datasets.release_features")
+        public = module._sec_public_series(frame)
+        np.testing.assert_array_equal(clocks.nanos(public), expected_public())
 
     def test_vectorized_public_clocks(self) -> None:
         frame = pd.DataFrame(
