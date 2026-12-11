@@ -163,7 +163,9 @@ and a 25-second request timeout. Mobile durably queues changed captures/ended vi
 
 No queued item expires. Above 200 MB the extension stops capturing text while visits continue. Uninstalling deletes
 the local outbox; switching it off leaves queued data. Settings saving is independent of capture/upload and reports
-an unconfirmed save after twelve seconds without discarding the pasted token.
+an unconfirmed save after twelve seconds without discarding the pasted token. The server is recall's own origin, or a
+loopback one for a local Worker in development; saving another server without a new token clears the stored token, and
+the owner's lists from an upload answer replace the extension's only when recall's own origin sent them.
 
 ### 3.9 Heartbeat and device
 
@@ -181,8 +183,9 @@ source identity; ordinary local builds have stable development identity. [Extens
 own install/update details.
 
 The installer validates files, version and public key in a sibling folder, swaps with two renames and writes `BUILD`
-last. The running Chrome extension reloads once only when `BUILD` and manifest agree on a different version. Half
-writes, swap gaps or a stale capture build do not become a valid update. IndexedDB survives reload. Orion phone ZIP
+last. The running Chrome extension reloads once only when `BUILD` and manifest agree on a higher version (compared
+part by part as numbers); an older or equal build is never loaded. Half writes, swap gaps or a stale capture build do
+not become a valid update. IndexedDB survives reload. Orion phone ZIP
 installation is explicit and has no unpacked-folder self-update.
 
 ## 4. Ingest
