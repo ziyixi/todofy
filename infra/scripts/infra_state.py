@@ -409,7 +409,7 @@ def token_days_left(account_id: str, fetch: Callable[[str], dict], now: datetime
     if expires is None:
         return None
     try:
-        when = datetime.datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+        when = datetime.datetime.fromisoformat(str(expires))
     except ValueError:
         raise Refused("the verify endpoint returned an unreadable expiry") from None
     if when.tzinfo is None:

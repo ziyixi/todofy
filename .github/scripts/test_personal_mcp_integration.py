@@ -91,7 +91,7 @@ class PersonalMcpIntegration(unittest.TestCase):
         """Tasks' "mcp" access (tasks/worker/src/binding-access.ts) admits exactly the TasksUiService methods that
         personal-mcp's Tasks clients call: a new call fails here until Tasks admits it, and an unused method leaves."""
         allowed = (ROOT / "tasks/worker/src/binding-access.ts").read_text()
-        block = re.search(r"MCP_METHODS: ReadonlySet<string> = new Set\(\[(.*?)\]\);", allowed, re.S).group(1)
+        block = re.search(r"MCP_METHODS: ReadonlySet<string> = new Set\(\[(.*?)\]\);", allowed, re.DOTALL).group(1)
         methods = set(re.findall(r"'([A-Za-z]+)'", block))
         calls: set[str] = set()
         fetches = 0
@@ -108,7 +108,9 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertEqual(fetches, 1)
         self.assertIn("GetCatalog", calls)
         self.assertEqual(calls, methods)
-        rpcs = re.findall(r"^  rpc (\w+)\(", (ROOT / "proto/tasks/ui/v1/tasks_ui_service.proto").read_text(), re.M)
+        rpcs = re.findall(
+            r"^  rpc (\w+)\(", (ROOT / "proto/tasks/ui/v1/tasks_ui_service.proto").read_text(), re.MULTILINE
+        )
         self.assertLessEqual(methods, set(rpcs))
 
     def test_managed_oauth_applies_only_to_the_private_mcp_and_exact_callback(self):

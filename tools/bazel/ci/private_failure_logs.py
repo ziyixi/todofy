@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         shutil.rmtree(arguments.directory, ignore_errors=True)
         print(failure.code, file=sys.stderr)
         return 1
-    except Exception:  # An unexpected error must not print a traceback that could name a target.
+    except Exception:  # noqa: BLE001 - an unexpected error must not print a traceback that could name a target.
         shutil.rmtree(arguments.directory, ignore_errors=True)
         print(FAILED, file=sys.stderr)
         return 1

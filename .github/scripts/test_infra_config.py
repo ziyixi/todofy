@@ -523,12 +523,12 @@ class MatchesTheApps(unittest.TestCase):
         the owner policies; its credentials leave only through the sensitive handoff output."""
         code = (INFRA / "access.tf").read_text()
         application = re.search(
-            r'resource "cloudflare_zero_trust_access_application" "owner" \{(.*?)^\}', code, re.S | re.M
+            r'resource "cloudflare_zero_trust_access_application" "owner" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE
         ).group(1)
         policy = re.search(
-            r'resource "cloudflare_zero_trust_access_policy" "tasks_mac" \{(.*?)^\}', code, re.S | re.M
+            r'resource "cloudflare_zero_trust_access_policy" "tasks_mac" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE
         ).group(1)
-        handoff = re.search(r'^output "tasks_mac_bootstrap" \{(.*?)^\}', code, re.S | re.M).group(1)
+        handoff = re.search(r'^output "tasks_mac_bootstrap" \{(.*?)^\}', code, re.DOTALL | re.MULTILINE).group(1)
         self.assertIn('decision   = "non_identity"', policy)
         self.assertIn("token_id = cloudflare_zero_trust_access_service_token.tasks_mac.id", policy)
         self.assertNotIn('"bypass"', application + policy)

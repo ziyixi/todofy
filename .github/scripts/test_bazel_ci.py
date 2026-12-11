@@ -2725,8 +2725,10 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(
             [line.strip() for line in entry["run"].splitlines() if re.search(r"\bpython(?:3(?:\.[0-9]+)?)?\b", line)],
             [
-                'GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py'
-                ' --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?',
+                (
+                    'GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py'
+                    ' --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?'
+                ),
                 'if ! python3 tools/bazel/ci/private_diagnostics.py "$log" 2>/dev/null; then',
             ],
         )
