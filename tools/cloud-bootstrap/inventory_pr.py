@@ -32,9 +32,15 @@ def create(repository: Path, remote: str) -> str:
         shutil.copyfile(repository / "config/resources.toml", work / "config/resources.toml")
         _run([sys.executable, "tools/cloud-config/generate.py"], work)
         _run([sys.executable, "tools/service-catalog/catalog.py"], work)
+        _run([sys.executable, "tools/service-catalog/inventory.py", "--generate"], work)
         changed = _run(["git", "diff", "--name-only"], work).splitlines()
         # A bootstrap inventory cannot carry business source, docs or credentials.
-        allowed = {"config/resources.toml", "infra/ids.tf", "dashboard/worker/src/resource-identities.ts"}
+        allowed = {
+            "config/resources.toml",
+            "infra/ids.tf",
+            "dashboard/worker/src/resource-identities.ts",
+            "dashboard/worker/src/account-inventory.json",
+        }
         if set(changed) - allowed:
             raise BootstrapError("INVENTORY_PR_SCOPE_INVALID")
         if not changed:

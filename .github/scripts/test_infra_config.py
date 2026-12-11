@@ -239,11 +239,10 @@ class Coverage(unittest.TestCase):
         """The apply's gate also matches a FROZEN object by id: that id must be the one ids.tf records as adopted (the
         import blocks are gone since the first P4 apply)."""
         ids = (INFRA / "ids.tf").read_text()
-        recorded = {
-            "cloudflare_zero_trust_access_application.mail_hero_backup": re.search(
-                r'^\s*mail_hero_backup_app_id\s*=\s*"([^"]+)"', ids, re.MULTILINE
-            ).group(1)
-        }
+        # A new account has no legacy backup application: ids.tf records null and the gate holds no id for it.
+        value = re.search(r'^\s*mail_hero_backup_app_id\s*=\s*(null|"([^"]+)")\s*$', ids, re.MULTILINE)
+        self.assertIsNotNone(value)
+        recorded = {"cloudflare_zero_trust_access_application.mail_hero_backup": value.group(2)}
         self.assertEqual(infra_state.FROZEN_OBJECTS, recorded)
 
     def test_declared_resource_count_matches_the_bootstrap(self):

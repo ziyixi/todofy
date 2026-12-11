@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import secrets
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,8 +30,21 @@ from private_input import (
 from tofu_bootstrap import run as cloud_bootstrap  # noqa: E402
 from finalize import namespaces  # noqa: E402
 from inventory_pr import create as inventory_pr
-from generate import generated_files, write as render_config
-from catalog import generated_files as catalog_files, load_catalog  # noqa: E402
+
+# The GitHub secret (<PREFIX>_<NAME>, which github_secrets.worker_secret_values copies into the Worker's map) each
+# captured service token fills: Home presents the platform operations token, Personal MCP accepts its operations token
+# by client id. The Codex gateway's token is one of Model Router's owner-machine secrets, so it stays in the private
+# file only.
+SERVICE_TOKEN_SECRETS = {
+    "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": ("platform_ops_bootstrap", "client_id"),
+    "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_SECRET": ("platform_ops_bootstrap", "client_secret"),
+    "PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS": ("personal_mcp_ops_bootstrap", "client_id"),
+}
+GENERATORS = (
+    ["tools/cloud-config/generate.py"],
+    ["tools/service-catalog/catalog.py"],
+    ["tools/service-catalog/inventory.py", "--generate"],
+)
 
 
 def event(status: str, **fields) -> None:
@@ -51,8 +65,32 @@ def materialize(private: dict, specs: dict, *, fresh: bool) -> tuple[dict, list[
 def export_inventory(path: Path, value: dict) -> None:
     write_resources(path, value)
     if path.resolve() == (REPO / "config/resources.toml").resolve():
-        render_config(REPO, generated_files(REPO))
-        render_config(REPO, catalog_files(load_catalog(REPO)))
+        # The generators the inventory PR runs (inventory_pr.py), each writing its whole output set: configurations,
+        # catalogue, and Home's account inventory, which names every D1 and Durable Object id.
+        for command in GENERATORS:
+            subprocess.run([sys.executable, *command], cwd=REPO, check=True, timeout=300)
+
+
+def captured_secrets(credentials: dict, configured: dict, *, fresh: bool) -> dict[str, str]:
+    """The GitHub secrets `cloud` takes from the apply: the platform's deploy token and every SERVICE_TOKEN_SECRETS
+    entry. A new account's are new objects and replace any earlier value; on an adopted account a configured value is
+    kept (the owner may list more than one token)."""
+    captured = {}
+    wanted = {
+        "PLATFORM_ACCESS_CLIENT_ID": credentials.get("client_id"),
+        "PLATFORM_ACCESS_CLIENT_SECRET": credentials.get("client_secret"),
+    }
+    tokens = credentials.get("service_tokens", {})
+    for binding, (name, field) in SERVICE_TOKEN_SECRETS.items():
+        wanted[binding] = tokens.get(name, {}).get(field) if isinstance(tokens.get(name), dict) else None
+    for binding, value in wanted.items():
+        if not isinstance(value, str) or not value:
+            if fresh:
+                raise BootstrapError("PLATFORM_CREDENTIAL_OUTPUT_MISSING")
+            continue
+        if fresh or binding.startswith("PLATFORM_ACCESS_") or binding not in configured:
+            captured[binding] = value
+    return captured
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -107,18 +145,12 @@ def main(argv: list[str] | None = None) -> int:
             configured = private.get("github_secrets", {})
             if not isinstance(configured, dict):
                 raise BootstrapError("GITHUB_SECRETS_INVALID")
-            captured = {}
-            for binding, field in (
-                ("PLATFORM_ACCESS_CLIENT_ID", "client_id"),
-                ("PLATFORM_ACCESS_CLIENT_SECRET", "client_secret"),
-            ):
-                value = credentials.get(field)
-                if isinstance(value, str) and value:
-                    captured[binding] = value
-                elif args.mode == "fresh":
-                    raise BootstrapError("PLATFORM_CREDENTIAL_OUTPUT_MISSING")
-            private["github_secrets"] = {**configured, **captured}
+            private["github_secrets"] = {
+                **configured,
+                **captured_secrets(credentials, configured, fresh=args.mode == "fresh"),
+            }
             private["connector_token"] = credentials["connector_token"]
+            private["service_tokens"] = credentials.get("service_tokens", {})
             update_private(args.private_file, private, REPO)
             event("cloud_in_sync", inventory_updated=True)
             return 0

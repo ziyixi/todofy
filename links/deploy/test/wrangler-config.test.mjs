@@ -137,12 +137,15 @@ test('exactly one hostname since L2, the Custom Domain s.ziyixi.science, and PUB
   assert.deepEqual([...new Set(values.match(/[a-z0-9.-]*ziyixi\.science/g))], [HOST]);
 });
 
-test('D1 with the real database id (L2), and its migrations', () => {
+test('D1 with a real database id (L2), and its migrations', () => {
+  // The id is the account's, generated from config/resources.toml (its generated check holds the two equal).
+  const [database] = config.d1_databases;
+  assert.match(database?.database_id ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
   assert.deepEqual(config.d1_databases, [
     {
       binding: 'DB',
       database_name: 'links',
-      database_id: '2f8c5331-06ce-4347-8c0a-90fe51c82260',
+      database_id: database?.database_id,
       migrations_dir: 'migrations',
     },
   ]);

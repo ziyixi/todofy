@@ -93,6 +93,7 @@ describe('labels', () => {
       'actions_reconcile_failed',
       'actions_content_config_failed',
       'actions_vps_drill_failed',
+      'actions_account_drill_failed',
       'actions_code_backup_failed',
       'code_backup_stale',
       'code_drill_stale',

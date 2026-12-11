@@ -1,5 +1,6 @@
 """Declared configs through real provider readers; all HTTP stays in memory."""
 
+import hashlib
 import io
 import json
 import os
@@ -81,7 +82,10 @@ class ProviderFixture:
                         "MailsortState": "mailsort-state",
                         "TaskJobs": "tasks-jobs",
                     }[source["class_name"]]
-                    binding["namespace_id"] = self.resources["durable_objects"][alias]
+                    # A new account records no namespace before bootstrap's `finalize`; the release then checks
+                    # the binding's class only, so any live id stands in.
+                    stand_in = hashlib.sha256(alias.encode()).hexdigest()[:32]
+                    binding["namespace_id"] = self.resources["durable_objects"].get(alias, stand_in)
                 bindings.append(binding)
             self.values[base + "/deployments"] = {
                 "deployments": [{"versions": [{"version_id": VERSION, "percentage": 100}]}]

@@ -42,6 +42,9 @@ export const ACTIONS_WORKFLOWS = [
   { file: 'content-config.yml', code: 'actions_content_config_failed' },
   // The clean-host drill (tools/vps-bootstrap/drill): weekly and on pushes to main that change the install path.
   { file: 'vps-drill.yml', code: 'actions_vps_drill_failed' },
+  // The new-account drill (tools/cloud-bootstrap/account_drill.py): weekly and on pushes to main that change the
+  // rebuild path.
+  { file: 'account-drill.yml', code: 'actions_account_drill_failed' },
   // The code repositories' daily backup into Dropbox and its restore drill (tools/code-backup); Storage also reports a
   // missing one (code_backup_stale), which needs nothing from GitHub.
   { file: 'code-backup.yml', code: 'actions_code_backup_failed' },
@@ -49,9 +52,9 @@ export const ACTIONS_WORKFLOWS = [
 export type ActionsWorkflowFile = (typeof ACTIONS_WORKFLOWS)[number]['file'];
 
 /**
- * The workflows that must stay enabled, by file: CI, the reconcile, the private lane and operations, the drill, the
- * content release and the code backup. One that is disabled (by hand or for inactivity), or missing from the listing,
- * is reported.
+ * The workflows that must stay enabled, by file: CI, the reconcile, the private lane and operations, the two drills,
+ * the content release and the code backup. One that is disabled (by hand or for inactivity), or missing from the
+ * listing, is reported.
  */
 export const ACTIONS_ENABLED_WORKFLOWS = [
   'ci.yml',
@@ -59,6 +62,7 @@ export const ACTIONS_ENABLED_WORKFLOWS = [
   'private-deploy.yml',
   'private-ops.yml',
   'vps-drill.yml',
+  'account-drill.yml',
   'content-config.yml',
   'code-backup.yml',
 ] as const;

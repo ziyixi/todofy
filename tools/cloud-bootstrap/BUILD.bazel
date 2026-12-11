@@ -1,7 +1,27 @@
-load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
+
+# The offline new-account drill (account_drill.py; .github/workflows/account-drill.yml runs it): `bazel run` changes the
+# checkout it runs in, so only a disposable one.
+py_binary(
+    name = "account_drill",
+    srcs = ["account_drill.py"],
+    deps = [
+        ":adopt_metadata",
+        ":bootstrap",
+        ":bootstrap_inventory",
+        ":fresh_drill",
+        ":github_secrets",
+        ":private_input",
+        "//infra/scripts:infra_state",
+        "//tools/cloud-config:cloud_profile",
+        "//tools/cloud-config:generate",
+        "//tools/vps-bootstrap:config",
+        "//tools/vps-bootstrap:prepare",
+    ],
+)
 
 py_library(
     name = "adopt_metadata",
@@ -29,6 +49,7 @@ py_library(
         "//tools/cloud-config:cloud_profile",
         "//tools/cloud-config:generate",
         "//tools/service-catalog:catalog",
+        "//tools/service-catalog:inventory",
     ],
 )
 
