@@ -141,6 +141,8 @@ TOGGLES = {
     "DASHBOARD_CANARY_ENABLED",
     # Home's passkey registration window: closed unless the owner sets the instant it closes (dashboard/docs/setup.md).
     "DASHBOARD_PASSKEY_REGISTRATION_UNTIL",
+    # Home's passkey recovery: off unless the owner sets `reset` to register without a registered passkey's proof.
+    "DASHBOARD_PASSKEY_RECOVERY",
     # mailsort's ceiling (live, shadow or off): the emergency switch of mailsort/docs/design.md section 10.
     "MAILSORT_MODE",
 }

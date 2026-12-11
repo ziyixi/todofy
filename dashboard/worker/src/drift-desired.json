@@ -320,6 +320,11 @@
           "optional": true
         },
         {
+          "name": "PASSKEY_RECOVERY",
+          "type": "plain_text",
+          "source": "deploy"
+        },
+        {
           "name": "PASSKEY_REGISTRATION_UNTIL",
           "type": "plain_text",
           "source": "deploy"

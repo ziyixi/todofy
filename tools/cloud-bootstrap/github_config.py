@@ -9,7 +9,6 @@ from private_input import BootstrapError
 
 DEFAULT_VARIABLES = {
     "DASHBOARD_CANARY_ENABLED": "false",
-    "DASHBOARD_PASSKEY_REGISTRATION_UNTIL": "closed",
     "MAIL_HERO_FORCE_SEND_PAUSED": "true",
     "MAIL_HERO_MAINTENANCE_MODE": "false",
     "MAIL_HERO_NATIVE_BACKUP_ENABLED": "true",
@@ -18,6 +17,10 @@ DEFAULT_VARIABLES = {
     "TODOFY_PROCESSING_PAUSED": "true",
     "VPS_DEPLOY_ENABLED": "false",
     "PERSONAL_CLOUD_AUTO_REPAIR": "false",
+}
+# Variables only the production environment's jobs read: created on the environment, never on the repository.
+ENVIRONMENT_VARIABLES = {
+    "DASHBOARD_PASSKEY_REGISTRATION_UNTIL": "closed",
 }
 
 
@@ -79,5 +82,9 @@ def initialize(repository: str, *, mode: str = "fresh", call=api) -> dict:
     for name, value in DEFAULT_VARIABLES.items():
         if name not in existing:
             call(root + "/actions/variables", "POST", {"name": name, "value": value})
+            variables.append(name)
+    for name, value in ENVIRONMENT_VARIABLES.items():
+        if name not in existing:
+            call(root + "/environments/production/variables", "POST", {"name": name, "value": value})
             variables.append(name)
     return {"environments_created": created, "variables_created": variables}
