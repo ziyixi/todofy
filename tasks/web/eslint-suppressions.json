@@ -268,13 +268,5 @@
     "complexity": {
       "count": 1
     }
-  },
-  "src/useTaskView.ts": {
-    "react-hooks/exhaustive-deps": {
-      "count": 1
-    },
-    "react-hooks/set-state-in-effect": {
-      "count": 1
-    }
   }
 }
