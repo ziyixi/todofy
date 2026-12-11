@@ -76,8 +76,12 @@ const zoned = new Intl.DateTimeFormat('en-CA', {
 
 /** The calendar date (YYYY-MM-DD) and minute of the day of an instant in the delivery zone. */
 function deliveryClock(at: number): { date: string; minutes: number } {
-  const parts = Object.fromEntries(zoned.formatToParts(at).map((part) => [part.type, part.value]));
-  return { date: `${parts.year}-${parts.month}-${parts.day}`, minutes: Number(parts.hour) * 60 + Number(parts.minute) };
+  const parts = zoned.formatToParts(at);
+  const part = (type: Intl.DateTimeFormatPartTypes): string => parts.find((item) => item.type === type)?.value ?? '';
+  return {
+    date: `${part('year')}-${part('month')}-${part('day')}`,
+    minutes: Number(part('hour')) * 60 + Number(part('minute')),
+  };
 }
 
 /** The newest day whose delivery is due by `now`: today from 09:30 in the zone, else yesterday. */
