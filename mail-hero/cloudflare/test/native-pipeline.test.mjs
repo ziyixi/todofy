@@ -209,8 +209,14 @@ test('an unusable reservation fails intake before R2, and every stored or failed
   await Promise.all(stored.promises);
   const [key] = [...stored.objects.keys()];
   assert.match(key, RAW_KEY);
+  // The reservation carries the sender class, the header behind it and the salted sender hash (sender-class.ts).
+  const [[, reserved]] = stored.calls;
+  assert.match(reserved.sender_hash, /^[0-9a-f]{16}$/);
   assert.deepEqual(stored.calls, [
-    ['/reserve-ingest', { key, size: bytes.byteLength }],
+    [
+      '/reserve-ingest',
+      { key, size: bytes.byteLength, auth: 'none', sender_class: 'untrusted', sender_hash: reserved.sender_hash },
+    ],
     ['/ingest/settle', { key, saved: true }],
     ['/enqueue', { type: 'parse', key }],
   ]);
