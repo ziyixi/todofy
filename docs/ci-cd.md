@@ -534,7 +534,10 @@ existing deploy wrapper with Wrangler `--no-bundle`. It does not rebuild the UI 
 variables and private inputs keep their existing injection paths. Unnamed provider/Gmail secrets remain untouched.
 
 Each image publisher loads and verifies the exact tested archive before pushing it, then records a registry digest.
-A Docker image ID is not a pullable registry digest. VPS releases receive the pullable digest. Recall publishes its
+A Docker image ID is not a pullable registry digest. VPS releases receive the pullable digest. The publisher then
+attests that digest's build provenance (`actions/attest-build-provenance`, signed with the job's OIDC token and pushed
+beside the image), so `gh attestation verify oci://<image>@<digest> --repo <owner>/<repo>` names the run and commit
+that published it; the cluster's identity rules never accept these jobs' tokens. Recall publishes its
 already-built ZIP bytes after checking the Chrome/Orion manifests and source identity, unless only the stamped version
 differs from the latest release.
 

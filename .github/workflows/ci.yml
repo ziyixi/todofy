@@ -468,6 +468,9 @@ jobs:
       contents: read
       actions: read
       packages: write
+      # publish-image's provenance attestation: the OIDC token signs it and GitHub records it.
+      attestations: write
+      id-token: write
     environment: production
     concurrency:
       group: newsletter-production
@@ -499,6 +502,9 @@ jobs:
       contents: read
       actions: read
       packages: write
+      # publish-image's provenance attestation: the OIDC token signs it and GitHub records it.
+      attestations: write
+      id-token: write
     environment: production
     concurrency:
       group: platform-image-production
@@ -532,6 +538,9 @@ jobs:
       contents: read
       actions: read
       packages: write
+      # publish-image's provenance attestation: the OIDC token signs it and GitHub records it.
+      attestations: write
+      id-token: write
     environment: production
     concurrency:
       group: codex-gateway-image-production

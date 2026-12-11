@@ -8,4 +8,4 @@ Each Linux Docker `:container_test` loads the declared archive, verifies its fil
 
 Exact-SHA branch reuse additionally requires the unexpired tested archive. Missing material causes a fresh candidate build. Archives are short-lived promotion inputs; production references registry digests. Image publication does not deploy the VPS, collect content or send mail.
 
-Only the gated publisher has Packages Write. Cloudflare secrets, VPS access, model login and private content do not enter image checks. Actions continues to own publication, deployment ordering and actual delivery verification.
+Only the gated publisher has Packages Write; it also attests each pushed digest's build provenance (`publish-image`, with Attestations Write and an OIDC token for the signature). Cloudflare secrets, VPS access, model login and private content do not enter image checks. Actions continues to own publication, deployment ordering and actual delivery verification.

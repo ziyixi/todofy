@@ -2754,6 +2754,10 @@ exec "$SYNTHETIC_GIT" "$@"
         )
         self.assertEqual(release["environment"]["name"], "production")
 
+    # The image publishers mint an OIDC token only for their provenance attestation: its job_workflow_ref names
+    # ci.yml, which the cluster's identity rules (the reusable private publisher's own ref) never accept.
+    IMAGE_PUBLISHERS = ("newsletter-deploy", "platform-image", "codex-gateway-image")
+
     def test_cluster_identity_is_available_only_in_the_protected_private_publisher(
         self,
     ):
@@ -2771,8 +2775,43 @@ exec "$SYNTHETIC_GIT" "$@"
                     [step["uses"].split("@")[0] for step in job["steps"] if "uses" in step],
                     ["actions/download-artifact", "actions/attest-build-provenance"],
                 )
+            elif name in self.IMAGE_PUBLISHERS:
+                self.assertEqual(
+                    job["permissions"],
+                    {
+                        "contents": "read",
+                        "actions": "read",
+                        "packages": "write",
+                        "attestations": "write",
+                        "id-token": "write",
+                    },
+                )
+                self.assertNotIn("uses", job)
+                self.assertNotIn("secrets.", json.dumps(job), "an image publisher reads a secret")
             else:
                 self.assertNotIn("id-token", job.get("permissions", {}), name)
+                self.assertNotIn("attestations", job.get("permissions", {}), name)
+
+    def test_image_publishers_attest_the_published_digest(self):
+        """publish-image attests the digest it pushed, after the push and before the registry logout, with a pinned
+        action whose subject is the publish step's name and digest outputs."""
+        action = workflow_data(ROOT / ".github/actions/publish-image/action.yml")
+        steps = action["runs"]["steps"]
+        names = [step.get("name") or step.get("uses", "").split("@")[0] for step in steps]
+        attest = names.index("actions/attest-build-provenance")
+        self.assertLess(names.index("Verify and publish the tested image"), attest)
+        self.assertLess(attest, names.index("Log out"))
+        self.assertRegex(steps[attest]["uses"], r"^actions/attest-build-provenance@[0-9a-f]{40}$")
+        self.assertEqual(
+            steps[attest]["with"],
+            {
+                "subject-name": "${{ steps.publish.outputs.name }}",
+                "subject-digest": "${{ steps.publish.outputs.digest }}",
+                "push-to-registry": "true",
+            },
+        )
+        image = (ROOT / "tools/container-release/image.py").read_text()
+        self.assertIn("\\nname={name}\\ndigest={image_digest}\\n", image)
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         self.assertEqual(publisher["permissions"]["id-token"], "write")
         job = publisher["jobs"]["release"]

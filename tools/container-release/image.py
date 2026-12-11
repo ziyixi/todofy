@@ -119,8 +119,10 @@ def main() -> None:
             output = os.environ.get("GITHUB_OUTPUT")
             if not output:
                 raise ValueError("Missing Actions output file")
+            # The pinned reference, and its repository and digest apart for the provenance attestation's subject.
+            name, image_digest = receipt["image"].split("@", 1)
             with open(output, "a") as handle:
-                handle.write("image=" + receipt["image"] + "\n")
+                handle.write(f"image={receipt['image']}\nname={name}\ndigest={image_digest}\n")
 
 
 if __name__ == "__main__":
