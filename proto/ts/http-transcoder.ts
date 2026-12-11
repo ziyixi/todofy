@@ -378,8 +378,9 @@ async function readLimited(request: Request, limit: number): Promise<Uint8Array 
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
-    // The Workers types read a body as `any` chunks; a request body's chunks are bytes.
-    const read: ReadableStreamReadResult<unknown> = await reader.read();
+    // The Workers types read a body as `any` chunks; a request body's chunks are bytes. The Workers runtime types have
+    // no ReadableStreamReadResult name, so the shape is spelled out.
+    const read: { readonly done: boolean; readonly value?: unknown } = await reader.read();
     if (read.done) break;
     // A view of any realm (a test's DOM environment has its own Uint8Array), read as its bytes.
     if (!ArrayBuffer.isView(read.value)) throw new TypeError('a request body chunk is not bytes');
