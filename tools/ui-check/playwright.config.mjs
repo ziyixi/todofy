@@ -7,6 +7,8 @@ export default defineConfig({
   workers: 1,
   timeout: 180_000,
   expect: { timeout: 10_000 },
-  use: { headless: true, timezoneId: 'America/Los_Angeles', locale: 'zh-CN' },
+  // A service worker's script is fetched outside the page's routes, so it would reach for a host that does not exist:
+  // the check is of the pages, and the app's own browser tests cover its worker.
+  use: { headless: true, timezoneId: 'America/Los_Angeles', locale: 'zh-CN', serviceWorkers: 'block' },
   reporter: 'line',
 });

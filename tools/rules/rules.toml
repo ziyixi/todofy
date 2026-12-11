@@ -141,5 +141,5 @@ id = "UI"
 rule = "每个网页界面都有浏览器检查：构建产物配合成 API，在 1440、390 与 390 深色下没有严重的无障碍问题、横向滚动或报错。"
 config = ["tools/ui-check/ui.spec.mjs", "tools/bazel/browser/defs.bzl"]
 check = ["tools/ui-check/ui.spec.mjs", ".github/scripts/test_ui_check_coverage.py"]
-ledger = [".github/scripts/ui_check_coverage_baseline.json", "**/ui_check.json"]
-fix = "Fix what the check names (screenshots: the test outputs' ui-check/*.png); add an answer the page asks for to the app's ui_check.json; a new UI gets ui_check() and a ui_check.json, then: python3 .github/scripts/test_ui_check_coverage.py --write-baseline"
+ledger = ["**/ui_check.json"]
+fix = "Fix what the check names (screenshots: the test outputs' ui-check/*.png); add an answer the page asks for to the app's ui_check.json (record it from the app's own test fixtures or test server); a new UI gets ui_check() and a ui_check.json in the same change."
