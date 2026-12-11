@@ -219,7 +219,9 @@ Newsletter console, also carries `recipe-canary:worker`. None of those tags cont
 Workers; [CI/CD](ci-cd.md#what-runs) says what then releases.
 
 Bazel caches reusable test/build actions; CPU and live integration checks execute as required. Source identities are
-terminal inputs. Actions keeps repository/action caches by platform and execution group. Native browser tests use
+terminal inputs. Actions keeps repository/action caches by platform and execution group. Release jobs, and the
+jobs that build the archives and images they publish, restore only main's exact repository cache entry, with the
+repository contents cache off, never an action cache, a package store or a prefix match. Native browser tests use
 declared browser archives and synthetic loopback fixtures, not the owner's installed browser or profile.
 
 Host integration prerequisites, including Docker and the CI runner's kernel-policy check, are outside the app build

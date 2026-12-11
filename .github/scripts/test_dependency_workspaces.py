@@ -105,7 +105,7 @@ class DependencyWorkspaces(unittest.TestCase):
             versions[package["name"]].add(package["version"])
         self.assertFalse({name: values for name, values in versions.items() if len(values) != 1})
 
-    def test_the_node_installer_uses_one_frozen_lock_and_selection_specific_cache(self):
+    def test_the_node_installer_uses_one_frozen_lock_and_no_shared_cache(self):
         path = ROOT / ".github/actions/setup-workspace/action.yml"
         action = workflow_data(path)
         steps = action["runs"]["steps"]
@@ -113,9 +113,8 @@ class DependencyWorkspaces(unittest.TestCase):
         self.assertEqual(setup_node["with"], {"node-version-file": ".node-version"})
         setup_pnpm = next(step for step in steps if step.get("uses", "").startswith("pnpm/action-setup@"))
         self.assertEqual(setup_pnpm["with"]["package_json_file"], "${{ inputs.root }}/package.json")
-        cache = next(step for step in steps if step.get("uses", "").startswith("actions/cache@"))
-        for value in ("pnpm-lock.yaml", "inputs.root", "inputs.filters"):
-            self.assertIn(value, cache["with"]["key"])
+        # Its callers are release jobs that hold production secrets: no package store comes from a shared cache.
+        self.assertFalse([step for step in steps if "actions/cache" in step.get("uses", "")])
         install = next(step for step in steps if step.get("name") == "Install the locked workspace selection")
         self.assertEqual(install["working-directory"], "${{ inputs.root }}")
         self.assertIn("--filter @ziyixi/personal-cloud", install["run"])

@@ -323,12 +323,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bazel
+      # Release builds restore only main's exact repository entry (downloads checked against their recorded hashes;
+      # the builders turn the repository contents cache off) and no action cache.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
-          restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-repository-
       - name: Build the declared Worker archive
         if: matrix.kind == 'worker'
         env:
@@ -359,7 +359,7 @@ jobs:
         env:
           RELEASE_TARGET: ${{ matrix.target }}
         run: |
-          options=(--stamp "--embed_label=$GITHUB_SHA" "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions")
+          options=(--stamp "--embed_label=$GITHUB_SHA" "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--repo_contents_cache=")
           bazel build "$RELEASE_TARGET" "${options[@]}"
           archive=$(bazel cquery "$RELEASE_TARGET" "${options[@]}" --output=files)
           mkdir "$RUNNER_TEMP/recall-extensions"

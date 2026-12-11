@@ -2320,6 +2320,53 @@ exec "$SYNTHETIC_GIT" "$@"
             for name, job in jobs.items()
         }
 
+    def test_release_jobs_restore_no_shared_cache(self):
+        """A job that holds production secrets, or builds what a release publishes, restores only main's exact
+        repository entry (downloads checked against their recorded hashes, the repository contents cache off): never
+        an action cache, a package store or a prefix match, any of which a test job could have written."""
+        builders = {("ci.yml", "artifacts"), ("private-deploy.yml", "home-artifact")}
+
+        def expand(steps, seen):
+            for step in steps:
+                yield step
+                uses = step.get("uses", "")
+                if uses.startswith("./.github/actions/") and uses not in seen:
+                    action = workflow_data(ROOT / uses / "action.yml")
+                    yield from expand(action["runs"].get("steps", []), seen | {uses})
+
+        checked = set()
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            for name, job in workflow_data(path).get("jobs", {}).items():
+                environment = job.get("environment")
+                if isinstance(environment, dict):
+                    environment = environment.get("name")
+                if environment != "production" and (path.name, name) not in builders:
+                    continue
+                checked.add((path.name, name))
+                for step in expand(job.get("steps", []), frozenset()):
+                    if "actions/cache" not in step.get("uses", ""):
+                        continue
+                    with self.subTest(workflow=path.name, job=name):
+                        self.assertTrue(step["uses"].startswith("actions/cache/restore@"))
+                        self.assertEqual(step["with"]["path"], "~/.cache/personal-cloud-bazel/repository")
+                        self.assertNotIn("restore-keys", step["with"])
+        self.assertLessEqual(
+            builders | {("private-release.yml", "release"), ("website-release.yml", "release")}, checked
+        )
+        self.assertTrue(any(workflow == "worker-release.yml" for workflow, _ in checked))
+        for script in ("tools/cloud-release/artifact.py", "tools/container-release/build.py"):
+            with self.subTest(script=script):
+                text = (ROOT / script).read_text()
+                self.assertIn('"--repo_contents_cache=",', text)
+                self.assertNotIn("--disk_cache", text)
+        extension = next(
+            step
+            for step in self.jobs["artifacts"]["steps"]
+            if step.get("name") == "Build Recall's independent extension archive"
+        )
+        self.assertIn('"--repo_contents_cache="', extension["run"])
+        self.assertNotIn("--disk_cache", extension["run"])
+
     def test_only_main_pushes_save_bazel_caches(self):
         steps = self.cache_steps()
         saves = {}
@@ -2421,9 +2468,14 @@ exec "$SYNTHETIC_GIT" "$@"
             consumer = restore(job, repository)
             with self.subTest(consumer=job, cache="repository"):
                 # Unchanged lockfiles hit main's entry exactly, so a new revision uploads no copy;
-                # a dependency change still starts warm from the newest entry.
+                # a dependency change still starts a check warm from the newest entry, and a release build cold.
                 self.assertEqual(render(consumer["key"], sha="next"), published)
-                self.assertEqual(first_match(consumer, published, files=changed), 1)
+                if job == "artifacts":
+                    self.assertNotIn("restore-keys", consumer)
+                    consumer = {**consumer, "restore-keys": ""}
+                    self.assertIsNone(first_match(consumer, published, files=changed))
+                else:
+                    self.assertEqual(first_match(consumer, published, files=changed), 1)
                 self.assertIsNone(first_match(consumer, published, runner="macOS"))
         self.assertNotIn(actions, [step["with"]["path"] for step in steps["artifacts"]])
         producer = restore("checks", actions)
