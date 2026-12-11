@@ -4,7 +4,7 @@ import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { RpcStatusError, type HttpCall, type HttpSend } from '@ziyixi/proto/http-client';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { createPlanningActions, planningTask } from '../src/api';
-import type { FocusState, PlanningTask } from '../src/model';
+import type { PlanningTask } from '../src/model';
 import { fakeActions, focusDays, focusQueues, focusState, json, refused, tasksStub } from './transport';
 
 it("loads complete pages and the week with Tasks' Focus, and uses the authoritative timer etag for the next command", async () => {
