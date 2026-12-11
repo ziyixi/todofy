@@ -10,7 +10,7 @@ public enum PastedTasks {
         text.components(separatedBy: CharacterSet(charactersIn: "\r\n"))
             .map { line -> String in
                 var value = line.trimmingCharacters(in: .whitespaces)
-                if let match = value.firstMatch(of: /^(?:[-*•]\s+|\d{1,3}[.)]\s+)?(?:\[[ xX]\]\s+)?/) {
+                if let match = value.firstMatch(of: #/^(?:[-*•]\s+|\d{1,3}[.)]\s+)?(?:\[[ xX]\]\s+)?/#) {
                     value = String(value[match.range.upperBound...])
                 }
                 return String(value.trimmingCharacters(in: .whitespaces).prefix(500))

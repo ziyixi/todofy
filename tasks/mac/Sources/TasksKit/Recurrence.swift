@@ -69,14 +69,14 @@ public enum Recurrence {
             "quarterly": "every 3 months",
         ]
         let text = aliases[normalized] ?? normalized
-        if let match = text.firstMatch(of: /^every(!)? (?:(\d+) )?(day|week|month|year)s?$/) {
+        if let match = text.firstMatch(of: #/^every(!)? (?:(\d+) )?(day|week|month|year)s?$/#) {
             var out = base
             out.frequency = ["day": .daily, "week": .weekly, "month": .monthly, "year": .yearly][String(match.3)]!
             out.interval = Int(match.2 ?? "1") ?? 1
             out.afterCompletion = match.1 != nil || text == "every day" || text == "every week"
             return out
         }
-        if let match = text.firstMatch(of: /^every (?:(\d+) weeks? )?(mon|tue|wed|thu|fri|sat|sun)[a-z]*$/) {
+        if let match = text.firstMatch(of: #/^every (?:(\d+) weeks? )?(mon|tue|wed|thu|fri|sat|sun)[a-z]*$/#) {
             var out = base
             out.frequency = .weekly
             out.interval = Int(match.1 ?? "1") ?? 1
@@ -89,7 +89,7 @@ public enum Recurrence {
             out.monthDay = 30
             return out
         }
-        if let match = text.firstMatch(of: /^every (\d+)(?:st|nd|rd|th) ([a-z]+)$/) {
+        if let match = text.firstMatch(of: #/^every (\d+)(?:st|nd|rd|th) ([a-z]+)$/#) {
             var out = base
             out.frequency = .yearly
             out.monthDay = Int(match.1) ?? 1

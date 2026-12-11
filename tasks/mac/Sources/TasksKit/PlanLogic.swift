@@ -137,8 +137,8 @@ public enum PlanLogic {
 
     /// displayedTitle: without [TASK]/[EXP]/[COL] prefixes and <k:…> markers.
     public static func displayedTitle(_ title: String) -> String {
-        var value = title.replacing(/^\[(?:TASK|EXP|COL)\]\s*/, with: "")
-        value = value.replacing(/\s*<k:[^<>]*>/, with: "")
+        var value = title.replacing(#/^\[(?:TASK|EXP|COL)\]\s*/#, with: "")
+        value = value.replacing(#/\s*<k:[^<>]*>/#, with: "")
         let trimmed = value.trimmingCharacters(in: .whitespaces)
         return trimmed.isEmpty ? title : trimmed
     }
