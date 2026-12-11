@@ -23,12 +23,9 @@ on:
         default: false
 
 permissions:
-  # Clone this repository with every ref and read its releases and their assets.
-  contents: read
-  # Export the pull requests and their review comments.
-  pull-requests: read
-  # Export the issues, their comments, labels and milestones.
-  issues: read
+  contents: read # clone this repository with every ref; read its releases and their assets
+  pull-requests: read # export the pull requests and their review comments
+  issues: read # export the issues, their comments, labels and milestones
 
 concurrency:
   group: code-backup-${{ github.ref }}
