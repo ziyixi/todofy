@@ -1,7 +1,8 @@
 /**
  * TaskInbox, Tasks' create-only machine entry (proto/tasks/inbox/v1/task_inbox.proto): a Workers entrypoint with one
- * RPC method, bound by Home (props.source "home", its daily digest) and Watch ("watch", its notifications). It creates
- * one task with its subtasks and nothing else: no read, update or delete, and no HTTP route.
+ * RPC method, bound by Watch (props.source "watch", its notifications) and a private application ("private-app"). Any
+ * other source, one no binding names, is refused. It creates one task with its subtasks and nothing else: no read,
+ * update or delete, and no HTTP route.
  *
  * One D1 batch holds the receipt (the request_id's answer), the source's count for the UTC day, whose named CHECK
  * stops the 21st, the task and its subtasks. The task goes to the project task_inbox_routes names for the source
@@ -21,7 +22,7 @@ import { commit, fingerprint, replay } from './receipts.ts';
 /** In UTF-16 code units, as Tasks validates a task. */
 const MAX_TITLE = 500;
 const MAX_DESCRIPTION = 16000;
-const SOURCES = ['home', 'watch', 'private-app'] as const;
+const SOURCES = ['watch', 'private-app'] as const;
 type Source = (typeof SOURCES)[number];
 // Reads the request's descriptors at global scope, outside every call's CPU time, as TasksApi's transcoder does.
 prepareWire(CreateInboxTaskRequestSchema);

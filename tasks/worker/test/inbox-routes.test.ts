@@ -14,9 +14,9 @@ function fakeRouteDb(result: { project_id: string | null } | null, shouldThrow =
 
 test('routedProject returns the live routed project ID or falls back to Inbox when missing or archived', async () => {
   await expect(routedProject(fakeRouteDb({ project_id: 'proj-watch' }), 'watch')).resolves.toBe('proj-watch');
-  await expect(routedProject(fakeRouteDb(null), 'home')).resolves.toBe('');
+  await expect(routedProject(fakeRouteDb(null), 'watch')).resolves.toBe('');
   await expect(routedProject(fakeRouteDb({ project_id: null }), 'private-app')).resolves.toBe('');
-  await expect(routedProject(fakeRouteDb(null, true), 'home')).rejects.toThrow(
+  await expect(routedProject(fakeRouteDb(null, true), 'private-app')).rejects.toThrow(
     'Task storage is temporarily unavailable',
   );
 });
