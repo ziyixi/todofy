@@ -11,7 +11,14 @@
     "postinstall": "node proto/tools/ensure.mjs"
   },
   "devDependencies": {
+    "@eslint/js": "catalog:",
     "@playwright/test": "catalog:",
-    "tsx": "catalog:"
+    "eslint": "catalog:",
+    "eslint-plugin-jsx-a11y": "catalog:",
+    "eslint-plugin-react-hooks": "catalog:",
+    "prettier": "catalog:",
+    "tsx": "catalog:",
+    "typescript": "catalog:",
+    "typescript-eslint": "catalog:"
   }
 }

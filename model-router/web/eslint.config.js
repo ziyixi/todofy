@@ -1,11 +1,3 @@
-import js from '@eslint/js'
-import { defineConfig } from 'eslint/config'
-import tseslint from 'typescript-eslint'
+import { web } from '../../tools/config/eslint.mjs';
 
-export default defineConfig(
-  { ignores: ['node_modules/', 'dist/'] },
-  js.configs.recommended,
-  tseslint.configs.recommendedTypeChecked,
-  { languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: import.meta.dirname } } },
-  { files: ['eslint.config.js'], extends: [tseslint.configs.disableTypeChecked] },
-)
+export default web(import.meta.dirname);

@@ -1,0 +1,74 @@
+// The repository's lint presets. Every app's eslint.config.js is one call of a preset with its own directory, so a rule
+// added here reaches every app at once and a new app starts at the same bar (tools/new-app's template calls
+// `worker`). The Bazel lint (`eslint_test`, tools/bazel/lint/defs.bzl) puts this file and its packages in every lint's
+// inputs; the packages resolve from the root package.json, like the file itself.
+//
+//   worker(dir, ...extra)  strict type-checked TypeScript: Workers, packages, Node tools.
+//   web(dir, ...extra)     type-checked TypeScript for a browser UI, plus its Node build scripts.
+//
+// `extra` are further flat-config objects for the app's own rules (a restricted API, a test-only exception); keep
+// them few, and move a rule that two apps need into a preset instead.
+import js from '@eslint/js';
+import { defineConfig } from 'eslint/config';
+import tseslint from 'typescript-eslint';
+
+export { defineConfig, tseslint };
+
+/** Type information from the nearest tsconfig of each file (test/runtime/tsconfig.json for workerd suites). */
+function typed(dir) {
+  return { languageOptions: { parserOptions: { projectService: true, tsconfigRootDir: dir } } };
+}
+
+/** The config file itself is plain ESM outside every TypeScript project. */
+const configFiles = { files: ['eslint.config.js', 'eslint.config.mjs'], extends: [tseslint.configs.disableTypeChecked] };
+
+/** Node build and install scripts: plain ESM outside the TypeScript project. */
+const nodeScripts = {
+  files: ['scripts/**/*.mjs', 'test/**/*.mjs'],
+  extends: [tseslint.configs.disableTypeChecked],
+  languageOptions: { globals: { console: 'readonly', process: 'readonly', URL: 'readonly', Buffer: 'readonly' } },
+};
+
+/** Strict type-checked rules (Workers, packages and tools). */
+export function worker(dir, ...extra) {
+  return defineConfig(
+    { ignores: ['node_modules/', '.wrangler/', 'dist/'] },
+    js.configs.recommended,
+    tseslint.configs.strictTypeChecked,
+    typed(dir),
+    configFiles,
+    nodeScripts,
+    ...extra,
+  );
+}
+
+/** Text from mail, feeds, pages and models is untrusted: a UI renders it as text, never as raw HTML. */
+const noRawHtml = {
+  rules: {
+    'no-restricted-syntax': [
+      'error',
+      {
+        selector: "JSXAttribute[name.name='dangerouslySetInnerHTML']",
+        message: 'Render untrusted text as text; show mail HTML only in a sandboxed frame.',
+      },
+      {
+        selector: "AssignmentExpression[left.property.name=/^(innerHTML|outerHTML)$/]",
+        message: 'Build DOM nodes and set textContent; never assign HTML strings.',
+      },
+    ],
+  },
+};
+
+/** Type-checked rules for a browser UI and its build scripts. */
+export function web(dir, ...extra) {
+  return defineConfig(
+    { ignores: ['node_modules/', 'dist/', 'test-results/', 'playwright-report/'] },
+    js.configs.recommended,
+    tseslint.configs.recommendedTypeChecked,
+    typed(dir),
+    noRawHtml,
+    configFiles,
+    nodeScripts,
+    ...extra,
+  );
+}

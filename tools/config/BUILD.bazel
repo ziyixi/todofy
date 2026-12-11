@@ -29,6 +29,19 @@ ts_config(
     deps = [":web_tsconfig"],
 )
 
+# The lint presets every eslint.config.js calls (eslint.mjs). Every `eslint_test` (tools/bazel/lint/defs.bzl) puts this
+# target in its inputs, with the packages the presets import from the root package.json.
+js_library(
+    name = "eslint_preset",
+    srcs = ["eslint.mjs"],
+    deps = [
+        "//:node_modules/@eslint/js",
+        "//:node_modules/eslint",
+        "//:node_modules/typescript",
+        "//:node_modules/typescript-eslint",
+    ],
+)
+
 # Both web bases as plain files, for the lint.
 js_library(
     name = "web_tsconfig_files",
