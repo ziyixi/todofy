@@ -239,7 +239,7 @@ def _js_wrapper(path: str, inputs: dict[str, str]) -> dict:
         raise GeneratorError("Node.js is needed to read the JavaScript deploy-vars wrappers")
     env = {"PATH": os.environ.get("PATH", ""), "DRIFT_WRAPPER": str(REPO / path), "DRIFT_INPUTS": json.dumps(inputs)}
     result = subprocess.run(
-        [node, "--input-type=module", "-e", JS_READER], capture_output=True, text=True, env=env, cwd=REPO
+        [node, "--input-type=module", "-e", JS_READER], capture_output=True, text=True, env=env, cwd=REPO, check=False
     )
     if result.returncode != 0:
         raise GeneratorError(f"could not read {path} (node exited {result.returncode})")

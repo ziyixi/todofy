@@ -189,6 +189,7 @@ class Wrangler:
             capture_output=True,
             text=True,
             env={**os.environ, "CI": "true", "WRANGLER_SEND_METRICS": "false"},
+            check=False,
         )
         if completed.returncode != 0:
             # stderr carries wrangler's own error, not row data.

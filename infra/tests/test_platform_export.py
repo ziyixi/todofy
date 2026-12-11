@@ -40,6 +40,7 @@ class EncryptedBootstrap(unittest.TestCase):
                 "/CN=synthetic-bootstrap",
             ],
             capture_output=True,
+            check=False,
         )
         self.assertEqual(result.returncode, 0)
         self.key.chmod(0o600)
@@ -107,6 +108,7 @@ class EncryptedBootstrap(unittest.TestCase):
                         str(self.key),
                     ],
                     capture_output=True,
+                    check=False,
                 )
                 self.assertEqual(decrypted.returncode, 0)
                 self.assertEqual(json.loads(decrypted.stdout), {**self.value, "version": 1})
@@ -161,6 +163,7 @@ class EncryptedBootstrap(unittest.TestCase):
                 str(self.key),
             ],
             capture_output=True,
+            check=False,
         )
         self.assertEqual(decrypted.returncode, 0)
         self.assertEqual(json.loads(decrypted.stdout), {**self.value, "connector_token": self.connector, "version": 1})

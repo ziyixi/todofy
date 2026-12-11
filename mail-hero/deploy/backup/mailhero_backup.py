@@ -427,7 +427,7 @@ def add_key_envelope(stage, index, path):
 
 def run_gpg(args, **kwargs):
     try:
-        result = subprocess.run(["gpg", "--batch", "--no-tty", *args], stderr=subprocess.PIPE, **kwargs)
+        result = subprocess.run(["gpg", "--batch", "--no-tty", *args], stderr=subprocess.PIPE, check=False, **kwargs)
     except OSError:
         raise BackupError("gpg_unavailable") from None
     require(result.returncode == 0, "gpg_operation_failed")

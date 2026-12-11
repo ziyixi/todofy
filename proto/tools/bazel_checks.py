@@ -34,7 +34,8 @@ if __name__ == "__main__":
                     str(report),
                     "--set-exit-status",
                     *(source for source in args.source if not source.startswith("prototest/")),
-                ]
+                ],
+                check=False,
             )
             if result.returncode:
                 if report.exists():

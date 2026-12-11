@@ -170,7 +170,10 @@ def main():
             "wrangler deploy --config ../wrangler.toml (from cloudflare/)"
         )
     result = subprocess.run(
-        [str(ROOT / "cloudflare/node_modules/.bin/wrangler"), *argv], cwd=ROOT / "cloudflare", env=environment
+        [str(ROOT / "cloudflare/node_modules/.bin/wrangler"), *argv],
+        cwd=ROOT / "cloudflare",
+        env=environment,
+        check=False,
     )
     sys.exit(result.returncode)
 

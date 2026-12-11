@@ -918,7 +918,9 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                     "PIN_RESULT": result,
                     "PIN_REQUIRED": required,
                 }
-                completed = subprocess.run(["bash", "-e", "-c", step["run"]], env=environment, capture_output=True)
+                completed = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]], env=environment, capture_output=True, check=False
+                )
                 self.assertEqual(completed.returncode, status)
 
     # A stand-in for Bazel. It records its arguments and answers `info output_path` with a directory (bazel-out) in

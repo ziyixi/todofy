@@ -604,6 +604,7 @@ class Tofu:
                     stdout=handle,
                     stderr=subprocess.STDOUT,
                     stdin=subprocess.DEVNULL,
+                    check=False,
                 ).returncode
             except OSError:
                 raise Refused("cannot run tofu; install OpenTofu 1.12") from None
@@ -616,6 +617,7 @@ class Tofu:
                 env=self.env,
                 capture_output=True,
                 stdin=subprocess.DEVNULL,
+                check=False,
             )
         except OSError:
             raise Refused("cannot run tofu; install OpenTofu 1.12") from None
