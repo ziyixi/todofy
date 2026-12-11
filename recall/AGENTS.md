@@ -13,7 +13,8 @@
   不要改变这些默认值；owner 自己的银行与私人站点只放在 UI 的名单里，从不进本仓库。
 - **页面内容不可信**：标题和正文只以纯文本显示（`textContent`，`<mark>` 只包查询词），v1 不保存也不显示 HTML；
   搜索词和运算符由 UI 转成类型化字段，服务器从不解析运算符；FTS5 查询的每个词都写成短语并转义引号。
-- **机器路由与令牌**：只有三条精确的机器路由（`POST /api/machine/v1/batches`、`GET …/changes`、`GET …/blobs/<path>`），
+- **机器路由与令牌**：只有三条精确的机器路由（`POST /api/machine/v1/batches`、`GET …/changes`、`GET …/blobs/<path>`；
+  后两条导出路由只在 Worker 变量 `EXPORT_ROUTES` 为 `on` 时提供，默认关闭，按未知路径答 404，也不签发导出令牌），
   Worker 在请求进入对象业务之前先按各自令牌的 SHA-256 摘要校验（常量时间），其他路径 404、其他方法 405。
   Access Bypass 应用只放行这三条（`infra/access.tf` 的 `recall_machine`），不得扩大。令牌由 owner 在 设置 → 插件口令
   生成（`RegenerateMachineToken`，经 Origin 与 CSRF）：RecallState 只存摘要，令牌只在那次响应里出现一次，从不再返回、

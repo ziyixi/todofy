@@ -37,19 +37,23 @@ Invocation logs and traces remain off. Screenshot pixels are not redacted by the
 | --- | --- | --- |
 | Owner browser | UI, `/api/v1/*`, `/api/csrf` | Access owner JWT; Origin and CSRF before reading a mutation body |
 | Extension | `POST /api/machine/v1/batches` | Ingest bearer token, write only |
-| Feed reader | `GET /api/machine/v1/changes`, `GET /api/machine/v1/blobs/<path>` | Export bearer token, read only |
+| Feed reader | `GET /api/machine/v1/changes`, `GET /api/machine/v1/blobs/<path>` | Export bearer token, read only; served only while `EXPORT_ROUTES` is `on` |
 | Dropbox browser callback | `GET /api/dropbox/callback` | Access owner plus the initiating connection's one-time state |
 
 Access Bypass covers exactly the three machine destinations above, with a wildcard only for blob paths. Before any
 object call, the Worker matches method/path, bounds compressed input at 1 MiB and compares bearer SHA-256 digests in
 constant time. Other paths/methods, invalid credentials and missing configuration return their explicit HTTP errors.
 Machine credentials do not authorize owner APIs; Access does not replace machine credentials. Blob reads reach R2
-directly and consult the object only on a missing key.
+directly and consult the object only on a missing key. No consumer reads the feed today, so the two export routes are
+off: unless the Worker var `EXPORT_ROUTES` is `on` (it is not set in `wrangler.toml`), they answer 404 like any unknown
+path before any token check, `RegenerateMachineToken` refuses the export token (`NOT_FOUND`), and 设置 shows an existing
+export token only so it can be renamed or stopped. Turning them on is a reviewed config change with its consumer.
 
 ### 2.2 Tokens: made in 设置, shown once, kept as digests
 
 Owner mutations create 32 random bytes with the `recall_ingest_` or `recall_export_` prefix and answer the token once.
-Only its SHA-256 is stored; idempotency answers remove the token. Export credentials are optional for Dropbox backup.
+Only its SHA-256 is stored; idempotency answers remove the token. Export credentials are optional for Dropbox backup
+and are made only while the export routes are on (§2.1).
 Named upload credentials can be disabled independently. Rename changes only the label and preserves identity,
 digest, timestamps and grace period; credential labels do not bind devices.
 

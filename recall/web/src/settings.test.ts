@@ -267,20 +267,23 @@ describe('插件口令', () => {
     expect(tokens.querySelector('.token-once')).toBeNull();
   });
 
-  it('folds the optional export token, says what it is for, and shows a new one open', async () => {
+  it('offers no export token while none exists, and folds an existing one only to rename or stop it', async () => {
     const fake = new FakeServer();
     const root = await open(fake, '/settings');
-    const folded = card(root, '插件口令').querySelector('details');
+    expect(card(root, '插件口令').textContent).not.toContain('导出口令');
+    fake.tokens = [
+      ...fake.tokens.filter((token) => token.name !== 'machineTokens/export'),
+      create(MachineTokenSchema, { name: 'machineTokens/export', createTime: timestampFromMs(NOW) }),
+    ];
+    const again = await open(fake, '/settings');
+    const folded = card(again, '插件口令').querySelector('details');
     expect(folded?.querySelector('summary')?.textContent).toBe('导出口令（可选）');
-    expect(folded?.querySelector('p.hint')?.textContent).toBe(
-      '只给通过变更 feed 读取全部记录的程序用；Dropbox 备份不需要它。',
-    );
     if (folded === null || folded === undefined) throw new Error('no export token');
-    buttonNamed(folded, '生成').click();
-    await settled();
-    const opened = card(root, '插件口令').querySelector('details');
-    expect(opened?.hasAttribute('open')).toBe(true);
-    expect(opened?.querySelector('.token-once input')?.getAttribute('value')).toBe(`recall_export_${'T'.repeat(43)}`);
+    buttonNamed(folded, '导出口令的更多操作').click();
+    expect([...folded.querySelectorAll('.menu-items button')].map((item) => item.textContent)).toEqual([
+      '改名',
+      '停用',
+    ]);
   });
 });
 
