@@ -332,7 +332,8 @@ struct TaskMetadataView: View {
                 if !due.isEmpty {
                     let zone = task.dueTimezone.isEmpty ? model.timeZone : task.dueTimezone
                     let time = task.dueDatetime.isEmpty ? "" : " " + TaskDates.clock(task.dueDatetime, zone)
-                    Label(TaskDates.label(due, today: today) + time, systemImage: "calendar")
+                    // A board column already names the day, so its cards show only the time.
+                    Label(board ? String(time.dropFirst()) : TaskDates.label(due, today: today) + time, systemImage: "calendar")
                         .foregroundStyle(dueColor(due))
                 }
                 if !task.recurrence.isEmpty {
