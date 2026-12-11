@@ -22,7 +22,10 @@ rotation. Newsletter's existing private drain protocol is used through httpx, wi
 application. Credentials come only from environment variables.
 
 The owner-only SQLite ledger freezes targets and request identity. Repeating a create returns the
-same record; changing its body conflicts. An unfinished operation blocks another release. Resume
+same record; changing its body conflicts. An unfinished operation blocks another release. A create that names
+`expected_source_sha` is compared, under the controller's step lock, with the selected workloads' deployed source
+(`Store.accepted_targets`) before the ledger accepts it; another source, or none yet, is `RELEASE_BASE_CHANGED`.
+Resume
 requires the exact current etag and an independently deduplicated UUID. Held/failed operations never
 restart automatically. [release-ledger-v1](../../../../contracts/release-ledger-v1/README.md) states these rules in
 Lean, proves at most one release is ever unfinished and the deployed release never moves back, and

@@ -85,6 +85,11 @@
       "type": "string",
       "pattern": "^(?:[A-Za-z0-9_-]{1,128})$(?!\\n)"
     },
+    "ExpectedSourceSha": {
+      "description": "Git source commit the caller expects the selected workloads to run before its release.",
+      "type": "string",
+      "pattern": "^(?:[0-9a-f]{40})$(?!\\n)"
+    },
     "ReconcileRequestFingerprint": {
       "description": "Exact bounded comparison digest returned by GetReconcilePlan.",
       "type": "string",
@@ -457,7 +462,8 @@
         "release_not_held",
         "reconcile_plan_changed",
         "reconcile_manual_required",
-        "reconcile_conflict"
+        "reconcile_conflict",
+        "release_base_changed"
       ]
     },
     "GetNodeStatusRequest": {
@@ -534,6 +540,9 @@
         },
         "release": {
           "$ref": "#/$defs/Release"
+        },
+        "expected_source_sha": {
+          "$ref": "#/$defs/ExpectedSourceSha"
         }
       },
       "additionalProperties": false

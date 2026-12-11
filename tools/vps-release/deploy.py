@@ -79,6 +79,17 @@ def verified_snapshot(node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...]
     return True
 
 
+def deployed_source(node: pb.NodeStatus, keys: set[str]) -> str | None:
+    """The one source the selected workloads' configured release targets name; None before any or when they differ."""
+    sources = {
+        item.workload_key: item.release.desired.source_sha
+        for item in node.workloads
+        if item.workload_key in keys and item.release is not None and item.release.desired is not None
+    }
+    values = set(sources.values())
+    return values.pop() if set(sources) == keys and len(values) == 1 else None
+
+
 class Deployment:
     def __init__(
         self,
@@ -126,6 +137,7 @@ class Deployment:
         resume: bool = False,
         timeout: int = 1800,
         gateway_only: bool = False,
+        expect_current: bool = False,
     ) -> pb.Release:
         if not 30 <= timeout <= 3600:
             raise ReleaseFailure("INVALID_DEPLOYMENT_TIMEOUT")
@@ -161,12 +173,18 @@ class Deployment:
                 )
                 for key, digest in sorted(digests.items())
             )
+            expected = None
+            if expect_current:
+                # The daemon refuses the release if these workloads deploy another source by the time it arrives.
+                node = self.call("GetNodeStatus", service.GetNodeStatusRequest(name="nodeStatus"), deadline)
+                expected = deployed_source(node, set(digests))
             release = self.call(
                 "CreateRelease",
                 service.CreateReleaseRequest(
                     release_id=identity,
                     request_id=identity,
                     release=pb.Release(targets=targets),
+                    expected_source_sha=expected,
                 ),
                 deadline,
             )
@@ -275,6 +293,11 @@ def main() -> int:
         action="store_true",
         help="Explicitly continue the same held operation with its current etag",
     )
+    parser.add_argument(
+        "--expect-current",
+        action="store_true",
+        help="Name the workloads' currently deployed source, which the daemon compares before accepting the release",
+    )
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--evidence-file", type=Path)
     args = parser.parse_args()
@@ -315,6 +338,7 @@ def main() -> int:
             resume=args.resume,
             timeout=args.timeout,
             gateway_only=args.gateway_only,
+            expect_current=args.expect_current,
         )
         if args.evidence_file is not None:
             write_evidence(args.evidence_file, release)

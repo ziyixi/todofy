@@ -462,6 +462,37 @@ class Reconciliation(Fixture, unittest.TestCase):
         self.assertEqual(self.store.get(IDENTITY), ready)
         self.assertEqual(self.events, events)
 
+    def test_a_named_base_must_be_the_deployed_source_of_the_selected_workloads(self):
+        def base_changed(**changes):
+            with self.assertRaises(RpcError) as error:
+                self.create(**changes)
+            self.assertEqual(
+                (error.exception.code, error.exception.reason),
+                ("ABORTED", "RELEASE_BASE_CHANGED"),
+            )
+
+        # Nothing is deployed yet: no source can be the base.
+        base_changed(expected_source_sha="c" * 40)
+        with self.assertRaises(RpcError):
+            self.store.get(IDENTITY)
+        self.create()
+        self.until("done")
+        # A retry of the accepted creation answers the same, though it now runs.
+        self.assertEqual(self.create(expected_source_sha="c" * 40).phase, "ready")
+        later = "6d0f3b9e-2c41-4f7a-9e85-1b7c3a2d4e5f"
+        targets = tuple(replace(target, source_sha="d" * 40, request_id=later) for target in TARGETS)
+        newer = {"release_id": CONTINUE, "request_id": later, "release": pb.Release(targets=targets)}
+        events = list(self.events)
+        base_changed(**newer, expected_source_sha="c" * 40)
+        self.assertEqual(self.events, events)
+        accepted = self.create(**newer, expected_source_sha=SHA)
+        self.assertEqual(accepted.phase, "accepted")
+        # A replay of a creation that named the base it replaced is refused once that base moved on.
+        replay = "0c9d7a2e-5b14-4e83-9f61-2a7b8c3d4e5f"
+        targets = tuple(replace(target, request_id=replay) for target in TARGETS)
+        self.store.checkpoint(CONTINUE, "ready", "done")
+        base_changed(release_id=replay, request_id=replay, release=pb.Release(targets=targets), expected_source_sha=SHA)
+
     def test_invalid_or_changed_frozen_targets_never_reset_a_release(self):
         self.create()
         altered = pb.ReleaseTarget(
