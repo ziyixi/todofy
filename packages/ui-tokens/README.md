@@ -21,6 +21,12 @@ import { SERIES, HUES, contrast, parseTokens, resolveToken } from '@ziyixi/ui-to
   (`--pc-space-1..7`, 4 to 48 px), shape and size (`--pc-radius-s/m/l` 6/8/12 px, `--pc-control-h`, `--pc-touch`,
   `--pc-content-narrow` 768 px, `--pc-content` 1232 px), `--pc-shadow-overlay` (overlays only), `--pc-backdrop` and
   `--pc-motion-fast`/`--pc-motion` (0 under reduced motion).
+- **Component kit** (used by [`@ziyixi/ui-kit`](../ui-kit/README.md) and, generated, by the Mac app): control
+  heights `--pc-button-h`/`-s` (30/26 px), `--pc-field-h` (32), `--pc-row-h` (menu rows, 30), `--pc-tag-h` (22), larger
+  on a touch screen (`pointer: coarse`); `--pc-radius-xs` and `--pc-radius-pop` (13, floating layers); frosted glass
+  (`--pc-glass`, `--pc-glass-edge`, `--pc-glass-blur`, `--pc-shadow-pop`), `--pc-shadow-raised` (a segmented pill),
+  `--pc-shadow-lift` (a dragged card), the focus ring `--pc-ring`, `--pc-accent-soft` (a menu row under the pointer),
+  `--pc-separator`, `--pc-scrim` and `--pc-knob`. Shadows stay for things that float or are lifted.
 - **Density**: `data-density="compact"` on any element shrinks body text to 14 px and controls to 32 px for dense
   pages; it changes no colour.
 

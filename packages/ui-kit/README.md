@@ -1,0 +1,41 @@
+# UI kit
+
+The Personal Cloud component library: the buttons, choices, fields, menus, dialogs, toasts and labels every owner UI
+draws, once. It is the web half of one design language; the Mac app's own controls (`tasks/mac`, its `Views/Kit`) are
+the other half and draw the same shapes with the same numbers. Colours, type, space and shape come only from
+[`@ziyixi/ui-tokens`](../ui-tokens/README.md).
+
+```ts
+import '@ziyixi/ui-tokens/tokens.css';
+import '@ziyixi/ui-kit/kit.css';
+import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
+```
+
+- **`src/kit.css`** is the contract: every component as `.pc-*` classes with variants in data attributes
+  (`data-kind`, `data-size`, `data-tone`, `data-shape`). It needs no framework, so a plain-TS app or a page a Worker
+  writes uses the same markup. Every rule is scoped to a kit class; the kit never restyles an app's own elements.
+- **React components** (`src/*.tsx`, exported from `src/index.ts`) write that markup and add the behaviour: keyboard
+  use, focus, names for assistive technology, floating placement. `KitProvider` holds the page's toasts and its
+  confirmation dialog (`useKit().toast(...)`, `await useKit().confirm(...)`).
+- **`components.toml`** lists each component once: its class, its React exports, its `@ziyixi/ui-dom` builder and its
+  Mac counterpart. The component library site has one page per entry. `test/registry.test.ts` keeps the list, the
+  stylesheet and the exports in step, and checks that kit.css uses only declared tokens.
+
+## Rules
+
+- No browser-native pop-ups: a choice from a list is `Select`, never `<select>`; yes/no before a destructive step is
+  `confirm`, never `window.confirm`. Native inputs stay underneath where they carry meaning (the check box's real
+  `<input>`, a text box), drawn by the kit.
+- One primary button per view. Destructive actions are red and, when they can be undone, happen at once with a
+  撤销 toast instead of a question.
+- Floating layers (menus, selects, date panels, dialogs, toasts) are frosted glass: `--pc-glass` over a blurred page,
+  `--pc-shadow-pop`. Cards are paper with a hairline and never nest.
+- Controls are 30 px high (26 small) and fields 32 px with a pointer; on a touch screen the tokens make them 40 px.
+- Status is said in words; colour only reinforces it.
+
+## Adding a component
+
+Add its classes to `kit.css`, its React component to `src/` and `index.ts`, an entry to `components.toml` (with the
+Mac type if the Mac app has one) and its tests. The registry test fails until all of them agree.
+
+Run `bazel test //packages/ui-kit:check` for the type check, lint and tests.

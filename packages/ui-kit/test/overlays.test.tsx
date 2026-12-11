@@ -1,0 +1,220 @@
+import { act, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { useState } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  Dialog,
+  KitProvider,
+  MenuButton,
+  Select,
+  TOAST_ACTION_MS,
+  typeahead,
+  useContextMenu,
+  useKit,
+  type MenuItem,
+} from '../src/index.ts';
+
+const AREAS = [
+  { value: 'all', label: '全部' },
+  { value: 'work', label: '工作', dot: 'var(--pc-series-1)' },
+  { value: 'home', label: '家里', dot: 'var(--pc-series-2)' },
+];
+
+function AreaSelect({ onPick = () => {} }: { onPick?: (value: string) => void }) {
+  const [value, setValue] = useState<string>('all');
+  return (
+    <Select
+      label="范围"
+      value={value}
+      options={AREAS}
+      onChange={(next) => {
+        setValue(next);
+        onPick(next);
+      }}
+    />
+  );
+}
+
+describe('select', () => {
+  it('opens its own list with the current option ticked, and picks by click', async () => {
+    const onPick = vi.fn();
+    render(<AreaSelect onPick={onPick} />);
+    const trigger = screen.getByRole('button', { name: '范围：全部' });
+    await userEvent.click(trigger);
+    expect(trigger).toHaveAttribute('aria-expanded', 'true');
+    const list = screen.getByRole('listbox', { name: '范围' });
+    expect(within(list).getByRole('option', { name: '全部' })).toHaveAttribute('aria-selected', 'true');
+    await userEvent.click(within(list).getByRole('option', { name: '工作' }));
+    expect(onPick).toHaveBeenCalledWith('work');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(screen.getByRole('button', { name: '范围：工作' })).toHaveFocus();
+  });
+
+  it('works from the keyboard: arrows, typed letters, Enter and Escape', async () => {
+    const onPick = vi.fn();
+    render(<AreaSelect onPick={onPick} />);
+    screen.getByRole('button', { name: '范围：全部' }).focus();
+    await userEvent.keyboard('{ArrowDown}');
+    expect(screen.getByRole('option', { name: '全部' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}');
+    expect(screen.getByRole('option', { name: '家里' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('listbox')).toBeNull();
+    expect(onPick).not.toHaveBeenCalled();
+    await userEvent.keyboard('{Enter}');
+    await userEvent.keyboard('{End}{Enter}');
+    expect(onPick).toHaveBeenCalledWith('home');
+  });
+});
+
+describe('menus', () => {
+  const items = (onDelete: () => void): MenuItem[] => [
+    { caption: '日期' },
+    { label: '今天', detail: '周五', onSelect: () => {} },
+    { label: '明天', onSelect: () => {} },
+    { separator: true },
+    { label: '删除', danger: true, onSelect: onDelete },
+  ];
+
+  it('opens under its button, picks an action and closes', async () => {
+    const onDelete = vi.fn();
+    render(<MenuButton label="更多" icon={<svg />} items={items(onDelete)} />);
+    const button = screen.getByRole('button', { name: '更多' });
+    await userEvent.click(button);
+    const menu = screen.getByRole('menu', { name: '更多' });
+    expect(within(menu).getAllByRole('menuitem')).toHaveLength(3);
+    await userEvent.click(within(menu).getByRole('menuitem', { name: '删除' }));
+    expect(onDelete).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(button).toHaveFocus();
+  });
+
+  it('moves with the arrows and jumps with a typed letter', () => {
+    const actions = [
+      { label: 'Today', onSelect: () => {} },
+      { label: 'Tomorrow', onSelect: () => {} },
+      { label: 'Delete', onSelect: () => {} },
+    ];
+    expect(typeahead(actions, 0, 't')).toBe(1);
+    expect(typeahead(actions, 1, 'T')).toBe(0);
+    expect(typeahead(actions, 1, 'x')).toBe(1);
+  });
+
+  it('closes on Escape without picking', async () => {
+    const onDelete = vi.fn();
+    render(<MenuButton label="更多" icon={<svg />} items={items(onDelete)} />);
+    await userEvent.click(screen.getByRole('button', { name: '更多' }));
+    await userEvent.keyboard('{ArrowDown}{Escape}');
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(onDelete).not.toHaveBeenCalled();
+  });
+
+  it('opens on a right click at the pointer', async () => {
+    const onDelete = vi.fn();
+    function Row() {
+      const { onContextMenu, menu } = useContextMenu('任务操作', () => items(onDelete));
+      return (
+        <>
+          <div onContextMenu={onContextMenu}>写周报</div>
+          {menu}
+        </>
+      );
+    }
+    render(<Row />);
+    await userEvent.pointer({ keys: '[MouseRight]', target: screen.getByText('写周报') });
+    const menu = screen.getByRole('menu', { name: '任务操作' });
+    await userEvent.click(within(menu).getByRole('menuitem', { name: '删除' }));
+    expect(onDelete).toHaveBeenCalledOnce();
+  });
+});
+
+describe('dialogs, confirmations and toasts', () => {
+  it('opens a modal dialog with a name and closes it with Escape', () => {
+    const onClose = vi.fn();
+    render(
+      <Dialog open title="设置" onClose={onClose}>
+        内容
+      </Dialog>,
+    );
+    const dialog = screen.getByRole('dialog', { name: '设置' });
+    expect(dialog).toHaveAttribute('open');
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+    expect(onClose).toHaveBeenCalledOnce();
+  });
+
+  function Delete({ onDone }: { onDone: (answer: string) => void }) {
+    const kit = useKit();
+    return (
+      <button
+        type="button"
+        onClick={() => {
+          void kit.confirm({ title: '删除这个任务？', danger: true, confirmLabel: '删除' }).then((yes) => {
+            if (!yes) return onDone('kept');
+            kit.toast({ message: '已删除', action: { label: '撤销', onAction: () => onDone('undone') } });
+            onDone('deleted');
+          });
+        }}
+      >
+        删除任务
+      </button>
+    );
+  }
+
+  it('asks before deleting and offers 撤销 after', async () => {
+    const onDone = vi.fn();
+    render(
+      <KitProvider>
+        <Delete onDone={onDone} />
+      </KitProvider>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: '删除任务' }));
+    const ask = screen.getByRole('alertdialog', { name: '删除这个任务？' });
+    expect(within(ask).getByRole('button', { name: '删除' })).toHaveAttribute('data-kind', 'danger');
+    await userEvent.click(within(ask).getByRole('button', { name: '取消' }));
+    expect(onDone).toHaveBeenLastCalledWith('kept');
+
+    await userEvent.click(screen.getByRole('button', { name: '删除任务' }));
+    await userEvent.click(within(screen.getByRole('alertdialog')).getByRole('button', { name: '删除' }));
+    expect(onDone).toHaveBeenLastCalledWith('deleted');
+    expect(screen.getByRole('status')).toHaveTextContent('已删除');
+    await userEvent.click(screen.getByRole('button', { name: '撤销' }));
+    expect(onDone).toHaveBeenLastCalledWith('undone');
+    expect(screen.queryByText('已删除')).toBeNull();
+  });
+
+  it('lets a toast go by itself', () => {
+    vi.useFakeTimers();
+    function Say() {
+      const kit = useKit();
+      return (
+        <button
+          type="button"
+          onClick={() => kit.toast({ message: '已保存', action: { label: '撤销', onAction: () => {} } })}
+        >
+          保存
+        </button>
+      );
+    }
+    render(
+      <KitProvider>
+        <Say />
+      </KitProvider>,
+    );
+    act(() => screen.getByRole('button', { name: '保存' }).click());
+    expect(screen.getByText('已保存')).toBeInTheDocument();
+    act(() => {
+      vi.advanceTimersByTime(TOAST_ACTION_MS);
+    });
+    expect(screen.queryByText('已保存')).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it('refuses useKit outside a provider', () => {
+    function Lost() {
+      useKit();
+      return null;
+    }
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(() => render(<Lost />)).toThrow(/KitProvider/);
+  });
+});

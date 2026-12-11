@@ -3,7 +3,8 @@
    only in this file; apps use the semantic tokens (--pc-bg, --pc-fg, --pc-accent, status, scales); a few component
    tokens (--pc-control-h, --pc-radius-*) carry density. Values start from Home's tokens (dashboard/docs/design.md).
    Rules: one accent, meaning "clickable / primary action"; status is a shape plus a word, colour only reinforces it;
-   borders instead of shadows (only overlays get --pc-shadow-overlay); no external fonts. Every word colour reaches
+   borders instead of shadows (only what floats or is lifted gets one: --pc-shadow-overlay, --pc-shadow-pop,
+   --pc-shadow-raised, --pc-shadow-lift); no external fonts. Every word colour reaches
    4.5:1 on --pc-bg, --pc-surface and --pc-surface-2, every status mark 3:1 (test/tokens.test.ts measures them).
    Light by default. An app that follows the system's dark setting opts in with `data-color-scheme="auto"` on <html>:
    the night scheme ("夜间纸") below then replaces the semantic colours, with the same contrast floors. */
@@ -155,6 +156,28 @@
   --pc-backdrop: rgb(29 33 38 / 45%);
   --pc-motion-fast: 120ms;
   --pc-motion: 200ms;
+  /* The component kit (@ziyixi/ui-kit, the same numbers as the Mac app's own controls). Controls are 30 px high (26
+     small) and fields 32 px on a mouse; a touch screen gets larger ones below. Floating layers (menus, selects,
+     dialogs, toasts) are frosted glass: --pc-glass over a blurred page, a bright edge and --pc-shadow-pop. */
+  --pc-text-2xs: 0.71875rem;
+  --pc-button-h: 30px;
+  --pc-button-h-s: 26px;
+  --pc-field-h: 32px;
+  --pc-row-h: 30px;
+  --pc-tag-h: 22px;
+  --pc-radius-xs: 4px;
+  --pc-radius-pop: 13px;
+  --pc-glass: rgb(252 251 248 / 80%);
+  --pc-glass-edge: rgb(255 255 255 / 80%);
+  --pc-glass-blur: blur(26px) saturate(1.7);
+  --pc-shadow-pop: 0 0 0 0.5px rgb(29 33 38 / 16%), 0 18px 46px rgb(29 33 38 / 17%), 0 3px 8px rgb(29 33 38 / 6%);
+  --pc-shadow-raised: 0 1px 2px rgb(29 33 38 / 10%), 0 0 0 0.5px rgb(29 33 38 / 6%);
+  --pc-shadow-lift: 0 14px 32px rgb(29 33 38 / 18%), 0 2px 6px rgb(29 33 38 / 8%);
+  --pc-ring: 0 0 0 3px rgb(43 92 138 / 16%);
+  --pc-accent-soft: rgb(43 92 138 / 11%);
+  --pc-separator: rgb(29 33 38 / 9%);
+  --pc-scrim: rgb(29 33 38 / 22%);
+  --pc-knob: #ffffff;
 }
 
 /* Dense pages (tables, Quant, request lists): one stylesheet, smaller type and controls. */
@@ -236,6 +259,25 @@
     --pc-loss: #f0958a;
     --pc-shadow-overlay: 0 12px 32px rgb(0 0 0 / 45%);
     --pc-backdrop: rgb(0 0 0 / 55%);
+    --pc-glass: rgb(36 39 44 / 78%);
+    --pc-glass-edge: rgb(255 255 255 / 9%);
+    --pc-shadow-pop: 0 0 0 0.5px rgb(0 0 0 / 60%), 0 18px 46px rgb(0 0 0 / 45%), 0 3px 8px rgb(0 0 0 / 30%);
+    --pc-shadow-raised: 0 1px 2px rgb(0 0 0 / 45%), 0 0 0 0.5px rgb(255 255 255 / 6%);
+    --pc-shadow-lift: 0 14px 32px rgb(0 0 0 / 50%), 0 2px 6px rgb(0 0 0 / 30%);
+    --pc-ring: 0 0 0 3px rgb(143 182 222 / 28%);
+    --pc-accent-soft: rgb(143 182 222 / 16%);
+    --pc-separator: rgb(255 255 255 / 9%);
+    --pc-scrim: rgb(0 0 0 / 40%);
+    --pc-knob: #f3f1ec;
+  }
+}
+/* A finger needs bigger targets than a pointer: the kit's controls grow on touch screens, colours stay. */
+@media (pointer: coarse) {
+  :root {
+    --pc-button-h: 40px;
+    --pc-button-h-s: 34px;
+    --pc-field-h: 40px;
+    --pc-row-h: 40px;
   }
 }
 

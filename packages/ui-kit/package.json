@@ -1,0 +1,41 @@
+{
+  "name": "@ziyixi/ui-kit",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The Personal Cloud component library: one stylesheet for every UI and React components on it.",
+  "exports": {
+    ".": "./src/index.ts",
+    "./kit.css": "./src/kit.css",
+    "./components.toml": "./components.toml"
+  },
+  "scripts": {
+    "typecheck": "bazel test //packages/ui-kit:typecheck_tests",
+    "test": "bazel test //packages/ui-kit:unit_tests",
+    "check": "bazel test //packages/ui-kit:check"
+  },
+  "dependencies": {
+    "@ziyixi/ui-tokens": "workspace:*"
+  },
+  "peerDependencies": {
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/jest-dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "smol-toml": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}
