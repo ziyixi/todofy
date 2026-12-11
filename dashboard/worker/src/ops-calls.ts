@@ -15,7 +15,7 @@
  *   WINDOW_MAX_MS back). The activity lists the successful writes only, refusals counted by code, and is read without the
  *   rows of the security class's items, so up to ACTIVITY_MAX others fill it, and those rows are counted over the whole
  *   window.
- * - The fix runs' tools answer `not_yet_available` while FIX_RUNS_OPEN is false: the fix runs open in a later release.
+ * - The fix runs' tools answer `not_yet_available` only where FIX_RUNS_OPEN is not passed (tests); Home passes it, true.
  * - A reserved app's report (OpsReportApi) is stored whole as `report:<app>` in HomeState's `state` and feeds the
  *   brief's headline; it answers the operations waiting for that app, none while no reserved app has an operation.
  */
