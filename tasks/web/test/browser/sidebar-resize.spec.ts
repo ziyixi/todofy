@@ -33,7 +33,7 @@ test('navigation drag and keyboard width persist after reload', async ({ page })
   await expect.poll(() => width(page)).toBe(initial + 71);
 });
 
-test('navigation width stays bounded and a narrow window keeps the existing drawer', async ({ page }) => {
+test('navigation width stays bounded and a narrow window opens it as the More sheet', async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/#/inbox');
   await expect(page.getByRole('heading', { name: 'Inbox', exact: true })).toBeVisible();
@@ -43,9 +43,10 @@ test('navigation width stays bounded and a narrow window keeps the existing draw
   await expect.poll(() => width(page)).toBe(200);
   await page.setViewportSize({ width: 680, height: 850 });
   await expect(page.getByRole('separator', { name: 'Resize navigation' })).toBeHidden();
-  await page.getByRole('button', { name: 'Toggle navigation' }).click();
+  // The phone layout (phone.css): the tab bar's More raises the whole-width sheet; the resized width is kept for later.
+  await page.getByRole('button', { name: 'More', exact: true }).click();
   await expect.poll(async () => (await page.locator('.sidebar').boundingBox())!.x).toBe(0);
-  await expect.poll(() => width(page)).toBe(245);
+  await expect.poll(() => width(page)).toBe(680);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await page.getByRole('button', { name: 'Close navigation' }).click();
   await page.setViewportSize({ width: 1440, height: 900 });

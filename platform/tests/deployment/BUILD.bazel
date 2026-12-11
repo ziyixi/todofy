@@ -273,6 +273,29 @@ unittest_test(
     ],
 )
 
+# store.py's ledger against contracts/release-ledger-v1's traces (built by Lean, so Linux x86-64 only).
+unittest_test(
+    name = "deployment_test_release_ledger_contract",
+    size = "medium",
+    srcs = ["test_release_ledger_contract.py"],
+    data = [
+        "//contracts/release-ledger-v1:cases",
+        "//platform:pyproject.toml",
+    ],
+    imports = [
+        "..",
+        "../..",
+        "../../src",
+        "../status_daemon",
+    ],
+    modules = ["tests.deployment.test_release_ledger_contract"],
+    deps = [
+        ":package",
+        "//platform/src/personal_cloud/deployment:store",
+        "//proto:python_runtime",
+    ],
+)
+
 unittest_test(
     name = "deployment_test_router",
     size = "small",
@@ -305,6 +328,7 @@ test_suite(
         ":deployment_test_ownership",
         ":deployment_test_reconcile",
         ":deployment_test_release",
+        ":deployment_test_release_ledger_contract",
         ":deployment_test_router",
     ],
 )

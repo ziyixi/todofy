@@ -39,11 +39,32 @@ unittest_test(
     deps = [":merged"],
 )
 
+# R8, shown and merged.py's printed messages against contracts/private-name-v1's cases.
+unittest_test(
+    name = "private_name_contract_test",
+    srcs = ["test_private_name_contract.py"],
+    data = [
+        "//contracts/private-name-v1:cases",
+        "//contracts/private-name-v1:implementations.json",
+    ],
+    env = {
+        "PRIVATE_NAME_CASES": "$(rootpath //contracts/private-name-v1:cases)",
+        "PRIVATE_NAME_REGISTRY": "$(rootpath //contracts/private-name-v1:implementations.json)",
+    },
+    imports = ["."],
+    modules = ["test_private_name_contract"],
+    deps = [
+        ":merged",
+        "//contracts/private-name-v1:reader",
+    ],
+)
+
 test_suite(
     name = "check",
     tests = [
         ":handoff_check_test",
         ":merged_test",
+        ":private_name_contract_test",
     ],
 )
 
