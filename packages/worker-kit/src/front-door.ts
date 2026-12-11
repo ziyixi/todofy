@@ -164,10 +164,15 @@ async function devControl(clock: DevClock, request: Request, url: URL): Promise<
   return new Response('not found\n', { status: 404 });
 }
 
+type Refuse = (reason: FrontDoorReason, message?: string) => Routed;
+
+function refuser<E>(options: FrontDoorOptions<E>, context: RouteContext<E>): Refuse {
+  return (reason, message) => context.fail(frontDoorError(options, reason, message === undefined ? {} : { message }));
+}
+
 async function route<E>(options: FrontDoorOptions<E>, context: RouteContext<E>): Promise<Routed> {
-  const { request, env, url, requestId, head, fail, methodNotAllowed } = context;
-  const refuse = (reason: FrontDoorReason, message?: string): Routed =>
-    fail(frontDoorError(options, reason, message === undefined ? {} : { message }));
+  const { request, env, url, requestId, head, methodNotAllowed } = context;
+  const refuse = refuser(options, context);
   const early = await options.beforeLogin?.(context);
   if (early !== undefined) return early;
   if (url.pathname === '/health') {
@@ -187,33 +192,47 @@ async function route<E>(options: FrontDoorOptions<E>, context: RouteContext<E>):
     if (request.method !== 'GET') return methodNotAllowed('GET');
     return { response: Response.json({ token: '1' }) };
   }
-  const api = async (): Promise<Routed> => {
-    if (!SAFE.has(request.method)) {
-      if ((await options.checkCsrf(request, env, auth.bypassed)) === 'failed') return refuse('CSRF_FAILED');
-      const length = Number(request.headers.get('content-length') ?? '0');
-      if (Number.isFinite(length) && length > options.api.maxBodyBytes)
-        return refuse('BAD_REQUEST', 'the request body is too large');
-    }
-    try {
-      // The object logs its own refusals; its answer is passed on as it is.
-      return { response: await forward(options, request, env, requestId) };
-    } catch {
-      return refuse('UNAVAILABLE');
-    }
-  };
   if (options.api.mixins?.some((path) => url.pathname === path || url.pathname.startsWith(`${path}:`)) === true)
-    return api();
+    return api(options, context, auth.bypassed);
   const owned = await options.owner?.({ ...context, bypassed: auth.bypassed });
   if (owned !== undefined) return owned;
+  return afterOwner(options, context, auth.bypassed);
+}
+
+/** The owner API, the dev controls and the static assets, after the app's own routes passed. */
+async function afterOwner<E>(
+  options: FrontDoorOptions<E>,
+  context: RouteContext<E>,
+  bypassed: boolean,
+): Promise<Routed> {
+  const { request, env, url, head, methodNotAllowed } = context;
   const { prefix } = options.api;
-  if (url.pathname === prefix.slice(0, -1) || url.pathname.startsWith(prefix)) return api();
-  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return refuse('NOT_FOUND');
-  if (url.pathname.startsWith('/__dev/') && auth.bypassed) {
+  if (url.pathname === prefix.slice(0, -1) || url.pathname.startsWith(prefix)) return api(options, context, bypassed);
+  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return refuser(options, context)('NOT_FOUND');
+  if (url.pathname.startsWith('/__dev/') && bypassed) {
     const clock = options.devClock?.(env) ?? null;
     if (clock !== null) return { response: await devControl(clock, request, url) };
   }
   if (request.method !== 'GET' && !head) return methodNotAllowed('GET, HEAD');
   return { response: await options.assets(env).fetch(request), asset: url.pathname.startsWith('/assets/') };
+}
+
+/** An owner API call: CSRF and the body size checked on a mutation, then forwarded to the object. */
+async function api<E>(options: FrontDoorOptions<E>, context: RouteContext<E>, bypassed: boolean): Promise<Routed> {
+  const { request, env, requestId } = context;
+  const refuse = refuser(options, context);
+  if (!SAFE.has(request.method)) {
+    if ((await options.checkCsrf(request, env, bypassed)) === 'failed') return refuse('CSRF_FAILED');
+    const length = Number(request.headers.get('content-length') ?? '0');
+    if (Number.isFinite(length) && length > options.api.maxBodyBytes)
+      return refuse('BAD_REQUEST', 'the request body is too large');
+  }
+  try {
+    // The object logs its own refusals; its answer is passed on as it is.
+    return { response: await forward(options, request, env, requestId) };
+  } catch {
+    return refuse('UNAVAILABLE');
+  }
 }
 
 function finalize(response: Response, asset: boolean): Response {
