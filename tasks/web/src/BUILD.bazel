@@ -1033,6 +1033,7 @@ js_library(
         ":src__outdated",
         ":src__phone",
         ":src__routes",
+        ":src__task-drag",
         ":src__titlebar",
         ":src__push",
         ":src__usePullToRefresh",

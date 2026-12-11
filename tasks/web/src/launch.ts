@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef } from 'react';
 
 /** What a launched URL asks of Tasks. */
 export interface Launch {
@@ -73,8 +73,9 @@ export function useLaunchQueue(onLaunch: (launch: Launch) => void): void {
     latest.current = onLaunch;
   });
   // One consumer for the page's life, so StrictMode's second effect does not see the first launch again.
-  const [consume] = useState(() =>
-    launchConsumer(loadedUrl, window.location.origin, (launch) => latest.current(launch)),
-  );
-  useEffect(() => window.launchQueue?.setConsumer(consume), [consume]);
+  const consumer = useRef<(params: LaunchParams) => void>(undefined);
+  useEffect(() => {
+    consumer.current ??= launchConsumer(loadedUrl, window.location.origin, (launch) => latest.current(launch));
+    window.launchQueue?.setConsumer(consumer.current);
+  }, []);
 }
