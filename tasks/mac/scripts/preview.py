@@ -84,7 +84,7 @@ def today_tasks() -> list[Task]:
             "plants",
             "Water the plants",
             project_id="home",
-            due_date="2026-12-12",
+            due_date=TODAY,
             due_datetime="2026-12-12T02:30:00Z",
             due_timezone=ZONE,
             recurrence="FREQ=DAILY;INTERVAL=3",

@@ -23,7 +23,7 @@ struct TaskListPage: View {
                 }
                 .frame(maxWidth: Theme.boardWidth, maxHeight: .infinity, alignment: .topLeading)
                 .padding(.horizontal, 32)
-                .padding(.top, 8)
+                .padding(.top, 18)
                 .padding(.bottom, 20)
                 .frame(maxWidth: .infinity)
             } else {
@@ -84,14 +84,17 @@ struct TaskListPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Palette.surface)
-        .toolbar { toolbar }
     }
 
     /// The page title and what sits under it: the search field, the week switcher, the selection bar and errors.
     private var top: some View {
         @Bindable var model = model
         return VStack(alignment: .leading, spacing: 12) {
-            PageTitle(title: model.title, subtitle: subtitle)
+            HStack(alignment: .top, spacing: 12) {
+                PageTitle(title: model.title, subtitle: subtitle)
+                Spacer()
+                actions.padding(.top, 4)
+            }
             if model.route.page == .search {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
@@ -136,11 +139,11 @@ struct TaskListPage: View {
 
     private var visibleIds: [String] { model.tasks.map(\.id) }
 
-    /// The page's controls in the window toolbar: Display (completed tasks, sort), Select, project edits, Refresh.
-    private var toolbar: some ToolbarContent {
+    /// The page's controls beside its title: Display (completed tasks, sort), Select, project edits, Refresh.
+    private var actions: some View {
         @Bindable var model = model
         let project = model.catalog.projects.first { $0.id == model.route.id }
-        return ToolbarItemGroup(placement: .primaryAction) {
+        return HStack(spacing: 2) {
             Menu {
                 if model.route.page != .completed {
                     // feature: view.include-completed
@@ -155,8 +158,11 @@ struct TaskListPage: View {
                 }
                 .pickerStyle(.inline)
             } label: {
-                Label("Display", systemImage: "slider.horizontal.3")
+                Label("Display", systemImage: "slider.horizontal.3").labelStyle(.titleAndIcon)
             }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .fixedSize()
             .help("Display options")
             if model.route.page != .completed {
                 Button {
@@ -191,6 +197,8 @@ struct TaskListPage: View {
             .help("Refresh tasks")
             .disabled(model.loading)
         }
+        .buttonStyle(PageActionStyle())
+        .labelStyle(.iconOnly)
     }
 
     private var weekSwitcher: some View {
@@ -343,10 +351,11 @@ struct UpcomingBoard: View {
                                 .padding(.vertical, 8)
                                 .accessibilityLabel("Add task on \(TaskDates.longDate(day))")
                             }
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                     .padding(10)
-                    .frame(width: 240)
+                    .frame(width: 264)
                     .frame(maxHeight: .infinity, alignment: .top)
                     .background(RoundedRectangle(cornerRadius: 10).fill(day == model.today ? Palette.accentBg.opacity(0.4) : Palette.surface))
                     .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border))

@@ -313,7 +313,7 @@ struct TaskMetadataView: View {
         if !due.isEmpty || !task.recurrence.isEmpty || task.childCount > 0 || task.durationMinutes > 0 || !tags.isEmpty
             || !labels.isEmpty
         {
-            HStack(spacing: 12) {
+            FlowLayout(spacing: 12) {
                 if !due.isEmpty {
                     let zone = task.dueTimezone.isEmpty ? model.timeZone : task.dueTimezone
                     let time = task.dueDatetime.isEmpty ? "" : " " + TaskDates.clock(task.dueDatetime, zone)

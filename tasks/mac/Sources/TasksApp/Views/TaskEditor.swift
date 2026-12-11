@@ -69,12 +69,10 @@ struct TaskEditorSheet: View {
                     }
                     titleFields
                     Form { properties }
-                        .formStyle(.grouped)
-                        .scrollDisabled(true)
+                        .detailsForm()
                     if !form.isStep {
                         Form { planningFields }
-                            .formStyle(.grouped)
-                            .scrollDisabled(true)
+                            .detailsForm()
                     } else if let goal = current?.effectiveKeyResultId, !goal.isEmpty {
                         Text("Goal from parent: \(current?.keyResultTitle.isEmpty == false ? current!.keyResultTitle : "Linked goal")")
                             .font(.callout).foregroundStyle(Palette.muted)
@@ -216,7 +214,7 @@ struct TaskEditorSheet: View {
         if form.executable {
             LabeledContent("Estimate") {
                 HStack {
-                    TextField("Minutes", value: $form.draft.durationMinutes, format: .number).frame(width: 70)
+                    TextField("Minutes", value: $form.draft.durationMinutes, format: .number).labelsHidden().frame(width: 70)
                     Text("min").foregroundStyle(Palette.muted)
                 }
             }
@@ -390,6 +388,7 @@ struct StartAheadField: View {
                     TextField("0", value: Binding(get: { days == 0 ? 0 : days / (weeks ? 7 : 1) }, set: {
                         days = min(365, max(0, $0) * (weeks ? 7 : 1))
                     }), format: .number)
+                        .labelsHidden()
                         .frame(width: 50)
                     Picker("", selection: Binding(get: { weeks }, set: { value in
                         let amount = Double(days) / (weeks ? 7 : 1)
@@ -645,5 +644,15 @@ struct TaskDependenciesSection: View {
         } catch {
             self.error = describeError(error)
         }
+    }
+}
+
+extension View {
+    /// A grouped form laid straight on the details panel: no second backdrop or inset around its rows.
+    func detailsForm() -> some View {
+        formStyle(.grouped)
+            .scrollDisabled(true)
+            .scrollContentBackground(.hidden)
+            .contentMargins(.all, 0, for: .scrollContent)
     }
 }

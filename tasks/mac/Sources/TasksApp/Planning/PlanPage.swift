@@ -31,6 +31,12 @@ struct PlanPage: View {
                     Button {
                         reviewing.toggle()
                     } label: { Label("Weekly review", systemImage: "checklist") }
+                    Button {
+                        Task { await model.load(week: model.week) }
+                    } label: { Label("Refresh", systemImage: "arrow.clockwise").labelStyle(.iconOnly) }
+                        .buttonStyle(PageActionStyle())
+                        .help("Refresh")
+                        .disabled(model.loading)
                 }
                 HStack(spacing: 20) {
                     Spacer()
@@ -51,13 +57,6 @@ struct PlanPage: View {
             .pageColumn(Theme.boardWidth)
         }
         .background(Palette.surface)
-        .toolbar {
-            Button {
-                Task { await model.load(week: model.week) }
-            } label: { Label("Refresh", systemImage: "arrow.clockwise") }
-                .help("Refresh")
-                .disabled(model.loading)
-        }
         .task { if model.tasks.isEmpty { await model.load() } }
         .onChange(of: app.planRevision) { Task { await model.load(week: model.week) } }
     }
@@ -70,7 +69,7 @@ struct PlanPage: View {
         ForEach([("parked", "Parked"), ("quarterly", "Quarter"), ("monthly", "Month"), ("weekly", "Week"),
                  ("committed", "Committed")], id: \.0) { lane in
             ReviewLane(lane: lane.0, title: lane.1, tasks: shown(lanes[lane.0] ?? []), laneTasks: lanes[lane.0] ?? [])
-                .frame(minWidth: width ?? 180, maxWidth: width ?? .infinity, alignment: .top)
+                .frame(minWidth: width ?? 180, idealWidth: width ?? 180, maxWidth: width ?? .infinity, alignment: .top)
         }
     }
 

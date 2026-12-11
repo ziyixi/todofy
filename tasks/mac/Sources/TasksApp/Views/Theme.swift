@@ -103,9 +103,9 @@ struct SectionHeading<Trailing: View>: View {
                 Spacer()
                 trailing()
             }
-            .padding(.horizontal, 10)
             Rectangle().fill(Palette.border).frame(height: 1)
         }
+        .padding(.horizontal, 10)
         .padding(.top, 22)
     }
 }
@@ -158,7 +158,7 @@ extension View {
     func pageColumn(_ width: CGFloat = Theme.listWidth) -> some View {
         frame(maxWidth: width, alignment: .topLeading)
             .padding(.horizontal, 32)
-            .padding(.top, 8)
+            .padding(.top, 18)
             .padding(.bottom, 32)
             .frame(maxWidth: .infinity, alignment: .top)
     }
@@ -167,5 +167,71 @@ extension View {
     func card() -> some View {
         background(RoundedRectangle(cornerRadius: Metrics.radiusM).fill(Palette.surface))
             .overlay(RoundedRectangle(cornerRadius: Metrics.radiusM).strokeBorder(Palette.border))
+    }
+}
+
+/// A quiet button for a page's header row (Display, Select, Refresh): no bezel, a soft fill on hover.
+struct PageActionStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PageActionBody(configuration: configuration)
+    }
+}
+
+private struct PageActionBody: View {
+    let configuration: ButtonStyle.Configuration
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    var body: some View {
+        configuration.label
+            .font(.system(size: 13))
+            .foregroundStyle(enabled ? Palette.fg2 : Palette.subtle)
+            .padding(.horizontal, 7)
+            .frame(minWidth: 28, minHeight: 28)
+            .background(RoundedRectangle(cornerRadius: 7).fill(hovering || configuration.isPressed ? Palette.hover : .clear))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+    }
+}
+
+/// Lays its children out left to right and wraps them onto the next line when the line is full (the web's
+/// flex-wrap), so a narrow column keeps every item instead of cutting them to "…".
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 12
+    var lineSpacing: CGFloat = 3
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let lines = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        return CGSize(width: lines.width, height: lines.height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let lines = arrange(width: bounds.width, subviews: subviews)
+        for (subview, frame) in zip(subviews, lines.frames) {
+            subview.place(at: CGPoint(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY),
+                          proposal: ProposedViewSize(frame.size))
+        }
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> (frames: [CGRect], width: CGFloat, height: CGFloat) {
+        var frames: [CGRect] = []
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        var line: CGFloat = 0
+        var widest: CGFloat = 0
+        for subview in subviews {
+            var size = subview.sizeThatFits(.unspecified)
+            size.width = min(size.width, width)
+            if x > 0, x + size.width > width {
+                x = 0
+                y += line + lineSpacing
+                line = 0
+            }
+            frames.append(CGRect(origin: CGPoint(x: x, y: y), size: size))
+            widest = max(widest, x + size.width)
+            x += size.width + spacing
+            line = max(line, size.height)
+        }
+        return (frames, widest, y + line)
     }
 }
