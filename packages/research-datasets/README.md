@@ -228,6 +228,12 @@ days of mourning (2018-12-05, 2025-01-09) and closures by executive order (2014-
 calendar; frozen data and the version (2.9.0) are unchanged. A new closure goes into the contract's `calendar.txt`
 first, and the test fails until these helpers agree.
 
+`clock_reads_test` holds the package to the same rule: `clock_reads.json` registers the functions that turn
+`accepted_at` into the public instant and run the contract's cases (today `release_features._sec_public_series`),
+and its baseline lists the older reads that still compare raw acceptance (frozen feature-group builders among them;
+they move to the public instant in new group versions). A new read anywhere else fails; after removing one, lower the
+baseline with `python3 ../../tools/clock-reads/check_clock_reads.py clock_reads.json --write-baseline`.
+
 ### 2.0 reading rules
 
 - `time_policy` is required: `public_reconstructed` (training and live) or `observed_content` (audit).

@@ -42,6 +42,7 @@
     "tools/bazel": 28,
     "tools/bundle-size": 2,
     "tools/cf-guard": 3,
+    "tools/clock-reads": 1,
     "tools/cloud-bootstrap": 4,
     "tools/cloud-config": 5,
     "tools/cloud-release": 1,

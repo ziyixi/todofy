@@ -54,6 +54,12 @@ it does not). An implementation's test checks its filing dates, public instants 
 every case, its calendar against the closures, and that deliberately broken copies of its rules (cutoff at 17:31,
 Columbus Day dropped, no 06:00 floor) fail.
 
+Code that reads a filing's raw acceptance instant (`accepted_at`) instead of its public instant is how this rule
+broke before, so each package that consumes SEC rows runs `clock_reads_test`
+([tools/clock-reads](../../tools/clock-reads/defs.bzl)) on a `clock_reads.json` beside its BUILD file: every read of
+`accepted_at` must sit in a registered function, one whose test runs these cases, or in the package's baseline of
+older reads, which may only shrink.
+
 The toolchain is Linux x86-64 only (`@lean_toolchain`), so these targets are skipped on other hosts.
 
 ## Versioning
