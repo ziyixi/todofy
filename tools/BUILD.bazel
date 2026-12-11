@@ -79,6 +79,7 @@ source_audit_files(
         "//tools/bazel/browser:source_audit_files",
         "//tools/bazel/ci:source_audit_files",
         "//tools/bazel/images:source_audit_files",
+        "//tools/bazel/lean:source_audit_files",
         "//tools/bazel/lint:source_audit_files",
         "//tools/bazel/python:source_audit_files",
         "//tools/bundle-size:source_audit_files",
