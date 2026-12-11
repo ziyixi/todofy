@@ -19,6 +19,8 @@ import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.m
 // src/ops-catalog.ts) measures 131.8 KiB gzip. Raised to 136 KiB with about the same headroom.
 // December 10: the monthly read-back of the Dropbox archive (src/backup.ts drillPass), the drill Recall's platform
 // declaration needs, measures 136.2 KiB gzip. Raised to 140 KiB with about the same headroom.
-export const BUDGET_GZIP_BYTES = 140 * 1024;
+// December 11: splitting the shared wire codec (proto/ts), edge auth's policy check and the backup copy into named
+// helpers for the lint size ceilings measures 140.1 KiB gzip. Raised to 141 KiB, admitting only that.
+export const BUDGET_GZIP_BYTES = 141 * 1024;
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The recall app', process.argv[2], BUDGET_GZIP_BYTES);

@@ -41,12 +41,14 @@
 // 285.0 KiB to 295.0 KiB: the offline vault copy's check (worker/src/vault-copy.ts with @ziyixi/ops-kit's credential
 // fingerprints, and ops.v1's CredentialFingerprint descriptor) took it from 283.6 KiB to 285.1 KiB gzip. Raised on
 // 2026-12-11 from 295.0 KiB to 300.0 KiB: one Prettier layout for every source file took it to 296.8 KiB gzip in CI
-// (the bundle keeps the sources' comments and layout, so wrapped lines and trailing commas count). Raise it only in the
-// commit that needs it, saying why there.
+// (the bundle keeps the sources' comments and layout, so wrapped lines and trailing commas count). Raised on 2026-12-11
+// from 300.0 KiB to 301.0 KiB: splitting the shared wire codec (proto/ts), edge auth's policy check and the backup copy
+// into named helpers for the lint size ceilings took it from 299.3 KiB to 300.1 KiB gzip (each helper adds its call and
+// esbuild's name wrapper). Raise it only in the commit that needs it, saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)
 import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs';
 
-export const BUDGET_GZIP_BYTES = 300 * 1024;
+export const BUDGET_GZIP_BYTES = 301 * 1024;
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('The dashboard', process.argv[2], BUDGET_GZIP_BYTES);
