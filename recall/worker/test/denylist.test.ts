@@ -96,6 +96,34 @@ describe('levels', () => {
     expect(denyLevel('huggingface.co', '/docs/hub', none)).toBe('record');
   });
 
+  it("records a code host's repository and organization settings, and other apps' key pages, by their site alone", () => {
+    for (const [host, path] of [
+      ['github.com', '/someone/synthetic-repo/settings/secrets/actions/new'],
+      ['github.com', '/someone/synthetic-repo/Settings'],
+      ['github.com', '/organizations/synthetic-org/settings/secrets'],
+      ['gitlab.com', '/group/sub/project/-/settings/ci_cd'],
+      ['www.dropbox.com', '/developers/apps/info/synthetic'],
+      ['www.dropbox.com', '/account/security'],
+      ['www.notion.so', '/my-integrations'],
+      ['www.notion.so', '/profile/integrations/internal/synthetic'],
+      ['app.todoist.com', '/app/settings/integrations/developer'],
+    ] as const) {
+      expect(denyLevel(host, path, none), `${host}${path}`).toBe('site_only');
+    }
+    expect(denyLevel('github.com', '/someone/synthetic-repo/blob/main/settings', none)).toBe('record');
+    expect(denyLevel('github.com', '/someone/settings', none)).toBe('record');
+    expect(denyLevel('gitlab.com', '/group/project/-/issues', none)).toBe('record');
+    expect(denyLevel('www.dropbox.com', '/home', none)).toBe('record');
+    expect(denyLevel('www.notion.so', '/synthetic-page-123', none)).toBe('record');
+    expect(denyLevel('app.todoist.com', '/app/today', none)).toBe('record');
+  });
+
+  it('records pages under a secrets, tokens, credentials or API key segment without their text', () => {
+    for (const path of ['/admin/secrets', '/me/Tokens/new', '/project/credentials', '/apikeys', '/x/api-keys/1'])
+      expect(denyLevel('example.com', path, none), path).toBe('no_text');
+    expect(denyLevel('example.com', '/blog/secrets-of-sourdough', none)).toBe('record');
+  });
+
   it('ignores a trailing dot of the host', () => {
     expect(denyLevel('mail.google.com.', '/mail/u/0/', none)).toBe('site_only');
     expect(denyLevelOfUrl('https://mail.google.com./mail/u/0/', none)).toBe('site_only');

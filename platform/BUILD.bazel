@@ -25,6 +25,10 @@ filegroup(
         "//.github/actions:build-platform/action.yml",
         "//.github/actions:publish-image/action.yml",
         "//tools/container-release:release_inputs",
+        # CI's Observer workload access job applies this role on a platform release, so a change to it alone selects
+        # one (otherwise an RBAC-only change would never reach the cluster).
+        "k3s/observer-discovery/kustomization.yaml",
+        "k3s/observer-discovery/rbac.yaml",
     ],
     tags = [
         "artifact://platform:platform",

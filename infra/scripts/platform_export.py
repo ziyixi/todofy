@@ -6,9 +6,11 @@ provider response, and does not need a GitHub token with permission to write sec
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import ssl
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -29,7 +31,26 @@ ARTIFACTS = {
     "codex_gateway_bootstrap": "codex-gateway-bootstrap.cms",
     "personal_mcp_ops_bootstrap": "personal-mcp-ops-bootstrap.cms",
     "platform_ops_bootstrap": "platform-ops-bootstrap.cms",
+    "tasks_mac_bootstrap": "tasks-mac-bootstrap.cms",
 }
+
+
+# The dispatch's expected SHA-256 fingerprint of the recipient certificate (DER, as `openssl x509 -fingerprint -sha256`
+# prints it, colons optional); when set, a certificate with another fingerprint is refused before anything is read.
+FINGERPRINT_ENV = "VPS_BOOTSTRAP_CERT_SHA256"
+
+
+def recipient_problem(env: dict[str, str]) -> str | None:
+    """PLATFORM_EXPORT_RECIPIENT_MISMATCH when an expected fingerprint is set and the certificate has another one."""
+    expected = env.get(FINGERPRINT_ENV, "").replace(":", "").strip().lower()
+    certificate = env.get("VPS_BOOTSTRAP_CERT", "")
+    if not expected or not certificate:
+        return None
+    try:
+        actual = hashlib.sha256(ssl.PEM_cert_to_DER_cert(certificate.strip() + "\n")).hexdigest()
+    except ValueError:
+        return "PLATFORM_EXPORT_RECIPIENT_MISMATCH"
+    return None if actual == expected else "PLATFORM_EXPORT_RECIPIENT_MISMATCH"
 
 
 def encrypted_export(
@@ -52,6 +73,8 @@ def encrypted_export(
         or not certificate.rstrip().endswith("-----END CERTIFICATE-----")
     ):
         raise ExportFailed("Invalid bootstrap recipient")
+    if recipient_problem(env):
+        raise ExportFailed("PLATFORM_EXPORT_RECIPIENT_MISMATCH")
     result = subprocess.run(
         [session.tofu.binary, "output", "-json", output_name],
         cwd=directory,

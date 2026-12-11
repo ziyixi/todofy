@@ -536,11 +536,13 @@ class LaneSettlement(unittest.TestCase):
         }
 
     @staticmethod
-    def lane_jobs(settled=None, deferred=None):
+    def lane_jobs(settled=None, deferred=None, source=None):
         jobs = [
             {"name": "Select the private lane run", "conclusion": "success"},
             {"name": "Admit the private release", "conclusion": "success"},
         ]
+        if source:
+            jobs.append({"name": f"{private_lane.SOURCE_JOB} {source}", "conclusion": "success"})
         if settled:
             jobs.append({"name": private_lane.SETTLED_JOB, "conclusion": settled})
         if deferred:
@@ -556,7 +558,8 @@ class LaneSettlement(unittest.TestCase):
         elif match := re.fullmatch(
             re.escape(BASE) + r"/actions/runs/(\d+)/jobs\?filter=latest&per_page=100&page=1", path
         ):
-            value = self.jobs[int(match[1])]
+            # A failed run's listing (startup failures list none) is read for its source.
+            value = self.jobs.get(int(match[1]), {"jobs": []})
         elif match := re.fullmatch(re.escape(BASE) + r"/compare/(\w+)\.\.\.(\w+)\?per_page=1", path):
             older, newer = match[1], match[2]
             if older == PARENT:
@@ -621,6 +624,33 @@ class LaneSettlement(unittest.TestCase):
         self.assertNotIn(BASE + "/actions/runs/900/jobs?filter=latest&per_page=100&page=1", self.calls)
         self.assertTrue(self.reads_active_runs())
 
+    def test_a_settled_run_counts_for_the_source_it_named_not_its_own_commit(self):
+        # The run started when main was at SOURCE but worked on an older green commit that pins another gitlink: it
+        # released that one, so this pin is still pending.
+        self.gitlinks[LANE_OLD] = OTHER
+        self.jobs[901] = self.lane_jobs(settled="success", source=LANE_OLD)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+        # Its listing is read once, for both what it decided and its source.
+        self.assertEqual(self.calls.count(BASE + "/actions/runs/901/jobs?filter=latest&per_page=100&page=1"), 1)
+        # An older source that pins this gitlink settles it.
+        self.gitlinks[LANE_OLD] = PINNED
+        self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
+        # With the live sources at an earlier release, the source must be on that release's history.
+        self.after_release = {SOURCE}
+        self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_RELEASE_PENDING")
+        self.after_release = {SOURCE, LANE_OLD}
+        self.assertEqual(self.check(RELEASED), "PRIVATE_REVISION_MATCHES_RELEASE")
+
+    def test_a_deferral_counts_for_the_source_it_named(self):
+        self.deferred_lane(3)
+        # The deferred run named a source that pins another gitlink: no deferral of this pin.
+        self.gitlinks[LANE_OLD] = OTHER
+        self.jobs[910] = self.lane_jobs(deferred="success", source=LANE_OLD)
+        self.jobs[900] = self.lane_jobs(settled="success", source=LANE_OLD)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")
+        self.jobs[910] = self.lane_jobs(deferred="success", source=SOURCE)
+        self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_DEFERRED")
+
     def test_a_release_after_the_settled_run_is_pending(self):
         # A later run published the release but failed to settle; the older settled run is not on its history.
         self.lane = [self.lane_run(902, SOURCE, hours=1, conclusion="failure"), self.lane_run(900, LANE_OLD, hours=3)]
@@ -645,9 +675,10 @@ class LaneSettlement(unittest.TestCase):
             900: self.lane_jobs(settled="success"),
         }
         self.assertEqual(self.check(), "PRIVATE_REVISION_MATCHES_PIN")
-        for skipped in (903, 902):
-            self.assertNotIn(BASE + f"/actions/runs/{skipped}/jobs?filter=latest&per_page=100&page=1", self.calls)
+        self.assertNotIn(BASE + "/actions/runs/902/jobs?filter=latest&per_page=100&page=1", self.calls)
         self.assertNotIn(BASE + "/actions/runs/905/jobs?filter=latest&per_page=100&page=1", self.calls)
+        # The failed run's listing is read once, for the source it tried.
+        self.assertEqual(self.calls.count(BASE + "/actions/runs/903/jobs?filter=latest&per_page=100&page=1"), 1)
         # A settled run whose job failed did not settle.
         self.jobs[900] = self.lane_jobs(settled="failure")
         self.assertEqual(self.check(), "PRIVATE_REVISION_RELEASE_PENDING")

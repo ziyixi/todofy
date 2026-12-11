@@ -15,7 +15,7 @@ outputs:
 runs:
   using: composite
   steps:
-    - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
         name: ${{ inputs.service }}-image-${{ github.sha }}
         path: ${{ runner.temp }}/${{ inputs.service }}-image
@@ -34,6 +34,14 @@ runs:
       working-directory: .
       shell: bash -e {0}
       run: python3 tools/container-release/image.py publish --service "$IMAGE_SERVICE" --sha "$GITHUB_SHA" --directory "$RUNNER_TEMP/$IMAGE_SERVICE-image" --github-output
+    # Build provenance for the published digest: signed with the job's OIDC token, recorded by GitHub and pushed
+    # beside the image in the registry, so `gh attestation verify oci://<image> --repo <owner/repo>` names the
+    # workflow run and commit that published it. The caller grants attestations: write and id-token: write.
+    - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+      with:
+        subject-name: ${{ steps.publish.outputs.name }}
+        subject-digest: ${{ steps.publish.outputs.digest }}
+        push-to-registry: true
     - name: Log out
       if: always()
       working-directory: .

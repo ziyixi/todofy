@@ -35,7 +35,8 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertEqual(
             config["services"],
             [
-                {"binding": "TASKS", "service": "tasks", "entrypoint": "TasksApi", "props": {"access": "read-write"}},
+                # Tasks' method set for the tools (test_tasks_mcp_access_names_every_call_the_tools_make).
+                {"binding": "TASKS", "service": "tasks", "entrypoint": "TasksApi", "props": {"access": "mcp"}},
                 # Todofy's Mail entry: reads and dismissal, never a deletion; Tasks converts the mail (through TASKS).
                 {"binding": "TODOFY_MAIL", "service": "todofy", "entrypoint": "Mail", "props": {"access": "triage"}},
                 {"binding": "RECALL", "service": "recall", "entrypoint": "RecallApi"},
@@ -85,6 +86,30 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertEqual(config["r2_buckets"], [{"binding": "BACKUPS", "bucket_name": "personal-mcp-backups"}])
         for key in ("d1_databases", "assets", "triggers"):
             self.assertNotIn(key, config)
+
+    def test_tasks_mcp_access_names_every_call_the_tools_make(self):
+        """Tasks' "mcp" access (tasks/worker/src/binding-access.ts) admits exactly the TasksUiService methods that
+        personal-mcp's Tasks clients call: a new call fails here until Tasks admits it, and an unused method leaves."""
+        allowed = (ROOT / "tasks/worker/src/binding-access.ts").read_text()
+        block = re.search(r"MCP_METHODS: ReadonlySet<string> = new Set\(\[(.*?)\]\);", allowed, re.S).group(1)
+        methods = set(re.findall(r"'([A-Za-z]+)'", block))
+        calls: set[str] = set()
+        fetches = 0
+        for path in sorted((ROOT / "personal-mcp/worker/src").glob("*.ts")):
+            source = path.read_text()
+            fetches += source.count("TASKS.fetch(")
+            clients = set(re.findall(r"\b(?:const|let) (\w+) = createTasksClient\(", source))
+            names = re.findall(r"createTasksClient\(\w*\)\.(\w+)\(", source)
+            for client in clients:
+                # Not a property of the same name (focus?.tasks.map).
+                names += re.findall(rf"(?<![\w.]){client}\.(\w+)\(", source)
+            calls |= {name[0].upper() + name[1:] for name in names}
+        # Only createTasksClient reaches the binding, so its clients' calls are every Tasks call.
+        self.assertEqual(fetches, 1)
+        self.assertIn("GetCatalog", calls)
+        self.assertEqual(calls, methods)
+        rpcs = re.findall(r"^  rpc (\w+)\(", (ROOT / "proto/tasks/ui/v1/tasks_ui_service.proto").read_text(), re.M)
+        self.assertLessEqual(methods, set(rpcs))
 
     def test_managed_oauth_applies_only_to_the_private_mcp_and_exact_callback(self):
         source = (ROOT / "infra/access.tf").read_text()

@@ -33,8 +33,8 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
 };
 
 /**
- * The stand-in TodofyCore: each RPC method answers `ANSWERS[method]`, or for the owner API the answer of the
- * rpc (`owner_ui`) or the path (`owner_api`, the gateway before todofy.ui.v1). Every call is counted by method.
+ * The stand-in TodofyCore: each RPC method answers `ANSWERS[method]`, or for the owner API (`owner_ui`) the answer of
+ * the rpc. Every call is counted by method.
  */
 const CORE_SCRIPT = `
 import { DurableObject } from 'cloudflare:workers';
@@ -43,7 +43,6 @@ const calls = {};
 const count = (name) => { calls[name] = (calls[name] ?? 0) + 1; };
 export class TodofyCore extends DurableObject {
   owner_ui(owner, method, request, cursor) { count('owner_ui'); return ANSWERS.owner_ui[method] ?? { error: 'NOT_FOUND', detail: null, retry_after: null }; }
-  owner_api(owner, method, path) { count('owner_api'); return ANSWERS.owner_api[path] ?? { status: 404, body: null, error: { code: 'not_found', message: 'x' }, retry_after: null }; }
   setup() { count('setup'); return ANSWERS.setup; }
   mail(method) { count('mail'); return ANSWERS.mail[method] ?? { error: 'NOT_FOUND', retry_after: null }; }
   calls() { return calls; }
@@ -55,8 +54,6 @@ export default { fetch() { return new Response('not found', { status: 404 }); } 
 export interface CoreAnswers {
   /** By rpc name (`ListMailEvents`): `{ok, next_cursor}` or `{error, detail, retry_after}`. */
   readonly owner_ui?: Readonly<Record<string, unknown>>;
-  /** By path (`/api/v1/events`): a CoreResult. */
-  readonly owner_api?: Readonly<Record<string, unknown>>;
   readonly setup?: unknown;
   /** By MailService rpc name (`ListMailItems`): `{ok}` or `{error, retry_after}`, what a Mail binding reaches. */
   readonly mail?: Readonly<Record<string, unknown>>;
@@ -108,7 +105,7 @@ export async function startHarness(options: HarnessOptions): Promise<Harness> {
     options.routes?.get(request.url)?.() ?? new Response('no outbound fetch expected', { status: 599 });
   const assets = (): Response =>
     new Response('<!doctype html>', { headers: { 'content-type': 'text/html; charset=utf-8' } });
-  const answers = { owner_ui: {}, owner_api: {}, mail: {}, setup: null, ...options.answers };
+  const answers = { owner_ui: {}, mail: {}, setup: null, ...options.answers };
   const mf = new Miniflare(
     convertV4MiniflareOptions({
       host: '127.0.0.1',

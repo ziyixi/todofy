@@ -22,6 +22,12 @@ export interface Env {
   readonly ACCESS_ISSUER?: string;
   readonly ACCESS_AUDIENCE?: string;
   readonly BUILD_SHA?: string;
+  /**
+   * `on` serves the export routes (GET /api/machine/v1/changes and blobs/<path>) and lets 设置 make their token;
+   * anything else, the default, answers them 404 like any unknown path and refuses a new export token
+   * (exportRoutesOn). Not set in ../../wrangler.toml: no consumer reads the feed today.
+   */
+  readonly EXPORT_ROUTES?: string;
 
   // secrets from the deploy (GitHub's production environment)
   readonly ACCESS_OWNER?: string;
@@ -45,6 +51,11 @@ export interface Env {
    * ignored unless DEV_AUTH_BYPASS is `true` as well.
    */
   readonly DEV_DROPBOX_ORIGIN?: string;
+}
+
+/** Whether the export routes are served (EXPORT_ROUTES is `on`). */
+export function exportRoutesOn(env: Pick<Env, 'EXPORT_ROUTES'>): boolean {
+  return env.EXPORT_ROUTES === 'on';
 }
 
 /** The lower-case public host, or null when it is not a plain host name. */

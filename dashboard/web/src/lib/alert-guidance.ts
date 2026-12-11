@@ -34,6 +34,7 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'actions_reconcile_failed':
     case 'actions_content_config_failed':
     case 'actions_vps_drill_failed':
+    case 'actions_account_drill_failed':
     case 'actions_code_backup_failed':
       return {
         explanation:
@@ -130,7 +131,7 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'newsletter_delivery_overdue':
       return {
         explanation:
-          '每日 07:00（洛杉矶）的投递没有按时留下记录：最近一次接管超过 28 小时、结果未确认超过 2.5 小时，或还没有投递记录。',
+          '每日 06:00（洛杉矶）开始的投递没有按时留下记录：09:30 后当天仍没有接管记录、结果未确认超过 2.5 小时，或还没有投递记录。',
         next: '打开每日简报的运行页，查看最近一次运行停在哪个节点及原因；需要补发时先核对实际邮件，避免重复发送。',
       };
     case 'newsletter_delivery_rejected':

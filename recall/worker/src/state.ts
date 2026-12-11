@@ -55,7 +55,7 @@ import {
 import { scannedSeq } from './archive.ts';
 import { documentIdOfPath } from './blobs.ts';
 import { dropboxEndpoints } from './dropbox.ts';
-import { buildSha, publicHost, REQUEST_ID_HEADER, type Env } from './env.ts';
+import { buildSha, exportRoutesOn, publicHost, REQUEST_ID_HEADER, type Env } from './env.ts';
 import { feedAnswer } from './feed.ts';
 import { ingestBatch } from './ingest.ts';
 import {
@@ -461,6 +461,7 @@ export class RecallState extends DurableObject<Env> {
       },
       readArchive: (blob) => readArchive(this.backup(this.now()), blob),
       secretTokens: this.secretTokens(),
+      exportRoutes: exportRoutesOn(this.env),
     };
     const result = await api.handle(request, ctx, requestId);
     // A read answers without a transaction of its own; its rows read still count.

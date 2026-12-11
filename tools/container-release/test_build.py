@@ -309,7 +309,10 @@ class ImageReleaseTests(unittest.TestCase):
                 image_release.main()
                 mock_publish.assert_called_once()
                 self.assertEqual(json.loads(receipt_file.read_text()), fake_receipt)
-                self.assertEqual(gh_out.read_text(), f"image={fake_receipt['image']}\n")
+                self.assertEqual(
+                    gh_out.read_text(),
+                    f"image={fake_receipt['image']}\nname=ghcr.io/ziyixi/todofy-platform\ndigest=sha256:{'e' * 64}\n",
+                )
 
             with (
                 patch.object(

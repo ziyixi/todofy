@@ -158,6 +158,30 @@ it('restores a backup by primary key with its row filter', async () => {
   expect(rows(target.db, 'SELECT * FROM keys')).toEqual([{ id: 'k1', secret: 's1' }]);
 });
 
+it('leaves out a table an older backup holds that this release excludes from its backups', async () => {
+  // Backed up while items was still in the backups; this release leaves it out.
+  const { bucket } = await backedUp(rowidConfig, SOURCE);
+  const later = { ...rowidConfig, excludedTables: ['derived', 'items'] };
+  // Without naming it retired, a manifest that lists an excluded table is refused.
+  const strict = sqlRestore(sqlBackup(later));
+  expect(await strict.startRestore(objectStorage(ROWID).storage, bucket.bucket, PREFIX, NOW)).toMatchObject({
+    ok: false,
+  });
+  const restore = sqlRestore(sqlBackup(later), { retiredTables: ['items'] });
+  const target = objectStorage(ROWID);
+  expect(await restore.startRestore(target.storage, bucket.bucket, PREFIX, NOW)).toMatchObject({ ok: true });
+  await restoreAll(restore, target.storage, bucket);
+  expect(restore.restoreState(target.storage)).toMatchObject({
+    phase: 'done',
+    verification: [
+      { name: 'op_runs', expected: 1, restored: 1, ok: true },
+      { name: 'kv', expected: 0, restored: 0, ok: true },
+    ],
+  });
+  expect(rows(target.db, 'SELECT * FROM items')).toEqual([]);
+  expect(rows(target.db, 'SELECT * FROM op_runs')).toEqual([{ id: 'run-1', outcome: 'succeeded' }]);
+});
+
 it('refuses what it cannot restore, and resumes or refuses an unfinished restore', async () => {
   const { bucket } = await backedUp(rowidConfig, SOURCE);
   const restore = sqlRestore(sqlBackup(rowidConfig));

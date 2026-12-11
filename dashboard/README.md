@@ -24,7 +24,7 @@ bazel build //dashboard
 
 有界的 HomeState 作业汇集 Ops、共享用量、公开探针、配置差异和合成 canary，并整理成当前告警，显示在提醒条，
 也供个人 MCP 读取；Home 不在 Tasks 建任务。同一批告警也投影进 HomeState 的事项收件箱和审计表
-（[设计 §11](docs/design.md)），agent 和 Duet 经 OpsAgentApi、owner 经首页和「事项」页处理它们（[设计 §19](docs/design.md#19-homes-pages)）。HomeState 每天把自己的表备份到自己的 R2 桶，只能恢复到空的存储。HomeState 还保存 owner 的通行密钥（WebAuthn，[设计 §18](docs/design.md#18-passkeys)），只在部署变量打开的登记窗口内登记（「应用 › 个人控制台」页），备份不含它们；Home 上批准方案、调高开关、清除事件都要用它验证。Canary 验证 Mail Hero 投递到 Todofy 的处理链，不代表源邮箱转发、
+（[设计 §11](docs/design.md)），agent 和 Duet 经 OpsAgentApi、owner 经首页和「事项」页处理它们（[设计 §19](docs/design.md#19-homes-pages)）。HomeState 每天把自己的表备份到自己的 R2 桶，只能恢复到空的存储。HomeState 还保存 owner 的通行密钥（WebAuthn，[设计 §18](docs/design.md#18-passkeys)），只在部署变量打开的登记窗口内登记（「应用 › 个人控制台」页），备份不含它们；Home 上批准方案、调高开关、清除事件、解除降载、切换用量方案、撤销改动、关闭或搁置安全类与严重事项、登记新的通行密钥都要用它验证，最后一个通行密钥不能移除。Canary 验证 Mail Hero 投递到 Todofy 的处理链，不代表源邮箱转发、
 Email Routing 或 MIME 收件已验证。没有私有内容进入 Home 或通知。
 
 服务/流/资源来自现有清单与 Wrangler 配置。前端不维护主机名副本。降载只调用应用声明支持的能力，并保留自动

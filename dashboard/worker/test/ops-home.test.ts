@@ -595,11 +595,18 @@ describe("the owner's writes on Home", () => {
       request(90),
       ROUND + HOUR,
     );
-    expect(await home.undo('opsChanges/op-synthetic-shed', request(5), ROUND)).toMatchObject({
+    // Undoing ends a shed early: the owner's passkey confirms exactly that change.
+    expect(await home.undo('opsChanges/op-synthetic-shed', undefined, request(5), ROUND)).toEqual({
+      ok: false,
+      code: 'passkey_required',
+      proof: true,
+    });
+    const proof = await h.proofs.issue({ kind: 'undo', change: 'op-synthetic-shed' });
+    expect(await home.undo('opsChanges/op-synthetic-shed', proof, request(7), ROUND)).toMatchObject({
       ok: true,
       value: { run_id: expect.stringMatching(/^op-/) as string },
     });
-    expect(await home.undo('opsChanges/op-synthetic-shed', request(6), ROUND)).toEqual({
+    expect(await home.undo('opsChanges/op-synthetic-shed', undefined, request(6), ROUND)).toEqual({
       ok: false,
       code: 'change_not_found',
       proof: false,

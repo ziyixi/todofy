@@ -38,8 +38,8 @@ def record(identifier, parent, private=None, creator="github-actions[bot]", **ch
 class FakeApi:
     """GitHub's answers for one listing; histories are linear (ORDER) unless `comparisons` says otherwise."""
 
-    def __init__(self, records, statuses=None, comparisons=None, gitlinks=None, failures=None):
-        self.records, self.requests = records, []
+    def __init__(self, records, statuses=None, comparisons=None, gitlinks=None, failures=None, *, head=SOURCE):
+        self.records, self.requests, self.head = records, [], head
         self.statuses = statuses or {}
         self.comparisons = comparisons or {}
         self.gitlinks = {**PINS, **(gitlinks or {})}
@@ -52,6 +52,8 @@ class FakeApi:
                 raise failure
         if path == BASE + "/deployments?environment=private&per_page=100":
             return self.records
+        if path == BASE + "/git/ref/heads/main":
+            return self.head if isinstance(self.head, dict) else {"object": {"type": "commit", "sha": self.head}}
         if path.startswith(BASE + "/deployments/") and path.endswith("/statuses?per_page=10"):
             identifier = int(path.split("/deployments/", 1)[1].split("/", 1)[0])
             return self.statuses.get(identifier, [{"state": "success"}])
@@ -253,6 +255,55 @@ class Pending(unittest.TestCase):
         self.assertTrue(private_source.pending(FakeApi([record(3, P3)]), "synthetic", SOURCE, A3))
 
 
+class Forward(unittest.TestCase):
+    """A release inside the private-production lock: its source must be on main and never older than the newest
+    released parent."""
+
+    def forward(self, api, source=SOURCE):
+        try:
+            private_source.forward(api, REPOSITORY, source)
+        except Refused as refused:
+            return str(refused)
+        return None
+
+    def test_a_source_on_main_at_or_after_the_newest_release_goes(self):
+        for source, head in ((SOURCE, SOURCE), (P3, SOURCE), (P3, P3)):
+            with self.subTest(source=source, head=head):
+                api = FakeApi([record(3, P3), record(2, P2)], head=head)
+                self.assertIsNone(self.forward(api, source))
+                self.assertEqual(api.requests[0], BASE + "/git/ref/heads/main")
+        # The source is main's head: no comparison with it is needed.
+        api = FakeApi([record(3, P3), record(2, P2)])
+        self.forward(api)
+        self.assertNotIn(f"{BASE}/compare/{SOURCE}...{SOURCE}?per_page=1", api.requests)
+        # Nothing released yet: any source on main goes.
+        self.assertIsNone(self.forward(FakeApi([]), P1))
+
+    def test_an_older_source_or_one_off_main_is_refused(self):
+        self.assertEqual(self.forward(FakeApi([record(3, P3), record(2, P2)]), P2), "PRIVATE_SOURCE_SUPERSEDED")
+        self.assertEqual(self.forward(FakeApi([record(3, P3)], head=P2)), "PRIVATE_SOURCE_NOT_ON_MAIN")
+        other = "e" * 40
+        self.assertEqual(self.forward(FakeApi([record(3, P3)]), other), "PRIVATE_SOURCE_NOT_ON_MAIN")
+        api = FakeApi([record(3, P3)], comparisons={(P3, SOURCE): "diverged"}, head="f" * 40)
+        self.assertEqual(self.forward(api, P3), "PRIVATE_SOURCE_NOT_ON_MAIN")
+
+    def test_unreadable_answers_fail_closed(self):
+        for head in ({}, {"object": {"type": "tag", "sha": SOURCE}}, {"object": {"type": "commit", "sha": "x"}}, []):
+            with self.subTest(head=head):
+                self.assertEqual(self.forward(FakeApi([record(3, P3)], head=head)), "PRIVATE_SOURCE_UNAVAILABLE")
+        api = FakeApi([record(3, P3)], head="f" * 40, comparisons={(SOURCE, "f" * 40): "unknown"})
+        self.assertEqual(self.forward(api), "PRIVATE_SOURCE_UNAVAILABLE")
+        self.assertEqual(self.forward(FakeApi([record(3, P2), record(2, P3)])), "PRIVATE_SOURCE_RECORD_INVALID")
+        failing = FakeApi([record(3, P3)], failures={BASE + "/deployments": Refused("PRIVATE_SOURCE_UNAVAILABLE")})
+        self.assertEqual(self.forward(failing), "PRIVATE_SOURCE_UNAVAILABLE")
+        for repository, source in (("synthetic", SOURCE), (REPOSITORY, SOURCE.upper()), (REPOSITORY, "")):
+            with self.subTest(repository=repository, source=source):
+                api = FakeApi([record(3, P3)])
+                with self.assertRaisesRegex(Refused, "^PRIVATE_SOURCE_INPUT_INVALID$"):
+                    private_source.forward(api, repository, source)
+                self.assertEqual(api.requests, [])
+
+
 class Service:
     """A loopback server answering each request with the next scripted response."""
 
@@ -434,6 +485,18 @@ class CommandLine(unittest.TestCase):
                 )
         self.assertEqual(
             self.run_main(["released", "--source-sha", SOURCE, "--gitlink", A3], FakeApi([record(3, P3)])),
+            (1, "::error::PRIVATE_SOURCE_INPUT_INVALID\n"),
+        )
+        self.assertEqual(
+            self.run_main(["forward", "--source-sha", SOURCE], FakeApi([record(3, P3)])),
+            (0, "PRIVATE_SOURCE_FORWARD\n"),
+        )
+        self.assertEqual(
+            self.run_main(["forward", "--source-sha", P2], FakeApi([record(3, P3)])),
+            (1, "::error::PRIVATE_SOURCE_SUPERSEDED\n"),
+        )
+        self.assertEqual(
+            self.run_main(["forward", "--source-sha", SOURCE, "--gitlink", A3], FakeApi([record(3, P3)])),
             (1, "::error::PRIVATE_SOURCE_INPUT_INVALID\n"),
         )
         self.assertEqual(

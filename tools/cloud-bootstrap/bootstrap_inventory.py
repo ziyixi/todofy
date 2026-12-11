@@ -49,6 +49,9 @@ OPERATIONS_ADDRESSES = {
     'cloudflare_zero_trust_access_application.personal_mcp_ops["personal-mcp-ops-owner"]',
     "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
     "cloudflare_zero_trust_access_policy.personal_mcp_ops",
+    # The Tasks Mac app's machine identity on the Tasks owner application.
+    "cloudflare_zero_trust_access_service_token.tasks_mac",
+    "cloudflare_zero_trust_access_policy.tasks_mac",
 }
 MANAGED_ADDRESSES = (
     PLATFORM_ADDRESSES

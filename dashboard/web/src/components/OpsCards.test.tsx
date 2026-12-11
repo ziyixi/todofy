@@ -137,8 +137,9 @@ describe('首页 inbox', () => {
     expect(screen.queryByRole('region', { name: '生效中的改动' })).toBeNull();
   });
 
-  it('shows the changes in effect only while there are any, undoes one Home can undo, and links a usage window to 用量', async () => {
+  it('shows the changes in effect only while there are any, undoes one Home can undo with the passkey, and links a usage window to 用量', async () => {
     freezeClock();
+    installAuthenticator();
     const undone: Call[] = [];
     serve(
       {
@@ -176,6 +177,8 @@ describe('首页 inbox', () => {
         }),
       },
       (call) => {
+        const answered = passkeyAnswer(call);
+        if (answered !== null) return answered;
         undone.push(call);
         return json({ run_id: 'op-synthetic-undo' });
       },
@@ -194,11 +197,63 @@ describe('首页 inbox', () => {
       'href',
       '#/usage',
     );
+    // Undoing ends the shed early: the dialog says so, and the passkey proves exactly this change.
     await user.click(within(rows[0] as HTMLElement).getByRole('button', { name: '撤销' }));
+    const dialog = screen.getByRole('dialog', { name: '撤销：延后后台任务' });
+    expect(dialog).toHaveTextContent('降载解除');
+    await user.click(within(dialog).getByRole('button', { name: '用通行密钥确认' }));
     await waitFor(() => expect(undone.map((call) => call.path)).toEqual(['/api/v1/opsChanges/op-synthetic-1:undo']));
     expect(JSON.parse(undone[0]?.body ?? '{}')).toMatchObject({
       request_id: expect.stringMatching(/^[0-9a-f-]{36}$/) as string,
+      proof: SECRET,
     });
+  });
+
+  it("lists what the owner's passkeys did lately, only while there is any, and links to the passkeys", async () => {
+    freezeClock();
+    serve({
+      ...healthy(),
+      inbox: opsInbox({
+        passkey_activity: [
+          {
+            at: '2026-09-29T13:50:00.000Z',
+            event: 'proof',
+            label: 'phone',
+            purpose: 'approve',
+            item: 'opsItems/M-17',
+            target: 'plan-synthetic-1',
+          },
+          {
+            at: '2026-09-29T13:00:00.000Z',
+            event: 'registered',
+            label: 'security_key',
+            purpose: null,
+            item: null,
+            target: null,
+          },
+          {
+            at: '2026-09-28T09:00:00.000Z',
+            event: 'removed',
+            label: 'laptop',
+            purpose: null,
+            item: null,
+            target: null,
+          },
+        ],
+      }),
+    });
+    const view = renderApp();
+    const line = await screen.findByRole('region', { name: '通行密钥' });
+    const rows = within(line).getAllByRole('listitem');
+    expect(rows[0]).toHaveTextContent('「手机」验证：批准方案（M-17 · plan-synthetic-1）');
+    expect(rows[1]).toHaveTextContent('登记了「安全密钥」');
+    expect(rows[2]).toHaveTextContent('移除了「笔记本」');
+    expect(within(line).getByRole('link', { name: '管理通行密钥 →' })).toHaveAttribute('href', '#/apps/home');
+    view.unmount();
+    serve({ ...healthy(), inbox: opsInbox() });
+    renderApp();
+    await screen.findByRole('group', { name: 'Agent 模式' });
+    expect(screen.queryByRole('region', { name: '通行密钥' })).toBeNull();
   });
 
   it('lists a switch Duet or Home lowered as a change in effect until the owner raises it, with no undo', async () => {

@@ -18,6 +18,8 @@ export interface Env {
   ACCESS_AUDIENCE?: string;
   ACCESS_OWNER?: string;
   ACCESS_OWNER_ALIASES?: string;
+  /** The Tasks Mac app's Access service token client ID (comma-separated, at most 8); unset admits none. */
+  ACCESS_SERVICE_TOKENS?: string;
   DEV_AUTH_BYPASS?: string;
   BUILD_SHA?: string;
   /** The code tree the release's web bundle is stamped with; x-tasks-build answers it (http.ts). */

@@ -5,6 +5,7 @@
     python3 infra/scripts/infra_state.py apply --environment production   # only inside "Infra apply" on main
     python3 infra/scripts/infra_state.py reconcile --environment production   # only inside "Personal cloud reconcile"
     python3 infra/scripts/infra_state.py list-backups --environment production [--var-file F]
+    python3 infra/scripts/infra_state.py token-check [--token-env NAME ...]   # default CLOUDFLARE_API_TOKEN
 
 Used by .github/workflows/personal-cloud-reconcile.yml (`reconcile`: the drift check and its routine repair),
 .github/workflows/infra-apply.yml (the apply, P4), locally (`plan`) and by bootstrap_state.py (one-time import). It:
@@ -28,6 +29,8 @@ Used by .github/workflows/personal-cloud-reconcile.yml (`reconcile`: the drift c
   plan fingerprint, outputs equal to the wrangler configs), then applies exactly that saved plan and plans again,
   which must be "No changes";
 - `list-backups`: the keys of the apply's state backups (keys only; README.md "Rotating the passphrase").
+- `token-check`: fails with INFRA_TOKEN_EXPIRING when a named token's verify result has an expiry within
+  TOKEN_EXPIRY_WARNING_DAYS (names the variable, never the date); a token without an expiry passes.
 
 Values come from --var-file (a tfvars file written by local_tfvars.py, or JSON) or from the INFRA_TFVARS
 environment variable (the GitHub secret, JSON). `values-json --var-file F | gh secret set INFRA_TFVARS ...`
@@ -47,6 +50,7 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
+import functools
 import hashlib
 import hmac
 import importlib.util
@@ -142,6 +146,7 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
         "cloudflare_zero_trust_access_service_token.platform_deploy",
         "cloudflare_zero_trust_access_service_token.platform_ops",
+        "cloudflare_zero_trust_access_service_token.tasks_mac",
         "cloudflare_zero_trust_tunnel_cloudflared.platform",
         "cloudflare_zero_trust_tunnel_cloudflared_config.platform",
         "cloudflare_dns_record.platform",
@@ -196,7 +201,12 @@ WRANGLER_CONFIGS = tuple(production_workers(REPO)) if tomllib is not None else (
 PUBLIC_OUTPUTS = ("access_aud", "d1_database_ids", "r2_bucket_names")
 # The sensitive outputs: the platform's bootstrap and each machine identity's token with its Access application
 # (platform_export.py encrypts them to a one-time owner certificate; never printed).
-TOKEN_OUTPUTS = ("codex_gateway_bootstrap", "personal_mcp_ops_bootstrap", "platform_ops_bootstrap")
+TOKEN_OUTPUTS = (
+    "codex_gateway_bootstrap",
+    "personal_mcp_ops_bootstrap",
+    "platform_ops_bootstrap",
+    "tasks_mac_bootstrap",
+)
 OUTPUTS = (*PUBLIC_OUTPUTS, "platform_bootstrap", *TOKEN_OUTPUTS)
 
 
@@ -365,8 +375,8 @@ def cloudflare_get(token: str, path: str) -> dict:
     return body.get("result") or {}
 
 
-def token_id(account_id: str, fetch: Callable[[str], dict]) -> str:
-    """The API token's id: account-owned tokens verify under the account, user tokens under /user."""
+def token_verify(account_id: str, fetch: Callable[[str], dict]) -> dict:
+    """The active token's verify result: account-owned tokens verify under the account, user tokens under /user."""
     for path in (f"/accounts/{account_id}/tokens/verify", "/user/tokens/verify"):
         try:
             result = fetch(path)
@@ -374,14 +384,63 @@ def token_id(account_id: str, fetch: Callable[[str], dict]) -> str:
             continue
         if result.get("status") != "active":
             raise Refused("the Cloudflare API token is not active")
-        identifier = result.get("id")
-        if isinstance(identifier, str) and re.fullmatch(r"[0-9a-f]{32}", identifier):
-            return identifier
-        raise Refused("the verify endpoint returned no usable token id")
+        return result
     raise Refused(
         "cannot read the token id from either verify endpoint; use the fallback "
         f'{FALLBACK_KEY_ID}/{FALLBACK_SECRET} (infra/README.md "Remote state")'
     )
+
+
+def token_id(account_id: str, fetch: Callable[[str], dict]) -> str:
+    """The API token's id."""
+    identifier = token_verify(account_id, fetch).get("id")
+    if isinstance(identifier, str) and re.fullmatch(r"[0-9a-f]{32}", identifier):
+        return identifier
+    raise Refused("the verify endpoint returned no usable token id")
+
+
+# A token with an expiry fails the reconcile's check this many days before it stops working.
+TOKEN_EXPIRY_WARNING_DAYS = 30
+
+
+def token_days_left(account_id: str, fetch: Callable[[str], dict], now: datetime.datetime) -> int | None:
+    """Whole days until the active token expires, or None for a token without an expiry."""
+    expires = token_verify(account_id, fetch).get("expires_on")
+    if expires is None:
+        return None
+    try:
+        when = datetime.datetime.fromisoformat(str(expires).replace("Z", "+00:00"))
+    except ValueError:
+        raise Refused("the verify endpoint returned an unreadable expiry") from None
+    if when.tzinfo is None:
+        raise Refused("the verify endpoint returned an unreadable expiry")
+    return max(0, (when - now).days)
+
+
+def command_token_check(
+    args: argparse.Namespace,
+    env: dict[str, str],
+    fetch: Callable[[str, str], dict] | None = None,
+    now: datetime.datetime | None = None,
+) -> int:
+    """Fail with INFRA_TOKEN_EXPIRING when a named token expires within TOKEN_EXPIRY_WARNING_DAYS (no date printed)."""
+    account_id = load_resources(REPO)["account_id"]
+    get = fetch or cloudflare_get
+    moment = now or utc_now()
+    expiring = []
+    for name in args.token_env:
+        token = env.get(name, "")
+        if not token:
+            raise Refused(f"set {name} in the environment")
+        days = token_days_left(account_id, functools.partial(get, token), moment)
+        if days is not None and days < TOKEN_EXPIRY_WARNING_DAYS:
+            expiring.append(name)
+    for name in expiring:
+        print(json.dumps({"event": "infra_token", "status": "expiring", "code": "INFRA_TOKEN_EXPIRING", "token": name}))
+    if expiring:
+        return EXIT_ERROR
+    print(json.dumps({"event": "infra_token", "status": "ok", "tokens": len(args.token_env)}))
+    return EXIT_OK
 
 
 def s3_credentials(env: dict[str, str], account_id: str, fetch: Callable[[str], dict]) -> tuple[str, str]:
@@ -1358,6 +1417,11 @@ def command_reconcile(args: argparse.Namespace, env: dict[str, str]) -> int:
 
 def command_apply(args: argparse.Namespace, env: dict[str, str]) -> int:
     require_apply_context(env)  # before the values, the token or a request: a local slip does nothing at all
+    from platform_export import recipient_problem
+
+    problem = recipient_problem(env)  # a handoff to an unexpected recipient refuses before anything is written
+    if problem:
+        raise Refused(problem)
     values = read_values_argument(args.var_file, env)
     expected, fingerprint = parse_expect(args.expect if args.expect is not None else env.get(EXPECT_ENV, ""))
     confirm = env.get(CONFIRM_ENV, "")
@@ -1598,6 +1662,10 @@ def main(argv: list[str] | None = None) -> int:
     reconcile.add_argument("--keep-work-dir", action="store_true")
     reconcile.add_argument("--check-only", action="store_true", help="classify drift without repairing")
     reconcile.add_argument("--github-output", type=Path)
+    tokens = sub.add_parser("token-check", help="fail when a Cloudflare API token expires within 30 days")
+    tokens.add_argument(
+        "--token-env", action="append", default=None, help="an environment variable holding a token (repeatable)"
+    )
     plan = sub.add_parser("plan", help="init + plan against the remote state; print the redacted summary only")
     plan.add_argument("--environment", default="production", choices=ENVIRONMENTS)
     plan.add_argument("--var-file", type=Path, help=f"values file outside the repository (default: ${VALUES_ENV})")
@@ -1625,6 +1693,9 @@ def main(argv: list[str] | None = None) -> int:
             return command_list_backups(args, env)
         if args.command == "values-json":
             return command_values_json(args)
+        if args.command == "token-check":
+            args.token_env = args.token_env or ["CLOUDFLARE_API_TOKEN"]
+            return command_token_check(args, env)
     except Refused as error:
         print(f"infra_state: {error}", file=sys.stderr)
         return EXIT_ERROR

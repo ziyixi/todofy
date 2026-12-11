@@ -217,13 +217,6 @@ def _forget_before(store: Any, day: str) -> None:
     store.exec("DELETE FROM metric_latency WHERE day < ?", day)
 
 
-async def daily(db: Any, days: int, now: int) -> dict[str, Any]:
-    """The owner API's DailyMetrics: the ``days`` finished UTC days before today, oldest first."""
-    first, last = core.day_of(now - days * DAY), core.shift(core.day_of(now), -1)
-    rows = (await db.prepare(sql.DAYS.sql).bind(first, last, days * MAX_KEYS_PER_DAY).all()).results
-    return {"days": core.daily_series(((row["day"], row["key"], row["value"]) for row in rows), first, days)}
-
-
 async def day_page(db: Any, size: int, before: str | None, now: int) -> tuple[list[dict[str, Any]], str | None]:
     """todofy.ui.v1 ListMetricDays: up to ``size`` finished UTC days before ``before`` (yesterday and older when
     None), newest first, as DailyMetricsDay dicts; and the day the next page ends before, or None on the last page.

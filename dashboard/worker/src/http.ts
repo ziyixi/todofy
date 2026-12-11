@@ -4,12 +4,7 @@
  * - /api/v1/*: the owner API, DashboardUiService (proto/dashboard/ui/v1) and Home's own backup, common.backup.v1's
  *   BackupService, each served by the shared transcoder with the handlers of api.ts; every method but GET also needs the same-origin Origin, a nonempty X-CSRF-Token header and the
  *   JSON media type (the transcoder's `authorize` hook runs before the body is read);
- * - GET /api/csrf: static compatibility token `1`, without a cookie, for tabs still running a UI that fetched a token
- *   first (transport, not part of the service; until 2026-11-02, with the routes below);
- * - the routes of the UI before dashboard.ui.v1 (/api/v2/home, ...): 410 with RELOAD_MESSAGE in their old error
- *   envelope, under the code `not_found` (LEGACY_RELOAD_CODE: the old UI shows a message only for the codes it knows,
- *   LEGACY_CODES), so a tab still running the old UI tells the owner to reload (until 2026-11-02, then NOT_FOUND like
- *   any other path);
+ * - any other /api path: NOT_FOUND;
  * - everything else: the UI's static assets (GET and HEAD).
  *
  * Errors are google.rpc.Status bodies (proto/dashboard/ui/v1/errors.proto, common/errors/v1/errors.proto), logged as
@@ -36,7 +31,7 @@ import { DashboardUiService } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_s
 import { HttpTranscoder, type RouteInfo, type TranscoderOptions } from '@ziyixi/proto/http-transcoder';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { backupHandlers, dashboardError, handlers, isReason, REASONS, type ApiContext } from './api.ts';
-import type { CsrfResponse, HealthResponse, LegacyApiError } from './api-types.ts';
+import type { HealthResponse } from './api-types.ts';
 import { buildSha, devNow, publicHost } from './config.ts';
 import type { Env } from './env.ts';
 import { homeCatalog, joinPrivateCatalog, PRIVATE_CATALOG_ERROR } from './private-catalog.ts';
@@ -49,31 +44,6 @@ export const MAX_BODY_BYTES = 2048;
 /** ErrorInfo.domain: the API's name (DashboardUiService's default_host), whatever host serves it. */
 export const API_DOMAIN = 'home.ziyixi.science';
 export const API_PREFIX = '/api/v1/';
-/** The old UI's reload answer on its retired paths (one release, until 2026-11-02). */
-export const RELOAD_MESSAGE = '个人控制台已更新，请刷新页面';
-/**
- * The error codes the UI before dashboard.ui.v1 knows (its ApiErrorCode, frozen: that client no longer changes). Its
- * readError shows the envelope's message only for these; any other code becomes its generic "unrecognized response
- * (HTTP n)" error, so every legacy answer must carry one of them (test/http.test.ts runs that client's logic).
- */
-export const LEGACY_CODES: readonly string[] = [
-  'unauthorized',
-  'access_not_configured',
-  'not_configured',
-  'csrf_failed',
-  'bad_request',
-  'not_found',
-  'method_not_allowed',
-  'canary_active',
-  'canary_disabled',
-  'canary_limit',
-  'unavailable',
-];
-/**
- * The code of the 410 reload answer. The dashboard's old client would hide RELOAD_MESSAGE behind a code it does not
- * know (such as `reload_required`), so the answer uses the nearest code it knows (the path is gone) and keeps HTTP 410. The Worker's log line still names the reason RELOAD_REQUIRED.
- */
-export const LEGACY_RELOAD_CODE = 'not_found';
 const IMMUTABLE = 'private, max-age=31536000, immutable';
 const NO_STORE = { 'cache-control': 'no-store' } as const;
 
@@ -149,11 +119,6 @@ async function authorize(request: Request, route: RouteInfo, ctx: OwnerContext):
   if (!result.ok) throw dashboardError('CSRF_FAILED');
 }
 
-function csrfResponse(): Response {
-  const body: CsrfResponse = { token: '1' };
-  return Response.json(body, { headers: NO_STORE });
-}
-
 // ---- routes ---------------------------------------------------------------------------------------
 
 /** Both services' options: one host, one set of gates and one copy of every reason. */
@@ -180,29 +145,6 @@ const backupApi = new HttpTranscoder(BackupService, backupHandlers, API_OPTIONS)
 
 function methodNotAllowed(allow: string): RpcError {
   return dashboardError('METHOD_NOT_ALLOWED', { allow });
-}
-
-/** A path of the UI's API before dashboard.ui.v1 (/api/v2/..., anything under /api but /api/v1 and /api/csrf). */
-export function legacyApi(pathname: string): boolean {
-  return (
-    pathname === '/api' ||
-    (pathname.startsWith('/api/') &&
-      !pathname.startsWith(API_PREFIX) &&
-      pathname !== '/api/v1' &&
-      pathname !== '/api/csrf')
-  );
-}
-
-/** A reason as an old-UI code: its lower-case name when the old UI knows it, else `unavailable` (INTERNAL). */
-export function legacyCode(reason: string): string {
-  const code = reason.toLowerCase();
-  return LEGACY_CODES.includes(code) ? code : 'unavailable';
-}
-
-/** The old UI's error envelope, {error: {code, message, request_id}}, for the paths it still calls. */
-function legacyError(ctx: Context, status: number, code: string, message: string): Response {
-  const body: LegacyApiError = { error: { code, message, request_id: ctx.requestId } };
-  return Response.json(body, { status, headers: NO_STORE });
 }
 
 interface Routed {
@@ -243,28 +185,7 @@ async function route(base: Context): Promise<Routed> {
         : error instanceof RpcError
           ? error
           : dashboardError('INTERNAL');
-    if (legacyApi(url.pathname)) {
-      const message = isReason(rpc.reason) ? REASONS[rpc.reason].zh : REASONS.UNAVAILABLE.zh;
-      return {
-        response: legacyError(base, rpc.httpStatus, legacyCode(rpc.reason), message),
-        asset: false,
-        reason: rpc.reason,
-        detail,
-      };
-    }
     return { ...fail(rpc), detail };
-  }
-  if (legacyApi(url.pathname)) {
-    return {
-      response: legacyError(ctx, 410, LEGACY_RELOAD_CODE, RELOAD_MESSAGE),
-      asset: false,
-      reason: 'RELOAD_REQUIRED',
-    };
-  }
-  if (url.pathname === '/api/csrf') {
-    // GET only, as before; the static token needs no key and sets no cookie.
-    if (request.method !== 'GET') return fail(methodNotAllowed('GET'));
-    return { response: csrfResponse(), asset: false };
   }
   if (url.pathname === '/api/v1' || url.pathname.startsWith(API_PREFIX)) {
     try {
@@ -283,6 +204,7 @@ async function route(base: Context): Promise<Routed> {
     if (result === null) return fail(dashboardError('NOT_FOUND'));
     return { response: result.response, asset: false, reason: result.error?.reason };
   }
+  if (url.pathname === '/api' || url.pathname.startsWith('/api/')) return fail(dashboardError('NOT_FOUND'));
   if (request.method !== 'GET' && !head) return fail(methodNotAllowed('GET, HEAD'));
   return { response: await env.ASSETS.fetch(request), asset: url.pathname.startsWith('/assets/') };
 }

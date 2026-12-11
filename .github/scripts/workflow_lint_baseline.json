@@ -20,9 +20,6 @@
     "secrets-inherit": 2,
     "undocumented-permissions": 5
   },
-  ".github/workflows/private-admin.yml": {
-    "undocumented-permissions": 1
-  },
   ".github/workflows/private-check.yml": {
     "template-injection": 1,
     "undocumented-permissions": 2

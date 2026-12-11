@@ -110,6 +110,11 @@ export interface SqlRestoreConfig {
   verify?: (sql: SqlStorage, tables: ReadonlySet<string>) => Verification[];
   /** The app's fresh start, in the last step's transaction: its sequence gaps and marks. */
   finish?: (sql: SqlStorage, state: RestoreState, now: number) => void;
+  /**
+   * Tables of excludedTables that older backups of this app still hold and that a restore leaves out (Personal MCP's
+   * push tables). Any other excluded table listed by a manifest is refused, as before.
+   */
+  retiredTables?: readonly string[];
 }
 
 export interface SqlRestore {
@@ -270,16 +275,21 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
     return { ok: true, state: restoreState(storage) ?? current };
   }
 
-  /** The manifest's families when this release has each table with its columns (and primary key). */
+  /**
+   * The manifest's families when this release has each table with its columns (and primary key). A retired table
+   * (config.retiredTables) that an older backup still holds is not restored.
+   */
   function manifestTables(
     manifest: Record<string, unknown>,
     store: readonly StoreTable[],
     prefix: string,
   ): RestoreTable[] | StartedRestore {
     if (!Array.isArray(manifest.tables)) return refused('backup_unreadable');
-    const listed: unknown[] = manifest.tables;
-    if (!listed.every((table) => isRecord(table) && typeof table.name === 'string' && strings(table.columns)))
+    const all: unknown[] = manifest.tables;
+    if (!all.every((table) => isRecord(table) && typeof table.name === 'string' && strings(table.columns)))
       return refused('backup_unreadable');
+    const retired = config.retiredTables ?? [];
+    const listed = (all as { name: string }[]).filter((table) => !retired.includes(table.name));
     // A table or columns this release does not have first, whatever else is wrong with the backup.
     for (const table of listed as { name: string; columns: string[]; key?: unknown }[]) {
       const current = store.find((candidate) => candidate.name === table.name);

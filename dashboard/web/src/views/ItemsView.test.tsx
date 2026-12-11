@@ -319,6 +319,45 @@ describe('事项', () => {
     expect(within(shelve).getByRole('alert')).toHaveTextContent('先选一个日期。');
   });
 
+  it('closes a security item, or a critical one whose condition is present, with a passkey proof for exactly that', async () => {
+    installAuthenticator();
+    const purposes: unknown[] = [];
+    const decided: unknown[] = [];
+    const serveItem = (patch: Parameters<typeof opsItem>[0]) =>
+      serve({ ...healthy(), item: opsItem({ plan: null, decisions: ['shelve', 'close'], ...patch }) }, (call) => {
+        if (call.path.endsWith(':startPasskeyAssertion'))
+          purposes.push((JSON.parse(call.body ?? '{}') as { purpose: unknown }).purpose);
+        const answered = passkeyAnswer(call);
+        if (answered !== null) return answered;
+        decided.push(JSON.parse(call.body ?? '{}'));
+        return json({ etag: 'i1-after', state: 'closed', run_id: null });
+      });
+    serveItem({ security: true, active: false });
+    const user = userEvent.setup();
+    const view = renderApp('#/items/M-17');
+    const decisions = await screen.findByRole('region', { name: '你的决定' });
+    await user.click(within(decisions).getByRole('button', { name: '关闭' }));
+    await user.click(
+      within(screen.getByRole('dialog', { name: 'M-17：关闭' })).getByRole('button', { name: '用通行密钥确认' }),
+    );
+    await waitFor(() => expect(decided).toHaveLength(1));
+    expect(decided[0]).toMatchObject({ kind: 'close', reason: 'not_needed', proof: SECRET });
+    expect(purposes).toEqual([{ kind: 'decide', item: 'M-17', decision: 'close' }]);
+    view.unmount();
+    // A critical item whose condition is present: the same; once it recovered, a click.
+    serveItem({ severity: 'critical', active: true });
+    const critical = renderApp('#/items/M-17');
+    const shown = await screen.findByRole('region', { name: '你的决定' });
+    await user.click(within(shown).getByRole('button', { name: '关闭' }));
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: '用通行密钥确认' })).toBeInTheDocument();
+    critical.unmount();
+    serveItem({ severity: 'critical', active: false });
+    renderApp('#/items/M-17');
+    const recovered = await screen.findByRole('region', { name: '你的决定' });
+    await user.click(within(recovered).getByRole('button', { name: '关闭' }));
+    expect(within(screen.getByRole('dialog')).getByRole('button', { name: '确认' })).toBeInTheDocument();
+  });
+
   it('says a security item is decided only on Home, and offers clearing for an incident', async () => {
     serve({
       ...healthy(),

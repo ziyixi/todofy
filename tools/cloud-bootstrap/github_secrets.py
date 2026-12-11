@@ -58,7 +58,13 @@ def worker_secret_values(
         prefix = spec["github_secret"].removesuffix("_WORKER_SECRETS")
         identity_prefix = "DASHBOARD" if worker in {"links", "watch", "mailsort", "recall", "model-router"} else prefix
         for name in set(spec["required"]) | set(spec["optional"]):
-            source = identity_prefix + "_" + name if name.startswith("ACCESS_OWNER") else prefix + "_" + name
+            if name.startswith("ACCESS_OWNER"):
+                # The owner is one person: a Worker without an identity of its own (an app added after bootstrap first
+                # ran, such as Personal MCP and Tasks) takes Home's, which `prepare` derives from the owner emails.
+                sources = [identity_prefix + "_" + name, "DASHBOARD_" + name]
+                source = next((item for item in sources if item in scalar), sources[0])
+            else:
+                source = prefix + "_" + name
             if source in scalar:
                 if name in bindings and bindings[name] != scalar[source]:
                     raise BootstrapError("WORKER_SECRET_CONSUMER_MISMATCH")

@@ -13,6 +13,8 @@ export const api = new HttpTranscoder(TasksUiService, handlers, {
   domain: 'tasks.ziyixi.science',
   maxBodyBytes: 65536,
   async authorize(request, route, context) {
+    if (context.methods !== null && !context.methods.has(route.method.name))
+      throw new RpcError(Code.PERMISSION_DENIED, 'FORBIDDEN', 'This Tasks service operation is not permitted');
     if (!route.safe && !context.internal) await checkCsrf(request, context.env, context.bypassed);
   },
 });
@@ -57,6 +59,7 @@ export async function ownerRequest(request: Request, env: Env, ctx?: ExecutionCo
       owner: auth.owner,
       bypassed: auth.bypassed,
       internal: false,
+      methods: null,
     };
     const path = new URL(request.url).pathname;
     if (path === '/api/tasks/csrf' && request.method === 'GET') {
@@ -89,8 +92,16 @@ export async function ownerRequest(request: Request, env: Env, ctx?: ExecutionCo
     );
   }
 }
-/** Only the named Worker service binding reaches this function. Public fetch always verifies Access. */
-export async function serviceRequest(request: Request, env: Env, ctx?: ExecutionContext): Promise<Response> {
+/**
+ * Only the named Worker service binding reaches this function. Public fetch always verifies Access. `methods`, when
+ * given, names the only TasksUiService methods the binding may call; any other is PERMISSION_DENIED.
+ */
+export async function serviceRequest(
+  request: Request,
+  env: Env,
+  ctx?: ExecutionContext,
+  methods: ReadonlySet<string> | null = null,
+): Promise<Response> {
   const requestId = crypto.randomUUID();
   const context: ApiContext = {
     env,
@@ -98,6 +109,7 @@ export async function serviceRequest(request: Request, env: Env, ctx?: Execution
     owner: 'service-binding',
     bypassed: false,
     internal: true,
+    methods,
   };
   const result = await api.handle(request, context, requestId);
   afterTaskWrite(request, result?.response, env, ctx);

@@ -162,18 +162,11 @@ def test_fetch_changes_nothing_and_rpc_answers_results(core: Worker) -> None:
     listed = from_wire(pb.ListMailEventsResponse, json.loads(page["ok"]), strict=True).message
     assert [event.name for event in listed.mail_events] == [f"mailEvents/{event_id}"]
 
-    # The owner API before todofy.ui.v1, which only the previous gateway calls during this deploy (one release).
-    old = _rpc(core, "owner_api", OWNER, "GET", "/api/v1/events", "limit=1", None, None)
-    assert (old["status"], old["error"], old["retry_after"]) == (200, None, None)
-    assert json.loads(old["body"])["items"][0]["event_id"] == event_id
-
 
 @pytest.mark.parametrize("owner", ["", "owner.example.com", "a@" + "x" * 253])
 def test_owner_api_needs_a_usable_owner(core: Worker, owner: str) -> None:
     result = _rpc(core, "owner_ui", owner, "GetServiceStatus", '{"name":"serviceStatus"}', None)
     assert result == {"error": "UNAUTHORIZED", "detail": None, "retry_after": None}
-    old = _rpc(core, "owner_api", owner, "GET", "/api/v1/overview", "", None, None)
-    assert old == _error(401, ApiError.UNAUTHORIZED)
 
 
 @pytest.mark.parametrize(

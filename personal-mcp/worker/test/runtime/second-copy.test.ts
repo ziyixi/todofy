@@ -185,7 +185,8 @@ async function copy(rt: Runtime): Promise<{ perStep: number[]; at: number }> {
 
 it("copies the newest backup's parts in order and its manifest last, byte for byte, a bounded number a step", async () => {
   const rt = await start();
-  await rt.call('owner', 'seed', 2400, 1200);
+  // work_entries big enough for a backup of three steps, so more parts than one copy step takes.
+  await rt.call('owner', 'seed', 2400, 10_000);
   const done = await backup(rt, SLOT);
   const backupState = (await rt.call<Step>('owner', 'backupStep', done)).state;
   const prefix = backupState?.last_key ?? '';

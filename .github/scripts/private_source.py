@@ -7,6 +7,10 @@ that succeeded, whose parent is the selected parent source or one of its ancesto
 record that claims to be one but is malformed, pins another commit or names an older parent than the verified record
 before it fails closed; a record of anyone else, an unfinished or failed release and a parent off the source's history
 are skipped.
+
+`forward` is Private release's check inside the private release lock, before any private action, for a caller that
+releases a source other than main's head (the Private lane, Private operations `release`): the source must be on main's
+history and be the newest released parent on main or descend from it, so a release never puts an older pin back.
 """
 
 import argparse
@@ -37,7 +41,9 @@ UNRELEASED = "PRIVATE_SOURCE_UNRELEASED"
 UNAVAILABLE = "PRIVATE_SOURCE_UNAVAILABLE"
 RECORD_INVALID = "PRIVATE_SOURCE_RECORD_INVALID"
 INPUT_INVALID = "PRIVATE_SOURCE_INPUT_INVALID"
-CODES = {UNRELEASED, UNAVAILABLE, RECORD_INVALID, INPUT_INVALID}
+NOT_ON_MAIN = "PRIVATE_SOURCE_NOT_ON_MAIN"
+SUPERSEDED = "PRIVATE_SOURCE_SUPERSEDED"
+CODES = {UNRELEASED, UNAVAILABLE, RECORD_INVALID, INPUT_INVALID, NOT_ON_MAIN, SUPERSEDED}
 TRANSPORT = (OSError, http.client.HTTPException)
 # A GET of a GitHub API path ("/repos/..."): its decoded JSON body, unvalidated until the reader checks its shape.
 type Api = Callable[[str], object]
@@ -203,6 +209,35 @@ def released(api: Api, repository: object, source_sha: str) -> tuple[str, str]:
     return newest
 
 
+def forward(api: Api, repository: str, source_sha: str) -> None:
+    """Refuses unless `source_sha` may be released now: main's head or one of its ancestors (NOT_ON_MAIN), and the
+    newest released parent on main's history is it or one of its ancestors (SUPERSEDED). Nothing released yet passes."""
+    if not isinstance(repository, str) or not REPOSITORY.fullmatch(repository) or not _sha(source_sha):
+        raise Refused(INPUT_INVALID)
+    base = "/repos/" + repository
+    try:
+        ref = api(f"{base}/git/ref/heads/main")
+        target = ref.get("object") if isinstance(ref, dict) else None
+        if not isinstance(target, dict) or target.get("type") != "commit" or not _sha(target.get("sha")):
+            raise Refused(UNAVAILABLE)
+        head = target["sha"]
+        if head != source_sha and not _contains(api, base, source_sha, head):
+            raise Refused(NOT_ON_MAIN)
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise Refused(UNAVAILABLE) from None
+    try:
+        _, parent = released(api, repository, head)
+    except Refused as refused:
+        if str(refused) == UNRELEASED:
+            return
+        raise
+    try:
+        if not _contains(api, base, parent, source_sha):
+            raise Refused(SUPERSEDED)
+    except (KeyError, TypeError, AttributeError, ValueError):
+        raise Refused(UNAVAILABLE) from None
+
+
 def pending(api: Api, repository: str, source_sha: str, gitlink: str) -> bool:
     """Whether the pinned gitlink differs from the released private source; any failure to read it counts as pending."""
     try:
@@ -215,15 +250,19 @@ def pending(api: Api, repository: str, source_sha: str, gitlink: str) -> bool:
 
 def main(argv: Sequence[str] | None = None, api: Api | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("released", "pending"))
+    parser.add_argument("operation", choices=("released", "pending", "forward"))
     parser.add_argument("--source-sha", required=True)
     parser.add_argument("--gitlink", default="")
     args = parser.parse_args(argv)
     repository = os.environ.get("GITHUB_REPOSITORY", "")
     try:
-        if args.operation == "released" and args.gitlink:
+        if args.operation != "pending" and args.gitlink:
             raise Refused(INPUT_INVALID)
         api = api or GitHub(os.environ.get("GH_TOKEN", ""))
+        if args.operation == "forward":
+            forward(api, repository, args.source_sha)
+            print("PRIVATE_SOURCE_FORWARD")
+            return 0
         if args.operation == "pending":
             waiting = pending(api, repository, args.source_sha, args.gitlink)
             print("pending=" + str(waiting).lower())

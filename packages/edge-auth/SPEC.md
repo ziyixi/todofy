@@ -39,7 +39,8 @@ their failure mappings and production acceptance.
   characters; at most the first 16 JWKs; RSA modulus ≥ 2048 bits; JWK filters and a duplicated `kid`
   dropped (#11, #12). No stale fallback and no negative caching.
 - **Claims.** `iss` exact; `aud` equal or contained (with `audienceMatch: 'exact'`, the only member);
-  `exp > now` (no leeway); `iat < now + 60`; `nbf ≤ now + leeway`; numeric claims finite. A token with an
+  `exp > now` (no leeway); `iat < now + 60`; `nbf ≤ now + leeway`; numeric claims finite; `type`, when
+  present, not `org` (#40). A token with an
   `email` member is an owner token: `sub` a non-empty string, `email` printable ASCII and equal to the
   owner or an alias under the app's match mode. A token without `email` is accepted only as a service
   token the app lists (`common_name` in `serviceTokens`, `sub` absent or a string) (#37, #38).
@@ -64,8 +65,8 @@ their failure mappings and production acceptance.
 ### 3.1 Owner mutation compatibility
 
 Owner JSON clients send `X-CSRF-Token: 1` directly. Authenticated compatibility GET endpoints
-(`/api/csrf`, `/_/api/csrf` or `/api/tasks/csrf`; Todofy's and Mail Hero's only until their dates in
-[the compatibility table](../../docs/history.md#owner-api-compatibility)) may return the static value
+(`/api/csrf`, `/_/api/csrf` or `/api/tasks/csrf`; Todofy's, Mail Hero's and Home's were removed on 2026-12-11,
+[history](../../docs/history.md#owner-api-compatibility)) may return the static value
 `1` under their existing response field. They set no cookie and make no business change. Current
 clients do not call them. A bounded nonempty old header remains accepted for cached clients, subject
 to the same exact Origin and JSON checks; the old cookie/signature is ignored.
@@ -130,8 +131,9 @@ or token the app issued could tell the difference; **App** = stays in the app.
 | 34 | Immutable asset cache | none | `/assets/` rule | **P** `cacheControl` override |
 | 35 | Gate order, maintenance, 405, routes | own | own | **App** |
 | 37 | Audience match | — | — | **P** `audienceMatch` (default `member`, unchanged). `exact` refuses an `aud` array with other members, so one Worker that serves several Access applications (personal MCP's operations connections) keeps their tokens apart |
-| 38 | Service tokens | — | — | **P** `serviceTokens` (default none, unchanged). A listed Access service token (`common_name`, no `email`) authenticates as the owner's machine identity and the result carries `serviceToken`; an app enables it only on a machine connection |
+| 38 | Service tokens | — | — | **P** `serviceTokens` (default none, unchanged). A listed Access service token (`common_name`, no `email`) authenticates as the owner's machine identity and the result carries `serviceToken`; an app enables it only on a machine connection, or for the owner's own native client (the Tasks Mac app on Tasks) |
 | 39 | Refused page load | JSON 401 | JSON 401 | **App opt-in** `accessRelogin` (§5.6), used by every owner UI. Not a parameter of `verify`: the check and its failures are unchanged; only what a browser's own page load sees after a refusal changes |
+| 40 | `type` claim | not read | not read | **U→** a token whose `type` is `org` (Access's team-wide session token) is `invalid_token` (`claims`); `app` and an absent `type` are accepted as before (the VPS checkers in `packages/py-access` require `app`) |
 | 36 | Non-ASCII addresses, case folding | any characters, exact | Unicode `toLowerCase` | **U→ASCII only** (SEC-1). Owner, aliases and the token `email` must be printable ASCII (`^[\x21-\x7e]+$`); `case-insensitive` folds `A`–`Z` only (`asciiLowerCase`, exported so an app's own principal uses the same fold). Unicode lowercasing maps U+212A KELVIN SIGN to `k`, so a signed `Kate@…` matched owner `kate@…`. A non-ASCII configured owner or alias now fails closed; every deploy generator refuses one |
 
 **Is Mail Hero weaker without jose?** No. Every jose check is kept or tightened (RS256 allow-list,
@@ -312,6 +314,9 @@ defaults (`audienceMatch` `member`, no `serviceTokens`); the two operations conn
 verify against their own Access application's audience with `audienceMatch: 'exact'`, so a token of one is refused on
 the other, and only the agent's connection (`mcp-ops`) passes `serviceTokens` (`OPS_ACCESS_SERVICE_TOKENS`): a listed
 service token authenticates as the owner's machine identity there and nowhere else (#37, #38).
+Tasks passes `serviceTokens` (`ACCESS_SERVICE_TOKENS`) on its owner policy for its own Mac app: Access admits that one
+service token on the Tasks application only (`infra/access.tf` `tasks_mac`), so the app never needs a periodic
+browser sign-in; an unlisted token, or the same token on another app, is still `not_owner`.
 Each adapter retains its own development principal, Origin list, route gates and error mapping.
 
 The dashboard's parameters are also the owner-app preset (`src/owner-app.ts`): `ownerAppPolicy(settings)` builds the

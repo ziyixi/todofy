@@ -674,7 +674,7 @@ test(
       },
       async ({ harness, todofy, meter }) => {
         const ops = await harness.mf.getWorker('tasks-ops');
-        const inbox = await harness.mf.getWorker('tasks-inbox-home');
+        const inbox = await harness.mf.getWorker('tasks-inbox-watch');
         const long = 'Synthetic digest line 汉字\n'.repeat(800).slice(0, 16000);
         const binding = await harness.mf.getWorker('tasks-read-write');
         const status = async () => {

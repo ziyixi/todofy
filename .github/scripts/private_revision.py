@@ -10,11 +10,13 @@ main's history; either way the private lane must have settled the current pin. T
 addresses, response bodies and provider output stay off it.
 
 What settles a pin is the private lane, the only path that releases the private application: the newest Private lane
-run on this main's history whose `Private lane settled` job succeeded, even when the live sources match the pin. Its
-commit must pin the current gitlink. Short of that, a deferral of this pin while less than 36 hours have passed since
-its first deferral since the settled run (unless a lane run at the pin failed after its newest deferral), or a CI or
-lane run still in flight on main, is a warning, and the newest successful CI push run on main, last updated more than
-an hour ago with no lane run created since it started, is `PRIVATE_REVISION_LANE_MISSING`.
+run on this main's history whose `Private lane settled` job succeeded, even when the live sources match the pin. The
+source it worked on (the commit its `Private lane source <sha>` job names, which may be older than the run's own
+commit; the run's commit for a run without that job) must pin the current gitlink. Short of that, a deferral of this
+pin while less than 36 hours have passed since its first deferral since the settled run (unless a lane run at the pin
+failed after its newest deferral), or a CI or lane run still in flight on main, is a warning, and the newest successful
+CI push run on main, last updated more than an hour ago with no lane run created since it started, is
+`PRIVATE_REVISION_LANE_MISSING`.
 """
 
 import argparse
@@ -274,16 +276,16 @@ def lane_settled(
 ) -> bool:
     """Whether the private lane settled the pin; otherwise a fixed code says why not.
 
-    The newest lane run on this main's history whose `Private lane settled` job succeeded must be at a commit that
-    pins the current gitlink and, when the live sources are an earlier release (`release_parent`), on that release's
-    history. A run that neither settled nor deferred (superseded at admit, or one from before the lane released) is
-    passed over. Short of a
-    settled pin, a deferral of this pin and then a CI or lane run in flight on main are warnings; anything else is
-    pending. The deferral warning lasts DEFERRAL_WINDOW from the pin's first deferral since the settled run, however
-    recent its newest deferral is. Only a failed lane run at this pin (private_lane.decision: failed, or cancelled after
-    admit answered) that is newer than every deferral counted ends it: the release was tried after its newest deferral
-    and did not settle. A failure between two deferrals ends neither; the older deferral still counts, and the window
-    still counts from the first deferral since the settled run.
+    The newest lane run on this main's history whose `Private lane settled` job succeeded must have worked on a source
+    (private_lane.lane_source) that pins the current gitlink and, when the live sources are an earlier release
+    (`release_parent`), is on that release's history. A run's source, not its own commit, is what it released. A run
+    that neither settled nor deferred (superseded at admit, or one from before the lane released) is passed over.
+    Short of a settled pin, a deferral of this pin and then a CI or lane run in flight on main are warnings; anything
+    else is pending. The deferral warning lasts DEFERRAL_WINDOW from the pin's first deferral since the settled run,
+    however recent its newest deferral is. Only a failed lane run at this pin (private_lane.decision: failed, or
+    cancelled after admit answered) that is newer than every deferral counted ends it: the release was tried after its
+    newest deferral and did not settle. A failure between two deferrals ends neither; the older deferral still counts,
+    and the window still counts from the first deferral since the settled run.
 
     `PRIVATE_REVISION_LANE_MISSING` fails first: the newest successful CI push run on main was last updated
     (`updated_at`) more than LANE_GRACE ago and no lane run was created at or after that run started (`run_started_at`,
@@ -292,6 +294,8 @@ def lane_settled(
     """
     base = "/repos/" + repository
     query = urllib.parse.urlencode({"branch": "main", "per_page": LANE_RUNS})
+    # A run's job listing tells both what it decided and which source it worked on: each path is read once.
+    api = private_lane._Cached(api)
     try:
         runs = api(f"{base}/actions/workflows/{LANE_WORKFLOW}/runs?{query}")["workflow_runs"][:LANE_RUNS]
         for run in runs:
@@ -323,15 +327,18 @@ def lane_settled(
         deferrals: list[datetime.datetime] = []
         failed = False
         for run in runs:
-            head = run["head_sha"]
             # A run that did not succeed never settled; one for a main newer than this source does not describe it.
             conclusion = run.get("conclusion")
             if run["status"] != "completed" or conclusion not in ("success", "cancelled", *private_lane.LANE_FAILED):
                 continue
+            head = run["head_sha"]
             if conclusion != "success":
                 # Newer than every deferral counted so far (runs come newest first): a failed try at this pin ends them.
                 if not deferrals and not failed and _on_history(api, base, head, source_sha):
-                    failed = private_lane.decision(api, repository, run) == "failure" and gitlink(head) == pinned
+                    failed = (
+                        private_lane.decision(api, repository, run) == "failure"
+                        and gitlink(private_lane.lane_source(api, repository, run)) == pinned
+                    )
                 continue
             if not _on_history(api, base, head, source_sha):
                 continue
@@ -339,10 +346,18 @@ def lane_settled(
                 api, repository, run["id"], (private_lane.SETTLED_JOB, private_lane.DEFERRED_JOB)
             )
             if jobs[private_lane.SETTLED_JOB] == "success":
-                if gitlink(head) == pinned and (release_parent is None or _on_history(api, base, release_parent, head)):
+                # What the run released is its source's gitlink, which may be older than its own commit's.
+                source = private_lane.lane_source(api, repository, run)
+                if gitlink(source) == pinned and (
+                    release_parent is None or _on_history(api, base, release_parent, source)
+                ):
                     return True
                 break
-            if jobs[private_lane.DEFERRED_JOB] == "success" and not failed and gitlink(head) == pinned:
+            if (
+                jobs[private_lane.DEFERRED_JOB] == "success"
+                and not failed
+                and gitlink(private_lane.lane_source(api, repository, run)) == pinned
+            ):
                 deferrals.append(_created(run))
         if deferrals and now - min(deferrals) <= DEFERRAL_WINDOW:
             raise Refused(RELEASE_DEFERRED)

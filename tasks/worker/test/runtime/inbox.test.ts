@@ -38,7 +38,7 @@ test('creates one task with its subtasks in the Inbox, and a replay answers the 
     description: 'Three synthetic items',
     subtasks: [{ title: 'First item', description: 'detail' }, { title: 'Second item' }],
   };
-  const created = await create('home', request);
+  const created = await create('watch', request);
   expect(created).toMatchObject({ replayed: false, subtask_ids: [expect.any(String), expect.any(String)] });
   expect(await rows([created.task_id])).toEqual([
     {
@@ -77,10 +77,10 @@ test('creates one task with its subtasks in the Inbox, and a replay answers the 
   const read = await harness.fetch(`/api/tasks/v1/tasks/${created.task_id}`);
   expect(await read.json()).toMatchObject({ title: 'Synthetic digest', child_count: 2 });
 
-  expect(await create('home', request)).toEqual({ ...created, replayed: true });
-  expect(await create('home', { ...request, title: 'Other input' })).toEqual({ error: 'invalid_input' });
+  expect(await create('watch', request)).toEqual({ ...created, replayed: true });
+  expect(await create('watch', { ...request, title: 'Other input' })).toEqual({ error: 'invalid_input' });
   // The same request_id from another source is other input too.
-  expect(await create('watch', request)).toEqual({ error: 'invalid_input' });
+  expect(await create('private-app', request)).toEqual({ error: 'invalid_input' });
   // Private-app source is also admitted under its own namespace and receipt scope.
   const privateCreated = await create('private-app', {
     request_id: randomUUID(),
@@ -98,7 +98,7 @@ test("stores each subtask's text exactly as given, in order", async () => {
     '汉字 🙂 \u2028 \u2029 \ufeff e\u0301',
     '\\u0041 is no escape, {"json":true} [1,2]',
   ];
-  const created = await create('home', {
+  const created = await create('private-app', {
     request_id: randomUUID(),
     title: 'Synthetic characters',
     subtasks: texts.map((text, index) => ({ title: `Item ${String(index)} ${text}`, description: text })),
@@ -108,10 +108,12 @@ test("stores each subtask's text exactly as given, in order", async () => {
   );
 });
 
-test('refuses an unknown source and input the wire rules or Tasks reject, writing nothing', async () => {
+test('refuses a source no binding names and input the wire rules or Tasks reject, writing nothing', async () => {
   const before = await harness.db.prepare('SELECT count(*) AS n FROM tasks').first();
   const valid = { request_id: randomUUID(), title: 'Synthetic' };
-  expect(await create('unknown', valid)).toEqual({ error: 'invalid_input' });
+  // 'home' named Home's retired digest; nothing binds it now.
+  for (const source of ['unknown', 'home'])
+    expect(await create(source, valid), source).toEqual({ error: 'invalid_input' });
   for (const body of [
     { ...valid, title: '   ' },
     { ...valid, title: 'x'.repeat(501) },
@@ -127,7 +129,7 @@ test('refuses an unknown source and input the wire rules or Tasks reject, writin
   expect(await harness.db.prepare('SELECT count(*) AS n FROM tasks').first()).toEqual(before);
 });
 
-test("home's tasks go to its routed project while the project is live; watch's to the Inbox", async () => {
+test("private-app's tasks go to its routed project while the project is live; watch's to the Inbox", async () => {
   const project = async (title: string) => {
     const response = await harness.mutate('POST', `/api/tasks/v1/projects?request_id=${randomUUID()}`, { title });
     return ((await response.json()) as { id: string }).id;
@@ -135,13 +137,13 @@ test("home's tasks go to its routed project while the project is live; watch's t
   const route = (id: string) =>
     harness.db
       .prepare(
-        "INSERT INTO task_inbox_routes(source,project_id,updated_at) VALUES('home',?,1) ON CONFLICT(source) DO UPDATE SET project_id=excluded.project_id",
+        "INSERT INTO task_inbox_routes(source,project_id,updated_at) VALUES('private-app',?,1) ON CONFLICT(source) DO UPDATE SET project_id=excluded.project_id",
       )
       .bind(id)
       .run();
   const id = await project('Synthetic routed project');
   await route(id);
-  const routed = await create('home', {
+  const routed = await create('private-app', {
     request_id: randomUUID(),
     title: 'Routed',
     subtasks: [{ title: 'Routed child' }],
@@ -151,12 +153,12 @@ test("home's tasks go to its routed project while the project is live; watch's t
   expect((await rows([watched.task_id]))[0]).toMatchObject({ project_id: '' });
 
   await harness.db.prepare('UPDATE projects SET archived=1 WHERE id=?').bind(id).run();
-  const archived = await create('home', { request_id: randomUUID(), title: 'Archived route' });
+  const archived = await create('private-app', { request_id: randomUUID(), title: 'Archived route' });
   expect((await rows([archived.task_id]))[0]).toMatchObject({ project_id: '' });
   const gone = await project('Synthetic deleted project');
   await route(gone);
   await harness.db.prepare('UPDATE projects SET deleted_at=1 WHERE id=?').bind(gone).run();
-  const deleted = await create('home', { request_id: randomUUID(), title: 'Deleted route' });
+  const deleted = await create('private-app', { request_id: randomUUID(), title: 'Deleted route' });
   expect((await rows([deleted.task_id]))[0]).toMatchObject({ project_id: '' });
 });
 
@@ -206,8 +208,10 @@ test('each source creates at most 20 tasks per UTC day; a refused request writes
   expect(
     await harness.db.prepare('SELECT count(*) AS n FROM requests WHERE id=?').bind(request.request_id).first(),
   ).toEqual({ n: 0 });
-  // Home has its own count, and the twentieth's replay still answers, counting nothing; new input does not.
-  expect((await create('home', { request_id: randomUUID(), title: 'Home is fine' })).replayed).toBe(false);
+  // Another source has its own count, and the twentieth's replay still answers, counting nothing; new input does not.
+  expect((await create('private-app', { request_id: randomUUID(), title: 'Private app is fine' })).replayed).toBe(
+    false,
+  );
   expect(await create('watch', twentiethRequest)).toEqual({ ...twentieth, replayed: true });
   expect((await create('watch', { request_id: randomUUID(), title: 'Twentieth' })).error).toBe('daily_limit');
   expect(await harness.db.prepare("SELECT count(*) AS n FROM tasks WHERE title='Twentieth'").first()).toEqual({ n: 1 });

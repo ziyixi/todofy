@@ -110,7 +110,8 @@ hours (`pause_capture`): uploads are answered as taken and dropped, so what is c
 
 1. **The extension's token.** recall → 设置 → 插件口令 → **生成** → **复制** (shown this once).
 2. **The extension.** The agent installs the newest release on the owner's Mac into a fixed folder
-   (`npm run install-extension -- <downloaded zip>` in `extension/`: `~/recall-extension`). Then Chrome →
+   (`npm run install-extension -- --release recall-extension-v<version>` in `extension/`, which installs into
+   `~/recall-extension` only a zip whose build provenance `gh attestation verify` confirms). Then Chrome →
    `chrome://extensions` → **开发者模式** on → **加载已解压的扩展程序** → choose that folder; click the extension's icon
    (the puzzle-piece menu → recall) to open its options: the server is already `https://recall.ziyixi.science`; paste
    the token, type the device label, **保存**. Within five minutes of browsing, 设置 → 设备 shows the device's upload.

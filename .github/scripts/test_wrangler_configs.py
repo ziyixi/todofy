@@ -145,6 +145,8 @@ TOGGLES = {
     "DASHBOARD_CANARY_ENABLED",
     # Home's passkey registration window: closed unless the owner sets the instant it closes (dashboard/docs/setup.md).
     "DASHBOARD_PASSKEY_REGISTRATION_UNTIL",
+    # Home's passkey recovery: off unless the owner sets `reset` to register without a registered passkey's proof.
+    "DASHBOARD_PASSKEY_RECOVERY",
     # mailsort's ceiling (live, shadow or off): the emergency switch of mailsort/docs/design.md section 10.
     "MAILSORT_MODE",
 }
@@ -1498,7 +1500,14 @@ class Workflow(unittest.TestCase):
         self.assertEqual(len(entries), table.count("file:"))
         self.assertEqual(
             {file for file, _ in entries},
-            {"ci.yml", "personal-cloud-reconcile.yml", "content-config.yml", "vps-drill.yml", "code-backup.yml"},
+            {
+                "ci.yml",
+                "personal-cloud-reconcile.yml",
+                "content-config.yml",
+                "vps-drill.yml",
+                "account-drill.yml",
+                "code-backup.yml",
+            },
         )
         self.assertEqual(len({code for _, code in entries}), len(entries))
         for file, _ in entries:
@@ -1524,6 +1533,7 @@ class Workflow(unittest.TestCase):
                 "private-deploy.yml",
                 "private-ops.yml",
                 "vps-drill.yml",
+                "account-drill.yml",
                 "content-config.yml",
                 "code-backup.yml",
             },

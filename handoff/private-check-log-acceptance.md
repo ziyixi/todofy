@@ -2,7 +2,7 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-08
+Updated: 2026-12-11
 
 ## Done
 
@@ -18,10 +18,13 @@ private job.
    passing job, and each shard's `PRIVATE_TEST_COUNTS targets=` equals its `PRIVATE_SHARD <i>/<n> targets=`.
 2. On each private run until this file is archived, count `PRIVATE_TEST_FLAKY` lines and `retried=` totals in
    private job logs (counts only) and check 0 label lines on passing private jobs.
-3. If a private step fails meanwhile, confirm its full output, the failing tests' logs included, is in the log.
+3. If a private step fails meanwhile, confirm the log shows only fixed codes, counts and label hashes, and that the
+   run's `private-failure-logs-<job>-<index>-<attempt>` artifact holds its full output, the failing tests' logs
+   included (`handoff/ci-supply-acceptance.md`).
 4. On the next sharded run (a pin whose diff selects more than 30 private tests), the shards' `PRIVATE_SHARD`
    counts add up to the plan's `count=` and each matches its `PRIVATE_TEST_COUNTS`, and the run's only private
-   artifact is `private-target-index-<sha>` (`gh api repos/ziyixi/todofy/actions/runs/<id>/artifacts`).
+   artifact is `private-target-index-<sha>` (`gh api repos/ziyixi/todofy/actions/runs/<id>/artifacts`), besides a
+   failing job's sealed `private-failure-logs-*`.
 
 ## After release
 

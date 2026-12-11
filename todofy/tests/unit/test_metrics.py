@@ -267,7 +267,8 @@ def test_flush_baselines_then_walks_finished_days_and_resets_on_foreign_cursor(
     # Flushing again on the same day has no open finished days.
     assert asyncio.run(runtime_metrics.flush(env, store, NOW + 60)) == next_at
 
-    daily = asyncio.run(runtime_metrics.daily(d1, 2, NOW))["days"]
+    page, _ = asyncio.run(runtime_metrics.day_page(d1, 2, None, NOW))
+    daily = page[::-1]
     assert [d["day"] for d in daily] == ["2026-09-26", "2026-09-27"]
     assert daily[0]["recorded"] is False
     assert daily[1]["recorded"] is True

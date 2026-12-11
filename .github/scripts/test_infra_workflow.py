@@ -40,10 +40,15 @@ class InfraApplyWorkflow(unittest.TestCase):
         cls.text = APPLY.read_text()
         cls.code = code(cls.text)
 
-    def test_a_manual_dispatch_only_with_the_two_inputs(self):
+    def test_a_manual_dispatch_only_with_its_inputs(self):
         on = self.code.split("\non:\n", 1)[1].split("\npermissions:", 1)[0]
         self.assertTrue(on.startswith("  workflow_dispatch:\n    inputs:\n"), on)
-        self.assertEqual(re.findall(r"(?m)^      ([a-z_]+):$", on), ["expect", "confirm_destructive"])
+        self.assertEqual(
+            re.findall(r"(?m)^      ([a-z0-9_]+):$", on),
+            ["expect", "confirm_destructive", "export_handoff", "export_recipient_sha256"],
+        )
+        # The handoff is off unless a dispatch asks for it.
+        self.assertRegex(on, r"export_handoff:\n(?:        .+\n)*?        default: false\n        type: boolean\n")
         self.assertRegex(on, r"expect:\n(?:        .+\n)*?        required: true\n")
         self.assertRegex(on, r"confirm_destructive:\n(?:        .+\n)*?        default: ''\n")
         for trigger in (
@@ -94,7 +99,9 @@ class InfraApplyWorkflow(unittest.TestCase):
         )
         self.assertIn("INFRA_APPLY_EXPECT: ${{ inputs.expect }}\n", self.code)
         self.assertIn("INFRA_CONFIRM_DESTRUCTIVE: ${{ inputs.confirm_destructive }}\n", self.code)
-        self.assertEqual(len(re.findall(r"inputs\.", self.code)), 2)
+        self.assertIn("VPS_BOOTSTRAP_CERT: ${{ inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT || '' }}\n", self.code)
+        self.assertIn("VPS_BOOTSTRAP_CERT_SHA256: ${{ inputs.export_recipient_sha256 }}\n", self.code)
+        self.assertEqual(len(re.findall(r"inputs\.", self.code)), 4 + len(platform_export.ARTIFACTS))
         self.assertEqual(set(re.findall(r"vars\.([A-Z0-9_]+)", self.code)), {"VPS_BOOTSTRAP_CERT"})
         self.assertNotRegex(self.code, r"run: .*\$\{\{")
 
@@ -107,7 +114,7 @@ class InfraApplyWorkflow(unittest.TestCase):
         # One upload of each encrypted handoff the apply exports (infra/scripts/platform_export.py ARTIFACTS).
         self.assertEqual(
             uses[len(shared) :],
-            ["actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"] * len(platform_export.ARTIFACTS),
+            ["actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9"] * len(platform_export.ARTIFACTS),
         )
         self.assertEqual(
             re.findall(r"path: \$\{\{ runner\.temp \}\}/(\S+)", self.code), list(platform_export.ARTIFACTS.values())
@@ -116,8 +123,14 @@ class InfraApplyWorkflow(unittest.TestCase):
         self.assertIn("path: ${{ runner.temp }}/codex-gateway-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/personal-mcp-ops-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/platform-ops-bootstrap.cms", self.code)
+        self.assertIn("path: ${{ runner.temp }}/tasks-mac-bootstrap.cms", self.code)
         self.assertIn("retention-days: 1", self.code)
-        self.assertIn("if: vars.VPS_BOOTSTRAP_CERT != ''", self.code)
+        # Exported and uploaded only when the dispatch asks for the handoff.
+        self.assertEqual(
+            self.code.count("if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''"),
+            len(platform_export.ARTIFACTS),
+        )
+        self.assertNotIn("if: vars.", self.code)
         for action in uses:
             with self.subTest(action=action):
                 self.assertRegex(action, r"^[\w.-]+/[\w.-]+@[0-9a-f]{40}$")
@@ -133,14 +146,15 @@ class InfraApplyWorkflow(unittest.TestCase):
         )  # the runner's own values, never overridden
 
     def test_only_this_workflow_and_the_reconcile_run_the_state_driver(self):
-        """One drift report (the reconcile's `reconcile`) and one approved write (this workflow's `apply`)."""
+        """One drift report (the reconcile's `reconcile`) and one approved write (this workflow's `apply`); the
+        reconcile also runs the read-only token expiry check, once with each token."""
         callers = {
             path.name: re.findall(r"infra/scripts/infra_state\.py (\S+)", code(path.read_text()))
             for path in sorted(WORKFLOWS.glob("*.yml"))
         }
         self.assertEqual(
             {name: found for name, found in callers.items() if found},
-            {"infra-apply.yml": ["apply"], "personal-cloud-reconcile.yml": ["reconcile"]},
+            {"infra-apply.yml": ["apply"], "personal-cloud-reconcile.yml": ["reconcile", "token-check", "token-check"]},
         )
 
 

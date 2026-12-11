@@ -43,7 +43,8 @@ def build(app: str, sha: str, directory: Path, target: str) -> None:
         "--stamp",
         "--embed_label=" + tree,
         "--repository_cache=" + str(cache / "repository"),
-        "--disk_cache=" + str(cache / "actions"),
+        # A release build reuses no repository rule output and no action result another job may have written.
+        "--repo_contents_cache=",
     ]
     subprocess.run(["bazel", "build", target, *options], cwd=ROOT, check=True)
     outputs = subprocess.check_output(

@@ -106,7 +106,7 @@ source_audit_files(
         "//contracts/release-ledger-v1:source_audit_files",
         "//contracts/research-clock-v1:source_audit_files",
         "//contracts/storage-objects-v1:source_audit_files",
-        "//contracts/task-lifecycle-v1:source_audit_files",
+        "//contracts/task-lifecycle-v2:source_audit_files",
     ],
 )
 
@@ -123,7 +123,7 @@ test_suite(
         "//contracts/release-ledger-v1:check",
         "//contracts/research-clock-v1:check",
         "//contracts/storage-objects-v1:check",
-        "//contracts/task-lifecycle-v1:check",
+        "//contracts/task-lifecycle-v2:check",
     ],
     visibility = ["//visibility:public"],
 )

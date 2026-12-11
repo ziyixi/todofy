@@ -12,11 +12,26 @@ import {
   withWorkers,
   type Scenario,
 } from '../test/fixtures';
-import { freezeClock, renderApp, serve, type Call, PATHS } from '../test/harness';
+import {
+  apiError,
+  freezeClock,
+  installAuthenticator,
+  passkeyAnswer,
+  renderApp,
+  SECRET,
+  serve,
+  type Call,
+  type Handler,
+  PATHS,
+} from '../test/harness';
 
-async function showCloudflare(scenario: Scenario | ((call: Call) => Scenario), hash = '#/usage') {
+async function showCloudflare(
+  scenario: Scenario | ((call: Call) => Scenario),
+  hash = '#/usage',
+  other: Handler | undefined = undefined,
+) {
   freezeClock();
-  const calls = serve(scenario);
+  const calls = serve(scenario, other);
   renderApp(hash);
   await screen.findByRole('heading', { name: '账户额度' });
   return calls;
@@ -661,28 +676,35 @@ describe('Cloudflare 监控', () => {
     );
   });
 
-  it('previews Workers Paid monthly allowances and switches the active plan', async () => {
+  it('previews Workers Paid monthly allowances and switches the active plan with the passkey', async () => {
+    installAuthenticator();
     const base = healthy();
-    const calls = await showCloudflare((call) => {
-      if (call.path === '/api/v1/cloudflareView:switchQuotaPlan') {
-        const paidRows = (base.cloudflare.usage.alternate_rows ?? base.cloudflare.usage.rows).map((r) =>
-          r.id === 'do_duration' ? { ...r, used: 200_000, percent: 50, projected: 420_000, projected_percent: 105 } : r,
-        );
-        return {
-          ...base,
-          cloudflare: {
-            ...base.cloudflare,
-            usage: {
-              ...base.cloudflare.usage,
-              plan: 'paid',
-              rows: paidRows,
-              alternate_rows: base.cloudflare.usage.rows,
+    const calls = await showCloudflare(
+      (call) => {
+        if (call.path === '/api/v1/cloudflareView:switchQuotaPlan') {
+          const paidRows = (base.cloudflare.usage.alternate_rows ?? base.cloudflare.usage.rows).map((r) =>
+            r.id === 'do_duration'
+              ? { ...r, used: 200_000, percent: 50, projected: 420_000, projected_percent: 105 }
+              : r,
+          );
+          return {
+            ...base,
+            cloudflare: {
+              ...base.cloudflare,
+              usage: {
+                ...base.cloudflare.usage,
+                plan: 'paid',
+                rows: paidRows,
+                alternate_rows: base.cloudflare.usage.rows,
+              },
             },
-          },
-        };
-      }
-      return base;
-    });
+          };
+        }
+        return base;
+      },
+      '#/usage',
+      (call) => passkeyAnswer(call) ?? apiError(404, 'not_found'),
+    );
     const quota = section('账户额度');
     const user = userEvent.setup();
     await user.click(within(quota).getByRole('button', { name: 'Workers Paid（月度含额）' }));
@@ -702,7 +724,11 @@ describe('Cloudflare 监控', () => {
     const activate = within(quota).getByRole('button', { name: '设为生效套餐' });
     await user.click(activate);
     await waitFor(() => expect(screen.getByText(/已将生效套餐切换为 Workers Paid/)).toBeInTheDocument());
-    expect(calls.filter((call) => call.path === '/api/v1/cloudflareView:switchQuotaPlan')).toHaveLength(1);
+    const switched = calls.filter((call) => call.path === '/api/v1/cloudflareView:switchQuotaPlan');
+    expect(switched).toHaveLength(1);
+    expect(JSON.parse(switched[0]?.body ?? '{}')).toMatchObject({ proof: SECRET });
+    const assertion = calls.find((call) => call.path.endsWith(':startPasskeyAssertion'));
+    expect(JSON.parse(assertion?.body ?? '{}')).toEqual({ purpose: { kind: 'quota_plan', value: 'paid' } });
     expect(screen.queryByText('接近 Free 10 ms')).toBeNull();
     expect(within(quota).getByText(/Workers \/ Durable Objects 会被消费上限全部拦截到账期结束/)).toBeInTheDocument();
     expect(within(quota).getByText(/已按命名空间归属剔除跨 Worker 的 Service Binding 调用/)).toBeInTheDocument();

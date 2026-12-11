@@ -8,7 +8,9 @@ import { batch, uuid, visit } from './data.ts';
 import {
   DAY,
   HOUR,
+  EXPORT_TOKEN,
   INGEST_TOKEN,
+  machineReason,
   MINUTE,
   op,
   reasonOf,
@@ -198,5 +200,31 @@ describe('a digest put as a Worker secret', () => {
     await h.api.deleteMachineToken({ name: named.name, requestId: op() });
     expect(await upload(h, INGEST_TOKEN)).toBe(200);
     expect(await upload(h, made.token)).toBe(200);
+  });
+});
+
+describe('the export routes while EXPORT_ROUTES is not on (production)', () => {
+  let h: Harness;
+  beforeAll(async () => {
+    h = await startHarness({ bindings: { EXPORT_ROUTES: undefined } });
+  });
+  afterAll(async () => {
+    await h.dispose();
+  });
+
+  it('answer 404 like any unknown path, even to a valid export token, and make no export token', async () => {
+    const changes = await h.changes('?after=0', EXPORT_TOKEN);
+    expect(changes.status).toBe(404);
+    expect(await machineReason(changes)).toBe('NOT_FOUND');
+    const blob = await h.fetch('/api/machine/v1/blobs/2026/10/00000000-0000-4000-8000-000000000000.txt.gz', {
+      headers: { authorization: `Bearer ${EXPORT_TOKEN}` },
+    });
+    expect(blob.status).toBe(404);
+    expect((await h.fetch('/api/machine/v1/changes', { method: 'POST' })).status).toBe(404);
+    expect(
+      reasonOf(await rejection(h.api.regenerateMachineToken({ name: 'machineTokens/export', requestId: op() }))),
+    ).toBe('NOT_FOUND');
+    // The upload route is unchanged.
+    expect(await upload(h, INGEST_TOKEN)).toBe(200);
   });
 });

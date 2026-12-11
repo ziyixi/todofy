@@ -53,37 +53,53 @@ permissions:
   contents: read
 
 jobs:
+  # The operation runs on the newest commit on main's history (up to the dispatched one) whose CI succeeded, and that
+  # commit's gitlink, so a dispatch while main moves faster than CI still finds a green source
+  # (.github/scripts/private_lane.py source).
   context:
     name: Select the pinned private source
     if: github.repository == 'ziyixi/todofy' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read # main's history, to find the newest green commit and read its gitlink
+      actions: read # CI's completed runs on main
     outputs:
+      source: ${{ steps.source.outputs.source }}
       revision: ${{ steps.source.outputs.revision }}
+      infra: ${{ steps.needs.outputs.infra }}
+      settings: ${{ steps.needs.outputs.settings }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      - name: Read the event commit's private gitlink
+      - name: Select the newest green commit and its private gitlink
         id: source
         env:
-          EVENT_SHA: ${{ github.sha }}
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/private_lane.py source --github-output "$GITHUB_OUTPUT"
+      # Which secrets the operation keeps, as the pinned entry point's NEEDS table declares: the infrastructure
+      # secrets and the deploy settings reach Private release only for the operations that use them.
+      - name: Select the secrets the operation needs
+        id: needs
+        env:
+          OPERATION: ${{ github.event_name == 'schedule' && 'restore-check' || inputs.operation }}
         run: |
-          python3 - <<'PY'
-          import os
-          import re
-          import subprocess
-
-          source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          if source != os.environ["EVENT_SHA"]:
-              raise SystemExit("PRIVATE_SOURCE_MISMATCH")
-          entry = subprocess.check_output(["git", "ls-tree", "HEAD", "private"], text=True).split()
-          if len(entry) != 4 or entry[:2] != ["160000", "commit"] or entry[3] != "private" or not re.fullmatch(r"[0-9a-f]{40}", entry[2]):
-              raise SystemExit("PRIVATE_REVISION_INVALID")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write("revision=" + entry[2] + "\n")
-          PY
+          infra=false
+          settings=false
+          case "$OPERATION" in
+            infra-plan|infra-apply|verify|notes-infra-plan|notes-infra-apply|notes-release|graph-infra-plan|graph-infra-apply|graph-release)
+              infra=true ;;
+            release|finish-worker|private-migration-cutover|private-migration-rollback)
+              infra=true
+              settings=true ;;
+          esac
+          {
+            echo "infra=$infra"
+            echo "settings=$settings"
+          } >> "$GITHUB_OUTPUT"
 
   operate:
     name: Operate on the checked private source
@@ -91,22 +107,24 @@ jobs:
     if: github.repository == 'ziyixi/todofy' && github.ref == 'refs/heads/main'
     uses: ./.github/workflows/private-release.yml
     with:
+      source: ${{ needs.context.outputs.source }}
       revision: ${{ needs.context.outputs.revision }}
       operation: ${{ github.event_name == 'schedule' && 'restore-check' || inputs.operation }}
       expect: ${{ inputs.expect }}
       manifests: ${{ inputs.manifests || 'private/k3s/manifests' }}
-      # A release refuses once main has moved past the dispatched commit (a re-run of an old run included).
-      require_current_main: ${{ inputs.operation == 'release' }}
+      # The two operations that write a private release record refuse a source no longer on main or older than the
+      # newest release (a re-run of an old run included), so a record never names an older parent than the one before.
+      require_forward: ${{ inputs.operation == 'release' || inputs.operation == 'finish-worker' }}
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
-      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-      INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
-      INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
+      CF_API_TOKEN: ${{ needs.context.outputs.infra == 'true' && secrets.CF_API_TOKEN || '' }}
+      INFRA_STATE_PASSPHRASE: ${{ needs.context.outputs.infra == 'true' && secrets.INFRA_STATE_PASSPHRASE || '' }}
+      INFRA_TFVARS: ${{ needs.context.outputs.infra == 'true' && secrets.INFRA_TFVARS || '' }}
       PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
       PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-      PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
+      PRIVATE_DEPLOY_VARS: ${{ needs.context.outputs.settings == 'true' && secrets.PRIVATE_DEPLOY_VARS || '' }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
-      PRIVATE_RECOVERY_SECRETS: ${{ secrets.PRIVATE_RECOVERY_SECRETS }}
+      PRIVATE_RECOVERY_SECRETS: ${{ inputs.operation == 'notes-release' && secrets.PRIVATE_RECOVERY_SECRETS || '' }}
     permissions:
       contents: read
       checks: read

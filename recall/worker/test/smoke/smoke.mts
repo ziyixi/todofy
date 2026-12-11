@@ -161,6 +161,8 @@ async function main(): Promise<void> {
     DEV_AUTH_BYPASS: 'true',
     ACCESS_OWNER: 'owner@example.com',
     DEV_DROPBOX_ORIGIN: fake.origin,
+    // The run reads the change feed and the blob route, which production leaves off.
+    EXPORT_ROUTES: 'on',
   };
   const wrangler = process.env.BAZEL_WRANGLER
     ? resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', process.env.BAZEL_WRANGLER)

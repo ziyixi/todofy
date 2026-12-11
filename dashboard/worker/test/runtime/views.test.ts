@@ -76,6 +76,16 @@ async function refreshedView<T>(harness: FlowHarness, name: 'home' | 'cloudflare
   return answer.body;
 }
 
+/**
+ * A registry resource's recorded identifier, else `fallback`, and the resource the page names for it. A new account
+ * records no Durable Object namespace before bootstrap's `finalize` (config/resources.toml): its namespaces then read
+ * as unregistered, like any other unknown ID.
+ */
+function recordedOr(id: string, fallback: string): { id: string; resource: string | null } {
+  const match = REGISTRY.resources.find((r) => r.id === id)?.match;
+  return match == null ? { id: fallback, resource: null } : { id: match, resource: id };
+}
+
 describe('GetRegistry', () => {
   it('is served by the Worker per build, 304 on its ETag, and carries no probe URL or binding', async () => {
     h = await mockupDay();
@@ -396,12 +406,14 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
     const [ns0, ns1, ns2] = REALISTIC_USAGE.doNamespaces ?? [];
     if (db0 === undefined || db1 === undefined || ns0 === undefined || ns1 === undefined || ns2 === undefined)
       throw new Error('fixture');
+    const coordinator = recordedOr('mail-coordinator', ns0.id);
+    const core = recordedOr('todofy-core-do', ns1.id);
     h = await startFlows({
       usage: {
         ...REALISTIC_USAGE,
         // The registry's own identifiers for one database and two namespaces; the others stay synthetic.
         d1Databases: [{ ...db0, id: match('mail-hero-db') }, db1],
-        doNamespaces: [{ ...ns0, id: match('mail-coordinator') }, { ...ns1, id: match('todofy-core-do') }, ns2],
+        doNamespaces: [{ ...ns0, id: coordinator.id }, { ...ns1, id: core.id }, ns2],
         // One R2 operation without a bucket: marked r2 with no resource (the page reads 未归类操作).
         r2Ops: [...(REALISTIC_USAGE.r2Ops ?? []), { actionType: 'PutObject', bucketName: '', requests: 5 }],
       },
@@ -417,8 +429,8 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
       ['d1', null],
     ]);
     expect(items('do_rows_written')).toEqual([
-      ['do', 'mail-coordinator'],
-      ['do', 'todofy-core-do'],
+      ['do', coordinator.resource],
+      ['do', core.resource],
       ['do', null],
     ]);
     expect(items('r2_storage')).toEqual([
@@ -440,8 +452,8 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
     ).toBe(true);
     // The same join as the resource table.
     expect(cf.resources.filter((r) => r.kind === 'do').map((r) => r.resource)).toEqual([
-      'mail-coordinator',
-      'todofy-core-do',
+      coordinator.resource,
+      core.resource,
       null,
     ]);
     // 首页's mini bars still carry no contributors.
@@ -619,7 +631,13 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
     expect(freeCf.attention.items.some((item) => item.code === 'do_namespace_duration_high')).toBe(true);
 
     const requestId = '7c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
-    const switched = await h.post('/api/v1/cloudflareView:switchQuotaPlan', { plan: 'paid', request_id: requestId });
+    // Either plan changes what the guard sheds: the owner's passkey proves exactly the plan.
+    const proof = await h.prove({ kind: 'quota_plan', value: 'paid' });
+    const switched = await h.post('/api/v1/cloudflareView:switchQuotaPlan', {
+      plan: 'paid',
+      request_id: requestId,
+      proof,
+    });
     expect(switched.status).toBe(200);
     const paidView = (await switched.json()) as CloudflareView;
     expect(paidView.usage.plan).toBe('paid');

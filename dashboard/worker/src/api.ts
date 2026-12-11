@@ -201,6 +201,11 @@ export const REASONS: Readonly<Record<Reason, { readonly code: Code; readonly me
       message: 'this action needs a passkey proof for exactly it',
       zh: '这个操作需要先用通行密钥验证',
     },
+    PASSKEY_PRECONDITION: {
+      code: Code.FAILED_PRECONDITION,
+      message: 'this passkey action cannot be done now',
+      zh: '这个通行密钥操作现在做不了，什么也没有改变',
+    },
     OPS_REFUSED: {
       code: Code.FAILED_PRECONDITION,
       message: "the incident inbox's guardrails refused it",
@@ -228,8 +233,9 @@ export function dashboardError(
 }
 
 /**
- * The passkeys' refusals (passkeys.ts) as reasons. PASSKEY_REFUSED (a ceremony's answer) and PASSKEY_REQUIRED (a missing
- * or unusable proof) also carry the closed code as ErrorInfo metadata `code`.
+ * The passkeys' refusals (passkeys.ts) as reasons. PASSKEY_REFUSED (a ceremony's answer), PASSKEY_REQUIRED (a missing
+ * or unusable proof) and PASSKEY_PRECONDITION (the last passkey, a purpose that cannot act now) also carry the closed
+ * code as ErrorInfo metadata `code`.
  */
 const PASSKEY_REASONS: Readonly<Record<PasskeyRefusal | ProofRefusal, Reason>> = {
   input_too_large: 'PASSKEY_REFUSED',
@@ -257,15 +263,19 @@ const PASSKEY_REASONS: Readonly<Record<PasskeyRefusal | ProofRefusal, Reason>> =
   purpose_invalid: 'BAD_REQUEST',
   label_invalid: 'BAD_REQUEST',
   passkey_required: 'PASSKEY_REQUIRED',
+  last_passkey: 'PASSKEY_PRECONDITION',
+  purpose_closed: 'PASSKEY_PRECONDITION',
   proof_unknown: 'PASSKEY_REQUIRED',
   proof_expired: 'PASSKEY_REQUIRED',
   proof_used: 'PASSKEY_REQUIRED',
   purpose_mismatch: 'PASSKEY_REQUIRED',
 };
 
+const CODED: ReadonlySet<Reason> = new Set<Reason>(['PASSKEY_REFUSED', 'PASSKEY_REQUIRED', 'PASSKEY_PRECONDITION']);
+
 export function passkeyError(code: PasskeyRefusal | ProofRefusal): RpcError {
   const reason = PASSKEY_REASONS[code];
-  return dashboardError(reason, {}, reason === 'PASSKEY_REFUSED' || reason === 'PASSKEY_REQUIRED' ? { code } : {});
+  return dashboardError(reason, {}, CODED.has(reason) ? { code } : {});
 }
 
 const PASSKEY_STATUS = 'passkeyStatus';
@@ -440,9 +450,13 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
           level,
           ctx.at,
           requestIdOf(request.requestId),
+          request.proof ?? '',
         ) as unknown as Promise<GuardOverrideOutcome>,
     );
-    if (!result.ok) throw dashboardError(result.code === 'guard_unavailable' ? 'UNAVAILABLE' : 'BAD_REQUEST');
+    if (!result.ok) {
+      if (result.code === 'guard_unavailable') throw dashboardError('UNAVAILABLE');
+      throw result.code === 'request_id_reused' ? dashboardError('BAD_REQUEST') : passkeyError(result.code);
+    }
     return ownAnswer(OverrideGuardResponseSchema, { guard: result.guard });
   },
 
@@ -458,9 +472,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
           ctx.at,
           requestIdOf(request.requestId),
           anchorDay,
+          request.proof ?? '',
         ) as unknown as Promise<SwitchQuotaPlanOutcome>,
     );
-    if (!result.ok) throw dashboardError('BAD_REQUEST');
+    if (!result.ok)
+      throw result.code === 'request_id_reused' ? dashboardError('BAD_REQUEST') : passkeyError(result.code);
     return new PreEncoded(result.body, { etag: result.etag });
   },
 
@@ -502,7 +518,11 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
   async startPasskeyRegistration(request, ctx) {
     if (request.name !== PASSKEY_STATUS) throw dashboardError('NOT_FOUND');
     const result = await callHome(
-      () => home(ctx.env).startPasskeyRegistration(ctx.at) as unknown as Promise<StartRegistrationOutcome>,
+      () =>
+        home(ctx.env).startPasskeyRegistration(
+          request.proof ?? '',
+          ctx.at,
+        ) as unknown as Promise<StartRegistrationOutcome>,
     );
     if (!result.ok) throw passkeyError(result.code);
     return ownAnswer(StartPasskeyRegistrationResponseSchema, { options: result.options });
@@ -613,7 +633,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof DashboardUiService>, ApiCo
   async undoOpsChange(request, ctx) {
     const requestId = requiredRequestId(request.requestId);
     const result = await callHome(
-      () => home(ctx.env).undoOpsChange(request.name, requestId, ctx.at) as Promise<HomeAnswer<unknown>>,
+      () => home(ctx.env).undoOpsChange(request.name, request.proof, requestId, ctx.at) as Promise<HomeAnswer<unknown>>,
     );
     return opsAnswer(UndoOpsChangeResponseSchema, result);
   },

@@ -9,9 +9,9 @@ import re
 import sys
 from collections.abc import Collection
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from catalog import REPO, fail, load_catalog, read_toml, require
+from catalog import REPO, Catalog, fail, load_catalog, read_toml, require
 from cloud_profile import load_resources
 
 sys.path.insert(0, str(REPO / "tools/cloud-release"))
@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 # Workers awaiting namespace capture. Their Worker and buckets stay registered but may be absent;
 # namespaces are ignored until their first deployment assigns IDs. Record those IDs in config/resources.toml
 # and clear the corresponding names here. CHECK_ONLY controls release readiness independently.
+# A new account needs no entry here: until bootstrap's `finalize` records its first namespaces, config/resources.toml
+# holds none, and every Worker that binds a Durable Object is pending (first_deploy_pending).
 FIRST_DEPLOY_PENDING: set[str] = set()
 OUTPUT = "dashboard/worker/src/account-inventory.json"
 BUCKET_NAME = re.compile(r"[a-z0-9][a-z0-9-]{1,61}[a-z0-9]")
@@ -44,9 +46,22 @@ def private_catalog_input(path: str | None) -> str | None:
         raise ValueError(PRIVATE_CATALOG_ERROR) from None
 
 
+def first_deploy_pending(catalog: Catalog, identities: dict[str, Any]) -> set[str]:
+    """The Workers whose Durable Object namespaces have no recorded id yet: FIRST_DEPLOY_PENDING, and on a new account,
+    whose config/resources.toml records no namespace at all (docs/rebuild.md: bootstrap's `cloud` leaves the table
+    empty until `finalize` reads the first deployment's ids), every Worker that binds one. An account with any recorded
+    namespace stays strict: a missing id there is a coverage error, not a pending deploy."""
+    if identities.get("durable_objects"):
+        return set(FIRST_DEPLOY_PENDING)
+    return set(FIRST_DEPLOY_PENDING) | {
+        script for script, config in catalog.configs.items() if config.get("durable_objects", {}).get("bindings")
+    }
+
+
 def expected(root: Path = REPO) -> dict[str, list[str]]:
     catalog = load_catalog(root)
     identities = load_resources(root)
+    waiting = first_deploy_pending(catalog, identities)
     result: dict[str, list[str]] = {"workers": sorted(catalog.configs), "d1": [], "do": [], "r2": []}
     for script, config in catalog.configs.items():
         result["d1"].extend(b["database_id"] for b in config.get("d1_databases", []))
@@ -54,7 +69,7 @@ def expected(root: Path = REPO) -> dict[str, list[str]]:
         for binding in config.get("durable_objects", {}).get("bindings", []):
             require(binding["class_name"] in DO_KEYS, "Durable Object inventory coverage")
             key = DO_KEYS[binding["class_name"]]
-            if script in FIRST_DEPLOY_PENDING:
+            if script in waiting:
                 require(key not in identities["durable_objects"], "first-deploy pending namespace already recorded")
                 continue
             result["do"].append(identities["durable_objects"][key])
@@ -89,14 +104,14 @@ def expected(root: Path = REPO) -> dict[str, list[str]]:
 
 
 def pending(root: Path = REPO) -> dict[str, list[str]]:
-    """The registered identities that may still be absent: each FIRST_DEPLOY_PENDING Worker and the buckets it binds."""
-    configs = load_catalog(root).configs
+    """The registered identities that may still be absent: each first-deploy pending Worker and the buckets it binds."""
+    catalog = load_catalog(root)
+    configs = catalog.configs
     require(set(configs) >= FIRST_DEPLOY_PENDING, "first-deploy pending Worker")
+    waiting = first_deploy_pending(catalog, load_resources(root))
     return {
-        "workers": sorted(FIRST_DEPLOY_PENDING),
-        "r2": sorted(
-            b["bucket_name"] for script in FIRST_DEPLOY_PENDING for b in configs[script].get("r2_buckets", [])
-        ),
+        "workers": sorted(waiting),
+        "r2": sorted(b["bucket_name"] for script in waiting for b in configs[script].get("r2_buckets", [])),
     }
 
 
@@ -283,8 +298,9 @@ def main() -> int:
             wanted = supplemental_expected(wanted, attachment)
             resources = load_resources(REPO)
             api = Api("cloudflare", os.environ.get("CLOUDFLARE_API_TOKEN", ""))
-            observed = observe(api, resources["account_id"], FIRST_DEPLOY_PENDING)
-            changes = compare(wanted, observed, pending())
+            allowed = pending()
+            observed = observe(api, resources["account_id"], frozenset(allowed["workers"]))
+            changes = compare(wanted, observed, allowed)
             configuration = configuration_changes(api, resources["account_id"], resources["zone_id"], attachment)
             # Public logs contain counts only. Exact identities are already shown in the owner's Dashboard.
             print(

@@ -53,10 +53,11 @@ test('the marker lists every input of each mode', () => {
   });
 });
 
-test('the build, the canary switch and the passkey window become --var flags', () => {
+test('the build, the canary switch, the passkey window and the recovery become --var flags', () => {
   assert.deepEqual(injectedVars(environment()), {
     CANARY_ENABLED: 'true',
     PASSKEY_REGISTRATION_UNTIL: 'closed',
+    PASSKEY_RECOVERY: 'off',
     BUILD_SHA: 'c'.repeat(40),
   });
   assert.deepEqual(wranglerArgs({ ...environment(), DASHBOARD_CANARY_ENABLED: 'false' }), [
@@ -65,25 +66,40 @@ test('the build, the canary switch and the passkey window become --var flags', (
     '--var',
     'PASSKEY_REGISTRATION_UNTIL:closed',
     '--var',
+    'PASSKEY_RECOVERY:off',
+    '--var',
     `BUILD_SHA:${'c'.repeat(40)}`,
   ]);
 });
 
-test('the passkey window: closed unless an instant at most a day after the deploy; a past one is closed, anything else refused', () => {
+test('the passkey recovery: reset, else off for unset, empty or off; anything else refused', () => {
+  const recovery = (value) => {
+    const env = { ...environment(), DASHBOARD_PASSKEY_RECOVERY: value };
+    if (value === undefined) delete env.DASHBOARD_PASSKEY_RECOVERY;
+    return injectedVars(env).PASSKEY_RECOVERY;
+  };
+  assert.equal(recovery('reset'), 'reset');
+  for (const value of [undefined, '', 'off']) assert.equal(recovery(value), 'off', JSON.stringify(value));
+  for (const value of ['Reset', ' reset', 'true', 'on'])
+    assert.throws(() => recovery(value), /deploy setting: DASHBOARD_PASSKEY_RECOVERY$/, value);
+});
+
+test('the passkey window: closed unless an instant at most 2 hours after the deploy; a past one is closed, anything else refused', () => {
   const now = Date.parse('2026-12-01T12:00:00Z');
   const window = (value) => {
     const env = { ...environment(), DASHBOARD_PASSKEY_REGISTRATION_UNTIL: value };
     if (value === undefined) delete env.DASHBOARD_PASSKEY_REGISTRATION_UNTIL;
     return injectedVars(env, now).PASSKEY_REGISTRATION_UNTIL;
   };
-  assert.equal(PASSKEY_WINDOW_MAX_HOURS, 24);
+  assert.equal(PASSKEY_WINDOW_MAX_HOURS, 2);
   // A deleted, emptied or stale variable can only keep the window shut.
   for (const value of [undefined, '', 'closed', '2026-12-01T12:00:00Z', '2026-11-30T00:00:00Z'])
     assert.equal(window(value), 'closed', JSON.stringify(value));
   assert.equal(window('2026-12-01T13:00:00Z'), '2026-12-01T13:00:00Z');
-  assert.equal(window('2026-12-02T12:00:00Z'), '2026-12-02T12:00:00Z');
+  assert.equal(window('2026-12-01T14:00:00Z'), '2026-12-01T14:00:00Z');
   for (const value of [
-    '2026-12-02T12:00:01Z',
+    '2026-12-01T14:00:01Z',
+    '2026-12-02T12:00:00Z',
     'open',
     'Closed',
     ' closed',

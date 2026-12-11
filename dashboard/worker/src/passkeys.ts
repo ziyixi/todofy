@@ -4,14 +4,18 @@
  * file keeps the credentials, the challenges and the proofs, in two tables a backup leaves out (PASSKEY_TABLES).
  *
  * Registration. Only while the registration window is open: PASSKEY_REGISTRATION_UNTIL, a deployment variable holding
- * the instant the window closes (passkeyRegistrationUntil; closed by default, at most a day long). StartPasskeyRegistration issues a
- * challenge; FinishPasskeyRegistration takes the authenticator's attestation (fmt `none`, ES256, UP and UV) and stores
- * the credential: its ID, public key (an uncompressed P-256 point), sign count, label code and creation time. At most
- * MAX_PASSKEYS.
+ * the instant the window closes (passkeyRegistrationUntil; closed by default, at most PASSKEY_WINDOW_MAX_HOURS long).
+ * The first passkey needs only the window; once one is registered, StartPasskeyRegistration takes a proof of a
+ * registered passkey (purpose `register_passkey`), unless the deployment's recovery is on (PASSKEY_RECOVERY `reset`, for
+ * an owner without any of the registered devices). StartPasskeyRegistration issues a challenge that records whether a
+ * proof opened it; FinishPasskeyRegistration takes the authenticator's attestation (fmt `none`, ES256, UP and UV) and
+ * stores the credential: its ID, public key (an uncompressed P-256 point), sign count, label code and creation time. At
+ * most MAX_PASSKEYS.
  *
  * Assertion. StartPasskeyAssertion issues a challenge bound to a purpose (PasskeyPurpose: an approval or a Home-only
  * operation of an item's plan option, by item, plan ID and fingerprint; a switch to a value; the clearing of one of the
- * guardrails' incidents; a passkey's removal).
+ * guardrails' incidents; a passkey's registration or removal; a quota plan; the clearing of an app's shed; the undo of
+ * a change; the close or shelve of an item), only for a purpose its action can take now (PasskeyHooks.actionable).
  * VerifyPasskeyAssertion checks the authenticator's signature with a registered credential (UP, UV, a sign count that
  * never goes back) and answers a proof: 32 random bytes bound to the challenge's purpose, valid for PROOF_TTL_MS and
  * once. Whoever acts on the purpose consumes the proof (PasskeyProofs), so the action and its passkey are two requests
@@ -19,13 +23,14 @@
  *
  * Challenges and proofs are stored only as SHA-256 hashes, are single use (a challenge is spent by the first attempt
  * whose clientDataJSON names it, a refused one included, one from another origin too) and expire (CHALLENGE_TTL_MS,
- * PROOF_TTL_MS); at most MAX_CHALLENGES rows are kept. Removing a passkey takes a proof for that removal, or the
- * registration window, and voids the passkey's unused proofs.
+ * PROOF_TTL_MS); at most MAX_CHALLENGES rows are kept. Removing a passkey takes a proof for that removal, never removes
+ * the last one, and voids the passkey's unused proofs.
  *
- * Nothing here logs: a refusal is a closed code (PasskeyRefusal, ProofRefusal), which api.ts answers as a reason with
- * the code in ErrorInfo's metadata.
+ * Every registration, removal and proof answered is written to Home's audit (PasskeyHooks.audit: codes, ids and the
+ * passkey's label only), which Home's pages and the brief show. Nothing here logs: a refusal is a closed code
+ * (PasskeyRefusal, ProofRefusal), which api.ts answers as a reason with the code in ErrorInfo's metadata.
  */
-import { isCode, isId, parseItemId } from './items/schema.ts';
+import { isCode, isId, isSource, parseItemId, type Scalar } from './items/schema.ts';
 import { iso, isoOrNull, MINUTE_MS, parseTimestamp } from './time.ts';
 import {
   CHALLENGE_BYTES,
@@ -64,7 +69,10 @@ export type PasskeyLabel = (typeof PASSKEY_LABELS)[number];
  * from registering twice.
  */
 export const USER_HANDLE = toBase64Url(new TextEncoder().encode('home-owner'));
+/** A registration challenge that no passkey's proof opened: the first passkey's, or the deployment's recovery. */
 const REGISTER = '["register"]';
+/** A registration challenge a registered passkey's proof opened (purpose `register_passkey`). */
+const REGISTER_PROVED = '["register","proof"]';
 const PASSKEY_NAME = /^passkeys\/([A-Za-z0-9_-]{2,340})$/;
 const FINGERPRINT = /^[0-9a-f]{16,64}$/; // as items/schema.ts checks a plan option's
 const PROOF = /^[A-Za-z0-9_-]{43}$/;
@@ -114,7 +122,17 @@ export type PasskeyPurpose =
   /** The removal of a passkey (`passkeys/<credential ID>`). */
   | { readonly kind: 'remove_passkey'; readonly passkey: string }
   /** A new VPS operations signing key in place of the one with this id (platform-ops-key.ts). */
-  | { readonly kind: 'rotate_platform_ops_key'; readonly key_id: string };
+  | { readonly kind: 'rotate_platform_ops_key'; readonly key_id: string }
+  /** Another passkey's registration (StartPasskeyRegistration). */
+  | { readonly kind: 'register_passkey' }
+  /** A switch of the active quota plan to `value` (`free`, `paid`). */
+  | { readonly kind: 'quota_plan'; readonly value: string }
+  /** The guard override that clears an app's shed (OverrideGuard, level normal). */
+  | { readonly kind: 'guard_clear'; readonly app: string }
+  /** The undo of a change in effect, by its run id (guardrails/gate.ts undoChange). */
+  | { readonly kind: 'undo'; readonly change: string }
+  /** A close or shelve on Home of an item of the security class, or of a critical one whose condition is present. */
+  | { readonly kind: 'decide'; readonly item: string; readonly decision: 'close' | 'shelve' };
 
 export type PasskeyRefusal =
   | WebAuthnRefusal
@@ -132,8 +150,12 @@ export type PasskeyRefusal =
   | 'challenge_used'
   | 'purpose_invalid'
   | 'label_invalid'
-  /** A removal outside the registration window without a proof. */
-  | 'passkey_required';
+  /** A removal, or a registration once one is registered, without a proof. */
+  | 'passkey_required'
+  /** A removal of the only registered passkey. */
+  | 'last_passkey'
+  /** An assertion for a purpose its action cannot take now. */
+  | 'purpose_closed';
 export type ProofRefusal = 'proof_unknown' | 'proof_expired' | 'proof_used' | 'purpose_mismatch';
 export type ProofCheck = 'ok' | ProofRefusal;
 export type PasskeyOutcome<T extends object> =
@@ -156,11 +178,33 @@ export interface PasskeyConfig {
   readonly host: string | null;
   /** The instant the registration window closes (ms), or null when there is none. */
   readonly registrationUntil: number | null;
+  /** Whether the deployment's recovery is on: a registration in the window takes no registered passkey's proof. */
+  readonly recovery?: boolean;
 }
 
-/** The deployment variable the window comes from (env.ts Env). */
+/** The deployment variables the window and the recovery come from (env.ts Env). */
 export interface PasskeyVars {
   readonly PASSKEY_REGISTRATION_UNTIL?: string;
+  readonly PASSKEY_RECOVERY?: string;
+}
+
+/** The events of the passkeys that Home's audit keeps (an `ops_audit` row's `op`, via `home`). */
+export const PASSKEY_EVENTS = ['passkey_registered', 'passkey_removed', 'passkey_proof'] as const;
+export type PasskeyEventOp = (typeof PASSKEY_EVENTS)[number];
+
+/** One audit row of the passkeys: the event, the item a proof is for (its number), and codes or ids. */
+export interface PasskeyAuditEvent {
+  readonly op: PasskeyEventOp;
+  readonly item: number | null;
+  readonly params: Readonly<Record<string, Scalar>>;
+}
+
+/** What HomeState gives the passkeys: where their events are written, and whether a purpose's action can take it now. */
+export interface PasskeyHooks {
+  /** Writes the event, inside the transaction that made it. */
+  readonly audit?: (event: PasskeyAuditEvent, now: number) => void;
+  /** Whether the action `purpose` names can take a proof now (absent: always). */
+  readonly actionable?: (purpose: PasskeyPurpose, now: number) => boolean;
 }
 
 /**
@@ -177,7 +221,15 @@ export function passkeyRegistrationUntil(env: PasskeyVars): number | null {
  * too), and the registration window. The caller passes the host because config.ts sits in HomeState's import cycle.
  */
 export function passkeyConfig(host: string | null, env: PasskeyVars): PasskeyConfig {
-  return { host, registrationUntil: passkeyRegistrationUntil(env) };
+  return { host, registrationUntil: passkeyRegistrationUntil(env), recovery: passkeyRecovery(env) };
+}
+
+/**
+ * PASSKEY_RECOVERY: exactly `reset` turns the recovery on (deploy/deploy-vars.mjs sends `off` or `reset`); anything
+ * else leaves it off.
+ */
+export function passkeyRecovery(env: PasskeyVars): boolean {
+  return (env.PASSKEY_RECOVERY ?? '').trim() === 'reset';
 }
 
 /** The wire JSON of dashboard.ui.v1's Passkey, PasskeyStatus and the ceremonies' answers. */
@@ -192,6 +244,7 @@ export interface PasskeyStatusView {
   readonly registration_open_until: string | null;
   readonly max_passkeys: number;
   readonly passkeys: PasskeyView[];
+  readonly recovery: boolean;
 }
 export interface CreationOptions {
   readonly challenge: string;
@@ -259,65 +312,64 @@ const fail = (
   code: PasskeyRefusal | ProofRefusal,
 ): { readonly ok: false; readonly code: PasskeyRefusal | ProofRefusal } => ({ ok: false, code });
 
+type FieldCheck = (value: unknown) => boolean;
+const matches =
+  (pattern: RegExp): FieldCheck =>
+  (value) =>
+    typeof value === 'string' && pattern.test(value);
+const isItem: FieldCheck = (value) => typeof value === 'string' && parseItemId(value) !== null;
+const OPTION_FIELDS = [
+  ['item', isItem],
+  ['plan_id', isId],
+  ['fingerprint', matches(FINGERPRINT)],
+] as const;
+
+/** Each purpose's fields after its kind, in the order of its canonical text, with their formats. */
+const PURPOSE_FIELDS: Readonly<Record<PasskeyPurpose['kind'], readonly (readonly [string, FieldCheck])[]>> = {
+  approve: OPTION_FIELDS,
+  home_op: OPTION_FIELDS,
+  switch: [
+    ['setting', isCode],
+    ['value', isCode],
+  ],
+  clear_incident: [['incident', isCode]],
+  remove_passkey: [['passkey', matches(PASSKEY_NAME)]],
+  rotate_platform_ops_key: [['key_id', matches(PLATFORM_OPS_KEY_ID)]],
+  register_passkey: [],
+  quota_plan: [['value', isCode]],
+  guard_clear: [['app', isSource]],
+  undo: [['change', isId]],
+  decide: [
+    ['item', isItem],
+    ['decision', (value) => value === 'close' || value === 'shelve'],
+  ],
+};
+
 /**
  * The canonical text of a purpose, as its challenge stores it and a proof's consumer compares it; null when a field is
- * missing, extra or not of its format (an item `M-<n>`, a plan ID, a hex fingerprint, codes, a passkey's name, a key id).
+ * missing, extra or not of its format (an item `M-<n>`, a plan ID, a hex fingerprint, codes, a passkey's name, a key id,
+ * an app, a run id, a decision).
  */
 export function purposeKey(purpose: unknown): string | null {
   if (typeof purpose !== 'object' || purpose === null || Array.isArray(purpose)) return null;
   const fields = purpose as Record<string, unknown>;
-  const exactly = (keys: readonly string[]): boolean =>
-    Object.keys(fields).length === keys.length && keys.every((key) => Object.hasOwn(fields, key));
-  switch (fields['kind']) {
-    case 'approve':
-    case 'home_op': {
-      const { kind, item, plan_id: plan, fingerprint } = fields;
-      if (
-        !exactly(['kind', 'item', 'plan_id', 'fingerprint']) ||
-        typeof item !== 'string' ||
-        parseItemId(item) === null ||
-        !isId(plan)
-      )
-        return null;
-      return typeof fingerprint === 'string' && FINGERPRINT.test(fingerprint)
-        ? JSON.stringify([kind, item, plan, fingerprint])
-        : null;
-    }
-    case 'switch': {
-      const { setting, value } = fields;
-      return exactly(['kind', 'setting', 'value']) && isCode(setting) && isCode(value)
-        ? JSON.stringify(['switch', setting, value])
-        : null;
-    }
-    case 'clear_incident': {
-      const { incident } = fields;
-      return exactly(['kind', 'incident']) && isCode(incident) ? JSON.stringify(['clear_incident', incident]) : null;
-    }
-    case 'remove_passkey': {
-      const { passkey } = fields;
-      return exactly(['kind', 'passkey']) && typeof passkey === 'string' && PASSKEY_NAME.test(passkey)
-        ? JSON.stringify(['remove_passkey', passkey])
-        : null;
-    }
-    case 'rotate_platform_ops_key': {
-      const { key_id: keyId } = fields;
-      return exactly(['kind', 'key_id']) && typeof keyId === 'string' && PLATFORM_OPS_KEY_ID.test(keyId)
-        ? JSON.stringify(['rotate_platform_ops_key', keyId])
-        : null;
-    }
-    default:
-      return null;
-  }
+  const kind = fields['kind'];
+  if (typeof kind !== 'string' || !Object.hasOwn(PURPOSE_FIELDS, kind)) return null;
+  const checks = PURPOSE_FIELDS[kind as PasskeyPurpose['kind']];
+  if (Object.keys(fields).length !== checks.length + 1) return null;
+  const values = checks.map(([name, check]) =>
+    Object.hasOwn(fields, name) && check(fields[name]) ? fields[name] : null,
+  );
+  return values.includes(null) ? null : JSON.stringify([kind, ...values]);
 }
 
 /** The purpose a stored key names (purposeKey's inverse). */
 function purposeOf(key: string): PasskeyPurpose {
-  const [kind, a, b, c] = JSON.parse(key) as [string, string, string, string];
-  if (kind === 'approve' || kind === 'home_op') return { kind, item: a, plan_id: b, fingerprint: c };
-  if (kind === 'switch') return { kind, setting: a, value: b };
-  if (kind === 'clear_incident') return { kind, incident: a };
-  if (kind === 'rotate_platform_ops_key') return { kind, key_id: a };
-  return { kind: 'remove_passkey', passkey: a };
+  const [kind, ...values] = JSON.parse(key) as [PasskeyPurpose['kind'], ...string[]];
+  return Object.fromEntries([
+    ['kind', kind],
+    ...PURPOSE_FIELDS[kind].map(([name], index) => [name, values[index]]),
+  ]) as PasskeyPurpose;
 }
 
 /**
@@ -342,10 +394,12 @@ function regressed(count: number, stored: number): boolean {
 export class Passkeys implements PasskeyProofs {
   readonly #storage: PasskeyStorage;
   readonly #config: PasskeyConfig;
+  readonly #hooks: PasskeyHooks;
 
-  constructor(storage: PasskeyStorage, config: PasskeyConfig) {
+  constructor(storage: PasskeyStorage, config: PasskeyConfig, hooks: PasskeyHooks = {}) {
     this.#storage = storage;
     this.#config = config;
+    this.#hooks = hooks;
   }
 
   /** Whether the registration window is open at `now`. */
@@ -353,24 +407,36 @@ export class Passkeys implements PasskeyProofs {
     return this.#config.registrationUntil !== null && now < this.#config.registrationUntil;
   }
 
-  /** GetPasskeyStatus: the registered passkeys, oldest first, and the window's end while it is open. */
+  /** GetPasskeyStatus: the registered passkeys, oldest first, the window's end while it is open, and the recovery. */
   status(now: number): PasskeyStatusView {
     return {
       name: 'passkeyStatus',
       registration_open_until: this.registrationOpen(now) ? isoOrNull(this.#config.registrationUntil) : null,
       max_passkeys: MAX_PASSKEYS,
       passkeys: this.#rows().map(view),
+      recovery: this.#config.recovery === true,
     };
   }
 
-  /** StartPasskeyRegistration: a challenge for a new credential, while the window is open and below the cap. */
-  async startRegistration(now: number): Promise<PasskeyOutcome<{ readonly options: CreationOptions }>> {
+  /**
+   * StartPasskeyRegistration: a challenge for a new credential, while the window is open and below the cap, with a
+   * registered passkey's proof for a registration once one is registered (#needsProof). The proof is spent here: the
+   * challenge it opens is single use and records it.
+   */
+  async startRegistration(now: number, proof = ''): Promise<PasskeyOutcome<{ readonly options: CreationOptions }>> {
     const host = this.#config.host;
     if (host === null) return fail('not_configured');
     if (!this.registrationOpen(now)) return fail('registration_closed');
     const rows = this.#rows();
     if (rows.length >= MAX_PASSKEYS) return fail('passkey_limit');
-    const challenge = await this.#issue('register', REGISTER, now);
+    let purpose = REGISTER;
+    if (this.#needsProof(rows.length)) {
+      if (proof === '') return fail('passkey_required');
+      const checked = await this.verifyProof(proof, { kind: 'register_passkey' }, now);
+      if (checked !== 'ok') return fail(checked);
+      purpose = REGISTER_PROVED;
+    }
+    const challenge = await this.#issue('register', purpose, now);
     return {
       ok: true,
       options: {
@@ -386,7 +452,8 @@ export class Passkeys implements PasskeyProofs {
 
   /**
    * FinishPasskeyRegistration: checks clientDataJSON, spends its challenge, checks the attestation, then stores the
-   * credential (the window and the cap are checked again: the challenge may be older than a change of either).
+   * credential (the window, the cap and the proof are checked again: the challenge may be older than a change of
+   * either, a registration in between included) and audits it.
    */
   async finishRegistration(
     input: RegistrationInput,
@@ -415,10 +482,12 @@ export class Passkeys implements PasskeyProofs {
     if (spent.code !== null) return fail(spent.code);
     const attested = await readAttestation(attestation, id, host);
     if (!attested.ok) return attested;
+    const proved = spent.purpose === REGISTER_PROVED;
     return this.#storage.transactionSync(() => {
       const rows = this.#rows();
       if (rows.some((row) => row.credential_id === input.credential_id)) return fail('passkey_exists');
       if (rows.length >= MAX_PASSKEYS) return fail('passkey_limit');
+      if (!proved && this.#needsProof(rows.length)) return fail('passkey_required');
       const row: PasskeyRow = {
         credential_id: input.credential_id,
         public_key: toBase64Url(attested.publicKey),
@@ -435,11 +504,13 @@ export class Passkeys implements PasskeyProofs {
         row.label,
         row.created_at,
       );
+      const how = proved ? 'proof' : rows.length === 0 ? 'first' : 'recovery';
+      this.#hooks.audit?.({ op: 'passkey_registered', item: null, params: { label: row.label, how } }, now);
       return { ok: true as const, passkey: view(row) };
     });
   }
 
-  /** StartPasskeyAssertion: a challenge bound to `purpose`, for any registered passkey. */
+  /** StartPasskeyAssertion: a challenge bound to `purpose`, for any registered passkey, if its action can take it now. */
   async startAssertion(purpose: unknown, now: number): Promise<PasskeyOutcome<{ readonly options: RequestOptions }>> {
     const host = this.#config.host;
     if (host === null) return fail('not_configured');
@@ -447,6 +518,8 @@ export class Passkeys implements PasskeyProofs {
     if (key === null) return fail('purpose_invalid');
     const rows = this.#rows();
     if (rows.length === 0) return fail('no_passkeys');
+    const closed = this.#closed(purposeOf(key), rows, now);
+    if (closed !== null) return fail(closed);
     const challenge = await this.#issue('assert', key, now);
     return {
       ok: true,
@@ -462,7 +535,7 @@ export class Passkeys implements PasskeyProofs {
 
   /**
    * VerifyPasskeyAssertion: checks clientDataJSON, spends its challenge, checks the signature of the registered
-   * credential, then records its sign count and answers a proof for the challenge's purpose.
+   * credential, then records its sign count, audits the proof and answers it for the challenge's purpose.
    */
   async verifyAssertion(input: AssertionInput, now: number): Promise<PasskeyOutcome<{ readonly proof: ProofView }>> {
     const host = this.#config.host;
@@ -498,6 +571,7 @@ export class Passkeys implements PasskeyProofs {
     if (!checked.ok) return checked;
     const proof = crypto.getRandomValues(new Uint8Array(CHALLENGE_BYTES));
     const proofHash = hex(await sha256(proof));
+    const purpose = purposeOf(spent.purpose);
     // Read again in the transaction that records the count: a removal or another assertion may have come in between.
     const recorded = this.#storage.transactionSync((): PasskeyRefusal | null => {
       const current = this.#row(row.credential_id);
@@ -516,13 +590,11 @@ export class Passkeys implements PasskeyProofs {
         now + PROOF_TTL_MS,
         spent.hash,
       );
+      this.#hooks.audit?.(this.#proofEvent(purpose, current.label), now);
       return null;
     });
     if (recorded !== null) return fail(recorded);
-    return {
-      ok: true,
-      proof: { proof: toBase64Url(proof), purpose: purposeOf(spent.purpose), expires_at: iso(now + PROOF_TTL_MS) },
-    };
+    return { ok: true, proof: { proof: toBase64Url(proof), purpose, expires_at: iso(now + PROOF_TTL_MS) } };
   }
 
   /**
@@ -554,8 +626,8 @@ export class Passkeys implements PasskeyProofs {
   }
 
   /**
-   * RemovePasskey: with a proof for this removal (by any registered passkey, the removed one included), or while the
-   * registration window is open without one. Its unused proofs go with it.
+   * RemovePasskey: with a proof for this removal (by any registered passkey, the removed one included), never the last
+   * one (checked before the proof is spent, and again with it). Its unused proofs go with it, and the removal is audited.
    */
   async remove(
     name: string,
@@ -564,20 +636,63 @@ export class Passkeys implements PasskeyProofs {
   ): Promise<PasskeyOutcome<{ readonly status: PasskeyStatusView }>> {
     const id = credentialOf(name);
     if (id === null || this.#row(id) === null) return fail('passkey_unknown');
-    const open = this.registrationOpen(now);
-    if (!open && proof === '') return fail('passkey_required');
-    const hash = open ? null : await hashProof(proof);
-    const removed = this.#storage.transactionSync((): ProofCheck => {
-      if (!open) {
-        const checked =
-          hash === null ? 'proof_unknown' : this.consumeProof(hash, { kind: 'remove_passkey', passkey: name }, now);
-        if (checked !== 'ok') return checked;
-      }
+    if (this.#rows().length <= 1) return fail('last_passkey');
+    if (proof === '') return fail('passkey_required');
+    const hash = await hashProof(proof);
+    const removed = this.#storage.transactionSync((): PasskeyRefusal | ProofCheck => {
+      const row = this.#row(id);
+      if (row === null) return 'passkey_unknown';
+      if (this.#rows().length <= 1) return 'last_passkey';
+      const checked =
+        hash === null ? 'proof_unknown' : this.consumeProof(hash, { kind: 'remove_passkey', passkey: name }, now);
+      if (checked !== 'ok') return checked;
       this.#storage.sql.exec('DELETE FROM passkeys WHERE credential_id = ?', id);
       this.#storage.sql.exec('DELETE FROM passkey_challenges WHERE credential_id = ? AND proof_used_at IS NULL', id);
+      this.#hooks.audit?.({ op: 'passkey_removed', item: null, params: { label: row.label } }, now);
       return 'ok';
     });
     return removed === 'ok' ? { ok: true, status: this.status(now) } : fail(removed);
+  }
+
+  /** Whether a registration with `count` passkeys registered takes one's proof: unless none is, or the recovery is on. */
+  #needsProof(count: number): boolean {
+    return count > 0 && this.#config.recovery !== true;
+  }
+
+  /**
+   * Why `purpose`'s action cannot take a proof now, or null: a registration outside the window, at the cap or without a
+   * passkey to prove it; a removal of a passkey not registered, or of the last one; any other as the hook judges it.
+   */
+  #closed(purpose: PasskeyPurpose, rows: readonly PasskeyRow[], now: number): PasskeyRefusal | null {
+    switch (purpose.kind) {
+      case 'register_passkey':
+        return this.registrationOpen(now) && rows.length < MAX_PASSKEYS && this.#needsProof(rows.length)
+          ? null
+          : 'purpose_closed';
+      case 'remove_passkey':
+        if (!rows.some((row) => view(row).name === purpose.passkey)) return 'purpose_closed';
+        return rows.length > 1 ? null : 'last_passkey';
+      default:
+        return (this.#hooks.actionable?.(purpose, now) ?? true) ? null : 'purpose_closed';
+    }
+  }
+
+  /**
+   * A proof's audit row: the purpose's kind, the label of the passkey that answered it, the item it names (its number)
+   * and its other fields as codes or ids; a removal names the removed passkey by its label.
+   */
+  #proofEvent(purpose: PasskeyPurpose, by: string): PasskeyAuditEvent {
+    const params: Record<string, Scalar> = { purpose: purpose.kind, label: by };
+    let item: number | null = null;
+    for (const [name, value] of Object.entries(purpose)) {
+      if (name === 'kind') continue;
+      if (name === 'item') item = parseItemId(value);
+      else if (name === 'passkey') {
+        const id = credentialOf(value);
+        params['removes'] = (id === null ? null : this.#row(id))?.label ?? 'other';
+      } else params[name] = value;
+    }
+    return { op: 'passkey_proof', item, params };
   }
 
   /** A new challenge of `ceremony` for `purpose`: its base64url; the table keeps its hash, within MAX_CHALLENGES rows. */

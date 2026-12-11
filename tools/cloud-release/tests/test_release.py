@@ -316,6 +316,167 @@ class ReleaseTests(unittest.TestCase):
                         require_ci_success=True,
                     )
 
+    def test_a_forward_release_takes_a_main_source_and_never_replaces_a_newer_release(self):
+        """The Private lane's Home deploy names a source that may be older than its own commit: under the release lock
+        the source must be on main, and the release is superseded (releases nothing) when the app's newest verified
+        release is from a newer commit. CI's success at the source is checked only for a release that goes ahead."""
+        head, source, older, newer = SHA, "b" * 40, "d" * 40, "e" * 40
+        base = "/repos/example/cloud"
+        environment = {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_SHA": "f" * 40}
+        main = (base + "/git/ref/heads/main", {})
+        listing = (base + "/deployments?environment=production&task=deploy:dashboard&per_page=100", {})
+
+        def compare(first, second):
+            return (base + "/compare/" + first + "..." + second, {})
+
+        def receipt(sha):
+            return [[{"id": 5, "sha": sha, "payload": {"format": "personal-cloud-release-v1"}}], [{"state": "success"}]]
+
+        statuses = (base + "/deployments/5/statuses?per_page=10", {})
+        go = {"source_sha": source, "private_sha": ""}
+        superseded = {**go, "superseded": True}
+        cases = (
+            # No verified release yet: any source on main goes ahead.
+            (
+                "first release",
+                [{"object": {"sha": head}}, {"status": "ahead"}, []],
+                go,
+                [main, compare(source, head), listing],
+            ),
+            # The source is main's head and the app's release: no comparison is needed.
+            (
+                "source is head and released",
+                [{"object": {"sha": source}}, *receipt(source)],
+                go,
+                [main, listing, statuses],
+            ),
+            (
+                "older release",
+                [{"object": {"sha": head}}, {"status": "ahead"}, *receipt(older), {"status": "ahead"}],
+                go,
+                [main, compare(source, head), listing, statuses, compare(older, source)],
+            ),
+            (
+                "newer release",
+                [{"object": {"sha": head}}, {"status": "ahead"}, *receipt(newer), {"status": "behind"}],
+                superseded,
+                [main, compare(source, head), listing, statuses, compare(newer, source)],
+            ),
+        )
+        with patch.dict(os.environ, environment):
+            for name, results, expected, requests in cases:
+                with self.subTest(name=name):
+                    api = FakeApi(results)
+                    self.assertEqual(select_source("dashboard", source, False, api, forward=True), expected)
+                    self.assertEqual(api.requests, requests)
+            # CI's success is read after the forward check, and only when the release goes ahead.
+            runs = {
+                "workflow_runs": [
+                    {
+                        "id": 7,
+                        "head_sha": source,
+                        "head_branch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                    }
+                ]
+            }
+            api = FakeApi([{"object": {"sha": source}}, [], runs])
+            self.assertEqual(prepare("dashboard", source, False, api, forward=True, require_ci_success=True), source)
+            self.assertEqual(len(api.requests), 3)
+            api = FakeApi([{"object": {"sha": head}}, {"status": "ahead"}, *receipt(newer), {"status": "behind"}])
+            self.assertEqual(
+                select_source("dashboard", source, False, api, forward=True, require_ci_success=True), superseded
+            )
+            self.assertEqual(len(api.requests), 5)
+            # A source off main's history, or an answer that cannot be read, fails closed.
+            for name, results, code in (
+                ("behind main", [{"object": {"sha": head}}, {"status": "behind"}], "RELEASE_SOURCE_NOT_MAIN"),
+                ("diverged", [{"object": {"sha": head}}, {"status": "diverged"}], "RELEASE_SOURCE_NOT_MAIN"),
+                ("unknown comparison", [{"object": {"sha": head}}, {"status": "?"}], "RELEASE_SOURCE_NOT_VERIFIED"),
+                ("no comparison", [{"object": {"sha": head}}, []], "RELEASE_SOURCE_NOT_VERIFIED"),
+                ("unreadable main", [{"object": {"sha": head.upper()}}], "RELEASE_SOURCE_NOT_VERIFIED"),
+                ("no main", [{}], "RELEASE_SOURCE_NOT_VERIFIED"),
+                (
+                    "unknown release comparison",
+                    [{"object": {"sha": head}}, {"status": "ahead"}, *receipt(older), {}],
+                    "RELEASE_SOURCE_NOT_VERIFIED",
+                ),
+                (
+                    "unreadable receipts",
+                    [{"object": {"sha": head}}, {"status": "ahead"}, {}],
+                    "DEPLOYMENT_RECORD_INVALID",
+                ),
+            ):
+                with self.subTest(name=name), self.assertRaisesRegex(ReleaseError, "^" + code + "$"):
+                    select_source("dashboard", source, False, FakeApi(results), forward=True)
+            # Without it the source must still be the caller's commit; it never combines with a repair, a receipt
+            # completion or a reviewed main revision.
+            with self.assertRaisesRegex(ReleaseError, "^RELEASE_SOURCE_UNCHECKED$"):
+                select_source("dashboard", source, False, FakeApi([]))
+            for options in ({"repair": True}, {"record_only": True, "deployment_id": "1"}, {"expected": head}):
+                repair = options.pop("repair", False)
+                expected_main = options.pop("expected", "")
+                with self.subTest(options=options), self.assertRaisesRegex(ReleaseError, "^RELEASE_MODE_INVALID$"):
+                    select_source("dashboard", "", repair, FakeApi([]), expected_main, forward=True, **options)
+
+    def test_the_cli_writes_whether_a_forward_release_was_superseded(self):
+        head, source, newer = SHA, "b" * 40, "e" * 40
+        receipt = [
+            [{"id": 5, "sha": newer, "payload": {"format": "personal-cloud-release-v1"}}],
+            [{"state": "success"}],
+        ]
+        for name, results, superseded, logged in (
+            (
+                "superseded",
+                [{"object": {"sha": head}}, {"status": "ahead"}, *receipt, {"status": "behind"}],
+                "true",
+                json.dumps({"event": "release_superseded", "app": "dashboard"}) + "\n",
+            ),
+            ("goes ahead", [{"object": {"sha": source}}, []], "false", ""),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                outputs, variables = Path(directory) / "output", Path(directory) / "env"
+                printed = io.StringIO()
+                with (
+                    patch.dict(
+                        os.environ,
+                        {
+                            "GITHUB_REF": "refs/heads/main",
+                            "GITHUB_REPOSITORY": "example/cloud",
+                            "GITHUB_SHA": "f" * 40,
+                            "GITHUB_OUTPUT": str(outputs),
+                            "GITHUB_ENV": str(variables),
+                        },
+                    ),
+                    patch.object(
+                        sys,
+                        "argv",
+                        ["control.py", "prepare", "--app", "dashboard", "--source-sha", source, "--forward"],
+                    ),
+                    patch("control.Api", return_value=FakeApi(results)),
+                    redirect_stdout(printed),
+                ):
+                    self.assertEqual(control.main(), 0)
+                self.assertEqual(printed.getvalue(), logged)
+                self.assertEqual(outputs.read_text(), f"source_sha={source}\nprivate_sha=\nsuperseded={superseded}\n")
+                self.assertEqual(variables.read_text(), f"BUILD_SOURCE_SHA={source}\n")
+        # Only prepare takes it.
+        for operation in ("preflight", "record", "placeholders"):
+            output = io.StringIO()
+            with (
+                self.subTest(operation=operation),
+                patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "example/cloud"}),
+                patch.object(
+                    sys, "argv", ["control.py", operation, "--app", "dashboard", "--source-sha", SHA, "--forward"]
+                ),
+                patch("control.Api", side_effect=AssertionError("no provider client")),
+                redirect_stdout(output),
+            ):
+                self.assertEqual(control.main(), 1)
+            self.assertEqual(output.getvalue(), json.dumps({"error_code": "RELEASE_MODE_INVALID"}) + "\n")
+
     def test_require_ci_success_is_only_a_prepare_option(self):
         for operation in ("preflight", "record"):
             output = io.StringIO()

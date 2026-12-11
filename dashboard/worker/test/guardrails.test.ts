@@ -27,6 +27,7 @@ import { capDayStart, localDate, slotAt, slotsBetween, zonedInstant } from '../s
 import { projectItems } from '../src/items/project.ts';
 import type { FixPlan, Item } from '../src/items/schema.ts';
 import { OpQueue } from '../src/op-queue.ts';
+import type { PasskeyPurpose } from '../src/passkeys.ts';
 import { effectiveAgentMode, POLICY_INVALID, POLICY_MISSING, type CheckInWindow } from '../src/ops-policy.ts';
 import { platformOps } from '../src/platform-ops-client.ts';
 import { PlatformOpsKey } from '../src/platform-ops-key.ts';
@@ -2155,17 +2156,22 @@ describe("the owner's approval", () => {
       ).toEqual({ ok: false, code: 'security_home_only', home_path: HOME_PATH });
       expect(fresh(h, gap.number).state, decision.kind).toBe('needs_owner');
       expect(switches(h).mcp_command, decision.kind).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
-      // On Home the owner decides it.
-      expect(
-        code(
-          await h.guard.decide(
-            'home',
-            { request_id: request(n + 9), item_id: gap.id, etag: view.item.etag, decision },
-            ROUND + HOUR,
-          ),
-        ),
-        decision.kind,
-      ).toBe('ok');
+      // On Home the owner decides it: a close or shelve with the passkey's proof for exactly that decision, spent last.
+      const home = (n: number, proof?: string) =>
+        h.guard.decide(
+          'home',
+          { request_id: request(n), item_id: gap.id, etag: view.item.etag, decision, ...(proof ? { proof } : {}) },
+          ROUND + HOUR,
+        );
+      if (decision.kind === 'shelve' || decision.kind === 'close') {
+        expect(h.guard.decideNeedsProof(fresh(h, gap.number)), decision.kind).toBe(true);
+        expect(code(await home(n + 9)), decision.kind).toBe('passkey_required');
+        const other = decision.kind === 'close' ? 'shelve' : 'close';
+        const wrong = await h.proofs.issue({ kind: 'decide', item: gap.id, decision: other });
+        expect(code(await home(n + 10, wrong)), decision.kind).toBe('purpose_mismatch');
+        const proof = await h.proofs.issue({ kind: 'decide', item: gap.id, decision: decision.kind });
+        expect(code(await home(n + 11, proof)), decision.kind).toBe('ok');
+      } else expect(code(await home(n + 9)), decision.kind).toBe('ok');
       closeStores();
     }
   });
@@ -2218,7 +2224,24 @@ describe("the owner's approval", () => {
         ROUND + HOUR,
       );
     expect(code(await close(1, 'ops_owner'))).toBe('condition_present');
-    expect(code(await close(2, 'home'))).toBe('ok');
+    // On Home a critical item whose condition is present closes with the passkey's proof.
+    expect(code(await close(2, 'home'))).toBe('passkey_required');
+    const proof = await h.proofs.issue({ kind: 'decide', item: item.id, decision: 'close' });
+    expect(
+      code(
+        await h.guard.decide(
+          'home',
+          {
+            request_id: request(3),
+            item_id: item.id,
+            etag: fresh(h, item.number).etag,
+            decision: { kind: 'close', reason: 'synthetic_done' },
+            proof,
+          },
+          ROUND + HOUR,
+        ),
+      ),
+    ).toBe('ok');
   });
 
   it("caps the owner's writes in total and by class, without counting refusals or lowering a switch", async () => {
@@ -2572,6 +2595,34 @@ describe('the owner on Home', () => {
     );
   });
 
+  it('tells the passkeys which of Home’s actions could take a proof now', async () => {
+    const h = await ready();
+    const item = await proposed(h);
+    const { plan_id, fingerprint } = planOf(item).recommendation;
+    const open = (purpose: PasskeyPurpose, now = ROUND + HOUR) => h.guard.purposeOpen(purpose, now);
+    expect(open({ kind: 'approve', item: item.id, plan_id, fingerprint })).toBe(true);
+    expect(open({ kind: 'home_op', item: item.id, plan_id, fingerprint })).toBe(false);
+    expect(open({ kind: 'approve', item: item.id, plan_id, fingerprint: '0'.repeat(32) })).toBe(false);
+    expect(open({ kind: 'approve', item: 'M-999', plan_id, fingerprint })).toBe(false);
+    // An item outside the security class whose condition is not critical closes without a proof.
+    expect(h.guard.decideNeedsProof(fresh(h, item.number))).toBe(false);
+    expect(open({ kind: 'decide', item: item.id, decision: 'close' })).toBe(false);
+    expect(code(await setSwitch(h, 1, 'agent_mode', 'read_only'))).toBe('ok');
+    expect(open({ kind: 'switch', setting: 'agent_mode', value: 'allow_t1' })).toBe(true);
+    expect(open({ kind: 'switch', setting: 'agent_mode', value: 'read_only' })).toBe(false);
+    expect(open({ kind: 'switch', setting: 'agent_mode', value: 'allow' })).toBe(false);
+    expect(open({ kind: 'switch', setting: 'synthetic_switch', value: 'off' })).toBe(false);
+    expect(open({ kind: 'clear_incident', incident: 'out_of_window' })).toBe(false);
+    expect(open({ kind: 'undo', change: 'op-missing' })).toBe(false);
+    // An incident open (a second late check-in opens it): it may be cleared, and the switch it holds down may not go up.
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, ROUND + 2 * HOUR))).toBe('out_of_window');
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, ROUND + 3 * HOUR))).toBe('out_of_window');
+    expect(open({ kind: 'clear_incident', incident: 'out_of_window' }, ROUND + 4 * HOUR)).toBe(true);
+    expect(open({ kind: 'switch', setting: 'agent_mode', value: 'allow_t1' }, ROUND + 4 * HOUR)).toBe(false);
+    // Purposes that are not the guardrails' are not theirs to refuse.
+    expect(open({ kind: 'quota_plan', value: 'paid' })).toBe(true);
+  });
+
   it("undoes a change in effect, Home's own too, and lists what it can undo", async () => {
     const h = await ready();
     h.store.storage.sql.exec(
@@ -2584,12 +2635,19 @@ describe('the owner on Home', () => {
     expect(h.guard.homeFacts(ROUND).changes).toMatchObject([
       { id: 'op-home-made', op: 'shed', undo: 'home', undoable: true },
     ]);
-    const undo = (n: number, change_id: string) =>
-      h.guard.undoChange('home', { request_id: request(n), change_id }, ROUND + MINUTE);
-    expect(await undo(1, 'op-home-made')).toMatchObject({ ok: true, applied: 'undo' });
+    const undo = (n: number, change_id: string, proof?: string) =>
+      h.guard.undoChange('home', { request_id: request(n), change_id, ...(proof ? { proof } : {}) }, ROUND + MINUTE);
+    // Undoing the shed relaxes the guard: the owner's passkey proof for exactly this change.
+    expect(h.guard.purposeOpen({ kind: 'undo', change: 'op-home-made' }, ROUND + MINUTE)).toBe(true);
+    expect(code(await undo(5, 'op-home-made'))).toBe('passkey_required');
+    const other = await h.proofs.issue({ kind: 'undo', change: 'op-other' });
+    expect(code(await undo(6, 'op-home-made', other))).toBe('purpose_mismatch');
+    const proof = await h.proofs.issue({ kind: 'undo', change: 'op-home-made' });
+    expect(await undo(1, 'op-home-made', proof)).toMatchObject({ ok: true, applied: 'undo' });
     expect(h.readRows("SELECT via, undo_of FROM ops_runs WHERE kind = 'undo'")).toEqual([
       { via: 'home', undo_of: 'op-home-made' },
     ]);
+    expect(h.guard.purposeOpen({ kind: 'undo', change: 'op-home-made' }, ROUND + MINUTE)).toBe(false);
     expect(code(await undo(2, 'op-home-made'))).toBe('change_not_found');
     expect(code(await undo(3, 'not a change'))).toBe('invalid_input');
     expect(

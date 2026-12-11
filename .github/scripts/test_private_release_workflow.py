@@ -325,7 +325,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         # It follows the entry point, which writes the ciphertext; the runner log file is removed before it.
         self.assertEqual(steps.index(upload), steps.index(entry) + 1)
         self.assertIn("trap 'rm -f \"$log\"' EXIT", entry["run"])
-        self.assertEqual(upload["uses"], "actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a")
+        self.assertEqual(upload["uses"], "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9")
         self.assertEqual(
             upload["with"],
             {
@@ -420,6 +420,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
             "fi\n"
             '[ "$1" = private/ci/release.py ] && [ "$2" = --operation ] && '
             '[ "$3" = "$PRIVATE_RELEASE_OPERATION" ] || exit 99\n'
+            '[ "${PRIVATE_PARENT_SHA-unset}" = unset ] || [ "$GITHUB_SHA" = "$PRIVATE_PARENT_SHA" ] || exit 98\n'
             'echo "synthetic-private-runtime" >&2\n'
             'cat "$RUNNER_TEMP/entry-output"\n'
             '"$SYNTHETIC_PYTHON" -c "$SYNTHETIC_CAPTURED"\n'
@@ -525,6 +526,72 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/private-release.yml").read_text()
         self.assertIn("PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}", workflow)
         self.assertIn("K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}", workflow)
+
+    def test_infrastructure_secrets_and_deploy_settings_reach_only_the_operations_that_keep_them(self):
+        """Mirrors the pinned entry point's NEEDS table (ci/release.py): the infrastructure secrets go only to an
+        operation that keeps them, the deploy settings only to one that installs the workload, and a cluster-only
+        caller passes neither, so those runners never hold them."""
+        optional = {"CF_API_TOKEN", "INFRA_STATE_PASSPHRASE", "INFRA_TFVARS", "PRIVATE_DEPLOY_VARS"}
+        declared = workflow_data(ROOT / ".github/workflows/private-release.yml")["on"]["workflow_call"]["secrets"]
+        for name, spec in declared.items():
+            with self.subTest(secret=name):
+                self.assertEqual(spec["required"], str(name not in optional | {"PRIVATE_RECOVERY_SECRETS"}).lower())
+        self.assertFalse(optional & set(self.jobs["observer-access"]["secrets"]))
+        self.assertEqual(self.jobs["observer-access"]["with"]["operation"], "k3s-apply")
+        settings = {"release", "finish-worker", "private-migration-cutover", "private-migration-rollback"}
+        infra = settings | {
+            "infra-plan",
+            "infra-apply",
+            "verify",
+            "notes-infra-plan",
+            "notes-infra-apply",
+            "notes-release",
+            "graph-infra-plan",
+            "graph-infra-apply",
+            "graph-release",
+        }
+        entry = ROOT / "private/ci/release.py"
+        if entry.is_file():
+            import ast
+
+            tree = ast.parse(entry.read_text())
+            table = next(
+                node.value
+                for node in tree.body
+                if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "NEEDS"
+            )
+            needs = {
+                key.value: "INFRA" in {name.id for name in ast.walk(value) if isinstance(name, ast.Name)}
+                for key, value in zip(table.keys, table.values, strict=True)
+            }
+            self.assertEqual({op for op, uses in needs.items() if uses and not op.startswith("qua" + "nt-")}, infra)
+        ops = workflow_data(ROOT / ".github/workflows/private-ops.yml")
+        options = ops["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]
+        step = next(step for step in ops["jobs"]["context"]["steps"] if step.get("id") == "needs")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            for operation in options:
+                with self.subTest(operation=operation):
+                    output.write_text("")
+                    subprocess.run(
+                        ["bash", "-e", "-c", step["run"]],
+                        env={"OPERATION": operation, "GITHUB_OUTPUT": str(output), "PATH": os.environ["PATH"]},
+                        check=True,
+                    )
+                    self.assertEqual(
+                        output.read_text(),
+                        f"infra={str(operation in infra).lower()}\nsettings={str(operation in settings).lower()}\n",
+                    )
+        secrets = ops["jobs"]["operate"]["secrets"]
+        for name in ("CF_API_TOKEN", "INFRA_STATE_PASSPHRASE", "INFRA_TFVARS"):
+            self.assertEqual(secrets[name], f"${{{{ needs.context.outputs.infra == 'true' && secrets.{name} || '' }}}}")
+        self.assertEqual(
+            secrets["PRIVATE_DEPLOY_VARS"],
+            "${{ needs.context.outputs.settings == 'true' && secrets.PRIVATE_DEPLOY_VARS || '' }}",
+        )
+        deploy = workflow_data(ROOT / ".github/workflows/private-deploy.yml")["jobs"]["release"]
+        self.assertNotIn("operation", deploy["with"])  # the default, release, keeps all of them
+        self.assertTrue(optional <= set(deploy["secrets"]))
 
     def test_only_fixed_shape_plan_results_reach_the_public_log(self):
         fingerprint = "create=1,update=12@0123456789abcdef"
@@ -976,8 +1043,8 @@ class PrivateReleaseWorkflow(unittest.TestCase):
 
     def test_the_callers_choose_the_forward_check_and_the_main_requirement(self):
         """ci.yml's private check moves the pin only forward from its base when the base pins one, with its needs
-        unchanged; the Private lane's plan requires a base gitlink to move forward from and the pinned commit on the
-        private main. No other caller passes either input."""
+        unchanged; the Private lane's plan, on its source's tree, requires a base gitlink to move forward from and the
+        pinned commit on the private main. No other caller passes either input."""
         ci = workflow_data(ROOT / ".github/workflows/ci.yml")["jobs"]
         lane = workflow_data(ROOT / ".github/workflows/private-deploy.yml")["jobs"]
         callers = {
@@ -1005,6 +1072,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                 "verified": "true",
                 "require_on_main": "true",
                 "forward": "required",
+                "source": "${{ needs.select.outputs.source }}",
             },
         )
         for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
@@ -1014,118 +1082,100 @@ class PrivateReleaseWorkflow(unittest.TestCase):
                     self.assertNotIn("require_on_main", text)
                     self.assertNotRegex(text, r"\bforward:")
 
-    def test_only_a_release_that_must_be_current_asks_for_main(self):
-        """private-release.yml's require_current_main defaults to false; the Private lane's release passes true,
-        Private operations passes it exactly for `release`, and every other caller keeps the default."""
+    def test_only_a_release_that_must_move_forward_checks_its_source(self):
+        """private-release.yml's source defaults to the caller's commit and require_forward to false; the Private lane's
+        release passes its source and true, Private operations passes the newest green commit and requires the forward
+        check exactly for the operations that write a release record (`release`, `finish-worker`), and CI's Observer
+        workload access keeps both defaults."""
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
-        self.assertEqual(
-            publisher["on"]["workflow_call"]["inputs"]["require_current_main"], {"type": "boolean", "default": "false"}
-        )
+        inputs = publisher["on"]["workflow_call"]["inputs"]
+        self.assertNotIn("require_current_main", inputs)
+        self.assertEqual(inputs["source"], {"type": "string", "default": ""})
+        self.assertEqual(inputs["require_forward"], {"type": "boolean", "default": "false"})
         passed = {}
         for workflow in sorted((ROOT / ".github/workflows").glob("*.yml")):
             for name, job in workflow_data(workflow).get("jobs", {}).items():
                 if job.get("uses") == "./.github/workflows/private-release.yml":
-                    passed[(workflow.name, name)] = job.get("with", {}).get("require_current_main")
+                    given = job.get("with", {})
+                    passed[(workflow.name, name)] = (given.get("source"), given.get("require_forward"))
         self.assertEqual(
             passed,
             {
-                ("ci.yml", "observer-access"): None,
-                ("private-deploy.yml", "release"): "true",
-                ("private-ops.yml", "operate"): "${{ inputs.operation == 'release' }}",
+                ("ci.yml", "observer-access"): (None, None),
+                ("private-deploy.yml", "release"): ("${{ needs.select.outputs.source }}", "true"),
+                ("private-ops.yml", "operate"): (
+                    "${{ needs.context.outputs.source }}",
+                    "${{ inputs.operation == 'release' || inputs.operation == 'finish-worker' }}",
+                ),
             },
         )
         operations = workflow_data(ROOT / ".github/workflows/private-ops.yml")
-        expression = operations["jobs"]["operate"]["with"]["require_current_main"]
+        expression = operations["jobs"]["operate"]["with"]["require_forward"]
         for operation in operations["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]:
             with self.subTest(operation=operation):
-                self.assertIs(evaluate(expression, {"inputs.operation": operation}), operation == "release")
-
-    def current_main(self, directory, answers, *, sha):
-        """Run the release's current-main step with a stub `gh` that answers `answers` in turn (a SHA, or an exit
-        status) and a stub sleep; returns the result, gh's calls and the sleeps."""
-        publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
-        step = publisher["jobs"]["release"]["steps"][0]
-        temporary = Path(directory)
-        tools = temporary / "bin"
-        tools.mkdir(exist_ok=True)
-        calls, sleeps, queue = temporary / "gh-calls", temporary / "sleeps", temporary / "answers"
-        for path in (calls, sleeps):
-            path.unlink(missing_ok=True)
-        queue.write_text("".join(f"{answer}\n" for answer in answers))
-        gh = tools / "gh"
-        gh.write_text(
-            "#!/bin/sh\n"
-            f'echo "$*" >> "{calls}"\n'
-            f'answer=$(head -n 1 "{queue}")\n'
-            f'tail -n +2 "{queue}" > "{queue}.next" && mv "{queue}.next" "{queue}"\n'
-            'echo "synthetic-gh-diagnostic" >&2\n'
-            'case "$answer" in\n'
-            '  exit*) exit "${answer#exit}" ;;\n'
-            '  *) echo "$answer" ;;\n'
-            "esac\n"
+                self.assertIs(
+                    evaluate(expression, {"inputs.operation": operation}), operation in ("release", "finish-worker")
+                )
+        context = operations["jobs"]["context"]
+        self.assertEqual(context["permissions"], {"contents": "read", "actions": "read"})
+        self.assertEqual(context["outputs"]["source"], "${{ steps.source.outputs.source }}")
+        checkout = context["steps"][0]
+        self.assertEqual(checkout["with"]["ref"], "${{ github.sha }}")
+        self.assertEqual(checkout["with"]["fetch-depth"], "0")
+        select = context["steps"][1]
+        self.assertEqual(select["id"], "source")
+        self.assertEqual(select["env"], {"GH_TOKEN": "${{ github.token }}"})
+        self.assertEqual(
+            select["run"], 'python3 .github/scripts/private_lane.py source --github-output "$GITHUB_OUTPUT"'
         )
-        gh.chmod(0o755)
-        sleep = tools / "sleep"
-        sleep.write_text(f'#!/bin/sh\necho "$@" >> "{sleeps}"\n')
-        sleep.chmod(0o755)
-        result = subprocess.run(
-            ["bash", "-e", "-c", step["run"]],
-            env={
-                **os.environ,
-                "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
-                "GITHUB_REPOSITORY": "ziyixi/todofy",
-                "GITHUB_SHA": sha,
-                "GH_TOKEN": "synthetic-token",
-            },
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        logged = calls.read_text().splitlines() if calls.exists() else []
-        slept = [int(line) for line in sleeps.read_text().split()] if sleeps.exists() else []
-        return result, logged, slept
 
-    def test_a_release_that_must_be_current_refuses_once_main_has_moved(self):
-        """The release job's first step, inside the private-production lock and before the checkouts and the entry
-        point: when asked, it reads main's head (up to three times) and refuses with a fixed code unless it is the
-        caller's commit; otherwise it is skipped."""
+    def test_the_forward_check_runs_in_the_lock_before_the_source_and_any_private_action(self):
+        """The release job checks out the caller's commit, then (when asked, inside the private-production lock) runs
+        private_source.py forward on the source, and only then moves to the source's tree for the private checkout
+        and the entry point, which checks that same source."""
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         self.assertEqual(publisher["concurrency"], {"group": "private-production", "cancel-in-progress": "false"})
-        job = publisher["jobs"]["release"]
-        first = job["steps"][0]
-        self.assertEqual(first["name"], "Require main to still be the caller's commit")
-        self.assertEqual(first["if"], "inputs.require_current_main")
-        self.assertEqual(first["env"], {"GH_TOKEN": "${{ github.token }}"})
-        for key in ("with", "uses", "shell", "continue-on-error"):
-            self.assertNotIn(key, first)
-        self.assertNotIn("${{", first["run"])
+        steps = publisher["jobs"]["release"]["steps"]
+        first, guard, source, private = steps[:4]
+        self.assertEqual(first["uses"].split("@")[0], "actions/checkout")
+        self.assertEqual(first["with"], {"persist-credentials": "false"})
+        self.assertNotIn("if", first)
+        self.assertEqual(guard["name"], "Require the source on main and forward of the newest release")
+        self.assertEqual(guard["if"], "inputs.require_forward")
         self.assertEqual(
-            [line.strip() for line in first["run"].splitlines() if "gh " in line],
-            ['head=$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha 2> /dev/null) || head=""'],
+            guard["env"],
+            {"GH_TOKEN": "${{ github.token }}", "PRIVATE_PARENT_SHA": "${{ inputs.source || github.sha }}"},
         )
-        self.assertEqual(job["steps"][1]["uses"].split("@")[0], "actions/checkout")
+        self.assertEqual(
+            guard["run"], 'python3 .github/scripts/private_source.py forward --source-sha "$PRIVATE_PARENT_SHA"'
+        )
+        for key in ("with", "uses", "shell", "continue-on-error"):
+            self.assertNotIn(key, guard)
         for required in (True, False):
-            with self.subTest(require_current_main=required):
-                self.assertIs(truthy(evaluate(first["if"], {"inputs.require_current_main": required})), required)
-        current, moved = "a" * 40, "b" * 40
-        rows = (
-            ([current], current, 0, "PRIVATE_RELEASE_MAIN_CURRENT\n", 1),
-            ([moved], current, 1, "::error::PRIVATE_RELEASE_MAIN_MOVED\n", 1),
-            # A failed or malformed read is retried; a third one fails closed.
-            (["exit1", current], current, 0, "PRIVATE_RELEASE_MAIN_CURRENT\n", 2),
-            (["null", "exit1", moved], current, 1, "::error::PRIVATE_RELEASE_MAIN_MOVED\n", 3),
-            (["exit1", "exit1", "exit1"], current, 1, "::error::PRIVATE_RELEASE_MAIN_UNAVAILABLE\n", 3),
-            ([current.upper()] * 3, current, 1, "::error::PRIVATE_RELEASE_MAIN_UNAVAILABLE\n", 3),
+            with self.subTest(require_forward=required):
+                self.assertIs(truthy(evaluate(guard["if"], {"inputs.require_forward": required})), required)
+        self.assertEqual(source["uses"], first["uses"])
+        self.assertEqual(source["with"], {"ref": "${{ inputs.source }}", "persist-credentials": "false"})
+        caller, other = "a" * 40, "b" * 40
+        for given, checks_out in (("", False), (caller, False), (other, True)):
+            with self.subTest(source=given):
+                context = {"inputs.source": given, "github.sha": caller}
+                self.assertIs(truthy(evaluate(source["if"], context)), checks_out)
+                self.assertEqual(evaluate(guard["env"]["PRIVATE_PARENT_SHA"], context), given or caller)
+        self.assertEqual(private["uses"], "./.github/actions/private-checkout")
+        entry = next(step for step in steps if step.get("name") == ENTRY_STEP)
+        self.assertEqual(entry["env"]["PRIVATE_PARENT_SHA"], guard["env"]["PRIVATE_PARENT_SHA"])
+        # The private entry point's checked source is GITHUB_SHA: the source, not the caller's commit.
+        self.assertIn(
+            'GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION"',
+            entry["run"],
         )
         with tempfile.TemporaryDirectory() as directory:
-            for answers, sha, status, log, reads in rows:
-                with self.subTest(answers=answers):
-                    result, logged, slept = self.current_main(directory, answers, sha=sha)
-                    self.assertEqual((result.returncode, result.stdout + result.stderr), (status, log))
-                    self.assertEqual(logged, ["api repos/ziyixi/todofy/git/ref/heads/main --jq .object.sha"] * reads)
-                    # A pause only between reads: none after the read that decides, none after the third.
-                    self.assertEqual(len(slept), reads - 1)
-                    self.assertTrue(all(5 <= delay <= 10 for delay in slept), slept)
+            settings = {"PRIVATE_PARENT_SHA": other, "GITHUB_SHA": caller}
+            result, captured, left = self.operate(directory, "release", 0, "", settings=settings)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            # The stand-in exits 98 unless it sees GITHUB_SHA equal to the source.
+            self.assertEqual((captured, left), (True, False))
 
     def test_only_the_dispatch_only_administration_workflow_mints_the_administration_identity(self):
         """The cluster maps a token to its administration user only when the job is private-admin.yml's own (the
@@ -1146,7 +1196,22 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertNotIn("uses", job)
         self.assertEqual(job["environment"], "production")
         self.assertEqual(job["if"], "github.repository == 'ziyixi/todofy' && github.ref == 'refs/heads/main'")
-        self.assertEqual(job["permissions"], {"contents": "read", "checks": "read", "id-token": "write"})
+        self.assertEqual(
+            job["permissions"], {"contents": "read", "actions": "read", "checks": "read", "id-token": "write"}
+        )
+        # The newest green commit on the dispatched commit's history, read with the caller's scripts; then the job
+        # works on that commit's tree and its gitlink, and the entry point checks that same source.
+        checkout, select, move = job["steps"][:3]
+        self.assertEqual(
+            checkout["with"], {"ref": "${{ github.sha }}", "fetch-depth": "0", "persist-credentials": "false"}
+        )
+        self.assertEqual(select["id"], "source")
+        self.assertEqual(select["env"], {"GH_TOKEN": "${{ github.token }}"})
+        self.assertEqual(
+            select["run"], 'python3 .github/scripts/private_lane.py source --github-output "$GITHUB_OUTPUT"'
+        )
+        self.assertEqual(move["env"], {"PRIVATE_PARENT_SHA": "${{ steps.source.outputs.source }}"})
+        self.assertEqual(move["run"], 'git checkout --quiet --detach "$PRIVATE_PARENT_SHA"')
         text = path.read_text()
         self.assertEqual(
             set(re.findall(r"secrets\.([A-Z0-9_]+)", text)),
@@ -1155,8 +1220,12 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         entry = next(step for step in job["steps"] if step.get("name") == ADMINISTRATION_STEP)
         self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "private/k3s/release-identity")
         self.assertEqual(entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}")
-        checkout = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/private-checkout")
-        self.assertEqual(checkout["with"]["branch"], "main")
+        self.assertEqual(entry["env"]["PRIVATE_PARENT_SHA"], "${{ steps.source.outputs.source }}")
+        self.assertEqual(entry["env"]["PRIVATE_REVISION"], "${{ steps.source.outputs.revision }}")
+        self.assertIn('GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py', entry["run"])
+        private = next(step for step in job["steps"] if step.get("uses") == "./.github/actions/private-checkout")
+        self.assertEqual(private["with"]["branch"], "main")
+        self.assertEqual(private["with"]["revision"], "${{ steps.source.outputs.revision }}")
         # No other workflow calls it or names it: its job alone carries its job_workflow_ref.
         for other in (ROOT / ".github/workflows").glob("*.yml"):
             if other != path:

@@ -31,7 +31,8 @@ def build(service: str, sha: str) -> dict[str, str]:
         "--platforms=//tools/bazel/images:linux_amd64",
         "--embed_label=" + sha,
         "--repository_cache=" + str(cache / "repository"),
-        "--disk_cache=" + str(cache / "actions"),
+        # A release build reuses no repository rule output and no action result another job may have written.
+        "--repo_contents_cache=",
     ]
     target = f"//{service}"
     subprocess.run(["bazel", "build", target, *options], cwd=ROOT, check=True)
