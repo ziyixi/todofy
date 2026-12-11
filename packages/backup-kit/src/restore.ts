@@ -270,16 +270,20 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
     return { ok: true, state: restoreState(storage) ?? current };
   }
 
-  /** The manifest's families when this release has each table with its columns (and primary key). */
+  /**
+   * The manifest's families when this release has each table with its columns (and primary key). A table this release
+   * leaves out of its backups (excludedTables), which an older backup may still hold, is not restored.
+   */
   function manifestTables(
     manifest: Record<string, unknown>,
     store: readonly StoreTable[],
     prefix: string,
   ): RestoreTable[] | StartedRestore {
     if (!Array.isArray(manifest.tables)) return refused('backup_unreadable');
-    const listed: unknown[] = manifest.tables;
-    if (!listed.every((table) => isRecord(table) && typeof table.name === 'string' && strings(table.columns)))
+    const all: unknown[] = manifest.tables;
+    if (!all.every((table) => isRecord(table) && typeof table.name === 'string' && strings(table.columns)))
       return refused('backup_unreadable');
+    const listed = (all as { name: string }[]).filter((table) => !backup.config.excludedTables.includes(table.name));
     // A table or columns this release does not have first, whatever else is wrong with the backup.
     for (const table of listed as { name: string; columns: string[]; key?: unknown }[]) {
       const current = store.find((candidate) => candidate.name === table.name);

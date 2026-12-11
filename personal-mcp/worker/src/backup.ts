@@ -14,9 +14,9 @@
  * the schema version, what started the job (`trigger`), each table's CREATE statement and columns (and an AUTOINCREMENT
  * table's sequence), and each part's rows, bytes and SHA-256.
  *
- * Every table is included but SQLite's own, Cloudflare's (`_cf_*`) and DERIVED_TABLES, which a restore rebuilds; every
- * KV key but STATE_KEYS, which describe the backup, its verification, its second copy and the restore themselves, or
- * hold ops-v1's guard (guard.ts), which ops-v1 keeps out of backups. A
+ * Every table is included but SQLite's own, Cloudflare's (`_cf_*`), DERIVED_TABLES, which a restore rebuilds, and
+ * PUSH_TABLES, which a restore leaves empty; every KV key but STATE_KEYS, which describe the backup, its verification,
+ * its second copy and the restore themselves, or hold ops-v1's guard (guard.ts), which ops-v1 keeps out of backups. A
  * table added later is backed up without a change here. The operation run ledger (`op_runs`, op-runs.ts) is backed up too, but a refused run is no data
  * (NO_DATA_ROWS): it never makes a store non-empty, and a restore deletes it before it loads.
  *
@@ -83,8 +83,9 @@ export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
  * 4: each private app's weekly cycle codes `private_weekly_cycles` (private-actions.ts).
  * 5: the daily newsletter's headlines and the owner's feedback `newsletter_editions`, `newsletter_feedback`
  *    (newsletter-notes.ts).
+ * 6: the push path's tables `subscriptions` and `deliveries` are left out (PUSH_TABLES).
  */
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 /** Complete scheduled backups kept, the new one included; beside them, the newest complete manual one. */
 export const KEEP = BACKUP_KEEP;
 /** Row JSON a step reads before it stores its parts (at least one row per table it reaches). */
@@ -116,8 +117,15 @@ export const STATE_KEYS: readonly string[] = [
   DRILL_KEY,
   GUARD_KEY,
 ];
-/** delivery_totals counts deliveries by state; the deliveries triggers rebuild it as a restore inserts them. */
+/** delivery_totals counts deliveries by state; the deliveries triggers rebuild it as rows go in. */
 export const DERIVED_TABLES: readonly string[] = ['delivery_totals'];
+/**
+ * The push path's tables: the subscriptions (each callback URL and signing secret) and the deliveries frozen for them.
+ * A backup leaves them out, and a restore, even of an older backup that holds them, leaves them empty: a client
+ * subscribes again after a restore (docs/backup.md).
+ */
+export const PUSH_TABLES: readonly string[] = ['subscriptions', 'deliveries'];
+const EXCLUDED_TABLES: readonly string[] = [...DERIVED_TABLES, ...PUSH_TABLES];
 /**
  * Rows a backup holds that are no data, by table, as SQL a row matches (never NULL): an operation run that was refused
  * (op-runs.ts), which Ops answers on a new object too. They do not make a store non-empty, and a restore deletes them
@@ -133,14 +141,14 @@ export const backupJob = sqlBackup({
   format: BACKUP_FORMAT,
   schemaVersion: SCHEMA_VERSION,
   runMinute: RUN_MINUTE,
-  excludedTables: DERIVED_TABLES,
-  excluded: { tables: DERIVED_TABLES, kv: STATE_KEYS },
+  excludedTables: EXCLUDED_TABLES,
+  excluded: { tables: EXCLUDED_TABLES, kv: STATE_KEYS },
   order: 'rowid',
   noDataRows: NO_DATA_ROWS,
   kvSkip: STATE_KEYS,
   manual: true,
 });
-/** Every table of the store but SQLite's, Cloudflare's and DERIVED_TABLES, by name. */
+/** Every table of the store but SQLite's, Cloudflare's, DERIVED_TABLES and PUSH_TABLES, by name. */
 export const storeTables = backupJob.storeTables;
 /** The first 05:23 UTC after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
 export const nextRun = backupJob.nextRun;

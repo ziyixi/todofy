@@ -2,8 +2,9 @@
 
 The `SubscriptionStore` object's SQLite holds the only copy of the Work memory, the event subscriptions (callback
 URL and signing secret included), the source cursors, the frozen deliveries and the request receipts. The store backs
-itself up every day into its own private R2 bucket `personal-mcp-backups`, and a restore loads a backup into a new,
-empty store from inside the object.
+itself up every day into its own private R2 bucket `personal-mcp-backups`, all but the push path (the subscriptions and
+their deliveries), and a restore loads a backup into a new, empty store from inside the object; a client subscribes
+again afterwards.
 
 ## What the daily backup holds
 
@@ -13,12 +14,14 @@ backup state yet: right after the release that bound the bucket, and right after
 the Alarm when a backup is due, so a quiet store gets its first backup within Home's next tick. There is no cron,
 secret, service or binding to another app; "Infra apply" created the bucket (`infra/storage.tf`).
 
-- **Everything the store keeps.** Every table: `subscriptions`, `test_events`, `step_batches`, `own_changes`,
-  `event_sources`, `deliveries` (bodies and states), `work`, `work_entries`, `work_links` and `op_runs` (the
-  operation run ledger, below), with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
+- **Everything the store keeps but the push path.** Every table: `test_events`, `step_batches`, `own_changes`,
+  `event_sources`, `work`, `work_entries`, `work_links`, `op_runs` (the operation run ledger, below) and the private
+  action and newsletter tables, with each row's rowid; and every KV key (`last_tool_at`, `last_subscription_at`,
   `last_subscription_request`). A table added later is backed up without a change to the backup. A refused operation
-  run is a row too, but no data: it never makes a store non-empty. Left out, because a restore rebuilds them or they are not the app's data:
-  `delivery_totals` (counts of deliveries by state, rebuilt by the deliveries triggers as rows go in),
+  run is a row too, but no data: it never makes a store non-empty. Left out: the push path's `subscriptions` (each
+  callback URL and signing secret) and `deliveries` (the bodies frozen for them), which a restore leaves empty (see
+  [after a restore](#after-a-restore-subscriptions-and-reports)); and, because a restore rebuilds them or they are not
+  the app's data, `delivery_totals` (counts of deliveries by state),
   `sqlite_sequence` (SQLite's own; the restore sets the `work_entries` sequence, see below), Cloudflare's `_cf_*`
   tables, and the KV keys `backup`, `restore` and `verify` (this job's, a restore's and a verification's own state),
   `second_copy` (below), `own_restore_drill` (the [restore drill](#restore-drill)'s record) and `guard` (Home's shed,
@@ -34,7 +37,7 @@ secret, service or binding to another app; "Infra apply" created the bucket (`in
 - **Bounded steps.** One step per Alarm, a second apart. The first step fixes every table's max rowid; each step reads
   the KV keys and the tables, fewest rows first, up to 4 MiB of rows, without awaiting in between, and then stores one
   part per table it read. A store that fits one step is one consistent snapshot. A larger one adds the rest of its
-  biggest tables (`deliveries`, `work_entries`) in later steps: rows added after the first step are left out, and a row
+  biggest table (`work_entries`) in later steps: rows added after the first step are left out, and a row
   changed between steps is saved as it is when its step reads it. The small tables that move a row to a new rowid when
   they replace it (`own_changes`, `work_links`, `event_sources`) and `work` come first, so they are read whole in the
   first step while they fit in it (thousands of Works). A cursor moves only after its part is stored, so a failed step
@@ -70,8 +73,7 @@ backup's `rows`, `parts` and `bytes`, or `failed` (`storage_error` after three f
 - **The run ledger.** `op_runs` in the store's SQLite, idempotent per `run_id`: a started run is kept 30 days, a
   refused one a day, at most 1,000 of each. Runs carry codes, timestamps, counts and ids only.
 
-The bucket holds Work memory, callback URLs and signing secrets: keep it private, and keep downloads outside the
-repository.
+The bucket holds Work memory: keep it private, and keep downloads outside the repository.
 
 ## Verification (`backup_verify`)
 
@@ -130,8 +132,8 @@ account's R2 leaves a copy elsewhere ([second copies](../../docs/backup-second-c
 Once a month the store restores its newest complete backup with the same restore (`worker/src/restore.ts`, the shared
 `sqlRestore` of `packages/backup-kit`) into a scratch object of its own class, `restore-drill-own`, so a broken restore
 shows long before a real one is needed. The store's Alarm (never while a restore is unfinished) starts the drill in
-the scratch; the scratch's own Alarm loads and reads back the backup a step at a time, checks every table, the KV keys
-and the delivery totals against the manifest, then empties itself, keeping only the outcome. The store reads that
+the scratch; the scratch's own Alarm loads and reads back the backup a step at a time, checks every table and the KV keys
+against the manifest, then empties itself, keeping only the outcome. The store reads that
 outcome back every 5 minutes while it runs and keeps the drill's record under the KV key `own_restore_drill`, which no
 backup holds.
 
@@ -164,7 +166,7 @@ Three failed steps in a row fail the restore; the same call resumes it. Until it
 `/mcp` request with 503 `restore_unfinished`, runs neither its event sources, deliveries nor backup, Ops answers no
 operation run (`unavailable`: a run recorded meanwhile would be a row the verification does not expect), and Home
 shows the app in maintenance (`maintenance_mode`, critical). Its last step writes the verification (each table's rows and
-the KV keys against the manifest, and `delivery_totals` against the deliveries) to the status, marks every event
+the KV keys against the manifest) to the status, marks every event
 source `restored`, and lets the store back itself up at once.
 
 ### The owner call
@@ -180,8 +182,8 @@ for another backup while one is unfinished, 404 `backup_not_found` for a prefix 
 ### Step by step
 
 `PRIV` is a private directory outside the repository, for example
-an owner-controlled isolated recovery location. Its files hold Work memory and signing secrets;
-delete them afterwards.
+an owner-controlled isolated recovery location. Its files hold Work memory; delete them
+afterwards.
 
 1. From `personal-mcp/`, download the newest backup and check it (`--backup backups/<job start>/` picks an older
    one; the R2 dashboard lists the prefixes). The first line names the backup:
@@ -215,19 +217,20 @@ delete them afterwards.
    Every `verification` entry has `ok: true` and `restored` equal to `expected`. On `failed`, `error_code` says why
    (`part_missing`, `part_hash_mismatch`, `insert_failed`, ...); fix the cause and repeat step 3's POST to resume. A
    failed `verification_failed` cannot resume: start again from step 2 with another new name. Workers Free allows
-   100,000 Durable Object rows written a day, and a delivery also writes index rows and its total: a store larger than
+   100,000 Durable Object rows written a day, and a Work entry also writes index rows: a store larger than
    that stops at the limit (`insert_failed` or `storage_error`), and the same POST the next day resumes it where it
    stopped.
 5. Afterwards, Dots call the same tools; their connection and Access OAuth are unchanged. Ask a Dot to read
-   `work_context` and `work_get` again before it checkpoints, and check `connection_status` and Home: the event
-   sources clear `restored` at their first check, and a new backup of the restored store appears within a minute.
+   `work_context` and `work_get` again before it checkpoints, subscribe again to the events a client wants (below),
+   and check `connection_status` and Home: a new backup of the restored store appears within a minute.
 
 ### After a restore: subscriptions and reports
 
-- The restored subscriptions keep their callbacks and secrets. A business source (`task.changed`,
-  `task.must_start`, `mail.ready`, `service.attention`) takes a new baseline from current state at its first check, as
-  a new subscription does: a cursor behind or ahead of its source is never read, and nothing between the backup and
-  the restore is replayed. Must-start revisions move past any the lost store could have used, so a new event never
+- A restore leaves the subscriptions and their deliveries empty, even from an older backup that holds them: a client
+  subscribes again (`events/subscribe`) to each event it wants, and gets nothing until it does. A business source
+  (`task.changed`, `task.must_start`, `mail.ready`, `service.attention`) takes a new baseline from current state when
+  it is subscribed again: a cursor behind or ahead of its source is never read, and nothing between the backup and the
+  restore is replayed. Must-start revisions move past any the lost store could have used, so a new event never
   reuses an earlier event's ID.
 - The Work Watch source reads on from its restored cursor. Watch events after the backup become the same reports
   (`watch:<sequence>`) the lost store made; report IDs the restored store already holds are not repeated. If Watch no
@@ -237,7 +240,8 @@ delete them afterwards.
   notice's event ID holds its entry's number, and the lost store went on numbering after the backup, so a report the
   restored store makes never reuses an event ID a Dot already received for another report; an etag a Dot kept from the
   lost store never matches, so its checkpoint is refused until it reads the Work again.
-- Pending deliveries in the backup are sent again with their frozen event IDs and bodies; accepted ones are not.
+- No delivery pending when the backup ran is sent again. A new `work.attention` subscription gets each open Work's
+  newest unhandled report, as any new subscription does.
 - The operation run ledger is the backup's. A `backup_now` run that was still running when the backup read the
   ledger (a manual backup's own run) reads `failed` with `run_lost`: the restored store cannot know how it ended.
 

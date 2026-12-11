@@ -20,7 +20,7 @@ new backups alike.
 - `format` and `schemaVersion`, written into every manifest, and `excluded`, the manifest's record of what a backup
   leaves out;
 - `runMinute`, the UTC minute of the daily start;
-- `excludedTables`, which a backup leaves out and a restore does not fill;
+- `excludedTables`, which a backup leaves out and a restore does not fill, even from an older backup that holds them;
 - `order`: `rowid` (Home, Personal MCP: each line starts with the rowid, read up to the max rowid the first step
   planned) or `key` (Storage: read by primary key, for a WITHOUT ROWID table or rows a backup filters out);
 - `rowFilters` (by key), the rows a backup holds; `noDataRows`, rows that do not make a store non-empty;
