@@ -1,0 +1,6 @@
+# Commits that only reformat code. GitHub's blame view skips them; locally run once:
+#   git config blame.ignoreRevsFile .git-blame-ignore-revs
+# Add a sweep's squash (or rebase) commit here in a follow-up commit, never a commit that also changes behaviour.
+
+# One Prettier layout for every TypeScript and JavaScript file (#457).
+0dd6d1b983bf50822b1054810dde0d57aa798dbf

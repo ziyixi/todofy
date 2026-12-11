@@ -69,6 +69,8 @@ quotes, trailing commas, tagged templates left alone) must leave each file uncha
 carry `// prettier-ignore` (catalog.py emits it before each top-level statement, and the declaration around a region
 inside a literal has it), so the generator's layout and Prettier never fight. `tools/new_app.py` formats the app it
 writes when the root's Prettier is installed. The website keeps its own `:format_test` and Prettier options.
+Commits that only reformat (the Prettier, Ruff and CSS sweeps) are listed in `.git-blame-ignore-revs`, which GitHub's
+blame view skips; `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes local `git blame` skip them too.
 
 CSS has one check for the whole repository, `//tools/css:check` (`tools/css/check.mjs`, over every CSS file outside the
 website): the same Prettier layout, and stylelint's recommended rules plus the design system's, so a colour comes from
