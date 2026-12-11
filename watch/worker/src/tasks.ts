@@ -371,22 +371,20 @@ export class TasksSink implements NotificationSink {
 
   /** Freezes `request` with the outbox rows it took; false when TaskInbox would refuse it. */
   private freeze(
-    intentId: string,
+    { id, kind, day }: { readonly id: string; readonly kind: 'digest' | 'urgent'; readonly day: string },
     request: CreateInboxTaskRequest,
-    kind: 'digest' | 'urgent',
-    day: string,
     eventIds: readonly number[],
     now: number,
   ): boolean {
     const payload = freezeTask(request);
     if (payload === null) {
-      console.log(JSON.stringify({ event: 'task_refused_locally', kind, intent: intentId, events: eventIds.length }));
+      console.log(JSON.stringify({ event: 'task_refused_locally', kind, intent: id, events: eventIds.length }));
       return false;
     }
     this.store.run(
       `INSERT OR IGNORE INTO intents (intent_id, kind, day, payload, event_ids, events, state, attempts, next_at, created_at, updated_at)
        VALUES (?, ?, ?, ?, ?, ?, 'open', 0, ?, ?, ?)`,
-      intentId,
+      id,
       kind,
       day,
       payload,
@@ -416,7 +414,12 @@ export class TasksSink implements NotificationSink {
       const { lines, taken } = this.lines([...events, ...carried]);
       const frozen =
         lines.length === 0 ||
-        this.freeze(`digest-${day}`, digestTask(crypto.randomUUID(), day, lines, this.host), 'digest', day, taken, now);
+        this.freeze(
+          { id: `digest-${day}`, kind: 'digest', day },
+          digestTask(crypto.randomUUID(), day, lines, this.host),
+          taken,
+          now,
+        );
       if (frozen) {
         for (const row of folded) {
           this.store.run(
@@ -446,7 +449,12 @@ export class TasksSink implements NotificationSink {
       const [line] = lines;
       const first = watchEvents.map((event) => event.changeId ?? '').sort()[0];
       if (line !== undefined && first !== undefined)
-        this.freeze(`urgent-${first}`, urgentTask(crypto.randomUUID(), line, this.host), 'urgent', day, ids, now);
+        this.freeze(
+          { id: `urgent-${first}`, kind: 'urgent', day },
+          urgentTask(crypto.randomUUID(), line, this.host),
+          ids,
+          now,
+        );
       taken.push(...ids);
     }
     return taken;

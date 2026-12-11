@@ -64,11 +64,6 @@
       "count": 1
     }
   },
-  "src/tasks.ts": {
-    "max-params": {
-      "count": 1
-    }
-  },
   "src/triggers.ts": {
     "complexity": {
       "count": 1
