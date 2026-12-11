@@ -181,6 +181,26 @@ jobs:
             exit 0
           fi
           python3 private/ci/handoff_privacy.py --public-root .
+      # The unattended fix runs' gate (private/ops/fix_gate.py): a branch named claude/ops-fix-* or with an Ops-Fix-Item
+      # trailer since the base changes no guarded path, the private files between the two pins included, and stays
+      # small. The log gets fixed codes and counts only. A pin without the gate fails only a fix run's own branch.
+      - name: Check a fix run's change against the guarded paths and its size bounds
+        if: github.event_name == 'push' && github.ref != 'refs/heads/main'
+        env:
+          BASE_SHA: ${{ inputs.base }}
+          BRANCH: ${{ github.ref_name }}
+        run: |
+          if [ ! -f private/ops/fix_gate.py ] || [ -z "$BASE_SHA" ]; then
+            case "$BRANCH" in
+              claude/ops-fix-*)
+                echo "::error::OPS_FIX_GATE_UNAVAILABLE"
+                exit 1
+                ;;
+            esac
+            echo "OPS_FIX_GATE_SKIPPED_NO_GATE"
+            exit 0
+          fi
+          python3 private/ops/fix_gate.py --parent . --base "$BASE_SHA" --branch "$BRANCH"
       # Home's ops bindings in the pinned private Workers' configs (.github/scripts/ops_bindings.py, as the public ones are
       # checked): only an app's own OpsReportApi binding; the log says only whether the rule holds.
       - name: Check the private Workers' bindings of Home

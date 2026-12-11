@@ -36,7 +36,7 @@
  * waits until Home read the item's condition again after its run (`verify_pending`).
  */
 import { recordAudit, type AuditRef, type ReadRows } from '../items/audit.ts';
-import { decide, type ItemEvent, type Refusal } from '../items/machine.ts';
+import { decide, EXPLAINED_REASONS, type ItemEvent, type Refusal } from '../items/machine.ts';
 import {
   checkNote,
   isCode,
@@ -151,11 +151,17 @@ export interface FixReportInput {
   readonly token: string;
   readonly item_id: string;
   readonly etag: string;
-  readonly result: 'merged' | 'ci_failed' | 'failed';
+  readonly result: 'merged' | 'ci_failed' | 'failed' | 'explained';
   /** The new diagnosis when the fix gives up (always for `failed`, for `ci_failed` at the policy's last one). */
   readonly plan?: unknown;
   /** The merged commit (an id): the audit's `fix_merged` row records it. */
   readonly commit?: string;
+  /** For `explained`: why no change of the run's own is needed (items/machine.ts EXPLAINED_REASONS). */
+  readonly reason?: string;
+  /** For `explained`: the days the item stays set aside, at most the policy's shelving maximum. */
+  readonly days?: number;
+  /** The pull request that merged the fix, or that explains the item. */
+  readonly pull_request?: number;
 }
 export type OwnerDecision =
   | { readonly kind: 'approve'; readonly plan_id: string; readonly fingerprint: string; readonly token?: string }
@@ -962,8 +968,56 @@ export class Guardrails {
       });
       if (!outcome.ok) return refused(outcome.code);
       if (rule !== null && proposal !== null) this.recordProposal(item, rule, proposal, input.lease_id, now);
-      return { ok: true, item: itemRef(outcome.item) };
+      const after = machine.kind === 'escalate' ? this.autoApprove(policy, outcome.item, now) : outcome.item;
+      return { ok: true, item: itemRef(after) };
     });
+  }
+
+  // ---- Home's own approval of code changes -------------------------------------------------------------------
+
+  /**
+   * Home approves `item`'s code change itself when the policy's fix_run.auto_approve says so: the recommendation of its
+   * plan, only a code change that touches no guarded path, on an item in needs_owner that is neither of the security
+   * class nor Home's self-test, while the agent may act, and at most the attempts' count of such approvals per item
+   * within their window (a fix that keeps failing comes back to the owner). The fix runs then take it like an owner's approval: in their windows, within the day's merges and the CI-failure limit, and
+   * only inside the plan's scope (private/ops/prompts/fix-run.md, whose gates CI enforces). Returns the item as it is
+   * afterwards; the caller's transaction holds it.
+   */
+  private autoApprove(policy: OpsPolicy, item: Item, now: number): Item {
+    if (!policy.policy.fix_run.auto_approve || item.state !== 'needs_owner' || item.plan === null) return item;
+    const option = item.plan.recommendation;
+    if (option.type !== 'code_change' || isSelftest(item) || this.security(policy, item)) return item;
+    if (this.approvalHomeOnly(policy, item, option)) return item;
+    if (this.switches.effective('agent_mode', this.state()) !== 'allow_t1') return item;
+    const since = now - policy.policy.attempts.window_days * DAY_MS;
+    if (this.autoApprovals(item.number, since) >= policy.policy.attempts.max_per_item_rule) return item;
+    const rule = ruleOf(policy, item, this.inbox.openCodes(item));
+    const ref: AuditRef = { via: 'home', lease_id: newId('a'), ...(rule === null ? {} : { rule_id: rule.id }) };
+    const outcome = this.inbox.systemStep(item.number, item.etag, { kind: 'auto_approve' }, ref, now);
+    return outcome.ok ? outcome.item : item;
+  }
+
+  /** Item `item`'s approvals by the policy at or after `since`. */
+  private autoApprovals(item: number, since: number): number {
+    return (
+      this.readRows<{ n: number }>(
+        "SELECT count(*) AS n FROM ops_audit WHERE item = ? AND op = 'auto_approve' AND result = 'ok' AND at >= ?",
+        item,
+        since,
+      )[0]?.n ?? 0
+    );
+  }
+
+  /** Every item in needs_owner that Home would approve itself now (autoApprove), approved; in the caller's transaction. */
+  private autoApproveWaiting(policy: OpsPolicy, now: number): void {
+    if (!policy.policy.fix_run.auto_approve) return;
+    const rows = this.readRows<{ number: number }>(
+      "SELECT number FROM ops_items WHERE state = 'needs_owner' ORDER BY state_at, number",
+    );
+    for (const row of rows) {
+      const item = this.inbox.get(row.number);
+      if (item !== null) this.autoApprove(policy, item, now);
+    }
   }
 
   // ---- /ops: the fix runs ------------------------------------------------------------------------------------
@@ -978,6 +1032,12 @@ export class Guardrails {
   async fixList(via: Via, now: number): Promise<Outcome<{ fixes: FixAssignment[] }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
     const policy = this.validPolicy();
+    // The code changes Home approves itself join the queue first: those written before the policy said so, and those a
+    // fix run gave back with a new plan (within autoApprove's count per item).
+    if (policy !== null && slotAt(policy.policy.windows.fix_run, policy.policy.time_zone, now) !== null)
+      this.storage.transactionSync(() => {
+        this.autoApproveWaiting(policy, now);
+      });
     const waiting =
       policy === null
         ? []
@@ -1108,8 +1168,15 @@ export class Guardrails {
       !isId(input.lock_id) ||
       !isSecret(input.token) ||
       typeof input.etag !== 'string' ||
-      !['merged', 'ci_failed', 'failed'].includes(input.result) ||
-      (input.commit !== undefined && !isId(input.commit))
+      !['merged', 'ci_failed', 'failed', 'explained'].includes(input.result) ||
+      (input.commit !== undefined && !isId(input.commit)) ||
+      (input.pull_request !== undefined && !(Number.isSafeInteger(input.pull_request) && input.pull_request > 0)) ||
+      (input.result === 'explained' &&
+        (typeof input.reason !== 'string' ||
+          !(EXPLAINED_REASONS as readonly string[]).includes(input.reason) ||
+          typeof input.days !== 'number' ||
+          !Number.isSafeInteger(input.days) ||
+          input.days < 1))
     ) {
       return refused('invalid_input');
     }
@@ -1126,16 +1193,34 @@ export class Guardrails {
       if (item === null) return this.refuse(ref, number, 'fix_report', now, 'item_not_found');
       if (item.etag !== input.etag || before?.etag !== item.etag)
         return this.refuse(ref, number, 'fix_report', now, 'item_changed');
+      const pullRequest = input.pull_request === undefined ? {} : { pull_request: input.pull_request };
       if (input.result === 'merged') {
         const merged = this.inbox.step(
           number,
           item.etag,
-          { kind: 'fix_merged', ...(input.commit === undefined ? {} : { commit: input.commit }) },
+          { kind: 'fix_merged', ...(input.commit === undefined ? {} : { commit: input.commit }), ...pullRequest },
           ref,
           now,
         );
         if (merged.ok) this.leases.release(number);
         return merged.ok ? { ok: true, item: itemRef(merged.item) } : refused(merged.code);
+      }
+      if (input.result === 'explained') {
+        // The inbox bounds the time by the policy's shelving maximum (items/machine.ts).
+        const explained = this.inbox.step(
+          number,
+          item.etag,
+          {
+            kind: 'fix_explained',
+            reason: input.reason ?? '',
+            until: now + (input.days ?? 0) * DAY_MS,
+            ...pullRequest,
+          },
+          ref,
+          now,
+        );
+        if (explained.ok) this.leases.release(number);
+        return explained.ok ? { ok: true, item: itemRef(explained.item) } : refused(explained.code);
       }
       const failures = (this.leases.lock(number)?.ci_failures ?? 0) + (input.result === 'ci_failed' ? 1 : 0);
       if (input.result === 'ci_failed' && failures < policy.policy.fix_run.ci_failures_max) {
