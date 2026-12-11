@@ -4,13 +4,14 @@ import TasksKit
 /// The web's look in native terms: the warm-paper palette (Generated/Tokens.swift), Todoist priority colours and the
 /// named project/label colours.
 enum Theme {
+    // The web's sizes (styles.css), one CSS pixel to a point.
     static let rowFont = Font.system(size: 14)
-    static let metaFont = Font.system(size: 12)
-    static let titleFont = Font.system(size: 28, weight: .bold)
-    static let sectionFont = Font.system(size: 13, weight: .semibold)
-    /// The reading width of a list page (the web's task column) and of a board page, in points.
-    static let listWidth: CGFloat = 720
-    static let boardWidth: CGFloat = 1240
+    static let metaFont = Font.system(size: 11)
+    static let titleFont = Font.system(size: 25, weight: .bold)
+    static let sectionFont = Font.system(size: 14, weight: .semibold)
+    /// The reading width of a list page (the web's .list-view) and of a board page, in points.
+    static let listWidth: CGFloat = 880
+    static let boardWidth: CGFloat = 1500
 
     /// The flag colour of a priority (1 is the highest; 4 and 0 are none), as TaskMetadata and PriorityPicker show it.
     static func priority(_ priority: Int) -> Color {
@@ -46,9 +47,9 @@ struct CompleteButton: View {
         Button(action: action) {
             ZStack {
                 Circle()
-                    .strokeBorder(Theme.priority(task.priority), lineWidth: task.priority > 0 && task.priority < 4 ? 2 : 1.5)
+                    .strokeBorder(Theme.priority(task.priority), lineWidth: 1.5)
                     .background(Circle().fill(task.priority > 0 && task.priority < 4
-                        ? Theme.priority(task.priority).opacity(0.12) : Color.clear))
+                        ? Theme.priority(task.priority).opacity(0.1) : Color.clear))
                 if task.completed || hover {
                     Image(systemName: "checkmark")
                         .font(.system(size: size * 0.5, weight: .bold))
@@ -81,9 +82,9 @@ struct PageTitle: View {
     let title: String
     var subtitle = ""
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(Theme.titleFont).tracking(-0.3).foregroundStyle(Palette.fg).lineLimit(1)
-            if !subtitle.isEmpty { Text(subtitle).font(.system(size: 13)).foregroundStyle(Palette.subtle).lineLimit(1) }
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(Theme.titleFont).tracking(-0.65).foregroundStyle(Palette.fg).lineLimit(1)
+            if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1) }
         }
     }
 }
@@ -96,17 +97,16 @@ struct SectionHeading<Trailing: View>: View {
     @ViewBuilder var trailing: () -> Trailing
 
     var body: some View {
-        VStack(spacing: 6) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
+        VStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 9) {
                 Text(title).font(Theme.sectionFont).foregroundStyle(color)
-                if let count { Text("\(count)").font(.system(size: 12)).foregroundStyle(Palette.subtle).monospacedDigit() }
+                if let count { Text("\(count)").font(.system(size: 11)).foregroundStyle(Palette.subtle).monospacedDigit() }
                 Spacer()
                 trailing()
             }
             Rectangle().fill(Palette.border).frame(height: 1)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 22)
+        .padding(.top, 14)
     }
 }
 
@@ -157,9 +157,9 @@ extension View {
     /// leaves everything against the sidebar.
     func pageColumn(_ width: CGFloat = Theme.listWidth) -> some View {
         frame(maxWidth: width, alignment: .topLeading)
-            .padding(.horizontal, 32)
-            .padding(.top, 18)
-            .padding(.bottom, 32)
+            .padding(.horizontal, 44)
+            .padding(.top, 22)
+            .padding(.bottom, 34)
             .frame(maxWidth: .infinity, alignment: .top)
     }
 
@@ -184,11 +184,11 @@ private struct PageActionBody: View {
 
     var body: some View {
         configuration.label
-            .font(.system(size: 13))
-            .foregroundStyle(enabled ? Palette.fg2 : Palette.subtle)
+            .font(.system(size: 12))
+            .foregroundStyle(enabled ? (hovering ? Palette.fg2 : Palette.muted) : Palette.subtle)
             .padding(.horizontal, 7)
-            .frame(minWidth: 28, minHeight: 28)
-            .background(RoundedRectangle(cornerRadius: 7).fill(hovering || configuration.isPressed ? Palette.hover : .clear))
+            .frame(minWidth: 29, minHeight: 29)
+            .background(RoundedRectangle(cornerRadius: 5).fill(hovering || configuration.isPressed ? Palette.hover : .clear))
             .contentShape(Rectangle())
             .onHover { hovering = $0 }
     }
@@ -233,5 +233,74 @@ struct FlowLayout: Layout {
             line = max(line, size.height)
         }
         return (frames, widest, y + line)
+    }
+}
+
+/// A property value in the task details (the web's borderless selects in .task-properties): plain text, a soft fill on
+/// hover, aligned to the leading edge.
+struct ValueButtonStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        ValueButtonBody(configuration: configuration)
+    }
+}
+
+private struct ValueButtonBody: View {
+    let configuration: ButtonStyle.Configuration
+    @Environment(\.isEnabled) private var enabled
+    @State private var hovering = false
+
+    var body: some View {
+        configuration.label
+            .font(.system(size: 13))
+            .foregroundStyle(enabled ? Palette.fg2 : Palette.subtle)
+            .lineLimit(1)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 5).fill(hovering || configuration.isPressed ? Palette.hover : .clear))
+            .contentShape(Rectangle())
+            .onHover { hovering = $0 }
+    }
+}
+
+/// One property row of the task details: a muted label column and the value, over a hairline.
+struct PropertyRowStyle: LabeledContentStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 8) {
+            configuration.label
+                .font(.system(size: 12))
+                .foregroundStyle(Palette.muted)
+                .frame(width: 88, alignment: .leading)
+            configuration.content
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(minHeight: 32)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+    }
+}
+
+/// A choice shown as its current value (a borderless select): a menu of the options with a check on the chosen one.
+struct ValueMenu<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [(value: Value, title: String)]
+
+    var body: some View {
+        Menu {
+            ForEach(options, id: \.value) { option in
+                Button {
+                    selection = option.value
+                } label: {
+                    if option.value == selection { Label(option.title, systemImage: "checkmark") } else { Text(option.title) }
+                }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text(options.first { $0.value == selection }?.title ?? "—")
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Palette.subtle)
+            }
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(ValueButtonStyle())
+        .fixedSize()
     }
 }
