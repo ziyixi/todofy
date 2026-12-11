@@ -32,7 +32,7 @@
 /* Drop highlights must not change layout: TaskDrag re-detects targets whenever one moves. */
 .task-drop-zone.drop-before.is-over::before,
 .task-drop-zone.drop-after.is-over::after {
-  content: "";
+  content: '';
   position: absolute;
   left: 0;
   right: 0;

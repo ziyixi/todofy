@@ -21,7 +21,7 @@
   font-size: 16px;
   color: var(--muted);
 }
-.gtd-tabs > a[aria-selected="true"] {
+.gtd-tabs > a[aria-selected='true'] {
   color: var(--pc-accent);
   border-color: var(--accent-fill);
   font-weight: 600;
@@ -70,7 +70,7 @@
 .gtd-period > button + button {
   border-left: 1px solid var(--line);
 }
-.gtd-period > button[aria-pressed="true"] {
+.gtd-period > button[aria-pressed='true'] {
   background: var(--selected);
 }
 .gtd-panel {
@@ -303,7 +303,7 @@
   gap: 5px;
 }
 .gtd-legend > span::before {
-  content: "";
+  content: '';
   width: 9px;
   height: 9px;
   border-radius: 50%;

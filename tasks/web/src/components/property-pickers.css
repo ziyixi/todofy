@@ -245,11 +245,11 @@
 .calendar-day.is-outside-month {
   color: var(--faint);
 }
-.calendar-day[aria-current="date"] {
+.calendar-day[aria-current='date'] {
   color: var(--accent);
   font-weight: 700;
 }
-.calendar-day[aria-selected="true"] {
+.calendar-day[aria-selected='true'] {
   background: var(--accent-fill);
   color: white;
 }
@@ -290,7 +290,7 @@
 .schedule-disclosure > svg {
   flex: 0 0 auto;
 }
-.schedule-disclosure[aria-expanded="true"] > svg:last-child {
+.schedule-disclosure[aria-expanded='true'] > svg:last-child {
   transform: rotate(180deg);
 }
 .schedule-time,

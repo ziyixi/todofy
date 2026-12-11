@@ -70,6 +70,13 @@ carry `// prettier-ignore` (catalog.py emits it before each top-level statement,
 inside a literal has it), so the generator's layout and Prettier never fight. `tools/new_app.py` formats the app it
 writes when the root's Prettier is installed. The website keeps its own `:format_test` and Prettier options.
 
+CSS has one check for the whole repository, `//tools/css:check` (`tools/css/check.mjs`, over every CSS file outside the
+website): the same Prettier layout, and stylelint's recommended rules plus the design system's, so a colour comes from
+`@ziyixi/ui-tokens` (a hex value, a named colour or a colour function only in `packages/ui-tokens/src/tokens.css`)
+and no declaration is `!important`. Older findings are frozen per file and rule in `tools/css/stylelint_baseline.json`;
+only a rise fails. `pnpm format` or `CSS_CHECK=format bazel run //tools/css:check` formats the files;
+`CSS_CHECK=baseline bazel run //tools/css:check` records lower counts after a fix.
+
 Python has one style too: `tools/config/ruff.toml` (120 columns, pycodestyle, pyflakes, isort, pyupgrade, bugbear,
 simplify, Ruff's own rules and the size ceilings, a 3.13 target). Every other ruff configuration extends it (Newsletter keeps its own,
 stricter one); a `pyproject.toml` with `requires-python` sets `target-version` itself, because Ruff would otherwise

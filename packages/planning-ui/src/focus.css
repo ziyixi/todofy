@@ -150,7 +150,7 @@
   outline-offset: -2px;
 }
 /* One that cannot be used now shows dimmed when it shows. */
-.plus-root .plus-focus-slot .plus-focus-grip:is(:disabled, [aria-disabled="true"]) {
+.plus-root .plus-focus-slot .plus-focus-grip:is(:disabled, [aria-disabled='true']) {
   color: color-mix(in srgb, var(--plus-muted) 50%, transparent);
   cursor: default;
 }
@@ -168,7 +168,7 @@
 }
 /* The task list's 2px insertion line, centred in the gap. */
 .plus-focus-slot:is(.is-insert-before, .is-insert-after)::before {
-  content: "";
+  content: '';
   position: absolute;
   left: 0;
   right: 0;
@@ -249,7 +249,7 @@
   font-size: 12px;
   flex-wrap: wrap;
 }
-.plus-focus-block-footer > [aria-hidden="true"] {
+.plus-focus-block-footer > [aria-hidden='true'] {
   color: var(--plus-muted);
 }
 .plus-focus-estimate {
@@ -374,15 +374,14 @@
   color: var(--plus-muted);
 }
 .plus-focus-divider::after {
-  content: "";
+  content: '';
   flex: 1;
   border-top: 1px solid var(--plus-line);
 }
 /* Dimmed part by part, not as a whole, so an open records popover stays opaque and on top. Steps
    in Other time, which left the day's queue, are as quiet, without the strike-through. */
 .plus-focus-block.is-done > .plus-checkbox,
-:is(.plus-focus-block.is-done, .plus-focus-other .plus-focus-block)
-  :is(.plus-focus-block-top, .plus-focus-parent),
+:is(.plus-focus-block.is-done, .plus-focus-other .plus-focus-block) :is(.plus-focus-block-top, .plus-focus-parent),
 :is(.plus-focus-block.is-done, .plus-focus-other .plus-focus-block)
   .plus-focus-block-footer
   > :not(.plus-focus-entries) {

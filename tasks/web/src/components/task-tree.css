@@ -19,7 +19,7 @@
 .task-expand svg {
   transition: transform 120ms;
 }
-.task-expand[aria-expanded="true"] svg {
+.task-expand[aria-expanded='true'] svg {
   transform: rotate(90deg);
 }
 /* An expanded branch: children indented under the parent's circle, compact rows, no box. */
@@ -187,7 +187,7 @@
   border-color: var(--accent);
   color: var(--accent);
 }
-.nav-item[data-task-drop="true"] {
+.nav-item[data-task-drop='true'] {
   background: var(--selected);
   box-shadow: inset 0 0 0 2px var(--accent);
 }

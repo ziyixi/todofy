@@ -58,6 +58,9 @@
   TS/JS 的排版只由 Prettier（根 `.prettierrc.yaml`，网站用自己的）决定，每个 lint 测试都检查，不手调格式；
   `pnpm format` 或 `PRETTIER=write bazel run //<包>:lint` 改写。生成器逐字节核对的整份文件列进 `.prettierignore`，
   生成在字面量或顶层语句里的区段带 `// prettier-ignore`（`tools/service-catalog/catalog.py` 的做法）。
+  CSS 同样只由 Prettier 排版，颜色只用 `@ziyixi/ui-tokens` 的令牌（十六进制、颜色名和颜色函数只在
+  `packages/ui-tokens/src/tokens.css`），不写 `!important`；`//tools/css:check` 检查全部 CSS，旧问题冻结在
+  `tools/css/stylelint_baseline.json`，只许减少。
   Python 风格只在 `tools/config/ruff.toml`：其他 ruff 配置都 `extend` 它（Newsletter 保留自己更严的一份），带
   `requires-python` 的 pyproject 自己写 `target-version`（否则 Ruff 按 3.14 排版，旧解释器读不了）。每个 .py 都要
   `ruff format` 过、`ruff check` 的计数不超过 `.github/scripts/python_lint_baseline.json`（`test_python_lint.py` 与各

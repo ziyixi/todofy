@@ -24,13 +24,34 @@
   font-size: 16px;
 }
 
-.pc-hue-blue { --pc-chip-bg: var(--pc-hue-blue-bg); --pc-chip-fg: var(--pc-hue-blue-fg); }
-.pc-hue-green { --pc-chip-bg: var(--pc-hue-green-bg); --pc-chip-fg: var(--pc-hue-green-fg); }
-.pc-hue-teal { --pc-chip-bg: var(--pc-hue-teal-bg); --pc-chip-fg: var(--pc-hue-teal-fg); }
-.pc-hue-rose { --pc-chip-bg: var(--pc-hue-rose-bg); --pc-chip-fg: var(--pc-hue-rose-fg); }
-.pc-hue-violet { --pc-chip-bg: var(--pc-hue-violet-bg); --pc-chip-fg: var(--pc-hue-violet-fg); }
-.pc-hue-slate { --pc-chip-bg: var(--pc-hue-slate-bg); --pc-chip-fg: var(--pc-hue-slate-fg); }
-.pc-hue-amber { --pc-chip-bg: var(--pc-hue-amber-bg); --pc-chip-fg: var(--pc-hue-amber-fg); }
+.pc-hue-blue {
+  --pc-chip-bg: var(--pc-hue-blue-bg);
+  --pc-chip-fg: var(--pc-hue-blue-fg);
+}
+.pc-hue-green {
+  --pc-chip-bg: var(--pc-hue-green-bg);
+  --pc-chip-fg: var(--pc-hue-green-fg);
+}
+.pc-hue-teal {
+  --pc-chip-bg: var(--pc-hue-teal-bg);
+  --pc-chip-fg: var(--pc-hue-teal-fg);
+}
+.pc-hue-rose {
+  --pc-chip-bg: var(--pc-hue-rose-bg);
+  --pc-chip-fg: var(--pc-hue-rose-fg);
+}
+.pc-hue-violet {
+  --pc-chip-bg: var(--pc-hue-violet-bg);
+  --pc-chip-fg: var(--pc-hue-violet-fg);
+}
+.pc-hue-slate {
+  --pc-chip-bg: var(--pc-hue-slate-bg);
+  --pc-chip-fg: var(--pc-hue-slate-fg);
+}
+.pc-hue-amber {
+  --pc-chip-bg: var(--pc-hue-amber-bg);
+  --pc-chip-fg: var(--pc-hue-amber-fg);
+}
 
 /* ---- the switcher ------------------------------------------------------------------------------------------- */
 
