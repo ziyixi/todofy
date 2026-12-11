@@ -16,6 +16,7 @@ IDL and codecs live in [proto](../proto/README.md); shared authentication lives 
 | [research-clock-v1](research-clock-v1/README.md) | A private application's collector → research datasets SDK and the private application's model code | Research datasets SDK |
 | [backup-retention-v1](backup-retention-v1/README.md) | Every backup cleanup → the copies its application keeps; a Lean gate over every app.toml | Platform |
 | [model-budget-v1](model-budget-v1/README.md) | Model Router admission → every caller's monthly bound | Model Router |
+| [release-ledger-v1](release-ledger-v1/README.md) | Release client and controller → the VPS release daemon's ledger | Platform |
 | [platform.ops.v1](../platform/src/personal_cloud/deployment/README.md#operations-channel) | Home's signed client → deployment daemon → the VPS application's own route | Platform |
 
 ## Sources and changes
