@@ -541,7 +541,12 @@ describe("Home's self-test item", () => {
         LEASE_END + MINUTE,
       ),
     ).toMatchObject({ ok: true, item: { state: 'approved_pending_fix' } });
-    expect(await call(c, 'agent', 'readFixes', {}, FIX)).toEqual({ ok: false, code: 'not_yet_available', fixes: [] });
+    expect(await call(c, 'agent', 'readFixes', {}, FIX)).toEqual({
+      ok: false,
+      code: 'not_yet_available',
+      fixes: [],
+      explain: [],
+    });
   });
 
   it('is never handed to a fix run once they open, while a real code change approved the same way is', async () => {
@@ -877,6 +882,7 @@ describe('OpsCalls', () => {
       ok: false,
       code: 'not_yet_available',
       fixes: [],
+      explain: [],
     });
     expect(
       await call(
@@ -889,7 +895,7 @@ describe('OpsCalls', () => {
     ).toEqual({ ok: false, code: 'not_yet_available', item: null, ci_failures: null, plan_kept: false });
     const open = await setUp(undefined, true);
     setSwitches(open.h, 'allow_t1', 'allow');
-    expect(await call(open, 'agent', 'readFixes', {}, FIX)).toEqual({ ok: true, code: null, fixes: [] });
+    expect(await call(open, 'agent', 'readFixes', {}, FIX)).toEqual({ ok: true, code: null, fixes: [], explain: [] });
     expect(
       await call(
         open,
@@ -899,6 +905,75 @@ describe('OpsCalls', () => {
         FIX,
       ),
     ).toMatchObject({ ok: false, code: 'lock_invalid' });
+  });
+
+  it('passes the items a fix run may only explain through the IDL, and takes their explanation', async () => {
+    const c = await setUp(undefined, true);
+    setSwitches(c.h, 'allow_t1', 'allow');
+    const round = await lease(c);
+    const target = newItem(c.h, 'synthetic_capacity', { object: 'fix-guarded', metrics: { percent: 99 } });
+    const started = item(
+      await call(c, 'agent', 'writeItem', {
+        ...round,
+        item_id: target.id,
+        etag: target.etag,
+        event: { kind: 'start' },
+      }),
+    );
+    const plan = {
+      ...CODE_PLAN,
+      recommendation: { ...CODE_PLAN.recommendation, target: 'mail-hero', scope: ['synthetic/guarded/deep/step.ts'] },
+    };
+    const waiting = item(
+      await call(c, 'agent', 'writeItem', {
+        ...round,
+        item_id: started.id,
+        etag: started.etag,
+        rule_id: 'R-mail-hero-43',
+        event: { kind: 'escalate', plan },
+      }),
+    );
+    expect(waiting.state).toBe('needs_owner');
+    expect(
+      outcome(await call(c, 'agent', 'checkin', { action: 'end', ...round, outcome: 'ok' }, ROUND + 2 * MINUTE)),
+    ).toBe('ok');
+    const listed = await call(c, 'agent', 'readFixes', {}, FIX);
+    expect(listed).toMatchObject({
+      ok: true,
+      code: null,
+      fixes: [],
+      explain: [
+        {
+          item: { id: waiting.id, etag: waiting.etag, state: 'needs_owner' },
+          app: 'mail-hero',
+          code: 'synthetic_capacity',
+          opened_at: new Date(target.opened_at).toISOString(),
+          conclusion: { agent_authored: true },
+          root_cause: { agent_authored: true },
+          recommendation: { text: 'Synthetic: edit nothing.', agent_authored: true },
+        },
+      ],
+    });
+    const lock = (listed.explain as { lock: { lock_id: string; token: string } }[])[0]?.lock;
+    if (lock === undefined) throw new Error('no lock');
+    expect(
+      await call(
+        c,
+        'agent',
+        'reportFix',
+        {
+          lock_id: lock.lock_id,
+          token: lock.token,
+          item_id: waiting.id,
+          etag: waiting.etag,
+          result: 'explained',
+          reason: 'dev_change',
+          days: 2,
+          pull_request: 433,
+        },
+        FIX + MINUTE,
+      ),
+    ).toMatchObject({ ok: true, item: { id: waiting.id, state: 'harmless' } });
   });
 });
 

@@ -1490,6 +1490,51 @@ message FixAssignment {
   ];
 }
 
+// One item waiting for the owner that a fix run may only explain: Home may not approve its change itself (a guarded
+// path, an owner-only rule, attempts used up), so the run changes no code for it and reports explained or nothing.
+message ExplainAssignment {
+  // The item.
+  ItemRef item = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Its app.
+  string app = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Source"
+  ];
+  // Its signal code.
+  string code = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // When it opened, or opened again.
+  string opened_at = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // The plan's conclusion.
+  AgentText conclusion = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The plan's root cause.
+  AgentText root_cause = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // What the plan recommends.
+  AgentText recommendation = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The item's explanation lock: its report may only be explained.
+  FixLock lock = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
 // Output of ReadFixes.
 message ReadFixesResponse {
   // Whether Home answered.
@@ -1504,6 +1549,11 @@ message ReadFixesResponse {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 16
   ];
+  // The items waiting for the owner this run may explain, each now locked (absent from a Home that predates them).
+  repeated ExplainAssignment explain = 4 [(common.wire.v1.field) = {
+    max_items: 8
+    write_empty: true
+  }];
 }
 
 // Input of ReportFix.

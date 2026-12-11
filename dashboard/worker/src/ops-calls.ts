@@ -41,6 +41,7 @@ import type {
   AgentEvent,
   AgentItemView,
   AgentRunView,
+  ExplainAssignment,
   FixAssignment,
   Guardrails,
   ItemRef,
@@ -93,7 +94,8 @@ export const ROLE_METHODS: Readonly<Record<OpsRole, readonly OpsMethod[]>> = {
 
 /**
  * Whether the fix runs' tools answer (ops_fix_list, ops_fix_report). Open: a scheduled Claude session in the owner's
- * project runs private/ops/prompts/fix-run.md in the policy's fix-run windows.
+ * project runs private/ops/prompts/fix-run.md in the policy's fix-run windows: it fixes the approved code changes and
+ * explains, without a change, the items waiting for the owner that Home may not approve itself.
  */
 export const FIX_RUNS_OPEN = true;
 
@@ -326,6 +328,19 @@ function fixOf(fix: FixAssignment): W.FixAssignment {
   };
 }
 
+function explainOf(entry: ExplainAssignment): W.ExplainAssignment {
+  return {
+    item: { id: entry.item.id, etag: entry.item.etag, state: entry.item.state },
+    app: entry.app,
+    code: entry.code,
+    opened_at: iso(entry.opened_at),
+    conclusion: entry.conclusion,
+    root_cause: entry.root_cause,
+    recommendation: entry.recommendation,
+    lock: { lock_id: entry.lock.lock_id, token: entry.lock.token, expires_at: iso(entry.lock.expires_at) },
+  };
+}
+
 /** A refusal's shared fields. */
 const refusal = (outcome: Refused): { ok: false; code: string; home_path: string | null } => ({
   ok: false,
@@ -505,11 +520,11 @@ export class OpsCalls {
 
   private async fixes(now: number): Promise<W.ReadFixesResponse> {
     if (this.deps.fixRunsOpen !== true)
-      return answer(ReadFixesResponseSchema, { ok: false, code: 'not_yet_available', fixes: [] });
+      return answer(ReadFixesResponseSchema, { ok: false, code: 'not_yet_available', fixes: [], explain: [] });
     const outcome = await this.deps.guardrails.fixList('ops', now);
     const value: W.ReadFixesResponse = outcome.ok
-      ? { ok: true, code: null, fixes: outcome.fixes.map(fixOf) }
-      : { ok: false, code: outcome.code, fixes: [] };
+      ? { ok: true, code: null, fixes: outcome.fixes.map(fixOf), explain: outcome.explain.map(explainOf) }
+      : { ok: false, code: outcome.code, fixes: [], explain: [] };
     return answer(ReadFixesResponseSchema, value);
   }
 
