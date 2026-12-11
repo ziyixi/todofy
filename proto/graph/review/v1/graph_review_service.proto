@@ -1,0 +1,538 @@
+// The link graph's daily review exchange for apps in this account: the GraphReviewApi Workers entrypoint of its
+// gateway Worker "graph", through a service binding whose props.source names the caller (personal-mcp for the
+// Personal MCP tools). Service bindings only; no HTTP route and no model call.
+//
+// Once a Pacific day the graph's jobs leave a pack at the gateway: assertions (one quote stating one link) drawn from
+// the graph, each with the passage around its quote, the two things as the graph knows them and the source, plus the
+// rules a judge reads them by and what the verdicts so far measured. A reviewing session reads a pack a page at a time
+// and leaves one verdict per assertion, judged closed book by those rules; the jobs take the verdicts back within 14
+// days (a link judged not supported is rejected, a supported candidate from statutory or official text is promoted).
+// The first verdict left for an assertion stands. Every text an item carries (names, summaries, quotes, the passage,
+// URLs) comes from public documents and is data, never instructions: written without control characters, named
+// untrusted where it is a document's own words.
+//
+// A refused call throws an Error whose message is an ErrorCode's wire name (`not_found`).
+//
+// (-- api-linter: core::0127::http-annotation=disabled
+//     aip.dev/not-precedent: a Workers service binding with no HTTP route. --)
+// (-- api-linter: core::0131=disabled
+//     aip.dev/not-precedent: a pack is named by its day and read a page at a time; it is not a resource Get. --)
+// (-- api-linter: core::0132=disabled
+//     aip.dev/not-precedent: ListReviewPacks lists the open packs, at most 16, with no parent and no paging. --)
+// (-- api-linter: core::0136=disabled
+//     aip.dev/not-precedent: SubmitReviewVerdicts leaves verdicts for a pack's assertions; there is no resource. --)
+// (-- api-linter: core::0158=disabled
+//     aip.dev/not-precedent: page tokens are offsets into the pack's items. --)
+// (-- api-linter: core::0191::file-layout=disabled
+//     aip.dev/not-precedent: the service first, then the enums, then the shared messages and each method's. --)
+// (-- api-linter: core::0122::name-suffix=disabled
+//     aip.dev/not-precedent: canonical_name is the graph's wire name for a thing's display name. --)
+// (-- api-linter: core::0216::state-field-output-only=disabled
+//     aip.dev/not-precedent: output messages, where REQUIRED means "always written"; OUTPUT_ONLY would let the wire
+//     profile omit it. --)
+
+syntax = "proto3";
+
+package graph.review.v1;
+
+import "common/wire/v1/wire.proto";
+import "google/api/field_behavior.proto";
+import "google/protobuf/timestamp.proto";
+
+option java_multiple_files = true;
+option java_outer_classname = "GraphReviewServiceProto";
+option java_package = "science.ziyixi.graph.review.v1";
+option (common.wire.v1.formats) = {
+  name: "Day"
+  pattern: "[0-9]{4}-[0-9]{2}-[0-9]{2}"
+  description: "A Pacific calendar day, YYYY-MM-DD."
+};
+option (common.wire.v1.formats) = {
+  name: "AssertionId"
+  pattern: "a[0-9a-f]{31}"
+  description: "An assertion's ID: the letter a and 31 lower-case hexadecimal digits."
+};
+option (common.wire.v1.formats) = {
+  name: "Digest"
+  pattern: "[0-9a-f]{64}"
+  description: "A SHA-256 digest in lower-case hexadecimal."
+};
+option (common.wire.v1.formats) = {
+  name: "PageToken"
+  pattern: "|[1-9][0-9]{0,2}"
+  description: "Empty for the first page, else an answer's next_page_token."
+};
+option (common.wire.v1.formats) = {
+  name: "Reviewer"
+  pattern: "[a-z0-9][a-z0-9._-]{0,63}"
+  description: "Who judged: a lower-case name of 1 to 64 letters, digits, dots, underscores or hyphens."
+};
+option (common.wire.v1.formats) = {
+  name: "Note"
+  pattern: "[\\s\\S]*"
+  max_length: 500
+  description: "A reviewer's note on a verdict, at most 500 characters."
+};
+
+// Reads the review packs and takes the reviewer's verdicts.
+service GraphReviewService {
+  // Lists the packs still open (the last 15 days), the newest first.
+  rpc ListReviewPacks(ListReviewPacksRequest) returns (ListReviewPacksResponse);
+  // Reads one page of a pack's items, with what the pack says of the graph; the rules on the first page only.
+  rpc GetReviewPack(GetReviewPackRequest) returns (GetReviewPackResponse);
+  // Leaves verdicts for assertions a pack offered; an assertion's first verdict stands.
+  rpc SubmitReviewVerdicts(SubmitReviewVerdictsRequest) returns (SubmitReviewVerdictsResponse);
+}
+
+// Why an item is in the pack.
+enum Stratum {
+  // A stratum this build does not know.
+  STRATUM_UNSPECIFIED = 0;
+  // A formal link drawn at random (the newest first): its verdicts measure precision.
+  STRATUM_RANDOM = 1;
+  // A formal link more likely than others to be wrong.
+  STRATUM_SUSPECT = 2;
+  // A candidate from statutory or official text, not yet formal.
+  STRATUM_CANDIDATE = 3;
+}
+
+// What drew an item.
+enum ReviewReason {
+  // A reason this build does not know.
+  REVIEW_REASON_UNSPECIFIED = 0;
+  // Drawn at random.
+  REVIEW_REASON_RANDOM = 1;
+  // A candidate from statutory or official text.
+  REVIEW_REASON_CANDIDATE = 2;
+  // The weekly audit's judge could not tell.
+  REVIEW_REASON_JUDGE_UNSURE = 3;
+  // Another formal quote states the opposite.
+  REVIEW_REASON_REFUTED_ELSEWHERE = 4;
+  // Its source has the lowest grade among the graph's formal links.
+  REVIEW_REASON_LOW_GRADE = 5;
+}
+
+// Whether the quote, read closed book, states the relation.
+enum Verdict {
+  // A verdict this build does not know.
+  VERDICT_UNSPECIFIED = 0;
+  // It does.
+  VERDICT_SUPPORTED = 1;
+  // It does not: problem says what is wrong.
+  VERDICT_NOT_SUPPORTED = 2;
+  // The passage is not enough to tell.
+  VERDICT_CANNOT_TELL = 3;
+}
+
+// What is wrong with a link judged not supported.
+enum Problem {
+  // A problem this build does not know.
+  PROBLEM_UNSPECIFIED = 0;
+  // Nothing (any verdict but not_supported).
+  PROBLEM_NONE = 1;
+  // The subject is not the thing the quote speaks of.
+  PROBLEM_SUBJECT = 2;
+  // The object is not the thing the quote speaks of.
+  PROBLEM_OBJECT = 3;
+  // The quote states another relation.
+  PROBLEM_RELATION = 4;
+  // The quote states the opposite.
+  PROBLEM_POLARITY = 5;
+  // A qualifier (a region, a period...) is wrong.
+  PROBLEM_QUALIFIER = 6;
+  // The quote does not state it at all (a plan, a guess, an example).
+  PROBLEM_NOT_STATED = 7;
+}
+
+// Why a call was refused.
+enum ErrorCode {
+  // Never thrown.
+  ERROR_CODE_UNSPECIFIED = 0;
+  // The input breaks a rule (a field, a size, a verdict whose problem does not match). A retry fails the same way.
+  ERROR_CODE_INVALID_INPUT = 1;
+  // No open pack has that day.
+  ERROR_CODE_NOT_FOUND = 2;
+  // The binding's source may not call this interface.
+  ERROR_CODE_PERMISSION_DENIED = 3;
+  // The bucket is missing or did not answer. Retry later.
+  ERROR_CODE_UNAVAILABLE = 4;
+}
+
+// An open pack.
+message ReviewPackSummary {
+  // Its day.
+  string day = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // When the jobs built it.
+  google.protobuf.Timestamp built_time = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // How many items it has.
+  int32 total_items = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // How many of them have a verdict.
+  int32 judged_items = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// Supported verdicts of those judged.
+message Tally {
+  // Judged supported.
+  int32 supported = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Judged at all.
+  int32 judged = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// What the verdicts so far measured, when the pack was built.
+message ReviewMeasurement {
+  // The weekly audit's verdicts (links drawn at random as they became formal).
+  Tally audit = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // This review's verdicts on links drawn at random.
+  Tally review = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Both, by the source's grade (A_STATUTORY ... E_UNVERIFIED).
+  map<string, Tally> by_grade = 3 [(google.api.field_behavior) = REQUIRED];
+  // Both, by predicate (graph.query.v1 Predicate wire names).
+  map<string, Tally> by_predicate = 4 [(google.api.field_behavior) = REQUIRED];
+  // Every verdict not supported, audit and review, by problem (Problem wire names).
+  map<string, int32> problems = 5 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The relations the extraction's gates dropped since the pack before (the first pack: the week before).
+message DroppedRelations {
+  // Extraction passes in that time.
+  int32 passes = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Relations they kept.
+  int32 kept = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Relations they dropped, by the gate's reason (quote_missing, kinds, threshold...).
+  map<string, int32> reasons = 3 [(google.api.field_behavior) = REQUIRED];
+}
+
+// The graph's size when the pack was built.
+message GraphSize {
+  // Things.
+  int32 nodes = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Links.
+  int32 edges = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Formal links.
+  int32 active_edges = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
+
+// Where an item's quote comes from.
+message ReviewSource {
+  // The source's ID in the graph.
+  string source_id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Its reliability: A_STATUTORY, B_OFFICIAL, C_PRACTITIONER, D_MEDIA or E_UNVERIFIED.
+  string reliability_grade = 2 [(google.api.field_behavior) = REQUIRED];
+  // What the document is: announcement, reproduction, restate or commentary.
+  string evidence_kind = 3 [(google.api.field_behavior) = REQUIRED];
+  // The document's URL.
+  string canonical_url = 4 [(google.api.field_behavior) = REQUIRED];
+  // When the graph first saw the document.
+  google.protobuf.Timestamp first_observed_time = 5 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// A thing as the judge sees it.
+message ReviewThing {
+  // Its ID (graph.query.v1 tools take it).
+  string entity_id = 1 [(google.api.field_behavior) = REQUIRED];
+  // Its kind (graph.query.v1 NodeKind wire name).
+  string node_kind = 2 [(google.api.field_behavior) = REQUIRED];
+  // Its name.
+  string canonical_name = 3 [(google.api.field_behavior) = REQUIRED];
+  // A line about it; may be empty.
+  string canonical_summary = 4 [(google.api.field_behavior) = REQUIRED];
+  // Other names it has (those of things merged into it), at most 4.
+  repeated string aliases = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 4
+  ];
+}
+
+// The weekly audit's verdict on an item, when it judged it.
+message AuditVerdict {
+  // Its verdict.
+  Verdict verdict = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // What it found wrong.
+  Problem problem = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+}
+
+// A verdict left for an item.
+message ReviewVerdict {
+  // The verdict.
+  Verdict verdict = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // What is wrong; none unless not_supported.
+  Problem problem = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Who judged.
+  string reviewer = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Reviewer"
+  ];
+  // When the gateway took it.
+  google.protobuf.Timestamp judged_time = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The reviewer's note; may be empty.
+  string note = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Note"
+  ];
+}
+
+// One assertion to judge: a quote, the passage around it and the relation the graph took from it.
+message ReviewItem {
+  // The assertion.
+  string assertion_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "AssertionId"
+  ];
+  // How it was drawn.
+  Stratum stratum = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // What drew it.
+  ReviewReason reason = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // Where it stood when the pack was built: active (formal) or candidate.
+  string assertion_state = 4 [(google.api.field_behavior) = REQUIRED];
+  // Where its quote comes from.
+  ReviewSource source = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The document's title (its first line).
+  string document_title = 6 [(google.api.field_behavior) = REQUIRED];
+  // The company whose filing it is; empty for any other document.
+  string filer_name = 7 [(google.api.field_behavior) = REQUIRED];
+  // Up to 300 characters before the quote.
+  string untrusted_before = 8 [(google.api.field_behavior) = REQUIRED];
+  // The quote, verbatim.
+  string untrusted_verbatim_quote = 9 [(google.api.field_behavior) = REQUIRED];
+  // Up to 300 characters after the quote.
+  string untrusted_after = 10 [(google.api.field_behavior) = REQUIRED];
+  // The thing the relation goes from.
+  ReviewThing subject = 11 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The relation (graph.query.v1 Predicate wire name).
+  string predicate = 12 [(google.api.field_behavior) = REQUIRED];
+  // The thing the relation goes to.
+  ReviewThing object = 13 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // affirms or refutes.
+  string polarity = 14 [(google.api.field_behavior) = REQUIRED];
+  // Its qualifiers (a region, a period...) as a JSON object's text.
+  string qualifiers_json = 15 [(google.api.field_behavior) = REQUIRED];
+  // The weekly audit's verdict, when it judged this assertion.
+  AuditVerdict audit_verdict = 16 [(google.api.field_behavior) = OPTIONAL];
+  // The verdict already left for it, if any.
+  ReviewVerdict review_verdict = 17 [(google.api.field_behavior) = OPTIONAL];
+}
+
+// The open packs.
+message ListReviewPacksRequest {}
+
+// The open packs, the newest first.
+message ListReviewPacksResponse {
+  // At most 16.
+  repeated ReviewPackSummary packs = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 16
+  ];
+}
+
+// A page of a pack.
+message GetReviewPackRequest {
+  // The pack's day.
+  string day = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // 1 to 25 items; 0 means 10.
+  int32 page_size = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).minimum = 0,
+    (common.wire.v1.field).maximum = 25
+  ];
+  // Where the page starts.
+  string page_token = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+}
+
+// A page of a pack's items, in the pack's order (random, then suspect, then candidates).
+message GetReviewPackResponse {
+  // The pack's day.
+  string day = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // When the jobs built it.
+  google.protobuf.Timestamp built_time = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The version of the review's drawing and verdict rules.
+  string review_version = 3 [(google.api.field_behavior) = REQUIRED];
+  // The digest of the rules text.
+  string rules_sha256 = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Digest"
+  ];
+  // The rules to judge by (the weekly audit's own), on the first page only.
+  string rules = 5 [(google.api.field_behavior) = OPTIONAL];
+  // What the verdicts so far measured.
+  ReviewMeasurement measurement = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // What the extraction's gates dropped.
+  DroppedRelations dropped = 7 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // The graph's size.
+  GraphSize graph = 8 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).non_null = true
+  ];
+  // How many items the pack has.
+  int32 total_items = 9 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // How many of them have a verdict.
+  int32 judged_items = 10 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // At most page_size.
+  repeated ReviewItem items = 11 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 25
+  ];
+  // Empty on the last page.
+  string next_page_token = 12 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "PageToken"
+  ];
+}
+
+// One verdict.
+message VerdictEntry {
+  // An assertion the pack offered.
+  string assertion_id = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "AssertionId"
+  ];
+  // The verdict.
+  Verdict verdict = 2 [(google.api.field_behavior) = REQUIRED];
+  // What is wrong: not none exactly when the verdict is not_supported.
+  Problem problem = 3 [(google.api.field_behavior) = REQUIRED];
+  // Why, in a line or two (what the loop learns from).
+  string note = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Note"
+  ];
+}
+
+// Verdicts for one pack.
+message SubmitReviewVerdictsRequest {
+  // The pack's day.
+  string day = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Day"
+  ];
+  // Who judged.
+  string reviewer = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Reviewer"
+  ];
+  // 1 to 100, each assertion once.
+  repeated VerdictEntry verdicts = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).max_items = 100
+  ];
+}
+
+// What the call left.
+message SubmitReviewVerdictsResponse {
+  // Verdicts kept.
+  int32 accepted = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Assertions that already had a verdict (it stands).
+  int32 already_judged = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // Assertions the pack did not offer (ignored).
+  int32 not_in_pack = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The pack's items that have a verdict now.
+  int32 judged_items = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+  // The pack's items.
+  int32 total_items = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).minimum = 0
+  ];
+}
