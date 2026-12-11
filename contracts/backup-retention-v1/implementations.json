@@ -102,5 +102,26 @@
       "pins_proven": false,
       "test": "storage/worker/test/retention-contract.test.ts"
     }
+  ],
+  "deleters_comment": "Every other file that deletes from a backup bucket (.github/scripts/test_backup_cleanups.py finds them by shape): an executor deletes only what its cleanup's function chose; an other deleter removes objects that are not backup copies. A new deleting file fails that test until it is a cleanup's source or listed here.",
+  "executors": [
+    {
+      "path": "mail-hero/cloudflare/src/native/backup-artifacts.ts",
+      "cleanup": "mail-hero"
+    },
+    {
+      "path": "mail-hero/cloudflare/src/native/native-backup-artifacts.ts",
+      "cleanup": "mail-hero"
+    },
+    {
+      "path": "todofy/worker/todofy/runtime/backup.py",
+      "cleanup": "todofy"
+    }
+  ],
+  "other_deleters": [
+    {
+      "path": "mail-hero/cloudflare/src/native/native-backup-runner.ts",
+      "reason": "deletes a finished run's two work objects, never a backup copy"
+    }
   ]
 }
