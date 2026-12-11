@@ -68,7 +68,7 @@ it('opens Review with four real stages and keeps an unplanned task outside the c
   expect(committed.getAllByRole('button', { name: /No priority/u })).toHaveLength(4);
   expect(
     committed.getByRole('button', {
-      name: /^Prepare the next research check-in, Work, No priority, 2 days left/u,
+      name: /^Prepare the next research check-in, 2 days left.*, Work, No priority$/u,
     }),
   ).toBeTruthy();
   expect(screen.queryByText('Independent unplanned task')).toBeNull();

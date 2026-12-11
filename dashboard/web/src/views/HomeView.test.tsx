@@ -59,7 +59,7 @@ describe('首页', () => {
     ).toEqual(design);
     // One status mark and one number each; never a made-up green for what Home does not read.
     expect(within(apps()).getByRole('link', { name: '邮件 › 收件：正常，今日收件 37，打开应用' })).toHaveTextContent(
-      '邮件 › 收件正常 · 今日收件 37',
+      '邮件 › 收件 正常 · 今日收件 37',
     );
     expect(
       within(apps()).getByRole('link', { name: '邮件 › 摘要：正常，24 小时 41 封，打开应用' }),
@@ -120,7 +120,7 @@ describe('首页', () => {
 
   it('shows a link-only entry by its host: no status, no fake green', async () => {
     await showHome(withLinkOnly());
-    const link = within(apps()).getByRole('link', { name: 'Link Demo，打开应用' });
+    const link = within(apps()).getByRole('link', { name: 'Link Demo，link-demo.ziyixi.science，打开应用' });
     expect(link).toHaveTextContent('link-demo.ziyixi.science');
     expect(link.querySelector('.level')).toBeNull();
   });

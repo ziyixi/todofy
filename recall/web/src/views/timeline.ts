@@ -288,7 +288,8 @@ function dayView(ctx: ViewContext, day: string, spans: readonly Span[]): HTMLEle
   // One Tab stop for the grid: its first hour with focus; ← → move between the hours that have some.
   const first = hours.findIndex((seconds) => seconds > 0);
   const cells = hours.map((seconds, index) => {
-    const label = `${pad(index)} 点 · ${seconds > 0 ? `专注 ${duration(seconds)}` : '没有记录'}`;
+    // The label starts with the hour as the cell shows it (5, not 05): a label holds its visible text (WCAG 2.5.3).
+    const label = `${String(index)} 点 · ${seconds > 0 ? `专注 ${duration(seconds)}` : '没有记录'}`;
     return button(
       String(index),
       () => {

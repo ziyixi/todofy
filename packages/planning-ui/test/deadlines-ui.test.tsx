@@ -102,17 +102,17 @@ it('puts automatic Parked left of the four stage lanes and hides waiting tasks',
   // Automatic Parked: title and one status, earliest deadline first; screen readers also hear the
   // area, which the card's edge shows, and the date the status does not say.
   expect(cards('Parked')).toEqual([
-    'Quarterly report draft, Work, No priority, 2 days late, Sun, Oct 11',
-    'Submit the expense claim, Work, No priority, Deadline tomorrow, Wed, Oct 14',
-    'Plan a small balcony garden, Personal, No priority, No change in 53 days',
+    'Quarterly report draft, 2 days late, Sun, Oct 11, Work, No priority',
+    'Submit the expense claim, Deadline tomorrow, Wed, Oct 14, Work, No priority',
+    'Plan a small balcony garden, No change in 53 days, Personal, No priority',
   ]);
   // Committed work in its start window keeps that status in its own lane, as Week lists it.
   expect(cards('Committed')).toEqual([
-    'Ship the small website refresh, Work, No priority',
-    'Prepare the next research check-in, Work, No priority, 2 days left, Thu, Oct 15',
-    'Organize the experiment notes, Work, No priority',
-    'Prepare the visa documents, Work, No priority, 5 days left, Sun, Oct 18',
-    'Make the home desk comfortable, Personal, No priority',
+    'Ship the small website refresh, 2 steps · 2 planned, Work, No priority',
+    'Prepare the next research check-in, 2 days left, Thu, Oct 15, Work, No priority',
+    'Organize the experiment notes, 1 step · 0 planned, Work, No priority',
+    'Prepare the visa documents, 5 days left, Sun, Oct 18, Work, No priority',
+    'Make the home desk comfortable, 1 step · 0 planned, Personal, No priority',
   ]);
   const draft = lane('Parked').querySelector('.planning-outcome-card')!;
   expect(draft.querySelector('.planning-outcome-context')).toBeNull();
@@ -181,7 +181,7 @@ it('keeps Parked before the stages and shows it empty too', async () => {
   expect(laneNames()).toEqual(['Parked', 'Quarter', 'Month', 'Week', 'Committed']);
   expect(document.querySelector('.review-lanes')!.getAttribute('data-lanes')).toBe('5');
   // A parked card says how long it has been untouched in place of its step counts.
-  expect(cards('Parked')).toEqual(['Plan a small balcony garden, Personal, No priority, No change in 53 days']);
+  expect(cards('Parked')).toEqual(['Plan a small balcony garden, No change in 53 days, Personal, No priority']);
   expect(lane('Parked').querySelector('.planning-outcome-counts')).toBeNull();
   // Filtered empty, it stays in place as a drop target.
   fireEvent.click(screen.getByRole('tab', { name: 'Work' }));
@@ -240,13 +240,13 @@ it('surfaces ready staged tasks and date-rule candidates in Parked, keeps commit
   });
   render(<PlanView {...props} />);
   // Only the 7-day date rule made "Book the venue" a Week candidate.
-  expect(cards('Parked')).toContain('Book the venue, Work, No priority, 3 days left, Fri, Oct 16');
+  expect(cards('Parked')).toContain('Book the venue, 3 days left, Fri, Oct 16, Work, No priority');
   expect(cards('Week')).not.toContainEqual(expect.stringMatching(/^Book the venue/u));
   expect(cards('Committed')).toEqual([
-    'Ship the small website refresh, Work, No priority',
-    'Prepare the next research check-in, Work, No priority, 2 days left, Thu, Oct 15',
-    'Prepare the visa documents, Work, No priority, 5 days left, Sun, Oct 18',
-    'Make the home desk comfortable, Personal, No priority',
+    'Ship the small website refresh, 2 steps · 2 planned, Work, No priority',
+    'Prepare the next research check-in, 2 days left, Thu, Oct 15, Work, No priority',
+    'Prepare the visa documents, 5 days left, Sun, Oct 18, Work, No priority',
+    'Make the home desk comfortable, 1 step · 0 planned, Personal, No priority',
   ]);
   // The status takes the step counts' place; other cards keep their counts.
   const committed = lane('Committed');
@@ -310,8 +310,8 @@ it('marks a card in progress from its Start, in one confirmed write, and moves f
   expect(update.mock.calls[0]).toEqual([expect.objectContaining({ id: 'draft' }), { active: true }]);
   // In progress, it leaves automatic Parked and, with no saved stage, the board.
   expect(cards('Parked')).toEqual([
-    'Submit the expense claim, Work, No priority, Deadline tomorrow, Wed, Oct 14',
-    'Plan a small balcony garden, Personal, No priority, No change in 53 days',
+    'Submit the expense claim, Deadline tomorrow, Wed, Oct 14, Work, No priority',
+    'Plan a small balcony garden, No change in 53 days, Personal, No priority',
   ]);
   // Focus moves in an effect after the commit that says so.
   await waitFor(() =>
@@ -320,7 +320,9 @@ it('marks a card in progress from its Start, in one confirmed write, and moves f
   // A committed card stays in its lane, without the status or its Start.
   fireEvent.click(screen.getByRole('button', { name: 'Start: Prepare the visa documents' }));
   await waitFor(() => expect(announced()).toBe('Marked in progress: Prepare the visa documents'));
-  expect(cards('Committed')).toContain('Prepare the visa documents, Work, No priority');
+  expect(cards('Committed')).toContainEqual(
+    expect.stringMatching(/^Prepare the visa documents, \d+ steps? · \d+ planned, Work, No priority$/u),
+  );
   expect(screen.queryByRole('button', { name: 'Start: Prepare the visa documents' })).toBeNull();
   // Completed prerequisites offer the same Start action, which clears the status too.
   fireEvent.click(
@@ -329,7 +331,7 @@ it('marks a card in progress from its Start, in one confirmed write, and moves f
     }),
   );
   await waitFor(() => expect(announced()).toBe('Marked in progress: Organize the experiment notes'));
-  expect(cards('Committed')).toContain('Organize the experiment notes, Work, No priority');
+  expect(cards('Committed')).toContain('Organize the experiment notes, 1 step · 0 planned, Work, No priority');
   expect(
     screen.queryByRole('button', {
       name: 'Start: Organize the experiment notes',
@@ -458,9 +460,9 @@ it('takes the line to Parked when only staged tasks are ready', async () => {
   });
   render(<PlanView {...props} showStart />);
   await waitFor(() => expect(document.activeElement).toBe(lane('Parked')));
-  expect(cards('Parked')).toContain('Prepare the next research check-in, Work, No priority, 2 days left, Thu, Oct 15');
+  expect(cards('Parked')).toContain('Prepare the next research check-in, 2 days left, Thu, Oct 15, Work, No priority');
   // The committed visa says so beside it, in Committed.
-  expect(cards('Committed')).toContain('Prepare the visa documents, Work, No priority, 5 days left, Sun, Oct 18');
+  expect(cards('Committed')).toContain('Prepare the visa documents, 5 days left, Sun, Oct 18, Work, No priority');
 });
 
 it('says where a deadline stands in task details without manual progress controls', async () => {

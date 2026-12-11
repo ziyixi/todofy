@@ -89,11 +89,17 @@ export function OutcomeCard({
         : [];
   const hasStatus = Boolean(state || untouchedLine);
   const dated = Boolean(task.deadline && state);
-  const line = statusLine(status);
-  // Screen readers hear the status with the part of the deadline it does not already say.
-  const spoken = line ? `, ${line}${dated ? spokenDeadline({ text: line }, task.deadline, language) : ''}` : '';
   // The deadline part first: the line ends in an ellipsis where the card is narrow.
   const shownStatus = status.length > 1 ? [status[1]!, status[0]!] : status;
+  const counts =
+    language === 'zh'
+      ? `${steps.length} 个步骤 · 已安排 ${planned}`
+      : `${steps.length} ${steps.length === 1 ? 'step' : 'steps'} · ${planned} planned`;
+  // Screen readers hear the status, then the deadline's date: only its weekday when the line ends in its month and
+  // day, the whole date when it does not.
+  const shown = hasStatus
+    ? `${statusLine(shownStatus)}${dated ? spokenDeadline(shownStatus.at(-1) ?? { text: '' }, task.deadline, language) : ''}`
+    : counts;
   const area = outcomeArea(task, tasks, language);
   return (
     <button
@@ -105,8 +111,9 @@ export function OutcomeCard({
       onDoubleClick={onOpen}
       onPointerEnter={markCut}
       onFocus={markCut}
-      // The name replaces the content, so it carries the area, status and pending state too.
-      aria-label={`${title}, ${area}, ${priority}${spoken}${pending ? `, ${words(language).updating}` : ''}`}
+      // The name replaces the content: first what the card shows, in its order (title, then status or step counts), so
+      // the visible text is part of the name (WCAG 2.5.3); then the area, priority and pending state it shows as marks.
+      aria-label={`${title}, ${shown}, ${area}, ${priority}${pending ? `, ${words(language).updating}` : ''}`}
     >
       <Flag size={14} className="planning-priority-mark" data-priority={task.priority} aria-hidden="true">
         <title>{priority}</title>
@@ -118,13 +125,11 @@ export function OutcomeCard({
           </strong>
           {pending && <PendingMark language={language} />}
         </span>
+        {/* A space between the title and the line under it (not drawn in this flex column): text read off the card
+            keeps them two words, so the name above holds it word for word. */}{' '}
         <span className="planning-outcome-meta">
           {!hasStatus ? (
-            <span className="planning-outcome-counts">
-              {language === 'zh'
-                ? `${steps.length} 个步骤 · 已安排 ${planned}`
-                : `${steps.length} ${steps.length === 1 ? 'step' : 'steps'} · ${planned} planned`}
-            </span>
+            <span className="planning-outcome-counts">{counts}</span>
           ) : (
             <span
               className="planning-outcome-status"

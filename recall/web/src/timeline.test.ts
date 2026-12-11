@@ -114,9 +114,9 @@ describe('a day', () => {
     expect(cells[9]?.className).toBe('hour l4');
     expect(cells[10]?.className).toBe('hour l4');
     expect(cells[11]?.className).toBe('hour l1');
-    expect(cells[9]?.getAttribute('aria-label')).toBe('09 点 · 专注 37 分');
+    expect(cells[9]?.getAttribute('aria-label')).toBe('9 点 · 专注 37 分');
     expect(cells[11]?.getAttribute('aria-label')).toBe('11 点 · 专注 30 秒');
-    expect(cells[3]?.getAttribute('aria-label')).toBe('03 点 · 没有记录');
+    expect(cells[3]?.getAttribute('aria-label')).toBe('3 点 · 没有记录');
     expect(cells[3]?.disabled).toBe(true);
     cells[10]?.click();
     expect(document.activeElement?.textContent).toBe('10:00');
