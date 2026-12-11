@@ -475,6 +475,7 @@ js_library(
         ":src__dates",
         ":src__expanded-tasks",
         ":src__useDeleteConfirmation",
+        ":src__useLatestRead",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
