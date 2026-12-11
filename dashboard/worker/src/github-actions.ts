@@ -40,6 +40,9 @@ export const ACTIONS_WORKFLOWS = [
   { file: 'content-config.yml', code: 'actions_content_config_failed' },
   // The clean-host drill (tools/vps-bootstrap/drill): weekly and on pushes to main that change the install path.
   { file: 'vps-drill.yml', code: 'actions_vps_drill_failed' },
+  // The new-account drill (tools/cloud-bootstrap/account_drill.py): weekly and on pushes to main that change the
+  // rebuild path.
+  { file: 'account-drill.yml', code: 'actions_account_drill_failed' },
 ] as const;
 export type ActionsWorkflowFile = (typeof ACTIONS_WORKFLOWS)[number]['file'];
 

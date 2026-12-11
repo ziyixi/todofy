@@ -392,6 +392,11 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
       if (found == null) throw new Error(id);
       return found;
     };
+    // A new account records no Durable Object namespace before bootstrap's `finalize` (config/resources.toml): its
+    // namespaces then read as unregistered, like any other unknown ID.
+    const recorded = (id: string): string | null => REGISTRY.resources.find((r) => r.id === id)?.match ?? null;
+    const coordinator = recorded('mail-coordinator');
+    const core = recorded('todofy-core-do');
     const [db0, db1] = REALISTIC_USAGE.d1Databases ?? [];
     const [ns0, ns1, ns2] = REALISTIC_USAGE.doNamespaces ?? [];
     if (db0 === undefined || db1 === undefined || ns0 === undefined || ns1 === undefined || ns2 === undefined)
@@ -401,7 +406,7 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
         ...REALISTIC_USAGE,
         // The registry's own identifiers for one database and two namespaces; the others stay synthetic.
         d1Databases: [{ ...db0, id: match('mail-hero-db') }, db1],
-        doNamespaces: [{ ...ns0, id: match('mail-coordinator') }, { ...ns1, id: match('todofy-core-do') }, ns2],
+        doNamespaces: [{ ...ns0, id: coordinator ?? ns0.id }, { ...ns1, id: core ?? ns1.id }, ns2],
         // One R2 operation without a bucket: marked r2 with no resource (the page reads 未归类操作).
         r2Ops: [...(REALISTIC_USAGE.r2Ops ?? []), { actionType: 'PutObject', bucketName: '', requests: 5 }],
       },
@@ -417,8 +422,8 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
       ['d1', null],
     ]);
     expect(items('do_rows_written')).toEqual([
-      ['do', 'mail-coordinator'],
-      ['do', 'todofy-core-do'],
+      ['do', coordinator === null ? null : 'mail-coordinator'],
+      ['do', core === null ? null : 'todofy-core-do'],
       ['do', null],
     ]);
     expect(items('r2_storage')).toEqual([

@@ -34,6 +34,7 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'actions_reconcile_failed':
     case 'actions_content_config_failed':
     case 'actions_vps_drill_failed':
+    case 'actions_account_drill_failed':
       return {
         explanation:
           '这个工作流在 main 上最近一次自动触发、有结论的运行失败（失败、超时或未能启动），之后还没有成功的运行；手动触发的运行不计入。',

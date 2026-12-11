@@ -244,7 +244,7 @@ describe('GitHub Actions on main', () => {
       },
     });
     h.routes.set(url('ci.yml'), listing('failure', 101, '2026-09-29T09:40:00Z'));
-    for (const file of ['personal-cloud-reconcile.yml', 'content-config.yml', 'vps-drill.yml'])
+    for (const file of ['personal-cloud-reconcile.yml', 'content-config.yml', 'vps-drill.yml', 'account-drill.yml'])
       h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
     await h.tick('2026-09-29T10:00:00Z');
     expect(github(h)).toEqual([url('ci.yml')]);
@@ -264,11 +264,13 @@ describe('GitHub Actions on main', () => {
     h.routes.set(url('ci.yml'), listing('success', 103, '2026-09-29T11:10:00Z'));
     await h.tick('2026-09-29T11:30:00Z');
     await h.tick('2026-09-29T12:00:00Z');
+    await h.tick('2026-09-29T12:30:00Z');
     expect(github(h)).toEqual([
       url('ci.yml'),
       url('personal-cloud-reconcile.yml'),
       url('content-config.yml'),
       url('vps-drill.yml'),
+      url('account-drill.yml'),
       url('ci.yml'),
     ]);
     expect((await items(h)).filter((item) => item.includes(':actions_'))).toEqual([]);

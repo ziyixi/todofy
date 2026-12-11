@@ -51,6 +51,12 @@ import type {
 } from './registry-types.ts';
 import { OWNER_ZONE, RESOURCE_IDENTITIES } from './resource-identities.ts';
 
+/**
+ * A Durable Object namespace has no id before its Worker's first deploy: on a new account, bootstrap's `finalize`
+ * records it in config/resources.toml (docs/rebuild.md step 6).
+ */
+const FIRST_DEPLOY_TODO = '首次发布后由 bootstrap finalize 记录 DO namespace 到 config/resources.toml';
+
 /** Every registry host is this zone or one of its subdomains. */
 export { OWNER_ZONE };
 
@@ -448,6 +454,7 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'personal-mcp',
     script: 'personal-mcp',
     match: RESOURCE_IDENTITIES['personal-mcp-subscriptions'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
   },
   {
     id: 'mail-hero-db',
@@ -470,6 +477,7 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'mail-hero',
     script: 'mail-hero',
     match: RESOURCE_IDENTITIES['mail-coordinator'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
   },
   // Defined in todofy-core; the gateway `todofy` binds it by script_name.
   {
@@ -479,6 +487,7 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'todofy',
     script: 'todofy-core',
     match: RESOURCE_IDENTITIES['todofy-core-do'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
   },
   {
     id: 'home-state',
@@ -487,6 +496,7 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'home',
     script: 'home',
     match: RESOURCE_IDENTITIES['home-state'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
   },
   // Created for the links app's first deploy (L2, 2026-10-01).
   {
@@ -504,6 +514,7 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'links',
     script: 'links',
     match: RESOURCE_IDENTITIES['links-backup'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
   },
   { id: 'tasks-db', kind: 'd1', name: 'Tasks 任务库', entry: 'tasks', match: RESOURCE_IDENTITIES['tasks-db'] ?? null },
   // Tasks' scheduled work (GTD counts, the Sunday review, the daily backup).
@@ -514,6 +525,7 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'tasks',
     script: 'tasks',
     match: RESOURCE_IDENTITIES['tasks-jobs'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
   },
   // Created by the watch app's first deploy (W2, 2026-10-02); id read from the account's Durable Object namespace list.
   {
@@ -523,6 +535,7 @@ const RESOURCES: readonly ResourceDef[] = [
     entry: 'watch',
     script: 'watch',
     match: RESOURCE_IDENTITIES['watch-state'] ?? null,
+    todo: FIRST_DEPLOY_TODO,
   },
   // IDs read from the account's D1, Durable Object namespace and R2 bucket lists (2026-09-30).
   { id: 'mail-hero-store', kind: 'r2', name: 'mail-hero 邮件存储', entry: 'mail-hero', match: 'mail-hero-store' },

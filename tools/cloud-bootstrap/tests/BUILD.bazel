@@ -9,6 +9,8 @@ unittest_test(
     data = [
         "//tools:repository_test_data",
         "//tools/cloud-bootstrap:python_sources",
+        "//tools/cloud-release:python_sources",
+        "//tools/service-catalog:python_sources",
     ],
     env = {"BAZEL_COPY_WORKSPACE": "1"},
     imports = [

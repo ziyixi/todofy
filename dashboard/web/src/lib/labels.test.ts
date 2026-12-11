@@ -78,6 +78,7 @@ describe('labels', () => {
       'actions_reconcile_failed',
       'actions_content_config_failed',
       'actions_vps_drill_failed',
+      'actions_account_drill_failed',
       'actions_unavailable',
     ]) {
       expect(signalLabel(code), code).not.toBe(code);

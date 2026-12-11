@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import json
 import secrets
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,8 +30,12 @@ from private_input import (
 from tofu_bootstrap import run as cloud_bootstrap  # noqa: E402
 from finalize import namespaces  # noqa: E402
 from inventory_pr import create as inventory_pr
-from generate import generated_files, write as render_config
-from catalog import generated_files as catalog_files, load_catalog  # noqa: E402
+
+GENERATORS = (
+    ["tools/cloud-config/generate.py"],
+    ["tools/service-catalog/catalog.py"],
+    ["tools/service-catalog/inventory.py", "--generate"],
+)
 
 
 def event(status: str, **fields) -> None:
@@ -51,8 +56,10 @@ def materialize(private: dict, specs: dict, *, fresh: bool) -> tuple[dict, list[
 def export_inventory(path: Path, value: dict) -> None:
     write_resources(path, value)
     if path.resolve() == (REPO / "config/resources.toml").resolve():
-        render_config(REPO, generated_files(REPO))
-        render_config(REPO, catalog_files(load_catalog(REPO)))
+        # The generators the inventory PR runs (inventory_pr.py), each writing its whole output set: configurations,
+        # catalogue, and Home's account inventory, which names every D1 and Durable Object id.
+        for command in GENERATORS:
+            subprocess.run([sys.executable, *command], cwd=REPO, check=True, timeout=300)
 
 
 def main(argv: list[str] | None = None) -> int:

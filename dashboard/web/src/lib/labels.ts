@@ -250,6 +250,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   actions_reconcile_failed: 'main 上的每日核对失败',
   actions_content_config_failed: 'main 上的 Newsletter 内容配置发布失败',
   actions_vps_drill_failed: 'main 上的干净 VPS 安装演练失败',
+  actions_account_drill_failed: 'main 上的新账户重建演练失败',
   actions_unavailable: 'GitHub Actions 状态读取失败',
   app_unreachable: '应用无法连接',
   app_down: '应用不可用',

@@ -1,0 +1,33 @@
+# Rehearse a rebuild on a new account and keep it green
+
+Branch: claude/project-thread-2pzb61
+Status: in-progress
+Updated: 2026-12-11
+
+## Done
+
+- Rehearsed docs/rebuild.md steps 2 to 4 offline for a synthetic account: the example private input through
+  `prepare` and `check`, the bootstrap HCL planned from empty state with a local backend (63 creates), that plan
+  "applied" with made-up ids and exported as `cloud` exports it, the VPS private file read by the installer's own
+  reader, then every test whose inputs changed.
+- Found and fixed: the example private input still named a retired Worker secret (`prepare` refused it); two Workers
+  added after bootstrap was written got no owner identity; Home's account inventory crashed while no Durable Object
+  namespace is recorded (between `cloud` and `finalize`) and neither `cloud` nor `finalize` regenerated it; `cloud`'s
+  export ran the configuration writer with the catalogue's files only, which removed every secret manifest as stale;
+  seven Durable Object rows of Home's registry had no first-deploy note; several tests named the current account's
+  values, and the regeneration check required the legacy application's id on an account that has none.
+- `tools/cloud-bootstrap/account_drill.py` (Bazel `//tools/cloud-bootstrap:account_drill`) and the workflow
+  `account-drill.yml` keep this running: on rebuild-path pushes, weekly and on demand; Home reports a failed run on
+  main (`actions_account_drill_failed`). The drill also fails when regeneration deletes a tracked file or leaves an
+  old-account identity outside the reviewed exceptions.
+
+## Remaining
+
+- First branch run of `account-drill.yml`, then merge.
+- Separate follow-up: service-token outputs other than the platform's are not captured by `cloud`, and a few
+  account-independent repository secrets are not written by bootstrap; tracked in the private notes.
+
+## Evidence
+
+- Local: before the fixes, 14 of the 120 tests that depend on config/ failed on the synthetic account; after them the
+  drill passes locally (`status: ok`, 63 creates, 16 audiences, 5 databases, 24 changed files).
