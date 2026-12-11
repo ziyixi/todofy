@@ -1,9 +1,14 @@
 """Dependency-free scheduler client, also runnable as a standalone Python file.
 
 By default only enqueue a run. --wait observes it; --send authorizes its frozen
-ready edition. Never retry a POST within one invocation. After uncertainty,
-resume with the same issue date/request key: the server's durable records and
-one-delivery-attempt-per-date guard are authoritative. No environment files or
+ready edition. Never repeat a POST whose outcome is uncertain within one
+invocation. After uncertainty, resume with the same issue date/request key: the
+server's durable records and one-delivery-attempt-per-date guard are
+authoritative. Two outcomes are certain to have changed nothing and wait out a
+VPS release instead of ending the invocation: a refused connection (the service
+is restarting) and the deployment gate's 503 ``deployment_draining`` (admission
+closed before anything was reserved). Reads change nothing, so every transport
+failure or 5xx of a read waits and reads again. No environment files or
 provider credentials are loaded. Provider acceptance is not inbox delivery.
 """
 
@@ -17,6 +22,7 @@ import json
 import os
 import re
 import signal
+import socket
 import time
 import types
 from typing import cast
@@ -38,10 +44,23 @@ _RUN_STATES = {
 }
 _MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 _INTERNAL_ORIGIN = "http://newsletter:8080"
+# The exact body of the deployment gate's refusal (newsletter.deployment_api):
+# a release closed admission before the request reserved anything.
+_GATE_CLOSED = {"error": "deployment_draining"}
+_MAX_ERROR_BYTES = 1024
+_MAX_PAUSE_SECONDS = 60
 
 
 class TriggerError(Exception):
     """Only credential-free messages may cross the CLI boundary."""
+
+
+class _UnchangedError(Exception):
+    """The service certainly did nothing with the request; send it again."""
+
+    def __init__(self, pause: float) -> None:
+        super().__init__("unchanged")
+        self.pause = pause
 
 
 class NoRedirect(urllib_request.HTTPRedirectHandler):
@@ -263,7 +282,12 @@ class _Transport:
         payload: dict[str, str] | None = None,
         sending: bool = False,
     ) -> dict[str, object]:
-        """Perform one request; transport ambiguity never causes a retry."""
+        """Perform one request; never repeat it here.
+
+        Raises _UnchangedError only when the service certainly did nothing:
+        a read, a refused connection or the deployment gate's 503. Any other
+        doubt about a POST is a TriggerError naming an unknown outcome.
+        """
         data = json.dumps(payload).encode() if payload is not None else None
         req = urllib_request.Request(
             self.config.origin + path,
@@ -286,36 +310,94 @@ class _Transport:
         else:
             phase = "Read"
         timeout = min(45 if sending else 30, self.remaining())
+        reading = data is None
         try:
             with self.client.open(req, timeout=timeout) as response:
                 raw = response.read(_MAX_RESPONSE_BYTES + 1)
-            if len(raw) > _MAX_RESPONSE_BYTES:
-                raise ValueError("Response too large")
-            return _object(json.loads(raw, object_pairs_hook=_unique_object))
         except TriggerError:
             raise
         except error.HTTPError as exc:
+            if _gate_closed(exc) or (reading and 500 <= exc.code <= 599):
+                raise _UnchangedError(self._pause(exc)) from None
             outcome = "not confirmed" if sending else "rejected"
             raise TriggerError(
                 f"{phase} {outcome} (HTTP {exc.code}); no automatic retry"
             ) from None
+        except Exception as exc:  # noqa: BLE001 - classified just below.
+            if reading or _refused(exc):
+                raise _UnchangedError(self.config.poll_interval) from None
+            raise TriggerError(_unknown(phase, sending)) from None
+        try:
+            if len(raw) > _MAX_RESPONSE_BYTES:
+                raise ValueError("Response too large")
+            return _object(json.loads(raw, object_pairs_hook=_unique_object))
         # This standalone CLI is the final transport boundary. Its only safe
-        # outcome for an unexpected read failure is an explicit unknown result.
+        # outcome for an unusable response is an explicit unknown result.
         except Exception:  # noqa: BLE001
-            guidance = (
-                "inspect the edition before resuming with the same "
-                "date/request key; never change keys"
-                if sending
-                else "retry only with the same request key"
-            )
-            raise TriggerError(f"{phase} outcome unknown; {guidance}") from None
+            raise TriggerError(_unknown(phase, sending)) from None
+
+    def _pause(self, exc: error.HTTPError) -> float:
+        """The server's Retry-After within bounds, else the poll interval."""
+        headers = exc.headers
+        try:
+            value = int(str(headers.get("Retry-After", "") if headers else ""))
+        except ValueError:
+            value = 0
+        if 1 <= value <= _MAX_PAUSE_SECONDS:
+            return float(value)
+        return float(self.config.poll_interval)
+
+    def call(
+        self,
+        path: str,
+        *,
+        payload: dict[str, str] | None = None,
+        sending: bool = False,
+    ) -> dict[str, object]:
+        """Repeat a request only while the service certainly did nothing.
+
+        A release restarts the service and closes its gate for a few minutes;
+        the shared deadline still bounds the whole wait.
+        """
+        while True:
+            try:
+                return self.request(path, payload=payload, sending=sending)
+            except _UnchangedError as unchanged:
+                time.sleep(min(unchanged.pause, self.remaining()))
+
+
+def _unknown(phase: str, sending: bool) -> str:
+    guidance = (
+        "inspect the edition before resuming with the same "
+        "date/request key; never change keys"
+        if sending
+        else "retry only with the same request key"
+    )
+    return f"{phase} outcome unknown; {guidance}"
+
+
+def _refused(exc: Exception) -> bool:
+    """Whether the connection failed before any request byte was sent."""
+    reason = exc.reason if isinstance(exc, error.URLError) else exc
+    return isinstance(reason, (ConnectionRefusedError, socket.gaierror))
+
+
+def _gate_closed(exc: error.HTTPError) -> bool:
+    """Whether a 503 is the deployment gate's refusal, nothing else."""
+    if exc.code != 503:
+        return False
+    try:
+        raw = exc.read(_MAX_ERROR_BYTES + 1)
+        return len(raw) <= _MAX_ERROR_BYTES and json.loads(raw) == _GATE_CLOSED
+    except Exception:  # noqa: BLE001 - any unreadable body is not the gate's.
+        return False
 
 
 def execute(config: Config) -> dict[str, str]:
     """Enqueue once, optionally observe, and authorize at most one send."""
     transport = _Transport(config)
 
-    raw_run = transport.request(
+    raw_run = transport.call(
         "/v1/runs",
         payload={
             "request_key": config.request_key,
@@ -344,7 +426,7 @@ def execute(config: Config) -> dict[str, str]:
         if result["state"] == "ready":
             break
         time.sleep(min(config.poll_interval, transport.remaining()))
-        raw_run = transport.request("/v1/runs/" + run_id)
+        raw_run = transport.call("/v1/runs/" + run_id)
         try:
             result = _run(raw_run, config)
             if (
@@ -362,9 +444,7 @@ def execute(config: Config) -> dict[str, str]:
             "Ready run has no valid edition ID; not sending"
         ) from None
     path = "/v1/editions/" + edition_id
-    render_hash, delivery = _edition(
-        transport.request(path), edition_id, config
-    )
+    render_hash, delivery = _edition(transport.call(path), edition_id, config)
     result.update(
         edition_id=edition_id, render_hash=render_hash, delivery_state=delivery
     )
@@ -377,7 +457,7 @@ def execute(config: Config) -> dict[str, str]:
                 json.dumps([config.issue_date, config.request_key]).encode()
             ).hexdigest()
         )
-        sent = transport.request(
+        sent = transport.call(
             path + "/send",
             sending=True,
             payload={

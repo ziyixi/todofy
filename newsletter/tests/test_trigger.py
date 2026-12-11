@@ -428,6 +428,132 @@ def test_same_key_is_retained_when_prior_post_never_reached_server(client):
     assert sends[0].data == sends[1].data
 
 
+def http_error(status, body, headers=None):
+    return urllib_error.HTTPError(
+        "https://newsletter.example.org",
+        status,
+        "private",
+        headers or {},
+        io.BytesIO(body),
+    )
+
+
+def gate_closed():
+    return http_error(
+        503, b'{"error":"deployment_draining"}', {"Retry-After": "30"}
+    )
+
+
+def refused():
+    return urllib_error.URLError(ConnectionRefusedError("private refused"))
+
+
+def sleeps(monkeypatch):
+    pauses = []
+    monkeypatch.setattr(newsletter_trigger.time, "sleep", pauses.append)
+    return pauses
+
+
+def test_reads_wait_out_a_release_restart_and_then_send_once(
+    client, monkeypatch, capsys
+):
+    # 2026-12-11: a VPS release restarted the service while the trigger polled.
+    pauses = sleeps(monkeypatch)
+    client.responses = [
+        run("editing"),
+        refused(),
+        TimeoutError("private timeout"),
+        urllib_error.URLError("private reset"),
+        http_error(502, b"private"),
+        gate_closed(),
+        run(),
+        http_error(503, b"private"),
+        edition(),
+        edition("provider_accepted"),
+    ]
+    newsletter_trigger.main(["--send"])
+    assert sum(req.full_url.endswith("/send") for req in client.requests) == 1
+    assert pauses == [10, 10, 10, 10, 10, 30, 10]
+    assert json.loads(capsys.readouterr().out)["delivery_state"] == (
+        "provider_accepted"
+    )
+
+
+@pytest.mark.parametrize("failure", [gate_closed, refused])
+def test_send_the_service_certainly_did_not_take_is_sent_again(
+    client, monkeypatch, failure
+):
+    pauses = sleeps(monkeypatch)
+    client.responses = [
+        run(),
+        edition(),
+        failure(),
+        failure(),
+        edition("provider_accepted"),
+    ]
+    newsletter_trigger.main(["--send"])
+    sends = [req for req in client.requests if req.full_url.endswith("/send")]
+    assert len(sends) == 3
+    assert sends[0].data == sends[1].data == sends[2].data
+    assert pauses == ([30, 30] if failure is gate_closed else [10, 10])
+
+
+@pytest.mark.parametrize("failure", [gate_closed, refused])
+def test_start_the_service_certainly_did_not_take_is_sent_again(
+    client, monkeypatch, failure
+):
+    sleeps(monkeypatch)
+    client.responses = [
+        failure(),
+        run(),
+        edition(),
+        edition("provider_accepted"),
+    ]
+    newsletter_trigger.main(["--send"])
+    starts = [r for r in client.requests if r.full_url.endswith("/v1/runs")]
+    assert len(starts) == 2 and starts[0].data == starts[1].data
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b'{"error":"deployment_invalid_key"}',
+        b'{"error":"deployment_draining","extra":1}',
+        b'{"detail":"Collection worker is unavailable"}',
+        b"x" * 2048,
+    ],
+)
+def test_other_503_on_a_post_is_still_never_retried(client, body):
+    client.responses = [run(), edition(), http_error(503, body)]
+    with pytest.raises(SystemExit, match=r"Send not confirmed \(HTTP 503\)"):
+        newsletter_trigger.main(["--send"])
+    assert len(client.requests) == 3
+
+
+@pytest.mark.parametrize("status", [400, 401, 403, 404, 409])
+def test_read_refusal_is_not_retried(client, status):
+    client.responses = [run("queued"), http_error(status, b"private")]
+    with pytest.raises(SystemExit, match=f"Read rejected \\(HTTP {status}\\)"):
+        newsletter_trigger.main(["--send"])
+    assert len(client.requests) == 2
+
+
+def test_a_closed_gate_is_waited_out_only_until_the_deadline(
+    client, monkeypatch
+):
+    clock = [0.0]
+    monkeypatch.setattr(newsletter_trigger.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(
+        newsletter_trigger.time,
+        "sleep",
+        lambda seconds: clock.__setitem__(0, clock[0] + seconds),
+    )
+    client.responses = [run(), edition(), *(gate_closed() for _ in range(4))]
+    with pytest.raises(SystemExit, match="deadline exceeded"):
+        newsletter_trigger.main(["--send", "--timeout", "100"])
+    assert sum(r.full_url.endswith("/send") for r in client.requests) == 4
+
+
 @pytest.mark.parametrize(
     "value",
     [run("failed"), run("blocked"), run(is_fixture=True), run(is_fixture=None)],
