@@ -28,10 +28,14 @@ The receiving subdomain's Email Routing setup and root mailbox DNS remain outsid
 Unrelated Access apps, identity providers, tunnels, DNS and account settings are not adopted. Creation-time
 collision checks read only the bounded inventories needed to refuse an existing name or hostname.
 
-The Kubernetes hostname is a second destination of the existing runtime machine Access application. Its Tunnel
-route carries TCP to the local API with that application's audience required; Kubernetes verifies the separate
-short-lived Actions identity. Existing runtime application, Tunnel and DNS identities remain unchanged.
-Introducing this hostname checks bounded DNS, Worker-domain and Access inventories before applying the saved plan.
+The Kubernetes hostname has its own machine Access application, with its own service token's non-identity policy
+first; the deployment policy stays attached after it while the jobs that reach the Kubernetes API move to that token
+(`K3S_ACCESS_CLIENT_ID`/`_SECRET`, the deployment token while those are empty). The runtime application lists only the
+runtime host. The hostname's Tunnel route carries TCP to the local API with the Kubernetes application's audience
+required; Kubernetes verifies the separate short-lived Actions identity. The Tunnel and DNS identities remain
+unchanged. Introducing this hostname, or an application destination for it, checks bounded DNS, Worker-domain and
+Access inventories before applying the saved plan (the two managed applications that may hold it are not conflicts).
+The token's credentials leave only through the encrypted one-time handoff (`k3s-api-bootstrap`).
 
 The deployment daemon's operations path (`/api/ops/v1/*` on the runtime host) has its own path application that
 admits only Home's service token. Its Tunnel rule sends the path to the same loopback daemon, but only with that

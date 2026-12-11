@@ -261,6 +261,7 @@ class GitHub(unittest.TestCase):
             "platform_ops_bootstrap": {"client_id": "ops-id.access", "client_secret": "synthetic-ops-secret"},
             "personal_mcp_ops_bootstrap": {"client_id": "mcp-id.access", "client_secret": "synthetic-mcp-secret"},
             "codex_gateway_bootstrap": {"client_id": "codex-id.access", "client_secret": "synthetic-codex-secret"},
+            "k3s_api_bootstrap": {"client_id": "k3s-id.access", "client_secret": "synthetic-k3s-secret"},
         }
         credentials = {"client_id": "deploy-id", "client_secret": "deploy-secret", "service_tokens": tokens}
         stale = {"DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": "old-account.access", "PLATFORM_ACCESS_CLIENT_ID": "old"}
@@ -273,9 +274,13 @@ class GitHub(unittest.TestCase):
                 "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": "ops-id.access",
                 "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_SECRET": "synthetic-ops-secret",
                 "PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS": "mcp-id.access",
+                "K3S_ACCESS_CLIENT_ID": "k3s-id.access",
+                "K3S_ACCESS_CLIENT_SECRET": "synthetic-k3s-secret",
             },
         )
         adopted = bootstrap.captured_secrets(credentials, stale, fresh=False)
+        # An adopted account without the transport pair takes it from the apply.
+        self.assertEqual(adopted["K3S_ACCESS_CLIENT_SECRET"], "synthetic-k3s-secret")
         self.assertNotIn("DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID", adopted)
         self.assertEqual(adopted["PLATFORM_ACCESS_CLIENT_ID"], "deploy-id")
         with self.assertRaisesRegex(BootstrapError, "PLATFORM_CREDENTIAL_OUTPUT_MISSING"):

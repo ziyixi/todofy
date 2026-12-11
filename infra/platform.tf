@@ -36,20 +36,67 @@ locals {
 resource "cloudflare_zero_trust_access_application" "platform_machine" {
   for_each = local.platform_machine_hosts
 
-  account_id = var.account_id
-  name       = "Todofy ${each.key} machine API"
-  type       = "self_hosted"
-  domain     = each.value
-  destinations = [
-    { type = "public", uri = each.value },
-    { type = "public", uri = local.platform_k3s_api_hostname },
-  ]
+  account_id                 = var.account_id
+  name                       = "Todofy ${each.key} machine API"
+  type                       = "self_hosted"
+  domain                     = each.value
+  destinations               = [{ type = "public", uri = each.value }]
   app_launcher_visible       = false
   auto_redirect_to_identity  = false
   enable_binding_cookie      = false
   http_only_cookie_attribute = true
   session_duration           = "24h"
   policies                   = [{ id = cloudflare_zero_trust_access_policy.platform_deploy.id, precedence = 1 }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+# The Kubernetes API's TCP transport has its own token, policy and application, and the tunnel rule below requires this
+# application's audience. The deployment policy stays attached after this token's while the jobs that reach the API
+# move to it (they use it once it is set, the deployment token until then).
+resource "cloudflare_zero_trust_access_service_token" "k3s_api" {
+  account_id = var.account_id
+  name       = "Todofy cluster API transport"
+  duration   = "forever"
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_access_policy" "k3s_api" {
+  account_id = var.account_id
+  name       = "Todofy cluster API transport only"
+  decision   = "non_identity"
+  include = [{ service_token = {
+    token_id = cloudflare_zero_trust_access_service_token.k3s_api.id
+  } }]
+
+  lifecycle {
+    prevent_destroy = true
+  }
+}
+
+resource "cloudflare_zero_trust_access_application" "k3s_api" {
+  account_id                 = var.account_id
+  name                       = "Todofy k3s-api machine API"
+  type                       = "self_hosted"
+  domain                     = local.platform_k3s_api_hostname
+  destinations               = [{ type = "public", uri = local.platform_k3s_api_hostname }]
+  app_launcher_visible       = false
+  auto_redirect_to_identity  = false
+  enable_binding_cookie      = false
+  http_only_cookie_attribute = true
+  session_duration           = "24h"
+  policies = [
+    { id = cloudflare_zero_trust_access_policy.k3s_api.id, precedence = 1 },
+    { id = cloudflare_zero_trust_access_policy.platform_deploy.id, precedence = 2 },
+  ]
+
+  # The runtime application gives the hostname up first, in the same apply.
+  depends_on = [cloudflare_zero_trust_access_application.platform_machine]
 
   lifecycle {
     prevent_destroy = true
@@ -212,7 +259,7 @@ resource "cloudflare_zero_trust_tunnel_cloudflared_config" "platform" {
         origin_request = {
           access = {
             required  = true
-            aud_tag   = [cloudflare_zero_trust_access_application.platform_machine["runtime"].aud]
+            aud_tag   = [cloudflare_zero_trust_access_application.k3s_api.aud]
             team_name = local.platform_access_team
           }
         }
@@ -275,5 +322,15 @@ output "platform_ops_bootstrap" {
     client_secret = cloudflare_zero_trust_access_service_token.platform_ops.client_secret
     app_id        = cloudflare_zero_trust_access_application.platform_ops.id
     audience      = cloudflare_zero_trust_access_application.platform_ops.aud
+  }
+}
+
+output "k3s_api_bootstrap" {
+  sensitive = true
+  value = {
+    client_id     = cloudflare_zero_trust_access_service_token.k3s_api.client_id
+    client_secret = cloudflare_zero_trust_access_service_token.k3s_api.client_secret
+    app_id        = cloudflare_zero_trust_access_application.k3s_api.id
+    audience      = cloudflare_zero_trust_access_application.k3s_api.aud
   }
 }

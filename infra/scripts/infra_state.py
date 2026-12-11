@@ -139,6 +139,7 @@ PLATFORM_OBJECTS = frozenset(
         "cloudflare_r2_bucket_lifecycle.model_router_request_bodies",
         "cloudflare_r2_bucket_lifecycle.model_router_backups",
         "cloudflare_zero_trust_access_service_token.codex_gateway",
+        "cloudflare_zero_trust_access_service_token.k3s_api",
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
         "cloudflare_zero_trust_access_service_token.platform_deploy",
         "cloudflare_zero_trust_access_service_token.platform_ops",
@@ -202,6 +203,7 @@ CLIENT_DIGEST_OUTPUTS = {"codex-gateway": "codex_gateway_client_digest"}
 # (platform_export.py encrypts them to a one-time owner certificate; never printed).
 TOKEN_OUTPUTS = (
     "codex_gateway_bootstrap",
+    "k3s_api_bootstrap",
     "personal_mcp_ops_bootstrap",
     "platform_ops_bootstrap",
     "tasks_mac_bootstrap",

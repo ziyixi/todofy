@@ -566,7 +566,10 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("team_name = local.platform_access_team", ops)
         self.assertEqual(code.count("cloudflare_zero_trust_access_application.platform_ops.aud"), 2)
 
-    def test_k3s_transport_reuses_the_runtime_access_identity_and_preserves_http_routes(self):
+    def test_k3s_transport_has_its_own_access_identity_and_preserves_http_routes(self):
+        """The Kubernetes API's TCP route is gated by its own application (its own token's policy first, the deployment
+        policy after it while jobs move over), the runtime application no longer lists the hostname, and the tunnel
+        rule requires the transport application's audience."""
         code = (INFRA / "platform.tf").read_text()
         self.assertEqual(hcl_map(code, "platform_machine_hosts"), {"runtime": "local.platform_runtime_hostname"})
         self.assertEqual(
@@ -578,8 +581,35 @@ class MatchesTheApps(unittest.TestCase):
         ).group(1)
         self.assertIn("for_each = local.platform_machine_hosts", application)
         self.assertRegex(application, r"domain\s*= each.value")
-        self.assertIn('{ type = "public", uri = each.value }', application)
-        self.assertIn('{ type = "public", uri = local.platform_k3s_api_hostname }', application)
+        self.assertIn('destinations               = [{ type = "public", uri = each.value }]', application)
+        self.assertNotIn("k3s", application)
+        self.assertIn("prevent_destroy = true", application)
+        transport = re.search(
+            r'resource "cloudflare_zero_trust_access_application" "k3s_api" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        policy = re.search(
+            r'resource "cloudflare_zero_trust_access_policy" "k3s_api" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        token = re.search(
+            r'resource "cloudflare_zero_trust_access_service_token" "k3s_api" \{(.*?)^\}', code, re.S | re.M
+        ).group(1)
+        handoff = re.search(r'^output "k3s_api_bootstrap" \{(.*?)^\}', code, re.S | re.M).group(1)
+        self.assertIn("domain                     = local.platform_k3s_api_hostname", transport)
+        self.assertEqual(re.findall(r"uri = ([^ ]+) \}", transport), ["local.platform_k3s_api_hostname"])
+        self.assertEqual(
+            re.findall(r"policy\.(\w+)\.id, precedence = (\d)", transport), [("k3s_api", "1"), ("platform_deploy", "2")]
+        )
+        self.assertIn("depends_on = [cloudflare_zero_trust_access_application.platform_machine]", transport)
+        self.assertIn('decision   = "non_identity"', policy)
+        self.assertIn("token_id = cloudflare_zero_trust_access_service_token.k3s_api.id", policy)
+        self.assertEqual(code.count("cloudflare_zero_trust_access_policy.k3s_api.id"), 1)
+        for body in (transport, policy, token):
+            self.assertIn("prevent_destroy = true", body)
+            self.assertNotIn("bypass", body)
+            self.assertNotIn("everyone", body)
+        self.assertIn("sensitive = true", handoff)
+        self.assertIn("cloudflare_zero_trust_access_application.k3s_api.aud", handoff)
+        self.assertNotIn("k3s_api", (INFRA / "outputs.tf").read_text())
         ingress = re.search(r"ingress = \[\n(.*?)^    \]", code, re.S | re.M).group(1)
         rules = re.findall(r"^      \{\n(.*?)^      \},?$", ingress, re.S | re.M)
         self.assertEqual(
@@ -596,8 +626,10 @@ class MatchesTheApps(unittest.TestCase):
         self.assertIn("hostname = local.platform_k3s_api_hostname", api)
         self.assertNotIn("path", api)
         self.assertIn("required  = true", api)
-        self.assertIn('aud_tag   = [cloudflare_zero_trust_access_application.platform_machine["runtime"].aud]', api)
+        self.assertIn("aud_tag   = [cloudflare_zero_trust_access_application.k3s_api.aud]", api)
         self.assertIn("team_name = local.platform_access_team", api)
+        self.assertEqual(code.count("cloudflare_zero_trust_access_application.k3s_api.aud"), 2)
+        self.assertNotIn("k3s_api", rules[-2])
         self.assertTrue(ingress.rstrip().endswith('{ service = "http_status:404" },'))
 
     def test_each_runtime_path_of_an_owner_application_has_its_pinned_tunnel_rule(self):
