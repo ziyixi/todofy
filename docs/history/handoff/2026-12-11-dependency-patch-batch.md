@@ -8,7 +8,7 @@ Archived: 2026-12-11
 
 - npm catalog (pnpm-workspace.yaml), every bump within its major:
   `@testing-library/jest-dom` 6.10.0 → 7.0.0 (6.10.0 is deprecated on npm as a mis-numbered breaking release; 7.0.0
-  is the same code), `@axe-core/playwright` 4.14.1, `@base-ui/react` 1.9.0, `@cfworker/json-schema` 4.1.8,
+  is the same code), `@base-ui/react` 1.9.0, `@cfworker/json-schema` 4.1.8,
   `@cloudflare/puppeteer` 1.4.0, `@notionhq/client` 5.35.0, `@tanstack/react-query` 5.108.7,
   `@testing-library/user-event` 14.6.15, `@types/chrome` 0.3.10, `@types/react` 19.3.3, `@vitejs/plugin-react`
   6.3.1, `chrono-node` 2.10.3, `fake-indexeddb` 6.2.9, `jose` 6.3.1, `lucide-react` 1.89.0, `parse5` 8.1.1, `react`
@@ -27,6 +27,10 @@ Archived: 2026-12-11
 
 ## Left for their own changes
 
+- `@axe-core/playwright` stays 4.13.0: axe-core 4.14 reports `label-content-name-mismatch` (WCAG 2.5.3, link text
+  missing from its accessible name) on the private Quant console's run and version links
+  (`span[data-kind="run"|"version"] > a`), which fails its browser accessibility test. Fix those labels in the private
+  app first, then take 4.14.
 - Held back here: vite, vitest, `@types/node`, `@noble/hashes` and esbuild (they change the hoisted Vitest key),
   `@modelcontextprotocol/server` 2.5.0 (adds peer variants), the wrangler set, ESLint/typescript-eslint/Prettier,
   Ruff and mypy (frozen lint baselines), workers-py 1.17.10 (pulls a uv wheel into the lock), numpy, pandas,

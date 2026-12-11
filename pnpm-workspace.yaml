@@ -47,7 +47,7 @@ packages:
 
 catalog:
   "@anthropic-ai/sdk": "0.133.0"
-  "@axe-core/playwright": "4.14.1"
+  "@axe-core/playwright": "4.13.0"
   "@base-ui/react": "1.9.0"
   "@bufbuild/buf": "1.73.0"
   "@bufbuild/protobuf": "2.16.0"
