@@ -1,13 +1,21 @@
 // The build (scripts/build.mjs) and install-extension's swap (scripts/install.mjs) in temporary folders: what a build
 // holds, the capture script's result as executeScript sees it, the zip, a first install, an update through two renames
 // with BUILD written last, and the folders it refuses.
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createContext, runInContext, runInNewContext } from 'node:vm';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { buildExtension } from '../scripts/build.mjs';
-import { checkBuild, installExtension } from '../scripts/install.mjs';
+import {
+  checkBuild,
+  fetchRelease,
+  install,
+  installExtension,
+  parseArgs,
+  REPOSITORY,
+  VERIFY_FLAGS,
+} from '../scripts/install.mjs';
 import { readZip, writeZip } from '../scripts/zip.mjs';
 
 const scratch = mkdtempSync(join(tmpdir(), 'recall-extension-test-'));
@@ -24,6 +32,22 @@ beforeAll(async () => {
 afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
 });
+
+/** A later build's folder (laterBuild) zipped. */
+function laterZip(version) {
+  const folder = laterBuild(version);
+  const zip = join(scratch, `later-${version}.zip`);
+  writeFileSync(
+    zip,
+    writeZip(
+      ['manifest.json', 'sw.js', 'capture.js', 'options.html', 'options.js', 'options.css'].map((name) => ({
+        name,
+        data: readFileSync(join(folder, name)),
+      })),
+    ),
+  );
+  return zip;
+}
 
 /** A copy of the build, unpacked from its zip, with another version (a later build). */
 function laterBuild(version) {
@@ -327,6 +351,94 @@ describe('install-extension', () => {
     ).toThrow(/synced folder/);
     expect(readFileSync(join(target, 'BUILD'), 'utf8')).toBe('2026.105.903\n');
     expect(existsSync(`${target}.next`)).toBe(false);
+  });
+
+  it('installs a release only after gh verified the build provenance of each zip it downloaded', () => {
+    const tag = 'recall-extension-v2026.105.903';
+    const calls = [];
+    const fake =
+      ({ verified = true, chrome = built.zip } = {}) =>
+      (args) => {
+        calls.push(args);
+        if (args[0] === 'release') {
+          const folder = args[args.indexOf('--dir') + 1];
+          copyFileSync(chrome, join(folder, 'recall-extension-v2026.105.903.zip'));
+          copyFileSync(built.orionZip, join(folder, 'recall-orion-v2026.105.903.zip'));
+        } else if (!verified) throw new Error('gh: verification failed');
+      };
+    const target = join(scratch, 'release', 'recall-extension');
+    const phone = join(scratch, 'release', 'phone');
+    mkdirSync(join(scratch, 'release'), { recursive: true });
+    expect(install({ ...parseArgs(['--release', tag, '--target', target, '--orion-out', phone]) }, fake())).toBe(
+      '2026.105.903',
+    );
+    expect(readFileSync(join(target, 'BUILD'), 'utf8')).toBe('2026.105.903\n');
+    expect(existsSync(join(phone, 'recall-orion-v2026.105.903.zip'))).toBe(true);
+    const folder = calls[0][calls[0].indexOf('--dir') + 1];
+    expect(calls.map((args) => args.slice(0, 2))).toEqual([
+      ['release', 'download'],
+      ['attestation', 'verify'],
+      ['attestation', 'verify'],
+    ]);
+    expect(calls[0]).toEqual([
+      'release',
+      'download',
+      tag,
+      '--repo',
+      REPOSITORY,
+      '--dir',
+      folder,
+      '--pattern',
+      'recall-extension-v2026.105.903.zip',
+      '--pattern',
+      'recall-orion-v2026.105.903.zip',
+    ]);
+    expect(calls[1]).toEqual([
+      'attestation',
+      'verify',
+      join(folder, 'recall-extension-v2026.105.903.zip'),
+      ...VERIFY_FLAGS,
+    ]);
+    expect(VERIFY_FLAGS).toEqual([
+      '--repo',
+      'ziyixi/todofy',
+      '--signer-workflow',
+      'ziyixi/todofy/.github/workflows/ci.yml',
+      '--source-ref',
+      'refs/heads/main',
+      '--deny-self-hosted-runners',
+    ]);
+    // The download folder is new for each release and gone afterwards.
+    expect(existsSync(folder)).toBe(false);
+
+    // A zip without verified provenance is never unpacked; the installed build stays.
+    calls.length = 0;
+    expect(() => fetchRelease(tag, { run: fake({ verified: false }) })).toThrow(/no verified build provenance/);
+    expect(existsSync(calls[0][calls[0].indexOf('--dir') + 1])).toBe(false);
+    expect(() => install(parseArgs(['--release', tag, '--target', target]), fake({ verified: false }))).toThrow(
+      /not installed/,
+    );
+    // A verified zip of another version than its tag names is refused too.
+    expect(() =>
+      install(parseArgs(['--release', tag, '--target', target]), fake({ chrome: laterZip('2026.106.1200') })),
+    ).toThrow(/version 2026.106.1200, not 2026.105.903/);
+    expect(readFileSync(join(target, 'BUILD'), 'utf8')).toBe('2026.105.903\n');
+    expect(() => fetchRelease('recall-extension-v2026.0105.0903', { run: fake() })).toThrow(/not a release tag/);
+  });
+
+  it('installs a local build only with --dev', () => {
+    expect(() => parseArgs([])).toThrow(/--release .*--dev/);
+    expect(() => parseArgs([built.zip])).toThrow(/--dev/);
+    expect(() => parseArgs(['--release', 'recall-extension-v1', '--dev'])).toThrow(/verified release alone/);
+    expect(() => parseArgs(['--dev', '--orion-out', 'x'])).toThrow(/goes with --release/);
+    expect(parseArgs(['--dev', built.zip, '--target', 'somewhere'])).toMatchObject({
+      dev: true,
+      source: built.zip,
+      target: 'somewhere',
+    });
+    const target = join(scratch, 'dev', 'recall-extension');
+    mkdirSync(join(scratch, 'dev'), { recursive: true });
+    expect(install(parseArgs(['--dev', built.zip, '--target', target]))).toBe('2026.105.903');
   });
 
   it('refuses a zip with a path that leaves the folder', () => {

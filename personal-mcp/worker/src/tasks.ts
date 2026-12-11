@@ -12,6 +12,7 @@ import {
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { z } from 'zod';
+import { UNTRUSTED } from './source-tools.ts';
 
 export interface TaskToolEnv {
   TASKS: Fetcher;
@@ -108,8 +109,7 @@ export function registerTaskTools(server: McpServer, env: TaskToolEnv, writes: T
     'tasks_list',
     {
       title: 'List tasks',
-      description:
-        'Read one bounded task page. Native fields include labels, planning facts and dependencies. Follow next_page_token with identical selectors. Ordinary views omit Steps; all and parent_id include them. Catalog resolves project, section and label names.',
+      description: `Read one bounded task page. Native fields include labels, planning facts and dependencies. Follow next_page_token with identical selectors. Ordinary views omit Steps; all and parent_id include them. Catalog resolves project, section and label names. ${UNTRUSTED}`,
       inputSchema: z
         .strictObject({
           view: z
@@ -157,8 +157,7 @@ export function registerTaskTools(server: McpServer, env: TaskToolEnv, writes: T
     'tasks_get',
     {
       title: 'Read task details',
-      description:
-        'Read a full task, including its etag, dependencies and native planning facts. Optionally read one page of its direct Subtasks and Steps, including completed children. Follow children.next_page_token for the rest. Catalog contains label and project names.',
+      description: `Read a full task, including its etag, dependencies and native planning facts. Optionally read one page of its direct Subtasks and Steps, including completed children. Follow children.next_page_token for the rest. Catalog contains label and project names. ${UNTRUSTED}`,
       inputSchema: z.strictObject({
         task_id: id,
         include_children: z.boolean().default(true),

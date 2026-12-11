@@ -63,6 +63,7 @@ jobs:
     env:
       DASHBOARD_CANARY_ENABLED: ${{ vars.DASHBOARD_CANARY_ENABLED }}
       DASHBOARD_PASSKEY_REGISTRATION_UNTIL: ${{ vars.DASHBOARD_PASSKEY_REGISTRATION_UNTIL }}
+      DASHBOARD_PASSKEY_RECOVERY: ${{ vars.DASHBOARD_PASSKEY_RECOVERY }}
       MAIL_HERO_FORCE_SEND_PAUSED: ${{ vars.MAIL_HERO_FORCE_SEND_PAUSED }}
       MAIL_HERO_MAINTENANCE_MODE: ${{ vars.MAIL_HERO_MAINTENANCE_MODE }}
       MAIL_HERO_NATIVE_BACKUP_ENABLED: ${{ vars.MAIL_HERO_NATIVE_BACKUP_ENABLED }}
@@ -191,9 +192,9 @@ jobs:
         uses: ./.github/actions/release-mail-hero
         with:
           required: ${{ steps.preflight.outputs.required }}
+          cf-api-token: ${{ secrets.CF_DEPLOY_TOKEN }}
           mail-hero-access-owner: ${{ secrets.MAIL_HERO_ACCESS_OWNER }}
           mail-hero-access-owner-aliases: ${{ secrets.MAIL_HERO_ACCESS_OWNER_ALIASES }}
-          mail-hero-cf-api-token: ${{ secrets.MAIL_HERO_CF_API_TOKEN }}
           mail-hero-receive-address: ${{ secrets.MAIL_HERO_RECEIVE_ADDRESS }}
           mail-hero-worker-secrets: ${{ secrets.MAIL_HERO_WORKER_SECRETS }}
       - name: Release todofy
@@ -366,6 +367,7 @@ jobs:
     env:
       DASHBOARD_CANARY_ENABLED: ${{ vars.DASHBOARD_CANARY_ENABLED }}
       DASHBOARD_PASSKEY_REGISTRATION_UNTIL: ${{ vars.DASHBOARD_PASSKEY_REGISTRATION_UNTIL }}
+      DASHBOARD_PASSKEY_RECOVERY: ${{ vars.DASHBOARD_PASSKEY_RECOVERY }}
       MAIL_HERO_FORCE_SEND_PAUSED: ${{ vars.MAIL_HERO_FORCE_SEND_PAUSED }}
       MAIL_HERO_MAINTENANCE_MODE: ${{ vars.MAIL_HERO_MAINTENANCE_MODE }}
       MAIL_HERO_NATIVE_BACKUP_ENABLED: ${{ vars.MAIL_HERO_NATIVE_BACKUP_ENABLED }}

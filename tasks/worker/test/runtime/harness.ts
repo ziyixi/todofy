@@ -135,7 +135,7 @@ export async function startHarness(
             return Response.json(await env.OPS.status());}catch(error){return Response.json({error:error.message},{status:400});}}}`,
           serviceBindings: { OPS: { name: 'tasks', entrypoint: 'Ops' } },
         },
-        ...['read-write', 'read', 'unknown'].map((access) => ({
+        ...['read-write', 'read', 'mcp', 'unknown'].map((access) => ({
           name: `tasks-${access}`,
           modules: true,
           compatibilityDate: COMPATIBILITY_DATE,

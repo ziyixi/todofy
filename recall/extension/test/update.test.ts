@@ -1,7 +1,8 @@
-// The self-update check (src/update.ts): only a matching pair of BUILD and manifest.json naming a version that is not
-// the running one is a new build. A half-written folder, a disagreement or the folder missing mid-swap is not.
+// The self-update check (src/update.ts): only a matching pair of BUILD and manifest.json naming a version higher than
+// the running one is a new build. An older build, a half-written folder, a disagreement or the folder missing mid-swap
+// is not.
 import { describe, expect, it } from 'vitest';
-import { installedUpdate } from '../src/update.ts';
+import { installedUpdate, versionAbove } from '../src/update.ts';
 import { harness } from './fake-chrome.ts';
 
 const RUNNING = '2026.1010.900';
@@ -21,6 +22,20 @@ describe('installedUpdate', () => {
     browser.files.set('BUILD', `${RUNNING}\n`);
     browser.files.set('manifest.json', manifest(RUNNING));
     expect(await installedUpdate(ctx)).toBeNull();
+  });
+
+  it('is nothing for an older build, by number and not by text', async () => {
+    for (const older of ['2026.1010.859', '2026.909.2359', '2025.1231.2359', '2026.1010']) {
+      const { browser, ctx } = await harness();
+      browser.files.set('BUILD', older);
+      browser.files.set('manifest.json', manifest(older));
+      expect(await installedUpdate(ctx), older).toBeNull();
+    }
+    expect(versionAbove('2026.1010.1000', RUNNING)).toBe(true);
+    expect(versionAbove('2027.105.903', '2026.1231.2359')).toBe(true);
+    expect(versionAbove('2026.1010.900.1', RUNNING)).toBe(true);
+    expect(versionAbove(RUNNING, RUNNING)).toBe(false);
+    expect(versionAbove('2026.1010.900.0', RUNNING)).toBe(false);
   });
 
   it('is nothing for a half-written folder, a disagreement or a folder missing mid-swap', async () => {

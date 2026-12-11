@@ -1,8 +1,8 @@
 /**
  * The owner's passkey for one action on Home (worker/src/passkeys.ts, docs/design.md "Passkeys"): a challenge for the
  * action's exact purpose, the browser's ceremony (lib/passkey.ts) and the proof the action then carries; and the
- * registration of a new passkey while the deployment's window is open. Every failure is a sentence for the owner,
- * never the browser's own text.
+ * registration of a new passkey while the deployment's window is open, proved by a registered one once there is one.
+ * Every failure is a sentence for the owner, never the browser's own text.
  */
 import type { PasskeyPurpose } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { PASSKEY_FAILURES, refusalText } from '../lib/ops-labels';
@@ -19,7 +19,7 @@ export function failureText(error: unknown): string {
   const failure = toApiError(error);
   if (failure.code === 'no_passkeys')
     return '还没有登记通行密钥：先在「应用 › 个人控制台」页的「通行密钥」里登记一个。';
-  const coded = failure.code === 'ops_refused' || failure.code === 'passkey_required';
+  const coded = ['ops_refused', 'passkey_required', 'passkey_precondition'].includes(failure.code);
   return coded && failure.detail !== null ? refusalText(failure.detail) : failure.message;
 }
 
@@ -40,11 +40,20 @@ export async function proveWithPasskey(purpose: PasskeyPurpose): Promise<Proved>
   }
 }
 
-/** Registers this device's passkey under `label`; null when it is done, else why not. */
-export async function registerPasskey(label: string): Promise<string | null> {
+/**
+ * Registers this device's passkey under `label`; null when it is done, else why not. With `proved` (a passkey is
+ * registered and the deployment's recovery is off), a registered passkey proves the registration first.
+ */
+export async function registerPasskey(label: string, proved = false): Promise<string | null> {
+  let proof: string | undefined;
+  if (proved) {
+    const proving = await proveWithPasskey({ kind: 'register_passkey' });
+    if (!proving.ok) return proving.message;
+    proof = proving.proof;
+  }
   let options;
   try {
-    options = (await api.startPasskeyRegistration()).options;
+    options = (await api.startPasskeyRegistration(proof)).options;
   } catch (error) {
     return failureText(error);
   }

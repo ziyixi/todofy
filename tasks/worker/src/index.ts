@@ -1,5 +1,6 @@
 import { env, WorkerEntrypoint } from 'cloudflare:workers';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
+import { MCP_METHODS } from './binding-access.ts';
 import { accountZone, type Env } from './env.ts';
 import { api, ownerRequest, serviceRequest } from './http.ts';
 import { warmUp } from './startup.ts';
@@ -11,10 +12,14 @@ void warmUp(accountZone(env as Env));
 interface AccessProps {
   access?: unknown;
 }
-/** Bindings grant read or read/write access without depending on an application's identity. */
+/**
+ * Bindings grant read, read/write or the MCP method set (binding-access.ts) without depending on an application's
+ * identity.
+ */
 export class TasksApi extends WorkerEntrypoint<Env, AccessProps> {
   override fetch(request: Request): Promise<Response> {
     const access = this.ctx.props.access;
+    if (access === 'mcp') return serviceRequest(request, this.env, this.ctx, MCP_METHODS);
     if (access !== 'read' && access !== 'read-write') return Promise.resolve(this.forbidden());
     if (access === 'read' && request.method !== 'GET') return Promise.resolve(this.forbidden());
     return serviceRequest(request, this.env, this.ctx);

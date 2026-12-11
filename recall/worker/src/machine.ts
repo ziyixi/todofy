@@ -9,7 +9,8 @@
  * | GET /api/machine/v1/changes (the archive's change feed) | export (read-only) |
  * | GET /api/machine/v1/blobs/<path> (a captured text's stored bytes) | export |
  *
- * Every other path under /api/machine/ is 404, another method 405, a route without a digest configured 503
+ * The two export routes are served only while the var EXPORT_ROUTES is `on` (env.ts); otherwise, the default, they are
+ * 404 like any unknown path, before any token check. Every other path under /api/machine/ is 404, another method 405, a route without a digest configured 503
  * `NOT_CONFIGURED`, a missing or wrong bearer 401, a larger body 413 (Content-Length first, then while reading). A token
  * is compared by its SHA-256, in constant time, with the digests RecallState holds for the route (the token the owner
  * made in 设置 and the one it replaced, while its grace lasts: tokens.ts) and those a Worker secret may hold
@@ -24,7 +25,7 @@
 import { constantTimeEqual } from '@ziyixi/edge-auth';
 import { machineError, toResponse, type MachineAnswer } from './answers.ts';
 import { BLOB_PATH, blobKey, contentDigest, hex, sha256Hex } from './blobs.ts';
-import { RECALL_OBJECT, type Env } from './env.ts';
+import { exportRoutesOn, RECALL_OBJECT, type Env } from './env.ts';
 import { BATCH_MAX_WIRE_BYTES, TOKEN_CACHE_MS, TOKEN_MAX_CHARS, TOKEN_RECHECK_MS } from './limits.ts';
 import { secretDigests, type RouteDigests, type TokenRoute } from './tokens.ts';
 
@@ -168,7 +169,7 @@ async function machineAnswer(
   requestId: string,
 ): Promise<Response | MachineAnswer> {
   const route = machineRoute(url.pathname);
-  if (route === null) return machineError('NOT_FOUND', requestId);
+  if (route === null || (route.token === 'export' && !exportRoutesOn(env))) return machineError('NOT_FOUND', requestId);
   if (request.method !== route.method) return machineError('METHOD_NOT_ALLOWED', requestId, { allow: route.method });
   const bearer = await checkBearer(request, env, route.token);
   if (bearer === 'none') return machineError('NOT_CONFIGURED', requestId);

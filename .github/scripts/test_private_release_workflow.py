@@ -525,6 +525,72 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertIn("PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}", workflow)
         self.assertIn("K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}", workflow)
 
+    def test_infrastructure_secrets_and_deploy_settings_reach_only_the_operations_that_keep_them(self):
+        """Mirrors the pinned entry point's NEEDS table (ci/release.py): the infrastructure secrets go only to an
+        operation that keeps them, the deploy settings only to one that installs the workload, and a cluster-only
+        caller passes neither, so those runners never hold them."""
+        optional = {"CF_API_TOKEN", "INFRA_STATE_PASSPHRASE", "INFRA_TFVARS", "PRIVATE_DEPLOY_VARS"}
+        declared = workflow_data(ROOT / ".github/workflows/private-release.yml")["on"]["workflow_call"]["secrets"]
+        for name, spec in declared.items():
+            with self.subTest(secret=name):
+                self.assertEqual(spec["required"], str(name not in optional | {"PRIVATE_RECOVERY_SECRETS"}).lower())
+        self.assertFalse(optional & set(self.jobs["observer-access"]["secrets"]))
+        self.assertEqual(self.jobs["observer-access"]["with"]["operation"], "k3s-apply")
+        settings = {"release", "finish-worker", "private-migration-cutover", "private-migration-rollback"}
+        infra = settings | {
+            "infra-plan",
+            "infra-apply",
+            "verify",
+            "notes-infra-plan",
+            "notes-infra-apply",
+            "notes-release",
+            "graph-infra-plan",
+            "graph-infra-apply",
+            "graph-release",
+        }
+        entry = ROOT / "private/ci/release.py"
+        if entry.is_file():
+            import ast
+
+            tree = ast.parse(entry.read_text())
+            table = next(
+                node.value
+                for node in tree.body
+                if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "NEEDS"
+            )
+            needs = {
+                key.value: "INFRA" in {name.id for name in ast.walk(value) if isinstance(name, ast.Name)}
+                for key, value in zip(table.keys, table.values, strict=True)
+            }
+            self.assertEqual({op for op, uses in needs.items() if uses and not op.startswith("qua" + "nt-")}, infra)
+        ops = workflow_data(ROOT / ".github/workflows/private-ops.yml")
+        options = ops["on"]["workflow_dispatch"]["inputs"]["operation"]["options"]
+        step = next(step for step in ops["jobs"]["context"]["steps"] if step.get("id") == "needs")
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            for operation in options:
+                with self.subTest(operation=operation):
+                    output.write_text("")
+                    subprocess.run(
+                        ["bash", "-e", "-c", step["run"]],
+                        env={"OPERATION": operation, "GITHUB_OUTPUT": str(output), "PATH": os.environ["PATH"]},
+                        check=True,
+                    )
+                    self.assertEqual(
+                        output.read_text(),
+                        f"infra={str(operation in infra).lower()}\nsettings={str(operation in settings).lower()}\n",
+                    )
+        secrets = ops["jobs"]["operate"]["secrets"]
+        for name in ("CF_API_TOKEN", "INFRA_STATE_PASSPHRASE", "INFRA_TFVARS"):
+            self.assertEqual(secrets[name], f"${{{{ needs.context.outputs.infra == 'true' && secrets.{name} || '' }}}}")
+        self.assertEqual(
+            secrets["PRIVATE_DEPLOY_VARS"],
+            "${{ needs.context.outputs.settings == 'true' && secrets.PRIVATE_DEPLOY_VARS || '' }}",
+        )
+        deploy = workflow_data(ROOT / ".github/workflows/private-deploy.yml")["jobs"]["release"]
+        self.assertNotIn("operation", deploy["with"])  # the default, release, keeps all of them
+        self.assertTrue(optional <= set(deploy["secrets"]))
+
     def test_only_fixed_shape_plan_results_reach_the_public_log(self):
         fingerprint = "create=1,update=12@0123456789abcdef"
         plan = (

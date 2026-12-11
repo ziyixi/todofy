@@ -327,9 +327,11 @@ ts_source_library(
     deps = [
         ":src__api__attention-cache",
         ":src__api__client",
+        ":src__api__passkey-proof",
         "//dashboard/web:node_modules/@tanstack/react-query",
         "//dashboard/web:node_modules/react",
         "//dashboard/worker/src:api_types_web",
+        "//proto/dashboard/ui/v1:ts",
     ],
 )
 

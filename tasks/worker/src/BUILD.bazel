@@ -98,6 +98,11 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "binding-access",
+    srcs = [":binding-access.ts"],
+)
+
+ts_source_library(
     name = "catalog-counts",
     srcs = [":catalog-counts.ts"],
     deps = [
@@ -339,6 +344,7 @@ ts_source_library(
     name = "index",
     srcs = [":index.ts"],
     deps = [
+        ":binding-access",
         ":env",
         ":http",
         ":inbox",

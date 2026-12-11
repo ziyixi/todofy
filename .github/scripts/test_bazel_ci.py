@@ -803,7 +803,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         )
         self.assertEqual(download["with"]["name"], "recall-extensions-${{ github.sha }}")
         self.assertEqual(
-            extension["steps"][1]["env"]["REUSED_RUN_URL"], "${{ needs.changes.outputs.extension_artifact_run_url }}"
+            extension["steps"][-1]["env"]["REUSED_RUN_URL"], "${{ needs.changes.outputs.extension_artifact_run_url }}"
         )
         self.assertNotIn("outputs.artifact_run_", str(extension))
         # The Worker archive run reaches only the Worker release workflow calls (deploys and recipe checks).
@@ -1067,7 +1067,13 @@ exec "$SYNTHETIC_GIT" "$@"
             ["bash", "-e", "-c", script],
             cwd=ROOT,
             env={
-                **{key: value for key, value in os.environ.items() if not key.startswith("PRIVATE_")},
+                # A runner's python3 keeps a script's own directory on its import path (the seal tool imports its
+                # neighbour); rules_python's safe path would drop it.
+                **{
+                    key: value
+                    for key, value in os.environ.items()
+                    if not key.startswith("PRIVATE_") and key != "PYTHONSAFEPATH"
+                },
                 "PATH": f"{temporary / 'bin'}{os.pathsep}{os.environ['PATH']}",
                 "RUNNER_TEMP": str(temporary),
                 "HOME": str(temporary),
@@ -1099,7 +1105,8 @@ exec "$SYNTHETIC_GIT" "$@"
         the uploaded index, one shard's selection step, as the workflow does. The private test query lists `labels`
         and UNSELECTED, or `shard_universe` in the shard; `environment` reaches both steps and `shard_environment`
         the shard's alone. The result holds both steps' results and Bazel calls, the index and the shard's list (None
-        when missing), each runner's home and the files each runner kept."""
+        when missing), each runner's home, the files each runner kept and the output each kept for the sealed
+        failure output."""
         universe = json.dumps(sorted(set(labels) | set(self.UNSELECTED)))
         with tempfile.TemporaryDirectory() as plan_directory, tempfile.TemporaryDirectory() as shard_directory:
             plan, shard = Path(plan_directory), Path(shard_directory)
@@ -1125,6 +1132,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 "plan": sorted(path.name for path in plan.iterdir()),
                 "shard": sorted(path.name for path in shard.iterdir()),
             }
+            failure_logs = {"plan": self.kept_output(plan), "shard": self.kept_output(shard)}
             return {
                 "index": indexed,
                 "select": selected,
@@ -1132,6 +1140,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 "listing": listing.read_bytes() if listing.exists() else None,
                 "homes": {"plan": str(plan), "shard": str(shard)},
                 "kept": kept,
+                "failure_logs": failure_logs,
             }
 
     def write_shard_targets(self, temporary, labels, shard_index, shard_count):
@@ -1146,10 +1155,17 @@ exec "$SYNTHETIC_GIT" "$@"
     def label_hash(label):
         return hashlib.sha256(label.encode()).hexdigest()[:10]
 
-    def test_private_bazel_prints_private_output_only_for_failures(self):
-        """A passing private build and test print counts and timings but no line of Bazel's output, which names
-        private targets; a failing one prints all of it, with the exit status preserved. Bazel prints a failing
-        test's logs itself, so outside the deadline the step prints no test log or earlier attempt's log."""
+    @staticmethod
+    def kept_output(temporary):
+        """The private output failing steps kept for the job's sealed failure output, by file name."""
+        kept = temporary / "private-failure-logs"
+        return {path.name: path.read_text() for path in kept.iterdir()} if kept.is_dir() else {}
+
+    def test_private_bazel_keeps_private_output_only_for_failures(self):
+        """A private build and test print counts and timings but no line of Bazel's output, which names private
+        targets; a failing one keeps all of it for the sealed failure output, with the exit status preserved, and a
+        passing one keeps none. Bazel prints a failing test's logs itself, so outside the deadline the step keeps no
+        test log or earlier attempt's log."""
         script = self.private_step("plan", "Build and test private targets")
         for failing, expected in (("", 0), ("build", 1), ("test", 3)):
             with self.subTest(failing=failing), tempfile.TemporaryDirectory() as directory:
@@ -1170,10 +1186,16 @@ exec "$SYNTHETIC_GIT" "$@"
                 build = calls[0]
                 self.assertEqual(build[:2], ["build", "@private//:private"])
                 self.assertLessEqual({"--noshow_progress", "--show_result=0"}, set(build))
+                self.assertNotIn("synthetic private test log", combined, "Bazel's output reached the log")
+                self.assertNotIn("private//", combined, "a private label reached the log")
+                kept = self.kept_output(temporary)
                 if failing:
-                    self.assertIn("synthetic private test log", combined, "failing output is missing")
-                    self.assertIn("FAIL: ", combined, "failing output is missing")
+                    self.assertEqual(sorted(kept), ["bazel.log"])
+                    self.assertIn("synthetic private test log", kept["bazel.log"], "failing output is missing")
+                    self.assertIn("FAIL: ", kept["bazel.log"], "failing output is missing")
+                    self.assertNotIn("synthetic earlier attempt log", kept["bazel.log"], "an attempt log was kept")
                 else:
+                    self.assertEqual(kept, {}, "a passing step kept output")
                     self.assertNotIn("synthetic:test", combined, "a private label reached a passing log")
                     self.assertNotIn("private//", combined, "a private label reached a passing log")
                     self.assertIn("PRIVATE_BUILD_SECONDS=", combined)
@@ -1231,9 +1253,13 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertNotIn("synthetic earlier attempt log", combined, "an attempt log was printed")
                 self.assertNotIn("synthetic final test log", combined, "a test log was printed")
                 self.assertFalse((temporary / "private-test-anchor").exists())
+                self.assertNotIn("synthetic private test log", combined, "Bazel's output reached the log")
+                kept = self.kept_output(temporary)
                 if failing:
-                    self.assertIn("synthetic private test log", combined, "failing output is missing")
+                    self.assertEqual(sorted(kept), ["bazel.log"])
+                    self.assertIn("synthetic private test log", kept["bazel.log"], "failing output is missing")
                     continue
+                self.assertEqual(kept, {}, "a passing step kept output")
                 self.assertNotIn("synthetic/shard", combined, "a private label reached a passing log")
                 self.assertNotIn("private//", combined, "a private label reached a passing log")
                 self.assertEqual([call[0] for call in calls], ["info", "test"])
@@ -1348,13 +1374,13 @@ exec "$SYNTHETIC_GIT" "$@"
         start = int(time.time()) + 1 - self.deadline_minutes(script) * 60
         return script.replace("--kill-after=60 ", "--kill-after=1 "), {"PRIVATE_JOB_START": str(start)}
 
-    def test_private_bazel_stops_at_the_deadline_and_still_prints_the_failure(self):
-        """A private test that hangs through its retries would outlast the job's limit, whose cancellation prints
+    def test_private_bazel_stops_at_the_deadline_and_still_keeps_the_failure(self):
+        """A private test that hangs through its retries would outlast the job's limit, whose cancellation keeps
         nothing of the captured output. At the deadline Bazel is interrupted (and killed if it ignores the
-        interrupt), and the step prints the captured output, the logs of the test attempts that failed during the
-        step (Bazel prints a test's logs only once all its attempts end), in any configuration's test logs, a fixed
-        deadline code and the summary, then fails. It never prints a test.log, an attempt log from before the step or
-        a file a failed attempt left beside its log."""
+        interrupt), and the step keeps the captured output and the logs of the test attempts that failed during the
+        step (Bazel prints a test's logs only once all its attempts end), in any configuration's test logs, prints a
+        fixed deadline code and the summary, then fails. It never keeps a test.log, an attempt log from before the
+        step or a file a failed attempt left beside its log, and prints none of them."""
         labels = [f"@private//synthetic/hang:t{index}_test" for index in range(4)]
         single, second_of_two = "Build and test private targets", {"SHARD_INDEX": "1", "SHARD_COUNT": "2"}
         # A test with a configuration transition logs outside the top-level configuration's bazel-testlogs.
@@ -1392,7 +1418,11 @@ exec "$SYNTHETIC_GIT" "$@"
                 )
                 self.assertLess(time.monotonic() - started, 60, "the step waited for the hanging command")
                 self.assertEqual(result.returncode, expected, "exit status")
-                self.assertIn("Testing @@+local_repository+private//", combined, "the captured output is missing")
+                kept = self.kept_output(temporary)
+                self.assertEqual(sorted(kept), ["attempts.log", "bazel.log"])
+                self.assertIn("Testing @@+local_repository+private//", kept["bazel.log"], "the output is missing")
+                self.assertNotIn("+local_repository+private", combined, "the captured output reached the log")
+                self.assertNotIn("synthetic earlier attempt log", combined, "an attempt log reached the log")
                 self.assertIn("::error::PRIVATE_DEADLINE_REACHED\n", result.stdout)
                 self.assertNotIn("PRIVATE_COMMAND_KILLED", combined)
                 minutes = self.deadline_minutes(self.private_step(job, name))
@@ -1401,27 +1431,25 @@ exec "$SYNTHETIC_GIT" "$@"
                     f"PRIVATE_DEADLINE={int(environment['PRIVATE_JOB_START']) + minutes * 60}\n",
                 )
                 self.assertEqual([call[0] for call in calls], commands)
-                self.assertNotIn("synthetic stale attempt log", combined, "an attempt log from before the step")
-                self.assertNotIn("synthetic final test log", combined, "a test log was printed")
-                self.assertNotIn("synthetic undeclared output log", combined, "an attempt's output was printed")
+                everything = combined + "".join(kept.values())
+                self.assertNotIn("synthetic stale attempt log", everything, "an attempt log from before the step")
+                self.assertNotIn("synthetic final test log", everything, "a test log was kept")
+                self.assertNotIn("synthetic undeclared output log", everything, "an attempt's output was kept")
                 if hanging == "test":
                     selected = labels[1::2] if shard else labels
                     first = selected[0].replace("@private//", "private//")
-                    # Bazel named the failed first attempt but did not print its log; the step prints it.
-                    self.assertIn("FAIL: @@+local_repository+private//", combined, "the captured output is missing")
+                    # Bazel named the failed first attempt but did not print its log; the step keeps it.
+                    self.assertIn("FAIL: @@+local_repository+private//", kept["bazel.log"], "the output is missing")
                     package = selected[0].split("//", 1)[1].replace(":", "/")
                     attempt = f"{configuration}/testlogs/external/+local_repository+private/{package}"
                     attempt += "/test_attempts/attempt_1.log"
                     header = f"==> {attempt} <==\nsynthetic earlier attempt log\n"
-                    self.assertEqual(result.stdout.count("synthetic earlier attempt log"), 1)
-                    self.assertEqual(result.stdout.count("==> "), 1)
-                    self.assertIn(header, result.stdout)
-                    # The attempt's undeclared output log was there, beside the attempt log, and was not printed.
+                    self.assertEqual(kept["attempts.log"].count("synthetic earlier attempt log"), 1)
+                    self.assertEqual(kept["attempts.log"].count("==> "), 1)
+                    self.assertIn(header, kept["attempts.log"])
+                    # The attempt's undeclared output log was there, beside the attempt log, and was not kept.
                     outputs = temporary / "bazel-out" / attempt.replace("attempt_1.log", "attempt_1.outputs/server.log")
                     self.assertTrue(outputs.is_file(), "the stub left no undeclared output log")
-                    self.assertLess(
-                        result.stdout.index(header), result.stdout.index("::error::PRIVATE_DEADLINE_REACHED")
-                    )
                     self.assertIn(
                         f"PRIVATE_TEST_COUNTS targets={len(selected)} passed=0 flaky=0 failed=0 timeout=0 "
                         f"other={len(selected)} retried=0\n",
@@ -1431,15 +1459,16 @@ exec "$SYNTHETIC_GIT" "$@"
                     self.assertRegex(result.stdout, r"PRIVATE_(SHARD_1_)?TEST_SECONDS=\d+\n")
                 else:
                     self.assertNotIn("PRIVATE_TEST_COUNTS", result.stdout)
-                    self.assertNotIn("==> ", result.stdout)
+                    self.assertNotIn("==> ", kept["attempts.log"])
+                self.assertNotIn("==> ", result.stdout)
                 self.assertFalse((temporary / "private-bazel.log").exists())
                 self.assertFalse((temporary / "private-bep.json").exists())
                 self.assertFalse((temporary / "private-test-anchor").exists())
 
     def test_private_bazel_deadline_caps_attempt_logs_and_survives_a_failed_bazel_info(self):
-        """At the deadline each attempt log prints only its last 2000 lines. When `bazel info` failed or printed
-        something other than a directory, the step has nowhere to look for attempt logs and prints none, but it
-        still prints the captured output, the deadline code and the summary, and fails with the deadline's status."""
+        """At the deadline the step keeps only each attempt log's last 2000 lines. When `bazel info` failed or printed
+        something other than a directory, the step has nowhere to look for attempt logs and keeps none, but it still
+        keeps the captured output, prints the deadline code and the summary, and fails with the deadline's status."""
         labels = [f"@private//synthetic/capped:t{index}_test" for index in range(2)]
         single, whole = "Build and test private targets", {"SHARD_INDEX": "0", "SHARD_COUNT": "1"}
         lines = 2500
@@ -1465,24 +1494,29 @@ exec "$SYNTHETIC_GIT" "$@"
                     )
                     self.assertEqual(result.returncode, 124, "exit status")
                     self.assertEqual([call[0] for call in calls], ["info", "test"])
-                    self.assertIn("FAIL: @@+local_repository+private//", combined, "the captured output is missing")
+                    kept = self.kept_output(temporary)
+                    self.assertIn("FAIL: @@+local_repository+private//", kept["bazel.log"], "the output is missing")
+                    self.assertNotIn("+local_repository+private", combined, "the captured output reached the log")
+                    self.assertNotIn("synthetic attempt line", combined, "an attempt log reached the log")
                     self.assertIn("::error::PRIVATE_DEADLINE_REACHED\n", result.stdout)
                     self.assertIn(f"PRIVATE_TEST_COUNTS targets={len(labels)} ", result.stdout)
                     self.assertNotIn("synthetic info", combined, "bazel info's output was printed")
                     self.assertNotIn("synthetic extra info line", combined, "bazel info's output was printed")
-                    printed = re.findall(r"^synthetic attempt line (\d+)$", result.stdout, re.MULTILINE)
+                    attempts = kept["attempts.log"]
+                    printed = re.findall(r"^synthetic attempt line (\d+)$", attempts, re.MULTILINE)
                     if info:
-                        self.assertNotIn("==> ", result.stdout)
+                        self.assertNotIn("==> ", attempts)
                         self.assertEqual(printed, [])
                     else:
-                        self.assertEqual(result.stdout.count("==> "), 1)
+                        self.assertEqual(attempts.count("==> "), 1)
                         self.assertEqual(printed, [f"{line:04}" for line in range(lines - 1999, lines + 1)])
                     self.assertFalse((temporary / "private-bazel.log").exists())
                     self.assertFalse((temporary / "private-test-anchor").exists())
 
     def test_private_bazel_reports_a_kill_before_the_deadline_as_a_kill(self):
         """Exit status 137 is the deadline only once the deadline has passed: a Bazel killed earlier (by the system,
-        say) prints its captured output and PRIVATE_COMMAND_KILLED, no deadline code and no attempt log."""
+        say) keeps its captured output and prints PRIVATE_COMMAND_KILLED, no deadline code, and keeps no attempt
+        log."""
         labels = [f"@private//synthetic/killed:t{index}_test" for index in range(4)]
         single, second_of_two = "Build and test private targets", {"SHARD_INDEX": "1", "SHARD_COUNT": "2"}
         cases = (
@@ -1508,7 +1542,10 @@ exec "$SYNTHETIC_GIT" "$@"
                 )
                 self.assertEqual(result.returncode, 137, "exit status")
                 self.assertEqual([call[0] for call in calls], commands)
-                self.assertIn("Testing @@+local_repository+private//", combined, "the captured output is missing")
+                kept = self.kept_output(temporary)
+                self.assertEqual(sorted(kept), ["bazel.log"], "an attempt log was kept")
+                self.assertIn("Testing @@+local_repository+private//", kept["bazel.log"], "the output is missing")
+                self.assertNotIn("+local_repository+private", combined, "the captured output reached the log")
                 self.assertIn("::error::PRIVATE_COMMAND_KILLED\n", result.stdout)
                 self.assertNotIn("PRIVATE_DEADLINE_REACHED", combined)
                 self.assertNotIn("synthetic earlier attempt log", combined, "an attempt log was printed")
@@ -1538,7 +1575,8 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_private_shards_receive_positions_not_target_names(self):
         """In sharded mode the plan job uploads only the index of its selection, kept one day: no step uploads or
         downloads the planner's target list. The index step follows the planner and precedes the upload; each shard
-        downloads the index and selects its targets before its test step, which no longer reads the planner's list."""
+        downloads the index and selects its targets before its test step, which no longer reads the planner's list.
+        (A failing job's sealed output is its only other artifact, tested on its own.)"""
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         text = (ROOT / ".github/workflows/private-check.yml").read_text()
         sharded = "${{ !inputs.verified && steps.plan.outputs.run_mode == 'sharded' }}"
@@ -1547,7 +1585,8 @@ exec "$SYNTHETIC_GIT" "$@"
             (job, step)
             for job, body in workflow["jobs"].items()
             for step in body["steps"]
-            if "upload-artifact@" in step.get("uses", "") or "download-artifact@" in step.get("uses", "")
+            if ("upload-artifact@" in step.get("uses", "") or "download-artifact@" in step.get("uses", ""))
+            and not step["with"]["name"].startswith("private-failure-logs-")
         ]
         self.assertEqual(
             [(job, step["uses"].split("@")[0], step["with"]) for job, step in transfers],
@@ -1663,9 +1702,10 @@ exec "$SYNTHETIC_GIT" "$@"
                     },
                 )
 
-    def test_private_target_query_failure_prints_bazel_output_and_its_code(self):
-        """A failing private test query fails the index or selection step with PRIVATE_TARGET_QUERY_FAILED after
-        printing Bazel's captured output; nothing is indexed or selected and the runner keeps no query output."""
+    def test_private_target_query_failure_keeps_bazel_output_and_prints_its_code(self):
+        """A failing private test query fails the index or selection step with PRIVATE_TARGET_QUERY_FAILED alone and
+        keeps Bazel's captured output for the sealed failure output; nothing is indexed or selected and the runner
+        keeps no other query output."""
         labels = [f"@private//synthetic/query:t{index}_test" for index in range(4)]
         for scope in ("both", "shard"):
             with self.subTest(scope=scope):
@@ -1679,9 +1719,11 @@ exec "$SYNTHETIC_GIT" "$@"
                 for step in steps:
                     result, combined, _ = selection[step]
                     self.assertEqual(result.returncode, 1, "exit status")
-                    self.assertIn("ERROR: synthetic query failure", combined, "Bazel's output is missing")
-                    self.assertIn("WARNING: @@+local_repository+private//", combined, "Bazel's output is missing")
-                    self.assertTrue(result.stdout.endswith("::error::PRIVATE_TARGET_QUERY_FAILED\n"))
+                    self.assertEqual(combined, "::error::PRIVATE_TARGET_QUERY_FAILED\n")
+                    kept = selection["failure_logs"]["plan" if step == "index" else "shard"]
+                    self.assertEqual(sorted(kept), ["query.log"])
+                    self.assertIn("ERROR: synthetic query failure", kept["query.log"], "Bazel's output is missing")
+                    self.assertIn("WARNING: @@+local_repository+private//", kept["query.log"], "the output is missing")
                 if scope == "shard":
                     self.assertEqual(selection["index"][0].returncode, 0, "exit status")
                     self.assertIsNotNone(selection["document"])
@@ -1743,7 +1785,7 @@ exec "$SYNTHETIC_GIT" "$@"
 
     def test_private_target_query_stops_at_the_deadline(self):
         """The query that the index and selection steps add runs before the deadline-bounded test step and is bounded
-        by the same deadline: a query that hangs is interrupted there, prints its captured output and fails with its
+        by the same deadline: a query that hangs is interrupted there, keeps its captured output and fails with its
         fixed code before the job's limit."""
         for job, name in (("plan", self.INDEX_STEP), ("shards", self.SELECT_STEP)):
             with self.subTest(step=name), tempfile.TemporaryDirectory() as directory:
@@ -1762,8 +1804,9 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertLess(time.monotonic() - started, 60, "the step waited for the hanging query")
                 self.assertEqual(result.returncode, 1, "exit status")
                 self.assertEqual([call[0] for call in calls], ["query"])
-                self.assertIn("Bazel caught interrupt signal", combined, "the captured output is missing")
-                self.assertTrue(result.stdout.endswith("::error::PRIVATE_TARGET_QUERY_FAILED\n"))
+                kept = self.kept_output(temporary)
+                self.assertIn("Bazel caught interrupt signal", kept["query.log"], "the captured output is missing")
+                self.assertEqual(combined, "::error::PRIVATE_TARGET_QUERY_FAILED\n")
                 self.assertFalse((temporary / "private-universe.txt").exists())
                 self.assertFalse((temporary / "private-query.log").exists())
                 self.assertFalse((temporary / "private-target-index.json").exists())
@@ -2187,8 +2230,8 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_rollback_drill_prints_only_workflow_commands_when_it_passes(self):
         """The drill's Bazel output names a private target on every run: a passing drill shows only its own
         fixed-code notices and warnings (<PREFIX>_ROLLBACK_DRILL_<CODE>), not any other upper-case workflow command,
-        a failing one shows everything, and the exit status and cleanup hold either way. Exit status 137 is the
-        deadline only once the deadline has passed."""
+        a failing one also its fixed-code errors and keeps everything for the sealed failure output, and the exit
+        status and cleanup hold either way. Exit status 137 is the deadline only once the deadline has passed."""
         scripts = {self.private_step(job, "Run the pinned rollback drill") for job in ("plan", "shards")}
         self.assertEqual(len(scripts), 1)
         script = scripts.pop()
@@ -2241,25 +2284,117 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertLess(time.monotonic() - started, 60, "the step waited for the hanging drill")
                 combined = result.stdout + result.stderr
                 self.assertEqual(result.returncode, expected, "exit status")
+                self.assertNotIn("synthetic", combined, "a private target name reached the log")
+                self.assertNotIn("SYNTHETIC_TARGET_NAME", combined, "another workflow command reached the log")
+                kept = self.kept_output(temporary)
+                if status != "0":
+                    self.assertEqual(sorted(kept), ["rollback-drill.log"])
+                    self.assertIn("synthetic:drill up-to-date", kept["rollback-drill.log"], "the output is missing")
                 if status in ("hang", "stubborn"):
-                    self.assertIn("synthetic:drill up-to-date", combined, "the captured output is missing")
-                    self.assertIn("::error::PRIVATE_DEADLINE_REACHED\n", result.stdout)
-                    self.assertNotIn("PRIVATE_COMMAND_KILLED", combined)
+                    self.assertEqual(result.stdout, "::error::PRIVATE_DEADLINE_REACHED\n")
                 elif status == "killed":
                     # Killed before the deadline (here the five-minute default): not the deadline.
-                    self.assertIn("synthetic:drill up-to-date", combined, "the captured output is missing")
-                    self.assertIn("::error::PRIVATE_COMMAND_KILLED\n", result.stdout)
-                    self.assertNotIn("PRIVATE_DEADLINE_REACHED", combined)
+                    self.assertEqual(result.stdout, "::error::PRIVATE_COMMAND_KILLED\n")
                 elif status == "1":
-                    self.assertIn("synthetic:drill up-to-date", combined, "failing output is missing")
-                    self.assertIn("::error::SYNTHETIC_ROLLBACK_DRILL_FAILED", combined)
-                    self.assertNotIn("PRIVATE_DEADLINE_REACHED", combined)
-                    self.assertNotIn("PRIVATE_COMMAND_KILLED", combined)
+                    self.assertEqual(combined, "::error::SYNTHETIC_ROLLBACK_DRILL_FAILED\n")
                 else:
+                    self.assertEqual(kept, {}, "a passing drill kept output")
                     self.assertEqual(
                         combined, "::notice::SYNTHETIC_ROLLBACK_DRILL_PASSED\n", "a passing drill printed more"
                     )
                 self.assertFalse((temporary / "rollback-drill.log").exists())
+
+    SEAL_STEP = "Seal the kept private failure output"
+    # Opens a sealed file under the synthetic tree's key with the seal tool's own reader (run from tools/bazel/ci);
+    # prints the revision and the archived files as JSON.
+    OPEN_SEALED = (
+        "import io, json, sys, tarfile\n"
+        "import private_failure_logs as logs\n"
+        "revision, bundle = logs.open_sealed(open(sys.argv[1], 'rb').read(), sys.argv[2].encode())\n"
+        "with tarfile.open(fileobj=io.BytesIO(bundle), mode='r:gz') as archive:\n"
+        "    files = {m.name: archive.extractfile(m).read().decode() for m in archive.getmembers()}\n"
+        "print(json.dumps({'revision': revision, 'files': files}))\n"
+    )
+
+    def test_failing_private_jobs_upload_only_their_sealed_output(self):
+        """A failing plan or shard job seals what its steps kept, after every step that keeps output, with keys from
+        the private checkout's tree id, and uploads only the sealed file, kept 3 days, under a name unique to the job,
+        shard and attempt. The kept directory never outlives the step, and the log shows only a fixed line or code."""
+        workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        revision = hashlib.sha1(b"synthetic private commit").hexdigest()
+        for job in ("plan", "shards"):
+            with self.subTest(job=job):
+                steps = workflow["jobs"][job]["steps"]
+                names = [step.get("name") for step in steps]
+                seal = names.index(self.SEAL_STEP)
+                keeping = [index for index, step in enumerate(steps) if "private-failure-logs" in step.get("run", "")]
+                self.assertEqual(max(keeping), seal, "a step keeps output after the seal")
+                self.assertEqual(steps[seal]["if"], "failure()")
+                self.assertEqual(steps[seal]["env"], {"PRIVATE_REVISION": "${{ inputs.revision }}"})
+                upload = steps[seal + 1]
+                self.assertTrue(upload["uses"].startswith("actions/upload-artifact@"))
+                self.assertEqual(upload["if"], "failure()")
+                self.assertEqual(
+                    upload["with"],
+                    {
+                        "name": "private-failure-logs-${{ github.job }}-${{ strategy.job-index }}-"
+                        "${{ github.run_attempt }}",
+                        "path": "${{ runner.temp }}/private-failure-logs.bin",
+                        "retention-days": "3",
+                        "if-no-files-found": "ignore",
+                    },
+                )
+                uploads = [step["with"]["path"] for step in steps if "upload-artifact@" in step.get("uses", "")]
+                self.assertNotIn("private-failure-logs", "".join(uploads).replace("private-failure-logs.bin", ""))
+        script = self.private_step("plan", self.SEAL_STEP)
+        self.assertEqual(script, self.private_step("shards", self.SEAL_STEP))
+        for case in ("sealed", "nothing kept", "no tree"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as directory:
+                temporary = Path(directory)
+                kept = temporary / "private-failure-logs"
+                if case != "nothing kept":
+                    kept.mkdir()
+                    (kept / "bazel.log").write_text("FAIL: @@+local_repository+private//synthetic/sealed:case_test\n")
+                    (kept / "attempts.log").write_text("synthetic earlier attempt log\n")
+                result, combined, calls = self.run_private_step(
+                    script,
+                    temporary,
+                    PRIVATE_REVISION=revision,
+                    SYNTHETIC_PRIVATE_TREE="" if case == "no tree" else self.PRIVATE_TREE,
+                )
+                sealed = temporary / "private-failure-logs.bin"
+                self.assertEqual(calls, [])
+                self.assertFalse(kept.exists(), "the kept output outlived the step")
+                if case == "nothing kept":
+                    self.assertEqual((result.returncode, combined), (0, ""))
+                    self.assertFalse(sealed.exists())
+                    continue
+                if case == "no tree":
+                    self.assertEqual((result.returncode, combined), (1, "::error::PRIVATE_FAILURE_LOGS_KEY_FAILED\n"))
+                    self.assertFalse(sealed.exists())
+                    continue
+                self.assertEqual((result.returncode, combined), (0, "PRIVATE_FAILURE_LOGS_SEALED files=2\n"))
+                data = sealed.read_bytes()
+                self.assertNotIn(b"synthetic", data)
+                self.assertNotIn(self.PRIVATE_TREE.encode(), data)
+                opened = subprocess.run(
+                    [sys.executable, "-c", self.OPEN_SEALED, str(sealed), self.PRIVATE_TREE],
+                    cwd=ROOT / "tools/bazel/ci",
+                    env={key: value for key, value in os.environ.items() if key != "PYTHONSAFEPATH"},
+                    capture_output=True,
+                    text=True,
+                    check=True,
+                )
+                self.assertEqual(
+                    json.loads(opened.stdout),
+                    {
+                        "revision": revision,
+                        "files": {
+                            "attempts.log": "synthetic earlier attempt log\n",
+                            "bazel.log": "FAIL: @@+local_repository+private//synthetic/sealed:case_test\n",
+                        },
+                    },
+                )
 
     def test_public_planning_skips_private_submodule_initialization(self):
         step = next(step for step in self.jobs["changes"]["steps"] if step.get("id") == "plan")
@@ -2319,6 +2454,53 @@ exec "$SYNTHETIC_GIT" "$@"
             name: [step for step in job.get("steps", []) if "actions/cache" in step.get("uses", "")]
             for name, job in jobs.items()
         }
+
+    def test_release_jobs_restore_no_shared_cache(self):
+        """A job that holds production secrets, or builds what a release publishes, restores only main's exact
+        repository entry (downloads checked against their recorded hashes, the repository contents cache off): never
+        an action cache, a package store or a prefix match, any of which a test job could have written."""
+        builders = {("ci.yml", "artifacts"), ("private-deploy.yml", "home-artifact")}
+
+        def expand(steps, seen):
+            for step in steps:
+                yield step
+                uses = step.get("uses", "")
+                if uses.startswith("./.github/actions/") and uses not in seen:
+                    action = workflow_data(ROOT / uses / "action.yml")
+                    yield from expand(action["runs"].get("steps", []), seen | {uses})
+
+        checked = set()
+        for path in sorted((ROOT / ".github/workflows").glob("*.yml")):
+            for name, job in workflow_data(path).get("jobs", {}).items():
+                environment = job.get("environment")
+                if isinstance(environment, dict):
+                    environment = environment.get("name")
+                if environment != "production" and (path.name, name) not in builders:
+                    continue
+                checked.add((path.name, name))
+                for step in expand(job.get("steps", []), frozenset()):
+                    if "actions/cache" not in step.get("uses", ""):
+                        continue
+                    with self.subTest(workflow=path.name, job=name):
+                        self.assertTrue(step["uses"].startswith("actions/cache/restore@"))
+                        self.assertEqual(step["with"]["path"], "~/.cache/personal-cloud-bazel/repository")
+                        self.assertNotIn("restore-keys", step["with"])
+        self.assertLessEqual(
+            builders | {("private-release.yml", "release"), ("website-release.yml", "release")}, checked
+        )
+        self.assertTrue(any(workflow == "worker-release.yml" for workflow, _ in checked))
+        for script in ("tools/cloud-release/artifact.py", "tools/container-release/build.py"):
+            with self.subTest(script=script):
+                text = (ROOT / script).read_text()
+                self.assertIn('"--repo_contents_cache=",', text)
+                self.assertNotIn("--disk_cache", text)
+        extension = next(
+            step
+            for step in self.jobs["artifacts"]["steps"]
+            if step.get("name") == "Build Recall's independent extension archive"
+        )
+        self.assertIn('"--repo_contents_cache="', extension["run"])
+        self.assertNotIn("--disk_cache", extension["run"])
 
     def test_only_main_pushes_save_bazel_caches(self):
         steps = self.cache_steps()
@@ -2421,9 +2603,14 @@ exec "$SYNTHETIC_GIT" "$@"
             consumer = restore(job, repository)
             with self.subTest(consumer=job, cache="repository"):
                 # Unchanged lockfiles hit main's entry exactly, so a new revision uploads no copy;
-                # a dependency change still starts warm from the newest entry.
+                # a dependency change still starts a check warm from the newest entry, and a release build cold.
                 self.assertEqual(render(consumer["key"], sha="next"), published)
-                self.assertEqual(first_match(consumer, published, files=changed), 1)
+                if job == "artifacts":
+                    self.assertNotIn("restore-keys", consumer)
+                    consumer = {**consumer, "restore-keys": ""}
+                    self.assertIsNone(first_match(consumer, published, files=changed))
+                else:
+                    self.assertEqual(first_match(consumer, published, files=changed), 1)
                 self.assertIsNone(first_match(consumer, published, runner="macOS"))
         self.assertNotIn(actions, [step["with"]["path"] for step in steps["artifacts"]])
         producer = restore("checks", actions)
@@ -2575,6 +2762,10 @@ exec "$SYNTHETIC_GIT" "$@"
         )
         self.assertEqual(release["environment"]["name"], "production")
 
+    # The image publishers mint an OIDC token only for their provenance attestation: its job_workflow_ref names
+    # ci.yml, which the cluster's identity rules (the reusable private publisher's own ref) never accept.
+    IMAGE_PUBLISHERS = ("newsletter-deploy", "platform-image", "codex-gateway-image")
+
     def test_cluster_identity_is_available_only_in_the_protected_private_publisher(
         self,
     ):
@@ -2585,8 +2776,50 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertNotIn("steps", job)
                 self.assertIn("github.ref == 'refs/heads/main'", job["if"])
                 self.assertIn("needs.gate.result == 'success'", job["if"])
+            elif name == "recall-extension-release":
+                # Signs the extension zips' build provenance only (test_release_probes.py).
+                self.assertEqual(job["permissions"]["id-token"], "write")
+                self.assertEqual(
+                    [step["uses"].split("@")[0] for step in job["steps"] if "uses" in step],
+                    ["actions/download-artifact", "actions/attest-build-provenance"],
+                )
+            elif name in self.IMAGE_PUBLISHERS:
+                self.assertEqual(
+                    job["permissions"],
+                    {
+                        "contents": "read",
+                        "actions": "read",
+                        "packages": "write",
+                        "attestations": "write",
+                        "id-token": "write",
+                    },
+                )
+                self.assertNotIn("uses", job)
+                self.assertNotIn("secrets.", json.dumps(job), "an image publisher reads a secret")
             else:
                 self.assertNotIn("id-token", job.get("permissions", {}), name)
+                self.assertNotIn("attestations", job.get("permissions", {}), name)
+
+    def test_image_publishers_attest_the_published_digest(self):
+        """publish-image attests the digest it pushed, after the push and before the registry logout, with a pinned
+        action whose subject is the publish step's name and digest outputs."""
+        action = workflow_data(ROOT / ".github/actions/publish-image/action.yml")
+        steps = action["runs"]["steps"]
+        names = [step.get("name") or step.get("uses", "").split("@")[0] for step in steps]
+        attest = names.index("actions/attest-build-provenance")
+        self.assertLess(names.index("Verify and publish the tested image"), attest)
+        self.assertLess(attest, names.index("Log out"))
+        self.assertRegex(steps[attest]["uses"], r"^actions/attest-build-provenance@[0-9a-f]{40}$")
+        self.assertEqual(
+            steps[attest]["with"],
+            {
+                "subject-name": "${{ steps.publish.outputs.name }}",
+                "subject-digest": "${{ steps.publish.outputs.digest }}",
+                "push-to-registry": "true",
+            },
+        )
+        image = (ROOT / "tools/container-release/image.py").read_text()
+        self.assertIn("\\nname={name}\\ndigest={image_digest}\\n", image)
         publisher = workflow_data(ROOT / ".github/workflows/private-release.yml")
         self.assertEqual(publisher["permissions"]["id-token"], "write")
         job = publisher["jobs"]["release"]

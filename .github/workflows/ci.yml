@@ -323,12 +323,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bazel
+      # Release builds restore only main's exact repository entry (downloads checked against their recorded hashes;
+      # the builders turn the repository contents cache off) and no action cache.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
-          restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-repository-
       - name: Build the declared Worker archive
         if: matrix.kind == 'worker'
         env:
@@ -359,7 +359,7 @@ jobs:
         env:
           RELEASE_TARGET: ${{ matrix.target }}
         run: |
-          options=(--stamp "--embed_label=$GITHUB_SHA" "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions")
+          options=(--stamp "--embed_label=$GITHUB_SHA" "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--repo_contents_cache=")
           bazel build "$RELEASE_TARGET" "${options[@]}"
           archive=$(bazel cquery "$RELEASE_TARGET" "${options[@]}" --output=files)
           mkdir "$RUNNER_TEMP/recall-extensions"
@@ -468,6 +468,8 @@ jobs:
       contents: read
       actions: read
       packages: write
+      attestations: write # publish-image records the pushed digest's provenance attestation
+      id-token: write # the attestation is signed with this job's OIDC token
     environment: production
     concurrency:
       group: newsletter-production
@@ -499,6 +501,8 @@ jobs:
       contents: read
       actions: read
       packages: write
+      attestations: write # publish-image records the pushed digest's provenance attestation
+      id-token: write # the attestation is signed with this job's OIDC token
     environment: production
     concurrency:
       group: platform-image-production
@@ -532,6 +536,8 @@ jobs:
       contents: read
       actions: read
       packages: write
+      attestations: write # publish-image records the pushed digest's provenance attestation
+      id-token: write # the attestation is signed with this job's OIDC token
     environment: production
     concurrency:
       group: codex-gateway-image-production
@@ -596,14 +602,11 @@ jobs:
       revision: ${{ needs.changes.outputs.private_sha }}
       operation: k3s-apply
       manifests: platform/k3s/observer-discovery
+    # A cluster-only operation: no infrastructure secret or deploy setting reaches its runner.
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
-      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-      INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
-      INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
       PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
       PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-      PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
 
   vps-deploy:
@@ -1039,6 +1042,8 @@ jobs:
     permissions:
       contents: write
       actions: read
+      id-token: write # the Sigstore identity that signs the zips' build provenance
+      attestations: write # stores that provenance, which install-extension --release verifies
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1046,6 +1051,13 @@ jobs:
           path: ${{ runner.temp }}/recall-extension
           github-token: ${{ github.token }}
           run-id: ${{ needs.changes.outputs.extension_artifact_run_id || github.run_id }}
+      # Before any release names them: a release's zips are these files, byte for byte, under their version names.
+      - name: Attest the extension zips' build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/recall-extension/recall-extension-*.zip
+            ${{ runner.temp }}/recall-extension/recall-orion-*.zip
       - name: Publish the extension's version unless its tag or content exists
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1119,9 +1131,8 @@ jobs:
               echo "Checked and built in: $REUSED_RUN_URL"
             fi
             echo
-            # shellcheck disable=SC2016 # the backticks are Markdown in the release notes
-            echo 'Chrome install: `npm run install-extension -- <this zip>` in recall/extension (recall/extension/README.md).'
-            echo 'iPhone: download recall-orion-v<version>.zip into Files, then Orion > Extensions > + > Install from file. See recall/docs/mobile.md.'
+            echo "Chrome install: \`npm run install-extension -- --release $tag\` in recall/extension, which verifies the zip's build provenance (recall/extension/README.md)."
+            echo "iPhone: add \`--orion-out <folder>\` to that command for the verified recall-orion-v$version.zip, then Orion > Extensions > + > Install from file. See recall/docs/mobile.md."
           } > "$RUNNER_TEMP/release-notes.md"
           gh release create "$tag" "$zip" "$orion_zip" --target "$GITHUB_SHA" --title "recall extension $version" \
             --notes-file "$RUNNER_TEMP/release-notes.md"

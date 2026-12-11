@@ -71,6 +71,32 @@ class EncryptedBootstrap(unittest.TestCase):
         with patch.object(platform_export.subprocess, "run", execute):
             platform_export.encrypted_export(self.session, self.env, fetch, self.root, output_name=output_name)
 
+    def test_a_recipient_with_another_fingerprint_is_refused_before_anything_is_read(self):
+        result = subprocess.run(
+            ["openssl", "x509", "-in", str(self.cert), "-noout", "-fingerprint", "-sha256"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        fingerprint = result.stdout.strip().split("=", 1)[1]
+        self.assertIsNone(platform_export.recipient_problem(self.env))
+        for expected in (fingerprint, fingerprint.replace(":", "").lower()):
+            with self.subTest(expected=expected):
+                self.assertIsNone(
+                    platform_export.recipient_problem({**self.env, "VPS_BOOTSTRAP_CERT_SHA256": expected})
+                )
+        self.env["VPS_BOOTSTRAP_CERT_SHA256"] = "0" * 64
+        self.assertEqual(platform_export.recipient_problem(self.env), "PLATFORM_EXPORT_RECIPIENT_MISMATCH")
+        with (
+            patch.object(platform_export.subprocess, "run") as run,
+            self.assertRaisesRegex(platform_export.ExportFailed, "^PLATFORM_EXPORT_RECIPIENT_MISMATCH$"),
+        ):
+            platform_export.encrypted_export(
+                self.session, self.env, lambda _: self.fail("unexpected request"), self.root
+            )
+        run.assert_not_called()
+        self.assertEqual(list(self.root.glob("*.cms")), [])
+
     def test_machine_identity_handoff_has_only_its_token_and_app_identity(self):
         """The inference gateway's, the operations agent's, Home's platform operations and the Tasks Mac app's tokens,
         each with the application that admits it."""

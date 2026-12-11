@@ -9,7 +9,8 @@
  *   condition recovered and that only wait for Home to close them, a security item never among them: critical first
  *   within each, then the oldest), the agent's latest successful writes on items, the changes in effect an operation
  *   made, the two switches, the open incidents, the agent's health and Duet's last read of the brief (read here, never
- *   recorded: only ops_brief records its reads).
+ *   recorded: only ops_brief records its reads), and the owner's passkeys registered or removed in the last 7 days and
+ *   the proofs they answered in the last 24 hours (passkeys.ts audits them).
  * - Home shows the security class's items in full: only Home decides them. Home's self-test item is left out of the
  *   inbox, the list and the counts, as the brief leaves it out; its own page still answers.
  * - Text an agent wrote (a fix plan's) and the owner's relayed words reach the page bounded as the inbox stored them;
@@ -36,6 +37,7 @@ import {
   itemId,
   ITEMS_MAX,
   parseItemId,
+  PASSKEY_AUDIT_OPS,
   SELFTEST_CODE,
   type FixPlan,
   type Item,
@@ -58,11 +60,17 @@ import { INCIDENT_NAMES, type IncidentName } from './guardrails/switches.ts';
 import type { PolicyState } from './ops-policy.ts';
 import type { RegistryDef } from './registry-types.ts';
 import type { ProofRefusal } from './passkeys.ts';
-import { iso, isoOrNull, parseTimestamp } from './time.ts';
+import { DAY_MS, iso, isoOrNull, parseTimestamp } from './time.ts';
 
 /** Bounds of the inbox's lists (the IDL's max_items). */
 export const NEEDS_OWNER_MAX = 20;
 export const ACTIVITY_MAX = 12;
+/** The passkeys' registrations and removals (shown for PASSKEY_CHANGES_MS) and proofs (PASSKEY_PROOFS_MS) listed. */
+export const PASSKEY_ACTIVITY_MAX = 20;
+export const PASSKEY_CHANGES_MS = 7 * DAY_MS;
+export const PASSKEY_PROOFS_MS = DAY_MS;
+/** The audit params of a proof that name what else its purpose acts on (passkeys.ts #proofEvent), first found first. */
+const PASSKEY_TARGETS = ['plan_id', 'value', 'incident', 'key_id', 'app', 'change', 'decision', 'removes'] as const;
 export const HISTORY_MAX = 20;
 export const PAGE_MAX = 50;
 /** An app's page (GetAppRecord): its items listed, and each operation's runs (the IDL's max_items). */
@@ -201,6 +209,39 @@ function changeOf(registry: RegistryDef, change: HomeChange): W.OpsChange {
   };
 }
 
+/** The passkeys' audit rows since the window of registrations and removals, newest first, as Home's pages list them. */
+function passkeyActivity(readRows: ReadRows, now: number): W.PasskeyActivity[] {
+  // Each read names PASSKEY_AUDIT_OPS, so that it reads the passkeys' rows alone (their partial index).
+  const read = (proofs: boolean, since: number) =>
+    readRows<{ at: number; op: string; item: number | null; params: string }>(
+      `SELECT at, op, item, params FROM ops_audit WHERE at >= ? AND ${PASSKEY_AUDIT_OPS}
+        AND (op = 'passkey_proof') = ? AND via = 'home' AND result = 'ok' ORDER BY at DESC, rowid DESC LIMIT ?`,
+      since,
+      proofs ? 1 : 0,
+      PASSKEY_ACTIVITY_MAX,
+    );
+  // A registration or removal is never crowded out by proofs.
+  const changes = read(false, now - PASSKEY_CHANGES_MS);
+  const proofs = read(true, now - PASSKEY_PROOFS_MS).slice(0, PASSKEY_ACTIVITY_MAX - changes.length);
+  const listed = [...changes, ...proofs].sort((a, b) => b.at - a.at);
+  return listed.map((row) => {
+    const params = JSON.parse(row.params) as Record<string, unknown>;
+    const text = (key: string): string | null => {
+      const value = params[key];
+      return typeof value === 'string' ? value : null;
+    };
+    const proof = row.op === 'passkey_proof';
+    return {
+      at: iso(row.at),
+      event: proof ? 'proof' : row.op === 'passkey_registered' ? 'registered' : 'removed',
+      label: text('label'),
+      purpose: proof ? text('purpose') : null,
+      item: proof && row.item !== null ? `${ITEM_PREFIX}${itemId(row.item)}` : null,
+      target: proof ? (PASSKEY_TARGETS.map(text).find((value) => value !== null) ?? null) : null,
+    };
+  });
+}
+
 /** Critical first, then the longest waiting. */
 function urgency(a: Item, b: Item): number {
   const critical = Number(b.severity === 'critical') - Number(a.severity === 'critical');
@@ -288,6 +329,7 @@ export class OpsHome {
         last_tick_at: isoOrNull(this.deps.lastTickAt()),
       },
       states: this.deps.inbox.stateCounts(),
+      passkey_activity: passkeyActivity(this.deps.readRows, now),
     } satisfies W.OpsInbox);
   }
 
@@ -485,13 +527,14 @@ export class OpsHome {
           decision = { kind: 'approve', plan_id: input.plan_id, fingerprint: input.fingerprint };
         }
         break;
+      // A close or shelve may carry a passkey proof: the guardrails take it for the items that need one.
       case 'shelve': {
         const until = input.until === undefined ? null : parseTimestamp(input.until);
-        if (until !== null && !extra(['until'])) decision = { kind: 'shelve', until };
+        if (until !== null && !extra(['until', 'proof'])) decision = { kind: 'shelve', until };
         break;
       }
       case 'close':
-        if (input.reason !== undefined && CLOSE_REASONS.includes(input.reason) && !extra(['reason']))
+        if (input.reason !== undefined && CLOSE_REASONS.includes(input.reason) && !extra(['reason', 'proof']))
           decision = { kind: 'close', reason: input.reason };
         break;
       case 'reject':
@@ -539,10 +582,19 @@ export class OpsHome {
     );
   }
 
-  /** UndoOpsChange, as the connection `home`. */
-  async undo(name: string, requestId: string, now: number): Promise<HomeAnswer<W.UndoOpsChangeResponse>> {
+  /** UndoOpsChange, as the connection `home`, with the owner's passkey proof for exactly that change. */
+  async undo(
+    name: string,
+    proof: string | undefined,
+    requestId: string,
+    now: number,
+  ): Promise<HomeAnswer<W.UndoOpsChangeResponse>> {
     const changeId = name.startsWith(CHANGE_PREFIX) ? name.slice(CHANGE_PREFIX.length) : '';
-    const outcome = await this.deps.guardrails.undoChange('home', { request_id: requestId, change_id: changeId }, now);
+    const outcome = await this.deps.guardrails.undoChange(
+      'home',
+      { request_id: requestId, change_id: changeId, ...(proof === undefined ? {} : { proof }) },
+      now,
+    );
     return settled(outcome, (result) =>
       answer(UndoOpsChangeResponseSchema, { run_id: result.run_id } satisfies W.UndoOpsChangeResponse),
     );

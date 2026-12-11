@@ -4,8 +4,10 @@
  * base64url, the CBOR subset and DER signatures; a known-answer registration and assertion made outside the repository;
  * a registration and an assertion end to end; and every refusal: the window, the cap, the origin, the RP ID, UP and UV,
  * the attestation format and key, a replayed, expired or foreign challenge, an unknown credential, a counter
- * regression, a bad signature, oversized input, and a proof's single use, expiry and purpose; and the deployment's
- * registration window variable. Synthetic values only.
+ * regression, a bad signature, oversized input, and a proof's single use, expiry and purpose; a later registration's
+ * proof and the recovery that waives it; the last passkey kept; a purpose its action cannot take now; the audit of
+ * every registration, removal and proof; and the deployment's registration window and recovery variables. Synthetic
+ * values only.
  */
 import {
   FinishPasskeyRegistrationRequestSchema,
@@ -27,10 +29,13 @@ import {
   USER_HANDLE,
   hashProof,
   passkeyConfig,
+  passkeyRecovery,
   passkeyRegistrationUntil,
   purposeKey,
   type AssertionInput,
+  type PasskeyAuditEvent,
   type PasskeyConfig,
+  type PasskeyHooks,
   type PasskeyPurpose,
 } from '../src/passkeys.ts';
 import { EXCLUDED_TABLES } from '../src/backup.ts';
@@ -69,6 +74,7 @@ const APPROVE: PasskeyPurpose = {
   plan_id: 'plan-synthetic-1',
   fingerprint: 'abcdef0123456789',
 };
+const REGISTER: PasskeyPurpose = { kind: 'register_passkey' };
 
 type Store = ReturnType<typeof sqliteStore>;
 const opened: Store[] = [];
@@ -83,34 +89,65 @@ function passkeyStore(): Store {
   return created;
 }
 
-function store(config: PasskeyConfig = OPEN): {
+function store(
+  config: PasskeyConfig = OPEN,
+  hooks: PasskeyHooks = {},
+): {
   passkeys: Passkeys;
   rows: (table: string) => Record<string, unknown>[];
 } {
   const { storage, database } = passkeyStore();
   return {
-    passkeys: new Passkeys(storage, config),
+    passkeys: new Passkeys(storage, config, hooks),
     rows: (table) => database.prepare(`SELECT * FROM ${table}`).all(),
   };
 }
 
-/** A passkey registered through the store's two calls. */
+/** The first passkey each store registered through registered(): its proof opens every later registration. */
+const owners = new WeakMap<Passkeys, SyntheticAuthenticator>();
+
+/** A passkey registered through the store's two calls, with the store's first passkey's proof once there is one. */
 async function registered(passkeys: Passkeys, at = NOW): Promise<SyntheticAuthenticator> {
   const authenticator = await SyntheticAuthenticator.create();
-  const started = await passkeys.startRegistration(at);
+  await registeredAs(passkeys, authenticator, at);
+  return authenticator;
+}
+
+/** Registers `authenticator` (made elsewhere) in `passkeys`, as registered() does. */
+async function registeredAs(passkeys: Passkeys, authenticator: SyntheticAuthenticator, at = NOW): Promise<void> {
+  const owner = owners.get(passkeys);
+  const started = await passkeys.startRegistration(
+    at,
+    owner === undefined ? '' : await proofFrom(passkeys, owner, REGISTER, at),
+  );
   if (!started.ok) throw new Error(started.code);
   const finished = await passkeys.finishRegistration(
     { ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'phone' },
     at,
   );
   if (!finished.ok) throw new Error(finished.code);
-  return authenticator;
+  if (owner === undefined) owners.set(passkeys, authenticator);
 }
 
 async function challengeFor(passkeys: Passkeys, purpose: PasskeyPurpose = APPROVE, at = NOW): Promise<string> {
   const started = await passkeys.startAssertion(purpose, at);
   if (!started.ok) throw new Error(started.code);
   return started.options.challenge;
+}
+
+/** A proof of `authenticator` for `purpose`. */
+async function proofFrom(
+  passkeys: Passkeys,
+  authenticator: SyntheticAuthenticator,
+  purpose: PasskeyPurpose = APPROVE,
+  at = NOW,
+): Promise<string> {
+  const verified = await passkeys.verifyAssertion(
+    await authenticator.assert(await challengeFor(passkeys, purpose, at), ORIGIN, HOST),
+    at,
+  );
+  if (!verified.ok) throw new Error(verified.code);
+  return verified.proof.proof;
 }
 
 describe('the WebAuthn building blocks', () => {
@@ -204,6 +241,11 @@ describe('the WebAuthn building blocks', () => {
     expect(purposeKey({ kind: 'rotate_platform_ops_key', key_id: 'home_0123456789ab' })).toBe(
       '["rotate_platform_ops_key","home_0123456789ab"]',
     );
+    expect(purposeKey(REGISTER)).toBe('["register_passkey"]');
+    expect(purposeKey({ kind: 'quota_plan', value: 'paid' })).toBe('["quota_plan","paid"]');
+    expect(purposeKey({ kind: 'guard_clear', app: 'mail-hero' })).toBe('["guard_clear","mail-hero"]');
+    expect(purposeKey({ kind: 'undo', change: 'op-synthetic-1' })).toBe('["undo","op-synthetic-1"]');
+    expect(purposeKey({ kind: 'decide', item: 'M-17', decision: 'shelve' })).toBe('["decide","M-17","shelve"]');
     for (const purpose of [
       { ...APPROVE, item: '17' },
       { ...APPROVE, fingerprint: 'XYZ' },
@@ -218,7 +260,16 @@ describe('the WebAuthn building blocks', () => {
       { kind: 'rotate_platform_ops_key', key_id: '' },
       { kind: 'rotate_platform_ops_key', key_id: 'home_0123' },
       { kind: 'rotate_platform_ops_key', key_id: 'home_0123456789ab', passkey: 'passkeys/AAAA' },
+      { kind: 'register_passkey', passkey: 'passkeys/AAAA' },
+      { kind: 'quota_plan' },
+      { kind: 'quota_plan', value: 'Paid Plan' },
+      { kind: 'guard_clear', app: 'Mail Hero' },
+      { kind: 'undo', change: '' },
+      { kind: 'decide', item: 'M-17', decision: 'approve' },
+      { kind: 'decide', item: '17', decision: 'close' },
+      { kind: 'decide', item: 'M-17' },
       { kind: 'other' },
+      { kind: 'toString' },
       null,
       [],
     ])
@@ -323,6 +374,7 @@ describe('registration', () => {
       registration_open_until: '2026-12-01T13:00:00.000Z',
       max_passkeys: MAX_PASSKEYS,
       passkeys: [],
+      recovery: false,
     });
     const started = await passkeys.startRegistration(NOW);
     if (!started.ok) throw new Error(started.code);
@@ -353,8 +405,76 @@ describe('registration', () => {
     expect(rows('passkeys')).toEqual([
       expect.objectContaining({ credential_id: authenticator.id, sign_count: 0, label: 'laptop' }),
     ]);
-    const next = await passkeys.startRegistration(NOW);
+    const next = await passkeys.startRegistration(NOW, await proofFrom(passkeys, authenticator, REGISTER));
     expect(next.ok && next.options.exclude_credentials).toEqual([authenticator.id]);
+  });
+
+  it('takes a registered passkey’s proof for every registration after the first, checked again when it finishes', async () => {
+    const { passkeys } = store();
+    // A challenge the first passkey's window opened without a proof ...
+    const stale = await passkeys.startRegistration(NOW);
+    if (!stale.ok) throw new Error(stale.code);
+    const owner = await registered(passkeys);
+    // ... no longer finishes once a passkey is registered in between.
+    const late = await SyntheticAuthenticator.create();
+    expect(
+      await passkeys.finishRegistration(
+        { ...(await late.register(stale.options.challenge, ORIGIN, HOST)), label: 'laptop' },
+        NOW,
+      ),
+    ).toEqual({ ok: false, code: 'passkey_required' });
+    expect(await passkeys.startRegistration(NOW)).toEqual({ ok: false, code: 'passkey_required' });
+    // A proof for another purpose is spent and refused; an unusable one is unknown.
+    const approval = await proofFrom(passkeys, owner, APPROVE);
+    expect(await passkeys.startRegistration(NOW, approval)).toEqual({ ok: false, code: 'purpose_mismatch' });
+    expect(await passkeys.startRegistration(NOW, 'not a proof')).toEqual({ ok: false, code: 'proof_unknown' });
+    const proof = await proofFrom(passkeys, owner, REGISTER);
+    const started = await passkeys.startRegistration(NOW, proof);
+    if (!started.ok) throw new Error(started.code);
+    // The proof opened one challenge only.
+    expect(await passkeys.startRegistration(NOW, proof)).toEqual({ ok: false, code: 'proof_used' });
+    expect(
+      await passkeys.finishRegistration(
+        { ...(await late.register(started.options.challenge, ORIGIN, HOST)), label: 'laptop' },
+        NOW,
+      ),
+    ).toMatchObject({ ok: true, passkey: { label: 'laptop' } });
+    expect(passkeys.status(NOW).passkeys).toHaveLength(2);
+  });
+
+  it('registers without a proof while the deployment’s recovery is on, and audits every registration', async () => {
+    const audited: PasskeyAuditEvent[] = [];
+    const audit = (event: PasskeyAuditEvent) => audited.push(event);
+    const { storage } = passkeyStore();
+    const normal = new Passkeys(storage, OPEN, { audit });
+    await registered(normal);
+    await registered(normal);
+    const recovery = new Passkeys(storage, { ...OPEN, recovery: true }, { audit });
+    expect(recovery.status(NOW).recovery).toBe(true);
+    const started = await recovery.startRegistration(NOW);
+    if (!started.ok) throw new Error(started.code);
+    const authenticator = await SyntheticAuthenticator.create();
+    expect(
+      await recovery.finishRegistration(
+        { ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'security_key' },
+        NOW,
+      ),
+    ).toMatchObject({ ok: true });
+    // A recovery challenge does not finish once the recovery is off again.
+    const pending = await recovery.startRegistration(NOW);
+    if (!pending.ok) throw new Error(pending.code);
+    const other = await SyntheticAuthenticator.create();
+    expect(
+      await normal.finishRegistration(
+        { ...(await other.register(pending.options.challenge, ORIGIN, HOST)), label: 'phone' },
+        NOW,
+      ),
+    ).toEqual({ ok: false, code: 'passkey_required' });
+    expect(audited.filter((event) => event.op === 'passkey_registered')).toEqual([
+      { op: 'passkey_registered', item: null, params: { label: 'phone', how: 'first' } },
+      { op: 'passkey_registered', item: null, params: { label: 'phone', how: 'proof' } },
+      { op: 'passkey_registered', item: null, params: { label: 'security_key', how: 'recovery' } },
+    ]);
   });
 
   it('refuses outside the window, without a host, at the cap and twice for one credential', async () => {
@@ -386,11 +506,13 @@ describe('registration', () => {
     const first = await registered(passkeys);
     for (let i = 1; i < MAX_PASSKEYS; i++) await registered(passkeys);
     expect(await passkeys.startRegistration(NOW)).toEqual({ ok: false, code: 'passkey_limit' });
+    // No proof for a registration that could not start is asked for.
+    expect(await passkeys.startAssertion(REGISTER, NOW)).toEqual({ ok: false, code: 'purpose_closed' });
     expect(passkeys.status(NOW).passkeys).toHaveLength(MAX_PASSKEYS);
 
     const again = store().passkeys;
     await registeredAs(again, first);
-    const challenge = await again.startRegistration(NOW);
+    const challenge = await again.startRegistration(NOW, await proofFrom(again, first, REGISTER));
     if (!challenge.ok) throw new Error(challenge.code);
     expect(
       await again.finishRegistration(
@@ -475,17 +597,6 @@ describe('registration', () => {
   });
 });
 
-/** Registers `authenticator` (made elsewhere) in `passkeys`. */
-async function registeredAs(passkeys: Passkeys, authenticator: SyntheticAuthenticator): Promise<void> {
-  const started = await passkeys.startRegistration(NOW);
-  if (!started.ok) throw new Error(started.code);
-  const finished = await passkeys.finishRegistration(
-    { ...(await authenticator.register(started.options.challenge, ORIGIN, HOST)), label: 'phone' },
-    NOW,
-  );
-  if (!finished.ok) throw new Error(finished.code);
-}
-
 describe('assertion and proof', () => {
   it('verifies an assertion bound to a purpose and answers a single-use proof the guardrails consume', async () => {
     const { passkeys, rows } = store();
@@ -517,12 +628,19 @@ describe('assertion and proof', () => {
   it('answers each kind of purpose with its proof, as asked', async () => {
     const { passkeys } = store();
     const authenticator = await registered(passkeys);
+    const spare = await registered(passkeys);
     for (const purpose of [
       APPROVE,
       { ...APPROVE, kind: 'home_op' as const },
       { kind: 'switch' as const, setting: 'synthetic_switch', value: 'synthetic_level' },
-      { kind: 'remove_passkey' as const, passkey: `passkeys/${authenticator.id}` },
+      { kind: 'remove_passkey' as const, passkey: `passkeys/${spare.id}` },
       { kind: 'clear_incident' as const, incident: 'synthetic_incident' },
+      { kind: 'rotate_platform_ops_key' as const, key_id: 'home_0123456789ab' },
+      REGISTER,
+      { kind: 'quota_plan' as const, value: 'paid' },
+      { kind: 'guard_clear' as const, app: 'mail-hero' },
+      { kind: 'undo' as const, change: 'op-synthetic-1' },
+      { kind: 'decide' as const, item: 'M-17', decision: 'close' as const },
     ]) {
       const verified = await passkeys.verifyAssertion(
         await authenticator.assert(await challengeFor(passkeys, purpose), ORIGIN, HOST),
@@ -642,7 +760,7 @@ describe('assertion and proof', () => {
     expect(
       await passkeys.verifyAssertion(await authenticator.assert(challenge, ORIGIN, HOST), NOW + CHALLENGE_TTL_MS),
     ).toEqual({ ok: false, code: 'challenge_expired' });
-    const registration = await passkeys.startRegistration(NOW);
+    const registration = await passkeys.startRegistration(NOW, await proofFrom(passkeys, authenticator, REGISTER));
     if (!registration.ok) throw new Error(registration.code);
     expect(
       await passkeys.verifyAssertion(await authenticator.assert(registration.options.challenge, ORIGIN, HOST), NOW),
@@ -663,6 +781,65 @@ describe('assertion and proof', () => {
     expect(await passkeys.verifyAssertion(good, NOW)).toMatchObject({ ok: true });
   });
 
+  it('starts no assertion for a purpose its action cannot take now', async () => {
+    const asked: PasskeyPurpose[] = [];
+    const actionable = (purpose: PasskeyPurpose) => {
+      asked.push(purpose);
+      return purpose.kind !== 'undo';
+    };
+    const { storage } = passkeyStore();
+    const passkeys = new Passkeys(storage, OPEN, { actionable });
+    const authenticator = await registered(passkeys);
+    const only = { kind: 'remove_passkey' as const, passkey: `passkeys/${authenticator.id}` };
+    expect(await passkeys.startAssertion(only, NOW)).toEqual({ ok: false, code: 'last_passkey' });
+    expect(await passkeys.startAssertion({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' }, NOW)).toEqual({
+      ok: false,
+      code: 'purpose_closed',
+    });
+    expect(await passkeys.startAssertion({ kind: 'undo', change: 'op-synthetic-1' }, NOW)).toEqual({
+      ok: false,
+      code: 'purpose_closed',
+    });
+    expect((await passkeys.startAssertion(APPROVE, NOW)).ok).toBe(true);
+    // The passkeys' own purposes are theirs to judge; the hook judges the others.
+    expect(asked).toEqual([{ kind: 'undo', change: 'op-synthetic-1' }, APPROVE]);
+    // Another passkey's registration: only in the window, and only while it takes a proof.
+    expect((await passkeys.startAssertion(REGISTER, NOW)).ok).toBe(true);
+    expect(await passkeys.startAssertion(REGISTER, OPEN.registrationUntil ?? 0)).toEqual({
+      ok: false,
+      code: 'purpose_closed',
+    });
+    const recovery = new Passkeys(storage, { ...OPEN, recovery: true });
+    expect(await recovery.startAssertion(REGISTER, NOW)).toEqual({ ok: false, code: 'purpose_closed' });
+  });
+
+  it('audits each proof: the purpose’s kind, its item and fields, and the label of the passkey that answered', async () => {
+    const audited: PasskeyAuditEvent[] = [];
+    const { storage } = passkeyStore();
+    const passkeys = new Passkeys(storage, OPEN, { audit: (event) => audited.push(event) });
+    const authenticator = await registered(passkeys);
+    const spare = await registered(passkeys);
+    audited.length = 0;
+    await proofFrom(passkeys, authenticator, APPROVE);
+    await proofFrom(passkeys, spare, { kind: 'decide', item: 'M-17', decision: 'close' });
+    await proofFrom(passkeys, authenticator, { kind: 'remove_passkey', passkey: `passkeys/${spare.id}` });
+    await proofFrom(passkeys, authenticator, { kind: 'quota_plan', value: 'paid' });
+    expect(audited).toEqual([
+      {
+        op: 'passkey_proof',
+        item: 17,
+        params: { purpose: 'approve', label: 'phone', plan_id: 'plan-synthetic-1', fingerprint: 'abcdef0123456789' },
+      },
+      { op: 'passkey_proof', item: 17, params: { purpose: 'decide', label: 'phone', decision: 'close' } },
+      { op: 'passkey_proof', item: null, params: { purpose: 'remove_passkey', label: 'phone', removes: 'phone' } },
+      { op: 'passkey_proof', item: null, params: { purpose: 'quota_plan', label: 'phone', value: 'paid' } },
+    ]);
+    // A refused assertion audits nothing.
+    const challenge = await challengeFor(passkeys);
+    await passkeys.verifyAssertion(await authenticator.assert(challenge, ORIGIN, HOST, { tamper: true }), NOW);
+    expect(audited).toHaveLength(4);
+  });
+
   it('keeps at most MAX_CHALLENGES challenges, dropping the oldest, and prunes expired ones', async () => {
     const { passkeys, rows } = store();
     const authenticator = await registered(passkeys);
@@ -679,62 +856,71 @@ describe('assertion and proof', () => {
 });
 
 describe('removal', () => {
-  it('takes a proof for that removal outside the window, or the window', async () => {
+  it('takes a proof for that removal, window or not, and never removes the last passkey', async () => {
+    const audited: PasskeyAuditEvent[] = [];
     const { storage } = passkeyStore();
-    const open = new Passkeys(storage, OPEN);
+    const open = new Passkeys(storage, OPEN, { audit: (event) => audited.push(event) });
     const authenticator = await registered(open);
-    const spare = await registered(open);
-    const closed = new Passkeys(storage, { host: HOST, registrationUntil: null });
     const name = `passkeys/${authenticator.id}`;
+    // The only passkey stays, with a proof or without, while the window is open too.
+    expect(await open.remove(name, '', NOW)).toEqual({ ok: false, code: 'last_passkey' });
+    const spare = await registered(open);
+    const closed = new Passkeys(
+      storage,
+      { host: HOST, registrationUntil: null },
+      { audit: (event) => audited.push(event) },
+    );
+    expect(await open.remove(name, '', NOW)).toEqual({ ok: false, code: 'passkey_required' });
     expect(await closed.remove(name, '', NOW)).toEqual({ ok: false, code: 'passkey_required' });
     expect(await closed.remove('passkeys/AAAA', '', NOW)).toEqual({ ok: false, code: 'passkey_unknown' });
     // A proof for another purpose, then the right one.
-    const approval = await closed.verifyAssertion(
-      await authenticator.assert(await challengeFor(closed), ORIGIN, HOST),
-      NOW,
-    );
-    if (!approval.ok) throw new Error(approval.code);
-    expect(await closed.remove(name, approval.proof.proof, NOW)).toEqual({ ok: false, code: 'purpose_mismatch' });
-    const removal = await closed.verifyAssertion(
-      await spare.assert(await challengeFor(closed, { kind: 'remove_passkey', passkey: name }), ORIGIN, HOST),
-      NOW,
-    );
-    if (!removal.ok) throw new Error(removal.code);
-    const removed = await closed.remove(name, removal.proof.proof, NOW);
+    const approval = await proofFrom(closed, authenticator, APPROVE);
+    expect(await closed.remove(name, approval, NOW)).toEqual({ ok: false, code: 'purpose_mismatch' });
+    const removal = await proofFrom(closed, spare, { kind: 'remove_passkey', passkey: name });
+    expect(await closed.remove(name, 'not a proof', NOW)).toEqual({ ok: false, code: 'proof_unknown' });
+    audited.length = 0;
+    const removed = await closed.remove(name, removal, NOW);
     expect(removed.ok && removed.status.passkeys.map((passkey) => passkey.name)).toEqual([`passkeys/${spare.id}`]);
-    // The proof is spent: it removes nothing else.
-    expect(await closed.remove(`passkeys/${spare.id}`, removal.proof.proof, NOW)).toEqual({
+    expect(audited).toEqual([{ op: 'passkey_removed', item: null, params: { label: 'phone' } }]);
+    // The proof is spent, and the remaining passkey is the last one.
+    expect(await closed.remove(`passkeys/${spare.id}`, removal, NOW)).toEqual({ ok: false, code: 'last_passkey' });
+    expect(await closed.startAssertion({ kind: 'remove_passkey', passkey: `passkeys/${spare.id}` }, NOW)).toEqual({
       ok: false,
-      code: 'proof_used',
+      code: 'last_passkey',
     });
-    // A passkey's own proof removes it, and an unusable proof is refused as unknown.
-    const self = { kind: 'remove_passkey' as const, passkey: `passkeys/${spare.id}` };
-    expect(await closed.remove(`passkeys/${spare.id}`, 'not a proof', NOW)).toEqual({
+  });
+
+  it('refuses a proof made before another removal left one passkey', async () => {
+    const { passkeys } = store();
+    const first = await registered(passkeys);
+    const second = await registered(passkeys);
+    const removeFirst = await proofFrom(passkeys, second, { kind: 'remove_passkey', passkey: `passkeys/${first.id}` });
+    const removeSecond = await proofFrom(passkeys, first, { kind: 'remove_passkey', passkey: `passkeys/${second.id}` });
+    expect(await passkeys.remove(`passkeys/${first.id}`, removeFirst, NOW)).toMatchObject({ ok: true });
+    expect(await passkeys.remove(`passkeys/${second.id}`, removeSecond, NOW)).toEqual({
       ok: false,
-      code: 'proof_unknown',
+      code: 'last_passkey',
     });
-    const own = await closed.verifyAssertion(await spare.assert(await challengeFor(closed, self), ORIGIN, HOST), NOW);
-    if (!own.ok) throw new Error(own.code);
-    expect(await closed.remove(`passkeys/${spare.id}`, own.proof.proof, NOW)).toMatchObject({
-      ok: true,
-      status: { passkeys: [] },
-    });
-    // While the window is open no proof is needed.
-    const third = await registered(open);
-    expect(await open.remove(`passkeys/${third.id}`, '', NOW)).toMatchObject({ ok: true, status: { passkeys: [] } });
+    expect(passkeys.status(NOW).passkeys).toHaveLength(1);
   });
 
   it('voids the unused proofs of a removed passkey', async () => {
     const { passkeys, rows } = store();
     const authenticator = await registered(passkeys);
-    const verified = await passkeys.verifyAssertion(
-      await authenticator.assert(await challengeFor(passkeys), ORIGIN, HOST),
-      NOW,
-    );
-    if (!verified.ok) throw new Error(verified.code);
-    expect(await passkeys.remove(`passkeys/${authenticator.id}`, '', NOW)).toMatchObject({ ok: true });
-    expect(rows('passkey_challenges').filter((row) => row['credential_id'] === authenticator.id)).toEqual([]);
-    expect(await passkeys.verifyProof(verified.proof.proof, APPROVE, NOW)).toBe('proof_unknown');
+    const spare = await registered(passkeys);
+    const unused = await proofFrom(passkeys, authenticator, APPROVE);
+    const removal = await proofFrom(passkeys, spare, {
+      kind: 'remove_passkey',
+      passkey: `passkeys/${authenticator.id}`,
+    });
+    expect(await passkeys.remove(`passkeys/${authenticator.id}`, removal, NOW)).toMatchObject({ ok: true });
+    // Its spent proof (the one that registered the spare) stays as a record; the unused one is gone.
+    expect(
+      rows('passkey_challenges').filter(
+        (row) => row['credential_id'] === authenticator.id && row['proof_used_at'] === null,
+      ),
+    ).toEqual([]);
+    expect(await passkeys.verifyProof(unused, APPROVE, NOW)).toBe('proof_unknown');
   });
 });
 
@@ -767,6 +953,7 @@ describe('PASSKEY_REGISTRATION_UNTIL', () => {
     expect(passkeyConfig(publicHost(env), env)).toEqual({
       host: 'home.example.com',
       registrationUntil: Date.UTC(2026, 11, 1, 13),
+      recovery: false,
     });
   });
 
@@ -778,6 +965,17 @@ describe('PASSKEY_REGISTRATION_UNTIL', () => {
     expect(passkeyConfig(publicHost({ PUBLIC_HOST: 'https://home.example.com' }), {})).toEqual({
       host: null,
       registrationUntil: null,
+      recovery: false,
     });
+  });
+});
+
+describe('PASSKEY_RECOVERY', () => {
+  it('is on for exactly `reset`, and off for anything else', () => {
+    expect(passkeyRecovery({ PASSKEY_RECOVERY: 'reset' })).toBe(true);
+    expect(passkeyRecovery({ PASSKEY_RECOVERY: ' reset ' })).toBe(true);
+    expect(passkeyConfig('home.example.com', { PASSKEY_RECOVERY: 'reset' }).recovery).toBe(true);
+    for (const value of [undefined, '', 'off', 'RESET', 'on', 'true'])
+      expect(passkeyRecovery(value === undefined ? {} : { PASSKEY_RECOVERY: value }), String(value)).toBe(false);
   });
 });

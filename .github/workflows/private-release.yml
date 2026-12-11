@@ -28,18 +28,20 @@ on:
     secrets:
       private_ssh_key:
         required: true
+      # The infrastructure secrets and the deploy settings are optional: a caller passes them only for an operation
+      # whose pinned entry point keeps them (its NEEDS table), so a cluster-only operation's runner never holds them.
       CF_API_TOKEN:
-        required: true
+        required: false
       INFRA_STATE_PASSPHRASE:
-        required: true
+        required: false
       INFRA_TFVARS:
-        required: true
+        required: false
       PLATFORM_ACCESS_CLIENT_ID:
         required: true
       PLATFORM_ACCESS_CLIENT_SECRET:
         required: true
       PRIVATE_DEPLOY_VARS:
-        required: true
+        required: false
       K3S_CLUSTER_CA:
         required: true
       # The owner's vault copies of values a new server cannot make again (JSON). Optional: the private entry point
@@ -96,23 +98,13 @@ jobs:
           branch: main
       - uses: ./.github/actions/setup-bazel
         if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
+      # Only main's exact entry for these lockfiles: its downloads are checked against their recorded hashes, and the
+      # entry point turns the repository contents cache off. No action cache from a test job reaches a release.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
         with:
           path: ~/.cache/personal-cloud-bazel/repository
           key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
-          restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-repository-
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
-        with:
-          path: ~/.cache/personal-cloud-bazel/actions
-          key: bazel-9.3.1-${{ runner.os }}-private-shard-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ github.sha }}
-          restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-private-shard-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-private-single-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-python-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-node-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         if: ${{ inputs.operation != 'k3s-check' && inputs.operation != 'k3s-plan' && inputs.operation != 'k3s-apply' && inputs.operation != 'k3s-cutover' && inputs.operation != 'restore-check' && inputs.operation != 'artifact-check' && inputs.operation != 'runtime-restart' && inputs.operation != 'runtime-terminate' && inputs.operation != 'private-migration-gates' && inputs.operation != 'private-migration-gates-report' && inputs.operation != 'private-migration-rehearse' }}
         with:

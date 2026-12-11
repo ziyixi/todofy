@@ -406,7 +406,9 @@ class GitHub(unittest.TestCase):
         result = github_config.initialize("owner/cloud", call=api)
         self.assertEqual(result["environments_created"], ["production"])
         environments = [
-            (path, body) for path, method, body in calls if method in ("PUT", "POST") and "/environments/" in path
+            (path, body)
+            for path, method, body in calls
+            if method in ("PUT", "POST") and "/environments/" in path and not path.endswith("/variables")
         ]
         self.assertEqual(
             environments,
@@ -431,6 +433,12 @@ class GitHub(unittest.TestCase):
         self.assertEqual(variables["PERSONAL_CLOUD_AUTO_REPAIR"], "false")
         # Their deploy wrappers refuse a missing value.
         self.assertEqual(variables["MODEL_ROUTER_MAINTENANCE_MODE"], "false")
+        # Home's passkey window is the production environment's alone.
+        self.assertIn(
+            ("repos/owner/cloud/environments/production/variables", "POST", "DASHBOARD_PASSKEY_REGISTRATION_UNTIL"),
+            [(path, method, body["name"]) for path, method, body in calls if method == "POST"],
+        )
+        self.assertNotIn("DASHBOARD_PASSKEY_REGISTRATION_UNTIL", github_config.DEFAULT_VARIABLES)
 
     def test_existing_protection_and_flags_are_never_overwritten(self):
         writes = []
@@ -444,7 +452,8 @@ class GitHub(unittest.TestCase):
             if "/variables?" in path:
                 return {
                     "variables": [
-                        {"name": name, "value": "operator-existing"} for name in github_config.DEFAULT_VARIABLES
+                        {"name": name, "value": "operator-existing"}
+                        for name in [*github_config.DEFAULT_VARIABLES, *github_config.ENVIRONMENT_VARIABLES]
                     ]
                 }
             return {"protection_rules": [{"type": "required_reviewers"}]}

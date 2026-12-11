@@ -631,7 +631,13 @@ describe('GetFlowsView, GetOpsView and the mutations', () => {
     expect(freeCf.attention.items.some((item) => item.code === 'do_namespace_duration_high')).toBe(true);
 
     const requestId = '7c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f';
-    const switched = await h.post('/api/v1/cloudflareView:switchQuotaPlan', { plan: 'paid', request_id: requestId });
+    // Either plan changes what the guard sheds: the owner's passkey proves exactly the plan.
+    const proof = await h.prove({ kind: 'quota_plan', value: 'paid' });
+    const switched = await h.post('/api/v1/cloudflareView:switchQuotaPlan', {
+      plan: 'paid',
+      request_id: requestId,
+      proof,
+    });
     expect(switched.status).toBe(200);
     const paidView = (await switched.json()) as CloudflareView;
     expect(paidView.usage.plan).toBe('paid');

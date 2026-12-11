@@ -7,6 +7,9 @@
  * Time never comes from the wall clock: cron ticks run at the instants a test passes to tick(), and owner
  * requests (views, refreshes, manual canary, guard override) at DEV_NOW, which is NOW unless a test's
  * bindings set another. The eslint config keeps Date.now() and an argument-less new Date() out of test/runtime.
+ *
+ * An owner request that takes a passkey proof gets one from prove(): a synthetic passkey registered on first use, in
+ * the registration window the harness keeps open unless a test binds another.
  */
 import { expect } from 'vitest';
 import personalMcpOk from '../fixtures/personal-mcp-ok.json';
@@ -18,6 +21,7 @@ import type { AppDetail, CloudflareView, OpsView } from '../../src/api-types.ts'
 import { CAPABILITY_REPORTS } from '../../src/capability-report.ts';
 import { DESIRED, type DesiredState } from '../../src/drift.ts';
 import { fakeCloudflare, type LiveTweaks } from '../drift-fixture.ts';
+import { SyntheticAuthenticator } from '../passkey-authenticator.ts';
 import { graphqlBody, type SyntheticUsage } from '../graphql-fixture.ts';
 import { contractErrors, type ContractName } from '../contract.ts';
 import { expectWire, VIEW_SCHEMAS } from '../wire-conformance.ts';
@@ -143,7 +147,22 @@ export interface FlowHarness extends Harness {
   answer(app: StubApp, method: string, entry: StubAnswer | undefined): Promise<void>;
   /** Redeploys "home" with these vars, keeping its storage, pending call logs and the stub scenarios. */
   redeploy(bindings: Record<string, string>): Promise<void>;
+  /**
+   * The owner's passkey proof for `purpose` (a dashboard.ui.v1 PasskeyPurpose), from the harness's synthetic passkey,
+   * registered on its first use.
+   */
+  prove(purpose: Readonly<Record<string, string>>): Promise<string>;
 }
+
+/** The passkey ceremonies prove() goes through. */
+const CEREMONIES = {
+  startRegistration: '/api/v1/passkeyStatus:startPasskeyRegistration',
+  finishRegistration: '/api/v1/passkeyStatus:finishPasskeyRegistration',
+  startAssertion: '/api/v1/passkeyStatus:startPasskeyAssertion',
+  verifyAssertion: '/api/v1/passkeyStatus:verifyPasskeyAssertion',
+} as const;
+/** The registration window the harness keeps open (after any DEV_NOW a test binds). */
+const REGISTRATION_UNTIL = '2100-01-01T00:00:00Z';
 
 /** A stub answer: a value, an error code thrown, or a sequence of them (the last one repeats). */
 export type StubAnswer =
@@ -180,7 +199,12 @@ export async function startFlows(
   const routes = new Map<string, (request: Request) => Response | Promise<Response>>();
   const outboundLog: string[] = [];
   const harness = await startHarness({
-    bindings: { DEV_AUTH_BYPASS: 'true', DEV_NOW: new Date(NOW).toISOString(), ...options.bindings },
+    bindings: {
+      DEV_AUTH_BYPASS: 'true',
+      DEV_NOW: new Date(NOW).toISOString(),
+      PASSKEY_REGISTRATION_UNTIL: REGISTRATION_UNTIL,
+      ...options.bindings,
+    },
     ...(options.persist === undefined ? {} : { persist: options.persist }),
     ...(options.inspectorPort === undefined ? {} : { inspectorPort: options.inspectorPort }),
     ...(options.backups === undefined ? {} : { backups: options.backups }),
@@ -213,6 +237,16 @@ export async function startFlows(
     return pending[app].splice(0);
   };
   const scenarios = perStubApp((): Record<string, StubAnswer> => ({}));
+  let owner: SyntheticAuthenticator | null = null;
+  const host = SYNTHETIC_BINDINGS['PUBLIC_HOST'] ?? '';
+  const origin = `https://${host}`;
+  /** A ceremony's answer, which must be 200. */
+  const ceremony = async <T>(path: string, body: unknown): Promise<T> => {
+    const response = await flows.post(path, body);
+    const text = await response.text();
+    expect(response.status, text).toBe(200);
+    return JSON.parse(text) as T;
+  };
   const flows: FlowHarness = {
     ...harness,
     analytics,
@@ -302,6 +336,21 @@ export async function startFlows(
       for (const app of Object.keys(scenarios) as StubApp[]) pending[app].push(...(await harness.calls(app)));
       await harness.rebind(bindings);
       for (const app of Object.keys(scenarios) as StubApp[]) await harness.scenario(app, scenarios[app]);
+    },
+    async prove(purpose) {
+      if (owner === null) {
+        const made = await SyntheticAuthenticator.create();
+        const started = await ceremony<{ options: { challenge: string } }>(CEREMONIES.startRegistration, {});
+        const fields = await made.register(started.options.challenge, origin, host);
+        await ceremony(CEREMONIES.finishRegistration, { ...fields, label: 'phone' });
+        owner = made;
+      }
+      const started = await ceremony<{ options: { challenge: string } }>(CEREMONIES.startAssertion, { purpose });
+      const verified = await ceremony<{ proof: { proof: string } }>(
+        CEREMONIES.verifyAssertion,
+        await owner.assert(started.options.challenge, origin, host),
+      );
+      return verified.proof.proof;
     },
   };
   return flows;

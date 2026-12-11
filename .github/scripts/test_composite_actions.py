@@ -198,7 +198,11 @@ class CompositeActions(unittest.TestCase):
         )
         switches = {
             "todofy": ("TODOFY_MAINTENANCE_MODE", "TODOFY_PROCESSING_PAUSED"),
-            "dashboard": ("DASHBOARD_CANARY_ENABLED", "DASHBOARD_PASSKEY_REGISTRATION_UNTIL"),
+            "dashboard": (
+                "DASHBOARD_CANARY_ENABLED",
+                "DASHBOARD_PASSKEY_REGISTRATION_UNTIL",
+                "DASHBOARD_PASSKEY_RECOVERY",
+            ),
             "mail-hero": (
                 "MAIL_HERO_FORCE_SEND_PAUSED",
                 "MAIL_HERO_MAINTENANCE_MODE",

@@ -9,6 +9,7 @@ import {
   workReportSchema,
 } from './work-model.ts';
 import type { WorkStore } from './work-store.ts';
+import { UNTRUSTED } from './source-tools.ts';
 
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
 const write = { ...readOnly, readOnlyHint: false };
@@ -39,8 +40,7 @@ export function registerWorkTools(
     'work_context',
     {
       title: 'Read work context',
-      description:
-        'Recover what to do after starting or resuming a conversation. Returns a small page of open work, prioritizing unhandled reports, due follow-ups and waiting work. review_at alone does not create a native schedule.',
+      description: `Recover what to do after starting or resuming a conversation. Returns a small page of open work, prioritizing unhandled reports, due follow-ups and waiting work. review_at alone does not create a native schedule. ${UNTRUSTED}`,
       inputSchema: workContextSchema,
       annotations: readOnly,
     },
@@ -67,8 +67,7 @@ export function registerWorkTools(
     'work_get',
     {
       title: 'Read work and reports',
-      description:
-        'Read the full checkpoint, native references, recent history and the oldest unhandled reports. Page both histories as needed. handled_through_candidate identifies the reports returned so far; reading alone does not acknowledge them.',
+      description: `Read the full checkpoint, native references, recent history and the oldest unhandled reports. Page both histories as needed. handled_through_candidate identifies the reports returned so far; reading alone does not acknowledge them. ${UNTRUSTED}`,
       inputSchema: workGetSchema,
       annotations: readOnly,
     },

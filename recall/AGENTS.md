@@ -13,7 +13,8 @@
   不要改变这些默认值；owner 自己的银行与私人站点只放在 UI 的名单里，从不进本仓库。
 - **页面内容不可信**：标题和正文只以纯文本显示（`textContent`，`<mark>` 只包查询词），v1 不保存也不显示 HTML；
   搜索词和运算符由 UI 转成类型化字段，服务器从不解析运算符；FTS5 查询的每个词都写成短语并转义引号。
-- **机器路由与令牌**：只有三条精确的机器路由（`POST /api/machine/v1/batches`、`GET …/changes`、`GET …/blobs/<path>`），
+- **机器路由与令牌**：只有三条精确的机器路由（`POST /api/machine/v1/batches`、`GET …/changes`、`GET …/blobs/<path>`；
+  后两条导出路由只在 Worker 变量 `EXPORT_ROUTES` 为 `on` 时提供，默认关闭，按未知路径答 404，也不签发导出令牌），
   Worker 在请求进入对象业务之前先按各自令牌的 SHA-256 摘要校验（常量时间），其他路径 404、其他方法 405。
   Access Bypass 应用只放行这三条（`infra/access.tf` 的 `recall_machine`），不得扩大。令牌由 owner 在 设置 → 插件口令
   生成（`RegenerateMachineToken`，经 Origin 与 CSRF）：RecallState 只存摘要，令牌只在那次响应里出现一次，从不再返回、
@@ -52,6 +53,7 @@
   扩展、Worker、UI 与 Dropbox 归档之间的一致性由 `worker/test/smoke/smoke.mts`（`npm run test:smoke`）端到端检查。
 - **部署**：Worker 只由 CI 的 `Recall deploy` 经 `deploy/deploy-vars.mjs` 部署；不要手动 `wrangler deploy`，本地开发只用
   `wrangler.test.toml` 与 `recall/.dev.vars`（`DEV_DROPBOX_ORIGIN` 只在本机回环、开发绕过开启时生效）。扩展从不部署：
-  Bazel 构建经检查的产物，main 上每个新版本发布为 GitHub Release `recall-extension-v<version>`；agent 下载它，用
-  `npm run install-extension -- <zip>` 放进固定文件夹，owner 只做首次的点击（`extension/README.md`）。
+  Bazel 构建经检查的产物，main 上每个新版本连同两个 zip 的构建来源证明发布为 GitHub Release
+  `recall-extension-v<version>`；agent 用 `npm run install-extension -- --release <tag>` 下载、核验来源证明后放进固定
+  文件夹（本地构建只在开发时加 `--dev`），owner 只做首次的点击（`extension/README.md`）。
   owner 的设置步骤只有点击，不要求 owner 运行命令。

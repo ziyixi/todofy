@@ -18,7 +18,7 @@ import {
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { z } from 'zod';
 import { createTasksClient } from './tasks.ts';
-import { answer, bindingTransport } from './source-tools.ts';
+import { answer, bindingTransport, UNTRUSTED } from './source-tools.ts';
 import { registerRecallTools } from './recall.ts';
 export { createRecallClient } from './recall.ts';
 
@@ -37,6 +37,9 @@ const mailId = z
   .refine((value) => !value.startsWith('tmp-'), 'Use the saved Mail ID.');
 const etag = z.string().min(1).max(64);
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+/** The longest mail title mail_list returns, in characters: a subject is the sender's text. */
+export const MAIL_TITLE_CHARS = 200;
+const shortTitle = (title: string): string => Array.from(title).slice(0, MAIL_TITLE_CHARS).join('');
 
 /** Todofy's Mail entry: the list, one mail with its summary, the readiness feed and dismissal. */
 export function createMailClient(env: Pick<ContentToolEnv, 'TODOFY_MAIL'>) {
@@ -71,8 +74,7 @@ export function registerContentTools(server: McpServer, env: ContentToolEnv): vo
     'mail_list',
     {
       title: 'List pending Mail',
-      description:
-        'Read one page of summarized mail awaiting an owner decision, with briefs, current etags and optional category shortcuts. needs_action is false when the brief says the mail asks nothing (receipts, confirmations, notices, promotions); such mail leaves the list by itself after 72 hours. needs_action_only=true lists only the rest. Reading never creates tasks. Follow next_page_token for more, with the same needs_action_only.',
+      description: `Read one page of summarized mail awaiting an owner decision, with briefs, current etags and optional category shortcuts. needs_action is false when the brief says the mail asks nothing (receipts, confirmations, notices, promotions); such mail leaves the list by itself after 72 hours. needs_action_only=true lists only the rest. Reading never creates tasks. Follow next_page_token for more, with the same needs_action_only. ${UNTRUSTED}`,
       inputSchema: z.strictObject({
         page_size: z.number().int().min(1).max(50).default(25),
         page_token: z.string().max(256).default(''),
@@ -93,7 +95,7 @@ export function registerContentTools(server: McpServer, env: ContentToolEnv): vo
         const shortcuts = toWire(MailCategoriesSchema, categories);
         return {
           ...toWire(ListMailItemsResponseSchema, page),
-          mail_items: page.mailItems.map((item) => toWire(MailItemSchema, item)),
+          mail_items: page.mailItems.map((item) => toWire(MailItemSchema, { ...item, title: shortTitle(item.title) })),
           categories: shortcuts['categories'] ?? [],
           categories_etag: categories.etag,
         };
@@ -104,8 +106,7 @@ export function registerContentTools(server: McpServer, env: ContentToolEnv): vo
     'mail_read',
     {
       title: 'Read Mail summary',
-      description:
-        'Read one saved plain-text Mail summary. available=false means the summary is absent; it may have been deleted. Reading never creates a task.',
+      description: `Read one saved plain-text Mail summary. available=false means the summary is absent; it may have been deleted. Reading never creates a task. ${UNTRUSTED}`,
       inputSchema: z.strictObject({ event_id: mailId }),
       annotations: readOnly,
     },

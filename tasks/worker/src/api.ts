@@ -38,6 +38,8 @@ export interface ApiContext {
   owner: string;
   bypassed: boolean;
   internal: boolean;
+  /** The TasksUiService methods (proto names) a service binding may call; null permits every method. */
+  methods: ReadonlySet<string> | null;
 }
 export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContext> = {
   getCatalog: (input, { env, now }) => getCatalog(env.DB, accountZone(env), now, input.includeTaskCounts !== false),

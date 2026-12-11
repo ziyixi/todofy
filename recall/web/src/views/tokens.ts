@@ -32,7 +32,10 @@ type Route = keyof typeof TOKEN_WORDS;
 
 type ShownToken = { readonly name: string; readonly token: string } | null;
 
-/** One list for upload credentials; export access remains optional and folded. */
+/**
+ * One list for upload credentials. The export credential is shown, folded, only while one exists, so it can be renamed
+ * or stopped: the export routes are off (EXPORT_ROUTES), so recall makes no new export token and the view offers none.
+ */
 export function paintTokens(
   ctx: ViewContext,
   box: HTMLElement,
@@ -57,8 +60,11 @@ export function paintTokens(
   const sharedExists = ms(shared.createTime) !== null || shared.workerSecret;
   const active = tokens.filter((item) => !['machineTokens/ingest', 'machineTokens/export'].includes(item.name));
   if (sharedExists) active.push(shared);
-  const exportBox = disclosure('导出口令（可选）', el('ul', { class: 'rows token-list' }, row(exported)));
-  if (shown?.name === exported.name) exportBox.open = true;
+  const exportExists = ms(exported.createTime) !== null || exported.workerSecret;
+  const exportBox = exportExists
+    ? disclosure('导出口令（可选）', el('ul', { class: 'rows token-list' }, row(exported)))
+    : null;
+  if (exportBox !== null && shown?.name === exported.name) exportBox.open = true;
   fill(
     box,
     el('p', { class: 'hint' }, '为口令命名，方便辨认和单独停用。一个口令可用于多台设备。'),
@@ -81,6 +87,8 @@ function tokenRow(
   const route: Route | null =
     token.name === 'machineTokens/ingest' ? 'ingest' : token.name === 'machineTokens/export' ? 'export' : null;
   const words = route === null ? null : TOKEN_WORDS[route];
+  // An export token is only renamed or stopped here; recall makes no new one while its routes are off.
+  const makes = words !== null && route !== 'export';
   const label = token.label || words?.name || '插件口令';
   const made = ms(token.createTime);
   const configuredOnly = words !== null && token.workerSecret && made === null;
@@ -166,15 +174,15 @@ function tokenRow(
       },
     ],
   ];
-  if (configuredOnly) {
+  if (configuredOnly && makes) {
     actions.push([
       '生成可管理口令',
       () => {
         if (ctx.host.confirm('生成一个可在此管理的新口令？当前 Worker 配置的口令继续有效。')) void regenerate(false);
       },
     ]);
-  } else {
-    if (words !== null)
+  } else if (!configuredOnly) {
+    if (words !== null && makes)
       actions.push(
         [
           '重新生成',

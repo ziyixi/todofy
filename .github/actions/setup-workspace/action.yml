@@ -17,15 +17,8 @@ runs:
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
       with:
         package_json_file: ${{ inputs.root }}/package.json
-    - name: Locate the pnpm content store
-      id: store
-      working-directory: ${{ inputs.root }}
-      shell: bash -e {0}
-      run: echo "path=$(pnpm store path --silent)" >> "$GITHUB_OUTPUT"
-    - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ${{ steps.store.outputs.path }}
-        key: pnpm-${{ runner.os }}-${{ hashFiles(format('{0}/pnpm-lock.yaml', inputs.root), format('{0}/package.json', inputs.root)) }}-${{ inputs.filters }}
+    # Every caller is a release job that holds production secrets, so packages come from the registry each time,
+    # checked against the lockfile's integrity hashes; no shared package store cache is restored or saved.
     - name: Install the locked workspace selection
       env:
         WORKSPACE_FILTERS: ${{ inputs.filters }}

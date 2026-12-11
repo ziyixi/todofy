@@ -31,7 +31,7 @@ API token 通过 `cloudflare_api_token_file` 读取现有正规凭据文件：�
 
 名称依据 [Cloudflare 权限表](https://developers.cloudflare.com/fundamentals/api/reference/permissions/)。
 
-`secrets` 把这个 token 同时写入 `CF_API_TOKEN`、`CF_DEPLOY_TOKEN` 和 `MAIL_HERO_CF_API_TOKEN`。环境建好后，把
+`secrets` 把这个 token 同时写入 `CF_API_TOKEN` 和 `CF_DEPLOY_TOKEN`。环境建好后，把
 `CF_DEPLOY_TOKEN` 换成只够发布的 account-owned token：Worker 与网站发布、它们的检查和修复、账户资源清单只读它，
 不再持有上表的 Access、Tunnel、DNS 写和邮件路由权限。
 

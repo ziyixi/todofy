@@ -324,8 +324,8 @@ service DashboardUiService {
   }
 
   // The owner's guard override (AIP-136): `shed` forces a shed on every guarded app for 24 hours (until cleared),
-  // `normal` ends a forced shed and suppresses the automatic one until the next 00:00 UTC. Replaces
-  // POST /api/v2/guard.
+  // `normal` ends a forced shed and suppresses the automatic one until the next 00:00 UTC, with a passkey proof for
+  // exactly that app (purpose `guard_clear`; PASSKEY_REQUIRED without one). Replaces POST /api/v2/guard.
   rpc OverrideGuard(OverrideGuardRequest) returns (OverrideGuardResponse) {
     option (google.api.http) = {
       post: "/api/v1/{name=guard}:override"
@@ -367,7 +367,8 @@ service DashboardUiService {
     option (google.api.method_signature) = "name,etag,request_id";
   }
 
-  // Switches the active Cloudflare quota plan and re-evaluates alerts and the shed guard.
+  // Switches the active Cloudflare quota plan and re-evaluates alerts and the shed guard, with a passkey proof for
+  // exactly that plan (purpose `quota_plan`; PASSKEY_REQUIRED without one).
   // buf:lint:ignore RPC_RESPONSE_STANDARD_NAME
   // buf:lint:ignore RPC_REQUEST_RESPONSE_UNIQUE
   rpc SwitchQuotaPlan(SwitchQuotaPlanRequest) returns (CloudflareView) {
@@ -417,7 +418,8 @@ service DashboardUiService {
 
   // Starts registering a passkey (AIP-136): a challenge for navigator.credentials.create(), only while the
   // registration window is open (PASSKEY_REGISTRATION_CLOSED) and fewer than `max_passkeys` are registered
-  // (PASSKEY_LIMIT).
+  // (PASSKEY_LIMIT). Once one is registered, a new one takes a proof of a registered passkey (purpose
+  // `register_passkey`; PASSKEY_REQUIRED without one), unless the deployment's recovery is on (PasskeyStatus.recovery).
   rpc StartPasskeyRegistration(StartPasskeyRegistrationRequest) returns (StartPasskeyRegistrationResponse) {
     option (google.api.http) = {
       post: "/api/v1/{name=passkeyStatus}:startPasskeyRegistration"
@@ -438,7 +440,8 @@ service DashboardUiService {
   }
 
   // Starts an assertion for a purpose (AIP-136): a challenge for navigator.credentials.get() that any registered
-  // passkey may answer (NO_PASSKEYS without one).
+  // passkey may answer (NO_PASSKEYS without one), only for a purpose its action can take now (PASSKEY_PRECONDITION,
+  // `purpose_closed`: a switch not raised, an incident not open, an option the owner may not approve now, ...).
   rpc StartPasskeyAssertion(StartPasskeyAssertionRequest) returns (StartPasskeyAssertionResponse) {
     option (google.api.http) = {
       post: "/api/v1/{name=passkeyStatus}:startPasskeyAssertion"
@@ -458,8 +461,8 @@ service DashboardUiService {
     option (google.api.method_signature) = "name,credential_id,client_data_json,authenticator_data,signature";
   }
 
-  // Removes a registered passkey (AIP-136) with a proof for its removal (PASSKEY_REQUIRED without one), or while the
-  // registration window is open without one. Its unused proofs go with it.
+  // Removes a registered passkey (AIP-136) with a proof for its removal (PASSKEY_REQUIRED without one), never the last
+  // one (PASSKEY_PRECONDITION, `last_passkey`). Its unused proofs go with it.
   rpc RemovePasskey(RemovePasskeyRequest) returns (RemovePasskeyResponse) {
     option (google.api.http) = {
       post: "/api/v1/{name=passkeys/*}:remove"
@@ -496,8 +499,9 @@ service DashboardUiService {
 
   // The owner's decision on an item (AIP-136): approve an option (with a passkey proof for exactly it: purpose
   // `approve`, or `home_op` for what only Home takes; PASSKEY_REQUIRED without one or with one that does not fit),
-  // reject the plan, shelve the item until a time, close it with a reason, or say it is done. A guardrails' refusal
-  // is OPS_REFUSED with the closed code in ErrorInfo's metadata `code`. Takes a `request_id`.
+  // reject the plan, shelve the item until a time, close it with a reason, or say it is done. Closing or shelving an
+  // item of the security class, or a critical one whose condition is present, takes a proof too (purpose `decide`).
+  // A guardrails' refusal is OPS_REFUSED with the closed code in ErrorInfo's metadata `code`. Takes a `request_id`.
   rpc DecideOpsItem(DecideOpsItemRequest) returns (DecideOpsItemResponse) {
     option (google.api.http) = {
       post: "/api/v1/{name=opsItems/*}:decide"
@@ -518,8 +522,8 @@ service DashboardUiService {
     option (google.api.method_signature) = "name,value";
   }
 
-  // Undoes a change in effect (AIP-136), one made on Home too; only the guard's shed has an undo so far
-  // (OPS_REFUSED, `not_yet_available`). Takes a `request_id`.
+  // Undoes a change in effect (AIP-136), one made on Home too, with a passkey proof for exactly that change (purpose
+  // `undo`); only the guard's shed has an undo so far (OPS_REFUSED, `not_yet_available`). Takes a `request_id`.
   rpc UndoOpsChange(UndoOpsChangeRequest) returns (UndoOpsChangeResponse) {
     option (google.api.http) = {
       post: "/api/v1/{name=opsChanges/*}:undo"
@@ -855,6 +859,11 @@ message OverrideGuardRequest {
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
   ];
+  // normal: a passkey proof for exactly this app (VerifyPasskeyAssertion, purpose `guard_clear`).
+  optional string proof = 5 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PasskeySecret"
+  ];
 }
 
 // Input of SwitchQuotaPlan.
@@ -881,6 +890,11 @@ message SwitchQuotaPlanRequest {
       minimum: 1
       maximum: 31
     }
+  ];
+  // A passkey proof for exactly this plan (VerifyPasskeyAssertion, purpose `quota_plan` with the plan as its `value`).
+  optional string proof = 5 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PasskeySecret"
   ];
 }
 
@@ -943,6 +957,9 @@ message PasskeyStatus {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 4
   ];
+  // Whether the deployment's recovery is on (DASHBOARD_PASSKEY_RECOVERY): while the window is open, a registration
+  // takes no proof of a registered passkey.
+  bool recovery = 5 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // A registered passkey of the owner.
@@ -995,7 +1012,7 @@ message PasskeyPurpose {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
-  // `approve`, `home_op`: the incident inbox's item (`M-17`).
+  // `approve`, `home_op`, `decide`: the incident inbox's item (`M-17`).
   optional string item = 2 [(google.api.field_behavior) = OPTIONAL];
   // `approve`, `home_op`: the plan option's ID.
   optional string plan_id = 3 [(google.api.field_behavior) = OPTIONAL];
@@ -1003,7 +1020,7 @@ message PasskeyPurpose {
   optional string fingerprint = 4 [(google.api.field_behavior) = OPTIONAL];
   // `switch`: the switch (`agent_mode`, `mcp_command`).
   optional string setting = 5 [(google.api.field_behavior) = OPTIONAL];
-  // `switch`: its new value.
+  // `switch`: its new value; `quota_plan`: the plan (`free`, `paid`).
   optional string value = 6 [(google.api.field_behavior) = OPTIONAL];
   // `remove_passkey`: the passkey to remove.
   optional string passkey = 7 [
@@ -1026,6 +1043,26 @@ message PasskeyPurpose {
   optional string key_id = 9 [
     (google.api.field_behavior) = OPTIONAL,
     (common.wire.v1.field).format = "PlatformOpsKeyId"
+  ];
+  // `guard_clear`: the app whose shed the guard override clears.
+  optional string app = 10 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Source"
+  ];
+  // `undo`: the change to undo (its run id).
+  optional string change = 11 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "Id"
+  ];
+  // `decide`: the decision on the item.
+  optional string decision = 12 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field) = {
+      allowed: [
+        "close",
+        "shelve"
+      ]
+    }
   ];
 }
 
@@ -1123,6 +1160,11 @@ message StartPasskeyRegistrationRequest {
   string name = 1 [
     (google.api.field_behavior) = REQUIRED,
     (google.api.resource_reference).type = "home.ziyixi.science/PasskeyStatus"
+  ];
+  // Once a passkey is registered: a proof of one (VerifyPasskeyAssertion, purpose `register_passkey`).
+  optional string proof = 2 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PasskeySecret"
   ];
 }
 
@@ -1256,8 +1298,7 @@ message RemovePasskeyRequest {
     (google.api.resource_reference).type = "home.ziyixi.science/Passkey",
     (common.wire.v1.field).format = "PasskeyName"
   ];
-  // A proof for this removal (VerifyPasskeyAssertion, purpose `remove_passkey`); empty only while the registration
-  // window is open.
+  // A proof for this removal (VerifyPasskeyAssertion, purpose `remove_passkey`).
   string proof = 2 [(google.api.field_behavior) = OPTIONAL];
 }
 
@@ -1351,6 +1392,54 @@ message OpsInbox {
       key_format: "Code"
       max_items: 8
     }
+  ];
+  // The passkeys registered or removed in the last 7 days and the proofs they answered in the last 24 hours, newest
+  // first (absent from a Home that predates them).
+  repeated PasskeyActivity passkey_activity = 12 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).max_items = 20
+  ];
+}
+
+// A registration, removal or proof of the owner's passkeys (dashboard/docs/design.md "Passkeys"), as Home's audit
+// keeps it: codes and times only.
+message PasskeyActivity {
+  // When.
+  string at = 1 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Timestamp"
+  ];
+  // registered, removed or proof.
+  string event = 2 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field) = {
+      allowed: [
+        "registered",
+        "removed",
+        "proof"
+      ]
+    }
+  ];
+  // The passkey's label: the one registered or removed, or the one that answered the proof.
+  optional string label = 3 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // proof: the purpose's kind; null otherwise.
+  optional string purpose = 4 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Code"
+  ];
+  // proof: the item it is for (`opsItems/M-17`); null otherwise.
+  optional string item = 5 [
+    (google.api.field_behavior) = REQUIRED,
+    (google.api.resource_reference).type = "home.ziyixi.science/OpsItem",
+    (common.wire.v1.field).format = "OpsItemName"
+  ];
+  // proof: what else the purpose names (a switch's value, an incident, a plan, an app, a decision); null otherwise.
+  optional string target = 6 [
+    (google.api.field_behavior) = REQUIRED,
+    (common.wire.v1.field).format = "Id"
   ];
 }
 
@@ -2298,7 +2387,8 @@ message DecideOpsItemRequest {
     (google.api.field_behavior) = OPTIONAL,
     (common.wire.v1.field).format = "Fingerprint"
   ];
-  // approve: a passkey proof for exactly this option (VerifyPasskeyAssertion).
+  // approve: a passkey proof for exactly this option (VerifyPasskeyAssertion); close, shelve of an item of the
+  // security class or of a critical one whose condition is present: one for exactly that decision (purpose `decide`).
   optional string proof = 6 [
     (google.api.field_behavior) = OPTIONAL,
     (common.wire.v1.field).format = "PasskeySecret"
@@ -2409,6 +2499,11 @@ message UndoOpsChangeRequest {
   string request_id = 2 [
     (google.api.field_info).format = UUID4,
     (google.api.field_behavior) = OPTIONAL
+  ];
+  // A passkey proof for exactly this change (VerifyPasskeyAssertion, purpose `undo`).
+  optional string proof = 3 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "PasskeySecret"
   ];
 }
 
@@ -2612,4 +2707,14 @@ enum PasskeyPurposeKind {
   PASSKEY_PURPOSE_KIND_CLEAR_INCIDENT = 5;
   // Replacing Home's VPS operations signing key (RotatePlatformOpsKey).
   PASSKEY_PURPOSE_KIND_ROTATE_PLATFORM_OPS_KEY = 6;
+  // Registering another passkey (StartPasskeyRegistration).
+  PASSKEY_PURPOSE_KIND_REGISTER_PASSKEY = 7;
+  // Switching the active quota plan (SwitchQuotaPlan).
+  PASSKEY_PURPOSE_KIND_QUOTA_PLAN = 8;
+  // Clearing an app's shed with the guard override (OverrideGuard, level normal).
+  PASSKEY_PURPOSE_KIND_GUARD_CLEAR = 9;
+  // Undoing a change in effect (UndoOpsChange).
+  PASSKEY_PURPOSE_KIND_UNDO = 10;
+  // Closing or shelving an item of the security class, or a critical one whose condition is present (DecideOpsItem).
+  PASSKEY_PURPOSE_KIND_DECIDE = 11;
 }

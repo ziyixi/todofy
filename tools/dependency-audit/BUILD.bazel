@@ -1,0 +1,27 @@
+load("@rules_python//python:defs.bzl", "py_library")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+# The daily Dependency audit workflow runs audit.py (`install`, then `scan`); no build or release depends on it.
+py_library(
+    name = "audit",
+    srcs = ["audit.py"],
+    data = ["known.json"],
+    imports = ["."],
+)
+
+unittest_test(
+    name = "audit_test",
+    srcs = ["test_audit.py"],
+    imports = ["."],
+    modules = ["test_audit"],
+    deps = [":audit"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":audit_test"],
+    visibility = ["//tools:__pkg__"],
+)
+
+source_audit_files()

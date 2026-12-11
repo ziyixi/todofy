@@ -21,6 +21,26 @@ const RETIRED = {
 // The keyless owner apps whose older maps may still hold the retired CSRF key.
 const KEYLESS = ['home', 'links', 'watch', 'mailsort', 'recall', 'tasks', 'todofy', 'model-router'];
 
+// The runner masks a GitHub secret only as its whole value, so the values inside a map are new strings to it. It
+// matches one log line at a time: each line of a value is masked, and lines this short are not (masking "}" or a
+// space would garble every later line).
+const MASK_MIN_LENGTH = 4;
+
+/**
+ * On a GitHub Actions runner only (GITHUB_ACTIONS, GITHUB_RUN_ID and RUNNER_TEMP all set), ask it to mask every value
+ * in all later log lines; anywhere else this prints nothing, since only the runner consumes the command.
+ */
+export function maskSecretValues(values, env = process.env, write = (text) => process.stdout.write(text)) {
+  if (env.GITHUB_ACTIONS !== 'true' || !env.GITHUB_RUN_ID || !env.RUNNER_TEMP) return;
+  const lines = new Set();
+  for (const value of values) {
+    for (const line of String(value ?? '').split(/\r\n|\r|\n/)) {
+      if (line.trim().length >= MASK_MIN_LENGTH) lines.add(line);
+    }
+  }
+  for (const line of lines) write(`::add-mask::${line.replaceAll('%', '%25')}\n`);
+}
+
 /** The Worker's generated manifest, ./secrets/<worker>.json (generate.py worker_secret_manifests): only its own. */
 export function workerSecretSpec(worker) {
   if (typeof worker !== 'string' || !WORKER_NAME.test(worker)) throw new Error('Unknown Worker secret declaration');
@@ -110,6 +130,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const [command, worker, path, ...extra] = process.argv.slice(2);
     if (command !== 'secrets' || !worker || !path || extra.length) throw new Error('usage');
     const secrets = mergeWorkerSecrets(worker, process.env, {}, SettingError);
+    maskSecretValues(Object.values(secrets));
     writeFileSync(path, JSON.stringify(secrets, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     console.log('Wrote the Worker secrets file (values not printed).');
   } catch (error) {

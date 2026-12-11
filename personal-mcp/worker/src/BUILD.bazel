@@ -44,6 +44,7 @@ ts_source_library(
     name = "tasks",
     srcs = [":tasks.ts"],
     deps = [
+        ":source-tools",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
         "//personal-mcp/worker:node_modules/zod",
         "//proto/tasks/ui/v1:ts",
@@ -177,6 +178,7 @@ ts_source_library(
     name = "work-tools",
     srcs = [":work-tools.ts"],
     deps = [
+        ":source-tools",
         ":work-model",
         ":work-store",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",

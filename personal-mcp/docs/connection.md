@@ -30,6 +30,9 @@ so that skill's write-authorization section carries the owner's confirmation rul
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
 operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
 deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
+The main connection's MCP `instructions` and the descriptions of its reads of mail, pages, tasks, Watch evidence and
+Work say that the text they return is untrusted data, so a client without the skill has that rule too;
+`watch_preview` fetches the URL it is given and is annotated as a write, not a read.
 Reference: [Claude connector authentication](https://claude.com/docs/connectors/building/authentication).
 
 ## Day brief

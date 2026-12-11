@@ -589,6 +589,34 @@ test('named bindings enforce generic read-only access', async () => {
   expect(await (await write()).json()).toEqual(await created.json());
 });
 
+test('an mcp binding calls only the methods Personal MCP uses, whatever their HTTP method', async () => {
+  const mcp = await harness.mf.getWorker('tasks-mcp');
+  expect((await mcp.fetch('https://tasks.internal/api/tasks/v1/catalog')).status).toBe(200);
+  const created = await mcp.fetch(`https://tasks.internal/api/tasks/v1/tasks?request_id=${randomUUID()}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ title: 'MCP binding synthetic' }),
+  });
+  expect(created.status, await created.clone().text()).toBe(200);
+  const refused = [
+    // ListCompletions and GetGtdReport read; CreateLabel writes. None is in MCP_METHODS.
+    await mcp.fetch('https://tasks.internal/api/tasks/v1/completions'),
+    await mcp.fetch('https://tasks.internal/api/tasks/v1/gtdReport'),
+    await mcp.fetch(`https://tasks.internal/api/tasks/v1/labels?request_id=${randomUUID()}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Refused synthetic label' }),
+    }),
+  ];
+  for (const response of refused) {
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({ error: { status: 'PERMISSION_DENIED' } });
+  }
+  expect(
+    await harness.db.prepare("SELECT count(*) AS n FROM labels WHERE title='Refused synthetic label'").first(),
+  ).toEqual({ n: 0 });
+});
+
 test('next N days includes today and N-1, excludes overdue and N, and uses deadline only without a date', async () => {
   await harness.db.batch([
     harness.db.prepare('DELETE FROM task_labels'),

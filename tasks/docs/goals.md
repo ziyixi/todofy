@@ -40,8 +40,8 @@ The generated owner API exposes:
 - `ListTasks.key_result_id`: a bounded page of directly associated Task/Subtask owners. Their Steps remain children.
   Task reads include `effective_key_result_id` and `key_result_title` for stable inherited labels.
 
-The owner host keeps its existing Access, Origin and CSRF checks. The existing TasksApi binding retains generic
-read/read-write access; no additional credential or MCP tool catalog is required for the UI.
+The owner host keeps its existing Access, Origin and CSRF checks. TasksApi bindings keep their access tiers
+(read, read-write, or the MCP method set); no additional credential or MCP tool catalog is required for the UI.
 
 ## Performance
 

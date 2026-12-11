@@ -4,10 +4,12 @@ Only the encrypted artifact leaves the runner. This module never emits a secret 
 provider response, and does not need a GitHub token with permission to write secrets.
 """
 
+import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import ssl
 import subprocess
 
 
@@ -26,6 +28,24 @@ ARTIFACTS = {
 }
 
 
+# The dispatch's expected SHA-256 fingerprint of the recipient certificate (DER, as `openssl x509 -fingerprint -sha256`
+# prints it, colons optional); when set, a certificate with another fingerprint is refused before anything is read.
+FINGERPRINT_ENV = "VPS_BOOTSTRAP_CERT_SHA256"
+
+
+def recipient_problem(env: dict[str, str]) -> str | None:
+    """PLATFORM_EXPORT_RECIPIENT_MISMATCH when an expected fingerprint is set and the certificate has another one."""
+    expected = env.get(FINGERPRINT_ENV, "").replace(":", "").strip().lower()
+    certificate = env.get("VPS_BOOTSTRAP_CERT", "")
+    if not expected or not certificate:
+        return None
+    try:
+        actual = hashlib.sha256(ssl.PEM_cert_to_DER_cert(certificate.strip() + "\n")).hexdigest()
+    except ValueError:
+        return "PLATFORM_EXPORT_RECIPIENT_MISMATCH"
+    return None if actual == expected else "PLATFORM_EXPORT_RECIPIENT_MISMATCH"
+
+
 def encrypted_export(session, env: dict[str, str], fetch, directory: Path, *, output_name="platform_bootstrap") -> None:
     """Read only the managed bootstrap output and this tunnel's connector token."""
     certificate = env.get("VPS_BOOTSTRAP_CERT", "")
@@ -39,6 +59,8 @@ def encrypted_export(session, env: dict[str, str], fetch, directory: Path, *, ou
         or not certificate.rstrip().endswith("-----END CERTIFICATE-----")
     ):
         raise ExportFailed("Invalid bootstrap recipient")
+    if recipient_problem(env):
+        raise ExportFailed("PLATFORM_EXPORT_RECIPIENT_MISMATCH")
     result = subprocess.run(
         [session.tofu.binary, "output", "-json", output_name],
         cwd=directory,

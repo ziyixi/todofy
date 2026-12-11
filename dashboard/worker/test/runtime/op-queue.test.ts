@@ -353,7 +353,8 @@ describe("the guard's runs", () => {
 
   it("refuses the agent's shed over an override the owner set on Home", async () => {
     const { h: flows, home } = await start();
-    const answer = await flows.post(PATHS.guard, { app: 'mail-hero', level: 'normal' });
+    const proof = await flows.prove({ kind: 'guard_clear', app: 'mail-hero' });
+    const answer = await flows.post(PATHS.guard, { app: 'mail-hero', level: 'normal', proof });
     expect(answer.status).toBe(200);
     await flows.callsOf('mail-hero', 'setGuard');
     await home.probeRecord([row({ op: 'shed', undo: 'expires', until: T + HOUR, rule_id: 'R-mail-hero-44' })]);
@@ -467,7 +468,8 @@ describe('an interrupted shed', () => {
       T,
     );
     // The owner's override on Home replaces it; the next Alarm finds the run `sent`.
-    expect((await flows.post(PATHS.guard, { app: 'mail-hero', level: 'normal' })).status).toBe(200);
+    const proof = await flows.prove({ kind: 'guard_clear', app: 'mail-hero' });
+    expect((await flows.post(PATHS.guard, { app: 'mail-hero', level: 'normal', proof })).status).toBe(200);
     const owner = await home.probeDoc('guard_override:mail-hero');
     expect(owner).toMatchObject({ level: 'normal' });
     await flows.callsOf('mail-hero', 'setGuard');

@@ -1,7 +1,7 @@
 /**
  * The restore of a backup (backup.ts; docs/backup.md) into this object, from its own BACKUPS bucket: the apps' shared
- * engine (@ziyixi/backup-kit `sqlRestore`, by rowid, with the KV family) with the owner call's answers and view, the
- * delivery totals' check and this store's fresh start. The owner starts it (store.ts, `POST /owner/restore`) and only
+ * engine (@ziyixi/backup-kit `sqlRestore`, by rowid, with the KV family) with the owner call's answers and view and
+ * this store's fresh start. The owner starts it (store.ts, `POST /owner/restore`) and only
  * into an empty store: a new object or a fresh namespace, which may hold operation runs Ops refused (no data: the start
  * deletes them). Until it is done, the object refuses every other request, Ops answers no operation run
  * (`unavailable`), and it pauses its own work and its backup.
@@ -11,8 +11,9 @@
  * are read back and compared byte for byte, and the cursor moves, all in one transaction: a failed step repeats the
  * part without duplicates. RESTORE_MAX_ERRORS failed steps in a row fail the restore; the owner resumes it with the same call.
  *
- * The last step verifies every table's rows and the KV keys against the manifest, and that delivery_totals (rebuilt by
- * the deliveries triggers) matches the deliveries, and writes that to the status. It moves the Work entry numbers and
+ * The push path's tables (backup.ts PUSH_TABLES) stay empty, even from an older backup that holds them: a client
+ * subscribes again. The last step verifies every table's rows and the KV keys against the manifest, and writes that to
+ * the status. It moves the Work entry numbers and
  * etags WORK_SEQ_GAP past the backup's, so no new Work notice reuses an event ID the lost store sent and no etag the lost
  * store handed out matches a restored Work, and marks every event source
  * `restored` (events.ts): the business sources take a new baseline at their next check, and the Work Watch source
@@ -32,7 +33,7 @@ import {
   type RestoreState,
   type Verification,
 } from '@ziyixi/backup-kit';
-import { BACKUP_FORMAT, backupJob, backupStatus, MANIFEST, type BackupStorage } from './backup.ts';
+import { BACKUP_FORMAT, backupJob, backupStatus, MANIFEST, PUSH_TABLES, type BackupStorage } from './backup.ts';
 import { RESTORED } from './events.ts';
 
 export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, type RestoreState, type Verification };
@@ -56,32 +57,6 @@ export interface RestoreView {
   verification: Verification[] | null;
 }
 
-function count(sql: SqlStorage, table: string): number {
-  return sql.exec<{ n: number }>(`SELECT count(*) AS n FROM "${table}"`).one().n;
-}
-
-/** delivery_totals, which the deliveries triggers rebuilt while the rows went in, against the deliveries by state. */
-function deliveryTotals(sql: SqlStorage, tables: ReadonlySet<string>): Verification[] {
-  if (!tables.has('deliveries')) return [];
-  const byState = (query: string) =>
-    JSON.stringify(
-      sql
-        .exec<{ state: string; n: number }>(query)
-        .toArray()
-        .map((row) => [row.state, row.n]),
-    );
-  const expected = byState('SELECT state, count(*) AS n FROM deliveries GROUP BY state ORDER BY state');
-  const rebuilt = byState('SELECT state, count AS n FROM delivery_totals WHERE count <> 0 ORDER BY state');
-  return [
-    {
-      name: 'delivery_totals',
-      expected: count(sql, 'deliveries'),
-      restored: sql.exec<{ n: number | null }>('SELECT sum(count) AS n FROM delivery_totals').one().n ?? 0,
-      ok: expected === rebuilt,
-    },
-  ];
-}
-
 /** The event sources' marks and the Work numbers that must not be handed out again, in the last step's transaction. */
 function freshStart(sql: SqlStorage, state: RestoreState): void {
   const tables = new Set(state.tables.map((table) => table.name));
@@ -100,7 +75,7 @@ function freshStart(sql: SqlStorage, state: RestoreState): void {
   if (tables.has('work')) sql.exec('UPDATE work SET etag = etag + ?', WORK_SEQ_GAP);
 }
 
-const restore = sqlRestore(backupJob, { unbound: 'backups_not_bound', verify: deliveryTotals, finish: freshStart });
+const restore = sqlRestore(backupJob, { unbound: 'backups_not_bound', finish: freshStart, retiredTables: PUSH_TABLES });
 
 /** restoreUnfinished: a restore that has not finished, failed included; the store refuses other requests until it is done. */
 export const { restoreState, restoreUnfinished, restoreDue, restoreStep } = restore;

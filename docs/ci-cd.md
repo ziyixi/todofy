@@ -18,6 +18,7 @@ locks, deployment ordering and live verification.
 | [Private administration](../.github/workflows/private-admin.yml) | Manual only | The only workflow whose job maps to the cluster's administration user (cluster-admin): `k3s-check`, and `k3s-plan`/`k3s-apply` of the private release scope's directory, such as a new application's namespace |
 | [Private lane](../.github/workflows/private-deploy.yml) | After each successful CI of a `main` push; daily; manual | The only path that releases the private application; redeploys Home when needed ([Private lane](#private-lane)) |
 | [Website release](../.github/workflows/website-release.yml) | CI's Website deploy, the relay Worker's daily dispatch, Home's 立即同步; manual | Notion snapshot, build, deploy and verification; unchanged content is not redeployed |
+| [Dependency audit](../.github/workflows/dependency-audit.yml) | Daily; manual | Scans the root Node, Python and Go locks with the pinned OSV-Scanner; fails on a finding missing from its hashed baseline and prints only a code and a count ([Workspace dependencies](dependencies.md#audit-locked-dependencies)) |
 
 | I want to | Use |
 | --- | --- |
@@ -189,29 +190,32 @@ and digest (`tools/bazel/ci/private_target_index.py`, artifact `private-target-i
 order and digest are keyed (HMAC-SHA256) with the pinned private checkout's tree id, which only the index script sees,
 so the positions mean nothing without a private checkout. Each shard runs the same query, refuses a list with another
 digest and takes its share of the selection in the planner's order, the same round robin as before. The query's output
-stays in a runner file that the step prints only when the query fails (`PRIVATE_TARGET_QUERY_FAILED`), and the query
-stops at the test steps' deadline. A shard re-run downloads that index, so after a day re-run all jobs of the run (the
+stays in a runner file that the step keeps for the sealed failure output (below) only when the query fails
+(`PRIVATE_TARGET_QUERY_FAILED`), and the query stops at the test steps' deadline. A shard re-run downloads that index, so after a day re-run all jobs of the run (the
 plan job uploads a new index), not only the failed shard.
 
-Private Bazel output in the public log is limited to failures. Bazel names private targets even when everything
-passes, so the build, the tests and the pinned rollback drill write their output to a runner file that the step
-deletes: a passing step prints none of it (the drill only its own fixed-code notices and warnings,
-`<PREFIX>_ROLLBACK_DRILL_<CODE>`), a failing one prints all of it, failing tests' logs included
-(`--test_output=errors`), and keeps its exit status. The target list, progress lines, result paths and per-test
-summary are also switched off. Each shard prints its target count and a digest of its list
-(`PRIVATE_SHARD <i>/<n> targets=<count> list_sha256=<12 hex>`). A failing private test is retried up to twice
-(`--flaky_test_attempts=3`). Retries can make a hanging test outlast the job's 35-minute limit, whose cancellation
-would print none of the captured output, so Bazel and then the drill stop at a deadline 31 minutes after the job
-starts, as recorded by the job's first step (an interrupt, then a kill a minute later). The step then prints the
-captured output and, because Bazel prints a test's logs only once all its attempts end, the logs of the test attempts
-that failed during the step (`test_attempts/attempt_<N>.log`), then `PRIVATE_DEADLINE_REACHED` and the summary, and
-fails; every test the interrupt stopped is listed as `PRIVATE_TEST_NO_STATUS <hash> attempts=<n>`. A command killed
-before the deadline prints its captured output and `PRIVATE_COMMAND_KILLED`, no attempt logs. From Bazel's build
-event file, `tools/bazel/ci/private_test_summary.py` prints
-`PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout= other= retried=` and one
-`PRIVATE_TEST_<STATUS> <hash> attempts=<n>` line for every test that did not pass or ran more than once, in the log
-and in the job summary's "Private tests" section. A hash is the first 10 hex digits of the SHA-256 of the label
-written `private//<package>:<name>`; map hashes on your own machine (the helper refuses to run in Actions):
+Private Bazel output never reaches the public log. Bazel names private targets even when everything passes, so the
+build, the tests and the pinned rollback drill write their output to a runner file that the step deletes: a passing step
+prints none of it (the drill only its own fixed-code notices and warnings, `<PREFIX>_ROLLBACK_DRILL_<CODE>`), a failing
+one keeps all of it, failing tests' logs included (`--test_output=errors`), and keeps its exit status. A failing job's
+last steps seal what its steps kept (`tools/bazel/ci/private_failure_logs.py`) and upload only the ciphertext as the
+artifact `private-failure-logs-<job>-<index>-<attempt>`, kept 3 days. Its keys are derived from the pinned private
+checkout's tree id, like the shard index's, and each file carries a MAC. Open it on your own machine from a private
+checkout that holds the pinned commit (the helper refuses to run in Actions; see the private repository's
+`ci/README.md`). The target list, progress lines, result paths and per-test summary are also switched off. Each shard
+prints its target count and a digest of its list (`PRIVATE_SHARD <i>/<n> targets=<count> list_sha256=<12 hex>`). A
+failing private test is retried up to twice (`--flaky_test_attempts=3`). Retries can make a hanging test outlast the
+job's 35-minute limit, whose cancellation would keep none of the captured output, so Bazel and then the drill stop at a
+deadline 31 minutes after the job starts, as recorded by the job's first step (an interrupt, then a kill a minute
+later). The step then keeps the captured output and, because Bazel prints a test's logs only once all its attempts end,
+the logs of the test attempts that failed during the step (`test_attempts/attempt_<N>.log`), then
+`PRIVATE_DEADLINE_REACHED` and the summary, and fails; every test the interrupt stopped is listed as
+`PRIVATE_TEST_NO_STATUS <hash> attempts=<n>`. A command killed before the deadline keeps its captured output and prints
+`PRIVATE_COMMAND_KILLED`, no attempt logs. From Bazel's build event file, `tools/bazel/ci/private_test_summary.py`
+prints `PRIVATE_TEST_COUNTS targets= passed= flaky= failed= timeout= other= retried=` and one `PRIVATE_TEST_<STATUS>
+<hash> attempts=<n>` line for every test that did not pass or ran more than once, in the log and in the job summary's
+"Private tests" section. A hash is the first 10 hex digits of the SHA-256 of the label written
+`private//<package>:<name>`; map hashes on your own machine (the helper refuses to run in Actions):
 
 ```sh
 bazel query 'tests(@private//:check)' | python3 tools/bazel/ci/private_test_summary.py --map
@@ -554,7 +558,10 @@ existing deploy wrapper with Wrangler `--no-bundle`. It does not rebuild the UI 
 variables and private inputs keep their existing injection paths. Unnamed provider/Gmail secrets remain untouched.
 
 Each image publisher loads and verifies the exact tested archive before pushing it, then records a registry digest.
-A Docker image ID is not a pullable registry digest. VPS releases receive the pullable digest. Recall publishes its
+A Docker image ID is not a pullable registry digest. VPS releases receive the pullable digest. The publisher then
+attests that digest's build provenance (`actions/attest-build-provenance`, signed with the job's OIDC token and pushed
+beside the image), so `gh attestation verify oci://<image>@<digest> --repo <owner>/<repo>` names the run and commit
+that published it; the cluster's identity rules never accept these jobs' tokens. Recall publishes its
 already-built ZIP bytes after checking the Chrome/Orion manifests and source identity, unless only the stamped version
 differs from the latest release.
 
@@ -617,7 +624,7 @@ inputs. Todofy's two Workers and the website relay keep their own recipes, and t
 Cloudflare access is split by purpose. Worker and website releases, their checks and repairs, and the account
 inventory comparison use only the production `CF_DEPLOY_TOKEN` (Workers, D1, R2 read, the zone's Worker routes, zone
 and DNS read). The broader `CF_API_TOKEN` stays with infrastructure: Infra apply, the reconcile's infrastructure
-comparison and the private release. Mail Hero keeps `MAIL_HERO_CF_API_TOKEN`, and Home's analytics keep their own
+comparison and the private release. Mail Hero deploys with `CF_DEPLOY_TOKEN` too, and Home's analytics keep their own
 read token. A release job never names `CF_API_TOKEN`, even as a fallback, because every secret a job references
 reaches its runner. The deploy token's exact permissions are in
 [Cloudflare initialization](../tools/cloud-bootstrap/README.md#cloudflare-token-权限).

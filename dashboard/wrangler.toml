@@ -4,12 +4,13 @@
 #
 # Deployed only by CI ("Dashboard deploy" in .github/workflows/ci.yml) through deploy/deploy-vars.mjs, which
 # appends with --var BUILD_SHA (the commit), CANARY_ENABLED (GitHub environment variable
-# DASHBOARD_CANARY_ENABLED; exactly true or false, unset is refused) and PASSKEY_REGISTRATION_UNTIL
-# (DASHBOARD_PASSKEY_REGISTRATION_UNTIL; `closed` unless an instant at most 24 hours ahead), and passes ACCESS_OWNER
-# and ACCESS_OWNER_ALIASES and CF_ANALYTICS_TOKEN (GitHub environment secrets) as Worker secrets with --secrets-file,
-# with the optional GITHUB_ACTIONS_TOKEN, ALERT_MAIL_API_KEY and ALERT_MAIL_FROM when set (docs/setup.md).
-# A plain `wrangler deploy` of this file DELETES BUILD_SHA, CANARY_ENABLED and PASSKEY_REGISTRATION_UNTIL (which
-# closes the passkey registration window).
+# DASHBOARD_CANARY_ENABLED; exactly true or false, unset is refused), PASSKEY_REGISTRATION_UNTIL
+# (DASHBOARD_PASSKEY_REGISTRATION_UNTIL; `closed` unless an instant at most 2 hours ahead) and PASSKEY_RECOVERY
+# (DASHBOARD_PASSKEY_RECOVERY; `off` unless `reset`), and passes ACCESS_OWNER and ACCESS_OWNER_ALIASES and
+# CF_ANALYTICS_TOKEN (GitHub environment secrets) as Worker secrets with --secrets-file, with the optional
+# GITHUB_ACTIONS_TOKEN, ALERT_MAIL_API_KEY and ALERT_MAIL_FROM when set (docs/setup.md).
+# A plain `wrangler deploy` of this file DELETES BUILD_SHA, CANARY_ENABLED, PASSKEY_REGISTRATION_UNTIL (which
+# closes the passkey registration window) and PASSKEY_RECOVERY (which turns it off).
 #
 # Run wrangler from worker/ (the pinned wrangler lives in worker/node_modules) with --config ../wrangler.toml.
 # Local dev (docs/setup.md §5): local bindings only, local values in dashboard/.dev.vars (see
