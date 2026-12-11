@@ -1216,7 +1216,7 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
         periods = ["2023-12-31", "2024-03-31", "2024-06-30"]
         base_slots = [22, 68, 118]
         for aid in assets:
-            for p_i, (pe, slot) in enumerate(zip(periods, base_slots)):
+            for p_i, (pe, slot) in enumerate(zip(periods, base_slots, strict=True)):
                 for cand_j, offset in enumerate((0, 6)):
                     idx = slot + offset
                     pub_ns = int(cal.decisions[idx]) + 2 * 3_600_000_000_000
@@ -1268,7 +1268,7 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
         ]
         avail_slots = [1, 2, 3, 4, 5, 6, 30, 78, 126]
         for cik in (CIK_1, CIK_2):
-            for q_idx, (pe, s_idx) in enumerate(zip(hist_pes, avail_slots)):
+            for q_idx, (pe, s_idx) in enumerate(zip(hist_pes, avail_slots, strict=True)):
                 av_ts = pd.Timestamp(int(cal.decisions[s_idx]), tz="UTC")
                 late_ts = av_ts + pd.Timedelta(days=90)
                 q_rows.append(

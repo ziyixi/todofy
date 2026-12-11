@@ -1062,7 +1062,7 @@ def reference_fundamental_ratios(
         return abs((pri_e - pri_s).days - (cur_e - cur_s).days) > 7
 
     derived = []
-    for row, previous in zip(current.to_dict("records"), prior.to_dict("records")):
+    for row, previous in zip(current.to_dict("records"), prior.to_dict("records"), strict=True):
         values: dict[str, Any] = {}
         definitions = (
             ("gross_margin", ("gross_profit", "revenue")),

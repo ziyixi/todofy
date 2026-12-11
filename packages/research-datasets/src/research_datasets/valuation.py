@@ -177,10 +177,10 @@ class _PriceBook:
                 if aid not in adj_map:
                     continue
                 a_days, a_closes = adj_map[aid]
-                a_lookup = dict(zip(a_days, a_closes))
+                a_lookup = dict(zip(a_days, a_closes, strict=True))
                 ratio_days: list[date] = []
                 ratios: list[float] = []
-                for d, rc in zip(r_days, r_closes):
+                for d, rc in zip(r_days, r_closes, strict=True):
                     ac = a_lookup.get(d)
                     if ac is not None and rc > 0.0 and ac > 0.0:
                         ratio_days.append(d)
@@ -198,7 +198,7 @@ class _PriceBook:
         aids = df["asset_id"].astype(str).tolist()
         dates = df["date"].tolist()
         closes = df["close"].tolist()
-        for aid, d_raw, c_raw in zip(aids, dates, closes):
+        for aid, d_raw, c_raw in zip(aids, dates, closes, strict=True):
             d = _parse_date(d_raw)
             if d is None or c_raw is None:
                 continue
@@ -925,7 +925,7 @@ def valuation(
                 existing.append(aid)
 
     # Also include any common sample asset mapped via issuer_history
-    for aid, c in zip(asset_list, sample_ciks):
+    for aid, c in zip(asset_list, sample_ciks, strict=True):
         if c and is_common_by_asset.get(aid, True):
             existing = sibling_assets_by_cik.setdefault(c, [])
             if aid not in existing:

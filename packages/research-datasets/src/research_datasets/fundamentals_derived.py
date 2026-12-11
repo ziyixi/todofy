@@ -2528,7 +2528,7 @@ def _resolve_sample_ciks(
                 by_asset.setdefault(aid, []).append((vf, vt, st, cik))
         ciks_out: list[str] = []
         reasons_out: list[str] = []
-        for aid, day_s in zip(asset_ids, days):
+        for aid, day_s in zip(asset_ids, days, strict=False):
             intervals = by_asset.get(str(aid), ())
             matched_cik = ""
             reason = "mapping_missing"

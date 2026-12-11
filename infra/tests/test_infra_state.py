@@ -131,7 +131,7 @@ def plan_at(rows, outputs=None, planned_outputs=None):
 def plan(*rows, outputs=None, planned_outputs=None):
     """A `tofu show -json` plan: one (actions, importing) pair per address."""
     return plan_at(
-        [(address, actions, importing) for address, (actions, importing) in zip(ADDRESSES * 10, rows)],
+        [(address, actions, importing) for address, (actions, importing) in zip(ADDRESSES * 10, rows, strict=False)],
         outputs,
         planned_outputs,
     )

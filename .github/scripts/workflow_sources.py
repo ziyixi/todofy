@@ -551,7 +551,7 @@ def _calls(expression, names):
     tokens = _tokens(_strip(expression))
     return any(
         kind == "name" and value.lower() in names and following == ("operator", "(")
-        for (kind, value), following in zip(tokens, [*tokens[1:], (None, None)])
+        for (kind, value), following in zip(tokens, [*tokens[1:], (None, None)], strict=True)
     )
 
 

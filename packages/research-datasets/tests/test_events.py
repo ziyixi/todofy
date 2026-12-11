@@ -627,7 +627,7 @@ class CountSpecTest(unittest.TestCase):
             for index, sums in {**common, **tail}.items():
                 with self.subTest(policy=policy, signal=cal[index]):
                     current = row(features, cal[index])
-                    for size, value in zip((5, 21, 63), sums):
+                    for size, value in zip((5, 21, 63), sums, strict=True):
                         total = current[f"sec_events_{size}d"]
                         if value is None:
                             self.assertTrue(pd.isna(total), size)

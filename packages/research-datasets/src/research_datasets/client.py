@@ -843,7 +843,7 @@ def _scan_batches(
                         asset_ids_wanted.intersection(values or ())
                         or asset_ids_wanted.intersection(dict(previous or ()))
                     )
-                    for values, previous in zip(associations, history)
+                    for values, previous in zip(associations, history, strict=True)
                 ],
                 type=pa.bool_(),
             )
@@ -854,7 +854,7 @@ def _scan_batches(
             ev_col = batch.column("event_date").to_pylist() if "event_date" in names else [None] * batch.num_rows
             fl_col = batch.column("filing_date").to_pylist() if "filing_date" in names else [None] * batch.num_rows
             keep = []
-            for ev, fl in zip(ev_col, fl_col):
+            for ev, fl in zip(ev_col, fl_col, strict=True):
                 day = _index_day(ev) or _index_day(fl)
                 keep.append(day is not None and (not start or day >= start) and (not end or day <= end))
             batch = batch.filter(pa.array(keep, type=pa.bool_()))
@@ -1323,6 +1323,7 @@ class Dataset:
                     hist["asset_id"].astype(str),
                     hist["cik"].fillna("").astype(str),
                     status_col,
+                    strict=True,
                 ):
                     if aid not in selected or st != "verified":
                         continue

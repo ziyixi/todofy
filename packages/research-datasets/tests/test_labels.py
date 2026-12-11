@@ -117,7 +117,7 @@ class LabelVersion:
         ids = list(self.universe["asset_id"])
         if symbols is None or symbols == "all":
             return ids
-        by_symbol = dict(zip(self.universe["symbol"], self.universe["asset_id"]))
+        by_symbol = dict(zip(self.universe["symbol"], self.universe["asset_id"], strict=True))
         values = [symbols] if isinstance(symbols, str) else list(symbols)
         return [by_symbol.get(value, value) for value in values]
 
@@ -700,7 +700,7 @@ class NeutralizeTest(unittest.TestCase):
         # The same groups read from the universe entries are flagged as not PIT.
         universe = [
             {"asset_id": item, "symbol": f"S{n}", "sector": sector}
-            for n, (item, sector) in enumerate(zip([*ids, BENCH], [*sectors, "a"]))
+            for n, (item, sector) in enumerate(zip([*ids, BENCH], [*sectors, "a"], strict=True))
         ]
         version = LabelVersion([*ids, BENCH], families={"daily_returns": rows}, universe=universe)
         from_universe = research_datasets.forward_returns(

@@ -53,7 +53,7 @@ def match_path(binding: HttpBinding, path: str) -> dict[str, str] | None:
         cursor = token.end()
     parts.append(re.escape(binding.path_template[cursor:]))
     found = re.fullmatch("".join(parts), decoded)
-    return dict(zip(names, found.groups())) if found else None
+    return dict(zip(names, found.groups(), strict=True)) if found else None
 
 
 def decode_json_body(raw: bytes, *, max_bytes: int = 16384) -> dict:

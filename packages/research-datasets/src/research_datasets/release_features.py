@@ -486,7 +486,7 @@ def release_features(
                 if "recorded_at" in res.columns
                 else pd.Series(pd.Timestamp("1970-01-01", tz="UTC"), index=res.index)
             )
-            for doc_id, ts in zip(res["document_id"].astype(str), rec_ts):
+            for doc_id, ts in zip(res["document_id"].astype(str), rec_ts, strict=True):
                 ns = 0 if policy == "public_reconstructed" or pd.isna(ts) else int(ts.value)
                 prev = done_result_ns.get(doc_id)
                 if prev is None or ns < prev:

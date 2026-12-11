@@ -830,7 +830,7 @@ def restore_archive(plain_archive, destination, deletion_journal=None):
                 cursor = conn.execute(f"SELECT * FROM {quote_identifier(table)}")
                 columns = [item[0] for item in cursor.description]
                 for row in cursor:
-                    yield dict(zip(columns, row))
+                    yield dict(zip(columns, row, strict=True))
 
             reference_validation = validate_live_references(
                 restored_rows, [item for item in index["objects"] if item["key"] not in excluded], extracted

@@ -472,7 +472,7 @@ def public_clocks(
             None
             if value is None or value == "" or (not isinstance(value, date) and pd.isna(value)) or not zone_of[source]
             else (value, zone_of[source])
-            for value, source in zip(cells, sources[dated])
+            for value, source in zip(cells, sources[dated], strict=True)
         ]
         public[dated] = map_unique(pairs, lambda pair: _ns(_next_midnight(pair[0], pair[1])))
     invalid = (second | dated) & (public == NAT)

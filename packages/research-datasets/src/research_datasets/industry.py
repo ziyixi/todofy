@@ -240,7 +240,7 @@ def industry(
     session_list = [clocks.day(v) for v in samples["signal_session"].tolist()]
     sample_ciks = cik_at(version_or_material, asset_list, session_list).tolist()
     mapped_ciks = {c for c in sample_ciks if c}
-    mapped_assets = list(dict.fromkeys(aid for aid, c in zip(asset_list, sample_ciks) if c))
+    mapped_assets = list(dict.fromkeys(aid for aid, c in zip(asset_list, sample_ciks, strict=True) if c))
 
     prof_df, uni_map, has_family = _read_profiles_and_universe(version_or_material, mapped_assets, mapped_ciks)
 

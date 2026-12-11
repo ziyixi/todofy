@@ -1372,7 +1372,7 @@ class SdkV28Tests(unittest.TestCase):
                 ]
                 paths = client._artifacts(items, max_workers=4)
                 self.assertEqual(len(paths), 6)
-                for p, (_, body) in zip(paths, payloads.items()):
+                for p, (_, body) in zip(paths, payloads.items(), strict=True):
                     self.assertEqual(p.read_bytes(), body)
                 self.assertEqual(client.usage()["requests"], 6)
                 self.assertEqual(client.usage()["cached_parts"], 0)
