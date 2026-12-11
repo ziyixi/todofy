@@ -63,10 +63,5 @@
     "complexity": {
       "count": 1
     }
-  },
-  "test/runtime/restore.test.ts": {
-    "complexity": {
-      "count": 1
-    }
   }
 }
