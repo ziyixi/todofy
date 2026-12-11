@@ -5,6 +5,8 @@ is listed in todo_baseline.json, which only shrinks; every TasksUiService and Ma
 or to [unused]. Run from the repository root (Bazel runs it as //tasks/parity:check_features_test):
 
     python3 tasks/parity/check_features.py [--write-baseline]
+
+This is rule TASKS-PARITY of tools/rules/rules.toml.
 """
 
 import argparse

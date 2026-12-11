@@ -68,6 +68,8 @@
   新项目从严格底线起步 [规则 TS-FLOOR]。应用的 `eslint.config.js` 只导入 `tools/config/eslint.mjs` 的预设（`worker`、
   `web`、`scripts`），两个应用都要的规则加进预设，不在应用里各写一份；ESLint 及其插件只装在根 `package.json`
   （网站除外）；共享包用 `package_lint`，部署脚本与工具目录用 `scripts_lint` [规则 LINT-COVERAGE] [规则 LINT-TS]。
+- 应用自己的同步约定也写成检查：Tasks 的网页与 Mac 客户端同步，只属一端的功能写明原因，待办只许减少
+  [规则 TASKS-PARITY]（详见 [tasks/AGENTS.md](tasks/AGENTS.md)）。
 - 体量与复杂度有上限，TS/JS 与 Python 同一把尺 [规则 SIZE]：超了就拆，不加禁用注释绕过。
 - 排版只由格式化工具决定，不手调：TS/JS 与 CSS 用 Prettier（根 `.prettierrc.yaml`，网站用自己的）[规则 FORMAT-TS]，
   Python 用 `ruff format` [规则 PY-STYLE]。生成器逐字节核对的整份文件列进 `.prettierignore`，生成在字面量或顶层语句里的

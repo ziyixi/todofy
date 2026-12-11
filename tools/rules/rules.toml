@@ -143,3 +143,11 @@ config = ["tools/ui-check/ui.spec.mjs", "tools/bazel/browser/defs.bzl"]
 check = ["tools/ui-check/ui.spec.mjs", ".github/scripts/test_ui_check_coverage.py"]
 ledger = ["**/ui_check.json"]
 fix = "Fix what the check names (screenshots: the test outputs' ui-check/*.png); add an answer the page asks for to the app's ui_check.json (record it from the app's own test fixtures or test server); a new UI gets ui_check() and a ui_check.json in the same change."
+
+[[rule]]
+id = "TASKS-PARITY"
+rule = "Tasks 的网页与 Mac 客户端同步：每个功能两端都有，或在 tasks/parity/features.toml 写明只属一端的原因；待办台账只许减少。"
+config = ["tasks/parity/features.toml"]
+check = ["tasks/parity/check_features.py"]
+ledger = ["tasks/parity/todo_baseline.json"]
+fix = "python3 tasks/parity/check_features.py names each feature, client and rpc; after finishing a todo: python3 tasks/parity/check_features.py --write-baseline"
