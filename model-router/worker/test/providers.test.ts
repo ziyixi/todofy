@@ -143,9 +143,13 @@ function streamResponse(
   return new Response(
     new ReadableStream<Uint8Array>({
       start(controller) {
-        chunks.forEach((chunk) => controller.enqueue(encoder.encode(chunk)));
+        chunks.forEach((chunk) => {
+          controller.enqueue(encoder.encode(chunk));
+        });
         if (options.stall)
-          options.signal?.addEventListener('abort', () => controller.error(new Error('synthetic aborted')));
+          options.signal?.addEventListener('abort', () => {
+            controller.error(new Error('synthetic aborted'));
+          });
         else controller.close();
       },
     }),
@@ -363,14 +367,14 @@ describe('Claude adapter', () => {
   });
 
   it('reports the Router deadline as a timeout and only a real cancellation as cancelled', async () => {
-    const hang = vi
-      .fn<typeof fetch>()
-      .mockImplementation(
-        (_input, init) =>
-          new Promise((_resolve, reject) =>
-            init?.signal?.addEventListener('abort', () => reject(new Error('synthetic aborted'))),
-          ),
-      );
+    const hang = vi.fn<typeof fetch>().mockImplementation(
+      (_input, init) =>
+        new Promise((_resolve, reject) =>
+          init?.signal?.addEventListener('abort', () => {
+            reject(new Error('synthetic aborted'));
+          }),
+        ),
+    );
     for (const [reason, code, expected] of [
       [new DOMException('deadline', 'TimeoutError'), 4, 'MODEL_TIMEOUT'],
       [undefined, 1, 'MODEL_CANCELLED'],
@@ -380,7 +384,9 @@ describe('Claude adapter', () => {
         ...context('anthropic', hang),
         signal: controller.signal,
       });
-      setTimeout(() => controller.abort(reason), 10);
+      setTimeout(() => {
+        controller.abort(reason);
+      }, 10);
       expect((await pending).error).toMatchObject({ code, reason: expected });
     }
   });

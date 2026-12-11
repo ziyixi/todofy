@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
 import { gunzipSync } from 'node:zlib';
-import { startHarness, machineToken, origin } from './runtime-harness.ts';
+import { startHarness, machineToken, origin, present } from './runtime-harness.ts';
 import { newBackup, type BackupStep, type BackupComplete } from '../src/backup.ts';
 
 const generatePath = '/api/model/v1/generations:generate';
@@ -119,7 +119,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     });
     expect(answer).not.toHaveProperty('state');
     expect(answer).not.toHaveProperty('parameters');
-    const row = (await harness.owner.listRequests({})).requests[0]!;
+    const row = present((await harness.owner.listRequests({})).requests[0]);
     expect(row).toMatchObject({
       app: 'console',
       provider: 'codex',
@@ -282,7 +282,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
       contentAvailable: true,
     });
     expect(detail.request?.input).toBe(JSON.stringify(['first synthetic text', 'second synthetic text']));
-    expect(JSON.parse(detail.generation!.output)).toHaveLength(2);
+    expect(JSON.parse(present(detail.generation).output)).toHaveLength(2);
   });
 
   it('keeps failed structured output and consumed tokens visible without returning invalid JSON as success', async () => {
@@ -570,8 +570,8 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(codexAnswer.error).toBeUndefined();
     expect(JSON.parse(codexAnswer.output)).toEqual(items);
     const detail = await harness.owner.getRequest({ name: codexAnswer.name });
-    expect(JSON.parse(detail.request!.outputSchemaJson)).toEqual(arraySchema);
-    expect(JSON.parse(detail.generation!.output)).toEqual(items);
+    expect(JSON.parse(present(detail.request).outputSchemaJson)).toEqual(arraySchema);
+    expect(JSON.parse(present(detail.generation).output)).toEqual(items);
   });
 
   it('keeps exhausted credits separate from rate limiting without retrying or falling back', async () => {
@@ -660,12 +660,12 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
       .prepare('SELECT generation_json,body_key FROM requests WHERE id = ?')
       .bind(id)
       .first<{ generation_json: string; body_key: string }>();
-    const raw = JSON.parse(original!.generation_json) as { provider: string };
+    const raw = JSON.parse(present(original).generation_json) as { provider: string };
     raw.provider = 'openai';
     const historical = JSON.stringify(raw);
     await harness.db.prepare('UPDATE requests SET generation_json = ? WHERE id = ?').bind(historical, id).run();
-    const body = await harness.bucket.get(original!.body_key);
-    const bodyBefore = await body!.text();
+    const body = await harness.bucket.get(present(original).body_key);
+    const bodyBefore = await present(body).text();
     expect((await harness.owner.getRequest({ name: answer.name })).provider).toBe('codex');
     expect((await harness.owner.listRequests({})).requests[0]?.provider).toBe('codex');
     expect((await harness.owner.getUsage({ days: 1 })).buckets[0]?.provider).toBe('codex');
@@ -675,7 +675,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(
       await harness.db.prepare('SELECT generation_json FROM requests WHERE id = ?').bind(id).first('generation_json'),
     ).toBe(historical);
-    expect(await (await harness.bucket.get(original!.body_key))!.text()).toBe(bodyBefore);
+    expect(await present(await harness.bucket.get(present(original).body_key)).text()).toBe(bodyBefore);
   });
 
   it('paginates metadata and aggregates actual-model hourly/daily usage with separate billing kinds', async () => {
@@ -716,13 +716,13 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
       .prepare('SELECT generation_json FROM requests WHERE id = ?')
       .bind(answer.name.slice(9))
       .first<{ generation_json: string }>();
-    const record = JSON.parse(row!.generation_json) as { generation: { usage: object } };
+    const record = JSON.parse(present(row).generation_json) as { generation: { usage: object } };
     record.generation.usage = { available: false, billing_kind: 'subscription' };
     await harness.db
       .prepare('UPDATE requests SET generation_json = ? WHERE id = ?')
       .bind(JSON.stringify(record), answer.name.slice(9))
       .run();
-    const point = (await harness.owner.getUsage({ days: 1 })).buckets[0]!;
+    const point = present((await harness.owner.getUsage({ days: 1 })).buckets[0]);
     expect(point.usageAvailableCount).toBe(0);
     expect(point.costAvailableCount).toBe(0);
     expect(point.estimatedCostMicrousd).toBeUndefined();
@@ -757,12 +757,12 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
       ],
       [3, { available: false, billing_kind: 'subscription' }],
     ] as const) {
-      const id = answers[index]!.name.slice(9);
+      const id = present(answers[index]).name.slice(9);
       const row = await harness.db
         .prepare('SELECT generation_json FROM requests WHERE id = ?')
         .bind(id)
         .first<{ generation_json: string }>();
-      const record = JSON.parse(row!.generation_json) as { state: string; generation: { usage: object } };
+      const record = JSON.parse(present(row).generation_json) as { state: string; generation: { usage: object } };
       record.state = 'failed';
       record.generation.usage = usage;
       await harness.db
@@ -770,7 +770,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
         .bind(JSON.stringify(record), id)
         .run();
     }
-    const point = (await harness.owner.getUsage({ days: 1 })).buckets[0]!;
+    const point = present((await harness.owner.getUsage({ days: 1 })).buckets[0]);
     expect(point).toMatchObject({
       requestCount: 4,
       successCount: 1,
@@ -780,7 +780,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
       estimatedCostMicrousd: 156,
     });
     // Reported zero is priced; an unpriced failure is still distinguishable from zero.
-    await harness.db.prepare('DELETE FROM requests WHERE id != ?').bind(answers[2]!.name.slice(9)).run();
+    await harness.db.prepare('DELETE FROM requests WHERE id != ?').bind(present(answers[2]).name.slice(9)).run();
     expect((await harness.owner.getUsage({ days: 1 })).buckets[0]).toMatchObject({
       costAvailableCount: 1,
       estimatedCostMicrousd: 0,
@@ -803,7 +803,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
         .prepare('SELECT generation_json FROM requests WHERE id = ?')
         .bind(id)
         .first<{ generation_json: string }>();
-      const record = JSON.parse(row!.generation_json) as Record<string, unknown>;
+      const record = JSON.parse(present(row).generation_json) as Record<string, unknown>;
       delete record.completed_at;
       record.state = 'running';
       if (batch) record.batch = true;
@@ -828,12 +828,12 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
       ),
     );
     expect(states).toEqual({
-      [ids[0]!]: 'interrupted',
-      [ids[1]!]: 'running',
-      [ids[2]!]: 'succeeded',
-      [ids[3]!]: 'running',
+      [present(ids[0])]: 'interrupted',
+      [present(ids[1])]: 'running',
+      [present(ids[2])]: 'succeeded',
+      [present(ids[3])]: 'running',
     });
-    const detail = await harness.owner.getRequest({ name: answers[0]!.name });
+    const detail = await harness.owner.getRequest({ name: present(answers[0]).name });
     expect(detail.state).toBe('interrupted');
     expect(detail.completedAt).toBeDefined();
     expect(
@@ -920,10 +920,10 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     const marker = await harness.backups.get(`${cursor.prefix}complete.json`);
     expect((await marker?.json()) as BackupComplete).toMatchObject({ requests: 1, bodies: 1 });
     const page = await harness.backups.get(`${cursor.prefix}requests/00000.ndjson.gz`);
-    const rows = new TextDecoder().decode(gunzipSync(new Uint8Array(await page!.arrayBuffer())));
+    const rows = new TextDecoder().decode(gunzipSync(new Uint8Array(await present(page).arrayBuffer())));
     expect(rows).toContain(answer.name.slice(9));
     const copy = await harness.backups.get(`${cursor.prefix}bodies/requests/console/${answer.name.slice(9)}.json`);
-    expect(await copy!.text()).toContain('Synthetic backup input');
+    expect(await present(copy).text()).toContain('Synthetic backup input');
   });
 
   it('forgets expired contexts without calling the executor and continues native backup', async () => {
@@ -1349,7 +1349,7 @@ describe('Claude research contexts', () => {
     expect((await harness.newsletter.awaitTurn({ name })).output).toBe('{"answer":"synthetic batch result"}');
     const created = harness.calls.filter((call) => call.path === '/v1/messages/batches');
     expect(created).toHaveLength(2);
-    const params = (created[1]?.body.requests as { params: Record<string, unknown> }[])[0]!.params;
+    const params = present((created[1]?.body.requests as { params: Record<string, unknown> }[])[0]).params;
     expect((params.messages as { role: string }[]).map((message) => message.role)).toEqual([
       'user',
       'assistant',
@@ -1595,9 +1595,9 @@ describe('private batches', () => {
       expect(reservation).toBeGreaterThan(3 * entryCost);
       const submitted = harness.calls.filter((call) => call.path === '/v1/messages/batches');
       expect(submitted).toHaveLength(1);
-      const requests = submitted[0]!.body.requests as { custom_id: string; params: Record<string, unknown> }[];
+      const requests = present(submitted[0]).body.requests as { custom_id: string; params: Record<string, unknown> }[];
       expect(requests.map((request) => request.custom_id)).toEqual(['e-1', 'e-2', 'e-3']);
-      expect(requests[0]!.params).toMatchObject({
+      expect(present(requests[0]).params).toMatchObject({
         model: haiku,
         max_tokens: 1024,
         messages: [{ role: 'user', content: 'Synthetic batch entry e-1' }],
@@ -1606,7 +1606,7 @@ describe('private batches', () => {
         ],
         output_config: { effort: 'low', format: { type: 'json_schema' } },
       });
-      expect(requests[0]!.params.stream).toBeUndefined();
+      expect(present(requests[0]).params.stream).toBeUndefined();
       const trace = `requests/${created.name.slice('batches/'.length)}`;
       expect(await harness.owner.getRequest({ name: trace })).toMatchObject({
         app: 'private-jobs',

@@ -1,31 +1,10 @@
 {
-  "src/backup.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 4
-    }
-  },
-  "src/catalog.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "src/engine.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 3
-    },
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "max-lines": {
       "count": 1
     },
     "max-params": {
       "count": 3
-    }
-  },
-  "src/errors.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
     }
   },
   "src/executor.ts": {
@@ -47,9 +26,6 @@
     }
   },
   "src/providers/claude.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 1
-    },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 3
     },
@@ -58,9 +34,6 @@
     }
   },
   "src/providers/common.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 2
-    },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
     }
@@ -100,9 +73,6 @@
     }
   },
   "src/store.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 5
-    },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
     },
@@ -117,12 +87,6 @@
     }
   },
   "test/backup.test.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 18
-    },
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 23
-    },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
     }
@@ -132,31 +96,12 @@
       "count": 1
     }
   },
-  "test/openai.test.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 4
-    },
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    }
-  },
   "test/ops-catalog.test.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 1
-    },
     "max-params": {
       "count": 1
     }
   },
-  "test/pricing.test.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 1
-    }
-  },
   "test/providers.test.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
-      "count": 4
-    },
     "max-lines": {
       "count": 1
     }
@@ -167,26 +112,15 @@
     }
   },
   "test/runtime-ops-catalog.test.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 6
-    },
     "@typescript-eslint/no-unnecessary-type-parameters": {
       "count": 1
     }
   },
   "test/runtime.test.ts": {
-    "@typescript-eslint/no-non-null-assertion": {
-      "count": 27
-    },
     "@typescript-eslint/no-unnecessary-condition": {
       "count": 1
     },
     "max-lines": {
-      "count": 1
-    }
-  },
-  "test/schema.test.ts": {
-    "@typescript-eslint/no-confusing-void-expression": {
       "count": 1
     }
   }

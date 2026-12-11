@@ -60,6 +60,7 @@ import {
   readClaudeEntries,
   submitClaudeBatch,
   submitClaudeEntries,
+  type ClaudeBatchEntry,
   type ClaudeEntryResult,
   type ClaudeHistory,
   type ClaudeResult,
@@ -421,10 +422,9 @@ async function executeGeneration(
   const begun = await beginGeneration(effective, req, context, app, env, store, spendHooks);
   const { route, started, duration } = begun;
   const providerRequest = { ...effective, outputSchemaJson: providerOutputSchema(effective.outputSchemaJson) };
-  const timer = setTimeout(
-    () => controller.abort(new DOMException('The model exceeded its time budget.', 'TimeoutError')),
-    duration,
-  );
+  const timer = setTimeout(() => {
+    controller.abort(new DOMException('The model exceeded its time budget.', 'TimeoutError'));
+  }, duration);
   try {
     let result: ProviderResult;
     if (route.provider === 'codex') {
@@ -636,11 +636,12 @@ function batchCallRefused(error: NonNullable<ProviderResult['error']>): RpcError
 function batchEntries(
   req: CreateBatchRequest,
   app: string,
-): { model: string; route: CatalogRoute; reservation: number } {
+): { model: string; route: CatalogRoute; reservation: number; entries: ClaudeBatchEntry[] } {
   if (req.entries.length < 1 || req.entries.length > MAX_BATCH_ENTRIES)
     invalid('INVALID_BATCH', `A batch has between 1 and ${String(MAX_BATCH_ENTRIES)} entries.`);
   const model = req.entries[0]?.request?.model ?? '';
   const ids = new Set<string>();
+  const entries: ClaudeBatchEntry[] = [];
   let reservation = 0;
   for (const entry of req.entries) {
     const request = entry.request;
@@ -664,8 +665,9 @@ function batchEntries(
     );
     if (most === undefined) invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Batches use priced Claude models.');
     reservation += most;
+    entries.push({ id: entry.id, request });
   }
-  return { model, route: routeFor(model), reservation };
+  return { model, route: routeFor(model), reservation, entries };
 }
 
 /**
@@ -680,7 +682,7 @@ async function createBatch(
   store: Store,
   hooks: SpendHooks,
 ): Promise<Batch> {
-  const { model, route, reservation } = batchEntries(req, app);
+  const { model, route, reservation, entries } = batchEntries(req, app);
   const started = Date.now();
   const monthSuffix = new Date(started).toISOString().slice(0, 7);
   const monthCost = await hooks.readMonthCost('anthropic', started, monthSuffix);
@@ -696,10 +698,7 @@ async function createBatch(
     monthCost + reservation,
     async () => ((await hooks.readCallerMonthCost?.('anthropic', started, monthSuffix)) ?? 0) + reservation,
   );
-  const submitted = await submitClaudeEntries(
-    req.entries.map((entry) => ({ id: entry.id, request: entry.request! })),
-    batchCallContext(env, app, route),
-  );
+  const submitted = await submitClaudeEntries(entries, batchCallContext(env, app, route));
   if ('error' in submitted) throw batchCallRefused(submitted.error);
   const id = crypto.randomUUID();
   const usage = create(UsageSchema, { billingKind: 'api', estimatedCostMicrousd: reservation });
@@ -1188,10 +1187,9 @@ export class RouterEngine extends DurableObject<Env> {
       precondition('CONVERSATION_BUSY', 'This context already has a running turn.');
     const hooks = this.spendHooks(app);
     const begun = await beginGeneration(effective, req, context, app, this.env, this.store, hooks);
-    const timer = setTimeout(
-      () => controller.abort(new DOMException('The model exceeded its time budget.', 'TimeoutError')),
-      BATCH_CALL_MS,
-    );
+    const timer = setTimeout(() => {
+      controller.abort(new DOMException('The model exceeded its time budget.', 'TimeoutError'));
+    }, BATCH_CALL_MS);
     try {
       const history = await readHistory(this.env, name);
       const providerRequest = { ...effective, outputSchemaJson: providerOutputSchema(effective.outputSchemaJson) };
@@ -1270,10 +1268,9 @@ export class RouterEngine extends DurableObject<Env> {
     const effective = contextRequest(context, name, stored.input);
     const route = routeFor(effective.model);
     const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new DOMException('The batch check took too long.', 'TimeoutError')),
-      BATCH_CALL_MS,
-    );
+    const timer = setTimeout(() => {
+      controller.abort(new DOMException('The batch check took too long.', 'TimeoutError'));
+    }, BATCH_CALL_MS);
     let step: Awaited<ReturnType<typeof advanceClaudeBatch>>;
     try {
       const history = await readHistory(this.env, name);

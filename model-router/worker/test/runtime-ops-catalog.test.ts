@@ -9,7 +9,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { gunzipSync } from 'node:zlib';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
-import { machineToken, startHarness, origin } from './runtime-harness.ts';
+import { machineToken, startHarness, origin, present } from './runtime-harness.ts';
 import { manualPrefix, newBackup, type BackupComplete } from '../src/backup.ts';
 
 type Harness = Awaited<ReturnType<typeof startHarness>>;
@@ -120,11 +120,11 @@ describe('backup_now through the Ops binding, run by the RouterEngine Alarm', ()
     const marker = await h.backups.get(`${prefix}complete.json`);
     expect((await marker?.json()) as BackupComplete).toMatchObject({ requests: 1, bodies: 1, page_count: 1 });
     const page = await h.backups.get(`${prefix}requests/00000.ndjson.gz`);
-    expect(new TextDecoder().decode(gunzipSync(new Uint8Array(await page!.arrayBuffer())))).toContain(
+    expect(new TextDecoder().decode(gunzipSync(new Uint8Array(await present(page).arrayBuffer())))).toContain(
       answer.name.slice(9),
     );
     const copy = await h.backups.get(`${prefix}bodies/requests/console/${answer.name.slice(9)}.json`);
-    expect(await copy!.text()).toContain('Synthetic manual backup input');
+    expect(await present(copy).text()).toContain('Synthetic manual backup input');
     // The cleanup runs after the run ended: the older manual copy goes, the daily ones stay.
     await expect
       .poll(async () => (await keys(h, 'manual/')).every((key) => key.startsWith(prefix)), {
@@ -138,7 +138,7 @@ describe('backup_now through the Ops binding, run by the RouterEngine Alarm', ()
     // The manual copy is the last complete backup Ops reports.
     const after = await status(h);
     expect(after.signals.map((signal) => signal.code)).not.toContain('backup_stale');
-    expect(Date.parse(after.last_backup_at!)).toBe(Date.parse(done.finished_at!));
+    expect(Date.parse(present(after.last_backup_at))).toBe(Date.parse(present(done.finished_at)));
 
     // Idempotent per run_id; another input is refused and leaves the run as it was.
     expect((await runOp(h, input(runId))).body).toEqual(done);
@@ -198,9 +198,9 @@ describe('backup_now beside the daily job', () => {
         { timeout: 15000, interval: 200 },
       )
       .toMatchObject({ requests: 0, bodies: 0 });
-    const marker = (await (await h.backups.get(`${daily}complete.json`))!.json()) as BackupComplete;
+    const marker = (await present(await h.backups.get(`${daily}complete.json`)).json()) as BackupComplete;
     expect(marker.started_ms, 'the daily job kept its own start').toBe(yesterday);
-    expect(marker.completed_ms).toBeGreaterThanOrEqual(Date.parse(done.finished_at!));
+    expect(marker.completed_ms).toBeGreaterThanOrEqual(Date.parse(present(done.finished_at)));
     expect(await keys(h, manualPrefix(Date.parse(done.started_at)))).toContain(
       `${manualPrefix(Date.parse(done.started_at))}complete.json`,
     );

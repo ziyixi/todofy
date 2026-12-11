@@ -552,7 +552,9 @@ export async function generateClaude(
   const turn = newTurn(s);
   const deadline = deadlineSignal(context);
   const controller = new AbortController();
-  const cancel = (): void => controller.abort();
+  const cancel = (): void => {
+    controller.abort();
+  };
   deadline.signal.addEventListener('abort', cancel, { once: true });
   if (deadline.signal.aborted) cancel();
   let stalled = false;

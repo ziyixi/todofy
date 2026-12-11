@@ -12,6 +12,11 @@ import { workerBundler } from '../../../tools/worker-test/worker-test.mts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const origin = 'http://127.0.0.1';
+/** The value a test expects to be there; a missing one fails the test here. */
+export function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('expected a value');
+  return value;
+}
 export const machineToken = 'synthetic-newsletter-model-token';
 export interface UpstreamCall {
   path: string;

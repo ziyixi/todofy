@@ -114,7 +114,7 @@ const PRIVATE_CALLERS: Readonly<Record<string, PrivateCaller>> = {
 export const PRIVATE_CALLER_APPS: readonly string[] = Object.keys(PRIVATE_CALLERS);
 /** The private caller's policy, or null for every other caller. */
 export function privateCaller(app: string): PrivateCaller | null {
-  return Object.hasOwn(PRIVATE_CALLERS, app) ? PRIVATE_CALLERS[app]! : null;
+  return Object.hasOwn(PRIVATE_CALLERS, app) ? (PRIVATE_CALLERS[app] ?? null) : null;
 }
 const providers = {
   codex: 'codex',

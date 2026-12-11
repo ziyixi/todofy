@@ -74,11 +74,15 @@ export function parseSchema(value: string): Record<string, unknown> | null {
 
 export function deadlineSignal(context: ProviderContext, capMs = 840_000): { signal: AbortSignal; clear: () => void } {
   const controller = new AbortController();
-  const abort = (): void => controller.abort(context.signal.reason);
+  const abort = (): void => {
+    controller.abort(context.signal.reason);
+  };
   if (context.signal.aborted) abort();
   else context.signal.addEventListener('abort', abort, { once: true });
   const timer = setTimeout(
-    () => controller.abort(new Error('provider_deadline')),
+    () => {
+      controller.abort(new Error('provider_deadline'));
+    },
     Math.max(0, Math.min(capMs, context.deadlineMs - Date.now())),
   );
   return {

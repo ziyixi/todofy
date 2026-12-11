@@ -176,7 +176,8 @@ export async function backupStep(env: BackupEnv, cursor: BackupCursor, now = Dat
   const rows = await readPage(env, next);
   let copied = 0;
   while (next.body_offset < rows.length && copied < BODIES_PER_STEP) {
-    const row = rows[next.body_offset]!;
+    const row = rows[next.body_offset];
+    if (row === undefined) break;
     if (hasRetainedBody(row, next.started_ms)) {
       const key = bodyKey(next.prefix, row.body_key);
       const object = await env.REQUEST_BODIES.get(row.body_key);
@@ -244,7 +245,8 @@ export async function planDailyPrune(bucket: R2Bucket, current: string | null): 
     if (prefix !== current && (await bucket.head(`${prefix}complete.json`)) !== null) kept.push(prefix);
   }
   const doomed = daily.filter((prefix) => prefix !== current && !kept.includes(prefix)).sort();
-  const oldest = kept.length === DAILY_KEEP ? kept[kept.length - 1]!.slice(DAILY_ROOT.length, -1) : null;
+  const last = kept.at(-1);
+  const oldest = kept.length === DAILY_KEEP && last !== undefined ? last.slice(DAILY_ROOT.length, -1) : null;
   if (oldest === null) return doomed;
   const manual = (await copyPrefixes(bucket, MANUAL_ROOT)).filter(
     (prefix) => MANUAL_PREFIX.test(prefix) && prefix.slice(MANUAL_ROOT.length, MANUAL_ROOT.length + 10) < oldest,
@@ -446,15 +448,21 @@ async function planDrill(env: BackupEnv, sql: SqlStorage, run: DrillRun): Promis
 }
 
 /** A copy pruned while the drill read it (seven newer daily copies completed meanwhile) is planned again, not a fault. */
-async function goneOr(env: BackupEnv, run: DrillRun, outcome: DrillOutcome): Promise<DrillRun> {
-  if ((await env.BACKUPS.head(`${run.prefix!}complete.json`)) === null) return { ...run, prefix: null, complete: null };
+async function goneOr(env: BackupEnv, prefix: string, run: DrillRun, outcome: DrillOutcome): Promise<DrillRun> {
+  if ((await env.BACKUPS.head(`${prefix}complete.json`)) === null) return { ...run, prefix: null, complete: null };
   throw new DrillFinding(outcome);
 }
 
-async function drillPage(env: BackupEnv, sql: SqlStorage, run: DrillRun, complete: BackupComplete): Promise<DrillRun> {
-  const prefix = run.prefix!;
+/** One page of the planned copy at `prefix`, written back into the scratch table. */
+async function drillPage(
+  env: BackupEnv,
+  sql: SqlStorage,
+  run: DrillRun,
+  prefix: string,
+  complete: BackupComplete,
+): Promise<DrillRun> {
   const object = await env.BACKUPS.get(pageKey(prefix, run.page));
-  if (!object) return goneOr(env, run, 'part_missing');
+  if (!object) return goneOr(env, prefix, run, 'part_missing');
   let text: string;
   try {
     text = await new Response(object.body.pipeThrough(new DecompressionStream('gzip'))).text();
@@ -484,7 +492,7 @@ async function drillPage(env: BackupEnv, sql: SqlStorage, run: DrillRun, complet
   let bytes = 0;
   for (const key of retained) {
     const body = await env.BACKUPS.head(key);
-    if (!body) return goneOr(env, run, 'part_missing');
+    if (!body) return goneOr(env, prefix, run, 'part_missing');
     bytes += body.size;
   }
   // Then the rows, each written back as the restore writes it. A turn the Alarm runs again first takes its own rows out,
@@ -563,7 +571,7 @@ export async function drillTurn(
   try {
     let next: DrillRun;
     if (run.prefix === null || run.complete === null) next = await planDrill(env, sql, run);
-    else if (run.page < run.complete.page_count) next = await drillPage(env, sql, run, run.complete);
+    else if (run.page < run.complete.page_count) next = await drillPage(env, sql, run, run.prefix, run.complete);
     else return ended(state, run, drillCheck(sql, run, run.complete), now, sql);
     return { state: { ...state, run: { ...next, failures: 0 } }, wake: now + 1000 };
   } catch (error) {

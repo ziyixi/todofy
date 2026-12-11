@@ -443,7 +443,8 @@ describe('backup_now', () => {
   it('follows its job as the Alarm steps it: queued, running, then succeeded with the copy counts', async () => {
     const l = ledger();
     const queued = await run(l);
-    const job = l.store.job()!;
+    const job = l.store.job();
+    if (!job) throw new Error('expected a job');
     // The first step failed: running, the same cursor tried again a minute later.
     l.store.retry(RUN_ID, 1, NOW + MINUTE);
     expect(valid(l.store.read(RUN_ID))).toEqual({ ...queued, state: 'running' });

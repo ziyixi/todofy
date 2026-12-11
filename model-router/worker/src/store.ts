@@ -7,6 +7,7 @@ import {
   ObservationsSchema,
   UsageSchema,
   type GenerateRequest,
+  type Generation,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import {
   RequestRecordSchema,
@@ -81,6 +82,12 @@ interface RequestBody {
   output: string;
   observations?: unknown;
 }
+/** The record's generation, which every record the engine stores carries. */
+function generationOf(value: RequestRecord): Generation {
+  if (!value.generation) throw new Error('request_record_without_generation');
+  return value.generation;
+}
+
 function metadata(value: RequestRecord): string {
   return JSON.stringify(
     toWire(RequestRecordSchema, {
@@ -205,7 +212,7 @@ export class Store {
   }
 
   async start(value: RequestRecord, request: GenerateRequest): Promise<void> {
-    const generation = value.generation!;
+    const generation = generationOf(value);
     const id = generation.name.slice('requests/'.length);
     const key = `requests/${value.app}/${id}.json`;
     await this.env.REQUEST_BODIES.put(
@@ -232,7 +239,7 @@ export class Store {
       .run();
   }
   async finish(value: RequestRecord, request: GenerateRequest): Promise<void> {
-    const generation = value.generation!;
+    const generation = generationOf(value);
     const id = generation.name.slice('requests/'.length);
     try {
       await this.env.REQUEST_BODIES.put(
@@ -259,7 +266,7 @@ export class Store {
     }
   }
   async finishPrivate(value: RequestRecord): Promise<boolean> {
-    const generation = value.generation!;
+    const generation = generationOf(value);
     const id = generation.name.slice('requests/'.length);
     const key = `requests/${value.app}/${id}.json`;
     const stored: RequestRecord = { ...value, contentAvailable: false };
@@ -404,7 +411,7 @@ export class Store {
   }
   /** Registers a submitted private batch in one transaction: its mapping, and its request row running at the reservation. */
   async startBatch(value: RequestRecord, providerBatch: string, entryCount: number): Promise<void> {
-    const generation = value.generation!;
+    const generation = generationOf(value);
     const id = generation.name.slice('requests/'.length);
     const startedMs = millis(value.startedAt);
     await this.env.DB.batch([
@@ -463,7 +470,7 @@ export class Store {
    * daily sweep reached it before its caller collected it). Answers whether this call settled it.
    */
   async settleBatch(value: RequestRecord): Promise<boolean> {
-    const id = value.generation!.name.slice('requests/'.length);
+    const id = generationOf(value).name.slice('requests/'.length);
     const result = await this.env.DB.prepare(
       `UPDATE requests SET state = ?, completed_ms = ?, generation_json = ?
         WHERE id = ? AND state IN ('running','interrupted')`,
