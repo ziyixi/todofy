@@ -32,6 +32,55 @@ export function timedOut(signal: AbortSignal): boolean {
   return typeof reason === 'object' && reason !== null && (reason as { name?: unknown }).name === 'TimeoutError';
 }
 
+/** A provider status code and message before they become a full provider status. */
+export interface StatusCode {
+  code: number;
+  message: string;
+}
+
+/** Code 4 when the deadline stopped the caller's signal, code 1 when the caller cancelled it, and null while it runs. */
+export function stoppedStatus(signal: AbortSignal, timeout: string, cancelled: string): StatusCode | null {
+  if (!signal.aborted) return null;
+  return timedOut(signal) ? { code: 4, message: timeout } : { code: 1, message: cancelled };
+}
+
+/** True when a model request asks for an effort the route lacks or an output token limit outside 0 to max. */
+export function unsupportedParameters(
+  request: { effort: string; maxOutputTokens: number },
+  efforts: readonly string[],
+  maxOutputTokens: number,
+): boolean {
+  return (
+    (request.effort !== '' && !efforts.includes(request.effort)) ||
+    !Number.isInteger(request.maxOutputTokens) ||
+    request.maxOutputTokens < 0 ||
+    request.maxOutputTokens > maxOutputTokens
+  );
+}
+
+/** The messages a provider reports when its fetch or response read throws. */
+export interface CallFailureMessages {
+  timeout: string;
+  cancelled: string;
+  invalid: string;
+  connection: string;
+}
+
+/** Sorts an error thrown by a provider's fetch or response read into a stop, a timeout, a bad answer or a lost connection. */
+export function callFailure(
+  error: unknown,
+  signals: { caller: AbortSignal; deadline: AbortSignal },
+  messages: CallFailureMessages,
+): StatusCode {
+  const stopped = stoppedStatus(signals.caller, messages.timeout, messages.cancelled);
+  if (stopped !== null) return stopped;
+  if (signals.deadline.aborted) return { code: 4, message: messages.timeout };
+  const invalid =
+    error instanceof SyntaxError ||
+    (error instanceof Error && ['provider_empty_response', 'provider_response_too_large'].includes(error.message));
+  return invalid ? { code: 13, message: messages.invalid } : { code: 14, message: messages.connection };
+}
+
 /** Providers bill nothing for a request they refuse with a 4xx before generating; 408 and 5xx stay unknown. */
 export function refusedBeforeGeneration(status: number): boolean {
   return status >= 400 && status < 500 && status !== 408;

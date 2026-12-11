@@ -17,33 +17,9 @@
       "count": 2
     }
   },
-  "src/providers/gemini.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    }
-  },
-  "src/providers/openai.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/providers/usage.ts": {
     "complexity": {
       "count": 2
-    }
-  },
-  "src/providers/workers-ai.ts": {
-    "@typescript-eslint/no-unnecessary-condition": {
-      "count": 1
-    },
-    "complexity": {
-      "count": 1
     }
   },
   "src/schema.ts": {
