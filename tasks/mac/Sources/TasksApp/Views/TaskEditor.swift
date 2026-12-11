@@ -104,7 +104,7 @@ struct TaskEditorSheet: View {
                 Task {
                     do {
                         try await model.deleteTask(current)
-                        close()
+                        closeDetails()
                     } catch {
                         self.error = describeError(error)
                     }
@@ -117,7 +117,7 @@ struct TaskEditorSheet: View {
     }
 
     /// Closes the details beside the page (the web's dialog close).
-    private func close() {
+    private func closeDetails() {
         model.editor = nil
     }
 
@@ -144,7 +144,7 @@ struct TaskEditorSheet: View {
             Text(current == nil ? "Add task" : (form.isStep ? "Step details" : "Task details")).font(.headline)
             Spacer()
             Button {
-                close()
+                closeDetails()
             } label: {
                 Image(systemName: "xmark")
             }
@@ -274,7 +274,7 @@ struct TaskEditorSheet: View {
             }
             Spacer()
             if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(Palette.ok).font(.callout) }
-            Button("Cancel") { close() }
+            Button("Cancel") { closeDetails() }
             Button(current == nil ? "Add task" : "Save changes") { Task { await save(close: true) } }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
@@ -297,7 +297,7 @@ struct TaskEditorSheet: View {
                                                   planning: changes.paths.isEmpty ? nil : changes)
             requestId = TasksConnection.requestId()
             if current == nil || close {
-                close()
+                closeDetails()
                 return
             }
             current = result
@@ -344,7 +344,7 @@ struct TaskEditorSheet: View {
             }
             try await model.addTasks(drafts, planning: changes.paths.isEmpty ? nil : changes)
             pasted = nil
-            close()
+            closeDetails()
         } catch {
             pasted = nil
             self.error = describeError(error)
