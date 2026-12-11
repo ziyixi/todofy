@@ -13,7 +13,7 @@ struct MenuBarLabel: View {
             }
         } else {
             let today = TaskDates.today(surfaces.timeZone)
-            let overdue = surfaces.todayTasks.contains { let due = TaskDates.due($0); !due.isEmpty && due < today }
+            let overdue = surfaces.todayTasks.contains { let due = TaskDates.due($0); return !due.isEmpty && due < today }
             Label(surfaces.todayCount > 0 ? "\(surfaces.todayCount)" : "",
                   systemImage: overdue ? "exclamationmark.circle" : "checklist")
         }
@@ -39,10 +39,10 @@ struct MenuBarView: View {
 
     private var todayDate: String { TaskDates.today(surfaces.timeZone) }
     private var overdue: [TaskItem] {
-        surfaces.todayTasks.filter { let due = TaskDates.due($0); !due.isEmpty && due < todayDate }
+        surfaces.todayTasks.filter { let due = TaskDates.due($0); return !due.isEmpty && due < todayDate }
     }
     private var dueToday: [TaskItem] {
-        surfaces.todayTasks.filter { let due = TaskDates.due($0); due.isEmpty || due >= todayDate }
+        surfaces.todayTasks.filter { let due = TaskDates.due($0); return due.isEmpty || due >= todayDate }
     }
 
     var body: some View {
