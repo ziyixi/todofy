@@ -22,7 +22,7 @@ Paired deployment takes `--source-sha`, `--newsletter-image` and `--platform-ima
 
 The same source derives the same creation UUID. Retries repeat the frozen body; conflicting images cannot replace an existing identity. The daemon acknowledges persistence first. Completion additionally requires fresh actual Pod digest, observed generation, process source/request identity and accepting or unsupported admission.
 
-`--expect-current` reads the node status first and sends the selected workloads' deployed source as `expected_source_sha`, so the daemon refuses the creation if another release finished in between (`RELEASE_BASE_CHANGED`); without a deployed source it sends none. CI passes it once every daemon that receives a release understands the field (an older daemon refuses unknown query fields).
+`--expect-current` reads the node status first and sends the selected workloads' deployed source as `expected_source_sha`, so the daemon refuses the creation if another release finished in between (`RELEASE_BASE_CHANGED`); without a deployed source it sends none. CI's `deploy-vps` action passes it on every new release (not on `--resume`); a daemon older than the field would refuse it as an unknown query field.
 
 Held/failed work stops. Explicit `--resume` uses the original source and current etag, without replacement images; gateway continuation additionally uses `--gateway-only`. Timeout never cancels the server's persisted operation. Network/429/5xx retry within the original deadline; authentication, schema errors and held results do not extend it or trigger automatic continuation.
 
