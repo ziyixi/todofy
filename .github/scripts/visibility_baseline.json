@@ -39,7 +39,7 @@
     "todofy": 36,
     "tools": 1,
     "tools/backup-restore": 3,
-    "tools/bazel": 27,
+    "tools/bazel": 28,
     "tools/bundle-size": 2,
     "tools/cf-guard": 3,
     "tools/cloud-bootstrap": 4,

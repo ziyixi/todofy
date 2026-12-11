@@ -1,8 +1,6 @@
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
-package(default_visibility = ["//visibility:public"])
-
-# The Lean toolchain's repository rule, loaded by MODULE.bazel.
-exports_files(["repositories.bzl"])
+# MODULE.bazel loads repositories.bzl (the Lean toolchain's repository rule); a load needs no visibility.
+package(default_visibility = ["//tools:__pkg__"])
 
 source_audit_files()
