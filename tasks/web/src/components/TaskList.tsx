@@ -28,24 +28,34 @@ export function TaskList({
   onSelect: (id: string, range?: boolean) => void;
   onOpen: (id: string) => void;
   onComplete: (task: Task) => void;
-  groupBy?: 'none' | 'date' | 'section';
+  /** `today`: Today's overdue tasks apart from today's, only while something is overdue. */
+  groupBy?: 'none' | 'date' | 'section' | 'today';
   menuActions?: TaskMenuActions;
   showCompleted?: boolean;
   orderBy?: string;
 }) {
   const taskIndex = useMemo(() => new Map(tasks.map((task) => [task.id, task])), [tasks]);
+  const today = todayDate(new Date(), catalog.timeZone || undefined);
   const groups = useMemo(() => {
     const result = new Map<string, Task[]>();
+    const due = (task: Task) => task.dueDate || task.dueDatetime.slice(0, 10);
+    // feature: view.today.overdue
+    const late = groupBy === 'today' && tasks.some((task) => due(task) !== '' && due(task) < today);
     for (const task of tasks) {
       const key =
         groupBy === 'date'
-          ? task.dueDate || task.dueDatetime.slice(0, 10) || 'No date'
+          ? due(task) || 'No date'
           : groupBy === 'section'
             ? task.sectionId
-            : '';
+            : late
+              ? due(task) !== '' && due(task) < today
+                ? 'Overdue'
+                : 'Today'
+              : '';
       result.set(key, [...(result.get(key) ?? []), task]);
     }
     const groups = [...result];
+    if (late) groups.sort(([left], [right]) => Number(right === 'Overdue') - Number(left === 'Overdue'));
     if (groupBy === 'date') {
       groups.sort(([left], [right]) => {
         if (left === right) return 0;
@@ -55,8 +65,7 @@ export function TaskList({
       });
     }
     return groups;
-  }, [tasks, groupBy]);
-  const today = todayDate(new Date(), catalog.timeZone || undefined);
+  }, [tasks, groupBy, today]);
   const listedIds = useMemo(() => new Set(tasks.map((task) => task.id)), [tasks]);
   const row = {
     catalog,
@@ -71,7 +80,7 @@ export function TaskList({
   };
   function heading(key: string): string {
     if (groupBy === 'section') return catalog.sections.find((section) => section.id === key)?.title || 'Tasks';
-    if (key === 'No date') return key;
+    if (groupBy === 'today' || key === 'No date') return key;
     const date = new Date(`${key}T12:00:00`);
     return key < today
       ? `Overdue · ${dateLabel(key, today)}`
@@ -81,7 +90,7 @@ export function TaskList({
     <div className="task-groups">
       {groups.map(([group, items]) => (
         <section key={group}>
-          {groupBy !== 'none' && (
+          {groupBy !== 'none' && group !== '' && (
             <h2 className="task-group-heading">
               {heading(group)}
               <span>{items.length}</span>

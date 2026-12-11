@@ -157,17 +157,19 @@ struct TaskRowView: View {
     }
 
     private var row: some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .top, spacing: 10) {
             if let expanded {
                 Button(action: toggle) {
                     Image(systemName: expanded ? "chevron.down" : "chevron.right")
                         .font(.system(size: 9, weight: .semibold))
-                        .frame(width: 12, height: 18)
+                        .frame(width: 12, height: 20)
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(Palette.subtle)
+                .opacity(hover || expanded ? 1 : 0.6)
                 .accessibilityLabel("\(expanded ? "Collapse" : "Expand") subtasks for \(task.title)")
-            } else {
+            } else if !context.nested {
                 Spacer().frame(width: 12)
             }
             if model.selecting {
@@ -180,22 +182,24 @@ struct TaskRowView: View {
                 .labelsHidden()
                 .accessibilityLabel("Select \(task.title)")
             }
-            CompleteButton(task: task, busy: model.busyIds.contains(task.id)) {
+            CompleteButton(task: task, busy: model.busyIds.contains(task.id), size: context.compact ? 15 : 18) {
                 Task { await model.complete(task) }
             }
             .padding(.top, 1)
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(task.title)
-                    .font(Theme.rowFont)
+                    .font(context.compact ? .system(size: 13) : Theme.rowFont)
+                    .fontWeight(open ? .semibold : .regular)
                     .foregroundStyle(task.completed ? Palette.muted : Palette.fg)
                     .strikethrough(task.completed, color: Palette.muted)
                     .lineLimit(3)
+                    .lineSpacing(2)
                 if !task.descriptionPreview.isEmpty, !context.nested {
-                    Text(task.descriptionPreview).font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+                    Text(task.descriptionPreview).font(.system(size: 12.5)).foregroundStyle(Palette.muted).lineLimit(1)
                 }
-                if !context.compact { TaskMetadataView(task: task, today: model.today) }
+                if !context.compact { TaskMetadataView(task: task, today: model.today).padding(.top, 2) }
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 12)
             if !context.nested {
                 HStack(spacing: 6) {
                     if !parentTitle.isEmpty {
@@ -204,10 +208,10 @@ struct TaskRowView: View {
                     }
                     let project = model.catalog.projects.first { $0.id == task.projectId }
                     Text(project?.title ?? "Inbox").lineLimit(1)
-                    Swatch(hex: project?.color.isEmpty == false ? project!.color : "#9a9a92", size: 7)
+                    Swatch(hex: project?.color.isEmpty == false ? project!.color : "#a1a697", size: 8)
                 }
                 .font(Theme.metaFont)
-                .foregroundStyle(Palette.muted)
+                .foregroundStyle(Palette.subtle)
                 .frame(maxWidth: 180, alignment: .trailing)
                 .padding(.top, 2)
             }
@@ -222,11 +226,12 @@ struct TaskRowView: View {
             .opacity(hover ? 1 : 0)
             .accessibilityLabel("More actions for \(task.title)")
         }
-        .padding(.vertical, context.compact ? 4 : 7)
-        .padding(.horizontal, 6)
+        .padding(.vertical, context.compact ? 5 : 10)
+        .padding(.horizontal, 10)
         .background(
-            RoundedRectangle(cornerRadius: 6)
-                .fill(model.selected.contains(task.id) ? Palette.accentBg : (hover ? Palette.hover : Color.clear))
+            RoundedRectangle(cornerRadius: 8)
+                .fill(model.selected.contains(task.id) || open ? Palette.accentBg
+                    : (hover ? Palette.hover.opacity(0.7) : Color.clear))
         )
         .overlay(alignment: dropTarget == .after ? .bottom : .top) {
             if let dropTarget, dropTarget != .inside {
@@ -234,9 +239,11 @@ struct TaskRowView: View {
             }
         }
         .overlay {
-            if dropTarget == .inside { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.accent, lineWidth: 1.5) }
+            if dropTarget == .inside { RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.accent, lineWidth: 1.5) }
         }
-        .overlay(alignment: .bottom) { Divider().opacity(context.nested ? 0 : 1) }
+        .overlay(alignment: .bottom) {
+            Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 10).opacity(context.nested || open ? 0 : 1)
+        }
         .contentShape(Rectangle())
         .onHover { hover = $0 }
         .onTapGesture {
@@ -281,6 +288,9 @@ struct TaskRowView: View {
         }
     }
 
+    /// The row whose details are open beside the list.
+    private var open: Bool { model.editor?.task?.id == task.id }
+
     private func position(at point: CGPoint) -> DropPosition {
         guard size.height > 0 else { return .after }
         if point.x > size.width * 0.55, point.y > size.height * 0.25, point.y < size.height * 0.75, task.kind != "step" {
@@ -303,7 +313,7 @@ struct TaskMetadataView: View {
         if !due.isEmpty || !task.recurrence.isEmpty || task.childCount > 0 || task.durationMinutes > 0 || !tags.isEmpty
             || !labels.isEmpty
         {
-            HStack(spacing: 8) {
+            HStack(spacing: 12) {
                 if !due.isEmpty {
                     let zone = task.dueTimezone.isEmpty ? model.timeZone : task.dueTimezone
                     let time = task.dueDatetime.isEmpty ? "" : " " + TaskDates.clock(task.dueDatetime, zone)
@@ -327,7 +337,7 @@ struct TaskMetadataView: View {
             }
             .labelStyle(CompactLabel())
             .font(Theme.metaFont)
-            .foregroundStyle(Palette.muted)
+            .foregroundStyle(Palette.subtle)
             .lineLimit(1)
         }
     }
@@ -344,8 +354,8 @@ struct TaskMetadataView: View {
 /// An icon and its text, tight, as the web's metadata spans.
 struct CompactLabel: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) {
-            configuration.icon.font(.system(size: 9))
+        HStack(spacing: 4) {
+            configuration.icon.font(.system(size: 10))
             configuration.title
         }
     }

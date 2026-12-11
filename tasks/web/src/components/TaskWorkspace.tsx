@@ -317,7 +317,15 @@ export function TaskWorkspace({
           onSelect={select}
           onOpen={(id) => void openTask(id)}
           onComplete={(task) => void complete(task)}
-          groupBy={route.page === 'upcoming' ? 'date' : route.page === 'project' ? 'section' : 'none'}
+          groupBy={
+            route.page === 'upcoming'
+              ? 'date'
+              : route.page === 'project'
+                ? 'section'
+                : route.page === 'today'
+                  ? 'today'
+                  : 'none'
+          }
         />
       )}
       {!board && !list.loading && !list.error && !catalogLoading && !list.tasks.length && (

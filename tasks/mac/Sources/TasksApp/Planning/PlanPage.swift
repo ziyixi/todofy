@@ -17,24 +17,25 @@ struct PlanPage: View {
         let count = { (area: String) in committed.filter { PlanLogic.effectiveArea($0, byId) == area }.count }
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                HStack {
-                    PageTitle(title: "Plan", subtitle: model.plan.weekStart.isEmpty ? "" : "Week of \(TaskDates.longDate(model.plan.weekStart))")
+                HStack(alignment: .bottom, spacing: 16) {
+                    PageTitle(title: "Plan", subtitle: model.plan.weekStart.isEmpty ? ""
+                        : "Week of \(TaskDates.longDate(model.plan.weekStart)) · commitments reset on Sunday")
                     Spacer()
                     Picker("Planning view", selection: $tab) {
                         Text("Review").tag("review")
                         Text("Week").tag("week")
                     }
                     .pickerStyle(.segmented)
-                    .frame(width: 180)
-                    Text("\(count("work"))/5 work · \(count("personal"))/3 personal").foregroundStyle(Palette.muted).font(.callout)
+                    .labelsHidden()
+                    .fixedSize()
                     Button {
                         reviewing.toggle()
                     } label: { Label("Weekly review", systemImage: "checklist") }
-                    Button {
-                        Task { await model.load(week: model.week) }
-                    } label: { Image(systemName: "arrow.clockwise") }
-                        .help("Refresh")
-                        .disabled(model.loading)
+                }
+                HStack(spacing: 20) {
+                    Spacer()
+                    CommitMeter(title: "Work", count: count("work"), limit: 5, color: Palette.accent)
+                    CommitMeter(title: "Personal", count: count("personal"), limit: 3, color: Palette.ok)
                 }
                 if !model.error.isEmpty { Text(model.error).foregroundStyle(Palette.danger) }
                 if model.loading, model.tasks.isEmpty { ProgressView().controlSize(.small) }
@@ -46,17 +47,31 @@ struct PlanPage: View {
                     }, onClose: { reviewing = false })
                 }
                 if tab == "review" { review } else { PlanWeek(selected: $selected, committed: committed) }
-                Text("Plan resets each Sunday: the week's commitments and bets start fresh.").font(.caption).foregroundStyle(Palette.muted)
             }
-            .padding(28)
+            .pageColumn(Theme.boardWidth)
         }
-        .background(Palette.bg)
+        .background(Palette.surface)
+        .toolbar {
+            Button {
+                Task { await model.load(week: model.week) }
+            } label: { Label("Refresh", systemImage: "arrow.clockwise") }
+                .help("Refresh")
+                .disabled(model.loading)
+        }
         .task { if model.tasks.isEmpty { await model.load() } }
         .onChange(of: app.planRevision) { Task { await model.load(week: model.week) } }
     }
 
     private var laneOrders: [String: [String]] {
         Dictionary(model.plan.laneOrders.map { ($0.lane, $0.taskIds) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    private func laneViews(_ lanes: [String: [TaskItem]], shown: @escaping ([TaskItem]) -> [TaskItem], width: CGFloat?) -> some View {
+        ForEach([("parked", "Parked"), ("quarterly", "Quarter"), ("monthly", "Month"), ("weekly", "Week"),
+                 ("committed", "Committed")], id: \.0) { lane in
+            ReviewLane(lane: lane.0, title: lane.1, tasks: shown(lanes[lane.0] ?? []), laneTasks: lanes[lane.0] ?? [])
+                .frame(minWidth: width ?? 180, maxWidth: width ?? .infinity, alignment: .top)
+        }
     }
 
     private var review: some View {
@@ -66,21 +81,18 @@ struct PlanPage: View {
             area == "all" ? tasks : tasks.filter { PlanLogic.effectiveArea($0, byId) == area }
         }
         return VStack(alignment: .leading, spacing: 10) {
-            Picker("Outcome area", selection: $area) {
-                Text("All").tag("all")
-                Text("Work").tag("work")
-                Text("Personal").tag("personal")
-                Text("Not set").tag("unassigned")
+            HStack(spacing: 4) {
+                ForEach([("all", "All"), ("work", "Work"), ("personal", "Personal"), ("unassigned", "Not set")], id: \.0) { value, title in
+                    FilterPill(title: title, selected: area == value) { area = value }
+                }
             }
-            .pickerStyle(.segmented)
-            .frame(width: 360)
-            ScrollView(.horizontal) {
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach([("parked", "Parked"), ("quarterly", "Quarter"), ("monthly", "Month"), ("weekly", "Week"),
-                             ("committed", "Committed")], id: \.0) { lane in
-                        ReviewLane(
-                            lane: lane.0, title: lane.1, tasks: shown(lanes[lane.0] ?? []), laneTasks: lanes[lane.0] ?? [])
-                    }
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Outcome area")
+            // Five lanes share the width; a narrow window scrolls them instead of squeezing the cards.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: 14) { laneViews(lanes, shown: shown, width: nil) }
+                ScrollView(.horizontal) {
+                    HStack(alignment: .top, spacing: 14) { laneViews(lanes, shown: shown, width: 220) }
                 }
             }
         }
@@ -98,11 +110,13 @@ struct ReviewLane: View {
     @State private var targeted = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title).font(.headline)
-                Text("\(tasks.count)").foregroundStyle(Palette.muted)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title).font(Theme.sectionFont).foregroundStyle(lane == "committed" ? Palette.accentFg : Palette.fg)
+                Text("\(tasks.count)").font(.system(size: 12)).foregroundStyle(Palette.subtle).monospacedDigit()
             }
+            .padding(.horizontal, 4)
+            .padding(.top, 2)
             ForEach(tasks.prefix(100), id: \.id) { task in
                 OutcomeCard(task: task, lane: lane)
                     // feature: plan.board.lane-order
@@ -125,10 +139,12 @@ struct ReviewLane: View {
             }
         }
         .padding(10)
-        .frame(width: 250, alignment: .topLeading)
-        .frame(minHeight: 200, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 10).fill(targeted ? Palette.accentBg : Palette.surface2))
-        .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(Palette.border))
+        .frame(maxWidth: .infinity, minHeight: 300, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 12).fill(targeted ? Palette.accentBg
+            : (lane == "committed" ? Palette.accentBg.opacity(0.55) : Palette.bg)))
+        .overlay {
+            if targeted { RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.accent, lineWidth: 1.5) }
+        }
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first, let task = model.byId[id] else { return false }
             if laneTasks.contains(where: { $0.id == id }) { return false }
@@ -156,9 +172,10 @@ struct OutcomeCard: View {
     var body: some View {
         let byId = model.byId
         let area = PlanLogic.effectiveArea(task, byId)
-        VStack(alignment: .leading, spacing: 4) {
-            Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13, weight: .medium)).lineLimit(3)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13.5)).foregroundStyle(Palette.fg).lineLimit(3)
             HStack(spacing: 6) {
+                AreaChip(area: area)
                 if lane == "parked", PlanLogic.ready(task, today: model.today) {
                     Text(task.dependencies.isEmpty ? "Start now" : "Prerequisites completed").foregroundStyle(Palette.warn)
                 }
@@ -171,14 +188,11 @@ struct OutcomeCard: View {
             .font(.caption)
             .foregroundStyle(Palette.muted)
         }
-        .padding(8)
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.surface))
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(area == "work" ? Palette.accent : (area == "personal" ? Palette.ok : Palette.border))
-                .frame(width: 3)
-        }
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.border))
+        .background(RoundedRectangle(cornerRadius: 9).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.border))
         .opacity(model.busy.contains(task.id) ? 0.5 : 1)
         .onTapGesture { Task { await app.openTask(task.id) } }
         .draggable(task.id)
@@ -498,5 +512,70 @@ struct PlanDay: View {
             Task { await model.move(id, from: source, to: day) }
             return true
         } isTargeted: { targeted = $0 }
+    }
+}
+
+/// A card's outcome area as a small tinted chip (Work, Personal, Not set).
+struct AreaChip: View {
+    let area: String
+
+    var body: some View {
+        let (title, fg, bg): (String, Color, Color) = switch area {
+        case "work": ("Work", Palette.hueBlueFg, Palette.hueBlueBg)
+        case "personal": ("Personal", Palette.hueGreenFg, Palette.hueGreenBg)
+        default: ("Not set", Palette.muted, Palette.line)
+        }
+        Text(title)
+            .font(.system(size: 11.5))
+            .foregroundStyle(fg)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(bg))
+    }
+}
+
+/// A rounded filter choice (the Plan board's outcome areas): the selected one takes the accent tint.
+struct FilterPill: View {
+    let title: String
+    let selected: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Palette.accentFg : Palette.fg2)
+                .padding(.horizontal, 12)
+                .frame(height: 28)
+                .background(Capsule().fill(selected ? Palette.accentBg : (hover ? Palette.hover : Color.clear)))
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// How many of the week's commitment slots an area uses, as a row of small bars ("Work 3 of 5").
+struct CommitMeter: View {
+    let title: String
+    let count: Int
+    let limit: Int
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text("\(title) \(count) of \(limit)").font(.system(size: 12)).foregroundStyle(count > limit ? Palette.danger : Palette.muted)
+            HStack(spacing: 3) {
+                ForEach(0..<max(limit, count), id: \.self) { index in
+                    RoundedRectangle(cornerRadius: 3)
+                        .fill(index < count ? (index >= limit ? Palette.danger : color) : Palette.border)
+                        .frame(width: 14, height: 6)
+                }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): \(count) of \(limit) commitments")
     }
 }

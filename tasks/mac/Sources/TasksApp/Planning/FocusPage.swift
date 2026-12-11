@@ -105,10 +105,9 @@ struct FocusPage: View {
                 Divider()
                 FocusRecords(day: shown, entries: dayEntries, editable: shown <= model.today, adding: $addingRecord)
             }
-            .padding(28)
-            .frame(maxWidth: 860, alignment: .leading)
+            .pageColumn(760)
         }
-        .background(Palette.bg)
+        .background(Palette.surface)
         .task {
             if model.today.isEmpty || model.tasks.isEmpty { await model.load() }
             if !app.route.id.isEmpty, app.route.id.count == 10 { navigate(app.route.id) }

@@ -53,10 +53,9 @@ struct MailPage: View {
                     Button(loading ? "Loading…" : "Load more") { Task { await read(page: nextPage) } }.disabled(loading || !busy.isEmpty)
                 }
             }
-            .padding(28)
-            .frame(maxWidth: 900, alignment: .leading)
+            .pageColumn(760)
         }
-        .background(Palette.bg)
+        .background(Palette.surface)
         .task { await read() }
         .sheet(isPresented: $settings) {
             MailCategoriesSheet(categories: categories) { saved in

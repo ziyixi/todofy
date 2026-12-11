@@ -4,9 +4,13 @@ import TasksKit
 /// The web's look in native terms: the warm-paper palette (Generated/Tokens.swift), Todoist priority colours and the
 /// named project/label colours.
 enum Theme {
-    static let rowFont = Font.system(size: 13)
-    static let metaFont = Font.system(size: 11)
-    static let titleFont = Font.system(size: 20, weight: .bold)
+    static let rowFont = Font.system(size: 14)
+    static let metaFont = Font.system(size: 12)
+    static let titleFont = Font.system(size: 28, weight: .bold)
+    static let sectionFont = Font.system(size: 13, weight: .semibold)
+    /// The reading width of a list page (the web's task column) and of a board page, in points.
+    static let listWidth: CGFloat = 720
+    static let boardWidth: CGFloat = 1240
 
     /// The flag colour of a priority (1 is the highest; 4 and 0 are none), as TaskMetadata and PriorityPicker show it.
     static func priority(_ priority: Int) -> Color {
@@ -34,6 +38,7 @@ enum Theme {
 struct CompleteButton: View {
     let task: TaskItem
     var busy = false
+    var size: CGFloat = 18
     let action: () -> Void
     @State private var hover = false
 
@@ -41,16 +46,16 @@ struct CompleteButton: View {
         Button(action: action) {
             ZStack {
                 Circle()
-                    .strokeBorder(Theme.priority(task.priority), lineWidth: task.priority > 0 && task.priority < 4 ? 1.6 : 1)
+                    .strokeBorder(Theme.priority(task.priority), lineWidth: task.priority > 0 && task.priority < 4 ? 2 : 1.5)
                     .background(Circle().fill(task.priority > 0 && task.priority < 4
-                        ? Theme.priority(task.priority).opacity(0.1) : Color.clear))
+                        ? Theme.priority(task.priority).opacity(0.12) : Color.clear))
                 if task.completed || hover {
                     Image(systemName: "checkmark")
-                        .font(.system(size: 8, weight: .bold))
+                        .font(.system(size: size * 0.5, weight: .bold))
                         .foregroundStyle(task.completed ? Palette.onAccent : Theme.priority(task.priority))
                 }
             }
-            .frame(width: 17, height: 17)
+            .frame(width: size, height: size)
             .background(task.completed ? Circle().fill(Theme.priority(task.priority)) : nil)
             .opacity(busy ? 0.4 : 1)
         }
@@ -76,10 +81,38 @@ struct PageTitle: View {
     let title: String
     var subtitle = ""
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(Theme.titleFont).foregroundStyle(Palette.fg)
-            if !subtitle.isEmpty { Text(subtitle).font(.system(size: 12)).foregroundStyle(Palette.muted) }
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(Theme.titleFont).tracking(-0.3).foregroundStyle(Palette.fg).lineLimit(1)
+            if !subtitle.isEmpty { Text(subtitle).font(.system(size: 13)).foregroundStyle(Palette.subtle).lineLimit(1) }
         }
+    }
+}
+
+/// A group heading inside a page (TaskList's section header): the name, its count and an optional action.
+struct SectionHeading<Trailing: View>: View {
+    let title: String
+    var count: Int?
+    var color: Color = Palette.fg
+    @ViewBuilder var trailing: () -> Trailing
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(title).font(Theme.sectionFont).foregroundStyle(color)
+                if let count { Text("\(count)").font(.system(size: 12)).foregroundStyle(Palette.subtle).monospacedDigit() }
+                Spacer()
+                trailing()
+            }
+            .padding(.horizontal, 10)
+            Rectangle().fill(Palette.border).frame(height: 1)
+        }
+        .padding(.top, 22)
+    }
+}
+
+extension SectionHeading where Trailing == EmptyView {
+    init(title: String, count: Int? = nil, color: Color = Palette.fg) {
+        self.init(title: title, count: count, color: color) { EmptyView() }
     }
 }
 
@@ -90,12 +123,15 @@ struct NoticeBar: View {
     var body: some View {
         if !model.notice.isEmpty {
             HStack(spacing: 12) {
-                Text(model.notice).font(.system(size: 12)).foregroundStyle(Palette.surface)
+                Text(model.notice).font(.system(size: 13)).foregroundStyle(Palette.surface).lineLimit(2)
                 if model.canUndo {
                     Button("Undo") { Task { await model.undo() } }
                         .buttonStyle(.plain)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Palette.accentBg)
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundStyle(Palette.surface)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.fg2))
                 }
                 Button {
                     model.notice = ""
@@ -106,16 +142,27 @@ struct NoticeBar: View {
                 .foregroundStyle(Palette.surface.opacity(0.7))
                 .accessibilityLabel("Dismiss")
             }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 8)
-            .background(Capsule().fill(Palette.fg))
-            .padding(.bottom, 14)
+            .padding(.leading, 16)
+            .padding(.trailing, 12)
+            .padding(.vertical, 9)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Palette.fg).shadow(color: .black.opacity(0.18), radius: 12, y: 4))
+            .padding(.bottom, 24)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
     }
 }
 
 extension View {
+    /// A page's content in a centred column at most `width` wide, with the page margins, so a wide window never
+    /// leaves everything against the sidebar.
+    func pageColumn(_ width: CGFloat = Theme.listWidth) -> some View {
+        frame(maxWidth: width, alignment: .topLeading)
+            .padding(.horizontal, 32)
+            .padding(.top, 8)
+            .padding(.bottom, 32)
+            .frame(maxWidth: .infinity, alignment: .top)
+    }
+
     /// The card surface of dialogs and boards.
     func card() -> some View {
         background(RoundedRectangle(cornerRadius: Metrics.radiusM).fill(Palette.surface))

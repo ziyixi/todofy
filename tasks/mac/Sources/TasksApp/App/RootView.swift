@@ -1,27 +1,33 @@
 import SwiftUI
 import TasksKit
 
-/// The main window: the sidebar and the current page, with the notice bar, task details, the catalog editor and the
-/// row menu's choosers as sheets (App.tsx).
+/// The main window: the sidebar and the current page, with the notice bar, task details in the inspector beside the
+/// page, and the catalog editor and the row menu's choosers as sheets (App.tsx).
 struct RootView: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
-            Sidebar().navigationSplitViewColumnWidth(min: 220, ideal: 260, max: 360)
+            Sidebar().navigationSplitViewColumnWidth(min: 220, ideal: 248, max: 320)
         } detail: {
             ZStack(alignment: .bottom) {
                 page
                 NoticeBar()
             }
             .animation(.easeOut(duration: 0.18), value: model.notice)
+            .background(Palette.surface)
+            // feature: task.details
+            .inspector(isPresented: Binding(get: { model.editor != nil }, set: { if !$0 { model.editor = nil } })) {
+                if let request = model.editor {
+                    TaskEditorSheet(request: request, timeZone: model.timeZone)
+                        .id(request.id)
+                        .environment(model)
+                        .inspectorColumnWidth(min: 340, ideal: 400, max: 560)
+                }
+            }
         }
-        .background(Palette.bg)
-        .sheet(item: $model.editor) { request in
-            TaskEditorSheet(request: request, timeZone: model.timeZone)
-                .environment(model)
-        }
+        .navigationTitle("")
         .sheet(item: $model.catalogEditor) { request in
             CatalogEditorSheet(request: request).environment(model)
         }

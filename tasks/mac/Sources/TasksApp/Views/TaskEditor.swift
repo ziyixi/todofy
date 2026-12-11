@@ -39,7 +39,6 @@ struct TaskForm {
 /// parent link. A step shows its parent's goal.
 struct TaskEditorSheet: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     let request: EditorRequest
     @State private var current: TaskItem?
     @State private var form: TaskForm
@@ -97,15 +96,15 @@ struct TaskEditorSheet: View {
             Divider()
             footer
         }
-        .frame(minWidth: 560, idealWidth: 620, minHeight: 520, idealHeight: 720)
-        .background(Palette.surface)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Palette.surface2)
         .confirmationDialog("Delete", isPresented: $confirmDelete) {
             Button(form.isStep ? "Delete step" : "Delete task", role: .destructive) {
                 guard let current else { return }
                 Task {
                     do {
                         try await model.deleteTask(current)
-                        dismiss()
+                        close()
                     } catch {
                         self.error = describeError(error)
                     }
@@ -115,6 +114,11 @@ struct TaskEditorSheet: View {
             Text("Delete this \(form.isStep ? "step" : "task and its children")?")
         }
         .sheet(isPresented: Binding(get: { pasted != nil }, set: { if !$0 { pasted = nil } })) { pasteChoice }
+    }
+
+    /// Closes the details beside the page (the web's dialog close).
+    private func close() {
+        model.editor = nil
     }
 
     private var header: some View {
@@ -140,7 +144,7 @@ struct TaskEditorSheet: View {
             Text(current == nil ? "Add task" : (form.isStep ? "Step details" : "Task details")).font(.headline)
             Spacer()
             Button {
-                dismiss()
+                close()
             } label: {
                 Image(systemName: "xmark")
             }
@@ -270,7 +274,7 @@ struct TaskEditorSheet: View {
             }
             Spacer()
             if saved { Label("Saved", systemImage: "checkmark").foregroundStyle(Palette.ok).font(.callout) }
-            Button("Cancel") { dismiss() }
+            Button("Cancel") { close() }
             Button(current == nil ? "Add task" : "Save changes") { Task { await save(close: true) } }
                 .keyboardShortcut(.return, modifiers: .command)
                 .buttonStyle(.borderedProminent)
@@ -293,7 +297,7 @@ struct TaskEditorSheet: View {
                                                   planning: changes.paths.isEmpty ? nil : changes)
             requestId = TasksConnection.requestId()
             if current == nil || close {
-                dismiss()
+                close()
                 return
             }
             current = result
@@ -340,7 +344,7 @@ struct TaskEditorSheet: View {
             }
             try await model.addTasks(drafts, planning: changes.paths.isEmpty ? nil : changes)
             pasted = nil
-            dismiss()
+            close()
         } catch {
             pasted = nil
             self.error = describeError(error)
