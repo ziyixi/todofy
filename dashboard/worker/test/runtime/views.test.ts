@@ -76,6 +76,16 @@ async function refreshedView<T>(harness: FlowHarness, name: 'home' | 'cloudflare
   return answer.body;
 }
 
+/**
+ * A registry resource's recorded identifier, else `fallback`, and the resource the page names for it. A new account
+ * records no Durable Object namespace before bootstrap's `finalize` (config/resources.toml): its namespaces then read
+ * as unregistered, like any other unknown ID.
+ */
+function recordedOr(id: string, fallback: string): { id: string; resource: string | null } {
+  const match = REGISTRY.resources.find((r) => r.id === id)?.match;
+  return match == null ? { id: fallback, resource: null } : { id: match, resource: id };
+}
+
 describe('GetRegistry', () => {
   it('is served by the Worker per build, 304 on its ETag, and carries no probe URL or binding', async () => {
     h = await mockupDay();
@@ -392,21 +402,18 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
       if (found == null) throw new Error(id);
       return found;
     };
-    // A new account records no Durable Object namespace before bootstrap's `finalize` (config/resources.toml): its
-    // namespaces then read as unregistered, like any other unknown ID.
-    const recorded = (id: string): string | null => REGISTRY.resources.find((r) => r.id === id)?.match ?? null;
-    const coordinator = recorded('mail-coordinator');
-    const core = recorded('todofy-core-do');
     const [db0, db1] = REALISTIC_USAGE.d1Databases ?? [];
     const [ns0, ns1, ns2] = REALISTIC_USAGE.doNamespaces ?? [];
     if (db0 === undefined || db1 === undefined || ns0 === undefined || ns1 === undefined || ns2 === undefined)
       throw new Error('fixture');
+    const coordinator = recordedOr('mail-coordinator', ns0.id);
+    const core = recordedOr('todofy-core-do', ns1.id);
     h = await startFlows({
       usage: {
         ...REALISTIC_USAGE,
         // The registry's own identifiers for one database and two namespaces; the others stay synthetic.
         d1Databases: [{ ...db0, id: match('mail-hero-db') }, db1],
-        doNamespaces: [{ ...ns0, id: coordinator ?? ns0.id }, { ...ns1, id: core ?? ns1.id }, ns2],
+        doNamespaces: [{ ...ns0, id: coordinator.id }, { ...ns1, id: core.id }, ns2],
         // One R2 operation without a bucket: marked r2 with no resource (the page reads 未归类操作).
         r2Ops: [...(REALISTIC_USAGE.r2Ops ?? []), { actionType: 'PutObject', bucketName: '', requests: 5 }],
       },
@@ -422,8 +429,8 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
       ['d1', null],
     ]);
     expect(items('do_rows_written')).toEqual([
-      ['do', coordinator === null ? null : 'mail-coordinator'],
-      ['do', core === null ? null : 'todofy-core-do'],
+      ['do', coordinator.resource],
+      ['do', core.resource],
       ['do', null],
     ]);
     expect(items('r2_storage')).toEqual([
@@ -445,8 +452,8 @@ describe('GetCloudflareView and RefreshCloudflareView', () => {
     ).toBe(true);
     // The same join as the resource table.
     expect(cf.resources.filter((r) => r.kind === 'do').map((r) => r.resource)).toEqual([
-      'mail-coordinator',
-      'todofy-core-do',
+      coordinator.resource,
+      core.resource,
       null,
     ]);
     // 首页's mini bars still carry no contributors.

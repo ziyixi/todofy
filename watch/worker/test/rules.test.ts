@@ -4,6 +4,7 @@
  * the runtime suite).
  */
 import { describe, expect, it } from 'vitest';
+import { OWN_SUFFIXES } from '../src/deployment.ts';
 import { diffLines } from '../src/diff.ts';
 import {
   backoffMs,
@@ -30,6 +31,12 @@ import { checkRedirect, checkUri } from '../src/url-policy.ts';
 
 const T = Date.parse('2026-10-01T10:00:00Z');
 
+// The account's own workers.dev suffix, generated from config/cloud.toml: the same test holds on any account.
+const WORKERS_DEV = ((): string => {
+  const suffix = OWN_SUFFIXES.find((item) => item.endsWith('.workers.dev'));
+  if (suffix === undefined) throw new Error('no workers.dev suffix');
+  return suffix;
+})();
 describe('diffLines', () => {
   it('finds the edit script around a common prefix and suffix', () => {
     const result = diffLines(['a', 'b', 'c', 'd'], ['a', 'x', 'c', 'd', 'e']);
@@ -143,8 +150,8 @@ describe('the URL policy', () => {
     'https://router.home.arpa/',
     'https://ziyixi.science/',
     'https://home.ziyixi.science/',
-    'https://cloudflare-579.workers.dev/',
-    'https://ziyixi-notion-publish.cloudflare-579.workers.dev/health',
+    `https://${WORKERS_DEV}/`,
+    `https://ziyixi-notion-publish.${WORKERS_DEV}/health`,
     'https://user@example.com/',
     'https://example.com:8443/',
     'https://intranet/',
@@ -162,9 +169,7 @@ describe('the URL policy', () => {
     expect(checkRedirect('http://example.com/', from, { allowHttp: false })).toBeNull();
     expect(checkRedirect('https://10.0.0.1/', from, { allowHttp: false })).toBeNull();
     // A hostile page's redirect never reaches the owner's own Workers either.
-    expect(
-      checkRedirect('https://ziyixi-notion-publish.cloudflare-579.workers.dev/health', from, { allowHttp: false }),
-    ).toBeNull();
+    expect(checkRedirect(`https://ziyixi-notion-publish.${WORKERS_DEV}/health`, from, { allowHttp: false })).toBeNull();
     // Another account's workers.dev site is an ordinary public site.
     expect(checkRedirect('https://someone.other-account.workers.dev/', from, { allowHttp: false })?.href).toBe(
       'https://someone.other-account.workers.dev/',

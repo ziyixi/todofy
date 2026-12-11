@@ -16,6 +16,10 @@ Updated: 2026-12-11
   export ran the configuration writer with the catalogue's files only, which removed every secret manifest as stale;
   seven Durable Object rows of Home's registry had no first-deploy note; several tests named the current account's
   values, and the regeneration check required the legacy application's id on an account that has none.
+- `cloud` now records every machine identity's service token in the private file and fills Home's platform
+  operations token and Personal MCP's accepted operations token id into their Worker secrets (a new account's replace
+  earlier values; an adopted account keeps configured ones); Home's operations bearer is seeded from the VPS private
+  input, never a second value.
 - `tools/cloud-bootstrap/account_drill.py` (Bazel `//tools/cloud-bootstrap:account_drill`) and the workflow
   `account-drill.yml` keep this running: on rebuild-path pushes, weekly and on demand; Home reports a failed run on
   main (`actions_account_drill_failed`). The drill also fails when regeneration deletes a tracked file or leaves an
@@ -24,8 +28,8 @@ Updated: 2026-12-11
 ## Remaining
 
 - First branch run of `account-drill.yml`, then merge.
-- Separate follow-up: service-token outputs other than the platform's are not captured by `cloud`, and a few
-  account-independent repository secrets are not written by bootstrap; tracked in the private notes.
+- What stays outside the code on a real move (keys from the offline copy, steps on a new host, private applications,
+  account-independent repository secrets, cross-account web steps) is tracked in the private notes.
 
 ## Evidence
 

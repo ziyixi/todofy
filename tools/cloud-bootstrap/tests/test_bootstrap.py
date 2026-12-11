@@ -249,6 +249,70 @@ class GitHub(unittest.TestCase):
                 if "ACCESS_OWNER_ALIASES" in spec["optional"]:
                     self.assertEqual(identity["ACCESS_OWNER_ALIASES"], "alias@example.test")
 
+    def test_cloud_fills_each_workers_service_token_from_the_apply(self):
+        """`cloud` reads every machine identity's token from the apply (infra_state.TOKEN_OUTPUTS). On a new account
+        they are new objects: Home's platform operations token and Personal MCP's accepted operations token id replace
+        any earlier value and reach the Workers' maps; an adopted account keeps a configured value. Home's operations
+        bearer is the VPS private input's (platform_env), never a second value."""
+        import bootstrap
+        import cloud_profile
+
+        tokens = {
+            "platform_ops_bootstrap": {"client_id": "ops-id.access", "client_secret": "synthetic-ops-secret"},
+            "personal_mcp_ops_bootstrap": {"client_id": "mcp-id.access", "client_secret": "synthetic-mcp-secret"},
+            "codex_gateway_bootstrap": {"client_id": "codex-id.access", "client_secret": "synthetic-codex-secret"},
+        }
+        credentials = {"client_id": "deploy-id", "client_secret": "deploy-secret", "service_tokens": tokens}
+        stale = {"DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": "old-account.access", "PLATFORM_ACCESS_CLIENT_ID": "old"}
+        fresh = bootstrap.captured_secrets(credentials, stale, fresh=True)
+        self.assertEqual(
+            fresh,
+            {
+                "PLATFORM_ACCESS_CLIENT_ID": "deploy-id",
+                "PLATFORM_ACCESS_CLIENT_SECRET": "deploy-secret",
+                "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": "ops-id.access",
+                "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_SECRET": "synthetic-ops-secret",
+                "PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS": "mcp-id.access",
+            },
+        )
+        adopted = bootstrap.captured_secrets(credentials, stale, fresh=False)
+        self.assertNotIn("DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID", adopted)
+        self.assertEqual(adopted["PLATFORM_ACCESS_CLIENT_ID"], "deploy-id")
+        with self.assertRaisesRegex(BootstrapError, "PLATFORM_CREDENTIAL_OUTPUT_MISSING"):
+            bootstrap.captured_secrets({**credentials, "service_tokens": {}}, {}, fresh=True)
+        self.assertEqual(bootstrap.captured_secrets({}, {}, fresh=False), {})
+
+        private = {
+            "infra_values": {"access_owner_emails": ["owner@example.test"]},
+            "github_secrets": fresh,
+            "vps": {"platform_env": {"PLATFORM_OPS_TOKEN": "synthetic-operations-bearer-0001"}},
+        }
+        scalar = private_input.generated_secrets(private, generate=True)
+        specs = cloud_profile.worker_secret_specs(ROOT)
+        maps, _ = github_secrets.worker_secret_values(private, scalar, specs)
+        home = json.loads(maps[specs["home"]["github_secret"]])
+        self.assertEqual(
+            {name: home[name] for name in home if name.startswith("PLATFORM_OPS_")},
+            {
+                "PLATFORM_OPS_ACCESS_CLIENT_ID": "ops-id.access",
+                "PLATFORM_OPS_ACCESS_CLIENT_SECRET": "synthetic-ops-secret",
+                "PLATFORM_OPS_TOKEN": "synthetic-operations-bearer-0001",
+            },
+        )
+        mcp = json.loads(maps[specs["personal-mcp"]["github_secret"]])
+        self.assertEqual(mcp["OPS_ACCESS_SERVICE_TOKENS"], "mcp-id.access")
+        self.assertNotIn("synthetic-codex-secret", json.dumps(maps))
+        private["github_secrets"] = {**fresh, "DASHBOARD_PLATFORM_OPS_TOKEN": "another-operations-bearer-0002"}
+        with self.assertRaisesRegex(BootstrapError, "WORKER_SECRET_CONSUMER_MISMATCH"):
+            private_input.generated_secrets(private, generate=False)
+
+    def test_a_service_token_output_carries_its_pair_or_is_refused(self):
+        value = {"client_id": "id.access", "client_secret": "synthetic", "app_id": "app", "audience": "aud"}
+        self.assertEqual(tofu_bootstrap.service_token(value), {"client_id": "id.access", "client_secret": "synthetic"})
+        for broken in ({"client_id": "id.access"}, {"client_id": "", "client_secret": "x"}, {"client_secret": 1}):
+            with self.subTest(broken=broken), self.assertRaisesRegex(BootstrapError, "SERVICE_TOKEN_OUTPUT_INVALID"):
+                tofu_bootstrap.service_token(broken)
+
     def test_the_example_private_input_names_no_secret_bootstrap_refuses(self):
         """Every Worker secret example.private.json shows is one bootstrap accepts (none retired or owner-machine)."""
         import cloud_profile
