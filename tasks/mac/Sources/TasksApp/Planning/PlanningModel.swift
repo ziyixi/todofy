@@ -1,0 +1,370 @@
+import Foundation
+import SwiftUI
+import TasksKit
+
+/// Plan's and Focus' data and writes (packages/planning-ui api.ts createPlanningActions): the plan, every open
+/// task, the shown week's day queues and records, and the Focus timer. Each write answers what the server
+/// confirmed and is merged in; a refused etag reads everything again.
+@MainActor @Observable
+final class PlanningModel {
+    static let shared = PlanningModel()
+    let api = TasksConnection.shared
+
+    var plan = TasksApi.Plan()
+    var tasks: [TaskItem] = []
+    var days: [TasksApi.FocusDay] = []
+    var entries: [TasksApi.FocusEntry] = []
+    var focusTasks: [String: TasksApi.FocusTask] = [:]
+    var timer = TasksApi.FocusTimer()
+    var today = ""
+    var week = ""
+    var loading = false
+    var error = ""
+    var busy: Set<String> = []
+    private var requests: [String: String] = [:]
+
+    var byId: [String: TaskItem] { Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
+
+    // MARK: Reads
+
+    /// GetPlan, every open task (at most 20 pages of 100), the timer and the week's days, together.
+    func load(week requested: String = "") async {
+        loading = true
+        error = ""
+        defer { loading = false }
+        do {
+            async let plan = api.getPlan(.with { $0.name = "plan" })
+            async let listed = loadTasks()
+            async let timer = api.getFocusTimer(.with { $0.name = "focusTimer" })
+            async let shown = readDays(requested, requested.isEmpty ? "" : TaskDates.shift(requested, days: 6))
+            let (planValue, tasksValue, timerValue, daysValue) = try await (plan, listed, timer, shown)
+            self.plan = planValue
+            tasks = tasksValue
+            self.timer = timerValue
+            apply(daysValue)
+            today = daysValue.today.isEmpty ? planValue.today : daysValue.today
+            week = requested.isEmpty ? (days.first?.day ?? planValue.weekStart) : requested
+            NativeSurfaces.shared.timer = timerValue
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+
+    private func loadTasks() async throws -> [TaskItem] {
+        var listed: [TaskItem] = []
+        var token = ""
+        for _ in 0..<20 {
+            let page = try await api.listTasks(.with { $0.view = "all"; $0.pageSize = 100; $0.pageToken = token })
+            listed += page.tasks
+            token = page.nextPageToken
+            if token.isEmpty { return listed }
+        }
+        throw NSError(domain: "Tasks", code: 1, userInfo: [NSLocalizedDescriptionKey: "Task list is incomplete. Counts have not been shown."])
+    }
+
+    private func readDays(_ start: String, _ end: String) async throws -> TasksApi.ListFocusDaysResponse {
+        try await api.listFocusDays(.with { $0.startDay = start; $0.endDay = end })
+    }
+
+    private func apply(_ range: TasksApi.ListFocusDaysResponse) {
+        for day in range.days {
+            if let index = days.firstIndex(where: { $0.day == day.day }) { days[index] = day } else { days.append(day) }
+        }
+        days.sort { $0.day < $1.day }
+        let read = Set(range.days.map(\.day))
+        entries = entries.filter { !read.contains($0.day) } + range.entries
+        for task in range.tasks { focusTasks[task.taskId] = task }
+    }
+
+    /// One day (Focus' day navigation reads it alone when it is outside the loaded week).
+    func loadDay(_ day: String) async {
+        do {
+            apply(try await readDays(day, day))
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+
+    func loadWeek(_ start: String) async {
+        week = start
+        do {
+            apply(try await readDays(start, TaskDates.shift(start, days: 6)))
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+
+    func day(_ date: String) -> TasksApi.FocusDay? { days.first { $0.day == date } }
+
+    func title(_ id: String) -> String { byId[id]?.title ?? focusTasks[id]?.title ?? "Task" }
+
+    func parentTitle(_ id: String) -> String {
+        if let task = byId[id], let parent = byId[task.parentId] { return parent.title }
+        return focusTasks[id]?.parentTitle ?? ""
+    }
+
+    func minutes(_ id: String) -> Int { byId[id]?.durationMinutes ?? focusTasks[id]?.durationMinutes ?? 0 }
+
+    /// Steps and standalone actions that can go on a day (isSchedulable).
+    func schedulable(_ task: TaskItem) -> Bool {
+        task.kind == "step" || task.planningFlags.contains("task") || task.planningFlags.contains("quick")
+    }
+
+    // MARK: Day queues (MoveFocusStep)
+
+    // feature: plan.day-queue
+    func move(_ taskId: String, from source: String, to destination: String, before: String = "") async {
+        if source == destination, before == taskId { return }
+        let key = "move:\(taskId):\(source):\(destination):\(before)"
+        let requestId = requests[key] ?? TasksConnection.requestId()
+        requests[key] = requestId
+        busy.insert(taskId)
+        defer { busy.remove(taskId) }
+        do {
+            let result = try await api.moveFocusStep(.with {
+                $0.requestId = requestId
+                $0.taskId = taskId
+                $0.sourceDay = source
+                $0.destinationDay = destination
+                $0.beforeTaskId = before
+            })
+            requests[key] = nil
+            for day in result.days {
+                if let index = days.firstIndex(where: { $0.day == day.day }) { days[index] = day } else { days.append(day) }
+            }
+            days.sort { $0.day < $1.day }
+            if focusTasks[taskId] == nil, let task = byId[taskId] {
+                focusTasks[taskId] = .with {
+                    $0.taskId = task.id
+                    $0.title = task.title
+                    $0.parentId = task.parentId
+                    $0.parentTitle = byId[task.parentId]?.title ?? ""
+                    $0.durationMinutes = task.durationMinutes
+                }
+            }
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+
+    // MARK: Timer (CommandFocusTimer)
+
+    // feature: focus.timer
+    func timerCommand(_ action: TasksApi.CommandFocusTimerRequest.Action, taskId: String, target: Int = 0) async {
+        let area = effectiveArea(taskId)
+        let key = "timer:\(action.rawValue):\(taskId):\(timer.etag):\(target):\(area)"
+        let requestId = requests[key] ?? TasksConnection.requestId()
+        requests[key] = requestId
+        busy.insert("timer")
+        defer { busy.remove("timer") }
+        do {
+            let result = try await api.commandFocusTimer(.with {
+                $0.name = "focusTimer"
+                $0.requestId = requestId
+                $0.etag = timer.etag.isEmpty ? "0" : timer.etag
+                $0.action = action
+                $0.taskId = taskId
+                if action == .start {
+                    if target > 0 { $0.targetSeconds = target }
+                    $0.area = area
+                }
+            })
+            requests[key] = nil
+            if let value = result.timer { timer = value }
+            if let entry = result.entry { upsert(entry) }
+            NativeSurfaces.shared.timer = timer
+            await NativeSurfaces.shared.refreshTimer()
+        } catch {
+            self.error = describeError(error)
+            if let value = try? await api.getFocusTimer(.with { $0.name = "focusTimer" }) { timer = value }
+        }
+    }
+
+    func refreshTimer() async {
+        if let value = try? await api.getFocusTimer(.with { $0.name = "focusTimer" }) {
+            timer = value
+            NativeSurfaces.shared.timer = value
+        }
+    }
+
+    /// Seconds on the timer now (elapsed()).
+    func elapsed(now: Date = Date()) -> Int {
+        guard timer.state == .running || timer.state == .paused else { return 0 }
+        var seconds = timer.savedSeconds
+        if timer.state == .running, let start = timer.segmentStartTime { seconds += max(0, Int(now.timeIntervalSince(start))) }
+        return min(seconds, timer.targetSeconds ?? 4 * 60 * 60)
+    }
+
+    /// A task's own area, else its nearest ancestor's (effectiveArea).
+    func effectiveArea(_ id: String) -> String {
+        var seen = Set<String>()
+        var current = byId[id]
+        while let task = current, !seen.contains(task.id) {
+            if task.area == "work" || task.area == "personal" { return task.area }
+            seen.insert(task.id)
+            current = byId[task.parentId]
+        }
+        return ""
+    }
+
+    // MARK: Records (FocusEntries)
+
+    // feature: focus.records
+    func addEntry(taskId: String, day: String, seconds: Int) async {
+        let area = effectiveArea(taskId)
+        let key = "add:\(taskId):\(day):\(seconds):\(area)"
+        let requestId = requests[key] ?? TasksConnection.requestId()
+        requests[key] = requestId
+        do {
+            let saved = try await api.createFocusEntry(.with {
+                $0.requestId = requestId
+                $0.focusEntry = .with { $0.taskId = taskId; $0.day = day; $0.seconds = seconds; $0.area = area }
+            })
+            requests[key] = nil
+            upsert(saved)
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+
+    func updateEntry(_ entry: TasksApi.FocusEntry, seconds: Int) async {
+        do {
+            let saved = try await api.updateFocusEntry(.with {
+                $0.requestId = TasksConnection.requestId()
+                $0.etag = entry.etag
+                $0.focusEntry = .with { $0.name = entry.name; $0.seconds = seconds }
+                $0.updateMask = ["seconds"]
+            })
+            upsert(saved)
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+
+    func deleteEntry(_ entry: TasksApi.FocusEntry) async {
+        do {
+            _ = try await api.deleteFocusEntry(.with {
+                $0.name = entry.name
+                $0.etag = entry.etag
+                $0.requestId = TasksConnection.requestId()
+            })
+            entries.removeAll { $0.name == entry.name }
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+
+    private func upsert(_ entry: TasksApi.FocusEntry) {
+        if let index = entries.firstIndex(where: { $0.name == entry.name }) { entries[index] = entry } else { entries.append(entry) }
+    }
+
+    // MARK: Task planning writes
+
+    /// Stage, area and flags in one write under the etag Plan holds (createPlanningActions' updateTask).
+    // feature: plan.board
+    func updatePlanning(_ task: TaskItem, stage: String? = nil, area: String? = nil, flags: [String: Bool] = [:]) async {
+        var set = Set(task.planningFlags)
+        for (flag, on) in flags { if on { set.insert(flag) } else { set.remove(flag) } }
+        var paths: [String] = []
+        if stage != nil { paths.append("stage") }
+        if area != nil { paths.append("area") }
+        if !flags.isEmpty { paths.append("planning_flags") }
+        await save(task, paths: paths) {
+            $0.stage = stage ?? ""
+            $0.area = area ?? ""
+            $0.planningFlags = Array(set).sorted()
+        }
+    }
+
+    func updateLead(_ task: TaskItem, deadline: String, leadDays: Int) async {
+        await save(task, paths: ["deadline", "lead_days"]) { $0.deadline = deadline; $0.leadDays = leadDays }
+    }
+
+    func updateEstimate(_ task: TaskItem, minutes: Int) async {
+        await save(task, paths: ["duration_minutes"]) { $0.durationMinutes = minutes }
+    }
+
+    private func save(_ task: TaskItem, paths: [String], _ set: (inout TaskItem) -> Void) async {
+        var body = TaskItem()
+        body.name = task.name
+        set(&body)
+        busy.insert(task.id)
+        defer { busy.remove(task.id) }
+        do {
+            let saved = try await api.updateTask(.with {
+                $0.requestId = TasksConnection.requestId()
+                $0.etag = task.etag
+                $0.task = body
+                $0.updateMask = paths
+            })
+            if let index = tasks.firstIndex(where: { $0.id == saved.id }) { tasks[index] = saved }
+        } catch let failure as RpcStatusError where failure.reason == "ETAG_MISMATCH" {
+            error = "This task changed elsewhere. Plan has been read again."
+            await load(week: week)
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+
+    // feature: plan.add-steps
+    func addSteps(to parent: TaskItem, titles: [(String, Int)]) async {
+        do {
+            for (title, minutes) in titles {
+                let id = TasksConnection.requestId()
+                let saved = try await api.createTask(.with {
+                    $0.requestId = TasksConnection.requestId()
+                    $0.taskId = id
+                    $0.task = .with { $0.title = title; $0.parentId = parent.id; $0.kind = "step"; $0.durationMinutes = minutes }
+                })
+                tasks.append(saved)
+            }
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+
+    // MARK: Weekly bets
+
+    // feature: plan.weekly-bets
+    func setBet(area: String, text: String, keyResultId: String? = nil) async {
+        let weekStart = plan.weekStart
+        let current = plan.weeklyBets.first { $0.area == area && $0.weekStart == weekStart }
+        let paths = keyResultId == nil ? ["text"] : ["key_result_id"]
+        do {
+            let saved = try await api.updateWeeklyBet(.with {
+                $0.weeklyBet = .with {
+                    $0.name = "weeklyBets/\(weekStart)-\(area)"
+                    $0.text = text
+                    $0.keyResultId = keyResultId ?? current?.keyResultId ?? ""
+                }
+                $0.updateMask = paths
+                $0.etag = current?.etag ?? ""
+            })
+            plan.weeklyBets = plan.weeklyBets.filter { !($0.area == area && $0.weekStart == weekStart) } + [saved]
+        } catch let failure as RpcStatusError where failure.reason == "ETAG_MISMATCH" {
+            error = "This goal changed elsewhere. It has been read again."
+            if let value = try? await api.getPlan(.with { $0.name = "plan" }) { plan = value }
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+
+    // MARK: Lane order (ReorderTasks)
+
+    func reorderLane(_ lane: String, ids: [String]) async {
+        do {
+            let result = try await api.reorderTasks(.with {
+                $0.requestId = TasksConnection.requestId()
+                $0.laneOrder = .with { $0.lane = lane; $0.taskIds = ids }
+            })
+            if let order = result.laneOrder {
+                plan.laneOrders = plan.laneOrders.filter { $0.lane != order.lane } + [order]
+            }
+            for saved in result.tasks {
+                if let index = tasks.firstIndex(where: { $0.id == saved.id }) { tasks[index] = saved }
+            }
+        } catch {
+            self.error = describeError(error)
+        }
+    }
+}

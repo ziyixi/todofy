@@ -1,0 +1,127 @@
+import AppKit
+import Sparkle
+import SwiftUI
+import TasksKit
+
+@main
+struct TasksApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
+    @State private var model = AppModel()
+    @State private var surfaces = NativeSurfaces.shared
+    private let updater = Updater.shared
+
+    var body: some Scene {
+        Window("Tasks", id: "main") {
+            RootView()
+                .environment(model)
+                .environment(surfaces)
+                .onOpenURL { url in model.open(url) }
+                .frame(minWidth: 860, minHeight: 560)
+        }
+        .defaultSize(width: 1180, height: 780)
+        .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updater.checkForUpdates() }.disabled(!updater.available)
+            }
+            CommandGroup(replacing: .newItem) {
+                Button("New Task") { model.addTask() }
+            }
+            CommandMenu("Go") {
+                ForEach([Page.inbox, .today, .upcoming, .mail, .goals, .plan, .focus, .gtd], id: \.self) { page in
+                    Button(page.rawValue.capitalized == "Gtd" ? "GTD" : page.rawValue.capitalized) {
+                        model.route = Route(page: page)
+                    }
+                }
+                Divider()
+                Button("Refresh") { Task { await model.refreshAll() } }
+            }
+        }
+
+        // feature: mac.menu-bar
+        MenuBarExtra {
+            MenuBarView()
+                .environment(model)
+                .environment(surfaces)
+        } label: {
+            MenuBarLabel().environment(surfaces)
+        }
+        .menuBarExtraStyle(.window)
+
+        Settings {
+            SettingsView()
+                .environment(model)
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        CredentialImport.run()
+        NSApp.setActivationPolicy(.regular)
+        Task { @MainActor in
+            await NativeSurfaces.shared.refreshToday()
+            // Today, the badge, the widget and the menu bar stay current while the window is closed.
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(300))
+                await NativeSurfaces.shared.refreshToday()
+            }
+        }
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+}
+
+/// A credential file the owner's setup step left (Application Support/…/credential.json, mode 0600) moves into the
+/// app's own Keychain item on launch and is deleted, so no other process ever owns the Keychain item.
+enum CredentialImport {
+    static var url: URL {
+        WidgetSnapshot.url.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("credential.json")
+    }
+
+    static func run() {
+        guard let data = try? Data(contentsOf: url) else { return }
+        defer { try? FileManager.default.removeItem(at: url) }
+        struct File: Decodable { var clientId: String; var clientSecret: String }
+        guard let file = try? JSONDecoder().decode(File.self, from: data), !file.clientId.isEmpty, !file.clientSecret.isEmpty
+        else { return }
+        try? TasksConnection.update(.serviceToken(clientId: file.clientId, clientSecret: file.clientSecret))
+    }
+}
+
+/// Sparkle's updater (appcast on the fixed `tasks-mac-appcast` release), started only in a build that carries the
+/// release signing key.
+@MainActor
+final class Updater {
+    static let shared = Updater()
+    private var controller: SPUStandardUpdaterController?
+
+    var available: Bool { controller != nil }
+
+    private init() {
+        let key = Bundle.main.object(forInfoDictionaryKey: "SUPublicEDKey") as? String ?? ""
+        if !key.trimmingCharacters(in: .whitespaces).isEmpty {
+            controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        }
+    }
+
+    func checkForUpdates() { controller?.updater.checkForUpdates() }
+
+    var automatic: Bool {
+        get { controller?.updater.automaticallyChecksForUpdates ?? false }
+        set { controller?.updater.automaticallyChecksForUpdates = newValue }
+    }
+}
+
+extension AppModel {
+    /// A deep link: `ziyixi-tasks://today`, `ziyixi-tasks://project/<id>`, `ziyixi-tasks://task/<id>`.
+    func open(_ url: URL) {
+        if url.host == "task", let id = url.pathComponents.dropFirst().first {
+            Task { await openTask(id) }
+        } else if url.host == "add" {
+            addTask()
+        } else if let route = Route(url: url) {
+            self.route = route
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+}
