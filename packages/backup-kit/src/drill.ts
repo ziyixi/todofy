@@ -9,7 +9,9 @@
  * passed drill on, whatever later drills find (contracts/backup-retention-v1, rule 4). The scratch runs the drill from
  * its own Alarm and empties itself at its
  * end (restore.ts); one still running after DRILL_DEADLINE_MS fails `drill_timeout`. A call to the scratch that throws
- * is tried again DRILL_POLL_MS later and never counts as a failed drill.
+ * is tried again DRILL_POLL_MS later and never counts as a failed drill. An app that passes its release (BUILD_SHA) to
+ * drillTick and drillDue has a failed drill tried again at once under a new release, not a day later: a fix is proved
+ * when it ships.
  *
  * Each app wires three things: its class answers drillStart() and drillState() only in the scratch (startDrill and its
  * restore's restoreState), lets the scratch's Alarm run the restore's steps, and has its main object's Alarm call
@@ -44,6 +46,8 @@ export interface DrillOutcome {
   readonly code: string;
   /** Rows (and KV keys) the scratch loaded and read back. */
   readonly rows: number;
+  /** The release that kept this end, when the app passes one (drillTick's `build`). */
+  readonly build?: string;
 }
 
 export interface DrillRecord {
@@ -99,12 +103,16 @@ export function drillRecord(kv: Pick<BackupStorage['kv'], 'get'>): DrillRecord |
   return kv.get<DrillRecord>(DRILL_KEY) ?? null;
 }
 
-/** When the main object's next drill call is due: at once before the first drill. */
-export function drillDue(record: DrillRecord | null, now: number): number {
+/**
+ * When the main object's next drill call is due: at once before the first drill, and at once after a failed one kept
+ * under another release than `build` (when the app passes it).
+ */
+export function drillDue(record: DrillRecord | null, now: number, build?: string): number {
   if (record === null) return now;
   if (record.retry_at !== undefined) return record.retry_at;
   if (record.running !== null) return record.running.checked_at + DRILL_POLL_MS;
   if (record.last === null) return record.since;
+  if (build !== undefined && record.last.code !== '' && record.last.build !== build) return now;
   return record.last.finished_at + (record.last.code === '' ? DRILL_INTERVAL_MS : DRILL_RETRY_MS);
 }
 
@@ -112,13 +120,21 @@ function loadedRows(state: DrillState | null): number {
   return state === null ? 0 : Object.values(state.loaded).reduce((sum, rows) => sum + rows, 0);
 }
 
-function ended(record: DrillRecord, started: number, code: string, state: DrillState | null, now: number): DrillRecord {
+/** The main object's drill call: its time and the app's release, when it passes one. */
+interface TickAt {
+  readonly now: number;
+  readonly build: string | undefined;
+}
+
+function ended(record: DrillRecord, started: number, code: string, state: DrillState | null, at: TickAt): DrillRecord {
+  const { now, build } = at;
   const last: DrillOutcome = {
     started_at: started,
     finished_at: now,
     backup: state?.backup ?? '',
     code,
     rows: loadedRows(state),
+    ...(build === undefined ? {} : { build }),
   };
   log({ ok: code === '', code, backup: last.backup, rows: last.rows, seconds: Math.round((now - started) / 1000) });
   const passed = code === '' && last.backup !== '' ? last.backup : record.passed_backup;
@@ -149,12 +165,14 @@ function endCode(state: DrillState): string {
 
 /**
  * The main object's drill step at `now`, when drillDue() has come: start a drill in the scratch, or read the running
- * one back and keep its end. Writes and answers the record; the caller arms its Alarm for drillDue().
+ * one back and keep its end, with the app's release `build` when it passes one. Writes and answers the record; the
+ * caller arms its Alarm for drillDue().
  */
 export async function drillTick(
   kv: Pick<BackupStorage['kv'], 'get' | 'put'>,
   scratch: DrillScratch,
   now: number,
+  build?: string,
 ): Promise<DrillRecord> {
   const stored = drillRecord(kv);
   const base: DrillRecord =
@@ -167,14 +185,15 @@ export async function drillTick(
           last_passed_at: stored.last_passed_at,
           ...(stored.passed_backup === undefined ? {} : { passed_backup: stored.passed_backup }),
         };
+  const at: TickAt = { now, build };
   let record: DrillRecord;
   try {
     if (base.running !== null) {
       const state = await scratch.drillState();
       if (state !== null && state.drill === true && state.phase !== 'running')
-        record = ended(base, base.running.started_at, endCode(state), state, now);
+        record = ended(base, base.running.started_at, endCode(state), state, at);
       else if (now - base.running.started_at >= DRILL_DEADLINE_MS)
-        record = ended(base, base.running.started_at, 'drill_timeout', state, now);
+        record = ended(base, base.running.started_at, 'drill_timeout', state, at);
       else record = { ...base, running: { started_at: base.running.started_at, checked_at: now } };
     } else {
       const refused = await scratch.drillStart();
@@ -182,7 +201,7 @@ export async function drillTick(
         record = { ...base, running: { started_at: now, checked_at: now } };
         log({ started: true });
       } else {
-        record = ended(base, now, refused, null, now);
+        record = ended(base, now, refused, null, at);
       }
     }
   } catch {

@@ -1,0 +1,21 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/lean:defs.bzl", "lean_contract")
+
+package(default_visibility = ["//contracts:__pkg__"])
+
+lean_contract(
+    name = "contract",
+    src = "WorkerBindings.lean",
+    cases = "cases",
+    cases_visibility = ["//.github/scripts:__pkg__"],
+    # The binding checks of ops_bindings.py, which test_wrangler_configs.py runs over this repository's configs and
+    # private-check.yml over the pinned private checkout's.
+    implementations = ["//.github/scripts:worker_bindings_contract_test"],
+)
+
+test_suite(
+    name = "check",
+    tests = [":contract"],
+)
+
+source_audit_files()

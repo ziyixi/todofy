@@ -141,6 +141,21 @@ py_test(
     deps = ["//contracts/private-name-v1:reader"],
 )
 
+# ops_bindings.py's Worker binding checks against contracts/worker-bindings-v1's cases. Not a test_*.py file, for the
+# same reason.
+py_test(
+    name = "worker_bindings_contract_test",
+    srcs = [
+        "ops_bindings.py",
+        "worker_bindings_contract_test.py",
+    ],
+    data = ["//contracts/worker-bindings-v1:cases"],
+    env = {"WORKER_BINDINGS_CASES": "$(rootpath //contracts/worker-bindings-v1:cases)"},
+    imports = ["."],
+    legacy_create_init = False,
+    main = "worker_bindings_contract_test.py",
+)
+
 test_suite(
     name = "check",
     tests = [
@@ -149,5 +164,6 @@ test_suite(
         ":generated_config_test",
         ":infra_guard_cases_test",
         ":private_name_contract_test",
+        ":worker_bindings_contract_test",
     ],
 )

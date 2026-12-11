@@ -811,6 +811,19 @@ class Files(unittest.TestCase):
         bridge = (REPO / "personal-mcp/worker/src/private-actions.ts").read_text()
         self.assertIn(f"PRIVATE_ACTION_SOURCES = ['{PRIVATE_SOURCE}'] as const", bridge)
 
+    def test_the_worker_bindings_contracts_premises_hold(self):
+        """contracts/worker-bindings-v1 proves that no call a private Worker makes carries a public Worker's name,
+        spends a public caller's model budget or writes a public application's backups, on premises it names
+        (`Premises`): no private caller, private source or free backup pair is a public Worker's name, and Model
+        Router, Storage, Tasks, Personal MCP and Home are public Workers."""
+        surface = public_surface()
+        for name in PRIVATE_INFERENCE_APPS:
+            self.assertNotIn(name, surface.workers)
+        self.assertNotIn(PRIVATE_SOURCE, surface.workers)
+        for app, _ in surface.backup_pairs:
+            self.assertNotIn(app, surface.workers)
+        self.assertLessEqual({"model-router", "storage", "tasks", "personal-mcp", "home"}, surface.workers)
+
     def test_backup_copies_reach_storage_only_through_the_allowlisted_props(self):
         """Storage's BackupObjects (storage/README.md "BackupObjects") serves the props {app, namespace} that its
         BACKUP_OBJECT_CALLERS names, nothing else: every binding of it is BACKUP_COPIES with exactly the app's own id and
