@@ -46,7 +46,7 @@
 // in worker/src/github-actions.ts, the wider merge watch in worker/src/infra-changes.ts and their ops.v1 descriptors)
 // took it to 301.4 KiB gzip in CI. Raised on 2026-12-11 from 305.0 KiB to 310.0 KiB: the passkey on Home's relaxations
 // (worker/src/passkeys.ts's purposes, registration proof and audit, the guardrails' purposeOpen, the inbox's passkey
-// activity and their dashboard.ui.v1 descriptors) took it to PASSKEY_SIZE KiB gzip as Bazel's node measures it. Raise it
+// activity and their dashboard.ui.v1 descriptors) took it to 304.9 KiB gzip as Bazel's node measures it. Raise it
 // only in the commit that needs it, saying why there.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/home-bundle"     (from worker/, after the dry run's --outdir)

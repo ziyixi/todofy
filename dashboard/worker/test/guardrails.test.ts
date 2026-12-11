@@ -2614,7 +2614,8 @@ describe('the owner on Home', () => {
     expect(open({ kind: 'switch', setting: 'synthetic_switch', value: 'off' })).toBe(false);
     expect(open({ kind: 'clear_incident', incident: 'out_of_window' })).toBe(false);
     expect(open({ kind: 'undo', change: 'op-missing' })).toBe(false);
-    // An incident open: it may be cleared, and the switch it holds down may not go up.
+    // An incident open (a second late check-in opens it): it may be cleared, and the switch it holds down may not go up.
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, ROUND + 2 * HOUR))).toBe('out_of_window');
     expect(code(await h.guard.checkin('ops', { action: 'start' }, ROUND + 3 * HOUR))).toBe('out_of_window');
     expect(open({ kind: 'clear_incident', incident: 'out_of_window' }, ROUND + 4 * HOUR)).toBe(true);
     expect(open({ kind: 'switch', setting: 'agent_mode', value: 'allow_t1' }, ROUND + 4 * HOUR)).toBe(false);
