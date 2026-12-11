@@ -15,11 +15,6 @@
       "count": 1
     }
   },
-  "src/classification-result.ts": {
-    "complexity": {
-      "count": 1
-    }
-  },
   "src/feedback.ts": {
     "complexity": {
       "count": 1
