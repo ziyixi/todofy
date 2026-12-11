@@ -1,11 +1,4 @@
 {
-  "dashboard/web/src/styles/app.css": {
-    "declaration-no-important": 4,
-    "no-descending-specificity": 9
-  },
-  "dashboard/web/src/styles/base.css": {
-    "no-descending-specificity": 1
-  },
   "fleet/web/src/style.css": {
     "no-descending-specificity": 5
   },
