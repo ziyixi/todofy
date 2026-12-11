@@ -2,8 +2,9 @@ import SwiftUI
 import TasksKit
 
 // feature: task.quick-edit
-/// A row swapped for an inline card (TaskQuickEdit): name, description, date, deadline, priority, labels and project,
-/// with Details opening the full dialog. It reads the full task first; what the owner already changed stays.
+/// A row swapped for an inline card (TaskQuickEdit): name, description, then date, deadline, priority, labels and
+/// project as compact kit controls, with Details opening the full panel. It reads the full task first; what the owner
+/// already typed stays.
 struct QuickEditCard: View {
     @Environment(AppModel.self) private var model
     let task: TaskItem
@@ -12,7 +13,6 @@ struct QuickEditCard: View {
     @State private var form: TaskForm
     @State private var saving = false
     @State private var error = ""
-    @FocusState private var focused: Bool
 
     init(task: TaskItem, close: @escaping () -> Void) {
         self.task = task
@@ -22,50 +22,55 @@ struct QuickEditCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            if !error.isEmpty { Text(error).font(.caption).foregroundStyle(Palette.danger) }
-            TextField("Task name", text: $form.draft.title)
-                .textFieldStyle(.plain)
-                .font(.system(size: 14, weight: .semibold))
-                .focused($focused)
-                .onSubmit { Task { await save() } }
-            TextField(original == nil ? "Loading description…" : "Description", text: $form.draft.description, axis: .vertical)
-                .textFieldStyle(.plain)
-                .lineLimit(1...5)
-                .font(.system(size: 12))
-            Form {
-                ScheduleField(label: "Date", date: $form.draft.dueDate, recurrence: $form.draft.recurrence) { result in
-                    form.draft.dueDate = result.dueDate
-                    form.draft.recurrence = result.recurrence
+            if !error.isEmpty { Text(error).font(.system(size: 12)).foregroundStyle(Palette.danger) }
+            KitTextField(prompt: "Task name", text: $form.draft.title, font: .system(size: 14, weight: .semibold), bare: true,
+                         autofocus: true) { Task { await save() } }
+            KitTextField(prompt: original == nil ? "Loading description…" : "Description", text: $form.draft.description,
+                         axis: .vertical, lines: 1...5, font: .system(size: 12.5), bare: true)
+            FlowLayout(spacing: 6, lineSpacing: 6) {
+                chip {
+                    DateField(date: $form.draft.dueDate, recurrence: $form.draft.recurrence) { result in
+                        form.draft.dueDate = result.dueDate
+                        form.draft.recurrence = result.recurrence
+                    }
                 }
-                ScheduleField(label: "Deadline", date: $form.draft.deadline, deadline: true)
-                PriorityPicker(priority: $form.draft.priority)
-                LabelsField(labelIds: $form.draft.labelIds)
-                ProjectSectionPicker(projectId: $form.draft.projectId, sectionId: $form.draft.sectionId)
+                chip { DateField(date: $form.draft.deadline, deadline: true) }
+                chip { PriorityChips(priority: $form.draft.priority) }
+                chip { LabelsField(labelIds: $form.draft.labelIds) }
+                chip { ProjectSectionPicker(projectId: $form.draft.projectId, sectionId: $form.draft.sectionId, plain: true) }
             }
-            .formStyle(.columns)
             .disabled(original == nil || saving)
-            HStack {
+            .padding(.top, 2)
+            Rectangle().fill(Palette.line).frame(height: 1).padding(.top, 4)
+            HStack(spacing: 8) {
                 Button {
                     close()
                     Task { await model.openTask(task.id) }
                 } label: {
-                    Label("Details", systemImage: "arrow.up.left.and.arrow.down.right")
+                    HStack(spacing: 5) {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 10.5))
+                        Text("Details")
+                    }
                 }
-                .buttonStyle(.link)
+                .buttonStyle(.kit(.quiet, small: true))
                 .help("Open task details")
                 Spacer()
-                Button("Cancel", action: close).keyboardShortcut(.cancelAction)
+                Button("Cancel", action: close)
+                    .buttonStyle(.kit(.quiet, small: true))
+                    .keyboardShortcut(.cancelAction)
                 Button(saving ? "Saving…" : "Save") { Task { await save() } }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Palette.accent)
+                    .buttonStyle(.kit(.primary, small: true))
                     .keyboardShortcut(.return, modifiers: .command)
                     .disabled(original == nil || saving)
             }
         }
-        .padding(12)
-        .card()
+        .padding(.horizontal, 14)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.border))
+        .shadow(color: .black.opacity(0.06), radius: 8, y: 3)
         .task {
-            focused = true
             do {
                 let full = try await model.api.getTask(.with { $0.name = task.name })
                 original = full
@@ -77,6 +82,13 @@ struct QuickEditCard: View {
                 self.error = describeError(error)
             }
         }
+    }
+
+    /// A property as a compact outlined chip.
+    private func chip(@ViewBuilder _ content: () -> some View) -> some View {
+        content()
+            .padding(.horizontal, 2)
+            .background(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.line))
     }
 
     private func save() async {

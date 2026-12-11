@@ -64,10 +64,34 @@ enum PreviewSnapshots {
                 await pause(2)
                 capture(prefix + "today-details", in: directory)
             }
+            // The date panel over the details, as the Date row opens it.
+            if let root = Overlays.shared.root {
+                let width = root.bounds.width
+                let today = model.today
+                Overlays.shared.show("snapshot-date", at: CGRect(x: max(8, width - 404 - 20 - 300), y: 150, width: 0, height: 0)) {
+                    DatePanel(value: DateChoice(date: today, time: "14:00", rule: "RRULE:FREQ=WEEKLY"), showsTime: true,
+                              showsRepeat: true) { _, _ in }
+                }
+                await pause(1.5)
+                capture(prefix + "date-panel", in: directory)
+                Overlays.shared.close()
+            }
             model.addTask()
             await pause(1.5)
             capture(prefix + "new-task", in: directory)
             model.editor = nil
+            // A row's menu (as right-click opens it) and a delete confirmation.
+            await pause(1)
+            if let first = model.tasks.first, let root = Overlays.shared.root {
+                TaskMenu.open(first, at: CGRect(x: root.bounds.width * 0.42, y: 210, width: 0, height: 0)) {}
+                await pause(1.5)
+                capture(prefix + "task-menu", in: directory)
+                Overlays.shared.close()
+                TaskMenu.confirmDelete(first, model: model)
+                await pause(1)
+                capture(prefix + "confirm", in: directory)
+                Overlays.shared.dismissDialog()
+            }
         }
         defaults.set(layout, forKey: "tasks.upcoming-layout")
         defaults.set(tab, forKey: "plan.tab")

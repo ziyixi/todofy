@@ -1,0 +1,351 @@
+import AppKit
+import SwiftUI
+
+/// The main window's own popups. Menus, selects, the date panel, confirmations and the details drawer are drawn by
+/// the app on one layer over the window (OverlayLayer), never as AppKit menus, popovers, sheets or alerts. A popup is
+/// placed beside an anchor rect in the layer's coordinates: a control's frame (`KitAnchor`) or the mouse.
+@MainActor @Observable
+final class Overlays {
+    static let shared = Overlays()
+
+    struct Popup: Identifiable {
+        let id = UUID()
+        var key: String
+        var anchor: CGRect
+        var edge: Edge
+        var content: AnyView
+    }
+
+    struct Dialog: Identifiable {
+        let id = UUID()
+        var title: String
+        var message: String
+        var confirm: String
+        var destructive: Bool
+        var action: () -> Void
+        var other: (title: String, action: () -> Void)?
+    }
+
+    private(set) var popups: [Popup] = []
+    private(set) var dialog: Dialog?
+    /// The layer's own view: its coordinates are the popups' (top-left origin).
+    @ObservationIgnored weak var root: NSView?
+    @ObservationIgnored private var keyMonitor: Any?
+
+    var isOpen: Bool { !popups.isEmpty || dialog != nil }
+
+    func isShowing(_ key: String) -> Bool { popups.contains { $0.key == key } }
+
+    /// Opens a popup, closing any other; asking again for the open key closes it, so a button toggles its popup.
+    func show(_ key: String, at anchor: CGRect, edge: Edge = .bottom, @ViewBuilder content: () -> some View) {
+        if popups.first?.key == key {
+            close()
+            return
+        }
+        popups = [Popup(key: key, anchor: anchor, edge: edge, content: AnyView(content()))]
+        watchKeys()
+    }
+
+    /// A popup opened from popup `level` (a submenu beside its row); deeper ones close.
+    func push(_ key: String, from level: Int, at anchor: CGRect, edge: Edge = .trailing, @ViewBuilder content: () -> some View) {
+        guard level < popups.count else { return }
+        if popups.count > level + 1, popups[level + 1].key == key {
+            closeAbove(level)
+            return
+        }
+        popups = Array(popups.prefix(level + 1)) + [Popup(key: key, anchor: anchor, edge: edge, content: AnyView(content()))]
+    }
+
+    /// Opens a popup from a control: a new popup from the window, or one level deeper from inside a popup.
+    func open(_ key: String, from level: Int?, at anchor: CGRect, edge: Edge = .bottom, @ViewBuilder content: () -> some View) {
+        if let level { push(key, from: level, at: anchor, edge: edge, content: content) } else { show(key, at: anchor, edge: edge, content: content) }
+    }
+
+    /// Closes what a control at `level` opened (everything when the control is not in a popup).
+    func dismiss(from level: Int?) {
+        if let level { closeAbove(level) } else { close() }
+    }
+
+    /// Swaps popup `level` for other content at the same anchor (a menu's "More dates…" turning into the date panel).
+    func replace(level: Int, key: String, @ViewBuilder content: () -> some View) {
+        guard level < popups.count else { return }
+        var popup = popups[level]
+        popup = Popup(key: key, anchor: popup.anchor, edge: popup.edge, content: AnyView(content()))
+        popups = Array(popups.prefix(level)) + [popup]
+    }
+
+    func closeAbove(_ level: Int) {
+        if popups.count > level + 1 { popups = Array(popups.prefix(level + 1)) }
+    }
+
+    func close() {
+        popups = []
+        if dialog == nil { stopKeys() }
+    }
+
+    /// A confirmation over the window (the web's confirm dialogs): Cancel and one action, optionally a second one.
+    func confirm(_ title: String, message: String = "", action confirm: String, destructive: Bool = true,
+                 other: (title: String, action: () -> Void)? = nil, _ action: @escaping () -> Void)
+    {
+        popups = []
+        dialog = Dialog(title: title, message: message, confirm: confirm, destructive: destructive, action: action, other: other)
+        watchKeys()
+    }
+
+    func dismissDialog() {
+        dialog = nil
+        if popups.isEmpty { stopKeys() }
+    }
+
+    // MARK: Anchors
+
+    /// A view's frame in the layer's coordinates.
+    func rect(of view: NSView?) -> CGRect {
+        guard let view, let root, view.window != nil, view.window === root.window else { return mouse() }
+        return root.convert(view.bounds, from: view)
+    }
+
+    /// The mouse, as a zero-size anchor (a right-click's menu opens there).
+    func mouse() -> CGRect {
+        guard let root, let window = root.window else { return .zero }
+        let point = root.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+        return CGRect(origin: point, size: .zero)
+    }
+
+    // MARK: Escape
+
+    private func watchKeys() {
+        guard keyMonitor == nil else { return }
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 53 else { return event }
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                let overlays = Overlays.shared
+                if overlays.dialog != nil {
+                    overlays.dismissDialog()
+                    return true
+                }
+                guard !overlays.popups.isEmpty else { return false }
+                if overlays.popups.count > 1 { overlays.closeAbove(overlays.popups.count - 2) } else { overlays.close() }
+                return true
+            }
+            return handled ? nil : event
+        }
+    }
+
+    private func stopKeys() {
+        if let keyMonitor { NSEvent.removeMonitor(keyMonitor) }
+        keyMonitor = nil
+    }
+}
+
+private struct OverlayLevelKey: EnvironmentKey {
+    static let defaultValue: Int? = nil
+}
+
+extension EnvironmentValues {
+    /// Which popup a view sits in (0 for the first; nil outside popups), so a control opens its list one level deeper.
+    var overlayLevel: Int? {
+        get { self[OverlayLevelKey.self] }
+        set { self[OverlayLevelKey.self] = newValue }
+    }
+}
+
+/// The layer that draws the popups and the confirmation dialog over the whole window.
+struct OverlayLayer: View {
+    @State private var overlays = Overlays.shared
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            RootSpace(overlays: overlays).allowsHitTesting(false)
+            if !overlays.popups.isEmpty {
+                // A click outside closes every popup, as a menu does.
+                Color.black.opacity(0.001)
+                    .contentShape(Rectangle())
+                    .onTapGesture { overlays.close() }
+                ForEach(Array(overlays.popups.enumerated()), id: \.element.id) { index, popup in
+                    PopupPlacement(anchor: popup.anchor, edge: popup.edge).callAsFunction {
+                        popup.content
+                            .environment(\.overlayLevel, Optional(index))
+                            .transition(.asymmetric(insertion: .scale(scale: 0.97, anchor: .top).combined(with: .opacity),
+                                                    removal: .opacity))
+                    }
+                }
+            }
+            if let dialog = overlays.dialog {
+                ConfirmDialogView(dialog: dialog)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.easeOut(duration: 0.12), value: overlays.popups.map(\.id))
+        .animation(.easeOut(duration: 0.14), value: overlays.dialog?.id)
+    }
+}
+
+/// Places its one child next to an anchor: below it (or above when there is no room), or beside it for a submenu,
+/// always inside the layer with an 8 pt margin.
+private struct PopupPlacement: Layout {
+    let anchor: CGRect
+    let edge: Edge
+    var margin: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let room = CGSize(width: max(0, bounds.width - margin * 2), height: max(0, bounds.height - margin * 2))
+        let ideal = child.sizeThatFits(ProposedViewSize(width: nil, height: nil))
+        let size = CGSize(width: min(ideal.width, room.width), height: min(ideal.height, room.height))
+        var x: CGFloat
+        var y: CGFloat
+        switch edge {
+        case .trailing, .leading:
+            x = anchor.maxX + 4
+            if x + size.width > bounds.width - margin { x = anchor.minX - 4 - size.width }
+            y = anchor.minY - 6
+        case .top:
+            x = anchor.minX
+            y = anchor.minY - 6 - size.height
+            if y < margin { y = anchor.maxY + 6 }
+        case .bottom:
+            x = anchor.minX
+            y = anchor.maxY + 6
+            if y + size.height > bounds.height - margin, anchor.minY - 6 - size.height >= margin {
+                y = anchor.minY - 6 - size.height
+            }
+        }
+        x = min(max(x, margin), bounds.width - margin - size.width)
+        y = min(max(y, margin), bounds.height - margin - size.height)
+        child.place(at: CGPoint(x: bounds.minX + x, y: bounds.minY + y), anchor: .topLeading, proposal: ProposedViewSize(size))
+    }
+}
+
+/// The layer's own AppKit view, flipped, so frames and the mouse convert into the popups' coordinates.
+private struct RootSpace: NSViewRepresentable {
+    let overlays: Overlays
+
+    func makeNSView(context: Context) -> NSView {
+        let view = FlippedView()
+        overlays.root = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        overlays.root = view
+    }
+}
+
+final class FlippedView: NSView {
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+}
+
+/// Remembers a control's AppKit view, so a click can anchor a popup to the control's frame without tracking
+/// geometry on every scroll.
+final class KitAnchorBox {
+    weak var view: NSView?
+}
+
+private struct KitAnchorView: NSViewRepresentable {
+    let box: KitAnchorBox
+
+    func makeNSView(context: Context) -> NSView {
+        let view = FlippedView()
+        box.view = view
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        box.view = view
+    }
+}
+
+extension View {
+    /// Records this view's frame for popups opened from it (see `Overlays.rect(of:)`).
+    func kitAnchor(_ box: KitAnchorBox) -> some View {
+        background(KitAnchorView(box: box).allowsHitTesting(false))
+    }
+
+    /// Calls `action` on a right-click over this view, without AppKit's context menu.
+    func onRightClick(_ action: @escaping () -> Void) -> some View {
+        overlay(RightClickCatcher(action: action))
+    }
+}
+
+/// A transparent AppKit view that takes only right mouse downs; every other event passes through to SwiftUI.
+private struct RightClickCatcher: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> CatcherView {
+        let view = CatcherView()
+        view.action = action
+        return view
+    }
+
+    func updateNSView(_ view: CatcherView, context: Context) {
+        view.action = action
+    }
+
+    final class CatcherView: NSView {
+        var action: () -> Void = {}
+
+        override var isFlipped: Bool { true }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard let event = NSApp.currentEvent, event.type == .rightMouseDown
+                || (event.type == .leftMouseDown && event.modifierFlags.contains(.control))
+            else { return nil }
+            return super.hitTest(point)
+        }
+
+        override func rightMouseDown(with event: NSEvent) { action() }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.modifierFlags.contains(.control) { action() } else { super.mouseDown(with: event) }
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? { nil }
+    }
+}
+
+/// The confirmation card in the middle of the window over a soft scrim.
+private struct ConfirmDialogView: View {
+    let dialog: Overlays.Dialog
+    @State private var overlays = Overlays.shared
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.16)
+                .contentShape(Rectangle())
+                .onTapGesture { overlays.dismissDialog() }
+            VStack(alignment: .leading, spacing: 8) {
+                Text(dialog.title).font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.fg)
+                if !dialog.message.isEmpty {
+                    Text(dialog.message).font(.system(size: 13)).foregroundStyle(Palette.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                HStack(spacing: 8) {
+                    Spacer()
+                    Button("Cancel") { overlays.dismissDialog() }.buttonStyle(.kit(.secondary))
+                    if let other = dialog.other {
+                        Button(other.title) {
+                            overlays.dismissDialog()
+                            other.action()
+                        }
+                        .buttonStyle(.kit(.secondary))
+                    }
+                    Button(dialog.confirm) {
+                        overlays.dismissDialog()
+                        dialog.action()
+                    }
+                    .buttonStyle(.kit(dialog.destructive ? .danger : .primary))
+                }
+                .padding(.top, 10)
+            }
+            .padding(20)
+            .frame(width: 380)
+            .glass(radius: 14)
+        }
+    }
+}

@@ -83,6 +83,10 @@ title = "Task details with every field"
 rpcs = ["GetTask", "UpdateTask"]
 
 [[feature]]
+id = "task.description.markdown"
+title = "Show a task's description as rendered Markdown"
+
+[[feature]]
 id = "task.quick-edit"
 title = "Quick edit a row in place"
 rpcs = ["UpdateTask"]

@@ -3,16 +3,36 @@ import TasksKit
 
 /// The web's Sidebar: Search and Add task, the Tasks and Planning groups, Favorites, My projects (a tree, with
 /// archived projects behind a toggle), Labels & filters and Completed tasks. Inbox, Today, projects and labels take
-/// dropped tasks (TaskCategoryLink).
+/// dropped tasks (TaskCategoryLink). In a narrow window it is an icon rail (SidebarRail). The window's buttons sit
+/// in its top strip, which also drags the window.
 struct Sidebar: View {
     @Environment(AppModel.self) private var model
     @AppStorage("sidebar.collapsedProjects") private var collapsedRaw = ""
     @AppStorage("sidebar.projectsOpen") private var projectsOpen = true
     @State private var showArchived = false
+    let rail: Bool
+    var floating = false
+    /// Folds or unfolds the sidebar (or closes the floating one).
+    let toggle: () -> Void
 
     private var collapsed: Set<String> { Set(collapsedRaw.split(separator: ",").map(String.init)) }
 
     var body: some View {
+        VStack(spacing: 0) {
+            WindowDragArea().frame(height: floating ? 8 : 40)
+            if rail {
+                SidebarRail(favorites: favorites.map { ($0.route, $0.title, $0.icon, $0.color) }, toggle: toggle)
+            } else {
+                full
+            }
+        }
+        .background(Palette.bg)
+        .overlay(alignment: .trailing) {
+            if !floating { Rectangle().fill(Palette.track).frame(width: 1) }
+        }
+    }
+
+    private var full: some View {
         VStack(spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 1) {
@@ -39,7 +59,7 @@ struct Sidebar: View {
                             item(favorite.route, favorite.title, favorite.icon,
                                  count: model.count(favorite.route.page.rawValue, favorite.route.id),
                                  color: favorite.color, drop: favorite.route.page != .filter)
-                                .contextMenu { CatalogMenuItems(kind: favorite.kind, id: favorite.route.id) }
+                                .onRightClick { CatalogMenu.open(kind: favorite.kind, id: favorite.route.id) }
                         }
                     }
 
@@ -47,19 +67,18 @@ struct Sidebar: View {
                         Button {
                             model.catalogEditor = CatalogEditorRequest(kind: .project)
                         } label: {
-                            Image(systemName: "plus").font(.system(size: 11, weight: .semibold)).frame(width: 20, height: 20)
+                            Image(systemName: "plus")
                         }
-                        .buttonStyle(.plain)
-                        .foregroundStyle(Palette.subtle)
+                        .buttonStyle(.kitIcon(size: 22))
                         .help("Add project")
                     }
                     if projectsOpen { projectRows(parent: "", depth: 0) }
                 }
-                .padding(.horizontal, 13)
+                .padding(.horizontal, 10)
                 .padding(.bottom, 12)
             }
             .scrollIndicators(.never)
-            Rectangle().fill(Palette.border).frame(height: 1).padding(.horizontal, 13)
+            Rectangle().fill(Palette.track).frame(height: 1).padding(.horizontal, 10)
             VStack(alignment: .leading, spacing: 1) {
                 item(Route(page: .catalog), "Labels & filters", "square.grid.2x2", small: true)
                 item(Route(page: .completed), "Completed tasks", "checkmark.circle", small: true)
@@ -69,26 +88,32 @@ struct Sidebar: View {
                     projectsOpen = true
                 }
             }
-            .padding(.horizontal, 13)
+            .padding(.horizontal, 10)
             .padding(.vertical, 8)
         }
-        .background(Palette.bg)
     }
 
-    /// The app's name under the window buttons (the web's switcher spot).
+    /// The app's name under the window buttons (the web's switcher spot), and the button that folds the sidebar.
     private var brand: some View {
         HStack(spacing: 10) {
             Image(systemName: "checkmark")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Palette.onAccent)
                 .frame(width: 26, height: 26)
-                .background(RoundedRectangle(cornerRadius: 7).fill(Palette.accent))
-            Text("Tasks").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.fg)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Palette.accent))
+                .accessibilityHidden(true)
+            Text("Tasks").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.fg).accessibilityHidden(true)
+            Spacer()
+            Button(action: toggle) {
+                Image(systemName: floating ? "xmark" : "sidebar.left")
+            }
+            .buttonStyle(.kitIcon(size: 28))
+            .help(floating ? "Close sidebar" : "Hide sidebar")
+            .accessibilityLabel(floating ? "Close sidebar" : "Hide sidebar")
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 4)
-        .padding(.bottom, 12)
-        .accessibilityHidden(true)
+        .padding(.leading, 10)
+        .padding(.trailing, 2)
+        .padding(.bottom, 10)
     }
 
     private struct Favorite {
@@ -128,7 +153,7 @@ struct Sidebar: View {
                     if open { next.insert(project.id) } else { next.remove(project.id) }
                     collapsedRaw = next.sorted().joined(separator: ",")
                 }
-                .contextMenu { CatalogMenuItems(kind: .project, id: project.id) }
+                .onRightClick { CatalogMenu.open(kind: .project, id: project.id) }
             if open, !children.isEmpty { projectRows(parent: project.id, depth: depth + 1) }
         })
     }
@@ -175,14 +200,14 @@ struct SidebarItem: View {
     var body: some View {
         HStack(spacing: 0) {
             Button(action: action) {
-                HStack(spacing: 12) {
+                HStack(spacing: 10) {
                     if indent > 0 { Spacer().frame(width: CGFloat(indent) * 14) }
                     mark.frame(width: 18)
                     Text(title).lineLimit(1)
                     Spacer(minLength: 4)
                     if let count, count > 0 {
                         Text("\(count)").font(.system(size: 12, weight: .regular)).monospacedDigit()
-                            .foregroundStyle(Palette.muted)
+                            .foregroundStyle(selected ? Palette.accentFg : Palette.subtle)
                             .help("\(count) open tasks")
                     }
                 }
@@ -201,13 +226,13 @@ struct SidebarItem: View {
                 .accessibilityLabel("\(disclosure ? "Collapse" : "Expand") \(title)")
             }
         }
-        .font(.system(size: small ? 13 : 14, weight: selected ? .medium : .regular))
-        .foregroundStyle(selected ? Palette.accentFg : Palette.fg)
-        .padding(.leading, 12)
-        .padding(.trailing, disclosure == nil ? 12 : 4)
+        .font(.system(size: small ? 13 : 13.5, weight: selected ? .semibold : .regular))
+        .foregroundStyle(selected ? Palette.accentFg : Palette.fg2)
+        .padding(.leading, 10)
+        .padding(.trailing, disclosure == nil ? 10 : 4)
         // The web uses 40px rows; a desktop window is shorter, so rows are a little tighter.
-        .frame(height: small ? 28 : 34)
-        .background(RoundedRectangle(cornerRadius: 5).fill(selected ? Palette.accentBg : (hover ? Palette.hover : Color.clear)))
+        .frame(height: small ? 28 : 32)
+        .background(RoundedRectangle(cornerRadius: 8).fill(selected ? Palette.accentBg : (hover ? Palette.hover : Color.clear)))
         .onHover { hover = $0 }
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
@@ -218,8 +243,8 @@ struct SidebarItem: View {
             Circle().fill(color.isEmpty ? Palette.tasksGrey : Theme.color(hex: color)).frame(width: 9, height: 9)
         } else {
             Image(systemName: icon)
-                .font(.system(size: small ? 13 : 15, weight: .light))
-                .foregroundStyle(selected ? Palette.accent : (color.isEmpty ? Palette.muted : Theme.color(hex: color)))
+                .font(.system(size: small ? 12.5 : 14, weight: .regular))
+                .foregroundStyle(selected ? Palette.accentFg : (color.isEmpty ? Palette.muted : Theme.color(hex: color)))
         }
     }
 }
@@ -277,12 +302,12 @@ struct SidebarGroup<Action: View>: View {
             Spacer()
             action()
         }
-        .font(.system(size: 12))
-        .foregroundStyle(Palette.muted)
-        .padding(.leading, 12)
-        .padding(.trailing, 4)
+        .font(.system(size: 11.5, weight: .semibold))
+        .foregroundStyle(Palette.subtle)
+        .padding(.leading, 10)
+        .padding(.trailing, 2)
         .padding(.top, 16)
-        .padding(.bottom, 4)
+        .padding(.bottom, 5)
     }
 }
 
@@ -292,22 +317,145 @@ extension SidebarGroup where Action == EmptyView {
     }
 }
 
-/// A project's, label's or filter's context menu (CatalogMenu): Edit, Favorite, Archive.
-struct CatalogMenuItems: View {
+/// A project's, label's or filter's menu (CatalogMenu) on right-click: Edit, Favorite, Archive.
+@MainActor
+enum CatalogMenu {
+    static func open(kind: CatalogKind, id: String) {
+        let overlays = Overlays.shared
+        overlays.show("catalog-\(id)", at: overlays.mouse()) {
+            CatalogMenuPanel(kind: kind, id: id)
+        }
+    }
+}
+
+private struct CatalogMenuPanel: View {
     @Environment(AppModel.self) private var model
     let kind: CatalogKind
     let id: String
 
     var body: some View {
-        Button("Edit") { model.editCatalog(kind, id: id) }
-        // feature: catalog.favorite
-        Button(model.isFavorite(kind, id: id) ? "Remove from favorites" : "Add to favorites") {
-            Task { await model.toggleFavorite(kind, id: id) }
+        let overlays = Overlays.shared
+        KitMenuPanel(width: 220) {
+            KitMenuRow(title: "Edit", icon: "pencil") {
+                overlays.close()
+                model.editCatalog(kind, id: id)
+            }
+            // feature: catalog.favorite
+            let favorite = model.isFavorite(kind, id: id)
+            KitMenuRow(title: favorite ? "Remove from favorites" : "Add to favorites", icon: favorite ? "star.slash" : "star") {
+                overlays.close()
+                Task { await model.toggleFavorite(kind, id: id) }
+            }
+            if kind == .project {
+                // feature: catalog.archive
+                let archived = model.catalog.projects.first { $0.id == id }?.archived ?? false
+                KitMenuDivider()
+                KitMenuRow(title: archived ? "Unarchive" : "Archive", icon: archived ? "tray.and.arrow.up" : "archivebox") {
+                    overlays.close()
+                    Task { await model.toggleArchived(projectId: id) }
+                }
+            }
         }
-        if kind == .project {
-            // feature: catalog.archive
-            let archived = model.catalog.projects.first { $0.id == id }?.archived ?? false
-            Button(archived ? "Unarchive" : "Archive") { Task { await model.toggleArchived(projectId: id) } }
+    }
+}
+
+/// The sidebar as an icon rail (a narrow window): Add task, Search, the pages, favourites and top projects as colour
+/// dots, and the button that shows the full sidebar. Every icon has its name as a tooltip.
+private struct SidebarRail: View {
+    @Environment(AppModel.self) private var model
+    let favorites: [(route: Route, title: String, icon: String, color: String)]
+    let toggle: () -> Void
+
+    var body: some View {
+        VStack(spacing: 2) {
+            Button {
+                model.addTask()
+            } label: {
+                Image(systemName: "plus").font(.system(size: 13, weight: .bold)).foregroundStyle(Palette.onAccent)
+                    .frame(width: 30, height: 30)
+                    .background(Circle().fill(Palette.accent))
+                    .contentShape(Circle())
+            }
+            .buttonStyle(.plain)
+            .help("Add task")
+            .accessibilityLabel("Add task")
+            .padding(.bottom, 6)
+            ScrollView {
+                VStack(spacing: 2) {
+                    // feature: nav.search
+                    icon(Route(page: .search), "Search", "magnifyingglass")
+                    divider
+                    icon(Route(page: .inbox), "Inbox", "tray", drop: true)
+                    icon(Route(page: .today), "Today", "calendar", drop: true)
+                    icon(Route(page: .upcoming), "Upcoming", "calendar.badge.clock")
+                    icon(Route(page: .mail), "Mail", "envelope")
+                    divider
+                    icon(Route(page: .goals), "Goals", "target")
+                    icon(Route(page: .plan), "Plan", "square.grid.3x2")
+                    icon(Route(page: .focus), "Focus", "timer")
+                    icon(Route(page: .gtd), "GTD", "chart.xyaxis.line")
+                    divider
+                    ForEach(destinations, id: \.route) { item in
+                        icon(item.route, item.title, item.icon, color: item.color, drop: item.route.page != .filter)
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            Spacer(minLength: 4)
+            Button(action: toggle) {
+                Image(systemName: "sidebar.left")
+            }
+            .buttonStyle(.kitIcon(size: 34))
+            .help("Show sidebar")
+            .accessibilityLabel("Show sidebar")
+            .padding(.bottom, 10)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    /// Favourites, then top-level projects, at most twelve.
+    private var destinations: [(route: Route, title: String, icon: String, color: String)] {
+        let projects = model.catalog.projects.filter { !$0.archived && !$0.inbox && !$0.favorite && $0.parentId.isEmpty }
+            .sorted { $0.sortOrder < $1.sortOrder }
+            .map { (route: Route(page: .project, id: $0.id), title: $0.title, icon: "", color: $0.color) }
+        return Array((favorites + projects).prefix(12))
+    }
+
+    private var divider: some View {
+        Rectangle().fill(Palette.track).frame(width: 22, height: 1).padding(.vertical, 6)
+    }
+
+    @ViewBuilder
+    private func icon(_ route: Route, _ title: String, _ symbol: String, color: String = "", drop: Bool = false) -> some View {
+        let selected = model.route == route
+        let button = Button {
+            model.route = route
+        } label: {
+            Group {
+                if symbol.isEmpty {
+                    Circle().fill(color.isEmpty ? Palette.tasksGrey : Theme.color(hex: color)).frame(width: 9, height: 9)
+                } else {
+                    Image(systemName: symbol).font(.system(size: 14))
+                        .foregroundStyle(selected ? Palette.accentFg : (color.isEmpty ? Palette.fg2 : Theme.color(hex: color)))
+                }
+            }
+            .frame(width: 38, height: 34)
+            .background(RoundedRectangle(cornerRadius: 9).fill(selected ? Palette.accentBg : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(KitHoverFill(radius: 9))
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        if drop {
+            // feature: task.drag.sidebar
+            button.dropDestination(for: String.self) { ids, _ in
+                guard !ids.isEmpty else { return false }
+                Task { for id in ids { await model.dropOnCategory(id, route: route) } }
+                return true
+            }
+        } else {
+            button
         }
     }
 }
