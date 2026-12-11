@@ -139,6 +139,8 @@ export function reportCodes(report: Report): string[] {
   if (plan?.state === 'repairable') codes.push('runtime_drift');
   if (plan?.state === 'manual_required' && plan.changes.length > 0) codes.push('runtime_repair_manual');
   if (plan?.state === 'unavailable') codes.push('runtime_comparison_unavailable');
+  // The daemon refused its operations settings at startup and serves with that channel off.
+  if (report.runtime?.ops_channel === 'invalid') codes.push('ops_channel_invalid');
   const inventory = report.workload_inventory;
   if (unreadyWorkloads(report).length) codes.push('workload_unready');
   if (failedJobs(report).length) codes.push('workload_job_failed');

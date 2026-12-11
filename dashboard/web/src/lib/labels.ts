@@ -130,6 +130,7 @@ const SIGNALS: Readonly<Record<string, string>> = {
   runtime_drift: 'VPS 配置有差异',
   runtime_repair_manual: 'VPS 修复需要处理',
   runtime_comparison_unavailable: 'VPS 配置检查未完成',
+  ops_channel_invalid: 'VPS 运维通道配置无效',
   deployment_pending: 'VPS 发布尚未就绪',
   workload_unready: 'VPS 有服务未就绪',
   workload_job_failed: 'VPS 定时任务上次运行失败',

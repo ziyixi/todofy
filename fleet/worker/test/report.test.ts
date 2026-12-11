@@ -805,6 +805,17 @@ describe('runtime reconcile observations', () => {
   });
 });
 
+describe('the deployment daemon operations channel', () => {
+  const channel = (ops_channel?: string) => ({ ...fixture, runtime: { ...fixture.runtime, ops_channel } });
+  it('warns on Fleet when the daemon refused its operations settings, and is quiet otherwise', () => {
+    expect(reportCodes(read(fixture))).not.toContain('ops_channel_invalid');
+    expect(reportCodes(read(channel('invalid')))).toContain('ops_channel_invalid');
+    const signals = statusSnapshot('fleet', read(channel('invalid')), NOW, NOW, 'fleet.example.test').signals;
+    expect(signals).toContainEqual({ code: 'ops_channel_invalid', severity: 'warning', metrics: {} });
+    expect(() => read(channel('on'))).toThrow('invalid_report');
+  });
+});
+
 describe('Codex gateway process projection', () => {
   function gatewayReport(health: string = 'healthy') {
     const source = fixture.runtime.workloads[0];

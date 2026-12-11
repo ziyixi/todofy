@@ -79,4 +79,6 @@ Kubernetes 状态、就绪与期望副本数、重启次数和是否声明就绪
 清单不完整为 `workload_inventory_incomplete`（提示）。由 Fleet 提供 Home 状态的 VPS 应用（Newsletter、Codex 推理，
 由 app.toml 生成）各自承担自己工作负载的提醒和计数 `workloads`、`workloads_unready`、`jobs_failed`；其余（平台、私有应用、
 未归属）算在服务器（Fleet）自己的状态上。
+部署守护进程启动时拒绝了运维通道（platform.ops.v1）的设置时，它关闭该通道、照常提供发布和状态接口，运行时快照带
+`ops_channel: invalid`，服务器（Fleet）的状态因此出现 `ops_channel_invalid`（警告），设置修正并重启后消失。
 Fleet 接收端先于新 observer 发布，旧报告继续有效。合同见 [fleet-report-v1](../contracts/fleet-report-v1/README.md)。

@@ -99,16 +99,17 @@ machine; it never reads or changes a release, admission or Kubernetes object.
 - Retention: spent nonces one day after they expire and finished receipts for 90 days, pruned on the next request,
   in the release ledger's SQLite file.
 - The channel is off until `PLATFORM_OPS_TOKEN` is set. Then every operations setting must be valid, and both
-  operations tokens distinct from each other and from the release, send and monitor credentials, or startup fails.
-  The daemon's manifest references the three settings as optional Secret keys.
+  operations tokens distinct from each other and from the release, send and monitor credentials; otherwise the daemon
+  starts with the channel off and reports `ops_channel: invalid` in its node status (Fleet raises `ops_channel_invalid`
+  for Home). The daemon's manifest references the three settings as optional Secret keys.
 - Enabling: the owner adds `PLATFORM_OPS_TOKEN` and `PLATFORM_OPS_PUBLIC_KEYS` to the existing `platform-settings`
   Secret and `NEWSLETTER_OPS_TOKEN` to `newsletter-settings` by hand, and keeps them in the private bootstrap input
   (`platform_env`, `newsletter_env`): `tools/vps-bootstrap` carries them into the same Secrets on a rebuild and
   refuses values the daemon or Newsletter would refuse. Pods read the keys when they start: restart Newsletter, then
   `platform-runtime`. Check the values first (each token 24 to 512 characters without whitespace, the keys as
-  above): with `PLATFORM_OPS_TOKEN` set, an invalid or missing setting stops the whole daemon, release and status
-  APIs included. To recover, remove `PLATFORM_OPS_TOKEN` from `platform-settings` and restart `platform-runtime`; it
-  starts with the channel off.
+  above): with `PLATFORM_OPS_TOKEN` set, an invalid or missing setting keeps only the operations channel off (the
+  release and status APIs keep serving) and raises `ops_channel_invalid` on Home. Fix the setting and restart
+  `platform-runtime`.
 - Shutdown: the worker stops claiming, the release controller closes first, then the worker is joined. An operation
   still running is recorded `interrupted` on the next start.
 

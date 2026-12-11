@@ -101,6 +101,11 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         explanation: 'VPS 配置有差异，但暂停状态或字段归属阻止自动修复。',
         next: '打开服务器查看原因，处理对应配置或明确继续原发布；可以关闭本次提醒。',
       };
+    case 'ops_channel_invalid':
+      return {
+        explanation: '部署守护进程启动时拒绝了运维通道的设置，运维通道已关闭；发布和状态接口照常工作。',
+        next: '核对 platform-settings 里运维通道的设置（见部署 README 的启用说明），修正后重启 platform-runtime。',
+      };
     case 'workload_unready':
       return {
         explanation: '服务器上有带标签的常驻服务超过 10 分钟没有就绪，计数是未就绪的个数。',

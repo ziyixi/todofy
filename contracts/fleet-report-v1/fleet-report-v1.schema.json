@@ -628,6 +628,10 @@
                 }
               },
               "additionalProperties": false
+            },
+            "ops_channel": {
+              "description": "The signed operations channel (platform.ops.v1): `invalid` when its settings were refused at startup, so the daemon serves with the channel off. Absent while the channel is on or not configured, and for legacy producers.",
+              "const": "invalid"
             }
           },
           "additionalProperties": false

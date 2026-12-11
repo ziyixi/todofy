@@ -439,6 +439,9 @@
         },
         "reconcile_plan": {
           "$ref": "#/$defs/ReconcilePlan"
+        },
+        "ops_channel": {
+          "const": "invalid"
         }
       },
       "additionalProperties": false

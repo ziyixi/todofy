@@ -43,6 +43,8 @@ target observations; producers verify these response invariants in addition to t
 update time and optional fixed safe error code. It duplicates neither targets nor workload observations.
 No operation is represented by an absent summary; unavailable workload evidence remains explicit in the
 existing workload statuses. Fleet is a read-only consumer, not an alternative deployment surface.
+`NodeStatus.ops_channel` is `invalid` when the daemon refused its operations settings at startup and serves
+with that channel off; it is absent otherwise.
 
 `ReleaseTarget` carries source SHA, immutable physical image digest, UUID4 release request identity and an
 optional positive Kubernetes generation. `ReleaseStatus.desired` is the trusted configured target;
