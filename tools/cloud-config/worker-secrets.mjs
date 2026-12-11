@@ -37,6 +37,40 @@ export function workerSecretSpec(worker) {
   return specs.get(worker);
 }
 
+function isRecord(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** The GitHub secret's map as parsed, without the keys this Worker never takes from it. */
+function suppliedSecrets(worker, spec, raw, SettingError) {
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new SettingError(spec.github_secret);
+  }
+  if (KEYLESS.includes(spec.identity_from ?? worker) && isRecord(parsed)) delete parsed.CSRF_SIGNING_KEY;
+  if (spec.identity_from) parsed = borrowedSecrets(spec, parsed, SettingError);
+  if (Object.hasOwn(RETIRED, worker) && isRecord(parsed)) {
+    parsed = Object.fromEntries(Object.entries(parsed).filter(([name]) => !RETIRED[worker].includes(name)));
+  }
+  return parsed;
+}
+
+/**
+ * A borrowed owner identity (cloud_profile.py identity_from): the source's map must be a valid (possibly partial) map of
+ * the source, whose declared names this Worker's manifest carries (`source`), and only the keys this Worker declares are
+ * taken from it, so none of the source's other bindings (its tokens) can reach this Worker.
+ */
+function borrowedSecrets(spec, parsed, SettingError) {
+  if (!spec.source || !validSecrets(spec.source, parsed, false)) throw new SettingError(spec.github_secret);
+  return Object.fromEntries(
+    [...spec.required, ...spec.optional]
+      .filter((name) => Object.hasOwn(parsed, name))
+      .map((name) => [name, parsed[name]]),
+  );
+}
+
 /** Empty GitHub secret means legacy deployment. A supplied map must be complete after personal overlay. */
 export function mergeWorkerSecrets(worker, env, personal, SettingError) {
   const spec = workerSecretSpec(worker);
@@ -50,28 +84,7 @@ export function mergeWorkerSecrets(worker, env, personal, SettingError) {
       throw new SettingError(spec.github_secret);
     return personal;
   }
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new SettingError(spec.github_secret);
-  }
-  if (KEYLESS.includes(spec.identity_from ?? worker) && parsed && typeof parsed === 'object' && !Array.isArray(parsed))
-    delete parsed.CSRF_SIGNING_KEY;
-  if (spec.identity_from) {
-    // A borrowed owner identity (cloud_profile.py identity_from): the source's map must be a valid (possibly partial)
-    // map of the source, whose declared names this Worker's manifest carries (`source`), and only the keys this Worker
-    // declares are taken from it, so none of the source's other bindings (its tokens) can reach this Worker.
-    if (!spec.source || !validSecrets(spec.source, parsed, false)) throw new SettingError(spec.github_secret);
-    parsed = Object.fromEntries(
-      [...spec.required, ...spec.optional]
-        .filter((name) => Object.hasOwn(parsed, name))
-        .map((name) => [name, parsed[name]]),
-    );
-  }
-  if (Object.hasOwn(RETIRED, worker) && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    parsed = Object.fromEntries(Object.entries(parsed).filter(([name]) => !RETIRED[worker].includes(name)));
-  }
+  const parsed = suppliedSecrets(worker, spec, raw, SettingError);
   if (!validWorkerSecrets(worker, parsed, false)) throw new SettingError(spec.github_secret);
   const merged = { ...parsed, ...personal };
   if (!validWorkerSecrets(worker, merged, true)) throw new SettingError(spec.github_secret);
