@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { Menu } from 'lucide-react';
+import { RefreshCw } from 'lucide-react';
 import { FocusTimer_State } from '@ziyixi/proto/tasks/ui/v1/focus_pb';
 import {
   api,
@@ -12,7 +12,7 @@ import {
   type TaskDraft,
 } from './api';
 import { todayDate } from './dates';
-import { readRoute, removeQueryParameter, setQueryParameter, type Route } from './routes';
+import { isListView, readRoute, removeQueryParameter, setQueryParameter, type Route } from './routes';
 import { useTaskView } from './useTaskView';
 import { useTaskActions } from './useTaskActions';
 import { Sidebar } from './components/Sidebar';
@@ -22,6 +22,10 @@ import { CatalogView } from './components/CatalogView';
 import { ErrorBoundary, ReloadPrompt } from './components/ErrorBoundary';
 import { TaskDragProvider } from './components/TaskDrag';
 import { useReturnRefresh } from './useReturnRefresh';
+import { isPhone, usePhone } from './phone';
+import { PULL_ACT, usePullToRefresh } from './usePullToRefresh';
+import { PhoneTabBar } from './components/PhoneTabBar';
+import { QuickAddSheet } from './components/QuickAddSheet';
 import { useOutdated } from './outdated';
 import { useLaunchQueue, type Launch } from './launch';
 import { TitleBar, useTitlebarOverlay } from './titlebar';
@@ -31,6 +35,8 @@ import './styles.css';
 // reveal throttle when it first opens. Mail, GTD and the catalog editor are rarely opened and still load on demand.
 import { TaskDialog } from './components/TaskDialog';
 import PlanningPage, { readIdlePause } from './PlanningPage';
+// The phone layout comes last: at phone widths it overrides the dialog's and Plan's own sizes.
+import './phone.css';
 const MailPage = lazy(() => import('./MailPage'));
 const GtdPage = lazy(() => import('./GtdPage'));
 const GoalsPage = lazy(() => import('./GoalsPage'));
@@ -63,6 +69,11 @@ export function App() {
     item?: CatalogItem;
   }>();
   const [showSidebar, setShowSidebar] = useState(false);
+  // Quick add on a phone (QuickAddSheet), with the page's defaults; wider windows open the task dialog instead.
+  const [quickAdd, setQuickAdd] = useState<{ defaults?: Partial<TaskDraft> }>();
+  const phone = usePhone();
+  // Each pull to refresh on a phone: the pages that read on their own take it as a refresh revision.
+  const [pulls, setPulls] = useState(0);
   // Each new positive value opens Plan's weekly review checklist: the review link on load, then each review
   // launch into this window.
   const [reviewRequest, setReviewRequest] = useState(() =>
@@ -150,6 +161,11 @@ export function App() {
     void loadCatalog();
     findSession();
   });
+  // The installed app on a phone has no reload: a pull at the top reads the page and the counts again.
+  const pull = usePullToRefresh(phone && !editor && !quickAdd && !catalogEditor && !showSidebar, async () => {
+    setPulls((count) => count + 1);
+    await Promise.all([isListView(currentRoute.current.page) ? list.refresh() : undefined, loadCatalog()]);
+  });
   useEffect(() => {
     const change = () => {
       taskOpenSequence.current++;
@@ -166,12 +182,12 @@ export function App() {
     const current = currentRoute.current;
     const settings = catalog.timeZone ? catalog : await loadCatalog();
     if (!settings || request !== taskOpenSequence.current) return;
-    setEditor({
-      defaults: {
-        projectId: current.page === 'project' ? current.id : '',
-        dueDate: current.page === 'today' ? todayDate(new Date(), settings.timeZone || undefined) : '',
-      },
-    });
+    const defaults = {
+      projectId: current.page === 'project' ? current.id : '',
+      dueDate: current.page === 'today' ? todayDate(new Date(), settings.timeZone || undefined) : '',
+    };
+    if (isPhone()) setQuickAdd({ defaults });
+    else setEditor({ defaults });
   }, [catalog, loadCatalog]);
   /** Add task from a day of Upcoming's board: that date, no project. */
   const addTaskOn = useCallback((dueDate: string) => {
@@ -233,7 +249,7 @@ export function App() {
     } else open();
   });
   useEffect(() => {
-    if (!launchToOpen || editor) return;
+    if (!launchToOpen || editor || quickAdd) return;
     if (launchToOpen.taskId) {
       setLaunchToOpen(undefined);
       // As a link loaded in this window: a reload reopens the task until its dialog closes.
@@ -243,9 +259,10 @@ export function App() {
       setLaunchToOpen(undefined);
       taskOpenSequence.current++;
       // The Dock has no page context, so Quick add captures to Inbox with no date wherever the window is.
-      setEditor({});
+      if (isPhone()) setQuickAdd({});
+      else setEditor({});
     }
-  }, [launchToOpen, editor, catalog.timeZone, openTask]);
+  }, [launchToOpen, editor, quickAdd, catalog.timeZone, openTask]);
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
       if (
@@ -327,16 +344,20 @@ export function App() {
           <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setShowSidebar(false)} />
         )}
         <main className={planningPage ? 'main-content planning-content' : 'main-content'}>
-          <div className="mobile-bar">
-            <button
-              className="icon-button"
-              aria-label="Toggle navigation"
-              onClick={() => setShowSidebar((current) => !current)}
+          {phone && (pull.offset > 0 || pull.refreshing) && (
+            <div
+              className={`pull-indicator${pull.refreshing ? ' is-refreshing' : pull.offset >= PULL_ACT ? ' is-ready' : ''}`}
+              style={{ transform: `translateY(${pull.refreshing ? PULL_ACT : pull.offset}px)` }}
+              role="status"
+              aria-label={pull.refreshing ? 'Refreshing' : 'Pull to refresh'}
             >
-              <Menu size={20} />
-            </button>
-            <span>{title}</span>
-          </div>
+              <RefreshCw
+                size={18}
+                className={pull.refreshing ? 'spinning' : ''}
+                style={pull.refreshing ? undefined : { rotate: `${pull.offset * 4}deg` }}
+              />
+            </div>
+          )}
           {catalogError && !outdated && (
             <div className="error-message" role="alert">
               {catalogError}
@@ -369,7 +390,7 @@ export function App() {
                   </p>
                 }
               >
-                <MailPage key={mailLaunches} catalog={catalog} onTaskCreated={actions.taskChanged} />
+                <MailPage key={`${mailLaunches}:${pulls}`} catalog={catalog} onTaskCreated={actions.taskChanged} />
               </Suspense>
             </ErrorBoundary>
           ) : route.page === 'gtd' ? (
@@ -384,7 +405,7 @@ export function App() {
                 <GtdPage
                   selectedTab={route.id}
                   timeZone={catalog.timeZone}
-                  refreshRevision={actions.mutationRevision}
+                  refreshRevision={actions.mutationRevision + pulls}
                   onOpenTask={(id) => void openTask(id)}
                   onOpenDay={(day) => {
                     window.location.hash = `/focus/${day}`;
@@ -403,7 +424,7 @@ export function App() {
               >
                 <GoalsPage
                   selectedId={route.id}
-                  refreshRevision={actions.mutationRevision}
+                  refreshRevision={actions.mutationRevision + pulls}
                   onOpenTask={(id) => void openTask(id)}
                   onCreateTask={(keyResultId, goalTitle) => setEditor({ defaults: { keyResultId }, goalTitle })}
                   onCompleteTask={complete}
@@ -447,7 +468,7 @@ export function App() {
                 background={!planningPage}
                 onSession={setFocusSession}
                 review={reviewRequest}
-                refreshRevision={actions.planRevision}
+                refreshRevision={actions.planRevision + pulls}
                 onOpenTask={(id) => void openTask(id)}
                 onSettings={() => {
                   window.location.hash = '/plan';
@@ -456,6 +477,30 @@ export function App() {
             </ErrorBoundary>
           )}
         </main>
+        {phone && (
+          <PhoneTabBar
+            route={route}
+            moreOpen={showSidebar}
+            onMore={() => setShowSidebar((current) => !current)}
+            onAdd={() => void addTask()}
+            showAdd={isListView(route.page) && route.page !== 'completed'}
+          />
+        )}
+        {quickAdd && catalog.timeZone && (
+          <ErrorBoundary>
+            <QuickAddSheet
+              catalog={catalog}
+              defaults={quickAdd.defaults}
+              onSave={(draft) => saveTask(draft)}
+              onMore={(draft) => {
+                ++taskOpenSequence.current;
+                setQuickAdd(undefined);
+                setEditor({ defaults: draft });
+              }}
+              onClose={() => setQuickAdd(undefined)}
+            />
+          </ErrorBoundary>
+        )}
         {editor && catalog.timeZone && (
           <ErrorBoundary>
             <TaskDialog
