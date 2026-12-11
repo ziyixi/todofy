@@ -1,7 +1,7 @@
 # Mac Tasks app: redesign
 
 Branch: claude/project-thread-pidcuk
-Status: in progress
+Status: in-progress
 Updated: 2026-12-11
 
 The owner found the first Mac app cramped against the sidebar, small and "default AppKit". This branch restyles it
