@@ -4,7 +4,7 @@
  * and these values equal). They are account-wide: other Workers, databases, buckets and AI models
  * count too. "GB" is taken as 10^9 bytes (the docs do not say; decimal is the smaller, more cautious limit).
  */
-import type { QuotaPeriod, QuotaPlan, QuotaResource, QuotaUnit } from './api-types.ts';
+import type { QuotaPeriod, QuotaResource, QuotaUnit } from './api-types.ts';
 
 export interface Allowance {
   readonly period: QuotaPeriod;
@@ -118,10 +118,6 @@ export const PAID_ALLOWANCES: Readonly<Record<QuotaResource, Allowance>> = {
   do_storage: ALLOWANCES.do_storage,
   r2_storage: ALLOWANCES.r2_storage,
 };
-
-export function allowancesFor(plan: QuotaPlan): Readonly<Partial<Record<QuotaResource, Allowance>>> {
-  return plan === 'paid' ? PAID_ALLOWANCES : ALLOWANCES;
-}
 
 /**
  * Memory of a Durable Object for duration billing. DO pricing's worked examples compute

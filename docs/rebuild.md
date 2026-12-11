@@ -304,6 +304,7 @@ Newsletter 状态及 daemon 发布账本。按对应手册恢复、验证，再�
 | Newsletter 与发布账本 | [每日 VPS 备份](../storage/docs/vps-backup.md)：两个 SQLite 的一致快照，按共享格式写进 Storage 的 `vps-copies` 命名空间（Dropbox）。新 VPS 安装时，安装器在任何服务启动前自动把最新一份恢复成 Newsletter 数据库（已有数据库则不动）；发布账本属于原主机，新安装另起，旧账本只按需离线恢复查看 |
 | Todofy | [每日 D1 备份 / Time Travel](../todofy/docs/cloudflare-setup.md#7-backups-and-restore)，最新 7 份完整备份；恢复期间保持 `TODOFY_PROCESSING_PAUSED`，不含供应商 key 和 DO 运行状态 |
 | Storage | [每日 R2 备份](../storage/docs/backup.md)：只恢复进新的空存储对象；Dropbox 授权不在备份里，恢复后 owner 重新连接 |
+| 代码仓库 | [每日代码备份](../tools/code-backup/README.md)：两个仓库的全部 ref（git bundle，每周全量、每日增量）、本仓库的 PR/issue/评论记录与 Release 资产，写进 Storage 的 `code-copies` 命名空间（Dropbox），每次都从 Storage 读回演练恢复。GitHub 不可用时，用备份目录里的 `restore.py` 还原成裸仓库，再 `git push --mirror` 到新远端 |
 | Recall | [Dropbox 存档](../contracts/recall-archive-v1/README.md)只增不删；没有恢复回 Worker 的工具，存档本身就是历史 |
 | Home | [每日完整 DO 备份](../dashboard/docs/backup.md)，最近 30 份，最新一份另有第二副本；只恢复空对象，提醒序号跳过 1,000,000，保留网站同步回执（备份后的请求可能再次派发），守护覆盖、配额套餐、用量历史和预期用量窗口回到备份时（之后的用量日从下一天重新记） |
 

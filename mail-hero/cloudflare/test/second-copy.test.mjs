@@ -335,6 +335,22 @@ test('retention keeps the newest seven complete snapshots and retires what is ol
   assert.match(retentionId(NOW), /^[a-z0-9][a-z0-9-]{7,63}$/, "Storage's manifest id");
 });
 
+test('retention keeps the oldest kept day whole: a name orders snapshots by day, not within one', () => {
+  const listed = (key) => ({ key, revision: 'r1', size_bytes: 1, content_hash: '0'.repeat(64) });
+  // Day 3 has two snapshots; which is newer its name does not say. Seven by count would cut between them.
+  const prefixes = [3, 4, 5, 6, 7, 8, 9]
+    .map((day) => snapshotPrefix(day))
+    .concat(snapshotPrefix(3, 2), snapshotPrefix(2));
+  const { kept, retired } = plan(prefixes.map((prefix) => listed(prefix + 'manifest.json')));
+  assert.equal(kept.length, 8);
+  assert.ok(kept.some((file) => file.key.startsWith(snapshotPrefix(3, 1))));
+  assert.ok(kept.some((file) => file.key.startsWith(snapshotPrefix(3, 2))));
+  assert.deepEqual(
+    retired.map((file) => file.key),
+    [snapshotPrefix(2) + 'manifest.json'],
+  );
+});
+
 test('a retention job retires old snapshots and the object files no kept one names, through one cleanup manifest', async () => {
   const { env, kv, namespace } = await copies([1, 2, 3, 4, 5, 6, 7, 8, 9], {
     extra: [snapshotPrefix(0, 9) + 'control.json'],

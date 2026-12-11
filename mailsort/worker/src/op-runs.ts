@@ -55,7 +55,6 @@ import type { Store } from './store.ts';
 
 export {
   InvalidInput,
-  isCatalogCode,
   LedgerFull,
   MAX_REFUSED,
   MAX_RUNS,

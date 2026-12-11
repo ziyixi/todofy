@@ -43,6 +43,9 @@ export const ACTIONS_WORKFLOWS = [
   // The new-account drill (tools/cloud-bootstrap/account_drill.py): weekly and on pushes to main that change the
   // rebuild path.
   { file: 'account-drill.yml', code: 'actions_account_drill_failed' },
+  // The code repositories' daily backup into Dropbox and its restore drill (tools/code-backup); Storage also reports a
+  // missing one (code_backup_stale), which needs nothing from GitHub.
+  { file: 'code-backup.yml', code: 'actions_code_backup_failed' },
 ] as const;
 export type ActionsWorkflowFile = (typeof ACTIONS_WORKFLOWS)[number]['file'];
 

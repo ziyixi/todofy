@@ -46,7 +46,7 @@ py_wheel(
     stamp = 0,
     strip_path_prefixes = ["packages/research-datasets/src"],
     tags = ["manual"],
-    version = "2.9.0",
+    version = "2.10.0",
     visibility = ["//visibility:public"],
     deps = [":wheel_files"],
 )

@@ -22,29 +22,16 @@ import {
   drillDue,
   drillRecord,
   drillTick,
-  RESTORE_CONTINUE_MS,
   RESTORE_MAX_ERRORS,
   RESTORE_RETRY_MS,
-  RESTORE_STEP_BYTES,
-  RESTORE_STEP_PARTS,
   sqlRestore,
   startDrill,
-  type DrillRecord,
   type DrillScratch,
   type RestoreState,
-  type Verification,
 } from '@ziyixi/backup-kit';
 import { backupJob, backupStatus, type BackupStorage } from './backup.ts';
 
-export {
-  RESTORE_CONTINUE_MS,
-  RESTORE_MAX_ERRORS,
-  RESTORE_RETRY_MS,
-  RESTORE_STEP_BYTES,
-  RESTORE_STEP_PARTS,
-  type RestoreState,
-  type Verification,
-};
+export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, type RestoreState };
 /**
  * Storage's own monthly drill (@ziyixi/backup-kit drill.ts; docs/restore-drill.md "Storage's own backup"), under names
  * that keep it apart from drill.ts, the drill of the copies Storage holds: its scratch object, its record in the KV and
@@ -54,7 +41,6 @@ export {
   DRILL_OBJECT as OWN_DRILL_OBJECT,
   drillRecord as ownDrillRecord,
   drillTick as ownDrillTick,
-  type DrillRecord as OwnDrillRecord,
   type DrillScratch as OwnDrillScratch,
 };
 

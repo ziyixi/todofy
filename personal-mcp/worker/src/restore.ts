@@ -26,7 +26,6 @@ import {
   RESTORE_MAX_ERRORS,
   RESTORE_RETRY_MS,
   RESTORE_STEP_BYTES,
-  RESTORE_STEP_PARTS,
   sqlRestore,
   startDrill,
   type DrillRecord,
@@ -36,14 +35,7 @@ import {
 import { BACKUP_FORMAT, backupJob, backupStatus, MANIFEST, type BackupStorage } from './backup.ts';
 import { RESTORED } from './events.ts';
 
-export {
-  RESTORE_MAX_ERRORS,
-  RESTORE_RETRY_MS,
-  RESTORE_STEP_BYTES,
-  RESTORE_STEP_PARTS,
-  type RestoreState,
-  type Verification,
-};
+export { RESTORE_MAX_ERRORS, RESTORE_RETRY_MS, RESTORE_STEP_BYTES, type RestoreState, type Verification };
 export { DRILL_OBJECT, drillRecord, drillTick, type DrillRecord };
 /**
  * Work entry numbers and etags a restored store skips. A Work notice's event ID holds its entry's number, and a Dot may

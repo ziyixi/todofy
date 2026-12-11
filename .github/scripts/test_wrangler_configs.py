@@ -1482,7 +1482,14 @@ class Workflow(unittest.TestCase):
         self.assertEqual(len(entries), table.count("file:"))
         self.assertEqual(
             {file for file, _ in entries},
-            {"ci.yml", "personal-cloud-reconcile.yml", "content-config.yml", "vps-drill.yml", "account-drill.yml"},
+            {
+                "ci.yml",
+                "personal-cloud-reconcile.yml",
+                "content-config.yml",
+                "vps-drill.yml",
+                "account-drill.yml",
+                "code-backup.yml",
+            },
         )
         self.assertEqual(len({code for _, code in entries}), len(entries))
         for file, _ in entries:

@@ -90,7 +90,6 @@ catalog:
   "globals": "16.4.0"
   "jose": "6.2.12"
   "lightweight-charts": "5.2.1"
-  "js-yaml": "4.3.2"
   "jsdom": "29.1.1"
   "katex": "0.18.7"
   "lucide-react": "1.48.0"

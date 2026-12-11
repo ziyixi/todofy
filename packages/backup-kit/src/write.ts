@@ -34,6 +34,7 @@
  * The job's state lives in the object's KV under `backup`, with the field names the apps always stored, so a job that
  * runs across a release goes on. Logs carry keys, counts and codes only, never row content.
  */
+import { drillRecord, provenBackup } from './drill.ts';
 import { type CheckedPart, MANIFEST, sha256Hex } from './verify.ts';
 
 export const BACKUP_ROOT = 'backups/';
@@ -226,10 +227,18 @@ const total = (parts: readonly BackupPart[], field: 'rows' | 'bytes') =>
  * After the backup `current`: every complete scheduled backup but the newest `keep` (`current` counts when it is one),
  * every incomplete one older than `current`, and, with `manual` set (an app with manual backups; true when `current` is
  * one), every complete manual backup but the newest. A manifest without the manual metadata is a scheduled backup's.
+ * `pinned`, the backup the newest passed restore drill proved (drill.ts provenBackup), is never deleted: until the next
+ * drill passes it is the only copy known to restore. contracts/backup-retention-v1 holds this to its cases.
  * One listing of the backups (with the manifests' metadata when `manual` is set) finds them all, so the cleanup costs a
  * few R2 calls however many backups there are.
  */
-export async function applyRetention(bucket: R2Bucket, current: string, keep: number, manual?: boolean): Promise<void> {
+export async function applyRetention(
+  bucket: R2Bucket,
+  current: string,
+  keep: number,
+  manual?: boolean,
+  pinned?: string,
+): Promise<void> {
   const keys = new Map<string, string[]>();
   const complete = new Set<string>();
   const manuals = new Set<string>();
@@ -260,6 +269,7 @@ export async function applyRetention(bucket: R2Bucket, current: string, keep: nu
       manual ? keep : keep - 1,
     ),
     ...newest([...manuals], manual ? 0 : 1),
+    ...(pinned === undefined ? [] : [pinned]),
   ]);
   const doomed = [...keys].filter(([prefix]) => !kept.has(prefix));
   const deleted = doomed.flatMap(([, objects]) => objects);
@@ -594,7 +604,13 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
   }
 
   /** Writes the manifest (it marks the backup complete) and latest.json, then applies retention; answers a manual job's end. */
-  async function finish(bucket: R2Bucket, state: BackupState, job: Job, now: number): Promise<ManualEnd | null> {
+  async function finish(
+    bucket: R2Bucket,
+    state: BackupState,
+    job: Job,
+    now: number,
+    pinned: string | undefined,
+  ): Promise<ManualEnd | null> {
     const trigger = job.manual === undefined ? 'scheduled' : 'manual';
     const tables = [...(job.tables ?? [])]
       .sort((a, b) => (a.name < b.name ? -1 : 1))
@@ -642,7 +658,13 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
     const parts = [...tables.map((table) => table.parts), ...(kv ? [kv.parts] : [])];
     backupLog({ done: job.prefix, rows, ...(config.manual ? { trigger } : {}) });
     try {
-      await applyRetention(bucket, job.prefix, BACKUP_KEEP, config.manual ? job.manual !== undefined : undefined);
+      await applyRetention(
+        bucket,
+        job.prefix,
+        BACKUP_KEEP,
+        config.manual ? job.manual !== undefined : undefined,
+        pinned,
+      );
     } catch (error) {
       // The backup is complete; the next one retries the cleanup.
       backupLog({ retention_error: error instanceof Error ? error.name : 'unknown' });
@@ -687,7 +709,7 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
     let end: ManualEnd | null = null;
     try {
       if (step === 'export') await exportStep(storage, bucket, job);
-      else end = await finish(bucket, state, job, now);
+      else end = await finish(bucket, state, job, now, provenBackup(drillRecord(storage.kv)));
       job.errors = 0;
       job.next_at = now + BACKUP_CONTINUE_MS;
     } catch (error) {

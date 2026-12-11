@@ -45,8 +45,6 @@ import {
   BACKUP_FAILED_RETRY_MS,
   BACKUP_KEEP,
   BACKUP_KEY,
-  BACKUP_MAX_ERRORS,
-  BACKUP_MAX_FAILED_JOBS,
   BACKUP_STEP_BYTES,
   type BackupFacts,
   backupOps as kitBackupOps,
@@ -70,13 +68,11 @@ export {
   rowLine,
   sha256Hex,
   timestamp,
-  TRIGGER,
   type BackupFacts,
   type BackupPart,
   type BackupStorage,
   type ManualEnd,
   type ManualFacts,
-  type StoreTable,
 } from '@ziyixi/backup-kit';
 
 export const BACKUP_FORMAT = 'personal-mcp-backup-v1';
@@ -96,9 +92,7 @@ export const STEP_BYTES = BACKUP_STEP_BYTES;
 /** While a job runs, the next step comes this soon; after a failed step, ERROR_RETRY_MS. */
 export const CONTINUE_MS = BACKUP_CONTINUE_MS;
 export const ERROR_RETRY_MS = BACKUP_ERROR_RETRY_MS;
-export const MAX_ERRORS = BACKUP_MAX_ERRORS;
 export const FAILED_RETRY_MS = BACKUP_FAILED_RETRY_MS;
-export const MAX_FAILED_JOBS = BACKUP_MAX_FAILED_JOBS;
 /** 05:23 UTC: clear of Mail Hero's 04:17, Model Router's 04:47, Tasks' 10:00 and Home's half-hour ticks. */
 const RUN_MINUTE = 5 * 60 + 23;
 export const RESTORE_KEY = 'restore';
@@ -148,10 +142,6 @@ export const backupJob = sqlBackup({
 });
 /** Every table of the store but SQLite's, Cloudflare's and DERIVED_TABLES, by name. */
 export const storeTables = backupJob.storeTables;
-/** No row in any table a backup holds but NO_DATA_ROWS: a new object, which a restore may fill. */
-export const storeIsEmpty = backupJob.storeIsEmpty;
-/** Deletes the NO_DATA_ROWS of an empty store, before a restore fills it. */
-export const deleteNoDataRows = backupJob.deleteNoDataRows;
 /** The first 05:23 UTC after `now`; with `skipToday`, not on `now`'s UTC day (a backup finished early). */
 export const nextRun = backupJob.nextRun;
 /** The facts status and Ops report, and when the next step is due: Infinity without the binding. */

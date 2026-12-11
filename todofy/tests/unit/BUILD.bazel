@@ -95,6 +95,38 @@ pytest_test(
     ],
 )
 
+# core/backup.py's cleanup against contracts/backup-retention-v1's cases (built by Lean, so Linux x86-64 only).
+pytest_test(
+    name = "test_backup_retention_contract",
+    srcs = ["test_backup_retention_contract.py"],
+    config = "//todofy:pyproject.toml",
+    data = [
+        "conftest.py",
+        "//contracts/backup-retention-v1:cases",
+        "//contracts/backup-retention-v1:implementations.json",
+        "//todofy:conftest.py",
+    ],
+    env = {"PYTEST_DISABLE_PLUGIN_AUTOLOAD": "1"},
+    imports = [
+        "..",
+        "../..",
+        "../../worker",
+    ],
+    plugins = [
+        "xdist.plugin",
+        "xdist.looponfail",
+    ],
+    visibility = [
+        "//contracts/backup-retention-v1:__pkg__",
+        "//todofy:__subpackages__",
+    ],
+    deps = [
+        "//todofy/worker/todofy/core:backup",
+        "//todofy/worker/todofy/core:package",
+        "@python_deps//pytest_xdist",
+    ],
+)
+
 pytest_test(
     name = "test_backup_job",
     srcs = ["test_backup_job.py"],
@@ -1095,6 +1127,7 @@ test_suite(
         ":test_backoff",
         ":test_backup",
         ":test_backup_job",
+        ":test_backup_retention_contract",
         ":test_carryover",
         ":test_contract",
         ":test_core_isolation",

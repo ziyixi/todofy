@@ -1,11 +1,8 @@
-"""Retry timing: durable row backoff, Retry-After and time budgets.
+"""Retry timing: durable row backoff, an upstream Retry-After bound and time budgets.
 
 Durable backoff and the summary give-up rule come from mail_inbox_worker.go:75-105
 (@ 6c46ed4); the budgets from the v2 plan §5.3-§5.4. All values are seconds.
 """
-
-import re
-from datetime import UTC, datetime
 
 from .vocab import Code
 
@@ -21,15 +18,12 @@ MAX_RETRY_AFTER = DAY
 SUMMARY_CRASH_LIMIT = 3
 WATCHDOG = 7 * MINUTE
 
-GEMINI_MODEL_TIMEOUT = 60
 GEMINI_STEP_BUDGET = 180
 REPORT_ON_DEMAND_BUDGET = 180
 
 # Outages and quota heal with time, so they get the week-long window; a
 # rejected request is retried only up to the attempt floor.
 _TRANSIENT_SUMMARY_CODES = frozenset({Code.SUMMARY_FAILED, Code.LLM_QUOTA})
-_HTTP_DATE_FORMATS = ("%a, %d %b %Y %H:%M:%S GMT", "%A, %d-%b-%y %H:%M:%S GMT", "%a %b %d %H:%M:%S %Y")
-_SECONDS = re.compile(r"[+-]?[0-9]+")
 
 
 def retry_delay(attempts: int, base: float = BACKOFF_BASE) -> float:
@@ -51,17 +45,3 @@ def summary_gives_up(attempts: int, code: str, age: float) -> bool:
     if code == Code.LLM_BUDGET_EXHAUSTED or attempts < SUMMARY_GIVE_UP_ATTEMPTS:
         return False
     return code not in _TRANSIENT_SUMMARY_CODES or age >= SUMMARY_RETRY_WINDOW
-
-
-def parse_retry_after(value: str | None, now: datetime) -> float:
-    """Seconds from a Retry-After header (delta-seconds or HTTP-date); 0 if absent or past."""
-    value = (value or "").strip()
-    if _SECONDS.fullmatch(value):
-        return float(max(int(value), 0))
-    for layout in _HTTP_DATE_FORMATS:
-        try:
-            moment = datetime.strptime(value, layout).replace(tzinfo=UTC)
-        except ValueError:
-            continue
-        return max((moment - now).total_seconds(), 0.0)
-    return 0.0
