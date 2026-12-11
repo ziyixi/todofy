@@ -18,10 +18,11 @@ struct TasksApp: App {
                 .environment(model)
                 .environment(surfaces)
                 .onOpenURL { url in model.open(url) }
-                .frame(minWidth: 860, minHeight: 560)
+                .frame(minWidth: 720, minHeight: 520)
         }
         .defaultSize(width: 1320, height: 820)
-        .windowToolbarStyle(.unified(showsTitle: false))
+        // The app draws the whole window; the system keeps only the window buttons (RootView, WindowDragArea).
+        .windowStyle(.hiddenTitleBar)
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Check for Updates…") { updater.checkForUpdates() }.disabled(!updater.available)

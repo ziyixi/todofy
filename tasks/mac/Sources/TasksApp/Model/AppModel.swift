@@ -33,14 +33,6 @@ struct EditorRequest: Identifiable {
 
 enum CatalogKind: String, Sendable { case project, section, label, filter }
 
-/// A row menu's second step (TaskMenu's chooser): more dates, a deadline or a new project.
-struct TaskChooser: Identifiable {
-    enum Kind { case schedule, deadline, move }
-    let id = UUID()
-    var task: TaskItem
-    var kind: Kind
-}
-
 struct CatalogEditorRequest: Identifiable {
     let id = UUID()
     var kind: CatalogKind
@@ -101,7 +93,6 @@ final class AppModel {
     // Sheets
     var editor: EditorRequest?
     var catalogEditor: CatalogEditorRequest?
-    var chooser: TaskChooser?
     var needsSignIn = false
     private var completionRequests: [String: (requestId: String, etag: String)] = [:]
     private var duplicateRequests: [String: (requestId: String, etag: String)] = [:]

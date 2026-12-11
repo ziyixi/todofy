@@ -1,0 +1,252 @@
+import SwiftUI
+import TasksKit
+
+/// The kit's text field: the system text engine (typing, IME, undo) inside the kit's own chrome: paper, a hairline,
+/// 8 pt corners and an accent focus ring. `bare` drops the chrome for inline title fields.
+struct KitTextField: View {
+    let prompt: String
+    @Binding var text: String
+    var icon = ""
+    var axis: Axis = .horizontal
+    var lines: ClosedRange<Int> = 1...1
+    var font: Font = .system(size: 13)
+    var bare = false
+    var height: CGFloat = 32
+    var autofocus = false
+    var onSubmit: () -> Void = {}
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(alignment: axis == .vertical ? .top : .center, spacing: 8) {
+            if !icon.isEmpty {
+                Image(systemName: icon).font(.system(size: 12)).foregroundStyle(Palette.subtle)
+                    .padding(.top, axis == .vertical ? 2 : 0)
+            }
+            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Palette.tick), axis: axis)
+                .textFieldStyle(.plain)
+                .font(font)
+                .foregroundStyle(Palette.fg)
+                .lineLimit(lines)
+                .focused($focused)
+                .onSubmit(onSubmit)
+            if !text.isEmpty, !bare, axis == .horizontal, icon == "magnifyingglass" {
+                Button {
+                    text = ""
+                } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Palette.tick)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Clear")
+            }
+        }
+        .padding(.horizontal, bare ? 0 : 11)
+        .padding(.vertical, axis == .vertical && !bare ? 8 : 0)
+        .frame(minHeight: bare ? 0 : height)
+        .background {
+            if !bare { RoundedRectangle(cornerRadius: 8).fill(Palette.surface) }
+        }
+        .overlay {
+            if !bare {
+                RoundedRectangle(cornerRadius: 8).strokeBorder(focused ? Palette.accent : Palette.border, lineWidth: 1)
+            }
+        }
+        .background {
+            if !bare, focused { RoundedRectangle(cornerRadius: 11).fill(Palette.accent.opacity(0.16)).padding(-3) }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { focused = true }
+        .animation(.easeOut(duration: 0.12), value: focused)
+        .onAppear {
+            if autofocus { DispatchQueue.main.async { focused = true } }
+        }
+    }
+}
+
+/// A whole number in a small kit field (minutes, days).
+struct KitNumberField: View {
+    @Binding var value: Int
+    var width: CGFloat = 52
+    var range: ClosedRange<Int> = 0...100_000
+    var suffix = ""
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 6) {
+            TextField("", text: $text)
+                .textFieldStyle(.plain)
+                .font(.system(size: 13))
+                .monospacedDigit()
+                .multilineTextAlignment(.trailing)
+                .focused($focused)
+                .padding(.horizontal, 8)
+                .frame(width: width, height: 28)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Palette.surface))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(focused ? Palette.accent : Palette.border))
+                .onSubmit { commit() }
+                .onChange(of: focused) { _, now in if !now { commit() } }
+            if !suffix.isEmpty { Text(suffix).font(.system(size: 13)).foregroundStyle(Palette.muted) }
+        }
+        .onAppear { text = value == 0 ? "" : "\(value)" }
+        .onChange(of: value) { _, now in if !focused { text = now == 0 ? "" : "\(now)" } }
+        .onChange(of: text) { _, now in
+            let digits = now.filter(\.isNumber)
+            if digits != now { text = digits }
+            if let number = Int(digits) { value = min(range.upperBound, max(range.lowerBound, number)) } else if digits.isEmpty { value = range.lowerBound }
+        }
+    }
+
+    private func commit() {
+        text = value == 0 ? "" : "\(value)"
+    }
+}
+
+/// One choice of a select or menu list.
+struct KitOption<Value: Hashable>: Identifiable {
+    var value: Value
+    var title: String
+    var icon = ""
+    var iconColor: Color?
+    /// A project's colour dot instead of an icon.
+    var swatch = ""
+    var indent = 0
+    var detail = ""
+
+    var id: Value { value }
+}
+
+/// A select: shows the chosen option's title and opens a glass list of the options below itself, with search when
+/// the list is long. `plain` is the borderless value of a property row; otherwise a 30 pt field.
+struct KitSelect<Value: Hashable>: View {
+    @Binding var selection: Value
+    let options: [KitOption<Value>]
+    var plain = false
+    var placeholder = "Choose"
+    var width: CGFloat = 248
+    var valueColor: Color?
+    @Environment(\.overlayLevel) private var level
+    @State private var anchor = KitAnchorBox()
+    @State private var key = UUID().uuidString
+
+    var body: some View {
+        let current = options.first { $0.value == selection }
+        Button {
+            open()
+        } label: {
+            HStack(spacing: 7) {
+                if let current { KitOptionMark(option: current) }
+                Text(current?.title ?? placeholder)
+                    .foregroundStyle(current == nil ? Palette.tick : (valueColor ?? Palette.fg))
+                    .lineLimit(1)
+                if !plain { Spacer(minLength: 4) }
+                Image(systemName: "chevron.down").font(.system(size: 8.5, weight: .bold)).foregroundStyle(Palette.tick)
+            }
+            .font(.system(size: 13))
+            .padding(.horizontal, plain ? 8 : 10)
+            .frame(minHeight: plain ? 28 : 30)
+            .background {
+                if !plain {
+                    RoundedRectangle(cornerRadius: 8).fill(Palette.surface)
+                    RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.border)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(KitHoverFill(radius: plain ? 7 : 8, active: plain))
+        .kitAnchor(anchor)
+    }
+
+    private func open() {
+        let overlays = Overlays.shared
+        let binding = $selection
+        let options = options
+        let level = level
+        overlays.open(key, from: level, at: overlays.rect(of: anchor.view)) {
+            KitOptionList(options: options, selected: binding.wrappedValue, width: width) { value in
+                binding.wrappedValue = value
+                overlays.dismiss(from: level)
+            }
+        }
+    }
+}
+
+/// The hover fill of a select or value button.
+struct KitHoverFill: ButtonStyle {
+    var radius: CGFloat = 7
+    var active = true
+
+    func makeBody(configuration: Configuration) -> some View {
+        KitHoverFillBody(configuration: configuration, radius: radius, active: active)
+    }
+}
+
+private struct KitHoverFillBody: View {
+    let configuration: ButtonStyle.Configuration
+    let radius: CGFloat
+    let active: Bool
+    @Environment(\.isEnabled) private var enabled
+    @State private var hover = false
+
+    var body: some View {
+        configuration.label
+            .background(RoundedRectangle(cornerRadius: radius).fill(active && (hover || configuration.isPressed) ? Palette.hover : .clear))
+            .overlay {
+                if !active, hover { RoundedRectangle(cornerRadius: radius).strokeBorder(Palette.borderStrong) }
+            }
+            .opacity(enabled ? 1 : 0.5)
+            .onHover { hover = $0 && enabled }
+    }
+}
+
+/// An option's leading mark: an SF Symbol in its colour, or a colour dot.
+struct KitOptionMark<Value: Hashable>: View {
+    let option: KitOption<Value>
+
+    var body: some View {
+        if !option.swatch.isEmpty {
+            Circle().fill(Theme.color(hex: option.swatch)).frame(width: 8, height: 8).frame(width: 14)
+        } else if !option.icon.isEmpty {
+            Image(systemName: option.icon).font(.system(size: 12)).foregroundStyle(option.iconColor ?? Palette.muted).frame(width: 14)
+        }
+    }
+}
+
+/// The glass list a select opens: a search field when there are more than ten options, then the options with a check
+/// on the chosen one.
+struct KitOptionList<Value: Hashable>: View {
+    let options: [KitOption<Value>]
+    let selected: Value
+    var width: CGFloat = 248
+    let pick: (Value) -> Void
+    @State private var search = ""
+
+    var body: some View {
+        let shown = search.isEmpty ? options : options.filter { $0.title.localizedCaseInsensitiveContains(search) }
+        VStack(alignment: .leading, spacing: 0) {
+            if options.count > 10 {
+                KitTextField(prompt: "Search", text: $search, icon: "magnifyingglass", height: 30, autofocus: true)
+                    .padding(.horizontal, 2)
+                    .padding(.top, 2)
+                    .padding(.bottom, 6)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(shown) { option in
+                        KitMenuRow(title: option.title, icon: option.icon, iconColor: option.iconColor, swatch: option.swatch,
+                                   detail: option.detail, checked: option.value == selected, indent: option.indent) {
+                            pick(option.value)
+                        }
+                    }
+                    if shown.isEmpty {
+                        Text("No matches").font(.system(size: 12.5)).foregroundStyle(Palette.muted).padding(10)
+                    }
+                }
+            }
+            .frame(height: min(CGFloat(max(shown.count, 1)) * 30, 330))
+            .scrollIndicators(.automatic)
+        }
+        .padding(6)
+        .frame(width: width)
+        .glass()
+    }
+}

@@ -13,6 +13,7 @@ const components: Components = {
   img: ({ alt }) => <span className="muted">{alt || 'Image omitted'}</span>,
 };
 
+// feature: task.description.markdown
 export default function DescriptionMarkdown({ children }: { children: string }) {
   return (
     <Markdown skipHtml remarkPlugins={[remarkGfm]} components={components}>
