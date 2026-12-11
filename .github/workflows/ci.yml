@@ -607,6 +607,8 @@ jobs:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
       PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
       PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+      K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
+      K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
 
   vps-deploy:

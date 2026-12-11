@@ -17,7 +17,7 @@ from ziyixi_proto.wire_json import to_wire
 
 TOOL = Path(__file__).absolute().parents[1]
 sys.path.insert(0, str(TOOL))
-from deploy import BINDINGS, Deployment, verified_snapshot
+from deploy import BINDINGS, Deployment, deployed_source, verified_snapshot
 from release_identity import reconcile_id, release_id, resume_id, verified_images
 from transport import ReleaseFailure, TransientFailure, Transport, request_parts
 
@@ -148,6 +148,11 @@ class ActionDeployment(unittest.TestCase):
         self.assertEqual(body["targets"], [to_wire(target)])
         self.assertTrue(verified_snapshot(snapshot, (target,), response.name, NOW))
         self.assertTrue(verified_snapshot(replace(snapshot, state="unknown"), (target,), response.name, NOW))
+        # A degraded gateway reports its login, which says nothing about the release.
+        login = replace(snapshot, workloads=(replace(status, health_state="degraded"), *node().workloads))
+        self.assertTrue(verified_snapshot(login, (target,), response.name, NOW))
+        unhealthy = replace(snapshot, workloads=(replace(status, health_state="unhealthy"), *node().workloads))
+        self.assertFalse(verified_snapshot(unhealthy, (target,), response.name, NOW))
         forged = replace(
             status,
             release=replace(
@@ -230,6 +235,51 @@ class ActionDeployment(unittest.TestCase):
 
         self.assertEqual(self.client(handler).execute(SHA, DIGESTS).phase, "ready")
         self.assertEqual([request.method for request in requests], ["POST", "GET", "GET"])
+
+    def test_an_expected_current_release_names_the_deployed_source_only_when_asked(self):
+        current = "d" * 40
+        deployed = node()
+        deployed = replace(
+            deployed,
+            workloads=tuple(
+                replace(item, release=replace(item.release, desired=replace(item.release.desired, source_sha=current)))
+                for item in deployed.workloads
+            ),
+        )
+        posts = []
+
+        def handler(request):
+            if request.method == "POST":
+                posts.append(dict(request.url.params))
+                return httpx.Response(200, json=to_wire(release("accepted")))
+            if request.url.path.endswith("nodeStatus"):
+                return httpx.Response(200, json=to_wire(deployed if len(posts) == 0 else node()))
+            return httpx.Response(200, json=to_wire(release()))
+
+        self.assertEqual(self.client(handler).execute(SHA, DIGESTS, expect_current=True).phase, "ready")
+        self.assertEqual(posts[0]["expected_source_sha"], current)
+        self.client(handler).execute(SHA, DIGESTS)
+        self.assertNotIn("expected_source_sha", posts[1])
+        # Nothing deployed yet, workloads on different sources or one missing: no base to name.
+        keys = set(DIGESTS)
+        self.assertEqual(deployed_source(deployed, keys), current)
+        self.assertIsNone(deployed_source(deployed, keys | {"codex-gateway"}))
+        mixed = replace(deployed, workloads=(deployed.workloads[0], node().workloads[1]))
+        self.assertIsNone(deployed_source(mixed, keys))
+        bare = replace(deployed, workloads=tuple(replace(item, release=None) for item in deployed.workloads))
+        self.assertIsNone(deployed_source(bare, keys))
+
+    def test_a_changed_base_fails_with_the_daemons_fixed_reason(self):
+        def handler(request):
+            if request.method == "POST":
+                error = RpcError(
+                    "ABORTED", "RELEASE_BASE_CHANGED", "Read the release.", domain="platform.ziyixi.science"
+                )
+                return httpx.Response(409, json=status_body(error))
+            return httpx.Response(200, json=to_wire(node()))
+
+        with self.assertRaisesRegex(ReleaseFailure, "RELEASE_BASE_CHANGED"):
+            self.client(handler).execute(SHA, DIGESTS, expect_current=True)
 
     def test_response_loss_retries_the_identical_frozen_request_and_never_resumes_held(
         self,

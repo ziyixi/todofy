@@ -2,7 +2,7 @@
 
 import ziyixi_access_testing as access_fixtures
 from ziyixi_access import AccessVerifier
-from ziyixi_access_testing import AUDIENCE, ISSUER, JWK, KEY
+from ziyixi_access_testing import AUDIENCE, ISSUER, JWK, KEY, client_digest
 
 __all__ = [
     "AUDIENCE",
@@ -10,6 +10,7 @@ __all__ = [
     "JWK",
     "access_headers",
     "assertion",
+    "client_digest",
     "local_jwks",
     "verifier",
 ]

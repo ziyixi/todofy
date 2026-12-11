@@ -32,4 +32,6 @@ enum ErrorReason {
   ERROR_REASON_RECONCILE_MANUAL_REQUIRED = 9;
   // ALREADY_EXISTS (409): a reconciliation UUID has different frozen source/etag/fingerprint input.
   ERROR_REASON_RECONCILE_CONFLICT = 10;
+  // ABORTED (409): a creation's expected source is not what its workloads deploy now; read the current release again.
+  ERROR_REASON_RELEASE_BASE_CHANGED = 11;
 }

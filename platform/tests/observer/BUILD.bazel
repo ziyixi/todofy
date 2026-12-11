@@ -34,6 +34,24 @@ unittest_test(
 )
 
 unittest_test(
+    name = "observer_test_host_components",
+    size = "small",
+    srcs = ["test_host_components.py"],
+    data = ["//platform:versions.json"],
+    imports = [
+        "..",
+        "../..",
+        "../../src",
+    ],
+    modules = ["tests.observer.test_host_components"],
+    deps = [
+        ":package",
+        "//platform/src/personal_cloud/observer:host_components",
+        "//platform/src/personal_cloud/observer:package",
+    ],
+)
+
+unittest_test(
     name = "observer_test_discovery",
     size = "small",
     srcs = ["test_discovery.py"],
@@ -219,6 +237,7 @@ test_suite(
         ":observer_test_cli",
         ":observer_test_collector",
         ":observer_test_discovery",
+        ":observer_test_host_components",
         ":observer_test_metrics",
         ":observer_test_newsletter_outcomes",
         ":observer_test_observer",

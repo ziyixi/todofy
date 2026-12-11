@@ -11,6 +11,8 @@ export interface Env {
   readonly ACCESS_OWNER?: string;
   readonly ACCESS_OWNER_ALIASES?: string;
   readonly REPORT_HMAC_KEY?: string;
+  /** While the report key changes: the key being replaced, also accepted. One space (cleared) or unset otherwise. */
+  readonly REPORT_HMAC_KEY_PREVIOUS?: string;
   readonly DEV_AUTH_BYPASS?: string;
   readonly DEV_NOW?: string;
 }

@@ -38,13 +38,24 @@ describe('the VPS backup key', () => {
     expect(client).toMatchObject({
       id: VPS_CLIENT_ID,
       namespace: VPS_NAMESPACE,
-      access: Client_Access.READ_WRITE,
+      access: Client_Access.APPEND,
+      update_keys: '[]',
       revoked: 0,
     });
     expect(await vpsClient(KEY, await digest(OTHER))).toBeNull();
     expect(await vpsClient(undefined, await digest(KEY))).toBeNull();
     // A configured value that is not a key shape admits nothing, not even its own digest.
     expect(await vpsClient('sto_short', await digest('sto_short'))).toBeNull();
+  });
+
+  it('admits the previous key beside the current one while its slot holds one, and nothing for a cleared slot', async () => {
+    expect(await vpsClient(KEY, await digest(OTHER), OTHER)).toMatchObject({ id: VPS_CLIENT_ID });
+    expect(await vpsClient(KEY, await digest(KEY), OTHER)).toMatchObject({ id: VPS_CLIENT_ID });
+    // Never without a configured current key.
+    expect(await vpsClient(undefined, await digest(OTHER), OTHER)).toBeNull();
+    expect(await vpsClient(KEY, await digest(OTHER), ' ')).toBeNull();
+    expect(await vpsClient(KEY, await digest(' '), ' ')).toBeNull();
+    expect(await vpsClient(KEY, await digest('sto_short'), 'sto_short')).toBeNull();
   });
 
   it('creates, stats, lists and reads, and never replaces', () => {

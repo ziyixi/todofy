@@ -41,6 +41,7 @@ import { backupPrefix, readMetadata, restoreSql, verifyFiles } from '../../tools
 const SCHEMA = readFileSync(new URL('../../migrations/0001_router.sql', import.meta.url), 'utf8');
 const OPENAI_INDEX = readFileSync(new URL('../../migrations/0005_openai_started_index.sql', import.meta.url), 'utf8');
 const CLAUDE_INDEX = readFileSync(new URL('../../migrations/0006_claude_started_index.sql', import.meta.url), 'utf8');
+const GEMINI_INDEX = readFileSync(new URL('../../migrations/0008_gemini_started_index.sql', import.meta.url), 'utf8');
 const NOW = Date.parse('2026-10-28T04:47:00Z');
 const DAY = 86_400_000;
 
@@ -583,6 +584,7 @@ test("monthlyCost uses each provider's partial index and preserves exact monthly
   const indexed = new Database();
   indexed.sql.exec(OPENAI_INDEX);
   indexed.sql.exec(CLAUDE_INDEX);
+  indexed.sql.exec(GEMINI_INDEX);
   onTestFinished(() => {
     baseline.sql.close();
     indexed.sql.close();
@@ -614,6 +616,7 @@ test("monthlyCost uses each provider's partial index and preserves exact monthly
   for (const [provider, expected] of [
     ['openai', 4600],
     ['anthropic', 2_000_000],
+    ['gemini', 888],
   ] as const) {
     const baselineCost = await new Store({ DB: baseline } as never).monthlyCost(provider, monthNow);
     const indexedCost = await new Store({ DB: indexed } as never).monthlyCost(provider, monthNow);
@@ -624,6 +627,7 @@ test("monthlyCost uses each provider's partial index and preserves exact monthly
   for (const [models, index] of [
     ["model GLOB 'openai/*'", 'requests_openai_started'],
     ["model GLOB 'claude-*'", 'requests_claude_started'],
+    ["model GLOB 'gemini-*'", 'requests_gemini_started'],
   ] as const) {
     const plan = indexed.sql
       .prepare(`EXPLAIN QUERY PLAN ${monthlyCostSql(models)}`)

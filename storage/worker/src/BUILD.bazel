@@ -17,15 +17,16 @@ ts_source_library(name = "env", srcs = [":env.ts"], deps = ["//proto/storage/obj
 ts_source_library(name = "ui", srcs = [":ui.ts"])
 ts_source_library(name = "errors", srcs = [":errors.ts"], deps = [":env", "//proto/ts:rpc-status"])
 ts_source_library(name = "keys", srcs = [":keys.ts"], deps = [":errors", "//packages/edge-auth:lib", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts", "//proto/ts:rpc-status", "//proto/ts:wire-json"])
+ts_source_library(name = "access", srcs = [":access.ts"], deps = [":errors", ":store", "//proto/storage/ui/v1:ts", "//proto/ts:rpc-status", "//proto/ts:wire-json"])
 ts_source_library(name = "store", srcs = [":store.ts"], deps = [":env", ":errors", "//proto/storage/objects/v1:ts", "//proto/ts:rpc-status"])
 ts_source_library(name = "usage", srcs = [":usage.ts"], deps = [":store", "//proto/storage/ui/v1:ts", "//proto/ts:rpc-status", "//proto/ts:wire-json"])
 ts_source_library(name = "dropbox", srcs = [":dropbox.ts"], deps = [":env", ":errors", ":keys", ":store", "//packages/edge-auth:lib", "//proto/ts:rpc-status"])
 ts_source_library(name = "objects", srcs = [":objects.ts"], deps = [
-    ":dropbox", ":env", ":errors", ":keys", ":store", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
+    ":access", ":dropbox", ":env", ":errors", ":keys", ":store", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
     "//proto/ts:protobuf", "//proto/ts:rpc-status", "//proto/ts:wire-json",
 ])
 ts_source_library(name = "batch", srcs = [":batch.ts"], deps = [
-    ":dropbox", ":env", ":errors", ":keys", ":objects", ":store", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
+    ":access", ":dropbox", ":env", ":errors", ":keys", ":objects", ":store", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
     "//proto/ts:protobuf", "//proto/ts:rpc-status", "//proto/ts:wire-json",
 ])
 ts_source_library(name = "scan", srcs = [":scan.ts"], deps = [":dropbox", ":errors", ":keys", ":store", "//proto/storage/ui/v1:ts", "//proto/ts:rpc-status", "//proto/ts:wire-json"])
@@ -38,27 +39,30 @@ ts_source_library(name = "cleanup", srcs = [":cleanup.ts"], deps = [
     "//proto/ts:rpc-status", "//proto/ts:wire-json",
 ])
 ts_source_library(name = "op_runs", srcs = [":op-runs.ts"], deps = ["//packages/ops-kit:lib"])
-ts_source_library(name = "drill", srcs = [":drill.ts"], deps = [":dropbox", ":keys", "//proto/ops/v1:ts", "//proto/ts:rpc-status"])
+ts_source_library(name = "drill", srcs = [":drill.ts"], deps = [":drill_snapshot", ":dropbox", ":keys", "//proto/ops/v1:ts", "//proto/ts:rpc-status"])
+ts_source_library(name = "drill_snapshot", srcs = [":drill-snapshot.ts"], deps = [":dropbox", ":keys", "//proto/ts:rpc-status"])
 ts_source_library(name = "ops_status", srcs = [":ops-status.ts"], deps = [
-    ":backup", ":code_backup", ":drill", ":dropbox", ":quota", ":vps_backup", ":vps_copy", "//proto/ops/v1:ts", "//proto/ts:protobuf", "//proto/ts:wire-json",
+    ":backup", ":code_backup", ":drill", ":dropbox", ":quota", ":refusals", ":vps_backup", ":vps_copy", "//proto/ops/v1:ts", "//proto/ts:protobuf", "//proto/ts:wire-json",
 ])
 ts_source_library(name = "vps_backup", srcs = [":vps-backup.ts"], deps = [":keys", ":store", ":usage", "//proto/ops/v1:ts", "//proto/storage/ui/v1:ts"])
 ts_source_library(name = "code_backup", srcs = [":code-backup.ts"], deps = [":store", ":vps_backup", "//proto/ops/v1:ts"])
 ts_source_library(name = "vps_copy", srcs = [":vps-copy.ts"], deps = [":drill", ":keys", "//proto/ops/v1:ts"])
 ts_source_library(name = "owner", srcs = [":owner.ts"], deps = [
-    ":backup", ":cleanup", ":dropbox", ":env", ":errors", ":keys", ":quota", ":restore", ":scan", ":store", ":usage", "//proto/storage/ui/v1:ts",
+    ":access", ":backup", ":cleanup", ":dropbox", ":env", ":errors", ":keys", ":quota", ":restore", ":scan", ":store", ":usage", "//proto/storage/ui/v1:ts",
     "//proto/ts:field-mask", "//proto/ts:http-transcoder", "//proto/ts:page-token", "//proto/ts:protobuf", "//proto/ts:protobuf-wkt",
     "//proto/ts:rpc-status", "//proto/ts:wire-json",
 ])
 ts_source_library(name = "state", srcs = [":state.ts"], deps = [
-    ":backup", ":backup_callers", ":batch", ":cleanup", ":code_backup", ":drill", ":dropbox", ":env", ":errors", ":keys", ":objects", ":op_runs", ":ops_status", ":owner", ":quota", ":restore",
+    ":access", ":backup", ":backup_callers", ":batch", ":cleanup", ":code_backup", ":drill", ":dropbox", ":env", ":errors", ":keys", ":objects", ":op_runs", ":ops_status", ":owner", ":quota", ":refusals", ":restore",
     ":scan", ":schedule", ":store", ":usage", ":vps_backup", ":vps_copy", "//proto/ops/catalog/v1:ts", "//proto/ops/v1:ts", "//proto/storage/objects/v1:ts", "//proto/storage/ui/v1:ts",
     "//packages/ops-kit:lib", "//proto/ts:http-transcoder", "//proto/ts:rpc-status", "//proto/ts:wire-json",
 ])
 ts_source_library(name = "ops", srcs = [":ops.ts"], deps = [":env", ":op_runs", ":ops_status", ":state", "//proto/ops/catalog/v1:ts", "//proto/ops/v1:ts", "//proto/ts:wire-json"])
 ts_source_library(name = "backup_callers", srcs = [":backup-callers.ts"], deps = ["//proto/storage/ui/v1:ts", "//proto/ts:wire-json"])
 ts_source_library(name = "backup_objects", srcs = [":backup-objects.ts"], deps = [":backup_callers", ":env", ":state"])
-ts_source_library(name = "http", srcs = [":http.ts"], deps = [":env", ":errors", ":ui", "//packages/edge-auth:lib", "//proto/ts:rpc-status"])
+ts_source_library(name = "refusals", srcs = [":refusals.ts"], deps = ["//proto/ops/v1:ts"])
+ts_source_library(name = "machine_gate", srcs = [":machine-gate.ts"], deps = [":env", ":errors", ":keys", "//proto/ts:rpc-status"])
+ts_source_library(name = "http", srcs = [":http.ts"], deps = [":env", ":errors", ":machine_gate", ":ui", "//packages/edge-auth:lib", "//proto/ts:rpc-status"])
 ts_source_library(name = "index", srcs = [":index.ts"], deps = [":backup_objects", ":env", ":http", ":ops", ":state"])
 
 js_library(name = "lib", deps = [":index"])

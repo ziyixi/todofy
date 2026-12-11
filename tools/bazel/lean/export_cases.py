@@ -5,7 +5,8 @@ usage: export_cases.py <lean> <source.lean> <out.json> [exporter args ...]
 Runs `lean --run <source.lean> <tmp.json> <exporter args ...>`; the exporter writes one JSON object that names its
 `contract` and holds its `cases`. The file written to <out.json> is that object with `statement` (the SHA-256 of the
 Lean source) right after `contract`, so an implementation's test can say which statement its cases came from.
-Standard library only.
+An exporter refuses to write cases that miss one of its planted broken implementations (rule LEAN-CONTRACT of
+tools/rules/rules.toml). Standard library only.
 """
 
 from __future__ import annotations

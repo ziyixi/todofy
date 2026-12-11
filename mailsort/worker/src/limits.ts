@@ -116,6 +116,11 @@ export const DEFAULT_RUN_WRITE_LIMIT = 10;
 export const RUN_WRITE_LIMIT_MAX = 10;
 export const DEFAULT_DAILY_WRITE_LIMIT = 150;
 export const DAILY_WRITE_LIMIT_MAX = 500;
+/**
+ * Model decisions per UTC day in every mode, shadow included (pipeline.ts capWait): the rest of the day's mail waits for
+ * the next day. A batch already prepared is still decided, so a day can pass it by at most DRAIN_MAX - 1.
+ */
+export const DAILY_DECISION_LIMIT = DAILY_WRITE_LIMIT_MAX;
 /** A Gmail write is retried by this many alarms before its ledger entry fails. */
 export const WRITE_ATTEMPTS_MAX = 5;
 /** UndoLedgerEntries undoes at most this many entries per call. */

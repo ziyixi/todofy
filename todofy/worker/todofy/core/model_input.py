@@ -22,6 +22,22 @@ def user_turn(content: str, preface: str = "") -> str:
     return f"{preface}\n\n{block}" if preface else block
 
 
+# The summary step reads at most this much of a body (UTF-8 bytes): a long mail costs a bounded share of the day's
+# model budget. render.content_notice tells the model and the owner when a body was cut here.
+SUMMARY_TEXT_MAX_BYTES = 48 * 1024
+
+
+def summary_text_cut(event: MailEvent) -> bool:
+    """Whether the summary step reads only the first SUMMARY_TEXT_MAX_BYTES of the body."""
+    return len(event.text.encode("utf-8", "surrogatepass")) > SUMMARY_TEXT_MAX_BYTES
+
+
 def summary_content(event: MailEvent) -> str:
-    """What the summary step fences: the body, or the subject for a body-less mail."""
-    return event.text if event.text.strip() else event.subject
+    """What the summary step fences: the body (its first SUMMARY_TEXT_MAX_BYTES, never half a character), or the
+    subject for a body-less mail."""
+    if not event.text.strip():
+        return event.subject
+    if not summary_text_cut(event):
+        return event.text
+    head = event.text.encode("utf-8", "surrogatepass")[:SUMMARY_TEXT_MAX_BYTES]
+    return head.decode("utf-8", "ignore")

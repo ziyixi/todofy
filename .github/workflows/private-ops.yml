@@ -122,6 +122,8 @@ jobs:
       INFRA_TFVARS: ${{ needs.context.outputs.infra == 'true' && secrets.INFRA_TFVARS || '' }}
       PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
       PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+      K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
+      K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
       PRIVATE_DEPLOY_VARS: ${{ needs.context.outputs.settings == 'true' && secrets.PRIVATE_DEPLOY_VARS || '' }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
       PRIVATE_RECOVERY_SECRETS: ${{ inputs.operation == 'notes-release' && secrets.PRIVATE_RECOVERY_SECRETS || '' }}

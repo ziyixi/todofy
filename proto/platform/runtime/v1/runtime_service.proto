@@ -40,6 +40,11 @@ option (common.wire.v1.formats) = {
   description: "Opaque bounded concurrency token from the persisted operation."
 };
 option (common.wire.v1.formats) = {
+  name: "ExpectedSourceSha"
+  pattern: "[0-9a-f]{40}"
+  description: "Git source commit the caller expects the selected workloads to run before its release."
+};
+option (common.wire.v1.formats) = {
   name: "ReconcileRequestFingerprint"
   pattern: "[0-9a-f]{64}"
   description: "Exact bounded comparison digest returned by GetReconcilePlan."
@@ -185,6 +190,15 @@ message CreateReleaseRequest {
   Release release = 3 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
+  ];
+  // The source the caller read as the selected workloads' deployed release (their newest ready release in the
+  // ledger). A new release whose workloads deploy another source, or none yet, is ABORTED with RELEASE_BASE_CHANGED;
+  // a retry of an already accepted creation answers as before. Absent: no comparison (callers that predate it).
+  // (-- api-linter: core::0133::request-unknown-fields=disabled
+  //     aip.dev/not-precedent: A compare-and-swap precondition on the deployed source, like an etag on update. --)
+  optional string expected_source_sha = 4 [
+    (google.api.field_behavior) = OPTIONAL,
+    (common.wire.v1.field).format = "ExpectedSourceSha"
   ];
 }
 

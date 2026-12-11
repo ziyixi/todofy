@@ -314,6 +314,45 @@ it('copies a shared object once: a later backup skips what the last complete cop
   expect(copies.objects.get('shared/a.json')?.revision).toBe(revision);
 });
 
+it('checks the last complete copy before copying the next backup: its manifest and parts spread over its list', async () => {
+  putBackup(bucket, FIRST, [10, 11, 12, 13, 14]);
+  await drive(newest(FIRST));
+  // The first job had no complete copy to check.
+  expect(copies.calls.filter((call) => call.method === 'stat')).toEqual([]);
+  const stats = () => copies.calls.filter((call) => call.method === 'stat').map((call) => call.key);
+  putBackup(bucket, SECOND, [10], [], 2);
+  await drive(newest(SECOND, T0 + 86_400_000), T0 + 86_400_000);
+  expect(stats()).toEqual([
+    `${FIRST}manifest.json`,
+    `${FIRST}t/00001.ndjson.gz`,
+    `${FIRST}t/00003.ndjson.gz`,
+    `${FIRST}t/00005.ndjson.gz`,
+  ]);
+  expect(state()?.missing ?? null).toBeNull();
+
+  // A part of the newest copy gone from the namespace, its manifest replaced by one of another size: both count.
+  copies.objects.delete(`${SECOND}t/00001.ndjson.gz`);
+  const manifest = copies.objects.get(`${SECOND}manifest.json`);
+  if (manifest) copies.objects.set(`${SECOND}manifest.json`, { ...manifest, bytes: new Uint8Array(1) });
+  const third = 'backups/2026-11-30T100000Z/';
+  putBackup(bucket, third, [10], [], 3);
+  await drive(newest(third, T0 + 2 * 86_400_000), T0 + 2 * 86_400_000);
+  expect(state()).toMatchObject({ failed: null, copied: { prefix: third }, missing: { prefix: SECOND, files: 2 } });
+
+  // A check whose call fails changes nothing; the next one that finds the copy whole clears it.
+  const fourth = 'backups/2026-12-01T100000Z/';
+  putBackup(bucket, fourth, [10], [], 4);
+  const stat = copies.stat.bind(copies);
+  copies.stat = () => Promise.reject(new Error('UNAVAILABLE'));
+  await drive(newest(fourth, T0 + 3 * 86_400_000), T0 + 3 * 86_400_000);
+  copies.stat = stat;
+  expect(state()).toMatchObject({ failed: null, copied: { prefix: fourth }, missing: { prefix: SECOND, files: 2 } });
+  const fifth = 'backups/2026-12-02T100000Z/';
+  putBackup(bucket, fifth, [10], [], 5);
+  await drive(newest(fifth, T0 + 4 * 86_400_000), T0 + 4 * 86_400_000);
+  expect(state()).toMatchObject({ copied: { prefix: fifth }, missing: null });
+});
+
 it('while held it takes no step and starts no job', async () => {
   putBackup(bucket, FIRST, [10]);
   expect(await runCopy(deps(newest(FIRST)), T0, true)).toBe(Infinity);
@@ -380,8 +419,16 @@ describe('a snapshot whose object files the namespace keeps once (a source with 
     await driveSnap(newest(SNAP3, T0 + 2 * DAY), T0 + 2 * DAY);
     expect(lists()).toHaveLength(2);
     expect(creates().slice(7)).toEqual(['objects/d.bin', `${SNAP3}control-1.json`, `${SNAP3}manifest.json`]);
-    expect(copies.calls.filter((call) => call.method === 'stat')).toEqual([]);
-    expect(state()).toMatchObject({ failed: null, copied: { prefix: SNAP3 } });
+    // No create met its key; the only stats are each job's check of the last complete copy (its manifest and files at
+    // their targets; without its manifest in the bucket, only its manifest).
+    expect(copies.calls.filter((call) => call.method === 'stat').map((call) => call.key)).toEqual([
+      `${SNAP1}manifest.json`,
+      'objects/a.bin',
+      'objects/b.bin',
+      `${SNAP1}control-1.json`,
+      `${SNAP2}manifest.json`,
+    ]);
+    expect(state()).toMatchObject({ failed: null, copied: { prefix: SNAP3 }, missing: null });
   });
 
   /** 30 object files, the namespace holding the first 20 (an earlier copy whose state the object lost) and 1,480 others. */

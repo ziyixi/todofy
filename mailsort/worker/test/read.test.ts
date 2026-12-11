@@ -3,7 +3,7 @@
  * address and List-Id parsing, and DMARC alignment. Synthetic mails only (fakes/fixtures.ts).
  */
 import { describe, expect, it } from 'vitest';
-import { dmarcAligned } from '../src/dmarc.ts';
+import { dmarcAligned, securitySender } from '../src/dmarc.ts';
 import { BODY_CHARS } from '../src/limits.ts';
 import { aliasCode, cut, features, firstMailbox, listIdOf, mask, summaryOf } from '../src/mask.ts';
 import { bodyText, decodeBase64Url, readMessage, stripHtml } from '../src/mime.ts';
@@ -32,6 +32,17 @@ describe('masking', () => {
     expect(mask('请在 10 分钟内输入，谢谢', 100)).toBe('请在 10 分钟内输入，谢谢');
   });
 
+  it('masks standalone letter-and-digit codes, not words, plain numbers or host names', () => {
+    expect(mask('Your code is A7K9Q2.', 100)).toBe('Your code is [code].');
+    expect(mask('验证码x3f9k2p1，十分钟内有效', 100)).toBe('验证码[code]，十分钟内有效');
+    expect(mask('token Zq81Lm0pXc4r used', 100)).toBe('token [code] used');
+    // Letters only, digits only below six, too long, or part of a host name or a dashed token: left as they are.
+    expect(mask('Welcome back, friend 12345', 100)).toBe('Welcome back, friend 12345');
+    expect(mask('id A1B2C3D4E5F6G7 kept', 100)).toBe('id A1B2C3D4E5F6G7 kept');
+    expect(mask('see https://shop9a.example.com/x', 100)).toBe('see [link shop9a.example.com]');
+    expect(mask('build abc123-def456 and v2.abc123', 100)).toBe('build abc123-def456 and v2.abc123');
+  });
+
   it('cuts by code points without splitting a pair', () => {
     expect(cut('😀😀😀', 2)).toBe('😀😀…');
     expect(cut('abc', 3)).toBe('abc');
@@ -47,6 +58,9 @@ describe('masking', () => {
     mask('a.'.repeat(50_000), BODY_CHARS);
     mask(`${'ab.'.repeat(30_000)}/`, BODY_CHARS);
     mask('１'.repeat(100_000), BODY_CHARS);
+    mask('a1'.repeat(50_000), BODY_CHARS);
+    mask('a1b2c3 '.repeat(15_000), BODY_CHARS);
+    mask('a1.'.repeat(30_000), BODY_CHARS);
     expect(performance.now() - started).toBeLessThan(1000);
   });
 });
@@ -166,5 +180,16 @@ describe('DMARC', () => {
     // A forged header below Gmail's does not count; Gmail's failing one on top decides.
     expect(dmarcAligned([pass.replace('dmarc=pass', 'dmarc=fail'), pass], 'bank.example.com')).toBe(false);
     expect(dmarcAligned([], 'bank.example.com')).toBe(false);
+  });
+
+  it('knows the account-security senders: exact addresses, or a domain and its subdomains', () => {
+    expect(securitySender('no-reply@accounts.google.com')).toBe(true);
+    expect(securitySender('noreply@github.com')).toBe(true);
+    expect(securitySender('notifications@github.com')).toBe(false);
+    expect(securitySender('noreply@notify.cloudflare.com')).toBe(true);
+    expect(securitySender('a@eu.notify.cloudflare.com')).toBe(true);
+    expect(securitySender('a@notify.cloudflare.com.evil.example')).toBe(false);
+    expect(securitySender('a@evilnotify.cloudflare.com')).toBe(false);
+    expect(securitySender('')).toBe(false);
   });
 });

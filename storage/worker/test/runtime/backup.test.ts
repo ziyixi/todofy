@@ -137,7 +137,7 @@ it('restores a backup into an empty Storage, then backs it up from its Alarm bes
     ],
     [
       'clients',
-      ['id', 'label', 'namespace', 'access', 'token_sha256', 'create_time', 'revoked', 'last_use_time'],
+      ['id', 'label', 'namespace', 'access', 'token_sha256', 'create_time', 'revoked', 'last_use_time', 'update_keys'],
       ['id'],
     ],
     ['metadata', ['key', 'value'], ['key']],

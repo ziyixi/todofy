@@ -530,10 +530,23 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         operation that keeps them, the deploy settings only to one that installs the workload, and a cluster-only
         caller passes neither, so those runners never hold them."""
         optional = {"CF_API_TOKEN", "INFRA_STATE_PASSPHRASE", "INFRA_TFVARS", "PRIVATE_DEPLOY_VARS"}
+        # The Kubernetes API transport's own token is optional: the transport presents the deployment token without it.
+        transport = {"K3S_ACCESS_CLIENT_ID", "K3S_ACCESS_CLIENT_SECRET"}
         declared = workflow_data(ROOT / ".github/workflows/private-release.yml")["on"]["workflow_call"]["secrets"]
         for name, spec in declared.items():
             with self.subTest(secret=name):
-                self.assertEqual(spec["required"], str(name not in optional | {"PRIVATE_RECOVERY_SECRETS"}).lower())
+                self.assertEqual(
+                    spec["required"], str(name not in optional | transport | {"PRIVATE_RECOVERY_SECRETS"}).lower()
+                )
+        passed = {name: f"${{{{ secrets.{name} }}}}" for name in transport}
+        for path, job in (
+            (".github/workflows/ci.yml", "observer-access"),
+            (".github/workflows/private-ops.yml", "operate"),
+            (".github/workflows/private-deploy.yml", "release"),
+        ):
+            with self.subTest(caller=job):
+                caller = workflow_data(ROOT / path)["jobs"][job]["secrets"]
+                self.assertEqual({name: caller.get(name) for name in transport}, passed)
         self.assertFalse(optional & set(self.jobs["observer-access"]["secrets"]))
         self.assertEqual(self.jobs["observer-access"]["with"]["operation"], "k3s-apply")
         settings = {"release", "finish-worker", "private-migration-cutover", "private-migration-rollback"}
@@ -1213,7 +1226,14 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         text = path.read_text()
         self.assertEqual(
             set(re.findall(r"secrets\.([A-Z0-9_]+)", text)),
-            {"TODOFY_PRIVATE_SSH_KEY", "K3S_CLUSTER_CA", "PLATFORM_ACCESS_CLIENT_ID", "PLATFORM_ACCESS_CLIENT_SECRET"},
+            {
+                "TODOFY_PRIVATE_SSH_KEY",
+                "K3S_CLUSTER_CA",
+                "PLATFORM_ACCESS_CLIENT_ID",
+                "PLATFORM_ACCESS_CLIENT_SECRET",
+                "K3S_ACCESS_CLIENT_ID",
+                "K3S_ACCESS_CLIENT_SECRET",
+            },
         )
         entry = next(step for step in job["steps"] if step.get("name") == ADMINISTRATION_STEP)
         self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "private/k3s/release-identity")

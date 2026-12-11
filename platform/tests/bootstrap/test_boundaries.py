@@ -180,6 +180,10 @@ class BootstrapBoundaries(unittest.TestCase):
             volumes["k3s-fs"]["hostPath"],
             {"path": "/var/lib/rancher/k3s", "type": "Directory"},
         )
+        self.assertEqual(
+            volumes["connector"]["hostPath"],
+            {"path": "/usr/local/libexec/personal-cloud/cloudflared", "type": "File"},
+        )
         host_paths = [item["hostPath"]["path"] for item in volumes.values() if "hostPath" in item]
         self.assertNotIn("/", host_paths)
         self.assertNotIn("/proc", host_paths)
@@ -282,5 +286,6 @@ class BootstrapBoundaries(unittest.TestCase):
                 "host-net-dev",
                 "root-fs",
                 "k3s-fs",
+                "connector",
             },
         )

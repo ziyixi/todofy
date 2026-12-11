@@ -6,17 +6,19 @@ email match, stays in [edge-auth](../edge-auth/README.md).
 
 ## What it holds
 
-- `AccessVerifier(issuer, audience, caller=...)`: RS256 with a non-empty key ID, the team's certificates through
+- `AccessVerifier(issuer, audience, caller=..., client_digest=None)`: RS256 with a non-empty key ID, the team's certificates through
   PyJWT's cached, rotating JWKS client (5 s timeout), the exact issuer (`https://<team>.cloudflareaccess.com`) and
   audience (an application's 64-hex AUD tag), `exp`/`iat`/`nbf` with 60 s leeway, a 16 KiB cap, and the caller's
   shape:
-  - `service`: an Access service token (`type=app`, a non-empty `common_name`, an empty `sub`);
+  - `service`: an Access service token (`type=app`, a non-empty `common_name`, an empty `sub`); with `client_digest`
+    (the lowercase hex SHA-256 of one token's client ID, which Access writes as `common_name`), that token only;
   - `identity`: a person's login (`type=app`, a non-empty `sub` and `email`, no `common_name`).
 - `verify(assertion)` raises `InvalidAccessTokenError` (not this application or caller) or
   `AccessKeysUnavailableError` (the certificates could not be fetched). Neither carries the token, a claim or the
   upstream's text.
 - `policy_verifier(path, caller=...)`: the verifier of a policy file an image baked from `config/` (JSON with
-  `access_issuer` and `access_audience`, at most 1 KiB), or None when it is absent or invalid.
+  `access_issuer` and `access_audience`, optionally `access_client_digest`, at most 1 KiB), or None when it is absent
+  or invalid.
 
 No email comparison: an image is public and a host keeps no personal value. Access's own policy decides who may log
 in.

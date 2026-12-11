@@ -12,6 +12,8 @@ export interface ClientRow extends Record<string, SqlStorageValue> {
   revoked: number;
   /** Milliseconds; 0 before the first counted request. */
   last_use_time: number;
+  /** An append key's update patterns (access.ts), as a JSON array; `[]` for the other access. */
+  update_keys: string;
 }
 
 export interface Connection {
@@ -93,14 +95,16 @@ export class Store {
     )`);
     // The retired list page cache; dropping the table also drops its index.
     sql.exec('DROP TABLE IF EXISTS list_pages');
-    if (
-      !sql
+    // Columns added after the table: each once, with the value an older row reads.
+    const columns = new Set(
+      sql
         .exec<{ name: string }>('PRAGMA table_info(clients)')
         .toArray()
-        .some((column) => column.name === 'last_use_time')
-    ) {
+        .map((column) => column.name),
+    );
+    if (!columns.has('last_use_time'))
       sql.exec('ALTER TABLE clients ADD COLUMN last_use_time INTEGER NOT NULL DEFAULT 0');
-    }
+    if (!columns.has('update_keys')) sql.exec("ALTER TABLE clients ADD COLUMN update_keys TEXT NOT NULL DEFAULT '[]'");
     sql.exec(`CREATE TABLE IF NOT EXISTS usage_daily (
       day TEXT NOT NULL, client_id TEXT NOT NULL, operation TEXT NOT NULL, outcome TEXT NOT NULL,
       requests INTEGER NOT NULL, objects INTEGER NOT NULL, upload_bytes INTEGER NOT NULL, download_bytes INTEGER NOT NULL,
@@ -144,6 +148,14 @@ export class Store {
     );
   }
 
+  /** The digests of every key not revoked (at most MAX_CLIENTS): the Worker's machine gate (machine-gate.ts). */
+  activeDigests(): string[] {
+    return this.sql
+      .exec<{ token_sha256: string }>('SELECT token_sha256 FROM clients WHERE revoked = 0')
+      .toArray()
+      .map((row) => row.token_sha256);
+  }
+
   clients(after: string, limit: number): ClientRow[] {
     return this.sql
       .exec<ClientRow>('SELECT * FROM clients WHERE revoked = 0 AND id > ? ORDER BY id LIMIT ?', after, limit)
@@ -156,13 +168,14 @@ export class Store {
       .one().count;
     if (count >= MAX_CLIENTS) throw failure(Code.RESOURCE_EXHAUSTED, 'CLIENT_LIMIT');
     this.sql.exec(
-      'INSERT INTO clients(id,label,namespace,access,token_sha256,create_time) VALUES (?,?,?,?,?,?)',
+      'INSERT INTO clients(id,label,namespace,access,token_sha256,create_time,update_keys) VALUES (?,?,?,?,?,?,?)',
       row.id,
       row.label,
       row.namespace,
       row.access,
       row.token_sha256,
       row.create_time,
+      row.update_keys,
     );
   }
 

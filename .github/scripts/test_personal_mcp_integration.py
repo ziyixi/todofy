@@ -118,13 +118,10 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertIn("allow_any_on_localhost = false", block)
         self.assertIn("allow_any_on_loopback  = false", block)
         allowed = re.search(r"allowed_uris\s*=\s*\[([^\]]+)\]", block).group(1)
+        # Claude's hosted callback alone while the ChatGPT App is frozen (EVENTS_FROZEN, docs/connection.md).
+        self.assertEqual(re.findall(r'"([^"\n]+)"', allowed), ["https://claude.ai/api/mcp/auth_callback"])
         self.assertEqual(
-            re.findall(r'"([^"\n]+)"', allowed),
-            [
-                "https://chatgpt.com/connector_platform_oauth_redirect",
-                "https://chatgpt.com/connector/oauth/FSrczCNZCMHZ",
-                "https://claude.ai/api/mcp/auth_callback",
-            ],
+            tomllib.loads((ROOT / "personal-mcp/wrangler.toml").read_text())["vars"]["EVENTS_FROZEN"], "true"
         )
         self.assertNotIn("*", allowed)
         # The owner applications' personal-mcp branch and the operations connections are the only Managed OAuth.
@@ -132,8 +129,8 @@ class PersonalMcpIntegration(unittest.TestCase):
 
     def test_operations_connections_are_hosts_of_the_mcp_zone_admitting_only_claudes_callback(self):
         """The agent's and the owner's operations connections: whole hosts beside mcp.<zone>, each its own application
-        (and audience) with the shared owner policies, Managed OAuth with the same grant as the private MCP, and only
-        Claude's hosted callback (no ChatGPT redirect, no localhost or loopback client)."""
+        (and audience) with the shared GitHub owner policy, Managed OAuth with the same grant as the private MCP, and
+        only Claude's hosted callback (no ChatGPT redirect, no localhost or loopback client)."""
         source = (ROOT / "infra/access.tf").read_text()
         apps = re.search(r"^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n", source, re.S | re.M).group(1)
         rows = re.findall(
@@ -177,5 +174,6 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertIn('session_duration = "8760h"', block)
         private = re.search(r'oauth_configuration = each\.key == "personal-mcp" \? \{(.*?)\n  \} : null', source, re.S)
         self.assertIn('session_duration = "8760h"', private.group(1))
-        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["owner", "github_owner", "personal_mcp_ops"])
+        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["github_owner"])
+        self.assertIn("allowed_idps               = [local.github_idp]", application)
         self.assertIn("prevent_destroy = true", application)

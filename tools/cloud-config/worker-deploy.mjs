@@ -29,6 +29,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ACCESS_EMAIL = /^(?=[\x21-\x7e]+$)[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_ALIASES = 8;
 const MAX_LIST_CHARS = 2048;
+// --secrets-file only adds or replaces secrets: a value to empty is uploaded as one space (read as unset), not left out.
+const CLEARED = ' ';
 
 // The committed identifiers a deploy can be gated on: the shape of a real value, and the all-zeros placeholder.
 const IDENTIFIERS = {
@@ -131,10 +133,13 @@ const assignment = (key, value) => new RegExp(`^\\s*${key}\\s*=${value === undef
  *   whose secrets are the map's and the `secrets` rows';
  * - secrets: every other personal input, a {name, from, pattern} row like the injected ones. An `optional` row is sent
  *   only when its input is set (absent or empty sends nothing, so a value the map or an earlier deploy put stays); the
- *   optional rows of one `group` are sent all or none: when any is set, each must be valid;
+ *   optional rows of one `group` are sent all or none: when any is set, each must be valid. A `clear` row (a rotation's
+ *   previous key) is optional too, but while its input is absent or empty it is sent as CLEARED, so the value an
+ *   earlier deploy put stops working at the next deploy;
  * - derived: Worker secrets computed from a checked input by the row's `derive(value)` (a one-way derivation, so the
  *   Worker never holds the input itself), {name, from, pattern, derive}; they are written beside the map's bindings
- *   and never come from a map, so a Worker that borrows its identity (identity_from) may have them too;
+ *   and never come from a map, so a Worker that borrows its identity (identity_from) may have them too. A `clear`
+ *   derived row is sent as CLEARED while its input is absent or empty;
  * - ownerOnly: secrets the owner puts from their own machine, never by a deploy: a map that names one is refused;
  * - guard: {identifier: rule} (IDENTIFIERS, RULES), checked in this order;
  * - secretsFile: whether `exec` needs exactly one --secrets-file that holds the owner values and every required
@@ -187,7 +192,10 @@ export function workerDeploy(
     const found = {};
     for (const row of secrets) {
       const rows = row.group === undefined ? [row] : secrets.filter(({ group }) => group === row.group);
-      if (row.optional && !rows.some(({ from }) => given(env, from))) continue;
+      if ((row.optional || row.clear) && !rows.some(({ from }) => given(env, from))) {
+        if (row.clear) found[row.name] = CLEARED;
+        continue;
+      }
       found[row.name] = checked(env, row.from, row.pattern);
     }
     return found;
@@ -219,9 +227,9 @@ export function workerDeploy(
       );
     }
     if (ownerOnly.some((name) => Object.hasOwn(merged, name))) throw new SettingError(map);
-    for (const { name, from, pattern, derive } of derived) {
+    for (const { name, from, pattern, derive, clear } of derived) {
       if (Object.hasOwn(merged, name)) throw new SettingError(map);
-      merged[name] = derive(checked(env, from, pattern));
+      merged[name] = clear && !given(env, from) ? CLEARED : derive(checked(env, from, pattern));
     }
     if (fits && !Object.values(merged).every(fits)) throw new SettingError(map);
     return merged;
@@ -244,7 +252,7 @@ export function workerDeploy(
       { name: 'ACCESS_OWNER', valid: (value) => ACCESS_EMAIL.test(value) },
       { name: 'ACCESS_OWNER_ALIASES', valid: (value) => value === ' ' || validAliases(value) },
       ...secrets
-        .filter(({ optional }) => !optional)
+        .filter(({ optional, clear }) => !optional && !clear)
         .map(({ name, pattern }) => ({ name, valid: (value) => pattern.test(value) })),
     ];
     const names = rows.map(({ name }) => name);
@@ -320,7 +328,7 @@ export function workerDeploy(
   // The names `secrets` reports: the owner values and the rows always written (an optional row may be left out).
   const written = [
     ...(owner === false ? [] : ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES']),
-    ...secrets.filter(({ optional }) => !optional).map(({ name }) => name),
+    ...secrets.filter(({ optional, clear }) => clear || !optional).map(({ name }) => name),
     ...derived.map(({ name }) => name),
   ];
   function run(argv, env = process.env) {

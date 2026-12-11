@@ -40,11 +40,16 @@ except ModuleNotFoundError:
 sys.path.insert(0, str(Path(__file__).parent))
 import drift_desired  # noqa: E402
 from ops_bindings import (
+    PRIVATE_INFERENCE_APPS,
+    PRIVATE_SOURCE,
+    PublicSurface,
     home_only_findings,
     main as ops_bindings_main,
     ops_entrypoint_findings,
     private_configs,
     private_findings,
+    public_surface,
+    surface_findings,
 )  # noqa: E402
 
 REPO = Path(__file__).absolute().parents[2]
@@ -660,6 +665,151 @@ class Files(unittest.TestCase):
                 self.assertEqual(ops_bindings_main(["--private", str(root)]), 1)
             # The log names no file and no binding: only that the rule is broken.
             self.assertEqual(output.getvalue(), "::error::PRIVATE_OPS_BINDINGS_INVALID\n")
+
+    def test_private_workers_bind_only_their_own_objects_and_the_listed_public_entrypoints(self):
+        """A private config's whole binding surface (ops_bindings.surface_findings, run by private-check.yml): its own
+        Durable Objects, buckets no public app owns, other private Workers with any props, and of the public Workers
+        only the listed entrypoints with their exact props. Any other binding kind is a finding."""
+        surface = PublicSurface(
+            workers=frozenset({"home", "storage", "model-router", "tasks", "personal-mcp"}),
+            buckets=frozenset({"synthetic-public-bucket"}),
+            backup_pairs=frozenset({("synthetic-backup", "synthetic-backup-copies")}),
+        )
+        own = {
+            "name": "synthetic-a",
+            "main": "src/index.ts",
+            "vars": {"PUBLIC_HOST": "synthetic.example.invalid"},
+            "r2_buckets": [{"binding": "DATA", "bucket_name": "synthetic-private-bucket"}],
+            "durable_objects": {"bindings": [{"name": "STATE", "class_name": "SyntheticState"}]},
+            "services": [
+                {
+                    "binding": "MODEL",
+                    "service": "model-router",
+                    "entrypoint": "Inference",
+                    "props": {"app": "private-app"},
+                },
+                {
+                    "binding": "JOBS",
+                    "service": "model-router",
+                    "entrypoint": "Inference",
+                    "props": {"app": "private-jobs"},
+                },
+                {"binding": "HOME", "service": "home", "entrypoint": "HomeApi"},
+                {"binding": "REPORT", "service": "home", "entrypoint": "OpsReportApi", "props": {"app": "synthetic-a"}},
+                {"binding": "TASKS", "service": "tasks", "entrypoint": "TaskInbox", "props": {"source": "private-app"}},
+                {
+                    "binding": "BRIDGE",
+                    "service": "personal-mcp",
+                    "entrypoint": "PrivateActionBridge",
+                    "props": {"source": "private-app"},
+                },
+                {
+                    "binding": "COPIES",
+                    "service": "storage",
+                    "entrypoint": "BackupObjects",
+                    "props": {"app": "synthetic-backup", "namespace": "synthetic-backup-copies"},
+                },
+                # Another private Worker: its own entrypoint and props are the private repository's matter.
+                {"binding": "OTHER", "service": "synthetic-b", "entrypoint": "AnyApi", "props": {"source": "any"}},
+            ],
+        }
+        other = {"name": "synthetic-b"}
+        configs = {"a/wrangler.toml": own, "b/wrangler.toml": other}
+        self.assertEqual(surface_findings(configs, surface), [])
+
+        def service(**changes):
+            return {**own, "services": [{"binding": "SYNTHETIC_NAME", **changes}]}
+
+        cases = [
+            ({**own, "d1_databases": [{"binding": "DB", "database_id": "synthetic"}]}, "a binding kind"),
+            ({**own, "kv_namespaces": [{"binding": "KV", "id": "synthetic"}]}, "a binding kind"),
+            ({**own, "unsafe": {"bindings": []}}, "a binding kind"),
+            ({**own, "env": {"staging": {}}}, "a binding kind"),
+            ({"name": "storage"}, "name missing or a public Worker's"),
+            ({"main": "src/index.ts"}, "name missing or a public Worker's"),
+            (
+                {**own, "r2_buckets": [{"binding": "DATA", "bucket_name": "synthetic-public-bucket"}]},
+                "a public app's bucket",
+            ),
+            (
+                {
+                    **own,
+                    "r2_buckets": [
+                        {"binding": "DATA", "bucket_name": "x", "preview_bucket_name": "synthetic-public-bucket"}
+                    ],
+                },
+                "a public app's bucket",
+            ),
+            (
+                {**own, "durable_objects": {"bindings": [{"name": "S", "class_name": "C", "script_name": "tasks"}]}},
+                "another Worker's Durable Object",
+            ),
+            (service(service="model-router", entrypoint="Inference", props={"app": "todofy"}), "props are not"),
+            (
+                service(service="model-router", entrypoint="Inference", props={"app": "private-app", "x": 1}),
+                "props are not",
+            ),
+            (service(service="model-router", entrypoint="Inference"), "props are not"),
+            (service(service="model-router"), "not a private Worker or an allowed public entrypoint"),
+            (service(service="tasks", entrypoint="TasksApi"), "not a private Worker or an allowed public entrypoint"),
+            (service(service="tasks", entrypoint="TaskInbox", props={"source": "watch"}), "props are not"),
+            (
+                service(service="personal-mcp", entrypoint="PrivateActionBridge", props={"source": "home"}),
+                "props are not",
+            ),
+            (service(service="home", entrypoint="HomeApi", props={"role": "owner"}), "props are not"),
+            (service(service="home", entrypoint="OpsReportApi", props={"app": "synthetic-b"}), "props are not"),
+            (
+                service(
+                    service="storage",
+                    entrypoint="BackupObjects",
+                    props={"app": "personal-mcp", "namespace": "personal-mcp-copies"},
+                ),
+                "props are not",
+            ),
+            (
+                service(service="mail-hero", entrypoint="MailApi"),
+                "not a private Worker or an allowed public entrypoint",
+            ),
+            (service(service="home", entrypoint="OpsAgentApi", props={"role": "owner"}), "not a private Worker"),
+        ]
+        for config, finding in cases:
+            with self.subTest(finding=finding, config=config.get("services", config.get("name"))):
+                found = surface_findings({"a/wrangler.toml": config, "b/wrangler.toml": other}, surface)
+                self.assertEqual(len(found), 1, found)
+                self.assertIn(finding, found[0])
+        # A private Worker named like a public one is no private target.
+        clash = {"name": "storage", "services": []}
+        found = surface_findings(
+            {"a/wrangler.toml": service(service="storage", entrypoint="Internal"), "c/wrangler.toml": clash}, surface
+        )
+        self.assertEqual(len(found), 2, found)
+
+    def test_the_private_surface_reads_the_public_side_and_holds_for_the_callers_the_apps_accept(self):
+        """public_surface reads this repository: every production Worker's name and bucket, infra's buckets, and the
+        BackupObjects pairs no public config binds. The private callers it lists are the ones the apps accept."""
+        surface = public_surface()
+        self.assertEqual(surface.workers, frozenset(load(PRODUCTION[worker])["name"] for worker in PRODUCTION))
+        for worker in PRODUCTION:
+            for bucket in load(PRODUCTION[worker]).get("r2_buckets", []):
+                self.assertIn(bucket["bucket_name"], surface.buckets)
+        self.assertIn("infra-state", surface.buckets)
+        callers = json.loads(load(PRODUCTION["storage"])["vars"]["BACKUP_OBJECT_CALLERS"])
+        self.assertTrue(surface.backup_pairs)
+        for app, namespace in surface.backup_pairs:
+            self.assertEqual(callers[app], namespace)
+            for worker in PRODUCTION:
+                for service in load(PRODUCTION[worker]).get("services", []):
+                    self.assertNotEqual(service.get("props"), {"app": app, "namespace": namespace})
+        catalog = (REPO / "model-router/worker/src/catalog.ts").read_text()
+        constants = dict(re.findall(r"^(?:export )?const (PRIVATE_\w+_APP) = '([a-z-]+)';", catalog, re.M))
+        self.assertEqual(sorted(constants.values()), sorted(PRIVATE_INFERENCE_APPS))
+        callers_block = re.search(r"const PRIVATE_CALLERS[^=]*= \{(.*?)\n\};", catalog, re.S).group(1)
+        self.assertEqual(sorted(re.findall(r"^  \[(PRIVATE_\w+_APP)\]:", callers_block, re.M)), sorted(constants))
+        inbox = (REPO / "tasks/worker/src/inbox.ts").read_text()
+        self.assertIn(f"'{PRIVATE_SOURCE}'", re.search(r"const SOURCES = \[([^\]]*)\]", inbox).group(1))
+        bridge = (REPO / "personal-mcp/worker/src/private-actions.ts").read_text()
+        self.assertIn(f"PRIVATE_ACTION_SOURCES = ['{PRIVATE_SOURCE}'] as const", bridge)
 
     def test_backup_copies_reach_storage_only_through_the_allowlisted_props(self):
         """Storage's BackupObjects (storage/README.md "BackupObjects") serves the props {app, namespace} that its
@@ -1422,6 +1572,7 @@ class Workflow(unittest.TestCase):
                 "FLEET_ACCESS_OWNER": "${{ secrets.FLEET_ACCESS_OWNER }}",
                 "FLEET_ACCESS_OWNER_ALIASES": "${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}",
                 "FLEET_REPORT_HMAC_KEY": "${{ secrets.FLEET_REPORT_HMAC_KEY }}",
+                "FLEET_REPORT_HMAC_KEY_PREVIOUS": "${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}",
                 "FLEET_WORKER_SECRETS": "${{ secrets.FLEET_WORKER_SECRETS }}",
             },
         )

@@ -131,6 +131,9 @@ spec:
                 - name: k3s-fs
                   mountPath: /host-fs/k3s
                   readOnly: true
+                - name: connector
+                  mountPath: /host-connector/cloudflared
+                  readOnly: true
           volumes:
             - name: state
               persistentVolumeClaim:
@@ -159,6 +162,11 @@ spec:
               hostPath:
                 path: /var/lib/rancher/k3s
                 type: Directory
+            # The platform connector's binary, hashed against the image's pinned build (never executed).
+            - name: connector
+              hostPath:
+                path: /usr/local/libexec/personal-cloud/cloudflared
+                type: File
             - name: systemd-snapshot
               emptyDir:
                 medium: Memory

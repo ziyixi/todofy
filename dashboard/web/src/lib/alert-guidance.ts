@@ -101,6 +101,11 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         explanation: 'VPS 配置有差异，但暂停状态或字段归属阻止自动修复。',
         next: '打开服务器查看原因，处理对应配置或明确继续原发布；可以关闭本次提醒。',
       };
+    case 'ops_channel_invalid':
+      return {
+        explanation: '部署守护进程启动时拒绝了运维通道的设置，运维通道已关闭；发布和状态接口照常工作。',
+        next: '核对 platform-settings 里运维通道的设置（见部署 README 的启用说明），修正后重启 platform-runtime。',
+      };
     case 'workload_unready':
       return {
         explanation: '服务器上有带标签的常驻服务超过 10 分钟没有就绪，计数是未就绪的个数。',
@@ -110,6 +115,18 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
       return {
         explanation: '服务器上有带标签的定时任务，最近一次按计划运行没有成功，计数是失败的任务数。',
         next: '打开服务器的工作负载表，按应用找到失败的任务；下一次成功运行后提醒自动消失。',
+      };
+    case 'host_component_outdated':
+      return {
+        explanation:
+          '服务器上的 k3s 或平台 connector 比仓库 platform/versions.json 钉住的版本旧（connector 不是钉住的那个构建）。',
+        next: '主机组件只在 VPS bootstrap（tools/vps-bootstrap）里更新，Fleet 不自动升级；主机更新后观察器下一轮报告会清掉这条提示。',
+      };
+    case 'workload_image_pull_failed':
+      return {
+        explanation:
+          '服务器上有带标签的服务或定时任务超过 10 分钟拉不到镜像（ErrImagePull 或 ImagePullBackOff），它们不会启动。',
+        next: '打开服务器的工作负载表，按应用找到等待镜像的那一行，再按该应用的恢复手册重新发布一次。',
       };
     case 'runtime_comparison_unavailable':
       return {
@@ -181,6 +198,16 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
       return {
         explanation: 'R2 里最新的完整备份没有按时复制到 Dropbox 的第二副本，或最近一次复制失败；R2 里的备份不受影响。',
         next: '按提醒里的结果码查看（caller_not_allowed：Storage 还没有发布允许名单；quota_exceeded：Dropbox 配额已满；copy_conflict：Dropbox 里同名对象内容不同，不会覆盖），失败的复制一小时后从停下处重试（每份备份最多 3 次），之后等下一份备份；复制完成后该问题恢复。',
+      };
+    case 'second_copy_missing':
+      return {
+        explanation: '核对上一份完整第二副本时，Dropbox 里有文件不见了或大小变了；R2 里的备份不受影响。',
+        next: '在 Dropbox 的已删除文件里还原；下次核对通过后恢复。',
+      };
+    case 'machine_auth_refused':
+      return {
+        explanation: '一天内很多请求带着不在用的 Storage 密钥，都在进入存储对象前被拒绝。',
+        next: '把仍用已撤销密钥的应用换成新密钥；拒绝不会触达数据。',
       };
     case 'second_copy_retention_held':
       return {

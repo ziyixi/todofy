@@ -42,6 +42,9 @@ ACCESS_AUDIENCE = "688d6408f95a046a74f94a7fbbbc0241f22553436fcae394bfabb92657614
 WEBHOOK_ALLOWED_HOSTS = "daily.ziyixi.science"
 INGEST_DAILY_MESSAGE_LIMIT = "300"
 INGEST_DAILY_BYTE_LIMIT = "268435456"
+# What a mail's sender class does (cloudflare/src/native/sender-class.ts): "observe" only counts it; "enforce" also gives
+# untrusted mail its own smaller daily share and refuses it for good once that is used (intake.ts).
+INGEST_SENDER_POLICY = "observe"
 # contracts/ops-v1 status() returns https://<PUBLIC_HOST>/ as ui_url; the same host as the route.
 PUBLIC_HOST = "mail-hero.ziyixi.science"
 

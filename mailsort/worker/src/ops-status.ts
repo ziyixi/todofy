@@ -26,7 +26,8 @@ import { drillOps, type DrillRecord } from '@ziyixi/backup-kit';
 import { backupOps, type BackupFacts } from './backup.ts';
 import { secondCopyOps } from './second-copy.ts';
 import { modeCeiling, publicHost, type Env } from './env.ts';
-import { ALARM_IDLE_MS, MINUTE } from './limits.ts';
+import { readClassificationPrompt } from './classification-prompt.ts';
+import { ALARM_IDLE_MS, DAY, MINUTE, SECOND } from './limits.ts';
 import { authState } from './session.ts';
 import { effectiveMode, readSettings, type ClassificationProviderName } from './settings.ts';
 import { CLAUDE_MONTHLY_LIMIT_MICROS, utcDay, type Store } from './store.ts';
@@ -40,6 +41,9 @@ export const MAILSORT_CAPABILITIES = ['op_catalog'] as const;
 
 /** No complete sync for this long, while the mode reads Gmail and the grant works, raises `sync_stale`. */
 export const SYNC_STALE_MS = 6 * ALARM_IDLE_MS;
+
+/** A saved classification prompt is named this long after its save (`prompt_changed`, info). */
+export const PROMPT_CHANGED_MS = 7 * DAY;
 
 const MAX_SIGNALS = fieldRules(OpsStatusSchema.field.signals).maxItems;
 
@@ -111,6 +115,34 @@ type StatusEnv = Pick<
   'PUBLIC_HOST' | 'MODE' | 'GMAIL_CLIENT_ID' | 'GMAIL_CLIENT_SECRET' | 'GMAIL_REFRESH_TOKEN' | 'MODEL_ROUTER'
 >;
 
+/** `prompt_changed` (info, `age_seconds`, since the save) for PROMPT_CHANGED_MS after the owner saved the prompt. */
+function promptSignals(store: Store, now: number): Signal[] {
+  const saved = readClassificationPrompt(store).updateTime;
+  if (saved === undefined || saved > now || now - saved >= PROMPT_CHANGED_MS) return [];
+  return [signal('prompt_changed', Severity.INFO, { age_seconds: Math.floor((now - saved) / SECOND) }, saved)];
+}
+
+/** The selected provider's signal, if any: Claude's spend limit first, else its last error or a missing binding. */
+function providerSignals(
+  store: Store,
+  env: StatusEnv,
+  provider: ClassificationProviderName,
+  month: string,
+  claudeCost: number,
+): Signal[] {
+  if (provider === 'claude') {
+    const modelError = store.getMeta('claude_error') ?? (env.MODEL_ROUTER === undefined ? 'claude_not_configured' : '');
+    if (store.getMeta('claude_limited_month') === month || claudeCost >= CLAUDE_MONTHLY_LIMIT_MICROS)
+      return [signal('claude_spend_limit', Severity.WARNING, {})];
+    return modelError !== '' && modelError !== 'claude_spend_limit'
+      ? [signal(modelSignal('claude', modelError), Severity.WARNING, {})]
+      : [];
+  }
+  const modelError =
+    store.getMeta(`${provider}_error`) ?? (env.MODEL_ROUTER === undefined ? `${provider}_not_configured` : '');
+  return modelError !== '' ? [signal(modelSignal(provider, modelError), Severity.WARNING, {})] : [];
+}
+
 /**
  * status(): a few indexed counts and meta rows, the daily backup's facts (null without its bucket), its second copy's
  * (second-copy.ts; nothing when null or not configured) and the monthly restore drill's record (restore.ts; nothing
@@ -169,19 +201,9 @@ export function sortStatus(
         );
       }
     }
-    if (mode !== 'off' && settings.classificationProvider === 'claude') {
-      const modelError =
-        store.getMeta('claude_error') ?? (env.MODEL_ROUTER === undefined ? 'claude_not_configured' : '');
-      if (store.getMeta('claude_limited_month') === month || claude.cost_micros >= CLAUDE_MONTHLY_LIMIT_MICROS)
-        signals.push(signal('claude_spend_limit', Severity.WARNING, {}));
-      else if (modelError !== '' && modelError !== 'claude_spend_limit')
-        signals.push(signal(modelSignal('claude', modelError), Severity.WARNING, {}));
-    } else if (mode !== 'off') {
-      const provider = settings.classificationProvider;
-      const modelError =
-        store.getMeta(`${provider}_error`) ?? (env.MODEL_ROUTER === undefined ? `${provider}_not_configured` : '');
-      if (modelError !== '') signals.push(signal(modelSignal(provider, modelError), Severity.WARNING, {}));
-    }
+    if (mode !== 'off')
+      signals.push(...providerSignals(store, env, settings.classificationProvider, month, claude.cost_micros));
+    signals.push(...promptSignals(store, now));
     signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 
     const counters: Record<string, number> = {

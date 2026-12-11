@@ -32,6 +32,7 @@ py_library(
     imports = ["../.."],
     deps = [
         ":discovery",
+        ":host_components",
         ":metrics",
         ":newsletter_outcomes",
         ":package",
@@ -56,6 +57,13 @@ py_library(
         "@python_deps//kubernetes",
         "@python_deps//urllib3",
     ],
+)
+
+py_library(
+    name = "host_components",
+    srcs = ["host_components.py"],
+    imports = ["../.."],
+    deps = [":package"],
 )
 
 py_library(
@@ -145,6 +153,7 @@ py_library(
         ":cli",
         ":collector",
         ":discovery",
+        ":host_components",
         ":metrics",
         ":newsletter_outcomes",
         ":package",

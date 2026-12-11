@@ -557,7 +557,9 @@ and `second_copy_backup_at_ms` (when the backup it holds completed) once a copy 
 `copy_conflict`, `part_missing`, `part_mismatch`, `manifest_missing`, `manifest_invalid` or `too_many_objects`) and
 `second_copy_stale` (`age_seconds`, `has_copy`: the backup the newest complete copy holds completed more than the
 app's `backup_stale` bound ago, three days, Mail Hero's 36 hours; or there is none that long after the copy found its
-binding). Mail Hero has a third, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, and
+binding); the TypeScript apps also `second_copy_missing` (`copy_missing`: the files of the last complete copy that a
+copy job's first step found gone from the namespace or changed in size, until a later check finds none). Mail Hero has
+one more, `second_copy_retention_held` (`lineage_changed` or `lineage_unchecked`, and
 `days_left`): its rolling retention holds snapshots of another lineage (a new account, or a coordinator that lost its
 state) for 60 days before retiring them. Without the binding nothing is reported. Each reads only its object's copy
 state (the key-value key `second_copy`, Mail Hero's also `second_copy_newest` and `second_copy_retention`; Todofy's
@@ -571,7 +573,8 @@ through an operation; a restore never reads it.
 `fleet/worker/src/ops.ts` exports `Ops` (bound by Home to `FLEET`) and `VpsOps`, which Home binds once per VPS app with
 props `{ app }` (`NEWSLETTER`, `CODEX_GATEWAY`; generated from the app.toml files, and refused for an app outside the
 generated `STATUS_APPS`). Each reads FleetState's latest signed host observation; none controls a VPS or accepts a guard.
-Every VPS app's status carries its own labelled workloads' `workload_unready` and `workload_job_failed` with counters
+Every VPS app's status carries its own labelled workloads' `workload_unready`, `workload_job_failed` and
+`workload_image_pull_failed` with counters
 `workloads`, `workloads_unready`, `jobs_failed` (Newsletter's and the gateway's main Deployment are judged by their
 process evidence instead); Fleet's own status carries the remaining workloads' (other apps', private and unlabelled).
 Replaying the same receipt never refreshes its receive time. Stale business counters are omitted and unavailable
@@ -579,6 +582,8 @@ counts remain unknown.
 
 The embedded `platform.runtime.v1` message keeps desired and verified physical release identities separate.
 A recent receipt or healthy process does not prove model execution, a Notion write or email delivery.
+The gateway's `/healthz` adds `login_state` from its own recent calls; the status daemon reports `invalid` as a degraded
+process, which Fleet shows as `codex_login_invalid` (warning) rather than `codex_gateway_unavailable`.
 Fleet reports heartbeat and available capacity counters; Newsletter adds fresh queue/in-flight/unknown counts.
 `last_backup_at` remains null unless an actual backup observation exists.
 
@@ -594,7 +599,8 @@ a rejected latest send reports `newsletter_delivery_rejected`. These observation
 bounded two-day window, and RouterEngine backup and restore drill facts. Counters are `requests_today`,
 `succeeded_today`, `failed_today`, `interrupted` (the still-running count), known `backup_age_seconds`,
 `restore_drill_age_hours` once a drill passed (model-router/docs/backup.md 恢复演练) and Router's own
-`anthropic_estimated_month_usd` (model-router/docs/design.md "Anthropic estimate"), and the model budget premise
+`anthropic_estimated_month_usd`, `openai_estimated_month_usd` and `gemini_estimated_month_usd`
+(model-router/docs/design.md "Anthropic estimate" and "Ops signals"), and the model budget premise
 checks `budget_calls_over_bound_month` and `budget_batches_over_reservation_month` (D1 `budget_breaches`, at most a
 row per caller and kind; contracts/model-budget-v1 README "Premises"), left out when that read fails. The capability is
 `op_catalog`; shed is refused and normal returns normal. The maintenance/health mismatch is documented in the contract

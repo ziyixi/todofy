@@ -39,7 +39,7 @@ import {
   type Planning,
 } from '../src/ingest.ts';
 import { DAY, HOUR, ITEM_CLOCK_LEEWAY_MS, MINUTE, SECOND, VISIT_MAX_MS } from '../src/limits.ts';
-import { checkBearer, forgetHeldDigests } from '../src/machine.ts';
+import { checkBearer, forgetHeldDigests, machineRoute } from '../src/machine.ts';
 import { ownerPatterns, readDenylist } from '../src/settings.ts';
 import { hostKey, SCHEMA_VERSION } from '../src/store.ts';
 import {
@@ -142,6 +142,14 @@ describe("the Worker's check", () => {
     expect(await checkBearer(request('recall_export_secret'), env, 'export')).toBe('ok');
     expect(calls()).toBe(0);
     expect(await checkBearer(request('recall_export_other'), env, 'export')).toBe('refused');
+  });
+
+  it('routes only the exact machine paths: a subpath of a bypassed route is no route (404)', () => {
+    expect(machineRoute('/api/machine/v1/batches')?.name).toBe('batches');
+    expect(machineRoute('/api/machine/v1/changes')?.name).toBe('changes');
+    expect(machineRoute('/api/machine/v1/blobs/2026/10/x.txt.gz')?.blobPath).toBe('2026/10/x.txt.gz');
+    for (const path of ['/api/machine/v1/batches/extra', '/api/machine/v1/changes/', '/api/machine/v1/changes/x'])
+      expect(machineRoute(path), path).toBeNull();
   });
 
   it("keeps RecallState's digests a minute, and asks again for a refused bearer once they are 10 seconds old", async () => {

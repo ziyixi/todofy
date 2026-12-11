@@ -2,12 +2,15 @@
 // Mints the owner's Gmail grant for the Worker "mailsort" ON THE OWNER'S OWN MACHINE, and puts it into the Worker as
 // three secrets (GMAIL_CLIENT_ID, GMAIL_CLIENT_SECRET, GMAIL_REFRESH_TOKEN) with `wrangler secret put`. The grant never
 // goes to GitHub, a chat, a log or a file: the values travel from Google to wrangler's stdin and nowhere else. A deploy
-// keeps them (deploy-vars.mjs, test/secrets-kept.test.mjs). ../docs/design.md §12 has the whole owner setup.
+// keeps them (deploy-vars.mjs, test/secrets-kept.test.mjs). The owner setup is this header; ../docs/design.md §5
+// ("Cost and credentials") lists the three secrets.
 //
 // The OAuth flow is Google's for installed apps: a "Desktop app" client of the owner's own Google Cloud project, a
 // loopback redirect (http://127.0.0.1:<random port>), PKCE (S256) and a random state. The scope is one of
 //   --scope readonly   https://www.googleapis.com/auth/gmail.readonly  (shadow: Google refuses every write)
-//   --scope modify     https://www.googleapis.com/auth/gmail.modify    (live: labels; still no permanent delete)
+//   --scope modify     https://www.googleapis.com/auth/gmail.modify    (live: every read and change except permanent
+//                      deletion and settings, so it also allows trash, drafts and send; the Worker's gmail.ts keeps
+//                      mailsort to its closed table of label writes)
 // and never https://mail.google.com/ (the only scope that deletes for good): the script refuses a grant that has it.
 //
 // Usage (from mailsort/worker/, after `npm ci` and `npx wrangler login` with the account that owns the Worker):
@@ -16,6 +19,7 @@
 //   node ../deploy/mint-token.mjs --scope modify --dry-run     (the flow, then print which secrets it would set)
 //
 // Revoke at any time: https://myaccount.google.com/permissions (Google account > Security > Third-party access).
+// Minting again does not revoke an earlier grant: revoking the app there ends every grant it holds, then mint anew.
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';

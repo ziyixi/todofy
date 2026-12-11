@@ -8,10 +8,12 @@
 // to about 1.2 times the bundle of the owner API on mailhero.ui.v2: 193.3 -> 228.3 KiB gzip (the shared transcoder and
 // its path, rule, page-token and field-mask modules, mailhero.ui.v2's descriptors and google/api's, the handlers that
 // map D1 rows to its messages, and the error copy). Raise it only in the commit that needs it, saying why there.
+// 2026-12-11: the intake's sender classes and shares, its refusal counters and the second copy's whole-copy check
+// bring it to 276.8 KiB gzip in Linux CI; 281 KiB keeps a small ratchet.
 //
 //   node ../deploy/bundle-size.mjs "$RUNNER_TEMP/mail-hero-bundle"     (from cloudflare/, after the dry run's --outdir)
 import { checkWorkerBundle, isMain } from '../../tools/bundle-size/bundle-size.mjs';
 
-export const BUDGET_GZIP_BYTES = 274 * 1024;
+export const BUDGET_GZIP_BYTES = 281 * 1024;
 
 if (isMain(import.meta.url)) process.exitCode = checkWorkerBundle('Mail Hero', process.argv[2], BUDGET_GZIP_BYTES);

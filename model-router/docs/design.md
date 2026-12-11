@@ -49,6 +49,10 @@ API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID�
 
 Todofy 和 Mailsort 在各自设置页读取 Router 的目录，保存模型和推理强度，后续调用立即使用保存值。
 未配置的选项不可新选；当前选择暂不可用时仍显示出来并说明原因。新增 provider 不切换既有默认值。
+每个调用方只能用自己名单里的模型（`catalog.ts` 的 `callerModels`），目录也只列这些：两个应用 binding 是除
+GPT-6 Astra 之外的文本模型，Newsletter 机器凭据是 Codex 与 Claude 文本模型，私有调用方是各自的表；新加的路由要写进
+名单才对它们可用。除 owner 控制台外，调用方不能要 `xhigh`/`max` 推理强度（目录里也不列），显式的 `max_output_tokens`
+不能超过 32000；违反时答 `PERMISSION_DENIED`（`MODEL_NOT_ALLOWED`），什么都不登记。
 Newsletter 的短会话可用 Codex 或 Claude（见下节）；其他 provider 没有会话实现。
 
 OpenAI API 共享一枚 Router secret。
@@ -70,7 +74,9 @@ owner 的模型预算是每月一个总额，唯一的声明在 `worker/src/budg
 核对 `budget.json` 恰好列出 Router 接受的调用方；`//model-router:budget_gate_test` 由 Lean 证明各调用方的上界之和不超过
 `total_usd`（$100），超了检查失败。在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用
 （多个 isolate 可能各自放行，是合同 README 写明的前提）。准入与登记对同一调用方串行，不会两次都按同一个数放行。
-估价不等于账单：在途调用和未知用量可能产生差额，Console 的月度花费上限仍是账单硬上限。
+供应商没报用量（或没有价格）的调用按该次请求的预留额度计入供应商和调用方的估价（参数错误、授权和限额拒绝这类没开始
+计费的除外）；读不到本月账本时拒绝新请求（`UNAVAILABLE`，`MODEL_STORAGE_UNAVAILABLE`），私有路由的新 isolate 也不按零
+放行。估价不等于账单：在途调用仍可能产生差额，Console 的月度花费上限仍是账单硬上限。
 
 合同证明的上界依赖两条 Router 自己能核对的前提，在结算时检查（`budget.ts` 的 `callOverBound` 与 `premiseReport`）：
 普通调用（经 DO 或私有无状态路由）结算后的估价超过调用方的 `per_call_usd`，或私有批处理结算后的估价超过它请求记录里
@@ -156,6 +162,7 @@ google.rpc.Status，携带同样的原因名。完整清单和 code 在 `inferen
 ## 记录、图表和费用
 
 D1 保存内容之外的请求记录 90 天，私有 R2 保存输入/输出 7 天。owner 列表不带正文；点击详情才读 R2。
+Mailsort 的请求是脱敏邮件，和私有调用方一样只存元数据与用量，不写正文。
 已过期的内容不因查看旧记录而恢复。旧记录及其原请求保持可读，目录和历史索引用真实模型身份。
 部署或重置截断的调用会停在 running；每日清理把开始超过 20 分钟（batch turn 为 7 小时，私有批次为 25 小时）的这类记录标为
 interrupted，不重新执行。在此之前 Ops 的 `model_execution_unknown` 在两天窗口内持续可见。
@@ -190,6 +197,14 @@ Anthropic 停止线同一查询），只用于显示。真实账单要 Admin API
 结果的搜索计费，所以每条响应按其自身内容里成功的 `web_search_tool_result` 块计数，与上报值取小（`claudeUsage` 的
 `completedSearches`）。
 
+### Ops signals
+
+Ops 计数另有 `openai_estimated_month_usd` 与 `gemini_estimated_month_usd`，与各自的停止线同一查询。信号（`ops.ts`）：
+`anthropic_spend_80`（warning）在 Anthropic 本月估算到其停止线（`budget.json`）80% 时出现；`api_spend_limit`（warning）
+列出已到停止线的供应商；`caller_spend_limit`（warning）数本月记录估价已到 `budget.json` 月度上限的调用方；`provider_auth_failed`（critical）在某家 API 一天内、
+上次成功之后连续 3 次 `MODEL_AUTH` 失败时出现，成功一次即消失；`machine_credential_short`（warning）在 Newsletter 机器令牌
+（含轮换期间的上一枚）短于 32 个字符时出现。
+
 ## 备份
 
 首次 Home/Ops 观测会启动第一份备份，以后每天 04:47 UTC 运行。一个 DO cursor 推进少量分页和正文复制，
@@ -202,9 +217,9 @@ Home 可经 Ops 入口的 ops.catalog.v1 调 `backup_now`（`worker/src/ops-cata
 `RouterEngine` 的 SQLite 里，不在 D1、不进备份。
 
 Home 经 owner 批准还可调 `pause_background_callers`（T2）：到 until（最长 24 小时，必须提供）前，非交互调用方
-（应用绑定 mailsort、todofy 和 Newsletter 机器凭据）的新推理答可重试的 `UNAVAILABLE`（原因
+（应用绑定 mailsort、todofy、Newsletter 机器凭据和两个私有调用方）的新推理答可重试的 `UNAVAILABLE`（原因
 `MODEL_MAINTENANCE`，响应头带到期的 Retry-After）；owner 控制台、进行中的调用和关闭会话照常。各调用方按自己的方式
 重试：mailsort 读原因、整轮延后，不占邮件的尝试次数（5 分钟起翻倍，最长 1 小时，不读该响应头）；Python 客户端只保留
 错误码，Todofy 每封邮件按自己的退避重试（最长 256 分钟，24 小时的暂停不会让邮件放弃），被拒的每次尝试按预留额度
-计入当天 Gemini 预算，等待超过 6 小时的邮件报 `attention`；Newsletter 的这次编辑失败。暂停状态是 `RouterEngine` SQLite 的一行（`ops_pause`），不进 D1、不进备份。两个私有调用方的无状态路由不受暂停：它不经任何
-Durable Object，暂停读数会让它在泵运行时每个 isolate 每 30 秒多一次引擎请求；私有调用方按 Home 的用量和自己的停止线限速。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`（info）。
+计入当天 Gemini 预算，等待超过 6 小时的邮件报 `attention`；Newsletter 的这次编辑失败。暂停状态是 `RouterEngine` SQLite 的一行（`ops_pause`），不进 D1、不进备份。两个私有调用方的无状态路由每个 isolate 最多每分钟向引擎读一次暂停状态（读不到时沿用上次的结果），关闭、
+等待和取消已有的批次照常。until 不晚于现在即提前结束。暂停期间 Ops 状态报告 `op_paused`（info）。

@@ -33,6 +33,7 @@ import {
   ListClientsResponseSchema,
   type StorageUiService,
 } from '@ziyixi/proto/storage/ui/v1/storage_ui_service_pb';
+import { patternList, updateKeys } from './access.ts';
 import { backupStatus, type BackupStorage } from './backup.ts';
 import type { BatchRow, Cleanup, Phase } from './cleanup.ts';
 import type { Dropbox, ProviderError, Space } from './dropbox.ts';
@@ -75,6 +76,7 @@ function clientMessage(row: ClientRow, apiKey = ''): MessageShape<typeof ClientS
     label: row.label,
     namespace: row.namespace,
     access: row.access as Client_Access,
+    updateKeys: updateKeys(row),
     createTime: timestamp(row.create_time),
     ...(apiKey === '' ? {} : { apiKey }),
     ...(row.last_use_time > 0 ? { lastUseTime: timestamp(row.last_use_time) } : {}),
@@ -342,12 +344,22 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
     )
       badRequest();
     const clientNamespace = namespace(value.namespace);
-    if (value.access !== Client_Access.READ_ONLY && value.access !== Client_Access.READ_WRITE) badRequest();
+    const access = value.access;
+    if (access !== Client_Access.READ_ONLY && access !== Client_Access.READ_WRITE && access !== Client_Access.APPEND)
+      badRequest();
+    // Only an append key has update patterns (access.ts).
+    const patterns = patternList(Array.isArray(value.updateKeys) ? value.updateKeys : []);
+    if (patterns === null || (access !== Client_Access.APPEND && patterns.length > 0)) badRequest();
+    const updateKeysText = JSON.stringify(patterns);
+    const same = (row: ClientRow) =>
+      row.label === label &&
+      row.namespace === clientNamespace &&
+      row.access === access &&
+      JSON.stringify(updateKeys(row)) === updateKeysText;
     const existing = context.store.client(input.requestId);
     if (existing !== null) {
       if (existing.revoked !== 0) throw failure(Code.NOT_FOUND, 'NOT_FOUND');
-      if (existing.label !== label || existing.namespace !== clientNamespace || existing.access !== value.access)
-        badRequest();
+      if (!same(existing)) badRequest();
       return clientMessage(existing);
     }
     const apiKey = 'sto_' + randomText();
@@ -355,22 +367,17 @@ export const handlers: ServiceHandlers<typeof StorageUiService.method, OwnerCont
       id: input.requestId,
       label,
       namespace: clientNamespace,
-      access: value.access,
+      access,
       token_sha256: await digest(apiKey),
       create_time: Date.now(),
       revoked: 0,
       last_use_time: 0,
+      update_keys: updateKeysText,
     };
     // No await separates the second replay check and insert in this object.
     const repeated = context.store.client(input.requestId);
     if (repeated !== null) {
-      if (
-        repeated.revoked !== 0 ||
-        repeated.label !== label ||
-        repeated.namespace !== clientNamespace ||
-        repeated.access !== value.access
-      )
-        badRequest();
+      if (repeated.revoked !== 0 || !same(repeated)) badRequest();
       return clientMessage(repeated);
     }
     context.store.addClient(row);

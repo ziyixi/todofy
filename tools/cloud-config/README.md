@@ -95,7 +95,7 @@ and requires the same 40-hex form; the release's preflight and record check that
 `worker-deploy.mjs` is the deploy-vars core of every JavaScript wrapper (Todofy's is Python). A wrapper built on it
 declares only what differs (the options listed in `worker-deploy.mjs`: its Worker secret entry, the vars it injects,
 including one read at the deploy's time such as Home's passkey window, its owner or none, other personal inputs and
-which are optional, owner-only secrets, how each committed AUD or D1 id gates a deploy, whether `exec` needs a checked
+which are optional or cleared while unset (a previous key slot), derived secrets, owner-only secrets, how each committed AUD or D1 id gates a deploy, whether `exec` needs a checked
 --secrets-file as Mail Hero's does, a bound on every secret, and warnings). It re-exports the core's functions
 under its usual names, so CI, the app's tests and `drift_desired.py` still use the app's own `deploy/deploy-vars.mjs`.
 This core and `worker-secrets.mjs` belong to the shared Worker release recipe (`//tools/cloud-release:worker_recipe`),

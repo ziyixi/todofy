@@ -65,7 +65,12 @@ test('only the exact source SHA becomes a plain var, and mode markers cover the 
   }
   assert.deepEqual(marked, {
     exec: ['GITHUB_SHA'],
-    secrets: ['FLEET_ACCESS_OWNER', 'FLEET_ACCESS_OWNER_ALIASES', 'FLEET_REPORT_HMAC_KEY'],
+    secrets: [
+      'FLEET_ACCESS_OWNER',
+      'FLEET_ACCESS_OWNER_ALIASES',
+      'FLEET_REPORT_HMAC_KEY',
+      'FLEET_REPORT_HMAC_KEY_PREVIOUS',
+    ],
   });
   assert.deepEqual(
     INJECTED.map(({ name, from }) => ({ name, from })),
@@ -87,8 +92,16 @@ test('owner aliases and the report key have bounded validation, and empty aliase
     ACCESS_OWNER: 'owner@example.org',
     ACCESS_OWNER_ALIASES: 'alias@example.org,second@example.net',
     REPORT_HMAC_KEY: 'd'.repeat(64),
+    REPORT_HMAC_KEY_PREVIOUS: ' ',
   });
   assert.equal(generateSecrets({ ...environment(), FLEET_ACCESS_OWNER_ALIASES: '' }).ACCESS_OWNER_ALIASES, ' ');
+  // The previous key is sent while set and cleared (one space) once unset, so a replaced key stops working.
+  const previous = 'e'.repeat(64);
+  assert.equal(
+    generateSecrets({ ...environment(), FLEET_REPORT_HMAC_KEY_PREVIOUS: previous }).REPORT_HMAC_KEY_PREVIOUS,
+    previous,
+  );
+  assert.equal(generateSecrets({ ...environment(), FLEET_REPORT_HMAC_KEY_PREVIOUS: '' }).REPORT_HMAC_KEY_PREVIOUS, ' ');
   const cases = [
     ['FLEET_ACCESS_OWNER', undefined],
     ['FLEET_ACCESS_OWNER', 'not-an-email'],
@@ -101,6 +114,8 @@ test('owner aliases and the report key have bounded validation, and empty aliase
     ['FLEET_REPORT_HMAC_KEY', undefined],
     ['FLEET_REPORT_HMAC_KEY', 'd'.repeat(63)],
     ['FLEET_REPORT_HMAC_KEY', 'z'.repeat(64)],
+    ['FLEET_REPORT_HMAC_KEY_PREVIOUS', 'd'.repeat(63)],
+    ['FLEET_REPORT_HMAC_KEY_PREVIOUS', 'z'.repeat(64)],
   ];
   for (const [name, value] of cases) {
     assert.throws(
@@ -209,7 +224,7 @@ test('private files are owner-only and never overwritten; every CLI failure and 
     const printed = [checked, written, again, invalid].map(({ stdout, stderr }) => stdout + stderr).join('\n');
     for (const value of [
       ...Object.values(env),
-      ...Object.values(generateSecrets(env)),
+      ...Object.values(generateSecrets(env)).filter((value) => value.trim()),
       'e'.repeat(64),
       'secret-looking-value',
     ]) {

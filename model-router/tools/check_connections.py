@@ -13,7 +13,8 @@ from api import Api, ReleaseError  # noqa: E402
 def missing_connections(api, root=ROOT):
     config = tomllib.loads((root / "model-router/wrangler.toml").read_text())
     manifest = tomllib.loads((root / "model-router/app.toml").read_text())
-    required = set(manifest["workers"][0]["owner_machine_secrets"])
+    # A _PREVIOUS slot holds a credential's old value only while the owner changes it; it is not required.
+    required = {name for name in manifest["workers"][0]["owner_machine_secrets"] if not name.endswith("_PREVIOUS")}
     listed = api.call(f"/accounts/{config['account_id']}/workers/scripts/{config['name']}/secrets")
     if not isinstance(listed, list) or any(
         not isinstance(row, dict) or not isinstance(row.get("name"), str) for row in listed

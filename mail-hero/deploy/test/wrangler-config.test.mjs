@@ -116,6 +116,10 @@ test('the daily ingest limits are bounded positive integers', () => {
   }
 });
 
+test('the sender policy is observe or enforce', () => {
+  assert.ok(['observe', 'enforce'].includes(config.vars.INGEST_SENDER_POLICY));
+});
+
 test('the workerd tests run the committed compatibility date', () => {
   assert.match(config.compatibility_date, /^\d{4}-\d{2}-\d{2}$/);
   const tests = new URL('test/', CLOUDFLARE);

@@ -151,3 +151,11 @@ config = ["tasks/parity/features.toml"]
 check = ["tasks/parity/check_features.py"]
 ledger = ["tasks/parity/todo_baseline.json"]
 fix = "Add the feature to the missing client (with its `feature: <id>` comment) or say in features.toml why it is one-sided; after finishing a todo: python3 tasks/parity/check_features.py --write-baseline"
+
+[[rule]]
+id = "LEAN-CONTRACT"
+rule = "跨系统的接口规则写在 contracts/<名字>-vN/ 的 Lean 文件里：证明不靠 sorry 或新公理，导出用例前先抓住预设的坏实现，每个实现的测试每次都回放这些用例；改规则开新版本，豁免只减不增。"
+config = ["tools/bazel/lean/defs.bzl"]
+check = ["tools/bazel/lean/check_lean.py", "tools/bazel/lean/export_cases.py"]
+ledger = ["contracts/*/exceptions.toml"]
+fix = "bazel test //contracts/<name>:check plus the implementation test its README names; fix the code, not the cases. A changed rule is a new contracts/<name>-v<N+1> with its own cases; an exceptions.toml waiver goes in the same commit that fixes its gap."

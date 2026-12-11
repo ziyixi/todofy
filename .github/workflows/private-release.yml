@@ -40,6 +40,11 @@ on:
         required: true
       PLATFORM_ACCESS_CLIENT_SECRET:
         required: true
+      # The Kubernetes API transport's own Access token; while a caller has none, the transport presents the pair above.
+      K3S_ACCESS_CLIENT_ID:
+        required: false
+      K3S_ACCESS_CLIENT_SECRET:
+        required: false
       PRIVATE_DEPLOY_VARS:
         required: false
       K3S_CLUSTER_CA:
@@ -127,6 +132,8 @@ jobs:
           PRIVATE_RECOVERY_SECRETS: ${{ secrets.PRIVATE_RECOVERY_SECRETS }}
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+          K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
+          K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
           GITHUB_TOKEN: ${{ github.token }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}

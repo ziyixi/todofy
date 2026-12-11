@@ -452,6 +452,50 @@ describe('independent workload inventory', () => {
     expect(counters('fleet')).toMatchObject({ workloads: 7, workloads_unready: 4, jobs_failed: 3 });
     expect(counters('newsletter')).toMatchObject({ workloads: 3, workloads_unready: 2, jobs_failed: 1 });
   });
+  it('warns on a workload waiting on its image after the grace, on the app that owns it', () => {
+    const inventory = {
+      state: 'observed',
+      workloads: [
+        { workload_key: 'newsletter-sync', state: 'starting', readiness_probe: false, app: 'newsletter' },
+        {
+          workload_key: 'private-web',
+          state: 'starting',
+          readiness_probe: true,
+          app: 'private',
+          image_pull_failed: true,
+        },
+      ],
+      jobs: [
+        {
+          workload_key: 'private-train',
+          state: 'starting',
+          readiness_probe: false,
+          app: 'private',
+          image_pull_failed: true,
+        },
+      ],
+    };
+    const report = read({ ...appsFixture, workload_inventory: inventory });
+    expect(report.workload_inventory?.workloads?.[1]?.image_pull_failed).toBe(true);
+    expect(reportCodes(report)).toEqual(['workload_image_pull_failed', 'workload_unready']);
+    const pull = (app: string, since: number) =>
+      statusSnapshot(app, report, NOW, NOW, 'fleet.example.test', () => since).signals.find(
+        (item) => item.code === 'workload_image_pull_failed',
+      );
+    expect(pull('fleet', NOW - 60_000)).toBeUndefined();
+    expect(pull('fleet', NOW - WORKLOAD_UNREADY_GRACE_MS)).toEqual({
+      code: 'workload_image_pull_failed',
+      severity: 'warning',
+      metrics: { count: 2 },
+    });
+    expect(pull('newsletter', NOW - WORKLOAD_UNREADY_GRACE_MS)).toBeUndefined();
+    const quiet = inventory.workloads.slice(0, 1);
+    expect(reportCodes(read({ ...appsFixture, workload_inventory: { state: 'observed', workloads: quiet } }))).toEqual([
+      'workload_unready',
+    ]);
+    const invalid = { state: 'observed', workloads: [{ ...quiet[0], image_pull_failed: 'yes' }] };
+    expect(() => read({ ...appsFixture, workload_inventory: invalid })).toThrow('invalid_report');
+  });
   it('reports a VPS app with no process evidence of its own by its workloads alone', () => {
     const inventory = {
       state: 'observed',
@@ -805,6 +849,42 @@ describe('runtime reconcile observations', () => {
   });
 });
 
+describe('the deployment daemon operations channel', () => {
+  const channel = (ops_channel?: string) => ({ ...fixture, runtime: { ...fixture.runtime, ops_channel } });
+  it('warns on Fleet when the daemon refused its operations settings, and is quiet otherwise', () => {
+    expect(reportCodes(read(fixture))).not.toContain('ops_channel_invalid');
+    expect(reportCodes(read(channel('invalid')))).toContain('ops_channel_invalid');
+    const signals = statusSnapshot('fleet', read(channel('invalid')), NOW, NOW, 'fleet.example.test').signals;
+    expect(signals).toContainEqual({ code: 'ops_channel_invalid', severity: 'warning', metrics: {} });
+    expect(() => read(channel('on'))).toThrow('invalid_report');
+  });
+});
+
+describe('pinned host components', () => {
+  const host = (host_components?: { component: string; state: string }[]) => ({ ...fixture, host_components });
+  it('warns on Fleet when a host component is older than the pin, and is quiet when current or unknown', () => {
+    expect(reportCodes(read(fixture))).not.toContain('host_component_outdated');
+    const quiet = host([
+      { component: 'k3s', state: 'current' },
+      { component: 'cloudflared', state: 'unknown' },
+    ]);
+    expect(reportCodes(read(quiet))).not.toContain('host_component_outdated');
+    const outdated = host([
+      { component: 'k3s', state: 'current' },
+      { component: 'cloudflared', state: 'outdated' },
+    ]);
+    expect(reportCodes(read(outdated))).toContain('host_component_outdated');
+    const signals = statusSnapshot('fleet', read(outdated), NOW, NOW, 'fleet.example.test').signals;
+    expect(signals).toContainEqual({ code: 'host_component_outdated', severity: 'warning', metrics: {} });
+    const newsletter = statusSnapshot('newsletter', read(outdated), NOW, NOW, 'fleet.example.test').signals;
+    expect(newsletter.map((item) => item.code)).not.toContain('host_component_outdated');
+  });
+  it('refuses a component or state outside the contract', () => {
+    expect(() => read(host([{ component: 'kernel', state: 'outdated' }]))).toThrow('invalid_report');
+    expect(() => read(host([{ component: 'k3s', state: 'old' }]))).toThrow('invalid_report');
+  });
+});
+
 describe('Codex gateway process projection', () => {
   function gatewayReport(health: string = 'healthy') {
     const source = fixture.runtime.workloads[0];
@@ -847,6 +927,14 @@ describe('Codex gateway process projection', () => {
     const status = statusSnapshot('codex-gateway', gatewayReport('unknown'), NOW, NOW, 'fleet.example.test');
     expect(status.health).toBe('degraded');
     expect(status.signals.map((item) => item.code)).toEqual(['codex_gateway_unavailable', 'deployment_pending']);
+  });
+  it('shows a degraded gateway as its login, not as an outage or a pending release', () => {
+    const report = gatewayReport('degraded');
+    const status = statusSnapshot('codex-gateway', report, NOW, NOW, 'fleet.example.test');
+    expect(status.signals).toEqual([{ code: 'codex_login_invalid', severity: 'warning', metrics: {} }]);
+    const fleetCodes = (value: ReturnType<typeof gatewayReport>) =>
+      statusSnapshot('fleet', value, NOW, NOW, 'fleet.example.test').signals.map((item) => item.code);
+    expect(fleetCodes(report)).toEqual(fleetCodes(gatewayReport()));
   });
 });
 
@@ -1199,6 +1287,15 @@ describe('HTTP and receipt error surfaces (http.ts & receipt.ts)', () => {
     // Unknown /api/* route -> 404
     const unknownApi = await handleRequest(new Request('http://127.0.0.1/api/v1/unknown'), env);
     expect(unknownApi.status).toBe(404);
+
+    // A subpath of the receipt (which Access's bypass also covers) is no receipt: the owner surface answers it.
+    const receiptSubpath = await handleRequest(new Request(`http://127.0.0.1${REPORT_PATH}/extra`), env);
+    expect(receiptSubpath.status).toBe(404);
+    const postSubpath = await handleRequest(
+      new Request(`http://127.0.0.1${REPORT_PATH}/extra`, { method: 'POST', body: '{}' }),
+      env,
+    );
+    expect(postSubpath.status).toBe(405);
 
     // DO exception in fromState -> 503
     const brokenDoEnv: Env = {

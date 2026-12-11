@@ -22,7 +22,9 @@ NAMES = [
     "CODEX_ACCESS_CLIENT_ID",
     "CODEX_ACCESS_CLIENT_SECRET",
     "MODEL_ROUTER_NEWSLETTER_TOKEN",
+    "MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS",
 ]
+REQUIRED = [name for name in NAMES if not name.endswith("_PREVIOUS")]
 
 
 class ConnectionReadiness(unittest.TestCase):
@@ -49,8 +51,13 @@ class ConnectionReadiness(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("names are present", output)
 
+    def test_previous_slot_is_optional(self):
+        code, output = self.check([{"name": name} for name in REQUIRED])
+        self.assertEqual(code, 0)
+        self.assertIn("names are present", output)
+
     def test_missing_connection_refuses_release_and_reports_only_its_declared_name(self):
-        code, output = self.check([{"name": name} for name in NAMES if name != "MODEL_ROUTER_NEWSLETTER_TOKEN"])
+        code, output = self.check([{"name": name} for name in REQUIRED if name != "MODEL_ROUTER_NEWSLETTER_TOKEN"])
         self.assertEqual(code, 1)
         self.assertIn("MODEL_ROUTER_CONNECTIONS_MISSING: MODEL_ROUTER_NEWSLETTER_TOKEN", output)
 

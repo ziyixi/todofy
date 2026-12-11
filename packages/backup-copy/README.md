@@ -25,6 +25,10 @@ which the app keeps out of its own backups.
 - A failed step is tried again `RETRY_MS` (a minute) later from the object it stopped at, whose metadata it reads
   before creating, so a create that landed is not sent again; three in a row end the job with `storage_error`.
   `CALLER_NOT_ALLOWED`, `QUOTA_EXCEEDED`, `UPLOAD_TOO_LARGE` and `BAD_REQUEST` end it at once.
+- A job's first step first checks the newest complete copy is still whole: its manifest is in the namespace, and so
+  are up to `CHECK_OBJECTS` (3) of the objects it names (first, last and between, from the bucket's manifest while
+  the bucket holds it), each with its size: one bucket read and at most four `stat` calls a job. What is not counts
+  until a later check finds none; a check whose call failed changes nothing.
 - A job that ended failed is tried again from where it stopped an hour later, three times at most for that backup;
   then the copy waits for a newer backup. A backup whose retention deleted it while a newer one exists is left for
   that one.
@@ -69,7 +73,8 @@ caller's own namespace), checks once, before its first copy, for a copy the buck
 
 `copyFacts` gives the closed status `not_configured`, `waiting`, `copying`, `ok` or `failed`, the newest complete
 copy's time and its backup's, and the failed job's code (`COPY_FAILURES`). `copyOps` gives ops-v1 the counters
-`second_copy_at_ms` and `second_copy_backup_at_ms` and the warnings `second_copy_failed` (its code counted) and
+`second_copy_at_ms` and `second_copy_backup_at_ms` and the warnings `second_copy_failed` (its code counted),
+`second_copy_missing` (`copy_missing`: the files the last check of a complete copy found gone or changed) and
 `second_copy_stale` (the copied backup older than the app's own `backup_stale` bound, or no copy that long after the
 binding came). Without the binding it reports nothing.
 
