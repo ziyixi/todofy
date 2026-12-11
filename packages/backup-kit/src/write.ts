@@ -350,338 +350,384 @@ export interface SqlBackup {
   ) => Promise<void>;
 }
 
-export function sqlBackup(config: SqlBackupConfig): SqlBackup {
-  const noData = config.noDataRows ?? {};
-  const rowFilter = (table: string): string => config.rowFilters?.[table] ?? 'TRUE';
+const rowFilterOf = (config: SqlBackupConfig, table: string): string => config.rowFilters?.[table] ?? 'TRUE';
 
-  function storeTables(sql: SqlStorage): StoreTable[] {
-    return sql
-      .exec<{ name: string; sql: string }>(
-        `SELECT name, sql FROM sqlite_master
+function storeTables(config: SqlBackupConfig, sql: SqlStorage): StoreTable[] {
+  return sql
+    .exec<{ name: string; sql: string }>(
+      `SELECT name, sql FROM sqlite_master
       WHERE type='table' AND name NOT GLOB 'sqlite_*' AND name NOT GLOB '_cf_*' ORDER BY name`,
-      )
-      .toArray()
-      .filter((table) => !config.excludedTables.includes(table.name))
-      .map((table) => {
-        if (!/^[a-z_][a-z0-9_]*$/.test(table.name)) throw new Error('backup_table_name');
-        const info = sql.exec<{ name: string; pk: number }>(`PRAGMA table_info("${table.name}")`).toArray();
-        if (config.order === 'rowid')
-          return { name: table.name, sql: table.sql, columns: ['rowid', ...info.map((column) => column.name)] };
-        const key = info
-          .filter((column) => column.pk > 0)
-          .sort((a, b) => a.pk - b.pk)
-          .map((column) => column.name);
-        if (key.length === 0) throw new Error('backup_table_key');
-        return { name: table.name, sql: table.sql, columns: info.map((column) => column.name), key };
-      });
-  }
+    )
+    .toArray()
+    .filter((table) => !config.excludedTables.includes(table.name))
+    .map((table) => {
+      if (!/^[a-z_][a-z0-9_]*$/.test(table.name)) throw new Error('backup_table_name');
+      const info = sql.exec<{ name: string; pk: number }>(`PRAGMA table_info("${table.name}")`).toArray();
+      if (config.order === 'rowid')
+        return { name: table.name, sql: table.sql, columns: ['rowid', ...info.map((column) => column.name)] };
+      const key = info
+        .filter((column) => column.pk > 0)
+        .sort((a, b) => a.pk - b.pk)
+        .map((column) => column.name);
+      if (key.length === 0) throw new Error('backup_table_key');
+      return { name: table.name, sql: table.sql, columns: info.map((column) => column.name), key };
+    });
+}
 
-  function storeIsEmpty(sql: SqlStorage): boolean {
-    return storeTables(sql).every(
-      (table) =>
-        !sql
-          .exec(
-            `SELECT 1 FROM "${table.name}"
-      WHERE ${rowFilter(table.name)} AND NOT (${noData[table.name] ?? 'FALSE'}) LIMIT 1`,
-          )
-          .toArray().length,
-    );
-  }
+function storeIsEmpty(config: SqlBackupConfig, sql: SqlStorage): boolean {
+  const noData = config.noDataRows ?? {};
+  return storeTables(config, sql).every(
+    (table) =>
+      !sql
+        .exec(
+          `SELECT 1 FROM "${table.name}"
+      WHERE ${rowFilterOf(config, table.name)} AND NOT (${noData[table.name] ?? 'FALSE'}) LIMIT 1`,
+        )
+        .toArray().length,
+  );
+}
 
-  function deleteNoDataRows(sql: SqlStorage): void {
-    for (const table of storeTables(sql)) {
-      const rows = noData[table.name];
-      if (rows !== undefined) sql.exec(`DELETE FROM "${table.name}" WHERE ${rows}`);
-    }
+function tableRows(
+  config: SqlBackupConfig,
+  sql: SqlStorage,
+  table: StoreTable,
+  range: KeyRange = {},
+): Iterable<unknown[]> {
+  const columns = table.key ?? [];
+  const key = `(${quoted(columns)})`,
+    slots = `(${columns.map(() => '?').join(',')})`;
+  const bounds: string[] = [],
+    values: unknown[] = [];
+  for (const [operator, bound] of [
+    ['>', range.after],
+    ['>=', range.from],
+    ['<=', range.through],
+  ] as const) {
+    if (bound === undefined || bound === null) continue;
+    bounds.push(` AND ${key} ${operator} ${slots}`);
+    values.push(...bound);
   }
+  return sql
+    .exec(
+      `SELECT ${quoted(table.columns)} FROM "${table.name}" WHERE ${rowFilterOf(config, table.name)}${bounds.join('')}
+    ORDER BY ${quoted(columns)}`,
+      ...(values as SqlStorageValue[]),
+    )
+    .raw();
+}
 
-  function tableRows(sql: SqlStorage, table: StoreTable, range: KeyRange = {}): Iterable<unknown[]> {
-    const columns = table.key ?? [];
-    const key = `(${quoted(columns)})`,
-      slots = `(${columns.map(() => '?').join(',')})`;
-    const bounds: string[] = [],
-      values: unknown[] = [];
-    for (const [operator, bound] of [
-      ['>', range.after],
-      ['>=', range.from],
-      ['<=', range.through],
-    ] as const) {
-      if (bound === undefined || bound === null) continue;
-      bounds.push(` AND ${key} ${operator} ${slots}`);
-      values.push(...bound);
-    }
+const rowKey = (table: StoreTable, row: readonly unknown[]): unknown[] =>
+  (table.key ?? []).map((column) => row[table.columns.indexOf(column)]);
+
+const newState = (): BackupState => ({
+  since: null,
+  next_run: 0,
+  failed_jobs: 0,
+  status: 'never',
+  last_backup_at: null,
+  last_key: '',
+  error_code: '',
+  job: null,
+});
+
+const newJob = (config: SqlBackupConfig, now: number, manual?: string): Job => ({
+  ...(manual === undefined ? {} : { manual }),
+  prefix: `${BACKUP_ROOT}${timestamp(now).replaceAll(':', '')}/`,
+  started_at: now,
+  next_at: now,
+  errors: 0,
+  tables: null,
+  ...(config.kvSkip === undefined ? {} : { kv: { last: null, done: false, parts: [] } }),
+});
+
+function backupStatus(
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+): { facts: BackupFacts | null; due: number } {
+  if (!bucket) return { facts: null, due: Infinity };
+  const state = storage.kv.get<BackupState>(BACKUP_KEY);
+  if (!state) return { facts: { status: 'never', last_backup_at: null, last_key: '', since: null }, due: 0 };
+  return {
+    facts: {
+      status: state.job ? 'running' : state.status,
+      last_backup_at: state.last_backup_at,
+      last_key: state.last_key,
+      since: state.since,
+    },
+    due: state.job ? state.job.next_at : state.next_run,
+  };
+}
+
+function manualProgress(storage: BackupStorage, runId: string): 'queued' | 'running' | null {
+  const job = storage.kv.get<BackupState>(BACKUP_KEY)?.job;
+  if (job?.manual !== runId) return null;
+  return job.tables === null ? 'queued' : 'running';
+}
+
+/**
+ * Fixes every table's cursor, fewest rows first, so the small ones share the first step's read. By rowid it fixes
+ * each table's max rowid: a row deleted and inserted again gets a new rowid, so read in a later step it could
+ * otherwise move past the cursor twice or miss the backup.
+ */
+function plan(config: SqlBackupConfig, sql: SqlStorage): Cursor[] {
+  const sequences = new Map<string, number>();
+  if (config.order === 'rowid' && sql.exec("SELECT 1 FROM sqlite_master WHERE name='sqlite_sequence'").toArray().length)
+    for (const row of sql.exec<{ name: string; seq: number }>('SELECT name, seq FROM sqlite_sequence'))
+      sequences.set(row.name, row.seq);
+  return storeTables(config, sql)
+    .map((table): { table: Cursor; rows: number } => {
+      if (config.order === 'key') {
+        const { n } = sql
+          .exec<{ n: number }>(`SELECT count(*) AS n FROM "${table.name}" WHERE ${rowFilterOf(config, table.name)}`)
+          .one();
+        return { table: { ...table, key: table.key ?? [], last: null, done: n === 0, parts: [] }, rows: n };
+      }
+      const { n, max } = sql
+        .exec<{ n: number; max: number }>(`SELECT count(*) AS n, coalesce(max(rowid), 0) AS max FROM "${table.name}"`)
+        .one();
+      return {
+        table: {
+          ...table,
+          max_rowid: max,
+          sequence: sequences.get(table.name) ?? null,
+          last: 0,
+          done: max === 0,
+          parts: [],
+        },
+        rows: n,
+      };
+    })
+    .sort((a, b) => a.rows - b.rows || (a.table.name < b.table.name ? -1 : 1))
+    .map(({ table }) => table);
+}
+
+/** A cursor's next rows: by rowid up to the planned max, by key after the last one stored. */
+function nextRows(config: SqlBackupConfig, sql: SqlStorage, cursor: Cursor): Iterable<unknown[]> {
+  if ('max_rowid' in cursor)
     return sql
       .exec(
-        `SELECT ${quoted(table.columns)} FROM "${table.name}" WHERE ${rowFilter(table.name)}${bounds.join('')}
-    ORDER BY ${quoted(columns)}`,
-        ...(values as SqlStorageValue[]),
+        `SELECT ${cursor.columns.map((column) => `"${column}"`).join(',')} FROM "${cursor.name}"
+        WHERE rowid > ? AND rowid <= ? ORDER BY rowid`,
+        cursor.last,
+        cursor.max_rowid,
       )
       .raw();
+  return tableRows(config, sql, cursor, { after: cursor.last });
+}
+
+/** A family's lines read in one step, and how to record its part (null when it read none) and cursor after. */
+interface StepRead {
+  readonly lines: string[];
+  readonly key: string;
+  readonly store: (part: BackupPart | null) => void;
+}
+
+/** One step's budget, shared by the families it reads. */
+interface Budget {
+  bytes: number;
+}
+
+/** The KV keys after the last one stored, up to the step's bytes. */
+function kvRead(config: SqlBackupConfig, storage: BackupStorage, job: Job, budget: Budget): StepRead | null {
+  const kv = job.kv;
+  if (!kv || kv.done) return null;
+  const lines: string[] = [];
+  let last = kv.last;
+  let done = true;
+  for (const [key, value] of storage.kv.list(last === null ? {} : { startAfter: last })) {
+    if (config.kvSkip?.includes(key)) continue;
+    if (budget.bytes <= 0) {
+      done = false;
+      break;
+    }
+    const line = JSON.stringify([key, value]);
+    lines.push(line);
+    budget.bytes -= line.length + 1;
+    last = key;
   }
+  return {
+    lines,
+    key: partKey(job.prefix, 'kv', kv.parts.length + 1),
+    store: (part) => {
+      if (part) kv.parts.push(part);
+      kv.last = last;
+      kv.done = done;
+    },
+  };
+}
 
-  const rowKey = (table: StoreTable, row: readonly unknown[]): unknown[] =>
-    (table.key ?? []).map((column) => row[table.columns.indexOf(column)]);
+/** An open table's next rows, up to the step's bytes. */
+function tableRead(
+  config: SqlBackupConfig,
+  storage: BackupStorage,
+  job: Job,
+  cursor: Cursor,
+  budget: Budget,
+): StepRead {
+  const lines: string[] = [];
+  let last: Cursor['last'] = cursor.last;
+  let done = true;
+  for (const row of nextRows(config, storage.sql, cursor)) {
+    if (budget.bytes <= 0) {
+      done = false;
+      break;
+    }
+    const line = rowLine(row);
+    lines.push(line);
+    budget.bytes -= line.length + 1;
+    last = 'max_rowid' in cursor ? (row[0] as number) : rowKey(cursor, row);
+  }
+  return {
+    lines,
+    key: partKey(job.prefix, `tables/${cursor.name}`, cursor.parts.length + 1),
+    store: (part) => {
+      if (part) cursor.parts.push(part);
+      cursor.last = last;
+      cursor.done = done;
+    },
+  };
+}
 
-  const nextRun = (now: number, skipToday = false): number => nextDaily(now, config.runMinute, skipToday);
+/**
+ * One step: plans on the first, then reads synchronously (nothing else runs in between) the KV keys and each open
+ * table's next rows up to the step's bytes, and stores one part per family it read. A cursor moves only after its part.
+ */
+async function exportStep(config: SqlBackupConfig, storage: BackupStorage, bucket: R2Bucket, job: Job): Promise<void> {
+  job.tables ??= plan(config, storage.sql);
+  const budget: Budget = { bytes: BACKUP_STEP_BYTES };
+  const reads: StepRead[] = [];
+  const kv = kvRead(config, storage, job, budget);
+  if (kv) reads.push(kv);
+  for (const cursor of job.tables) {
+    if (cursor.done || budget.bytes <= 0) continue;
+    reads.push(tableRead(config, storage, job, cursor, budget));
+  }
+  for (const read of reads) read.store(read.lines.length ? await storePart(bucket, read.key, read.lines) : null);
+}
 
-  const newState = (): BackupState => ({
-    since: null,
-    next_run: 0,
-    failed_jobs: 0,
-    status: 'never',
-    last_backup_at: null,
-    last_key: '',
-    error_code: '',
-    job: null,
+/** The complete backup's manifest: each table (by name) and the KV family with their parts, rows and bytes. */
+function manifestOf(config: SqlBackupConfig, job: Job, now: number) {
+  const trigger = job.manual === undefined ? 'scheduled' : 'manual';
+  const tables = [...(job.tables ?? [])]
+    .sort((a, b) => (a.name < b.name ? -1 : 1))
+    .map((table) => ({
+      name: table.name,
+      sql: table.sql,
+      columns: table.columns,
+      ...('max_rowid' in table ? { max_rowid: table.max_rowid, sequence: table.sequence } : { key: table.key }),
+      rows: total(table.parts, 'rows'),
+      bytes: total(table.parts, 'bytes'),
+      parts: table.parts,
+    }));
+  const kv = job.kv && {
+    rows: total(job.kv.parts, 'rows'),
+    bytes: total(job.kv.parts, 'bytes'),
+    parts: job.kv.parts,
+  };
+  return {
+    format: config.format,
+    started_at: timestamp(job.started_at),
+    created_at: timestamp(now),
+    schema_version: config.schemaVersion,
+    ...(config.manual ? { [TRIGGER]: trigger } : {}),
+    tables,
+    ...(kv ? { kv } : {}),
+    excluded: config.excluded,
+  };
+}
+
+/** The step that finishes a job: its state, the job, the time and the backup a drill proved (kept by retention). */
+interface FinishRun {
+  readonly state: BackupState;
+  readonly job: Job;
+  readonly now: number;
+  readonly pinned: string | undefined;
+}
+
+/** Writes the manifest (it marks the backup complete) and latest.json, then applies retention; answers a manual job's end. */
+async function finish(config: SqlBackupConfig, bucket: R2Bucket, run: FinishRun): Promise<ManualEnd | null> {
+  const { state, job, now, pinned } = run;
+  const trigger = job.manual === undefined ? 'scheduled' : 'manual';
+  const manifest = manifestOf(config, job, now);
+  const { tables, kv } = manifest;
+  const json = { httpMetadata: { contentType: 'application/json' } };
+  await bucket.put(
+    job.prefix + MANIFEST,
+    JSON.stringify(manifest, null, 1),
+    config.manual ? { ...json, customMetadata: { [TRIGGER]: trigger } } : json,
+  );
+  await bucket.put(LATEST, JSON.stringify({ key: job.prefix }), json);
+  state.job = null;
+  state.status = 'ok';
+  state.error_code = '';
+  state.last_backup_at = now;
+  state.last_key = job.prefix;
+  if (job.manual === undefined) {
+    state.failed_jobs = 0;
+    state.next_run = nextDaily(now, config.runMinute, true);
+  }
+  const rows = tables.reduce((sum, table) => sum + table.rows, 0) + (kv?.rows ?? 0);
+  const parts = [...tables.map((table) => table.parts), ...(kv ? [kv.parts] : [])];
+  backupLog({ done: job.prefix, rows, ...(config.manual ? { trigger } : {}) });
+  try {
+    await applyRetention(bucket, job.prefix, BACKUP_KEEP, config.manual ? job.manual !== undefined : undefined, pinned);
+  } catch (error) {
+    // The backup is complete; the next one retries the cleanup.
+    backupLog({ retention_error: error instanceof Error ? error.name : 'unknown' });
+  }
+  return job.manual === undefined
+    ? null
+    : {
+        runId: job.manual,
+        succeeded: true,
+        code: null,
+        counters: {
+          rows,
+          parts: parts.reduce((sum, list) => sum + list.length, 0),
+          bytes: parts.reduce((sum, list) => sum + total(list, 'bytes'), 0),
+        },
+      };
+}
+
+/** Counts a failed step; at the limit the job fails (a manual one answers its end, a scheduled one is retried). */
+function stepFailed(config: SqlBackupConfig, state: BackupState, job: Job, now: number): ManualEnd | null {
+  job.errors += 1;
+  job.next_at = now + BACKUP_ERROR_RETRY_MS;
+  if (job.errors < BACKUP_MAX_ERRORS) return null;
+  backupLog({
+    failed: 'storage_error',
+    prefix: job.prefix,
+    ...(config.manual ? { trigger: job.manual === undefined ? 'scheduled' : 'manual' } : {}),
   });
+  state.job = null;
+  state.status = 'failed';
+  state.error_code = 'storage_error';
+  if (job.manual !== undefined) return { runId: job.manual, succeeded: false, code: 'storage_error', counters: {} };
+  state.failed_jobs += 1;
+  state.next_run =
+    state.failed_jobs < BACKUP_MAX_FAILED_JOBS ? now + BACKUP_FAILED_RETRY_MS : nextDaily(now, config.runMinute);
+  return null;
+}
 
-  const newJob = (now: number, manual?: string): Job => ({
-    ...(manual === undefined ? {} : { manual }),
-    prefix: `${BACKUP_ROOT}${timestamp(now).replaceAll(':', '')}/`,
-    started_at: now,
-    next_at: now,
-    errors: 0,
-    tables: null,
-    ...(config.kvSkip === undefined ? {} : { kv: { last: null, done: false, parts: [] } }),
-  });
-
-  function backupStatus(
-    storage: BackupStorage,
-    bucket: R2Bucket | undefined,
-  ): { facts: BackupFacts | null; due: number } {
-    if (!bucket) return { facts: null, due: Infinity };
-    const state = storage.kv.get<BackupState>(BACKUP_KEY);
-    if (!state) return { facts: { status: 'never', last_backup_at: null, last_key: '', since: null }, due: 0 };
-    return {
-      facts: {
-        status: state.job ? 'running' : state.status,
-        last_backup_at: state.last_backup_at,
-        last_key: state.last_key,
-        since: state.since,
-      },
-      due: state.job ? state.job.next_at : state.next_run,
-    };
-  }
-
-  function manualFacts(storage: BackupStorage, bucket: R2Bucket | undefined): ManualFacts {
-    const state = storage.kv.get<BackupState>(BACKUP_KEY);
-    return {
-      configured: bucket !== undefined,
-      empty: storeIsEmpty(storage.sql),
-      active: !!state?.job,
-      lastComplete: state?.last_backup_at ?? null,
-    };
-  }
-
-  function startManual(storage: BackupStorage, runId: string, now: number): void {
-    const state = storage.kv.get<BackupState>(BACKUP_KEY) ?? newState();
-    if (state.job) throw new Error('backup_busy');
+/** The job due now: the running one, or a new one when the daily run is due and the store holds data; null otherwise. */
+function dueJob(config: SqlBackupConfig, storage: BackupStorage, state: BackupState, now: number): Job | null {
+  if (!state.job) {
+    if (state.next_run > now) return null;
+    if (storeIsEmpty(config, storage.sql)) {
+      state.next_run = nextDaily(now, config.runMinute);
+      storage.kv.put(BACKUP_KEY, state);
+      return null;
+    }
     state.since ??= now;
-    state.job = newJob(now, runId);
+    state.job = newJob(config, now);
+    // Stored before the step awaits R2: a manual start meanwhile finds this job running, and never overwrites it.
     storage.kv.put(BACKUP_KEY, state);
   }
+  return state.job.next_at > now ? null : state.job;
+}
 
-  function manualProgress(storage: BackupStorage, runId: string): 'queued' | 'running' | null {
-    const job = storage.kv.get<BackupState>(BACKUP_KEY)?.job;
-    if (job?.manual !== runId) return null;
-    return job.tables === null ? 'queued' : 'running';
-  }
-
-  /**
-   * Fixes every table's cursor, fewest rows first, so the small ones share the first step's read. By rowid it fixes
-   * each table's max rowid: a row deleted and inserted again gets a new rowid, so read in a later step it could
-   * otherwise move past the cursor twice or miss the backup.
-   */
-  function plan(sql: SqlStorage): Cursor[] {
-    const sequences = new Map<string, number>();
-    if (
-      config.order === 'rowid' &&
-      sql.exec("SELECT 1 FROM sqlite_master WHERE name='sqlite_sequence'").toArray().length
-    )
-      for (const row of sql.exec<{ name: string; seq: number }>('SELECT name, seq FROM sqlite_sequence'))
-        sequences.set(row.name, row.seq);
-    return storeTables(sql)
-      .map((table): { table: Cursor; rows: number } => {
-        if (config.order === 'key') {
-          const { n } = sql
-            .exec<{ n: number }>(`SELECT count(*) AS n FROM "${table.name}" WHERE ${rowFilter(table.name)}`)
-            .one();
-          return { table: { ...table, key: table.key ?? [], last: null, done: n === 0, parts: [] }, rows: n };
-        }
-        const { n, max } = sql
-          .exec<{ n: number; max: number }>(`SELECT count(*) AS n, coalesce(max(rowid), 0) AS max FROM "${table.name}"`)
-          .one();
-        return {
-          table: {
-            ...table,
-            max_rowid: max,
-            sequence: sequences.get(table.name) ?? null,
-            last: 0,
-            done: max === 0,
-            parts: [],
-          },
-          rows: n,
-        };
-      })
-      .sort((a, b) => a.rows - b.rows || (a.table.name < b.table.name ? -1 : 1))
-      .map(({ table }) => table);
-  }
-
-  /** A cursor's next rows: by rowid up to the planned max, by key after the last one stored. */
-  function nextRows(sql: SqlStorage, cursor: Cursor): Iterable<unknown[]> {
-    if ('max_rowid' in cursor)
-      return sql
-        .exec(
-          `SELECT ${cursor.columns.map((column) => `"${column}"`).join(',')} FROM "${cursor.name}"
-        WHERE rowid > ? AND rowid <= ? ORDER BY rowid`,
-          cursor.last,
-          cursor.max_rowid,
-        )
-        .raw();
-    return tableRows(sql, cursor, { after: cursor.last });
-  }
-
-  /**
-   * One step: plans on the first, then reads synchronously (nothing else runs in between) the KV keys and each open
-   * table's next rows up to the step's bytes, and stores one part per family it read. A cursor moves only after its part.
-   */
-  async function exportStep(storage: BackupStorage, bucket: R2Bucket, job: Job): Promise<void> {
-    job.tables ??= plan(storage.sql);
-    let budget = BACKUP_STEP_BYTES;
-    const reads: { lines: string[]; store: (part: BackupPart | null) => void; key: string }[] = [];
-    const kv = job.kv;
-    if (kv && !kv.done) {
-      const lines: string[] = [];
-      let last = kv.last;
-      let done = true;
-      for (const [key, value] of storage.kv.list(last === null ? {} : { startAfter: last })) {
-        if (config.kvSkip?.includes(key)) continue;
-        if (budget <= 0) {
-          done = false;
-          break;
-        }
-        const line = JSON.stringify([key, value]);
-        lines.push(line);
-        budget -= line.length + 1;
-        last = key;
-      }
-      reads.push({
-        lines,
-        key: partKey(job.prefix, 'kv', kv.parts.length + 1),
-        store: (part) => {
-          if (part) kv.parts.push(part);
-          kv.last = last;
-          kv.done = done;
-        },
-      });
-    }
-    for (const cursor of job.tables) {
-      if (cursor.done || budget <= 0) continue;
-      const lines: string[] = [];
-      let last: Cursor['last'] = cursor.last;
-      let done = true;
-      for (const row of nextRows(storage.sql, cursor)) {
-        if (budget <= 0) {
-          done = false;
-          break;
-        }
-        const line = rowLine(row);
-        lines.push(line);
-        budget -= line.length + 1;
-        last = 'max_rowid' in cursor ? (row[0] as number) : rowKey(cursor, row);
-      }
-      reads.push({
-        lines,
-        key: partKey(job.prefix, `tables/${cursor.name}`, cursor.parts.length + 1),
-        store: (part) => {
-          if (part) cursor.parts.push(part);
-          cursor.last = last;
-          cursor.done = done;
-        },
-      });
-    }
-    for (const read of reads) read.store(read.lines.length ? await storePart(bucket, read.key, read.lines) : null);
-  }
-
-  /** Writes the manifest (it marks the backup complete) and latest.json, then applies retention; answers a manual job's end. */
-  async function finish(
-    bucket: R2Bucket,
-    state: BackupState,
-    job: Job,
-    now: number,
-    pinned: string | undefined,
-  ): Promise<ManualEnd | null> {
-    const trigger = job.manual === undefined ? 'scheduled' : 'manual';
-    const tables = [...(job.tables ?? [])]
-      .sort((a, b) => (a.name < b.name ? -1 : 1))
-      .map((table) => ({
-        name: table.name,
-        sql: table.sql,
-        columns: table.columns,
-        ...('max_rowid' in table ? { max_rowid: table.max_rowid, sequence: table.sequence } : { key: table.key }),
-        rows: total(table.parts, 'rows'),
-        bytes: total(table.parts, 'bytes'),
-        parts: table.parts,
-      }));
-    const kv = job.kv && {
-      rows: total(job.kv.parts, 'rows'),
-      bytes: total(job.kv.parts, 'bytes'),
-      parts: job.kv.parts,
-    };
-    const manifest = {
-      format: config.format,
-      started_at: timestamp(job.started_at),
-      created_at: timestamp(now),
-      schema_version: config.schemaVersion,
-      ...(config.manual ? { [TRIGGER]: trigger } : {}),
-      tables,
-      ...(kv ? { kv } : {}),
-      excluded: config.excluded,
-    };
-    const json = { httpMetadata: { contentType: 'application/json' } };
-    await bucket.put(
-      job.prefix + MANIFEST,
-      JSON.stringify(manifest, null, 1),
-      config.manual ? { ...json, customMetadata: { [TRIGGER]: trigger } } : json,
-    );
-    await bucket.put(LATEST, JSON.stringify({ key: job.prefix }), json);
-    state.job = null;
-    state.status = 'ok';
-    state.error_code = '';
-    state.last_backup_at = now;
-    state.last_key = job.prefix;
-    if (job.manual === undefined) {
-      state.failed_jobs = 0;
-      state.next_run = nextRun(now, true);
-    }
-    const rows = tables.reduce((sum, table) => sum + table.rows, 0) + (kv?.rows ?? 0);
-    const parts = [...tables.map((table) => table.parts), ...(kv ? [kv.parts] : [])];
-    backupLog({ done: job.prefix, rows, ...(config.manual ? { trigger } : {}) });
-    try {
-      await applyRetention(
-        bucket,
-        job.prefix,
-        BACKUP_KEEP,
-        config.manual ? job.manual !== undefined : undefined,
-        pinned,
-      );
-    } catch (error) {
-      // The backup is complete; the next one retries the cleanup.
-      backupLog({ retention_error: error instanceof Error ? error.name : 'unknown' });
-    }
-    return job.manual === undefined
-      ? null
-      : {
-          runId: job.manual,
-          succeeded: true,
-          code: null,
-          counters: {
-            rows,
-            parts: parts.reduce((sum, list) => sum + list.length, 0),
-            bytes: parts.reduce((sum, list) => sum + total(list, 'bytes'), 0),
-          },
-        };
-  }
+export function sqlBackup(config: SqlBackupConfig): SqlBackup {
+  const nextRun = (now: number, skipToday = false): number => nextDaily(now, config.runMinute, skipToday);
 
   async function runBackup(
     storage: BackupStorage,
@@ -691,46 +737,19 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
   ): Promise<void> {
     if (!bucket) return;
     const state = storage.kv.get<BackupState>(BACKUP_KEY) ?? newState();
-    if (!state.job) {
-      if (state.next_run > now) return;
-      if (storeIsEmpty(storage.sql)) {
-        state.next_run = nextRun(now);
-        storage.kv.put(BACKUP_KEY, state);
-        return;
-      }
-      state.since ??= now;
-      state.job = newJob(now);
-      // Stored before the step awaits R2: a manual start meanwhile finds this job running, and never overwrites it.
-      storage.kv.put(BACKUP_KEY, state);
-    }
-    const job = state.job;
-    if (job.next_at > now) return;
+    const job = dueJob(config, storage, state, now);
+    if (!job) return;
     const step = job.tables?.every((table) => table.done) === true && (job.kv?.done ?? true) ? 'finish' : 'export';
     let end: ManualEnd | null = null;
     try {
-      if (step === 'export') await exportStep(storage, bucket, job);
-      else end = await finish(bucket, state, job, now, provenBackup(drillRecord(storage.kv)));
+      if (step === 'export') await exportStep(config, storage, bucket, job);
+      else end = await finish(config, bucket, { state, job, now, pinned: provenBackup(drillRecord(storage.kv)) });
       job.errors = 0;
       job.next_at = now + BACKUP_CONTINUE_MS;
     } catch (error) {
       // R2 failed (or a bug): the step runs again from the parts stored so far.
-      job.errors += 1;
-      job.next_at = now + BACKUP_ERROR_RETRY_MS;
-      backupLog({ error: error instanceof Error ? error.name : 'unknown', step, errors: job.errors });
-      if (job.errors >= BACKUP_MAX_ERRORS) {
-        backupLog({
-          failed: 'storage_error',
-          prefix: job.prefix,
-          ...(config.manual ? { trigger: job.manual === undefined ? 'scheduled' : 'manual' } : {}),
-        });
-        state.job = null;
-        state.status = 'failed';
-        state.error_code = 'storage_error';
-        if (job.manual === undefined) {
-          state.failed_jobs += 1;
-          state.next_run = state.failed_jobs < BACKUP_MAX_FAILED_JOBS ? now + BACKUP_FAILED_RETRY_MS : nextRun(now);
-        } else end = { runId: job.manual, succeeded: false, code: 'storage_error', counters: {} };
-      }
+      backupLog({ error: error instanceof Error ? error.name : 'unknown', step, errors: job.errors + 1 });
+      end = stepFailed(config, state, job, now);
     }
     storage.transactionSync(() => {
       storage.kv.put(BACKUP_KEY, state);
@@ -740,16 +759,36 @@ export function sqlBackup(config: SqlBackupConfig): SqlBackup {
 
   return {
     config,
-    storeTables,
-    storeIsEmpty,
-    deleteNoDataRows,
-    rowFilter,
-    tableRows,
+    storeTables: (sql) => storeTables(config, sql),
+    storeIsEmpty: (sql) => storeIsEmpty(config, sql),
+    deleteNoDataRows(sql) {
+      const noData = config.noDataRows ?? {};
+      for (const table of storeTables(config, sql)) {
+        const rows = noData[table.name];
+        if (rows !== undefined) sql.exec(`DELETE FROM "${table.name}" WHERE ${rows}`);
+      }
+    },
+    rowFilter: (table) => rowFilterOf(config, table),
+    tableRows: (sql, table, range) => tableRows(config, sql, table, range),
     rowKey,
     nextRun,
     backupStatus,
-    manualFacts,
-    startManual,
+    manualFacts(storage, bucket) {
+      const state = storage.kv.get<BackupState>(BACKUP_KEY);
+      return {
+        configured: bucket !== undefined,
+        empty: storeIsEmpty(config, storage.sql),
+        active: !!state?.job,
+        lastComplete: state?.last_backup_at ?? null,
+      };
+    },
+    startManual(storage, runId, now) {
+      const state = storage.kv.get<BackupState>(BACKUP_KEY) ?? newState();
+      if (state.job) throw new Error('backup_busy');
+      state.since ??= now;
+      state.job = newJob(config, now, runId);
+      storage.kv.put(BACKUP_KEY, state);
+    },
     manualProgress,
     runBackup,
   };
