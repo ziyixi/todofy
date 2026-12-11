@@ -104,9 +104,9 @@ class Block:
     labels: list[str]
     line: int
     attrs: dict[str, list[tuple[str, str]]] = field(default_factory=dict)
-    blocks: list["Block"] = field(default_factory=list)
+    blocks: list[Block] = field(default_factory=list)
 
-    def children(self, kind: str) -> list["Block"]:
+    def children(self, kind: str) -> list[Block]:
         return [block for block in self.blocks if block.type == kind]
 
     def is_true(self, name: str) -> bool:

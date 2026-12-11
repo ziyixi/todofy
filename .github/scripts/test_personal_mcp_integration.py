@@ -5,7 +5,6 @@ import tomllib
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).absolute().parents[2]
 
 

@@ -526,7 +526,7 @@ def _strip(expression):
     return expression.strip()
 
 
-@functools.lru_cache(maxsize=None)
+@functools.cache
 def _tree(expression):
     """An expression's syntax tree (nested tuples), parsed once: truth tables evaluate the same gate many times."""
     return _Parser(_tokens(_strip(expression))).parse()

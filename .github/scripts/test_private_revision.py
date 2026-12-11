@@ -106,7 +106,7 @@ class FakeService:
         service = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):  # noqa: N802 - BaseHTTPRequestHandler's method name
+            def do_GET(self):
                 service.paths.append((self.path, self.headers.get("Authorization"), self.headers.get("Cookie")))
                 status, content_type, body, headers = service.responses.pop(0)
                 self.send_response(status)

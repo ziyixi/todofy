@@ -1,13 +1,13 @@
 """Only authenticated ciphertext and a fixed, managed tunnel query leave the runner."""
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))

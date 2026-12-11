@@ -21,13 +21,13 @@ Python 3.11+ (tomllib), as CI's ubuntu-24.04 python3 has; standard library only.
 """
 
 import ast
-from functools import cache
 import json
 import os
 import re
 import subprocess
 import sys
 import unittest
+from functools import cache
 from pathlib import Path, PurePosixPath
 
 try:

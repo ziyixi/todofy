@@ -9,7 +9,6 @@ values are sentinels too. The S3 calls and the Cloudflare verify endpoint are re
 import contextlib
 import datetime
 import hashlib
-import importlib.util
 import io
 import json
 import os
@@ -23,8 +22,8 @@ from unittest import mock
 
 SCRIPTS = Path(__file__).absolute().parents[1] / "scripts"
 sys.path.insert(0, str(SCRIPTS))
-import infra_state  # noqa: E402
 import bootstrap_state  # noqa: E402
+import infra_state  # noqa: E402
 
 # Built at runtime so the "no email / no 32-hex id under infra/" guards stay strict for committed text.
 AT = "@"
@@ -448,7 +447,7 @@ class Credentials(InfraTestCase):
         )
 
     def test_sigv4_signs_path_style_requests_deterministically(self):
-        now = datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc)
+        now = datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC)
         url = "https://example.invalid/infra-state/production/terraform.tfstate"
         first = infra_state.sigv4_headers("GET", url, ("key-id", "key-secret"), now=now)
         self.assertEqual(first, infra_state.sigv4_headers("GET", url, ("key-id", "key-secret"), now=now))
@@ -936,9 +935,8 @@ class ApplyGates(InfraTestCase):
             "create=0@" + fp,
             "none@" + fp,
         ):
-            with self.subTest(text=text):
-                with self.assertRaises(infra_state.Refused):
-                    infra_state.parse_expect(text)
+            with self.subTest(text=text), self.assertRaises(infra_state.Refused):
+                infra_state.parse_expect(text)
         for found in ({}, {"import": 5, "outputs": 3}, {"import+update": 1, "update": 2}):
             with self.subTest(found=found):
                 parsed = infra_state.parse_expect(infra_state.format_expect(found, fp))
@@ -1231,7 +1229,7 @@ class ApplyCommand(InfraTestCase):
             "backups/production/terraform.tfstate.20261001T120000Z-run7": b"older",
         }
         cases["backup key taken"] = dict(bucket=taken, extra_env={"GITHUB_RUN_ID": "7"})
-        noon = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.timezone.utc)
+        noon = datetime.datetime(2026, 10, 1, 12, 0, 0, tzinfo=datetime.UTC)
         with mock.patch.object(infra_state, "utc_now", lambda: noon):
             self.check_refusals(cases)
         self.assertEqual(taken["backups/production/terraform.tfstate.20261001T120000Z-run7"], b"older")
@@ -1569,13 +1567,13 @@ class Backups(InfraTestCase):
             "GET",
             "https://r2.invalid/infra-state?list-type=2&prefix=backups%2Fproduction%2F",
             ("id", "secret"),
-            now=datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc),
+            now=datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
         )
         other = infra_state.sigv4_headers(
             "GET",
             "https://r2.invalid/infra-state?list-type=2&prefix=backups%2F",
             ("id", "secret"),
-            now=datetime.datetime(2026, 10, 1, tzinfo=datetime.timezone.utc),
+            now=datetime.datetime(2026, 10, 1, tzinfo=datetime.UTC),
         )
         self.assertNotEqual(headers["authorization"], other["authorization"])
 

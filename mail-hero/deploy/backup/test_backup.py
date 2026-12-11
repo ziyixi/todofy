@@ -3,13 +3,13 @@ import hashlib
 import hmac
 import io
 import json
-from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
 import tarfile
 import tempfile
 import unittest
+from pathlib import Path
 
 import mailhero_backup as backup
 
@@ -484,7 +484,7 @@ class RetentionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for number in range(40):
-                date = dt.datetime(2026, 9, 26, tzinfo=dt.timezone.utc) - dt.timedelta(days=number)
+                date = dt.datetime(2026, 9, 26, tzinfo=dt.UTC) - dt.timedelta(days=number)
                 name = f"{date.date()}-synthetic-{number}.tar.gz.gpg"
                 (root / name).write_bytes(b"synthetic ciphertext")
                 (root / (name + ".receipt.json")).write_bytes(backup.canonical({"verified_at": date.isoformat()}))

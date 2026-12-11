@@ -135,8 +135,7 @@ def execution_error(error: BaseException) -> ModelError:
     if (
         category == "unauthorized"
         or http_status in (401, 403)
-        or isinstance(error, RpcError)
-        and error.code in ("UNAUTHENTICATED", "PERMISSION_DENIED")
+        or (isinstance(error, RpcError) and error.code in ("UNAUTHENTICATED", "PERMISSION_DENIED"))
     ):
         return ModelError(code=16, reason="MODEL_AUTH", message="Model authentication unavailable")
     if category in ("usagelimitexceeded", "sessionbudgetexceeded"):

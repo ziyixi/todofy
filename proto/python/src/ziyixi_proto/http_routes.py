@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections.abc import Iterable
 from itertools import islice
-from typing import Iterable, NamedTuple
+from typing import NamedTuple
 from urllib.parse import unquote
 
 from .wire_json import WireJsonError, from_wire

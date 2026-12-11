@@ -13,7 +13,6 @@ import hashlib
 import hmac
 import json
 import os
-from pathlib import Path, PurePosixPath
 import re
 import shutil
 import sqlite3
@@ -27,6 +26,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
+from pathlib import Path, PurePosixPath
 
 PREFIX = "/api/internal/backup"
 MAX_JSON = 32 * 1024 * 1024
@@ -152,7 +152,7 @@ class Client:
             return result, raw
 
     def download(self, action, query, target, expected_size, expected_hash=None, expected_etag=None):
-        require(isinstance(expected_size, int) and 0 <= expected_size, "invalid_object_size")
+        require(isinstance(expected_size, int) and expected_size >= 0, "invalid_object_size")
         size = 0
         checksum = hashlib.sha256()
         with self.open(action, query) as response:
@@ -194,7 +194,7 @@ def latest_deletions(client):
         seen.add(cursor)
     return {
         "version": 1,
-        "fetched_at": dt.datetime.now(dt.timezone.utc).isoformat(),
+        "fetched_at": dt.datetime.now(dt.UTC).isoformat(),
         "items": sorted(items.values(), key=lambda item: (item["id"], item["scope"])),
     }
 
@@ -519,7 +519,7 @@ def upload_verified(client, encrypted, index, receipt_key):
             "backup_id": index["backup_id"],
             "manifest_sha256": index["manifest_sha256"],
             "remote_locator": key,
-            "verified_at": dt.datetime.now(dt.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+            "verified_at": dt.datetime.now(dt.UTC).isoformat(timespec="milliseconds").replace("+00:00", "Z"),
         }
         require(HEX.fullmatch(receipt_key.lower()), "invalid_backup_receipt_key")
         mac = hmac.new(bytes.fromhex(receipt_key), canonical(receipt), hashlib.sha256).hexdigest()

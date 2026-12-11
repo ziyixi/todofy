@@ -271,7 +271,7 @@ def canary_result(
 # ---- status ----------------------------------------------------------------------------
 
 
-def signal(code: str, severity: Severity, since: str | None = None, **metrics: int | float) -> pb.Signal:
+def signal(code: str, severity: Severity, since: str | None = None, **metrics: float) -> pb.Signal:
     """One active condition, its metrics in the order given (the contract keeps it), ``since`` when it began."""
     return pb.Signal(code=code, severity=wire_member(pb.Severity, str(severity)), metrics=metrics, since=since)
 

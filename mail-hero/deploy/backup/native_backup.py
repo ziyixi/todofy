@@ -12,13 +12,13 @@ import datetime as dt
 import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
 import sys
 import tempfile
 import uuid
+from pathlib import Path
 
 if "mailhero_backup" in sys.modules:
     legacy = sys.modules["mailhero_backup"]
@@ -282,8 +282,7 @@ def build_bridge(manifest, marker, inventory, snapshot, bridge):
     )
     require(
         manifest.get("build_sha") is None
-        or isinstance(manifest.get("build_sha"), str)
-        and re.fullmatch(r"[a-f0-9]{40}", manifest["build_sha"]),
+        or (isinstance(manifest.get("build_sha"), str) and re.fullmatch(r"[a-f0-9]{40}", manifest["build_sha"])),
         "native_invalid_build_identity",
     )
     files, by_path = manifest.get("files"), {}
@@ -294,11 +293,12 @@ def build_bridge(manifest, marker, inventory, snapshot, bridge):
         require(path not in by_path and path != "manifest.json", "native_duplicate_file")
         require(
             (kind in FIXED_PATHS and path == FIXED_PATHS[kind])
-            or kind == "database"
-            and DATABASE_PATH.fullmatch(path)
-            or kind == "object"
-            and isinstance(file.get("object_key"), str)
-            and path == "objects/" + legacy.digest(file["object_key"].encode()) + ".bin",
+            or (kind == "database" and DATABASE_PATH.fullmatch(path))
+            or (
+                kind == "object"
+                and isinstance(file.get("object_key"), str)
+                and path == "objects/" + legacy.digest(file["object_key"].encode()) + ".bin"
+            ),
             "native_invalid_file_kind_or_path",
         )
         expected = inventory.get(path)

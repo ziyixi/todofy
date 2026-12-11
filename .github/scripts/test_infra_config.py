@@ -31,7 +31,6 @@ What they keep true (infra/README.md):
 """
 
 import importlib.util
-import json
 import os
 import re
 import sys
@@ -48,8 +47,8 @@ except ModuleNotFoundError:
         "uv run --locked --only-group ci python -m unittest discover -s .github/scripts"
     ) from None
 
-import infra_guard  # noqa: E402  (same directory; unittest discover puts it on sys.path)
-import test_wrangler_configs  # noqa: E402
+import infra_guard
+import test_wrangler_configs
 
 REPO = Path(__file__).absolute().parents[2]
 INFRA = REPO / "infra"

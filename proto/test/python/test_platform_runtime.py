@@ -7,7 +7,8 @@ import unittest
 
 from proto_test_support import PROTO, REPO
 from ziyixi_proto.http_routes import HttpBinding, decode_json_body, decode_request, match_path
-from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb, runtime_service_pb as service
+from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
+from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as service
 from ziyixi_proto.prototest.v1 import prototest_pb as prototest
 from ziyixi_proto.rpc_status import CODE, HTTP_STATUS, RpcError, status_body
 from ziyixi_proto.wire_json import WireJsonError, from_wire, to_wire

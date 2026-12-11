@@ -23,8 +23,8 @@ if sys.version_info < (3, 11) and os.environ.get("GITHUB_ACTIONS") != "true":
 if shutil.which("node") is None and os.environ.get("GITHUB_ACTIONS") != "true":
     raise unittest.SkipTest("test_drift_desired needs Node.js to import the JavaScript deploy-vars wrappers")
 
-import drift_desired  # noqa: E402
-from test_wrangler_configs import PRODUCTION  # noqa: E402
+import drift_desired
+from test_wrangler_configs import PRODUCTION
 
 # What the JSON may contain: names, flags and the config paths. Never an id, an address or a value.
 FORBIDDEN = ("@", "database_id", "account_id", "cloudflareaccess.com")

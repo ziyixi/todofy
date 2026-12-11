@@ -1,7 +1,6 @@
 """The native graph selects work; the original production locks and ordering still gate writes."""
 
 import hashlib
-from graphlib import TopologicalSorter
 import json
 import os
 import re
@@ -11,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 import private_lane

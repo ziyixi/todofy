@@ -9,7 +9,6 @@ import argparse
 import getpass
 import json
 import os
-from pathlib import Path
 import re
 import stat
 import subprocess
@@ -17,6 +16,7 @@ import sys
 import tomllib
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_TOKEN = Path.home() / ".config/mail-hero/cloudflare-bootstrap-20260926.token"

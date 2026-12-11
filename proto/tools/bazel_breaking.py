@@ -3,14 +3,13 @@
 import argparse
 import io
 import os
-from pathlib import Path
 import subprocess
 import tarfile
 import tempfile
+from pathlib import Path
 
 import profile_breaking
 import retired
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

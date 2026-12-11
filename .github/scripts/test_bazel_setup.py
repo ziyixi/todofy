@@ -33,7 +33,7 @@ class DownloadService:
         service = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):  # noqa: N802 - BaseHTTPRequestHandler's method name
+            def do_GET(self):
                 index = min(len(service.requests), len(service.responses) - 1)
                 service.requests.append(self.path)
                 status, body = service.responses[index]

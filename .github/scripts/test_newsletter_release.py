@@ -104,7 +104,7 @@ class ImageRelease(unittest.TestCase):
             with (
                 patch.object(release.subprocess, "run") as run,
                 patch.object(release, "inspect", return_value="sha256:" + "c" * 64),
+                self.assertRaises(ValueError),
             ):
-                with self.assertRaises(ValueError):
-                    release.publish("a" * 40, root)
+                release.publish("a" * 40, root)
             self.assertEqual(len(run.call_args_list), 1)

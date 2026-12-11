@@ -1,9 +1,9 @@
 """Read only deployed secret names before releasing Model Router's callers."""
 
 import os
-from pathlib import Path
 import sys
 import tomllib
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).absolute().parents[2] / "tools/cloud-release"))

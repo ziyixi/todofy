@@ -14,8 +14,6 @@ value; these tests keep ci.yml, the wrappers and the configs in step. They read 
 why they live here and not in any app (root AGENTS.md). Standard library only.
 """
 
-from workflow_sources import effective_ci, jobs as source_jobs, workflow_data
-
 import contextlib
 import io
 import json
@@ -26,6 +24,9 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+from workflow_sources import effective_ci, workflow_data
+from workflow_sources import jobs as source_jobs
 
 try:
     import tomllib
@@ -38,14 +39,14 @@ except ModuleNotFoundError:
     ) from None
 
 sys.path.insert(0, str(Path(__file__).parent))
-import drift_desired  # noqa: E402
+import drift_desired
 from ops_bindings import (
     home_only_findings,
-    main as ops_bindings_main,
     ops_entrypoint_findings,
     private_configs,
     private_findings,
-)  # noqa: E402
+)
+from ops_bindings import main as ops_bindings_main
 
 REPO = Path(__file__).absolute().parents[2]
 WORKFLOW = REPO / ".github" / "workflows" / "ci.yml"
