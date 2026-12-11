@@ -202,6 +202,27 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         finally:
             await executor.shutdown()
 
+    async def test_server_shutdown_closes_every_open_context_and_its_workspace(self):
+        sdk = FakeSdk()
+        executor = ModelExecutor(sdk=sdk)
+        app = create_app(model_executor=executor, access_verifier=verifier())
+        names = [f"conversations/{uuid.uuid4()}" for _ in range(2)]
+        async with app.router.lifespan_context(app):
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                for name in names:
+                    created = await client.post(
+                        "/api/codex/v1/model/conversations",
+                        json={"name": name, "model": MODEL},
+                        headers=access_headers(),
+                    )
+                    self.assertEqual(created.status_code, 200, created.text)
+            workspaces = [pathlib.Path(executor.contexts[name].directory.name) for name in names]
+            self.assertTrue(all(path.exists() for path in workspaces))
+            self.assertFalse(sdk.closed)
+        self.assertEqual(executor.contexts, {})
+        self.assertTrue(sdk.closed)
+        self.assertFalse(any(path.exists() for path in workspaces))
+
     async def test_heartbeat_error_and_disconnect_wait_for_operation_cleanup(self):
         async def slow():
             await asyncio.sleep(0.005)
