@@ -4,6 +4,7 @@ metadata:
   name: codex-gateway
   labels:
     fleet.ziyixi.science/workload: codex-gateway
+    app.kubernetes.io/part-of: codex-gateway
 spec:
   replicas: 1
   strategy:

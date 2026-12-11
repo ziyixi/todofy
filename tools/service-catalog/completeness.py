@@ -46,6 +46,14 @@ DRILL_SIGNALS = ("restore_drill_failed", "restore_drill_stale")
 VPS_COPY_SIGNAL = "vps_copy_stale"
 SWITCHER_LINE = re.compile(r"\{ id: '([a-z0-9-]+)', name: '[^']*', group: '([a-z]+)',")
 K3S_ROOT = "platform/k3s"
+# Fleet finds a VPS workload by its alias label, on the workload and on its Pods (the observer's discovery,
+# platform/src/personal_cloud/observer/discovery.py), and shows it under the app its part-of label names: an app.toml id
+# that declares [platform.vps]. The alias has the observer's shape (WORKLOAD_KEY in observer/metrics.py).
+WORKLOAD_LABEL = "fleet.ziyixi.science/workload"
+PART_OF_LABEL = "app.kubernetes.io/part-of"
+WORKLOAD_KINDS = ("Deployment", "StatefulSet", "DaemonSet", "CronJob")
+WORKLOAD_ALIAS = re.compile(r"[a-z][a-z0-9_-]{0,31}")
+POD_LABELS = {"CronJob": ("spec", "jobTemplate", "spec", "template", "metadata", "labels")}
 
 
 @dataclass(frozen=True, order=True)
@@ -128,24 +136,172 @@ def k3s_objects(root: Path) -> list[dict]:
 
 
 def manifest_objects(paths: list[Path]) -> list[dict]:
-    """Each object in these k3s manifests, as kind, name and the BACKUP_DATABASES it names (a plain line reader: the
-    manifests keep `kind:` and the metadata name at fixed indents). The private repository reads its own with it."""
+    """Each object in these k3s manifests, as kind, name, the BACKUP_DATABASES it names, its labels (with those its
+    directory's kustomization.yaml adds) and, for a workload, its Pods' labels (a plain line reader: the manifests keep
+    `kind:` and the metadata name at fixed indents). The private repository reads its own with it."""
     objects = []
     for path in paths:
+        added = kustomize_labels(path)
         for document in re.split(r"(?m)^---\s*$", path.read_text(encoding="utf-8")):
             kind = re.search(r"(?m)^kind:\s*(\S+)", document)
             name = re.search(r"(?m)^metadata:\s*\n(?:[ ]{2}\S.*\n)*?[ ]{2}name:\s*(\S+)", document)
             if kind is None or name is None:
                 continue
             databases = re.search(r"- name: BACKUP_DATABASES\s*\n\s+value:\s*(\S+)", document)
+            pods = POD_LABELS.get(kind.group(1), ("spec", "template", "metadata", "labels"))
             objects.append(
                 {
                     "kind": kind.group(1),
                     "name": name.group(1).strip("'\""),
                     "databases": [item.split("=", 1)[0] for item in databases.group(1).split(",")] if databases else [],
+                    "labels": {**added, **block_mapping(document, ("metadata", "labels"))},
+                    "pod_labels": block_mapping(document, pods) if kind.group(1) in WORKLOAD_KINDS else {},
                 }
             )
     return objects
+
+
+def flow_mapping(text: str) -> dict[str, str]:
+    """`{a: b, c: d}` as a dict of unquoted scalars."""
+    pairs = (item.split(":", 1) for item in text.strip().strip("{}").split(",") if ":" in item)
+    return {key.strip().strip("'\""): value.strip().strip("'\"") for key, value in pairs}
+
+
+def block_mapping(document: str, path: tuple[str, ...]) -> dict[str, str]:
+    """The scalar entries of the mapping at `path` in one YAML document, block or flow form, unquoted; {} where there is
+    none. A plain line reader for the manifests' shape: no list lies on any path it is asked for."""
+    stack: list[tuple[int, str]] = []
+    found: dict[str, str] = {}
+    for raw in document.splitlines():
+        line = re.sub(r"\s+#.*$", "", raw).rstrip()
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        if stripped.startswith("-"):
+            stack.append((indent, "-"))
+            continue
+        match = re.fullmatch(r"([^:\s][^:]*?):(?:\s+(.*))?", stripped)
+        if match is None:
+            continue
+        key, value = match.group(1).strip("'\""), (match.group(2) or "").strip()
+        keys = tuple(item for _, item in stack)
+        if keys == path and value:
+            found[key] = value.strip("'\"")
+        elif (*keys, key) == path and value.startswith("{"):
+            found.update(flow_mapping(value))
+        if not value:
+            stack.append((indent, key))
+    return found
+
+
+def kustomize_labels(path: Path) -> dict[str, str]:
+    """The labels the kustomization.yaml beside `path` adds to every object of that file (`labels: - pairs:` and
+    `commonLabels`), when it lists the file among its resources."""
+    kustomization = path.parent / "kustomization.yaml"
+    if not kustomization.is_file():
+        return {}
+    text = kustomization.read_text(encoding="utf-8")
+    if not re.search(rf"(?m)^\s*-\s+{re.escape(path.name)}\s*$", text):
+        return {}
+    labels = block_mapping(text, ("commonLabels",))
+    lines = text.splitlines()
+    for index, line in enumerate(lines):
+        match = re.fullmatch(r"(\s*(?:-\s+)?)pairs:\s*(\{.*\})?\s*", line)
+        if match is None:
+            continue
+        if match.group(2):
+            labels.update(flow_mapping(match.group(2)))
+            continue
+        for child in lines[index + 1 :]:
+            if not child.strip() or len(child) - len(child.lstrip(" ")) <= len(match.group(1)):
+                break
+            key, _, value = child.strip().partition(":")
+            labels[key.strip().strip("'\"")] = value.strip().strip("'\"")
+    return labels
+
+
+def workload_aliases(objects: list[dict]) -> frozenset[str]:
+    return frozenset(
+        o["labels"][WORKLOAD_LABEL] for o in objects if o["kind"] in WORKLOAD_KINDS and WORKLOAD_LABEL in o["labels"]
+    )
+
+
+def workload_findings(
+    objects: list[dict],
+    platforms: dict[str, dict | None],
+    where: str,
+    home: str | None = None,
+    taken: frozenset[str] = frozenset(),
+) -> list[Finding]:
+    """Fleet's side of `where`'s k3s workloads: each carries an alias on itself and on its Pods, unique also against
+    `taken` (the other repository's), and its part-of label names an app of `platforms` that declares [platform.vps];
+    `home`, when set, is the app whose directory holds them, which they must name."""
+    findings = []
+    seen: dict[str, str] = {}
+    for item in objects:
+        if item["kind"] not in WORKLOAD_KINDS:
+            continue
+        what = f"{where} 的 {item['kind']} {item['name']}"
+        alias, owner = item["labels"].get(WORKLOAD_LABEL), item["labels"].get(PART_OF_LABEL)
+        app = owner if owner in platforms else ""
+        if alias is None or WORKLOAD_ALIAS.fullmatch(alias) is None:
+            findings.append(
+                Finding(
+                    "PLATFORM_WORKLOAD_UNLABELLED",
+                    app,
+                    "vps",
+                    f"{what} 要在 metadata.labels 和 Pod 模板的 labels 都写 {WORKLOAD_LABEL}: <别名>"
+                    "（小写字母开头，至多 32 个字符），Fleet 才看得到它",
+                )
+            )
+        elif item["pod_labels"].get(WORKLOAD_LABEL) != alias:
+            findings.append(
+                Finding(
+                    "PLATFORM_WORKLOAD_UNLABELLED",
+                    app,
+                    "vps",
+                    f"{what} 的 Pod 模板 labels 也要写 {WORKLOAD_LABEL}: {alias}，Fleet 才算得到它的 Pod",
+                )
+            )
+        elif alias in seen or alias in taken:
+            findings.append(
+                Finding(
+                    "PLATFORM_WORKLOAD_DUPLICATE",
+                    app,
+                    "vps",
+                    f"{what} 的别名 {alias} 已被 {seen.get(alias, '另一个仓库的工作负载')} 用了：换一个",
+                )
+            )
+        else:
+            seen[alias] = f"{item['kind']} {item['name']}"
+        if owner is None:
+            findings.append(
+                Finding(
+                    "PLATFORM_WORKLOAD_UNOWNED",
+                    "",
+                    "vps",
+                    f"{what} 要写 {PART_OF_LABEL}: <应用 id>（它的 app.toml），Fleet 按它把工作负载归到应用下",
+                )
+            )
+        elif home is not None and owner != home:
+            findings.append(
+                Finding(
+                    "PLATFORM_WORKLOAD_UNOWNED", home, "vps", f"{what} 在 {home} 的目录里，{PART_OF_LABEL} 却是 {owner}"
+                )
+            )
+        elif (platforms.get(owner) or {}).get("vps") is None:
+            findings.append(
+                Finding(
+                    "PLATFORM_WORKLOAD_UNOWNED",
+                    app,
+                    "vps",
+                    f"{what} 属于 {owner}，但没有这个应用，或它的 app.toml 没写 [platform.vps]",
+                )
+            )
+    return findings
 
 
 def entry_signals(catalog: Catalog, app: str) -> set[str]:
@@ -472,6 +628,7 @@ def check(catalog: Catalog) -> list[Finding]:
                 f"切换器列出 {entry}（{group}），但它的 app.toml 没有 [platform.switcher]",
             )
     findings.extend(ownership_findings(cronjobs, volumes, catalog.platform, K3S_ROOT))
+    findings.extend(workload_findings(objects, catalog.platform, K3S_ROOT))
     return sorted(set(findings))
 
 
@@ -480,6 +637,9 @@ def check(catalog: Catalog) -> list[Finding]:
 # and sources are the files under it. Test data and dependencies are not deployable.
 PRIVATE_SKIPPED = {"node_modules", ".git", "tests", "test", "testdata", "fixtures", "docs"}
 PRIVATE_SOURCES = (".py", ".ts", ".tsx", ".mjs", ".js")
+# The workload rule (workload_findings) holds for the private applications once the pinned checkout carries the labels;
+# until then the pinned private revision would fail every run's private check.
+PRIVATE_WORKLOADS_CHECKED = False
 # A volume claim a Python installer creates: resource("PersistentVolumeClaim", "<name>", ...) and the like.
 GENERATED_CLAIM = re.compile(r"[\"']PersistentVolumeClaim[\"'],\s*[\"']([a-z0-9-]+)[\"'](?!\s*:)")
 SWITCHER_EXTRA = re.compile(r"mountAppSwitcher\(.*extra:", re.S)
@@ -496,9 +656,10 @@ def private_files(root: Path, pattern: str) -> list[Path]:
     ]
 
 
-def private_check(root: Path, public: dict[str, dict | None]) -> list[Finding]:
+def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[str] = frozenset()) -> list[Finding]:
     """The private applications' declarations under the same rules, against the private checkout's own files.
-    `public` holds the public apps' declarations, which a private `covered_by` may name."""
+    `public` holds the public apps' declarations, which a private `covered_by` may name; `taken`, the public workload
+    aliases, which a private workload may not reuse."""
     findings: list[Finding] = []
     homes: dict[Path, str] = {}
     platforms: dict[str, dict | None] = {}
@@ -562,6 +723,16 @@ def private_check(root: Path, public: dict[str, dict | None]) -> list[Finding]:
         findings.extend(declaration_findings(app, platform, manifest, root / "handoff", everyone))
         if platform is None:
             continue
+        if PRIVATE_WORKLOADS_CHECKED:
+            findings.extend(
+                workload_findings(
+                    objects[app],
+                    platforms,
+                    f"{app}/",
+                    home=app,
+                    taken=taken | workload_aliases([o for other in objects if other != app for o in objects[other]]),
+                )
+            )
         own_jobs = {o["name"]: o for o in objects[app] if o["kind"] == "CronJob"}
         own_volumes = {o["name"] for o in objects[app] if o["kind"] == "PersistentVolumeClaim"} | generated[app]
         findings.extend(job_findings(app, platform, own_jobs, own_volumes, "它的目录"))
@@ -711,7 +882,9 @@ def main(argv: list[str] | None = None) -> int:
                 return 1
             # A refused declaration's message and a traceback name private paths: CI prints a fixed code only.
             try:
-                findings = private_check(args.private.resolve(), catalog.platform)
+                findings = private_check(
+                    args.private.resolve(), catalog.platform, workload_aliases(k3s_objects(catalog.root))
+                )
             except CatalogError as error:
                 print(error if args.names else "::error::PRIVATE_PLATFORM_INVALID")
                 return 1

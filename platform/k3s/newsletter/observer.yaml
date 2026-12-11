@@ -4,6 +4,7 @@ metadata:
   name: platform-observer
   labels:
     fleet.ziyixi.science/workload: platform-observer
+    app.kubernetes.io/part-of: platform
 spec:
   schedule: '*/5 * * * *'
   timeZone: Etc/UTC
