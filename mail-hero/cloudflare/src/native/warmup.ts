@@ -9,8 +9,8 @@
 // - matches the path against every binding (http-path.ts splitPath and matchTemplate over the transcoder's routes);
 // - reads the request message from its wire JSON with the strict profile (wire-json.ts fromWire, which reflects over
 //   the message and checks its value rules): the body's fields, the path variables and the query parameters;
-// - maps synthetic D1 rows to the answer with api-v2.ts's own mappers (toDelivery, toMessage, ...) and writes it with
-//   the wire profile (toWire, JSON.stringify).
+// - maps synthetic D1 rows to the answer with the API's own mappers (api-v2-mapping.ts: toDelivery, toMessage, ...)
+//   and writes it with the wire profile (toWire, JSON.stringify).
 //
 // The calls are the overview (the UI's first request), the three methods that make a delivery (SendMessage,
 // ResendDelivery, TestEndpoint), the lists and reads the UI opens, one update with a field mask, and the two RPCs the
@@ -45,7 +45,15 @@ import {
 import { AttemptBucketSchema } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import type { Row } from './api-common.ts';
-import { toAttempt, toContent, toDelivery, toMessage, toOverview, toSettings, toSetupStatus } from './api-v2.ts';
+import {
+  toAttempt,
+  toContent,
+  toDelivery,
+  toMessage,
+  toOverview,
+  toSettings,
+  toSetupStatus,
+} from './api-v2-mapping.ts';
 import type { ParsedRecord } from './api-messages.ts';
 import { buildStatus, type StatusInput } from './ops-core.ts';
 import { guardState } from './ops-guard.ts';

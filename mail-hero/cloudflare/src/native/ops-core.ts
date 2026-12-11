@@ -36,7 +36,7 @@ import {
   WireJsonError,
 } from '@ziyixi/proto/wire-json';
 import type { Env } from './types.ts';
-import { alertSignals, alertSnapshot } from './alerts.ts';
+import { alertSignals, alertSnapshot, type AlertSnapshot } from './alerts.ts';
 import { sendPauseUntil } from './api-common.ts';
 import { backupStatus, withBackupWrite } from './backup.ts';
 import { coordinatorRequest } from './capacity.ts';
@@ -131,7 +131,7 @@ export interface StatusInput {
   >;
   /** null when a read failed: the status is then `down` with the single signal status_unavailable. */
   coordinator: CoordinatorOpsStatus | null;
-  snapshot: Row | null;
+  snapshot: AlertSnapshot | null;
   active: Array<{ code: string; active_since: string | null }> | null;
 }
 
@@ -167,7 +167,7 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
     );
   }
   const guard = coordinator.guard;
-  const view: Row = { ...snapshot };
+  const view: AlertSnapshot = { ...snapshot };
   if (coordinator.capacity) {
     view.capacity_used_bytes = coordinator.capacity.used_bytes;
     view.capacity_limit_bytes = coordinator.capacity.limit_bytes;
@@ -240,11 +240,11 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
     {
       jobs_pending: coordinator.jobs_pending,
       jobs_failed: coordinator.jobs_failed,
-      parse_failed: Number(snapshot.parse_failed),
-      delivery_failed: Number(snapshot.delivery_failed),
-      policy_error: Number(snapshot.policy_error),
-      blocked_waiting: Number(snapshot.blocked_waiting),
-      paused_waiting: Number(snapshot.paused_waiting),
+      parse_failed: snapshot.parse_failed,
+      delivery_failed: snapshot.delivery_failed,
+      policy_error: snapshot.policy_error,
+      blocked_waiting: snapshot.blocked_waiting,
+      paused_waiting: snapshot.paused_waiting,
       oldest_pending_age_seconds: snapshot.oldest_pending_at ? Math.max(0, Math.floor((time - oldest) / 1000)) : 0,
       ...(coordinator.capacity
         ? {
@@ -252,7 +252,7 @@ export function buildStatus({ time, env, coordinator, snapshot, active }: Status
             capacity_limit_bytes: coordinator.capacity.limit_bytes,
           }
         : {}),
-      logical_bytes: Number(snapshot.logical_bytes),
+      logical_bytes: snapshot.logical_bytes,
       ingest_today_messages: today.messages,
       ingest_today_bytes: today.bytes,
       ...(messageLimit ? { ingest_limit_messages: messageLimit } : {}),
@@ -302,7 +302,7 @@ export const VAULT_CREDENTIALS = {
 /** status(): one Durable Object request, then at most STATUS_MAX_D1_STATEMENTS bounded D1 reads, no writes. */
 export async function opsStatus(env: Env, time = Date.now()): Promise<wire.OpsStatus> {
   let coordinator: CoordinatorOpsStatus | null = null,
-    snapshot: Row | null = null,
+    snapshot: AlertSnapshot | null = null,
     active: StatusInput['active'] = null;
   try {
     const response = await coordinatorRequest(env, '/ops/status');

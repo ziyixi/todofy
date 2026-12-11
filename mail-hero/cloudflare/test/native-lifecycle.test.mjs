@@ -155,7 +155,12 @@ async function delivery(env, id, revision, state = 'delivered', extra = {}) {
 }
 /** UpdateSettings' core (api-settings.ts) with the inputs as one object: version, the fields it changes, the confirmation. */
 const patch = ({ version, retention_confirmation, apply_existing, ...input }, env, owner) =>
-  patchSettings(env, owner, input, version, retention_confirmation ?? null, apply_existing === true);
+  patchSettings(env, owner, {
+    input,
+    expected: version,
+    confirmation: retention_confirmation ?? null,
+    applyExisting: apply_existing === true,
+  });
 
 test('new lifecycle defaults never retroactively enroll historical mail', async () => {
   const env = environment(),

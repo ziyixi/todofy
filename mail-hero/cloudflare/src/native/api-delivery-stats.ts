@@ -1,7 +1,7 @@
 // The delivery dashboard's numbers (mailhero.ui.v2 SummarizeDeliveryAttempts) and the time ranges of its drill-down
 // (ListDeliveries' attempt filter): attempts that ended within a range, by outcome, in hours or days of a time zone.
 import type { Env } from './types.ts';
-import { bad, rows, type Row } from './api-common.ts';
+import { bad, rows } from './api-common.ts';
 import { HttpError } from './security.ts';
 import { RESULT_SQL } from './api-deliveries.ts';
 
@@ -148,7 +148,8 @@ function localStart(zone: ZoneSegments, wall: number): number {
   }
 }
 
-type Counts = { succeeded: number; retried: number; failed: number; unknown: number };
+/** The attempts of each result in a range. */
+export type Counts = { succeeded: number; retried: number; failed: number; unknown: number };
 const zero = (): Counts => ({ succeeded: 0, retried: 0, failed: 0, unknown: 0 });
 
 /** What SummarizeDeliveryAttempts asks for: an exact range (ISO instants), the buckets' length and an IANA zone. */
@@ -159,7 +160,17 @@ export interface StatsQuery {
   tz: string;
 }
 
-export async function deliveryStats(env: Env, query: StatsQuery): Promise<Row> {
+/** SummarizeDeliveryAttempts' answer: the range, the totals and each bucket's counts. */
+export interface DeliveryStats {
+  from: string;
+  to: string;
+  bucket: DeliveryBucket;
+  time_zone: string;
+  totals: Counts;
+  buckets: Array<Counts & { start: string; end: string }>;
+}
+
+export async function deliveryStats(env: Env, query: StatsQuery): Promise<DeliveryStats> {
   const { bucket, tz } = query;
   const format = zoneFormat(tz);
   const range = deliveryRange(query.from, query.to, bucket === 'hour' ? 7 : 90);
@@ -179,7 +190,7 @@ export async function deliveryStats(env: Env, query: StatsQuery): Promise<Row> {
     bucket === 'hour'
       ? `strftime('%Y-%m-%dT%H',a.finished_at,${modifier})||'|'||${modifier}`
       : `strftime('%Y-%m-%d',a.finished_at,${modifier})`;
-  const grouped = await rows(
+  const grouped = await rows<Counts & { bucket: string }>(
     env,
     `SELECT ${key} bucket,
     sum(${RESULT_SQL.SUCCEEDED}) succeeded,
@@ -195,14 +206,10 @@ export async function deliveryStats(env: Env, query: StatsQuery): Promise<Row> {
   );
   const totals = zero(),
     byBucket = new Map<string, Counts>();
-  for (const row of grouped) {
-    const counts = {
-      succeeded: Number(row.succeeded),
-      retried: Number(row.retried),
-      failed: Number(row.failed),
-      unknown: Number(row.unknown),
-    };
-    byBucket.set(row.bucket, counts);
+  // Each group has at least one attempt, so each sum is an integer, never NULL.
+  for (const { bucket: key, succeeded, retried, failed, unknown } of grouped) {
+    const counts = { succeeded, retried, failed, unknown };
+    byBucket.set(key, counts);
     for (const field of ['succeeded', 'retried', 'failed', 'unknown'] as const) totals[field] += counts[field];
   }
   const starts: Array<{ at: number; key: string }> = [];

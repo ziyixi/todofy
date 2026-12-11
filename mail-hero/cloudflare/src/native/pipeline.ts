@@ -593,7 +593,7 @@ async function parseJob(env: Env, key: string, attempts = 0): Promise<number | n
     const raw = await env.MAIL_STORE.get(message.raw_key);
     if (!raw || raw.size !== message.size_bytes) throw new ParseError('raw_content_unavailable');
     const capacity = await capacitySnapshot(env);
-    const preserveAttachments = Number(capacity.used_bytes) < Number(capacity.limit_bytes) * 0.95;
+    const preserveAttachments = capacity.used_bytes < capacity.limit_bytes * 0.95;
     const parsed = await parseMail(await raw.arrayBuffer(), env, prefix, {
       storeAttachmentCopies: preserveAttachments,
     });

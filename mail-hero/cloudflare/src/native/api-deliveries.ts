@@ -17,9 +17,11 @@ import {
   required,
   rows,
   sendPauseUntil,
+  type ActionRow,
   type Cursor,
+  type DeliveryRow,
+  type DeliveryView,
   type Page,
-  type Row,
 } from './api-common.ts';
 import type { DeliveryRange } from './api-delivery-stats.ts';
 
@@ -49,16 +51,32 @@ export interface DeliveryQuery {
   cursor: Cursor | null;
 }
 
+/** A delivery_attempts row. */
+export type AttemptRow = {
+  id: string;
+  event_id: string;
+  attempt_no: number;
+  started_at: string;
+  finished_at: string | null;
+  http_status: number | null;
+  duration_ms: number | null;
+  outcome: string | null;
+  error_code: string | null;
+  response_preview: string | null;
+  credential_key_id: string | null;
+};
+
 export async function listDeliveries(env: Env, query: DeliveryQuery): Promise<Page> {
   // One event may have several matching attempts. Materializing distinct IDs
   // keeps the drill-down list distinct, while the chart counts attempts.
   const range = query.result && query.range ? query.range : null;
-  const matching = range
-    ? ` JOIN (
+  const matching =
+    range && query.result
+      ? ` JOIN (
     SELECT DISTINCT a.event_id FROM delivery_attempts a
-    WHERE a.finished_at>=? AND a.finished_at<? AND ${RESULT_SQL[query.result!]}
+    WHERE a.finished_at>=? AND a.finished_at<? AND ${RESULT_SQL[query.result]}
   ) matched ON matched.event_id=d.event_id`
-    : '';
+      : '';
   const binds: unknown[] = range ? [range.from, range.to] : [];
   const conditions: string[] = [];
   if (range) conditions.push("m.origin='cloudflare'");
@@ -75,7 +93,7 @@ export async function listDeliveries(env: Env, query: DeliveryQuery): Promise<Pa
     binds.push(query.cursor.time, query.cursor.id);
   }
   binds.push(query.limit + 1);
-  const items = await rows(
+  const items = await rows<DeliveryRow>(
     env,
     deliverySelect +
       matching +
@@ -93,7 +111,7 @@ export async function listDeliveries(env: Env, query: DeliveryQuery): Promise<Pa
   );
 }
 
-export async function getDelivery(env: Env, id: string): Promise<Row> {
+export async function getDelivery(env: Env, id: string): Promise<DeliveryView> {
   return delivery(env, id);
 }
 
@@ -103,17 +121,17 @@ export async function listAttempts(
   id: string,
   limit: number,
   before: number | null,
-): Promise<{ items: Row[]; next: number | null }> {
+): Promise<{ items: AttemptRow[]; next: number | null }> {
   await required(env, 'SELECT event_id FROM deliveries WHERE event_id=?', id);
   const items =
     before === null
-      ? await rows(
+      ? await rows<AttemptRow>(
           env,
           'SELECT * FROM delivery_attempts WHERE event_id=? ORDER BY attempt_no DESC LIMIT ?',
           id,
           limit + 1,
         )
-      : await rows(
+      : await rows<AttemptRow>(
           env,
           'SELECT * FROM delivery_attempts WHERE event_id=? AND attempt_no<? ORDER BY attempt_no DESC LIMIT ?',
           id,
@@ -122,16 +140,16 @@ export async function listAttempts(
         );
   if (items.length <= limit) return { items, next: null };
   const page = items.slice(0, limit);
-  return { items: page, next: page.at(-1)!.attempt_no };
+  return { items: page, next: page.at(-1)?.attempt_no ?? null };
 }
 
-export async function getAttempt(env: Env, id: string, attemptNo: number): Promise<Row> {
-  return required(env, 'SELECT * FROM delivery_attempts WHERE event_id=? AND attempt_no=?', id, attemptNo);
+export async function getAttempt(env: Env, id: string, attemptNo: number): Promise<AttemptRow> {
+  return required<AttemptRow>(env, 'SELECT * FROM delivery_attempts WHERE event_id=? AND attempt_no=?', id, attemptNo);
 }
 
 /** A delivery's frozen request as text (null once the message's content was deleted) and its SHA-256. */
 export async function readPayload(env: Env, id: string): Promise<{ body: string | null; sha256: string }> {
-  const record = await required(
+  const record = await required<{ payload_key: string | null; payload_sha256: string; content_deleted: number }>(
     env,
     `SELECT d.payload_key,d.payload_sha256,(m.content_deleted_at IS NOT NULL) content_deleted
     FROM deliveries d JOIN messages m ON m.id=d.message_id WHERE d.event_id=?`,
@@ -163,10 +181,14 @@ export async function changeDelivery(
   id: string,
   change: 'retry' | 'cancel',
   actionID: string,
-): Promise<Row> {
-  const entry = await action(env, owner, actionID, change, id, null);
+): Promise<DeliveryView> {
+  const entry = await action(env, owner, { id: actionID, operation: change, resource: id, input: null });
   if (!entry.result_ref) {
-    const expected = await required(env, 'SELECT * FROM deliveries WHERE event_id=?', id);
+    const expected = await required<{ payload_key: string | null; created_at: string }>(
+      env,
+      'SELECT payload_key,created_at FROM deliveries WHERE event_id=?',
+      id,
+    );
     if (
       change === 'retry' &&
       (!expected.payload_key || Date.parse(expected.created_at) < Date.now() - RETRY_WINDOW_MS)
@@ -192,7 +214,11 @@ export async function changeDelivery(
       ).bind(id),
     ]);
     if (!result[0]?.meta.changes) {
-      const completed = await required(env, 'SELECT result_ref FROM ui_actions WHERE id=?', entry.id);
+      const completed = await required<Pick<ActionRow, 'result_ref'>>(
+        env,
+        'SELECT result_ref FROM ui_actions WHERE id=?',
+        entry.id,
+      );
       if (!completed.result_ref) {
         throw change === 'cancel'
           ? new HttpError(409, 'not_cancellable', '发送中或已完成的事件无法取消')
@@ -204,18 +230,24 @@ export async function changeDelivery(
   return delivery(env, id);
 }
 
+/** Where and under which request a delivery's message is sent again (resendDelivery). */
+export interface Resend {
+  readonly endpointID: string;
+  /** The message's version the request carried. */
+  readonly expectedVersion: number;
+  readonly actionID: string;
+}
 /** Sends a delivery's message again as a new event to an endpoint, if the message is still at `expectedVersion`. */
-export async function resendDelivery(
-  env: Env,
-  owner: string,
-  id: string,
-  endpointID: string,
-  expectedVersion: number,
-  actionID: string,
-): Promise<Row> {
-  const entry = await action(env, owner, actionID, 'replay', id, [endpointID, expectedVersion]);
+export async function resendDelivery(env: Env, owner: string, id: string, resend: Resend): Promise<DeliveryView> {
+  const { endpointID, expectedVersion, actionID } = resend;
+  const entry = await action(env, owner, {
+    id: actionID,
+    operation: 'replay',
+    resource: id,
+    input: [endpointID, expectedVersion],
+  });
   if (entry.result_ref) return delivery(env, entry.result_ref);
-  const existing = await first(
+  const existing = await first<{ event_id: string }>(
     env,
     'SELECT event_id FROM deliveries WHERE action_request_id=? AND replay_of_event_id=?',
     actionID,
@@ -225,8 +257,12 @@ export async function resendDelivery(
     await finishAction(env, entry, existing.event_id, 201);
     return delivery(env, existing.event_id);
   }
-  const previous = await required(env, 'SELECT message_id FROM deliveries WHERE event_id=?', id);
-  const endpoint = await required(
+  const previous = await required<{ message_id: string }>(
+    env,
+    'SELECT message_id FROM deliveries WHERE event_id=?',
+    id,
+  );
+  const endpoint = await required<{ current_revision_id: string }>(
     env,
     'SELECT current_revision_id FROM webhook_endpoints WHERE id=? AND archived_at IS NULL',
     endpointID,

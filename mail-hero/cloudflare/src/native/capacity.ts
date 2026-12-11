@@ -37,10 +37,12 @@ export async function releaseObjectCapacity(env: Env, key: string, legacyBytes =
   const response = await coordinatorRequest(env, '/capacity/release', { key, legacy_bytes: legacyBytes });
   if (!response.ok) throw new Error('capacity_release_unavailable');
 }
-export async function capacitySnapshot(env: Env): Promise<Record<string, unknown>> {
+/** The ledger's totals as the coordinator answers /capacity/status (CapacityLedger.snapshot). */
+export type CapacityStatus = ReturnType<CapacityLedger['snapshot']>;
+export async function capacitySnapshot(env: Env): Promise<CapacityStatus> {
   const response = await coordinatorRequest(env, '/capacity/status');
   if (!response.ok) throw new Error('capacity_unavailable');
-  return response.json();
+  return response.json<CapacityStatus>();
 }
 
 export async function reconcileCapacity(env: Env): Promise<{ checked: number; released: number }> {

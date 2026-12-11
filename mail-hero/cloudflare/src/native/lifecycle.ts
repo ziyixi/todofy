@@ -381,10 +381,18 @@ export async function runLifecycle(
   return { continueSoon: more || processed >= 2, processed };
 }
 
-export async function lifecycleStorage(env: Env): Promise<Row> {
+/** The storage the lifecycle accounts for: bytes awaiting physical deletion. Actual bucket usage is not measured. */
+export type LifecycleStorage = {
+  pending_physical_delete_bytes: number;
+  bucket_actual_bytes: null;
+  account_r2_bytes: null;
+  measured_at: null;
+  actual_usage_status: 'not_measured';
+};
+export async function lifecycleStorage(env: Env): Promise<LifecycleStorage> {
   const pending = await env.DB.prepare(
     'SELECT COALESCE(sum(pending_delete_bytes),0) pending_physical_delete_bytes FROM messages INDEXED BY messages_pending_delete_idx WHERE pending_delete_bytes>0',
-  ).first<Row>();
+  ).first<{ pending_physical_delete_bytes: number }>();
   return {
     pending_physical_delete_bytes: pending?.pending_physical_delete_bytes ?? 0,
     bucket_actual_bytes: null,

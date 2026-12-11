@@ -24,6 +24,7 @@ copied_source_files(
         "native/api-filter.ts",
         "native/api-messages.ts",
         "native/api-settings.ts",
+        "native/api-v2-mapping.ts",
         "native/api-v2.ts",
         "native/backup.ts",
         "native/backup-artifact-capacity.ts",
@@ -313,6 +314,18 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "native_api-v2-mapping",
+    srcs = [":native/api-v2-mapping.ts"],
+    deps = [
+        ":native_api-common",
+        ":native_api-messages",
+        "//proto/mailhero/ui/v2:ts",
+        "//proto/ts:protobuf",
+        "//proto/ts:protobuf-wkt",
+    ],
+)
+
+ts_source_library(
     name = "native_api-v2",
     srcs = [":native/api-v2.ts"],
     deps = [
@@ -323,6 +336,7 @@ ts_source_library(
         ":native_api-filter",
         ":native_api-messages",
         ":native_api-settings",
+        ":native_api-v2-mapping",
         ":native_dependencies",
         ":native_security",
         ":native_types",
@@ -332,7 +346,6 @@ ts_source_library(
         "//proto/ts:http-transcoder",
         "//proto/ts:page-token",
         "//proto/ts:protobuf",
-        "//proto/ts:protobuf-wkt",
         "//proto/ts:rpc-status",
     ],
 )
@@ -365,7 +378,7 @@ ts_source_library(
     deps = [
         ":native_api-common",
         ":native_api-messages",
-        ":native_api-v2",
+        ":native_api-v2-mapping",
         ":native_ops-core",
         ":native_ops-guard",
         "//proto/mailhero/ui/v2:ts",
@@ -492,6 +505,7 @@ js_library(
         ":native_api-messages",
         ":native_api-settings",
         ":native_api-v2",
+        ":native_api-v2-mapping",
         ":native_backup-artifact-capacity",
         ":native_backup-checksum",
         ":native_backup-retention",
