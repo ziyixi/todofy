@@ -1,0 +1,106 @@
+{
+  "comment": "Every backup cleanup in the repository: code that deletes old backup copies. gate.py reads this file into the Lean gate (Gate.lean); tests/test_implementations.py checks it against the code. A cleanup with a `test` runs every case of //contracts/backup-retention-v1:cases and checks each id it deletes is on that case's `may_delete` list for its `keep` (`may_delete_pinned` when `pins_proven`).",
+  "cleanups": [
+    {
+      "id": "backup-kit",
+      "place": "bucket",
+      "apps": ["dashboard", "personal-mcp", "storage"],
+      "source": "packages/backup-kit/src/write.ts",
+      "function": "applyRetention",
+      "keep": 30,
+      "pins_proven": true,
+      "test": "packages/backup-kit/test/retention-contract.test.ts"
+    },
+    {
+      "id": "mailsort",
+      "place": "bucket",
+      "apps": ["mailsort"],
+      "source": "mailsort/worker/src/backup.ts",
+      "function": "applyRetention",
+      "keep": 30,
+      "pins_proven": false,
+      "test": "mailsort/worker/test/retention-contract.test.ts"
+    },
+    {
+      "id": "watch",
+      "place": "bucket",
+      "apps": ["watch"],
+      "source": "watch/worker/src/backup.ts",
+      "function": "applyRetention",
+      "keep": 30,
+      "pins_proven": false,
+      "test": "watch/worker/test/retention-contract.test.ts"
+    },
+    {
+      "id": "links",
+      "place": "bucket",
+      "apps": ["links"],
+      "source": "links/worker/src/backup-runner.ts",
+      "function": "applyRetention",
+      "keep": 30,
+      "pins_proven": false,
+      "test": "links/worker/test/retention-contract.test.ts"
+    },
+    {
+      "id": "tasks",
+      "place": "bucket",
+      "apps": ["tasks"],
+      "source": "tasks/worker/src/backup-runner.ts",
+      "function": "applyRetention",
+      "keep": 7,
+      "pins_proven": false,
+      "test": "tasks/worker/test/retention-contract.test.ts"
+    },
+    {
+      "id": "todofy",
+      "place": "bucket",
+      "apps": ["todofy"],
+      "source": "todofy/worker/todofy/core/backup.py",
+      "function": "expired_prefixes",
+      "keep": 7,
+      "pins_proven": false,
+      "test": "todofy/tests/unit/test_backup_retention_contract.py"
+    },
+    {
+      "id": "model-router",
+      "place": "bucket",
+      "apps": ["model-router"],
+      "source": "model-router/worker/src/backup.ts",
+      "function": "planDailyPrune",
+      "keep": 7,
+      "pins_proven": false,
+      "test": "model-router/worker/test/retention-contract.test.ts"
+    },
+    {
+      "id": "mail-hero",
+      "place": "bucket",
+      "apps": ["mail-hero"],
+      "source": "mail-hero/cloudflare/src/native/backup-retention.ts",
+      "function": "retainedBackupKeys",
+      "keep": 7,
+      "by_day": true,
+      "pins_proven": false,
+      "test": "mail-hero/cloudflare/test/retention-contract.test.mjs"
+    },
+    {
+      "id": "mail-hero-copy",
+      "place": "copy",
+      "apps": ["mail-hero"],
+      "source": "mail-hero/cloudflare/src/native/second-copy.ts",
+      "function": "plan",
+      "keep": 7,
+      "pins_proven": false,
+      "test": "mail-hero/cloudflare/test/second-copy-contract.test.mjs"
+    },
+    {
+      "id": "storage-vps-copy",
+      "place": "copy",
+      "apps": ["newsletter", "platform"],
+      "source": "storage/worker/src/vps-copy.ts",
+      "function": "copyRetention",
+      "keep": 7,
+      "pins_proven": false,
+      "test": "storage/worker/test/retention-contract.test.ts"
+    }
+  ]
+}

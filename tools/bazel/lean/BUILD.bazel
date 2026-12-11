@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_binary", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 # MODULE.bazel loads repositories.bzl (the Lean toolchain's repository rule); a load needs no visibility.
@@ -7,6 +7,14 @@ package(default_visibility = ["//tools:__pkg__"])
 
 exports_files(
     ["check_lean.py"],
+    visibility = ["//contracts:__subpackages__"],
+)
+
+# A contract's own checks that build a Lean file before checking it (contracts/backup-retention-v1's gate).
+py_library(
+    name = "check_lean",
+    srcs = ["check_lean.py"],
+    imports = ["."],
     visibility = ["//contracts:__subpackages__"],
 )
 

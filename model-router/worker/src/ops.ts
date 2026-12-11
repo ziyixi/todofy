@@ -80,7 +80,7 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
         severity: Severity.WARNING,
         metrics: { age_hours: Math.floor(backupAge / 3600) },
       });
-    // The monthly restore drill (docs/backup.md 恢复演练): a fault it found, or no pass for 35 days.
+    // The restore drill every six days (docs/backup.md 恢复演练): a fault it found, or no pass for 7 days.
     if (drill.failed) signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: {} });
     if (drill.stale) signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: {} });
     // pause_background_callers (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): seconds left, since it began.
