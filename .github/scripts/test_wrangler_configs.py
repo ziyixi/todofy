@@ -304,7 +304,8 @@ def steps(job: str) -> list[dict]:
     found = []
     for chunk in re.split(r"^      - ", job, flags=re.MULTILINE)[1:]:
         lines = ("      - " + chunk).splitlines()
-        step = {"name": "", "env": {}, "run": "", "working-directory": ""}
+        env: dict[str, str] = {}
+        step: dict[str, str | dict[str, str]] = {"name": "", "env": env, "run": "", "working-directory": ""}
         index = 0
         while index < len(lines):
             line = lines[index]
@@ -325,7 +326,7 @@ def steps(job: str) -> list[dict]:
                 for entry in block:
                     match = re.match(r"^          ([A-Z0-9_]+): ?(.*)$", entry)
                     if match:
-                        step["env"][match.group(1)] = match.group(2).strip()
+                        env[match.group(1)] = match.group(2).strip()
             elif name == "run":
                 step["run"] = rest if rest not in ("|", ">") else "\n".join(entry[10:] for entry in block)
         found.append(step)

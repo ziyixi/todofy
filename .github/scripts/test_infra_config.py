@@ -72,6 +72,8 @@ from cloud_profile import load_profile, load_resources  # noqa: E402
 
 # The public configuration generator, loaded by file: its module name "generate" is too generic for sys.path.
 _spec = importlib.util.spec_from_file_location("cloud_config_generate", REPO / "tools" / "cloud-config" / "generate.py")
+if _spec is None or _spec.loader is None:
+    raise ImportError("generate.py has no module loader")
 generate = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(generate)
 
@@ -110,6 +112,14 @@ def hcl_map(text: str, name: str) -> dict[str, str]:
     if not match:
         raise AssertionError(f"locals map {name} not found")
     return dict(re.findall(r'^\s*"([^"]+)"\s*=\s*(.+?)\s*$', match.group(1), re.MULTILINE))
+
+
+def matched(pattern: str, text: str, flags: int = 0) -> re.Match[str]:
+    """re.search that must find the pattern: a missing block fails the test, naming the pattern."""
+    match = re.search(pattern, text, flags)
+    if match is None:
+        raise AssertionError(f"no match for {pattern!r}")
+    return match
 
 
 class Boundary(unittest.TestCase):
@@ -290,8 +300,8 @@ class MatchesTheApps(unittest.TestCase):
         owner = hcl_map(code, "owner_apps")
         destinations = {
             key: [
-                re.search(r'domain\s*=\s*"([^"]+)"', value).group(1),
-                *re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1)),
+                matched(r'domain\s*=\s*"([^"]+)"', value).group(1),
+                *re.findall(r'"([^"]+)"', matched(r"more\s*=\s*\[(.*?)\]", value).group(1)),
             ]
             for key, value in owner.items()
         }
@@ -334,12 +344,12 @@ class MatchesTheApps(unittest.TestCase):
         """Every Access application's destinations (host or host/path, `*` as the last segment) by application key."""
         owner = {
             key: [
-                re.search(r'domain\s*=\s*"([^"]+)"', value).group(1),
-                *re.findall(r'"([^"]+)"', re.search(r"more\s*=\s*\[(.*?)\]", value).group(1)),
+                matched(r'domain\s*=\s*"([^"]+)"', value).group(1),
+                *re.findall(r'"([^"]+)"', matched(r"more\s*=\s*\[(.*?)\]", value).group(1)),
             ]
             for key, value in hcl_map(code, "owner_apps").items()
         }
-        backup = re.search(
+        backup = matched(
             r'resource "cloudflare_zero_trust_access_application" "mail_hero_backup" \{.*?^\s*domain\s*=\s*"([^"]+)"',
             code,
             re.DOTALL | re.MULTILINE,

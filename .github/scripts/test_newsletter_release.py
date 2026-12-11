@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 REPO = Path(__file__).absolute().parents[2]
 spec = importlib.util.spec_from_file_location("newsletter_image", REPO / "tools/container-release/image.py")
+if spec is None or spec.loader is None:
+    raise ImportError("image.py has no module loader")
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 

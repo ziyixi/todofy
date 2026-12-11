@@ -96,7 +96,7 @@ def _normalize(path: PurePosixPath) -> PurePosixPath:
 
 
 def eslint_packages(manifest: dict) -> list[str]:
-    names = set()
+    names: set[str] = set()
     for field in DEPENDENCY_FIELDS:
         names.update(name for name in manifest.get(field) or {} if ESLINT_PACKAGE.match(name))
     return sorted(names)

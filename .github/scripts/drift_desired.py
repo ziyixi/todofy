@@ -52,7 +52,7 @@ VERSION = 1
 
 # Shared public inventory, validated by the catalog and independent Wrangler tests.
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
-from catalog import load_catalog  # noqa: E402
+from catalog import Catalog, load_catalog  # noqa: E402
 
 WORKERS = load_catalog(REPO).worker_configs()
 
@@ -81,7 +81,7 @@ WRAPPER_EXCEPTIONS = {
 }
 
 
-def wrappers(catalog) -> dict:
+def wrappers(catalog: Catalog) -> dict:
     """Every Worker release unit's wrapper, in release-unit order; the static website, released by its own workflow,
     has none."""
     import ci_jobs  # here: ci_jobs imports catalog, which this module loads first
@@ -149,7 +149,7 @@ def _toml(path: str) -> dict:
 def _binding(name: str, type_: str, source: str, optional: bool = False) -> dict:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name):
         raise GeneratorError(f"binding name {name!r} is not a plain identifier")
-    entry = {"name": name, "type": type_, "source": source}
+    entry: dict[str, str | bool] = {"name": name, "type": type_, "source": source}
     if optional:
         entry["optional"] = True
     return entry

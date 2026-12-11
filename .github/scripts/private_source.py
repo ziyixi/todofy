@@ -18,6 +18,8 @@ import sys
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Callable, Sequence
+from typing import Any, TypeGuard
 
 SHA = re.compile(r"[0-9a-f]{40}")
 REPOSITORY = re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+")
@@ -37,6 +39,8 @@ RECORD_INVALID = "PRIVATE_SOURCE_RECORD_INVALID"
 INPUT_INVALID = "PRIVATE_SOURCE_INPUT_INVALID"
 CODES = {UNRELEASED, UNAVAILABLE, RECORD_INVALID, INPUT_INVALID}
 TRANSPORT = (OSError, http.client.HTTPException)
+# A GET of a GitHub API path ("/repos/..."): its decoded JSON body, unvalidated until the reader checks its shape.
+type Api = Callable[[str], object]
 
 
 class Refused(Exception):
@@ -44,7 +48,7 @@ class Refused(Exception):
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
         # A redirect would carry the token to another address.
         return None
 
@@ -53,7 +57,14 @@ class GitHub:
     """GET-only GitHub API reads with the job token: three attempts, 2 s and 5 s apart, on 429, 5xx or a transport
     failure; any other answer (a redirect or a 404, for example) fails at once. Bodies never reach the log."""
 
-    def __init__(self, token, *, base=None, opener=None, sleep=time.sleep):
+    def __init__(
+        self,
+        token: str,
+        *,
+        base: str | None = None,
+        opener: urllib.request.OpenerDirector | None = None,
+        sleep: Callable[[float], object] = time.sleep,
+    ) -> None:
         if not token:
             raise Refused(INPUT_INVALID)
         self.token = token
@@ -61,7 +72,7 @@ class GitHub:
         self.opener = opener or urllib.request.build_opener(_NoRedirect)
         self.sleep = sleep
 
-    def __call__(self, path):
+    def __call__(self, path: str) -> object:
         if not path.startswith("/repos/") or any(character in path for character in "\r\n #"):
             raise Refused(INPUT_INVALID)
         request = urllib.request.Request(
@@ -98,11 +109,11 @@ class GitHub:
         raise Refused(UNAVAILABLE)
 
 
-def _sha(value):
+def _sha(value: object) -> TypeGuard[str]:
     return isinstance(value, str) and SHA.fullmatch(value) is not None
 
 
-def _identity(record):
+def _identity(record: object) -> tuple[int, str, str] | None:
     """(id, private_sha, parent_sha) of a workflow's private release record; None for anyone else's record."""
     if not isinstance(record, dict):
         raise Refused(RECORD_INVALID)
@@ -123,7 +134,7 @@ def _identity(record):
     return identifier, private_sha, parent_sha
 
 
-def _succeeded(api, base, identifier):
+def _succeeded(api: Api, base: str, identifier: int) -> bool:
     """Whether the record's newest status is a success, or inactive (a later success) after its own success."""
     statuses = api(f"{base}/deployments/{identifier}/statuses?per_page={STATUSES}")
     if not isinstance(statuses, list) or not all(isinstance(status, dict) for status in statuses):
@@ -132,7 +143,7 @@ def _succeeded(api, base, identifier):
     return bool(states) and (states[0] == "success" or (states[0] == "inactive" and "success" in states[1:]))
 
 
-def _contains(api, base, older, newer):
+def _contains(api: Api, base: str, older: str, newer: str) -> bool:
     """Whether `older` is `newer` or one of its ancestors."""
     comparison = api(f"{base}/compare/{older}...{newer}?per_page=1")
     status = comparison.get("status") if isinstance(comparison, dict) else None
@@ -141,14 +152,14 @@ def _contains(api, base, older, newer):
     return status in ("ahead", "identical")
 
 
-def _gitlink(api, base, ref):
+def _gitlink(api: Api, base: str, ref: str) -> str:
     pinned = api(f"{base}/contents/private?ref={ref}")
     if not isinstance(pinned, dict) or pinned.get("type") != "submodule" or not _sha(pinned.get("sha")):
         raise Refused(RECORD_INVALID)
     return pinned["sha"]
 
 
-def _verified(api, base, record, source_sha):
+def _verified(api: Api, base: str, record: object, source_sha: str) -> tuple[str, str] | None:
     """The record's (private_sha, parent_sha) when it is a successful release on the source's history, else None."""
     identity = _identity(record)
     if identity is None:
@@ -161,7 +172,7 @@ def _verified(api, base, record, source_sha):
     return private_sha, parent_sha
 
 
-def released(api, repository, source_sha):
+def released(api: Api, repository: object, source_sha: str) -> tuple[str, str]:
     """(private_sha, parent_sha) of the newest verified private release record on `source_sha`'s history.
 
     The newest 100 records are read newest first. The newest verified record must not name an older parent than the
@@ -192,7 +203,7 @@ def released(api, repository, source_sha):
     return newest
 
 
-def pending(api, repository, source_sha, gitlink):
+def pending(api: Api, repository: str, source_sha: str, gitlink: str) -> bool:
     """Whether the pinned gitlink differs from the released private source; any failure to read it counts as pending."""
     try:
         private_sha, _ = released(api, repository, source_sha)
@@ -202,7 +213,7 @@ def pending(api, repository, source_sha, gitlink):
     return private_sha != gitlink
 
 
-def main(argv=None, api=None):
+def main(argv: Sequence[str] | None = None, api: Api | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("released", "pending"))
     parser.add_argument("--source-sha", required=True)
