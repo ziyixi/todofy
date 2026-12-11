@@ -6,9 +6,9 @@
     "gemini": 5
   },
   "callers": {
-    "newsletter": { "cap_usd": 44, "inflight": 24, "per_call_usd": 0.25 },
+    "newsletter": { "cap_usd": 45, "inflight": 24, "per_call_usd": 0.25 },
     "private-jobs": { "cap_usd": 30, "inflight": 2, "per_call_usd": 0.5, "yield_anthropic_usd": 75 },
-    "private-app": { "cap_usd": 5, "inflight": 2, "per_call_usd": 1 },
+    "private-app": { "cap_usd": 4, "inflight": 2, "per_call_usd": 1 },
     "todofy": { "cap_usd": 4, "inflight": 4, "per_call_usd": 0.1 },
     "mailsort": { "cap_usd": 3, "inflight": 4, "per_call_usd": 0.05 },
     "console": { "cap_usd": 2, "inflight": 2, "per_call_usd": 0.5 }
