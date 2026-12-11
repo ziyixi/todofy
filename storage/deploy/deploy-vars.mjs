@@ -9,14 +9,25 @@ import { BUILD_SHA, workerDeploy } from '../../tools/cloud-config/worker-deploy.
  * same key (platform/src/personal_cloud/backup/upload.py); Storage receives only this one-way result.
  */
 export const VPS_BACKUP_INFO = 'todofy storage vps-backup v1';
+/**
+ * The code backup workflow's Storage key (storage/docs/code-backup.md): the same derivation under its own info string.
+ * The workflow derives it from the same Fleet report key secret (tools/code-backup/backup.py).
+ */
+export const CODE_BACKUP_INFO = 'todofy storage code-backup v1';
 
-export function vpsBackupKey(reportKey) {
+function derivedKey(reportKey, info) {
   return (
     'sto_' +
-    Buffer.from(hkdfSync('sha256', Buffer.from(reportKey, 'hex'), Buffer.alloc(0), VPS_BACKUP_INFO, 32)).toString(
-      'base64url',
-    )
+    Buffer.from(hkdfSync('sha256', Buffer.from(reportKey, 'hex'), Buffer.alloc(0), info, 32)).toString('base64url')
   );
+}
+
+export function vpsBackupKey(reportKey) {
+  return derivedKey(reportKey, VPS_BACKUP_INFO);
+}
+
+export function codeBackupKey(reportKey) {
+  return derivedKey(reportKey, CODE_BACKUP_INFO);
 }
 
 const deploy = workerDeploy(import.meta.url, {
@@ -26,6 +37,7 @@ const deploy = workerDeploy(import.meta.url, {
   guard: { ACCESS_AUDIENCE: 'strict' },
   derived: [
     { name: 'VPS_BACKUP_KEY', from: 'FLEET_REPORT_HMAC_KEY', pattern: /^[0-9a-fA-F]{64}$/, derive: vpsBackupKey },
+    { name: 'CODE_BACKUP_KEY', from: 'FLEET_REPORT_HMAC_KEY', pattern: /^[0-9a-fA-F]{64}$/, derive: codeBackupKey },
   ],
 });
 

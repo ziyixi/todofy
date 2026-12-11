@@ -34,6 +34,7 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
     case 'actions_reconcile_failed':
     case 'actions_content_config_failed':
     case 'actions_vps_drill_failed':
+    case 'actions_code_backup_failed':
       return {
         explanation:
           '这个工作流在 main 上最近一次自动触发、有结论的运行失败（失败、超时或未能启动），之后还没有成功的运行；手动触发的运行不计入。',
@@ -180,6 +181,13 @@ export function alertGuidance(code: string, source?: string): AlertGuidance | nu
         explanation:
           '应用在 app.toml 声明了这项能力，但它的状态过了期限（备份 26 小时、第二副本 3 天、恢复演练 35 天）仍没有对应记录：没接上，或从没成功运行过。',
         next: '按指标里的能力查看应用（或 Storage）的状态和运行记录，修好后第一次上报即恢复；不再需要就在 app.toml 写明豁免。',
+      };
+    case 'code_backup_stale':
+    case 'code_drill_stale':
+      return {
+        explanation:
+          '代码仓库的每日备份（GitHub Actions 的 code-backup 工作流，两个仓库写进 Storage 的 Dropbox 命名空间 code-copies）超过 36 小时没有完成，或超过 8 天没有一次从 Dropbox 读回恢复成功的演练。',
+        next: '在 GitHub Actions 打开 code-backup 在 main 上最近的运行，按失败行的结果码处理（tools/code-backup/README.md）；修好后手动运行一次，备份和演练写进 Storage 后自动恢复。',
       };
     case 'restore_drill_failed':
     case 'restore_drill_stale':

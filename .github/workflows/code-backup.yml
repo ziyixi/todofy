@@ -1,0 +1,62 @@
+name: Code backup
+
+# Both code repositories off GitHub (tools/code-backup/README.md): every ref as git bundles (a full one weekly, an
+# incremental one daily), this repository's pull requests, issues and releases, and its release assets, into
+# Storage's namespace `code-copies` in Dropbox; then the run restores everything it wrote from Dropbox and checks it.
+# Only a scheduled or dispatched run on main uploads: any other run builds and restores the same backup in a local
+# folder, with no Storage key. Storage reports a missing backup or drill (code_backup_stale, code_drill_stale) without
+# needing GitHub; Home reports a failed run on main (actions_code_backup_failed).
+on:
+  push:
+    branches: ['**']
+    paths:
+      - .github/workflows/code-backup.yml
+      - tools/code-backup/**
+      - packages/py-jobkit/**
+  schedule:
+    - cron: '47 10 * * *'
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Write full bundles even when this week's full ones are there
+        type: boolean
+        default: false
+
+permissions:
+  # Clone this repository with every ref and read its releases and their assets.
+  contents: read
+  # Export the pull requests and their review comments.
+  pull-requests: read
+  # Export the issues, their comments, labels and milestones.
+  issues: read
+
+concurrency:
+  group: code-backup-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  backup:
+    name: Back up both repositories and restore them from the copy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            tools/code-backup
+            packages/py-jobkit/src
+      # The Storage key is derived from the Fleet report key (storage/deploy/deploy-vars.mjs derives the same one) and
+      # reaches only uploading runs; the private repository's read-only deploy key reaches the job's own key folder.
+      # Git's output never reaches the log: the job prints counts and fixed codes only.
+      - name: Back up, then restore from the copy
+        env:
+          CODE_BACKUP_MODE: ${{ github.ref == 'refs/heads/main' && github.event_name != 'push' && 'upload' || 'dry-run' }}
+          CODE_BACKUP_FULL: ${{ inputs.full && '1' || '' }}
+          CODE_BACKUP_WORK: ${{ runner.temp }}/code-backup
+          CODE_BACKUP_SSH_KEY: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
+          FLEET_REPORT_HMAC_KEY: ${{ github.ref == 'refs/heads/main' && github.event_name != 'push' && secrets.FLEET_REPORT_HMAC_KEY || '' }}
+          GITHUB_TOKEN: ${{ github.token }}
+          PYTHONPATH: packages/py-jobkit/src
+          STORAGE_ORIGIN: https://storage.ziyixi.science
+        run: python3 tools/code-backup/backup.py

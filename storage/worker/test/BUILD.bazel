@@ -29,7 +29,7 @@ proto_vitest_test(
     tests = [
         ":keys.test.ts", ":dropbox.test.ts", ":objects.test.ts", ":batch.test.ts", ":http.test.ts", ":usage.test.ts", ":scan.test.ts",
         ":backup.test.ts", ":restore.test.ts", ":quota.test.ts", ":ops.test.ts", ":cleanup.test.ts", ":backup-objects.test.ts", ":drill.test.ts",
-        ":vps-backup.test.ts", ":vps-copy.test.ts",
+        ":vps-backup.test.ts", ":vps-copy.test.ts", ":code-backup.test.ts",
     ],
     deps = ["//storage/worker/src:lib"],
     data = [
@@ -46,6 +46,7 @@ workerd_vitest_test(
     tests = [
         ":runtime/http.test.ts", ":runtime/batch.test.ts", ":runtime/usage.test.ts", ":runtime/scan.test.ts", ":runtime/backup.test.ts", ":runtime/ops.test.ts",
         ":runtime/cleanup.test.ts", ":runtime/backup-objects.test.ts", ":runtime/drill.test.ts", ":runtime/vps-backup.test.ts",
+        ":runtime/code-backup.test.ts",
     ],
     project = "storage/worker",
     runner = vitest.vitest_test,

@@ -1,0 +1,26 @@
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/python:tests.bzl", "unittest_test")
+
+package(default_visibility = ["//tools/code-backup:__subpackages__"])
+
+# Synthetic repositories made with git in a temporary folder, a folder for Storage and a fake GitHub API.
+unittest_test(
+    name = "test_code_backup",
+    srcs = ["test_code_backup.py"],
+    imports = [
+        ".",
+        "..",
+    ],
+    modules = ["test_code_backup"],
+    deps = [
+        "//packages/py-jobkit:library",
+        "//tools/code-backup:code_backup",
+    ],
+)
+
+test_suite(
+    name = "check",
+    tests = [":test_code_backup"],
+)
+
+source_audit_files(patterns = ["*"])
