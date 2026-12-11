@@ -46,11 +46,7 @@ def _inventory(token, path, kind, page_fetch):
                 # A cursor outside the documented result_info cannot be safely followed.
                 raise BootstrapError("FRESH_RESOURCE_INVENTORY_INCOMPLETE")
             rows = rows.get("buckets")
-        if (
-            not isinstance(rows, list)
-            or len(rows) > PAGE_SIZE
-            or any(not isinstance(row, dict) for row in rows)
-        ):
+        if not isinstance(rows, list) or len(rows) > PAGE_SIZE or any(not isinstance(row, dict) for row in rows):
             raise BootstrapError("FRESH_RESOURCE_INVENTORY_INVALID")
         if kind == "cloudflare_r2_bucket" and info is None:
             # R2 omits result_info when it has no continuation cursor.
@@ -63,12 +59,7 @@ def _inventory(token, path, kind, page_fetch):
             cursor = info.get("cursor")
             if cursor is None or cursor == "":
                 return items
-            if (
-                not isinstance(cursor, str)
-                or len(cursor) > 4096
-                or cursor in seen_cursors
-                or not rows
-            ):
+            if not isinstance(cursor, str) or len(cursor) > 4096 or cursor in seen_cursors or not rows:
                 raise BootstrapError("FRESH_RESOURCE_INVENTORY_INCOMPLETE")
             seen_cursors.add(cursor)
             continue
@@ -111,22 +102,16 @@ def _domains(item):
     if any(not isinstance(value, str) for value in domains):
         raise BootstrapError("FRESH_RESOURCE_INVENTORY_INVALID")
     return {
-        host.rstrip(".").lower() + slash + path
-        for value in domains
-        for host, slash, path in [value.partition("/")]
+        host.rstrip(".").lower() + slash + path for value in domains for host, slash, path in [value.partition("/")]
     }
 
 
 def _recipients(item):
     matchers = item.get("matchers")
-    if not isinstance(matchers, list) or any(
-        not isinstance(value, dict) for value in matchers
-    ):
+    if not isinstance(matchers, list) or any(not isinstance(value, dict) for value in matchers):
         raise BootstrapError("FRESH_RESOURCE_INVENTORY_INVALID")
     recipients = [
-        value.get("value")
-        for value in matchers
-        if value.get("type") == "literal" and value.get("field") == "to"
+        value.get("value") for value in matchers if value.get("type") == "literal" and value.get("field") == "to"
     ]
     if any(not isinstance(value, str) or not value for value in recipients):
         raise BootstrapError("FRESH_RESOURCE_INVENTORY_INVALID")
@@ -143,9 +128,7 @@ def _collision(kind, wanted, actual):
         return wanted["name"].rstrip(".").lower() == actual["name"].rstrip(".").lower()
     if wanted["name"] == actual["name"]:
         return True
-    return kind == "cloudflare_zero_trust_access_application" and bool(
-        _domains(wanted) & _domains(actual)
-    )
+    return kind == "cloudflare_zero_trust_access_application" and bool(_domains(wanted) & _domains(actual))
 
 
 def refuse_conflicts(plan, token, account, zone, *, page_fetch=list_page):
@@ -157,23 +140,16 @@ def refuse_conflicts(plan, token, account, zone, *, page_fetch=list_page):
             continue
         address, wanted = resource["address"], change.get("after")
         if not isinstance(wanted, dict) or (
-            kind != "cloudflare_email_routing_rule"
-            and (not isinstance(wanted.get("name"), str) or not wanted["name"])
+            kind != "cloudflare_email_routing_rule" and (not isinstance(wanted.get("name"), str) or not wanted["name"])
         ):
-            raise BootstrapError(
-                "FRESH_RESOURCE_IDENTITY_UNAVAILABLE", {"address": address}
-            )
+            raise BootstrapError("FRESH_RESOURCE_IDENTITY_UNAVAILABLE", {"address": address})
         if kind == "cloudflare_email_routing_rule" and not _recipients(wanted):
-            raise BootstrapError(
-                "FRESH_RESOURCE_IDENTITY_UNAVAILABLE", {"address": address}
-            )
+            raise BootstrapError("FRESH_RESOURCE_IDENTITY_UNAVAILABLE", {"address": address})
         try:
             if kind not in inventories:
                 scope, endpoint = ENDPOINTS[kind]
                 identifier = account if scope == "accounts" else zone
-                inventories[kind] = _inventory(
-                    token, f"/{scope}/{identifier}/{endpoint}", kind, page_fetch
-                )
+                inventories[kind] = _inventory(token, f"/{scope}/{identifier}/{endpoint}", kind, page_fetch)
             if any(_collision(kind, wanted, actual) for actual in inventories[kind]):
                 raise BootstrapError("FRESH_RESOURCE_NAME_CONFLICT")
         except BootstrapError as error:
@@ -201,9 +177,13 @@ def refuse_hostname_conflicts(plan, token, account, zone, hostname, *, page_fetc
     # Worker Domains is a SinglePage endpoint; hostname is documented, page/per_page are not.
     document = page_fetch(token, f"/accounts/{account}/workers/domains", {"hostname": hostname})
     domains = document.get("result") if isinstance(document, dict) else None
-    if (not isinstance(document, dict) or document.get("success") is not True
-            or not isinstance(domains, list) or len(domains) > PAGE_SIZE
-            or any(not isinstance(domain, dict) for domain in domains)):
+    if (
+        not isinstance(document, dict)
+        or document.get("success") is not True
+        or not isinstance(domains, list)
+        or len(domains) > PAGE_SIZE
+        or any(not isinstance(domain, dict) for domain in domains)
+    ):
         raise BootstrapError("FRESH_RESOURCE_INVENTORY_INVALID")
     info = document.get("result_info") or {}
     if not isinstance(info, dict) or info.get("cursor") or info.get("total_pages") not in (None, 0, 1):
@@ -214,7 +194,9 @@ def refuse_hostname_conflicts(plan, token, account, zone, hostname, *, page_fetc
             raise BootstrapError("FRESH_RESOURCE_INVENTORY_INVALID")
         if name.rstrip(".").lower() == hostname:
             raise BootstrapError("PLATFORM_HOSTNAME_CONFLICT")
-    applications = _inventory(token, f"/accounts/{account}/access/apps", "cloudflare_zero_trust_access_application", page_fetch)
+    applications = _inventory(
+        token, f"/accounts/{account}/access/apps", "cloudflare_zero_trust_access_application", page_fetch
+    )
     for application in applications:
         if app_id and application.get("id") == app_id:
             continue

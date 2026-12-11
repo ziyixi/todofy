@@ -76,18 +76,12 @@ def probe_urls(catalogue):
     """The catalogue's enabled anonymous `/healthz` checks, each on one of its own Worker domains."""
     try:
         domains = {
-            domain.lower()
-            for worker in catalogue["desired"]["workers"].values()
-            for domain in worker["custom_domains"]
+            domain.lower() for worker in catalogue["desired"]["workers"].values() for domain in worker["custom_domains"]
         }
         urls = set()
         for entry in catalogue["registry"]["entries"]:
             status = entry.get("status")
-            if (
-                not isinstance(status, dict)
-                or status.get("type") != "public_http"
-                or status.get("enabled") is not True
-            ):
+            if not isinstance(status, dict) or status.get("type") != "public_http" or status.get("enabled") is not True:
                 continue
             parts = urllib.parse.urlsplit(status["url"])
             if parts.path != "/healthz":
@@ -116,11 +110,7 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
 
 def _document(headers, read):
     body = read(MAX_BODY_BYTES + 1)
-    if (
-        headers is None
-        or headers.get_content_type() != "application/json"
-        or len(body) > MAX_BODY_BYTES
-    ):
+    if headers is None or headers.get_content_type() != "application/json" or len(body) > MAX_BODY_BYTES:
         raise Refused(UNAVAILABLE)
     try:
         return json.loads(body)
@@ -132,10 +122,7 @@ def _identities(document):
     """Both identities, an empty set for an answer that names neither (another service's), or None."""
     if isinstance(document, dict) and not any(name in document for name in IDENTITIES):
         return set()
-    values = [
-        document.get(name) if isinstance(document, dict) else None
-        for name in IDENTITIES
-    ]
+    values = [document.get(name) if isinstance(document, dict) else None for name in IDENTITIES]
     if all(isinstance(value, str) and SHA.fullmatch(value) for value in values):
         return set(values)
     return None
@@ -233,15 +220,9 @@ def released_source(api, repository, source_sha):
             or record["sha"] != parent_sha
         ):
             raise Refused(RECORD_INVALID)
-        states = [
-            status["state"]
-            for status in api(f"{base}/deployments/{record['id']}/statuses?per_page=10")
-        ]
+        states = [status["state"] for status in api(f"{base}/deployments/{record['id']}/statuses?per_page=10")]
         # A later success marks an earlier one inactive; the newest record is only verified by its own success.
-        if not states or not (
-            states[0] == "success"
-            or (states[0] == "inactive" and "success" in states[1:])
-        ):
+        if not states or not (states[0] == "success" or (states[0] == "inactive" and "success" in states[1:])):
             raise Refused(RELEASE_UNVERIFIED)
         if not _on_history(api, base, parent_sha, source_sha):
             raise Refused(RECORD_INVALID)
@@ -255,9 +236,7 @@ def released_source(api, repository, source_sha):
 def _ci_runs(api, base):
     """The newest successful main push runs of CI, newest first, each naming when its latest attempt started
     (`run_started_at`)."""
-    query = urllib.parse.urlencode(
-        {"branch": "main", "event": "push", "status": "success", "per_page": SETTLING_RUNS}
-    )
+    query = urllib.parse.urlencode({"branch": "main", "event": "push", "status": "success", "per_page": SETTLING_RUNS})
     runs = api(f"{base}/actions/workflows/{CI_WORKFLOW}/runs?{query}")["workflow_runs"][:SETTLING_RUNS]
     for run in runs:
         if (
@@ -319,9 +298,7 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
             if updated is None:
                 raise Refused(RECORD_INVALID)
             started = private_lane._timestamp(ci[0]["run_started_at"])
-            if now - updated > LANE_GRACE and not any(
-                _created(run) >= started - LANE_ALLOWANCE for run in runs
-            ):
+            if now - updated > LANE_GRACE and not any(_created(run) >= started - LANE_ALLOWANCE for run in runs):
                 raise Refused(LANE_MISSING)
         gitlinks = {}
 
@@ -348,9 +325,7 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
                 api, repository, run["id"], (private_lane.SETTLED_JOB, private_lane.DEFERRED_JOB)
             )
             if jobs[private_lane.SETTLED_JOB] == "success":
-                if gitlink(head) == pinned and (
-                    release_parent is None or _on_history(api, base, release_parent, head)
-                ):
+                if gitlink(head) == pinned and (release_parent is None or _on_history(api, base, release_parent, head)):
                     return True
                 break
             if jobs[private_lane.DEFERRED_JOB] == "success" and not failed and gitlink(head) == pinned:
@@ -372,9 +347,7 @@ def check(source_root, catalogue_file, *, repository, api=github, probe=live_sou
         source_sha = private_catalog.git(source_root, "rev-parse", "HEAD")
     except ValueError:
         raise Refused(SOURCE_INVALID) from None
-    if not SHA.fullmatch(source_sha) or not re.fullmatch(
-        r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository or ""
-    ):
+    if not SHA.fullmatch(source_sha) or not re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository or ""):
         raise Refused(SOURCE_INVALID)
     try:
         catalogue = json.loads(Path(catalogue_file).read_text())

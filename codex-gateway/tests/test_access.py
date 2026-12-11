@@ -37,9 +37,7 @@ class AccessRouteTests(unittest.IsolatedAsyncioTestCase):
         )
         self.configuration = patch("codex_gateway.app.BUILD_INFO_FILE", self.info)
         self.configuration.start()
-        self.environment = patch.dict(
-            os.environ, {"CODEX_HOME": str(self.root)}, clear=True
-        )
+        self.environment = patch.dict(os.environ, {"CODEX_HOME": str(self.root)}, clear=True)
         self.environment.start()
         self.jwks_patch = local_jwks()
         self.fetch = self.jwks_patch.start()
@@ -48,9 +46,7 @@ class AccessRouteTests(unittest.IsolatedAsyncioTestCase):
         executor = StubExecutor()
         self.calls = executor.calls
         self.app = create_app(model_executor=executor)
-        self.client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app), base_url="http://127.0.0.1"
-        )
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://127.0.0.1")
 
     async def asyncTearDown(self):
         await self.client.aclose()
@@ -67,12 +63,8 @@ class AccessRouteTests(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(response.status_code, 200, response.text)
         self.assertEqual(len(self.calls), 2)
         self.assertEqual(self.fetch.call_count, 1)
-        self.assertEqual(
-            self.fetch.call_args.args[0].full_url, ISSUER + "/cdn-cgi/access/certs"
-        )
-        catalog = await self.client.get(
-            "/api/codex/v1/model/models", headers=access_headers()
-        )
+        self.assertEqual(self.fetch.call_args.args[0].full_url, ISSUER + "/cdn-cgi/access/certs")
+        catalog = await self.client.get("/api/codex/v1/model/models", headers=access_headers())
         self.assertEqual(catalog.status_code, 200)
 
     async def test_missing_or_legacy_bearer_auth_fails_before_body_on_localhost(self):
@@ -140,9 +132,7 @@ class AccessRouteTests(unittest.IsolatedAsyncioTestCase):
     async def test_small_clock_skew_within_one_minute_is_accepted(self):
         now = int(time.time())
         for claims in ({"iat": now + 30}, {"nbf": now + 30}):
-            response = await self.client.post(
-                RUN, json=BODY, headers=access_headers(**claims)
-            )
+            response = await self.client.post(RUN, json=BODY, headers=access_headers(**claims))
             self.assertEqual(response.status_code, 200, response.text)
 
     async def test_unsigned_wrong_algorithm_and_duplicate_assertions_are_denied(self):
@@ -154,9 +144,7 @@ class AccessRouteTests(unittest.IsolatedAsyncioTestCase):
         )
         unsigned = jwt.encode({"aud": [AUDIENCE]}, None, algorithm="none")
         for token in (wrong_alg, unsigned, "not-a-jwt"):
-            response = await self.client.post(
-                RUN, json=BODY, headers={"cf-access-jwt-assertion": token}
-            )
+            response = await self.client.post(RUN, json=BODY, headers={"cf-access-jwt-assertion": token})
             self.assertEqual(response.status_code, 401)
         duplicated = [
             ("cf-access-jwt-assertion", assertion()),

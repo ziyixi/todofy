@@ -1,0 +1,3 @@
+# jobkit runs on the oldest image's Python (3.10 syntax floor), so the style targets 3.10.
+extend = "../../tools/config/ruff.toml"
+target-version = "py310"

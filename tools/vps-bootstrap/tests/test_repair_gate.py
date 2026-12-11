@@ -11,9 +11,7 @@ ROOT = Path(__file__).absolute().parents[3]
 sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
 import repair_gate
 
-SPEC = importlib.util.spec_from_file_location(
-    "repair_test_drain", ROOT / "newsletter/src/newsletter/drain.py"
-)
+SPEC = importlib.util.spec_from_file_location("repair_test_drain", ROOT / "newsletter/src/newsletter/drain.py")
 DRAIN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(DRAIN)
 
@@ -32,9 +30,7 @@ class Store:
             INSERT INTO collection_runs VALUES ('queued');
         """)
         self.deployment = DRAIN.DeploymentDrain(self)
-        self.db.execute(
-            "INSERT INTO deployment_activities VALUES('historical','provider','interrupted')"
-        )
+        self.db.execute("INSERT INTO deployment_activities VALUES('historical','provider','interrupted')")
 
     @contextlib.contextmanager
     def transaction(self):
@@ -71,9 +67,7 @@ class RepairGateTests(unittest.TestCase):
         self.assertEqual(repair_gate.rekey(self.store, OLD, NEW)["state"], "frozen")
 
     def test_busy_actual_work_refuses_resume_or_other_mutation(self):
-        self.store.db.execute(
-            "INSERT INTO deployment_activities VALUES('running','provider','active')"
-        )
+        self.store.db.execute("INSERT INTO deployment_activities VALUES('running','provider','active')")
         with self.assertRaisesRegex(repair_gate.GateError, "REPAIR_ADMISSION_BUSY"):
             repair_gate.rekey(self.store, OLD, NEW)
         self.assertEqual(self.store.deployment.status()["request_key"], OLD)
@@ -103,9 +97,7 @@ class RepairGateTests(unittest.TestCase):
 
         def destructive(key):
             result = original(key)
-            self.store.db.execute(
-                "DELETE FROM deployment_activities WHERE state='interrupted'"
-            )
+            self.store.db.execute("DELETE FROM deployment_activities WHERE state='interrupted'")
             return result
 
         self.store.deployment.resume = destructive

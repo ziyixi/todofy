@@ -42,11 +42,7 @@ async def result_events(operation: Awaitable[Any]):
         except RpcError as error:
             yield "event: error\ndata: " + json.dumps(status_body(error)) + "\n\n"
             return
-        yield (
-            "event: result\ndata: "
-            + json.dumps(value, ensure_ascii=False, separators=(",", ":"))
-            + "\n\n"
-        )
+        yield ("event: result\ndata: " + json.dumps(value, ensure_ascii=False, separators=(",", ":")) + "\n\n")
     finally:
         if not task.done():
             task.cancel()
@@ -60,9 +56,7 @@ def install_model_routes(app: FastAPI, executor: ModelExecutor) -> None:
     async def invoke(request: Request):
         home = await authorized_home(request)
         try:
-            body = (
-                None if request.method == "GET" else _json(await request_bytes(request))
-            )
+            body = None if request.method == "GET" else _json(await request_bytes(request))
             message = decode_request(
                 request.scope["model_binding"],
                 request.url.path.replace("/api/codex/v1/model/", "/api/model/v1/", 1),
@@ -70,9 +64,7 @@ def install_model_routes(app: FastAPI, executor: ModelExecutor) -> None:
                 body,
             )
         except (UnicodeError, ValueError, WireJsonError, RecursionError):
-            raise RpcError(
-                "INVALID_ARGUMENT", "INVALID_MODEL_REQUEST", "Invalid model request"
-            ) from None
+            raise RpcError("INVALID_ARGUMENT", "INVALID_MODEL_REQUEST", "Invalid model request") from None
         if isinstance(message, ListModelsRequest):
             return JSONResponse(to_wire(executor.catalog()), headers=PRIVATE_HEADERS)
         if isinstance(message, GenerateRequest):
@@ -84,9 +76,7 @@ def install_model_routes(app: FastAPI, executor: ModelExecutor) -> None:
         elif isinstance(message, CloseConversationRequest):
             operation = executor.close(message.name)
         else:
-            raise RpcError(
-                "UNIMPLEMENTED", "MODEL_METHOD_UNSUPPORTED", "Model method unsupported"
-            )
+            raise RpcError("UNIMPLEMENTED", "MODEL_METHOD_UNSUPPORTED", "Model method unsupported")
         if isinstance(
             message, (GenerateRequest, CreateConversationRequest)
         ) and "text/event-stream" in request.headers.get("accept", ""):
@@ -105,9 +95,7 @@ def install_model_routes(app: FastAPI, executor: ModelExecutor) -> None:
         return route
 
     for binding in HTTP_BINDINGS:
-        path = binding.path_template.replace(
-            "{name=conversations/*}", "conversations/{conversation_id}"
-        )
+        path = binding.path_template.replace("{name=conversations/*}", "conversations/{conversation_id}")
         app.add_api_route(path, bind_route(binding), methods=[binding.method])
         app.add_api_route(
             path.replace("/api/model/v1/", "/api/codex/v1/model/", 1),

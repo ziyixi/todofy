@@ -162,9 +162,11 @@ jobs:
             operation=repair
           fi
           case "$operation" in check|repair|resume|record) ;; *) exit 1 ;; esac
-          echo 'enabled=true' >> "$GITHUB_OUTPUT"
-          echo "source_sha=$main_sha" >> "$GITHUB_OUTPUT"
-          echo "operation=$operation" >> "$GITHUB_OUTPUT"
+          {
+            echo 'enabled=true'
+            echo "source_sha=$main_sha"
+            echo "operation=$operation"
+          } >> "$GITHUB_OUTPUT"
 
   infra:
     name: Infrastructure comparison and routine repair
@@ -224,6 +226,7 @@ jobs:
           PLAN_STATE: ${{ steps.reconcile.outputs.state }}
           PLAN_SOURCE: ${{ needs.context.outputs.source_sha }}
         run: |
+          # shellcheck disable=SC2016 # the backticks are Markdown in the summary
           printf 'Infrastructure: %s\n\nSource: `%s`\n' "$PLAN_STATE" "$PLAN_SOURCE" >> "$GITHUB_STEP_SUMMARY"
 
   workers:

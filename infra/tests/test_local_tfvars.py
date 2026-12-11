@@ -21,9 +21,12 @@ ACCOUNT = "0" * 31 + "a"
 AT = "@"
 EMAIL, OTHER = f"sentinel-a{AT}example.invalid", f"sentinel-b{AT}example.invalid"
 IDP, GITHUB = "idp-sentinel-1", "idp-sentinel-2"
-IDS = {"account_id": ACCOUNT, "owner_policy": "a" * 8 + "-" + "a" * 4 + "-" + "a" * 4 + "-" + "a" * 4 + "-" + "a" * 12,
-       "github_owner_policy": "b" * 8 + "-" + "b" * 4 + "-" + "b" * 4 + "-" + "b" * 4 + "-" + "b" * 12,
-       "mail_hero_app": "c" * 8 + "-" + "c" * 4 + "-" + "c" * 4 + "-" + "c" * 4 + "-" + "c" * 12}
+IDS = {
+    "account_id": ACCOUNT,
+    "owner_policy": "a" * 8 + "-" + "a" * 4 + "-" + "a" * 4 + "-" + "a" * 4 + "-" + "a" * 12,
+    "github_owner_policy": "b" * 8 + "-" + "b" * 4 + "-" + "b" * 4 + "-" + "b" * 4 + "-" + "b" * 12,
+    "mail_hero_app": "c" * 8 + "-" + "c" * 4 + "-" + "c" * 4 + "-" + "c" * 4 + "-" + "c" * 12,
+}
 
 
 def fake(path):
@@ -47,8 +50,11 @@ class LocalTfvars(unittest.TestCase):
             local_tfvars.values("b" * 32, mock.Mock(side_effect=AssertionError("fetched")))
 
     def test_identity_source_is_public_config_and_handles_missing_without_values(self):
-        resources = {"account_id": ACCOUNT, "access_policy_ids": {"owner": IDS["owner_policy"],
-                     "github-owner": IDS["github_owner_policy"]}, "access_app_ids": {"mail-hero": IDS["mail_hero_app"]}}
+        resources = {
+            "account_id": ACCOUNT,
+            "access_policy_ids": {"owner": IDS["owner_policy"], "github-owner": IDS["github_owner_policy"]},
+            "access_app_ids": {"mail-hero": IDS["mail_hero_app"]},
+        }
         original = ORIGINAL_IDENTITY_SOURCE
         with mock.patch.object(local_tfvars, "load_resources", return_value=resources):
             self.assertEqual(original(), IDS)
@@ -94,9 +100,12 @@ class LocalTfvars(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory) / "nested" / "local.tfvars"
             stdout, stderr = io.StringIO(), io.StringIO()
-            with mock.patch.dict(os.environ, {"CLOUDFLARE_API_TOKEN": "token-sentinel"}), \
-                    mock.patch.object(local_tfvars, "get", lambda token, path: fake(path)), \
-                    contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            with (
+                mock.patch.dict(os.environ, {"CLOUDFLARE_API_TOKEN": "token-sentinel"}),
+                mock.patch.object(local_tfvars, "get", lambda token, path: fake(path)),
+                contextlib.redirect_stdout(stdout),
+                contextlib.redirect_stderr(stderr),
+            ):
                 code = local_tfvars.main(["--account-id", ACCOUNT, "--out", str(out)])
             self.assertEqual(code, 0)
             self.assertEqual(stat.S_IMODE(out.stat().st_mode), 0o600)
@@ -107,8 +116,11 @@ class LocalTfvars(unittest.TestCase):
 
     def test_without_a_token_nothing_is_fetched(self):
         stderr = io.StringIO()
-        with mock.patch.dict(os.environ, {}, clear=True), contextlib.redirect_stderr(stderr), \
-                mock.patch.object(local_tfvars, "get", side_effect=AssertionError("fetched")):
+        with (
+            mock.patch.dict(os.environ, {}, clear=True),
+            contextlib.redirect_stderr(stderr),
+            mock.patch.object(local_tfvars, "get", side_effect=AssertionError("fetched")),
+        ):
             code = local_tfvars.main(["--account-id", ACCOUNT, "--out", "/nonexistent-dir/x.tfvars"])
         self.assertEqual(code, 2)
 

@@ -95,9 +95,7 @@ def databases(directory: Path, seed: bytes) -> dict[str, Path]:
     database = sqlite3.connect(newsletter)
     with database:
         database.execute(rows.SCHEMA)
-        database.executemany(
-            f"INSERT INTO {rows.TABLE} VALUES (?, ?, ?, ?)", rows.synthetic(EXPECTED_ROWS, seed)
-        )
+        database.executemany(f"INSERT INTO {rows.TABLE} VALUES (?, ?, ?, ?)", rows.synthetic(EXPECTED_ROWS, seed))
     database.close()
     platform = directory / "releases.sqlite3"
     database = sqlite3.connect(platform)
@@ -128,7 +126,9 @@ def backups(work: Path, storage: Path, now: dt.datetime) -> dict:
         for name, started, seed, store in plan:
             sources = databases(Path(scratch) / name, seed)
             run_export(sources, store(storage), started=started, work=Path(scratch))
-    expected = [[rows.encode(value) for value in (row[0], *row)] for row in rows.synthetic(EXPECTED_ROWS, expected_seed)]
+    expected = [
+        [rows.encode(value) for value in (row[0], *row)] for row in rows.synthetic(EXPECTED_ROWS, expected_seed)
+    ]
     return {
         "backup": prefix_of(now - dt.timedelta(days=1)).removeprefix("backups/").rstrip("/"),
         "table": rows.TABLE,
@@ -179,7 +179,11 @@ def main() -> int:
         if not path.is_absolute():
             raise SystemExit("paths must be absolute (bazel run changes the working directory)")
     expected = prepare(args.work, args.newsletter_layout, args.platform_layout)
-    print(json.dumps({"event": "clean_host_drill", "phase": "prepared", "backup": expected["backup"], "rows": expected["rows"]}))
+    print(
+        json.dumps(
+            {"event": "clean_host_drill", "phase": "prepared", "backup": expected["backup"], "rows": expected["rows"]}
+        )
+    )
     return 0
 
 

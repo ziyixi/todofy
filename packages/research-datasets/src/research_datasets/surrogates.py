@@ -92,9 +92,7 @@ def fact_ids(table: pa.Table) -> pa.Array:
             ),
         )
     joined = pc.binary_join_element_wise(*columns, '","')
-    texts = pc.binary_join_element_wise(
-        pa.scalar('["'), joined, pa.scalar('"]'), ""
-    ).to_pylist()
+    texts = pc.binary_join_element_wise(pa.scalar('["'), joined, pa.scalar('"]'), "").to_pylist()
     for row in pc.indices_nonzero(slow).to_pylist():
         values = [column[row].as_py() for column in columns]
         texts[row] = json.dumps(values, separators=(",", ":"))
@@ -113,17 +111,12 @@ def version_ids(table: pa.Table) -> pa.Array:
 def derive(formula: Formula, table: pa.Table) -> pa.ChunkedArray:
     """``formula`` over ``table``, one slice of ``SLICE_ROWS`` rows at a time."""
     return pa.chunked_array(
-        [
-            formula.compute(table.slice(start, SLICE_ROWS))
-            for start in range(0, table.num_rows, SLICE_ROWS)
-        ],
+        [formula.compute(table.slice(start, SLICE_ROWS)) for start in range(0, table.num_rows, SLICE_ROWS)],
         pa.string(),
     )
 
 
 FORMULAS: dict[str, Formula] = {
     "sha256-json-v1": Formula("fundamentals", "fact_id", FACT_ID_FIELDS, fact_ids),
-    "sha256-pipe-v1": Formula(
-        "news_versions", "version_id", VERSION_ID_FIELDS, version_ids
-    ),
+    "sha256-pipe-v1": Formula("news_versions", "version_id", VERSION_ID_FIELDS, version_ids),
 }

@@ -58,18 +58,12 @@ def asof_join(
         direction="backward",
         allow_exact_matches=inclusive,
     )
-    result = (
-        joined.set_index("_position")[columns]
-        .reindex(np.arange(len(samples)))
-        .set_axis(samples.index)
-    )
+    result = joined.set_index("_position")[columns].reindex(np.arange(len(samples))).set_axis(samples.index)
     result.attrs["unclocked_rows"] = int((~clocked).sum())
     return result
 
 
-def step_stream(
-    changes: pd.DataFrame, *, by: str | Sequence[str], time: str, state: Sequence[str]
-) -> pd.DataFrame:
+def step_stream(changes: pd.DataFrame, *, by: str | Sequence[str], time: str, state: Sequence[str]) -> pd.DataFrame:
     """A merge_asof-ready step function from ``(by, time, state)`` change rows.
 
     Rows are ordered by time (stable); of several rows of one key at one instant the

@@ -108,15 +108,12 @@ def terminal_policy(overrides: Mapping[str, Any] | None = None) -> dict[str, Any
     unknown_types = set(overrides or {}) - EXIT_TYPES
     if unknown_types:
         raise ValueError(
-            f"terminal_policy keys must be exit types {sorted(EXIT_TYPES)}, "
-            f"not {sorted(map(str, unknown_types))}"
+            f"terminal_policy keys must be exit types {sorted(EXIT_TYPES)}, not {sorted(map(str, unknown_types))}"
         )
     policy = {**DEFAULT_TERMINAL_POLICY, **(overrides or {})}
     for kind, value in policy.items():
         if value is not None and (
-            isinstance(value, bool)
-            or not isinstance(value, (int, float))
-            or not -1.0 <= float(value) <= 1.0
+            isinstance(value, bool) or not isinstance(value, (int, float)) or not -1.0 <= float(value) <= 1.0
         ):
             raise ValueError(f"terminal_policy[{kind!r}] must be None or in [-1, 1]")
     return policy
@@ -127,9 +124,7 @@ def horizons(value: int | Iterable[int]) -> tuple[list[int], bool]:
     single = isinstance(value, (int, np.integer)) and not isinstance(value, bool)
     found = [value] if single else list(value)
     if not found or any(
-        isinstance(item, bool)
-        or not isinstance(item, (int, np.integer))
-        or not 1 <= item <= MAX_HORIZON
+        isinstance(item, bool) or not isinstance(item, (int, np.integer)) or not 1 <= item <= MAX_HORIZON
         for item in found
     ):
         raise ValueError(f"horizons must be integers in [1, {MAX_HORIZON}]")
@@ -172,9 +167,7 @@ def _numbers(frame: pd.DataFrame, column: str) -> np.ndarray:
 
 
 def _counts(values: np.ndarray, unknown: np.ndarray) -> pd.arrays.IntegerArray:
-    return pd.arrays.IntegerArray(
-        np.where(unknown, 0, values).astype(np.int16), unknown.copy()
-    )
+    return pd.arrays.IntegerArray(np.where(unknown, 0, values).astype(np.int16), unknown.copy())
 
 
 def _float(value: Any) -> float:
@@ -195,9 +188,7 @@ def _no_exits(count: int) -> dict[str, np.ndarray]:
     }
 
 
-def vendor_series(
-    prices: pd.DataFrame, days: Sequence[date], assets: Sequence[str]
-) -> ReturnSeries:
+def vendor_series(prices: pd.DataFrame, days: Sequence[date], assets: Sequence[str]) -> ReturnSeries:
     """Vendor-adjusted opens and closes (normalized price rows); no exit handling."""
     shape = (len(days), len(assets))
     open_, close = np.full(shape, np.nan), np.full(shape, np.nan)
@@ -273,9 +264,7 @@ def total_return_series(
         ok = np.isfinite(level_s) & (level_s > 0) & (close_s > 0)
         close[r, c] = np.where(ok, level_s, np.nan)
         ok &= open_s > 0
-        open_[r, c] = np.where(
-            ok, level_s * open_s / np.where(ok, close_s, 1.0), np.nan
-        )
+        open_[r, c] = np.where(ok, level_s * open_s / np.where(ok, close_s, 1.0), np.nan)
         status = daily["tr_status"].astype(str).to_numpy()[session]
         vendor[r, c], disputed[r, c] = status == "vendor", status == "disputed"
         raw_last = pd.Series(close_s, index=cells)
@@ -324,12 +313,8 @@ def _terminal_exits(
         value = _float(row["tr_index"])
         basis = row["terminal_basis"]
         exits["exit_index"][col] = at
-        exits["exit_level"][col] = (
-            value if np.isfinite(value) and value >= 0 else np.nan
-        )
-        exits["exit_basis"][col] = (
-            basis if isinstance(basis, str) and basis else "unknown"
-        )
+        exits["exit_level"][col] = value if np.isfinite(value) and value >= 0 else np.nan
+        exits["exit_basis"][col] = basis if isinstance(basis, str) and basis else "unknown"
         cash = _float(row["cash_amount"])
         previous = close[at - 1, col] if at > 0 else np.nan
         raw = raw_last.get((at - 1) * width + col, np.nan) if at > 0 else np.nan
@@ -415,9 +400,7 @@ def horizon_labels(
     pair_valid &= ~terminal_unknown
     with np.errstate(invalid="ignore", divide="ignore"):
         asset_return = np.where(asset_ok, level / start_level - 1, np.nan)
-        benchmark_return = np.where(
-            ~beyond & bench_ok, bench_end / bench_start - 1, np.nan
-        )
+        benchmark_return = np.where(~beyond & bench_ok, bench_end / bench_start - 1, np.nan)
     stop = np.where(delisted, exit_at, end)
     sc = np.clip(stop, 0, n - 1)
     interior = series.missing[sc, asset] - series.missing[tc, asset]
@@ -461,9 +444,7 @@ def horizon_labels(
         "terminal_basis": terminal,
         "terminal_unknown": terminal_unknown,
         "post_exit_basis": post,
-        "post_exit_sessions": pd.array(
-            np.where(delisted, end - exit_at, 0), dtype="Int16"
-        ),
+        "post_exit_sessions": pd.array(np.where(delisted, end - exit_at, 0), dtype="Int16"),
         "return_reliable": pair_valid & (disputed == 0) & (post != "cash_proxy"),
         "pair_valid": pair_valid,
     }
@@ -532,20 +513,12 @@ def mask_counts(
     result: dict[str, Any] = {}
     for horizon in horizon_list:
         prefix = "" if single else f"h{horizon}_"
-        counts = {
-            name: int(frame[f"{prefix}{name}"].sum())
-            for name in MASKS
-            if f"{prefix}{name}" in frame
-        }
-        counts["disputed_return"] = int(
-            (frame[f"{prefix}disputed_sessions"].fillna(0) > 0).sum()
-        )
+        counts = {name: int(frame[f"{prefix}{name}"].sum()) for name in MASKS if f"{prefix}{name}" in frame}
+        counts["disputed_return"] = int((frame[f"{prefix}disputed_sessions"].fillna(0) > 0).sum())
         counts["not_in_universe"] = int((~member).sum()) + dropped
         counts["pair_valid"] = int(frame[f"{prefix}pair_valid"].sum())
         counts["trainable"] = int(frame[f"trainable_{horizon}d"].sum())
-        counts["return_unreliable"] = int(
-            (frame[f"{prefix}pair_valid"] & ~frame[f"{prefix}return_reliable"]).sum()
-        )
+        counts["return_unreliable"] = int((frame[f"{prefix}pair_valid"] & ~frame[f"{prefix}return_reliable"]).sum())
         result[str(horizon)] = counts
     return result
 
@@ -592,28 +565,17 @@ def split_membership(
             continue
         next_decision = result.loc[later, "decision_at"].min()
         if pd.notna(next_decision):
-            purge = (
-                earlier
-                & (
-                    result["label_end"].isna() | (result["label_end"] >= next_decision)
-                ).to_numpy()
-            )
+            purge = earlier & (result["label_end"].isna() | (result["label_end"] >= next_decision)).to_numpy()
             result.loc[purge, "purged"] = True
             result.loc[purge, "purge_reason"] = "label_end_not_before_next_split"
         first = signal[later].min()
-        embargo = (
-            earlier
-            & ~result["purged"].to_numpy()
-            & (signal >= first - embargo_sessions)
-        )
+        embargo = earlier & ~result["purged"].to_numpy() & (signal >= first - embargo_sessions)
         result.loc[embargo, "purged"] = True
         result.loc[embargo, "purge_reason"] = "embargo"
     return result
 
 
-def neutral_groups(
-    frame: pd.DataFrame, name: str, universe_rows: Mapping[str, Mapping[str, Any]]
-) -> pd.Series:
+def neutral_groups(frame: pd.DataFrame, name: str, universe_rows: Mapping[str, Mapping[str, Any]]) -> pd.Series:
     """Group labels per row: ``size`` quintiles per signal session (market cap, else
     21-session or one-session dollar volume), a column of ``frame``, or a (non point-in-
     time) field of the universe entries."""
@@ -625,9 +587,7 @@ def neutral_groups(
             "raw_dollar_volume",
         ):
             if column in frame:
-                ranks = frame.groupby("signal_session", sort=False)[column].rank(
-                    pct=True
-                )
+                ranks = frame.groupby("signal_session", sort=False)[column].rank(pct=True)
                 return np.ceil(ranks * SIZE_GROUPS).clip(1, SIZE_GROUPS)
         raise ValueError("size neutralization needs a size column in the samples")
     if name in frame:
@@ -635,9 +595,7 @@ def neutral_groups(
         if pd.api.types.is_object_dtype(col) or pd.api.types.is_string_dtype(col):
             return col.map(lambda v: None if v == "" else v)
         return col
-    values = [
-        universe_rows.get(str(asset), {}).get(name) for asset in frame["asset_id"]
-    ]
+    values = [universe_rows.get(str(asset), {}).get(name) for asset in frame["asset_id"]]
     if all(value is None for value in values):
         raise ValueError(f"No neutralization group {name!r} in samples or universe")
     return pd.Series(values, index=frame.index, dtype=object)
@@ -668,15 +626,11 @@ def neutralize(
             fallback = (group_size < NEUTRAL_MIN_GROUP) | group.isna().to_numpy()
             mean = group_mean.where(~fallback, session_mean)
             result[f"excess_return_{horizon}d_{name}"] = excess - mean
-            result[f"neutral_fallback_{horizon}d_{name}"] = fallback.to_numpy(bool) & (
-                excess.notna().to_numpy()
-            )
+            result[f"neutral_fallback_{horizon}d_{name}"] = fallback.to_numpy(bool) & (excess.notna().to_numpy())
     return result
 
 
-def limitations(
-    universe_basis: str, return_basis: str, universe_groups: Sequence[str] = ()
-) -> list[str]:
+def limitations(universe_basis: str, return_basis: str, universe_groups: Sequence[str] = ()) -> list[str]:
     lines = [
         (
             "Labels run from the entry session's open to the exit session's close at "
@@ -706,8 +660,7 @@ def limitations(
         )
     else:
         lines.append(
-            "Universe basis pit: a row is a member when the monthly membership of its "
-            "entry session's month says so."
+            "Universe basis pit: a row is a member when the monthly membership of its entry session's month says so."
         )
     if universe_groups:
         lines.append(
@@ -752,9 +705,7 @@ def welch_beta_252d(
         return out
     mkt = np.asarray(mkt_ret, dtype=np.float64)[:n_sess]
     rf = (
-        np.where(np.isfinite(rf_daily[:n_sess]), rf_daily[:n_sess], 0.0).astype(
-            np.float64
-        )
+        np.where(np.isfinite(rf_daily[:n_sess]), rf_daily[:n_sess], 0.0).astype(np.float64)
         if rf_daily is not None
         else np.zeros(n_sess, dtype=np.float64)
     )
@@ -820,9 +771,7 @@ def residual_vol_63d(
         return out
     mkt = np.asarray(mkt_ret, dtype=np.float64)[:n_sess]
     rf = (
-        np.where(np.isfinite(rf_daily[:n_sess]), rf_daily[:n_sess], 0.0).astype(
-            np.float64
-        )
+        np.where(np.isfinite(rf_daily[:n_sess]), rf_daily[:n_sess], 0.0).astype(np.float64)
         if rf_daily is not None
         else np.zeros(n_sess, dtype=np.float64)
     )
@@ -911,20 +860,20 @@ def norm_ppf_vec(p: np.ndarray) -> np.ndarray:
     mid = (~low) & (~high)
     if low.any():
         q = np.sqrt(-2.0 * np.log(p_arr[low]))
-        out[low] = (
-            ((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]
-        ) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0)
+        out[low] = (((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / (
+            (((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0
+        )
     if mid.any():
         q = p_arr[mid] - 0.5
         r = q * q
-        out[mid] = (
-            (((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q
-        ) / (((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0)
+        out[mid] = ((((((a[0] * r + a[1]) * r + a[2]) * r + a[3]) * r + a[4]) * r + a[5]) * q) / (
+            ((((b[0] * r + b[1]) * r + b[2]) * r + b[3]) * r + b[4]) * r + 1.0
+        )
     if high.any():
         q = np.sqrt(-2.0 * np.log(1.0 - p_arr[high]))
-        out[high] = -(
-            ((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]
-        ) / ((((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0)
+        out[high] = -(((((c[0] * q + c[1]) * q + c[2]) * q + c[3]) * q + c[4]) * q + c[5]) / (
+            (((d[0] * q + d[1]) * q + d[2]) * q + d[3]) * q + 1.0
+        )
     return out
 
 
@@ -1016,9 +965,7 @@ def attach_risk_adjusted_labels(
         k_rf = min(len(raw_rf), n_sess)
         rf_arr[:k_rf] = np.where(np.isfinite(raw_rf[:k_rf]), raw_rf[:k_rf], 0.0)
 
-    beta_mat = welch_beta_252d(
-        ret, mkt_ret, rf_arr, bar_invalid=bar_inv, window=252, min_periods=200
-    )
+    beta_mat = welch_beta_252d(ret, mkt_ret, rf_arr, bar_invalid=bar_inv, window=252, min_periods=200)
     rvol_mat = residual_vol_63d(
         ret,
         mkt_ret,
@@ -1046,12 +993,7 @@ def attach_risk_adjusted_labels(
     if cutoff_date is not None and len(cal.days):
         last_idx = min(
             last_idx,
-            int(
-                np.searchsorted(
-                    np.array(cal.days, dtype=object), cutoff_date, side="right"
-                )
-            )
-            - 1,
+            int(np.searchsorted(np.array(cal.days, dtype=object), cutoff_date, side="right")) - 1,
         )
 
     # Prefix log(1 + rf) for O(1) compounded horizon risk-free return over [entry .. end]
@@ -1092,13 +1034,7 @@ def attach_risk_adjusted_labels(
         a1 = min(n_assets, a0 + chunk)
         c_sub = close_ch[a0:a1].astype(np.float64)
         v_sub = vol_ch[a0:a1].astype(np.float64)
-        ok_dv = (
-            ~bad_mask[a0:a1]
-            & np.isfinite(c_sub)
-            & (c_sub > 0.0)
-            & np.isfinite(v_sub)
-            & (v_sub >= 0.0)
-        )
+        ok_dv = ~bad_mask[a0:a1] & np.isfinite(c_sub) & (c_sub > 0.0) & np.isfinite(v_sub) & (v_sub >= 0.0)
         dvol = np.where(ok_dv, c_sub * v_sub, 0.0)
         np.cumsum(ok_dv.astype(np.int32), axis=1, out=dv_cnt_csum[a0:a1, 1:])
         np.cumsum(dvol, axis=1, out=dv_sum_csum[a0:a1, 1:])
@@ -1127,12 +1063,8 @@ def attach_risk_adjusted_labels(
     for h in horizons:
         h_int = int(h)
         src_prefix = f"h{h_int}_" if f"h{h_int}_asset_return" in result.columns else ""
-        a_ret = pd.to_numeric(
-            result.get(f"{src_prefix}asset_return"), errors="coerce"
-        ).to_numpy(dtype=np.float64)
-        b_ret = pd.to_numeric(
-            result.get(f"{src_prefix}benchmark_return"), errors="coerce"
-        ).to_numpy(dtype=np.float64)
+        a_ret = pd.to_numeric(result.get(f"{src_prefix}asset_return"), errors="coerce").to_numpy(dtype=np.float64)
+        b_ret = pd.to_numeric(result.get(f"{src_prefix}benchmark_return"), errors="coerce").to_numpy(dtype=np.float64)
         pair_ok = (
             result[f"{src_prefix}pair_valid"].fillna(False).to_numpy(dtype=bool)
             if f"{src_prefix}pair_valid" in result.columns
@@ -1165,9 +1097,7 @@ def attach_risk_adjusted_labels(
             beta_adj / sigma_h,
             np.nan,
         )
-        gr_rank = gauss_rank_cross_section(
-            ir_ret, sessions_col, trainable & ~is_bench & in_cut
-        )
+        gr_rank = gauss_rank_cross_section(ir_ret, sessions_col, trainable & ~is_bench & in_cut)
 
         # Cutoff-clamped dense forward risk targets over [entry .. end]
         fwd_rvol = np.full(n_rows, np.nan, dtype=np.float64)
@@ -1204,9 +1134,7 @@ def attach_risk_adjusted_labels(
             t_lo = np.maximum(0, s_ic - 20)
             t_cnt = dv_cnt_csum[a_ic, s_ic + 1] - dv_cnt_csum[a_ic, t_lo]
             t_sum = dv_sum_csum[a_ic, s_ic + 1] - dv_sum_csum[a_ic, t_lo]
-            ok_dv_h = (
-                (f_cnt >= req_days) & (t_cnt >= 15) & (f_sum > 0.0) & (t_sum > 0.0)
-            )
+            ok_dv_h = (f_cnt >= req_days) & (t_cnt >= 15) & (f_sum > 0.0) & (t_sum > 0.0)
             if ok_dv_h.any():
                 f_mean = f_sum[ok_dv_h] / f_cnt[ok_dv_h]
                 t_mean = t_sum[ok_dv_h] / t_cnt[ok_dv_h]
@@ -1253,10 +1181,7 @@ RESIDUAL_TRAILING_PREFIXES: tuple[str, ...] = ("capm_resid_vol", "sector_resid_v
 RESIDUAL_LIMITATIONS: tuple[str, ...] = (
     "FF12 sectors come from SIC codes, which may not be point in time.",
     "Daily residual volatilities ignore the risk-free rate (about 1e-6 per day).",
-    (
-        "Inputs are float32 price channels; assets without total-return levels use "
-        "vendor-adjusted closes."
-    ),
+    ("Inputs are float32 price channels; assets without total-return levels use vendor-adjusted closes."),
     (
         "Barra-style residuals use one weighted least-squares fit per signal session "
         "(no pooling across sessions, no Huber weights)."
@@ -1407,14 +1332,10 @@ def barra_residuals(
     codes = _session_codes(session_codes)
     sectors = _ff12_codes(ff12, n)
     beta_all = np.asarray(beta, dtype=np.float64)
-    mcap_all = (
-        None if mcap_usd is None else np.asarray(mcap_usd, dtype=np.float64).copy()
-    )
+    mcap_all = None if mcap_usd is None else np.asarray(mcap_usd, dtype=np.float64).copy()
     rvol_all = None if rvol63 is None else np.asarray(rvol63, dtype=np.float64)
     size_all = None if size_score is None else np.asarray(size_score, dtype=np.float64)
-    pop = (
-        np.asarray(population, dtype=bool) & np.isfinite(yv_all) & np.isfinite(beta_all)
-    )
+    pop = np.asarray(population, dtype=bool) & np.isfinite(yv_all) & np.isfinite(beta_all)
     resid = np.full(n, np.nan, dtype=np.float64)
     meta: dict[str, Any] = {
         "sessions_total": 0,
@@ -1540,15 +1461,11 @@ def sector_factor_residuals(
         with np.errstate(invalid="ignore", divide="ignore"):
             sector_mean = (sums[sec, day] - own) / n_sector
             market_mean = np.where(n_market >= 1.0, (sum_all - own) / n_market, np.nan)
-        out[a0:a1] = np.where(
-            known & (n_sector >= float(min_group)), sector_mean, market_mean
-        )
+        out[a0:a1] = np.where(known & (n_sector >= float(min_group)), sector_mean, market_mean)
     return out
 
 
-def _window_moment(
-    c: np.ndarray, sa: np.ndarray, sb: np.ndarray, sab: np.ndarray
-) -> np.ndarray:
+def _window_moment(c: np.ndarray, sa: np.ndarray, sb: np.ndarray, sab: np.ndarray) -> np.ndarray:
     return (sab - sa * sb / c) / (c - 1.0)
 
 
@@ -1558,9 +1475,7 @@ def _prefix(arr: np.ndarray) -> np.ndarray:
     return pre
 
 
-def _moment_prefixes(
-    y: np.ndarray, x_row: np.ndarray, z: np.ndarray
-) -> dict[str, np.ndarray]:
+def _moment_prefixes(y: np.ndarray, x_row: np.ndarray, z: np.ndarray) -> dict[str, np.ndarray]:
     """Per-asset prefix sums for CAPM (``c*``) and CAPM + sector (``s*``) moments."""
     ok_c = np.isfinite(y) & np.isfinite(x_row)
     ok_s = ok_c & np.isfinite(z)
@@ -1774,10 +1689,7 @@ def _label_array(labels: Any, name: str) -> np.ndarray | None:
 
 def _exit_known(values: np.ndarray) -> np.ndarray:
     return np.array(
-        [
-            v is not None and not (isinstance(v, float) and math.isnan(v)) and v != ""
-            for v in values.tolist()
-        ],
+        [v is not None and not (isinstance(v, float) and math.isnan(v)) and v != "" for v in values.tolist()],
         dtype=bool,
     )
 
@@ -1810,9 +1722,7 @@ def sector_membership_maps(
     steps = np.diff(np.unique(si[ok])) if ok.any() else np.array([], dtype=np.int64)
     limit = 2 * max(1, int(np.median(steps))) if len(steps) else 2
     value = np.full((n_assets, n_sess), -1, dtype=np.int8)
-    value[ai[ok], si[ok]] = np.where(
-        in_uni[ok] & ~bench[ok], codes[ok], FF12_UNKNOWN + 1
-    ).astype(np.int8)
+    value[ai[ok], si[ok]] = np.where(in_uni[ok] & ~bench[ok], codes[ok], FF12_UNKNOWN + 1).astype(np.int8)
     day = np.arange(n_sess, dtype=np.int32)[None, :]
     last = np.where(value >= 0, day, -1).astype(np.int32)
     np.maximum.accumulate(last, axis=1, out=last)
@@ -1883,9 +1793,7 @@ def attach_residual_labels(
         ):
             arr = _label_array(labels, name)
             if arr is None or len(arr) != n:
-                raise ValueError(
-                    f"RESIDUAL_HORIZON_UNAVAILABLE: {name} is missing for horizon {h}"
-                )
+                raise ValueError(f"RESIDUAL_HORIZON_UNAVAILABLE: {name} is missing for horizon {h}")
             found[name] = arr
         required[h] = found
 
@@ -1909,9 +1817,7 @@ def attach_residual_labels(
     beta_label = _label_array(labels, "welch_beta_252d")
     beta_row = np.full(n, np.nan, dtype=np.float64)
     if beta_label is not None and len(beta_label) == n:
-        beta_row = pd.to_numeric(pd.Series(beta_label), errors="coerce").to_numpy(
-            dtype=np.float64
-        )
+        beta_row = pd.to_numeric(pd.Series(beta_label), errors="coerce").to_numpy(dtype=np.float64)
     else:
         beta_row[in_bounds] = beta_mat[ai[in_bounds], si[in_bounds]]
 
@@ -1920,15 +1826,11 @@ def attach_residual_labels(
     rvol_row[in_bounds] = rvol_mat[ai[in_bounds], si[in_bounds]]
     del rvol_mat
 
-    sector_map, member_map = sector_membership_maps(
-        anchors, ind_ff12, (n_assets, n_sess)
-    )
+    sector_map, member_map = sector_membership_maps(anchors, ind_ff12, (n_assets, n_sess))
     sr_loo = sector_factor_residuals(ret, rm, beta_mat, sector_map, member_map)
     del beta_mat, sector_map, member_map
 
-    exit_known = {
-        h: _exit_known(required[h][f"h{h}_exit_session"]) for h in horizon_list
-    }
+    exit_known = {h: _exit_known(required[h][f"h{h}_exit_session"]) for h in horizon_list}
     vols = residual_vol_labels(
         ret,
         rm,
@@ -1944,9 +1846,7 @@ def attach_residual_labels(
     del sr_loo, ret
 
     mcap = (
-        pd.to_numeric(anchors["market_cap_usd"], errors="coerce").to_numpy(
-            dtype=np.float64
-        )
+        pd.to_numeric(anchors["market_cap_usd"], errors="coerce").to_numpy(dtype=np.float64)
         if "market_cap_usd" in anchors.columns
         else None
     )
@@ -1955,16 +1855,12 @@ def attach_residual_labels(
     for h in horizon_list:
         cols = required[h]
         fwd, trail = residual_label_columns(h)
-        trainable = (
-            pd.Series(cols[f"trainable_{h}d"]).fillna(False).to_numpy(dtype=bool)
-        )
+        trainable = pd.Series(cols[f"trainable_{h}d"]).fillna(False).to_numpy(dtype=bool)
         base_pop = trainable & in_uni & ~bench & in_bounds & exit_known[h]
-        beta_adj = pd.to_numeric(
-            pd.Series(cols[f"h{h}_beta_adj_return"]), errors="coerce"
-        ).to_numpy(dtype=np.float64)
-        excess = pd.to_numeric(
-            pd.Series(cols[f"forward_excess_return_{h}d"]), errors="coerce"
-        ).to_numpy(dtype=np.float64)
+        beta_adj = pd.to_numeric(pd.Series(cols[f"h{h}_beta_adj_return"]), errors="coerce").to_numpy(dtype=np.float64)
+        excess = pd.to_numeric(pd.Series(cols[f"forward_excess_return_{h}d"]), errors="coerce").to_numpy(
+            dtype=np.float64
+        )
         sec_adj, fallback = sector_beta_adjusted(beta_adj, codes, ind_ff12, base_pop)
         sec_pop = base_pop & np.isfinite(sec_adj)
         sec_rank = gauss_rank_cross_section(sec_adj, codes, sec_pop)
@@ -1979,9 +1875,7 @@ def attach_residual_labels(
             size_score=size_score,
             min_obs=min_obs,
         )
-        barra_rank = gauss_rank_cross_section(
-            barra, codes, base_pop & np.isfinite(barra)
-        )
+        barra_rank = gauss_rank_cross_section(barra, codes, base_pop & np.isfinite(barra))
         out[fwd[0]] = sec_adj.astype(np.float32)
         out[fwd[1]] = sec_rank.astype(np.float32)
         out[fwd[2]] = barra.astype(np.float32)
@@ -2000,9 +1894,7 @@ def attach_residual_labels(
         "horizons": list(horizon_list),
         "weights": _weight_basis(per_h),
         "sessions_skipped": int(sum(v["sessions_skipped"] for v in per_h.values())),
-        "sector_fallback_rows": int(
-            sum(v["sector_fallback_rows"] for v in per_h.values())
-        ),
+        "sector_fallback_rows": int(sum(v["sector_fallback_rows"] for v in per_h.values())),
         "mcap_invalid_rows": int(sum(v["mcap_invalid_rows"] for v in per_h.values())),
         "per_horizon": per_h,
         "limitations": list(RESIDUAL_LIMITATIONS),

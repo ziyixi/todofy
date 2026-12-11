@@ -55,11 +55,7 @@ def _bool_column(frame: Any, name: str, default: bool, n: int) -> np.ndarray:
 def _exit_days(values: np.ndarray) -> list[date | None]:
     out: list[date | None] = []
     for value in values.tolist():
-        if (
-            value is None
-            or value == ""
-            or (isinstance(value, float) and math.isnan(value))
-        ):
+        if value is None or value == "" or (isinstance(value, float) and math.isnan(value)):
             out.append(None)
         else:
             out.append(clocks.day(value))
@@ -155,9 +151,7 @@ def causal_train_mask(
     for i in np.flatnonzero(mask):
         exit_d = exits[int(i)]
         if exit_d is None or exit_d > end_d:
-            raise ValueError(
-                f"LEAKAGE_GUARD: row {int(i)} exits on {exit_d} after train_end {end_d}"
-            )
+            raise ValueError(f"LEAKAGE_GUARD: row {int(i)} exits on {exit_d} after train_end {end_d}")
     return mask
 
 
@@ -230,9 +224,7 @@ def _rows_mask(rows: Any, n: int) -> np.ndarray:
     return out
 
 
-def label_uniqueness_weights(
-    anchors: Any, labels: Any, *, horizon: int, rows: Any = None
-) -> np.ndarray:
+def label_uniqueness_weights(anchors: Any, labels: Any, *, horizon: int, rows: Any = None) -> np.ndarray:
     """Average uniqueness of each row's ``H``-session label (float64 ``[N]``).
 
     Eligible rows are trainable, in-universe and non-benchmark with a known

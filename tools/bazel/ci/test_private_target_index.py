@@ -78,8 +78,17 @@ class PrivateTargetIndexTests(unittest.TestCase):
 
     def decode(self, shard_index, shard_count):
         return self.run_main(
-            "decode", "--universe", self.universe, "--index", self.index,
-            "--shard-index", shard_index, "--shard-count", shard_count, "--output", self.shard,
+            "decode",
+            "--universe",
+            self.universe,
+            "--index",
+            self.index,
+            "--shard-index",
+            shard_index,
+            "--shard-count",
+            shard_count,
+            "--output",
+            self.shard,
         )
 
     def assert_quiet_failure(self, result, code, labels):
@@ -111,8 +120,18 @@ class PrivateTargetIndexTests(unittest.TestCase):
         than shards, as many shards as labels and more shards than labels; the query's spelling and order and blank
         lines in either input do not matter."""
         selections = {
-            "seven": [SHORT + label for label in (SYNTHETIC[8], SYNTHETIC[0], SYNTHETIC[5], SYNTHETIC[3],
-                                                   SYNTHETIC[1], SYNTHETIC[7], SYNTHETIC[2])],
+            "seven": [
+                SHORT + label
+                for label in (
+                    SYNTHETIC[8],
+                    SYNTHETIC[0],
+                    SYNTHETIC[5],
+                    SYNTHETIC[3],
+                    SYNTHETIC[1],
+                    SYNTHETIC[7],
+                    SYNTHETIC[2],
+                )
+            ],
             "two": [SHORT + SYNTHETIC[4], SHORT + SYNTHETIC[6]],
         }
         query = [CANONICAL + label for label in reversed(SYNTHETIC)]
@@ -128,7 +147,8 @@ class PrivateTargetIndexTests(unittest.TestCase):
                     for shard_index in range(shard_count):
                         self.assertEqual(self.decode(shard_index, shard_count), (0, "", ""))
                         self.assertEqual(
-                            self.shard.read_text(), awk_shard(targets, shard_index, shard_count),
+                            self.shard.read_text(),
+                            awk_shard(targets, shard_index, shard_count),
                             "a shard's list differs from the awk round robin",
                         )
 
@@ -332,8 +352,17 @@ class PrivateTargetIndexTests(unittest.TestCase):
         self.assert_quiet_failure(result, index.UNWRITABLE, labels)
         self.assertEqual(self.encode(labels, [SHORT + SYNTHETIC[0]]), (0, "", ""))
         result = self.run_main(
-            "decode", "--universe", self.universe, "--index", missing,
-            "--shard-index", 0, "--shard-count", 1, "--output", self.shard,
+            "decode",
+            "--universe",
+            self.universe,
+            "--index",
+            missing,
+            "--shard-index",
+            0,
+            "--shard-count",
+            1,
+            "--output",
+            self.shard,
         )
         self.assert_quiet_failure(result, index.UNREADABLE, labels)
         self.universe.write_bytes(b"\xff\xfe" + labels[0].encode())
@@ -372,15 +401,25 @@ class PrivateTargetIndexTests(unittest.TestCase):
 
         duplicate = run("encode", "--universe", self.universe, "--targets", self.targets, "--output", self.index)
         self.assertEqual(
-            (duplicate.returncode, duplicate.stdout, duplicate.stderr), (1, "", index.DUPLICATE + "\n"),
+            (duplicate.returncode, duplicate.stdout, duplicate.stderr),
+            (1, "", index.DUPLICATE + "\n"),
             "a duplicate target did not fail with its fixed code alone",
         )
         self.targets.write_text(SHORT + SYNTHETIC[3] + "\n")
         encoded = run("encode", "--universe", self.universe, "--targets", self.targets, "--output", self.index)
         self.assertEqual((encoded.returncode, encoded.stdout, encoded.stderr), (0, "", ""), "encode was not silent")
         decoded = run(
-            "decode", "--universe", self.universe, "--index", self.index,
-            "--shard-index", 0, "--shard-count", 3, "--output", self.shard,
+            "decode",
+            "--universe",
+            self.universe,
+            "--index",
+            self.index,
+            "--shard-index",
+            0,
+            "--shard-count",
+            3,
+            "--output",
+            self.shard,
         )
         self.assertEqual((decoded.returncode, decoded.stdout, decoded.stderr), (0, "", ""), "decode was not silent")
         self.assertEqual(self.shard.read_text(), SHORT + SYNTHETIC[3] + "\n")

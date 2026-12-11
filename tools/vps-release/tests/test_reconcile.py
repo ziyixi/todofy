@@ -71,9 +71,7 @@ def repaired_node():
     return replace(
         value,
         workloads=workloads,
-        current_release=replace(
-            value.current_release, name=REPAIR_NAME, request_id=REPAIR
-        ),
+        current_release=replace(value.current_release, name=REPAIR_NAME, request_id=REPAIR),
     )
 
 
@@ -91,9 +89,7 @@ class ActionRepair(unittest.TestCase):
 
             with tempfile.TemporaryDirectory() as directory:
                 path = Path(directory) / "receipt.json"
-                result = execute(
-                    self.client(handler), operation, REPAIR, evidence_file=path
-                )
+                result = execute(self.client(handler), operation, REPAIR, evidence_file=path)
                 self.assertFalse(path.exists())
             self.assertEqual(result["state"], "clean")
             self.assertEqual([x.method for x in requests], ["GET"])
@@ -127,17 +123,11 @@ class ActionRepair(unittest.TestCase):
             result = execute(self.client(handler), "repair", REPAIR, evidence_file=path)
             wire = json.loads(path.read_text())
             self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
-            self.assertEqual(
-                set(wire), {"source_sha", "release", "etag", "phase", "targets"}
-            )
+            self.assertEqual(set(wire), {"source_sha", "release", "etag", "phase", "targets"})
             self.assertEqual(wire["release"], REPAIR_NAME)
             self.assertEqual(wire["source_sha"], TARGETS[0].source_sha)
             self.assertTrue(
-                all(
-                    set(x)
-                    == {"workload_key", "source_sha", "image_digest", "request_id"}
-                    for x in wire["targets"]
-                )
+                all(set(x) == {"workload_key", "source_sha", "image_digest", "request_id"} for x in wire["targets"])
             )
         self.assertEqual(result["source_release"], NAME)
         self.assertEqual(len([x for x in requests if x.method == "POST"]), 1)
@@ -161,12 +151,8 @@ class ActionRepair(unittest.TestCase):
                 json=to_wire(repaired("held") if len(requests) == 1 else repaired()),
             )
 
-        result = execute(
-            self.client(handler), "resume", RESUME, release_name=REPAIR_NAME
-        )
-        self.assertEqual(
-            (result["release"], result["source_release"]), (REPAIR_NAME, NAME)
-        )
+        result = execute(self.client(handler), "resume", RESUME, release_name=REPAIR_NAME)
+        self.assertEqual((result["release"], result["source_release"]), (REPAIR_NAME, NAME))
         self.assertFalse(any(x.url.path.endswith(":reconcile") for x in requests))
 
     def test_held_repair_and_manual_plan_never_resume_automatically(self):
@@ -175,11 +161,7 @@ class ActionRepair(unittest.TestCase):
 
             def handler(request, posts=posts, state=state):
                 if request.url.path.endswith("reconcilePlan"):
-                    value = (
-                        plan("manual_required", "BUSINESS_PAUSED")
-                        if state == "manual"
-                        else plan()
-                    )
+                    value = plan("manual_required", "BUSINESS_PAUSED") if state == "manual" else plan()
                 elif request.url.path == "/api/v1/" + NAME:
                     value = release()
                 else:
@@ -238,9 +220,7 @@ class ActionRepair(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "receipt.json"
             path.write_bytes(b"original")
-            with self.assertRaisesRegex(
-                ReleaseFailure, "RELEASE_EVIDENCE_WRITE_FAILED"
-            ):
+            with self.assertRaisesRegex(ReleaseFailure, "RELEASE_EVIDENCE_WRITE_FAILED"):
                 write_evidence(path, repaired())
             self.assertEqual(path.read_bytes(), b"original")
             with self.assertRaisesRegex(ReleaseFailure, "RELEASE_EVIDENCE_INVALID"):
@@ -259,8 +239,6 @@ class ActionRepair(unittest.TestCase):
                 return httpx.Response(200, json=to_wire(repaired_node()))
             return httpx.Response(200, json=to_wire(repaired()))
 
-        result = self.client(handler).execute(
-            TARGETS[0].source_sha, {x.workload_key: x.image_digest for x in TARGETS}
-        )
+        result = self.client(handler).execute(TARGETS[0].source_sha, {x.workload_key: x.image_digest for x in TARGETS})
         self.assertEqual(result.name, REPAIR_NAME)
         self.assertEqual(len(requests), 3)

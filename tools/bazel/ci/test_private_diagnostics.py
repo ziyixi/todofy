@@ -39,15 +39,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
     def test_phase_and_log_generation_remain_separate_and_deduplicated(self):
         before, current = event(phase="before_rollout"), event()
         before["previous"] = before["current"]
-        result = self.project(
-            (
-                json.dumps(before)
-                + "\n"
-                + json.dumps(current)
-                + "\n"
-                + json.dumps(current)
-            ).encode()
-        )
+        result = self.project((json.dumps(before) + "\n" + json.dumps(current) + "\n" + json.dumps(current)).encode())
         expected = {
             (phase, tail, code)
             for phase, tail in (
@@ -65,14 +57,10 @@ class PrivateDiagnosticsTests(unittest.TestCase):
         self.assertEqual(result, expected)
 
     def test_unknown_fields_and_exception_messages_never_leave_the_boundary(self):
-        value = event(
-            secret="secret-canary https://private.invalid SELECT * FROM secret"
-        )
+        value = event(secret="secret-canary https://private.invalid SELECT * FROM secret")
         value["current"]["exception_classes"]["secret-canary"] = 1
         value["current"]["codes"]["secret-canary"] = 1
-        self.assertEqual(
-            diagnostics.observations(value), diagnostics.observations(event())
-        )
+        self.assertEqual(diagnostics.observations(value), diagnostics.observations(event()))
         for changes in (
             {"phase": "secret-canary"},
             {"phase": []},
@@ -81,9 +69,7 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             {"current": "secret-canary"},
         ):
             with self.subTest(changes=changes):
-                self.assertFalse(
-                    self.project((json.dumps(event(**changes)) + "\n").encode())
-                )
+                self.assertFalse(self.project((json.dumps(event(**changes)) + "\n").encode()))
 
     def test_boolean_unbounded_and_wrong_type_counts_are_rejected(self):
         for invalid in (True, False, -1, 18, 101, "1", None, {}, []):
@@ -136,14 +122,18 @@ class PrivateDiagnosticsTests(unittest.TestCase):
             ["ORIGIN_UNAUTHENTICATED"] * 33,
         ):
             with self.subTest(bad_codes=bad_codes):
-                self.assertFalse(
-                    diagnostics.observations({**probe, "codes": bad_codes})
-                )
+                self.assertFalse(diagnostics.observations({**probe, "codes": bad_codes}))
 
     def test_release_retry_projects_fixed_codes(self):
         cases = (
-            ({"dependency": "registry", "operation": "read", "reason": "http_503", "attempt": 1}, "REGISTRY_READ_HTTP_503"),
-            ({"dependency": "registry", "operation": "login", "reason": "command", "attempt": 2}, "REGISTRY_LOGIN_COMMAND"),
+            (
+                {"dependency": "registry", "operation": "read", "reason": "http_503", "attempt": 1},
+                "REGISTRY_READ_HTTP_503",
+            ),
+            (
+                {"dependency": "registry", "operation": "login", "reason": "command", "attempt": 2},
+                "REGISTRY_LOGIN_COMMAND",
+            ),
             ({"dependency": "worker", "operation": "read", "reason": "timeout", "attempt": 9}, "WORKER_READ_TIMEOUT"),
         )
         for fields, code in cases:
@@ -190,8 +180,13 @@ class PrivateDiagnosticsTests(unittest.TestCase):
     def test_retry_duplicates_collapse(self):
         def line(attempt, reason="http_503"):
             return json.dumps(
-                {"event": "private_release_retry", "dependency": "registry", "operation": "read",
-                 "reason": reason, "attempt": attempt}
+                {
+                    "event": "private_release_retry",
+                    "dependency": "registry",
+                    "operation": "read",
+                    "reason": reason,
+                    "attempt": attempt,
+                }
             )
 
         content = "\n".join([line(1), line(2), line(3), line(1), line(1, "timeout")]) + "\n"
@@ -207,15 +202,28 @@ class PrivateDiagnosticsTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "private.log"
             path.write_text(
-                json.dumps({"event": "private_release_retry", "dependency": "registry", "operation": "read",
-                            "reason": "http_503", "attempt": 1, "host": "private.invalid"}) + "\n"
+                json.dumps(
+                    {
+                        "event": "private_release_retry",
+                        "dependency": "registry",
+                        "operation": "read",
+                        "reason": "http_503",
+                        "attempt": 1,
+                        "host": "private.invalid",
+                    }
+                )
+                + "\n"
             )
             result = subprocess.run(
                 [sys.executable, str(Path(diagnostics.__file__)), str(path)],
-                capture_output=True, text=True, check=False,
+                capture_output=True,
+                text=True,
+                check=False,
             )
-        self.assertEqual((result.returncode, result.stdout, result.stderr),
-                         (0, "::notice::PRIVATE_DIAGNOSTIC=RELEASE,RETRY,REGISTRY_READ_HTTP_503\n", ""))
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr),
+            (0, "::notice::PRIVATE_DIAGNOSTIC=RELEASE,RETRY,REGISTRY_READ_HTTP_503\n", ""),
+        )
 
     def test_operation_steps_project_only_fixed_names_and_outcomes(self):
         """A private operation's progress leaves the boundary as STEP,<STEP>,<OUTCOME>; any other value stays."""

@@ -54,8 +54,9 @@ def synthetic(value):
     """A different identifier of the same shape."""
     digest = hashlib.sha256(b"synthetic-account:" + value.encode()).hexdigest() * 2
     if "-" in value:
-        return "-".join(digest[sum(map(len, value.split("-")[:i])):][: len(part)]
-                        for i, part in enumerate(value.split("-")))
+        return "-".join(
+            digest[sum(map(len, value.split("-")[:i])) :][: len(part)] for i, part in enumerate(value.split("-"))
+        )
     return digest[: len(value)]
 
 
@@ -99,11 +100,18 @@ values, profile = current_identity()
 write_synthetic(values, profile)
 regenerate()
 found = remaining(values)
-problems = [f"{relative}: still names {', '.join(fields)}" for relative, fields in found.items() if relative not in KEPT]
-problems += [f"{relative}: in KEPT but names no current identity any more" for relative in KEPT if relative not in found]
+problems = [
+    f"{relative}: still names {', '.join(fields)}" for relative, fields in found.items() if relative not in KEPT
+]
+problems += [
+    f"{relative}: in KEPT but names no current identity any more" for relative in KEPT if relative not in found
+]
 if problems:
-    print("After regenerating from a synthetic account, these files still hold the current identity. Generate them "
-          "from config/ (tools/cloud-config/generate.py) or read config/ at run time:", file=sys.stderr)
+    print(
+        "After regenerating from a synthetic account, these files still hold the current identity. Generate them "
+        "from config/ (tools/cloud-config/generate.py) or read config/ at run time:",
+        file=sys.stderr,
+    )
     print("\n".join("  " + line for line in problems), file=sys.stderr)
     raise SystemExit(1)
 print(f"Account regeneration: {len(values)} identities, none left outside generation ({len(KEPT)} kept by reason)")

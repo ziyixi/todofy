@@ -6,8 +6,17 @@ Each case states GitHub's documented semantics, so a truth table built on the ev
 import math
 import unittest
 
-from workflow_sources import (ExpressionError, evaluate, job_condition, needs_chain, reads_success, success_gaps,
-                              to_number, truthy, uses_status_function)
+from workflow_sources import (
+    ExpressionError,
+    evaluate,
+    job_condition,
+    needs_chain,
+    reads_success,
+    success_gaps,
+    to_number,
+    truthy,
+    uses_status_function,
+)
 
 
 def value(expression, context=None, **options):
@@ -32,8 +41,13 @@ class Literals(unittest.TestCase):
 class Context(unittest.TestCase):
     def test_absent_inputs_and_event_fields_are_null(self):
         context = {"github.event_name": "push"}
-        for expression in ("inputs.force_home", "github.event.workflow_run.head_sha", "vars.SYNTHETIC_SWITCH",
-                           "needs.select.outputs.proceed", "github.event['workflow_run'].id"):
+        for expression in (
+            "inputs.force_home",
+            "github.event.workflow_run.head_sha",
+            "vars.SYNTHETIC_SWITCH",
+            "needs.select.outputs.proceed",
+            "github.event['workflow_run'].id",
+        ):
             with self.subTest(expression=expression):
                 self.assertIsNone(value(expression, context))
 
@@ -131,8 +145,16 @@ class Operators(unittest.TestCase):
         self.assertIs(value("1 < 2 == true"), True)
 
     def test_unreadable_expressions_fail(self):
-        for expression in ("a ==", "(true", "true false", "a === b", "hashFiles('x')", "'unterminated", "a ? b : c",
-                           "${{ a }} && ${{ b }}"):
+        for expression in (
+            "a ==",
+            "(true",
+            "true false",
+            "a === b",
+            "hashFiles('x')",
+            "'unterminated",
+            "a ? b : c",
+            "${{ a }} && ${{ b }}",
+        ):
             with self.subTest(expression=expression), self.assertRaises(ExpressionError):
                 value(expression)
 
@@ -197,8 +219,12 @@ class JobConditions(unittest.TestCase):
         }
         self.assertEqual(needs_chain(jobs, jobs["release"]), ["select", "admit", "plan"])
         self.assertEqual(needs_chain(jobs, jobs["select"]), [])
-        context = {"github.ref": "refs/heads/main", "needs.select.result": "success", "needs.plan.result": "skipped",
-                   "needs.admit.result": "success"}
+        context = {
+            "github.ref": "refs/heads/main",
+            "needs.select.result": "success",
+            "needs.plan.result": "skipped",
+            "needs.admit.result": "success",
+        }
         # Reading the direct needs alone, release would run; GitHub skips it (actions/runner#491, #2205).
         self.assertTrue(job_condition(jobs["release"], context))
         self.assertFalse(job_condition(jobs["release"], context, jobs=jobs))
@@ -211,8 +237,12 @@ class JobConditions(unittest.TestCase):
         self.assertTrue(job_condition(jobs["report"], failed, jobs=jobs))
         # Strictly, every ancestor's result must be set.
         with self.assertRaises(ExpressionError):
-            job_condition(jobs["release"], {key: value for key, value in context.items() if "plan" not in key},
-                          strict=True, jobs=jobs)
+            job_condition(
+                jobs["release"],
+                {key: value for key, value in context.items() if "plan" not in key},
+                strict=True,
+                jobs=jobs,
+            )
 
     def test_success_gaps_name_a_job_that_reads_success_below_one_that_runs_past_a_skip(self):
         self.assertTrue(reads_success({}))

@@ -4,6 +4,7 @@
 The token is read only into this process/environment. Never pass it on a command
 line, include it in a configuration file, or print response headers.
 """
+
 import argparse
 import getpass
 import json
@@ -62,10 +63,17 @@ def credential(path):
 
 def api(token, path, method="GET", body=None):
     payload = None if body is None else json.dumps(body).encode()
-    request = urllib.request.Request("https://api.cloudflare.com/client/v4" + path,
-        data=payload, method=method,
-        headers={"Authorization": "Bearer " + token, "Accept": "application/json", "Content-Type": "application/json",
-                 "User-Agent": "MailHero-Deployment/1.0"})
+    request = urllib.request.Request(
+        "https://api.cloudflare.com/client/v4" + path,
+        data=payload,
+        method=method,
+        headers={
+            "Authorization": "Bearer " + token,
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "User-Agent": "MailHero-Deployment/1.0",
+        },
+    )
     try:
         with urllib.request.urlopen(request, timeout=30) as response:
             result = json.load(response)
@@ -88,8 +96,16 @@ def inspect(token):
         ("workers", prefix + "/workers/scripts", lambda v: [{"name": x.get("id")} for x in v]),
         ("databases", prefix + "/d1/database", lambda v: [{"name": x.get("name"), "uuid": x.get("uuid")} for x in v]),
         ("buckets", prefix + "/r2/buckets", lambda v: [{"name": x.get("name")} for x in v.get("buckets", [])]),
-        ("access_organization", prefix + "/access/organizations", lambda v: {"auth_domain": v.get("auth_domain"), "name": v.get("name")}),
-        ("access_apps", prefix + "/access/apps", lambda v: [{k: x.get(k) for k in ("id", "name", "domain", "aud")} for x in v]),
+        (
+            "access_organization",
+            prefix + "/access/organizations",
+            lambda v: {"auth_domain": v.get("auth_domain"), "name": v.get("name")},
+        ),
+        (
+            "access_apps",
+            prefix + "/access/apps",
+            lambda v: [{k: x.get(k) for k in ("id", "name", "domain", "aud")} for x in v],
+        ),
         ("zones", "/zones?name=ziyixi.science", lambda v: [{k: x.get(k) for k in ("id", "name", "status")} for x in v]),
     ]
     for label, path, summarize in tasks:
@@ -109,7 +125,7 @@ def wrangler_command(argv):
     position = 0
     while position < len(argv) and argv[position].startswith("-"):
         position += 1 if argv[position] == "--" else (2 if argv[position] in VALUE_OPTIONS else 1)
-    words = argv[position:position + 2]
+    words = argv[position : position + 2]
     return " ".join(words) if words[:1] == ["versions"] else " ".join(words[:1])
 
 
@@ -138,8 +154,9 @@ def main():
         account_id = account()
     except (OSError, ValueError, tomllib.TOMLDecodeError) as error:
         parser.exit(1, f"Account unavailable: {error}\n")
-    environment.update(CLOUDFLARE_API_TOKEN=token, CLOUDFLARE_ACCOUNT_ID=account_id,
-        WRANGLER_SEND_METRICS="false", CI="true")
+    environment.update(
+        CLOUDFLARE_API_TOKEN=token, CLOUDFLARE_ACCOUNT_ID=account_id, WRANGLER_SEND_METRICS="false", CI="true"
+    )
     argv = args.arguments
     if argv[:1] == ["--"]:
         argv = argv[1:]
@@ -148,10 +165,13 @@ def main():
     # ../wrangler.toml is production and holds no personal values or switches: a deploy without the
     # --var flags of deploy/deploy-vars.mjs would delete them. Deploys run in CI, or through that wrapper.
     if wrangler_command(argv) in ("deploy", "versions upload"):
-        parser.error("deploy only through CI or: node ../deploy/deploy-vars.mjs exec -- npx --no-install "
-                     "wrangler deploy --config ../wrangler.toml (from cloudflare/)")
-    result = subprocess.run([str(ROOT / "cloudflare/node_modules/.bin/wrangler"), *argv],
-        cwd=ROOT / "cloudflare", env=environment)
+        parser.error(
+            "deploy only through CI or: node ../deploy/deploy-vars.mjs exec -- npx --no-install "
+            "wrangler deploy --config ../wrangler.toml (from cloudflare/)"
+        )
+    result = subprocess.run(
+        [str(ROOT / "cloudflare/node_modules/.bin/wrangler"), *argv], cwd=ROOT / "cloudflare", env=environment
+    )
     sys.exit(result.returncode)
 
 

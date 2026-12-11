@@ -128,9 +128,7 @@ def github_get(
     deadline: float | None = None,
     clock: Callable[[], float] = time.monotonic,
 ) -> dict:
-    return json.loads(
-        github_request(path, opener=opener, sleep=sleep, deadline=deadline, clock=clock)
-    )
+    return json.loads(github_request(path, opener=opener, sleep=sleep, deadline=deadline, clock=clock))
 
 
 class AnonymousRedirect(urllib.request.HTTPRedirectHandler):
@@ -175,10 +173,7 @@ def run_jobs(repository: str, run_id: str, get: Callable[[str], dict]) -> list[d
     """The latest attempt's jobs, paged until total_count. A bounded, incomplete listing only refuses reuse."""
     jobs: list[dict] = []
     for page in range(1, MAX_JOB_PAGES + 1):
-        data = get(
-            f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest"
-            f"&per_page={JOB_PAGE_SIZE}&page={page}"
-        )
+        data = get(f"/repos/{repository}/actions/runs/{run_id}/jobs?filter=latest&per_page={JOB_PAGE_SIZE}&page={page}")
         batch = data["jobs"]
         jobs += batch
         if len(batch) < JOB_PAGE_SIZE or len(jobs) >= data.get("total_count", len(jobs)):
@@ -216,18 +211,13 @@ def select(
             *(
                 item
                 for item in catalog
-                if (release_all and item["kind"] == "worker")
-                or (item["kind"], item["app"]) in canaries
+                if (release_all and item["kind"] == "worker") or (item["kind"], item["app"]) in canaries
             ),
         ]
     selected = {(item["kind"], item["app"]): item for item in affected}
     if any(key in selected for key in (("image", "newsletter"), ("image", "platform"))):
         for app in ("newsletter", "platform"):
-            selected[("image", app)] = next(
-                item
-                for item in catalog
-                if item["kind"] == "image" and item["app"] == app
-            )
+            selected[("image", app)] = next(item for item in catalog if item["kind"] == "image" and item["app"] == app)
     return [selected[key] for key in sorted(selected)]
 
 
@@ -277,9 +267,7 @@ def reusable_artifacts(
         return {}
     workflow = get(f"/repos/{repository}/actions/runs/{run_id}")["workflow_id"]
     query = urllib.parse.urlencode({"head_sha": sha, "event": "push", "per_page": 50})
-    runs = get(f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}")[
-        "workflow_runs"
-    ]
+    runs = get(f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}")["workflow_runs"]
     required = {"CI gate", *(job_name(item) for item in artifacts)}
     candidates = [
         run
@@ -293,15 +281,9 @@ def reusable_artifacts(
     ]
     for run in candidates[:5]:
         jobs = run_jobs(repository, run["id"], get)
-        passed = {
-            job["name"]
-            for job in jobs
-            if job["status"] == "completed" and job["conclusion"] == "success"
-        }
+        passed = {job["name"] for job in jobs if job["status"] == "completed" and job["conclusion"] == "success"}
         if required <= passed:
-            listing = get(
-                f"/repos/{repository}/actions/runs/{run['id']}/artifacts?per_page=100"
-            )["artifacts"]
+            listing = get(f"/repos/{repository}/actions/runs/{run['id']}/artifacts?per_page=100")["artifacts"]
             available = {item["name"] for item in listing if not item["expired"]}
             if {artifact_name(item, sha, tree) for item in artifacts} <= available:
                 return {"id": str(run["id"]), "url": run["html_url"]}
@@ -356,9 +338,7 @@ def tree_reusable_artifacts(
     passed = passed_jobs(run_jobs(repository, reuse_run, get))
     if GATE not in passed:
         return {}
-    listing = get(f"/repos/{repository}/actions/runs/{reuse_run}/artifacts?per_page=100")[
-        "artifacts"
-    ]
+    listing = get(f"/repos/{repository}/actions/runs/{reuse_run}/artifacts?per_page=100")["artifacts"]
     deadline = (now or dt.datetime.now(dt.UTC)) + REUSE_ARTIFACT_MARGIN
     available = {
         item["name"]
@@ -371,9 +351,10 @@ def tree_reusable_artifacts(
         items = [item for item in artifacts if item["kind"] == kind]
         if not items or (kind != "worker" and run["head_sha"] != sha):
             continue
-        if all(job_name(item) in passed for item in items) and {
-            artifact_name(item, sha, tree) for item in items
-        } <= available:
+        if (
+            all(job_name(item) in passed for item in items)
+            and {artifact_name(item, sha, tree) for item in items} <= available
+        ):
             reused[kind] = source
     return reused
 
@@ -387,9 +368,7 @@ def reusable_private_check(
     """Reuse an exact-SHA green branch workflow run's pinned private build and tests."""
     workflow = get(f"/repos/{repository}/actions/runs/{run_id}")["workflow_id"]
     query = urllib.parse.urlencode({"head_sha": sha, "event": "push", "per_page": 50})
-    runs = get(f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}")[
-        "workflow_runs"
-    ]
+    runs = get(f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}")["workflow_runs"]
     required = {
         "CI gate",
         "Private Bazel / Build and test pinned private sources",
@@ -406,11 +385,7 @@ def reusable_private_check(
     ]
     for run in candidates[:5]:
         jobs = run_jobs(repository, run["id"], get)
-        passed = {
-            job["name"]
-            for job in jobs
-            if job["status"] == "completed" and job["conclusion"] == "success"
-        }
+        passed = {job["name"] for job in jobs if job["status"] == "completed" and job["conclusion"] == "success"}
         if required <= passed:
             return True
     return False
@@ -438,11 +413,7 @@ def tree_of(repository: str, sha: str, get: Callable[[str], dict]) -> str:
 
 
 def passed_jobs(jobs: list[dict]) -> set[str]:
-    return {
-        job["name"]
-        for job in jobs
-        if job["status"] == "completed" and job["conclusion"] == "success"
-    }
+    return {job["name"] for job in jobs if job["status"] == "completed" and job["conclusion"] == "success"}
 
 
 def green_branch_runs(
@@ -465,9 +436,7 @@ def green_branch_runs(
     query = urllib.parse.urlencode({"name": name, "per_page": 100})
     listing = get(f"/repos/{repository}/actions/artifacts?{query}")["artifacts"]
     nominated: dict[str, str] = {}
-    for artifact in sorted(
-        listing, key=lambda item: item.get("created_at") or "", reverse=True
-    ):
+    for artifact in sorted(listing, key=lambda item: item.get("created_at") or "", reverse=True):
         origin = artifact.get("workflow_run") or {}
         candidate = str(origin.get("id") or "")
         if (
@@ -510,9 +479,7 @@ def green_branch_runs(
     return runs
 
 
-def branch_plan(
-    repository: str, artifact_id: str, download: Callable[[str], bytes]
-) -> dict:
+def branch_plan(repository: str, artifact_id: str, download: Callable[[str], bytes]) -> dict:
     archive = download(f"/repos/{repository}/actions/artifacts/{artifact_id}/zip")
     with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
         return json.loads(bundle.read("bazel-plan.json"))
@@ -566,11 +533,7 @@ def reuse_decision(
         other_base = None
         for run in runs:
             plan = branch_plan(repository, run["plan_artifact"], download)
-            if (
-                not isinstance(plan, dict)
-                or plan.get("tree") != tree
-                or not isinstance(plan.get("main_always"), list)
-            ):
+            if not isinstance(plan, dict) or plan.get("tree") != tree or not isinstance(plan.get("main_always"), list):
                 continue
             if documents is not None:
                 documents[run["id"]] = plan
@@ -584,9 +547,7 @@ def reuse_decision(
         return not_reused(REUSE_LOOKUP_FAILED)
 
 
-def successful_main_base(
-    commits: list[str], repository: str, run_id: str, get: Callable[[str], dict]
-) -> str:
+def successful_main_base(commits: list[str], repository: str, run_id: str, get: Callable[[str], dict]) -> str:
     """A failed publication stays in the cumulative release diff on the next push."""
     workflow = get(f"/repos/{repository}/actions/runs/{run_id}")["workflow_id"]
     successful = set()
@@ -600,9 +561,7 @@ def successful_main_base(
                 "page": page,
             }
         )
-        runs = get(f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}")[
-            "workflow_runs"
-        ]
+        runs = get(f"/repos/{repository}/actions/workflows/{workflow}/runs?{query}")["workflow_runs"]
         successful.update(
             run["head_sha"]
             for run in runs
@@ -632,9 +591,7 @@ def baseline(env: dict[str, str], get: Callable[[str], dict] = github_get) -> st
     commits = subprocess.check_output(
         ["git", "rev-list", "--date-order", "--max-count=150", head + "^@"], text=True
     ).splitlines()
-    return successful_main_base(
-        commits, env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], get
-    )
+    return successful_main_base(commits, env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], get)
 
 
 def main_push(env: Mapping[str, str]) -> bool:
@@ -695,9 +652,7 @@ def baseline_outputs(
             documents=documents,
         )
     elif mode == "tree" or shadow:
-        decision = reuse_decision(
-            env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], tree, base, *bounded_reads()
-        )
+        decision = reuse_decision(env["GITHUB_REPOSITORY"], env["GITHUB_RUN_ID"], tree, base, *bounded_reads())
     else:
         decision = not_reused(NOT_COMPUTED)
     applied = decision if mode == "tree" else not_reused(decision["reason"])
@@ -749,9 +704,7 @@ def fast_lane_line(reason: str) -> str:
 
 
 def shadow_line(shadow: Mapping[str, str]) -> str:
-    return SHADOW_PREFIX + json.dumps(
-        {key: shadow[key] for key in SHADOW_KEYS}, sort_keys=True, separators=(",", ":")
-    )
+    return SHADOW_PREFIX + json.dumps({key: shadow[key] for key in SHADOW_KEYS}, sort_keys=True, separators=(",", ":"))
 
 
 def shadow_summary(shadow: Mapping[str, str]) -> str:
@@ -812,18 +765,10 @@ def outputs(
     Every output the exact-SHA rule had keeps its value and order; the image and extension run IDs come last, so the
     image and extension jobs never fetch from a run that did not build this commit's image or extension.
     """
-    values = {
-        item["app"].replace("-", "_") + "_deploy": "false"
-        for item in catalog
-        if item["kind"] != "extension"
-    }
+    values = {item["app"].replace("-", "_") + "_deploy": "false" for item in catalog if item["kind"] != "extension"}
     values["recall_extension_publish"] = "false"
     for item in selected:
-        key = (
-            "recall_extension_publish"
-            if item["kind"] == "extension"
-            else item["app"].replace("-", "_") + "_deploy"
-        )
+        key = "recall_extension_publish" if item["kind"] == "extension" else item["app"].replace("-", "_") + "_deploy"
         values[key] = "true"
     values["platform_publish"] = values.get("platform_deploy", "false")
     artifacts = [item for item in selected if item["kind"] != "website"]
@@ -831,9 +776,7 @@ def outputs(
         if resume not in {"newsletter", "platform", "codex-gateway"}:
             raise ValueError("Only an existing VPS release can be resumed")
         values = {key: "false" for key in values}
-        values[
-            "codex_gateway_deploy" if resume == "codex-gateway" else "platform_deploy"
-        ] = "true"
+        values["codex_gateway_deploy" if resume == "codex-gateway" else "platform_deploy"] = "true"
         artifacts = []
         checks, release_all = [], False
         tree_reuse = {} if tree_reuse is not None else None
@@ -858,9 +801,7 @@ def outputs(
             "artifact_run_url": worker.get("url", ""),
             "artifacts_reused": str(bool(by_kind)).lower(),
             "has_artifacts": str(build).lower(),
-            "artifact_matrix": json.dumps(
-                {"include": matrix}, separators=(",", ":")
-            ),
+            "artifact_matrix": json.dumps({"include": matrix}, separators=(",", ":")),
             # Check-only jobs need no archive; ci.yml runs them only when the matrix is not empty.
             "recipe_check": str(bool(checks)).lower(),
             "recipe_check_matrix": json.dumps(
@@ -949,9 +890,7 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "baseline":
         documents = {} if args.verified_plan is not None else None
         try:
-            values, shadow = baseline_outputs(
-                dict(os.environ), shadow=args.shadow, documents=documents
-            )
+            values, shadow = baseline_outputs(dict(os.environ), shadow=args.shadow, documents=documents)
         except ReuseModeError as error:
             parser.exit(2, f"::error::{error}\n")
         report_shadow(shadow, os.environ.get("GITHUB_STEP_SUMMARY", ""))
@@ -970,9 +909,7 @@ def main(argv: list[str] | None = None) -> None:
             or os.environ.get("GITHUB_REF") != "refs/heads/main"
             or not re.fullmatch(r"[0-9a-f]{40}", args.resume_sha)
         ):
-            parser.error(
-                "Resume requires a main dispatch and the held release's full source SHA"
-            )
+            parser.error("Resume requires a main dispatch and the held release's full source SHA")
         if args.resume_sha and not args.resume:
             parser.error("--resume-sha only applies to an explicit resume")
         plan = json.loads(args.plan.read_text())
@@ -986,9 +923,7 @@ def main(argv: list[str] | None = None) -> None:
             recipes=recipes,
             release_all=release_all,
         )
-        checks = recipe_checks(
-            plan["release_catalog"], selected, recipes, release_all=release_all
-        )
+        checks = recipe_checks(plan["release_catalog"], selected, recipes, release_all=release_all)
         reused, tree_reuse = {}, None
         if main_push(os.environ):
             artifacts = [item for item in selected if item["kind"] != "website"]

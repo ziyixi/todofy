@@ -113,7 +113,7 @@ button.plus-dependency-title:focus-visible {
   background: var(--plus-hover);
 }
 /* A task that would wait for this one in turn, or repeats without a count: shown, never chosen. */
-.plus-dependency-options > li[aria-disabled="true"] {
+.plus-dependency-options > li[aria-disabled='true'] {
   color: var(--plus-muted);
   cursor: default;
 }

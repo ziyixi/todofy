@@ -77,10 +77,7 @@ def validate_options(request: GenerateRequest | CreateConversationRequest) -> No
                 value = pending.pop()
                 if isinstance(value, dict):
                     for key in ("$ref", "$dynamicRef"):
-                        if key in value and (
-                            not isinstance(value[key], str)
-                            or not value[key].startswith("#")
-                        ):
+                        if key in value and (not isinstance(value[key], str) or not value[key].startswith("#")):
                             raise ValueError
                     pending.extend(value.values())
                 elif isinstance(value, list):
@@ -175,9 +172,7 @@ class ModelExecutor:
         await context.client.__aenter__()
         account = await context.client.account(refresh_token=False)
         if getattr(getattr(account.account, "root", None), "type", None) != "chatgpt":
-            raise RpcError(
-                "UNAUTHENTICATED", "MODEL_AUTH", "Subscription account required"
-            )
+            raise RpcError("UNAUTHENTICATED", "MODEL_AUTH", "Subscription account required")
         await _assert_no_skills(context.client, workspace)
         context.thread = await context.client.thread_start(
             cwd=str(workspace),
@@ -186,20 +181,13 @@ class ModelExecutor:
             sandbox=sdk.Sandbox.read_only,
             approval_mode=sdk.ApprovalMode.deny_all,
             ephemeral=True,
-            developer_instructions="\n\n".join(
-                item.text for item in context.options.instructions
-            )
-            or None,
+            developer_instructions="\n\n".join(item.text for item in context.options.instructions) or None,
         )
 
-    async def create(
-        self, request: CreateConversationRequest, home: pathlib.Path
-    ) -> None:
+    async def create(self, request: CreateConversationRequest, home: pathlib.Path) -> None:
         self.validate_create(request)
         if request.name in self.contexts:
-            raise RpcError(
-                "ALREADY_EXISTS", "CONVERSATION_EXISTS", "Context already exists"
-            )
+            raise RpcError("ALREADY_EXISTS", "CONVERSATION_EXISTS", "Context already exists")
         budget = timeout_ms(request.timeout_ms, MAX_TIMEOUT_MS)
         context = ExecutionContext(
             options=request,
@@ -220,9 +208,7 @@ class ModelExecutor:
             if not context.closing:
                 await self._close(context)
             if isinstance(error, TimeoutError):
-                raise RpcError(
-                    "DEADLINE_EXCEEDED", "MODEL_TIMEOUT", "Model setup timed out"
-                ) from None
+                raise RpcError("DEADLINE_EXCEEDED", "MODEL_TIMEOUT", "Model setup timed out") from None
             failure = execution_error(error)
             status = {
                 3: "INVALID_ARGUMENT",
@@ -284,9 +270,7 @@ class ModelExecutor:
         for context in tuple(self.contexts.values()):
             await self._close(context)
 
-    async def generate(
-        self, request: GenerateRequest, home: pathlib.Path
-    ) -> Generation:
+    async def generate(self, request: GenerateRequest, home: pathlib.Path) -> Generation:
         self.validate_generate(request)
         budget = timeout_ms(request.timeout_ms)
         standalone = not request.conversation
@@ -303,18 +287,12 @@ class ModelExecutor:
         else:
             context = self.contexts.get(request.conversation)
             if not context or context.closing:
-                raise RpcError(
-                    "FAILED_PRECONDITION", "CONVERSATION_CLOSED", "Context is closed"
-                )
+                raise RpcError("FAILED_PRECONDITION", "CONVERSATION_CLOSED", "Context is closed")
             if context.deadline <= time.monotonic():
                 await self._close(context)
-                raise RpcError(
-                    "FAILED_PRECONDITION", "CONVERSATION_CLOSED", "Context is closed"
-                )
+                raise RpcError("FAILED_PRECONDITION", "CONVERSATION_CLOSED", "Context is closed")
             if context.task is not None:
-                raise RpcError(
-                    "ABORTED", "CONVERSATION_BUSY", "Context has an active operation"
-                )
+                raise RpcError("ABORTED", "CONVERSATION_BUSY", "Context has an active operation")
         return await self._generate(request, home, context, budget, standalone)
 
     async def _generate(self, request, home, context, budget, standalone) -> Generation:
@@ -324,18 +302,14 @@ class ModelExecutor:
         error = None
         cancelled = False
         try:
-            async with asyncio.timeout(
-                min(budget / 1000, max(0, context.deadline - time.monotonic()))
-            ):
+            async with asyncio.timeout(min(budget / 1000, max(0, context.deadline - time.monotonic()))):
                 if standalone:
                     await self._open(context, home)
                 turn_options = {}
                 if options.effort:
                     turn_options["effort"] = ReasoningEffort(options.effort)
                 if options.output_schema_json:
-                    turn_options["output_schema"] = json.loads(
-                        options.output_schema_json
-                    )
+                    turn_options["output_schema"] = json.loads(options.output_schema_json)
                 context.turn = await context.thread.turn(request.input, **turn_options)
                 context.turns += 1
                 await events.collect(context.turn)
@@ -349,9 +323,7 @@ class ModelExecutor:
                     try:
                         decoded = json.loads(events.output)
                         json.dumps(decoded, allow_nan=False)
-                        jsonschema.Draft202012Validator(
-                            json.loads(options.output_schema_json)
-                        ).validate(decoded)
+                        jsonschema.Draft202012Validator(json.loads(options.output_schema_json)).validate(decoded)
                     except (ValueError, TypeError, jsonschema.ValidationError):
                         error = ModelError(
                             code=13,
@@ -360,15 +332,11 @@ class ModelExecutor:
                         )
         except asyncio.CancelledError:
             cancelled = True
-            error = ModelError(
-                code=1, message="Model execution cancelled", reason="MODEL_CANCELLED"
-            )
+            error = ModelError(code=1, message="Model execution cancelled", reason="MODEL_CANCELLED")
             if context.turn is not None:
                 await _interrupt(context.turn)
         except TimeoutError:
-            error = ModelError(
-                code=4, message="Model execution timed out", reason="MODEL_TIMEOUT"
-            )
+            error = ModelError(code=4, message="Model execution timed out", reason="MODEL_TIMEOUT")
             if context.turn is not None:
                 await _interrupt(context.turn)
         except UnsupportedToolError:
@@ -390,11 +358,7 @@ class ModelExecutor:
         if (
             not standalone
             and error
-            and not (
-                events.completed
-                and error.code == 13
-                and error.reason == "MODEL_INVALID_ANSWER"
-            )
+            and not (events.completed and error.code == 13 and error.reason == "MODEL_INVALID_ANSWER")
             and not context.closing
         ):
             await self._close(context)

@@ -87,6 +87,7 @@ class ApiMetadataTests(unittest.TestCase):
         class Opener:
             def open(self, request, timeout):
                 return io.BytesIO(json.dumps(response).encode())
+
         return Api("cloudflare", "synthetic-token", Opener())
 
     def test_existing_callers_receive_result_without_metadata(self):
@@ -165,9 +166,7 @@ class ReleaseTests(unittest.TestCase):
                         SHA,
                     )
                 else:
-                    with self.assertRaisesRegex(
-                        ReleaseError, "RECEIPT_CI_GATE_NOT_VERIFIED"
-                    ):
+                    with self.assertRaisesRegex(ReleaseError, "RECEIPT_CI_GATE_NOT_VERIFIED"):
                         prepare(
                             "tasks",
                             "",
@@ -177,12 +176,7 @@ class ReleaseTests(unittest.TestCase):
                             record_only=True,
                             deployment_id="1",
                         )
-            self.assertTrue(
-                all(
-                    not options or options.get("method", "GET") == "GET"
-                    for _, options in api.requests
-                )
-            )
+            self.assertTrue(all(not options or options.get("method", "GET") == "GET" for _, options in api.requests))
         api = FakeApi(
             [
                 {"object": {"sha": "b" * 40}},
@@ -197,17 +191,20 @@ class ReleaseTests(unittest.TestCase):
             ),
             self.assertRaisesRegex(ReleaseError, "RECEIPT_SOURCE_NOT_MAIN"),
         ):
-            prepare(
-                "tasks", "", False, api, "b" * 40, record_only=True, deployment_id="1"
-            )
+            prepare("tasks", "", False, api, "b" * 40, record_only=True, deployment_id="1")
 
     def test_home_repairs_and_receipts_select_their_recorded_private_commit(self):
         private = "c" * 40
         environment = {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_SHA": "b" * 40}
 
         def saved(payload):
-            return {"id": 1, "sha": SHA, "task": "deploy:dashboard", "environment": "production",
-                    "payload": {"format": "personal-cloud-release-v1", **payload}}
+            return {
+                "id": 1,
+                "sha": SHA,
+                "task": "deploy:dashboard",
+                "environment": "production",
+                "payload": {"format": "personal-cloud-release-v1", **payload},
+            }
 
         with patch.dict(os.environ, environment):
             for payload, expected in (
@@ -219,8 +216,9 @@ class ReleaseTests(unittest.TestCase):
                 with self.subTest(payload=payload):
                     # A repair: the last verified receipt.
                     api = FakeApi([[saved(payload)], [{"state": "success"}]])
-                    self.assertEqual(select_source("dashboard", "", True, api),
-                                     {"source_sha": SHA, "private_sha": expected})
+                    self.assertEqual(
+                        select_source("dashboard", "", True, api), {"source_sha": SHA, "private_sha": expected}
+                    )
                     # Receipt completion: the saved receipt, after its source and gate checks.
                     with patch("control._checked_receipt_source") as checked:
                         api = FakeApi([{"object": {"sha": "b" * 40}}, saved(payload)])
@@ -232,15 +230,23 @@ class ReleaseTests(unittest.TestCase):
             # Another app never carries one, and a normal release reads the newest released source instead.
             api = FakeApi([[{**saved({"private_sha": private}), "task": "deploy:watch"}], [{"state": "success"}]])
             self.assertEqual(select_source("watch", "", True, api), {"source_sha": SHA, "private_sha": ""})
-            self.assertEqual(select_source("dashboard", "b" * 40, False, FakeApi([])),
-                             {"source_sha": "b" * 40, "private_sha": ""})
+            self.assertEqual(
+                select_source("dashboard", "b" * 40, False, FakeApi([])), {"source_sha": "b" * 40, "private_sha": ""}
+            )
 
     def test_require_ci_success_needs_the_newest_completed_main_run_to_succeed(self):
         environment = {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_SHA": SHA}
 
         def run(identifier, conclusion, **changes):
-            return {"id": identifier, "head_sha": SHA, "head_branch": "main", "event": "push",
-                    "status": "completed", "conclusion": conclusion, **changes}
+            return {
+                "id": identifier,
+                "head_sha": SHA,
+                "head_branch": "main",
+                "event": "push",
+                "status": "completed",
+                "conclusion": conclusion,
+                **changes,
+            }
 
         for name, runs, green in (
             ("success", [run(7, "success")], True),
@@ -251,9 +257,17 @@ class ReleaseTests(unittest.TestCase):
             ("older run failed", [run(9, "success"), run(7, "failure")], True),
             ("no run", [], False),
             # Runs that are not this source's completed main push or dispatch never count.
-            ("other runs only", [run(7, "success", head_sha="b" * 40), run(8, "success", head_branch="feature"),
-                                 run(10, "success", event="pull_request"), run(11, "success", status="in_progress"),
-                                 run(12, "success", id="12")], False),
+            (
+                "other runs only",
+                [
+                    run(7, "success", head_sha="b" * 40),
+                    run(8, "success", head_branch="feature"),
+                    run(10, "success", event="pull_request"),
+                    run(11, "success", status="in_progress"),
+                    run(12, "success", id="12"),
+                ],
+                False,
+            ),
             ("newer other run", [run(7, "success"), run(9, "failure", event="pull_request")], True),
         ):
             api = FakeApi([{"workflow_runs": runs}])
@@ -263,9 +277,17 @@ class ReleaseTests(unittest.TestCase):
                 else:
                     with self.assertRaisesRegex(ReleaseError, "^RELEASE_CI_NOT_GREEN$"):
                         prepare("dashboard", SHA, False, api, require_ci_success=True)
-                self.assertEqual(api.requests, [(
-                    "/repos/example/cloud/actions/workflows/ci.yml/runs?head_sha=" + SHA
-                    + "&branch=main&status=completed&per_page=50", {})])
+                self.assertEqual(
+                    api.requests,
+                    [
+                        (
+                            "/repos/example/cloud/actions/workflows/ci.yml/runs?head_sha="
+                            + SHA
+                            + "&branch=main&status=completed&per_page=50",
+                            {},
+                        )
+                    ],
+                )
         for listing in ({}, {"workflow_runs": {}}, []):
             with (
                 self.subTest(listing=listing),
@@ -279,11 +301,20 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(prepare("dashboard", SHA, False, api), SHA)
             self.assertEqual(api.requests, [])
             for repair, record_only in ((True, False), (False, True)):
-                with self.subTest(repair=repair, record_only=record_only), self.assertRaisesRegex(
-                    ReleaseError, "^RELEASE_MODE_INVALID$"
+                with (
+                    self.subTest(repair=repair, record_only=record_only),
+                    self.assertRaisesRegex(ReleaseError, "^RELEASE_MODE_INVALID$"),
                 ):
-                    prepare("dashboard", "", repair, FakeApi([]), "b" * 40, record_only=record_only,
-                            deployment_id="1" if record_only else "", require_ci_success=True)
+                    prepare(
+                        "dashboard",
+                        "",
+                        repair,
+                        FakeApi([]),
+                        "b" * 40,
+                        record_only=record_only,
+                        deployment_id="1" if record_only else "",
+                        require_ci_success=True,
+                    )
 
     def test_require_ci_success_is_only_a_prepare_option(self):
         for operation in ("preflight", "record"):
@@ -291,8 +322,11 @@ class ReleaseTests(unittest.TestCase):
             with (
                 self.subTest(operation=operation),
                 patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "example/cloud"}),
-                patch.object(sys, "argv", ["control.py", operation, "--app", "dashboard", "--source-sha", SHA,
-                                           "--require-ci-success"]),
+                patch.object(
+                    sys,
+                    "argv",
+                    ["control.py", operation, "--app", "dashboard", "--source-sha", SHA, "--require-ci-success"],
+                ),
                 patch("control.Api", side_effect=AssertionError("no provider client")),
                 redirect_stdout(output),
             ):
@@ -300,8 +334,13 @@ class ReleaseTests(unittest.TestCase):
             self.assertEqual(output.getvalue(), json.dumps({"error_code": "RELEASE_MODE_INVALID"}) + "\n")
 
     def test_record_only_reads_every_job_page_of_a_rerun_main_run(self):
-        saved = {"id": 1, "sha": SHA, "task": "deploy:tasks", "environment": "production",
-                 "payload": {"format": "personal-cloud-release-v1"}}
+        saved = {
+            "id": 1,
+            "sha": SHA,
+            "task": "deploy:tasks",
+            "environment": "production",
+            "payload": {"format": "personal-cloud-release-v1"},
+        }
         run = {"id": 7, "head_sha": SHA, "head_branch": "main", "event": "push", "status": "completed"}
 
         def job(identifier, name="Bazel (node)", conclusion="success"):
@@ -310,45 +349,58 @@ class ReleaseTests(unittest.TestCase):
         first = [job(identifier) for identifier in range(100, 200)]
         gated = [*first[:99], job(300, "CI gate")]
         # A listing longer than MAX_JOB_PAGES full pages.
-        longest = [{"total_count": 501, "jobs": gated},
-                   *({"total_count": 501, "jobs": [job(1000 + 100 * page + index) for index in range(100)]}
-                     for page in range(1, 5))]
+        longest = [
+            {"total_count": 501, "jobs": gated},
+            *(
+                {"total_count": 501, "jobs": [job(1000 + 100 * page + index) for index in range(100)]}
+                for page in range(1, 5)
+            ),
+        ]
         # The gate is the 101st job: one page alone reports it missing and fails closed.
         for pages, verified in (
             ([{"total_count": 101, "jobs": first}, {"total_count": 101, "jobs": [job(300, "CI gate")]}], True),
-            ([{"total_count": 101, "jobs": first}, {"total_count": 101, "jobs": [job(300, "CI gate", "failure")]}], False),
+            (
+                [{"total_count": 101, "jobs": first}, {"total_count": 101, "jobs": [job(300, "CI gate", "failure")]}],
+                False,
+            ),
             ([{"total_count": 101, "jobs": first}, {"total_count": 101, "jobs": []}], False),
             ([{"total_count": 101, "jobs": [*first, job(300, "CI gate")]}], True),
             # A listing short of its total fails closed even when the gate it did return succeeded.
             ([{"total_count": 101, "jobs": gated}, {"total_count": 101, "jobs": []}], False),
             (longest, False),
         ):
-            api = FakeApi([{"object": {"sha": "b" * 40}}, saved, {"status": "ahead", "merge_base_commit": {"sha": SHA}},
-                           {"workflow_runs": [run]}, *pages])
+            api = FakeApi(
+                [
+                    {"object": {"sha": "b" * 40}},
+                    saved,
+                    {"status": "ahead", "merge_base_commit": {"sha": SHA}},
+                    {"workflow_runs": [run]},
+                    *pages,
+                ]
+            )
             with (
                 self.subTest(pages=len(pages), verified=verified),
                 patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_SHA": "b" * 40}),
             ):
                 if verified:
-                    self.assertEqual(prepare("tasks", "", False, api, "b" * 40, record_only=True, deployment_id="1"), SHA)
+                    self.assertEqual(
+                        prepare("tasks", "", False, api, "b" * 40, record_only=True, deployment_id="1"), SHA
+                    )
                 else:
                     with self.assertRaisesRegex(ReleaseError, "RECEIPT_CI_GATE_NOT_VERIFIED"):
                         prepare("tasks", "", False, api, "b" * 40, record_only=True, deployment_id="1")
                 listings = [path for path, _ in api.requests if "/jobs?" in path]
-                self.assertEqual(listings, [
-                    f"/repos/example/cloud/actions/runs/7/jobs?filter=latest&per_page=100&page={page}"
-                    for page in range(1, len(pages) + 1)
-                ])
+                self.assertEqual(
+                    listings,
+                    [
+                        f"/repos/example/cloud/actions/runs/7/jobs?filter=latest&per_page=100&page={page}"
+                        for page in range(1, len(pages) + 1)
+                    ],
+                )
 
     def test_only_latest_single_version_at_full_traffic_is_accepted(self):
         self.assertEqual(
-            deployment_version(
-                {
-                    "deployments": [
-                        {"versions": [{"version_id": UUID, "percentage": 100}]}
-                    ]
-                }
-            ),
+            deployment_version({"deployments": [{"versions": [{"version_id": UUID, "percentage": 100}]}]}),
             UUID,
         )
         for versions in (
@@ -376,9 +428,7 @@ class ReleaseTests(unittest.TestCase):
 
     def test_failed_or_legacy_records_never_become_repair_targets(self):
         for payload in ({}, {"format": "personal-cloud-release-v1"}):
-            api = FakeApi(
-                [[{"id": 1, "sha": SHA, "payload": payload}], [{"state": "failure"}]]
-            )
+            api = FakeApi([[{"id": 1, "sha": SHA, "payload": payload}], [{"state": "failure"}]])
             with (
                 self.subTest(payload=payload),
                 self.assertRaisesRegex(ReleaseError, "VERIFIED_DEPLOYMENT_MISSING"),
@@ -426,17 +476,13 @@ class ReleaseTests(unittest.TestCase):
             "sha": SHA,
             "payload": {"format": "personal-cloud-release-v1"},
         }
-        with patch.dict(
-            os.environ, {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_SHA": "b" * 40}
-        ):
+        with patch.dict(os.environ, {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_SHA": "b" * 40}):
             self.assertEqual(
                 prepare("fleet", "", True, FakeApi([[record], [{"state": "success"}]])),
                 SHA,
             )
             with self.assertRaisesRegex(ReleaseError, "REPAIR_TARGET_CHANGED"):
-                prepare(
-                    "fleet", "b" * 40, True, FakeApi([[record], [{"state": "success"}]])
-                )
+                prepare("fleet", "b" * 40, True, FakeApi([[record], [{"state": "success"}]]))
             with self.assertRaisesRegex(ReleaseError, "RELEASE_SOURCE_UNCHECKED"):
                 prepare("fleet", SHA, False, FakeApi([]))
 
@@ -455,26 +501,44 @@ class ReleaseTests(unittest.TestCase):
         units = {}
         for worker in load_catalog(REPO).workers:
             units.setdefault(worker["release"], set()).add(worker["config"])
-        self.assertEqual({unit: set(paths) for unit, paths in WORKERS.items()},
-                         {unit: paths for unit, paths in units.items() if unit != "website"})
+        self.assertEqual(
+            {unit: set(paths) for unit, paths in WORKERS.items()},
+            {unit: paths for unit, paths in units.items() if unit != "website"},
+        )
         self.assertEqual(APPS, set(units) | {"platform", "codex-gateway"})
         # The application's root config comes first, so Todofy's receipt keeps its evidence order.
         self.assertEqual(WORKERS["todofy"], ["todofy/wrangler.toml", "todofy/gateway/wrangler.toml"])
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for app, text in (("demo", 'id = "demo"\n[[workers]]\nconfig = "demo/edge/wrangler.toml"\n'
-                                       '[[workers]]\nconfig = "demo/wrangler.toml"\n'
-                                       '[[workers]]\nconfig = "demo/relay/wrangler.toml"\nrelease = "demo-relay"\n'),
-                              ("image", 'id = "image"\ntarget = "vps"\n')):
+            for app, text in (
+                (
+                    "demo",
+                    'id = "demo"\n[[workers]]\nconfig = "demo/edge/wrangler.toml"\n'
+                    '[[workers]]\nconfig = "demo/wrangler.toml"\n'
+                    '[[workers]]\nconfig = "demo/relay/wrangler.toml"\nrelease = "demo-relay"\n',
+                ),
+                ("image", 'id = "image"\ntarget = "vps"\n'),
+            ):
                 (root / app).mkdir()
                 (root / app / "app.toml").write_text(text)
-            self.assertEqual(release_units(root), {"demo": ["demo/wrangler.toml", "demo/edge/wrangler.toml"],
-                                                   "demo-relay": ["demo/relay/wrangler.toml"]})
+            self.assertEqual(
+                release_units(root),
+                {"demo": ["demo/wrangler.toml", "demo/edge/wrangler.toml"], "demo-relay": ["demo/relay/wrangler.toml"]},
+            )
 
     def test_router_verification_records_the_same_release_identity(self):
         api = FakeApi([{"id": 1, "sha": SHA}, {}])
-        self.assertEqual(record_success(api, "example/cloud", "model-router", SHA,
-                                      {"workers": []}, "https://github.com/example/cloud/actions/runs/1"), 1)
+        self.assertEqual(
+            record_success(
+                api,
+                "example/cloud",
+                "model-router",
+                SHA,
+                {"workers": []},
+                "https://github.com/example/cloud/actions/runs/1",
+            ),
+            1,
+        )
         body = api.requests[0][1]["body"]
         self.assertEqual(body["task"], "deploy:model-router")
         self.assertEqual(body["ref"], SHA)
@@ -571,9 +635,7 @@ class ReleaseTests(unittest.TestCase):
 
         changed = [{"field": "BUILD_TREE", "reason": "BUILD_IDENTITY_CHANGED"}]
         self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA, TREE), [])
-        self.assertEqual(
-            binding_differences({}, declared, {}, live("d" * 40), SHA, TREE), changed
-        )
+        self.assertEqual(binding_differences({}, declared, {}, live("d" * 40), SHA, TREE), changed)
         # A caller that cannot name the tree never accepts a live one.
         self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA), changed)
         missing = binding_differences({}, declared, {}, live(TREE)[:1], SHA, TREE)
@@ -581,12 +643,8 @@ class ReleaseTests(unittest.TestCase):
         self.assertIn(changed[0], missing)
         # A Worker that does not declare the tree is checked by its commit alone.
         commit_only = {"bindings": identity[:1]}
-        self.assertEqual(
-            binding_differences({}, commit_only, {}, live(TREE)[:1], SHA), []
-        )
-        self.assertEqual(
-            binding_differences({}, commit_only, {}, live(TREE)[:1], SHA, TREE), []
-        )
+        self.assertEqual(binding_differences({}, commit_only, {}, live(TREE)[:1], SHA), [])
+        self.assertEqual(binding_differences({}, commit_only, {}, live(TREE)[:1], SHA, TREE), [])
 
     def test_build_identities_are_never_operational_inputs(self):
         desired = {
@@ -603,12 +661,8 @@ class ReleaseTests(unittest.TestCase):
 
     def test_the_tree_is_read_from_the_source_only_when_a_worker_declares_it(self):
         configs = [{"name": "tasks"}]
-        declared = {
-            "tasks": {"bindings": [{"name": "BUILD_TREE", "type": "plain_text"}]}
-        }
-        undeclared = {
-            "tasks": {"bindings": [{"name": "BUILD_SHA", "type": "plain_text"}]}
-        }
+        declared = {"tasks": {"bindings": [{"name": "BUILD_TREE", "type": "plain_text"}]}}
+        undeclared = {"tasks": {"bindings": [{"name": "BUILD_SHA", "type": "plain_text"}]}}
         env = {
             **os.environ,
             "GIT_CONFIG_NOSYSTEM": "1",
@@ -623,8 +677,9 @@ class ReleaseTests(unittest.TestCase):
             source.mkdir()
             self.assertIsNone(declared_tree(source, configs, undeclared))
             # Not a checkout (git stops looking above the temporary directory): no tree, no release.
-            with patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": directory}), self.assertRaisesRegex(
-                ReleaseError, "RELEASE_SOURCE_TREE_UNAVAILABLE"
+            with (
+                patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": directory}),
+                self.assertRaisesRegex(ReleaseError, "RELEASE_SOURCE_TREE_UNAVAILABLE"),
             ):
                 declared_tree(source, configs, declared)
             (source / "file").write_text("tree\n")
@@ -721,12 +776,8 @@ class ReleaseTests(unittest.TestCase):
             {"entrypoint": "AnotherEntrypoint"},
         ):
             with self.subTest(fields=list(changed)):
-                changes = binding_differences(
-                    config, desired, {}, [{**binding, **changed}], SHA
-                )
-                self.assertEqual(
-                    changes, [{"field": "TODOFY", "reason": "BINDING_TARGET_CHANGED"}]
-                )
+                changes = binding_differences(config, desired, {}, [{**binding, **changed}], SHA)
+                self.assertEqual(changes, [{"field": "TODOFY", "reason": "BINDING_TARGET_CHANGED"}])
                 self.assertNotIn("synthetic-private", json.dumps(changes))
 
     def test_service_default_environment_and_empty_props_have_the_same_target(self):
@@ -740,9 +791,7 @@ class ReleaseTests(unittest.TestCase):
         ):
             with self.subTest(defaults=defaults):
                 self.assertEqual(
-                    binding_differences(
-                        config, desired, {}, [{**binding, **defaults}], SHA
-                    ),
+                    binding_differences(config, desired, {}, [{**binding, **defaults}], SHA),
                     [],
                 )
 
@@ -774,18 +823,12 @@ class ReleaseTests(unittest.TestCase):
         ):
             with self.subTest(fields=list(changed)):
                 self.assertEqual(
-                    binding_differences(
-                        config, desired, {}, [{**binding, **changed}], SHA
-                    ),
+                    binding_differences(config, desired, {}, [{**binding, **changed}], SHA),
                     [{"field": "TODOFY", "reason": "BINDING_TARGET_CHANGED"}],
                 )
 
     def test_declared_service_environment_is_compared(self):
-        config = {
-            "services": [
-                {"binding": "CORE", "service": "todofy-core", "environment": "staging"}
-            ]
-        }
+        config = {"services": [{"binding": "CORE", "service": "todofy-core", "environment": "staging"}]}
         desired = {"bindings": [{"name": "CORE", "type": "service"}]}
         binding = {
             "name": "CORE",
@@ -795,9 +838,7 @@ class ReleaseTests(unittest.TestCase):
         }
         self.assertEqual(binding_differences(config, desired, {}, [binding], SHA), [])
         self.assertEqual(
-            binding_differences(
-                config, desired, {}, [{**binding, "environment": "production"}], SHA
-            ),
+            binding_differences(config, desired, {}, [{**binding, "environment": "production"}], SHA),
             [{"field": "CORE", "reason": "BINDING_TARGET_CHANGED"}],
         )
 
@@ -810,9 +851,7 @@ class ReleaseTests(unittest.TestCase):
             "fleet",
             {"custom_domains": ["fleet.example.com"], "routes": []},
         )
-        self.assertEqual(
-            changes, [{"field": "domains", "reason": "DOMAIN_REMOVAL_REQUIRED"}]
-        )
+        self.assertEqual(changes, [{"field": "domains", "reason": "DOMAIN_REMOVAL_REQUIRED"}])
 
 
 if __name__ == "__main__":

@@ -51,18 +51,14 @@ OBSERVATION_SCHEMA = pa.schema(
 )
 
 
-def _parquet_bytes(
-    rows: list[dict[str, object]], schema: pa.Schema | None = None
-) -> bytes:
+def _parquet_bytes(rows: list[dict[str, object]], schema: pa.Schema | None = None) -> bytes:
     table = pa.Table.from_pylist(rows, schema=schema)
     buf = io.BytesIO()
     pq.write_table(table, buf)
     return buf.getvalue()
 
 
-def observation(
-    uid: str, source: str, assets: list[str], public_at: str, **changes: object
-) -> dict[str, object]:
+def observation(uid: str, source: str, assets: list[str], public_at: str, **changes: object) -> dict[str, object]:
     """One frozen event observation version, captured when it became public."""
     values: dict[str, object] = {
         "observation_id": f"obs-{uid}-{changes.get('observation_sequence', 1)}",
@@ -89,9 +85,7 @@ def default_observations() -> list[dict[str, object]]:
     """A legacy-form SEC filing, two articles of one story and an unknown source."""
     return [
         observation("evt-sec-1", "sec", [ASSET_A], f"{SESSIONS[5]}T20:00:00Z"),
-        observation(
-            "news-1", "alpaca_news", [ASSET_A, ASSET_G1], f"{SESSIONS[7]}T15:00:00Z"
-        ),
+        observation("news-1", "alpaca_news", [ASSET_A, ASSET_G1], f"{SESSIONS[7]}T15:00:00Z"),
         observation("news-2", "alpaca_news", [ASSET_A], f"{SESSIONS[7]}T18:00:00Z"),
         observation("future-1", "future_x", [ASSET_A], f"{SESSIONS[7]}T18:00:00Z"),
     ]
@@ -219,9 +213,7 @@ def _build_synthetic_bundle(
                 "checked_end": sessions[-1],
                 "checked_at": f"{sessions[0]}T00:00:00Z",
                 "status": "partial" if source == "alpaca_news" else "checked",
-                "error_code": "SOURCE_PUBLICATION_COVERAGE_UNKNOWN"
-                if source == "alpaca_news"
-                else "",
+                "error_code": "SOURCE_PUBLICATION_COVERAGE_UNKNOWN" if source == "alpaca_news" else "",
                 "count": 1,
             }
             for asset_id in (ASSET_A, ASSET_G1, ASSET_G2, BENCH_SPY)
@@ -445,9 +437,7 @@ def _build_synthetic_bundle(
             "key": key,
             "sha256": hashlib.sha256(payload).hexdigest(),
             "size_bytes": len(payload),
-            "content_type": "text/x-python"
-            if key.endswith(".py")
-            else "application/octet-stream",
+            "content_type": "text/x-python" if key.endswith(".py") else "application/octet-stream",
         }
         for key, payload in objects.items()
     ]
@@ -772,9 +762,7 @@ class DatasetSdkTest(unittest.TestCase):
             self.assertIn("alpaca_news_events_rank_21d", panel_df.columns)
             self.assertTrue((out_dir / "panel.parquet").is_file())
             provenance = json.loads((out_dir / "provenance.json").read_text())
-            self.assertEqual(
-                provenance["package_version"], research_datasets.__version__
-            )
+            self.assertEqual(provenance["package_version"], research_datasets.__version__)
             self.assertEqual(provenance["parameters"]["fundamentals"], "derived")
             self.assertEqual(
                 provenance["parameters"]["derivation_version"],
@@ -801,18 +789,16 @@ class DatasetSdkTest(unittest.TestCase):
             self.assertIn("quarter_gross_margin_value", legacy_panel_df.columns)
 
             # Backward-compatible prepare() works both with and without train_end/validation_end
-            features_no_split, labels_no_split, splits_none, _ = (
-                research_datasets.prepare(
-                    ds,
-                    dataset_id=DATASET_ID,
-                    asset_ids=ds.resolve(symbols),
-                    start=start,
-                    end=end,
-                    benchmark_id=ds.resolve("SPY")[0],
-                    horizon=5,
-                    time_policy="observed_content",
-                    allow_static_universe=True,
-                )
+            features_no_split, labels_no_split, splits_none, _ = research_datasets.prepare(
+                ds,
+                dataset_id=DATASET_ID,
+                asset_ids=ds.resolve(symbols),
+                start=start,
+                end=end,
+                benchmark_id=ds.resolve("SPY")[0],
+                horizon=5,
+                time_policy="observed_content",
+                allow_static_universe=True,
             )
             self.assertEqual(len(features_no_split), len(daily))
             self.assertEqual(len(labels_no_split), len(daily))

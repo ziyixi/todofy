@@ -42,18 +42,12 @@ class ModelEndpoint:
         self.calls.append(request.full_url)
         if request.get_header("Authorization") != "Bearer synthetic-write-key":
             raise AssertionError("A caller-owned model key is required")
-        if (
-            request.get_header("User-agent")
-            != f"Todofy-Research-Datasets/{__version__}"
-        ):
+        if request.get_header("User-agent") != f"Todofy-Research-Datasets/{__version__}":
             raise AssertionError("Model requests must send the SDK User-Agent")
         url = urllib.parse.urlsplit(request.full_url)
         if url.path.endswith("/models/shards"):
             data = request.data
-            if (
-                request.get_header("X-content-sha256")
-                != hashlib.sha256(data).hexdigest()
-            ):
+            if request.get_header("X-content-sha256") != hashlib.sha256(data).hexdigest():
                 raise AssertionError("The request must name its exact bytes")
             params = urllib.parse.parse_qs(url.query)
             index = int(params["index"][0])
@@ -63,9 +57,7 @@ class ModelEndpoint:
             value = {
                 "key": f"ml/models/{params['sha256'][0]}/part-{index:04d}.bin",
                 "size_bytes": len(data),
-                "sha256": "0" * 64
-                if self.bad_shard
-                else hashlib.sha256(data).hexdigest(),
+                "sha256": "0" * 64 if self.bad_shard else hashlib.sha256(data).hexdigest(),
                 "content_hash": "c" * 64,
             }
             return Reply(json.dumps(value).encode())
@@ -74,9 +66,7 @@ class ModelEndpoint:
             manifest = value["manifest"]
             digest = hashlib.sha256(b"".join(self.shards)).hexdigest()
             if manifest["sha256"] != digest or value["notebook_sha256"] != NOTEBOOK_SHA:
-                raise AssertionError(
-                    "The manifest must bind the complete model and source"
-                )
+                raise AssertionError("The manifest must bind the complete model and source")
             self.bound = {
                 "manifest_object_key": f"ml/models/{digest}/manifest.json",
                 "sha256": digest,
@@ -105,9 +95,7 @@ class ModelHelpersTests(unittest.TestCase):
         self.source = self.root / "model.bin"
         self.source.write_bytes(b"synthetic model")
         self.server = ModelEndpoint()
-        self.enterContext(
-            patch("urllib.request.build_opener", return_value=self.server)
-        )
+        self.enterContext(patch("urllib.request.build_opener", return_value=self.server))
 
     def publish(self, **changes):
         return publish_bound_model(
@@ -139,16 +127,12 @@ class ModelHelpersTests(unittest.TestCase):
             [24 * 1024 * 1024, len(b"synthetic tail")],
         )
         self.assertEqual(binding["shard_count"], 2)
-        self.assertEqual(
-            self.server.calls[0].split("?")[0], ENDPOINT + "/models/shards"
-        )
+        self.assertEqual(self.server.calls[0].split("?")[0], ENDPOINT + "/models/shards")
         self.assertEqual(self.server.calls[-1], ENDPOINT + "/models:bind")
         destination = self.root / "consumer" / "model.bin"
         self.assertEqual(self.download(destination), destination.resolve())
         with destination.open("rb") as stream:
-            self.assertEqual(
-                hashlib.file_digest(stream, "sha256").hexdigest(), binding["sha256"]
-            )
+            self.assertEqual(hashlib.file_digest(stream, "sha256").hexdigest(), binding["sha256"])
         self.assertEqual(destination.stat().st_mode & 0o777, 0o600)
 
     def test_a_bad_shard_acknowledgement_never_binds_the_model(self):

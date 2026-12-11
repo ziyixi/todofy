@@ -16,7 +16,8 @@ TABLES = {
 }
 POLICY_KEYS = {
     "model-router-inference": "model_router_inference",
-    "github-owner": "github_owner", "fleet-receipt": "fleet_receipt",
+    "github-owner": "github_owner",
+    "fleet-receipt": "fleet_receipt",
     "recall-machine": "recall_machine",
     "storage-machine": "storage_machine",
 }
@@ -48,11 +49,15 @@ OPERATIONS_ADDRESSES = {
     "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
     "cloudflare_zero_trust_access_policy.personal_mcp_ops",
 }
-MANAGED_ADDRESSES = PLATFORM_ADDRESSES | OPERATIONS_ADDRESSES | {
-    "cloudflare_zero_trust_access_identity_provider.github[0]",
-    "cloudflare_zero_trust_access_identity_provider.email[0]",
-    "cloudflare_email_routing_rule.mail_hero[0]",
-}
+MANAGED_ADDRESSES = (
+    PLATFORM_ADDRESSES
+    | OPERATIONS_ADDRESSES
+    | {
+        "cloudflare_zero_trust_access_identity_provider.github[0]",
+        "cloudflare_zero_trust_access_identity_provider.email[0]",
+        "cloudflare_email_routing_rule.mail_hero[0]",
+    }
+)
 
 
 def resource_values(plan: dict) -> dict[str, dict]:
@@ -79,21 +84,29 @@ def known_imports(resources: dict, values: dict, extra: dict | None = None) -> d
                 address += "[0]"
             imports[address] = account + "/" + resources["standalone_access_app_ids"][name]
     for name in ("mail-hero-store", "mail-hero-backups", "todofy-backups", "watch-evidence"):
-        imports['cloudflare_r2_bucket.app[' + json.dumps(name) + ']'] = account + "/" + name
+        imports["cloudflare_r2_bucket.app[" + json.dumps(name) + "]"] = account + "/" + name
     for address, identifier in {**resources.get("managed_ids", {}), **(extra or {})}.items():
-        if address not in MANAGED_ADDRESSES or not isinstance(identifier, str) or (re.fullmatch(r"[0-9a-f]{32}", identifier) is None and UUID.fullmatch(identifier) is None):
+        if (
+            address not in MANAGED_ADDRESSES
+            or not isinstance(identifier, str)
+            or (re.fullmatch(r"[0-9a-f]{32}", identifier) is None and UUID.fullmatch(identifier) is None)
+        ):
             raise BootstrapError("ADOPT_ID_INVALID")
         if address.startswith("cloudflare_zero_trust_access_identity_provider."):
             prefix = "accounts/" + account
         else:
-            prefix = zone if address.startswith(("cloudflare_dns_record.", "cloudflare_email_routing_rule.")) else account
+            prefix = (
+                zone if address.startswith(("cloudflare_dns_record.", "cloudflare_email_routing_rule.")) else account
+            )
         imports[address] = prefix + "/" + identifier
     return imports
 
 
 def import_hcl(imports: dict[str, str]) -> str:
-    return "".join("import {\n  to = " + address + "\n  id = " + json.dumps(identifier) + "\n}\n"
-                   for address, identifier in sorted(imports.items()))
+    return "".join(
+        "import {\n  to = " + address + "\n  id = " + json.dumps(identifier) + "\n}\n"
+        for address, identifier in sorted(imports.items())
+    )
 
 
 def exported_resources(previous: dict, plan: dict, *, fresh: bool) -> dict:
@@ -103,12 +116,16 @@ def exported_resources(previous: dict, plan: dict, *, fresh: bool) -> dict:
         databases = output["d1_database_ids"]["value"]
         if not isinstance(audiences, dict) or not isinstance(databases, dict):
             raise ValueError
-        result = {"version": 1, "account_id": previous["account_id"], "zone_id": previous["zone_id"],
-                  "access_audiences": {name: audience for name, audience in audiences.items()
-                                       if name != "mail-hero-backup"},
-                  "d1_databases": databases,
-                  "durable_objects": ({} if fresh and databases != previous["d1_databases"]
-                                      else dict(previous["durable_objects"]))}
+        result = {
+            "version": 1,
+            "account_id": previous["account_id"],
+            "zone_id": previous["zone_id"],
+            "access_audiences": {name: audience for name, audience in audiences.items() if name != "mail-hero-backup"},
+            "d1_databases": databases,
+            "durable_objects": (
+                {} if fresh and databases != previous["d1_databases"] else dict(previous["durable_objects"])
+            ),
+        }
         actual = resource_values(plan)
         for table, prefix in TABLES.items():
             if table == "d1_databases":
@@ -118,7 +135,7 @@ def exported_resources(previous: dict, plan: dict, *, fresh: bool) -> dict:
                 if table == "access_policy_ids":
                     if not address.startswith(prefix + ".") or address in MANAGED_ADDRESSES:
                         continue
-                    name = address[len(prefix) + 1:]
+                    name = address[len(prefix) + 1 :]
                     name = next((key for key, translated in POLICY_KEYS.items() if translated == name), name)
                 else:
                     match = re.fullmatch(re.escape(prefix) + r'\["([a-z0-9-]+)"\]', address)
@@ -129,9 +146,12 @@ def exported_resources(previous: dict, plan: dict, *, fresh: bool) -> dict:
             result[table] = entries
         result["standalone_access_app_ids"] = {
             name: actual[address + ("[0]" if name == "mail-hero-backup" else "")]["id"]
-            for name, address in STANDALONE.items() if address + ("[0]" if name == "mail-hero-backup" else "") in actual}
-        result["managed_ids"] = {address: actual[address]["id"] for address in sorted(MANAGED_ADDRESSES)
-                                 if address in actual}
+            for name, address in STANDALONE.items()
+            if address + ("[0]" if name == "mail-hero-backup" else "") in actual
+        }
+        result["managed_ids"] = {
+            address: actual[address]["id"] for address in sorted(MANAGED_ADDRESSES) if address in actual
+        }
         # References remain external until their rules are adopted by HCL. They cannot cross accounts.
         result["referenced_policy_ids"] = {} if fresh else dict(previous.get("referenced_policy_ids", {}))
         return result

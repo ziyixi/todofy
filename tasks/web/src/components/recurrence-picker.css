@@ -36,7 +36,7 @@
   font-size: 11px;
   white-space: normal;
 }
-.repeat-controls input[type="checkbox"] {
+.repeat-controls input[type='checkbox'] {
   accent-color: var(--accent);
   flex: 0 0 auto;
   width: 12px;

@@ -1,0 +1,8 @@
+# zizmor's settings; .github/scripts/test_workflow_lint.py runs it offline over .github and holds each file's findings
+# per audit to .github/scripts/workflow_lint_baseline.json (a count may fall, never rise).
+rules:
+  # GitHub's `uses: $/...` (2026-07) would replace the workspace-relative `uses: ./...`, but actionlint 1.7.12 rejects
+  # it as an action without a ref, and actionlint must stay clean. Every job checks the repository out before its
+  # first local action, so `./` names this commit's action either way. Turn this back on once actionlint reads `$/`.
+  self-repository:
+    disable: true

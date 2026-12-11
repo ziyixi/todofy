@@ -61,11 +61,7 @@ class GatewayRelease(Fixture, unittest.TestCase):
 
     def gateway_snapshot(self):
         snapshot = self.original_snapshot()
-        phase = (
-            self.resource_state.get(("ConfigMap", GATEWAY.release_configmap), {})
-            .get("data", {})
-            .get("phase")
-        )
+        phase = self.resource_state.get(("ConfigMap", GATEWAY.release_configmap), {}).get("data", {}).get("phase")
         value = pb.WorkloadStatus(
             name="workloads/" + GATEWAY.key,
             workload_key=GATEWAY.key,
@@ -116,10 +112,7 @@ class GatewayRelease(Fixture, unittest.TestCase):
             [to_wire(target) for target in TARGETS],
         )
         self.assertEqual(
-            {
-                target["workload_key"]
-                for target in self.store.accepted_targets(self.controller.keys)
-            },
+            {target["workload_key"] for target in self.store.accepted_targets(self.controller.keys)},
             {"newsletter", "platform-runtime", "codex-gateway"},
         )
 
@@ -127,10 +120,7 @@ class GatewayRelease(Fixture, unittest.TestCase):
         self.create_gateway()
         self.complete_gateway()
         resources = self.controller.renderer.render((*TARGETS, TARGET), GATEWAY_ID)
-        self.resource_state = {
-            (item["kind"], item["metadata"]["name"]): deepcopy(item)
-            for item in resources
-        }
+        self.resource_state = {(item["kind"], item["metadata"]["name"]): deepcopy(item) for item in resources}
         self.resource_state[("CronJob", "newsletter-daily")]["spec"]["suspend"] = False
 
         def get(kind, name, **_):
@@ -144,16 +134,10 @@ class GatewayRelease(Fixture, unittest.TestCase):
         admission_call = self.admission.call
         self.admission.call = lambda action, key, **_: admission_call(action, key)
         self.assertEqual(self.controller.plan(fresh=True).state, "clean")
-        self.resource_state[("Deployment", "newsletter-config-sync")]["spec"][
-            "replicas"
-        ] = 0
+        self.resource_state[("Deployment", "newsletter-config-sync")]["spec"]["replicas"] = 0
         plan = self.controller.plan(fresh=True)
-        self.assertEqual(
-            (plan.state, plan.base_release), ("repairable", "releases/" + GATEWAY_ID)
-        )
-        self.assertIn(
-            "newsletter-config-sync", {change.resource_key for change in plan.changes}
-        )
+        self.assertEqual((plan.state, plan.base_release), ("repairable", "releases/" + GATEWAY_ID))
+        self.assertIn("newsletter-config-sync", {change.resource_key for change in plan.changes})
         repaired = self.controller.reconcile(
             api.ReconcileReleaseRequest(
                 name=plan.base_release,
@@ -162,15 +146,9 @@ class GatewayRelease(Fixture, unittest.TestCase):
                 request_id="4d5c5d3d-0143-4c3e-a5d9-39c3e4423d4b",
             )
         )
-        self.assertEqual(
-            {target.workload_key for target in repaired.targets}, self.controller.keys
-        )
-        self.assertEqual(
-            {target.source_sha for target in repaired.targets}, {SHA, GATEWAY_SHA}
-        )
-        self.assertTrue(
-            all(target.request_id == repaired.request_id for target in repaired.targets)
-        )
+        self.assertEqual({target.workload_key for target in repaired.targets}, self.controller.keys)
+        self.assertEqual({target.source_sha for target in repaired.targets}, {SHA, GATEWAY_SHA})
+        self.assertTrue(all(target.request_id == repaired.request_id for target in repaired.targets))
 
         def snapshot():
             values = []
@@ -184,9 +162,7 @@ class GatewayRelease(Fixture, unittest.TestCase):
                         workload_key=target.workload_key,
                         process_state="running",
                         health_state="healthy",
-                        admission_state=("accepting" if accepting else "frozen")
-                        if newsletter
-                        else "unsupported",
+                        admission_state=("accepting" if accepting else "frozen") if newsletter else "unsupported",
                         unknown_count=0 if newsletter else None,
                         observed_at=stamp,
                         release=pb.ReleaseStatus(
@@ -217,10 +193,7 @@ class GatewayRelease(Fixture, unittest.TestCase):
             self.assertTrue(self.controller.step(), self.store.get(identity))
         self.assertEqual(self.store.get(identity).phase, "ready")
         self.assertEqual(
-            {
-                target["source_sha"]
-                for target in self.store.accepted_targets(self.controller.keys)
-            },
+            {target["source_sha"] for target in self.store.accepted_targets(self.controller.keys)},
             {SHA, GATEWAY_SHA},
         )
 
@@ -274,9 +247,7 @@ class GatewayRelease(Fixture, unittest.TestCase):
                         admission_state=("accepting" if accepting else "frozen")
                         if target.workload_key == "newsletter"
                         else "unsupported",
-                        unknown_count=0
-                        if target.workload_key == "newsletter"
-                        else None,
+                        unknown_count=0 if target.workload_key == "newsletter" else None,
                         observed_at=stamp,
                         release=pb.ReleaseStatus(
                             state="ready" if accepting else "pending",
@@ -293,11 +264,7 @@ class GatewayRelease(Fixture, unittest.TestCase):
         self.reads.snapshot = snapshot
         self.controller.source_sha = lambda: pair_sha
         self.controller.planner.source_sha = self.controller.source_sha
-        self.kube.get = Mock(
-            side_effect=lambda kind, name, **_: deepcopy(
-                self.resource_state[(kind, name)]
-            )
-        )
+        self.kube.get = Mock(side_effect=lambda kind, name, **_: deepcopy(self.resource_state[(kind, name)]))
         self.kube.dry_run = Mock(side_effect=lambda item, **_: deepcopy(item))
         admission_call = self.admission.call
         self.admission.call = lambda action, key, **_: admission_call(action, key)
@@ -317,22 +284,14 @@ class GatewayRelease(Fixture, unittest.TestCase):
                 self.controller.process_request_id = pair_id
             self.assertTrue(self.controller.step(), self.store.get(pair_id))
         self.assertEqual(self.store.get(pair_id).phase, "ready")
-        self.assertEqual(
-            self.resource_state[("Deployment", GATEWAY.deployment)], old_gateway
-        )
-        service = Service(
-            Cache(SimpleNamespace(collect=snapshot)), tuple(self.controller.keys)
-        )
+        self.assertEqual(self.resource_state[("Deployment", GATEWAY.deployment)], old_gateway)
+        service = Service(Cache(SimpleNamespace(collect=snapshot)), tuple(self.controller.keys))
         service.summary = self.controller.summary
         service.plan = lambda: self.controller.plan(fresh=True)
         node = service.get("/api/v1/nodeStatus")
         plan = node.reconcile_plan
-        self.assertEqual(
-            (plan.state, plan.base_release), ("repairable", "releases/" + pair_id)
-        )
-        self.assertEqual(
-            {change.resource_key for change in plan.changes}, {GATEWAY.key}
-        )
+        self.assertEqual((plan.state, plan.base_release), ("repairable", "releases/" + pair_id))
+        self.assertEqual({change.resource_key for change in plan.changes}, {GATEWAY.key})
         # Actual Actions verification accepts the requested pair despite the older gateway's drift.
         self.assertTrue(verified_snapshot(node, pair, "releases/" + pair_id, self.at))
         repaired = self.controller.reconcile(
@@ -343,15 +302,9 @@ class GatewayRelease(Fixture, unittest.TestCase):
                 request_id="aab2ba6c-3031-4d3b-963a-4714b93fb2eb",
             )
         )
-        frozen = {
-            target.workload_key: (target.source_sha, target.image_digest)
-            for target in observed
-        }
+        frozen = {target.workload_key: (target.source_sha, target.image_digest) for target in observed}
         self.assertEqual(
-            {
-                target.workload_key: (target.source_sha, target.image_digest)
-                for target in repaired.targets
-            },
+            {target.workload_key: (target.source_sha, target.image_digest) for target in repaired.targets},
             frozen,
         )
         self.assertEqual(repaired.source_release, "releases/" + pair_id)
@@ -368,31 +321,20 @@ class GatewayRelease(Fixture, unittest.TestCase):
         for workload in CONFIGURATION.workloads:
             deployment = self.resource_state[("Deployment", workload.deployment)]
             pod = deployment["spec"]["template"]
-            self.assertEqual(
-                deployment["metadata"]["labels"][DISCOVERY_LABEL], workload.key
-            )
+            self.assertEqual(deployment["metadata"]["labels"][DISCOVERY_LABEL], workload.key)
             self.assertEqual(pod["metadata"]["labels"][DISCOVERY_LABEL], workload.key)
             source, digest = frozen[workload.key]
-            self.assertEqual(
-                pod["metadata"]["annotations"]["personal-cloud/source-sha"], source
-            )
-            self.assertTrue(
-                pod["spec"]["containers"][0]["image"].endswith("@" + digest)
-            )
+            self.assertEqual(pod["metadata"]["annotations"]["personal-cloud/source-sha"], source)
+            self.assertTrue(pod["spec"]["containers"][0]["image"].endswith("@" + digest))
         self.assertEqual(self.controller.plan(fresh=True).state, "clean")
 
     def test_missing_gateway_mount_reports_repairable_drift_through_node_status(self):
         self.create_gateway()
         self.complete_gateway()
         resources = self.controller.renderer.render((*TARGETS, TARGET), GATEWAY_ID)
-        self.resource_state = {
-            (item["kind"], item["metadata"]["name"]): deepcopy(item)
-            for item in resources
-        }
+        self.resource_state = {(item["kind"], item["metadata"]["name"]): deepcopy(item) for item in resources}
         self.resource_state[("CronJob", "newsletter-daily")]["spec"]["suspend"] = False
-        pod = self.resource_state[("Deployment", "codex-gateway")]["spec"]["template"][
-            "spec"
-        ]
+        pod = self.resource_state[("Deployment", "codex-gateway")]["spec"]["template"]["spec"]
         # A live Pod without the declared login mount is drift that a release repairs.
         pod["volumes"] = []
         pod["containers"][0]["volumeMounts"] = []
@@ -449,18 +391,12 @@ class GatewayRelease(Fixture, unittest.TestCase):
             container["volumeMounts"],
             [{"name": "auth", "mountPath": "/var/lib/newsletter-auth"}],
         )
-        environment = {
-            item["name"]: item["value"] for item in container["env"] if "value" in item
-        }
+        environment = {item["name"]: item["value"] for item in container["env"] if "value" in item}
         self.assertEqual(environment["CODEX_HOME"], "/var/lib/newsletter-auth")
         self.assertNotIn("DATA_DIR", environment)
         self.assertEqual(container["ports"][0]["hostIP"], "127.0.0.1")
         self.assertEqual(container["ports"][0]["hostPort"], 18766)
-        secrets = [
-            item["valueFrom"]["secretKeyRef"]
-            for item in container["env"]
-            if "valueFrom" in item
-        ]
+        secrets = [item["valueFrom"]["secretKeyRef"] for item in container["env"] if "valueFrom" in item]
         self.assertEqual(secrets, [])
         self.assertNotIn("ACCESS_ISSUER", environment)
         self.assertNotIn("ACCESS_AUDIENCE", environment)

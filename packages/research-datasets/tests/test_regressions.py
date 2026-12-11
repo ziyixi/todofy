@@ -30,9 +30,7 @@ class PanelRegressionTest(unittest.TestCase):
                 base_url=server.base_url,
                 cache_dir=tmp,
             )
-            candidates = ds.candidates(
-                ["AAPL", "GOOG"], start=ds.calendar[6], end=ds.calendar[12]
-            )
+            candidates = ds.candidates(["AAPL", "GOOG"], start=ds.calendar[6], end=ds.calendar[12])
             selected = candidates.iloc[[2, 4, 8]]
             variants = (
                 selected,
@@ -42,16 +40,10 @@ class PanelRegressionTest(unittest.TestCase):
             # A frozen recipe can predate the panel APIs. The installed package owns them.
             with mock.patch.object(ds, "recipe_source", side_effect=AssertionError):
                 for samples in variants:
-                    expected_keys = samples[research_datasets.KEYS].reset_index(
-                        drop=True
-                    )
+                    expected_keys = samples[research_datasets.KEYS].reset_index(drop=True)
                     with self.subTest(index=samples.index.tolist()):
-                        labels = ds.forward_returns(
-                            samples, horizons=(1, 5), allow_static_universe=True
-                        )
-                        pd.testing.assert_frame_equal(
-                            labels[research_datasets.KEYS], expected_keys
-                        )
+                        labels = ds.forward_returns(samples, horizons=(1, 5), allow_static_universe=True)
+                        pd.testing.assert_frame_equal(labels[research_datasets.KEYS], expected_keys)
                         for row in labels.itertuples(index=False):
                             day_index = ds.calendar.index(str(row.signal_session))
                             base = 100.0 if row.asset_id == fixture.ASSET_A else 150.0
@@ -59,9 +51,9 @@ class PanelRegressionTest(unittest.TestCase):
                                 asset_return = (base + (day_index + horizon) * 1.25) / (
                                     base + (day_index + 1) * 1.25 - 0.5
                                 ) - 1
-                                benchmark_return = (
-                                    500.0 + (day_index + horizon) * 1.25
-                                ) / (500.0 + (day_index + 1) * 1.25 - 0.5) - 1
+                                benchmark_return = (500.0 + (day_index + horizon) * 1.25) / (
+                                    500.0 + (day_index + 1) * 1.25 - 0.5
+                                ) - 1
                                 self.assertAlmostEqual(
                                     getattr(row, f"forward_excess_return_{horizon}d"),
                                     asset_return - benchmark_return,
@@ -73,9 +65,7 @@ class PanelRegressionTest(unittest.TestCase):
                                 period_kind=("quarter", "annual"),
                                 time_policy="public_reconstructed",
                             )
-                            pd.testing.assert_frame_equal(
-                                frame[research_datasets.KEYS], expected_keys
-                            )
+                            pd.testing.assert_frame_equal(frame[research_datasets.KEYS], expected_keys)
 
     def test_candidates_use_winter_and_summer_new_york_offsets(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -100,16 +90,12 @@ class PanelRegressionTest(unittest.TestCase):
             winter = ds.candidates("AAA", start="2026-01-05", end="2026-01-05")
             summer = ds.candidates("AAA", start="2026-07-01", end="2026-07-01")
             # 06:00 New York on the entry session, in winter and summer time.
-            self.assertEqual(
-                winter.iloc[0]["decision_at"], pd.Timestamp("2026-01-06T11:00:00Z")
-            )
+            self.assertEqual(winter.iloc[0]["decision_at"], pd.Timestamp("2026-01-06T11:00:00Z"))
             self.assertEqual(
                 winter.iloc[0]["previous_decision_at"],
                 pd.Timestamp("2026-01-05T11:00:00Z"),
             )
-            self.assertEqual(
-                summer.iloc[0]["decision_at"], pd.Timestamp("2026-07-02T10:00:00Z")
-            )
+            self.assertEqual(summer.iloc[0]["decision_at"], pd.Timestamp("2026-07-02T10:00:00Z"))
 
     def test_fact_revisions_are_available_at_or_before_decision(self) -> None:
         clocks = [
@@ -162,9 +148,7 @@ class PanelRegressionTest(unittest.TestCase):
                     metrics={"revenue": "USD"},
                     time_policy=policy,
                 )
-                self.assertEqual(
-                    result["revenue_value"].tolist(), [100.0, 200.0, 300.0]
-                )
+                self.assertEqual(result["revenue_value"].tolist(), [100.0, 200.0, 300.0])
 
 
 def _load(server: fixture.SyntheticDatasetServer, cache_dir: str, **kwargs):
@@ -194,22 +178,14 @@ class ContractRegressionTest(unittest.TestCase):
             }
             calls = {
                 "panel": lambda: research_datasets.panel(ds, ["AAPL"], **window),
-                "daily_features": lambda: research_datasets.daily_features(
-                    ds, ["AAPL"], **window
-                ),
+                "daily_features": lambda: research_datasets.daily_features(ds, ["AAPL"], **window),
                 "prepare": lambda: research_datasets.prepare(ds, **selection),
-                "fundamental_features": lambda: research_datasets.fundamental_features(
-                    ds, ["AAPL"], **window
-                ),
-                "fundamental_ratios": lambda: research_datasets.fundamental_ratios(
-                    ds, ["AAPL"], **window
-                ),
+                "fundamental_features": lambda: research_datasets.fundamental_features(ds, ["AAPL"], **window),
+                "fundamental_ratios": lambda: research_datasets.fundamental_ratios(ds, ["AAPL"], **window),
                 "Dataset.panel": lambda: ds.panel(["AAPL"], **window),
                 "Dataset.daily_features": lambda: ds.daily_features(["AAPL"], **window),
                 "Dataset.prepare": lambda: ds.prepare(**selection),
-                "Dataset.fundamental_features": lambda: ds.fundamental_features(
-                    ["AAPL"], **window
-                ),
+                "Dataset.fundamental_features": lambda: ds.fundamental_features(["AAPL"], **window),
                 "extra_features": lambda: research_datasets.extra_features(
                     ds, ds.candidates(["AAPL"], universe="static", **window)
                 ),
@@ -260,9 +236,7 @@ class ContractRegressionTest(unittest.TestCase):
                 "quarter_source_capex_",
             ):
                 with self.subTest(prefix=prefix):
-                    self.assertEqual(
-                        [name for name in frame if name.startswith(prefix)], []
-                    )
+                    self.assertEqual([name for name in frame if name.startswith(prefix)], [])
             for name in (
                 "quarter_revenue_value",
                 "quarter_gross_margin_value",
@@ -292,9 +266,7 @@ class ContractRegressionTest(unittest.TestCase):
                 "allow_static_universe": True,
             }
             derived_lean = ds.panel(["AAPL", "GOOG"], **options)
-            derived_full = ds.panel(
-                ["AAPL", "GOOG"], provenance_columns=True, **options
-            )
+            derived_full = ds.panel(["AAPL", "GOOG"], provenance_columns=True, **options)
             lean = ds.panel(["AAPL", "GOOG"], fundamentals="legacy", **options)
             full = ds.panel(
                 ["AAPL", "GOOG"],
@@ -313,9 +285,7 @@ class ContractRegressionTest(unittest.TestCase):
             self.assertIsInstance(lean[name].dtype, pd.CategoricalDtype)
             self.assertEqual(lean[name].astype(object).tolist(), full[name].tolist())
         self.assertIn("ok", set(lean["quarter_revenue_status"]))
-        pd.testing.assert_series_equal(
-            lean["quarter_revenue_value"], full["quarter_revenue_value"]
-        )
+        pd.testing.assert_series_equal(lean["quarter_revenue_value"], full["quarter_revenue_value"])
         for name in (
             "quarter_revenue_fact_id",
             "quarter_revenue_available_at",
@@ -326,20 +296,13 @@ class ContractRegressionTest(unittest.TestCase):
             self.assertIn(name, full.columns)
         # Only fundamental columns differ; the lean columns keep the full panel's order.
         extra = [name for name in full if name not in lean]
-        self.assertTrue(
-            extra
-            and all(
-                name.startswith(("quarter_", "annual_", "instant_")) for name in extra
-            )
-        )
+        self.assertTrue(extra and all(name.startswith(("quarter_", "annual_", "instant_")) for name in extra))
         self.assertEqual([name for name in full if name in lean], list(lean.columns))
         self.assertFalse(lean.attrs["provenance"]["parameters"]["provenance_columns"])
 
     def test_manifest_schema_newer_than_client_is_refused(self) -> None:
         newest = research_datasets.MANIFEST_SCHEMA_MAX
-        objects, _ = fixture._build_synthetic_bundle(
-            manifest_updates={"schema_version": newest + 1}
-        )
+        objects, _ = fixture._build_synthetic_bundle(manifest_updates={"schema_version": newest + 1})
         with (
             fixture.SyntheticDatasetServer(objects) as server,
             tempfile.TemporaryDirectory() as tmp,
@@ -348,9 +311,7 @@ class ContractRegressionTest(unittest.TestCase):
                 _load(server, tmp)
             self.assertEqual(caught.exception.reason, "CLIENT_TOO_OLD")
             self.assertIn("重新安装 SDK", str(caught.exception))
-        objects, _ = fixture._build_synthetic_bundle(
-            manifest_updates={"schema_version": newest}
-        )
+        objects, _ = fixture._build_synthetic_bundle(manifest_updates={"schema_version": newest})
         with (
             fixture.SyntheticDatasetServer(objects) as server,
             tempfile.TemporaryDirectory() as tmp,
@@ -417,30 +378,20 @@ class ContractRegressionTest(unittest.TestCase):
 
     def test_previous_client_still_requires_its_supported_minimum(self) -> None:
         with mock.patch("research_datasets.client.__version__", "2.8.1"):
-            research_datasets.check_manifest(
-                {"schema_version": 2, "client_min_version": "2.8.1"}
-            )
+            research_datasets.check_manifest({"schema_version": 2, "client_min_version": "2.8.1"})
             with self.assertRaises(research_datasets.DatasetError) as caught:
-                research_datasets.check_manifest(
-                    {"schema_version": 2, "client_min_version": "2.8.2"}
-                )
+                research_datasets.check_manifest({"schema_version": 2, "client_min_version": "2.8.2"})
         self.assertEqual(caught.exception.reason, "CLIENT_TOO_OLD")
 
     def test_previous_282_client_still_rejects_newer_minimum(self) -> None:
         with mock.patch("research_datasets.client.__version__", "2.8.2"):
-            research_datasets.check_manifest(
-                {"schema_version": 2, "client_min_version": "2.8.2"}
-            )
+            research_datasets.check_manifest({"schema_version": 2, "client_min_version": "2.8.2"})
             with self.assertRaises(research_datasets.DatasetError) as caught:
-                research_datasets.check_manifest(
-                    {"schema_version": 2, "client_min_version": "2.8.3"}
-                )
+                research_datasets.check_manifest({"schema_version": 2, "client_min_version": "2.8.3"})
         self.assertEqual(caught.exception.reason, "CLIENT_TOO_OLD")
 
     def test_unknown_family_schema_refused_on_read_only(self) -> None:
-        objects, _ = fixture._build_synthetic_bundle(
-            family_updates={"news_versions": {"schema_version": 3}}
-        )
+        objects, _ = fixture._build_synthetic_bundle(family_updates={"news_versions": {"schema_version": 3}})
         with (
             fixture.SyntheticDatasetServer(objects) as server,
             tempfile.TemporaryDirectory() as tmp,
@@ -489,9 +440,7 @@ class ContractRegressionTest(unittest.TestCase):
             {"event_uid": "a", "asset_ids": [fixture.ASSET_A]},
             {"event_uid": "g", "asset_ids": [fixture.ASSET_G1, fixture.ASSET_G2]},
         ]
-        objects, _ = fixture._build_synthetic_bundle(
-            extra_families={"linked_family": linked}
-        )
+        objects, _ = fixture._build_synthetic_bundle(extra_families={"linked_family": linked})
         spec = research_datasets.FamilySpec("asset_id", None, frozenset({1}))
         with (
             fixture.SyntheticDatasetServer(objects) as server,
@@ -504,14 +453,10 @@ class ContractRegressionTest(unittest.TestCase):
             events = ds.family("events", ["AAPL"], columns=["event_uid"])
             self.assertEqual(events.columns.tolist(), ["event_uid"])
             self.assertEqual(events["event_uid"].tolist(), ["evt-sec-1"])
-            self.assertEqual(
-                len(ds.family("events", ["AAPL"], day, day, columns=["event_uid"])), 1
-            )
+            self.assertEqual(len(ds.family("events", ["AAPL"], day, day, columns=["event_uid"])), 1)
             for symbols, start in ((["GOOG"], None), (["AAPL"], ds.calendar[11])):
                 with self.subTest(symbols=symbols, start=start):
-                    self.assertTrue(
-                        ds.family("events", symbols, start, columns=["event_uid"]).empty
-                    )
+                    self.assertTrue(ds.family("events", symbols, start, columns=["event_uid"]).empty)
             with self.assertRaises(research_datasets.DatasetError) as caught:
                 ds.family("events", ["AAPL"], columns=["nope"])
             self.assertEqual(caught.exception.reason, "BAD_REQUEST")
@@ -570,24 +515,18 @@ class ProvenanceAndAsofTest(unittest.TestCase):
                 "value": [1.0, 2.0, 3.0, 4.0],
             }
         )
-        joined = research_datasets.asof_join(
-            samples, table, by="asset_id", columns=["value"]
-        )
+        joined = research_datasets.asof_join(samples, table, by="asset_id", columns=["value"])
         # Inclusive at the decision instant, in sample order, keeping the index.
         self.assertEqual(joined.index.tolist(), [7, 7, 3, 1])
         np.testing.assert_array_equal(joined["value"], [2.0, np.nan, 1.0, np.nan])
         self.assertEqual(joined.attrs["unclocked_rows"], 1)
-        strict = research_datasets.asof_join(
-            samples, table, by="asset_id", columns=["value"], inclusive=False
-        )
+        strict = research_datasets.asof_join(samples, table, by="asset_id", columns=["value"], inclusive=False)
         np.testing.assert_array_equal(strict["value"], [1.0, np.nan, np.nan, np.nan])
         # Categorical keys match plain or categorical keys on the other side.
         categorical = samples.assign(asset_id=pd.Categorical(samples["asset_id"]))
         for right in (table, table.assign(asset_id=pd.Categorical(table["asset_id"]))):
             with self.subTest(right=str(right["asset_id"].dtype)):
-                keyed = research_datasets.asof_join(
-                    categorical, right, by="asset_id", columns=["value"]
-                )
+                keyed = research_datasets.asof_join(categorical, right, by="asset_id", columns=["value"])
                 np.testing.assert_array_equal(keyed["value"], joined["value"])
         # Clocks without an offset are not instants: such rows and samples are unclocked.
         decisions = ["2026-03-09T10:00:00", *samples["decision_at"].tolist()[1:]]
@@ -612,9 +551,7 @@ class ProvenanceAndAsofTest(unittest.TestCase):
                 )
             table.attrs["family"] = "factor_returns"
             with self.assertRaisesRegex(ValueError, "EVALUATION_ONLY"):
-                research_datasets.asof_join(
-                    samples, table, by="asset_id", columns=["value"]
-                )
+                research_datasets.asof_join(samples, table, by="asset_id", columns=["value"])
         changes = pd.DataFrame(
             {
                 "group": ["a", "a", "a", "a", "b"],
@@ -637,9 +574,7 @@ class TransportRegressionTest(unittest.TestCase):
             fixture.SyntheticDatasetServer(self.objects) as server,
             tempfile.TemporaryDirectory() as tmp,
         ):
-            client = research_datasets.connect(
-                fixture.TOKEN, base_url=server.base_url + "/", cache_dir=tmp
-            )
+            client = research_datasets.connect(fixture.TOKEN, base_url=server.base_url + "/", cache_dir=tmp)
             with self.assertRaises(research_datasets.DatasetError) as caught:
                 client._request("redirect")
             self.assertEqual(caught.exception.reason, "REDIRECT_REFUSED")
@@ -691,9 +626,7 @@ class TransportRegressionTest(unittest.TestCase):
                 cache_dir=tmp,
             )
             observations = ds.event_observations()
-            original_clock = dict(observations.at[0, "asset_first_seen_at"])[
-                fixture.ASSET_A
-            ]
+            original_clock = dict(observations.at[0, "asset_first_seen_at"])[fixture.ASSET_A]
             observations.at[0, "asset_first_seen_at"][0] = (
                 fixture.ASSET_A,
                 "1900-01-01T00:00:00Z",
@@ -707,23 +640,17 @@ class TransportRegressionTest(unittest.TestCase):
             prices.at[0, "close"] = -1.0
             requests = server.request_count
 
-            with mock.patch(
-                "research_datasets.client.pads.dataset", side_effect=AssertionError
-            ):
+            with mock.patch("research_datasets.client.pads.dataset", side_effect=AssertionError):
                 for _ in range(2):
                     fresh = ds.event_observations()
                     self.assertEqual(
                         dict(fresh.at[0, "asset_first_seen_at"])[fixture.ASSET_A],
                         original_clock,
                     )
-                    self.assertEqual(
-                        fresh.at[0, "asset_ids"].tolist(), [fixture.ASSET_A]
-                    )
+                    self.assertEqual(fresh.at[0, "asset_ids"].tolist(), [fixture.ASSET_A])
                     fresh.at[0, "asset_first_seen_at"][0] = (fixture.ASSET_A, "x")
                     fresh_facts = ds.fundamentals(["AAPL", "SPY"])
-                    self.assertEqual(
-                        fresh_facts.attrs["unmapped_asset_ids"], [fixture.BENCH_SPY]
-                    )
+                    self.assertEqual(fresh_facts.attrs["unmapped_asset_ids"], [fixture.BENCH_SPY])
                     fresh_facts.attrs["unmapped_asset_ids"].clear()
                     fresh_prices = ds.prices("AAPL")
                     self.assertEqual(fresh_prices.at[0, "close"], original_close)
@@ -742,14 +669,10 @@ class TransportRegressionTest(unittest.TestCase):
                     self.subTest(base_url=base_url),
                     self.assertRaises(research_datasets.DatasetError) as caught,
                 ):
-                    research_datasets.connect(
-                        fixture.TOKEN, base_url=base_url, cache_dir=tmp
-                    )
+                    research_datasets.connect(fixture.TOKEN, base_url=base_url, cache_dir=tmp)
                 self.assertEqual(caught.exception.reason, "BASE_URL_INVALID")
             with self.assertRaises(TypeError):
-                research_datasets.connect(
-                    base_url="https://dataset.example.test/read/v1"
-                )
+                research_datasets.connect(base_url="https://dataset.example.test/read/v1")
 
 
 if __name__ == "__main__":

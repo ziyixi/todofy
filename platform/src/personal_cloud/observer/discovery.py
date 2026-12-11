@@ -80,19 +80,16 @@ def _pod_status(pod: dict) -> tuple[str, int]:
     if not isinstance(containers, list) or not isinstance(init, list):
         raise TypeError("invalid_pod_status")
     restarts = sum(item.get("restartCount", 0) for item in containers + init)
-    if not _count(restarts) or any(
-        not _count(item.get("restartCount", 0)) for item in containers + init
-    ):
+    if not _count(restarts) or any(not _count(item.get("restartCount", 0)) for item in containers + init):
         raise ValueError("invalid_pod_restarts")
     if phase == "Pending":
         return "starting", restarts
     if phase != "Running" or not containers:
         return "unknown", restarts
     conditions = status.get("conditions", [])
-    ready = any(
-        item.get("type") == "Ready" and item.get("status") == "True"
-        for item in conditions
-    ) and all(item.get("ready") is True for item in containers)
+    ready = any(item.get("type") == "Ready" and item.get("status") == "True" for item in conditions) and all(
+        item.get("ready") is True for item in containers
+    )
     return "ready" if ready else "degraded", restarts
 
 
@@ -109,10 +106,7 @@ def _observation(deployment: dict, pods: list[dict], key: str) -> dict[str, obje
         containers = spec["template"]["spec"]["containers"]
         if not isinstance(containers, list) or not 1 <= len(containers) <= 16:
             return row
-        row["readiness_probe"] = all(
-            isinstance(container.get("readinessProbe"), dict)
-            for container in containers
-        )
+        row["readiness_probe"] = all(isinstance(container.get("readinessProbe"), dict) for container in containers)
         desired = spec.get("replicas", 1)
         ready = status.get("readyReplicas", 0)
         generation = deployment["metadata"].get("generation")
@@ -131,14 +125,8 @@ def _observation(deployment: dict, pods: list[dict], key: str) -> dict[str, obje
         if observed > generation:
             return row
         failed = any(
-            (
-                condition.get("type") == "Progressing"
-                and condition.get("status") == "False"
-            )
-            or (
-                condition.get("type") == "ReplicaFailure"
-                and condition.get("status") == "True"
-            )
+            (condition.get("type") == "Progressing" and condition.get("status") == "False")
+            or (condition.get("type") == "ReplicaFailure" and condition.get("status") == "True")
             for condition in status.get("conditions", [])
         )
         if desired > 0 and failed:
@@ -183,12 +171,7 @@ def inventory(deployments: object, pods: object) -> tuple[dict[str, object], lis
             return unavailable, []
         key = workload_key(metadata.get("labels"))
         namespace = metadata.get("namespace")
-        if (
-            key is None
-            or not isinstance(namespace, str)
-            or not namespace
-            or key in declared
-        ):
+        if key is None or not isinstance(namespace, str) or not namespace or key in declared:
             return unavailable, []
         if key in namespaces and namespaces[key] != namespace:
             return unavailable, []
@@ -197,12 +180,7 @@ def inventory(deployments: object, pods: object) -> tuple[dict[str, object], lis
     rows = [
         _observation(
             deployment,
-            [
-                pod
-                for pod in pods
-                if selected[pod["metadata"]["namespace"], pod["metadata"]["name"]]
-                == key
-            ],
+            [pod for pod in pods if selected[pod["metadata"]["namespace"], pod["metadata"]["name"]] == key],
             key,
         )
         for key, deployment in sorted(declared.items())

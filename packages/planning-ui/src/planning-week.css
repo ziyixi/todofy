@@ -52,13 +52,10 @@
   color: var(--plus-muted);
 }
 /* Like Todoist's section toggle: expanded, the chevron shows only on hover or focus. */
-.planning-committed-toggle[aria-expanded="true"] svg {
+.planning-committed-toggle[aria-expanded='true'] svg {
   opacity: 0;
 }
-.planning-commitment-heading
-  > div:first-child:hover
-  .planning-committed-toggle
-  svg,
+.planning-commitment-heading > div:first-child:hover .planning-committed-toggle svg,
 .planning-committed-toggle:focus-visible svg {
   opacity: 1;
 }
@@ -84,7 +81,7 @@
   border-radius: 5px;
   color: var(--plus-muted);
 }
-.planning-area-filter button[aria-selected="true"] {
+.planning-area-filter button[aria-selected='true'] {
   color: var(--plus-selected-text);
   background: var(--plus-selected);
 }
@@ -216,9 +213,7 @@
 .planning-calendar-step {
   cursor: grab;
 }
-.planning-week
-  :is(.planning-tray-step, .planning-calendar-step)
-  .planning-step-title,
+.planning-week :is(.planning-tray-step, .planning-calendar-step) .planning-step-title,
 .planning-week .planning-quick-title {
   cursor: inherit;
 }
@@ -238,11 +233,7 @@
 @media (hover: hover) {
   .plus-root
     .planning-week
-    :is(
-      .planning-tray-step,
-      .planning-quick-card,
-      .planning-calendar-step
-    ):hover
+    :is(.planning-tray-step, .planning-quick-card, .planning-calendar-step):hover
     .planning-drag-handle {
     opacity: 1;
   }
@@ -252,9 +243,7 @@
   outline-offset: -2px;
 }
 /* One that cannot be used now shows dimmed when it shows. */
-.plus-root
-  .planning-week
-  .planning-drag-handle:is(:disabled, [aria-disabled="true"]) {
+.plus-root .planning-week .planning-drag-handle:is(:disabled, [aria-disabled='true']) {
   color: color-mix(in srgb, var(--plus-muted) 50%, transparent);
   cursor: default;
 }
@@ -271,7 +260,7 @@
    the 10px gap, on the card's leading or trailing edge here, above or below it in the one-column
    tray. */
 .planning-tray-step:is(.is-insert-before, .is-insert-after)::before {
-  content: "";
+  content: '';
   position: absolute;
   top: 0;
   bottom: 0;
@@ -556,10 +545,7 @@
   color: var(--plus-muted);
   text-decoration: line-through;
 }
-.plus-root
-  .planning-week
-  .planning-calendar-step.is-done
-  button.planning-step-title {
+.plus-root .planning-week .planning-calendar-step.is-done button.planning-step-title {
   cursor: pointer;
 }
 /* Where an open card's check is: the hidden remove button (13px) and the 6px gap follow it. */
@@ -584,7 +570,7 @@
 }
 /* The task list's 2px line, in the middle of the 8px gap above the card it goes before. */
 .planning-calendar-step.is-insert::before {
-  content: "";
+  content: '';
   position: absolute;
   top: -6px;
   left: -3px;
@@ -653,7 +639,7 @@
   padding: 5px 2px;
   font-size: 12px;
 }
-.planning-compact-days button[aria-selected="true"],
+.planning-compact-days button[aria-selected='true'],
 .planning-compact-days button.is-over {
   background: var(--plus-selected);
   color: var(--plus-selected-text);

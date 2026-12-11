@@ -58,9 +58,7 @@ def public(key) -> str:
     return encode(key.public_key().public_bytes(Encoding.Raw, PublicFormat.Raw))
 
 
-def signed(
-    key, *, key_id="home_1", nonce=NONCE, expires=NOW + timedelta(minutes=5), **wire
-):
+def signed(key, *, key_id="home_1", nonce=NONCE, expires=NOW + timedelta(minutes=5), **wire):
     value = {
         "op_id": "newsletter_notion_reconcile",
         "params": {},
@@ -80,9 +78,7 @@ def answering(status=200, body=None, *, content_type="application/json"):
     def handler(request):
         seen.append(request)
         raw = json.dumps({"version": 1, **COUNTS} if body is None else body).encode()
-        return httpx.Response(
-            status, stream=httpx.ByteStream(raw), headers={"content-type": content_type}
-        )
+        return httpx.Response(status, stream=httpx.ByteStream(raw), headers={"content-type": content_type})
 
     return NewsletterOps(
         "synthetic-newsletter-ops-0004",
@@ -130,9 +126,7 @@ class Rig(unittest.TestCase):
     def refused(self, body, code, reason):
         with self.assertRaises(RpcError) as raised:
             self.post(body)
-        self.assertEqual(
-            (raised.exception.code, raised.exception.reason), (code, reason)
-        )
+        self.assertEqual((raised.exception.code, raised.exception.reason), (code, reason))
 
     def receipts(self):
         with sqlite3.connect(self.path) as database:
@@ -144,9 +138,7 @@ class Contract(unittest.TestCase):
         allowed = field_rules(api.RunOperationRequest, "op_id").allowed
         self.assertEqual(allowed, frozenset(OPERATIONS))
         self.assertFalse(field_rules(api.RunOperationRequest, "op_id").open)
-        self.assertEqual(
-            field_rules(api.Operation, "op_id").allowed, frozenset(OPERATIONS)
-        )
+        self.assertEqual(field_rules(api.Operation, "op_id").allowed, frozenset(OPERATIONS))
         self.assertEqual(
             set(OPERATIONS.values()),
             {"/internal/ops/notion/reconcile", "/internal/ops/notion/retry"},
@@ -174,9 +166,7 @@ class Contract(unittest.TestCase):
 
     def test_public_keys_accept_only_bounded_raw_ed25519_keys(self):
         key = Ed25519PrivateKey.generate()
-        self.assertEqual(
-            set(public_keys(json.dumps({"home_1": public(key)}))), {"home_1"}
-        )
+        self.assertEqual(set(public_keys(json.dumps({"home_1": public(key)}))), {"home_1"})
         for text in (
             "",
             "{}",
@@ -235,9 +225,7 @@ class Signature(Rig):
         # Signed over the canonical bytes, then sent in a form the codec rewrites.
         self.refused(zero_fraction, "INVALID_ARGUMENT", "BAD_REQUEST")
         # Signed over the bytes as sent.
-        unsigned = {
-            key: value for key, value in zero_fraction.items() if key != "signature"
-        }
+        unsigned = {key: value for key, value in zero_fraction.items() if key != "signature"}
         as_sent = json.dumps(unsigned, sort_keys=True, separators=(",", ":")).encode()
         self.refused(
             {**zero_fraction, "signature": encode(self.key.sign(as_sent))},
@@ -259,9 +247,7 @@ class Signature(Rig):
                     "UNAUTHENTICATED",
                     "REQUEST_EXPIRED",
                 )
-        self.assertEqual(
-            self.post(signed(self.key, expires=NOW + timedelta(minutes=10)))[0], 200
-        )
+        self.assertEqual(self.post(signed(self.key, expires=NOW + timedelta(minutes=10)))[0], 200)
 
     def test_operations_outside_the_whitelist_and_parameters_are_invalid(self):
         body = signed(self.key)
@@ -309,13 +295,9 @@ class Replay(Rig):
         self.post(signed(self.key))
         self.assertTrue(self.ops.step())
         self.now[0] += timedelta(days=2)
-        self.post(
-            signed(self.key, nonce=OTHER, expires=self.now[0] + timedelta(minutes=5))
-        )
+        self.post(signed(self.key, nonce=OTHER, expires=self.now[0] + timedelta(minutes=5)))
         with sqlite3.connect(self.path) as database:
-            nonces = [
-                row[0] for row in database.execute("SELECT nonce FROM ops_nonces")
-            ]
+            nonces = [row[0] for row in database.execute("SELECT nonce FROM ops_nonces")]
         self.assertEqual(nonces, [OTHER])
         self.refused(
             signed(self.key, expires=self.now[0] + timedelta(minutes=5)),
@@ -346,9 +328,7 @@ class Receipts(Rig):
             (request.method, str(request.url)),
             ("POST", "http://newsletter:8080/internal/ops/notion/retry"),
         )
-        self.assertEqual(
-            request.headers["Authorization"], "Bearer synthetic-newsletter-ops-0004"
-        )
+        self.assertEqual(request.headers["Authorization"], "Bearer synthetic-newsletter-ops-0004")
         self.assertEqual(request.content, b"")
         _, value = self.get(NONCE)
         self.assertEqual(
@@ -409,12 +389,8 @@ class Receipts(Rig):
             )
 
         for index, handler in enumerate((broken, large)):
-            client = httpx.Client(
-                transport=httpx.MockTransport(handler), trust_env=False
-            )
-            self.ops = self.commands(
-                NewsletterOps("synthetic-newsletter-ops-0004", client=client)
-            )
+            client = httpx.Client(transport=httpx.MockTransport(handler), trust_env=False)
+            self.ops = self.commands(NewsletterOps("synthetic-newsletter-ops-0004", client=client))
             nonce = f"{index:08x}-1111-4111-8111-111111111111"
             self.post(signed(self.key, nonce=nonce))
             self.assertTrue(self.ops.step())
@@ -488,20 +464,12 @@ class Authority(Rig):
         with TestClient(create_app(service, router, self.ops)) as client:
             release = {"Authorization": "Bearer " + RELEASE_TOKEN}
             ops = {"Authorization": "Bearer " + OPS_TOKEN}
-            response = client.post(
-                "/api/ops/v1/operations:run", json=signed(self.key), headers=release
-            )
+            response = client.post("/api/ops/v1/operations:run", json=signed(self.key), headers=release)
             self.assertEqual(response.status_code, 401)
-            response = client.post(
-                "/api/v1/releases", json={"targets": []}, headers=ops
-            )
+            response = client.post("/api/v1/releases", json={"targets": []}, headers=ops)
             self.assertEqual(response.status_code, 401)
-            response = client.post(
-                "/api/ops/v1/operations:run", json=signed(self.key), headers=ops
-            )
-            self.assertEqual(
-                (response.status_code, response.json()["state"]), (200, "queued")
-            )
+            response = client.post("/api/ops/v1/operations:run", json=signed(self.key), headers=ops)
+            self.assertEqual((response.status_code, response.json()["state"]), (200, "queued"))
             response = client.get("/api/ops/v1/operations/" + NONCE, headers=release)
             self.assertEqual(response.status_code, 401)
             response = client.get("/api/ops/v1/unknown", headers=ops)
@@ -512,16 +480,10 @@ class Authority(Rig):
 
     def test_shutdown_closes_the_release_controller_before_the_operations_worker(self):
         closed = []
-        controller = Mock(
-            close=Mock(
-                side_effect=lambda: closed.append(("release", self.ops.stop.is_set()))
-            )
-        )
+        controller = Mock(close=Mock(side_effect=lambda: closed.append(("release", self.ops.stop.is_set()))))
         self.ops.close = Mock(side_effect=lambda: closed.append(("operations", True)))
         service = Service(Cache(Mock()), ("newsletter",))
-        with TestClient(
-            create_app(service, Router(controller, RELEASE_TOKEN), self.ops)
-        ):
+        with TestClient(create_app(service, Router(controller, RELEASE_TOKEN), self.ops)):
             pass
         # The operations worker stops claiming before the release controller closes.
         self.assertEqual(closed, [("release", True), ("operations", True)])
@@ -538,9 +500,7 @@ class Startup(unittest.TestCase):
             "NEWSLETTER_MONITOR_TOKEN": "synthetic-newsletter-monitor-05",
             "PLATFORM_OPS_TOKEN": OPS_TOKEN,
             "NEWSLETTER_OPS_TOKEN": "synthetic-newsletter-ops-0004",
-            "PLATFORM_OPS_PUBLIC_KEYS": json.dumps(
-                {"home_1": public(Ed25519PrivateKey.generate())}
-            ),
+            "PLATFORM_OPS_PUBLIC_KEYS": json.dumps({"home_1": public(Ed25519PrivateKey.generate())}),
             "PLATFORM_STATE_DIR": str(self.state),
         }
 
@@ -553,9 +513,7 @@ class Startup(unittest.TestCase):
         try:
             self.assertTrue(ops.thread.is_alive())
             with sqlite3.connect(self.state / "releases.sqlite3") as database:
-                tables = {
-                    row[0] for row in database.execute("SELECT name FROM sqlite_master")
-                }
+                tables = {row[0] for row in database.execute("SELECT name FROM sqlite_master")}
             self.assertLessEqual({"releases", "ops_nonces", "ops_receipts"}, tables)
         finally:
             ops.close()
@@ -586,9 +544,7 @@ class Startup(unittest.TestCase):
             patch("builtins.open", unittest.mock.mock_open(read_data="{}")),
             patch.object(daemon_server, "configuration", return_value=config),
             patch.object(daemon_server, "Reader") as reader_cls,
-            patch.dict(
-                os.environ, {**self.environment, "PLATFORM_OPS_PUBLIC_KEYS": "[]"}
-            ),
+            patch.dict(os.environ, {**self.environment, "PLATFORM_OPS_PUBLIC_KEYS": "[]"}),
         ):
             self.assertEqual(daemon_server.main(lambda _cfg, _svc: router), 1)
         router.close.assert_called_once_with()

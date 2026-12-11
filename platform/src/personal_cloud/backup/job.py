@@ -34,11 +34,7 @@ def databases(value: str) -> dict[str, Path]:
     found: dict[str, Path] = {}
     for item in value.split(","):
         match = PAIR.fullmatch(item.strip())
-        if (
-            match is None
-            or match.group(1) in found
-            or ".." in match.group(2).split("/")
-        ):
+        if match is None or match.group(1) in found or ".." in match.group(2).split("/"):
             raise BackupError("databases_invalid")
         found[match.group(1)] = Path(match.group(2))
     return found

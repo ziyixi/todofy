@@ -33,8 +33,11 @@ differs per app. It reads the conventional targets of `<app>/worker/test`: `type
 changes only the source paths in the bundle's comments. A Worker's `tsconfig.json` extends the shared flags in
 `tools/config/tsconfig.worker.json` and lists only what it includes; `worker_package` gives that base to the type checks
 (as a `ts_config` dependency of `:worker_config`), the lint and `application_sources`, so every action that reads the
-Worker's `tsconfig.json` also has the file it extends. A Worker whose flags differ (Personal MCP, Model Router) keeps its
-own.
+Worker's `tsconfig.json` also has the file it extends. A Worker whose flags differ (Personal MCP, Model Router) keeps
+its own. `.github/scripts/test_tsconfig_strictness.py` holds every tsconfig (with what it extends) to the compiler
+options both bases turn on (`strict`, `noUncheckedIndexedAccess`, `noFallthroughCasesInSwitch`, unused names,
+`verbatimModuleSyntax`, `isolatedModules`, `erasableSyntaxOnly`); `tsconfig_strictness_baseline.json` lists the gaps
+of older projects and only shrinks.
 
 Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` for Workers, packages and typed tools,
 `web` for browser UIs, `scripts` for deploy scripts and owner tools outside every tsconfig) with its own directory and, at most, a few app-specific rule objects. `eslint_test`
@@ -42,7 +45,10 @@ Every `eslint.config.js` calls a preset of `tools/config/eslint.mjs` (`worker` f
 `package.json` in every lint's inputs, so a rule added to a preset reaches every app's lint without BUILD edits.
 Both presets fail on a disable comment that no longer suppresses anything, and the lint fails on any warning. `web`
 adds React's rules of hooks with the React Compiler's checks and jsx-a11y's recommended rules (both only look at
-components, hooks and JSX). A shared package lints with one
+components, hooks and JSX). All three hold code to the same size ceilings: complexity 20, nesting depth 4, 1,000
+lines per file, 120 lines per function and 5 parameters (test files may run long functions and nest callbacks);
+Ruff's shared config holds Python to complexity 20, 80 statements per function and 5 positional parameters. Code that
+predates the ceilings keeps its findings frozen in the ledgers below. A shared package lints with one
 `package_lint(deps = [...])` call (the deps of its `:types`), which runs the root's ESLint over its `src`, `test` and root
 `*.ts` and joins the package's `:check`; a scripts directory (`<app>/deploy`, `<app>/tools`, `tools/<name>`) lints
 with one `scripts_lint()` call over its scripts and plain subdirectories. `.github/scripts/test_lint_coverage.py` fails when TypeScript or JavaScript sits
@@ -63,6 +69,38 @@ quotes, trailing commas, tagged templates left alone) must leave each file uncha
 carry `// prettier-ignore` (catalog.py emits it before each top-level statement, and the declaration around a region
 inside a literal has it), so the generator's layout and Prettier never fight. `tools/new_app.py` formats the app it
 writes when the root's Prettier is installed. The website keeps its own `:format_test` and Prettier options.
+Commits that only reformat (the Prettier, Ruff and CSS sweeps) are listed in `.git-blame-ignore-revs`, which GitHub's
+blame view skips; `git config blame.ignoreRevsFile .git-blame-ignore-revs` makes local `git blame` skip them too.
+
+CSS has one check for the whole repository, `//tools/css:check` (`tools/css/check.mjs`, over every CSS file outside the
+website): the same Prettier layout, and stylelint's recommended rules plus the design system's, so a colour comes from
+`@ziyixi/ui-tokens` (a hex value, a named colour or a colour function only in `packages/ui-tokens/src/tokens.css`)
+and no declaration is `!important`. Older findings are frozen per file and rule in `tools/css/stylelint_baseline.json`;
+only a rise fails. `pnpm format` or `CSS_CHECK=format bazel run //tools/css:check` formats the files;
+`CSS_CHECK=baseline bazel run //tools/css:check` records lower counts after a fix.
+
+Python has one style too: `tools/config/ruff.toml` (120 columns, pycodestyle, pyflakes, isort, pyupgrade, bugbear,
+simplify, Ruff's own rules and the size ceilings, a 3.13 target). Every other ruff configuration extends it (Newsletter keeps its own,
+stricter one); a `pyproject.toml` with `requires-python` sets `target-version` itself, because Ruff would otherwise
+format for 3.14 (`except A, B:`). `.github/scripts/test_python_lint.py` (part of `//.github/scripts:audit_test`, with
+the locked Ruff) checks every tracked Python file: `ruff format` must leave it unchanged, and `ruff check` counts per
+file and rule must not rise above `python_lint_baseline.json`, where findings that predate the shared rules are frozen.
+An app's `ruff_test` (`tools/bazel/python/tests.bzl`) judges its own files against the same counts.
+`python3 .github/scripts/test_python_lint.py --write-baseline` records lower counts after a fix.
+Python is type-checked too: `.github/scripts/test_python_types.py` (in the same audit, with the pinned mypy) runs mypy
+with `tools/config/mypy.ini` over every tracked Python file outside Newsletter (whose own `mypy_test` is stricter).
+Every function is annotated, except the test functions of `test_*.py` and `conftest.py`, and annotated bodies are
+checked. Each file is checked from its import root (the nearest directory above it without `__init__.py`), with the
+other roots of its top-level directory on `MYPYPATH`; third-party packages are left out (`--no-site-packages`), so the
+answer is the same on every machine. Counts per file and error code may not rise above `python_types_baseline.json`.
+
+Workflows, composite actions and shell scripts have their linters in the same audit
+(`.github/scripts/test_workflow_lint.py`, with locked binaries: actionlint from the root `go.mod`'s tools, ShellCheck and
+zizmor from the root `uv.lock`'s `lint` group). actionlint (`.github/actionlint.yaml`) checks every workflow and runs
+ShellCheck on each `run:` script; ShellCheck also checks each shell `run:` step of `.github/actions/*` (with `${{ }}`
+blanked) and every tracked `*.sh`. Any finding of either fails; a deliberate pattern carries
+`# shellcheck disable=SCxxxx # why`. zizmor (`.github/zizmor.yml`, offline, pedantic) audits `.github` for security
+problems; its older findings are frozen per file and audit in `workflow_lint_baseline.json`, and only a rise fails.
 
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s

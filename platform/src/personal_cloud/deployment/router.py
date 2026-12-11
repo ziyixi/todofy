@@ -28,16 +28,12 @@ class Router:
 
     def authorize(self, headers):
         value = headers.get("Authorization", "")
-        duplicates = (
-            hasattr(headers, "getlist") and len(headers.getlist("Authorization")) != 1
-        )
+        duplicates = hasattr(headers, "getlist") and len(headers.getlist("Authorization")) != 1
         if (
             not self.token
             or duplicates
             or not isinstance(value, str)
-            or not hmac.compare_digest(
-                value.encode("utf-8"), ("Bearer " + self.token).encode("utf-8")
-            )
+            or not hmac.compare_digest(value.encode("utf-8"), ("Bearer " + self.token).encode("utf-8"))
         ):
             raise _error(
                 "UNAUTHENTICATED",
@@ -70,9 +66,7 @@ class Router:
             if match_path(binding, parsed.path) is None:
                 continue
             body = read_body() if binding.method == "POST" else None
-            if binding.rpc == "CreateRelease" and (
-                not isinstance(body, dict) or set(body) != {"targets"}
-            ):
+            if binding.rpc == "CreateRelease" and (not isinstance(body, dict) or set(body) != {"targets"}):
                 raise _error(
                     "INVALID_ARGUMENT",
                     CommonReason.BAD_REQUEST,

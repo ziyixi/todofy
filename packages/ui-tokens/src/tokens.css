@@ -120,7 +120,8 @@
   --pc-loss: #a8322a;
 
   /* Type. */
-  --pc-font-sans: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC',
+  --pc-font-sans:
+    -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Noto Sans SC', 'Noto Sans CJK SC',
     'Microsoft YaHei', system-ui, sans-serif;
   --pc-font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   --pc-font-read: 'Songti SC', 'STSong', 'Noto Serif CJK SC', 'Source Han Serif SC', serif;

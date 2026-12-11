@@ -46,6 +46,28 @@ const house = {
   },
 };
 
+/**
+ * Ceilings on size and nesting, so a file or function stays readable however many changes it collects. Findings in
+ * code older than these rules are frozen in each package's eslint-suppressions.json; new code stays under them. Tests
+ * may run long (a describe block is one function) and nest callbacks, so only those two are off for test files.
+ */
+const size = [
+  {
+    rules: {
+      complexity: ['error', 20],
+      'max-depth': ['error', 4],
+      'max-lines': ['error', { max: 1000, skipBlankLines: true, skipComments: true }],
+      'max-lines-per-function': ['error', { max: 120, skipBlankLines: true, skipComments: true }],
+      'max-nested-callbacks': ['error', 4],
+      'max-params': ['error', 5],
+    },
+  },
+  {
+    files: ['**/*.test.*', '**/*.spec.*', '**/test/**', '**/tests/**'],
+    rules: { 'max-lines-per-function': 'off', 'max-nested-callbacks': 'off' },
+  },
+];
+
 /** The strict config refuses numbers in templates too; a number prints the same everywhere, so it may. */
 const numberTemplates = {
   rules: {
@@ -71,6 +93,7 @@ export function worker(dir, ...extra) {
     tseslint.configs.strictTypeChecked,
     typed(dir),
     house,
+    ...size,
     numberTemplates,
     configFiles,
     nodeScripts,
@@ -114,6 +137,7 @@ export function web(dir, ...extra) {
     tseslint.configs.recommendedTypeChecked,
     typed(dir),
     house,
+    ...size,
     noRawHtml,
     ...react,
     configFiles,
@@ -132,6 +156,7 @@ export function scripts(dir, ...extra) {
     js.configs.recommended,
     tseslint.configs.strict,
     house,
+    ...size,
     { languageOptions: { globals: globals.node } },
     ...extra,
   );

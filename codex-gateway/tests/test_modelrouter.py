@@ -58,14 +58,10 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
     async def test_two_turns_reuse_thread_and_report_per_call_totals(self):
         sdk = FakeSdk(FakeTurn(1), FakeTurn(2))
         executor = self.executor(sdk)
-        name = await self.create(
-            executor, instructions=(Instruction(text="Synthetic instructions"),)
-        )
+        name = await self.create(executor, instructions=(Instruction(text="Synthetic instructions"),))
         directory = pathlib.Path(executor.contexts[name].directory.name)
         answers = [
-            await executor.generate(
-                GenerateRequest(conversation=name, input=text), self.home
-            )
+            await executor.generate(GenerateRequest(conversation=name, input=text), self.home)
             for text in ("first synthetic turn", "second synthetic turn")
         ]
         self.assertEqual(sdk.started, 1)
@@ -113,12 +109,8 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         )
         executor = self.executor(sdk)
         name = await self.create(executor, web_research=True, effort="medium")
-        first = await executor.generate(
-            GenerateRequest(conversation=name, input="research"), self.home
-        )
-        second = await executor.generate(
-            GenerateRequest(conversation=name, input="correction"), self.home
-        )
+        first = await executor.generate(GenerateRequest(conversation=name, input="research"), self.home)
+        second = await executor.generate(GenerateRequest(conversation=name, input="correction"), self.home)
         self.assertTrue(first.observations.searched)
         self.assertEqual(first.observations.opened_urls, (url,))
         self.assertFalse(second.observations.searched)
@@ -148,12 +140,8 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         directory = pathlib.Path(context.directory.name)
         deadline = context.deadline
 
-        failed = await executor.generate(
-            GenerateRequest(conversation=name, input="synthetic research"), self.home
-        )
-        self.assertEqual(
-            (failed.error.code, failed.error.reason), (13, "MODEL_INVALID_ANSWER")
-        )
+        failed = await executor.generate(GenerateRequest(conversation=name, input="synthetic research"), self.home)
+        self.assertEqual((failed.error.code, failed.error.reason), (13, "MODEL_INVALID_ANSWER"))
         self.assertEqual(failed.output, "")
         self.assertTrue(failed.observations.searched)
         self.assertEqual(failed.observations.opened_urls, (url,))
@@ -170,9 +158,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(corrected.observations.opened_urls, ())
         for answer in (failed, corrected):
             self.assertTrue(answer.usage.available)
-            self.assertEqual(
-                (answer.usage.input_tokens, answer.usage.output_tokens), (101, 21)
-            )
+            self.assertEqual((answer.usage.input_tokens, answer.usage.output_tokens), (101, 21))
         self.assertNotEqual(failed.name, corrected.name)
         self.assertEqual(sdk.started, 1)
         self.assertEqual(len(sdk.calls), 2)
@@ -189,13 +175,9 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
     async def test_invalid_answer_context_expires_without_another_turn(self):
         sdk = FakeSdk(FakeTurn(output="not JSON"))
         executor = self.executor(sdk)
-        name = await self.create(
-            executor, timeout_ms=100, output_schema_json='{"type":"object"}'
-        )
+        name = await self.create(executor, timeout_ms=100, output_schema_json='{"type":"object"}')
         directory = pathlib.Path(executor.contexts[name].directory.name)
-        failed = await executor.generate(
-            GenerateRequest(conversation=name, input="synthetic"), self.home
-        )
+        failed = await executor.generate(GenerateRequest(conversation=name, input="synthetic"), self.home)
         self.assertEqual(failed.error.reason, "MODEL_INVALID_ANSWER")
         self.assertIn(name, executor.contexts)
         await asyncio.wait_for(sdk.close_started.wait(), 1)
@@ -204,9 +186,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(directory.exists())
         self.assertNotIn(name, executor.contexts)
         with self.assertRaises(RpcError) as closed:
-            await executor.generate(
-                GenerateRequest(conversation=name, input="late correction"), self.home
-            )
+            await executor.generate(GenerateRequest(conversation=name, input="late correction"), self.home)
         self.assertEqual(closed.exception.reason, "CONVERSATION_CLOSED")
         self.assertEqual(len(sdk.calls), 1)
 
@@ -230,9 +210,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
                 name = await self.create(executor)
                 directory = pathlib.Path(executor.contexts[name].directory.name)
                 with patch("codex_gateway.modelrouter.MAX_GENERATION_OUTPUT_BYTES", 32):
-                    answer = await executor.generate(
-                        GenerateRequest(conversation=name, input="synthetic"), self.home
-                    )
+                    answer = await executor.generate(GenerateRequest(conversation=name, input="synthetic"), self.home)
                 self.assertEqual(answer.error.reason, reason)
                 self.assertEqual(answer.output, "")
                 self.assertTrue(sdk.closed)
@@ -244,14 +222,9 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         executor = self.executor(sdk)
         name = await self.create(executor)
         answers = [
-            await executor.generate(
-                GenerateRequest(conversation=name, input="synthetic"), self.home
-            )
-            for _ in range(3)
+            await executor.generate(GenerateRequest(conversation=name, input="synthetic"), self.home) for _ in range(3)
         ]
-        self.assertEqual(
-            [answer.usage.available for answer in answers], [False, False, True]
-        )
+        self.assertEqual([answer.usage.available for answer in answers], [False, False, True])
         self.assertEqual(answers[2].usage.input_tokens, 101)
         self.assertEqual(answers[2].usage.output_tokens, 21)
 
@@ -270,12 +243,8 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
                 sdk = FakeSdk(FakeTurn(1), FakeTurn(2, counters=counters))
                 executor = self.executor(sdk)
                 name = await self.create(executor)
-                await executor.generate(
-                    GenerateRequest(conversation=name, input="first"), self.home
-                )
-                answer = await executor.generate(
-                    GenerateRequest(conversation=name, input="second"), self.home
-                )
+                await executor.generate(GenerateRequest(conversation=name, input="first"), self.home)
+                answer = await executor.generate(GenerateRequest(conversation=name, input="second"), self.home)
                 self.assertFalse(answer.usage.available)
                 await executor.close(name)
 
@@ -298,9 +267,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertIsNone(answer.error)
         self.assertEqual(json.loads(answer.output), {"ok": True})
-        self.assertEqual(
-            sdk.thread_options["developer_instructions"], "First\n\nSecond"
-        )
+        self.assertEqual(sdk.thread_options["developer_instructions"], "First\n\nSecond")
         self.assertEqual(sdk.calls[0][1]["effort"].value, "high")
         self.assertTrue(sdk.closed)
         self.assertFalse(pathlib.Path(sdk.thread_options["cwd"]).exists())
@@ -320,9 +287,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
                 input="x",
                 output_schema_json='{"$ref":"https://synthetic.invalid/schema"}',
             ),
-            GenerateRequest(
-                model=MODEL, input="x", instructions=(Instruction(text=" "),)
-            ),
+            GenerateRequest(model=MODEL, input="x", instructions=(Instruction(text=" "),)),
             GenerateRequest(model=MODEL, input=""),
         )
         for request in requests:
@@ -385,9 +350,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_failed_turn_keeps_known_sdk_category_and_reported_usage(self):
         sdk = FakeSdk(FakeTurn(failure_info="serverOverloaded"))
-        answer = await self.executor(sdk).generate(
-            GenerateRequest(model=MODEL, input="synthetic"), self.home
-        )
+        answer = await self.executor(sdk).generate(GenerateRequest(model=MODEL, input="synthetic"), self.home)
         self.assertEqual((answer.error.code, answer.error.reason), (14, "MODEL_BUSY"))
         self.assertTrue(answer.usage.available)
         self.assertEqual(answer.usage.input_tokens, 101)
@@ -397,11 +360,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(sdk.closed)
 
     async def test_sdk_rejecting_schema_is_an_invalid_request_not_invalid_output(self):
-        sdk = FakeSdk(
-            FakeTurn(
-                error=InvalidParamsError(-32602, "Private synthetic schema rejection")
-            )
-        )
+        sdk = FakeSdk(FakeTurn(error=InvalidParamsError(-32602, "Private synthetic schema rejection")))
         answer = await self.executor(sdk).generate(
             GenerateRequest(
                 model=MODEL,
@@ -410,9 +369,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
             ),
             self.home,
         )
-        self.assertEqual(
-            (answer.error.code, answer.error.reason), (3, "MODEL_INVALID_REQUEST")
-        )
+        self.assertEqual((answer.error.code, answer.error.reason), (3, "MODEL_INVALID_REQUEST"))
         self.assertFalse(answer.usage.available)
         self.assertEqual(answer.output, "")
         self.assertTrue(sdk.closed)
@@ -430,9 +387,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
             self.assertRaises(RpcError) as busy,
         ):
             await executor.create(request, self.home)
-        self.assertEqual(
-            (busy.exception.code, busy.exception.reason), ("UNAVAILABLE", "MODEL_BUSY")
-        )
+        self.assertEqual((busy.exception.code, busy.exception.reason), ("UNAVAILABLE", "MODEL_BUSY"))
         self.assertNotIn("private", str(busy.exception))
         self.assertTrue(sdk.closed)
         self.assertEqual(executor.contexts, {})
@@ -462,19 +417,11 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         executor = self.executor(FakeSdk(turn))
         name = await self.create(executor)
         with self.assertRaises(RpcError):
-            await executor.generate(
-                GenerateRequest(conversation=name, model=MODEL, input="x"), self.home
-            )
-        task = asyncio.create_task(
-            executor.generate(
-                GenerateRequest(conversation=name, input="first"), self.home
-            )
-        )
+            await executor.generate(GenerateRequest(conversation=name, model=MODEL, input="x"), self.home)
+        task = asyncio.create_task(executor.generate(GenerateRequest(conversation=name, input="first"), self.home))
         await turn.started.wait()
         with self.assertRaises(RpcError) as busy:
-            await executor.generate(
-                GenerateRequest(conversation=name, input="second"), self.home
-            )
+            await executor.generate(GenerateRequest(conversation=name, input="second"), self.home)
         self.assertEqual(busy.exception.reason, "CONVERSATION_BUSY")
         await executor.close(name)
         with self.assertRaises(asyncio.CancelledError):
@@ -487,9 +434,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         executor = self.executor(sdk)
         name = await self.create(executor)
         path = pathlib.Path(executor.contexts[name].directory.name)
-        operation = asyncio.create_task(
-            executor.generate(GenerateRequest(conversation=name, input="x"), self.home)
-        )
+        operation = asyncio.create_task(executor.generate(GenerateRequest(conversation=name, input="x"), self.home))
         await turn.started.wait()
         sdk.allow_close.clear()
         closing = asyncio.create_task(executor.close(name))
@@ -545,9 +490,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         turn = FakeTurn(block=True)
         sdk = FakeSdk(turn)
         executor = self.executor(sdk)
-        operation = asyncio.create_task(
-            executor.generate(GenerateRequest(model=MODEL, input="x"), self.home)
-        )
+        operation = asyncio.create_task(executor.generate(GenerateRequest(model=MODEL, input="x"), self.home))
         await turn.started.wait()
         operation.cancel()
         with self.assertRaises(asyncio.CancelledError):
@@ -557,9 +500,7 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_account_and_skills_checks_reject_before_starting_a_turn(self):
         for sdk in (FakeSdk(account_type="apikey"), FakeSdk(enabled_skill=True)):
-            answer = await self.executor(sdk).generate(
-                GenerateRequest(model=MODEL, input="x"), self.home
-            )
+            answer = await self.executor(sdk).generate(GenerateRequest(model=MODEL, input="x"), self.home)
             self.assertIsNotNone(answer.error)
             self.assertEqual(sdk.started, 0)
             self.assertTrue(sdk.closed)
@@ -640,17 +581,13 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
                 yield None
 
         with self.assertRaisesRegex(CodexError, "Missing final model response"):
-            await events.collect(
-                SimpleNamespace(thread_id="thread-1", id="turn-1", stream=empty_stream)
-            )
+            await events.collect(SimpleNamespace(thread_id="thread-1", id="turn-1", stream=empty_stream))
 
     async def test_create_timeout_and_cleanup_process_group_termination(self):
         sdk = FakeSdk()
         sdk.allow_open.clear()
         executor = self.executor(sdk)
-        request = CreateConversationRequest(
-            name=context_name(), model=MODEL, timeout_ms=10
-        )
+        request = CreateConversationRequest(name=context_name(), model=MODEL, timeout_ms=10)
         with self.assertRaises(RpcError) as timed_out:
             await executor.create(request, self.home)
         self.assertEqual(

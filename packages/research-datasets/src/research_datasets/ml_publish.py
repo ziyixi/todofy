@@ -54,10 +54,7 @@ def build_model_bundle_archive(
     entries: list[tuple[str, bytes]] = [
         (
             "run_manifest.json",
-            (
-                json.dumps(manifest_payload, separators=(",", ":"), sort_keys=True)
-                + "\n"
-            ).encode("utf-8"),
+            (json.dumps(manifest_payload, separators=(",", ":"), sort_keys=True) + "\n").encode("utf-8"),
         )
     ]
     for name, raw in sorted((charts or {}).items()):
@@ -104,16 +101,10 @@ def publish_ml_run(
     timeout: float = 120.0,
 ) -> dict[str, Any]:
     """Upload one complete MlRun + Lineage Node + optional Forum Post & ModelBundle in a single request."""
-    if (
-        not isinstance(write_key, str)
-        or not write_key.strip()
-        or any(ch.isspace() for ch in write_key)
-    ):
+    if not isinstance(write_key, str) or not write_key.strip() or any(ch.isspace() for ch in write_key):
         raise DatasetError("KEY_MISSING", "QUANT_ML_WRITE_KEY 不能为空或包含空白字符。")
     if not str(run.get("score_formula") or "").strip():
-        raise ValueError(
-            "score_formula is required in run metadata for explicit provenance"
-        )
+        raise ValueError("score_formula is required in run metadata for explicit provenance")
 
     parts = urllib.parse.urlsplit(base_url)
     loopback = parts.scheme == "http" and parts.hostname in {
@@ -122,9 +113,7 @@ def publish_ml_run(
         "::1",
     }
     if not parts.hostname or not (parts.scheme == "https" or loopback):
-        raise DatasetError(
-            "BASE_URL_INVALID", "publish_ml_run 需要 HTTPS 入口或本机回环地址。"
-        )
+        raise DatasetError("BASE_URL_INVALID", "publish_ml_run 需要 HTTPS 入口或本机回环地址。")
 
     archive_bytes, archive_sha = build_model_bundle_archive(
         node=node,
@@ -137,11 +126,7 @@ def publish_ml_run(
     for name, raw in sorted((charts or {}).items()):
         b_raw = _coerce_bytes(raw)
         ext = Path(name).suffix.lower()
-        ctype = (
-            "image/svg+xml"
-            if ext == ".svg"
-            else ("text/html" if ext in {".html", ".htm"} else "image/png")
-        )
+        ctype = "image/svg+xml" if ext == ".svg" else ("text/html" if ext in {".html", ".htm"} else "image/png")
         chart_items.append(
             {
                 "name": Path(name).name,
@@ -187,9 +172,7 @@ def publish_ml_run(
         with opener.open(req, timeout=timeout) as resp:
             raw_resp = resp.read()
             if resp.status not in (200, 201):
-                raise DatasetError(
-                    "UNEXPECTED_STATUS", f"HTTP {resp.status}", resp.status
-                )
+                raise DatasetError("UNEXPECTED_STATUS", f"HTTP {resp.status}", resp.status)
             return json.loads(raw_resp.decode("utf-8")) if raw_resp else {"ok": True}
     except urllib.error.HTTPError as err:
         detail = ""

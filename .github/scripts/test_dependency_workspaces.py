@@ -28,11 +28,7 @@ def tracked_names():
 class DependencyWorkspaces(unittest.TestCase):
     def test_all_node_members_use_the_root_catalog_and_workspace_links(self):
         names = tracked_names()
-        manifests = {
-            name: json.loads((ROOT / name).read_text())
-            for name in names
-            if Path(name).name == "package.json"
-        }
+        manifests = {name: json.loads((ROOT / name).read_text()) for name in names if Path(name).name == "package.json"}
         workspace = yaml.safe_load((ROOT / "pnpm-workspace.yaml").read_text())
         members = {str(Path(name).parent) for name in manifests} - {"."}
         self.assertEqual(set(workspace["packages"]), members)
@@ -50,9 +46,7 @@ class DependencyWorkspaces(unittest.TestCase):
                     with self.subTest(manifest=name, dependency=dependency):
                         self.assertEqual(
                             spec,
-                            "workspace:*"
-                            if dependency in package_names
-                            else "catalog:",
+                            "workspace:*" if dependency in package_names else "catalog:",
                         )
                         if spec == "catalog:":
                             self.assertRegex(
@@ -62,11 +56,7 @@ class DependencyWorkspaces(unittest.TestCase):
         lock = yaml.safe_load((ROOT / "pnpm-lock.yaml").read_text())
         self.assertEqual(set(lock["importers"]), members | {"."})
         self.assertEqual(
-            [
-                name
-                for name in names
-                if Path(name).name in {"package-lock.json", "pnpm-lock.yaml"}
-            ],
+            [name for name in names if Path(name).name in {"package-lock.json", "pnpm-lock.yaml"}],
             ["pnpm-lock.yaml"],
         )
 
@@ -79,20 +69,13 @@ class DependencyWorkspaces(unittest.TestCase):
             projects - {"pyproject.toml"},
             {member + "/pyproject.toml" for member in uv["workspace"]["members"]},
         )
-        self.assertEqual(
-            [name for name in names if Path(name).name == "uv.lock"], ["uv.lock"]
-        )
+        self.assertEqual([name for name in names if Path(name).name == "uv.lock"], ["uv.lock"])
         self.assertEqual(
             [name for name in names if Path(name).name == ".python-version"],
             [".python-version"],
         )
-        self.assertRegex(
-            (ROOT / ".python-version").read_text().strip(), r"^3\.14\.\d+$"
-        )
-        pins = {
-            pin.split("==", 1)[0].lower().replace("_", "-")
-            for pin in uv["constraint-dependencies"]
-        }
+        self.assertRegex((ROOT / ".python-version").read_text().strip(), r"^3\.14\.\d+$")
+        pins = {pin.split("==", 1)[0].lower().replace("_", "-") for pin in uv["constraint-dependencies"]}
         sources = {name.lower().replace("_", "-") for name in uv["sources"]}
         for member in uv["workspace"]["members"]:
             data = tomllib.loads((ROOT / member / "pyproject.toml").read_text())
@@ -101,23 +84,17 @@ class DependencyWorkspaces(unittest.TestCase):
                 # This installable consumer library supports notebook Python; CI still uses the root toolchain.
                 self.assertEqual(data["project"]["requires-python"], ">=3.11")
             else:
-                self.assertTrue(
-                    data["project"]["requires-python"].startswith(">=3.14"), member
-                )
+                self.assertTrue(data["project"]["requires-python"].startswith(">=3.14"), member)
             dependencies = [*data["project"]["dependencies"]]
             for extra in data["project"].get("optional-dependencies", {}).values():
                 dependencies.extend(extra)
             for group in data.get("dependency-groups", {}).values():
-                dependencies.extend(
-                    dependency for dependency in group if isinstance(dependency, str)
-                )
+                dependencies.extend(dependency for dependency in group if isinstance(dependency, str))
             for dependency in dependencies:
                 with self.subTest(member=member, dependency=dependency):
                     if notebook_sdk:
                         # Compatibility floors belong in the wheel; root constraints select workspace versions.
-                        self.assertRegex(
-                            dependency, r"^[\w-]+(?:\[[\w,-]+\])?>=[0-9]+(?:\.[0-9]+)*$"
-                        )
+                        self.assertRegex(dependency, r"^[\w-]+(?:\[[\w,-]+\])?>=[0-9]+(?:\.[0-9]+)*$")
                         dependency = dependency.split(">=", 1)[0]
                     else:
                         self.assertRegex(dependency, r"^[\w-]+(?:\[[\w,-]+\])?$")
@@ -126,38 +103,20 @@ class DependencyWorkspaces(unittest.TestCase):
         versions = defaultdict(set)
         for package in tomllib.loads((ROOT / "uv.lock").read_text())["package"]:
             versions[package["name"]].add(package["version"])
-        self.assertFalse(
-            {name: values for name, values in versions.items() if len(values) != 1}
-        )
+        self.assertFalse({name: values for name, values in versions.items() if len(values) != 1})
 
     def test_the_node_installer_uses_one_frozen_lock_and_selection_specific_cache(self):
         path = ROOT / ".github/actions/setup-workspace/action.yml"
         action = workflow_data(path)
         steps = action["runs"]["steps"]
-        setup_node = next(
-            step
-            for step in steps
-            if step.get("uses", "").startswith("actions/setup-node@")
-        )
+        setup_node = next(step for step in steps if step.get("uses", "").startswith("actions/setup-node@"))
         self.assertEqual(setup_node["with"], {"node-version-file": ".node-version"})
-        setup_pnpm = next(
-            step
-            for step in steps
-            if step.get("uses", "").startswith("pnpm/action-setup@")
-        )
-        self.assertEqual(
-            setup_pnpm["with"]["package_json_file"], "${{ inputs.root }}/package.json"
-        )
-        cache = next(
-            step for step in steps if step.get("uses", "").startswith("actions/cache@")
-        )
+        setup_pnpm = next(step for step in steps if step.get("uses", "").startswith("pnpm/action-setup@"))
+        self.assertEqual(setup_pnpm["with"]["package_json_file"], "${{ inputs.root }}/package.json")
+        cache = next(step for step in steps if step.get("uses", "").startswith("actions/cache@"))
         for value in ("pnpm-lock.yaml", "inputs.root", "inputs.filters"):
             self.assertIn(value, cache["with"]["key"])
-        install = next(
-            step
-            for step in steps
-            if step.get("name") == "Install the locked workspace selection"
-        )
+        install = next(step for step in steps if step.get("name") == "Install the locked workspace selection")
         self.assertEqual(install["working-directory"], "${{ inputs.root }}")
         self.assertIn("--filter @ziyixi/personal-cloud", install["run"])
         self.assertIn('pnpm "${args[@]}" install --frozen-lockfile', install["run"])
@@ -186,14 +145,10 @@ class DependencyWorkspaces(unittest.TestCase):
                         if step.get("uses", "").startswith(action):
                             seen.add(action)
                             with self.subTest(path=path.name, action=action):
-                                self.assertLessEqual(
-                                    expected.items(), step["with"].items()
-                                )
+                                self.assertLessEqual(expected.items(), step["with"].items())
                                 self.assertNotIn("node-version", step["with"])
                                 self.assertNotIn("tofu_version", step["with"])
-                                self.assertTrue(
-                                    (ROOT / next(iter(expected.values()))).is_file()
-                                )
+                                self.assertTrue((ROOT / next(iter(expected.values()))).is_file())
         self.assertEqual(seen, set(pins))
 
     def test_all_check_installers_use_the_workspace_and_root_uv_lock(self):
@@ -205,16 +160,10 @@ class DependencyWorkspaces(unittest.TestCase):
             steps = action["runs"]["steps"]
             with self.subTest(action=path.parent.name):
                 if any(
-                    "npm " in step.get("run", "")
-                    or "npx " in step.get("run", "")
-                    or "pnpm " in step.get("run", "")
+                    "npm " in step.get("run", "") or "npx " in step.get("run", "") or "pnpm " in step.get("run", "")
                     for step in steps
                 ):
-                    install = next(
-                        step
-                        for step in steps
-                        if step.get("uses") == "./.github/actions/setup-workspace"
-                    )
+                    install = next(step for step in steps if step.get("uses") == "./.github/actions/setup-workspace")
                     self.assertEqual(install["with"]["root"], ".")
                 for step in steps:
                     if step.get("uses", "").startswith("astral-sh/setup-uv@"):

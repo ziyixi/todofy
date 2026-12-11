@@ -66,18 +66,18 @@
 .plus-root .plus-bet-empty:focus-visible {
   outline-offset: -1px;
 }
-.plus-root .plus-bet-text:hover:not(:disabled, [aria-disabled="true"]),
-.plus-root .plus-bet-empty:hover:not(:disabled, [aria-disabled="true"]) {
+.plus-root .plus-bet-text:hover:not(:disabled, [aria-disabled='true']),
+.plus-root .plus-bet-empty:hover:not(:disabled, [aria-disabled='true']) {
   background: var(--plus-hover);
 }
 /* Waiting for another write: dimmed like a disabled button, but it keeps focus (BetText). Keep
    keeps its own opacity, which shows it only on hover or focus, and only turns muted. */
-.plus-root .plus-bet-text[aria-disabled="true"],
-.plus-root .plus-bet-empty[aria-disabled="true"] {
+.plus-root .plus-bet-text[aria-disabled='true'],
+.plus-root .plus-bet-empty[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;
 }
-.plus-root .plus-bet-keep[aria-disabled="true"] {
+.plus-root .plus-bet-keep[aria-disabled='true'] {
   color: var(--plus-muted);
   cursor: default;
 }
@@ -209,7 +209,7 @@
 .plus-bet-goal > a {
   color: var(--plus-accent);
 }
-.plus-bet-goal > [role="alert"] {
+.plus-bet-goal > [role='alert'] {
   display: block;
   margin-top: 4px;
   color: #a45a38;

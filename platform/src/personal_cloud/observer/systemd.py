@@ -98,10 +98,7 @@ def readonly_authority(connection):
             timeout=2,
         )
         check_error(reply)
-        if (
-            reply.header.message_type != MessageType.method_return
-            or len(reply.body) != 1
-        ):
+        if reply.header.message_type != MessageType.method_return or len(reply.body) != 1:
             return False
         result = reply.body[0]
         if (
@@ -123,9 +120,7 @@ def property_value(connection, path, name):
         bus_name=BUS_NAME,
         interface="org.freedesktop.DBus.Properties",
     )
-    reply = connection.send_and_get_reply(
-        new_method_call(address, "Get", "ss", (UNIT_INTERFACE, name)), timeout=2
-    )
+    reply = connection.send_and_get_reply(new_method_call(address, "Get", "ss", (UNIT_INTERFACE, name)), timeout=2)
     check_error(reply)
     if reply.header.message_type != MessageType.method_return or len(reply.body) != 1:
         return None
@@ -157,22 +152,13 @@ def daemon(name, *, diagnostic=None):
                 interface=BUS_NAME + ".Manager",
             )
             stage = "GET_UNIT"
-            reply = connection.send_and_get_reply(
-                new_method_call(manager, "GetUnit", "s", (UNITS[name],)), timeout=2
-            )
+            reply = connection.send_and_get_reply(new_method_call(manager, "GetUnit", "s", (UNITS[name],)), timeout=2)
             # NoSuchUnit observes loaded units, not installed unit files.
             check_error(reply)
-            if (
-                reply.header.message_type != MessageType.method_return
-                or len(reply.body) != 1
-            ):
+            if reply.header.message_type != MessageType.method_return or len(reply.body) != 1:
                 return result("unknown", "INVALID_REPLY")
             path = reply.body[0]
-            if (
-                not isinstance(path, str)
-                or len(path) > 512
-                or not path.startswith("/org/freedesktop/systemd1/unit/")
-            ):
+            if not isinstance(path, str) or len(path) > 512 or not path.startswith("/org/freedesktop/systemd1/unit/"):
                 return result("unknown", "INVALID_REPLY")
             stage = "LOAD_STATE"
             load_state = property_value(connection, path, "LoadState")
@@ -184,11 +170,7 @@ def daemon(name, *, diagnostic=None):
             state = property_value(connection, path, "ActiveState")
             if state is None:
                 return result("unknown", "INVALID_REPLY")
-            return (
-                result(state, "OK")
-                if state in ACTIVE_STATES
-                else result("unknown", "UNSUPPORTED_STATE")
-            )
+            return result(state, "OK") if state in ACTIVE_STATES else result("unknown", "UNSUPPORTED_STATE")
     except ObserverError:
         result("unknown", "UNSAFE_AUTHORIZATION")
         raise

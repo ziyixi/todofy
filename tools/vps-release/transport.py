@@ -19,9 +19,7 @@ class TransientFailure(ReleaseFailure):
     """The same frozen request may be retried after a transport/dependency failure."""
 
 
-def request_parts(
-    binding: HttpBinding, request: object
-) -> tuple[str, dict, dict | None]:
+def request_parts(binding: HttpBinding, request: object) -> tuple[str, dict, dict | None]:
     """The IDL alone selects path variables, query fields and named/whole JSON body."""
     if not isinstance(request, binding.request):
         raise ReleaseFailure("INVALID_TYPED_REQUEST")
@@ -51,9 +49,7 @@ class Transport:
         *,
         transport: httpx.AsyncBaseTransport | None = None,
     ):
-        if not isinstance(host, str) or not re.fullmatch(
-            r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host
-        ):
+        if not isinstance(host, str) or not re.fullmatch(r"[a-z0-9-]+(?:\.[a-z0-9-]+)+", host):
             raise ReleaseFailure("INVALID_DEPLOYMENT_HOST")
         expected = {
             "PLATFORM_ACCESS_CLIENT_ID",
@@ -61,9 +57,7 @@ class Transport:
             "PLATFORM_DEPLOY_TOKEN",
         }
         if set(credentials) != expected or any(
-            not isinstance(value, str)
-            or not 1 <= len(value) <= 512
-            or any(char.isspace() for char in value)
+            not isinstance(value, str) or not 1 <= len(value) <= 512 or any(char.isspace() for char in value)
             for value in credentials.values()
         ):
             raise ReleaseFailure("DEPLOYMENT_CREDENTIALS_MISSING_OR_INVALID")
@@ -86,9 +80,7 @@ class Transport:
         # Each bounded request owns and closes its connection/async event loop.
         pass
 
-    def call(
-        self, binding: HttpBinding, request: object, *, timeout: float = 30
-    ) -> object:
+    def call(self, binding: HttpBinding, request: object, *, timeout: float = 30) -> object:
         path, query, body = request_parts(binding, request)
         if not 0 < timeout <= 30:
             raise ReleaseFailure("INVALID_DEPLOYMENT_TIMEOUT")
@@ -103,9 +95,7 @@ class Transport:
         async with asyncio.timeout(timeout):
             async with (
                 httpx.AsyncClient(**self.options) as client,
-                client.stream(
-                    binding.method, path, params=query, json=body
-                ) as response,
+                client.stream(binding.method, path, params=query, json=body) as response,
             ):
                 raw = bytearray()
                 async for chunk in response.aiter_bytes():
@@ -126,12 +116,7 @@ class Transport:
             try:
                 envelope = decode_json_body(raw, max_bytes=32768)
                 details = envelope["error"]["details"]
-                allowed = {
-                    value.name
-                    for cls in (CommonReason, ErrorReason)
-                    for value in cls
-                    if value.value
-                }
+                allowed = {value.name for cls in (CommonReason, ErrorReason) for value in cls if value.value}
                 if isinstance(details, list) and len(details) == 1:
                     info = details[0]
                     if (

@@ -19,20 +19,14 @@ from personal_cloud.observer import systemd
 from personal_cloud.observer.transport import ObserverError
 
 
-def response(
-    body=(), *, signature=None, error=None, error_body="private fixture response"
-):
+def response(body=(), *, signature=None, error=None, error_body="private fixture response"):
     call = new_method_call(
-        DBusAddress(
-            "/fixture", bus_name="fixture.service", interface="fixture.Interface"
-        ),
+        DBusAddress("/fixture", bus_name="fixture.service", interface="fixture.Interface"),
         "Fixture",
     )
     call.header.serial = 1
     reply = (
-        new_error(call, error, signature or "s", (error_body,))
-        if error
-        else new_method_return(call, signature, body)
+        new_error(call, error, signature or "s", (error_body,)) if error else new_method_return(call, signature, body)
     )
     return Message.from_buffer(reply.serialise(serial=2))
 
@@ -40,19 +34,14 @@ def response(
 class SystemdTests(unittest.TestCase):
     def connection(self, observations):
         connection = Mock(conn=SimpleNamespace(unique_name=":1.42"))
-        grants = [
-            response(((False, True, {}),), signature="(bba{ss})")
-            for _ in systemd.MANAGEMENT_ACTIONS
-        ]
+        grants = [response(((False, True, {}),), signature="(bba{ss})") for _ in systemd.MANAGEMENT_ACTIONS]
         connection.send_and_get_reply.side_effect = [*grants, *observations]
         return connection
 
     def test_only_fixed_properties_are_read_after_no_management_authorization(self):
         connection = self.connection(
             [
-                response(
-                    ("/org/freedesktop/systemd1/unit/k3s_2eservice",), signature="o"
-                ),
+                response(("/org/freedesktop/systemd1/unit/k3s_2eservice",), signature="o"),
                 response((("s", "loaded"),), signature="v"),
                 response((("s", "active"),), signature="v"),
             ]
@@ -60,12 +49,8 @@ class SystemdTests(unittest.TestCase):
         with patch.object(systemd, "open_dbus_router") as open_bus:
             open_bus.return_value.__enter__.return_value = connection
             self.assertEqual(systemd.daemon("k3s"), {"state": "active"})
-        open_bus.assert_called_once_with(
-            "unix:path=/host-system-bus/socket", enable_fds=False
-        )
-        messages = [
-            call.args[0] for call in connection.send_and_get_reply.call_args_list
-        ]
+        open_bus.assert_called_once_with("unix:path=/host-system-bus/socket", enable_fds=False)
+        messages = [call.args[0] for call in connection.send_and_get_reply.call_args_list]
         self.assertEqual(
             [message.header.fields[HeaderFields.member] for message in messages],
             ["CheckAuthorization"] * 4 + ["GetUnit", "Get", "Get"],
@@ -74,26 +59,18 @@ class SystemdTests(unittest.TestCase):
         self.assertEqual(messages[5].body, (systemd.UNIT_INTERFACE, "LoadState"))
         self.assertEqual(messages[6].body, (systemd.UNIT_INTERFACE, "ActiveState"))
         for message in messages[:4]:
-            self.assertEqual(
-                message.body[0], ("system-bus-name", {"name": ("s", ":1.42")})
-            )
+            self.assertEqual(message.body[0], ("system-bus-name", {"name": ("s", ":1.42")}))
             self.assertEqual(message.body[3], 0)
         for message in messages:
-            self.assertEqual(
-                Message.from_buffer(message.serialise(serial=1)).body, message.body
-            )
+            self.assertEqual(Message.from_buffer(message.serialise(serial=1)).body, message.body)
         open_bus.return_value.__exit__.assert_called_once()
 
     def test_unloaded_or_unreadable_unit_is_unknown_instead_of_assumed_missing(self):
-        connection = self.connection(
-            [response((), error=systemd.BUS_NAME + ".NoSuchUnit")]
-        )
+        connection = self.connection([response((), error=systemd.BUS_NAME + ".NoSuchUnit")])
         with patch.object(systemd, "open_dbus_router") as open_bus:
             open_bus.return_value.__enter__.return_value = connection
             self.assertEqual(systemd.daemon("ssh"), {"state": "unknown"})
-        with patch.object(
-            systemd, "open_dbus_router", side_effect=OSError("private detail")
-        ):
+        with patch.object(systemd, "open_dbus_router", side_effect=OSError("private detail")):
             self.assertEqual(systemd.daemon("ssh"), {"state": "unknown"})
 
     def test_management_grant_refuses_all_observation_without_mutating_systemd(self):
@@ -112,9 +89,7 @@ class SystemdTests(unittest.TestCase):
         self.assertEqual(diagnostic["stage"], "POLKIT")
         self.assertEqual(connection.send_and_get_reply.call_count, 1)
         message = connection.send_and_get_reply.call_args.args[0]
-        self.assertEqual(
-            message.header.fields[HeaderFields.member], "CheckAuthorization"
-        )
+        self.assertEqual(message.header.fields[HeaderFields.member], "CheckAuthorization")
         self.assertNotIn("private", repr(diagnostic))
         open_bus.return_value.__exit__.assert_called_once()
 
@@ -153,9 +128,7 @@ class SystemdTests(unittest.TestCase):
             (denied, 42, "i", "DBUS_DENIED"),
         ):
             with self.subTest(expected=expected):
-                error = DBusErrorResponse(
-                    response(error=name, error_body=body, signature=signature)
-                )
+                error = DBusErrorResponse(response(error=name, error_body=body, signature=signature))
                 diagnostic = {}
                 with patch.object(systemd, "open_dbus_router", side_effect=error):
                     self.assertEqual(
@@ -193,9 +166,7 @@ class SystemdTests(unittest.TestCase):
             ),
             (
                 [
-                    response(
-                        ("/org/freedesktop/systemd1/unit/ssh_2eservice",), signature="o"
-                    ),
+                    response(("/org/freedesktop/systemd1/unit/ssh_2eservice",), signature="o"),
                     response(error="org.freedesktop.DBus.Error.AccessDenied"),
                 ],
                 "LOAD_STATE",
@@ -206,16 +177,12 @@ class SystemdTests(unittest.TestCase):
             connection = self.connection(observations)
             with patch.object(systemd, "open_dbus_router") as open_bus:
                 open_bus.return_value.__enter__.return_value = connection
-                self.assertEqual(
-                    systemd.daemon("ssh", diagnostic=diagnostic), {"state": "unknown"}
-                )
+                self.assertEqual(systemd.daemon("ssh", diagnostic=diagnostic), {"state": "unknown"})
             self.assertEqual((diagnostic["stage"], diagnostic["code"]), (stage, code))
 
     def test_unavailable_polkit_reports_unknown_without_reading_units(self):
         connection = Mock(conn=SimpleNamespace(unique_name=":1.42"))
-        connection.send_and_get_reply.return_value = response(
-            (), error="org.freedesktop.DBus.Error.ServiceUnknown"
-        )
+        connection.send_and_get_reply.return_value = response((), error="org.freedesktop.DBus.Error.ServiceUnknown")
         with patch.object(systemd, "open_dbus_router") as open_bus:
             open_bus.return_value.__enter__.return_value = connection
             self.assertEqual(systemd.daemon("k3s"), {"state": "unknown"})

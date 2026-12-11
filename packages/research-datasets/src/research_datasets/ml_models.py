@@ -31,9 +31,7 @@ def _origin(base_url: str, write_key: str) -> str:
         if parts.port == 0:
             raise ValueError
     except (TypeError, ValueError):
-        raise DatasetError(
-            "BASE_URL_INVALID", "Model requests require a valid endpoint URL."
-        ) from None
+        raise DatasetError("BASE_URL_INVALID", "Model requests require a valid endpoint URL.") from None
     loopback = parts.scheme == "http" and parts.hostname in {
         "localhost",
         "127.0.0.1",
@@ -51,11 +49,7 @@ def _origin(base_url: str, write_key: str) -> str:
             "BASE_URL_INVALID",
             "Model requests require an HTTPS origin or loopback URL.",
         )
-    if (
-        not isinstance(write_key, str)
-        or not write_key
-        or any(character.isspace() for character in write_key)
-    ):
+    if not isinstance(write_key, str) or not write_key or any(character.isspace() for character in write_key):
         raise DatasetError("KEY_MISSING", "A model write key is required.")
     return base_url.rstrip("/")
 
@@ -101,9 +95,7 @@ def _open(
         method="GET" if body is None else "POST",
     )
     try:
-        response = urllib.request.build_opener(_NoRedirect).open(
-            request, timeout=timeout
-        )
+        response = urllib.request.build_opener(_NoRedirect).open(request, timeout=timeout)
         if response.status != 200:
             response.close()
             raise DatasetError(
@@ -113,13 +105,9 @@ def _open(
         return response
     except urllib.error.HTTPError as error:
         error.close()
-        raise DatasetError(
-            "MODEL_HTTP", f"The model endpoint returned HTTP {error.code}.", error.code
-        ) from None
+        raise DatasetError("MODEL_HTTP", f"The model endpoint returned HTTP {error.code}.", error.code) from None
     except (urllib.error.URLError, OSError):
-        raise DatasetError(
-            "MODEL_UNAVAILABLE", "The model endpoint did not answer."
-        ) from None
+        raise DatasetError("MODEL_UNAVAILABLE", "The model endpoint did not answer.") from None
 
 
 def _json_response(response) -> dict[str, Any]:
@@ -131,9 +119,7 @@ def _json_response(response) -> dict[str, Any]:
             raise ValueError
         return value
     except (ValueError, TypeError, RecursionError):
-        raise DatasetError(
-            "MODEL_RESPONSE_INVALID", "The model endpoint returned invalid metadata."
-        ) from None
+        raise DatasetError("MODEL_RESPONSE_INVALID", "The model endpoint returned invalid metadata.") from None
 
 
 def publish_bound_model(
@@ -204,9 +190,7 @@ def publish_bound_model(
             },
             separators=(",", ":"),
         ).encode()
-        binding = _json_response(
-            _open(origin, write_key, "models:bind", body=body, timeout=timeout)
-        )
+        binding = _json_response(_open(origin, write_key, "models:bind", body=body, timeout=timeout))
         if (
             binding.get("sha256") != digest
             or binding.get("size_bytes") != size
@@ -239,18 +223,12 @@ def load_bound_model(
     query = urllib.parse.urlencode({"version_id": version_id, "revision": revision})
     temporary = None
     try:
-        with _open(
-            origin, write_key, f"models/bound?{query}", timeout=timeout
-        ) as response:
+        with _open(origin, write_key, f"models/bound?{query}", timeout=timeout) as response:
             declared = response.headers.get("X-Content-Sha256", "")
             if not _SHA256.fullmatch(declared):
-                raise DatasetError(
-                    "MODEL_RESPONSE_INVALID", "The model digest is missing."
-                )
+                raise DatasetError("MODEL_RESPONSE_INVALID", "The model digest is missing.")
             digest = hashlib.sha256()
-            with tempfile.NamedTemporaryFile(
-                dir=destination.parent, prefix=".model-", delete=False
-            ) as stream:
+            with tempfile.NamedTemporaryFile(dir=destination.parent, prefix=".model-", delete=False) as stream:
                 temporary = Path(stream.name)
                 while data := response.read(1024 * 1024):
                     stream.write(data)

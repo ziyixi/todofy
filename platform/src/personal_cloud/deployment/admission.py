@@ -21,9 +21,7 @@ class AdmissionConflict(RuntimeError):
 class Client:
     def __init__(self, token: str, *, client: httpx.Client | None = None):
         self.token = token
-        self.http = client or httpx.Client(
-            trust_env=False, follow_redirects=False, timeout=10
-        )
+        self.http = client or httpx.Client(trust_env=False, follow_redirects=False, timeout=10)
 
     def close(self):
         self.http.close()
@@ -31,9 +29,7 @@ class Client:
     def call(self, action: str, key: str, *, timeout: float = 10) -> dict:
         if action not in {"status", "begin", "freeze", "resume"} or not self.token:
             raise AdmissionUnavailable("UNAVAILABLE")
-        path = "/internal/deployment/drain" + (
-            "/" + action if action != "status" else ""
-        )
+        path = "/internal/deployment/drain" + ("/" + action if action != "status" else "")
         try:
             options = {"json": {"request_key": key}} if action != "status" else {}
             with self.http.stream(
@@ -54,23 +50,17 @@ class Client:
                 if (
                     response.status_code == 409
                     and action == "freeze"
-                    and decode_json_body(bytes(raw), max_bytes=1024)
-                    == {"error": "deployment_busy"}
+                    and decode_json_body(bytes(raw), max_bytes=1024) == {"error": "deployment_busy"}
                 ):
                     raise AdmissionBusy("RELEASE_HELD")
-                if response.status_code == 409 and decode_json_body(
-                    bytes(raw), max_bytes=1024
-                ) == {"error": "deployment_conflict"}:
+                if response.status_code == 409 and decode_json_body(bytes(raw), max_bytes=1024) == {
+                    "error": "deployment_conflict"
+                }:
                     raise AdmissionConflict("RELEASE_HELD")
                 if (
                     response.status_code != 200
-                    or response.headers.get("content-type", "")
-                    .split(";", 1)[0]
-                    .strip()
-                    .lower()
-                    != "application/json"
-                    or response.headers.get("content-encoding", "identity").lower()
-                    != "identity"
+                    or response.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json"
+                    or response.headers.get("content-encoding", "identity").lower() != "identity"
                 ):
                     raise ValueError()
                 value = decode_json_body(bytes(raw), max_bytes=65536)
@@ -123,9 +113,7 @@ class Client:
             if (
                 not isinstance(counts, dict)
                 or set(counts) != names
-                or any(
-                    type(number) is not int or number < 0 for number in counts.values()
-                )
+                or any(type(number) is not int or number < 0 for number in counts.values())
             ):
                 raise AdmissionUnavailable("UNAVAILABLE")
         if value["busy"] != any(value["inflight"].values()):
@@ -135,9 +123,7 @@ class Client:
             raise AdmissionUnavailable("UNAVAILABLE")
         if state == "active" and identity is not None:
             raise AdmissionUnavailable("UNAVAILABLE")
-        if state != "active" and (
-            not isinstance(identity, str) or not 1 <= len(identity) <= 128
-        ):
+        if state != "active" and (not isinstance(identity, str) or not 1 <= len(identity) <= 128):
             raise AdmissionUnavailable("UNAVAILABLE")
         if action == "status":
             if state == "resumed":

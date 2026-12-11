@@ -48,8 +48,11 @@ CHECKS = (
 
 
 def snapshot(root: Path) -> dict[str, bytes]:
-    return {path.relative_to(root).as_posix(): path.read_bytes() for path in root.rglob("*")
-            if path.is_file() and "__pycache__" not in path.parts}
+    return {
+        path.relative_to(root).as_posix(): path.read_bytes()
+        for path in root.rglob("*")
+        if path.is_file() and "__pycache__" not in path.parts
+    }
 
 
 def changed(before: dict[str, bytes], after: dict[str, bytes]) -> list[str]:
@@ -87,8 +90,10 @@ def main(manifests: list[str]) -> int:
             (root / path).unlink()
     new_app.regenerate(root, lock=False)
     again = snapshot(root)
-    problems += [f"{path}: the generators do not write it as new_app.py left it (edited by hand?)"
-                 for path in changed(after, again)]
+    problems += [
+        f"{path}: the generators do not write it as new_app.py left it (edited by hand?)"
+        for path in changed(after, again)
+    ]
 
     for command in CHECKS:
         result = subprocess.run([sys.executable, *command], cwd=root, capture_output=True, text=True)

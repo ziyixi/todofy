@@ -101,9 +101,7 @@ def ensure_builtin_groups_loaded() -> None:
     from . import groups as _groups  # noqa: F401
 
 
-def group_columns(
-    name: str, params: Mapping[str, Any] | None = None
-) -> tuple[str, ...]:
+def group_columns(name: str, params: Mapping[str, Any] | None = None) -> tuple[str, ...]:
     """Return declared output columns for registered group ``name``."""
     ensure_builtin_groups_loaded()
     spec = FEATURE_GROUPS[name]
@@ -138,15 +136,11 @@ class GroupBuildContext:
         self._shares_cache: pd.Series | None = None
         self._mcap_cache: pd.Series | None = None
         self._derived_cache: dict[tuple[Any, ...], pd.DataFrame] = {}
-        self._batches_cache: dict[
-            tuple[int, int], list[tuple[list[str], np.ndarray]]
-        ] = {}
+        self._batches_cache: dict[tuple[int, int], list[tuple[list[str], np.ndarray]]] = {}
         # Group diagnostics surfaced in the materialize report (only when a group writes one).
         self.report: dict[str, Any] = {}
         # Set by materialize: reads an already-verified part of a built group, or None.
-        self.part_reader: Callable[[str, Sequence[str]], pd.DataFrame | None] | None = (
-            None
-        )
+        self.part_reader: Callable[[str, Sequence[str]], pd.DataFrame | None] | None = None
 
     def group_frame(self, name: str, columns: Sequence[str]) -> pd.DataFrame:
         """Columns of an already-built group's verified part, aligned to ``samples``.
@@ -194,9 +188,7 @@ class GroupBuildContext:
                 by_asset.setdefault(aid, []).append(idx)
             unique_assets = list(by_asset)
             if len(samples) <= chunk_threshold or len(unique_assets) <= batch_size:
-                self._batches_cache[key] = [
-                    (unique_assets, np.arange(len(samples), dtype=np.int64))
-                ]
+                self._batches_cache[key] = [(unique_assets, np.arange(len(samples), dtype=np.int64))]
             else:
                 cik_map: dict[str, str] = {}
                 for rec in _candidates.records(self.version.universe):
@@ -206,9 +198,7 @@ class GroupBuildContext:
                         cik_map[aid_u] = cik_u.zfill(10)
                 # Group share-class siblings of the same CIK so valuation issuer mcap is exact.
                 cik_groups: dict[str, list[str]] = {}
-                for aid in sorted(
-                    unique_assets, key=lambda a: (cik_map.get(a, "9999999999"), a)
-                ):
+                for aid in sorted(unique_assets, key=lambda a: (cik_map.get(a, "9999999999"), a)):
                     gkey = cik_map.get(aid) or f"asset:{aid}"
                     cik_groups.setdefault(gkey, []).append(aid)
 
@@ -216,20 +206,13 @@ class GroupBuildContext:
                 cur_assets: list[str] = []
                 for members in cik_groups.values():
                     if cur_assets and len(cur_assets) + len(members) > batch_size:
-                        pos = np.concatenate(
-                            [
-                                np.asarray(by_asset[a], dtype=np.int64)
-                                for a in cur_assets
-                            ]
-                        )
+                        pos = np.concatenate([np.asarray(by_asset[a], dtype=np.int64) for a in cur_assets])
                         pos.sort()
                         batches.append((cur_assets, pos))
                         cur_assets = []
                     cur_assets.extend(members)
                 if cur_assets:
-                    pos = np.concatenate(
-                        [np.asarray(by_asset[a], dtype=np.int64) for a in cur_assets]
-                    )
+                    pos = np.concatenate([np.asarray(by_asset[a], dtype=np.int64) for a in cur_assets])
                     pos.sort()
                     batches.append((cur_assets, pos))
                 self._batches_cache[key] = batches
@@ -270,16 +253,12 @@ class GroupBuildContext:
                     cik_u = str(rec.get("cik") or "").strip().zfill(10)
                     if aid_u:
                         cik_map[aid_u] = cik_u
-                ordered_assets = sorted(
-                    by_asset, key=lambda a: (cik_map.get(a, "9999999999"), a)
-                )
+                ordered_assets = sorted(by_asset, key=lambda a: (cik_map.get(a, "9999999999"), a))
                 batch_sz = 256
                 chunks: list[pd.DataFrame] = []
                 for i in range(0, len(ordered_assets), batch_sz):
                     sub_assets = ordered_assets[i : i + batch_sz]
-                    pos = np.concatenate(
-                        [np.asarray(by_asset[a], dtype=np.int64) for a in sub_assets]
-                    )
+                    pos = np.concatenate([np.asarray(by_asset[a], dtype=np.int64) for a in sub_assets])
                     pos.sort()
                     sub_d = _fund.derived_fundamentals(
                         self.version,
@@ -309,9 +288,7 @@ class GroupBuildContext:
                 )
             self._derived_cache[key] = df
             if "shares_outstanding_i_value" in df.columns:
-                self._shares_cache = pd.to_numeric(
-                    df["shares_outstanding_i_value"], errors="coerce"
-                ).astype(np.float32)
+                self._shares_cache = pd.to_numeric(df["shares_outstanding_i_value"], errors="coerce").astype(np.float32)
         return self._derived_cache[key]
 
     def set_mcap_cache(self, values: np.ndarray) -> None:
@@ -343,13 +320,10 @@ class GroupBuildContext:
     def shares_and_mcap(self) -> pd.DataFrame | None:
         if self._mcap_cache is None and "fundamentals" in self.families:
             derived = self.derived_fundamentals()
-            if (
-                "shares_outstanding_i_value" in derived.columns
-                and self._shares_cache is None
-            ):
-                self._shares_cache = pd.to_numeric(
-                    derived["shares_outstanding_i_value"], errors="coerce"
-                ).astype(np.float32)
+            if "shares_outstanding_i_value" in derived.columns and self._shares_cache is None:
+                self._shares_cache = pd.to_numeric(derived["shares_outstanding_i_value"], errors="coerce").astype(
+                    np.float32
+                )
             samples = self.samples
             mcap_arr = np.full(len(samples), np.nan, dtype=np.float32)
             for _sub_assets, pos in self.asset_batches():
@@ -361,20 +335,16 @@ class GroupBuildContext:
                     provenance=False,
                 )
                 if "market_cap_issuer_value" in val.columns:
-                    mcap_arr[pos] = pd.to_numeric(
-                        val["market_cap_issuer_value"], errors="coerce"
-                    ).to_numpy(dtype=np.float32)
+                    mcap_arr[pos] = pd.to_numeric(val["market_cap_issuer_value"], errors="coerce").to_numpy(
+                        dtype=np.float32
+                    )
                 del val
             self._mcap_cache = pd.Series(mcap_arr, index=samples.index)
         cols: dict[str, Any] = {}
         if self._shares_cache is not None:
-            cols["shares_outstanding_value"] = self._shares_cache.to_numpy(
-                dtype=np.float32, copy=False
-            )
+            cols["shares_outstanding_value"] = self._shares_cache.to_numpy(dtype=np.float32, copy=False)
         if self._mcap_cache is not None:
-            cols["market_cap_issuer_value"] = self._mcap_cache.to_numpy(
-                dtype=np.float32, copy=False
-            )
+            cols["market_cap_issuer_value"] = self._mcap_cache.to_numpy(dtype=np.float32, copy=False)
         return pd.DataFrame(cols, index=self.samples.index) if cols else None
 
     def release_extractor_version(self) -> str | None:
@@ -389,9 +359,7 @@ class GroupBuildContext:
             return _sec_events.sec_event_specs(self.version)
         return ()
 
-    def price_frame_close(
-        self, asset_ids: Sequence[str], *, adjusted: bool
-    ) -> pd.DataFrame:
+    def price_frame_close(self, asset_ids: Sequence[str], *, adjusted: bool) -> pd.DataFrame:
         return _project_prices(
             self.version,
             list(dict.fromkeys(asset_ids)),

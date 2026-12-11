@@ -20,7 +20,9 @@ def prepare(private: dict, resources: dict, zone: str, mode: str, fetch=request)
             raise BootstrapError("GITHUB_OAUTH_INPUT_REQUIRED")
         values.setdefault("legacy_mail_hero_backup", False)
         values.setdefault("mail_route_ready", False)
-        address = values.get("mail_receive_address", private.get("github_secrets", {}).get("MAIL_HERO_RECEIVE_ADDRESS", ""))
+        address = values.get(
+            "mail_receive_address", private.get("github_secrets", {}).get("MAIL_HERO_RECEIVE_ADDRESS", "")
+        )
         validate_address(address, zone)
         values["mail_receive_address"] = address
         return
@@ -37,7 +39,9 @@ def prepare(private: dict, resources: dict, zone: str, mode: str, fetch=request)
     values["access_github_oauth"] = oauth
     imports[GITHUB] = github_id
     email_id = imports.get(EMAIL)
-    allowed = [email_id] if email_id else [item for item in values.get("access_allowed_idp_ids", []) if item != github_id]
+    allowed = (
+        [email_id] if email_id else [item for item in values.get("access_allowed_idp_ids", []) if item != github_id]
+    )
     matches = []
     for identifier in allowed:
         email = fetch(token, f"/accounts/{account}/access/identity_providers/{identifier}")
@@ -48,20 +52,30 @@ def prepare(private: dict, resources: dict, zone: str, mode: str, fetch=request)
     imports[EMAIL], values["access_email_idp_name"] = matches[0]
     if MAIL_RULE in imports:
         rule = fetch(token, "/zones/" + resources["zone_id"] + "/email/routing/rules/" + imports[MAIL_RULE])
-        if (rule.get("actions") != [{"type": "worker", "value": ["mail-hero"]}]
-                or len(rule.get("matchers", [])) != 1 or rule.get("enabled") is not True
-                or rule.get("priority") != 0 or rule.get("source", "api") != "api"):
+        if (
+            rule.get("actions") != [{"type": "worker", "value": ["mail-hero"]}]
+            or len(rule.get("matchers", [])) != 1
+            or rule.get("enabled") is not True
+            or rule.get("priority") != 0
+            or rule.get("source", "api") != "api"
+        ):
             raise BootstrapError("ADOPT_MAIL_RULE_MISMATCH")
         matcher = rule["matchers"][0]
         if matcher.get("type") != "literal" or matcher.get("field") != "to":
             raise BootstrapError("ADOPT_MAIL_RULE_MISMATCH")
         validate_address(matcher.get("value"), zone)
-        values.update({"mail_route_ready": True, "mail_receive_address": matcher["value"], "mail_route_name": rule["name"]})
+        values.update(
+            {"mail_route_ready": True, "mail_receive_address": matcher["value"], "mail_route_name": rule["name"]}
+        )
     private["adopt_ids"] = imports
 
 
 def validate_address(address: object, zone: str) -> None:
-    if (not isinstance(address, str) or address.count("@") != 1
-            or not address.endswith("@inbox." + zone) or not address.split("@", 1)[0]
-            or any(c.isspace() for c in address)):
+    if (
+        not isinstance(address, str)
+        or address.count("@") != 1
+        or not address.endswith("@inbox." + zone)
+        or not address.split("@", 1)[0]
+        or any(c.isspace() for c in address)
+    ):
         raise BootstrapError("RECEIVE_ADDRESS_REQUIRES_DEDICATED_SUBDOMAIN")

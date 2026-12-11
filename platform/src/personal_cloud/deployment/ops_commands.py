@@ -110,9 +110,7 @@ class NewsletterOps:
         # consumer included (OPS_DEADLINE_SECONDS in newsletter/src/newsletter/notion_sync.py). This
         # timeout stays strictly above that, so the receipt carries Newsletter's counts instead of
         # newsletter_unavailable; change the two together.
-        self.http = client or httpx.Client(
-            trust_env=False, follow_redirects=False, timeout=180
-        )
+        self.http = client or httpx.Client(trust_env=False, follow_redirects=False, timeout=180)
 
     def close(self):
         self.http.close()
@@ -136,13 +134,8 @@ class NewsletterOps:
                     raw.extend(chunk)
                 status = response.status_code
                 json_identity = (
-                    response.headers.get("content-type", "")
-                    .split(";", 1)[0]
-                    .strip()
-                    .lower()
-                    == "application/json"
-                    and response.headers.get("content-encoding", "identity").lower()
-                    == "identity"
+                    response.headers.get("content-type", "").split(";", 1)[0].strip().lower() == "application/json"
+                    and response.headers.get("content-encoding", "identity").lower() == "identity"
                 )
         except (httpx.HTTPError, OSError, ValueError):
             raise OperationFailed("newsletter_unavailable") from None
@@ -166,10 +159,7 @@ class NewsletterOps:
             set(value) != {"version", *self.COUNTERS}
             or type(value["version"]) is not int
             or value["version"] != 1
-            or any(
-                type(value[name]) is not int or not 0 <= value[name] <= 100000
-                for name in self.COUNTERS
-            )
+            or any(type(value[name]) is not int or not 0 <= value[name] <= 100000 for name in self.COUNTERS)
         ):
             raise OperationFailed("newsletter_invalid_answer")
         return {name: value[name] for name in self.COUNTERS}
@@ -207,13 +197,11 @@ class Ledger:
         at = _time(self.clock())
         with self.store.transaction() as database:
             database.execute(
-                "UPDATE ops_receipts SET state='refused', code='interrupted', finished_at=? "
-                "WHERE state='queued'",
+                "UPDATE ops_receipts SET state='refused', code='interrupted', finished_at=? WHERE state='queued'",
                 (at,),
             )
             database.execute(
-                "UPDATE ops_receipts SET state='failed', code='interrupted', finished_at=? "
-                "WHERE state='running'",
+                "UPDATE ops_receipts SET state='failed', code='interrupted', finished_at=? WHERE state='running'",
                 (at,),
             )
 
@@ -226,16 +214,11 @@ class Ledger:
                 ((now - NONCE_RETENTION).timestamp(),),
             )
             database.execute(
-                "DELETE FROM ops_receipts WHERE started_epoch < ? "
-                "AND state IN ('succeeded','failed','refused')",
+                "DELETE FROM ops_receipts WHERE started_epoch < ? AND state IN ('succeeded','failed','refused')",
                 ((now - RECEIPT_RETENTION).timestamp(),),
             )
-            spent = database.execute(
-                "SELECT digest FROM ops_nonces WHERE nonce=?", (nonce,)
-            ).fetchone()
-            receipt = database.execute(
-                "SELECT * FROM ops_receipts WHERE operation_id=?", (nonce,)
-            ).fetchone()
+            spent = database.execute("SELECT digest FROM ops_nonces WHERE nonce=?", (nonce,)).fetchone()
+            receipt = database.execute("SELECT * FROM ops_receipts WHERE operation_id=?", (nonce,)).fetchone()
             if spent is not None or receipt is not None:
                 if spent is None or spent["digest"] != digest or receipt is None:
                     raise _error(
@@ -248,9 +231,7 @@ class Ledger:
                 "INSERT INTO ops_nonces VALUES (?,?,?)",
                 (nonce, digest, expires.timestamp()),
             )
-            busy = database.execute(
-                "SELECT 1 FROM ops_receipts WHERE state IN ('queued','running') LIMIT 1"
-            ).fetchone()
+            busy = database.execute("SELECT 1 FROM ops_receipts WHERE state IN ('queued','running') LIMIT 1").fetchone()
             at = _time(now)
             database.execute(
                 "INSERT INTO ops_receipts VALUES (?,?,?,?,?,'{}',?,?,?)",
@@ -265,17 +246,12 @@ class Ledger:
                     at if busy else "",
                 ),
             )
-            return dict(
-                database.execute(
-                    "SELECT * FROM ops_receipts WHERE operation_id=?", (nonce,)
-                ).fetchone()
-            )
+            return dict(database.execute("SELECT * FROM ops_receipts WHERE operation_id=?", (nonce,)).fetchone())
 
     def claim(self):
         with self.store.transaction() as database:
             row = database.execute(
-                "SELECT * FROM ops_receipts WHERE state='queued' "
-                "ORDER BY started_epoch, rowid LIMIT 1"
+                "SELECT * FROM ops_receipts WHERE state='queued' ORDER BY started_epoch, rowid LIMIT 1"
             ).fetchone()
             if row is None:
                 return None
@@ -301,9 +277,7 @@ class Ledger:
 
     def get(self, operation_id):
         with self.store.transaction() as database:
-            row = database.execute(
-                "SELECT * FROM ops_receipts WHERE operation_id=?", (operation_id,)
-            ).fetchone()
+            row = database.execute("SELECT * FROM ops_receipts WHERE operation_id=?", (operation_id,)).fetchone()
         if row is None:
             raise _error(
                 "NOT_FOUND",
@@ -316,9 +290,7 @@ class Ledger:
 class OpsCommands:
     """Authorize, verify and record operation requests; one worker runs them in order."""
 
-    def __init__(
-        self, ledger, keys, token, newsletter, *, clock=lambda: datetime.now(UTC)
-    ):
+    def __init__(self, ledger, keys, token, newsletter, *, clock=lambda: datetime.now(UTC)):
         self.ledger, self.keys, self.token = ledger, keys, token
         self.newsletter, self.clock = newsletter, clock
         self.stop = threading.Event()
@@ -334,16 +306,12 @@ class OpsCommands:
 
     def authorize(self, headers):
         value = headers.get("Authorization", "")
-        duplicates = (
-            hasattr(headers, "getlist") and len(headers.getlist("Authorization")) != 1
-        )
+        duplicates = hasattr(headers, "getlist") and len(headers.getlist("Authorization")) != 1
         if (
             not self.token
             or duplicates
             or not isinstance(value, str)
-            or not hmac.compare_digest(
-                value.encode("utf-8"), ("Bearer " + self.token).encode("utf-8")
-            )
+            or not hmac.compare_digest(value.encode("utf-8"), ("Bearer " + self.token).encode("utf-8"))
         ):
             raise _error(
                 "UNAUTHENTICATED",
@@ -390,9 +358,7 @@ class OpsCommands:
                     CommonReason.BAD_REQUEST,
                     "The operations request is not in canonical wire form.",
                 )
-            operation = {"RunOperation": self.run, "GetOperation": self.get}[
-                binding.rpc
-            ]
+            operation = {"RunOperation": self.run, "GetOperation": self.get}[binding.rpc]
             return 200, to_wire(operation(request))
         raise _error(
             "NOT_FOUND",
@@ -405,11 +371,7 @@ class OpsCommands:
         key = self.keys.get(request.key_id)
         try:
             signature = base64.urlsafe_b64decode(request.signature + "==")
-            if (
-                key is None
-                or base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=")
-                != request.signature
-            ):
+            if key is None or base64.urlsafe_b64encode(signature).decode("ascii").rstrip("=") != request.signature:
                 raise InvalidSignature()
             key.verify(signature, payload)
         except (InvalidSignature, binascii.Error, ValueError):
@@ -488,9 +450,7 @@ class OpsCommands:
         if self.thread is not None:
             raise RuntimeError("already_started")
         self.ledger.recover()
-        self.thread = threading.Thread(
-            target=self._run, name="ops-commands", daemon=True
-        )
+        self.thread = threading.Thread(target=self._run, name="ops-commands", daemon=True)
         self.thread.start()
 
     def close(self):
@@ -529,8 +489,7 @@ def create_ops(environ=os.environ):
     } - {""}
     if (
         any(
-            not 24 <= len(value) <= 512
-            or any(character.isspace() for character in value)
+            not 24 <= len(value) <= 512 or any(character.isspace() for character in value)
             for value in (token, newsletter_token)
         )
         or token == newsletter_token

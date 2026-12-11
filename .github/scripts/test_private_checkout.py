@@ -66,12 +66,23 @@ def git_environment():
 
 
 def git(cwd, *args):
-    return subprocess.run(["git", *args], cwd=cwd, env=git_environment(),
-                          capture_output=True, text=True, check=True).stdout.strip()
+    return subprocess.run(
+        ["git", *args], cwd=cwd, env=git_environment(), capture_output=True, text=True, check=True
+    ).stdout.strip()
 
 
-def run_checkout(workspace, temporary, repository, *, revision, path, history, branch="any",
-                 key="synthetic-read-only-key\n", failures=()):
+def run_checkout(
+    workspace,
+    temporary,
+    repository,
+    *,
+    revision,
+    path,
+    history,
+    branch="any",
+    key="synthetic-read-only-key\n",
+    failures=(),
+):
     """Run the action's own step against a local repository behind recording stand-ins for ssh and sleep."""
     tools = Path(temporary) / "fake-ssh"
     tools.mkdir(exist_ok=True)
@@ -107,7 +118,9 @@ def run_checkout(workspace, temporary, repository, *, revision, path, history, b
             "FAKE_SSH_FAILURES": json.dumps(list(failures)),
             "FAKE_SLEEP_RECORD": str(sleeps(temporary)),
         },
-        capture_output=True, text=True, check=False,
+        capture_output=True,
+        text=True,
+        check=False,
     )
     calls = [json.loads(line) for line in record.read_text().splitlines()] if record.exists() else []
     return result, calls, runner_temp
@@ -139,7 +152,8 @@ def synthetic_repository(directory):
 class PrivateCheckout(unittest.TestCase):
     def test_every_private_fetch_uses_the_quiet_action(self):
         sources = sorted((ROOT / ".github/workflows").glob("*.yml")) + sorted(
-            (ROOT / ".github/actions").glob("*/action.yml"))
+            (ROOT / ".github/actions").glob("*/action.yml")
+        )
         callers = []
         for path in sources:
             if path == ACTION:
@@ -205,8 +219,11 @@ class PrivateCheckout(unittest.TestCase):
         workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
         declared = workflow["on"]["workflow_call"]["inputs"]["require_on_main"]
         self.assertEqual(declared, {"type": "boolean", "required": "false", "default": "false"})
-        step = next(step for step in workflow["jobs"]["plan"]["steps"]
-                    if step.get("uses") == "./.github/actions/private-checkout" and step["with"]["path"] == "private")
+        step = next(
+            step
+            for step in workflow["jobs"]["plan"]["steps"]
+            if step.get("uses") == "./.github/actions/private-checkout" and step["with"]["path"] == "private"
+        )
         expression = step["with"]["branch"]
         rows = (
             (False, "refs/heads/main", "main"),
@@ -236,15 +253,25 @@ class PrivateCheckout(unittest.TestCase):
             for history, path, shallow in (("commit", "private", "true"), ("ancestry", "./.private-baseline", "false")):
                 with self.subTest(history=history):
                     result, calls, runner_temp = run_checkout(
-                        workspace, directory, source, revision=commits[1], path=path, history=history,
+                        workspace,
+                        directory,
+                        source,
+                        revision=commits[1],
+                        path=path,
+                        history=history,
                         key="-----SYNTHETIC KEY-----\r\nbody\r\n\n\n",
                     )
                     self.assertEqual((result.returncode, result.stdout + result.stderr), (0, ""))
                     destination = workspace / path
                     self.assertEqual(git(destination, "rev-parse", "HEAD"), commits[1])
                     self.assertEqual(git(destination, "rev-parse", "--is-shallow-repository"), shallow)
-                    present = subprocess.run(["git", "cat-file", "-e", commits[0] + "^{commit}"], cwd=destination,
-                                             env=git_environment(), capture_output=True, check=False)
+                    present = subprocess.run(
+                        ["git", "cat-file", "-e", commits[0] + "^{commit}"],
+                        cwd=destination,
+                        env=git_environment(),
+                        capture_output=True,
+                        check=False,
+                    )
                     self.assertEqual(present.returncode == 0, history == "ancestry")
                     self.assertEqual(git(destination, "for-each-ref"), "")
                     local = git(destination, "config", "--local", "--list")
@@ -257,18 +284,27 @@ class PrivateCheckout(unittest.TestCase):
                     self.assertFalse(call["key_inherited"])
                     self.assertTrue(call["key_path"].startswith(str(runner_temp)))
                     self.assertFalse(Path(call["key_path"]).exists())
-                    self.assertEqual([path.name for path in runner_temp.iterdir()
-                                      if path.name.startswith("private-checkout")], [])
+                    self.assertEqual(
+                        [path.name for path in runner_temp.iterdir() if path.name.startswith("private-checkout")], []
+                    )
                     self.assertEqual(slept(directory), [])
                     arguments = " ".join(call["args"])
-                    for option in ("-F /dev/null", "-o IdentitiesOnly=yes", "-o IdentityAgent=none",
-                                   "-o BatchMode=yes", "-o StrictHostKeyChecking=yes",
-                                   "-o GlobalKnownHostsFile=/dev/null"):
+                    for option in (
+                        "-F /dev/null",
+                        "-o IdentitiesOnly=yes",
+                        "-o IdentityAgent=none",
+                        "-o BatchMode=yes",
+                        "-o StrictHostKeyChecking=yes",
+                        "-o GlobalKnownHostsFile=/dev/null",
+                    ):
                         self.assertIn(option, arguments)
                     self.assertEqual(
                         [line.split()[:2] for line in call["known_hosts"].splitlines()],
-                        [["github.com", "ssh-ed25519"], ["github.com", "ecdsa-sha2-nistp256"],
-                         ["github.com", "ssh-rsa"]],
+                        [
+                            ["github.com", "ssh-ed25519"],
+                            ["github.com", "ecdsa-sha2-nistp256"],
+                            ["github.com", "ssh-rsa"],
+                        ],
                     )
 
     def test_failures_print_only_a_fixed_code_and_remove_the_key(self):
@@ -281,16 +317,23 @@ class PrivateCheckout(unittest.TestCase):
                 # A cause a retry may change is retried twice, 10-20 seconds apart, like actions/checkout.
                 (commits[2], [transient] * 3, "PRIVATE_CHECKOUT_FAILED", 3),
                 (commits[2], ["git@github.com: Permission denied (publickey)."], "PRIVATE_CHECKOUT_AUTH_FAILED", 1),
-                (commits[2], ["No ED25519 host key is known for github.com and you have requested strict checking.\n"
-                              "Host key verification failed."], "PRIVATE_CHECKOUT_HOST_KEY_FAILED", 1),
+                (
+                    commits[2],
+                    [
+                        "No ED25519 host key is known for github.com and you have requested strict checking.\n"
+                        "Host key verification failed."
+                    ],
+                    "PRIVATE_CHECKOUT_HOST_KEY_FAILED",
+                    1,
+                ),
                 ("f" * 40, [], "PRIVATE_CHECKOUT_REVISION_MISSING", 1),
             )
             for revision, failures, code, attempts in cases:
                 with self.subTest(code=code):
                     path = "failed-" + code.lower()
                     result, calls, runner_temp = run_checkout(
-                        workspace, directory, source, revision=revision, path=path, history="commit",
-                        failures=failures)
+                        workspace, directory, source, revision=revision, path=path, history="commit", failures=failures
+                    )
                     self.assertEqual(result.returncode, 1)
                     self.assertEqual(result.stdout + result.stderr, f"::error::{code}\n")
                     self.assertEqual(len(calls), attempts)
@@ -298,8 +341,9 @@ class PrivateCheckout(unittest.TestCase):
                     self.assertEqual(len(delays), attempts - 1)
                     self.assertTrue(all(10 <= delay <= 20 for delay in delays), delays)
                     self.assertFalse(any(Path(call["key_path"]).exists() for call in calls))
-                    self.assertEqual([path.name for path in runner_temp.iterdir()
-                                      if path.name.startswith("private-checkout")], [])
+                    self.assertEqual(
+                        [path.name for path in runner_temp.iterdir() if path.name.startswith("private-checkout")], []
+                    )
 
     def test_a_transient_fetch_failure_is_retried(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -307,8 +351,14 @@ class PrivateCheckout(unittest.TestCase):
             workspace = Path(directory) / "workspace"
             workspace.mkdir()
             result, calls, _ = run_checkout(
-                workspace, directory, source, revision=commits[2], path="private", history="commit",
-                failures=["kex_exchange_identification: Connection closed by remote host"])
+                workspace,
+                directory,
+                source,
+                revision=commits[2],
+                path="private",
+                history="commit",
+                failures=["kex_exchange_identification: Connection closed by remote host"],
+            )
             self.assertEqual((result.returncode, result.stdout + result.stderr), (0, ""))
             self.assertEqual((len(calls), len(slept(directory))), (2, 1))
             self.assertEqual(git(workspace / "private", "rev-parse", "HEAD"), commits[2])
@@ -321,9 +371,20 @@ class PrivateCheckout(unittest.TestCase):
             (workspace / "occupied/file").write_text("existing")
             (workspace / "file").write_text("existing")
             valid = {"revision": commits[0], "path": "private", "history": "commit", "branch": "main"}
-            for change in ({"revision": commits[0][:12]}, {"revision": "HEAD"}, {"revision": commits[0].upper()},
-                           {"history": "full"}, {"branch": ""}, {"branch": "release"}, {"path": ""}, {"path": "/private"}, {"path": "../private"},
-                           {"path": "a/../../private"}, {"path": "occupied"}, {"path": "file"}):
+            for change in (
+                {"revision": commits[0][:12]},
+                {"revision": "HEAD"},
+                {"revision": commits[0].upper()},
+                {"history": "full"},
+                {"branch": ""},
+                {"branch": "release"},
+                {"path": ""},
+                {"path": "/private"},
+                {"path": "../private"},
+                {"path": "a/../../private"},
+                {"path": "occupied"},
+                {"path": "file"},
+            ):
                 with self.subTest(change=change):
                     result, calls, _ = run_checkout(workspace, directory, source, **{**valid, **change})
                     self.assertEqual(result.returncode, 1)
@@ -345,34 +406,47 @@ class PrivateCheckout(unittest.TestCase):
                 with self.subTest(revision=revision):
                     path = "on-main-" + history
                     result, calls, runner_temp = run_checkout(
-                        workspace, directory, source, revision=revision, path=path, history=history, branch="main")
+                        workspace, directory, source, revision=revision, path=path, history=history, branch="main"
+                    )
                     self.assertEqual((result.returncode, result.stdout + result.stderr), (0, ""))
                     # One fetch of main's history into the step's scratch repository, one of the pinned commit.
                     self.assertEqual(len(calls), 2)
                     destination = workspace / path
                     self.assertEqual(git(destination, "rev-parse", "HEAD"), revision)
-                    self.assertEqual(git(destination, "rev-parse", "--is-shallow-repository"),
-                                     "true" if history == "commit" else "false")
+                    self.assertEqual(
+                        git(destination, "rev-parse", "--is-shallow-repository"),
+                        "true" if history == "commit" else "false",
+                    )
                     self.assertEqual(git(destination, "for-each-ref"), "")
                     self.assertFalse((destination / ".git/FETCH_HEAD").exists())
                     self.assertFalse(any(Path(call["key_path"]).exists() for call in calls))
-                    self.assertEqual([path.name for path in runner_temp.iterdir()
-                                      if path.name.startswith("private-checkout")], [])
+                    self.assertEqual(
+                        [path.name for path in runner_temp.iterdir() if path.name.startswith("private-checkout")], []
+                    )
             with self.subTest(case="main fetch retried"):
                 # A transient failure of the first main fetch is retried like any fetch: main's history arrives on the
                 # second attempt, then the pinned commit, and the log stays empty.
                 result, calls, runner_temp = run_checkout(
-                    workspace, directory, source, revision=commits[1], path="main-retried", history="commit",
-                    branch="main", failures=["kex_exchange_identification: Connection closed by remote host"])
+                    workspace,
+                    directory,
+                    source,
+                    revision=commits[1],
+                    path="main-retried",
+                    history="commit",
+                    branch="main",
+                    failures=["kex_exchange_identification: Connection closed by remote host"],
+                )
                 self.assertEqual((result.returncode, result.stdout + result.stderr), (0, ""))
                 self.assertEqual((len(calls), len(slept(directory))), (3, 1))
                 self.assertEqual(git(workspace / "main-retried", "rev-parse", "HEAD"), commits[1])
-                self.assertEqual([path.name for path in runner_temp.iterdir()
-                                  if path.name.startswith("private-checkout")], [])
+                self.assertEqual(
+                    [path.name for path in runner_temp.iterdir() if path.name.startswith("private-checkout")], []
+                )
             with self.subTest(case="any fetches no main history"):
                 # 'any' fetches no main history: one fetch, even of a commit that is not on main.
-                result, calls, _ = run_checkout(workspace, directory, source, revision=commits[2], path="off-main",
-                                                history="commit", branch="any")
+                result, calls, _ = run_checkout(
+                    workspace, directory, source, revision=commits[2], path="off-main", history="commit", branch="any"
+                )
                 self.assertEqual((result.returncode, result.stdout + result.stderr, len(calls)), (0, "", 1))
                 self.assertEqual(git(workspace / "off-main", "rev-parse", "HEAD"), commits[2])
             cases = (
@@ -381,21 +455,34 @@ class PrivateCheckout(unittest.TestCase):
                 (commits[2], [], "PRIVATE_CHECKOUT_NOT_ON_MAIN", 1, "ancestry"),
                 ("f" * 40, [], "PRIVATE_CHECKOUT_NOT_ON_MAIN", 1, "commit"),
                 # The main-branch fetch reports the same fixed causes as the commit fetch.
-                (commits[1], ["git@github.com: Permission denied (publickey)."], "PRIVATE_CHECKOUT_AUTH_FAILED", 1,
-                 "commit"),
+                (
+                    commits[1],
+                    ["git@github.com: Permission denied (publickey)."],
+                    "PRIVATE_CHECKOUT_AUTH_FAILED",
+                    1,
+                    "commit",
+                ),
             )
             for index, (revision, failures, code, attempts, history) in enumerate(cases):
                 with self.subTest(code=code, revision=revision, history=history):
                     path = f"refused-{index}"
                     result, calls, runner_temp = run_checkout(
-                        workspace, directory, source, revision=revision, path=path, history=history,
-                        branch="main", failures=failures)
+                        workspace,
+                        directory,
+                        source,
+                        revision=revision,
+                        path=path,
+                        history=history,
+                        branch="main",
+                        failures=failures,
+                    )
                     self.assertEqual((result.returncode, result.stdout + result.stderr), (1, f"::error::{code}\n"))
                     self.assertEqual(len(calls), attempts)
                     self.assertFalse((workspace / path).exists())
                     self.assertFalse(any(Path(call["key_path"]).exists() for call in calls))
-                    self.assertEqual([path.name for path in runner_temp.iterdir()
-                                      if path.name.startswith("private-checkout")], [])
+                    self.assertEqual(
+                        [path.name for path in runner_temp.iterdir() if path.name.startswith("private-checkout")], []
+                    )
 
     def test_the_key_is_only_tested_and_written_to_its_file_without_tracing(self):
         script = checkout_script()
@@ -404,7 +491,7 @@ class PrivateCheckout(unittest.TestCase):
             re.findall(r"^.*PRIVATE_CHECKOUT_KEY.*$", script, re.M),
             [
                 '[ -n "$PRIVATE_CHECKOUT_KEY" ] || refuse PRIVATE_CHECKOUT_INPUT_INVALID',
-                '(umask 077 && printf \'%s\\n\' "$(printf \'%s\' "$PRIVATE_CHECKOUT_KEY" | tr -d \'\\r\')" > "$credentials/key")',
+                "(umask 077 && printf '%s\\n' \"$(printf '%s' \"$PRIVATE_CHECKOUT_KEY\" | tr -d '\\r')\" > \"$credentials/key\")",
                 # Git, ssh and upload-pack do not inherit the key.
                 "unset PRIVATE_CHECKOUT_KEY",
             ],

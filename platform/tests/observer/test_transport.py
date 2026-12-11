@@ -37,9 +37,7 @@ class Transport(unittest.TestCase):
         self.assertEqual(str(error.exception), "response_too_large")
 
     def test_only_plain_json_metadata_is_decoded_and_errors_are_safe(self):
-        body = json.dumps(
-            {"version": "fleet-receipt-v1", "accepted": True, "sequence": 2}
-        ).encode()
+        body = json.dumps({"version": "fleet-receipt-v1", "accepted": True, "sequence": 2}).encode()
         valid = httpx.MockTransport(
             lambda request: httpx.Response(
                 200,
@@ -48,9 +46,7 @@ class Transport(unittest.TestCase):
             )
         )
         self.assertEqual(
-            _request("https://fleet.example/", data=b"synthetic", transport=valid)[1][
-                "sequence"
-            ],
+            _request("https://fleet.example/", data=b"synthetic", transport=valid)[1]["sequence"],
             2,
         )
         for headers in (

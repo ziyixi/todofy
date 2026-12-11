@@ -170,9 +170,7 @@ _BASE_CONCEPTS: tuple[Concept, ...] = (
         "duration",
         "money",
         True,
-        _tags(
-            "OperatingIncomeLoss", ("ifrs-full", "ProfitLossFromOperatingActivities")
-        ),
+        _tags("OperatingIncomeLoss", ("ifrs-full", "ProfitLossFromOperatingActivities")),
         1,
     ),
     Concept(
@@ -755,15 +753,9 @@ _COMPOSITES: tuple[CompositeSpec, ...] = (
     ),
 )
 
-CONCEPTS: Mapping[str, Concept] = MappingProxyType(
-    {concept.name: concept for concept in _BASE_CONCEPTS}
-)
-COMPOSITES: Mapping[str, CompositeSpec] = MappingProxyType(
-    {spec.name: spec for spec in _COMPOSITES}
-)
-ALL_CONCEPTS: Mapping[str, Concept | CompositeSpec] = MappingProxyType(
-    {**CONCEPTS, **COMPOSITES}
-)
+CONCEPTS: Mapping[str, Concept] = MappingProxyType({concept.name: concept for concept in _BASE_CONCEPTS})
+COMPOSITES: Mapping[str, CompositeSpec] = MappingProxyType({spec.name: spec for spec in _COMPOSITES})
+ALL_CONCEPTS: Mapping[str, Concept | CompositeSpec] = MappingProxyType({**CONCEPTS, **COMPOSITES})
 
 
 def _build_tag_maps() -> tuple[
@@ -803,10 +795,7 @@ SUPPLEMENTAL_CONCEPT_TAGS: Mapping[tuple[str, str], tuple[str, int]] = MappingPr
     }
 )
 SUPPLEMENTAL_BARE_TAGS: Mapping[str, tuple[str, str, int]] = MappingProxyType(
-    {
-        tag: (tax, concept_name, rank)
-        for (tax, tag), (concept_name, rank) in SUPPLEMENTAL_CONCEPT_TAGS.items()
-    }
+    {tag: (tax, concept_name, rank) for (tax, tag), (concept_name, rank) in SUPPLEMENTAL_CONCEPT_TAGS.items()}
 )
 
 # Synthetic/legacy metric-named tags used in fixtures lacking XBRL tag names.

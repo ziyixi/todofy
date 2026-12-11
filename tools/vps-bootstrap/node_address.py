@@ -40,9 +40,8 @@ NETWORK_MANAGER = "networkmanager-node-address.conf"
 # most three nameservers.
 RESOLVERS = ("1.1.1.1", "1.0.0.1", "8.8.8.8")
 RESOLV_CONF = "k3s-resolv.conf"
-RESOLV_CONF_TEXT = (
-    "# Personal cloud: fixed CoreDNS upstreams, never from DHCP\n"
-    + "".join("nameserver " + resolver + "\n" for resolver in RESOLVERS)
+RESOLV_CONF_TEXT = "# Personal cloud: fixed CoreDNS upstreams, never from DHCP\n" + "".join(
+    "nameserver " + resolver + "\n" for resolver in RESOLVERS
 )
 # Appended to the K3s configuration; node-external-ip stays unset, so no LAN address is advertised.
 SETTINGS = {
@@ -152,8 +151,7 @@ def legacy(name, content):
     if name == "k3s-config.yaml":
         value = json.loads(content)
         require(
-            isinstance(value, dict)
-            and all(value.get(key) == item for key, item in SETTINGS.items()),
+            isinstance(value, dict) and all(value.get(key) == item for key, item in SETTINGS.items()),
             "NODE_ADDRESS_BUNDLE_INVALID",
         )
         kept = {key: item for key, item in value.items() if key not in SETTINGS}
@@ -222,12 +220,7 @@ def interface():
 
 def ready():
     state = interface()
-    return (
-        state is not None
-        and state["kind"] == "dummy"
-        and state["up"]
-        and state["addresses"] == [ADDRESS + "/32"]
-    )
+    return state is not None and state["kind"] == "dummy" and state["up"] and state["addresses"] == [ADDRESS + "/32"]
 
 
 def preflight(bundle, *, restore=False):
@@ -242,8 +235,7 @@ def preflight(bundle, *, restore=False):
             )
     state = interface()
     require(
-        state is None
-        or (state["kind"] == "dummy" and set(state["addresses"]) <= {ADDRESS + "/32"}),
+        state is None or (state["kind"] == "dummy" and set(state["addresses"]) <= {ADDRESS + "/32"}),
         "NODE_ADDRESS_INTERFACE_CONFLICT",
     )
     links = ip_links(["ip", "-j", "-4", "address", "show"])
@@ -254,9 +246,7 @@ def preflight(bundle, *, restore=False):
             continue
         for item in link.get("addr_info", []):
             if item.get("family") == "inet":
-                network = ipaddress.ip_interface(
-                    item["local"] + "/" + str(item["prefixlen"])
-                ).network
+                network = ipaddress.ip_interface(item["local"] + "/" + str(item["prefixlen"])).network
                 require(fixed not in network, "NODE_ADDRESS_CONFLICT")
 
 
@@ -306,11 +296,7 @@ def json_output(result):
 
 
 def node_object(node_name):
-    return json_output(
-        cluster.kubectl(
-            ["get", "node", node_name, "-o", "json"], check=False, timeout=10
-        )
-    )
+    return json_output(cluster.kubectl(["get", "node", node_name, "-o", "json"], check=False, timeout=10))
 
 
 def running_address(node_name):
@@ -346,9 +332,7 @@ def advertised(node_name):
     if node is None or slices is None:
         return False
     internal = [
-        item.get("address")
-        for item in node.get("status", {}).get("addresses", [])
-        if item.get("type") == "InternalIP"
+        item.get("address") for item in node.get("status", {}).get("addresses", []) if item.get("type") == "InternalIP"
     ]
     endpoints, ports = set(), set()
     for item in slices.get("items", []):
@@ -359,10 +343,7 @@ def advertised(node_name):
 
 
 def api_ready():
-    return (
-        cluster.kubectl(["get", "--raw=/readyz"], check=False, timeout=10).returncode
-        == 0
-    )
+    return cluster.kubectl(["get", "--raw=/readyz"], check=False, timeout=10).returncode == 0
 
 
 def wait_cluster(node_name):
@@ -393,11 +374,7 @@ def upstream_dns(*, fixed=True):
     desired = UPSTREAMS if fixed else None
     if current != desired:
         # The pod-template marker is the only field written; null removes it on rollback.
-        change = {
-            "spec": {
-                "template": {"metadata": {"annotations": {UPSTREAM_MARKER: desired}}}
-            }
-        }
+        change = {"spec": {"template": {"metadata": {"annotations": {UPSTREAM_MARKER: desired}}}}}
         result = cluster.kubectl(
             [
                 "-n",
@@ -487,8 +464,7 @@ def supported():
     require(platform.system() == "Linux", "PLATFORM_UNSUPPORTED")
     distribution = platform.freedesktop_os_release()
     require(
-        distribution.get("ID") == "ubuntu"
-        and distribution.get("VERSION_ID") == "24.04",
+        distribution.get("ID") == "ubuntu" and distribution.get("VERSION_ID") == "24.04",
         "DISTRIBUTION_UNSUPPORTED",
     )
 
@@ -499,8 +475,7 @@ def reviewed(bundle):
     supported()
     public = load_bundle(bundle)
     require(
-        Path(__file__).resolve()
-        == (Path(bundle) / "installer/node_address.py").resolve(),
+        Path(__file__).resolve() == (Path(bundle) / "installer/node_address.py").resolve(),
         "NODE_ADDRESS_SCRIPT_NOT_IN_BUNDLE",
     )
     require(host.completion_marker() is not None, "NODE_ADDRESS_HOST_NOT_INSTALLED")
@@ -567,9 +542,7 @@ def rollback(bundle):
     """Restore the DHCP-derived K3s files and CoreDNS upstreams; unit, file and interface stay."""
     public, files = reviewed(bundle)
     event("inputs", "verified")
-    planned = [
-        (path, legacy(name, desired), mode) for name, path, desired, mode in files
-    ]
+    planned = [(path, legacy(name, desired), mode) for name, path, desired, mode in files]
     restarted = any(path.read_bytes() != content for path, content, _ in planned)
     # Restored files with K3s still started on the fixed address (an interrupted rollback).
     node_name = public["profile"]["observer_node_key"]

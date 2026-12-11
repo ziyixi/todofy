@@ -13,12 +13,8 @@ from release_identity import load_profile
 from transport import ReleaseFailure, Transport
 from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as api
 
-ROOT = Path(
-    os.environ.get("BUILD_WORKSPACE_DIRECTORY", Path(__file__).resolve().parents[2])
-)
-UUID = re.compile(
-    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}"
-)
+ROOT = Path(os.environ.get("BUILD_WORKSPACE_DIRECTORY", Path(__file__).resolve().parents[2]))
+UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
 
 
 def frozen(client, release, name):
@@ -32,10 +28,7 @@ def frozen(client, release, name):
             {"codex-gateway"},
             {"newsletter", "platform-runtime", "codex-gateway"},
         )
-        or any(
-            x.request_id != release.request_id or x.generation is not None
-            for x in targets
-        )
+        or any(x.request_id != release.request_id or x.generation is not None for x in targets)
     ):
         raise ReleaseFailure("RELEASE_ACKNOWLEDGEMENT_INVALID")
     client.validate(release, name, targets)
@@ -50,9 +43,7 @@ def observe(client, release, name, targets, source_name, deadline, evidence_file
         if release.phase in {"held", "failed"}:
             raise ReleaseFailure(release.error_code or "RELEASE_HELD")
         if release.phase == "ready":
-            node = client.call(
-                "GetNodeStatus", api.GetNodeStatusRequest(name="nodeStatus"), deadline
-            )
+            node = client.call("GetNodeStatus", api.GetNodeStatusRequest(name="nodeStatus"), deadline)
             if verified_snapshot(node, targets, name, client.now()):
                 if evidence_file is not None:
                     write_evidence(evidence_file, release)
@@ -86,9 +77,7 @@ def execute(
             or not UUID.fullmatch(release_name[9:])
         ):
             raise ReleaseFailure("INVALID_RECONCILIATION_RELEASE")
-        release = client.call(
-            "GetRelease", api.GetReleaseRequest(name=release_name), deadline
-        )
+        release = client.call("GetRelease", api.GetReleaseRequest(name=release_name), deadline)
         targets = frozen(client, release, release_name)
         if not release.source_release:
             raise ReleaseFailure("RECONCILIATION_RELEASE_REQUIRED")
@@ -96,17 +85,11 @@ def execute(
         if release.phase in {"held", "failed"}:
             release = client.call(
                 "ResumeRelease",
-                api.ResumeReleaseRequest(
-                    name=release_name, etag=release.etag, request_id=request_id
-                ),
+                api.ResumeReleaseRequest(name=release_name, etag=release.etag, request_id=request_id),
                 deadline,
             )
-        return observe(
-            client, release, release_name, targets, source_name, deadline, evidence_file
-        )
-    plan = client.call(
-        "GetReconcilePlan", api.GetReconcilePlanRequest(name="reconcilePlan"), deadline
-    )
+        return observe(client, release, release_name, targets, source_name, deadline, evidence_file)
+    plan = client.call("GetReconcilePlan", api.GetReconcilePlanRequest(name="reconcilePlan"), deadline)
     summary = {
         "state": plan.state,
         "changes": [
@@ -128,9 +111,7 @@ def execute(
         raise ReleaseFailure(plan.reason_code or "RECONCILE_MANUAL_REQUIRED")
     if plan.state == "clean":
         return {**summary, "result": "no_change"}
-    source = client.call(
-        "GetRelease", api.GetReleaseRequest(name=plan.base_release), deadline
-    )
+    source = client.call("GetRelease", api.GetReleaseRequest(name=plan.base_release), deadline)
     originals = frozen(client, source, plan.base_release)
     if source.phase != "ready" or source.etag != plan.base_etag:
         raise ReleaseFailure("RECONCILE_PLAN_CHANGED")
@@ -150,10 +131,7 @@ def execute(
     # Every target from the triggering release must retain its frozen source and image.
     targets = frozen(client, release, release.name)
     retained = {(x.workload_key, x.source_sha, x.image_digest) for x in targets}
-    if (
-        not {(x.workload_key, x.source_sha, x.image_digest) for x in originals}
-        <= retained
-    ):
+    if not {(x.workload_key, x.source_sha, x.image_digest) for x in originals} <= retained:
         raise ReleaseFailure("RELEASE_ACKNOWLEDGEMENT_INVALID")
     return observe(
         client,
@@ -168,9 +146,7 @@ def execute(
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--operation", choices=("plan", "repair", "resume"), required=True
-    )
+    parser.add_argument("--operation", choices=("plan", "repair", "resume"), required=True)
     parser.add_argument("--request-id", default=None)
     parser.add_argument("--release-name")
     parser.add_argument("--evidence-file", type=Path)
@@ -202,16 +178,8 @@ def main():
         print(json.dumps({"event": "vps_reconcile", **result}, separators=(",", ":")))
         return 0
     except (ReleaseFailure, ValueError, OSError) as error:
-        code = (
-            str(error)
-            if isinstance(error, ReleaseFailure)
-            else "INVALID_RECONCILIATION_INPUT"
-        )
-        print(
-            json.dumps(
-                {"event": "vps_reconcile", "status": "failed", "error_code": code}
-            )
-        )
+        code = str(error) if isinstance(error, ReleaseFailure) else "INVALID_RECONCILIATION_INPUT"
+        print(json.dumps({"event": "vps_reconcile", "status": "failed", "error_code": code}))
         return 1
     finally:
         if transport is not None:

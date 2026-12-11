@@ -116,7 +116,9 @@ RUN_URL = r"https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+/actions/runs/[0-
 # `releases.py baseline` emits reuse_scope, reuse_run_id and reuse_run_url (none and empty in sha mode, the rollback);
 # reuse_basis and reused_run_id stay reserved.
 # recipe_check_matrix is the one JSON value read, and only as a list of Worker app names.
-RECIPE_CHECK_MATRIX = r'(?<=recipe_check_matrix=)\{"include":\[(?:\{"app":"[a-z][a-z0-9-]*"\}(?:,\{"app":"[a-z][a-z0-9-]*"\})*)?\]\}'
+RECIPE_CHECK_MATRIX = (
+    r'(?<=recipe_check_matrix=)\{"include":\[(?:\{"app":"[a-z][a-z0-9-]*"\}(?:,\{"app":"[a-z][a-z0-9-]*"\})*)?\]\}'
+)
 LOG_OUTPUT = re.compile(
     r"^\S+ (base|tree|proto_breaking|private_verified|artifacts_reused|has_artifacts|artifact_run_id"
     r"|reused_run_id|reuse_run_id|reuse_run_url|[a-z_]+_deploy|recall_extension_publish|platform_publish"
@@ -423,8 +425,12 @@ def compute_runner_minutes(runs: list[dict]) -> dict:
     walls = sum(wall_by_class.values())
     return {
         "total": round(total, 1),
-        "by_pin_class": {label: round(by_class[label], 1) for label in (*PIN_CLASSES, "unknown") if runs_by_class[label]},
-        "runs_by_pin_class": {label: runs_by_class[label] for label in (*PIN_CLASSES, "unknown") if runs_by_class[label]},
+        "by_pin_class": {
+            label: round(by_class[label], 1) for label in (*PIN_CLASSES, "unknown") if runs_by_class[label]
+        },
+        "runs_by_pin_class": {
+            label: runs_by_class[label] for label in (*PIN_CLASSES, "unknown") if runs_by_class[label]
+        },
         "pin_share": share(sum(by_class[label] for label in PIN_RUNS), total),
         "pure_pin": {
             "runs": sum(runs_by_class[label] for label in PURE_PIN),
@@ -463,7 +469,9 @@ def compute_releases(main: list[dict]) -> dict:
         "app_releases": total,
         "without_app_change": foreign,
         "share": share(foreign, total),
-        "by_app": {app: {"releases": value[0], "without_app_change": value[1]} for app, value in sorted(by_app.items())},
+        "by_app": {
+            app: {"releases": value[0], "without_app_change": value[1]} for app, value in sorted(by_app.items())
+        },
         "worker_release_jobs": release_jobs,
         "worker_uploads": uploads,
         "image_jobs": images,
@@ -513,9 +521,7 @@ def compute_failures(main: list[dict]) -> dict:
         categories.update(labels)
         for job in primary:
             if classify_job(job["name"]) in PUBLIC_STEP_CATEGORIES:
-                steps.update(
-                    {step["name"] for step in job.get("steps", []) if step.get("conclusion") in FAILED}
-                )
+                steps.update({step["name"] for step in job.get("steps", []) if step.get("conclusion") in FAILED})
     return {
         "runs": len(failed),
         "by_category": dict(sorted(categories.items())),
@@ -538,8 +544,7 @@ def private_tests(run: dict) -> list[dict]:
     tests = []
     for job in executed(run.get("jobs") or []):
         single = job["name"] == PRIVATE_PLAN and any(
-            step["name"] == PRIVATE_TEST_STEP and step.get("conclusion") not in NOT_RUN
-            for step in job.get("steps", [])
+            step["name"] == PRIVATE_TEST_STEP and step.get("conclusion") not in NOT_RUN for step in job.get("steps", [])
         )
         if single or job["name"].startswith(PRIVATE_SHARD):
             tests.append(job)
@@ -697,7 +702,9 @@ def compare_reports(previous: dict, current: dict) -> dict:
     result = {}
     for label, keys in HEADLINES:
         before, after = headline(previous, keys), headline(current, keys)
-        delta = round(after - before, 4) if isinstance(before, (int, float)) and isinstance(after, (int, float)) else None
+        delta = (
+            round(after - before, 4) if isinstance(before, (int, float)) and isinstance(after, (int, float)) else None
+        )
         result[label] = {"before": before, "after": after, "delta": delta}
     return result
 
@@ -1545,9 +1552,7 @@ def reuse_parser() -> argparse.ArgumentParser:
     result.add_argument("--workflow", default="ci.yml")
     result.add_argument("--runs", type=positive, default=REUSE_RUNS, help="completed main push runs to read")
     result.add_argument("--json", action="store_true", help="print the report as JSON")
-    result.add_argument(
-        "--no-archives", action="store_true", help="skip downloading and comparing the Worker archives"
-    )
+    result.add_argument("--no-archives", action="store_true", help="skip downloading and comparing the Worker archives")
     return result
 
 
@@ -1736,7 +1741,8 @@ def compute_lane(snapshot: dict) -> dict:
             (
                 run
                 for run in lane
-                if run["head_sha"] == row["head_sha"] and run["event"] == "workflow_run"
+                if run["head_sha"] == row["head_sha"]
+                and run["event"] == "workflow_run"
                 and (run["created_at"], run["id"]) > (row["created_at"], row["id"])
             ),
             None,

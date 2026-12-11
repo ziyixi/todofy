@@ -1,0 +1,90 @@
+{
+  "mail-hero/cloudflare/tsconfig.json": [
+    "noUncheckedIndexedAccess",
+    "noFallthroughCasesInSwitch",
+    "noUnusedLocals",
+    "noUnusedParameters",
+    "verbatimModuleSyntax",
+    "isolatedModules",
+    "erasableSyntaxOnly"
+  ],
+  "mail-hero/web/tsconfig.json": [
+    "noUncheckedIndexedAccess",
+    "noFallthroughCasesInSwitch",
+    "verbatimModuleSyntax",
+    "isolatedModules",
+    "erasableSyntaxOnly"
+  ],
+  "model-router/worker/tsconfig.json": [
+    "noFallthroughCasesInSwitch",
+    "noUnusedLocals",
+    "noUnusedParameters",
+    "isolatedModules"
+  ],
+  "packages/model-router-client/tsconfig.json": [
+    "noUncheckedIndexedAccess",
+    "noFallthroughCasesInSwitch",
+    "noUnusedLocals",
+    "noUnusedParameters",
+    "verbatimModuleSyntax",
+    "isolatedModules",
+    "erasableSyntaxOnly"
+  ],
+  "packages/planning-ui/tsconfig.json": [
+    "noFallthroughCasesInSwitch",
+    "noUnusedLocals",
+    "noUnusedParameters",
+    "verbatimModuleSyntax",
+    "isolatedModules",
+    "erasableSyntaxOnly"
+  ],
+  "packages/task-dates/tsconfig.json": [
+    "noFallthroughCasesInSwitch",
+    "noUnusedLocals",
+    "noUnusedParameters",
+    "verbatimModuleSyntax",
+    "isolatedModules",
+    "erasableSyntaxOnly"
+  ],
+  "packages/ui-dom/tsconfig.json": [
+    "noFallthroughCasesInSwitch",
+    "noUnusedLocals",
+    "noUnusedParameters",
+    "verbatimModuleSyntax",
+    "isolatedModules",
+    "erasableSyntaxOnly"
+  ],
+  "packages/ui-shell/tsconfig.json": [
+    "noFallthroughCasesInSwitch",
+    "noUnusedLocals",
+    "noUnusedParameters",
+    "verbatimModuleSyntax",
+    "isolatedModules",
+    "erasableSyntaxOnly"
+  ],
+  "packages/ui-tokens/tsconfig.json": [
+    "noFallthroughCasesInSwitch",
+    "noUnusedLocals",
+    "noUnusedParameters",
+    "verbatimModuleSyntax",
+    "isolatedModules",
+    "erasableSyntaxOnly"
+  ],
+  "personal-mcp/worker/tsconfig.json": [
+    "noFallthroughCasesInSwitch",
+    "isolatedModules"
+  ],
+  "tasks/web/tsconfig.json": [
+    "noFallthroughCasesInSwitch",
+    "erasableSyntaxOnly"
+  ],
+  "todofy/gateway/test/runtime/tsconfig.json": [
+    "erasableSyntaxOnly"
+  ],
+  "todofy/gateway/tsconfig.json": [
+    "erasableSyntaxOnly"
+  ],
+  "todofy/web/tsconfig.json": [
+    "erasableSyntaxOnly"
+  ]
+}

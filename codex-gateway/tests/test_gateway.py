@@ -43,17 +43,13 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.temp = tempfile.TemporaryDirectory(prefix="gateway-http-test-")
         self.home = pathlib.Path(self.temp.name)
-        self.environment = patch.dict(
-            os.environ, {"CODEX_HOME": str(self.home)}, clear=True
-        )
+        self.environment = patch.dict(os.environ, {"CODEX_HOME": str(self.home)}, clear=True)
         self.environment.start()
         self.jwks = local_jwks()
         self.jwks.start()
         self.executor = StubExecutor()
         self.app = create_app(model_executor=self.executor, access_verifier=verifier())
-        self.client = httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=self.app), base_url="http://test"
-        )
+        self.client = httpx.AsyncClient(transport=httpx.ASGITransport(app=self.app), base_url="http://test")
 
     async def asyncTearDown(self):
         await self.client.aclose()
@@ -63,9 +59,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_slim_json_and_private_alias_use_the_generated_contract(self):
         first = await self.client.post(PATH, json=BODY, headers=access_headers())
-        second = await self.client.post(
-            "/api/model/v1/generations:generate", json=BODY, headers=access_headers()
-        )
+        second = await self.client.post("/api/model/v1/generations:generate", json=BODY, headers=access_headers())
         self.assertEqual(first.status_code, 200)
         answer = from_wire(Generation, first.json(), strict=True).message
         self.assertEqual(answer.model, MODEL)
@@ -80,9 +74,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
     async def test_removed_legacy_and_context_read_routes_are_absent(self):
         for path in ("/api/codex/v1/inference:run", "/api/codex/v1/inference:check"):
             self.assertEqual(
-                (
-                    await self.client.post(path, json={}, headers=access_headers())
-                ).status_code,
+                (await self.client.post(path, json={}, headers=access_headers())).status_code,
                 404,
             )
         self.assertEqual(
@@ -96,9 +88,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         )
 
     async def test_metadata_catalog_has_only_the_actual_native_model(self):
-        response = await self.client.get(
-            "/api/codex/v1/model/models", headers=access_headers()
-        )
+        response = await self.client.get("/api/codex/v1/model/models", headers=access_headers())
         self.assertEqual(response.status_code, 200)
         self.assertEqual([item["id"] for item in response.json()["models"]], [MODEL])
         self.assertEqual(self.executor.calls, [])
@@ -116,11 +106,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         for body in bodies:
             with self.subTest(body=body):
                 self.assertEqual(
-                    (
-                        await self.client.post(
-                            PATH, json=body, headers=access_headers()
-                        )
-                    ).status_code,
+                    (await self.client.post(PATH, json=body, headers=access_headers())).status_code,
                     400,
                 )
         for raw in (
@@ -163,22 +149,16 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         info.write_text(json.dumps({"source_sha": "a" * 40}))
         with (
             patch("codex_gateway.app.BUILD_INFO_FILE", info),
-            patch.dict(
-                os.environ, {"CODEX_GATEWAY_RELEASE_REQUEST_ID": "synthetic-release"}
-            ),
+            patch.dict(os.environ, {"CODEX_GATEWAY_RELEASE_REQUEST_ID": "synthetic-release"}),
         ):
             app = create_app(model_executor=StubExecutor(), access_verifier=verifier())
-            async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://test"
-            ) as client:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
                 health = (await client.get("/healthz")).json()
         self.assertEqual(health["source_sha"], "a" * 40)
         self.assertEqual(health["release_request_id"], "synthetic-release")
 
     async def test_sse_is_private_final_result_transport(self):
-        response = await self.client.post(
-            PATH, json=BODY, headers={**access_headers(), "accept": "text/event-stream"}
-        )
+        response = await self.client.post(PATH, json=BODY, headers={**access_headers(), "accept": "text/event-stream"})
         self.assertEqual(response.status_code, 200)
         self.assertIn("text/event-stream", response.headers["content-type"])
         self.assertIn("event: ready", response.text)
@@ -192,9 +172,7 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         name = f"conversations/{uuid.uuid4()}"
         app = create_app(model_executor=executor, access_verifier=verifier())
         try:
-            async with httpx.AsyncClient(
-                transport=httpx.ASGITransport(app=app), base_url="http://test"
-            ) as client:
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
                 created = await client.post(
                     "/api/codex/v1/model/conversations",
                     json={"name": name, "model": MODEL, "web_research": True},
@@ -272,11 +250,7 @@ class EnvironmentTests(unittest.TestCase):
                 timeout=10,
                 env={"HOME": str(home), "CODEX_HOME": str(home), "PATH": os.defpath},
             )
-            effective = {
-                line.split()[0]: line.split()[-1]
-                for line in result.stdout.splitlines()
-                if line.strip()
-            }
+            effective = {line.split()[0]: line.split()[-1] for line in result.stdout.splitlines() if line.strip()}
             for override in overrides:
                 if override.startswith("features."):
                     feature = override.removeprefix("features.").split("=", 1)[0]
@@ -296,9 +270,7 @@ class EnvironmentTests(unittest.TestCase):
             ),
             {"PATH": "/usr/bin", "CODEX_HOME": "/login"},
         )
-        config = runtime_config(
-            FakeSdk(), pathlib.Path("/login"), pathlib.Path("/tmp/workspace")
-        )
+        config = runtime_config(FakeSdk(), pathlib.Path("/login"), pathlib.Path("/tmp/workspace"))
         self.assertEqual(config.env, {"CODEX_HOME": "/login"})
 
 
@@ -328,15 +300,11 @@ class PrivateCliHome(unittest.TestCase):
                 self.assertTrue((home / "auth.json").is_symlink())
                 self.assertTrue(os.path.samefile(home / "auth.json", auth))
                 (home / "models_cache.json").write_text("gateway cache")
-                private_skill = (
-                    home / "skills" / ".system" / "gateway-skill" / "SKILL.md"
-                )
+                private_skill = home / "skills" / ".system" / "gateway-skill" / "SKILL.md"
                 private_skill.parent.mkdir(parents=True)
                 private_skill.write_text("gateway skill")
                 with (
-                    contextlib.closing(
-                        sqlite3.connect(home / "state.sqlite")
-                    ) as database,
+                    contextlib.closing(sqlite3.connect(home / "state.sqlite")) as database,
                     database,
                 ):
                     database.execute("CREATE TABLE synthetic (id INTEGER)")
@@ -434,10 +402,7 @@ class ProcessCleanupTests(unittest.TestCase):
             f"sys.argv=['synthetic-launch','-c',{child!r}]; module.main()"
         )
         if nested_parent:
-            launch = (
-                "import subprocess,sys,time; "
-                f"subprocess.Popen([sys.executable,'-c',{launch!r}]); time.sleep(60)"
-            )
+            launch = f"import subprocess,sys,time; subprocess.Popen([sys.executable,'-c',{launch!r}]); time.sleep(60)"
         parent = subprocess.Popen(
             [sys.executable, "-c", launch],
             stdin=subprocess.DEVNULL,
@@ -448,9 +413,7 @@ class ProcessCleanupTests(unittest.TestCase):
             deadline = time.monotonic() + 5
             while not receipt.exists() and time.monotonic() < deadline:
                 time.sleep(0.02)
-            self.assertTrue(
-                receipt.exists(), "Synthetic supervised process did not start"
-            )
+            self.assertTrue(receipt.exists(), "Synthetic supervised process did not start")
             pids = [int(value) for value in receipt.read_text().split()]
             self.assertEqual(len(pids), 2)
             self.assertTrue(all(running(pid) for pid in pids))

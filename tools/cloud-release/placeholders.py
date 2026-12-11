@@ -50,8 +50,10 @@ def module(entrypoints: set[str]) -> str:
         'import { WorkerEntrypoint } from "cloudflare:workers";',
         'const unavailable = () => new Response("Not deployed yet", { status: 503 });',
     ]
-    lines += [f"export class {name} extends WorkerEntrypoint {{ fetch() {{ return unavailable(); }} }}"
-              for name in sorted(entrypoints)]
+    lines += [
+        f"export class {name} extends WorkerEntrypoint {{ fetch() {{ return unavailable(); }} }}"
+        for name in sorted(entrypoints)
+    ]
     lines.append("export default { fetch: unavailable };")
     return "\n".join(lines) + "\n"
 
@@ -62,18 +64,23 @@ def form(entrypoints: set[str], boundary: str | None = None) -> tuple[bytes, str
     metadata = json.dumps({"main_module": MODULE, "compatibility_date": COMPATIBILITY_DATE}).encode()
     parts = [
         (b'Content-Disposition: form-data; name="metadata"\r\nContent-Type: application/json', metadata),
-        (f'Content-Disposition: form-data; name="{MODULE}"; filename="{MODULE}"\r\n'
-         "Content-Type: application/javascript+module".encode(), module(entrypoints).encode()),
+        (
+            f'Content-Disposition: form-data; name="{MODULE}"; filename="{MODULE}"\r\n'
+            "Content-Type: application/javascript+module".encode(),
+            module(entrypoints).encode(),
+        ),
     ]
-    body = b"".join(b"--" + boundary.encode() + b"\r\n" + head + b"\r\n\r\n" + content + b"\r\n"
-                    for head, content in parts)
+    body = b"".join(
+        b"--" + boundary.encode() + b"\r\n" + head + b"\r\n\r\n" + content + b"\r\n" for head, content in parts
+    )
     return body + b"--" + boundary.encode() + b"--\r\n", "multipart/form-data; boundary=" + boundary
 
 
 def existing(cloud, account: str) -> set[str]:
     scripts = cloud.call(f"/accounts/{account}/workers/scripts")
-    if not isinstance(scripts, list) or not all(isinstance(item, dict) and isinstance(item.get("id"), str)
-                                                for item in scripts):
+    if not isinstance(scripts, list) or not all(
+        isinstance(item, dict) and isinstance(item.get("id"), str) for item in scripts
+    ):
         raise ReleaseError("PLACEHOLDER_SCRIPTS_INVALID")
     return {item["id"] for item in scripts}
 

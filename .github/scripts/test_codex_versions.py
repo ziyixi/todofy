@@ -12,9 +12,7 @@ class CodexVersions(unittest.TestCase):
     def test_the_executor_owns_the_pinned_runtime(self):
         project = tomllib.loads((ROOT / "pyproject.toml").read_text())
         specs = [
-            value
-            for value in project["tool"]["uv"]["constraint-dependencies"]
-            if value.startswith("openai-codex==")
+            value for value in project["tool"]["uv"]["constraint-dependencies"] if value.startswith("openai-codex==")
         ]
         self.assertEqual(len(specs), 1)
         expected = specs[0].split("==", 1)[1]

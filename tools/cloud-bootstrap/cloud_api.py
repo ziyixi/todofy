@@ -22,10 +22,12 @@ def _document(token: str, path: str, method: str, body: dict | None, parameters:
     if not path.startswith(("/accounts/", "/zones/")) or ".." in path or "?" in path:
         raise BootstrapError("CLOUDFLARE_PATH_INVALID")
     suffix = "?" + urllib.parse.urlencode(parameters) if parameters else ""
-    call = urllib.request.Request(API + path + suffix, method=method,
-                                 data=json.dumps(body).encode() if body is not None else None,
-                                 headers={"Authorization": "Bearer " + token, "Accept": "application/json",
-                                          "Content-Type": "application/json"})
+    call = urllib.request.Request(
+        API + path + suffix,
+        method=method,
+        data=json.dumps(body).encode() if body is not None else None,
+        headers={"Authorization": "Bearer " + token, "Accept": "application/json", "Content-Type": "application/json"},
+    )
     try:
         with urllib.request.build_opener(NoRedirect()).open(call, timeout=30) as response:
             raw = response.read(1048577)
@@ -59,8 +61,12 @@ def verify_target(token: str, account: str, zone: str, zone_name: str, fetch=req
     if not all(re.fullmatch(r"[0-9a-f]{32}", key) for key in (account, zone)):
         raise BootstrapError("CLOUDFLARE_IDENTITY_INVALID")
     result = fetch(token, "/zones/" + zone)
-    if (not isinstance(result, dict) or result.get("id") != zone or result.get("name") != zone_name
-            or result.get("account", {}).get("id") != account):
+    if (
+        not isinstance(result, dict)
+        or result.get("id") != zone
+        or result.get("name") != zone_name
+        or result.get("account", {}).get("id") != account
+    ):
         raise BootstrapError("CLOUDFLARE_TARGET_MISMATCH")
 
 

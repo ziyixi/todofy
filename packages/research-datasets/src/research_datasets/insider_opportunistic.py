@@ -81,9 +81,7 @@ def _csuite_title(titles: Any) -> bool:
         items = list(titles)
     else:
         return False
-    return any(
-        isinstance(item, str) and _CSUITE_RE.search(item) is not None for item in items
-    )
+    return any(isinstance(item, str) and _CSUITE_RE.search(item) is not None for item in items)
 
 
 def _float_or_nan(value: Any) -> float:
@@ -105,18 +103,12 @@ class _OppTx:
     csuite: bool
 
 
-def _issuer_transactions(
-    tx_df: pd.DataFrame, policy: str
-) -> dict[str, tuple[np.ndarray, list[_OppTx]]]:
+def _issuer_transactions(tx_df: pd.DataFrame, policy: str) -> dict[str, tuple[np.ndarray, list[_OppTx]]]:
     """Index Form 4 open-market P/A buys and S/D sells by 10-digit issuer CIK."""
     out: dict[str, tuple[np.ndarray, list[_OppTx]]] = {}
     if tx_df.empty or "available_at" not in tx_df.columns:
         return out
-    cik_col = (
-        "issuer_cik"
-        if "issuer_cik" in tx_df.columns
-        else ("cik" if "cik" in tx_df.columns else None)
-    )
+    cik_col = "issuer_cik" if "issuer_cik" in tx_df.columns else ("cik" if "cik" in tx_df.columns else None)
     if cik_col is None or "document_type" not in tx_df.columns:
         return out
     work = tx_df[tx_df["document_type"].astype(str).str.strip() == "4"].copy()
@@ -138,20 +130,14 @@ def _issuer_transactions(
             continue
         owners = tuple(
             o
-            for o in _extract_ciks_cell(
-                rec.get("owner_ciks") if "owner_ciks" in rec else rec.get("owner_cik")
-            )
+            for o in _extract_ciks_cell(rec.get("owner_ciks") if "owner_ciks" in rec else rec.get("owner_cik"))
             if o.isdigit()
         )
         if not owners:
             continue
         sh_f = _float_or_nan(rec.get("shares"))
         pr_f = _float_or_nan(rec.get("price"))
-        value = (
-            sh_f * pr_f
-            if math.isfinite(sh_f) and sh_f > 0.0 and math.isfinite(pr_f) and pr_f > 0.0
-            else math.nan
-        )
+        value = sh_f * pr_f if math.isfinite(sh_f) and sh_f > 0.0 and math.isfinite(pr_f) and pr_f > 0.0 else math.nan
         t_day = _parse_iso_day(rec.get("trans_date"))
         off_raw = rec.get("any_officer")
         any_officer = bool(off_raw) if isinstance(off_raw, (bool, np.bool_)) else False
@@ -238,19 +224,11 @@ def insider_opportunistic_features(
     n = len(candidates)
     sample_ciks = _resolve_candidate_ciks(version, candidates)
     mapped_assets = list(
-        dict.fromkeys(
-            aid
-            for aid, cik in zip(
-                candidates["asset_id"].astype(str), sample_ciks, strict=True
-            )
-            if cik
-        )
+        dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks, strict=True) if cik)
     )
     tx_df: pd.DataFrame | None = pd.DataFrame()
     if mapped_assets:
-        tx_df, present = _read_optional_family(
-            version, "insider_transactions", symbols=mapped_assets
-        )
+        tx_df, present = _read_optional_family(version, "insider_transactions", symbols=mapped_assets)
         if not present or tx_df is None:
             return _empty_result(candidates, ["insider_transactions"])
     checks_df, checks_present = _read_optional_family(version, "reference_checks")
@@ -323,9 +301,7 @@ def insider_opportunistic_features(
             for tx in txs[lo:hi]:
                 opp = [o for o in tx.owners if classes.get(o) == "opportunistic"]
                 if tx.is_buy:
-                    routine_buyers.update(
-                        o for o in tx.owners if classes.get(o) == "routine"
-                    )
+                    routine_buyers.update(o for o in tx.owners if classes.get(o) == "routine")
                     if opp:
                         opp_buyers.update(opp)
                         csuite = csuite or tx.csuite
@@ -339,14 +315,10 @@ def insider_opportunistic_features(
             data["ins_routine_buyers_90d"][i] = float(len(routine_buyers))
             data["ins_opp_csuite_buy_90d"][i] = 1.0 if csuite else 0.0
             total = opp_buy + opp_sell
-            data["ins_opp_net_ratio_90d"][i] = (
-                (opp_buy - opp_sell) / total if total > 0.0 else np.nan
-            )
+            data["ins_opp_net_ratio_90d"][i] = (opp_buy - opp_sell) / total if total > 0.0 else np.nan
             mcap_i = float(mcap[i])
             data["ins_opp_buy_value_mcap_90d"][i] = (
-                opp_buy / mcap_i
-                if math.isfinite(mcap_i) and MIN_MCAP_USD <= mcap_i <= MCAP_BOUND_USD
-                else np.nan
+                opp_buy / mcap_i if math.isfinite(mcap_i) and MIN_MCAP_USD <= mcap_i <= MCAP_BOUND_USD else np.nan
             )
 
     out = pd.DataFrame(data, index=candidates.index)

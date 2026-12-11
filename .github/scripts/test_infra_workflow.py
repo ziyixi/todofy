@@ -46,8 +46,15 @@ class InfraApplyWorkflow(unittest.TestCase):
         self.assertEqual(re.findall(r"(?m)^      ([a-z_]+):$", on), ["expect", "confirm_destructive"])
         self.assertRegex(on, r"expect:\n(?:        .+\n)*?        required: true\n")
         self.assertRegex(on, r"confirm_destructive:\n(?:        .+\n)*?        default: ''\n")
-        for trigger in ("push", "schedule", "pull_request", "workflow_run", "issue_comment", "repository_dispatch",
-                        "workflow_call"):
+        for trigger in (
+            "push",
+            "schedule",
+            "pull_request",
+            "workflow_run",
+            "issue_comment",
+            "repository_dispatch",
+            "workflow_call",
+        ):
             with self.subTest(trigger=trigger):
                 self.assertNotRegex(on, rf"(?m)^  {trigger}:")
 
@@ -62,8 +69,20 @@ class InfraApplyWorkflow(unittest.TestCase):
     def test_one_step_runs_the_gated_apply_and_nothing_else(self):
         runs = re.findall(r"run: (.+)", self.code)
         self.assertEqual(runs, ["python3 infra/scripts/infra_state.py apply --environment production"])
-        for word in ("tofu apply", "auto-approve", "tofu import", "tofu state", "tofu show", "destroy", "taint",
-                     "force-unlock", "cache@", "GITHUB_OUTPUT", "set -x", "-target"):
+        for word in (
+            "tofu apply",
+            "auto-approve",
+            "tofu import",
+            "tofu state",
+            "tofu show",
+            "destroy",
+            "taint",
+            "force-unlock",
+            "cache@",
+            "GITHUB_OUTPUT",
+            "set -x",
+            "-target",
+        ):
             with self.subTest(word=word):
                 self.assertNotIn(word, self.code)
         self.assertIn("tofu_wrapper: false", self.code)
@@ -84,11 +103,15 @@ class InfraApplyWorkflow(unittest.TestCase):
         infra_job = code(RECONCILE.read_text()).split("\n  infra:\n", 1)[1].split("\n  workers:\n", 1)[0]
         shared = re.findall(r"uses: (\S+)", infra_job)
         self.assertEqual(len(shared), 2)
-        self.assertEqual(uses[:len(shared)], shared)
+        self.assertEqual(uses[: len(shared)], shared)
         # One upload of each encrypted handoff the apply exports (infra/scripts/platform_export.py ARTIFACTS).
-        self.assertEqual(uses[len(shared):],
-                         ["actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"] * len(platform_export.ARTIFACTS))
-        self.assertEqual(re.findall(r"path: \$\{\{ runner\.temp \}\}/(\S+)", self.code), list(platform_export.ARTIFACTS.values()))
+        self.assertEqual(
+            uses[len(shared) :],
+            ["actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a"] * len(platform_export.ARTIFACTS),
+        )
+        self.assertEqual(
+            re.findall(r"path: \$\{\{ runner\.temp \}\}/(\S+)", self.code), list(platform_export.ARTIFACTS.values())
+        )
         self.assertIn("path: ${{ runner.temp }}/platform-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/codex-gateway-bootstrap.cms", self.code)
         self.assertIn("path: ${{ runner.temp }}/personal-mcp-ops-bootstrap.cms", self.code)
@@ -105,14 +128,20 @@ class InfraApplyWorkflow(unittest.TestCase):
         self.assertEqual(re.findall(r"(?m)^name: (.+)$", self.code), [infra_state.APPLY_WORKFLOW])
         self.assertEqual(infra_state.APPLY_EVENT, "workflow_dispatch")
         self.assertEqual(infra_state.APPLY_REF, "refs/heads/main")
-        self.assertNotRegex(self.code, r"GITHUB_(REF|EVENT_NAME|WORKFLOW):")  # the runner's own values, never overridden
+        self.assertNotRegex(
+            self.code, r"GITHUB_(REF|EVENT_NAME|WORKFLOW):"
+        )  # the runner's own values, never overridden
 
     def test_only_this_workflow_and_the_reconcile_run_the_state_driver(self):
         """One drift report (the reconcile's `reconcile`) and one approved write (this workflow's `apply`)."""
-        callers = {path.name: re.findall(r"infra/scripts/infra_state\.py (\S+)", code(path.read_text()))
-                   for path in sorted(WORKFLOWS.glob("*.yml"))}
-        self.assertEqual({name: found for name, found in callers.items() if found},
-                         {"infra-apply.yml": ["apply"], "personal-cloud-reconcile.yml": ["reconcile"]})
+        callers = {
+            path.name: re.findall(r"infra/scripts/infra_state\.py (\S+)", code(path.read_text()))
+            for path in sorted(WORKFLOWS.glob("*.yml"))
+        }
+        self.assertEqual(
+            {name: found for name, found in callers.items() if found},
+            {"infra-apply.yml": ["apply"], "personal-cloud-reconcile.yml": ["reconcile"]},
+        )
 
 
 if __name__ == "__main__":

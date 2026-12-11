@@ -160,10 +160,7 @@ def _column_blocks(blocks: Any, valid: Any) -> bool:
     return blocks is None or (
         isinstance(blocks, Mapping)
         and all(
-            isinstance(block, Mapping)
-            and all(
-                isinstance(name, str) and valid(value) for name, value in block.items()
-            )
+            isinstance(block, Mapping) and all(isinstance(name, str) and valid(value) for name, value in block.items())
             for block in blocks.values()
         )
     )
@@ -208,13 +205,10 @@ def check_manifest(manifest: Mapping[str, Any]) -> None:
             raise DatasetError("INTEGRITY", "manifest 的 extraction 字段无效。")
         default_ver = extraction.get("default_extractor_version")
         if default_ver is not None and not isinstance(default_ver, str):
-            raise DatasetError(
-                "INTEGRITY", "manifest 的 default_extractor_version 字段无效。"
-            )
+            raise DatasetError("INTEGRITY", "manifest 的 default_extractor_version 字段无效。")
         versions = extraction.get("extractor_versions")
         if versions is not None and (
-            not isinstance(versions, list)
-            or not all(isinstance(item, Mapping) for item in versions)
+            not isinstance(versions, list) or not all(isinstance(item, Mapping) for item in versions)
         ):
             raise DatasetError("INTEGRITY", "manifest 的 extractor_versions 字段无效。")
 
@@ -222,9 +216,7 @@ def check_manifest(manifest: Mapping[str, Any]) -> None:
 class DatasetError(Exception):
     """A refused or failed read: reason is a stable code, the message says what to do next."""
 
-    def __init__(
-        self, reason: str, message: str, status: int = 0, request_id: str = ""
-    ) -> None:
+    def __init__(self, reason: str, message: str, status: int = 0, request_id: str = "") -> None:
         self.reason, self.status, self.request_id = reason, status, request_id
         hint = _HINTS.get(reason, "")
         super().__init__(
@@ -235,9 +227,7 @@ class DatasetError(Exception):
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(
-        self, *args: Any
-    ) -> None:  # never send the key to another location
+    def redirect_request(self, *args: Any) -> None:  # never send the key to another location
         return None
 
 
@@ -270,11 +260,7 @@ def connect(
             "BASE_URL_INVALID",
             "base_url 需要完整的 HTTPS 读取入口，不能含凭据、查询参数或片段；本机测试可用 HTTP。",
         )
-    cache = (
-        Path(cache_dir)
-        if cache_dir
-        else Path(tempfile.gettempdir()) / "research-datasets-cache"
-    )
+    cache = Path(cache_dir) if cache_dir else Path(tempfile.gettempdir()) / "research-datasets-cache"
     return Client(key, base_url.rstrip("/"), cache, max_requests, quiet)
 
 
@@ -290,9 +276,7 @@ class LocalClient:
     ) -> None:
         self.archive_dir = Path(archive_dir)
         self.base_url = self.archive_dir.as_uri()
-        self.cache_dir = (
-            Path(cache_dir) if cache_dir else self.archive_dir / ".materialize-cache"
-        )
+        self.cache_dir = Path(cache_dir) if cache_dir else self.archive_dir / ".materialize-cache"
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         self.quiet = quiet
         self._stats = {"requests": 0, "bytes": 0, "cached_parts": 0}
@@ -370,19 +354,12 @@ class LocalClient:
 
     def _part(self, item: Mapping[str, Any]) -> Path:
         sha, size = item.get("sha256"), item.get("size_bytes")
-        if (
-            not isinstance(sha, str)
-            or re.fullmatch(r"[0-9a-f]{64}", sha) is None
-            or type(size) is not int
-            or size < 0
-        ):
+        if not isinstance(sha, str) or re.fullmatch(r"[0-9a-f]{64}", sha) is None or type(size) is not int or size < 0:
             raise DatasetError("INTEGRITY", "分片的 SHA-256 或大小元数据无效。")
         local = self._resolve_local_key(str(item["key"]))
         if sha not in self._verified:
             if local.stat().st_size != size or _sha256(local) != sha:
-                raise DatasetError(
-                    "INTEGRITY", f"本地分片 {item['key']} 大小或 SHA-256 校验失败。"
-                )
+                raise DatasetError("INTEGRITY", f"本地分片 {item['key']} 大小或 SHA-256 校验失败。")
             self._verified.add(sha)
         self._stats["cached_parts"] += 1
         return local
@@ -398,11 +375,7 @@ class LocalClient:
         if dataset_id is None or dataset_id == "latest":
             ds_root = self.archive_dir / "datasets"
             candidates = (
-                [
-                    p.name
-                    for p in sorted(ds_root.iterdir())
-                    if p.is_dir() and _UUID.match(p.name)
-                ]
+                [p.name for p in sorted(ds_root.iterdir()) if p.is_dir() and _UUID.match(p.name)]
                 if ds_root.is_dir()
                 else []
             )
@@ -412,16 +385,11 @@ class LocalClient:
                 raise DatasetError("BAD_REQUEST", "请显式传入 dataset_id。")
         if dataset_id not in self._versions:
             raw_manifest, _ = self._request(
-                "artifact?"
-                + urllib.parse.urlencode(
-                    {"key": f"datasets/{dataset_id}/manifest.json"}
-                )
+                "artifact?" + urllib.parse.urlencode({"key": f"datasets/{dataset_id}/manifest.json"})
             )
             assert raw_manifest is not None
             manifest = json.loads(raw_manifest)
-            self._versions[dataset_id] = Dataset(
-                self, manifest, hashlib.sha256(raw_manifest).hexdigest()
-            )
+            self._versions[dataset_id] = Dataset(self, manifest, hashlib.sha256(raw_manifest).hexdigest())
         return self._versions[dataset_id]
 
     dataset = version
@@ -505,9 +473,7 @@ class Client:
     ) -> tuple[bytes | None, Any]:
         url = f"{self.base_url}/{path}"
         data = json.dumps(body).encode() if body is not None else None
-        headers = dict(
-            self._headers, **({"Content-Type": "application/json"} if data else {})
-        )
+        headers = dict(self._headers, **({"Content-Type": "application/json"} if data else {}))
         chunk_size = (256 * 1024) if on_chunk is not None else (1 << 20)
         for attempt in range(attempts):
             with self._lock:
@@ -518,9 +484,7 @@ class Client:
                         "请把多个证券合并成一次读取，不要逐个循环；确有需要可用 connect(max_requests=...) 放宽。",
                     )
                 self._stats["requests"] += 1
-            request = urllib.request.Request(
-                url, data=data, headers=headers, method="POST" if data else "GET"
-            )
+            request = urllib.request.Request(url, data=data, headers=headers, method="POST" if data else "GET")
             try:
                 with self._opener.open(request, timeout=300) as response:
                     if response.status != 200:
@@ -588,12 +552,7 @@ class Client:
 
     def _artifact_path(self, item: Mapping[str, Any]) -> tuple[Path, str, int]:
         sha, size = item.get("sha256"), item.get("size_bytes")
-        if (
-            not isinstance(sha, str)
-            or re.fullmatch(r"[0-9a-f]{64}", sha) is None
-            or type(size) is not int
-            or size < 0
-        ):
+        if not isinstance(sha, str) or re.fullmatch(r"[0-9a-f]{64}", sha) is None or type(size) is not int or size < 0:
             raise DatasetError("INTEGRITY", "分片的 SHA-256 或大小元数据无效。")
         key = str(item.get("key") or "")
         if key.endswith(".bin.zst"):
@@ -672,16 +631,13 @@ class Client:
         unique_missing: dict[tuple[str, str], Mapping[str, Any]] = {}
         for item in items:
             if not self._artifact_cached(item):
-                unique_missing.setdefault(
-                    (str(item.get("sha256") or ""), str(item.get("key") or "")), item
-                )
+                unique_missing.setdefault((str(item.get("sha256") or ""), str(item.get("key") or "")), item)
         fetched: dict[tuple[str, str], Path] = {}
         if len(unique_missing) > 1:
             workers = min(max_workers, len(unique_missing))
             with ThreadPoolExecutor(max_workers=workers) as pool:
                 future_map = {
-                    key: pool.submit(self._artifact, item, on_chunk=on_chunk)
-                    for key, item in unique_missing.items()
+                    key: pool.submit(self._artifact, item, on_chunk=on_chunk) for key, item in unique_missing.items()
                 }
                 for key, future in future_map.items():
                     fetched[key] = future.result()
@@ -709,9 +665,7 @@ class Client:
     def _say(self, before: tuple[int, ...], label: str) -> None:
         if self.quiet:
             return
-        spent, size, hits, cold = (
-            now - then for now, then in zip(self._mark(), before, strict=True)
-        )
+        spent, size, hits, cold = (now - then for now, then in zip(self._mark(), before, strict=True))
         print(
             f"research_datasets · {label} · {spent} 个请求 · {size / 1e6:.1f} MB"
             + (f" · {hits} 个分片来自缓存" if hits else "")
@@ -735,9 +689,7 @@ class Client:
             "event_count",
             "size_bytes",
         ]
-        return pd.DataFrame(
-            [{name: row.get(name) for name in columns} for row in rows], columns=columns
-        )
+        return pd.DataFrame([{name: row.get(name) for name in columns} for row in rows], columns=columns)
 
     def _newest_ready(self) -> str:
         query: dict[str, Any] = {"page_size": 5}
@@ -766,18 +718,13 @@ class Client:
         if ref not in self._versions:
             before = self._mark()
             raw_manifest, _ = self._request(
-                "artifact?"
-                + urllib.parse.urlencode({"key": f"datasets/{ref}/manifest.json"})
+                "artifact?" + urllib.parse.urlencode({"key": f"datasets/{ref}/manifest.json"})
             )
             assert raw_manifest is not None
             manifest = json.loads(raw_manifest)
             if manifest.get("dataset_id") != ref:
-                raise DatasetError(
-                    "INTEGRITY", "manifest 的 dataset_id 与请求的版本不一致。"
-                )
-            self._versions[ref] = Dataset(
-                self, manifest, hashlib.sha256(raw_manifest).hexdigest()
-            )
+                raise DatasetError("INTEGRITY", "manifest 的 dataset_id 与请求的版本不一致。")
+            self._versions[ref] = Dataset(self, manifest, hashlib.sha256(raw_manifest).hexdigest())
             self._say(before, f"版本 {ref[:8]} manifest")
         ds = self._versions[ref]
         if prefetch in (True, "training"):
@@ -799,10 +746,7 @@ def _error(error: urllib.error.HTTPError) -> DatasetError:
     try:
         with error:
             body = json.loads(error.read())["error"]
-        details = {
-            item.get("@type", "").rsplit(".", 1)[-1]: item
-            for item in body.get("details", [])
-        }
+        details = {item.get("@type", "").rsplit(".", 1)[-1]: item for item in body.get("details", [])}
         return DatasetError(
             details.get("ErrorInfo", {}).get("reason", body.get("status", "HTTP")),
             body.get("message", ""),
@@ -907,24 +851,12 @@ def _scan_batches(
             if batch.num_rows == 0:
                 continue
         if event_date_fallback and (start or end):
-            ev_col = (
-                batch.column("event_date").to_pylist()
-                if "event_date" in names
-                else [None] * batch.num_rows
-            )
-            fl_col = (
-                batch.column("filing_date").to_pylist()
-                if "filing_date" in names
-                else [None] * batch.num_rows
-            )
+            ev_col = batch.column("event_date").to_pylist() if "event_date" in names else [None] * batch.num_rows
+            fl_col = batch.column("filing_date").to_pylist() if "filing_date" in names else [None] * batch.num_rows
             keep = []
             for ev, fl in zip(ev_col, fl_col):
                 day = _index_day(ev) or _index_day(fl)
-                keep.append(
-                    day is not None
-                    and (not start or day >= start)
-                    and (not end or day <= end)
-                )
+                keep.append(day is not None and (not start or day >= start) and (not end or day <= end))
             batch = batch.filter(pa.array(keep, type=pa.bool_()))
             if batch.num_rows == 0:
                 continue
@@ -932,11 +864,7 @@ def _scan_batches(
             keep = []
             for val in batch.column(time_col).to_pylist():
                 day = _index_day(val)
-                keep.append(
-                    day is not None
-                    and (not start or day >= start)
-                    and (not end or day <= end)
-                )
+                keep.append(day is not None and (not start or day >= start) and (not end or day <= end))
             batch = batch.filter(pa.array(keep, type=pa.bool_()))
             if batch.num_rows == 0:
                 continue
@@ -957,18 +885,14 @@ def _derived_scan(
     return list(dict.fromkeys([*stored, *inputs])), wanted
 
 
-def _add_derived(
-    table: pa.Table, derived: Mapping[str, Formula], columns: Sequence[str] | None
-) -> pa.Table:
+def _add_derived(table: pa.Table, derived: Mapping[str, Formula], columns: Sequence[str] | None) -> pa.Table:
     """Recompute each derived column (placed first, where older releases store them),
     then keep ``columns`` in their order."""
     for position, (name, formula) in enumerate(derived.items()):
         try:
             values = derive(formula, table)
         except ValueError as error:
-            raise DatasetError(
-                "INTEGRITY", f"{formula.family}.{name} 无法重算：{error}。"
-            ) from None
+            raise DatasetError("INTEGRITY", f"{formula.family}.{name} 无法重算：{error}。") from None
         table = table.add_column(position, name, values)
     return table if columns is None else table.select(list(columns))
 
@@ -1004,15 +928,9 @@ def _frame(
     if wide:
         names = frame.groupby("asset_id", observed=True)["symbol"].first().astype(str)
         repeated = names[names.duplicated(keep=False)].index
-        names.loc[repeated] = [
-            f"{names[identity]}·{identity[:8]}" for identity in repeated
-        ]
-        columns = [
-            identity for identity in (order or names.index) if identity in names.index
-        ]
-        frame = frame.pivot(index="date", columns="asset_id", values=wide)[
-            columns
-        ].rename(columns=names.to_dict())
+        names.loc[repeated] = [f"{names[identity]}·{identity[:8]}" for identity in repeated]
+        columns = [identity for identity in (order or names.index) if identity in names.index]
+        frame = frame.pivot(index="date", columns="asset_id", values=wide)[columns].rename(columns=names.to_dict())
         frame.columns = pd.Index(frame.columns.astype(str), name="symbol")
     frame.attrs.update(attrs)
     return frame
@@ -1022,9 +940,7 @@ def _copy_frame(frame: pd.DataFrame) -> pd.DataFrame:
     """Isolate mutable object cells and metadata as well as pandas' column buffers."""
     result = frame.copy()
     for name in frame.select_dtypes(include="object"):
-        result[name] = pd.Series(
-            [deepcopy(value) for value in frame[name]], index=frame.index, dtype=object
-        )
+        result[name] = pd.Series([deepcopy(value) for value in frame[name]], index=frame.index, dtype=object)
     result.attrs = deepcopy(frame.attrs)
     return result
 
@@ -1032,9 +948,7 @@ def _copy_frame(frame: pd.DataFrame) -> pd.DataFrame:
 class Dataset:
     """One immutable frozen research dataset version (dataset UUID): every read here is reproducible."""
 
-    def __init__(
-        self, client: Client, manifest: dict[str, Any], manifest_sha256: str = ""
-    ) -> None:
+    def __init__(self, client: Client, manifest: dict[str, Any], manifest_sha256: str = "") -> None:
         check_manifest(manifest)
         self._client, self.manifest = client, manifest
         self.manifest_sha256 = manifest_sha256
@@ -1063,17 +977,11 @@ class Dataset:
         self._df_cache.clear()
         self._training_bundle_cache.clear()
 
-    def prefetch_training(
-        self, *, progress: bool | None = None
-    ) -> dict[str, Any] | None:
+    def prefetch_training(self, *, progress: bool | None = None) -> dict[str, Any] | None:
         """Stream uncached pre-materialized training shards to local SSD cache with SHA-256 verification."""
         from .training import prefetch_training_bundle
 
-        show_progress = (
-            (not getattr(self._client, "quiet", False))
-            if progress is None
-            else bool(progress)
-        )
+        show_progress = (not getattr(self._client, "quiet", False)) if progress is None else bool(progress)
         return prefetch_training_bundle(self, progress=show_progress)
 
     def training(
@@ -1102,9 +1010,7 @@ class Dataset:
         from .training import load_training_bundle, slice_training_view
 
         cache_key = (
-            "__default__"
-            if recipe_yaml is None
-            else hashlib.sha256(str(recipe_yaml).encode("utf-8")).hexdigest()
+            "__default__" if recipe_yaml is None else hashlib.sha256(str(recipe_yaml).encode("utf-8")).hexdigest()
         )
         if next_session is not None:
             next_session = clocks.day(next_session).isoformat()
@@ -1113,11 +1019,7 @@ class Dataset:
                 cache_key += ":final-anchor"
         loaded = self._training_bundle_cache.get(cache_key)
         if loaded is None:
-            show_progress = (
-                (not getattr(self._client, "quiet", False))
-                if progress is None
-                else bool(progress)
-            )
+            show_progress = (not getattr(self._client, "quiet", False)) if progress is None else bool(progress)
             loaded = load_training_bundle(
                 self,
                 progress=show_progress,
@@ -1149,11 +1051,7 @@ class Dataset:
             *self._parts("raw"),
         ]
         available = self.manifest.get("data_families", {})
-        target_families = (
-            list(families)
-            if families is not None
-            else [f for f in DATA_FAMILIES if f in available]
-        )
+        target_families = list(families) if families is not None else [f for f in DATA_FAMILIES if f in available]
         for family in target_families:
             all_items.extend(self._family_parts(family))
         self._fetch_parts(all_items)
@@ -1182,9 +1080,7 @@ class Dataset:
             order = {aid: idx for idx, aid in enumerate(ids)}
             df = df[df["asset_id"].isin(ids)].copy()
             df["_order"] = df["asset_id"].map(order)
-            df = (
-                df.sort_values("_order").drop(columns=["_order"]).reset_index(drop=True)
-            )
+            df = df.sort_values("_order").drop(columns=["_order"]).reset_index(drop=True)
         if verified_only and "issuer_mapping_status" in df.columns:
             df = df[df["issuer_mapping_status"].eq("verified")].reset_index(drop=True)
         df.attrs["dataset_version"] = self.id
@@ -1195,9 +1091,7 @@ class Dataset:
         """Frozen ordered trading session dates (YYYY-MM-DD) in this version."""
         raw = self.manifest.get("calendar")
         if not isinstance(raw, list):
-            raise DatasetError(
-                "CAPABILITY_MISSING", "这个固定版本未包含冻结交易日历（calendar）。"
-            )
+            raise DatasetError("CAPABILITY_MISSING", "这个固定版本未包含冻结交易日历（calendar）。")
         return list(raw)
 
     def calendar_df(
@@ -1229,22 +1123,14 @@ class Dataset:
             or not key.startswith(f"datasets/{self.id}/")
             or not all(field in descriptor for field in fields)
             or not any(
-                all(item.get(field) == descriptor[field] for field in fields)
-                for item in self.manifest.get("files", [])
+                all(item.get(field) == descriptor[field] for field in fields) for item in self.manifest.get("files", [])
             )
         ):
             raise DatasetError("INTEGRITY", "研究脚本未按该版本的文件摘要登记。")
-        payload, _ = self._client._request(
-            "artifact?" + urllib.parse.urlencode({"key": key})
-        )
+        payload, _ = self._client._request("artifact?" + urllib.parse.urlencode({"key": key}))
         assert payload is not None
-        if (
-            len(payload) != descriptor["size_bytes"]
-            or hashlib.sha256(payload).hexdigest() != descriptor["sha256"]
-        ):
-            raise DatasetError(
-                "INTEGRITY", "研究脚本的 SHA-256 或大小与 manifest 不一致。"
-            )
+        if len(payload) != descriptor["size_bytes"] or hashlib.sha256(payload).hexdigest() != descriptor["sha256"]:
+            raise DatasetError("INTEGRITY", "研究脚本的 SHA-256 或大小与 manifest 不一致。")
         try:
             return payload.decode("utf-8")
         except UnicodeDecodeError:
@@ -1264,28 +1150,18 @@ class Dataset:
             or not key.startswith(f"datasets/{self.id}/")
             or not all(field in descriptor for field in fields)
             or not any(
-                all(item.get(field) == descriptor[field] for field in fields)
-                for item in self.manifest.get("files", [])
+                all(item.get(field) == descriptor[field] for field in fields) for item in self.manifest.get("files", [])
             )
         ):
             raise DatasetError("INTEGRITY", "recipe.yaml 未按该版本的文件摘要登记。")
-        payload, _ = self._client._request(
-            "artifact?" + urllib.parse.urlencode({"key": key})
-        )
+        payload, _ = self._client._request("artifact?" + urllib.parse.urlencode({"key": key}))
         assert payload is not None
-        if (
-            len(payload) != descriptor["size_bytes"]
-            or hashlib.sha256(payload).hexdigest() != descriptor["sha256"]
-        ):
-            raise DatasetError(
-                "INTEGRITY", "recipe.yaml 的 SHA-256 或大小与 manifest 不一致。"
-            )
+        if len(payload) != descriptor["size_bytes"] or hashlib.sha256(payload).hexdigest() != descriptor["sha256"]:
+            raise DatasetError("INTEGRITY", "recipe.yaml 的 SHA-256 或大小与 manifest 不一致。")
         try:
             return payload.decode("utf-8")
         except UnicodeDecodeError:
-            raise DatasetError(
-                "INTEGRITY", "recipe.yaml 不是有效的 UTF-8 文本。"
-            ) from None
+            raise DatasetError("INTEGRITY", "recipe.yaml 不是有效的 UTF-8 文本。") from None
 
     def resolve(self, symbols: str | Sequence[str] | None) -> list[str]:
         """Tickers or asset UUIDs -> asset UUIDs.
@@ -1302,9 +1178,7 @@ class Dataset:
         for value in [symbols] if isinstance(symbols, str) else list(symbols):
             if _UUID.match(value):
                 if value not in known:
-                    raise DatasetError(
-                        "ASSET_OUTSIDE_VERSION", f"{value} 不在这个版本的证券范围内。"
-                    )
+                    raise DatasetError("ASSET_OUTSIDE_VERSION", f"{value} 不在这个版本的证券范围内。")
                 ids.append(value)
                 continue
             matches = list(
@@ -1320,18 +1194,10 @@ class Dataset:
                     f"{value} 不在这个版本（{len(assets):,} 个证券）。",
                 )
             if len(matches) > 1:
-                active = [
-                    asset
-                    for asset in matches
-                    if str(asset.get("status", "")).lower() == "active"
-                ]
+                active = [asset for asset in matches if str(asset.get("status", "")).lower() == "active"]
                 if len(active) == 1:
                     chosen = str(active[0]["asset_id"])
-                    others = [
-                        str(asset["asset_id"])
-                        for asset in matches
-                        if str(asset["asset_id"]) != chosen
-                    ]
+                    others = [str(asset["asset_id"]) for asset in matches if str(asset["asset_id"]) != chosen]
                     warnings.warn(
                         f"Symbol {value!r} matches {len(matches)} securities in dataset "
                         f"{self.id}; preferring active security {chosen} over inactive "
@@ -1342,8 +1208,7 @@ class Dataset:
                     ids.append(chosen)
                     continue
                 listing = "；".join(
-                    f"{asset['asset_id']} {asset.get('status', '')} {asset.get('name', '')}"
-                    for asset in matches
+                    f"{asset['asset_id']} {asset.get('status', '')} {asset.get('name', '')}" for asset in matches
                 )
                 raise DatasetError(
                     "SYMBOL_AMBIGUOUS",
@@ -1351,9 +1216,7 @@ class Dataset:
                 )
             ids.append(str(matches[0]["asset_id"]))
         if not ids:
-            raise DatasetError(
-                "BAD_REQUEST", "没有选择证券；读整个版本请传 None 或 'all'。"
-            )
+            raise DatasetError("BAD_REQUEST", "没有选择证券；读整个版本请传 None 或 'all'。")
         if len(set(ids)) != len(ids):
             raise DatasetError("BAD_REQUEST", "证券重复。")
         return ids
@@ -1371,9 +1234,7 @@ class Dataset:
             )
         spec = FAMILY_SPECS.get(family)
         if spec is None:
-            raise DatasetError(
-                "CLIENT_TOO_OLD", f"本 SDK {__version__} 不认识 {family} 数据族。"
-            )
+            raise DatasetError("CLIENT_TOO_OLD", f"本 SDK {__version__} 不认识 {family} 数据族。")
         schema = info.get("schema_version", 1)
         if schema not in spec.schema_versions:
             raise DatasetError(
@@ -1389,13 +1250,9 @@ class Dataset:
         moves = (self.manifest.get("relocated_columns") or {}).get(family) or {}
         names = [name for columns in moves.values() for name in columns]
         if moves and (
-            family != "event_observations"
-            or set(moves) != {"event_text"}
-            or not set(names) <= set(EVENT_TEXT_COLUMNS)
+            family != "event_observations" or set(moves) != {"event_text"} or not set(names) <= set(EVENT_TEXT_COLUMNS)
         ):
-            raise DatasetError(
-                "INTEGRITY", f"本 SDK 不支持 {family} 的列迁移 {dict(moves)}。"
-            )
+            raise DatasetError("INTEGRITY", f"本 SDK 不支持 {family} 的列迁移 {dict(moves)}。")
         return names
 
     def _check_event_text(self, stored: set[str]) -> None:
@@ -1424,20 +1281,12 @@ class Dataset:
                 continue
             formula = FORMULAS.get(formula_id)
             if formula is None or (formula.family, formula.column) != (family, column):
-                raise DatasetError(
-                    "INTEGRITY", f"{family}.{column} 的派生公式 {formula_id} 未知。"
-                )
+                raise DatasetError("INTEGRITY", f"{family}.{column} 的派生公式 {formula_id} 未知。")
             missing = sorted(set(formula.inputs) - stored)
             if missing:
-                raise DatasetError(
-                    "INTEGRITY", f"{family} 缺少重算 {column} 所需的列：{missing}。"
-                )
+                raise DatasetError("INTEGRITY", f"{family} 缺少重算 {column} 所需的列：{missing}。")
             derived[column] = formula
-        absent = [
-            name
-            for name in REQUIRED.get(family, ())
-            if name not in stored and name not in derived
-        ]
+        absent = [name for name in REQUIRED.get(family, ()) if name not in stored and name not in derived]
         if absent:
             raise DatasetError(
                 "INTEGRITY",
@@ -1445,9 +1294,7 @@ class Dataset:
             )
         return derived
 
-    def _issuer_ids(
-        self, symbols: str | Sequence[str] | None
-    ) -> tuple[list[str], list[str]]:
+    def _issuer_ids(self, symbols: str | Sequence[str] | None) -> tuple[list[str], list[str]]:
         selected = set(self.resolve(symbols))
         ciks, unmapped_set = [], set()
         for asset in self.manifest["universe"]:
@@ -1466,15 +1313,11 @@ class Dataset:
         if isinstance(families, dict) and "issuer_history" in families:
             hist = self._read_family(
                 "issuer_history",
-                symbols=None
-                if (symbols is None or symbols == "all")
-                else list(selected),
+                symbols=None if (symbols is None or symbols == "all") else list(selected),
             )
             if not hist.empty and "cik" in hist.columns:
                 status_col = (
-                    hist["status"].astype(str)
-                    if "status" in hist.columns
-                    else pd.Series("verified", index=hist.index)
+                    hist["status"].astype(str) if "status" in hist.columns else pd.Series("verified", index=hist.index)
                 )
                 for aid, cik_val, st in zip(
                     hist["asset_id"].astype(str),
@@ -1483,16 +1326,12 @@ class Dataset:
                 ):
                     if aid not in selected or st != "verified":
                         continue
-                    padded = (
-                        cik_val.strip().zfill(10) if cik_val.strip().isdigit() else ""
-                    )
+                    padded = cik_val.strip().zfill(10) if cik_val.strip().isdigit() else ""
                     if re.fullmatch(r"[0-9]{10}", padded) and int(padded) > 0:
                         ciks.append(padded)
                         unmapped_set.discard(aid)
         unmapped = [
-            str(asset["asset_id"])
-            for asset in self.manifest["universe"]
-            if str(asset["asset_id"]) in unmapped_set
+            str(asset["asset_id"]) for asset in self.manifest["universe"] if str(asset["asset_id"]) in unmapped_set
         ]
         if not ciks and symbols is not None and symbols != "all":
             raise DatasetError(
@@ -1501,9 +1340,7 @@ class Dataset:
             )
         return list(dict.fromkeys(ciks)), unmapped
 
-    def _parts(
-        self, kind: str, ids: Sequence[str] | None = None
-    ) -> list[dict[str, Any]]:
+    def _parts(self, kind: str, ids: Sequence[str] | None = None) -> list[dict[str, Any]]:
         prefix = f"datasets/{self.id}/{kind}/"
         files = [
             item
@@ -1517,9 +1354,7 @@ class Dataset:
             item
             for item in files
             if any(
-                index[item["key"]]["first_asset_id"]
-                <= identity
-                <= index[item["key"]]["last_asset_id"]
+                index[item["key"]]["first_asset_id"] <= identity <= index[item["key"]]["last_asset_id"]
                 for identity in ids
             )
         ]
@@ -1562,9 +1397,7 @@ class Dataset:
                     and first_id
                     and last_id
                     and first_id <= last_id
-                    and not any(
-                        first_id <= identity <= last_id for identity in identities
-                    )
+                    and not any(first_id <= identity <= last_id for identity in identities)
                 ):
                     continue
             if (start or end) and clock:
@@ -1600,26 +1433,18 @@ class Dataset:
         whole = symbols is None or symbols == "all"
         if identity_column == "cik":
             identities, unmapped = self._issuer_ids(symbols)
-            attrs.update(
-                unmapped_asset_ids=unmapped, unmapped_asset_count=len(unmapped)
-            )
+            attrs.update(unmapped_asset_ids=unmapped, unmapped_asset_count=len(unmapped))
         elif identity_column == "series_id":
             if whole:
                 identities = None
             else:
                 raw_ids = [symbols] if isinstance(symbols, str) else list(symbols)
-                if not raw_ids or any(
-                    not isinstance(item, str) or not item.strip() for item in raw_ids
-                ):
+                if not raw_ids or any(not isinstance(item, str) or not item.strip() for item in raw_ids):
                     raise DatasetError("BAD_REQUEST", "series_id 需要非空的序列标识。")
-                identities = list(
-                    dict.fromkeys(item.strip().upper() for item in raw_ids)
-                )
+                identities = list(dict.fromkeys(item.strip().upper() for item in raw_ids))
         elif identity_column == "none":
             if not whole:
-                raise DatasetError(
-                    "BAD_REQUEST", f"{family} 不按证券划分：请不传 symbols。"
-                )
+                raise DatasetError("BAD_REQUEST", f"{family} 不按证券划分：请不传 symbols。")
             identities = None
         else:
             identities = None if whole else self.resolve(symbols)
@@ -1645,22 +1470,12 @@ class Dataset:
             return _copy_frame(self._df_cache[cache_key])
 
         before = self._client._mark()
-        parts = (
-            []
-            if identities == []
-            else self._family_parts(
-                family, identities=identities, start=start_s, end=end_s
-            )
-        )
-        mapping_note = (
-            f" · {len(unmapped)} 个证券缺少冻结发行人映射" if unmapped else ""
-        )
+        parts = [] if identities == [] else self._family_parts(family, identities=identities, start=start_s, end=end_s)
+        mapping_note = f" · {len(unmapped)} 个证券缺少冻结发行人映射" if unmapped else ""
         if not parts:
             frame = pd.DataFrame()
             frame.attrs.update(attrs)
-            self._client._say(
-                before, f"{self.id[:8]} {family} 0 行 / 0 个分片{mapping_note}"
-            )
+            self._client._say(before, f"{self.id[:8]} {family} 0 行 / 0 个分片{mapping_note}")
             self._df_cache[cache_key] = frame
             return _copy_frame(frame)
         paths = self._fetch_parts(parts)
@@ -1684,9 +1499,7 @@ class Dataset:
         if (start_s or end_s) and time_col is None:
             raise DatasetError("BAD_REQUEST", f"{family} 不支持按日期筛选。")
         if (start_s or end_s) and time_col not in names:
-            raise DatasetError(
-                "CAPABILITY_MISSING", f"{family} 缺少 {time_col} 时间列。"
-            )
+            raise DatasetError("CAPABILITY_MISSING", f"{family} 缺少 {time_col} 时间列。")
         scalar_filters: list[tuple[str, Sequence[Any]]] = []
         if event_uids is not None and "event_uid" in names:
             uid_type = ds.schema.field("event_uid").type
@@ -1696,9 +1509,7 @@ class Dataset:
         asset_ids_wanted = None
         if identities is not None:
             # Families that link events to securities carry an asset_ids list instead.
-            if "asset_ids" in names and (
-                family == "event_observations" or identity_column not in names
-            ):
+            if "asset_ids" in names and (family == "event_observations" or identity_column not in names):
                 asset_ids_wanted = set(identities)
             elif identity_column in names:
                 scalar_filters.append((identity_column, identities))
@@ -1758,15 +1569,9 @@ class Dataset:
             wide = None
         if adjusted == "both":
             if wide:
-                raise DatasetError(
-                    "BAD_REQUEST", "adjusted='both' 不能与 wide 同时使用。"
-                )
-            raw_df = self.prices(
-                symbols, start, end, adjusted=False, fields=fields, wide=None
-            )
-            adj_df = self.prices(
-                symbols, start, end, adjusted=True, fields=fields, wide=None
-            )
+                raise DatasetError("BAD_REQUEST", "adjusted='both' 不能与 wide 同时使用。")
+            raw_df = self.prices(symbols, start, end, adjusted=False, fields=fields, wide=None)
+            adj_df = self.prices(symbols, start, end, adjusted=True, fields=fields, wide=None)
             combined = pd.concat([raw_df, adj_df], ignore_index=True)
             combined.attrs.update(
                 dataset_version=self.id,
@@ -1805,9 +1610,7 @@ class Dataset:
         for clause in clauses:
             condition = clause if condition is None else condition & clause
         if paths:
-            table = pads.dataset(paths, format="parquet").to_table(
-                columns=columns, filter=condition
-            )
+            table = pads.dataset(paths, format="parquet").to_table(columns=columns, filter=condition)
             table = table.sort_by([("asset_id", "ascending"), ("date", "ascending")])
         else:
             table = pa.table({name: [] for name in columns})
@@ -1837,27 +1640,15 @@ class Dataset:
         """Events frozen in this version: SEC filings, corporate actions, news metadata and the earnings calendar."""
         families = self.manifest.get("data_families")
         # A profile release lists every family it wrote: no events family means none.
-        if self.manifest.get("profile") or (
-            isinstance(families, dict) and "events" in families
-        ):
+        if self.manifest.get("profile") or (isinstance(families, dict) and "events" in families):
             self._require_family("events")
         before = self._client._mark()
         start_s, end_s = _range(start, end)
-        paths = self._fetch_parts(
-            self._family_parts("events", start=start_s, end=end_s)
-        )
+        paths = self._fetch_parts(self._family_parts("events", start=start_s, end=end_s))
         if not paths:
             return pd.DataFrame()
-        wanted = (
-            None
-            if (symbols is None or symbols == "all")
-            else set(self.resolve(symbols))
-        )
-        source_list = (
-            ([sources] if isinstance(sources, str) else list(sources))
-            if sources
-            else None
-        )
+        wanted = None if (symbols is None or symbols == "all") else set(self.resolve(symbols))
+        source_list = ([sources] if isinstance(sources, str) else list(sources)) if sources else None
         ds = pads.dataset(paths, format="parquet")
         names = set(ds.schema.names)
         if source_list and "source" not in names and "sec" not in source_list:
@@ -1872,9 +1663,7 @@ class Dataset:
                     asset_ids_wanted = wanted
                 elif "symbol" in names:
                     allowed_symbols = [
-                        asset["symbol"]
-                        for asset in self.manifest["universe"]
-                        if asset["asset_id"] in wanted
+                        asset["symbol"] for asset in self.manifest["universe"] if asset["asset_id"] in wanted
                     ]
                     scalar_filters.append(("symbol", allowed_symbols))
             table = _scan_batches(
@@ -1891,13 +1680,9 @@ class Dataset:
             frame = frame.assign(source="sec", event_date=frame["filing_date"])
         frame = frame.reset_index(drop=True)
         if "available_session" in frame:
-            frame["available_session"] = pd.to_datetime(
-                frame["available_session"], format="%Y-%m-%d", errors="coerce"
-            )
+            frame["available_session"] = pd.to_datetime(frame["available_session"], format="%Y-%m-%d", errors="coerce")
         elif not self._client.quiet:
-            print(
-                "research_datasets · 这个版本冻结得较早，没有 available_session 列；直接用事件日期可能引入未来信息。"
-            )
+            print("research_datasets · 这个版本冻结得较早，没有 available_session 列；直接用事件日期可能引入未来信息。")
         self._client._say(before, f"{self.id[:8]} 事件 {len(frame):,} 条")
         frame.attrs.update(dataset_version=self.id)
         return frame
@@ -1932,9 +1717,7 @@ class Dataset:
             selected = frame[columns].copy()
             selected.attrs.update(frame.attrs)
             return selected
-        return self._read_family(
-            name, symbols=symbols, start=start, end=end, columns=columns
-        )
+        return self._read_family(name, symbols=symbols, start=start, end=end, columns=columns)
 
     def event_observations(
         self,
@@ -1954,11 +1737,7 @@ class Dataset:
         """
         self._require_family("event_observations")
         moved = self._relocated("event_observations")
-        text = [
-            name
-            for name in moved
-            if (name in columns if columns is not None else with_text)
-        ]
+        text = [name for name in moved if (name in columns if columns is not None else with_text)]
         read = columns
         if text and columns is not None:
             read = list(dict.fromkeys([*columns, "event_uid", "observation_sequence"]))
@@ -1991,44 +1770,27 @@ class Dataset:
             self._require_family("event_text")
             parts = self._family_parts("event_text")
             empty = (
-                pads.dataset([str(self._client._part(parts[0]))], format="parquet")
-                .schema.empty_table()
-                .to_pandas()
+                pads.dataset([str(self._client._part(parts[0]))], format="parquet").schema.empty_table().to_pandas()
                 if parts
                 else pd.DataFrame()
             )
-            return frame.assign(
-                **{
-                    name: empty[name] if name in empty else pd.Series(dtype=object)
-                    for name in missing
-                }
-            )
+            return frame.assign(**{name: empty[name] if name in empty else pd.Series(dtype=object) for name in missing})
         uids = frame["event_uid"].dropna().unique().tolist()
-        texts = (
-            self._read_family("event_text", event_uids=uids) if uids else pd.DataFrame()
-        )
+        texts = self._read_family("event_text", event_uids=uids) if uids else pd.DataFrame()
         keys = ["event_uid", "observation_sequence"]
-        if (
-            texts.empty
-            or not {*keys, *missing} <= set(texts.columns)
-            or texts.duplicated(keys).any()
-        ):
+        if texts.empty or not {*keys, *missing} <= set(texts.columns) or texts.duplicated(keys).any():
             raise DatasetError("INTEGRITY", "event_text 缺失、缺列或主键重复。")
         versions = pd.DataFrame(
             {
                 "event_uid": frame["event_uid"].to_numpy(dtype=object),
-                "observation_sequence": frame["observation_sequence"].to_numpy(
-                    dtype=np.int64
-                ),
+                "observation_sequence": frame["observation_sequence"].to_numpy(dtype=np.int64),
                 "_row": np.arange(len(frame)),
             }
         )
         rows = pd.DataFrame(
             {
                 "event_uid": texts["event_uid"].to_numpy(dtype=object),
-                "observation_sequence": texts["observation_sequence"].to_numpy(
-                    dtype=np.int64
-                ),
+                "observation_sequence": texts["observation_sequence"].to_numpy(dtype=np.int64),
                 "_text": np.arange(len(texts)),
             }
         )
@@ -2069,9 +1831,7 @@ class Dataset:
         """Per-security source check records frozen in this version."""
         return self._read_family("source_checks", symbols=symbols)
 
-    def price_coverage(
-        self, symbols: str | Sequence[str] | None = None
-    ) -> pd.DataFrame:
+    def price_coverage(self, symbols: str | Sequence[str] | None = None) -> pd.DataFrame:
         """Per-security price coverage records frozen in this version."""
         return self._read_family("price_coverage", symbols=symbols)
 
@@ -2082,9 +1842,7 @@ class Dataset:
         end: str | date | None = None,
     ) -> pd.DataFrame:
         """Point-in-time security history filtered by observed_at date bounds."""
-        return self._read_family(
-            "security_history", symbols=symbols, start=start, end=end
-        )
+        return self._read_family("security_history", symbols=symbols, start=start, end=end)
 
     def earnings(
         self,
@@ -2097,9 +1855,7 @@ class Dataset:
         For point-in-time calendar snapshots use ``earnings_calendar(asof=...)``; for
         filing-derived announcement timing and volume confirmation use ``earnings_announcements()``.
         """
-        return self._read_family(
-            "earnings_observations", symbols=symbols, start=start, end=end
-        )
+        return self._read_family("earnings_observations", symbols=symbols, start=start, end=end)
 
     def earnings_announcements(
         self,
@@ -2134,9 +1890,7 @@ class Dataset:
         )
         if not frame.empty and symbols is not None and symbols != "all":
             wanted = {str(aid) for aid in self.resolve(symbols)}
-            frame = frame[frame["asset_id"].astype(str).isin(wanted)].reset_index(
-                drop=True
-            )
+            frame = frame[frame["asset_id"].astype(str).isin(wanted)].reset_index(drop=True)
         return frame
 
     def sec_event_specs(
@@ -2148,9 +1902,7 @@ class Dataset:
         """Build typed SEC ``EventSpec`` definitions from this dataset's manifest vocabulary."""
         return _sec_event_specs(self, prefix=prefix, fallback=fallback)
 
-    def _expand_by_asset(
-        self, frame: pd.DataFrame, symbols: str | Sequence[str] | None
-    ) -> pd.DataFrame:
+    def _expand_by_asset(self, frame: pd.DataFrame, symbols: str | Sequence[str] | None) -> pd.DataFrame:
         if frame.empty or "cik" not in frame.columns:
             return frame
         sec = self.securities(symbols, verified_only=True)
@@ -2188,16 +1940,12 @@ class Dataset:
         metric_list: list[str] | None = None
         if metrics is not None:
             metric_list = [metrics] if isinstance(metrics, str) else list(metrics)
-            if not metric_list or any(
-                not isinstance(metric, str) or not metric for metric in metric_list
-            ):
+            if not metric_list or any(not isinstance(metric, str) or not metric for metric in metric_list):
                 raise DatasetError("BAD_REQUEST", "metrics 需要非空的指标名称。")
         tag_list: list[str] | None = None
         if tags is not None:
             tag_list = [tags] if isinstance(tags, str) else list(tags)
-            if not tag_list or any(
-                not isinstance(tag, str) or not tag for tag in tag_list
-            ):
+            if not tag_list or any(not isinstance(tag, str) or not tag for tag in tag_list):
                 raise DatasetError("BAD_REQUEST", "tags 需要非空的标签名称。")
         frame = self._read_family(
             "fundamentals",
@@ -2208,9 +1956,7 @@ class Dataset:
         )
         if not frame.empty:
             if period_kind is not None and "period_kind" in frame.columns:
-                kinds = (
-                    {period_kind} if isinstance(period_kind, str) else set(period_kind)
-                )
+                kinds = {period_kind} if isinstance(period_kind, str) else set(period_kind)
                 frame = frame[frame["period_kind"].isin(kinds)].reset_index(drop=True)
             if active_only and "is_retracted" in frame.columns:
                 frame = frame[frame["is_retracted"].eq(False)].reset_index(drop=True)
@@ -2241,11 +1987,7 @@ class Dataset:
             derived = self._derived("fundamentals", names)
             proj = None
             if columns is not None:
-                proj = [
-                    name
-                    for name in dict.fromkeys(columns)
-                    if name in names or name in derived
-                ]
+                proj = [name for name in dict.fromkeys(columns) if name in names or name in derived]
             scan, derived = _derived_scan(proj, derived)
             scalar_filters: list[tuple[str, Sequence[Any]]] = []
             if identities is not None and "cik" in names:
@@ -2387,11 +2129,7 @@ class Dataset:
         """Frozen monthly point-in-time universe membership rows, optionally filtered by ``rule_version``."""
         read_cols = columns
         drop_rule = False
-        if (
-            rule_version is not None
-            and columns is not None
-            and "rule_version" not in columns
-        ):
+        if rule_version is not None and columns is not None and "rule_version" not in columns:
             read_cols = [*columns, "rule_version"]
             drop_rule = True
         frame = self._read_family(
@@ -2401,15 +2139,9 @@ class Dataset:
             end=end,
             columns=read_cols,
         )
-        if (
-            rule_version is not None
-            and not frame.empty
-            and "rule_version" in frame.columns
-        ):
+        if rule_version is not None and not frame.empty and "rule_version" in frame.columns:
             saved_attrs = dict(frame.attrs)
-            frame = frame[
-                frame["rule_version"].astype(str) == rule_version
-            ].reset_index(drop=True)
+            frame = frame[frame["rule_version"].astype(str) == rule_version].reset_index(drop=True)
             if drop_rule and columns is not None:
                 frame = frame[list(columns)].copy()
             frame.attrs.update(saved_attrs)
@@ -2533,9 +2265,7 @@ class Dataset:
         ):
             return _fundamental_factors(derived_or_symbols)
         if time_policy is None:
-            raise ValueError(
-                "time_policy is required when computing derived fundamentals"
-            )
+            raise ValueError("time_policy is required when computing derived fundamentals")
         derived = self.derived_fundamentals(
             derived_or_symbols,
             time_policy=time_policy,
@@ -2767,15 +2497,9 @@ class Dataset:
         no_dup_seq = True
         all_active_finite = True
         if not facts.empty:
-            no_dup_seq = not bool(
-                facts.duplicated(["fact_id", "observation_sequence"]).any()
-            )
+            no_dup_seq = not bool(facts.duplicated(["fact_id", "observation_sequence"]).any())
             # Without observation_id a version is identified by its natural key.
-            obs_unique = (
-                bool(facts["observation_id"].is_unique)
-                if has_observation_id
-                else no_dup_seq
-            )
+            obs_unique = bool(facts["observation_id"].is_unique) if has_observation_id else no_dup_seq
             for cik_val, group in facts.groupby("cik", observed=True):
                 active = group[group["is_retracted"].eq(False)]
                 finite_ok = bool(active["value"].map(_is_finite_decimal).all())
@@ -2804,9 +2528,7 @@ class Dataset:
             cik_raw = str(record.get("cik") or "")
             cik_padded = cik_raw.zfill(10) if cik_raw else ""
             status = str(record.get("issuer_mapping_status") or "")
-            is_verified = status == "verified" and bool(
-                re.fullmatch(r"[0-9]{10}", cik_padded)
-            )
+            is_verified = status == "verified" and bool(re.fullmatch(r"[0-9]{10}", cik_padded))
             f_stat = fact_stats_by_cik.get(
                 cik_padded,
                 {
@@ -2819,9 +2541,7 @@ class Dataset:
             c_stat = check_by_cik.get(
                 cik_padded,
                 {
-                    "financial_check_status": "missing"
-                    if is_verified
-                    else "not_applicable",
+                    "financial_check_status": "missing" if is_verified else "not_applicable",
                     "fetch_performed": False,
                     "initial_check": False,
                     "check_sequence": 0,
@@ -2851,14 +2571,10 @@ class Dataset:
             "calendar_last": cal[-1] if cal else None,
             "securities": len(self.manifest.get("universe", [])),
             "selected_securities": len(audit_df),
-            "verified_issuers": int(
-                audit_df.loc[audit_df["verified_issuer"], "cik"].nunique()
-            )
+            "verified_issuers": int(audit_df.loc[audit_df["verified_issuer"], "cik"].nunique())
             if not audit_df.empty
             else 0,
-            "unmapped_securities": int((~audit_df["verified_issuer"]).sum())
-            if not audit_df.empty
-            else 0,
+            "unmapped_securities": int((~audit_df["verified_issuer"]).sum()) if not audit_df.empty else 0,
             "fact_rows": len(facts),
             "fact_issuers": int(facts["cik"].nunique()) if not facts.empty else 0,
             "observation_id_unique": obs_unique,
@@ -2889,17 +2605,13 @@ class Dataset:
             if has_observation_id and not obs_unique:
                 problems.append("duplicate observation_id in fundamentals")
             if not no_dup_seq:
-                problems.append(
-                    "duplicate (fact_id, observation_sequence) in fundamentals"
-                )
+                problems.append("duplicate (fact_id, observation_sequence) in fundamentals")
             if not all_active_finite:
                 problems.append("non-finite Decimal value in active fundamentals")
             if (
                 has_fin_checks
                 and not audit_df.empty
-                and not audit_df["financial_check_status"]
-                .isin({"checked", "not_changed"})
-                .all()
+                and not audit_df["financial_check_status"].isin({"checked", "not_changed"}).all()
             ):
                 problems.append("financial_checks contains an unsuccessful status")
             if problems:
@@ -3095,9 +2807,7 @@ class Dataset:
             output_dir=output_dir,
         )
 
-    def prepare(
-        self, **kwargs: Any
-    ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame | None, dict[str, Any]]:
+    def prepare(self, **kwargs: Any) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame | None, dict[str, Any]]:
         """Backward-compatible wrapper around ``research_datasets.prepare(self, ...)``."""
         kwargs.setdefault("dataset_id", self.id)
         return _prepare(self, **kwargs)

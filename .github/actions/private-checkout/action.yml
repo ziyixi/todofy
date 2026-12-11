@@ -45,7 +45,7 @@ runs:
         [[ "$PRIVATE_CHECKOUT_REVISION" =~ ^[0-9a-f]{40}$ ]] || refuse PRIVATE_CHECKOUT_INPUT_INVALID
         destination="$PRIVATE_CHECKOUT_PATH"
         case "/$destination/" in
-          //|/\/*|*/../*) refuse PRIVATE_CHECKOUT_INPUT_INVALID ;;
+          //*|*/../*) refuse PRIVATE_CHECKOUT_INPUT_INVALID ;;
         esac
         if [ -e "$destination" ] && { [ ! -d "$destination" ] || [ -n "$(ls -A "$destination")" ]; }; then
           refuse PRIVATE_CHECKOUT_INPUT_INVALID

@@ -28,11 +28,7 @@ EXTRACTOR_OTHER = "rx2-other99999999999"
 
 
 def _decision_utc(entry_day: date) -> pd.Timestamp:
-    return (
-        pd.Timestamp(f"{entry_day.isoformat()} 06:00:00")
-        .tz_localize("America/New_York")
-        .tz_convert("UTC")
-    )
+    return pd.Timestamp(f"{entry_day.isoformat()} 06:00:00").tz_localize("America/New_York").tz_convert("UTC")
 
 
 def _business_sessions(start: str, count: int) -> list[date]:
@@ -186,15 +182,11 @@ class ReleaseFeaturesTest(unittest.TestCase):
                 release_documents=pd.DataFrame([doc]),
                 extraction_facts=pd.DataFrame([result]),
                 fundamentals_df=pd.DataFrame(prior_facts),
-                earnings_announcements=pd.DataFrame(reports)
-                if reports is not None
-                else None,
+                earnings_announcements=pd.DataFrame(reports) if reports is not None else None,
             )
 
         version = read_version(fact, [prior])
-        ledger = research_datasets.fiscal_quarters(
-            version, time_policy="public_reconstructed", concepts=("revenue",)
-        )
+        ledger = research_datasets.fiscal_quarters(version, time_policy="public_reconstructed", concepts=("revenue",))
         self.assertEqual(ledger["value_first"].tolist(), [100.0])
         self.assertEqual(ledger["period_end"].tolist(), [date(2024, 3, 30)])
 
@@ -203,9 +195,7 @@ class ReleaseFeaturesTest(unittest.TestCase):
         np.testing.assert_allclose(out["release_revenue_yoy"], [0.2, 0.2])
         observed = release_features(version, cands, time_policy="observed_content")
         np.testing.assert_allclose(observed["release_revenue_yoy"], [0.2, 0.2])
-        unclocked = read_version(
-            {key: val for key, val in fact.items() if key != "recorded_at"}, [prior]
-        )
+        unclocked = read_version({key: val for key, val in fact.items() if key != "recorded_at"}, [prior])
         observed = release_features(unclocked, cands, time_policy="observed_content")
         self.assertTrue(observed["release_revenue_yoy"].isna().all())
 
@@ -411,9 +401,7 @@ class ReleaseFeaturesTest(unittest.TestCase):
             release_documents=docs,
         )
         self.assertIsNone(default_extractor_version(ver_no_default))
-        empty = release_features(
-            ver_no_default, cands, time_policy="public_reconstructed"
-        )
+        empty = release_features(ver_no_default, cands, time_policy="public_reconstructed")
         self.assertTrue(empty.columns.empty)
         self.assertEqual(len(empty), 2)
 
@@ -422,9 +410,7 @@ class ReleaseFeaturesTest(unittest.TestCase):
             default_extractor=EXTRACTOR_V2,
             release_documents=None,
         )
-        empty_no_docs = release_features(
-            ver_no_docs, cands, time_policy="public_reconstructed"
-        )
+        empty_no_docs = release_features(ver_no_docs, cands, time_policy="public_reconstructed")
         self.assertTrue(empty_no_docs.columns.empty)
         self.assertIn("release_documents", empty_no_docs.attrs["release_missing"])
 
@@ -689,9 +675,7 @@ class ReleaseFeaturesTest(unittest.TestCase):
             extraction_facts=facts,
         )
         cands = _candidates(sessions, [0, 3, 5, 130])
-        fund = pd.DataFrame(
-            {"market_cap_issuer_value": [10_000_000_000.0] * 4}, index=cands.index
-        )
+        fund = pd.DataFrame({"market_cap_issuer_value": [10_000_000_000.0] * 4}, index=cands.index)
 
         # Under public_reconstructed, release 1 facts are immediately visible at idx 0!
         pub_out = release_features(
@@ -730,9 +714,7 @@ class ReleaseFeaturesTest(unittest.TestCase):
         self.assertEqual(pub_out.loc[2, "guidance_revenue_raised"], 1.0)
 
         # At idx 130 (> 120 sessions after release 2), status ages out to "document_missing"!
-        self.assertEqual(
-            pub_out.loc[3, "release_extraction_status"], "document_missing"
-        )
+        self.assertEqual(pub_out.loc[3, "release_extraction_status"], "document_missing")
         self.assertTrue(np.isnan(pub_out.loc[3, "release_sessions_since"]))
 
         # Under observed_content, at idx 0 (before recorded_at on sessions[3]), facts are NOT yet visible!

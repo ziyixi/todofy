@@ -24,6 +24,5 @@ if __name__ == "__main__":
     (output / "build-info.json").write_text(json.dumps({"source_sha": sha}))
     write_policy(args.profile.parent, output / "console-access.json")
     args.labels.write_text(
-        "org.opencontainers.image.source=https://github.com/ziyixi/todofy\n"
-        f"org.opencontainers.image.revision={sha}\n"
+        f"org.opencontainers.image.source=https://github.com/ziyixi/todofy\norg.opencontainers.image.revision={sha}\n"
     )
