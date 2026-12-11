@@ -24,7 +24,9 @@ application. Credentials come only from environment variables.
 The owner-only SQLite ledger freezes targets and request identity. Repeating a create returns the
 same record; changing its body conflicts. An unfinished operation blocks another release. Resume
 requires the exact current etag and an independently deduplicated UUID. Held/failed operations never
-restart automatically.
+restart automatically. [release-ledger-v1](../../../../contracts/release-ledger-v1/README.md) states these rules in
+Lean, proves at most one release is ever unfinished and the deployed release never moves back, and
+`platform/tests/deployment/test_release_ledger_contract.py` replays its traces on the store.
 
 The durable checkpoints are:
 
