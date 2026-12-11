@@ -45,9 +45,9 @@ enum ErrorReason {
   ERROR_REASON_GMAIL_WRITE_NOT_ALLOWED = 9;
   // UNAVAILABLE (503): Gmail or Workers AI did not answer; repeat the request with the same request_id.
   ERROR_REASON_DEPENDENCY_UNAVAILABLE = 10;
-  // FAILED_PRECONDITION, sent with HTTP 410 Gone: a path of the API before this version (`/api/v1/...`), which
-  // only a page loaded before the update calls. Reload the page. Answered for one release. Also (HTTP 400) a
-  // retired method or option of this version: the label consolidation and the one-time rechecks.
+  // FAILED_PRECONDITION (HTTP 400): a retired method or option of this version, the label consolidation and the
+  // one-time rechecks. Reload the page. Until 2026-12-11 also the HTTP 410 answer to a path of the API before this
+  // version (`/api/v1/...`), which is NOT_FOUND now.
   ERROR_REASON_RELOAD_REQUIRED = 11;
   // FAILED_PRECONDITION (400): a state restored from the retired label consolidation holds an unfinished job;
   // every mutation but UpdateSettings waits until the owner resolves it.

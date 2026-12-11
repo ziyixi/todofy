@@ -1,7 +1,7 @@
 /**
  * The Worker's HTTP surface with a stub HomeState (src/http.ts, src/api.ts): Access on every path but /health, CSRF
  * and Origin on every mutation, the owner API's routes, its google.rpc.Status errors, the views passed through with
- * their ETags, and the retired /api/v2 routes' reload answer. The workerd suite (test/runtime) runs the same routes
+ * their ETags, and NOT_FOUND on every other /api path. The workerd suite (test/runtime) runs the same routes
  * against the real HomeState.
  */
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -17,20 +17,12 @@ import {
 import type { BackupOverview } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { AttentionItemSchema } from '@ziyixi/proto/dashboard/ui/v1/attention_pb';
 import { parseStatus } from '@ziyixi/proto/rpc-status';
-import type {
-  AttentionItem,
-  CanaryRun,
-  CsrfResponse,
-  GuardView,
-  HealthResponse,
-  LegacyApiError,
-  Registry,
-} from '../src/api-types.ts';
+import type { AttentionItem, CanaryRun, GuardView, HealthResponse, Registry } from '../src/api-types.ts';
 import { runView, newRun } from '../src/canary.ts';
 import type { Env } from '../src/env.ts';
 import worker from '../src/index.ts';
 import { handlers, REASONS } from '../src/api.ts';
-import { API_DOMAIN, LEGACY_CODES, LEGACY_RELOAD_CODE, legacyCode, RELOAD_MESSAGE } from '../src/http.ts';
+import { API_DOMAIN } from '../src/http.ts';
 import { RESTORE_RUNNING } from '../src/restore.ts';
 import { callWebsiteRequest, callWebsiteSyncStatus, unconfirmedWebsiteRequest } from '../src/website-sync.ts';
 import { accessClaims, testIssuer, type TestIssuer } from './jwt.ts';
@@ -62,7 +54,6 @@ const PATHS = {
   platformOpsKey: '/api/v1/platformOpsKey',
   rotatePlatformOpsKey: '/api/v1/platformOpsKey:rotate',
   backupOverview: '/api/v1/backupOverview',
-  csrf: '/api/csrf',
 } as const;
 
 /** HomeState's backup status (a valid common.backup.v1 BackupStatus): a restore just started. */
@@ -311,16 +302,6 @@ function expectPrivate(response: Response, cache = 'no-store'): void {
   expect(response.headers.get('content-security-policy')).toContain("connect-src 'self'");
 }
 
-async function csrf(env: Env): Promise<{ token: string; cookie: string }> {
-  const response = await call(env, PATHS.csrf);
-  expect(response.status).toBe(200);
-  expectPrivate(response);
-  expect(response.headers.get('set-cookie')).toBeNull();
-  const body = await response.json<CsrfResponse>();
-  expect(body.token).toBe('1');
-  return { token: body.token, cookie: '' };
-}
-
 async function mutate(
   env: Env,
   path: string,
@@ -377,7 +358,7 @@ describe('Access', () => {
       (await token()).slice(0, -4) + 'AAAA',
     ];
     for (const jwt of cases) {
-      for (const path of [PATHS.home, PATHS.registry, PATHS.csrf, '/api/v1/nothing']) {
+      for (const path of [PATHS.home, PATHS.registry, '/api/v1/nothing']) {
         const response = await call(env, path, { jwt });
         expect(response.status, path).toBe(401);
         expect(await reasonOf(response)).toBe('UNAUTHORIZED');
@@ -465,13 +446,9 @@ describe('Access', () => {
     const local = async (env: Env, path: string, body?: unknown): Promise<Response> => {
       const url = `http://127.0.0.1:8787${path}`;
       if (body === undefined) return worker.fetch(incoming(url), env);
-      const issued = await worker.fetch(incoming(`http://127.0.0.1:8787${PATHS.csrf}`), env);
-      const { token: csrfToken } = await issued.json<CsrfResponse>();
-      const cookie = (issued.headers.get('set-cookie') ?? '').split(';')[0] ?? '';
       const headers = {
         origin: 'http://127.0.0.1:8787',
-        'x-csrf-token': csrfToken,
-        cookie,
+        'x-csrf-token': '1',
         'content-type': 'application/json',
       };
       return worker.fetch(incoming(url, { method: 'POST', headers, body: JSON.stringify(body) }), env);
@@ -505,18 +482,6 @@ describe('Access', () => {
 });
 
 describe('CSRF and mutations', () => {
-  it('keeps the static compatibility token at /api/csrf without a cookie (GET only)', async () => {
-    const { env } = makeEnv();
-    const pair = await csrf(env);
-    expect(pair).toEqual({ token: '1', cookie: '' });
-    for (const method of ['POST', 'HEAD']) {
-      const refused = await call(env, PATHS.csrf, { method });
-      expect(refused.status, method).toBe(405);
-      expect(refused.headers.get('allow')).toBe('GET');
-      expect(refused.headers.get('set-cookie')).toBeNull();
-    }
-  });
-
   it('starts a canary with Origin + CSRF and answers its first run', async () => {
     const { env, calls } = makeEnv();
     const response = await mutate(env, PATHS.canary, { request_id: REQUEST_ID.toUpperCase() });
@@ -654,7 +619,7 @@ describe('CSRF and mutations', () => {
 
   it('reads at most 2 KiB of a chunked body (no Content-Length) and never buffers the rest', async () => {
     const { env, calls } = makeEnv();
-    const pair = await csrf(env);
+    const pair = { token: '1', cookie: '' };
     let pulled = 0;
     let cancelled = false;
     // An endless upload: 64 KiB chunks until cancelled.
@@ -790,101 +755,23 @@ describe('routing', () => {
   });
 });
 
-/** The error codes of the UI before dashboard.ui.v1 (its ApiErrorCode at 327ad52), frozen: that client no longer changes. */
-const OLD_UI_CODES = [
-  'unauthorized',
-  'access_not_configured',
-  'not_configured',
-  'csrf_failed',
-  'bad_request',
-  'not_found',
-  'method_not_allowed',
-  'canary_active',
-  'canary_disabled',
-  'canary_limit',
-  'unavailable',
-] as const;
-
-/**
- * What a tab still running the old UI makes of an error answer: its readError (dashboard/web/src/api/client.ts at
- * 327ad52), step for step. The envelope's message is shown only for a code it knows; anything else is its generic
- * "unrecognized response" error.
- */
-async function oldUiError(response: Response): Promise<{ status: number; code: string; message: string }> {
-  try {
-    const body = await response.json<{ error?: { code?: unknown; message?: unknown } }>();
-    const error = body.error;
-    if (error && typeof error.code === 'string' && (OLD_UI_CODES as readonly string[]).includes(error.code)) {
-      const message = typeof error.message === 'string' && error.message ? error.message : `<copy of ${error.code}>`;
-      return { status: response.status, code: error.code, message };
-    }
-  } catch {
-    // An HTML answer, as from the Access edge.
-  }
-  return {
-    status: response.status,
-    code: 'bad_response',
-    message: `服务返回了无法识别的响应（HTTP ${String(response.status)}）`,
-  };
-}
-
-describe('the retired /api/v2 routes', () => {
-  it('only use codes the old UI knows', () => {
-    expect(LEGACY_CODES).toEqual(OLD_UI_CODES);
-    expect(OLD_UI_CODES).toContain(LEGACY_RELOAD_CODE);
-    // Every reason an authentication failure may carry, INTERNAL (a bug) as `unavailable`.
-    for (const reason of Object.keys(REASONS)) expect(OLD_UI_CODES, reason).toContain(legacyCode(reason));
-    expect(legacyCode('INTERNAL')).toBe('unavailable');
-    expect(legacyCode('UNAUTHORIZED')).toBe('unauthorized');
-  });
-
-  it('answer 410 with the reload message, which the old UI shows, behind Access, without calling the object', async () => {
-    const { env, calls } = makeEnv();
+describe('the retired paths', () => {
+  it('answer NOT_FOUND behind Access, without calling the object', async () => {
+    const { env, calls, assets } = makeEnv();
     for (const [path, method] of [
       ['/api/v2/home', 'GET'],
-      ['/api/v2/home?refresh=1', 'GET'],
-      ['/api/v2/registry', 'GET'],
-      ['/api/v2/csrf', 'GET'],
       ['/api/v2/guard', 'POST'],
-      ['/api/v2/canary', 'POST'],
-      ['/api/v2/nothing', 'GET'],
+      ['/api/csrf', 'GET'],
       ['/api', 'GET'],
     ] as const) {
       const response = await call(env, path, { method });
-      expect(response.status, path).toBe(410);
+      expect(response.status, path).toBe(404);
+      expect(await reasonOf(response), path).toBe('NOT_FOUND');
       expectPrivate(response);
-      const body = await response.clone().json<LegacyApiError>();
-      expect({ code: body.error.code, message: body.error.message }).toEqual({
-        code: LEGACY_RELOAD_CODE,
-        message: RELOAD_MESSAGE,
-      });
-      expect(body.error.request_id).toMatch(/^[0-9a-f]{16}$/);
-      expect(await oldUiError(response), path).toEqual({ status: 410, code: 'not_found', message: RELOAD_MESSAGE });
     }
+    expect((await call(env, '/api/v2/home', { jwt: null })).status).toBe(401);
     expect(calls).toMatchObject({ views: [], startCanary: [], guard: [] });
-  });
-
-  it('answer an authentication failure in the old envelope with a code the old UI shows', async () => {
-    const { env } = makeEnv();
-    expect(await oldUiError(await call(env, '/api/v2/home', { jwt: null }))).toEqual({
-      status: 401,
-      code: 'unauthorized',
-      message: REASONS.UNAUTHORIZED.zh,
-    });
-    const bad = makeEnv({ ACCESS_AUDIENCE: '' });
-    expect(await oldUiError(await call(bad.env, '/api/v2/home'))).toEqual({
-      status: 503,
-      code: 'access_not_configured',
-      message: REASONS.ACCESS_NOT_CONFIGURED.zh,
-    });
-    const unreachable = 'https://unreachable.cloudflareaccess.com';
-    const other = makeEnv({ ACCESS_ISSUER: unreachable });
-    const jwt = await issuer.sign(accessClaims(unreachable, AUDIENCE, 'owner@example.com'));
-    expect(await oldUiError(await call(other.env, '/api/v2/home', { jwt }))).toEqual({
-      status: 503,
-      code: 'unavailable',
-      message: REASONS.UNAVAILABLE.zh,
-    });
+    expect(assets).toEqual([]);
   });
 });
 

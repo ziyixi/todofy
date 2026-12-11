@@ -59,13 +59,9 @@ def test_owner_api_errors_are_google_rpc_status(worker: Worker) -> None:
     assert by_type["LocalizedMessage"]["locale"] == "zh-CN"
 
 
-def test_the_owner_api_before_todofy_ui_v1_asks_to_reload(worker: Worker) -> None:
-    for path in ("/api/v1/overview", "/api/v1/events?view=recent&limit=50", "/api/v1/csrf"):
-        response = worker.owner.get(path)
-        assert response.status_code == 410, path
-        error = response.json()["error"]
-        assert error["code"] == "reload_required" and error["message"]
-        assert re.fullmatch(r"[0-9a-f]{16}", error["request_id"])
+def test_the_owner_api_before_todofy_ui_v1_is_gone(worker: Worker) -> None:
+    for path in ("/api/v1/overview", "/api/v1/events?view=recent&limit=50", "/api/v1/csrf", "/api/csrf"):
+        assert worker.owner.get(path).status_code == 404, path
 
 
 @pytest.mark.reaches("METHOD_NOT_ALLOWED")

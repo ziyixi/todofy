@@ -71,7 +71,7 @@ Beside releases it accepts only Home-signed, single-use requests for a closed li
 parameters (`platform.ops.v1`), under its own credential; each one calls the application's own internal route.
 
 Golden bytes and legacy fixtures prove compatibility with persisted events and restored data; they are not obsolete
-because routes moved to proto. Keep the [dated old-client windows](history.md#owner-api-compatibility). Historical
+because routes moved to proto. The [dated old-client windows](history.md#owner-api-compatibility) closed on 2026-12-11. Historical
 column/event/resource identities remain stable even when their display or current owner changes.
 
 ## Tasks and planning

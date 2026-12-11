@@ -4,7 +4,6 @@ import { TodofyUiService } from '@ziyixi/proto/todofy/ui/v1/todofy_ui_service_pb
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { isPaged } from '../src/ui.ts';
 import {
-  errorCode,
   fakes,
   logged,
   OWNER,
@@ -279,8 +278,15 @@ describe('todofy.ui.v1 through the transcoder', () => {
 
   it('answers other API paths NOT_FOUND and a known path another method 405, without calling the core', async () => {
     const { env, core: calls } = fakes({}, core);
-    // The reminder and GTD lists retired on 2026-10-21 (proto/retired.json) are unknown paths too.
-    const retired = ['/api/v1/dailyReminders', '/api/v1/gtdDays', '/api/v1/gtdReviews'];
+    // The reminder and GTD lists retired on 2026-10-21 (proto/retired.json), the owner API before todofy.ui.v1 and
+    // the static CSRF token (both removed on 2026-12-11) are unknown paths too.
+    const retired = [
+      '/api/v1/dailyReminders',
+      '/api/v1/gtdDays',
+      '/api/v1/gtdReviews',
+      '/api/v1/overview',
+      '/api/csrf',
+    ];
     for (const path of ['/api/summary', '/api/v1', '/api/v1/nope', '/api/v2/serviceStatus', '/api', ...retired]) {
       const response = await owner(env, path);
       expect(response.status, path).toBe(404);
@@ -290,39 +296,6 @@ describe('todofy.ui.v1 through the transcoder', () => {
     expect(wrong.status).toBe(405);
     expect(wrong.headers.get('allow')).toBe('GET, HEAD, OPTIONS');
     expect(calls).toHaveLength(0);
-  });
-});
-
-describe('the owner API before todofy.ui.v1', () => {
-  it('answers 410 reload_required in its old envelope until its removal date', async () => {
-    const { env, core: calls } = fakes({}, core);
-    for (const [path, method] of [
-      ['/api/v1/overview', 'GET'],
-      ['/api/v1/events?view=recent&limit=50', 'GET'],
-      [`/api/v1/events/${EVENT}`, 'GET'],
-      [`/api/v1/events/${EVENT}/reconcile`, 'POST'],
-      ['/api/v1/reminders', 'GET'],
-      ['/api/v1/reports/latest', 'GET'],
-      ['/api/v1/reports/recompute', 'POST'],
-      ['/api/v1/metrics/daily?days=30', 'GET'],
-      ['/api/v1/gtd/daily', 'GET'],
-      [`/api/v1/legacy_text/${EVENT}`, 'GET'],
-      ['/api/v1/setup', 'GET'],
-      ['/api/v1/csrf', 'GET'],
-    ] as const) {
-      const response = await owner(env, path, { method });
-      expect(response.status, path).toBe(410);
-      expect(await errorCode(response), path).toBe('reload_required');
-      expectPrivate(response);
-    }
-    expect(calls).toHaveLength(0);
-  });
-
-  it('keeps the old envelope for a failed login there too', async () => {
-    const { env } = fakes({ DEV_AUTH_BYPASS: undefined });
-    const response = await owner(env, '/api/v1/overview');
-    expect(response.status).toBe(503);
-    expect(await errorCode(response)).toBe('access_not_configured');
   });
 });
 
@@ -434,18 +407,6 @@ describe('same-origin JSON mutations', () => {
     expect((await reconcile(env, csrfHeaders('legacy.cached.header'))).status).toBe(200);
     expect(calls[0]?.args[0]).toBe(OWNER);
   });
-  it('still gives a UI from before the keyless change its static token, without a cookie, until 2026-11-02', async () => {
-    const { env, core: calls } = fakes({}, core);
-    const response = await owner(env, '/api/csrf');
-    expect(response.status).toBe(200);
-    expect(await response.json()).toEqual({ token: '1' });
-    expect(response.headers.get('set-cookie')).toBeNull();
-    expectPrivate(response);
-    const post = await owner(env, '/api/csrf', { method: 'POST' });
-    expect(post.status).toBe(405);
-    expect(post.headers.get('allow')).toBe('GET');
-    expect(calls).toHaveLength(0);
-  });
 });
 
 describe('maintenance', () => {
@@ -462,7 +423,6 @@ describe('maintenance', () => {
     expect(calls).toHaveLength(0);
 
     expect((await owner(env, '/api/v1/serviceStatus')).status).toBe(200);
-    expect((await owner(env, '/api/csrf')).status).toBe(200);
     expect(calls).toHaveLength(1);
   });
 });
