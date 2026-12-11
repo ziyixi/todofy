@@ -14,6 +14,7 @@ from pathlib import Path, PurePosixPath
 from cloud_profile import (
     ProfileError,
     connection_vars,
+    fail,
     image_repositories,
     load_profile,
     load_resources,
@@ -58,7 +59,7 @@ def literal_field(text: str, name: str, value: str, section: str | None = None) 
 def d1_fields(text: str, resources: dict) -> str:
     pattern = re.compile(r"(?ms)^\[\[d1_databases\]\][^\n]*\n(.*?)(?=^\[|\Z)")
 
-    def replace(match):
+    def replace(match: re.Match[str]) -> str:
         body = match.group(1)
         names = re.findall(r'^database_name\s*=\s*"([^"\n]+)"', body, re.MULTILINE)
         require(len(names) == 1 and names[0] in resources["d1_databases"], "D1 identity coverage")
@@ -141,11 +142,11 @@ def access_connections(root: Path) -> dict[str, list[tuple[str, str]]]:
             if not isinstance(rule, dict) or rule.get("kind") != "connection":
                 continue
             worker, key, label = rule.get("worker"), rule.get("key"), rule.get("host")
+            if not (isinstance(worker, str) and isinstance(key, str)):
+                fail("Access connection key")
             connection_vars(worker, key)
-            require(
-                isinstance(label, str) and all(key != seen for rules in result.values() for seen, _ in rules),
-                "Access connection",
-            )
+            if not (isinstance(label, str) and all(key != seen for rules in result.values() for seen, _ in rules)):
+                fail("Access connection")
             result.setdefault(worker, []).append((key, label))
     return result
 
@@ -211,11 +212,11 @@ def inventory_map(text: str, field: str, values: dict[str, str]) -> str:
     match = matches[0]
     body = match.group(2)
     row = re.compile(r'(?m)^([ \t]*)"([^"\n]+)"([ \t]*=[ \t]*)"[^"\n]+"([^\n]*\n?)')
-    seen = set()
+    seen: set[str] = set()
 
     width = max((len(json.dumps(name)) for name in values), default=0)
 
-    def replace(item):
+    def replace(item: re.Match[str]) -> str:
         name = item.group(2)
         require(name not in seen, "infra inventory " + field)
         seen.add(name)
@@ -230,7 +231,7 @@ def inventory_map(text: str, field: str, values: dict[str, str]) -> str:
     )
 
     # HCL aligns contiguous entries; comments split the alignment groups.
-    def align_group(group):
+    def align_group(group: re.Match[str]) -> str:
         lines = [line.split("=", 1) for line in group.group().splitlines()]
         width = max(len(key.strip()) for key, _ in lines)
         return "".join("    " + key.strip().ljust(width) + " = " + value.lstrip() + "\n" for key, value in lines)
@@ -295,6 +296,38 @@ def application_files(root: Path, profile: dict) -> dict[str, str]:
     return outputs
 
 
+def worker_replacements(name: str, profile: dict, hosts: list[str], variables: dict) -> dict[str, str]:
+    """The profile-derived [vars] values a Worker's config may carry; only the vars it declares are written."""
+    replacements = {
+        "TODOFY_PUBLIC_HOST": "todofy." + profile["zone"],
+        "TODOFY_HOOKS_HOSTS": "todofy-hooks." + profile["zone"] + ",daily." + profile["zone"],
+        "HOME_URL": "https://home." + profile["zone"] + "/",
+        "TASKS_PUBLIC_URL": "https://tasks." + profile["zone"],
+        "GITHUB_REPOSITORY": profile["repository"],
+        "CANONICAL_HOST": "www." + profile["zone"],
+    }
+    if "PUBLIC_HOST" in variables:
+        require(bool(hosts), "public host route")
+        replacements["PUBLIC_HOST"] = hosts[0]
+    if name == "mail-hero":
+        replacements["WEBHOOK_ALLOWED_HOSTS"] = "daily." + profile["zone"]
+    if name == "model-router":
+        replacements["CODEX_EXECUTOR_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
+    if name == "home":
+        # The deployment daemon's signed operations method (dashboard/worker/src/platform-ops-client.ts).
+        replacements["PLATFORM_OPS_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
+    if name == "newsletter-console":
+        # Newsletter's read path on the platform runtime host, gated by the console's own Access application, and
+        # the public pages the console links to (Fleet for the host, Model Router for each model call's requests).
+        replacements["NEWSLETTER_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
+        replacements["FLEET_URL"] = "https://fleet." + profile["zone"] + "/"
+        replacements["MODEL_ROUTER_URL"] = "https://models." + profile["zone"] + "/"
+    if name == "fleet":
+        # Fleet's Newsletter section links the console for runs, issues and the Notion backup.
+        replacements["NEWSLETTER_URL"] = "https://news." + profile["zone"] + "/"
+    return replacements
+
+
 def generated_files(root: Path) -> dict[str, str]:
     profile, resources = load_profile(root), load_resources(root)
     outputs = {}
@@ -305,38 +338,13 @@ def generated_files(root: Path) -> dict[str, str]:
         config = read_public(path)
         require("env" not in config and "keep_vars" not in config, "sole production config")
         name = config.get("name")
-        require(isinstance(name, str), "Worker name")
+        if not isinstance(name, str):
+            fail("Worker name")
         text = literal_field(path.read_text(encoding="utf-8"), "account_id", resources["account_id"])
         hosts = [label + "." + profile["zone"] if label else profile["zone"] for label in labels]
         text = route_fields(text, config, hosts)
         variables = config.get("vars", {})
-        replacements = {
-            "TODOFY_PUBLIC_HOST": "todofy." + profile["zone"],
-            "TODOFY_HOOKS_HOSTS": "todofy-hooks." + profile["zone"] + ",daily." + profile["zone"],
-            "HOME_URL": "https://home." + profile["zone"] + "/",
-            "TASKS_PUBLIC_URL": "https://tasks." + profile["zone"],
-            "GITHUB_REPOSITORY": profile["repository"],
-            "CANONICAL_HOST": "www." + profile["zone"],
-        }
-        if "PUBLIC_HOST" in variables:
-            require(bool(hosts), "public host route")
-            replacements["PUBLIC_HOST"] = hosts[0]
-        if name == "mail-hero":
-            replacements["WEBHOOK_ALLOWED_HOSTS"] = "daily." + profile["zone"]
-        if name == "model-router":
-            replacements["CODEX_EXECUTOR_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
-        if name == "home":
-            # The deployment daemon's signed operations method (dashboard/worker/src/platform-ops-client.ts).
-            replacements["PLATFORM_OPS_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
-        if name == "newsletter-console":
-            # Newsletter's read path on the platform runtime host, gated by the console's own Access application, and
-            # the public pages the console links to (Fleet for the host, Model Router for each model call's requests).
-            replacements["NEWSLETTER_ORIGIN"] = "https://" + profile["vps"]["platform_runtime_host"]
-            replacements["FLEET_URL"] = "https://fleet." + profile["zone"] + "/"
-            replacements["MODEL_ROUTER_URL"] = "https://models." + profile["zone"] + "/"
-        if name == "fleet":
-            # Fleet's Newsletter section links the console for runs, issues and the Notion backup.
-            replacements["NEWSLETTER_URL"] = "https://news." + profile["zone"] + "/"
+        replacements = worker_replacements(name, profile, hosts, variables)
         for variable, value in replacements.items():
             if variable in variables:
                 text = literal_field(text, variable, value, "vars")
