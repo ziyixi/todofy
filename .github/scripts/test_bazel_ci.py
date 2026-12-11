@@ -1705,6 +1705,78 @@ exec "$SYNTHETIC_GIT" "$@"
                         ),
                     )
 
+    def test_private_fix_run_gate_runs_on_branch_pushes_and_fails_a_fix_branch_without_it(self):
+        """The pinned private revision's fix-run gate checks every branch push against the merge base, with no secret,
+        token or input in its script; without the gate or a base only a fix run's own branch fails, and the gate's
+        verdict passes through."""
+        name = "Check a fix run's change against the guarded paths and its size bounds"
+        steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
+        matching = [index for index, step in enumerate(steps) if step.get("name") == name]
+        self.assertEqual(len(matching), 1)
+        index = matching[0]
+        step = steps[index]
+        self.assertEqual(step["if"], "github.event_name == 'push' && github.ref != 'refs/heads/main'")
+        self.assertEqual(step["env"], {"BASE_SHA": "${{ inputs.base }}", "BRANCH": "${{ github.ref_name }}"})
+        self.assertNotIn("with", step)
+        self.assertNotIn("uses", step)
+        self.assertNotIn("continue-on-error", step)
+        self.assertNotIn("${{", step["run"])
+        checkout = next(
+            position for position, entry in enumerate(steps) if entry.get("with", {}).get("path") == "private"
+        )
+        setup = next(
+            position for position, entry in enumerate(steps) if entry.get("uses") == "./.github/actions/setup-bazel"
+        )
+        self.assertLess(checkout, index)
+        self.assertLess(index, setup)
+
+        base = "a" * 40
+        fix, other = "claude/ops-fix-synthetic", "claude/other-work"
+        skipped, unavailable = "OPS_FIX_GATE_SKIPPED_NO_GATE\n", "::error::OPS_FIX_GATE_UNAVAILABLE\n"
+        # (gate present, base, branch, stub exit) -> (exit, stdout, whether the gate ran)
+        cases = (
+            (False, base, other, 0, (0, skipped, False)),
+            (False, base, fix, 0, (1, unavailable, False)),
+            (True, "", other, 0, (0, skipped, False)),
+            (True, "", fix, 0, (1, unavailable, False)),
+            (True, base, fix, 0, (0, "synthetic gate\n", True)),
+            (True, base, other, 1, (1, "synthetic gate\n", True)),
+        )
+        for present, base_sha, branch, code, expected in cases:
+            with (
+                self.subTest(present=present, base=bool(base_sha), branch=branch),
+                tempfile.TemporaryDirectory() as directory,
+            ):
+                temporary = Path(directory)
+                work = temporary / "work"
+                work.mkdir()
+                tools = temporary / "bin"
+                tools.mkdir()
+                calls = temporary / "calls.log"
+                stub = tools / "python3"
+                stub.write_text(f'#!/bin/sh\necho "python3 $*" >> "{calls}"\necho "synthetic gate"\nexit {code}\n')
+                stub.chmod(0o755)
+                if present:
+                    (work / "private/ops").mkdir(parents=True)
+                    (work / "private/ops/fix_gate.py").write_text("")
+                result = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]],
+                    cwd=work,
+                    env={
+                        **os.environ,
+                        "PATH": f"{tools}{os.pathsep}{os.environ['PATH']}",
+                        "BASE_SHA": base_sha,
+                        "BRANCH": branch,
+                    },
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                logged = calls.read_text().splitlines() if calls.exists() else []
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (expected[0], expected[1], ""))
+                command = f"python3 private/ops/fix_gate.py --parent . --base {base_sha} --branch {branch}"
+                self.assertEqual(logged, [command] if expected[2] else [])
+
     def test_private_check_holds_the_private_workers_to_homes_ops_bindings(self):
         """The pinned private revision's Worker configs are checked with ops_bindings.py (only an app's own OpsReportApi
         binding to Home) before the private targets run; it prints no finding, the log being public."""

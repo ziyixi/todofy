@@ -137,7 +137,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): 
     {
       title: 'List approved fixes',
       description:
-        'For a fix run only: list the code changes the owner approved, each with its approved scope and locked to this run (lock_id and token for ops_fix_report). It takes no round lease; until fix runs open Home answers not_yet_available. ' +
+        "For a fix run only: list the approved code changes (the owner's, or Home's own by the policy), each with its approved scope and locked to this run (lock_id and token for ops_fix_report). It takes no round lease and answers only in a fix-run window. " +
         DATA,
       inputSchema: INPUTS.readFixes,
       annotations: AGENT_WRITE,
@@ -150,7 +150,7 @@ export function registerOpsAgentTools(server: McpServer, env: OpsAgentToolEnv): 
     {
       title: 'Report a fix',
       description:
-        "For a fix run only: report a locked fix's result with its lock_id and token and the item's etag: merged (with the commit), ci_failed, or failed (with a new fix plan). " +
+        "For a fix run only: report a locked fix's result with its lock_id and token and the item's etag: merged (with the commit and pull_request), ci_failed, failed (with a new fix plan), or explained (no change of the run's own is needed: reason dev_change, handed_off, transient or expected, days it stays set aside, and the pull_request that explains it). " +
         DATA,
       inputSchema: INPUTS.reportFix,
       annotations: AGENT_WRITE,

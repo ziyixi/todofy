@@ -55,6 +55,7 @@ import {
   headlineView,
   WINDOW_MAX_MS,
   type BriefPolicy,
+  type FixEvent,
   type HeadlineFacts,
 } from './items/brief.ts';
 import { isSelftest, itemId, parseItemId, SELFTEST_CODE, type FixPlan, type Item, type Via } from './items/schema.ts';
@@ -88,8 +89,14 @@ export const ROLE_METHODS: Readonly<Record<OpsRole, readonly OpsMethod[]>> = {
   owner: ['readBrief', 'readItem', 'decide', 'command', 'resetSelftest'],
 };
 
-/** Whether the fix runs' tools answer (ops_fix_list, ops_fix_report); they open in a later release. */
-export const FIX_RUNS_OPEN = false;
+/**
+ * Whether the fix runs' tools answer (ops_fix_list, ops_fix_report). Open: a scheduled Claude session in the owner's
+ * project runs private/ops/prompts/fix-run.md in the policy's fix-run windows.
+ */
+export const FIX_RUNS_OPEN = true;
+
+/** The fix runs' audit rows a brief reads at most (it lists FIXES_MAX and counts the rest). */
+const FIX_EVENTS_READ = 200;
 
 /** An item list's page at most. */
 export const ITEMS_PAGE_MAX = 50;
@@ -519,6 +526,9 @@ export class OpsCalls {
         result: input.result,
         ...(input.plan === undefined ? {} : { plan: draftOf(input.plan) }),
         ...(input.commit === undefined ? {} : { commit: input.commit }),
+        ...(input.reason === undefined ? {} : { reason: input.reason }),
+        ...(input.days === undefined ? {} : { days: input.days }),
+        ...(input.pull_request === undefined ? {} : { pull_request: input.pull_request }),
       },
       now,
     );
@@ -727,6 +737,43 @@ export class OpsCalls {
     return Object.fromEntries(rows.map((row) => [row.op, row.n]));
   }
 
+  /**
+   * What the fix runs did at or after `since`, newest first (at most `limit`): Home's approvals by the policy and the fix
+   * runs' merged, explained and failed reports, with the codes and numbers their audit rows keep; never Home's self-test
+   * item (`skip`).
+   */
+  private fixEvents(since: number, skip: number | null, limit: number): FixEvent[] {
+    const rows = this.deps.readRows<{
+      at: number;
+      item: number;
+      app: string;
+      code: string;
+      op: string;
+      params: string;
+    }>(
+      `SELECT a.at AS at, a.item AS item, i.app AS app, i.code AS code, a.op AS op, a.params AS params
+        FROM ops_audit a JOIN ops_items i ON i.number = a.item
+        WHERE a.at >= ? AND a.result = 'ok' AND a.op IN ('auto_approve','fix_merged','fix_explained','fix_failed')
+        AND (? IS NULL OR a.item IS NOT ?) ORDER BY a.at DESC, a.rowid DESC LIMIT ?`,
+      since,
+      skip,
+      skip,
+      limit,
+    );
+    return rows.map((row) => {
+      const params = JSON.parse(row.params) as Record<string, unknown>;
+      return {
+        at: row.at,
+        item: row.item,
+        app: row.app,
+        code: row.code,
+        op: row.op as FixEvent['op'],
+        reason: typeof params.reason === 'string' ? params.reason : null,
+        pull_request: typeof params.pull_request === 'number' ? params.pull_request : null,
+      };
+    });
+  }
+
   private brief(input: W.ReadBriefRequest, now: number): W.ReadBriefResponse {
     const reads = this.deps.inbox.briefRead(now, input.mode);
     const asked = input.since === undefined ? null : parseTimestamp(input.since);
@@ -758,6 +805,7 @@ export class OpsCalls {
       headline: this.headline(items, now),
       selftest: selftest === null ? null : { id: selftest.id, state: selftest.state },
       infra_changes: this.deps.infraChanges?.(since, now) ?? NO_CHANGES_VIEW,
+      fix_events: this.fixEvents(since, skip, FIX_EVENTS_READ),
     });
     // The policy's instructions for this read ride beside the bounded brief.
     const prompts = this.deps.policy().policy?.prompts ?? null;
