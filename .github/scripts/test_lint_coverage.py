@@ -1,5 +1,7 @@
 """Every TypeScript and JavaScript file is linted: python3 -m unittest discover -s .github/scripts
 
+This is rule LINT-COVERAGE of tools/rules/rules.toml (what it means, its ledger, how to fix a failure).
+
 A file is linted when an `eslint.config.js` (or `.mjs`) sits in its directory or in one above it, below the repository
 root. That config is one call of a tools/config/eslint.mjs preset, and the package's Bazel lint test runs it
 (`worker_package`, `web_package`, `package_lint` or a direct `eslint_test`).

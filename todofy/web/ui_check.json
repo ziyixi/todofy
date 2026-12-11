@@ -1,0 +1,259 @@
+{
+  "origin": "https://todofy.test",
+  "now": "2026-09-28T12:05:00Z",
+  "pages": [
+    {"name": "attention", "path": "/attention"},
+    {"name": "events", "path": "/events"},
+    {"name": "event", "path": "/events/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001"},
+    {"name": "digest", "path": "/digest"},
+    {"name": "budget", "path": "/budget"},
+    {"name": "health", "path": "/health"},
+    {"name": "setup", "path": "/setup"},
+    {"name": "more", "path": "/more"}
+  ],
+  "api": {
+    "GET /api/v1/serviceStatus": {
+      "status": 200,
+      "body": {
+        "name": "serviceStatus",
+        "build": "0123456789abcdef0123456789abcdef01234567",
+        "read_time": "2026-09-28T12:00:00Z",
+        "switches": {},
+        "active_counts": {"pending_count": 1, "failed_summary_count": 1},
+        "attention_count": 2,
+        "received_last_day_count": 42,
+        "next_alarm_time": "2026-09-28T12:00:01Z",
+        "oldest_due_time": "2026-09-28T11:59:00Z",
+        "gemini": {
+          "day": "2026-09-28",
+          "token_budget": 3000000,
+          "reserved_tokens": 4096,
+          "used_tokens": 181233,
+          "call_count": 41,
+          "models": ["gemini-3.8-flash", "gemini-3.7-flash", "gemini-3.5-flash-lite"]
+        },
+        "todoist": {"window_seconds": 900, "window_call_count": 3, "window_call_limit": 1000},
+        "backup": {
+          "state": "ok",
+          "last_backup_time": "2026-09-27T10:00:41Z",
+          "last_backup_key": "backups/2026-09-27T100002Z/",
+          "last_backup_size_bytes": 1843200,
+          "last_backup_row_count": 52311,
+          "next_backup_time": "2026-10-04T10:00:00Z"
+        }
+      }
+    },
+    "GET /api/v1/integration": {
+      "status": 200,
+      "body": {
+        "name": "integration",
+        "build": "0123456789abcdef0123456789abcdef01234567",
+        "public_host": "todofy.example.test",
+        "hooks_hosts": ["todofy-hooks.example.test"],
+        "webhook_path": "/hooks/mail",
+        "mail_source_id": "synthetic-source",
+        "access_owner": "owner@example.com",
+        "configured": {
+          "mail_webhook_token": true,
+          "report_basic_auth": true,
+          "gemini_api_key": false,
+          "model_router": true,
+          "todoist_project": true
+        }
+      }
+    },
+    "GET /api/v1/latestReports": {
+      "status": 200,
+      "body": {
+        "name": "latestReports",
+        "summary": {
+          "summary": "今天有 3 封账单提醒。",
+          "task_count": 3,
+          "time_window_hours": 24,
+          "status": "ok",
+          "model": "gemini-3.8-flash",
+          "computed_at": "2026-09-28T13:30:00Z",
+          "window_start": "2026-09-27T13:30:00Z",
+          "window_end": "2026-09-28T13:30:00Z"
+        },
+        "recommendations": [
+          {
+            "tasks": [
+              {"rank": 1, "title": "缴纳季度税", "reason": "10 月 15 日截止"},
+              {"rank": 2, "title": "续订域名", "reason": "下周到期"}
+            ],
+            "model": "gemini-3.8-flash",
+            "task_count": 3,
+            "status": "ok",
+            "top_n": 10,
+            "computed_at": "2026-09-28T13:30:00Z",
+            "window_start": "2026-09-27T13:30:00Z",
+            "window_end": "2026-09-28T13:30:00Z"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/mailEvents?page_size=50": {
+      "status": 200,
+      "body": {
+        "mail_events": [
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001",
+            "state": "failed_summary",
+            "error_code": "summary_failed",
+            "attempt_count": 12,
+            "receive_time": "2026-09-28T08:00:00Z",
+            "update_time": "2026-09-28T08:02:10Z",
+            "attention": true
+          },
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710002",
+            "state": "completed",
+            "attempt_count": 1,
+            "receive_time": "2026-09-28T08:00:00Z",
+            "update_time": "2026-09-28T08:02:10Z",
+            "attention": false
+          }
+        ]
+      }
+    },
+    "GET /api/v1/mailEvents?page_size=50&filter=attention%20%3D%20true": {
+      "status": 200,
+      "body": {
+        "mail_events": [
+          {
+            "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001",
+            "state": "failed_summary",
+            "error_code": "summary_failed",
+            "attempt_count": 12,
+            "receive_time": "2026-09-28T08:00:00Z",
+            "update_time": "2026-09-28T08:02:10Z",
+            "attention": true
+          }
+        ]
+      }
+    },
+    "GET /api/v1/metricDays?page_size=30": {
+      "status": 200,
+      "body": {
+        "metric_days": [
+          {
+            "name": "metricDays/2026-09-27",
+            "recorded": true,
+            "received_count": 70,
+            "completed_count": 61,
+            "failed_count": 1,
+            "latency_p50_seconds": 18,
+            "latency_p90_seconds": 240,
+            "gemini_call_count": 66,
+            "gemini_tokens": {"gemini-3.7-flash": 8120, "gemini-3.8-flash": 402113},
+            "todoist_create_count": 62,
+            "todoist_lookup_count": 1
+          },
+          {
+            "name": "metricDays/2026-09-26",
+            "recorded": true,
+            "received_count": 64,
+            "completed_count": 61,
+            "failed_count": 1,
+            "latency_p50_seconds": 18,
+            "latency_p90_seconds": 95,
+            "gemini_call_count": 66,
+            "gemini_tokens": {"gemini-3.7-flash": 8120, "gemini-3.8-flash": 402113},
+            "todoist_create_count": 62,
+            "todoist_lookup_count": 1
+          },
+          {
+            "name": "metricDays/2026-09-25",
+            "recorded": true,
+            "received_count": 64,
+            "completed_count": 61,
+            "failed_count": 1,
+            "latency_p50_seconds": 18,
+            "latency_p90_seconds": 95,
+            "gemini_call_count": 66,
+            "gemini_tokens": {"gemini-3.7-flash": 8120, "gemini-3.8-flash": 402113},
+            "todoist_create_count": 62,
+            "todoist_lookup_count": 1
+          },
+          {"name": "metricDays/2026-09-24"},
+          {"name": "metricDays/2026-09-23"},
+          {"name": "metricDays/2026-09-22"},
+          {"name": "metricDays/2026-09-21"},
+          {"name": "metricDays/2026-09-20"},
+          {"name": "metricDays/2026-09-19"},
+          {"name": "metricDays/2026-09-18"},
+          {"name": "metricDays/2026-09-17"},
+          {"name": "metricDays/2026-09-16"},
+          {"name": "metricDays/2026-09-15"},
+          {"name": "metricDays/2026-09-14"},
+          {"name": "metricDays/2026-09-13"},
+          {"name": "metricDays/2026-09-12"},
+          {"name": "metricDays/2026-09-11"},
+          {"name": "metricDays/2026-09-10"},
+          {"name": "metricDays/2026-09-09"},
+          {"name": "metricDays/2026-09-08"},
+          {"name": "metricDays/2026-09-07"},
+          {"name": "metricDays/2026-09-06"},
+          {"name": "metricDays/2026-09-05"},
+          {"name": "metricDays/2026-09-04"},
+          {"name": "metricDays/2026-09-03"},
+          {"name": "metricDays/2026-09-02"},
+          {"name": "metricDays/2026-09-01"},
+          {"name": "metricDays/2026-08-31"},
+          {"name": "metricDays/2026-08-30"},
+          {"name": "metricDays/2026-08-29"}
+        ],
+        "next_page_token": "older"
+      }
+    },
+    "GET /api/v1/mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001": {
+      "status": 200,
+      "body": {
+        "name": "mailEvents/f8c1e9a0-1a98-4fb8-8ca1-4c0a3e710001",
+        "state": "failed_summary",
+        "error_code": "summary_failed",
+        "attempt_count": 12,
+        "receive_time": "2026-09-28T08:00:00Z",
+        "update_time": "2026-09-28T08:02:10Z",
+        "attention": true,
+        "version": 5,
+        "etag": "5",
+        "subject": "Quarterly tax reminder",
+        "sender": "billing@example.com",
+        "summary": "季度预缴税截止日期为 10 月 15 日。",
+        "summary_model": "gemini-3.8-flash",
+        "allowed_actions": ["retry_summary", "dismiss"],
+        "transitions": [
+          {"transition_time": "2026-09-28T08:00:00Z", "state": "pending", "actor": "worker"},
+          {
+            "transition_time": "2026-09-28T08:00:20Z",
+            "prior_state": "summarizing",
+            "state": "failed_summary",
+            "error_code": "summary_failed",
+            "actor": "worker"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/modelSettings": {
+      "status": 200,
+      "body": {
+        "settings": {"name": "modelSettings", "email_model": "gpt-6.1-sol", "report_model": "gemini-3.8-flash", "etag": "1"},
+        "models": [
+          {"id": "gpt-6.1-sol", "display_name": "Sol 6.1", "provider": "codex", "configured": true, "kind": "text"},
+          {
+            "id": "openai/gpt-6.1-sol",
+            "display_name": "Sol 6.1",
+            "provider": "openai",
+            "configured": true,
+            "kind": "text"
+          },
+          {"id": "gemini-3.8-flash", "provider": "google", "configured": true, "kind": "text"},
+          {"id": "openai/gpt-6-astra", "provider": "openai", "configured": false, "kind": "text"}
+        ]
+      }
+    }
+  },
+  "known": []
+}

@@ -1,5 +1,7 @@
 """Every Python file passes the shared type check: python3 -m unittest discover -s .github/scripts
 
+This is rule PY-TYPES of tools/rules/rules.toml (what it means, its ledger, how to fix a failure).
+
 mypy with tools/config/mypy.ini checks every tracked Python file outside Newsletter (its own mypy_test is stricter)
 and the private checkout: every function carries annotations (except in test_*.py and conftest.py, whose test
 functions may stay bare), and an annotated function's body is type-checked. Third-party packages are left out

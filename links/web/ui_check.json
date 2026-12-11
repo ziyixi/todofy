@@ -1,0 +1,92 @@
+{
+  "origin": "https://links.test",
+  "now": "2026-10-01T08:00:00Z",
+  "pages": [
+    {
+      "name": "launcher",
+      "path": "/_/"
+    }
+  ],
+  "api": {
+    "GET /_/api/v1/links?page_size=100": {
+      "status": 200,
+      "body": {
+        "links": [
+          {
+            "name": "links/docs",
+            "target": "https://docs.example.com/",
+            "path_mode": "append",
+            "visibility": "public",
+            "description": "Team handbook and onboarding notes",
+            "create_time": "2026-09-12T16:20:00Z",
+            "update_time": "2026-09-28T09:05:00Z",
+            "etag": "etag-docs-4",
+            "revision_id": "4",
+            "revision_create_time": "2026-09-28T09:05:00Z"
+          },
+          {
+            "name": "links/gh",
+            "target": "https://github.example.com/",
+            "path_mode": "append",
+            "visibility": "private",
+            "description": "Code host",
+            "create_time": "2026-09-12T16:20:00Z",
+            "update_time": "2026-09-28T09:05:00Z",
+            "etag": "etag-gh-2",
+            "revision_id": "2",
+            "revision_create_time": "2026-09-28T09:05:00Z"
+          },
+          {
+            "name": "links/issue",
+            "target": "https://tracker.example.com/browse/{path}",
+            "path_mode": "template",
+            "visibility": "private",
+            "description": "Open an issue by its key",
+            "create_time": "2026-09-12T16:20:00Z",
+            "update_time": "2026-09-28T09:05:00Z",
+            "etag": "etag-issue-3",
+            "revision_id": "3",
+            "revision_create_time": "2026-09-28T09:05:00Z"
+          },
+          {
+            "name": "links/meet",
+            "target": "https://meet.example.com/weekly-sync",
+            "path_mode": "exact",
+            "visibility": "private",
+            "description": "Weekly sync room",
+            "expire_time": "2026-12-31T08:00:00Z",
+            "create_time": "2026-09-12T16:20:00Z",
+            "update_time": "2026-09-28T09:05:00Z",
+            "etag": "etag-meet-1",
+            "revision_id": "1",
+            "revision_create_time": "2026-09-28T09:05:00Z"
+          },
+          {
+            "name": "links/plan",
+            "target": "https://notes.example.com/planning/2026-q4-roadmap-with-a-rather-long-path-that-should-wrap",
+            "path_mode": "exact",
+            "visibility": "public",
+            "description": "Quarter plan, the long link checks wrapping on a phone",
+            "create_time": "2026-09-12T16:20:00Z",
+            "update_time": "2026-09-28T09:05:00Z",
+            "etag": "etag-plan-6",
+            "revision_id": "6",
+            "revision_create_time": "2026-09-28T09:05:00Z"
+          },
+          {
+            "name": "links/x",
+            "target": "https://example.com/",
+            "path_mode": "exact",
+            "visibility": "private",
+            "create_time": "2026-09-12T16:20:00Z",
+            "update_time": "2026-09-28T09:05:00Z",
+            "etag": "etag-x-1",
+            "revision_id": "1",
+            "revision_create_time": "2026-09-28T09:05:00Z"
+          }
+        ]
+      }
+    }
+  },
+  "known": []
+}

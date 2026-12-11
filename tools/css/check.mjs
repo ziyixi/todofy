@@ -124,12 +124,17 @@ async function main() {
     for (const line of down) console.log(`  ${line}`);
   }
   if (unformatted.length > 0) {
-    console.error('Prettier would reformat these CSS files; run `pnpm format` (or `CSS_CHECK=format bazel run`):');
+    console.error(
+      'Prettier would reformat these CSS files (rule CSS); run `pnpm format` (or `CSS_CHECK=format bazel run`):',
+    );
     for (const file of unformatted) console.error(`  ${file}`);
     process.exitCode = 1;
   }
   if (up.length > 0) {
-    console.error('New stylelint findings (use a token from @ziyixi/ui-tokens; the baseline only freezes old CSS):');
+    console.error(
+      'New stylelint findings (rule CSS in tools/rules/rules.toml: use a token from @ziyixi/ui-tokens; the baseline ' +
+        'only freezes old CSS):',
+    );
     for (const line of up) console.error(`  ${line}`);
     process.exitCode = 1;
   }

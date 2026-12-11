@@ -1,5 +1,7 @@
 """Workflows, composite actions and shell scripts pass their linters: python3 -m unittest discover -s .github/scripts
 
+This is rule WORKFLOW of tools/rules/rules.toml (what it means, its ledger, how to fix a failure).
+
 actionlint (settings in .github/actionlint.yaml) checks every workflow, and runs ShellCheck on each `run:` script.
 ShellCheck also checks every `run:` script of the composite actions in .github/actions (each `${{ }}` expression blanked
 first, as actionlint does) and every tracked *.sh file. Any finding of either fails: fix it, or silence a deliberate

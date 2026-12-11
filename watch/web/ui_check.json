@@ -1,0 +1,129 @@
+{
+  "origin": "https://watch.test",
+  "now": "2026-10-01T08:00:00Z",
+  "pages": [
+    {
+      "name": "changes",
+      "path": "/"
+    },
+    {
+      "name": "watches",
+      "path": "/watches"
+    },
+    {
+      "name": "status",
+      "path": "/status"
+    },
+    {
+      "name": "new",
+      "path": "/new"
+    }
+  ],
+  "api": {
+    "GET /api/v1/watches/-/changes?page_size=20&filter=state%20%3D%20NEW": {
+      "status": 200,
+      "body": {
+        "changes": [
+          {
+            "name": "watches/kettle/changes/0mvg000000000001",
+            "state": "confirmed",
+            "summary": "新增 1 行，删除 1 行",
+            "added_line_count": 1,
+            "removed_line_count": 1,
+            "diff_lines": [
+              {
+                "kind": "removed",
+                "text": "Price 100"
+              },
+              {
+                "kind": "added",
+                "text": "Price 80"
+              }
+            ],
+            "detect_time": "2026-10-01T07:50:00Z",
+            "watch_display_name": "Watch kettle"
+          },
+          {
+            "name": "watches/news/changes/0mvg000000000002",
+            "state": "confirmed",
+            "summary": "新增 1 行，删除 1 行",
+            "added_line_count": 1,
+            "removed_line_count": 1,
+            "diff_lines": [
+              {
+                "kind": "removed",
+                "text": "Price 100"
+              },
+              {
+                "kind": "added",
+                "text": "Price 80"
+              }
+            ],
+            "detect_time": "2026-10-01T07:50:00Z",
+            "watch_display_name": "Watch news"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/serviceStatus": {
+      "status": 200,
+      "body": {
+        "name": "serviceStatus",
+        "active_watch_count": 3,
+        "browser_limit_ms": 480000,
+        "build": "test",
+        "backup": {
+          "name": "backupStatus",
+          "state": "never"
+        }
+      }
+    },
+    "GET /api/v1/watches?page_size=50": {
+      "status": 200,
+      "body": {
+        "watches": [
+          {
+            "name": "watches/kettle",
+            "display_name": "Watch kettle",
+            "uri": "https://kettle.example.com/page",
+            "state": "active",
+            "health": {
+              "last_check_time": "2026-10-01T07:00:00Z",
+              "next_check_time": "2026-10-01T09:00:00Z"
+            },
+            "create_time": "2026-10-01T08:00:00Z",
+            "update_time": "2026-10-01T08:00:00Z",
+            "etag": "etag-kettle-1"
+          },
+          {
+            "name": "watches/news",
+            "display_name": "Watch news",
+            "uri": "https://news.example.com/page",
+            "state": "active",
+            "health": {
+              "last_check_time": "2026-10-01T07:00:00Z",
+              "next_check_time": "2026-10-01T09:00:00Z"
+            },
+            "create_time": "2026-10-01T08:00:00Z",
+            "update_time": "2026-10-01T08:00:00Z",
+            "etag": "etag-news-1"
+          },
+          {
+            "name": "watches/rates",
+            "display_name": "Watch rates",
+            "uri": "https://rates.example.com/page",
+            "state": "active",
+            "health": {
+              "last_check_time": "2026-10-01T07:00:00Z",
+              "next_check_time": "2026-10-01T09:00:00Z"
+            },
+            "create_time": "2026-10-01T08:00:00Z",
+            "update_time": "2026-10-01T08:00:00Z",
+            "etag": "etag-rates-1"
+          }
+        ]
+      }
+    }
+  },
+  "known": []
+}

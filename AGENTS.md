@@ -7,7 +7,8 @@
   待完成、合并顺序、实测证据与上线后检查，写到没有聊天记录的人也能接手。只改本分支的文件，根 HANDOFF.md 只随流程或
   边界变化。进行中的分支尽早推送，分支 CI 不部署。
 - 合并前最后一个提交把它移到 `docs/history/handoff/<日期>-<slug>.md`（`Status: merged`，放弃为 `abandoned`）；仍待 owner
-  或自然运行验收的事项写成 `Branch: none`、`Status: follow-up` 的文件，做完同样归档。CI 拒绝描述已合并或已删除分支的文件。
+  或自然运行验收的事项写成 `Branch: none`、`Status: follow-up` 的文件，做完同样归档。CI 拒绝描述已合并或已删除分支的文件
+  [规则 HANDOFF]。
   最新已验证发布以 main 的 `CI gate` 和同 SHA reconcile 为准，不写进 HANDOFF；不写 run ID 或 Worker version 账本。
 - 设计请求只授权设计。读取个人内容、访问私有生产数据、写 VPS、部署、提交和推送须有当前任务的授权；不要扩大范围。
   可恢复的已授权工作自主完成，不重复索取已有授权。
@@ -39,45 +40,12 @@
   Brief 已于 2026-10-28 按 owner 决定退役（代码已删除，Cloudflare 资源按 HANDOFF 步骤下线）；它的来源采集并入 Newsletter 的研究员，
   Newsletter 是唯一的每日简报。
 - 应用从不互相导入代码、配置或测试工具。允许共享的只有 `contracts/`、`proto/`、`packages/`；
-  `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具。
-  各工具的共享配置（如 Worker 的 TypeScript 选项 `tools/config/tsconfig.worker.json`）放 `tools/config/`，应用的 tsconfig
-  用 `extends` 继承它、只写自己的 include/exclude，不再逐字复制。每个 tsconfig（连同所继承的）至少打开两个基础
-  配置共有的严格选项，`.github/scripts/test_tsconfig_strictness.py` 只放过 `tsconfig_strictness_baseline.json` 里
-  仍缺的项（只减不增），新项目从底线起步。ESLint 规则只在 `tools/config/eslint.mjs` 的预设里
-  （`worker`、`web`、`scripts`）：应用的 `eslint.config.js` 只导入这个预设模块，两个应用都要的规则加进预设，不在应用里各写一份；
-  ESLint 及其插件只装在根 `package.json`（网站除外），应用的 `package.json` 不列。
-  每个 TS/JS 文件都要落在某个 `eslint.config.js` 之下：`.github/scripts/test_lint_coverage.py` 只放过
-  `lint_coverage_baseline.json` 里仍待接入的目录（现已清空），新目录不能加入名单；共享包用 `package_lint`，部署脚本与
-  工具目录用 `scripts_lint`。
-  旧代码的 lint 问题冻结在包的 `eslint-suppressions.json`（按文件、规则计数）：只许减少，新代码不得增加；修完用
-  `ESLINT_SUPPRESSIONS=prune bazel run //<包>:lint` 降低计数。`ESLINT_SUPPRESSIONS=all` 只在新开规则或新接入包时用，
-  不用它放过新问题。
-  体量与复杂度有上限，TS/JS 与 Python 同一把尺：函数圈复杂度 ≤20、位置参数 ≤5；TS/JS 另有嵌套 ≤4、文件 ≤1000 行、
-  函数 ≤120 行（测试文件的函数长度与回调嵌套不限），Python 另有函数 ≤80 条语句。超了就拆，不加禁用注释绕过；
-  旧代码的超限已冻结在上面两份台账里。
-  TS/JS 的排版只由 Prettier（根 `.prettierrc.yaml`，网站用自己的）决定，每个 lint 测试都检查，不手调格式；
-  `pnpm format` 或 `PRETTIER=write bazel run //<包>:lint` 改写。生成器逐字节核对的整份文件列进 `.prettierignore`，
-  生成在字面量或顶层语句里的区段带 `// prettier-ignore`（`tools/service-catalog/catalog.py` 的做法）。
-  CSS 同样只由 Prettier 排版，颜色只用 `@ziyixi/ui-tokens` 的令牌（十六进制、颜色名和颜色函数只在
-  `packages/ui-tokens/src/tokens.css`），不写 `!important`；`//tools/css:check` 检查全部 CSS，旧问题冻结在
-  `tools/css/stylelint_baseline.json`，只许减少。
-  Python 风格只在 `tools/config/ruff.toml`：其他 ruff 配置都 `extend` 它（Newsletter 保留自己更严的一份），带
-  `requires-python` 的 pyproject 自己写 `target-version`（否则 Ruff 按 3.14 排版，旧解释器读不了）。每个 .py 都要
-  `ruff format` 过、`ruff check` 的计数不超过 `.github/scripts/python_lint_baseline.json`（`test_python_lint.py` 与各
-  `ruff_test` 都按它判）；修完用 `--write-baseline` 降低，不用它放过新问题。
-  类型检查用 `tools/config/mypy.ini`（Newsletter 保留自己的 mypy_test）：每个函数都写类型标注（`test_*.py`、`conftest.py`
-  的测试函数除外），标注过的函数体按类型检查；`.github/scripts/test_python_types.py` 按文件、错误码计数，不超过
-  `python_types_baseline.json`。
-  工作流、复合 action 与 shell 脚本由 `.github/scripts/test_workflow_lint.py` 检查：actionlint 与 ShellCheck 必须零问题
-  （确属有意的写法在上一行加 `# shellcheck disable=SCxxxx # 原因`），zizmor 安全审计按文件、审计项计数不超过
-  `workflow_lint_baseline.json`；新工作流的权限逐项写注释说明用途。
-- 第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本。
-  `.github/scripts/test_shared_code.py` 按应用统计与其他应用逐词相同的代码行，超过基线 `shared_code_baseline.json`
-  20 行以上即失败，并要求 BUILD 标签不指向其他应用、共享代码不指向应用；去掉副本的改动用 `--write-baseline` 记下新基线。
+  `tools/` 只供测试、构建、部署脚本和应用自己 `tools/` 下的 owner 本机工具使用，生产源码与包不得导入应用或这些工具
+  [规则 ISOLATION]。
+- 第二个应用需要同一段代码时，把它移进 `packages/`（运行时）或 `tools/`（测试、构建、部署），不再复制；评审拒绝第三份副本，
+  BUILD 标签不指向其他应用、共享代码不指向应用 [规则 SHARED-CODE]。
 - target 只对需要它的包可见（`//<app>:__subpackages__`、`//packages:__subpackages__`、`:__pkg__`）；`//visibility:public`
-  只留给私有仓库引用的标签（package_group 不能指向另一个仓库）和确实人人都用的目标。`.github/scripts/test_visibility.py`
-  按 owner 统计 BUILD/.bzl 里的 `//visibility:public`，超过 `visibility_baseline.json` 的上限即失败（增加要说明理由）；
-  减少照常通过，用 `--write-baseline` 降低上限记下收获（精确相等会让两个各自收窄的分支合并后 main 变红）。
+  只留给私有仓库引用的标签（package_group 不能指向另一个仓库）和确实人人都用的目标，增加要说明理由 [规则 VISIBILITY]。
 - `packages/<name>` 以 `workspace:*` 写进使用者的 package.json，依赖由根 `pnpm-lock.yaml` 锁定，编译进各应用；不是独立服务。
   `edge-auth` 保持零运行时依赖，不在应用里复制 JWT、CSRF 或私有响应头实现。VPS 上的 Python 服务核对 Access 断言只是配置
   维护中的 PyJWT，两者共用 `packages/py-access`（Codex 网关核对机器断言，Newsletter 控制台监听核对 owner 身份断言，都不比对邮箱）；owner 邮箱匹配只在 edge-auth。
@@ -88,11 +56,41 @@
   各层保留本目录的主要入口；更深层源码、测试和脚本的实现 target 放在所属子目录的 BUILD，父层通过明确依赖聚合。
   文档只有被构建或检查实际读取时才进入相应闭包。说明见 [Bazel](docs/bazel.md) 和 [CI/CD](docs/ci-cd.md)。
 
+## 机器检查的规则
+
+- 机器能判断的规则都写成检查，登记在 [tools/rules/rules.toml](tools/rules/rules.toml)：每条一个编号，写明执行它的检查、
+  冻结旧问题的台账和修复命令，检查失败时按编号查修法 [规则 RULES]。这里只写为什么和机器判断不了的部分；新规则先有检查，
+  再登记，再在这里引用编号。
+- 台账只冻结规则出现前的旧问题：计数只许下降，下降照常通过，修完用登记的命令记下更低的计数。台账是上限而不是精确相等，
+  两个各自改进的分支合并后 main 仍是绿的。不用 `--write-baseline`、`ESLINT_SUPPRESSIONS=all` 或 `CSS_CHECK=baseline`
+  放过新问题；`ESLINT_SUPPRESSIONS=all` 只在新开规则或新接入包时用。
+- 各工具的共享配置只在 `tools/config/`。应用的 tsconfig 用 `extends` 继承基础配置、只写自己的 include/exclude，
+  新项目从严格底线起步 [规则 TS-FLOOR]。应用的 `eslint.config.js` 只导入 `tools/config/eslint.mjs` 的预设（`worker`、
+  `web`、`scripts`），两个应用都要的规则加进预设，不在应用里各写一份；ESLint 及其插件只装在根 `package.json`
+  （网站除外）；共享包用 `package_lint`，部署脚本与工具目录用 `scripts_lint` [规则 LINT-COVERAGE] [规则 LINT-TS]。
+- 体量与复杂度有上限，TS/JS 与 Python 同一把尺 [规则 SIZE]：超了就拆，不加禁用注释绕过。
+- 排版只由格式化工具决定，不手调：TS/JS 与 CSS 用 Prettier（根 `.prettierrc.yaml`，网站用自己的）[规则 FORMAT-TS]，
+  Python 用 `ruff format` [规则 PY-STYLE]。生成器逐字节核对的整份文件列进 `.prettierignore`，生成在字面量或顶层语句里的
+  区段带 `// prettier-ignore`（`tools/service-catalog/catalog.py` 的做法）。
+- 颜色是设计令牌：CSS 只用 `@ziyixi/ui-tokens` 的令牌，十六进制、颜色名和颜色函数只在 `packages/ui-tokens/src/tokens.css`；
+  不用 `!important` 抢优先级 [规则 CSS]。
+- Python 的 ruff 配置都 `extend` `tools/config/ruff.toml`（Newsletter 保留自己更严的一份），带 `requires-python` 的
+  pyproject 自己写 `target-version`（否则 Ruff 按 3.14 排版，旧解释器读不了）[规则 PY-STYLE]。每个函数都写类型标注
+  （测试函数除外；Newsletter 保留自己的 mypy_test）[规则 PY-TYPES]。
+- 工作流、复合 action 与 shell 脚本 [规则 WORKFLOW]：确属有意的写法在上一行加 `# shellcheck disable=SCxxxx # 原因`；
+  新工作流的权限逐项写注释说明用途（这条由评审把关）。
+- 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
+  页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
+- Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）[规则 TASKS-PARITY]。
+- 新应用用 `tools/new_app.py` 生成；`app.toml` 的 `[platform]` 写全横切能力（备份、第二副本、恢复演练、监控），
+  不适用的写明豁免 [规则 PLATFORM]。
+
 ## IDL 与合同
 
 - Cloudflare owner API 遵循 [proto 规则与 HTTP APIs](proto/README.md#http-apis)：IDL、固定版本的工具链和手写运行时只在 `proto/`。
   使用共享转码器、类型化客户端和 wire JSON profile，不另写重复接口类型或默认 ProtoJSON。
-- Node 外部依赖版本统一在根 pnpm catalog，Python 统一在根 pyproject/uv.lock，Go 统一在根 go.mod/go.sum；不新增成员锁文件。
+- Node 外部依赖版本统一在根 pnpm catalog，Python 统一在根 pyproject/uv.lock，Go 统一在根 go.mod/go.sum；不新增成员锁文件
+  [规则 DEPENDENCIES]。
   Node 26 与 Python 3.14 的解释器和 workspace 安装命令见 [依赖管理](docs/dependencies.md)。
 - 生成代码不提交；安装与检查前脚本运行 `ensure.mjs`，Python 由构建后端生成。应用不自带 protobuf runtime；
   通过 `@ziyixi/proto/protobuf` 使用唯一版本。新增语言/包使用者更新对应的包级 Bazel 依赖。
@@ -132,7 +130,7 @@
 ## 生产配置与发布
 
 - 每个 Worker 的唯一生产来源是对应目录的 `wrangler.toml`，顶层即生产。
-  不添加 `[env.*]`、`keep_vars` 或抢先被发现的其他 Wrangler 配置；测试配置放在测试旁。
+  不添加 `[env.*]`、`keep_vars` 或抢先被发现的其他 Wrangler 配置；测试配置放在测试旁 [规则 WRANGLER]。
 - 静态、非秘密、非个人配置提交进 Wrangler；个人值来自 GitHub secrets，只以 `--secrets-file` 注入 Worker secret。
   运维开关来自 GitHub variables，连同 BUILD_SHA 由各应用 deploy-vars 包装器校验并用 `--var` 注入。
   缺失/非法即拒绝；不能用普通 `wrangler deploy` 绕过包装器，否则未注入的 var 会被删除。

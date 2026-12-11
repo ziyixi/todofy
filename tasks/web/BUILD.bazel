@@ -5,6 +5,7 @@ load("@npm//tasks/web:vite/package_json.bzl", vite = "bin")
 load("//proto/bazel:ts_package.bzl", "proto_package")
 load("//tools/bazel:js.bzl", "vite_bundle", "workspace_package_link")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/browser:defs.bzl", "ui_check")
 load("//tools/bazel/lint:defs.bzl", "eslint_test")
 
 package(default_visibility = ["//tasks:__subpackages__"])
@@ -201,3 +202,6 @@ source_audit_files(
         "//tasks/web/test:source_audit_files",
     ],
 )
+
+# The built UI in Chromium with a synthetic API (ui_check.json): axe, sideways scroll, errors (rule UI).
+ui_check()

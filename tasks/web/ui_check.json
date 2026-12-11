@@ -1,0 +1,453 @@
+{
+  "origin": "https://tasks.test",
+  "now": "2026-12-11T17:00:00Z",
+  "pages": [
+    {"name": "today", "path": "/#/today"},
+    {"name": "inbox", "path": "/#/inbox"},
+    {"name": "upcoming", "path": "/#/upcoming"},
+    {"name": "completed", "path": "/#/completed"},
+    {"name": "goals", "path": "/#/goals"},
+    {"name": "plan", "path": "/#/plan"},
+    {"name": "focus", "path": "/#/focus"},
+    {"name": "mail", "path": "/#/mail"},
+    {"name": "gtd", "path": "/#/gtd"},
+    {"name": "catalog", "path": "/#/catalog"}
+  ],
+  "api": {
+    "GET /api/tasks/v1/catalog": {
+      "status": 200,
+      "body": {
+        "projects": [
+          {
+            "name": "projects/446bb19a-d283-4689-b34f-1b9c3a87bc5f",
+            "id": "446bb19a-d283-4689-b34f-1b9c3a87bc5f",
+            "title": "Synthetic home",
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:22.973Z",
+            "update_time": "2026-12-11T08:53:22.973Z"
+          }
+        ],
+        "labels": [
+          {
+            "name": "labels/3f4cfe11-94d0-4239-8194-be3a5dade4f7",
+            "id": "3f4cfe11-94d0-4239-8194-be3a5dade4f7",
+            "title": "errand",
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:22.992Z",
+            "update_time": "2026-12-11T08:53:22.992Z"
+          }
+        ],
+        "time_zone": "America/Los_Angeles",
+        "name": "catalog",
+        "task_counts": [
+          {"view": "inbox", "count": 4},
+          {"view": "today", "count": 2},
+          {"view": "upcoming", "count": 4},
+          {"view": "project", "id": "446bb19a-d283-4689-b34f-1b9c3a87bc5f", "count": 2},
+          {"view": "label", "id": "3f4cfe11-94d0-4239-8194-be3a5dade4f7", "count": 1}
+        ]
+      }
+    },
+    "GET /api/tasks/v1/tasks?view=today&page_size=100&order_by=sort_order": {
+      "status": 200,
+      "body": {
+        "tasks": [
+          {
+            "name": "tasks/f8e00387-37b6-4056-861d-00e4323c806a",
+            "id": "f8e00387-37b6-4056-861d-00e4323c806a",
+            "title": "Synthetic: thirty minutes of reading",
+            "project_id": "446bb19a-d283-4689-b34f-1b9c3a87bc5f",
+            "priority": 4,
+            "sort_order": 1,
+            "due_date": "2026-12-11",
+            "duration_minutes": 30,
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.073Z",
+            "update_time": "2026-12-11T08:53:23.073Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly"
+          },
+          {
+            "name": "tasks/a00b7a98-45ef-4c58-b933-1097a73d3373",
+            "id": "a00b7a98-45ef-4c58-b933-1097a73d3373",
+            "title": "Synthetic: renew the library card",
+            "label_ids": ["3f4cfe11-94d0-4239-8194-be3a5dade4f7"],
+            "priority": 2,
+            "sort_order": 3,
+            "due_date": "2026-12-11",
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.041Z",
+            "update_time": "2026-12-11T08:53:23.041Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly"
+          }
+        ]
+      }
+    },
+    "GET /api/tasks/v1/tasks?view=inbox&page_size=100&order_by=sort_order": {
+      "status": 200,
+      "body": {
+        "tasks": [
+          {
+            "name": "tasks/918f3ef8-6fc3-4f91-a160-a23646965eaf",
+            "id": "918f3ef8-6fc3-4f91-a160-a23646965eaf",
+            "title": "Synthetic: call the plumber about the sink",
+            "priority": 1,
+            "sort_order": 1,
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.006Z",
+            "update_time": "2026-12-11T08:53:23.006Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "none"
+          },
+          {
+            "name": "tasks/db1b044a-0587-43e8-87f1-89d1d4b1cfe4",
+            "id": "db1b044a-0587-43e8-87f1-89d1d4b1cfe4",
+            "title": "Synthetic: sort the photo backlog",
+            "priority": 4,
+            "sort_order": 2,
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.021Z",
+            "update_time": "2026-12-11T08:53:23.021Z",
+            "description_preview": "Only the 2025 folders.",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "none"
+          },
+          {
+            "name": "tasks/a00b7a98-45ef-4c58-b933-1097a73d3373",
+            "id": "a00b7a98-45ef-4c58-b933-1097a73d3373",
+            "title": "Synthetic: renew the library card",
+            "label_ids": ["3f4cfe11-94d0-4239-8194-be3a5dade4f7"],
+            "priority": 2,
+            "sort_order": 3,
+            "due_date": "2026-12-11",
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.041Z",
+            "update_time": "2026-12-11T08:53:23.041Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly"
+          },
+          {
+            "name": "tasks/f6b49b21-e239-4192-ab9b-1848022bf176",
+            "id": "f6b49b21-e239-4192-ab9b-1848022bf176",
+            "title": "Synthetic: pay the quarterly bill",
+            "priority": 1,
+            "sort_order": 4,
+            "due_date": "2026-12-12",
+            "deadline": "2026-12-14",
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.091Z",
+            "update_time": "2026-12-11T08:53:23.091Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly",
+            "missing_lead": true
+          }
+        ]
+      }
+    },
+    "GET /api/tasks/v1/tasks?view=upcoming&page_size=100&date=2026-12-11&order_by=sort_order": {
+      "status": 200,
+      "body": {
+        "tasks": [
+          {
+            "name": "tasks/f8e00387-37b6-4056-861d-00e4323c806a",
+            "id": "f8e00387-37b6-4056-861d-00e4323c806a",
+            "title": "Synthetic: thirty minutes of reading",
+            "project_id": "446bb19a-d283-4689-b34f-1b9c3a87bc5f",
+            "priority": 4,
+            "sort_order": 1,
+            "due_date": "2026-12-11",
+            "duration_minutes": 30,
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.073Z",
+            "update_time": "2026-12-11T08:53:23.073Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly"
+          },
+          {
+            "name": "tasks/04e34b67-1422-44c9-82e3-1dc6cf4600e9",
+            "id": "04e34b67-1422-44c9-82e3-1dc6cf4600e9",
+            "title": "Synthetic: plan the weekend trip",
+            "project_id": "446bb19a-d283-4689-b34f-1b9c3a87bc5f",
+            "priority": 4,
+            "sort_order": 2,
+            "due_date": "2026-12-15",
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.102Z",
+            "update_time": "2026-12-11T08:53:23.102Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly"
+          },
+          {
+            "name": "tasks/a00b7a98-45ef-4c58-b933-1097a73d3373",
+            "id": "a00b7a98-45ef-4c58-b933-1097a73d3373",
+            "title": "Synthetic: renew the library card",
+            "label_ids": ["3f4cfe11-94d0-4239-8194-be3a5dade4f7"],
+            "priority": 2,
+            "sort_order": 3,
+            "due_date": "2026-12-11",
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.041Z",
+            "update_time": "2026-12-11T08:53:23.041Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly"
+          },
+          {
+            "name": "tasks/f6b49b21-e239-4192-ab9b-1848022bf176",
+            "id": "f6b49b21-e239-4192-ab9b-1848022bf176",
+            "title": "Synthetic: pay the quarterly bill",
+            "priority": 1,
+            "sort_order": 4,
+            "due_date": "2026-12-12",
+            "deadline": "2026-12-14",
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.091Z",
+            "update_time": "2026-12-11T08:53:23.091Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly",
+            "missing_lead": true
+          }
+        ]
+      }
+    },
+    "GET /api/tasks/v1/tasks?view=completed&page_size=100&order_by=sort_order": {
+      "status": 200,
+      "body": {
+        "tasks": [
+          {
+            "name": "tasks/5fd9b830-06b1-41e4-9f46-f37740056976",
+            "id": "5fd9b830-06b1-41e4-9f46-f37740056976",
+            "title": "Synthetic: return the parcel",
+            "priority": 4,
+            "sort_order": 5,
+            "completed": true,
+            "complete_time": "2026-12-11T08:53:23.127Z",
+            "etag": "2",
+            "create_time": "2026-12-11T08:53:23.116Z",
+            "update_time": "2026-12-11T08:53:23.127Z",
+            "completed_count": 1,
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "none"
+          },
+          {
+            "name": "tasks/84e021ec-3a4d-4ed8-9165-c5460f30c6b4",
+            "id": "84e021ec-3a4d-4ed8-9165-c5460f30c6b4",
+            "title": "Synthetic: book the dentist",
+            "priority": 4,
+            "sort_order": 6,
+            "completed": true,
+            "complete_time": "2026-12-11T08:53:23.154Z",
+            "etag": "2",
+            "create_time": "2026-12-11T08:53:23.143Z",
+            "update_time": "2026-12-11T08:53:23.154Z",
+            "completed_count": 1,
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "none"
+          }
+        ]
+      }
+    },
+    "GET /api/tasks/v1/goalCatalog": {
+      "status": 200,
+      "body": {"name": "goalCatalog", "year": 2026, "today": "2026-12-11", "time_zone": "America/Los_Angeles"}
+    },
+    "GET /api/tasks/v1/plan": {
+      "status": 200,
+      "body": {"name": "plan", "time_zone": "America/Los_Angeles", "today": "2026-12-11", "week_start": "2026-12-07"}
+    },
+    "GET /api/tasks/v1/tasks?view=all&page_size=100": {
+      "status": 200,
+      "body": {
+        "tasks": [
+          {
+            "name": "tasks/918f3ef8-6fc3-4f91-a160-a23646965eaf",
+            "id": "918f3ef8-6fc3-4f91-a160-a23646965eaf",
+            "title": "Synthetic: call the plumber about the sink",
+            "priority": 1,
+            "sort_order": 1,
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.006Z",
+            "update_time": "2026-12-11T08:53:23.006Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "none"
+          },
+          {
+            "name": "tasks/f8e00387-37b6-4056-861d-00e4323c806a",
+            "id": "f8e00387-37b6-4056-861d-00e4323c806a",
+            "title": "Synthetic: thirty minutes of reading",
+            "project_id": "446bb19a-d283-4689-b34f-1b9c3a87bc5f",
+            "priority": 4,
+            "sort_order": 1,
+            "due_date": "2026-12-11",
+            "duration_minutes": 30,
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.073Z",
+            "update_time": "2026-12-11T08:53:23.073Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly"
+          },
+          {
+            "name": "tasks/04e34b67-1422-44c9-82e3-1dc6cf4600e9",
+            "id": "04e34b67-1422-44c9-82e3-1dc6cf4600e9",
+            "title": "Synthetic: plan the weekend trip",
+            "project_id": "446bb19a-d283-4689-b34f-1b9c3a87bc5f",
+            "priority": 4,
+            "sort_order": 2,
+            "due_date": "2026-12-15",
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.102Z",
+            "update_time": "2026-12-11T08:53:23.102Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly"
+          },
+          {
+            "name": "tasks/db1b044a-0587-43e8-87f1-89d1d4b1cfe4",
+            "id": "db1b044a-0587-43e8-87f1-89d1d4b1cfe4",
+            "title": "Synthetic: sort the photo backlog",
+            "priority": 4,
+            "sort_order": 2,
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.021Z",
+            "update_time": "2026-12-11T08:53:23.021Z",
+            "description_preview": "Only the 2025 folders.",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "none"
+          },
+          {
+            "name": "tasks/a00b7a98-45ef-4c58-b933-1097a73d3373",
+            "id": "a00b7a98-45ef-4c58-b933-1097a73d3373",
+            "title": "Synthetic: renew the library card",
+            "label_ids": ["3f4cfe11-94d0-4239-8194-be3a5dade4f7"],
+            "priority": 2,
+            "sort_order": 3,
+            "due_date": "2026-12-11",
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.041Z",
+            "update_time": "2026-12-11T08:53:23.041Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly"
+          },
+          {
+            "name": "tasks/f6b49b21-e239-4192-ab9b-1848022bf176",
+            "id": "f6b49b21-e239-4192-ab9b-1848022bf176",
+            "title": "Synthetic: pay the quarterly bill",
+            "priority": 1,
+            "sort_order": 4,
+            "due_date": "2026-12-12",
+            "deadline": "2026-12-14",
+            "etag": "1",
+            "create_time": "2026-12-11T08:53:23.091Z",
+            "update_time": "2026-12-11T08:53:23.091Z",
+            "kind": "task",
+            "stage": "none",
+            "area": "unassigned",
+            "board_stage": "weekly",
+            "missing_lead": true
+          }
+        ]
+      }
+    },
+    "GET /api/tasks/v1/focusTimer": {
+      "status": 200,
+      "body": {"name": "focusTimer", "state": "idle", "etag": "1"}
+    },
+    "GET /api/tasks/v1/focusDays?start_day=&end_day=": {
+      "status": 200,
+      "body": {
+        "days": [
+          {"day": "2026-12-06"},
+          {"day": "2026-12-07"},
+          {"day": "2026-12-08"},
+          {"day": "2026-12-09"},
+          {"day": "2026-12-10"},
+          {"day": "2026-12-11"},
+          {"day": "2026-12-12"}
+        ],
+        "today": "2026-12-11"
+      }
+    },
+    "GET /api/tasks/v1/mailCategories": {
+      "status": 200,
+      "body": {"name": "mailCategories", "etag": "1"}
+    },
+    "GET /api/mail/v1/mailItems?page_size=50": {
+      "status": 200,
+      "body": {}
+    },
+    "GET /api/tasks/v1/gtdReport?start_day=2026-12-06&end_day=2026-12-12": {
+      "status": 200,
+      "body": {
+        "name": "gtdReport",
+        "start_day": "2026-12-06",
+        "end_day": "2026-12-12",
+        "today": "2026-12-11",
+        "time_zone": "America/Los_Angeles",
+        "task_completion_count": 2,
+        "days": [
+          {"day": "2026-12-06"},
+          {"day": "2026-12-07"},
+          {"day": "2026-12-08"},
+          {"day": "2026-12-09"},
+          {"day": "2026-12-10"},
+          {"day": "2026-12-11", "task_completion_count": 2},
+          {"day": "2026-12-12"}
+        ],
+        "tasks": [
+          {
+            "task_id": "5fd9b830-06b1-41e4-9f46-f37740056976",
+            "title": "Synthetic: return the parcel",
+            "kind": "task",
+            "area": "unassigned",
+            "completion_count": 1,
+            "completed": true,
+            "last_completed_day": "2026-12-11"
+          },
+          {
+            "task_id": "84e021ec-3a4d-4ed8-9165-c5460f30c6b4",
+            "title": "Synthetic: book the dentist",
+            "kind": "task",
+            "area": "unassigned",
+            "completion_count": 1,
+            "completed": true,
+            "last_completed_day": "2026-12-11"
+          }
+        ]
+      }
+    }
+  },
+  "known": []
+}

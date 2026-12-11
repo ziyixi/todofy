@@ -24,6 +24,7 @@ def _setup_impl(ctx):
     bootstrap = ctx.actions.declare_file(ctx.label.name + "_bootstrap.mjs")
     config = ctx.actions.declare_file(ctx.label.name + "_config.mjs")
     registry_root = browser.executable.short_path.rsplit("/", 3)[0]
+
     # Tasks links its packages beside its runfiles. Another repository's package links resolve only in the output
     # tree, so the generic test loads Playwright from the real location of this bootstrap there.
     require_base = "import.meta.url" if ctx.attr.tasks_server else "realpathSync(new URL(import.meta.url))"
@@ -135,6 +136,54 @@ def browser_test(name, spec, config, playwright, data = [], project = None, tags
         data = data + [spec_label, config_label, playwright, ":" + name + "_setup"],
         size = "large",
         # Node's TS loader must see the package symlink's canonical path outside node_modules.
+        patch_node_fs = False,
+        tags = ["browser"] + tags,
+        **kwargs
+    )
+
+def ui_check(name = "ui_check", config = "ui_check.json", bundle = ":bundle", tags = [], **kwargs):
+    """The shared browser check of a built web UI (rule UI in tools/rules/rules.toml).
+
+    Runs tools/ui-check/ui.spec.mjs in the declared Chromium over the pages `config` names, serving `bundle` (the
+    web_package's Vite output directory) and the config's synthetic API answers: axe, sideways scroll, page and console
+    errors and unanswered requests, at 1440 px, 390 px and 390 px dark. ui.spec.mjs documents the config's fields.
+
+    Args:
+      name: the test's name.
+      config: the app's ui_check.json.
+      bundle: the built UI's output directory.
+      tags: more test tags (`browser` is always set).
+      **kwargs: passed to js_test.
+    """
+    project = "tools/ui-check"
+    config_path = relative_path(native.package_name() + "/" + name + "_setup_config.mjs", project)
+    _playwright_setup(
+        name = name + "_setup",
+        spec = "ui.spec.mjs",
+        config = "//tools/ui-check:playwright_config",
+        project = project,
+        tasks_server = False,
+    )
+    js_test(
+        name = name,
+        entry_point = ":" + name + "_setup",
+        args = ["test", "ui.spec.mjs", "--config", config_path],
+        chdir = project,
+        data = [
+            config,
+            bundle,
+            ":" + name + "_setup",
+            "//:node_modules/@axe-core/playwright",
+            "//:node_modules/@playwright/test",
+            "//tools/ui-check:playwright_config",
+            "//tools/ui-check:spec",
+        ],
+        env = {
+            "UI_CHECK_CONFIG": "$(rootpath %s)" % config,
+            "UI_CHECK_DIST": "$(rootpath %s)" % bundle,
+        },
+        size = "large",
+        # Node's loader must see the package symlinks' canonical paths outside node_modules.
         patch_node_fs = False,
         tags = ["browser"] + tags,
         **kwargs

@@ -1,5 +1,7 @@
 """Visibility stays narrow: python3 -m unittest discover -s .github/scripts
 
+This is rule VISIBILITY of tools/rules/rules.toml (what it means, its ledger, how to fix a failure).
+
 A target that says `"//visibility:public"` is open to every package of the repository and to the private submodule.
 Each app already keeps its implementation to itself (`package(default_visibility = ["//<app>:__subpackages__"])`), and
 a target that only some packages need grants those (`//<app>:__subpackages__`, `//packages:__subpackages__`,

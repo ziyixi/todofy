@@ -1,0 +1,176 @@
+{
+  "origin": "https://recall.test",
+  "now": "2026-10-09T06:30:00Z",
+  "pages": [
+    {
+      "name": "timeline",
+      "path": "/"
+    },
+    {
+      "name": "search",
+      "path": "/search?q=notes"
+    },
+    {
+      "name": "settings",
+      "path": "/settings"
+    }
+  ],
+  "api": {
+    "GET /api/v1/pages/-/visits?page_size=500&order_by=start_time&start_time=2026-10-08T07%3A00%3A00Z&end_time=2026-10-09T07%3A00%3A00Z": {
+      "status": 200,
+      "body": {
+        "visits": [
+          {
+            "name": "pages/74726176656c00000000000000000000/visits/00000000-0000-4000-8000-000000000003",
+            "url": "https://travel.example/travel",
+            "title": "页面 travel",
+            "site": "travel.example",
+            "device_label": "MacBook · 工作",
+            "start_time": "2026-10-08T12:00:00Z",
+            "end_time": "2026-10-08T12:20:00Z",
+            "focus_seconds": 1200,
+            "focus_spans": [
+              {
+                "start_time": "2026-10-08T12:00:00Z",
+                "end_time": "2026-10-08T12:20:00Z"
+              }
+            ],
+            "device_id": "00000000-0000-4000-8000-0000000000aa"
+          }
+        ]
+      }
+    },
+    "GET /api/v1/serviceStatus": {
+      "status": 200,
+      "body": {
+        "name": "serviceStatus",
+        "devices": [
+          {
+            "device_id": "00000000-0000-4000-8000-0000000000aa",
+            "label": "MacBook · 工作",
+            "extension_version": "2026.1009.1200",
+            "first_seen_time": "2026-09-01T02:00:00Z",
+            "last_heartbeat_time": "2026-10-09T06:27:00Z"
+          }
+        ],
+        "head_seq": 10432,
+        "first_visit_time": "2026-09-01T02:00:00Z",
+        "page_count": 1234,
+        "visit_count": 5678,
+        "document_count": 345,
+        "storage_used_mib": 120,
+        "storage_budget_mib": 900,
+        "blob_stored_mib": 40,
+        "rows_written_today_count": 4210,
+        "daily_row_budget": 20000,
+        "build": "0123456789abcdef",
+        "rows_read_today_count": 52000,
+        "daily_read_budget": 1500000,
+        "dropbox_backup": {
+          "name": "dropboxBackup",
+          "app_key": "syntheticappkey1",
+          "connected": true,
+          "account_display_name": "合成 Dropbox",
+          "connect_time": "2026-10-01T02:00:00Z",
+          "last_upload_time": "2026-10-09T06:10:00Z",
+          "synced_seq": 10432
+        },
+        "machine_tokens": [
+          {
+            "name": "machineTokens/ingest",
+            "create_time": "2026-10-02T06:30:00Z"
+          },
+          {
+            "name": "machineTokens/export"
+          }
+        ],
+        "text_retention_days": 7
+      }
+    },
+    "GET /api/v1/pages:search?query=notes": {
+      "status": 200,
+      "body": {
+        "results": [
+          {
+            "page": "pages/6e6f7465730000000000000000000000",
+            "url": "https://example.com/notes",
+            "title": "页面 notes",
+            "site": "example.com",
+            "last_visit_time": "2026-10-09T05:30:00Z",
+            "visit_count": 3,
+            "focus_seconds": 600,
+            "has_text": true,
+            "snippet": [
+              {
+                "text": "…Weekly "
+              },
+              {
+                "text": "notes",
+                "highlighted": true
+              },
+              {
+                "text": " about planning and …"
+              }
+            ]
+          },
+          {
+            "page": "pages/64657369676e00000000000000000000",
+            "url": "https://example.com/design",
+            "title": "页面 design",
+            "site": "example.com",
+            "last_visit_time": "2026-10-09T05:30:00Z",
+            "visit_count": 3,
+            "focus_seconds": 600,
+            "has_text": true,
+            "snippet": [
+              {
+                "text": "…Weekly "
+              },
+              {
+                "text": "notes",
+                "highlighted": true
+              },
+              {
+                "text": " about planning and …"
+              }
+            ]
+          },
+          {
+            "page": "pages/74726176656c00000000000000000000",
+            "url": "https://example.com/travel",
+            "title": "页面 travel",
+            "site": "example.com",
+            "last_visit_time": "2026-10-09T05:30:00Z",
+            "visit_count": 3,
+            "focus_seconds": 600,
+            "has_text": true,
+            "snippet": [
+              {
+                "text": "…Weekly "
+              },
+              {
+                "text": "notes",
+                "highlighted": true
+              },
+              {
+                "text": " about planning and …"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "GET /api/v1/settings": {
+      "status": 200,
+      "body": {
+        "name": "settings",
+        "denylist_patterns": ["bank.example"],
+        "builtin_denylist_patterns": ["ziyixi.science"],
+        "etag": "s1",
+        "builtin_site_only_patterns": ["mail.example", "chat.example"],
+        "text_retention_days": 7
+      }
+    }
+  },
+  "known": []
+}
