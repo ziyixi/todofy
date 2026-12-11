@@ -43,7 +43,7 @@ async function open(
 }
 /** Answers the preview with this policy and counts, and the confirmation token `signed-preview`. */
 function previews(fake: FakeServer, fields: MessageInitShape<typeof PreviewRetentionPolicyResponseSchema>) {
-  fake.answer.previewRetentionPolicy = async (request) =>
+  fake.answer.previewRetentionPolicy = (request) =>
     create(PreviewRetentionPolicyResponseSchema, {
       etag: '1',
       rawRetentionDays: request.rawRetentionDays,
@@ -56,8 +56,8 @@ function previews(fake: FakeServer, fields: MessageInitShape<typeof PreviewReten
       ...fields,
     });
 }
-const resolvedField = () => screen.getByRole('spinbutton', { name: /^已处理异常邮件保留天数/ }) as HTMLInputElement;
-const contentField = () => screen.getByRole('spinbutton', { name: /^正文与附件保留天数/ }) as HTMLInputElement;
+const resolvedField = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: /^已处理异常邮件保留天数/ });
+const contentField = () => screen.getByRole<HTMLInputElement>('spinbutton', { name: /^正文与附件保留天数/ });
 const save = () => fireEvent.click(screen.getByRole('button', { name: '保存设置' }));
 
 it('reports logical storage separately and never invents actual R2 usage', async () => {
@@ -65,9 +65,7 @@ it('reports logical storage separately and never invents actual R2 usage', async
   expect(screen.getByText('未测量')).toBeTruthy();
   expect(screen.getByText('未测量，需在 Cloudflare 查看')).toBeTruthy();
   expect(screen.getByText(/最小去重账本至少保留 180 天；当前不会自动删除账本/)).toBeTruthy();
-  expect((screen.getByRole('checkbox', { name: /将尚无保留策略的历史邮件纳入/ }) as HTMLInputElement).checked).toBe(
-    false,
-  );
+  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /将尚无保留策略的历史邮件纳入/ }).checked).toBe(false);
 });
 
 it('saves a change outside the policy at once, with only its field and the etag in the mask', async () => {

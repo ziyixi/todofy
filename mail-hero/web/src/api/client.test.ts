@@ -32,14 +32,16 @@ function firstOf<T>(calls: readonly T[]): T {
 
 /** The URL and init of every fetch, in order. */
 function stub(...responses: Response[]) {
-  const fetcher = vi.fn((_url: string, _init?: RequestInit) => Promise.resolve(responses.shift() ?? json({})));
+  const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(() =>
+    Promise.resolve(responses.shift() ?? json({})),
+  );
   vi.stubGlobal('fetch', fetcher);
   return () =>
     fetcher.mock.calls.map(([url, init]) => ({
       url,
       method: init?.method,
       headers: (init?.headers ?? {}) as Record<string, string>,
-      body: init?.body === undefined ? undefined : JSON.parse(init.body as string),
+      body: init?.body === undefined ? undefined : (JSON.parse(init.body as string) as unknown),
       init,
     }));
 }
@@ -49,13 +51,8 @@ describe('the mailhero.ui.v2 client', () => {
     const calls = stub(json({ name: 'overview', message_count: 9, logical_bytes: 1234 }));
     const overview = await api.getOverview({ name: 'overview' });
     expect([overview.messageCount, overview.logicalBytes]).toEqual([9, 1234]);
-    expect(calls()).toEqual([
-      expect.objectContaining({
-        url: '/api/v2/overview',
-        method: 'GET',
-        init: expect.objectContaining({ credentials: 'same-origin', cache: 'no-store', redirect: 'error' }),
-      }),
-    ]);
+    expect(calls()).toEqual([expect.objectContaining({ url: '/api/v2/overview', method: 'GET' })]);
+    expect(firstOf(calls()).init).toMatchObject({ credentials: 'same-origin', cache: 'no-store', redirect: 'error' });
     expect(firstOf(calls()).headers).not.toHaveProperty('X-CSRF-Token');
   });
 

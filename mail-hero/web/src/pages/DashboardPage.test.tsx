@@ -121,12 +121,12 @@ function windowOf(request: Record<string, unknown>): Window {
 }
 
 let fake: FakeServer;
-function open(stats: Stats | ((window: Window) => Promise<Stats>) = sample) {
+function open(stats: Stats | ((window: Window) => Stats | Promise<Stats>) = sample) {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(now);
   fake = installFakeServer({ overview: overview({ failedDeliveryCount: 2 }) });
   fake.answer.summarizeDeliveryAttempts = async (request) =>
-    answerOf(typeof stats === 'function' ? await stats(windowOf(request as never)) : stats);
+    answerOf(typeof stats === 'function' ? await stats(windowOf(request)) : stats);
   return renderAt(<DashboardPage />, '/dashboard');
 }
 const linkRange = (name: RegExp) => {
@@ -192,8 +192,8 @@ it('turns inclusive local dates into local midnights with an exact exclusive end
   const { container } = open();
   await screen.findByText('投递趋势');
   fireEvent.click(screen.getByRole('button', { name: '自选日期' }));
-  expect((screen.getByLabelText('开始日期') as HTMLInputElement).value).toBe('2026-10-28');
-  expect((screen.getByLabelText('结束日期（含）') as HTMLInputElement).value).toBe('2026-11-03');
+  expect(screen.getByLabelText<HTMLInputElement>('开始日期').value).toBe('2026-10-28');
+  expect(screen.getByLabelText<HTMLInputElement>('结束日期（含）').value).toBe('2026-11-03');
   const apply = async (from: string, last: string, expected: Record<string, string>) => {
     fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: from } });
     fireEvent.change(screen.getByLabelText('结束日期（含）'), { target: { value: last } });
@@ -208,7 +208,7 @@ it('turns inclusive local dates into local midnights with an exact exclusive end
   await apply('2026-09-01', '2026-11-29', { from: '2026-09-01T07:00:00.000Z', to: '2026-11-30T08:00:00.000Z' });
   fireEvent.change(screen.getByLabelText('结束日期（含）'), { target: { value: '2026-11-30' } });
   expect(screen.getByRole('alert').textContent).toContain('一次最多查看 90 天');
-  expect((screen.getByRole('button', { name: '应用日期' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: '应用日期' }).disabled).toBe(true);
   expect(container.innerHTML).not.toContain('UTC');
 });
 
@@ -266,7 +266,7 @@ it('reads the browser zone again for each window and labels rows in the zone the
       },
     ],
   };
-  const view = open(async (params) => (params.tz === 'America/New_York' ? newYork : sample));
+  const view = open((params) => (params.tz === 'America/New_York' ? newYork : sample));
   await screen.findByText('投递趋势');
   // The OS zone changes under an open tab (travel, automatic time zone).
   vi.stubEnv('TZ', 'America/New_York');
@@ -294,12 +294,13 @@ it('reads the browser zone again for each window and labels rows in the zone the
 });
 
 it('uses UTC windows and says so when the browser reports a zone the Worker would refuse', async () => {
+  // eslint-disable-next-line @typescript-eslint/unbound-method -- the real method is kept to be called on each formatter.
   const resolved = Intl.DateTimeFormat.prototype.resolvedOptions;
   for (const reported of ['Etc/Unknown', '+03:00', '']) {
     vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockImplementation(function (this: Intl.DateTimeFormat) {
       return { ...resolved.call(this), timeZone: reported };
     });
-    const { container } = open(async (params) => ({
+    const { container } = open((params) => ({
       ...sample,
       from: params.from,
       to: params.to,
@@ -320,7 +321,7 @@ it('uses UTC windows and says so when the browser reports a zone the Worker woul
 
 it('switches to UTC windows, without an error screen, when the Worker refuses the browser zone', async () => {
   let refusals = 0;
-  open(async (params) => {
+  open((params) => {
     if (params.tz !== 'UTC') {
       refusals++;
       throw rpcError(Code.INVALID_ARGUMENT, 'INVALID_TIME_ZONE');

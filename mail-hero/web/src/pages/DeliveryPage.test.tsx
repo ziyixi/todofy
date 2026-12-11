@@ -53,7 +53,7 @@ it('shows the frozen request and its attempts, and resends as a new event with t
     `deliveries/${EVENT_ID}/payload`,
     create(DeliveryPayloadSchema, { name: `deliveries/${EVENT_ID}/payload`, body: '{"type":"mail.received.v1"}' }),
   );
-  fake.answer.resendDelivery = async (request) =>
+  fake.answer.resendDelivery = (request) =>
     create(ResendDeliveryResponseSchema, {
       delivery: { name: 'deliveries/new-event', endpoint: request.endpoint, sourceDelivery: request.name },
     });

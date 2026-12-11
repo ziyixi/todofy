@@ -1,12 +1,4 @@
 {
-  "src/api/client.test.ts": {
-    "@typescript-eslint/no-unsafe-assignment": {
-      "count": 2
-    },
-    "@typescript-eslint/no-unused-vars": {
-      "count": 2
-    }
-  },
   "src/components/UI.tsx": {
     "@typescript-eslint/no-misused-promises": {
       "count": 1
@@ -15,17 +7,6 @@
       "count": 1
     },
     "react-hooks/refs": {
-      "count": 1
-    }
-  },
-  "src/pages/DashboardPage.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 4
-    },
-    "@typescript-eslint/require-await": {
-      "count": 3
-    },
-    "@typescript-eslint/unbound-method": {
       "count": 1
     }
   },
@@ -43,11 +24,6 @@
       "count": 1
     }
   },
-  "src/pages/DeliveriesPage.test.tsx": {
-    "@typescript-eslint/require-await": {
-      "count": 1
-    }
-  },
   "src/pages/DeliveriesPage.tsx": {
     "@typescript-eslint/no-misused-promises": {
       "count": 2
@@ -62,11 +38,6 @@
       "count": 1
     }
   },
-  "src/pages/DeliveryPage.test.tsx": {
-    "@typescript-eslint/require-await": {
-      "count": 1
-    }
-  },
   "src/pages/DeliveryPage.tsx": {
     "@typescript-eslint/no-floating-promises": {
       "count": 1
@@ -78,14 +49,6 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/pages/EndpointsPage.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/require-await": {
       "count": 1
     }
   },
@@ -115,14 +78,6 @@
       "count": 1
     }
   },
-  "src/pages/InboxPage.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/require-await": {
-      "count": 1
-    }
-  },
   "src/pages/InboxPage.tsx": {
     "@typescript-eslint/no-floating-promises": {
       "count": 1
@@ -148,14 +103,6 @@
       "count": 1
     },
     "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/pages/SettingsPage.test.tsx": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 3
-    },
-    "@typescript-eslint/require-await": {
       "count": 1
     }
   },
@@ -188,14 +135,6 @@
     },
     "max-lines-per-function": {
       "count": 1
-    }
-  },
-  "src/test/fakeServer.ts": {
-    "@typescript-eslint/no-unnecessary-type-assertion": {
-      "count": 1
-    },
-    "@typescript-eslint/require-await": {
-      "count": 29
     }
   }
 }
