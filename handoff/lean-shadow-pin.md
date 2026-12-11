@@ -11,16 +11,15 @@ Updated: 2026-12-11
   volume (sha256-checked), builds the application's rules library from its own ConfigMap, records each link's
   result in a cache table and reports counts. A failure there never fails the job, and nothing it finds changes
   the application's output.
-- This branch starts from the toolchain PR's branch (`handoff/lean-rules-check.md`), whose `@lean_toolchain` the
-  private tests use.
+- The private tests use the parent's `@lean_toolchain` (merged in #461).
 
 ## Remaining
 
-- Merge main once the toolchain PR has merged; re-pin to the private merge commit before merging.
+- Re-pin to the private merge commit before merging.
 
 ## Merge order
 
-After the toolchain PR and after the private PR.
+After the private PR.
 
 ## Evidence
 
