@@ -41,7 +41,9 @@ def _suspect_prefix(prices: PriceStore) -> np.ndarray:
     return csus
 
 
-def _rolling_mean(arr: np.ndarray, window: int, min_periods: int | None = None) -> np.ndarray:
+def _rolling_mean(
+    arr: np.ndarray, window: int, min_periods: int | None = None
+) -> np.ndarray:
     """Fast causal rolling mean over axis=1 for ``[N_assets, T_sessions]`` float64 (chunked)."""
     w = int(window)
     mp = w if min_periods is None else max(1, min(w, int(min_periods)))
@@ -76,7 +78,9 @@ def _rolling_mean(arr: np.ndarray, window: int, min_periods: int | None = None) 
     return out
 
 
-def _rolling_std(arr: np.ndarray, window: int, min_periods: int | None = None) -> np.ndarray:
+def _rolling_std(
+    arr: np.ndarray, window: int, min_periods: int | None = None
+) -> np.ndarray:
     """Fast causal rolling sample std (ddof=1) over axis=1 (256-asset chunked)."""
     w = int(window)
     mp = max(2, w if min_periods is None else min(w, int(min_periods)))
@@ -149,7 +153,9 @@ def _momentum_columns(params: Mapping[str, Any]) -> tuple[str, ...]:
     default_params={"windows": [1, 5, 10, 21, 63, 126, 252]},
     description="Multi-horizon total-return momentum, 12m-1m skip-month, overnight/intraday decomposition.",
 )
-def build_price_momentum_reversal(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_price_momentum_reversal(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     prices = ctx.stores.prices
     anchors = ctx.stores.anchors
     wins = [int(w) for w in params.get("windows", (1, 5, 10, 21, 63, 126, 252))]
@@ -169,7 +175,14 @@ def build_price_momentum_reversal(ctx: GroupBuildContext, params: Mapping[str, A
             req = w + 1 if w <= 21 else max(2, int(0.8 * (w + 1)))
             cnt = ccnt[:, w + 1 :] - ccnt[:, : -(w + 1)]
             clean = (csus[:, w + 1 :] - csus[:, 1:-w]) == 0
-            ok = (p1 > 0) & (p0 > 0) & np.isfinite(p1) & np.isfinite(p0) & (cnt >= req) & clean
+            ok = (
+                (p1 > 0)
+                & (p0 > 0)
+                & np.isfinite(p1)
+                & np.isfinite(p0)
+                & (cnt >= req)
+                & clean
+            )
             mat[:, w:][ok] = p1[ok] / p0[ok] - 1.0
         data[f"pmom_ret_{w}d"] = _select_at_anchors(mat, anchors)
 
@@ -180,12 +193,23 @@ def build_price_momentum_reversal(ctx: GroupBuildContext, params: Mapping[str, A
             p0 = lvl[:, :-252]
             cnt = ccnt[:, 232:-21] - ccnt[:, :-253]
             clean = (csus[:, 232:-21] - csus[:, 1:-252]) == 0
-            ok = (p1 > 0) & (p0 > 0) & np.isfinite(p1) & np.isfinite(p0) & (cnt >= int(0.8 * 232)) & clean
+            ok = (
+                (p1 > 0)
+                & (p0 > 0)
+                & np.isfinite(p1)
+                & np.isfinite(p0)
+                & (cnt >= int(0.8 * 232))
+                & clean
+            )
             mat[:, 252:][ok] = p1[ok] / p0[ok] - 1.0
         data["pmom_ret_252d_skip21d"] = _select_at_anchors(mat, anchors)
 
-    over = _rolling_mean(prices.channel("overnight_ret").astype(np.float64), 21, min_periods=15)
-    intra = _rolling_mean(prices.channel("intraday_ret").astype(np.float64), 21, min_periods=15)
+    over = _rolling_mean(
+        prices.channel("overnight_ret").astype(np.float64), 21, min_periods=15
+    )
+    intra = _rolling_mean(
+        prices.channel("intraday_ret").astype(np.float64), 21, min_periods=15
+    )
     data["pmom_overnight_gap_21d"] = _select_at_anchors(over, anchors)
     data["pmom_intraday_ret_21d"] = _select_at_anchors(intra, anchors)
     return pd.DataFrame(data, index=anchors.frame.index)
@@ -209,7 +233,9 @@ def _vol_beta_columns(params: Mapping[str, Any]) -> tuple[str, ...]:
     default_params={"windows": [5, 21, 63]},
     description="Realized vol, downside semi-vol, Parkinson range vol, 63d market beta & idio vol.",
 )
-def build_price_vol_beta(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_price_vol_beta(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     prices = ctx.stores.prices
     anchors = ctx.stores.anchors
     wins = [int(w) for w in params.get("windows", (5, 21, 63))]
@@ -299,7 +325,9 @@ def _range_anchor_columns(params: Mapping[str, Any]) -> tuple[str, ...]:
     default_params={"windows": [21, 63, 200, 252]},
     description="Distance from split-adjusted rolling highs/lows and moving averages.",
 )
-def build_price_range_anchor(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_price_range_anchor(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     prices = ctx.stores.prices
     anchors = ctx.stores.anchors
     close_raw = prices.channel("close_raw").astype(np.float64)
@@ -375,7 +403,9 @@ _LIQUIDITY_COLS = (
     default_params={"windows": [5, 21, 63]},
     description="Dollar-volume scale, short-vs-long volume shock, Amihud illiquidity, spread, VWAP & trade intensity.",
 )
-def build_price_liquidity_shock(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_price_liquidity_shock(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     del params
     prices = ctx.stores.prices
     anchors = ctx.stores.anchors
@@ -407,14 +437,18 @@ def build_price_liquidity_shock(ctx: GroupBuildContext, params: Mapping[str, Any
     out["pliq_dvol_log_21d"] = _select_at_anchors(dvol_log_21, anchors)
     del dv21, dvol_log_21
     with np.errstate(divide="ignore", invalid="ignore"):
-        rel_vol = np.where(np.isfinite(dv5) & np.isfinite(dv63) & (dv63 > 0), dv5 / dv63, np.nan)
+        rel_vol = np.where(
+            np.isfinite(dv5) & np.isfinite(dv63) & (dv63 > 0), dv5 / dv63, np.nan
+        )
     out["pliq_rel_vol_5d_63d"] = _select_at_anchors(rel_vol, anchors)
     del dv5, dv63, rel_vol
 
     ret = _clean_ch("ret_1d")
     dvol_m = np.where(ok_dv & (dvol > 0), np.maximum(dvol / 1e6, 1e-6), np.nan)
     del ok_dv, dvol
-    illiq_raw = np.where(np.isfinite(ret) & np.isfinite(dvol_m), np.abs(ret) / dvol_m, np.nan)
+    illiq_raw = np.where(
+        np.isfinite(ret) & np.isfinite(dvol_m), np.abs(ret) / dvol_m, np.nan
+    )
     del ret, dvol_m
     amihud_21 = _rolling_mean(illiq_raw, 21, min_periods=15)
     del illiq_raw
@@ -425,7 +459,11 @@ def build_price_liquidity_shock(ctx: GroupBuildContext, params: Mapping[str, Any
     hi_r = _clean_ch("high_raw")
     lo_r = _clean_ch("low_raw")
     hl_spread = np.where(
-        np.isfinite(close_r) & (close_r > 0) & np.isfinite(hi_r) & np.isfinite(lo_r) & (hi_r >= lo_r),
+        np.isfinite(close_r)
+        & (close_r > 0)
+        & np.isfinite(hi_r)
+        & np.isfinite(lo_r)
+        & (hi_r >= lo_r),
         (hi_r - lo_r) / close_r,
         np.nan,
     )
@@ -461,7 +499,9 @@ def build_price_liquidity_shock(ctx: GroupBuildContext, params: Mapping[str, Any
     out["pliq_trade_intensity_21d"] = _select_at_anchors(tc_log_21, anchors)
     del tc21, tc_log_21
     with np.errstate(divide="ignore", invalid="ignore"):
-        tc_shock = np.where(np.isfinite(tc5) & np.isfinite(tc63) & (tc63 > 0), tc5 / tc63, np.nan)
+        tc_shock = np.where(
+            np.isfinite(tc5) & np.isfinite(tc63) & (tc63 > 0), tc5 / tc63, np.nan
+        )
     del tc5, tc63
 
     sp = prices.channel("split_index").astype(np.float64)
@@ -470,9 +510,13 @@ def build_price_liquidity_shock(ctx: GroupBuildContext, params: Mapping[str, Any
     del sp
     if n_sess > 1 and np.any(np.isfinite(sp_pos)):
         sp_ff = pd.DataFrame(sp_pos.T).ffill().to_numpy(dtype=np.float64).T
-        ok_sp = np.isfinite(sp_ff[:, 1:]) & np.isfinite(sp_ff[:, :-1]) & (sp_ff[:, :-1] > 0)
+        ok_sp = (
+            np.isfinite(sp_ff[:, 1:]) & np.isfinite(sp_ff[:, :-1]) & (sp_ff[:, :-1] > 0)
+        )
         split_ev = np.zeros((n_assets, n_sess), dtype=np.int32)
-        split_ev[:, 1:] = (ok_sp & (np.abs(sp_ff[:, 1:] / sp_ff[:, :-1] - 1.0) > 1e-6)).astype(np.int32)
+        split_ev[:, 1:] = (
+            ok_sp & (np.abs(sp_ff[:, 1:] / sp_ff[:, :-1] - 1.0) > 1e-6)
+        ).astype(np.int32)
         del sp_ff, ok_sp
         csplit = np.zeros((n_assets, n_sess + 1), dtype=np.int32)
         np.cumsum(split_ev, axis=1, out=csplit[:, 1:])
@@ -501,7 +545,9 @@ def build_price_liquidity_shock(ctx: GroupBuildContext, params: Mapping[str, Any
     ),
     default_params={"windows": [1, 5, 21, 63, 126, 252]},
 )
-def build_price_returns_vol_compat(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_price_returns_vol_compat(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     wins = [int(w) for w in params.get("windows", (1, 5, 21, 63, 126, 252))]
     m = build_price_momentum_reversal(ctx, {"windows": wins})
     v = build_price_vol_beta(ctx, {"windows": [21, 63]})
@@ -516,7 +562,9 @@ def build_price_returns_vol_compat(ctx: GroupBuildContext, params: Mapping[str, 
     columns=_LIQUIDITY_COLS,
     default_params={"windows": [21, 63]},
 )
-def build_price_liquidity_compat(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_price_liquidity_compat(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     return build_price_liquidity_shock(ctx, params)
 
 
@@ -525,7 +573,9 @@ def build_price_liquidity_compat(ctx: GroupBuildContext, params: Mapping[str, An
     dynamic_columns_fn=_range_anchor_columns,
     default_params={"windows": [14, 21, 63, 252]},
 )
-def build_price_technical_compat(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_price_technical_compat(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     return build_price_range_anchor(ctx, params)
 
 
@@ -534,7 +584,9 @@ def build_price_technical_compat(ctx: GroupBuildContext, params: Mapping[str, An
     columns=("cs_z_ret_21d", "cs_z_rvol_21d", "cs_z_dvol_log_21d"),
     default_params={"winsorize_z": 3.0},
 )
-def build_price_cross_section(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_price_cross_section(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     anchors = ctx.stores.anchors
     cap = float(params.get("winsorize_z", 3.0))
     mom = build_price_momentum_reversal(ctx, {"windows": [21]})["pmom_ret_21d"]

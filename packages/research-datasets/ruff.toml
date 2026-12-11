@@ -1,4 +1,10 @@
 extend = "../../tools/config/ruff.toml"
 
+[format]
+# Each feature group's builder source is part of its operator hash (feature_groups.py hashes inspect.getsource of the
+# builder, decorator included), which keys stored features and the frozen 2.8.4 training contract. Reformatting a
+# builder changes every hash, so these files stay byte for byte as written: edit them by hand.
+exclude = ["src/research_datasets/groups/*.py"]
+
 [lint.isort]
 known-first-party = ["research_datasets"]

@@ -82,7 +82,9 @@ _FUND_PIT_COLUMNS = (
     default_params={"stale_days": 180},
     description="As-filed PIT derived financial statement views + FundStore historical depth.",
 )
-def build_fundamentals_pit(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_fundamentals_pit(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     stale_days = int(params.get("stale_days", 180))
     af = ctx.stores.anchors.frame
     n = len(af)
@@ -96,17 +98,26 @@ def build_fundamentals_pit(ctx: GroupBuildContext, params: Mapping[str, Any]) ->
             st_col = f"{view}_status"
             age_col = f"{view}_age_days"
             vals = (
-                pd.to_numeric(derived[val_col], errors="coerce").to_numpy(dtype=np.float32, copy=True)
+                pd.to_numeric(derived[val_col], errors="coerce").to_numpy(
+                    dtype=np.float32, copy=True
+                )
                 if val_col in derived.columns
                 else np.full(n, np.nan, dtype=np.float32)
             )
             ages = (
-                pd.to_numeric(derived[age_col], errors="coerce").to_numpy(dtype=np.float32, copy=True)
+                pd.to_numeric(derived[age_col], errors="coerce").to_numpy(
+                    dtype=np.float32, copy=True
+                )
                 if age_col in derived.columns
                 else np.full(n, np.nan, dtype=np.float32)
             )
             if st_col in derived.columns:
-                usable = derived[st_col].astype(object).isin(_USABLE_FUND_STATUSES).to_numpy(dtype=bool)
+                usable = (
+                    derived[st_col]
+                    .astype(object)
+                    .isin(_USABLE_FUND_STATUSES)
+                    .to_numpy(dtype=bool)
+                )
                 vals[~usable] = np.nan
             if view in _REV_MASK_VIEWS and fin_mask.any():
                 vals[fin_mask] = np.nan
@@ -126,16 +137,26 @@ def build_fundamentals_pit(ctx: GroupBuildContext, params: Mapping[str, Any]) ->
     pre_21 = np.full(n, np.nan, dtype=np.float32)
     post_1 = np.full(n, np.nan, dtype=np.float32)
     post_3 = np.full(n, np.nan, dtype=np.float32)
-    valid = (snap_ids >= 0) & ((snap_ids + 1) < len(fstore.snap_offsets)) & (dec_ns != clocks.NAT)
+    valid = (
+        (snap_ids >= 0)
+        & ((snap_ids + 1) < len(fstore.snap_offsets))
+        & (dec_ns != clocks.NAT)
+    )
     if valid.any():
         vs = snap_ids[valid]
         vd = dec_ns[valid]
-        q_count[valid] = (fstore.snap_offsets[vs + 1] - fstore.snap_offsets[vs]).astype(np.float32)
+        q_count[valid] = (fstore.snap_offsets[vs + 1] - fstore.snap_offsets[vs]).astype(
+            np.float32
+        )
         pre_21[valid] = fstore.snap_pre_ret_21d[vs].astype(np.float32)
         r1_ok = fstore.snap_post_1d_ready_ns[vs] <= vd
         r3_ok = fstore.snap_post_3d_ready_ns[vs] <= vd
-        post_1[valid] = np.where(r1_ok, fstore.snap_post_1d_ret[vs], np.nan).astype(np.float32)
-        post_3[valid] = np.where(r3_ok, fstore.snap_post_3d_ret[vs], np.nan).astype(np.float32)
+        post_1[valid] = np.where(r1_ok, fstore.snap_post_1d_ret[vs], np.nan).astype(
+            np.float32
+        )
+        post_3[valid] = np.where(r3_ok, fstore.snap_post_3d_ret[vs], np.nan).astype(
+            np.float32
+        )
     data["fund_visible_quarters"] = q_count
     data["fund_latest_pre_ret_21d"] = pre_21
     data["fund_latest_post_1d_ret"] = post_1
@@ -154,7 +175,9 @@ _FACTOR_COLS = (
     columns=_FACTOR_COLS,
     description="Profitability, margin, asset growth, accruals, leverage, and FF12 industry code.",
 )
-def build_fundamental_quality(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_fundamental_quality(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     del params
     af = ctx.stores.anchors.frame
     n = len(af)
@@ -166,9 +189,16 @@ def build_fundamental_quality(ctx: GroupBuildContext, params: Mapping[str, Any])
         for name in _fund.FACTOR_NAMES:
             val_col = f"{name}_value"
             st_col = f"{name}_status"
-            vals = pd.to_numeric(factors.get(val_col), errors="coerce").to_numpy(dtype=np.float32, copy=True)
+            vals = pd.to_numeric(factors.get(val_col), errors="coerce").to_numpy(
+                dtype=np.float32, copy=True
+            )
             if st_col in factors.columns:
-                usable = factors[st_col].astype(object).isin(_USABLE_FUND_STATUSES).to_numpy(dtype=bool)
+                usable = (
+                    factors[st_col]
+                    .astype(object)
+                    .isin(_USABLE_FUND_STATUSES)
+                    .to_numpy(dtype=bool)
+                )
                 vals[~usable] = np.nan
             if name in _REV_MASK_VIEWS and fin_mask.any():
                 vals[fin_mask] = np.nan
@@ -181,7 +211,9 @@ def build_fundamental_quality(ctx: GroupBuildContext, params: Mapping[str, Any])
     ff12_map = {code: idx for idx, code in enumerate(_industry.FF12_CODES)}
     if "ff12" in ind.columns:
         codes = ind["ff12"].astype(object).map(ff12_map)
-        data["ind_ff12_code"] = pd.to_numeric(codes, errors="coerce").to_numpy(dtype=np.float32)
+        data["ind_ff12_code"] = pd.to_numeric(codes, errors="coerce").to_numpy(
+            dtype=np.float32
+        )
     else:
         data["ind_ff12_code"] = np.full(n, np.nan, dtype=np.float32)
     return pd.DataFrame(data, index=af.index)
@@ -196,7 +228,9 @@ _RESTATEMENT_COLS = (
     "restate_sec_non_reliance_365d",
     "restate_sec_amendment_365d",
 )
-_AMENDMENT_EVENT_KINDS = frozenset({"annual_report_amendment", "quarterly_report_amendment"})
+_AMENDMENT_EVENT_KINDS = frozenset(
+    {"annual_report_amendment", "quarterly_report_amendment"}
+)
 
 
 @register_feature_group(
@@ -205,7 +239,9 @@ _AMENDMENT_EVENT_KINDS = frozenset({"annual_report_amendment", "quarterly_report
     default_params={"lookback_days": 365, "quarters": 4},
     description="Zero-LLM PIT financial restatement deltas from FundStore snapshots + SEC 8-K 4.02 / 10-K/Q-A flags.",
 )
-def build_fundamental_restatement(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_fundamental_restatement(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     af = ctx.stores.anchors.frame
     n = len(af)
     data = {col: np.full(n, np.nan, dtype=np.float32) for col in _RESTATEMENT_COLS}
@@ -291,7 +327,9 @@ def build_fundamental_restatement(ctx: GroupBuildContext, params: Mapping[str, A
                             ni_c += 1
                         if d_v < -tol:
                             down_flag = 1.0
-                    snap_ni_assets[s_id] = np.float32(np.clip(ni_sum / latest_ta, -2.0, 2.0))
+                    snap_ni_assets[s_id] = np.float32(
+                        np.clip(ni_sum / latest_ta, -2.0, 2.0)
+                    )
                     snap_ni_cnt[s_id] = np.float32(ni_c)
                     snap_down[s_id] = np.float32(down_flag)
                 if rev_pairs:
@@ -303,7 +341,9 @@ def build_fundamental_restatement(ctx: GroupBuildContext, params: Mapping[str, A
                         rev_sum += d_v
                         if abs(d_v) > tol:
                             rev_c += 1
-                    snap_rev_assets[s_id] = np.float32(np.clip(rev_sum / latest_ta, -2.0, 2.0))
+                    snap_rev_assets[s_id] = np.float32(
+                        np.clip(rev_sum / latest_ta, -2.0, 2.0)
+                    )
                     snap_rev_cnt[s_id] = np.float32(rev_c)
 
         snap_ids = af["fund_snap_id"].to_numpy(dtype=np.int64, copy=False)
@@ -443,7 +483,9 @@ def _reindex_event_grid(
         if np.issubdtype(arr.dtype, np.number) or np.issubdtype(arr.dtype, np.bool_):
             src = arr.astype(np.float32, copy=False)
         else:
-            src = pd.to_numeric(pd.Series(arr), errors="coerce").to_numpy(dtype=np.float32, copy=False)
+            src = pd.to_numeric(pd.Series(arr), errors="coerce").to_numpy(
+                dtype=np.float32, copy=False
+            )
         out[c][valid_pos] = src[flat_idx]
     return out
 
@@ -508,12 +550,17 @@ def _latest_visible_event_pos(
     columns=_VALUATION_COLS,
     description="Dynamic PIT market cap, valuation yields, EV multiples & net issuance.",
 )
-def build_valuation_dynamic(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_valuation_dynamic(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     del params
     af = ctx.stores.anchors.frame
     n = len(af)
     fin_mask = _sic_financial_mask(ctx)
-    data = {f"val_{name}": np.full(n, np.nan, dtype=np.float32) for name in _valuation.VALUATION_NAMES}
+    data = {
+        f"val_{name}": np.full(n, np.nan, dtype=np.float32)
+        for name in _valuation.VALUATION_NAMES
+    }
     if "fundamentals" in ctx.families:
         derived = ctx.derived_fundamentals()
         samples = ctx.samples
@@ -530,12 +577,19 @@ def build_valuation_dynamic(ctx: GroupBuildContext, params: Mapping[str, Any]) -
                 val_col = f"{name}_value"
                 st_col = f"{name}_status"
                 vals = (
-                    pd.to_numeric(val_df[val_col], errors="coerce").to_numpy(dtype=np.float32, copy=True)
+                    pd.to_numeric(val_df[val_col], errors="coerce").to_numpy(
+                        dtype=np.float32, copy=True
+                    )
                     if val_col in val_df.columns
                     else np.full(len(pos), np.nan, dtype=np.float32)
                 )
                 if st_col in val_df.columns:
-                    usable = val_df[st_col].astype(object).isin(_USABLE_VAL_STATUSES).to_numpy(dtype=bool)
+                    usable = (
+                        val_df[st_col]
+                        .astype(object)
+                        .isin(_USABLE_VAL_STATUSES)
+                        .to_numpy(dtype=bool)
+                    )
                     vals[~usable] = np.nan
                 if name in _REV_MASK_VIEWS and fin_sub is not None and fin_sub.any():
                     vals[fin_sub] = np.nan
@@ -574,7 +628,9 @@ _EARNINGS_COLS = (
     columns=_EARNINGS_COLS,
     description="PIT earnings timing, EAR, volume confirmation, SUE & causal post-event reaction.",
 )
-def build_earnings_pead_sue(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_earnings_pead_sue(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     del params
     af = ctx.stores.anchors.frame
     n = len(af)
@@ -596,7 +652,11 @@ def build_earnings_pead_sue(ctx: GroupBuildContext, params: Mapping[str, Any]) -
         primary_periods = None
         if has_earn:
             ann_df = ctx.version.family("earnings_announcements", chunk_assets)
-            price_ids = list(dict.fromkeys([*chunk_assets, *([ctx.benchmark_id] if ctx.benchmark_id else [])]))
+            price_ids = list(
+                dict.fromkeys(
+                    [*chunk_assets, *([ctx.benchmark_id] if ctx.benchmark_id else [])]
+                )
+            )
             dr_df = (
                 ctx.version.family(
                     "daily_returns",
@@ -608,12 +668,20 @@ def build_earnings_pead_sue(ctx: GroupBuildContext, params: Mapping[str, Any]) -
             )
             adj_df = ctx.price_frame_close(price_ids, adjusted=True)
             adj_df["date"] = pd.to_datetime(adj_df["date"]).dt.date
-            earn_obs_cal = ctx.version.family("earnings_observations", chunk_assets) if has_earn_obs else None
+            earn_obs_cal = (
+                ctx.version.family("earnings_observations", chunk_assets)
+                if has_earn_obs
+                else None
+            )
             ev_obs_cal = None
             if has_ev_obs and earn_obs_cal is not None and "event_uid" in earn_obs_cal:
                 uids = sorted(set(earn_obs_cal["event_uid"].astype(str)) - {""})
                 if uids:
-                    ev_obs_cal = ev_obs_reader(uids) if callable(ev_obs_reader) else ctx.version.event_observations()
+                    ev_obs_cal = (
+                        ev_obs_reader(uids)
+                        if callable(ev_obs_reader)
+                        else ctx.version.event_observations()
+                    )
             earn_df = _sec_events.earnings_features(
                 ann_df,
                 sub_samples,
@@ -637,7 +705,9 @@ def build_earnings_pead_sue(ctx: GroupBuildContext, params: Mapping[str, Any]) -
                 "earn_days_until_next_est",
             ):
                 if col in earn_df.columns:
-                    data[col][pos] = pd.to_numeric(earn_df[col], errors="coerce").to_numpy(dtype=np.float32)
+                    data[col][pos] = pd.to_numeric(
+                        earn_df[col], errors="coerce"
+                    ).to_numpy(dtype=np.float32)
             for bcol in ("earn_ear_pending", "earn_next_overdue"):
                 if bcol in earn_df.columns:
                     s = earn_df[bcol]
@@ -649,7 +719,9 @@ def build_earnings_pead_sue(ctx: GroupBuildContext, params: Mapping[str, Any]) -
 
         if has_fund and ciks_series is not None:
             sub_ciks = ciks_series.iloc[pos]
-            unique_ciks = [c for c in dict.fromkeys(sub_ciks.dropna().astype(str).tolist()) if c]
+            unique_ciks = [
+                c for c in dict.fromkeys(sub_ciks.dropna().astype(str).tolist()) if c
+            ]
             q_ledger = (
                 _fund.fiscal_quarters(
                     ctx.version,
@@ -676,7 +748,9 @@ def build_earnings_pead_sue(ctx: GroupBuildContext, params: Mapping[str, Any]) -
                 else np.zeros(len(sue_df), dtype=bool)
             )
             age_s = (
-                pd.to_numeric(sue_df["earn_sue_age_days"], errors="coerce").to_numpy(dtype=np.float64)
+                pd.to_numeric(sue_df["earn_sue_age_days"], errors="coerce").to_numpy(
+                    dtype=np.float64
+                )
                 if "earn_sue_age_days" in sue_df.columns
                 else np.full(len(sue_df), np.nan, dtype=np.float64)
             )
@@ -688,7 +762,9 @@ def build_earnings_pead_sue(ctx: GroupBuildContext, params: Mapping[str, Any]) -
                 "earn_sue_age_days",
             ):
                 if col in sue_df.columns:
-                    arr = pd.to_numeric(sue_df[col], errors="coerce").to_numpy(dtype=np.float32, copy=True)
+                    arr = pd.to_numeric(sue_df[col], errors="coerce").to_numpy(
+                        dtype=np.float32, copy=True
+                    )
                     if col in _REV_MASK_VIEWS and fin_sub is not None and fin_sub.any():
                         arr[fin_sub] = np.nan
                     if col != "earn_sue_age_days" and stale_mask.any():
@@ -713,8 +789,12 @@ def build_earnings_pead_sue(ctx: GroupBuildContext, params: Mapping[str, Any]) -
         dn = dec_ns[found]
         r1_ok = ev_store.post_1d_ready_ns[lp] <= dn
         r3_ok = ev_store.post_3d_ready_ns[lp] <= dn
-        post1[found] = np.where(r1_ok, ev_store.post_1d_ret[lp], np.nan).astype(np.float32)
-        post3[found] = np.where(r3_ok, ev_store.post_3d_ret[lp], np.nan).astype(np.float32)
+        post1[found] = np.where(r1_ok, ev_store.post_1d_ret[lp], np.nan).astype(
+            np.float32
+        )
+        post3[found] = np.where(r3_ok, ev_store.post_3d_ret[lp], np.nan).astype(
+            np.float32
+        )
     data["ev_last_post_1d_ret"] = post1
     data["ev_last_post_3d_ret"] = post3
     return pd.DataFrame(data, index=af.index)
@@ -734,7 +814,9 @@ _SEC_TYPED_CORE_COLS = (
     columns=_SEC_TYPED_CORE_COLS,
     description="SEC filing counts, 21d cross-sectional ranks (countable windows only).",
 )
-def build_sec_typed_events(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_sec_typed_events(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     del params
     af = ctx.stores.anchors.frame
     n = len(af)
@@ -759,7 +841,9 @@ def build_sec_typed_events(ctx: GroupBuildContext, params: Mapping[str, Any]) ->
     non_bench = [
         i
         for i, r in enumerate(universe_records)
-        if r.get("asset_id") and not _candidates.flagged(r) and str(r["asset_id"]) != str(ctx.benchmark_id)
+        if r.get("asset_id")
+        and not _candidates.flagged(r)
+        and str(r["asset_id"]) != str(ctx.benchmark_id)
     ]
     from ..stores import _read_filtered_event_observations
 
@@ -818,7 +902,10 @@ def build_sec_typed_events(ctx: GroupBuildContext, params: Mapping[str, Any]) ->
 
 def _news_columns(params: Mapping[str, Any]) -> tuple[str, ...]:
     hls = [float(h) for h in params.get("half_lives_days", (1.0, 5.0, 20.0))]
-    hl_cols = tuple(f"news_decay_hl_{int(h) if float(h).is_integer() else str(h).replace('.', '_')}d" for h in hls)
+    hl_cols = tuple(
+        f"news_decay_hl_{int(h) if float(h).is_integer() else str(h).replace('.', '_')}d"
+        for h in hls
+    )
     return (
         "alpaca_news_events_1d",
         "alpaca_news_events_5d",
@@ -841,11 +928,17 @@ def _news_columns(params: Mapping[str, Any]) -> tuple[str, ...]:
     default_params={"half_lives_days": [1.0, 5.0, 20.0]},
     description="Coverage-respecting news counts, 21d ranks, and causal exponential decay intensity.",
 )
-def build_news_intensity(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_news_intensity(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     af = ctx.stores.anchors.frame
     n = len(af)
     cols_all = _news_columns(params)
-    raw_event_cols = [c for c in cols_all if c.startswith(("alpaca_news_events_", "finnhub_news_events_"))]
+    raw_event_cols = [
+        c
+        for c in cols_all
+        if c.startswith(("alpaca_news_events_", "finnhub_news_events_"))
+    ]
     data = {c: np.full(n, np.nan, dtype=np.float32) for c in cols_all}
 
     hls = [float(h) for h in params.get("half_lives_days", (1.0, 5.0, 20.0))]
@@ -860,7 +953,9 @@ def build_news_intensity(ctx: GroupBuildContext, params: Mapping[str, Any]) -> p
             non_bench = [
                 i
                 for i, r in enumerate(universe_records)
-                if r.get("asset_id") and not _candidates.flagged(r) and str(r["asset_id"]) != str(ctx.benchmark_id)
+                if r.get("asset_id")
+                and not _candidates.flagged(r)
+                and str(r["asset_id"]) != str(ctx.benchmark_id)
             ]
             obs = ctx.version.event_observations(
                 columns=list(
@@ -927,7 +1022,9 @@ def build_news_intensity(ctx: GroupBuildContext, params: Mapping[str, Any]) -> p
                     dates_list: list[Any] = []
                     for d_col in ("event_date", "public_date", "public_at"):
                         if d_col in sub_obs.columns:
-                            parsed = pd.to_datetime(sub_obs[d_col], errors="coerce").dropna()
+                            parsed = pd.to_datetime(
+                                sub_obs[d_col], errors="coerce"
+                            ).dropna()
                             if not parsed.empty:
                                 dates_list.append(parsed.min().date())
                     if dates_list:
@@ -995,11 +1092,15 @@ def build_news_intensity(ctx: GroupBuildContext, params: Mapping[str, Any]) -> p
             srcs_a = ev_store.source_id[e0:e1]
             avs_a = ev_store.available_at_ns[e0:e1]
             mask = (srcs_a == src_id) & (avs_a != clocks.NAT)
-            news_av = np.sort(avs_a[mask]) if mask.any() else np.empty(0, dtype=np.int64)
+            news_av = (
+                np.sort(avs_a[mask]) if mask.any() else np.empty(0, dtype=np.int64)
+            )
             per_asset.append((rows_a, d_a, news_av))
         return per_asset
 
-    def _decay_values(lam: float, per_asset: list[tuple[np.ndarray, np.ndarray, np.ndarray]]) -> np.ndarray:
+    def _decay_values(
+        lam: float, per_asset: list[tuple[np.ndarray, np.ndarray, np.ndarray]]
+    ) -> np.ndarray:
         arr = np.full(n, np.nan, dtype=np.float64)
         for rows_a, d_a, news_av in per_asset:
             if not len(news_av):
@@ -1019,7 +1120,9 @@ def build_news_intensity(ctx: GroupBuildContext, params: Mapping[str, Any]) -> p
                 if lj >= rj:
                     acc = 0.0
                 elif (j & 31) == 0 or lj < prev_l or rj < prev_r:
-                    acc = float(np.exp(-lam * ((d_ns - news_av[lj:rj]) / ns_per_day)).sum())
+                    acc = float(
+                        np.exp(-lam * ((d_ns - news_av[lj:rj]) / ns_per_day)).sum()
+                    )
                 else:
                     dt_d = (d_ns - prev_d) / ns_per_day
                     if dt_d > 0.0 and acc > 0.0:
@@ -1063,8 +1166,12 @@ def build_news_intensity(ctx: GroupBuildContext, params: Mapping[str, Any]) -> p
                 out[idx_k] = vals_k / scale
         return out
 
-    alp_per_asset = _per_asset_news_for_source(1, np.isfinite(data["alpaca_news_events_1d"]))
-    fin_per_asset = _per_asset_news_for_source(2, np.isfinite(data["finnhub_news_events_1d"]))
+    alp_per_asset = _per_asset_news_for_source(
+        1, np.isfinite(data["alpaca_news_events_1d"])
+    )
+    fin_per_asset = _per_asset_news_for_source(
+        2, np.isfinite(data["finnhub_news_events_1d"])
+    )
 
     for hl in hls:
         colname = f"news_decay_hl_{int(hl) if float(hl).is_integer() else str(hl).replace('.', '_')}d"
@@ -1105,7 +1212,9 @@ def _macro_columns(ctx: GroupBuildContext | None = None) -> tuple[str, ...]:
     columns=_MACRO_ALL_COLS,
     description="Market ETF + FRED yield/credit/VIX/FX macro regime aligned via MacroStore.",
 )
-def build_macro_regime(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_macro_regime(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     del params
     af = ctx.stores.anchors.frame
     mstore = ctx.stores.macro
@@ -1123,10 +1232,20 @@ def build_macro_regime(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.
     return pd.DataFrame(data, index=af.index)
 
 
-_INSIDER_NUM_COLS = tuple(c for c in _extra_features.INSIDER_COLUMNS if c != "ins_coverage")
-_SI_NUM_COLS = tuple(c for c in _extra_features.SHORT_INTEREST_COLUMNS if c != "si_coverage")
-_TEXT_NUM_COLS = tuple(c for c in _extra_features.TEXT_CHANGE_COLUMNS if c not in {"txt_form", "txt_status"})
-_RELEASE_NUM_COLS = tuple(c for c in _release.RELEASE_COLUMNS if c != "release_extraction_status")
+_INSIDER_NUM_COLS = tuple(
+    c for c in _extra_features.INSIDER_COLUMNS if c != "ins_coverage"
+)
+_SI_NUM_COLS = tuple(
+    c for c in _extra_features.SHORT_INTEREST_COLUMNS if c != "si_coverage"
+)
+_TEXT_NUM_COLS = tuple(
+    c
+    for c in _extra_features.TEXT_CHANGE_COLUMNS
+    if c not in {"txt_form", "txt_status"}
+)
+_RELEASE_NUM_COLS = tuple(
+    c for c in _release.RELEASE_COLUMNS if c != "release_extraction_status"
+)
 
 
 def _run_extra_numeric(
@@ -1153,7 +1272,9 @@ def _run_extra_numeric(
         )
         for col in numeric_cols:
             if col in part.columns:
-                data[col][pos] = pd.to_numeric(part[col], errors="coerce").to_numpy(dtype=np.float32)
+                data[col][pos] = pd.to_numeric(part[col], errors="coerce").to_numpy(
+                    dtype=np.float32
+                )
         del part
         if hasattr(ctx.version, "clear_cache"):
             ctx.version.clear_cache()
@@ -1167,7 +1288,9 @@ def _run_extra_numeric(
     columns=_INSIDER_NUM_COLS,
     description="PIT Form 4 insider buying/selling counts, dollar values, and mcap scaling.",
 )
-def build_insider_flow(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_insider_flow(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     del params
     return _run_extra_numeric(ctx, "insider", _INSIDER_NUM_COLS, need_fund=True)
 
@@ -1177,7 +1300,9 @@ def build_insider_flow(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.
     columns=_SI_NUM_COLS,
     description="PIT FINRA short interest shares, days-to-cover, % shares & split flag.",
 )
-def build_short_interest(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_short_interest(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     del params
     return _run_extra_numeric(ctx, "short_interest", _SI_NUM_COLS, need_fund=True)
 
@@ -1187,7 +1312,9 @@ def build_short_interest(ctx: GroupBuildContext, params: Mapping[str, Any]) -> p
     columns=_TEXT_NUM_COLS,
     description="PIT 10-K/10-Q Risk Factors and MD&A similarity & length changes.",
 )
-def build_filing_text_change(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_filing_text_change(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     del params
     return _run_extra_numeric(ctx, "text_change", _TEXT_NUM_COLS, need_fund=False)
 
@@ -1198,12 +1325,17 @@ def build_filing_text_change(ctx: GroupBuildContext, params: Mapping[str, Any]) 
     default_params={"lookback_days": 90},
     description="PIT structured LLM earnings-release guidance, buybacks, and dividends.",
 )
-def build_llm_release_guidance(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_llm_release_guidance(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     lookback = int(params.get("lookback_days", 90))
     af = ctx.stores.anchors.frame
     n = len(af)
     data = {col: np.full(n, np.nan, dtype=np.float32) for col in _RELEASE_NUM_COLS}
-    if "release_documents" not in ctx.families or "extraction_facts" not in ctx.families:
+    if (
+        "release_documents" not in ctx.families
+        or "extraction_facts" not in ctx.families
+    ):
         return pd.DataFrame(data, index=af.index)
     fund_df = ctx.shares_and_mcap()
     samples = ctx.samples
@@ -1218,15 +1350,20 @@ def build_llm_release_guidance(ctx: GroupBuildContext, params: Mapping[str, Any]
             fundamentals=sub_fund,
         )
         if "release_sessions_since" in rel.columns and lookback > 0:
-            stale = pd.to_numeric(rel["release_sessions_since"], errors="coerce").to_numpy(dtype=np.float64) > float(
-                lookback
-            )
+            stale = pd.to_numeric(
+                rel["release_sessions_since"], errors="coerce"
+            ).to_numpy(dtype=np.float64) > float(lookback)
         else:
             stale = np.zeros(len(pos), dtype=bool)
         for col in _RELEASE_NUM_COLS:
             if col in rel.columns:
-                arr = pd.to_numeric(rel[col], errors="coerce").to_numpy(dtype=np.float32, copy=True)
-                if col.startswith(("guidance_", "buyback_", "dividend_")) and stale.any():
+                arr = pd.to_numeric(rel[col], errors="coerce").to_numpy(
+                    dtype=np.float32, copy=True
+                )
+                if (
+                    col.startswith(("guidance_", "buyback_", "dividend_"))
+                    and stale.any()
+                ):
                     arr[stale] = np.nan
                 data[col][pos] = arr
         del rel
@@ -1243,7 +1380,9 @@ def build_llm_release_guidance(ctx: GroupBuildContext, params: Mapping[str, Any]
     default_params={"lookback_days": 90},
     description="Alias for llm_release_guidance.",
 )
-def build_extraction_signals_alias(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_extraction_signals_alias(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     return build_llm_release_guidance(ctx, params)
 
 
@@ -1265,7 +1404,9 @@ def _unknown_sec_semantics(frame: pd.DataFrame) -> np.ndarray:
     if "model_id" not in frame.columns:
         return np.zeros(len(frame), dtype=bool)
     model = frame["model_id"].fillna("").astype(str)
-    verified = model.isin(("deterministic:verified_empty", "deterministic:verified_unchanged"))
+    verified = model.isin(
+        ("deterministic:verified_empty", "deterministic:verified_unchanged")
+    )
     return (
         model.isin(("fetch_unavailable", "failed", "unknown_provenance"))
         | (model.str.startswith("deterministic:") & ~verified)
@@ -1278,10 +1419,14 @@ def _unknown_sec_semantics(frame: pd.DataFrame) -> np.ndarray:
     default_params={"ev8k_half_life_days": 21.0, "diff_max_age_days": 200},
     description="PIT structured 8-K LLM event shocks and 10-K/10-Q paragraph diff severity scores.",
 )
-def build_llm_filing_semantics(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_llm_filing_semantics(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     af = ctx.stores.anchors.frame
     n = len(af)
-    data = {col: np.full(n, np.nan, dtype=np.float32) for col in _LLM_FILING_SEMANTIC_COLS}
+    data = {
+        col: np.full(n, np.nan, dtype=np.float32) for col in _LLM_FILING_SEMANTIC_COLS
+    }
     if n == 0:
         return pd.DataFrame(data, index=af.index)
 
@@ -1305,7 +1450,9 @@ def build_llm_filing_semantics(ctx: GroupBuildContext, params: Mapping[str, Any]
             pub_ns = clocks.instants(ev_df[acc_c].to_numpy(dtype=object))
             if ctx.time_policy == "observed_content" and "recorded_at" in ev_df.columns:
                 rec_ns = clocks.instants(ev_df["recorded_at"].to_numpy(dtype=object))
-                av_ns = clocks.available_at(pub_ns, pub_ns == clocks.NAT, "observed_content", [rec_ns])
+                av_ns = clocks.available_at(
+                    pub_ns, pub_ns == clocks.NAT, "observed_content", [rec_ns]
+                )
             else:
                 av_ns = pub_ns
             ev8k_cols = (
@@ -1319,14 +1466,16 @@ def build_llm_filing_semantics(ctx: GroupBuildContext, params: Mapping[str, Any]
             work_8k = ev_df.copy()
             work_8k["_av"] = av_ns
             work_8k["_cik"] = work_8k["cik"].astype(str).str.strip().str.zfill(10)
-            work_8k = work_8k[(work_8k["_av"] != clocks.NAT) & work_8k["_cik"].str.isdigit()].sort_values(
-                "_av", kind="mergesort"
-            )
+            work_8k = work_8k[
+                (work_8k["_av"] != clocks.NAT) & work_8k["_cik"].str.isdigit()
+            ].sort_values("_av", kind="mergesort")
             for cik_k, grp in work_8k.groupby("_cik", sort=False):
                 mat_v = np.column_stack(
                     [
                         pd.to_numeric(
-                            grp[c] if c in grp.columns else pd.Series(np.nan, index=grp.index),
+                            grp[c]
+                            if c in grp.columns
+                            else pd.Series(np.nan, index=grp.index),
                             errors="coerce",
                         ).to_numpy(dtype=np.float64)
                         for c in ev8k_cols
@@ -1365,11 +1514,18 @@ def build_llm_filing_semantics(ctx: GroupBuildContext, params: Mapping[str, Any]
     if has_diff and hasattr(ctx.version, "family"):
         diff_df = ctx.version.family("sec_filing_diffs")
         if diff_df is not None and not diff_df.empty and "cik" in diff_df.columns:
-            acc_c = "accepted_at" if "accepted_at" in diff_df.columns else "available_at"
+            acc_c = (
+                "accepted_at" if "accepted_at" in diff_df.columns else "available_at"
+            )
             pub_ns = clocks.instants(diff_df[acc_c].to_numpy(dtype=object))
-            if ctx.time_policy == "observed_content" and "recorded_at" in diff_df.columns:
+            if (
+                ctx.time_policy == "observed_content"
+                and "recorded_at" in diff_df.columns
+            ):
                 rec_ns = clocks.instants(diff_df["recorded_at"].to_numpy(dtype=object))
-                av_ns = clocks.available_at(pub_ns, pub_ns == clocks.NAT, "observed_content", [rec_ns])
+                av_ns = clocks.available_at(
+                    pub_ns, pub_ns == clocks.NAT, "observed_content", [rec_ns]
+                )
             else:
                 av_ns = pub_ns
             diff_cols = (
@@ -1383,14 +1539,16 @@ def build_llm_filing_semantics(ctx: GroupBuildContext, params: Mapping[str, Any]
             work_d = diff_df.copy()
             work_d["_av"] = av_ns
             work_d["_cik"] = work_d["cik"].astype(str).str.strip().str.zfill(10)
-            work_d = work_d[(work_d["_av"] != clocks.NAT) & work_d["_cik"].str.isdigit()].sort_values(
-                "_av", kind="mergesort"
-            )
+            work_d = work_d[
+                (work_d["_av"] != clocks.NAT) & work_d["_cik"].str.isdigit()
+            ].sort_values("_av", kind="mergesort")
             for cik_k, grp in work_d.groupby("_cik", sort=False):
                 mat_d = np.column_stack(
                     [
                         pd.to_numeric(
-                            grp[c] if c in grp.columns else pd.Series(np.nan, index=grp.index),
+                            grp[c]
+                            if c in grp.columns
+                            else pd.Series(np.nan, index=grp.index),
                             errors="coerce",
                         ).to_numpy(dtype=np.float64)
                         for c in diff_cols

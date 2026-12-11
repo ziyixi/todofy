@@ -42,7 +42,13 @@ def _clean_returns_and_dvol(
     if need_dvol:
         close_r = prices.channel("close_raw").astype(np.float64)
         vol_r = prices.channel("volume_raw").astype(np.float64)
-        ok_dv = ~bad & np.isfinite(close_r) & (close_r > 0.0) & np.isfinite(vol_r) & (vol_r >= 0.0)
+        ok_dv = (
+            ~bad
+            & np.isfinite(close_r)
+            & (close_r > 0.0)
+            & np.isfinite(vol_r)
+            & (vol_r >= 0.0)
+        )
         dvol = np.where(ok_dv, close_r * vol_r, np.nan)
         del close_r, vol_r, ok_dv
     del bad
@@ -209,7 +215,9 @@ def _overlap_shrunk_topk_spillover(
     default_params={"top_k": 10, "shrinkage_days": 20.0},
     description="Bayesian-shrunk 63d (>=20d IPO-ready) and 252d residual & overnight peer spillover.",
 )
-def build_peer_spillover(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_peer_spillover(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     af = ctx.stores.anchors.frame
     prices = ctx.stores.prices
     n = len(af)
@@ -301,7 +309,9 @@ def build_peer_spillover(ctx: GroupBuildContext, params: Mapping[str, Any]) -> p
         r21_sub = ret_21d[a_sub, s]
         dv_sub = dv_shock[a_sub, s]
 
-        def _industry_demean(block_in: np.ndarray, ind_codes: np.ndarray = f_sub) -> np.ndarray:
+        def _industry_demean(
+            block_in: np.ndarray, ind_codes: np.ndarray = f_sub
+        ) -> np.ndarray:
             blk = block_in.copy()
             ind_groups: dict[str, list[int]] = {}
             for idx_i, ind_code in enumerate(ind_codes):
@@ -312,9 +322,13 @@ def build_peer_spillover(ctx: GroupBuildContext, params: Mapping[str, Any]) -> p
                     sub_b = blk[members]
                     col_any = np.any(np.isfinite(sub_b), axis=0)
                     if col_any.any():
-                        ind_mean = np.full((1, sub_b.shape[1]), np.nan, dtype=np.float64)
+                        ind_mean = np.full(
+                            (1, sub_b.shape[1]), np.nan, dtype=np.float64
+                        )
                         ind_mean[0, col_any] = np.nanmean(sub_b[:, col_any], axis=0)
-                        blk[members] = np.where(np.isfinite(ind_mean), sub_b - ind_mean, sub_b)
+                        blk[members] = np.where(
+                            np.isfinite(ind_mean), sub_b - ind_mean, sub_b
+                        )
             return blk
 
         # 63d window (min 20d overlap -> supports newly listed IPOs)
@@ -392,7 +406,9 @@ def build_peer_spillover(ctx: GroupBuildContext, params: Mapping[str, Any]) -> p
             both_ok = np.isfinite(r_arr) & np.isfinite(e_arr)
             only_e = (~np.isfinite(r_arr)) & np.isfinite(e_arr)
             if both_ok.any():
-                r_arr[both_ok] = ((1.0 - emb_blend) * r_arr[both_ok] + emb_blend * e_arr[both_ok]).astype(np.float32)
+                r_arr[both_ok] = (
+                    (1.0 - emb_blend) * r_arr[both_ok] + emb_blend * e_arr[both_ok]
+                ).astype(np.float32)
             if only_e.any():
                 r_arr[only_e] = e_arr[only_e]
 
@@ -408,7 +424,9 @@ _EMB_PEER_COLS: tuple[str, ...] = (
 )
 
 
-def _decode_embedding_blob(raw_val: Any, expected_dim: int | None = None) -> np.ndarray | None:
+def _decode_embedding_blob(
+    raw_val: Any, expected_dim: int | None = None
+) -> np.ndarray | None:
     """Decode float16/float32 bytes or sequence into an L2-normalized 1D float32 vector."""
     arr: np.ndarray | None = None
     if isinstance(raw_val, (bytes, bytearray, memoryview)):
@@ -437,15 +455,26 @@ def _decode_embedding_blob(raw_val: Any, expected_dim: int | None = None) -> np.
     default_params={"top_k": 10, "min_cosine": 0.25},
     description="PIT Qwen3-Embedding-4B 10-K Item 1 dynamic cosine peer spillover & YoY business drift.",
 )
-def build_embedding_peer_spillover(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_embedding_peer_spillover(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     af = ctx.stores.anchors.frame
     prices = ctx.stores.prices
     n = len(af)
     data = {col: np.full(n, np.nan, dtype=np.float32) for col in _EMB_PEER_COLS}
-    if n == 0 or "sec_item1_embeddings" not in ctx.families or prices.data.shape[0] < 2 or prices.data.shape[1] < 6:
+    if (
+        n == 0
+        or "sec_item1_embeddings" not in ctx.families
+        or prices.data.shape[0] < 2
+        or prices.data.shape[1] < 6
+    ):
         return pd.DataFrame(data, index=af.index)
 
-    emb_raw = ctx.version.family("sec_item1_embeddings") if hasattr(ctx.version, "family") else None
+    emb_raw = (
+        ctx.version.family("sec_item1_embeddings")
+        if hasattr(ctx.version, "family")
+        else None
+    )
     if emb_raw is None or emb_raw.empty or "cik" not in emb_raw.columns:
         return pd.DataFrame(data, index=af.index)
 
@@ -457,7 +486,9 @@ def build_embedding_peer_spillover(ctx: GroupBuildContext, params: Mapping[str, 
     pub_ns = clocks.instants(emb_raw[acc_col].to_numpy(dtype=object))
     if ctx.time_policy == "observed_content" and "observed_at" in emb_raw.columns:
         obs_ns = clocks.instants(emb_raw["observed_at"].to_numpy(dtype=object))
-        avail_ns = clocks.available_at(pub_ns, pub_ns == clocks.NAT, "observed_content", [obs_ns])
+        avail_ns = clocks.available_at(
+            pub_ns, pub_ns == clocks.NAT, "observed_content", [obs_ns]
+        )
     else:
         avail_ns = pub_ns
 
@@ -478,7 +509,9 @@ def build_embedding_peer_spillover(ctx: GroupBuildContext, params: Mapping[str, 
     )
     ciks_list = emb_raw["cik"].astype(str).str.strip().str.zfill(10).tolist()
     blobs_list = emb_raw[vec_col].tolist()
-    for av_i, cik_s, dim_i, blob in zip(avail_ns.tolist(), ciks_list, dims_col, blobs_list, strict=True):
+    for av_i, cik_s, dim_i, blob in zip(
+        avail_ns.tolist(), ciks_list, dims_col, blobs_list, strict=True
+    ):
         if av_i == clocks.NAT or not cik_s.isdigit():
             continue
         vec = _decode_embedding_blob(blob, dim_i if dim_i > 0 else None)
@@ -640,7 +673,9 @@ _DISTRESS_KINDS = frozenset(
         "exit_costs",
     }
 )
-_CAPITAL_KINDS = frozenset({"prospectus_supplement", "unregistered_equity_sale", "shelf_registration"})
+_CAPITAL_KINDS = frozenset(
+    {"prospectus_supplement", "unregistered_equity_sale", "shelf_registration"}
+)
 _DEAL_KINDS = frozenset(
     {
         "material_agreement",
@@ -678,7 +713,9 @@ _SEC_SHOCK_COLS: tuple[str, ...] = (
     default_params={"lookback_sessions": 21},
     description="Unexplained jump detector + delayed-filing-aware SEC 8-K retrospective shock & recovery.",
 )
-def build_sec_shock_interaction(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_sec_shock_interaction(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     af = ctx.stores.anchors.frame
     prices = ctx.stores.prices
     ev_store = ctx.stores.events
@@ -850,16 +887,24 @@ def build_sec_shock_interaction(ctx: GroupBuildContext, params: Mapping[str, Any
                 continue
 
             # Visible SEC events up to decision_at
-            n_vis = int(np.searchsorted(sec_av, d_ns, side="right")) if len(sec_av) else 0
+            n_vis = (
+                int(np.searchsorted(sec_av, d_ns, side="right")) if len(sec_av) else 0
+            )
             vis_t = sec_t_idx[:n_vis]
 
             # Leg 1: Unexplained jump (>3 sigma residual with no SEC filing in [d-2 .. d])
             if np.isfinite(z_a[s]):
-                has_sec_2d = bool(len(vis_t) and np.any((vis_t >= s - 2) & (vis_t <= s)))
+                has_sec_2d = bool(
+                    len(vis_t) and np.any((vis_t >= s - 2) & (vis_t <= s))
+                )
                 vr_s = float(vr_a[s]) if np.isfinite(vr_a[s]) and vr_a[s] > 0.0 else 1.0
                 if abs(z_a[s]) > 3.0 and not has_sec_2d:
-                    data["ev_unexplained_jump_1d"][row_i] = np.float32(z_a[s] * math.log1p(vr_s))
-                    data["ev_unexplained_vol_spike_1d"][row_i] = np.float32(math.log(max(vr_s, 1e-6)))
+                    data["ev_unexplained_jump_1d"][row_i] = np.float32(
+                        z_a[s] * math.log1p(vr_s)
+                    )
+                    data["ev_unexplained_vol_spike_1d"][row_i] = np.float32(
+                        math.log(max(vr_s, 1e-6))
+                    )
                 else:
                     data["ev_unexplained_jump_1d"][row_i] = np.float32(0.0)
                     data["ev_unexplained_vol_spike_1d"][row_i] = np.float32(0.0)
@@ -868,10 +913,16 @@ def build_sec_shock_interaction(ctx: GroupBuildContext, params: Mapping[str, Any
                 for d_off in range(max(0, s - 4), s + 1):
                     if not np.isfinite(z_a[d_off]) or abs(z_a[d_off]) <= 3.0:
                         continue
-                    has_sec_d = bool(len(vis_t) and np.any((vis_t >= d_off - 2) & (vis_t <= d_off)))
+                    has_sec_d = bool(
+                        len(vis_t) and np.any((vis_t >= d_off - 2) & (vis_t <= d_off))
+                    )
                     if has_sec_d:
                         continue
-                    vr_d = float(vr_a[d_off]) if np.isfinite(vr_a[d_off]) and vr_a[d_off] > 0.0 else 1.0
+                    vr_d = (
+                        float(vr_a[d_off])
+                        if np.isfinite(vr_a[d_off]) and vr_a[d_off] > 0.0
+                        else 1.0
+                    )
                     cand_j = float(z_a[d_off] * math.log1p(vr_d))
                     if abs(cand_j) > abs(best_j):
                         best_j = cand_j
@@ -897,10 +948,14 @@ def build_sec_shock_interaction(ctx: GroupBuildContext, params: Mapping[str, Any
             hs_63 = (vis_cat > 0) & (vis_t >= s - 62) & (vis_t <= s)
             data["sec_shock_high_sens_count_63d"][row_i] = np.float32(int(hs_63.sum()))
 
-            hs_recent = np.flatnonzero((vis_cat > 0) & (vis_t >= s - lookback + 1) & (vis_t <= s))
+            hs_recent = np.flatnonzero(
+                (vis_cat > 0) & (vis_t >= s - lookback + 1) & (vis_t <= s)
+            )
             if len(hs_recent):
                 last_ev = int(hs_recent[-1])
-                s_ret, s_z, s_vp, s_rec, s_del = _retro_shock(int(vis_t[last_ev]), int(vis_ord[last_ev]), s)
+                s_ret, s_z, s_vp, s_rec, s_del = _retro_shock(
+                    int(vis_t[last_ev]), int(vis_ord[last_ev]), s
+                )
                 data["sec_shock_any_ret"][row_i] = np.float32(s_ret)
                 data["sec_shock_any_z"][row_i] = np.float32(s_z)
                 data["sec_shock_any_vol_peak"][row_i] = np.float32(s_vp)
@@ -914,10 +969,14 @@ def build_sec_shock_interaction(ctx: GroupBuildContext, params: Mapping[str, Any
                 (4, lookback, "sec_shock_capital_z", None),
                 (8, lookback, "sec_shock_deal_z", None),
             ):
-                cat_idx = np.flatnonzero(((vis_cat & bit) != 0) & (vis_t >= s - win_cat + 1) & (vis_t <= s))
+                cat_idx = np.flatnonzero(
+                    ((vis_cat & bit) != 0) & (vis_t >= s - win_cat + 1) & (vis_t <= s)
+                )
                 if len(cat_idx):
                     last_c = int(cat_idx[-1])
-                    _, c_z, _, c_rec, _ = _retro_shock(int(vis_t[last_c]), int(vis_ord[last_c]), s)
+                    _, c_z, _, c_rec, _ = _retro_shock(
+                        int(vis_t[last_c]), int(vis_ord[last_c]), s
+                    )
                     data[z_col][row_i] = np.float32(c_z)
                     if rec_col is not None:
                         data[rec_col][row_i] = np.float32(c_rec)
@@ -971,7 +1030,9 @@ def _daily_log_ret(arr: np.ndarray) -> np.ndarray:
     default_params={"window": 252},
     description="Causal 252d stock sensitivities to rates/credit/commodities/VIX/style + zero-param crisis crosses.",
 )
-def build_macro_sensitivity_crisis(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_macro_sensitivity_crisis(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     af = ctx.stores.anchors.frame
     prices = ctx.stores.prices
     mstore = ctx.stores.macro
@@ -1057,7 +1118,9 @@ def build_macro_sensitivity_crisis(ctx: GroupBuildContext, params: Mapping[str, 
             np.nan,
         )
         panic_high = np.where(np.isfinite(vix), np.maximum(0.0, vix - 30.0), np.nan)
-        credit_stress = np.where(np.isfinite(baa_pct), np.maximum(0.0, baa_pct - 2.5), np.nan)
+        credit_stress = np.where(
+            np.isfinite(baa_pct), np.maximum(0.0, baa_pct - 2.5), np.nan
+        )
 
     ret_21d = np.full((n_assets, n_sess), np.nan, dtype=np.float64)
     if n_sess > 21:
@@ -1142,7 +1205,9 @@ def _demean_by_session(values: np.ndarray, session_idx: np.ndarray) -> np.ndarra
     default_params={"window": 252},
     description="Orthogonalized cross-sectional Stock x Macro interaction features.",
 )
-def build_stock_macro_interactions(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_stock_macro_interactions(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     af = ctx.stores.anchors.frame
     prices = ctx.stores.prices
     mstore = ctx.stores.macro
@@ -1179,7 +1244,9 @@ def build_stock_macro_interactions(ctx: GroupBuildContext, params: Mapping[str, 
         d10y_1d[1:] = dgs10[1:] - dgs10[:-1]
     if np.isfinite(d10y_1d).sum() >= mp:
         rate_beta_mat = _rolling_ols_beta_1d(resid, d10y_1d, min(win, n_sess), mp)
-        rate_beta = _select_at_anchors(rate_beta_mat, ctx.stores.anchors).astype(np.float64)
+        rate_beta = _select_at_anchors(rate_beta_mat, ctx.stores.anchors).astype(
+            np.float64
+        )
         del rate_beta_mat
     else:
         rate_beta = np.full(n, np.nan, dtype=np.float64)
@@ -1187,7 +1254,9 @@ def build_stock_macro_interactions(ctx: GroupBuildContext, params: Mapping[str, 
     btc_1d = _mvec("crypto_ret_1d_btc")
     if np.isfinite(btc_1d).sum() >= 30:
         btc_beta_mat = _rolling_ols_beta_1d(resid, btc_1d, 63, 30)
-        btc_beta = _select_at_anchors(btc_beta_mat, ctx.stores.anchors).astype(np.float64)
+        btc_beta = _select_at_anchors(btc_beta_mat, ctx.stores.anchors).astype(
+            np.float64
+        )
         del btc_beta_mat
     else:
         btc_beta = np.full(n, np.nan, dtype=np.float64)
@@ -1202,7 +1271,11 @@ def build_stock_macro_interactions(ctx: GroupBuildContext, params: Mapping[str, 
         mom_126[:, w_mom:][ok] = p1[ok] / p0[ok] - 1.0
     mom_row = _select_at_anchors(mom_126, ctx.stores.anchors).astype(np.float64)
     dv21_mat = _rolling_mean(dvol, 21, min_periods=10)
-    ldv_row = np.log1p(np.maximum(_select_at_anchors(dv21_mat, ctx.stores.anchors).astype(np.float64), 0.0))
+    ldv_row = np.log1p(
+        np.maximum(
+            _select_at_anchors(dv21_mat, ctx.stores.anchors).astype(np.float64), 0.0
+        )
+    )
     del lvl, dvol, mom_126, dv21_mat
 
     # PIT net leverage = (total_debt - cash) / total_assets & negative FCF/Assets duration proxy from FundStore
@@ -1239,8 +1312,12 @@ def build_stock_macro_interactions(ctx: GroupBuildContext, params: Mapping[str, 
         np.where(np.isfinite(neg_cf_dur), neg_cf_dur, -rate_beta),
     )
     if "market_cap_usd" in af.columns:
-        mc_raw = pd.to_numeric(af["market_cap_usd"], errors="coerce").to_numpy(dtype=np.float64)
-        size_char = np.where(np.isfinite(mc_raw) & (mc_raw > 0.0), np.log(mc_raw), ldv_row)
+        mc_raw = pd.to_numeric(af["market_cap_usd"], errors="coerce").to_numpy(
+            dtype=np.float64
+        )
+        size_char = np.where(
+            np.isfinite(mc_raw) & (mc_raw > 0.0), np.log(mc_raw), ldv_row
+        )
     else:
         size_char = ldv_row
 

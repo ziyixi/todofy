@@ -40,7 +40,9 @@ EMB_REL_COLUMNS: tuple[str, ...] = (
     *(out for out, _g, _c in EMB_REL_TARGETS),
     "emb_rel_n_peers",
 )
-EMB_REL_SOURCE_GROUPS: tuple[str, ...] = tuple(dict.fromkeys(g for _o, g, _c in EMB_REL_TARGETS))
+EMB_REL_SOURCE_GROUPS: tuple[str, ...] = tuple(
+    dict.fromkeys(g for _o, g, _c in EMB_REL_TARGETS)
+)
 
 
 def _embedding_index(
@@ -53,7 +55,9 @@ def _embedding_index(
     emb = ctx.version.family("sec_item1_embeddings")
     if emb is None or emb.empty or "cik" not in emb.columns:
         return {}, info
-    vec_col = next((c for c in ("vector_f16_blob", "embedding") if c in emb.columns), None)
+    vec_col = next(
+        (c for c in ("vector_f16_blob", "embedding") if c in emb.columns), None
+    )
     if vec_col is None:
         return {}, info
     if "model_id" in emb.columns:
@@ -70,11 +74,15 @@ def _embedding_index(
     info["model_id"] = model_id
     if emb.empty:
         return {}, info
-    acc_col = next(c for c in ("accepted_at", "available_at", "filing_date") if c in emb.columns)
+    acc_col = next(
+        c for c in ("accepted_at", "available_at", "filing_date") if c in emb.columns
+    )
     pub_ns = clocks.instants(emb[acc_col].to_numpy(dtype=object))
     if ctx.time_policy == "observed_content" and "observed_at" in emb.columns:
         obs_ns = clocks.instants(emb["observed_at"].to_numpy(dtype=object))
-        avail_ns = clocks.available_at(pub_ns, pub_ns == clocks.NAT, "observed_content", [obs_ns])
+        avail_ns = clocks.available_at(
+            pub_ns, pub_ns == clocks.NAT, "observed_content", [obs_ns]
+        )
     else:
         avail_ns = pub_ns
     dims = (
@@ -84,7 +92,9 @@ def _embedding_index(
     )
     ciks = emb["cik"].astype(str).str.strip().str.zfill(10).tolist()
     decoded: list[tuple[str, int, np.ndarray]] = []
-    for av_i, cik_s, dim_i, blob in zip(avail_ns.tolist(), ciks, dims, emb[vec_col].tolist(), strict=True):
+    for av_i, cik_s, dim_i, blob in zip(
+        avail_ns.tolist(), ciks, dims, emb[vec_col].tolist(), strict=True
+    ):
         if av_i == clocks.NAT or not cik_s.isdigit():
             continue
         vec = _decode_embedding_blob(blob, dim_i if dim_i > 0 else None)
@@ -118,7 +128,9 @@ def _embedding_index(
     "margins, payout and filing text change (one embedding model).",
     depends_on=EMB_REL_SOURCE_GROUPS,
 )
-def build_embedding_peer_relative(ctx: GroupBuildContext, params: Mapping[str, Any]) -> pd.DataFrame:
+def build_embedding_peer_relative(
+    ctx: GroupBuildContext, params: Mapping[str, Any]
+) -> pd.DataFrame:
     af = ctx.stores.anchors.frame
     n = len(af)
     data = {col: np.full(n, np.nan, dtype=np.float32) for col in EMB_REL_COLUMNS}
@@ -200,6 +212,8 @@ def build_embedding_peer_relative(ctx: GroupBuildContext, params: Mapping[str, A
                 ok = np.isfinite(pv)
                 if ok.any():
                     wk = w[ok]
-                    data[out_col][r_i] = np.float32(own[j] - float(np.dot(wk, pv[ok]) / np.sum(wk)))
+                    data[out_col][r_i] = np.float32(
+                        own[j] - float(np.dot(wk, pv[ok]) / np.sum(wk))
+                    )
 
     return pd.DataFrame(data, index=af.index)
