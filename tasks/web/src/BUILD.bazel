@@ -1775,7 +1775,7 @@ proto_vitest_test(
 proto_vitest_test(
     name = "src__parity_test",
     config = "//tasks/web:test_config",
-    data = COMMON_TEST_DATA + ["//tasks/parity:fixtures_js"],
+    data = COMMON_TEST_DATA_3 + ["//tasks/parity:fixtures_js"],
     project = "tasks/web",
     runner = vitest.vitest_test,
     tags = ["unit"],
