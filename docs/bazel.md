@@ -110,6 +110,11 @@ blanked) and every tracked `*.sh`. Any finding of either fails; a deliberate pat
 `# shellcheck disable=SCxxxx # why`. zizmor (`.github/zizmor.yml`, offline, pedantic) audits `.github` for security
 problems; its older findings are frozen per file and audit in `workflow_lint_baseline.json`, and only a rise fails.
 
+Each web UI also has a browser check, `ui_check()` (`tools/bazel/browser/defs.bzl`, spec
+`tools/ui-check/ui.spec.mjs`): its built bundle with the synthetic API answers of its `ui_check.json`, every page at
+1440 px, 390 px and 390 px dark, with no serious axe violation, sideways scroll, error or unanswered request
+(`tools/bazel/browser/README.md`).
+
 A Vite web UI's root package (`<app>/web/BUILD.bazel`) is one `web_package` call (`tools/bazel/web.bzl`): the npm
 packages and labels it lists reach the bundle, the type check and the lint together, and it reads `<app>/web/src`'s
 `application_sources_srcs`, `typecheck_project_srcs`, `lint_sources`, `check` and `unit_tests` (and, with `scripts`,

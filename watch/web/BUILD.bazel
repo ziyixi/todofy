@@ -1,6 +1,7 @@
 load("@npm//:defs.bzl", "npm_link_all_packages")
 load("@npm//watch/web:vite/package_json.bzl", vite = "bin")
 load("//tools/bazel:web.bzl", "web_package")
+load("//tools/bazel/browser:defs.bzl", "ui_check")
 
 package(default_visibility = ["//watch:__subpackages__"])
 
@@ -26,3 +27,6 @@ web_package(
     npm = ["@ziyixi/ui-dom"],
     vite = vite.vite_binary,
 )
+
+# The built UI in Chromium with a synthetic API (ui_check.json): axe, sideways scroll, errors (rule UI).
+ui_check()

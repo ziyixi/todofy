@@ -79,6 +79,8 @@
   （测试函数除外；Newsletter 保留自己的 mypy_test）[规则 PY-TYPES]。
 - 工作流、复合 action 与 shell 脚本 [规则 WORKFLOW]：确属有意的写法在上一行加 `# shellcheck disable=SCxxxx # 原因`；
   新工作流的权限逐项写注释说明用途（这条由评审把关）。
+- 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
+  页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
 - 新应用用 `tools/new_app.py` 生成；`app.toml` 的 `[platform]` 写全横切能力（备份、第二副本、恢复演练、监控），
   不适用的写明豁免 [规则 PLATFORM]。
 

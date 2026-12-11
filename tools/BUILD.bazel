@@ -96,6 +96,7 @@ source_audit_files(
         "//tools/platform-build:source_audit_files",
         "//tools/rules:source_audit_files",
         "//tools/service-catalog:source_audit_files",
+        "//tools/ui-check:source_audit_files",
         "//tools/vps-bootstrap:source_audit_files",
         "//tools/vps-release:source_audit_files",
         "//tools/worker-test:source_audit_files",

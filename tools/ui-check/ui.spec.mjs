@@ -1,0 +1,143 @@
+// One browser check for every web UI (rule UI in tools/rules/rules.toml): the built bundle in Chromium, with a
+// synthetic API, on each page the app's ui_check.json names, at 1440 px and 390 px in the light scheme and at 390 px
+// in the dark one. Each view must have
+//
+//   - no serious or critical axe violation (WCAG 2.1 A and AA rules);
+//   - no page-wide horizontal scroll;
+//   - no page error, no console error and no request the page answers nowhere: every request goes to the app's
+//     origin, a bundle file or an API answer the config records.
+//
+// The config (UI_CHECK_CONFIG) is JSON:
+//
+//   origin   the URL origin the page loads from (a .test name: nothing leaves the page).
+//   now      the fixed clock (ISO time), so dates render the same on every run.
+//   pages    [{ "name", "path", "heading" }]: each view to check; `heading` is the text of its level-1 heading, which
+//            the check waits for (without it, the check waits for the network to settle).
+//   api      { "<METHOD> <path with query>": { "status", "body" } }: the answers, in the API's wire JSON.
+//   known    findings older than the check, as the check prints them ("<page> <view>: <what>"). They pass while they
+//            last (only a new finding fails), a known one that no longer occurs is reported to be removed.
+//
+// A screenshot of each view goes to the test's outputs (ui-check/<page>-<view>.png).
+import { existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { dirname, extname, join, resolve, sep } from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test } from '@playwright/test';
+
+const runfile = (path) => resolve(process.env.TEST_SRCDIR ?? '', process.env.TEST_WORKSPACE ?? '', path);
+const config = JSON.parse(readFileSync(runfile(process.env.UI_CHECK_CONFIG ?? ''), 'utf8'));
+const DIST = runfile(process.env.UI_CHECK_DIST ?? '');
+const SHOTS = join(process.env.TEST_UNDECLARED_OUTPUTS_DIR ?? '.', 'ui-check');
+const TYPES = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript',
+  '.css': 'text/css',
+  '.svg': 'image/svg+xml',
+  '.png': 'image/png',
+  '.ico': 'image/x-icon',
+  '.json': 'application/json',
+  '.webmanifest': 'application/manifest+json',
+  '.woff2': 'font/woff2',
+};
+const VIEWS = [
+  { name: '1440', width: 1440, scheme: 'light' },
+  { name: '390', width: 390, scheme: 'light' },
+  { name: '390-dark', width: 390, scheme: 'dark' },
+];
+const AXE_TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
+
+/**
+ * The bundle file for a URL path (the bundle directory mirrors the site), or null. `/x/` is x/index.html; a page the
+ * app routes itself (`/watches/3`) gets the nearest index.html above it, as the Worker's single-page fallback does.
+ */
+function bundleFile(pathname, navigation) {
+  const path = decodeURIComponent(pathname);
+  const file = resolve(DIST, `.${path.endsWith('/') ? `${path}index.html` : path}`);
+  if (!file.startsWith(DIST + sep)) return null;
+  if (existsSync(file) || !navigation) return file;
+  for (let dir = dirname(file); dir.startsWith(DIST); dir = dirname(dir)) {
+    if (existsSync(join(dir, 'index.html'))) return join(dir, 'index.html');
+  }
+  return null;
+}
+
+/** Answers every request of the page from the bundle and the config's API answers; returns what went wrong. */
+async function serve(page) {
+  const problems = [];
+  page.on('pageerror', (error) => problems.push(`page error: ${error.message.slice(0, 200)}`));
+  page.on('console', (message) => {
+    // A failed load is reported as the request it was (`no answer for ...`).
+    if (message.type() === 'error' && !message.text().startsWith('Failed to load resource')) {
+      problems.push(`console error: ${message.text().slice(0, 200)}`);
+    }
+  });
+  await page.route('**/*', async (route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    if (url.origin !== config.origin) {
+      problems.push(`request outside the app: ${url.origin}`);
+      return route.abort();
+    }
+    const key = `${request.method()} ${url.pathname}${url.search}`;
+    const answer = config.api[key];
+    if (answer !== undefined) {
+      return route.fulfill({ status: answer.status ?? 200, json: answer.body ?? {} });
+    }
+    const file = request.method() === 'GET' ? bundleFile(url.pathname, request.isNavigationRequest()) : null;
+    if (file !== null) {
+      try {
+        return await route.fulfill({ body: readFileSync(file), contentType: TYPES[extname(file)] });
+      } catch {
+        // Not in the bundle: reported below.
+      }
+    }
+    problems.push(`no answer for ${key}`);
+    return route.fulfill({ status: 404, json: {} });
+  });
+  return problems;
+}
+
+/** The findings of one view: serious axe violations and a page-wide horizontal scroll. */
+async function inspect(page, label) {
+  const findings = [];
+  const { violations } = await new AxeBuilder({ page }).withTags(AXE_TAGS).analyze();
+  for (const violation of violations) {
+    if (violation.impact !== 'serious' && violation.impact !== 'critical') continue;
+    const where = violation.nodes.slice(0, 3).map((node) => node.target.join(' '));
+    findings.push({ key: `${label}: axe ${violation.id}`, detail: where.join(' | ') });
+  }
+  const overflow = await page.evaluate(
+    // Runs in the page.
+    () => globalThis.document.documentElement.scrollWidth - globalThis.innerWidth,
+  );
+  if (overflow > 0) findings.push({ key: `${label}: scrolls sideways`, detail: `${String(overflow)} px` });
+  return findings;
+}
+
+for (const view of VIEWS) {
+  test(`every page at ${view.name}`, async ({ page }) => {
+    mkdirSync(SHOTS, { recursive: true });
+    await page.clock.setFixedTime(new Date(config.now));
+    await page.setViewportSize({ width: view.width, height: 900 });
+    await page.emulateMedia({ colorScheme: view.scheme, reducedMotion: 'reduce' });
+    const problems = await serve(page);
+    const findings = [];
+    for (const { name, path, heading } of config.pages) {
+      await page.goto(`${config.origin}${path}`);
+      if (heading !== undefined) await expect(page.getByRole('heading', { level: 1, name: heading })).toBeVisible();
+      await page.waitForLoadState('networkidle');
+      const label = `${name} ${view.name}`;
+      findings.push(...(await inspect(page, label)));
+      findings.push(...problems.splice(0).map((problem) => ({ key: `${label}: ${problem}`, detail: '' })));
+      await page.screenshot({ path: join(SHOTS, `${name}-${view.name}.png`) });
+    }
+    const known = new Set(config.known ?? []);
+    const gone = [...known].filter((key) => key.includes(` ${view.name}: `) && !findings.some((f) => f.key === key));
+    if (gone.length > 0)
+      console.log(`ui_check: known findings that no longer occur (remove them):\n  ${gone.join('\n  ')}`);
+    const fresh = findings.filter((finding) => !known.has(finding.key));
+    expect(
+      fresh.map((finding) => (finding.detail === '' ? finding.key : `${finding.key} (${finding.detail})`)),
+      'new findings (rule UI in tools/rules/rules.toml)',
+    ).toEqual([]);
+  });
+}

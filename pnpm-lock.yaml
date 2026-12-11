@@ -236,6 +236,9 @@ importers:
 
   .:
     devDependencies:
+      '@axe-core/playwright':
+        specifier: 'catalog:'
+        version: 4.13.0(playwright-core@1.63.0)
       '@eslint/js':
         specifier: 'catalog:'
         version: 9.39.1
