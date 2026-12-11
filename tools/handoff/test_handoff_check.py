@@ -271,10 +271,11 @@ class HandoffCheck(unittest.TestCase):
             "[ref]: ../private/ops/x.md",  # 8 reference link into private/
             "https://github.com/example/repo/blob/main/private/ops/x.md",  # 9 repository URL into private/
             "`private/docs/history/notes.md` names a path without linking it.",  # 10 allowed
-            f"{PRIVATE}s and {PRIVATE.lower()}_like words are other words.",  # 11 allowed
+            f"{PRIVATE}s and {PRIVATE.lower()}7 words are other words.",  # 11 allowed
+            f"A {PRIVATE.lower()}_like identifier still names it.",  # 12 `_` ends a word (contracts/private-name-v1)
         ]
         text = "\n".join(lines) + "\n"
-        expected_lines = [1, 2, 3, 5, 7, 8, 9]
+        expected_lines = [1, 2, 3, 5, 7, 8, 9, 12]
         self.tree.write("HANDOFF.md", ROOT.replace("## File", text + "\n## File"))
         self.tree.write("handoff/private-words.md", handoff(body="## Done\n\n" + text))
         self.tree.write("docs/history/handoff/2026-12-02-private-words.md", archive(body="## Done\n\n" + text))
