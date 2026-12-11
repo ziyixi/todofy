@@ -235,7 +235,6 @@ struct DatePanel: View {
                 }
                 timeChip("Other", on: customTime) { customTime.toggle() }
             }
-            .padding(.leading, 26)
             if customTime {
                 HStack(spacing: 8) {
                     KitTextField(prompt: "HH:mm", text: Binding(get: { value.time }, set: { setTime($0) }), height: 28)
@@ -269,8 +268,7 @@ struct DatePanel: View {
                 .foregroundStyle(on ? Palette.accentFg : Palette.muted)
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.horizontal, 7)
-                .frame(height: 24)
+                .frame(maxWidth: .infinity, minHeight: 24)
                 .background(RoundedRectangle(cornerRadius: 6).fill(on ? Palette.accentBg : .clear))
                 .overlay { if !on { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.border) } }
                 .contentShape(Rectangle())
