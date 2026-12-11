@@ -637,9 +637,6 @@ def check(catalog: Catalog) -> list[Finding]:
 # and sources are the files under it. Test data and dependencies are not deployable.
 PRIVATE_SKIPPED = {"node_modules", ".git", "tests", "test", "testdata", "fixtures", "docs"}
 PRIVATE_SOURCES = (".py", ".ts", ".tsx", ".mjs", ".js")
-# The workload rule (workload_findings) holds for the private applications once the pinned checkout carries the labels;
-# until then the pinned private revision would fail every run's private check.
-PRIVATE_WORKLOADS_CHECKED = False
 # A volume claim a Python installer creates: resource("PersistentVolumeClaim", "<name>", ...) and the like.
 GENERATED_CLAIM = re.compile(r"[\"']PersistentVolumeClaim[\"'],\s*[\"']([a-z0-9-]+)[\"'](?!\s*:)")
 SWITCHER_EXTRA = re.compile(r"mountAppSwitcher\(.*extra:", re.S)
@@ -723,16 +720,8 @@ def private_check(root: Path, public: dict[str, dict | None], taken: frozenset[s
         findings.extend(declaration_findings(app, platform, manifest, root / "handoff", everyone))
         if platform is None:
             continue
-        if PRIVATE_WORKLOADS_CHECKED:
-            findings.extend(
-                workload_findings(
-                    objects[app],
-                    platforms,
-                    f"{app}/",
-                    home=app,
-                    taken=taken | workload_aliases([o for other in objects if other != app for o in objects[other]]),
-                )
-            )
+        others = workload_aliases([o for other in objects if other != app for o in objects[other]])
+        findings.extend(workload_findings(objects[app], platforms, f"{app}/", home=app, taken=taken | others))
         own_jobs = {o["name"]: o for o in objects[app] if o["kind"] == "CronJob"}
         own_volumes = {o["name"] for o in objects[app] if o["kind"] == "PersistentVolumeClaim"} | generated[app]
         findings.extend(job_findings(app, platform, own_jobs, own_volumes, "它的目录"))

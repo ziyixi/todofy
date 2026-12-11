@@ -1,6 +1,8 @@
-"""Bounded, labelled Deployment readiness, independent of releases and metrics-server."""
+"""Bounded, labelled Deployment readiness and CronJob outcomes, independent of releases and metrics-server."""
 
 from __future__ import annotations
+
+import re
 
 from kubernetes import client as sdk
 from kubernetes.client.exceptions import ApiException
@@ -8,7 +10,7 @@ from urllib3.exceptions import HTTPError
 
 from ..deployment.kubernetes import Client
 from .metrics import (
-    MAX_WORKLOADS,
+    WORKLOAD_KEY,
     WORKLOAD_LABEL,
     current_pods,
     pod_aliases,
@@ -17,44 +19,60 @@ from .metrics import (
 
 MAX_OBJECTS = 64
 MAX_COUNT = 2**31 - 1
+# Rows in one report (contracts/fleet-report-v1): every labelled Deployment and CronJob, within the 16 KiB report.
+# The contract's bounds: Deployments in `workloads`, CronJobs in `jobs`.
+MAX_DEPLOYMENTS = 16
+MAX_JOBS = 24
+# The app a workload belongs to: its app.toml id (tools/service-catalog/completeness.py checks every manifest).
+PART_OF_LABEL = "app.kubernetes.io/part-of"
+TIMESTAMP = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}Z")
+LIST_PATHS = ("/apis/apps/v1/deployments", "/api/v1/pods", "/apis/batch/v1/cronjobs")
 
 
 class DiscoveryClient(Client):
-    """Only two fixed all-namespace list reads, with the existing rotating identity and TLS."""
+    """Only three fixed all-namespace list reads, with the existing rotating identity and TLS."""
 
-    def objects(self, *, timeout: float = 8) -> tuple[object, object]:
+    def _list(self, path: str, timeout: float) -> object:
+        with self.lock:
+            if self._api is None:
+                self._api = sdk.ApiClient(self._configuration())
+            return self._api.call_api(
+                path,
+                "GET",
+                query_params=[
+                    ("labelSelector", WORKLOAD_LABEL),
+                    ("limit", MAX_OBJECTS),
+                ]
+                + (
+                    [
+                        (
+                            "fieldSelector",
+                            "status.phase!=Succeeded,status.phase!=Failed",
+                        )
+                    ]
+                    if path == "/api/v1/pods"
+                    else []
+                ),
+                header_params={"Accept": "application/json"},
+                response_types_map={200: "object"},
+                auth_settings=["BearerToken"],
+                _return_http_data_only=True,
+                _request_timeout=(3, timeout),
+            )
+
+    def objects(self, *, timeout: float = 8) -> tuple[object, object, object]:
+        """Deployments, Pods and CronJobs; None for a list that could not be read. CronJobs fail alone: a cluster
+        role that predates them still yields the Deployments (an incomplete inventory)."""
+        errors = (ApiException, HTTPError, OSError, ValueError, TypeError)
         try:
-            with self.lock:
-                if self._api is None:
-                    self._api = sdk.ApiClient(self._configuration())
-                return tuple(
-                    self._api.call_api(
-                        path,
-                        "GET",
-                        query_params=[
-                            ("labelSelector", WORKLOAD_LABEL),
-                            ("limit", MAX_OBJECTS),
-                        ]
-                        + (
-                            [
-                                (
-                                    "fieldSelector",
-                                    "status.phase!=Succeeded,status.phase!=Failed",
-                                )
-                            ]
-                            if path == "/api/v1/pods"
-                            else []
-                        ),
-                        header_params={"Accept": "application/json"},
-                        response_types_map={200: "object"},
-                        auth_settings=["BearerToken"],
-                        _return_http_data_only=True,
-                        _request_timeout=(3, timeout),
-                    )
-                    for path in ("/apis/apps/v1/deployments", "/api/v1/pods")
-                )
-        except (ApiException, HTTPError, OSError, ValueError, TypeError):
-            return None, None
+            deployments, pods = (self._list(path, timeout) for path in LIST_PATHS[:2])
+        except errors:
+            return None, None, None
+        try:
+            cronjobs = self._list(LIST_PATHS[2], timeout)
+        except errors:
+            cronjobs = None
+        return deployments, pods, cronjobs
 
 
 def _count(value: object) -> bool:
@@ -150,44 +168,101 @@ def _observation(deployment: dict, pods: list[dict], key: str) -> dict[str, obje
     return row
 
 
-def inventory(deployments: object, pods: object) -> tuple[dict[str, object], list]:
-    """Public aliases and counts only; return selected Pods separately for the metrics join."""
-    unavailable = {"state": "unavailable", "workloads": []}
+def _time(value: object) -> str | None:
+    return value if isinstance(value, str) and TIMESTAMP.fullmatch(value) else None
+
+
+def _schedule(cronjob: dict, key: str) -> dict[str, object]:
+    """A CronJob's last scheduled run: still running, succeeded, or not (a run whose schedule time is newer than the
+    last success, with none running, failed). Suspended is stopped; never run yet is ready with no times."""
+    row: dict[str, object] = {
+        "workload_key": key,
+        "state": "unknown",
+        "readiness_probe": False,
+    }
+    try:
+        spec, status = cronjob["spec"], cronjob.get("status", {})
+        suspended = spec.get("suspend", False)
+        active = status.get("active", [])
+        if type(suspended) is not bool or not isinstance(active, list):
+            return row
+        scheduled, succeeded = (status.get(name) for name in ("lastScheduleTime", "lastSuccessfulTime"))
+        if (scheduled is not None and _time(scheduled) is None) or (succeeded is not None and _time(succeeded) is None):
+            return row
+        row.update(suspended=suspended, active_count=min(len(active), MAX_COUNT))
+        if scheduled is not None:
+            row["last_schedule_time"] = scheduled
+        if succeeded is not None:
+            row["last_success_time"] = succeeded
+        if active:
+            row["state"] = "starting"
+        elif scheduled is not None and (succeeded is None or succeeded < scheduled):
+            row["state"] = "degraded"
+        elif suspended:
+            row["state"] = "stopped"
+        else:
+            row["state"] = "ready"
+    except (AttributeError, KeyError, TypeError, ValueError):
+        pass
+    return row
+
+
+def _app(metadata: dict) -> str | None:
+    labels = metadata.get("labels")
+    app = labels.get(PART_OF_LABEL) if isinstance(labels, dict) else None
+    return app if isinstance(app, str) and WORKLOAD_KEY.fullmatch(app) else None
+
+
+def inventory(deployments: object, pods: object, cronjobs: object = None) -> tuple[dict[str, object], list]:
+    """Public aliases, apps and counts only; return selected Pods separately for the metrics join. CronJobs that could
+    not be read (None) leave the inventory incomplete."""
+    unavailable = {"state": "unavailable", "workloads": [], "jobs": []}
     deployments, deployment_truncated = _items(deployments)
     pods, pod_truncated = _items(pods, pods=True)
-    if deployments is None or pods is None:
+    schedules, schedule_truncated = _items(cronjobs) if cronjobs is not None else ([], True)
+    if deployments is None or pods is None or schedules is None:
         return unavailable, []
     # Partial lists cannot establish unique aliases or complete per-workload counts.
     if deployment_truncated or pod_truncated:
-        return {"state": "truncated", "workloads": []}, []
+        return {"state": "truncated", "workloads": [], "jobs": []}, []
     selected = pod_aliases(pods)
     if selected is None:
         return unavailable, []
     namespaces = {key: namespace for (namespace, _), key in selected.items()}
-    declared = {}
-    for deployment in deployments:
-        metadata = deployment.get("metadata") if isinstance(deployment, dict) else None
-        if not isinstance(metadata, dict):
-            return unavailable, []
-        key = workload_key(metadata.get("labels"))
-        namespace = metadata.get("namespace")
-        if key is None or not isinstance(namespace, str) or not namespace or key in declared:
-            return unavailable, []
-        if key in namespaces and namespaces[key] != namespace:
-            return unavailable, []
-        namespaces[key] = namespace
-        declared[key] = deployment
-    rows = [
-        _observation(
-            deployment,
-            [pod for pod in pods if selected[pod["metadata"]["namespace"], pod["metadata"]["name"]] == key],
-            key,
-        )
-        for key, deployment in sorted(declared.items())
-    ]
+    declared: dict[str, tuple[str, dict]] = {}
+    for kind, items in (("deployment", deployments), ("cronjob", schedules)):
+        for item in items:
+            metadata = item.get("metadata") if isinstance(item, dict) else None
+            if not isinstance(metadata, dict):
+                return unavailable, []
+            key = workload_key(metadata.get("labels"))
+            namespace = metadata.get("namespace")
+            if key is None or not isinstance(namespace, str) or not namespace or key in declared:
+                return unavailable, []
+            if key in namespaces and namespaces[key] != namespace:
+                return unavailable, []
+            namespaces[key] = namespace
+            declared[key] = kind, item
+    rows: dict[str, list] = {"deployment": [], "cronjob": []}
+    for key, (kind, item) in sorted(declared.items()):
+        if kind == "deployment":
+            row = _observation(
+                item,
+                [pod for pod in pods if selected[pod["metadata"]["namespace"], pod["metadata"]["name"]] == key],
+                key,
+            )
+        else:
+            row = _schedule(item, key)
+        app = _app(item["metadata"])
+        if app is not None:
+            row["app"] = app
+        rows[kind].append(row)
+    workloads, jobs = rows["deployment"], rows["cronjob"]
+    complete = len(workloads) <= MAX_DEPLOYMENTS and len(jobs) <= MAX_JOBS and not schedule_truncated
     return {
-        "state": "truncated" if len(rows) > MAX_WORKLOADS else "observed",
-        "workloads": rows[:MAX_WORKLOADS],
+        "state": "observed" if complete else "truncated",
+        "workloads": workloads[:MAX_DEPLOYMENTS],
+        "jobs": jobs[:MAX_JOBS],
     }, pods
 
 
