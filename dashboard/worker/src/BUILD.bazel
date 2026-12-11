@@ -40,6 +40,9 @@ copied_source_files(
         "guardrails/conditions.ts",
         "guardrails/fingerprint.ts",
         "guardrails/gate.ts",
+        "guardrails/gate-base.ts",
+        "guardrails/gate-owner.ts",
+        "guardrails/gate-round.ts",
         "guardrails/idempotency.ts",
         "guardrails/lease.ts",
         "guardrails/ledger.ts",
@@ -629,7 +632,12 @@ ts_source_library(
 
 ts_source_library(
     name = "guardrails/gate",
-    srcs = [":guardrails/gate.ts"],
+    srcs = [
+        ":guardrails/gate.ts",
+        ":guardrails/gate-base.ts",
+        ":guardrails/gate-owner.ts",
+        ":guardrails/gate-round.ts",
+    ],
     deps = [
         ":guardrails/caps",
         ":guardrails/command",

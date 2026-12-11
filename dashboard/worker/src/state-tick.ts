@@ -139,7 +139,7 @@ export abstract class HomeTick extends HomeViews {
     this.bumpRev(now);
   }
 
-  // ---- what the queue runs in Home (op-queue.ts; HomeStore's homeOperations hands these to it) -------------------
+  // ---- the queue's runs (op-queue.ts) ------------------------------------------------------------------------
 
   protected override async startOperation(op: HomeOperation, run: LedgerRow, now: number): Promise<RunOutcome> {
     switch (op) {
@@ -520,11 +520,7 @@ export abstract class HomeTick extends HomeViews {
     return { outcome, calls: result.calls };
   }
 
-  /**
-   * Where a step of the drift run leaves the day: complete, failed for good (attempts exhausted, or more live names than
-   * one state row holds, far beyond this account: the day is given up), or still running (a failed attempt retries).
-   * Writes the drift doc and keeps or drops the run's row; the outcome is the code the tick logs.
-   */
+  /** Where a step of the drift run leaves the day (written), and the outcome the tick logs. */
   private settleDrift(doc: DriftDoc, result: AdvanceResult, now: number): { doc: DriftDoc; outcome: string } {
     let outcome: string;
     if (runComplete(result.run)) {
@@ -536,6 +532,7 @@ export abstract class HomeTick extends HomeViews {
       this.deleteDoc('drift_run');
       outcome = result.error.code;
     } else if (runTooLarge(result.run)) {
+      // More live names than one state row holds (far beyond this account): give the day up.
       doc = failedDoc(doc, result.run, { code: 'too_large', step: 'script' }, now, true);
       this.deleteDoc('drift_run');
       outcome = 'too_large';
@@ -786,7 +783,6 @@ export abstract class HomeTick extends HomeViews {
     console.log(JSON.stringify({ event: 'v2_refresh', scope }));
     return true;
   }
-  /** The home scope's fetch: the statuses and probes that are due; false when none is. */
   private async refreshHome(now: number): Promise<boolean> {
     const statuses = OPS_APPS.filter((app) => statusDue(this.statusDoc(app), now));
     const probes = this.probed.filter((probe) => probeDue(this.doc<ProbeDoc>(`probe:${probe.id}`), now));
@@ -798,7 +794,6 @@ export abstract class HomeTick extends HomeViews {
     return true;
   }
 
-  /** The cloudflare scope's fetch: GraphQL when due, then one drift batch; false when neither called out. */
   private async refreshCloudflare(now: number): Promise<boolean> {
     const usage = this.doc<UsageDoc>('usage') ?? NO_USAGE;
     const due =

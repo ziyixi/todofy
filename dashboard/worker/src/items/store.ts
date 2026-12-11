@@ -393,7 +393,7 @@ export class ItemStore {
 
   /**
    * step for an event Home takes itself (actor `system`) inside a guardrail's transaction, audited under `ref` (Home's own
-   * connection): its approval of an agent's code change by the policy (../guardrails/gate.ts autoApprove).
+   * connection): its approval of an agent's code change by the policy (../guardrails/gate-round.ts autoApprove).
    */
   systemStep(target: ItemTarget, event: ItemEvent, ref: AuditRef, now: number): ItemOutcome {
     return this.stepAs(target, event, ref, now, { actor: 'system' });

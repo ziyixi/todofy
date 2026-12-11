@@ -282,14 +282,12 @@ export abstract class HomeViews extends HomeStore {
     return this.sourceResolved(condition, probe, tickAt, now);
   }
 
-  /**
-   * An app's condition, by its fresh and successful status read only. Stable batches retain their disposition even
-   * through a temporary zero count; a guard apply failure resolves with the guard's next good call.
-   */
+  /** An app's condition: by its fresh and successful status read only. */
   private appResolved(code: string, app: OpsApp, evaluation: EvalInput, now: number): boolean {
     const doc = evaluation.statuses[app],
       status = freshStatus(doc, now);
     if (doc?.ok !== true || status === null) return false;
+    // Stable batches retain their disposition even through a temporary zero count.
     if (NEWSLETTER_BATCH_CODES.includes(code))
       return status.counters.unknown_revision === undefined && status.counters.unknown_count === 0;
     if (code === 'guard_apply_failed')
@@ -306,7 +304,7 @@ export abstract class HomeViews extends HomeStore {
     return true;
   }
 
-  /** Any other source's condition: drift, Cloudflare usage, Home's own (Actions, the tick), else a passing probe. */
+  /** Any other source's condition. */
   private sourceResolved(
     condition: AttentionCondition,
     probe: ProbeDoc | undefined,

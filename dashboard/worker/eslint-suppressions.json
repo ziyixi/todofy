@@ -1,18 +1,4 @@
 {
-  "src/guardrails/gate.ts": {
-    "complexity": {
-      "count": 6
-    },
-    "max-lines": {
-      "count": 1
-    },
-    "max-lines-per-function": {
-      "count": 2
-    },
-    "max-params": {
-      "count": 6
-    }
-  },
   "src/registry.ts": {
     "max-lines": {
       "count": 1

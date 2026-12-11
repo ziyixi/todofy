@@ -73,7 +73,7 @@ export const EDGES: readonly Edge[] = [
   // The approved option decides: a runtime operation runs and the agent verifies it, a code change waits for the fix run.
   { event: 'approve', from: 'needs_owner', to: 'in_progress', actor: 'owner' },
   { event: 'approve', from: 'needs_owner', to: 'approved_pending_fix', actor: 'owner' },
-  // Home approves the agent's code change itself when the policy says so (../guardrails/gate.ts autoApprove).
+  // Home approves the agent's code change itself when the policy says so (../guardrails/gate-round.ts autoApprove).
   { event: 'auto_approve', from: 'needs_owner', to: 'approved_pending_fix', actor: 'system' },
   { event: 'fix_merged', from: 'approved_pending_fix', to: 'fixed_pending_verify', actor: 'agent' },
   // A fix run that cannot pass CI writes its new diagnosis back; the old approval is void.

@@ -330,7 +330,7 @@ function localDay(date: Date): string {
 /**
  * The decisions open to the owner now, each in its own dialog. Closing or shelving an item of the security class, or a
  * critical one whose condition is present, takes the owner's passkey for exactly that decision (worker
- * guardrails/gate.ts decideNeedsProof).
+ * guardrails/gate-owner.ts decideNeedsProof).
  */
 function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) {
   const [until, setUntil] = useState('');
