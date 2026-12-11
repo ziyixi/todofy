@@ -15,26 +15,6 @@
       "count": 1
     }
   },
-  "src/components/GoalPicker.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/components/GoalProgress.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/components/ProjectPicker.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/components/RecurrencePicker.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
   "src/components/SchedulePicker.tsx": {
     "complexity": {
       "count": 1
@@ -50,16 +30,6 @@
   },
   "src/components/TaskFields.tsx": {
     "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/components/TaskMenu.tsx": {
-    "max-lines-per-function": {
-      "count": 1
-    }
-  },
-  "src/components/TaskMetadata.tsx": {
-    "complexity": {
       "count": 1
     }
   },

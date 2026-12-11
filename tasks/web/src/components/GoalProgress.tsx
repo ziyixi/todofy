@@ -11,6 +11,50 @@ export function goalDate(time?: { seconds: bigint }, timeZone?: string) {
   return dateLabel(todayDate(new Date(Number(time.seconds) * 1000), zone), todayDate(new Date(), zone));
 }
 
+/** One progress note: its date with Edit and Delete, the note, and its evidence link. */
+function ProgressEntry({
+  entry,
+  timeZone,
+  onEdit,
+  onDelete,
+}: {
+  entry: Progress;
+  timeZone: string;
+  onEdit: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <li>
+      <div className="goal-progress-date">
+        <time>{goalDate(entry.createTime, timeZone)}</time>
+        <div className="goal-progress-actions">
+          <button
+            className="icon-button"
+            aria-label={`Edit progress from ${goalDate(entry.createTime, timeZone)}`}
+            onClick={onEdit}
+          >
+            <Pencil size={13} />
+          </button>
+          <button
+            className="icon-button"
+            aria-label={`Delete progress from ${goalDate(entry.createTime, timeZone)}`}
+            onClick={onDelete}
+          >
+            <Trash2 size={13} />
+          </button>
+        </div>
+      </div>
+      <p className="goal-preserve-lines">{entry.note}</p>
+      {entry.evidenceUrl && (
+        <a className="goal-evidence" href={entry.evidenceUrl} target="_blank" rel="noopener noreferrer">
+          <ExternalLink size={13} />
+          View evidence
+        </a>
+      )}
+    </li>
+  );
+}
+
 // feature: goals.progress
 // feature: goals.progress.edit
 export function GoalProgress({
@@ -63,38 +107,17 @@ export function GoalProgress({
       )}
       <ol className="goal-progress-list">
         {entries.map((entry) => (
-          <li key={entry.id}>
-            <div className="goal-progress-date">
-              <time>{goalDate(entry.createTime, timeZone)}</time>
-              <div className="goal-progress-actions">
-                <button
-                  className="icon-button"
-                  aria-label={`Edit progress from ${goalDate(entry.createTime, timeZone)}`}
-                  onClick={() => setEditor({ entry })}
-                >
-                  <Pencil size={13} />
-                </button>
-                <button
-                  className="icon-button"
-                  aria-label={`Delete progress from ${goalDate(entry.createTime, timeZone)}`}
-                  onClick={() => {
-                    setError('');
-                    setDeleteRequest(crypto.randomUUID());
-                    setDeleting(entry);
-                  }}
-                >
-                  <Trash2 size={13} />
-                </button>
-              </div>
-            </div>
-            <p className="goal-preserve-lines">{entry.note}</p>
-            {entry.evidenceUrl && (
-              <a className="goal-evidence" href={entry.evidenceUrl} target="_blank" rel="noopener noreferrer">
-                <ExternalLink size={13} />
-                View evidence
-              </a>
-            )}
-          </li>
+          <ProgressEntry
+            key={entry.id}
+            entry={entry}
+            timeZone={timeZone}
+            onEdit={() => setEditor({ entry })}
+            onDelete={() => {
+              setError('');
+              setDeleteRequest(crypto.randomUUID());
+              setDeleting(entry);
+            }}
+          />
         ))}
       </ol>
       {nextPage && (

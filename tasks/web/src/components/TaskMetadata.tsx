@@ -12,8 +12,11 @@ const stages: Record<string, string> = {
   committed: 'Committed',
 };
 
-export function TaskMetadata({ task, catalog, today }: { task: Task; catalog: Catalog; today: string }) {
-  const due = task.dueDate || task.dueDatetime.slice(0, 10);
+/**
+ * The task's planning facts as tags: stage, Start now, deadline, effort, options, area and lead window. Completed
+ * tasks carry no planning tags.
+ */
+function propertyText(task: Task, today: string) {
   const properties: string[] = [];
   // Completed tasks carry no planning tags.
   const planning = task.completed ? undefined : task;
@@ -29,24 +32,31 @@ export function TaskMetadata({ task, catalog, today }: { task: Task; catalog: Ca
   if (planning?.area === 'work') properties.push('#Work');
   if (planning?.area === 'personal') properties.push('#Personal');
   if (planning?.leadDays && !planning.mustStart) properties.push(`#Start ${planning.leadDays}d`);
-  const text = properties.join(' · ');
+  return properties.join(' · ');
+}
+
+/** The date, overdue when past and open, with the time in the task's zone for a timed task. */
+function DueDate({ task, due, today, timeZone }: { task: Task; due: string; today: string; timeZone: string }) {
+  return (
+    <span className={due < today && !task.completed ? 'overdue' : ''} data-due={task.dueDatetime ? 'timed' : 'date'}>
+      <CalendarDays size={12} />
+      {dateLabel(due, today)}
+      {task.dueDatetime &&
+        ` ${new Date(task.dueDatetime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: task.dueTimezone || timeZone || undefined })}`}
+    </span>
+  );
+}
+
+export function TaskMetadata({ task, catalog, today }: { task: Task; catalog: Catalog; today: string }) {
+  const due = task.dueDate || task.dueDatetime.slice(0, 10);
+  const text = propertyText(task, today);
   const labels = task.labelIds.flatMap((id) => {
     const label = catalog.labels.find((value) => value.id === id);
     return label ? [label] : [];
   });
   return (
     <span className="task-meta">
-      {due && (
-        <span
-          className={due < today && !task.completed ? 'overdue' : ''}
-          data-due={task.dueDatetime ? 'timed' : 'date'}
-        >
-          <CalendarDays size={12} />
-          {dateLabel(due, today)}
-          {task.dueDatetime &&
-            ` ${new Date(task.dueDatetime).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: task.dueTimezone || catalog.timeZone || undefined })}`}
-        </span>
-      )}
+      {due && <DueDate task={task} due={due} today={today} timeZone={catalog.timeZone} />}
       {task.recurrence && (
         <span title={task.recurrence}>
           <Repeat2 size={12} />
