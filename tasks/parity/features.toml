@@ -344,6 +344,10 @@ title = "Edit a progress note"
 rpcs = ["UpdateGoalProgress"]
 
 [[feature]]
+id = "goals.notes.markdown"
+title = "Show a key result's notes and progress notes as rendered Markdown"
+
+[[feature]]
 id = "goals.related-tasks"
 title = "Tasks of a key result"
 rpcs = ["ListTasks"]

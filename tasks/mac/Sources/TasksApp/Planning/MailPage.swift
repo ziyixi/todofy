@@ -2,8 +2,9 @@ import SwiftUI
 import TasksKit
 
 // feature: mail.review
-/// Mail (MailPage): Todofy's mail entries, read first; a summary opens under its row; a category files it as an Inbox
-/// task with that label and priority (ConvertMailItem), or plain Create task; Delete removes the mail and summary.
+/// Mail (MailPage): Todofy's mail entries, read first. A row opens into a raised card with its summary and the ways to
+/// make it a task: Create task, or a category that files it as an Inbox task with that label and priority
+/// (ConvertMailItem). Delete removes the mail and summary after a confirmation. All drawn with the app's own controls.
 struct MailPage: View {
     @Environment(AppModel.self) private var app
     @State private var items: [MailApi.MailItem] = []
@@ -11,122 +12,289 @@ struct MailPage: View {
     @State private var categories = TasksApi.MailCategories()
     @State private var summaries: [String: String] = [:]
     @State private var expanded = ""
+    @State private var hovered = ""
     @State private var loading = false
     @State private var busy = ""
     @State private var error = ""
-    @State private var status = ""
-    @State private var deletion: [String]?
-    @State private var settings = false
     @State private var fileRequests: [String: TasksApi.ConvertMailItemRequest] = [:]
+    @State private var settingsAnchor = KitAnchorBox()
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    PageTitle(title: "Mail", subtitle: "Read first. Create an Inbox task when you need one.")
-                    Spacer()
-                    Button { settings = true } label: { Image(systemName: "gearshape") }
-                        .help("Mail categories").disabled(!busy.isEmpty)
-                    Button { Task { await read() } } label: { Image(systemName: "arrow.clockwise") }
-                        .help("Refresh mail").disabled(loading || !busy.isEmpty)
-                    Button("Delete shown") { deletion = items.prefix(200).map(\.id) }.disabled(items.isEmpty || !busy.isEmpty)
-                }
-                if !status.isEmpty { Text(status).foregroundStyle(Palette.muted).font(.callout) }
+            VStack(alignment: .leading, spacing: 14) {
+                header
                 if !error.isEmpty {
-                    HStack {
-                        Text(error).foregroundStyle(Palette.danger)
-                        Button("Refresh") { Task { await read() } }.buttonStyle(.link)
+                    HStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.circle").foregroundStyle(Palette.danger)
+                        Text(error).font(.system(size: 13)).foregroundStyle(Palette.danger)
+                        Button("Refresh") { Task { await read() } }.buttonStyle(.kitLink)
                     }
                 }
-                if items.isEmpty, loading { Text("Loading mail…").foregroundStyle(Palette.muted) }
+                if items.isEmpty, loading { KitLoading(text: "Loading mail…").padding(.vertical, 20) }
                 if items.isEmpty, !loading, error.isEmpty {
-                    VStack(spacing: 6) {
-                        Image(systemName: "tray").font(.system(size: 26)).foregroundStyle(Palette.muted)
-                        Text("No mail to review").font(.headline)
-                        Text("Incoming email stays here until you decide what to do.").foregroundStyle(Palette.muted)
+                    VStack(spacing: 8) {
+                        Image(systemName: "tray").font(.system(size: 26, weight: .light)).foregroundStyle(Palette.subtle)
+                        Text("No mail to review").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.fg)
+                        Text("Incoming email stays here until you decide what to do.").font(.system(size: 13)).foregroundStyle(Palette.muted)
                     }
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 40)
+                    .padding(.vertical, 48)
                 }
-                ForEach(items, id: \.id) { item in row(item) }
+                VStack(spacing: 6) {
+                    ForEach(items, id: \.id) { item in row(item) }
+                }
                 if !nextPage.isEmpty {
-                    Button(loading ? "Loading…" : "Load more") { Task { await read(page: nextPage) } }.disabled(loading || !busy.isEmpty)
+                    Button(loading ? "Loading…" : "Load more") { Task { await read(page: nextPage) } }
+                        .buttonStyle(.kit(.secondary, small: true))
+                        .disabled(loading || !busy.isEmpty)
+                        .frame(maxWidth: .infinity)
                 }
             }
             .pageColumn(760)
         }
         .background(Palette.surface)
         .task { await read() }
-        .sheet(isPresented: $settings) {
-            MailCategoriesSheet(categories: categories) { saved in
-                categories = saved
-                status = "Mail categories saved."
+    }
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 12) {
+            PageTitle(title: "Mail", subtitle: "Read first. Create an Inbox task when you need one.")
+            Spacer(minLength: 8)
+            HStack(spacing: 4) {
+                Button {
+                    confirmDelete(items.prefix(200).map(\.id))
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "trash").font(.system(size: 11.5))
+                        Text("Delete shown")
+                    }
+                }
+                .buttonStyle(.kit(.quiet, small: true))
+                .disabled(items.isEmpty || !busy.isEmpty)
+                Button { openCategories() } label: { Image(systemName: "gearshape") }
+                    .buttonStyle(.kitIcon(on: Overlays.shared.isShowing("mail-categories")))
+                    .kitAnchor(settingsAnchor)
+                    .help("Mail categories")
+                    .accessibilityLabel("Mail categories")
+                    .disabled(!busy.isEmpty)
+                Button { Task { await read() } } label: { Image(systemName: "arrow.clockwise") }
+                    .buttonStyle(.kitIcon())
+                    .help("Refresh mail")
+                    .accessibilityLabel("Refresh mail")
+                    .disabled(loading || !busy.isEmpty)
             }
-            .environment(app)
-        }
-        .confirmationDialog(deletion?.count == 1 ? "Delete email?" : "Delete \(deletion?.count ?? 0) emails?",
-                            isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } })) {
-            Button("Delete", role: .destructive) { Task { await remove() } }
-        } message: {
-            Text("This removes the mail and its summary. Existing tasks stay.")
+            .fixedSize()
         }
     }
 
+    // MARK: Rows
+
     private func row(_ item: MailApi.MailItem) -> some View {
+        let open = expanded == item.id
+        let hover = hovered == item.id
+        return VStack(alignment: .leading, spacing: 0) {
+            HStack(alignment: .top, spacing: 10) {
+                Button {
+                    Task { await toggle(item) }
+                } label: {
+                    HStack(alignment: .top, spacing: 12) {
+                        tile(item)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(item.title.isEmpty ? "(No subject)" : item.title)
+                                .font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.fg).lineLimit(open ? 3 : 1)
+                            if !item.brief.isEmpty {
+                                Text(item.brief).font(.system(size: 13)).foregroundStyle(Palette.muted).lineLimit(open ? 3 : 1)
+                            }
+                            if !item.taskId.isEmpty, !open {
+                                HStack(spacing: 5) {
+                                    Image(systemName: "checkmark.circle").font(.system(size: 11.5))
+                                    Text("Already a task").font(.system(size: 12.5))
+                                }
+                                .foregroundStyle(Palette.ok)
+                                .padding(.top, 2)
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(item.title.isEmpty ? "(No subject)" : item.title)
+                .accessibilityHint(open ? "Close the summary" : "Open the summary")
+                trailing(item, open: open, hover: hover)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            if open { detail(item) }
+        }
+        .background {
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(open ? Palette.surface : (hover ? Palette.hover : Color.clear))
+        }
+        .overlay {
+            if open { RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line) }
+        }
+        .shadow(color: .black.opacity(open ? 0.07 : 0), radius: 14, y: 6)
+        .padding(.vertical, open ? 6 : 0)
+        .onHover { inside in
+            if inside { hovered = item.id } else if hovered == item.id { hovered = "" }
+        }
+        .animation(.easeOut(duration: 0.16), value: open)
+    }
+
+    /// The row's leading tile: an envelope, or a check when a task already exists for the mail.
+    private func tile(_ item: MailApi.MailItem) -> some View {
+        let linked = !item.taskId.isEmpty
+        return Image(systemName: linked ? "checkmark" : "envelope")
+            .font(.system(size: 13, weight: linked ? .semibold : .regular))
+            .foregroundStyle(linked ? Palette.ok : Palette.muted)
+            .frame(width: 34, height: 34)
+            .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(linked ? Palette.okBg : Palette.surface2))
+    }
+
+    /// The received time; while the mouse is over a closed row, quick Create task and Delete take its place.
+    @ViewBuilder
+    private func trailing(_ item: MailApi.MailItem, open: Bool, hover: Bool) -> some View {
+        if hover, !open {
+            HStack(spacing: 2) {
+                Button {
+                    Task { await file(item, nil) }
+                } label: {
+                    Image(systemName: "tray.and.arrow.down")
+                }
+                .buttonStyle(.kitIcon(size: 26))
+                .help(item.taskId.isEmpty ? "Create task" : "Move to Inbox")
+                .accessibilityLabel(item.taskId.isEmpty ? "Create task from \(item.title)" : "Move \(item.title) to Inbox")
+                .disabled(!busy.isEmpty || loading)
+                Button {
+                    confirmDelete([item.id])
+                } label: {
+                    Image(systemName: "trash")
+                }
+                .buttonStyle(.kitIcon(size: 26))
+                .help("Delete mail")
+                .accessibilityLabel("Delete mail \(item.title)")
+                .disabled(!busy.isEmpty)
+            }
+            .padding(.top, -3)
+        } else if let time = item.receiveTime {
+            Text(Self.received(time))
+                .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle)
+                .lineLimit(1).fixedSize()
+                .padding(.top, 1)
+        }
+    }
+
+    private func detail(_ item: MailApi.MailItem) -> some View {
         let choices = categories.categories.compactMap { category -> (TasksApi.MailCategory, TaskLabel)? in
             guard let label = app.catalog.labels.first(where: { $0.id == category.labelId }) else { return nil }
             return (category, label)
         }
         let pending = fileRequests[item.id]?.categoryId
-        return VStack(alignment: .leading, spacing: 8) {
-            Button {
-                Task { await toggle(item) }
-            } label: {
-                HStack(alignment: .top) {
-                    Image(systemName: expanded == item.id ? "chevron.down" : "chevron.right").font(.system(size: 10)).padding(.top, 3)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(item.title.isEmpty ? "(No subject)" : item.title).font(.system(size: 13, weight: .semibold))
-                        if !item.brief.isEmpty { Text(item.brief).font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(2) }
-                    }
-                    Spacer()
-                    if let time = item.receiveTime {
-                        Text(time.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(Palette.muted)
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            if expanded == item.id {
-                Text(summaries[item.id] ?? "Loading summary…")
-                    .font(.system(size: 13))
+        return VStack(alignment: .leading, spacing: 12) {
+            if let summary = summaries[item.id] {
+                Text(summary)
+                    .font(.system(size: 13.5))
+                    .foregroundStyle(Palette.fg2)
+                    .lineSpacing(3)
                     .textSelection(.enabled)
-                    .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 8).fill(Palette.surface2))
+            } else {
+                KitLoading(text: "Loading summary…")
             }
-            HStack(spacing: 6) {
-                ForEach(choices, id: \.0.id) { category, label in
-                    Button("\(label.title) · P\(category.priority)") { Task { await file(item, category) } }
-                        .disabled(!busy.isEmpty || loading || (pending != nil && pending != category.id))
-                        .help("Create task with \(label.title) · P\(category.priority)")
+            Rectangle().fill(Palette.line).frame(height: 1)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    makeIt(item, pending: pending)
+                    categoryButtons(item, choices: choices, pending: pending)
+                    Spacer(minLength: 6)
+                    deleteButton(item)
                 }
-                Button {
-                    Task { await file(item, nil) }
-                } label: {
-                    Label(busy == item.id ? "Saving…" : (pending != nil ? "Retry" : (item.taskId.isEmpty ? "Create task" : "Move to Inbox")),
-                          systemImage: "tray.and.arrow.down")
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 6) {
+                        makeIt(item, pending: pending)
+                        Spacer(minLength: 6)
+                        deleteButton(item)
+                    }
+                    HStack(spacing: 6) { categoryButtons(item, choices: choices, pending: pending) }
                 }
-                .disabled(!busy.isEmpty || loading)
-                Spacer()
-                Button { deletion = [item.id] } label: { Image(systemName: "trash") }
-                    .buttonStyle(.borderless)
-                    .disabled(!busy.isEmpty)
-                    .accessibilityLabel("Delete mail \(item.title)")
             }
-            .controlSize(.small)
         }
-        .padding(12)
-        .card()
+        .padding(.leading, 60)
+        .padding(.trailing, 14)
+        .padding(.bottom, 14)
+    }
+
+    @ViewBuilder
+    private func makeIt(_ item: MailApi.MailItem, pending: String?) -> some View {
+        Text("Make it a task").font(.system(size: 12.5)).foregroundStyle(Palette.muted).lineLimit(1).fixedSize()
+            .padding(.trailing, 4)
+        Button {
+            Task { await file(item, nil) }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "tray.and.arrow.down").font(.system(size: 11.5))
+                Text(busy == item.id ? "Saving…" : (pending != nil ? "Retry" : (item.taskId.isEmpty ? "Create task" : "Move to Inbox")))
+            }
+        }
+        .buttonStyle(.kit(.primary, small: true))
+        .fixedSize()
+        .disabled(!busy.isEmpty || loading)
+    }
+
+    private func categoryButtons(_ item: MailApi.MailItem, choices: [(TasksApi.MailCategory, TaskLabel)], pending: String?) -> some View {
+        FlowChoices(choices: choices.map { category, label in
+            (id: category.id, title: "\(label.title) · P\(category.priority)", priority: Int(category.priority))
+        }, disabled: { id in !busy.isEmpty || loading || (pending != nil && pending != id) }) { id in
+            guard let category = categories.categories.first(where: { $0.id == id }) else { return }
+            Task { await file(item, category) }
+        }
+    }
+
+    private func deleteButton(_ item: MailApi.MailItem) -> some View {
+        Button {
+            confirmDelete([item.id])
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "trash").font(.system(size: 11.5))
+                Text("Delete")
+            }
+        }
+        .buttonStyle(.kit(.dangerQuiet, small: true))
+        .fixedSize()
+        .disabled(!busy.isEmpty)
+        .accessibilityLabel("Delete mail \(item.title)")
+    }
+
+    static func received(_ time: Date) -> String {
+        let calendar = Calendar.current
+        if calendar.isDateInToday(time) { return time.formatted(date: .omitted, time: .shortened) }
+        if calendar.component(.year, from: time) == calendar.component(.year, from: Date()) {
+            return time.formatted(.dateTime.month(.abbreviated).day())
+        }
+        return time.formatted(date: .abbreviated, time: .omitted)
+    }
+
+    // MARK: Actions
+
+    private func openCategories() {
+        let overlays = Overlays.shared
+        overlays.show("mail-categories", at: overlays.rect(of: settingsAnchor.view)) {
+            MailCategoriesPanel(categories: categories) { saved in
+                categories = saved
+                app.notice = "Mail categories saved"
+            }
+            .environment(app)
+        }
+    }
+
+    private func confirmDelete(_ ids: [String]) {
+        guard !ids.isEmpty else { return }
+        Overlays.shared.confirm(ids.count == 1 ? "Delete email?" : "Delete \(ids.count) emails?",
+                                message: "This removes the mail and its summary. Existing tasks stay.",
+                                action: "Delete") {
+            Task { await remove(ids) }
+        }
     }
 
     private func read(page: String = "") async {
@@ -176,10 +344,11 @@ struct MailPage: View {
         do {
             let task = try await app.api.convertMailItem(request)
             guard !task.id.isEmpty else { throw NSError(domain: "Tasks", code: 2, userInfo: [NSLocalizedDescriptionKey: "Unconfirmed task creation"]) }
-            items.removeAll { $0.id == item.id }
+            withAnimation(.easeOut(duration: 0.2)) { items.removeAll { $0.id == item.id } }
             fileRequests[item.id] = nil
             summaries[item.id] = nil
-            status = item.taskId.isEmpty ? "Task created in Inbox." : "Task moved to Inbox."
+            if expanded == item.id { expanded = "" }
+            app.notice = item.taskId.isEmpty ? "Task created in Inbox" : "Task moved to Inbox"
             app.taskChanged()
         } catch {
             if let failure = error as? RpcStatusError, [400, 409].contains(failure.httpStatus) { fileRequests[item.id] = nil }
@@ -188,63 +357,123 @@ struct MailPage: View {
     }
 
     // feature: mail.delete
-    private func remove() async {
-        guard let ids = deletion else { return }
+    private func remove(_ ids: [String]) async {
         busy = "delete"
         defer { busy = "" }
         do {
             let result = try await TasksConnection.mail.deleteMailSummaries(.with { $0.eventIds = ids })
             let deleted = Set(result.deletedEventIds)
-            items.removeAll { deleted.contains($0.id) }
-            deletion = nil
-            status = result.keptEventIds.isEmpty ? "Mail deleted. Existing tasks were kept." : "Some emails changed. Refresh before deleting them."
+            withAnimation(.easeOut(duration: 0.2)) { items.removeAll { deleted.contains($0.id) } }
+            app.notice = result.keptEventIds.isEmpty ? "Mail deleted. Existing tasks were kept." : "Some emails changed. Refresh before deleting them."
         } catch {
             self.error = describeError(error)
         }
     }
 }
 
+/// A mail's category buttons ("Bills · P2"), each with its priority flag; they keep their own width.
+private struct FlowChoices: View {
+    let choices: [(id: String, title: String, priority: Int)]
+    let disabled: (String) -> Bool
+    let pick: (String) -> Void
+
+    var body: some View {
+        ForEach(choices, id: \.id) { choice in
+            Button {
+                pick(choice.id)
+            } label: {
+                HStack(spacing: 5) {
+                    Image(systemName: choice.priority < 4 ? "flag.fill" : "flag")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(Theme.priority(choice.priority))
+                    Text(choice.title).lineLimit(1)
+                }
+            }
+            .buttonStyle(.kit(.secondary, small: true))
+            .fixedSize()
+            .disabled(disabled(choice.id))
+            .help("Create task with \(choice.title)")
+        }
+    }
+}
+
 // feature: mail.categories
-/// Mail categories (MailCategoriesDialog): at most four, each one existing label and a priority.
-struct MailCategoriesSheet: View {
+/// Mail categories (MailCategoriesDialog) as a glass panel under the gear: at most four, each one existing label and a
+/// priority.
+struct MailCategoriesPanel: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.dismiss) private var dismiss
     let categories: TasksApi.MailCategories
     let saved: (TasksApi.MailCategories) -> Void
-    @State private var drafts: [(key: Int, labelId: String, priority: Int)] = []
+    @State private var drafts: [Draft] = []
     @State private var error = ""
     @State private var busy = false
 
+    struct Draft: Identifiable {
+        var id: Int
+        var labelId: String
+        var priority: Int
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Mail categories").font(.headline)
-            Text("Each category files a mail as an Inbox task with one label and a priority.").font(.caption).foregroundStyle(Palette.muted)
-            if !error.isEmpty { Text(error).foregroundStyle(Palette.danger).font(.callout) }
-            ForEach(Array(drafts.enumerated()), id: \.element.key) { index, draft in
-                HStack {
-                    Picker("Label", selection: Binding(get: { draft.labelId }, set: { drafts[index].labelId = $0 })) {
-                        Text("Choose a label").tag("")
-                        ForEach(app.catalog.labels, id: \.id) { Text($0.title).tag($0.id) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Mail categories").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.fg)
+                Text("Each category files a mail as an Inbox task with one label and a priority.")
+                    .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            if !error.isEmpty { Text(error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
+            if drafts.isEmpty {
+                Text("No categories yet.").font(.system(size: 13)).foregroundStyle(Palette.subtle)
+            }
+            ForEach($drafts) { $draft in
+                HStack(spacing: 6) {
+                    KitSelect(selection: $draft.labelId, options: labelOptions, placeholder: "Choose a label", width: 240)
+                    KitSelect(selection: $draft.priority, options: (1...4).map { value in
+                        KitOption(value: value, title: "P\(value)", icon: value < 4 ? "flag.fill" : "flag", iconColor: Theme.priority(value))
+                    }, width: 140)
+                    .frame(width: 84)
+                    Button {
+                        drafts.removeAll { $0.id == draft.id }
+                    } label: {
+                        Image(systemName: "minus.circle")
                     }
-                    Picker("Priority \(index + 1)", selection: Binding(get: { draft.priority }, set: { drafts[index].priority = $0 })) {
-                        ForEach(1...4, id: \.self) { Text("P\($0)").tag($0) }
-                    }
-                    .frame(width: 140)
-                    Button { drafts.remove(at: index) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    .buttonStyle(.kitIcon(size: 26))
+                    .help("Remove category")
+                    .accessibilityLabel("Remove category")
                 }
             }
             if drafts.count < 4 {
-                Button("Add category") { drafts.append(((drafts.map(\.key).max() ?? 0) + 1, "", 4)) }.buttonStyle(.link)
+                Button {
+                    drafts.append(Draft(id: (drafts.map(\.id).max() ?? 0) + 1, labelId: "", priority: 4))
+                } label: {
+                    HStack(spacing: 4) {
+                        Image(systemName: "plus").font(.system(size: 10.5, weight: .semibold))
+                        Text("Add category")
+                    }
+                }
+                .buttonStyle(.kitLink)
             }
-            HStack {
+            HStack(spacing: 6) {
                 Spacer()
-                Button("Cancel") { dismiss() }
-                Button("Save") { Task { await save() } }.buttonStyle(.borderedProminent).disabled(busy)
+                Button("Cancel") { Overlays.shared.close() }.buttonStyle(.kit(.quiet, small: true))
+                Button(busy ? "Saving…" : "Save") { Task { await save() } }
+                    .buttonStyle(.kit(.primary, small: true))
+                    .disabled(busy)
             }
         }
-        .padding(20)
-        .frame(width: 460)
-        .onAppear { drafts = categories.categories.enumerated().map { ($0.offset, $0.element.labelId, $0.element.priority) } }
+        .padding(16)
+        .frame(width: 380)
+        .glass()
+        .onAppear {
+            drafts = categories.categories.enumerated().map { Draft(id: $0.offset, labelId: $0.element.labelId, priority: Int($0.element.priority)) }
+        }
+    }
+
+    private var labelOptions: [KitOption<String>] {
+        app.catalog.labels.map { label in
+            KitOption(value: label.id, title: label.title, icon: "tag",
+                      iconColor: label.color.isEmpty ? Palette.muted : Theme.color(hex: label.color))
+        }
     }
 
     private func save() async {
@@ -262,7 +491,7 @@ struct MailCategoriesSheet: View {
                 $0.etag = categories.etag
             })
             saved(result)
-            dismiss()
+            Overlays.shared.close()
         } catch {
             self.error = describeError(error)
         }

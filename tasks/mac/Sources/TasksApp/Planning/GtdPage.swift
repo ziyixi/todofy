@@ -4,9 +4,11 @@ import TasksKit
 
 // feature: gtd.report
 /// GTD (GtdPage): one bounded report per week (Sunday to Saturday, the planning week) or month, by area, shown as
-/// Overview, Completion and Time.
+/// Overview, Completion and Time. Drawn with the app's own controls: underlined tabs, a period switcher, one metric
+/// strip, and thin bars instead of system progress views.
 struct GtdPage: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.pageWidth) private var pageWidth
     @State private var tab = "overview"
     @State private var period = "week"
     @State private var anchor = ""
@@ -25,42 +27,29 @@ struct GtdPage: View {
         let start = String(date.prefix(7)) + "-01"
         return (start, TaskDates.shift(PlanningDates.monthStart(start, months: 1), days: -1))
     }
+    /// Two columns side by side while each keeps about 340 pt.
+    private var twoColumns: Bool { pageWidth >= 820 }
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .top) {
                     PageTitle(title: "GTD")
                     Spacer()
-                    Button { Task { await read() } } label: { Image(systemName: "arrow.clockwise") }.help("Refresh GTD").disabled(loading)
+                    Button { Task { await read() } } label: { Image(systemName: "arrow.clockwise") }
+                        .buttonStyle(.kitIcon())
+                        .help("Refresh GTD")
+                        .accessibilityLabel("Refresh GTD")
+                        .disabled(loading)
                 }
-                Picker("GTD views", selection: $tab) {
-                    Text("Overview").tag("overview")
-                    Text("Completion").tag("completion")
-                    Text("Time").tag("time")
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 320)
-                HStack {
-                    Button { move(-1) } label: { Image(systemName: "chevron.left") }.help("Previous \(period)")
-                    Text(label).font(.headline)
-                    Button { move(1) } label: { Image(systemName: "chevron.right") }.help("Next \(period)")
-                    Button(period == "week" ? "This week" : "This month") { anchor = "" }.disabled(anchor.isEmpty)
-                    Spacer()
-                    Picker("GTD period", selection: $period) {
-                        Text("Week").tag("week")
-                        Text("Month").tag("month")
+                KitTabs(selection: $tab, options: [("overview", "Overview", nil), ("completion", "Completion", nil), ("time", "Time", nil)])
+                toolbar
+                if !error.isEmpty {
+                    HStack(spacing: 8) {
+                        Text(error).font(.system(size: 13)).foregroundStyle(Palette.danger)
+                        Button("Retry") { Task { await read() } }.buttonStyle(.kitLink)
                     }
-                    .pickerStyle(.segmented)
-                    .frame(width: 140)
-                    Picker("GTD area", selection: $area) {
-                        Text("All areas").tag("")
-                        Text("Work").tag("work")
-                        Text("Personal").tag("personal")
-                    }
-                    .frame(width: 140)
                 }
-                if !error.isEmpty { Text(error).foregroundStyle(Palette.danger) }
                 if let report {
                     switch tab {
                     case "completion": completion(report)
@@ -68,7 +57,7 @@ struct GtdPage: View {
                     default: overview(report)
                     }
                 } else if loading {
-                    ProgressView().controlSize(.small)
+                    KitLoading(text: "Loading the report…").padding(.vertical, 20)
                 }
             }
             .pageColumn(980)
@@ -76,6 +65,43 @@ struct GtdPage: View {
         .background(Palette.surface)
         .task(id: "\(range.0)/\(range.1)/\(area)") { await read() }
         .onAppear { if app.route.id == "time" || app.route.id == "completion" { tab = app.route.id } }
+    }
+
+    private var toolbar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 0) {
+                Button { move(-1) } label: { Image(systemName: "chevron.left") }
+                    .buttonStyle(.kitIcon(size: 28))
+                    .help("Previous \(period)")
+                    .accessibilityLabel("Previous \(period)")
+                Text(label)
+                    .font(.system(size: 13, weight: .semibold))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .fixedSize()
+                    .padding(.horizontal, 6)
+                Button { move(1) } label: { Image(systemName: "chevron.right") }
+                    .buttonStyle(.kitIcon(size: 28))
+                    .help("Next \(period)")
+                    .accessibilityLabel("Next \(period)")
+            }
+            .padding(2)
+            .background(RoundedRectangle(cornerRadius: 9).fill(Palette.surface2))
+            if anchor.isEmpty {
+                Text(period == "week" ? "This week" : "This month")
+                    .font(.system(size: 12.5)).foregroundStyle(Palette.muted).lineLimit(1).fixedSize()
+            } else {
+                Button(period == "week" ? "This week" : "This month") { anchor = "" }.buttonStyle(.kitLink).fixedSize()
+            }
+            Spacer(minLength: 8)
+            KitSegmented(selection: $period, options: [("week", "Week"), ("month", "Month")], small: true)
+            KitSelect(selection: $area, options: [
+                KitOption(value: "", title: "All areas"),
+                KitOption(value: "work", title: "Work", icon: "circle.fill", iconColor: AreaChip.color("work")),
+                KitOption(value: "personal", title: "Personal", icon: "circle.fill", iconColor: AreaChip.color("personal")),
+            ], width: 180)
+            .frame(width: 132)
+        }
     }
 
     private var label: String {
@@ -99,120 +125,266 @@ struct GtdPage: View {
         }
     }
 
-    private func metric(_ title: String, _ done: Int, _ total: Int?) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.caption).foregroundStyle(Palette.muted)
-            if let total {
-                Text("\(done)/\(total)").font(.title2.bold())
-                ProgressView(value: Double(done), total: Double(max(total, 1)))
-            } else {
-                Text("\(done)").font(.title2.bold())
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .card()
-    }
+    // MARK: Overview
 
     @ViewBuilder
     private func overview(_ report: TasksApi.GtdReport) -> some View {
-        HStack(spacing: 10) {
-            metric("Planned tasks", report.completedPlannedTaskCount ?? 0, report.plannedTaskCount)
-            metric("Planned steps", report.completedPlannedStepCount, report.plannedStepCount)
-            metric("Tasks completed", report.taskCompletionCount, nil)
-            metric("Steps completed", report.stepCompletionCount, nil)
-            metric("Routines", report.routineCompletionCount, nil)
+        MetricStrip(metrics: [
+            Metric(title: "Planned tasks", value: "\(report.completedPlannedTaskCount ?? 0)",
+                   total: report.plannedTaskCount.map { "of \($0)" },
+                   fraction: report.plannedTaskCount.map { Double(report.completedPlannedTaskCount ?? 0) / Double(max($0, 1)) }),
+            Metric(title: "Planned steps", value: "\(report.completedPlannedStepCount)", total: "of \(report.plannedStepCount)",
+                   fraction: Double(report.completedPlannedStepCount) / Double(max(report.plannedStepCount, 1))),
+            Metric(title: "Tasks completed", value: "\(report.taskCompletionCount)"),
+            Metric(title: "Steps completed", value: "\(report.stepCompletionCount)"),
+            Metric(title: "Routines", value: "\(report.routineCompletionCount)"),
+        ])
+        let columns = twoColumns ? AnyLayout(HStackLayout(alignment: .top, spacing: 36)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 26))
+        columns {
+            allocation(report).frame(maxWidth: .infinity, alignment: .leading)
+            progressList(report.tasks.filter { $0.planned }, title: "Task progress").frame(maxWidth: .infinity, alignment: .leading)
         }
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Time allocation").font(.headline)
-            let total = report.workSeconds + report.personalSeconds + report.unassignedSeconds
-            ForEach([("Work", report.workSeconds), ("Personal", report.personalSeconds), ("Not set", report.unassignedSeconds)], id: \.0) { title, seconds in
-                HStack {
-                    Text(title).frame(width: 80, alignment: .leading)
-                    ProgressView(value: Double(seconds), total: Double(max(total, 1)))
-                    Text(TaskDates.minutes(seconds / 60)).frame(width: 70, alignment: .trailing).monospacedDigit()
+    }
+
+    private func allocation(_ report: TasksApi.GtdReport) -> some View {
+        let total = report.workSeconds + report.personalSeconds + report.unassignedSeconds
+        return VStack(alignment: .leading, spacing: 12) {
+            Text("Time allocation").font(Theme.sectionFont).foregroundStyle(Palette.fg)
+            ForEach([("work", "Work", report.workSeconds), ("personal", "Personal", report.personalSeconds),
+                     ("", "Not set", report.unassignedSeconds)], id: \.1) { key, title, seconds in
+                HStack(spacing: 10) {
+                    Circle().fill(AreaChip.color(key)).frame(width: 7, height: 7)
+                    Text(title).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(1).frame(width: 74, alignment: .leading)
+                    KitProgressBar(value: Double(seconds) / Double(max(total, 1)), color: AreaChip.color(key))
+                    Text(TaskDates.minutes(seconds / 60))
+                        .font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.fg)
+                        .lineLimit(1).frame(width: 64, alignment: .trailing)
                 }
             }
         }
-        .padding(14)
-        .card()
-        progressList(report.tasks.filter { $0.planned }, title: "Task progress")
     }
+
+    // MARK: Completion
 
     @ViewBuilder
     private func completion(_ report: TasksApi.GtdReport) -> some View {
-        Chart(report.days, id: \.day) { day in
-            BarMark(x: .value("Day", TaskDates.shortWeekday(day.day) + " " + TaskDates.dayNumber(day.day)), y: .value("Tasks", day.taskCompletionCount))
-                .foregroundStyle(by: .value("Kind", "Tasks"))
-            BarMark(x: .value("Day", TaskDates.shortWeekday(day.day) + " " + TaskDates.dayNumber(day.day)), y: .value("Steps", day.stepCompletionCount))
-                .foregroundStyle(by: .value("Kind", "Steps"))
+        MetricStrip(metrics: [
+            Metric(title: "Tasks completed", value: "\(report.taskCompletionCount)"),
+            Metric(title: "Steps completed", value: "\(report.stepCompletionCount)"),
+            Metric(title: "Routines", value: "\(report.routineCompletionCount)"),
+        ])
+        ChartCard(title: "Completed per day", legend: [("Tasks", Palette.series1), ("Steps", Palette.series2)]) {
+            Chart(report.days, id: \.day) { day in
+                BarMark(x: .value("Day", dayLabel(day.day)), y: .value("Tasks", day.taskCompletionCount))
+                    .foregroundStyle(by: .value("Kind", "Tasks"))
+                    .cornerRadius(3)
+                BarMark(x: .value("Day", dayLabel(day.day)), y: .value("Steps", day.stepCompletionCount))
+                    .foregroundStyle(by: .value("Kind", "Steps"))
+                    .cornerRadius(3)
+            }
+            .chartForegroundStyleScale(["Tasks": Palette.series1, "Steps": Palette.series2])
+            .chartLegend(.hidden)
+            .chartYAxis { AxisMarks(position: .leading) { _ in AxisGridLine().foregroundStyle(Palette.line); AxisValueLabel() } }
+            .frame(height: 200)
         }
-        .chartForegroundStyleScale(["Tasks": Palette.series1, "Steps": Palette.series2])
-        .frame(height: 220)
-        .padding(14)
-        .card()
         progressList(report.tasks.filter { $0.completionCount > 0 || $0.completed }, title: "Completed")
-        if report.tasksTruncated { Text("Only the first items are shown.").font(.caption).foregroundStyle(Palette.muted) }
+        if report.tasksTruncated { Text("Only the first items are shown.").font(.system(size: 12)).foregroundStyle(Palette.muted) }
     }
+
+    // MARK: Time
 
     @ViewBuilder
     private func time(_ report: TasksApi.GtdReport) -> some View {
-        HStack(spacing: 10) {
-            metric("Recorded", report.recordedSeconds / 60, nil)
-            metric("Routines", report.routineRecordedSeconds / 60, nil)
-            metric("Work (min)", report.workSeconds / 60, nil)
-            metric("Personal (min)", report.personalSeconds / 60, nil)
+        MetricStrip(metrics: [
+            Metric(title: "Recorded", value: TaskDates.minutes(report.recordedSeconds / 60)),
+            Metric(title: "Routines", value: TaskDates.minutes(report.routineRecordedSeconds / 60)),
+            Metric(title: "Work", value: TaskDates.minutes(report.workSeconds / 60)),
+            Metric(title: "Personal", value: TaskDates.minutes(report.personalSeconds / 60)),
+        ])
+        ChartCard(title: "Minutes per day", legend: []) {
+            Chart(report.days, id: \.day) { day in
+                BarMark(x: .value("Day", dayLabel(day.day)), y: .value("Minutes", day.recordedSeconds / 60))
+                    .foregroundStyle(Palette.series1)
+                    .cornerRadius(3)
+            }
+            .chartYAxis { AxisMarks(position: .leading) { _ in AxisGridLine().foregroundStyle(Palette.line); AxisValueLabel() } }
+            .frame(height: 180)
         }
-        Chart(report.days, id: \.day) { day in
-            BarMark(x: .value("Day", TaskDates.shortWeekday(day.day) + " " + TaskDates.dayNumber(day.day)), y: .value("Minutes", day.recordedSeconds / 60))
-                .foregroundStyle(Palette.series1)
-        }
-        .frame(height: 200)
-        .padding(14)
-        .card()
-        VStack(alignment: .leading, spacing: 4) {
-            Text("Time by task").font(.headline)
-            ForEach(report.tasks.filter { $0.recordedSeconds > 0 }.sorted { $0.recordedSeconds > $1.recordedSeconds }, id: \.taskId) { task in
-                HStack {
-                    Button(task.title) { Task { await app.openTask(task.taskId) } }.buttonStyle(.plain)
-                    if !task.parentTitle.isEmpty { Text(task.parentTitle).font(.caption).foregroundStyle(Palette.muted) }
-                    Spacer()
-                    Text(Clock.duration(task.recordedSeconds)).monospacedDigit()
+        let columns = twoColumns ? AnyLayout(HStackLayout(alignment: .top, spacing: 36)) : AnyLayout(VStackLayout(alignment: .leading, spacing: 26))
+        columns {
+            VStack(alignment: .leading, spacing: 0) {
+                heading("Time by task", count: nil)
+                let tasks = report.tasks.filter { $0.recordedSeconds > 0 }.sorted { $0.recordedSeconds > $1.recordedSeconds }
+                if tasks.isEmpty { empty }
+                ForEach(tasks, id: \.taskId) { task in
+                    Button {
+                        Task { await app.openTask(task.taskId) }
+                    } label: {
+                        HStack(spacing: 10) {
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(task.title).font(.system(size: 13.5)).foregroundStyle(Palette.fg).lineLimit(1)
+                                if !task.parentTitle.isEmpty {
+                                    Text(task.parentTitle).font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                                }
+                            }
+                            Spacer(minLength: 8)
+                            Text(Clock.duration(task.recordedSeconds))
+                                .font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.fg)
+                        }
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.kitPlain)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
                 }
             }
-        }
-        .padding(14)
-        .card()
-        VStack(alignment: .leading, spacing: 2) {
-            Text("Days").font(.headline)
-            ForEach(report.days.filter { $0.recordedSeconds > 0 }, id: \.day) { day in
-                Button("\(TaskDates.longDate(day.day)) · \(TaskDates.minutes(day.recordedSeconds / 60))") {
-                    app.route = Route(page: .focus, id: day.day)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 0) {
+                heading("Days", count: nil)
+                let days = report.days.filter { $0.recordedSeconds > 0 }
+                if days.isEmpty { empty }
+                ForEach(days, id: \.day) { day in
+                    Button {
+                        app.route = Route(page: .focus, id: day.day)
+                    } label: {
+                        HStack {
+                            Text(TaskDates.longDate(day.day)).font(.system(size: 13.5)).foregroundStyle(Palette.fg).lineLimit(1)
+                            Spacer(minLength: 8)
+                            Text(TaskDates.minutes(day.recordedSeconds / 60))
+                                .font(.system(size: 13, weight: .semibold)).monospacedDigit().foregroundStyle(Palette.fg)
+                            Image(systemName: "chevron.right").font(.system(size: 9, weight: .bold)).foregroundStyle(Palette.tick)
+                        }
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.kitPlain)
+                    .help("Open this day in Focus")
+                    .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
                 }
-                .buttonStyle(.link)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
+    // MARK: Parts
+
+    private func dayLabel(_ day: String) -> String {
+        period == "week" ? TaskDates.shortWeekday(day) + " " + TaskDates.dayNumber(day) : TaskDates.dayNumber(day)
+    }
+
+    private var empty: some View {
+        Text("Nothing in this period.").font(.system(size: 13)).foregroundStyle(Palette.muted).padding(.vertical, 8)
+    }
+
+    private func heading(_ title: String, count: Int?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Text(title).font(Theme.sectionFont).foregroundStyle(Palette.fg)
+            if let count { Text("\(count)").font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle) }
+        }
+        .padding(.bottom, 6)
+    }
+
     private func progressList(_ tasks: [TasksApi.GtdTaskProgress], title: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.headline)
-            if tasks.isEmpty { Text("Nothing in this period.").font(.callout).foregroundStyle(Palette.muted) }
+        VStack(alignment: .leading, spacing: 0) {
+            heading(title, count: tasks.isEmpty ? nil : tasks.count)
+            if tasks.isEmpty { empty }
             ForEach(tasks, id: \.taskId) { task in
-                HStack {
-                    Image(systemName: task.completed ? "checkmark.circle.fill" : "circle").foregroundStyle(task.completed ? Palette.ok : Palette.muted)
-                    Button(task.title) { Task { await app.openTask(task.taskId) } }.buttonStyle(.plain)
-                    if task.routine { Text("Routine").font(.caption).foregroundStyle(Palette.muted) }
-                    Spacer()
-                    if task.stepCount > 0 {
-                        ProgressView(value: Double(task.completedStepCount), total: Double(task.stepCount)).frame(width: 80)
-                        Text("\(task.completedStepCount)/\(task.stepCount)").font(.caption).monospacedDigit()
+                Button {
+                    Task { await app.openTask(task.taskId) }
+                } label: {
+                    HStack(spacing: 10) {
+                        KitCheckMark(on: task.completed, round: true)
+                        Text(task.title).font(.system(size: 13.5)).foregroundStyle(Palette.fg).lineLimit(1)
+                        if task.routine { KitChip(title: "Routine", tone: .outline).fixedSize() }
+                        Spacer(minLength: 8)
+                        if task.stepCount > 0 {
+                            KitProgressBar(value: Double(task.completedStepCount) / Double(task.stepCount)).frame(width: 96)
+                            Text("\(task.completedStepCount)/\(task.stepCount)")
+                                .font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.muted)
+                                .frame(minWidth: 30, alignment: .trailing)
+                        } else {
+                            Text("No steps").font(.system(size: 12)).foregroundStyle(Palette.subtle).lineLimit(1).fixedSize()
+                        }
+                    }
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.kitPlain)
+                .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+            }
+        }
+    }
+}
+
+/// One figure of a metric strip: a caption, a big value, an optional "of N" and an optional bar.
+struct Metric: Identifiable {
+    var title: String
+    var value: String
+    var total: String?
+    var fraction: Double?
+    var id: String { title }
+}
+
+/// The report's figures in one paper card with hairlines between them; they wrap onto more rows in a narrow page.
+struct MetricStrip: View {
+    let metrics: [Metric]
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(Array(metrics.enumerated()), id: \.element.id) { index, metric in
+                    if index > 0 { Rectangle().fill(Palette.line).frame(width: 1).padding(.vertical, 4) }
+                    cell(metric).frame(minWidth: 128, idealWidth: 150, maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 0, alignment: .topLeading)], alignment: .leading, spacing: 14) {
+                ForEach(metrics) { cell($0) }
+            }
+        }
+        .padding(.vertical, 16)
+        .padding(.horizontal, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .kitCard(radius: 14)
+    }
+
+    private func cell(_ metric: Metric) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(metric.title).font(.system(size: 12.5)).foregroundStyle(Palette.muted).lineLimit(1)
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(metric.value).font(.system(size: 24, weight: .bold)).monospacedDigit().foregroundStyle(Palette.fg).lineLimit(1)
+                if let total = metric.total {
+                    Text(total).font(.system(size: 12.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                }
+            }
+            if let fraction = metric.fraction { KitProgressBar(value: fraction).frame(maxWidth: 160) }
+        }
+        .padding(.horizontal, 16)
+    }
+}
+
+/// A chart in a paper card with its title and a small legend.
+private struct ChartCard<Content: View>: View {
+    let title: String
+    let legend: [(String, Color)]
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 14) {
+                Text(title).font(Theme.sectionFont).foregroundStyle(Palette.fg)
+                Spacer(minLength: 8)
+                ForEach(legend, id: \.0) { name, color in
+                    HStack(spacing: 5) {
+                        RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 9, height: 9)
+                        Text(name).font(.system(size: 12)).foregroundStyle(Palette.muted)
                     }
                 }
             }
+            content()
         }
-        .padding(14)
-        .card()
+        .padding(16)
+        .kitCard(radius: 14)
     }
 }
 
