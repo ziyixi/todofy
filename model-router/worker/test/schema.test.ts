@@ -81,9 +81,9 @@ describe('Output schema admission', () => {
 
 describe('thinking off', () => {
   it('is taken only by a Claude Haiku model', () => {
-    expect(() =>
-      validateConfig(create(GenerateRequestSchema, { model: 'claude-haiku-5-5', effort: 'high', thinkingOff: true })),
-    ).not.toThrow();
+    expect(() => {
+      validateConfig(create(GenerateRequestSchema, { model: 'claude-haiku-5-5', effort: 'high', thinkingOff: true }));
+    }).not.toThrow();
     for (const model of ['claude-sonnet-5-5', 'claude-opus-5-5', 'gpt-6.1-sol']) {
       let reason = '';
       try {
