@@ -816,7 +816,9 @@ function observedEntries(
     if (!isObservedLevel(state.level) || state.reason === null) continue;
     if (existing.some((item) => item.source === entry.id && sameCode(item.code, state.reason as string))) continue;
     const metrics =
-      state.reason === 'error_rate' ? errorRateMetrics(entryScripts(entry.id, registry), evaluation.scripts, evaluation.now) : {};
+      state.reason === 'error_rate'
+        ? errorRateMetrics(entryScripts(entry.id, registry), evaluation.scripts, evaluation.now)
+        : {};
     out.push(observedItem(entry.id, state.reason, state.level, { view: 'home', entry: entry.id }, metrics));
   }
 }
