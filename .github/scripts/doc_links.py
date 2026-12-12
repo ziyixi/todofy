@@ -21,6 +21,7 @@ fence checks on the private checkout:
 """
 
 import argparse
+import os
 import posixpath
 import re
 import subprocess
@@ -242,15 +243,16 @@ def agent_index_problems(files: list[str], read: Callable[[str], str]) -> list[s
 
 def main(argv: list[str] | None = None) -> int:
     """Print the link and fence problems of a checkout's living Markdown; 1 when there are any."""
+    workspace = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+    default_repo = Path(workspace) if workspace else Path(__file__).absolute().parents[2]
     parser = argparse.ArgumentParser(description="Links, anchors and code fences of a checkout's living Markdown.")
-    parser.add_argument("--repo", type=Path, default=Path(__file__).absolute().parents[2], help="the checkout")
+    parser.add_argument("--repo", type=Path, default=default_repo, help="the checkout")
     parser.add_argument("--mounted", action="store_true", help="the checkout is mounted inside another repository")
     args = parser.parse_args(argv)
-    listed = subprocess.run(["git", "-C", str(args.repo), "ls-files", "-z"], capture_output=True, check=True, text=True)
-    files = [path for path in listed.stdout.split("\0") if path and (args.repo / path).is_file()]
-    problems = markdown_problems(
-        files, lambda path: (args.repo / path).read_text(errors="replace"), mounted=args.mounted
-    )
+    repo = args.repo if args.repo.is_absolute() or not workspace else (Path(workspace) / args.repo)
+    listed = subprocess.run(["git", "-C", str(repo), "ls-files", "-z"], capture_output=True, check=True, text=True)
+    files = [path for path in listed.stdout.split("\0") if path and (repo / path).is_file()]
+    problems = markdown_problems(files, lambda path: (repo / path).read_text(errors="replace"), mounted=args.mounted)
     for problem in problems:
         print(problem)
     print(f"{len(problems)} problem(s) in {len(living_markdown(files))} living Markdown files", file=sys.stderr)
