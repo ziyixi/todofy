@@ -51,6 +51,9 @@ export interface StoredSwitch {
   readonly reason: string;
 }
 
+/** Who lowers a switch and why, as a stored switch keeps them. */
+export type SwitchChange = Pick<StoredSwitch, 'via' | 'reason'>;
+
 export type SwitchesDoc = Partial<Record<SwitchName, StoredSwitch>>;
 
 /** An incident's first and last time and how often it happened since it opened. */
@@ -126,7 +129,7 @@ export class Switches {
    * stored value: when, through which connection and why the switch last changed stay, and the agent-missing count
    * starts again only on a change.
    */
-  lower(name: SwitchName, to: SwitchValue, state: PolicyState, via: Via | 'system', reason: string, now: number): void {
+  lower(name: SwitchName, to: SwitchValue, state: PolicyState, { via, reason }: SwitchChange, now: number): void {
     const doc = this.stored();
     const stored = doc[name]?.value;
     const base = stored ?? state.policy?.policy.defaults[name];
@@ -147,7 +150,7 @@ export class Switches {
   /** Lowers `name` to read-only for `trigger` when the policy lists it for that switch; answers whether it lists it. */
   trigger(name: SwitchName, trigger: ReadOnlyTrigger, state: PolicyState, now: number): boolean {
     const listed = state.policy?.policy.auto_read_only[name].includes(trigger) ?? false;
-    if (listed) this.lower(name, 'read_only', state, 'system', trigger, now);
+    if (listed) this.lower(name, 'read_only', state, { via: 'system', reason: trigger }, now);
     return listed;
   }
 

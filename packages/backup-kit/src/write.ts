@@ -45,7 +45,7 @@ export const TRIGGER = 'trigger';
 export const BACKUP_KEY = 'backup';
 
 // Plain literals, not `24 * HOUR_MS` or `4 << 20`: the Workers' bundler keeps a computed top-level constant even when an
-// app uses none of this file, and every app that only verifies would carry it (Tasks' bundle sits at its budget).
+// app uses none of this file, and every app that only verifies would carry it.
 const HOUR_MS = 3_600_000;
 const DAY_MS = 86_400_000;
 /** Complete scheduled backups kept, the new one included. */

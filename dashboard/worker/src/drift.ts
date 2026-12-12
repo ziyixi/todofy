@@ -652,6 +652,109 @@ function setDiff(
   ];
 }
 
+/** One deployed Worker's differences: its crons, bindings, workers.dev and preview URLs, and personal values. */
+function scriptFindings(name: string, want: DesiredWorker, have: LiveScript): DriftFinding[] {
+  const findings = setDiff('crons', name, want.crons, have.crons);
+  const liveTypes = new Map(have.bindings.map((b) => [b.name, b.type]));
+  findings.push(...bindingFindings(name, want, have, liveTypes));
+
+  if (have.workers_dev !== null && have.workers_dev !== want.workers_dev) {
+    findings.push({
+      category: 'workers_dev',
+      script: name,
+      name: 'workers_dev',
+      kind: 'changed',
+      expected: String(want.workers_dev),
+      actual: String(have.workers_dev),
+    });
+  }
+  if (have.preview_urls !== null && have.preview_urls !== want.preview_urls) {
+    findings.push({
+      category: 'workers_dev',
+      script: name,
+      name: 'preview_urls',
+      kind: 'changed',
+      expected: String(want.preview_urls),
+      actual: String(have.preview_urls),
+    });
+  }
+
+  // A personal value must be a Worker secret, whatever the committed wrapper sends today.
+  for (const personal of want.personal) {
+    const type = liveTypes.get(personal);
+    if (type !== undefined && type !== 'secret_text') {
+      findings.push({
+        category: 'personal',
+        script: name,
+        name: personal,
+        kind: 'changed',
+        expected: 'secret_text',
+        actual: type,
+      });
+    }
+  }
+  return findings;
+}
+
+/** A Worker's bindings: missing (unless optional), of another type, or extra; `liveTypes` maps each live one's type. */
+function bindingFindings(
+  name: string,
+  want: DesiredWorker,
+  have: LiveScript,
+  liveTypes: ReadonlyMap<string, string>,
+): DriftFinding[] {
+  const findings: DriftFinding[] = [];
+  const wanted = new Map(want.bindings.map((b) => [b.name, b]));
+  for (const binding of want.bindings) {
+    const type = liveTypes.get(binding.name);
+    if (type === undefined) {
+      if (binding.optional !== true)
+        findings.push({
+          category: 'bindings',
+          script: name,
+          name: binding.name,
+          kind: 'missing',
+          expected: binding.type,
+        });
+    } else if (type !== binding.type && !(type === 'secret_text' && want.personal.includes(binding.name))) {
+      // (A personal value that is already a secret is the wanted end state; the `personal` category
+      // reports the other direction.)
+      findings.push({
+        category: 'bindings',
+        script: name,
+        name: binding.name,
+        kind: 'changed',
+        expected: binding.type,
+        actual: type,
+      });
+    }
+  }
+  for (const binding of have.bindings) {
+    if (!wanted.has(binding.name))
+      findings.push({ category: 'bindings', script: name, name: binding.name, kind: 'extra', actual: binding.type });
+  }
+  return findings;
+}
+
+/** Account changes outside CI: one finding per way in and resource, its actions with counts. */
+function changeFindings(account: LiveAccount): Iterable<DriftFinding> {
+  const changes = new Map<string, DriftFinding>();
+  for (const change of account.changes ?? []) {
+    if (isAuditQuery(change.resource)) continue;
+    const key = `${change.via} ${change.resource}`;
+    const actions = `${change.action} ${String(change.count)}`;
+    const seen = changes.get(key)?.actual;
+    changes.set(key, {
+      category: 'account_changes',
+      script: change.via,
+      name: change.resource,
+      kind: 'extra',
+      actual: seen === undefined ? actions : `${seen}, ${actions}`,
+    });
+  }
+  return changes.values();
+}
+
 /** Every difference between the desired state and a completed run's live state (pure; names only). */
 export function compareDrift(
   desired: DesiredState,
@@ -682,91 +785,9 @@ export function compareDrift(
     const want = desired.workers[name];
     const have = scripts[name];
     if (want === undefined || !live.has(name) || have === undefined) continue;
-    findings.push(...setDiff('crons', name, want.crons, have.crons));
-
-    const liveTypes = new Map(have.bindings.map((b) => [b.name, b.type]));
-    const wanted = new Map(want.bindings.map((b) => [b.name, b]));
-    for (const binding of want.bindings) {
-      const type = liveTypes.get(binding.name);
-      if (type === undefined) {
-        if (binding.optional !== true)
-          findings.push({
-            category: 'bindings',
-            script: name,
-            name: binding.name,
-            kind: 'missing',
-            expected: binding.type,
-          });
-      } else if (type !== binding.type && !(type === 'secret_text' && want.personal.includes(binding.name))) {
-        // (A personal value that is already a secret is the wanted end state; the `personal` category
-        // reports the other direction.)
-        findings.push({
-          category: 'bindings',
-          script: name,
-          name: binding.name,
-          kind: 'changed',
-          expected: binding.type,
-          actual: type,
-        });
-      }
-    }
-    for (const binding of have.bindings) {
-      if (!wanted.has(binding.name))
-        findings.push({ category: 'bindings', script: name, name: binding.name, kind: 'extra', actual: binding.type });
-    }
-
-    if (have.workers_dev !== null && have.workers_dev !== want.workers_dev) {
-      findings.push({
-        category: 'workers_dev',
-        script: name,
-        name: 'workers_dev',
-        kind: 'changed',
-        expected: String(want.workers_dev),
-        actual: String(have.workers_dev),
-      });
-    }
-    if (have.preview_urls !== null && have.preview_urls !== want.preview_urls) {
-      findings.push({
-        category: 'workers_dev',
-        script: name,
-        name: 'preview_urls',
-        kind: 'changed',
-        expected: String(want.preview_urls),
-        actual: String(have.preview_urls),
-      });
-    }
-
-    // A personal value must be a Worker secret, whatever the committed wrapper sends today.
-    for (const personal of want.personal) {
-      const type = liveTypes.get(personal);
-      if (type !== undefined && type !== 'secret_text') {
-        findings.push({
-          category: 'personal',
-          script: name,
-          name: personal,
-          kind: 'changed',
-          expected: 'secret_text',
-          actual: type,
-        });
-      }
-    }
+    findings.push(...scriptFindings(name, want, have));
   }
-  // Account changes outside CI: one finding per way in and resource, its actions with counts.
-  const changes = new Map<string, DriftFinding>();
-  for (const change of account.changes ?? []) {
-    if (isAuditQuery(change.resource)) continue;
-    const key = `${change.via} ${change.resource}`;
-    const actions = `${change.action} ${String(change.count)}`;
-    const seen = changes.get(key)?.actual;
-    changes.set(key, {
-      category: 'account_changes',
-      script: change.via,
-      name: change.resource,
-      kind: 'extra',
-      actual: seen === undefined ? actions : `${seen}, ${actions}`,
-    });
-  }
-  findings.push(...changes.values());
+  findings.push(...changeFindings(account));
 
   const order = new Map(DRIFT_CATEGORIES.map((category, index) => [category, index]));
   return findings.sort((a, b) => (order.get(a.category) ?? 0) - (order.get(b.category) ?? 0));

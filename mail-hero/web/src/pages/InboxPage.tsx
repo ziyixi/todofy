@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useState, type FormEvent } from 'react';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
   ArrowRight,
@@ -17,7 +17,8 @@ import {
 } from 'lucide-react';
 import { Delivery_State } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
 import { Message_DeliveryState, Message_ParseState, type Message } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
-import { api, enumName, filterOf, idOf, loadMessage, timeOf } from '../api/client';
+import { api, enumName, filterOf, idOf, loadMessage, timeOf, type MessageView } from '../api/client';
+import type { Overview } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
 import { overviewQuery, settingsQuery } from '../api/queries';
 import {
   Button,
@@ -73,43 +74,12 @@ function inboxFilter(q: string, status: string, parseState: string, attachment: 
   ]);
 }
 
-export default function InboxPage() {
+/** The inbox's place in the URL (filters, page and selection) and the page cursors that led there. */
+function useInboxLocation() {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
-  const [search, setSearch] = useState(params.get('q') || '');
   const [cursorHistory, setCursorHistory] = useState<string[]>([]);
-  const selected = params.get('selected');
-  const q = params.get('q') || '';
-  const status = params.get('status') || '';
-  const parseState = params.get('parse_state') || '';
-  const attachment = params.get('has_attachment') === 'true';
   const cursor = params.get('page') || '';
-  const messages = useQuery({
-    queryKey: ['messages', q, status, parseState, attachment, cursor],
-    queryFn: () =>
-      api.listMessages({ filter: inboxFilter(q, status, parseState, attachment), pageToken: cursor, pageSize: 50 }),
-  });
-  const overview = useQuery(overviewQuery);
-  const settings = useQuery(settingsQuery);
-  // The preview pane: the message, its content and its latest delivery (whose effective state says whether it waits paused).
-  const detail = useQuery({
-    queryKey: ['message', selected, 'preview'],
-    queryFn: () => loadMessage(selected!, 1),
-    enabled: !!selected,
-  });
-  const items = messages.data?.messages || [];
-  const nextCursor = messages.data?.nextPageToken || '';
-  const previewNotice = detail.data?.message ? messageParseNotice(detail.data.message) : null;
-  const latest = detail.data?.deliveries[0];
-  const previewState = latest
-    ? enumName(Delivery_State, latest.effectiveState)
-    : detail.data
-      ? enumName(Message_DeliveryState, detail.data.message.deliveryState)
-      : '';
-
-  useEffect(() => {
-    setSearch(q);
-  }, [q]);
   function update(key: string, value: string) {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
@@ -121,18 +91,14 @@ export default function InboxPage() {
   }
   function select(id: string) {
     if (window.matchMedia('(max-width: 900px)').matches) {
-      navigate(`/messages/${encodeURIComponent(id)}`);
+      void navigate(`/messages/${encodeURIComponent(id)}`);
       return;
     }
     const next = new URLSearchParams(params);
     next.set('selected', id);
     setParams(next);
   }
-  function submitSearch(event: FormEvent) {
-    event.preventDefault();
-    update('q', search.trim());
-  }
-  function nextPage() {
+  function nextPage(nextCursor: string) {
     if (!nextCursor) return;
     setCursorHistory([...cursorHistory, cursor]);
     const next = new URLSearchParams(params);
@@ -150,6 +116,43 @@ export default function InboxPage() {
     else next.delete('page');
     next.delete('selected');
     setParams(next);
+  }
+  return { params, setParams, cursor, hasPrevious: cursorHistory.length > 0, update, select, nextPage, previousPage };
+}
+
+export default function InboxPage() {
+  const { params, setParams, cursor, hasPrevious, update, select, nextPage, previousPage } = useInboxLocation();
+  const selected = params.get('selected');
+  const q = params.get('q') || '';
+  const status = params.get('status') || '';
+  const parseState = params.get('parse_state') || '';
+  const attachment = params.get('has_attachment') === 'true';
+  const filtered = !!(q || status || parseState || attachment);
+  // The search box follows the URL's query whenever that changes (back, forward, a cleared filter).
+  const [search, setSearch] = useState(q);
+  const [searchOf, setSearchOf] = useState(q);
+  if (searchOf !== q) {
+    setSearchOf(q);
+    setSearch(q);
+  }
+  const messages = useQuery({
+    queryKey: ['messages', q, status, parseState, attachment, cursor],
+    queryFn: () =>
+      api.listMessages({ filter: inboxFilter(q, status, parseState, attachment), pageToken: cursor, pageSize: 50 }),
+  });
+  const overview = useQuery(overviewQuery);
+  const settings = useQuery(settingsQuery);
+  // The preview pane: the message, its content and its latest delivery (whose effective state says whether it waits paused).
+  const detail = useQuery({
+    queryKey: ['message', selected, 'preview'],
+    queryFn: () => loadMessage(selected!, 1),
+    enabled: !!selected,
+  });
+  const items = messages.data?.messages || [];
+  const nextCursor = messages.data?.nextPageToken || '';
+  function submitSearch(event: FormEvent) {
+    event.preventDefault();
+    update('q', search.trim());
   }
 
   return (
@@ -177,91 +180,16 @@ export default function InboxPage() {
           </div>
         }
       />
-      <div className="metric-grid">
-        <div className="metric-card">
-          <span className="metric-label">已收邮件</span>
-          <strong>{overview.data?.messageCount ?? '—'}</strong>
-          <span>原件与处理状态已保存</span>
-          <Inbox size={21} />
-        </div>
-        <div className="metric-card">
-          <span className="metric-label">等待交付</span>
-          <strong>{overview.data?.pendingDeliveryCount ?? '—'}</strong>
-          <span>按限流计划处理</span>
-          <Send size={21} />
-        </div>
-        <div className="metric-card">
-          <span className="metric-label">需要处理</span>
-          <strong>{overview.data?.failedDeliveryCount ?? '—'}</strong>
-          <span>失败邮件和投递</span>
-          <Filter size={21} />
-        </div>
-        <div className="metric-card">
-          <span className="metric-label">邮件存储</span>
-          <strong>{formatBytes(overview.data?.logicalBytes)}</strong>
-          <span>
-            {overview.data?.logicalLimitBytes
-              ? `上限 ${formatBytes(overview.data.logicalLimitBytes)}`
-              : '原件与投递记录'}
-          </span>
-          <CalendarDays size={21} />
-        </div>
-      </div>
-      <div className="inbox-toolbar">
-        <form onSubmit={submitSearch} className="search-box">
-          <Search size={18} />
-          <input
-            aria-label="搜索邮件"
-            aria-describedby="mail-search-scope"
-            placeholder="搜索主题、发件人或正文开头…"
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-          />
-          {search && (
-            <button
-              type="button"
-              aria-label="清空搜索"
-              onClick={() => {
-                setSearch('');
-                update('q', '');
-              }}
-            >
-              <X size={16} />
-            </button>
-          )}
-          <button type="submit" className="search-submit">
-            搜索
-          </button>
-        </form>
-        <div className="filter-row">
-          <select aria-label="投递状态" value={status} onChange={(event) => update('status', event.target.value)}>
-            <option value="">全部投递状态</option>
-            <option value="unarranged">未安排</option>
-            <option value="pending">等待交付</option>
-            <option value="retry_wait">等待重试</option>
-            <option value="failed">已停止</option>
-            <option value="delivered">已交付</option>
-          </select>
-          <select
-            aria-label="解析状态"
-            value={parseState}
-            onChange={(event) => update('parse_state', event.target.value)}
-          >
-            <option value="">全部解析状态</option>
-            <option value="ready">可阅读</option>
-            <option value="failed">需处理</option>
-            <option value="pending">待解析</option>
-          </select>
-          <label className="check-filter">
-            <input
-              type="checkbox"
-              checked={attachment}
-              onChange={(event) => update('has_attachment', event.target.checked ? 'true' : '')}
-            />{' '}
-            有附件
-          </label>
-        </div>
-      </div>
+      <MetricGrid overview={overview.data} />
+      <InboxToolbar
+        search={search}
+        setSearch={setSearch}
+        submit={submitSearch}
+        update={update}
+        status={status}
+        parseState={parseState}
+        attachment={attachment}
+      />
       <p id="mail-search-scope" className="muted small">
         搜索主题、发件人及正文前 16 KiB；邮件详情保留完整正文。
       </p>
@@ -270,37 +198,22 @@ export default function InboxPage() {
           <div className="list-caption">
             <div>
               <h2>邮件列表</h2>
-              <span>{q || status || parseState || attachment ? '筛选结果' : '最近收到的邮件'}</span>
+              <span>{filtered ? '筛选结果' : '最近收到的邮件'}</span>
             </div>
             <span>{items.length} 封</span>
           </div>
           {messages.isPending ? (
             <Loading label="正在读取邮件…" />
           ) : messages.isError ? (
-            <ErrorState error={messages.error} retry={() => messages.refetch()} />
+            <ErrorState error={messages.error} retry={() => void messages.refetch()} />
           ) : items.length === 0 ? (
-            <Empty
-              title={q || status || parseState || attachment ? '没有符合条件的邮件' : '等待第一封邮件'}
-              detail={
-                q || status || parseState || attachment
-                  ? '调整搜索词或筛选条件后再试。'
-                  : '复制收信地址，并在 Gmail 或 Exchange 中设置转发。'
-              }
-              action={
-                !q && !status && !parseState && !attachment && settings.data?.receiveAddress ? (
-                  <CopyButton value={settings.data.receiveAddress} label="复制收信地址" />
-                ) : (
-                  <Button
-                    variant="secondary"
-                    onClick={() => {
-                      setSearch('');
-                      setParams({});
-                    }}
-                  >
-                    清除筛选
-                  </Button>
-                )
-              }
+            <InboxEmpty
+              filtered={filtered}
+              receiveAddress={settings.data?.receiveAddress}
+              clear={() => {
+                setSearch('');
+                setParams({});
+              }}
             />
           ) : (
             <div className="message-list">
@@ -314,76 +227,252 @@ export default function InboxPage() {
               ))}
             </div>
           )}
-          {(cursorHistory.length > 0 || nextCursor) && (
-            <div className="pagination">
-              <Button variant="quiet" disabled={!cursorHistory.length} onClick={previousPage}>
-                <ChevronLeft size={16} /> 上一页
-              </Button>
-              <span>每页最多 50 封</span>
-              <Button variant="quiet" disabled={!nextCursor} onClick={nextPage}>
-                下一页 <ChevronRight size={16} />
-              </Button>
-            </div>
-          )}
+          <Pager
+            hasPrevious={hasPrevious}
+            hasNext={!!nextCursor}
+            previous={previousPage}
+            next={() => nextPage(nextCursor)}
+          />
         </Card>
-        <Card className="preview-card">
-          {!selected ? (
-            <div className="preview-placeholder">
-              <div className="preview-placeholder-icon">
-                <MailPreviewIcon />
-              </div>
-              <h2>选择一封邮件</h2>
-              <p>
-                这里会显示正文、附件和投递状态。
-                <br />
-                邮件详情中还有原件与完整时间线。
-              </p>
-            </div>
-          ) : detail.isPending ? (
-            <Loading label="正在读取邮件…" />
-          ) : detail.isError ? (
-            <ErrorState error={detail.error} retry={() => detail.refetch()} />
-          ) : (
-            <>
-              <div className="preview-top">
-                <Status state={enumName(Message_ParseState, detail.data.message.parseState)} kind="parse" />
-                <Link to={`/messages/${encodeURIComponent(selected)}`} className="text-link">
-                  完整详情 <ArrowRight size={15} />
-                </Link>
-              </div>
-              <h2 className="preview-subject">{messageSubject(detail.data.message)}</h2>
-              <div className="preview-meta">
-                <div>
-                  <strong>发件人</strong>
-                  <span>{messageSender(detail.data.message)}</span>
-                </div>
-                <div>
-                  <strong>收到时间</strong>
-                  <span>{formatDate(timeOf(detail.data.message.receiveTime))}</span>
-                </div>
-              </div>
-              <div className="preview-body">
-                {detail.data.message.contentDeleteTime ? (
-                  <p>内容已删除。</p>
-                ) : detail.data.content.text ? (
-                  <pre>{detail.data.content.text}</pre>
-                ) : (
-                  <p>{previewNotice?.detail || '暂无可显示的纯文本正文。请打开完整详情查看原件或安全 HTML。'}</p>
-                )}
-              </div>
-              <div className="preview-bottom">
-                <Status state={previewState} />
-                {detail.data.content.attachments.length ? (
-                  <span>
-                    <Paperclip size={15} /> {detail.data.content.attachments.length} 个附件
-                  </span>
-                ) : (
-                  <span>{previewNotice ? '附件信息尚未解析' : '无附件'}</span>
-                )}
-              </div>
-            </>
-          )}
-        </Card>
+        <PreviewPane selected={selected} detail={detail} />
+      </div>
+    </>
+  );
+}
+
+/** The mailbox totals from the overview. */
+function MetricGrid({ overview }: { overview: Overview | undefined }) {
+  return (
+    <div className="metric-grid">
+      <div className="metric-card">
+        <span className="metric-label">已收邮件</span>
+        <strong>{overview?.messageCount ?? '—'}</strong>
+        <span>原件与处理状态已保存</span>
+        <Inbox size={21} />
+      </div>
+      <div className="metric-card">
+        <span className="metric-label">等待交付</span>
+        <strong>{overview?.pendingDeliveryCount ?? '—'}</strong>
+        <span>按限流计划处理</span>
+        <Send size={21} />
+      </div>
+      <div className="metric-card">
+        <span className="metric-label">需要处理</span>
+        <strong>{overview?.failedDeliveryCount ?? '—'}</strong>
+        <span>失败邮件和投递</span>
+        <Filter size={21} />
+      </div>
+      <div className="metric-card">
+        <span className="metric-label">邮件存储</span>
+        <strong>{formatBytes(overview?.logicalBytes)}</strong>
+        <span>
+          {overview?.logicalLimitBytes ? `上限 ${formatBytes(overview.logicalLimitBytes)}` : '原件与投递记录'}
+        </span>
+        <CalendarDays size={21} />
+      </div>
+    </div>
+  );
+}
+
+/** The search box and the filters, each kept in the URL. */
+function InboxToolbar({
+  search,
+  setSearch,
+  submit,
+  update,
+  status,
+  parseState,
+  attachment,
+}: {
+  search: string;
+  setSearch: (value: string) => void;
+  submit: (event: FormEvent) => void;
+  update: (key: string, value: string) => void;
+  status: string;
+  parseState: string;
+  attachment: boolean;
+}) {
+  return (
+    <div className="inbox-toolbar">
+      <form onSubmit={submit} className="search-box">
+        <Search size={18} />
+        <input
+          aria-label="搜索邮件"
+          aria-describedby="mail-search-scope"
+          placeholder="搜索主题、发件人或正文开头…"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+        {search && (
+          <button
+            type="button"
+            aria-label="清空搜索"
+            onClick={() => {
+              setSearch('');
+              update('q', '');
+            }}
+          >
+            <X size={16} />
+          </button>
+        )}
+        <button type="submit" className="search-submit">
+          搜索
+        </button>
+      </form>
+      <div className="filter-row">
+        <select aria-label="投递状态" value={status} onChange={(event) => update('status', event.target.value)}>
+          <option value="">全部投递状态</option>
+          <option value="unarranged">未安排</option>
+          <option value="pending">等待交付</option>
+          <option value="retry_wait">等待重试</option>
+          <option value="failed">已停止</option>
+          <option value="delivered">已交付</option>
+        </select>
+        <select
+          aria-label="解析状态"
+          value={parseState}
+          onChange={(event) => update('parse_state', event.target.value)}
+        >
+          <option value="">全部解析状态</option>
+          <option value="ready">可阅读</option>
+          <option value="failed">需处理</option>
+          <option value="pending">待解析</option>
+        </select>
+        <label className="check-filter">
+          <input
+            type="checkbox"
+            checked={attachment}
+            onChange={(event) => update('has_attachment', event.target.checked ? 'true' : '')}
+          />{' '}
+          有附件
+        </label>
+      </div>
+    </div>
+  );
+}
+
+/** An empty inbox: nothing matched the filters, or no mail has arrived yet. */
+function InboxEmpty({
+  filtered,
+  receiveAddress,
+  clear,
+}: {
+  filtered: boolean;
+  receiveAddress: string | undefined;
+  clear: () => void;
+}) {
+  return (
+    <Empty
+      title={filtered ? '没有符合条件的邮件' : '等待第一封邮件'}
+      detail={filtered ? '调整搜索词或筛选条件后再试。' : '复制收信地址，并在 Gmail 或 Exchange 中设置转发。'}
+      action={
+        !filtered && receiveAddress ? (
+          <CopyButton value={receiveAddress} label="复制收信地址" />
+        ) : (
+          <Button variant="secondary" onClick={clear}>
+            清除筛选
+          </Button>
+        )
+      }
+    />
+  );
+}
+
+function Pager({
+  hasPrevious,
+  hasNext,
+  previous,
+  next,
+}: {
+  hasPrevious: boolean;
+  hasNext: boolean;
+  previous: () => void;
+  next: () => void;
+}) {
+  if (!hasPrevious && !hasNext) return null;
+  return (
+    <div className="pagination">
+      <Button variant="quiet" disabled={!hasPrevious} onClick={previous}>
+        <ChevronLeft size={16} /> 上一页
+      </Button>
+      <span>每页最多 50 封</span>
+      <Button variant="quiet" disabled={!hasNext} onClick={next}>
+        下一页 <ChevronRight size={16} />
+      </Button>
+    </div>
+  );
+}
+
+/** The selected message's preview, or a hint to select one. */
+function PreviewPane({ selected, detail }: { selected: string | null; detail: UseQueryResult<MessageView> }) {
+  return (
+    <Card className="preview-card">
+      {!selected ? (
+        <div className="preview-placeholder">
+          <div className="preview-placeholder-icon">
+            <MailPreviewIcon />
+          </div>
+          <h2>选择一封邮件</h2>
+          <p>
+            这里会显示正文、附件和投递状态。
+            <br />
+            邮件详情中还有原件与完整时间线。
+          </p>
+        </div>
+      ) : detail.isPending ? (
+        <Loading label="正在读取邮件…" />
+      ) : detail.isError ? (
+        <ErrorState error={detail.error} retry={() => void detail.refetch()} />
+      ) : (
+        <MessagePreview id={selected} view={detail.data} />
+      )}
+    </Card>
+  );
+}
+
+function MessagePreview({ id, view }: { id: string; view: MessageView }) {
+  const previewNotice = messageParseNotice(view.message);
+  const latest = view.deliveries[0];
+  const previewState = latest
+    ? enumName(Delivery_State, latest.effectiveState)
+    : enumName(Message_DeliveryState, view.message.deliveryState);
+  return (
+    <>
+      <div className="preview-top">
+        <Status state={enumName(Message_ParseState, view.message.parseState)} kind="parse" />
+        <Link to={`/messages/${encodeURIComponent(id)}`} className="text-link">
+          完整详情 <ArrowRight size={15} />
+        </Link>
+      </div>
+      <h2 className="preview-subject">{messageSubject(view.message)}</h2>
+      <div className="preview-meta">
+        <div>
+          <strong>发件人</strong>
+          <span>{messageSender(view.message)}</span>
+        </div>
+        <div>
+          <strong>收到时间</strong>
+          <span>{formatDate(timeOf(view.message.receiveTime))}</span>
+        </div>
+      </div>
+      <div className="preview-body">
+        {view.message.contentDeleteTime ? (
+          <p>内容已删除。</p>
+        ) : view.content.text ? (
+          <pre>{view.content.text}</pre>
+        ) : (
+          <p>{previewNotice?.detail || '暂无可显示的纯文本正文。请打开完整详情查看原件或安全 HTML。'}</p>
+        )}
+      </div>
+      <div className="preview-bottom">
+        <Status state={previewState} />
+        {view.content.attachments.length ? (
+          <span>
+            <Paperclip size={15} /> {view.content.attachments.length} 个附件
+          </span>
+        ) : (
+          <span>{previewNotice ? '附件信息尚未解析' : '无附件'}</span>
+        )}
       </div>
     </>
   );

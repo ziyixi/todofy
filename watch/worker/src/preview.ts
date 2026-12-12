@@ -209,11 +209,11 @@ export async function preview(
   });
   const fetch = response.fetch;
   if (fetch === undefined) return response;
-  if (obtained.kind === 'failed') {
-    response.failure = failureReason(obtained.failure);
+  if (obtained.kind !== 'answer') {
+    // Only a failure has a reason; a 304 or a busy host shows the fetch alone.
+    if (obtained.kind === 'failed') response.failure = failureReason(obtained.failure);
     return response;
   }
-  if (obtained.kind === 'not_modified' || obtained.kind === 'deferred') return response;
   fetch.bodyBytes = obtained.body.byteLength;
   const extraction = await extract({
     source: config.source,

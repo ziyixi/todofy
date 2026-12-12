@@ -13,6 +13,7 @@ export function resourceId(name: string, prefix: string): string {
   const match = new RegExp(
     `^${prefix}/([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$`,
   ).exec(name);
-  if (!match) invalid('INVALID_RESOURCE', `Use ${prefix}/{UUID}.`);
-  return match[1]!;
+  const id = match?.[1];
+  if (id === undefined) invalid('INVALID_RESOURCE', `Use ${prefix}/{UUID}.`);
+  return id;
 }

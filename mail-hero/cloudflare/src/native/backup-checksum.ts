@@ -1,8 +1,8 @@
 import { sha256 } from '@noble/hashes/sha2.js';
 import { bytesToHex } from '@noble/hashes/utils.js';
 
-export async function sha256Bytes(bytes: Uint8Array): Promise<string> {
-  return bytesToHex(sha256(bytes));
+export function sha256Bytes(bytes: Uint8Array): Promise<string> {
+  return Promise.resolve(bytesToHex(sha256(bytes)));
 }
 
 /** Verify whole R2 objects with bounded memory; no object-sized buffer. */

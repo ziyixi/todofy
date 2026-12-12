@@ -463,7 +463,7 @@ test(
   'workerd: the owner applying the policy to history starts its resolved clock at confirmation',
   { timeout: 60000 },
   async (t) => {
-    const { api, seed, read, lifecycle, getSettings, patchSettings, previewRetention } = await runtime(t);
+    const { seed, read, lifecycle, getSettings, patchSettings, previewRetention } = await runtime(t);
     const history = await seed({
       received: ago(400 * DAY),
       events: [{ state: 'delivered', finished: ago(390 * DAY) }],
@@ -583,7 +583,7 @@ test(
   'workerd: the resolved period is never shorter than the content period, stored or snapshotted',
   { timeout: 60000 },
   async (t) => {
-    const { db, api, seed, read, objects, lifecycle, getSettings, patchSettings, previewRetention, ruleOf } =
+    const { db, seed, read, objects, lifecycle, getSettings, patchSettings, previewRetention, ruleOf } =
       await runtime(t);
     // A snapshot that keeps content forever, and one with a longer content period.
     const forever = await seed({
@@ -703,7 +703,7 @@ test(
   'workerd: resolved retention settings validate, need a preview to enable or shorten, and re-arm on change',
   { timeout: 60000 },
   async (t) => {
-    const { api, seed, read, lifecycle, getSettings, patchSettings, previewRetention, ruleOf } = await runtime(t);
+    const { seed, read, lifecycle, getSettings, patchSettings, previewRetention, ruleOf } = await runtime(t);
     let settings = await getSettings();
     assert.equal(settings.resolved_retention_days, 60, 'the migration default applies to the existing row');
     const due = await seed({

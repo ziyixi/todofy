@@ -30,6 +30,7 @@ COMMON_TEST_DEPS = [
     ":src__components__AttentionStrip",
     ":src__components__Canary",
     ":src__components__CanaryRun",
+    ":src__components__DriftPanel",
     ":src__components__GuardControls",
     ":src__components__Modal",
     ":src__components__NewsletterConfigDetails",
@@ -133,6 +134,7 @@ COMMON_TEST_DEPS_2 = [
     ":src__components__AttentionStrip",
     ":src__components__Canary",
     ":src__components__CanaryRun",
+    ":src__components__DriftPanel",
     ":src__components__GuardControls",
     ":src__components__Modal",
     ":src__components__NewsletterConfigDetails",
@@ -220,6 +222,7 @@ copied_source_files(
         "components/Canary.tsx",
         "components/CanaryRun.test.tsx",
         "components/CanaryRun.tsx",
+        "components/DriftPanel.tsx",
         "components/GuardControls.tsx",
         "components/Modal.tsx",
         "components/NewsletterConfigDetails.test.tsx",
@@ -480,6 +483,7 @@ ts_source_library(
     deps = [
         ":src__api__client",
         ":src__api__queries",
+        ":src__components__DriftPanel",
         ":src__components__QuotaBars",
         ":src__components__UsagePanel",
         ":src__components__status",
@@ -488,6 +492,18 @@ ts_source_library(
         ":src__lib__registry",
         ":src__router",
         "//dashboard/web:node_modules/lucide-react",
+        "//dashboard/web:node_modules/react",
+        "//dashboard/worker/src:api_types_web",
+    ],
+)
+
+ts_source_library(
+    name = "src__components__DriftPanel",
+    srcs = [":components/DriftPanel.tsx"],
+    deps = [
+        ":src__api__client",
+        ":src__components__status",
+        ":src__components__ui",
         "//dashboard/web:node_modules/react",
         "//dashboard/worker/src:api_types_web",
         "//proto/dashboard/ui/v1:ts",
@@ -875,6 +891,7 @@ js_library(
         ":src__components__AttentionStrip",
         ":src__components__Canary",
         ":src__components__CanaryRun",
+        ":src__components__DriftPanel",
         ":src__components__GuardControls",
         ":src__components__Modal",
         ":src__components__NewsletterConfigDetails",

@@ -1,5 +1,12 @@
 import { ChevronLeft, ExternalLink } from 'lucide-react';
-import type { CloudflareView, HomeView, OpsView, RegistryEntry } from '../../../worker/src/api-types.ts';
+import type {
+  AppDetail,
+  CloudflareView,
+  EntryState,
+  HomeView,
+  OpsView,
+  RegistryEntry,
+} from '../../../worker/src/api-types.ts';
 import type { AppRecord } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { useAppRecord, useBackupOverview, useBackupStatus } from '../api/queries';
 import { AppGrid } from '../components/AppCard';
@@ -141,6 +148,70 @@ function headline(
 }
 
 /**
+ * The app's page header: its name, its level (once the home view is read: `leveled`) and its own word where that says
+ * something the level does not, when it was checked, and its links.
+ */
+function AppHeader({
+  reg,
+  entry,
+  state,
+  card,
+  leveled,
+  now,
+}: {
+  reg: Reg;
+  entry: RegistryEntry;
+  state: EntryState | undefined;
+  card: AppDetail | undefined;
+  leveled: boolean;
+  now: Date;
+}) {
+  // The app's own word, only where it says something the entry's level does not (a probe failing beside an ok app).
+  const health = card?.status ? healthOf(card.status) : null;
+  const word = statusLine(entry, state, now)?.word;
+  const checked = state?.checked_at ?? card?.checked_at ?? null;
+  const url = httpsUrl(entry.url);
+  const reader = readIn(reg, entry);
+  return (
+    <header className="stack">
+      <div className="cluster">
+        <EntryIcon icon={entry.icon} accent={entry.accent} />
+        <h1 id="app-title">{entry.name}</h1>
+        {leveled ? <EntryLevel entry={entry} state={state} now={now} /> : null}
+        {health !== null && health.label !== word ? <Pill tone={health.tone}>应用自报：{health.label}</Pill> : null}
+      </div>
+      <p className="small muted">
+        {entry.description}
+        {checked !== null ? (
+          <>
+            {' '}
+            · 检查于 <Time iso={checked} now={now} />
+          </>
+        ) : null}
+      </p>
+      {url || reader ? (
+        <div className="cluster small">
+          {url ? (
+            <a href={url} target="_blank" rel="noreferrer noopener">
+              打开 {entry.name}
+              <ExternalLink size={13} aria-hidden="true" />
+              <span className="visually-hidden">（新标签页）</span>
+            </a>
+          ) : null}
+          {reader ? (
+            <a href={reader.url} target="_blank" rel="noreferrer noopener">
+              {reader.what}
+              <ExternalLink size={13} aria-hidden="true" />
+              <span className="visually-hidden">（新标签页）</span>
+            </a>
+          ) : null}
+        </div>
+      ) : null}
+    </header>
+  );
+}
+
+/**
  * One app's page: its status and three numbers on top; then, two columns on a wide screen, 信号 and 操作 on the left,
  * 备份, 用量, 历史事项 and what the registry says about it on the right (one column on a phone, in that order).
  */
@@ -174,12 +245,6 @@ function AppPage({
         )
       : undefined;
   const backup = self ? homeBackup(ownBackup.data) : readsStatus(entry, ops) ? appBackup(card) : NO_STATUS;
-  // The app's own word, only where it says something the entry's level does not (a probe failing beside an ok app).
-  const health = card?.status ? healthOf(card.status) : null;
-  const word = statusLine(entry, state, now)?.word;
-  const checked = state?.checked_at ?? card?.checked_at ?? null;
-  const url = httpsUrl(entry.url);
-  const reader = readIn(reg, entry);
   const stats = headline(entry, { home, ops, cloudflare, record: record.data }, backup, now);
   return (
     <article className="view" aria-labelledby="app-title">
@@ -187,41 +252,7 @@ function AppPage({
         <ChevronLeft size={16} aria-hidden="true" />
         全部应用
       </a>
-      <header className="stack">
-        <div className="cluster">
-          <EntryIcon icon={entry.icon} accent={entry.accent} />
-          <h1 id="app-title">{entry.name}</h1>
-          {home !== undefined ? <EntryLevel entry={entry} state={state} now={now} /> : null}
-          {health !== null && health.label !== word ? <Pill tone={health.tone}>应用自报：{health.label}</Pill> : null}
-        </div>
-        <p className="small muted">
-          {entry.description}
-          {checked !== null ? (
-            <>
-              {' '}
-              · 检查于 <Time iso={checked} now={now} />
-            </>
-          ) : null}
-        </p>
-        {url || reader ? (
-          <div className="cluster small">
-            {url ? (
-              <a href={url} target="_blank" rel="noreferrer noopener">
-                打开 {entry.name}
-                <ExternalLink size={13} aria-hidden="true" />
-                <span className="visually-hidden">（新标签页）</span>
-              </a>
-            ) : null}
-            {reader ? (
-              <a href={reader.url} target="_blank" rel="noreferrer noopener">
-                {reader.what}
-                <ExternalLink size={13} aria-hidden="true" />
-                <span className="visually-hidden">（新标签页）</span>
-              </a>
-            ) : null}
-          </div>
-        ) : null}
-      </header>
+      <AppHeader reg={reg} entry={entry} state={state} card={card} leveled={home !== undefined} now={now} />
       <Stats items={stats} label={`${entry.name}的数字`} />
       <StatusNotices card={card} now={now} />
       <Columns>

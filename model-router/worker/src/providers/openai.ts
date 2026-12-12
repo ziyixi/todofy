@@ -3,14 +3,17 @@ import type { GenerateRequest } from '@ziyixi/proto/modelrouter/inference/v1/inf
 import type { ProviderContext, ProviderResult } from '../types.ts';
 import {
   apiKey,
+  callFailure,
   deadlineSignal,
   httpError,
   parseSchema,
   providerStatus,
   readJson,
   refusedBeforeGeneration,
-  timedOut,
+  stoppedStatus,
+  unsupportedParameters,
 } from './common.ts';
+import type { CallFailureMessages } from './common.ts';
 import { openaiUsage, record, unknownUsage, zeroUsage } from './usage.ts';
 
 function responseError(value: unknown, status: number, headers?: Headers): ReturnType<typeof providerStatus> {
@@ -53,6 +56,67 @@ function outputText(value: Record<string, unknown>): { text: string; refused: bo
   return { text, refused, valid: true };
 }
 
+const CALL_FAILURES: CallFailureMessages = {
+  timeout: 'openai_timeout',
+  cancelled: 'openai_cancelled',
+  invalid: 'openai_invalid_response',
+  connection: 'openai_connection',
+};
+
+// No retention override: Responses uses the documented 30-minute cache write default.
+const REQUESTED_BILLING = { serviceTier: 'default', cacheWriteTtl: '30m' } as const;
+
+function openaiBody(request: GenerateRequest, model: string, schema: Record<string, unknown> | null): string {
+  return JSON.stringify({
+    model,
+    input: request.input,
+    stream: false,
+    store: false,
+    service_tier: REQUESTED_BILLING.serviceTier,
+    ...(request.instructions.length
+      ? { instructions: request.instructions.map((block) => block.text).join('\n\n') }
+      : {}),
+    ...(request.effort ? { reasoning: { effort: request.effort } } : {}),
+    ...(request.maxOutputTokens ? { max_output_tokens: request.maxOutputTokens } : {}),
+    ...(schema === null
+      ? {}
+      : { text: { format: { type: 'json_schema', name: 'router_output', strict: true, schema } } }),
+  });
+}
+
+/** A non-2xx answer keeps any usage OpenAI reports; a refusal before generation without usage bills nothing. */
+async function httpFailure(response: Response, base: ProviderResult): Promise<ProviderResult> {
+  const value = record(await readJson(response, 65_536).catch(() => null));
+  const reportedModel = typeof value?.['model'] === 'string' ? value['model'] : '';
+  const usage = value?.['usage']
+    ? openaiUsage(value['usage'], reportedModel, value['service_tier'], REQUESTED_BILLING)
+    : refusedBeforeGeneration(response.status)
+      ? zeroUsage()
+      : unknownUsage();
+  return { ...base, reportedModel, usage, error: responseError(value?.['error'], response.status, response.headers) };
+}
+
+/** Reads the model, usage, status and output text of a parsed Responses answer. */
+function answerResult(value: Record<string, unknown>, base: ProviderResult): ProviderResult {
+  const reportedModel = typeof value['model'] === 'string' ? value['model'] : '';
+  const answered: ProviderResult = {
+    ...base,
+    reportedModel,
+    usage: openaiUsage(value['usage'], reportedModel, value['service_tier'], REQUESTED_BILLING),
+  };
+  const output = outputText(value);
+  const incomplete = record(value['incomplete_details'])?.['reason'];
+  if (output.refused || incomplete === 'content_filter')
+    return { ...answered, error: providerStatus(9, 'openai_refused', 'MODEL_REFUSED') };
+  if (value['error']) return { ...answered, error: responseError(value['error'], 500) };
+  if (value['status'] === 'incomplete' && incomplete === 'max_output_tokens')
+    return { ...answered, error: providerStatus(13, 'openai_output_limit', 'MODEL_OUTPUT_LIMIT') };
+  if (value['status'] !== 'completed') return { ...answered, error: providerStatus(13, 'openai_incomplete') };
+  if (!output.valid || !output.text.trim())
+    return { ...answered, error: providerStatus(13, 'openai_invalid_response') };
+  return { ...answered, output: output.text, contributingModels: reportedModel ? [reportedModel] : [] };
+}
+
 export async function generateOpenAI(request: GenerateRequest, context: ProviderContext): Promise<ProviderResult> {
   const base: ProviderResult = {
     output: '',
@@ -61,13 +125,7 @@ export async function generateOpenAI(request: GenerateRequest, context: Provider
     observations: { searched: false, openedUrls: [] },
   };
   const fail = (code: number, message: string): ProviderResult => ({ ...base, error: providerStatus(code, message) });
-  if (
-    (request.effort && !context.route.efforts.includes(request.effort)) ||
-    !Number.isInteger(request.maxOutputTokens) ||
-    request.maxOutputTokens < 0 ||
-    request.maxOutputTokens > 64_000
-  )
-    return fail(3, 'openai_unsupported_parameters');
+  if (unsupportedParameters(request, context.route.efforts, 64_000)) return fail(3, 'openai_unsupported_parameters');
   const key = apiKey(context, 'OPENAI');
   if (key === null) return fail(9, 'openai_not_configured');
   let schema: Record<string, unknown> | null;
@@ -76,68 +134,25 @@ export async function generateOpenAI(request: GenerateRequest, context: Provider
   } catch {
     return fail(3, 'output_schema_invalid');
   }
-  if (context.signal.aborted)
-    return timedOut(context.signal) ? fail(4, 'openai_deadline') : fail(1, 'openai_cancelled');
+  const stopped = stoppedStatus(context.signal, 'openai_deadline', 'openai_cancelled');
+  if (stopped !== null) return fail(stopped.code, stopped.message);
   if (context.deadlineMs <= Date.now()) return fail(4, 'openai_deadline');
   const deadline = deadlineSignal(context);
-  // No retention override: Responses uses the documented 30-minute cache write default.
-  const requestedBilling = { serviceTier: 'default', cacheWriteTtl: '30m' } as const;
   try {
     const response = await context.fetcher('https://api.openai.com/v1/responses', {
       method: 'POST',
       headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
       signal: deadline.signal,
       redirect: 'manual',
-      body: JSON.stringify({
-        model: context.route.upstreamModel,
-        input: request.input,
-        stream: false,
-        store: false,
-        service_tier: requestedBilling.serviceTier,
-        ...(request.instructions.length
-          ? { instructions: request.instructions.map((block) => block.text).join('\n\n') }
-          : {}),
-        ...(request.effort ? { reasoning: { effort: request.effort } } : {}),
-        ...(request.maxOutputTokens ? { max_output_tokens: request.maxOutputTokens } : {}),
-        ...(schema === null
-          ? {}
-          : { text: { format: { type: 'json_schema', name: 'router_output', strict: true, schema } } }),
-      }),
+      body: openaiBody(request, context.route.upstreamModel, schema),
     });
-    if (!response.ok) {
-      const value = record(await readJson(response, 65_536).catch(() => null));
-      base.reportedModel = typeof value?.['model'] === 'string' ? value['model'] : '';
-      base.usage = value?.['usage']
-        ? openaiUsage(value['usage'], base.reportedModel, value['service_tier'], requestedBilling)
-        : refusedBeforeGeneration(response.status)
-          ? zeroUsage()
-          : unknownUsage();
-      return { ...base, error: responseError(value?.['error'], response.status, response.headers) };
-    }
+    if (!response.ok) return await httpFailure(response, base);
     const value = record(await readJson(response));
     if (value === null) return fail(13, 'openai_invalid_response');
-    base.reportedModel = typeof value['model'] === 'string' ? value['model'] : '';
-    base.usage = openaiUsage(value['usage'], base.reportedModel, value['service_tier'], requestedBilling);
-    const output = outputText(value);
-    const incomplete = record(value['incomplete_details'])?.['reason'];
-    if (output.refused || incomplete === 'content_filter')
-      return { ...base, error: providerStatus(9, 'openai_refused', 'MODEL_REFUSED') };
-    if (value['error']) return { ...base, error: responseError(value['error'], 500) };
-    if (value['status'] === 'incomplete' && incomplete === 'max_output_tokens')
-      return { ...base, error: providerStatus(13, 'openai_output_limit', 'MODEL_OUTPUT_LIMIT') };
-    if (value['status'] !== 'completed') return fail(13, 'openai_incomplete');
-    if (!output.valid || !output.text.trim()) return fail(13, 'openai_invalid_response');
-    return { ...base, output: output.text, contributingModels: base.reportedModel ? [base.reportedModel] : [] };
+    return answerResult(value, base);
   } catch (error) {
-    if (context.signal.aborted)
-      return timedOut(context.signal) ? fail(4, 'openai_timeout') : fail(1, 'openai_cancelled');
-    const invalid =
-      error instanceof SyntaxError ||
-      (error instanceof Error && ['provider_empty_response', 'provider_response_too_large'].includes(error.message));
-    return fail(
-      deadline.signal.aborted ? 4 : invalid ? 13 : 14,
-      deadline.signal.aborted ? 'openai_timeout' : invalid ? 'openai_invalid_response' : 'openai_connection',
-    );
+    const failure = callFailure(error, { caller: context.signal, deadline: deadline.signal }, CALL_FAILURES);
+    return fail(failure.code, failure.message);
   } finally {
     deadline.clear();
   }

@@ -20,6 +20,10 @@ import {
   Watch_Fetcher,
   Watch_NotifyPolicy,
   WatchSchema,
+  type AnyChangeTrigger,
+  type HtmlSource,
+  type NormalizeOptions,
+  type NumberTrigger,
   type Trigger,
   type Watch,
   type WatchSource,
@@ -157,7 +161,11 @@ function readSource(source: WatchSource | undefined, env: ConfigEnv): SourceConf
     if (parsePath(path) === null || (kind === 'next_data' && (path === '' || path === '$'))) return 'INVALID_SOURCE';
     return { kind: 'embedded', embedded: kind, path };
   }
-  const html = source?.html;
+  return readHtml(source?.html, env);
+}
+
+/** A page's source (the default): its selectors, each one HTMLRewriter takes, and what it keeps. */
+function readHtml(html: HtmlSource | undefined, env: ConfigEnv): SourceConfig | ConfigProblem {
   const include = html?.includeSelectors.map((selector) => selector.trim()) ?? [];
   const exclude = html?.excludeSelectors.map((selector) => selector.trim()) ?? [];
   for (const list of [include, exclude]) {
@@ -179,65 +187,76 @@ function finite(value: number | undefined): number | null | 'bad' {
   return Number.isFinite(value) ? value : 'bad';
 }
 
-function readTrigger(trigger: Trigger | undefined, source: SourceConfig): TriggerConfig | ConfigProblem {
-  if (setCount(trigger, ['anyChange', 'textAppears', 'textDisappears', 'newItem', 'number', 'availability']) > 1)
+/** A number trigger: finite bounds, a change percentage in range, and at least one of them. */
+function readNumber({
+  upperThreshold,
+  lowerThreshold,
+  changePercent,
+  label,
+}: NumberTrigger): TriggerConfig | ConfigProblem {
+  const upper = finite(upperThreshold);
+  const lower = finite(lowerThreshold);
+  if (
+    upper === 'bad' ||
+    lower === 'bad' ||
+    !Number.isFinite(changePercent) ||
+    changePercent < 0 ||
+    changePercent > CHANGE_PERCENT_MAX
+  )
     return 'INVALID_TRIGGER';
-  const text = trigger?.textAppears ?? trigger?.textDisappears;
-  if (text !== undefined) {
-    const value = text.text.trim();
-    if (value === '' || codePoints(value) > TRIGGER_TEXT_MAX) return 'INVALID_TRIGGER';
-    return { kind: trigger?.textAppears !== undefined ? 'text_appears' : 'text_disappears', text: value };
-  }
-  if (trigger?.newItem !== undefined) {
-    const min = trigger.newItem.minNewItems;
-    if (min < 0 || min > MIN_NEW_ITEMS_MAX) return 'INVALID_TRIGGER';
-    return { kind: 'new_item', minItems: Math.max(1, min) };
-  }
-  if (trigger?.number !== undefined) {
-    const { upperThreshold, lowerThreshold, changePercent, label } = trigger.number;
-    const upper = finite(upperThreshold);
-    const lower = finite(lowerThreshold);
-    if (
-      upper === 'bad' ||
-      lower === 'bad' ||
-      !Number.isFinite(changePercent) ||
-      changePercent < 0 ||
-      changePercent > CHANGE_PERCENT_MAX
-    )
-      return 'INVALID_TRIGGER';
-    if (upper === null && lower === null && changePercent === 0) return 'INVALID_TRIGGER';
-    if (codePoints(label) > NUMBER_LABEL_MAX) return 'INVALID_TRIGGER';
-    return { kind: 'number', upper, lower, changePercent, label: label.trim() };
-  }
-  if (trigger?.availability !== undefined) {
-    if (source.kind !== 'embedded' || source.embedded !== 'json_ld') return 'INVALID_TRIGGER';
-    return { kind: 'availability', onlyWhenAvailable: trigger.availability.onlyWhenAvailable };
-  }
-  const any = trigger?.anyChange;
+  if (upper === null && lower === null && changePercent === 0) return 'INVALID_TRIGGER';
+  if (codePoints(label) > NUMBER_LABEL_MAX) return 'INVALID_TRIGGER';
+  return { kind: 'number', upper, lower, changePercent, label: label.trim() };
+}
+
+/** Any change (the default trigger), from at least as many lines and as much of the page as asked. */
+function readAnyChange(any: AnyChangeTrigger | undefined): TriggerConfig | ConfigProblem {
   const minLines = any?.minChangedLines ?? 0;
   const minPercent = any?.minChangedPercent ?? 0;
   if (minLines < 0 || minLines > MIN_CHANGED_LINES_MAX || minPercent < 0 || minPercent > 100) return 'INVALID_TRIGGER';
   return { kind: 'any_change', minLines: Math.max(1, minLines), minPercent };
 }
 
+function readTrigger(trigger: Trigger | undefined, source: SourceConfig): TriggerConfig | ConfigProblem {
+  if (trigger === undefined) return readAnyChange(undefined);
+  if (setCount(trigger, ['anyChange', 'textAppears', 'textDisappears', 'newItem', 'number', 'availability']) > 1)
+    return 'INVALID_TRIGGER';
+  const text = trigger.textAppears ?? trigger.textDisappears;
+  if (text !== undefined) {
+    const value = text.text.trim();
+    if (value === '' || codePoints(value) > TRIGGER_TEXT_MAX) return 'INVALID_TRIGGER';
+    return { kind: trigger.textAppears !== undefined ? 'text_appears' : 'text_disappears', text: value };
+  }
+  if (trigger.newItem !== undefined) {
+    const min = trigger.newItem.minNewItems;
+    if (min < 0 || min > MIN_NEW_ITEMS_MAX) return 'INVALID_TRIGGER';
+    return { kind: 'new_item', minItems: Math.max(1, min) };
+  }
+  if (trigger.number !== undefined) return readNumber(trigger.number);
+  if (trigger.availability !== undefined) {
+    if (source.kind !== 'embedded' || source.embedded !== 'json_ld') return 'INVALID_TRIGGER';
+    return { kind: 'availability', onlyWhenAvailable: trigger.availability.onlyWhenAvailable };
+  }
+  return readAnyChange(trigger.anyChange);
+}
+
 /** Whether a header value is safe as Accept-Language (visible ASCII and spaces, no separators of other headers). */
 const LOCALE_PATTERN = /^[A-Za-z0-9*,;=. -]*$/;
 
-/** A Watch's settings as a WatchConfig, or the first rule they break. */
-export function readConfig(watch: Watch, env: ConfigEnv): WatchConfig | ConfigProblem {
-  const name = watch.displayName.trim();
-  if (name === '' || codePoints(name) > DISPLAY_NAME_MAX) return 'BAD_REQUEST';
-  const allowHttp = watch.fetchPolicy?.allowHttp ?? false;
-  const url = checkUri(watch.uri.trim(), { allowHttp });
-  if (url === null) return 'INVALID_URI';
-  const source = readSource(watch.source, env);
-  if (typeof source === 'string') return source;
-  const trigger = readTrigger(watch.trigger, source);
-  if (typeof trigger === 'string') return trigger;
-  const normalize = watch.normalize;
+/** The owner's ignored lines (at most IGNORED_LINES_MAX, none empty or too long) and masks. */
+function readNormalize(normalize: NormalizeOptions | undefined): NormalizeConfig | ConfigProblem {
   const ignored = normalize?.ignoredLines ?? [];
   if (ignored.length > IGNORED_LINES_MAX || ignored.some((line) => line === '' || codePoints(line) > IGNORED_LINE_MAX))
     return 'BAD_REQUEST';
+  return {
+    ignoredLines: [...ignored],
+    defaultMasks: normalize?.disableDefaultMasks !== true,
+    maskNumbers: normalize?.maskNumbers === true,
+  };
+}
+
+/** How the page is fetched: the confirmation delay (pages only), the fetcher, its interval and the request locale. */
+function readFetching(watch: Watch, source: SourceConfig) {
   const delay = watch.stability?.confirmDelayMinutes ?? 0;
   if (delay !== 0 && (delay < CONFIRM_DELAY.min || delay > CONFIRM_DELAY.max)) return 'BAD_REQUEST';
   if (
@@ -252,10 +271,6 @@ export function readConfig(watch: Watch, env: ConfigEnv): WatchConfig | ConfigPr
   if (interval < range.min || interval > range.max) return 'INVALID_INTERVAL';
   const locale = watch.requestLocale.trim();
   if (locale.length > LOCALE_MAX || !LOCALE_PATTERN.test(locale)) return 'BAD_REQUEST';
-  if (codePoints(watch.intent) > AI_INTENT_MAX || codePoints(watch.ai?.intent ?? '') > AI_INTENT_MAX)
-    return 'BAD_REQUEST';
-  if (watch.ai?.enabled === true) return 'AI_NOT_AVAILABLE';
-  if (fetcher === 'browser' && !env.browserEnabled) return 'BROWSER_NOT_AVAILABLE';
   // The confirmation fetch is for pages only: feeds and structured sources are what the site publishes.
   const confirm =
     source.kind === 'html' && watch.stability?.skipConfirmation !== true
@@ -264,29 +279,49 @@ export function readConfig(watch: Watch, env: ConfigEnv): WatchConfig | ConfigPr
         : delay
       : null;
   return {
+    confirmDelayMinutes: confirm,
+    intervalMinutes: interval,
+    fetcher,
+    locale: locale === '' ? DEFAULT_LOCALE : locale,
+  } as const;
+}
+
+/** A Watch's settings as a WatchConfig, or the first rule they break. */
+export function readConfig(watch: Watch, env: ConfigEnv): WatchConfig | ConfigProblem {
+  const name = watch.displayName.trim();
+  if (name === '' || codePoints(name) > DISPLAY_NAME_MAX) return 'BAD_REQUEST';
+  const allowHttp = watch.fetchPolicy?.allowHttp === true;
+  const url = checkUri(watch.uri.trim(), { allowHttp });
+  if (url === null) return 'INVALID_URI';
+  const source = readSource(watch.source, env);
+  if (typeof source === 'string') return source;
+  const trigger = readTrigger(watch.trigger, source);
+  if (typeof trigger === 'string') return trigger;
+  const normalize = readNormalize(watch.normalize);
+  if (typeof normalize === 'string') return normalize;
+  const fetching = readFetching(watch, source);
+  if (typeof fetching === 'string') return fetching;
+  const aiIntent = watch.ai?.intent ?? '';
+  if (codePoints(watch.intent) > AI_INTENT_MAX || codePoints(aiIntent) > AI_INTENT_MAX) return 'BAD_REQUEST';
+  if (watch.ai?.enabled === true) return 'AI_NOT_AVAILABLE';
+  if (fetching.fetcher === 'browser' && !env.browserEnabled) return 'BROWSER_NOT_AVAILABLE';
+  return {
     displayName: name,
     uri: url.href,
     host: url.hostname.toLowerCase(),
     source,
-    normalize: {
-      ignoredLines: [...ignored],
-      defaultMasks: normalize?.disableDefaultMasks !== true,
-      maskNumbers: normalize?.maskNumbers === true,
-    },
+    normalize,
     trigger,
-    confirmDelayMinutes: confirm,
-    intervalMinutes: interval,
-    fetcher,
+    ...fetching,
     notify:
       watch.notifyPolicy === Watch_NotifyPolicy.NONE
         ? 'none'
         : watch.notifyPolicy === Watch_NotifyPolicy.URGENT
           ? 'urgent'
           : 'digest',
-    locale: locale === '' ? DEFAULT_LOCALE : locale,
-    aiIntent: watch.ai?.intent ?? '',
+    aiIntent,
     allowHttp,
-    ignoreRobots: watch.fetchPolicy?.ignoreRobots ?? false,
+    ignoreRobots: watch.fetchPolicy?.ignoreRobots === true,
   };
 }
 

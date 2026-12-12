@@ -121,23 +121,45 @@ export class CborError extends Error {
   }
 }
 
-/** One data item at `offset` and the offset after it. Throws CborError for anything outside the subset. */
-export function readCbor(bytes: Uint8Array, offset = 0, depth = 0): { value: CborValue; end: number } {
-  if (depth > CBOR_MAX_DEPTH) throw new CborError();
+/** The head of the data item at `offset`: its major type, its argument and the offset after the head. */
+function readHead(bytes: Uint8Array, offset: number): { major: number; argument: number; at: number } {
   const initial = bytes[offset];
   if (initial === undefined) throw new CborError();
   const major = initial >> 5;
   const info = initial & 0x1f;
-  let at = offset + 1;
-  let argument: number;
-  if (info < 24) argument = info;
-  else if (info === 24 || info === 25 || info === 26) {
-    const size = info === 24 ? 1 : info === 25 ? 2 : 4;
-    if (at + size > bytes.length) throw new CborError();
-    argument = 0;
-    for (let i = 0; i < size; i++) argument = argument * 256 + (bytes[at + i] ?? 0);
-    at += size;
-  } else throw new CborError(); // 64-bit arguments, reserved values and indefinite lengths
+  const at = offset + 1;
+  if (info < 24) return { major, argument: info, at };
+  // 64-bit arguments, reserved values and indefinite lengths are outside the subset.
+  if (info !== 24 && info !== 25 && info !== 26) throw new CborError();
+  const size = info === 24 ? 1 : info === 25 ? 2 : 4;
+  if (at + size > bytes.length) throw new CborError();
+  let argument = 0;
+  for (let i = 0; i < size; i++) argument = argument * 256 + (bytes[at + i] ?? 0);
+  return { major, argument, at: at + size };
+}
+
+/** A map of `count` pairs from `at` (keys numbers or text, each once) and the offset after it. */
+function readMap(bytes: Uint8Array, at: number, count: number, depth: number): { value: CborValue; end: number } {
+  if (count > CBOR_MAX_ITEMS) throw new CborError();
+  const map = new Map<number | string, CborValue>();
+  let end = at;
+  for (let i = 0; i < count; i++) {
+    const key = readCbor(bytes, end, depth + 1);
+    if (typeof key.value !== 'number' && typeof key.value !== 'string') throw new CborError();
+    if (map.has(key.value)) throw new CborError();
+    const value = readCbor(bytes, key.end, depth + 1);
+    map.set(key.value, value.value);
+    end = value.end;
+  }
+  return { value: map, end };
+}
+
+/** One data item at `offset` and the offset after it. Throws CborError for anything outside the subset. */
+export function readCbor(bytes: Uint8Array, offset = 0, depth = 0): { value: CborValue; end: number } {
+  if (depth > CBOR_MAX_DEPTH) throw new CborError();
+  const head = readHead(bytes, offset);
+  const { major, argument } = head;
+  let { at } = head;
   switch (major) {
     case 0:
       return { value: argument, end: at };
@@ -166,19 +188,8 @@ export function readCbor(bytes: Uint8Array, offset = 0, depth = 0): { value: Cbo
       }
       return { value: items, end: at };
     }
-    case 5: {
-      if (argument > CBOR_MAX_ITEMS) throw new CborError();
-      const map = new Map<number | string, CborValue>();
-      for (let i = 0; i < argument; i++) {
-        const key = readCbor(bytes, at, depth + 1);
-        if (typeof key.value !== 'number' && typeof key.value !== 'string') throw new CborError();
-        if (map.has(key.value)) throw new CborError();
-        const value = readCbor(bytes, key.end, depth + 1);
-        map.set(key.value, value.value);
-        at = value.end;
-      }
-      return { value: map, end: at };
-    }
+    case 5:
+      return readMap(bytes, at, argument, depth);
     default:
       throw new CborError(); // tags, floats and simple values
   }

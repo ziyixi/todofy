@@ -1,7 +1,6 @@
 import type { Env } from './types.ts';
 import { capacitySnapshot } from './capacity.ts';
 
-type Row = Record<string, any>;
 interface Signal {
   code: string;
   active: boolean;
@@ -9,16 +8,39 @@ interface Signal {
   metrics: Record<string, number>;
 }
 
-export function alertSignals(value: Row, time = Date.now()): Signal[] {
-  const capacityAvailable = Number.isSafeInteger(value.capacity_used_bytes) && value.capacity_used_bytes >= 0;
-  const used = Math.max(value.logical_bytes, capacityAvailable ? value.capacity_used_bytes : 0);
-  const limit =
-    capacityAvailable && value.capacity_limit_bytes > 0 ? value.capacity_limit_bytes : value.logical_limit_bytes;
+/** What alertSignals reads: alertSnapshot's answer, with the capacity ledger's counts once they were read. */
+export type AlertSnapshot = {
+  logical_bytes: number;
+  logical_limit_bytes: number;
+  last_backup_at: string | null;
+  created_at: string;
+  oldest_pending_at: string | null;
+  parse_failed: number;
+  delivery_failed: number;
+  policy_error: number;
+  current_blocked: number;
+  current_auto_recheck: number;
+  current_paused: number;
+  blocked_waiting: number;
+  blocked_permanent_waiting: number;
+  paused_waiting: number;
+  send_paused: number;
+  forwarding: number;
+  capacity_used_bytes?: number;
+  capacity_limit_bytes?: number;
+};
+
+export function alertSignals(value: AlertSnapshot, time = Date.now()): Signal[] {
+  const capacityUsed = value.capacity_used_bytes,
+    capacityLimit = value.capacity_limit_bytes ?? 0;
+  const capacityAvailable = capacityUsed !== undefined && Number.isSafeInteger(capacityUsed) && capacityUsed >= 0;
+  const used = Math.max(value.logical_bytes, capacityAvailable ? capacityUsed : 0);
+  const limit = capacityAvailable && capacityLimit > 0 ? capacityLimit : value.logical_limit_bytes;
   const percent = limit > 0 ? Math.round((used / limit) * 1000) / 10 : 0;
   const level = percent >= 95 ? 95 : percent >= 85 ? 85 : percent >= 70 ? 70 : 0;
   const backupAge = Math.max(0, time - Date.parse(value.last_backup_at || value.created_at));
   const pendingAge = value.oldest_pending_at ? Math.max(0, time - Date.parse(value.oldest_pending_at)) : 0;
-  const count = (name: string) => Number(value[name]) || 0;
+  const count = (name: keyof AlertSnapshot) => Number(value[name]) || 0;
   const currentBlocked = count('current_blocked') > 0,
     blockedWaiting = count('blocked_waiting');
   // Auto recheck only when every block in view has a cooldown; any permanent
@@ -55,7 +77,7 @@ export function alertSignals(value: Row, time = Date.now()): Signal[] {
       code: 'parse_failed',
       active: value.parse_failed > 0,
       severity: 'warning',
-      metrics: { count: Number(value.parse_failed) || 0 },
+      metrics: { count: count('parse_failed') },
     },
     {
       code: 'endpoint_blocked',
@@ -90,23 +112,14 @@ export async function parseStatus(env: Env): Promise<{ oldest_at: string | null;
     `SELECT min(CASE WHEN parse_state IN('pending','parsing') THEN received_at END) oldest_at,
     COALESCE(sum(parse_state='failed'),0) failed FROM messages INDEXED BY messages_live_lifecycle_idx
     WHERE origin='cloudflare' AND content_deleted_at IS NULL AND parse_state IN('pending','parsing','failed')`,
-  ).first<Row>();
+  ).first<{ oldest_at: string | null; failed: number }>();
   return { oldest_at: row?.oldest_at ?? null, failed: Number(row?.failed) || 0 };
 }
-/** Bounded snapshot: each query reads unsettled, in-flight or current-target rows only.
- * A block counts only while it is effective: an expired cooldown is sendable,
- * exactly as the scheduler sees it, and is rechecked on its next attempt. */
-export async function alertSnapshot(env: Env, time = Date.now()): Promise<Row> {
-  const timestamp = new Date(time).toISOString();
-  const settings = await env.DB.prepare(
-    `SELECT s.logical_bytes,s.logical_limit_bytes,s.last_backup_at,s.created_at,s.mode,s.current_endpoint_id,s.send_paused,
-    e.paused endpoint_paused,e.archived_at endpoint_archived_at,r.blocked_reason,r.blocked_until
-    FROM app_settings s LEFT JOIN webhook_endpoints e ON e.id=s.current_endpoint_id LEFT JOIN endpoint_revisions r ON r.id=e.current_revision_id WHERE s.id=1`,
-  ).first<Row>();
-  if (!settings) throw new Error('alert_settings_unavailable');
-  const parse = await parseStatus(env);
-  // Unsettled live mail: forward-ready mail with no event, stopped deliveries
-  // and archive-only policy errors. Settled mail has left this partial index.
+/** Unsettled live mail: forward-ready mail with no event, stopped deliveries and archive-only policy errors. Settled
+ * mail has left this partial index. */
+async function unsettledMail(
+  env: Env,
+): Promise<{ oldest_unsent_at: string | null; delivery_failed: number; policy_error: number }> {
   const unsettled = await env.DB.prepare(
     `SELECT
     min(CASE WHEN m.parse_state='ready' AND m.receive_mode='forward' AND NOT EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=m.id) THEN m.received_at END) oldest_unsent_at,
@@ -114,11 +127,18 @@ export async function alertSnapshot(env: Env, time = Date.now()): Promise<Row> {
       AND NOT EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=m.id AND d.state IN('delivered','pending','retry_wait','sending'))),0) delivery_failed,
     COALESCE(sum(m.policy_error IS NOT NULL AND NOT EXISTS(SELECT 1 FROM deliveries d WHERE d.message_id=m.id AND d.state='delivered')),0) policy_error
     FROM messages m INDEXED BY messages_unsettled_idx WHERE m.origin='cloudflare' AND m.content_deleted_at IS NULL AND m.retention_started_at IS NULL`,
-  ).first<Row>();
-  const inflight = await env.DB.prepare(
-    `SELECT min(d.created_at) oldest_at FROM deliveries d INDEXED BY deliveries_due_idx JOIN messages m ON m.id=d.message_id
-    WHERE d.state IN('pending','retry_wait','sending') AND m.content_deleted_at IS NULL`,
-  ).first<Row>();
+  ).first<{ oldest_unsent_at: string | null; delivery_failed: number; policy_error: number }>();
+  return {
+    oldest_unsent_at: unsettled?.oldest_unsent_at ?? null,
+    delivery_failed: Number(unsettled?.delivery_failed) || 0,
+    policy_error: Number(unsettled?.policy_error) || 0,
+  };
+}
+/** Deliveries waiting on an effective block, a permanent block, or a paused or archived target. */
+async function waitingDeliveries(
+  env: Env,
+  timestamp: string,
+): Promise<{ blocked_waiting: number; blocked_permanent_waiting: number; paused_waiting: number }> {
   const effective = '(r.blocked_reason IS NOT NULL AND (r.blocked_until IS NULL OR r.blocked_until>?))';
   const waiting = await env.DB.prepare(
     `SELECT COALESCE(sum(${effective}),0) blocked_waiting,
@@ -128,9 +148,45 @@ export async function alertSnapshot(env: Env, time = Date.now()): Promise<Row> {
     WHERE d.state IN('pending','retry_wait') AND (${effective} OR e.paused=1 OR e.archived_at IS NOT NULL)`,
   )
     .bind(timestamp, timestamp)
-    .first<Row>();
+    .first<{ blocked_waiting: number; blocked_permanent_waiting: number; paused_waiting: number }>();
+  return {
+    blocked_waiting: Number(waiting?.blocked_waiting) || 0,
+    blocked_permanent_waiting: Number(waiting?.blocked_permanent_waiting) || 0,
+    paused_waiting: Number(waiting?.paused_waiting) || 0,
+  };
+}
+/** Bounded snapshot: each query reads unsettled, in-flight or current-target rows only.
+ * A block counts only while it is effective: an expired cooldown is sendable,
+ * exactly as the scheduler sees it, and is rechecked on its next attempt. */
+export async function alertSnapshot(env: Env, time = Date.now()): Promise<AlertSnapshot> {
+  const timestamp = new Date(time).toISOString();
+  const settings = await env.DB.prepare(
+    `SELECT s.logical_bytes,s.logical_limit_bytes,s.last_backup_at,s.created_at,s.mode,s.current_endpoint_id,s.send_paused,
+    e.paused endpoint_paused,e.archived_at endpoint_archived_at,r.blocked_reason,r.blocked_until
+    FROM app_settings s LEFT JOIN webhook_endpoints e ON e.id=s.current_endpoint_id LEFT JOIN endpoint_revisions r ON r.id=e.current_revision_id WHERE s.id=1`,
+  ).first<{
+    logical_bytes: number;
+    logical_limit_bytes: number;
+    last_backup_at: string | null;
+    created_at: string;
+    mode: string;
+    current_endpoint_id: string | null;
+    send_paused: number;
+    endpoint_paused: number | null;
+    endpoint_archived_at: string | null;
+    blocked_reason: string | null;
+    blocked_until: string | null;
+  }>();
+  if (!settings) throw new Error('alert_settings_unavailable');
+  const parse = await parseStatus(env);
+  const unsettled = await unsettledMail(env);
+  const inflight = await env.DB.prepare(
+    `SELECT min(d.created_at) oldest_at FROM deliveries d INDEXED BY deliveries_due_idx JOIN messages m ON m.id=d.message_id
+    WHERE d.state IN('pending','retry_wait','sending') AND m.content_deleted_at IS NULL`,
+  ).first<{ oldest_at: string | null }>();
+  const waiting = await waitingDeliveries(env, timestamp);
   const oldest =
-    [parse.oldest_at, unsettled?.oldest_unsent_at, inflight?.oldest_at]
+    [parse.oldest_at, unsettled.oldest_unsent_at, inflight?.oldest_at]
       .filter((value): value is string => !!value)
       .sort()[0] ?? null;
   const forward = settings.mode === 'forward' && settings.current_endpoint_id;
@@ -143,14 +199,12 @@ export async function alertSnapshot(env: Env, time = Date.now()): Promise<Row> {
     created_at: settings.created_at,
     oldest_pending_at: oldest,
     parse_failed: parse.failed,
-    delivery_failed: Number(unsettled?.delivery_failed) || 0,
-    policy_error: Number(unsettled?.policy_error) || 0,
+    delivery_failed: unsettled.delivery_failed,
+    policy_error: unsettled.policy_error,
     current_blocked: currentBlocked ? 1 : 0,
     current_auto_recheck: currentBlocked && settings.blocked_until ? 1 : 0,
     current_paused: forward && settings.endpoint_paused ? 1 : 0,
-    blocked_waiting: Number(waiting?.blocked_waiting) || 0,
-    blocked_permanent_waiting: Number(waiting?.blocked_permanent_waiting) || 0,
-    paused_waiting: Number(waiting?.paused_waiting) || 0,
+    ...waiting,
     // Read by ops-v1 status() only (modes); alertSignals ignores them.
     send_paused: settings.send_paused ? 1 : 0,
     forwarding: forward ? 1 : 0,
@@ -169,7 +223,7 @@ export async function evaluateAlerts(env: Env, time = Date.now()): Promise<void>
   } catch {
     /* D1-only fallback is explicit in each capacity alert's metrics. */
   }
-  const existing = await env.DB.prepare('SELECT * FROM alerts').all<Row>();
+  const existing = await env.DB.prepare('SELECT * FROM alerts').all<{ code: string; active: number }>();
   const previous = new Map(existing.results.map((row) => [row.code, row]));
   const timestamp = new Date(time).toISOString();
   const statements: D1PreparedStatement[] = [];
@@ -200,9 +254,16 @@ export async function evaluateAlerts(env: Env, time = Date.now()): Promise<void>
 }
 
 /** The active alerts for the owner UI, most severe first. */
-export async function alertOverview(env: Env): Promise<Row> {
+/** An active alert as the owner UI shows it. Its metrics are the stored JSON (evaluateAlerts writes numbers). */
+type ActiveAlert = { code: string; severity: string; first_seen_at: string; last_seen_at: string; metrics: unknown };
+/** The owner UI's active alerts (alertOverview). */
+export type AlertOverview = { active: ActiveAlert[] };
+function metricsOf(json: string): unknown {
+  return JSON.parse(json);
+}
+export async function alertOverview(env: Env): Promise<AlertOverview> {
   const active = await env.DB.prepare(
     'SELECT code,severity,metrics_json,first_seen_at,last_seen_at FROM alerts WHERE active=1 ORDER BY severity,code LIMIT 8',
-  ).all<Row>();
-  return { active: active.results.map(({ metrics_json, ...row }) => ({ ...row, metrics: JSON.parse(metrics_json) })) };
+  ).all<Omit<ActiveAlert, 'metrics'> & { metrics_json: string }>();
+  return { active: active.results.map(({ metrics_json, ...row }) => ({ ...row, metrics: metricsOf(metrics_json) })) };
 }

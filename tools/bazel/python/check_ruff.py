@@ -1,8 +1,10 @@
 """Run the root-lock Ruff executable in the application's declared source tree.
 
-Under a `check` test (RUFF_BASELINE set), findings are counted per file and rule and compared with the frozen counts of
-the file's own repository (by default .github/scripts/python_lint_baseline.json, kept by test_python_lint.py; the
-private checkout keeps its own): a count above its frozen one fails, anything else passes.
+Under a test (RUFF_BASELINE set), findings are counted per file and rule and compared with the frozen counts of the
+file's own repository (by default .github/scripts/python_lint_baseline.json, kept by test_python_lint.py; the private
+checkout keeps its own): a count above its frozen one fails, anything else passes. A `format` test counts each file Ruff
+would reformat as one `format` finding: the main repository freezes none, the private checkout freezes the files of
+code it may not change yet.
 """
 
 import json
@@ -31,26 +33,34 @@ frozen = Counter(
         for code, count in rules.items()
     }
 )
+formatting = sys.argv[3] == "format"
 result = subprocess.run(
-    [str(executable), *sys.argv[3:], "--no-cache", "--exit-zero", "--output-format", "json"],
+    [str(executable), *sys.argv[3:], "--no-cache", "--output-format", "json", *([] if formatting else ["--exit-zero"])],
     cwd=project.parent,
-    check=True,
+    check=False,
     capture_output=True,
     text=True,
 )
+# `ruff format --check` exits 1 when it would reformat a file (and lists it); anything else is an error.
+if result.returncode not in ((0, 1) if formatting else (0,)):
+    raise SystemExit(f"ruff {sys.argv[3]} failed: {result.stderr.strip()}")
 found: Counter[tuple[str, str]] = Counter()
-for row in json.loads(result.stdout):
+for row in json.loads(result.stdout or "[]"):
     # Not resolved: the runfiles entries are links into the source tree.
     _repository, *parts = Path(os.path.abspath(row["filename"])).relative_to(runfiles).parts
     path = "/".join(parts)
-    found[(path, row["code"] or "syntax-error")] += 1
+    found[(path, "format" if formatting else row["code"] or "syntax-error")] += 1
 risen = sorted((path, code, count) for (path, code), count in found.items() if count > frozen[(path, code)])
 for path, code, count in risen:
     print(f"{path}: {code} {count} (frozen {frozen[(path, code)]})", file=sys.stderr)
+if risen and formatting:
+    raise SystemExit(
+        "Ruff would reformat these files: run `ruff format <file>` (rule PY-STYLE in tools/rules/rules.toml)."
+    )
 if risen:
     raise SystemExit(
         "New Ruff findings: fix them (`ruff check <file>` shows each one); the frozen counts in "
         f"{Path(baseline).name} only cover code that predates a rule (rule PY-STYLE, and "
         "rule SIZE for C901/PLR0915/PLR0917, in tools/rules/rules.toml)."
     )
-print(f"ruff check: {sum(found.values())} findings, none above the frozen counts")
+print(f"ruff {sys.argv[3]}: {sum(found.values())} findings, none above the frozen counts")

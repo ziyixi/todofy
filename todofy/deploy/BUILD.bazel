@@ -1,5 +1,4 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library", "js_test")
-load("@npm//:tsx/package_json.bzl", tsx = "bin")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
@@ -16,33 +15,17 @@ filegroup(
     ],
 )
 
-tsx.tsx_test(
-    name = "bundle-size_test",
-    args = [
-        "--test",
-        "test/bundle-size.test.mjs",
-    ],
-    chdir = "todofy/deploy",
-    data = [
-        "test/bundle-size.test.mjs",
-        ":source_bundle_size_mjs",
-        "//todofy/gateway:package_metadata",
-        "//tools/bundle-size:library",
-    ],
-)
-
 test_suite(
     name = "check",
     tests = [
-        ":bundle-size_test",
-        ":bundle_budget_test",
+        ":bundle_size_test",
         ":test_deploy_vars_test",
         ":test_wrangler_configs_test",
     ],
 )
 
 js_test(
-    name = "bundle_budget_test",
+    name = "bundle_size_test",
     args = ["$(rootpath //todofy/gateway:bundle)"],
     data = [
         ":source_bundle_size_mjs",

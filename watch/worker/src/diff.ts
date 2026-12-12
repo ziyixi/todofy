@@ -49,34 +49,15 @@ function multisetDiff(before: readonly string[], after: readonly string[]): Diff
   };
 }
 
-/** The line diff of `before` against `after`. */
-export function diffLines(before: readonly string[], after: readonly string[], maxEdits = DIFF_MAX_EDITS): DiffResult {
-  let start = 0;
-  while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
-  let endBefore = before.length;
-  let endAfter = after.length;
-  while (endBefore > start && endAfter > start && before[endBefore - 1] === after[endAfter - 1]) {
-    endBefore -= 1;
-    endAfter -= 1;
-  }
-  const a = before.slice(start, endBefore);
-  const b = after.slice(start, endAfter);
+/** Myers' forward search: the fronts before each round, and the number of edits (-1: more than `limit`). */
+function search(a: readonly string[], b: readonly string[], limit: number): { trace: Int32Array[]; found: number } {
   const n = a.length;
   const m = b.length;
-  if (n === 0 || m === 0) {
-    const ops = [
-      ...a.map((text) => ({ kind: 'removed' as const, text })),
-      ...b.map((text) => ({ kind: 'added' as const, text })),
-    ];
-    return { added: [...b], removed: [...a], ops, approximate: false };
-  }
-  const limit = Math.min(n + m, maxEdits);
   const offset = limit + 1;
   // v[k + offset]: the furthest x on diagonal k. trace[d] keeps the front before round d, only its diagonals
   // -d-1..d+1 (index k + d + 1), so the memory is O(D^2) for D edits, never O(D * (N + M)).
   const v = new Int32Array(2 * limit + 3);
   const trace: Int32Array[] = [];
-  let found = -1;
   for (let d = 0; d <= limit; d++) {
     trace.push(v.slice(offset - d - 1, offset + d + 2));
     for (let k = -d; k <= d; k += 2) {
@@ -88,18 +69,22 @@ export function diffLines(before: readonly string[], after: readonly string[], m
         y += 1;
       }
       v[k + offset] = x;
-      if (x >= n && y >= m) {
-        found = d;
-        break;
-      }
+      if (x >= n && y >= m) return { trace, found: d };
     }
-    if (found >= 0) break;
   }
-  if (found < 0) return multisetDiff(before, after);
-  // Backtrack from (n, m) through the saved fronts.
+  return { trace, found: -1 };
+}
+
+/** The edit script of `found` edits, in order: backtracked from the end through the saved fronts. */
+function backtrack(
+  a: readonly string[],
+  b: readonly string[],
+  trace: readonly Int32Array[],
+  found: number,
+): { kind: 'added' | 'removed'; text: string }[] {
   const ops: { kind: 'added' | 'removed'; text: string }[] = [];
-  let x = n;
-  let y = m;
+  let x = a.length;
+  let y = b.length;
   for (let d = found; d > 0; d--) {
     const front = trace[d] ?? new Int32Array(0);
     const at = (diagonal: number) => front[diagonal + d + 1] ?? 0;
@@ -117,7 +102,26 @@ export function diffLines(before: readonly string[], after: readonly string[], m
     x = previousX;
     y = previousY;
   }
-  ops.reverse();
+  return ops.reverse();
+}
+
+/** The line diff of `before` against `after`. */
+export function diffLines(before: readonly string[], after: readonly string[], maxEdits = DIFF_MAX_EDITS): DiffResult {
+  let start = 0;
+  while (start < before.length && start < after.length && before[start] === after[start]) start += 1;
+  let endBefore = before.length;
+  let endAfter = after.length;
+  while (endBefore > start && endAfter > start && before[endBefore - 1] === after[endAfter - 1]) {
+    endBefore -= 1;
+    endAfter -= 1;
+  }
+  const a = before.slice(start, endBefore);
+  const b = after.slice(start, endAfter);
+  // Only removals or only additions: the multiset difference is the edit script.
+  if (a.length === 0 || b.length === 0) return { ...multisetDiff(a, b), approximate: false };
+  const { trace, found } = search(a, b, Math.min(a.length + b.length, maxEdits));
+  if (found < 0) return multisetDiff(before, after);
+  const ops = backtrack(a, b, trace, found);
   return {
     added: ops.filter((op) => op.kind === 'added').map((op) => op.text),
     removed: ops.filter((op) => op.kind === 'removed').map((op) => op.text),

@@ -46,7 +46,7 @@ export function agentMissing(switches: Switches, readRows: ReadRows, state: Poli
   return missed !== null && missed >= state.policy.policy.health.agent_missing_after_missed_rounds;
 }
 
-/** Home's own conditions of the guardrails at `now` (state.ts runDigest projects them beside the policy's). */
+/** Home's own conditions of the guardrails at `now` (state-tick.ts runDigest projects them beside the policy's). */
 export function guardConditions(
   switches: Switches,
   readRows: ReadRows,

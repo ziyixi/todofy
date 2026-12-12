@@ -20,34 +20,40 @@ interface RotationCursor {
   targets: Target[];
   index: number;
 }
-const fail = (code: string): never => {
+function fail(code: string): never {
   throw new Error(code);
-};
+}
 const bucket = (env: Env): R2Bucket => env.BACKUP_STORE ?? fail('backup_store_unconfigured');
 
 export function nativeSnapshotPrefix(id: string, date: string): string {
   if (!UUID.test(id) || !DATE.test(date)) fail('invalid_native_backup_identity');
   return `snapshots-v2/${date}/${id}/`;
 }
-export function validNativeMarker(value: NativeBackupMarker): boolean {
-  const match = NATIVE_MANIFEST.exec(value.key ?? '');
+/** A marker's fields as read from R2 metadata or a receipt's JSON, before they are checked. */
+type MarkerFields = { readonly [Field in keyof NativeBackupMarker]?: unknown };
+const text = (value: unknown): string => (typeof value === 'string' ? value : '');
+const countIn = (value: unknown, min: number, max: number): boolean =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= min && value <= max;
+
+/** A verified marker: every field present and well formed, the key naming the manifest of the same backup. */
+export function validNativeMarker(input: unknown): input is NativeBackupMarker {
+  if (typeof input !== 'object' || input === null) return false;
+  const value: MarkerFields = input;
+  const id = text(value.backup_id),
+    created = Date.parse(text(value.created_at)),
+    verified = Date.parse(text(value.verified_at));
   return (
     value.version === 2 &&
-    UUID.test(value.backup_id ?? '') &&
-    !!match &&
-    match[2] === value.backup_id &&
-    HASH.test(value.sha256 ?? '') &&
-    HASH.test(value.manifest_sha256 ?? '') &&
+    UUID.test(id) &&
+    NATIVE_MANIFEST.exec(text(value.key))?.[2] === id &&
+    HASH.test(text(value.sha256)) &&
+    HASH.test(text(value.manifest_sha256)) &&
     value.proof === 'native_readback_verified' &&
-    Number.isFinite(Date.parse(value.created_at)) &&
-    Number.isFinite(Date.parse(value.verified_at)) &&
-    Date.parse(value.verified_at) >= Date.parse(value.created_at) &&
-    Number.isSafeInteger(value.size_bytes) &&
-    value.size_bytes > 0 &&
-    value.size_bytes <= MAX_SNAPSHOT_BYTES &&
-    Number.isSafeInteger(value.object_count) &&
-    value.object_count >= 1 &&
-    value.object_count <= 50_000
+    Number.isFinite(created) &&
+    Number.isFinite(verified) &&
+    verified >= created &&
+    countIn(value.size_bytes, 1, MAX_SNAPSHOT_BYTES) &&
+    countIn(value.object_count, 1, 50_000)
   );
 }
 
@@ -82,8 +88,8 @@ export async function writeNativeVerifiedMarker(env: Env, marker: NativeBackupMa
   if (
     !manifest ||
     manifest.customMetadata?.sha256 !== marker.sha256 ||
-    manifest.customMetadata?.manifest_sha256 !== marker.manifest_sha256 ||
-    manifest.customMetadata?.backup_id !== marker.backup_id
+    manifest.customMetadata.manifest_sha256 !== marker.manifest_sha256 ||
+    manifest.customMetadata.backup_id !== marker.backup_id
   )
     fail('native_backup_manifest_mismatch');
   await store.put(`verified-v2/${marker.backup_id}.json`, JSON.stringify(marker), {
@@ -104,6 +110,47 @@ export async function writeNativeVerifiedMarker(env: Env, marker: NativeBackupMa
   await store.delete(`pending-v2/${marker.backup_id}.json`);
 }
 
+/** A receipt's snapshot, with its capture time and the receipt's metadata. */
+type Confirmed = Target & { uploaded: Date; customMetadata: Record<string, string> };
+
+/** The snapshot a verified receipt confirms, when the receipt's fields, its artifact's metadata and its capture time
+ * all agree; null otherwise. */
+/** What a receipt names (backup ID, snapshot key, generation) and its metadata, when its fields are well formed and
+ * agree with its own key; null otherwise. */
+function receiptTarget(receipt: R2Object): (Target & { meta: Record<string, string> }) | null {
+  const meta = receipt.customMetadata,
+    id = meta?.backup_id,
+    key = meta?.key;
+  if (!id || !UUID.test(id) || !key || !HASH.test(meta.sha256 ?? '') || !HASH.test(meta.manifest_sha256 ?? ''))
+    return null;
+  const match = NATIVE_MANIFEST.exec(key),
+    version = match ? 2 : 1;
+  if (
+    version === 2
+      ? match?.[2] !== id || receipt.key !== `verified-v2/${id}.json` || meta.proof !== 'native_readback_verified'
+      : LEGACY_ARCHIVE.exec(key)?.[1] !== id || receipt.key !== `verified/${id}.json`
+  )
+    return null;
+  return { id, key, version, meta };
+}
+
+async function confirmedReceipt(store: R2Bucket, receipt: R2Object): Promise<Confirmed | null> {
+  const target = receiptTarget(receipt);
+  if (target === null) return null;
+  const { id, key, version, meta } = target;
+  const artifact = await store.head(key);
+  if (
+    !artifact ||
+    artifact.customMetadata?.backup_id !== id ||
+    artifact.customMetadata.sha256 !== meta.sha256 ||
+    artifact.customMetadata.manifest_sha256 !== meta.manifest_sha256
+  )
+    return null;
+  const capturedAt = version === 2 ? new Date(meta.created_at ?? '') : artifact.uploaded;
+  if (!Number.isFinite(capturedAt.getTime())) return null;
+  return { version, id, key, uploaded: capturedAt, customMetadata: meta };
+}
+
 async function rotationPlan(env: Env, currentID: string): Promise<RotationCursor> {
   const store = bucket(env),
     [legacy, native] = await Promise.all([
@@ -111,32 +158,10 @@ async function rotationPlan(env: Env, currentID: string): Promise<RotationCursor
       store.list({ prefix: 'verified-v2/', limit: 100, include: ['customMetadata'] }),
     ]);
   if (legacy.truncated || native.truncated) fail('backup_inventory_requires_review');
-  const confirmed: Array<Target & { uploaded: Date; customMetadata: Record<string, string> }> = [];
+  const confirmed: Confirmed[] = [];
   for (const receipt of [...legacy.objects, ...native.objects]) {
-    const meta = receipt.customMetadata,
-      id = meta?.backup_id,
-      key = meta?.key;
-    if (!id || !UUID.test(id) || !key || !HASH.test(meta.sha256 ?? '') || !HASH.test(meta.manifest_sha256 ?? ''))
-      continue;
-    const match = NATIVE_MANIFEST.exec(key),
-      version = match ? 2 : 1;
-    if (
-      version === 2
-        ? match![2] !== id || receipt.key !== `verified-v2/${id}.json` || meta.proof !== 'native_readback_verified'
-        : LEGACY_ARCHIVE.exec(key)?.[1] !== id || receipt.key !== `verified/${id}.json`
-    )
-      continue;
-    const artifact = await store.head(key);
-    if (
-      !artifact ||
-      artifact.customMetadata?.backup_id !== id ||
-      artifact.customMetadata?.sha256 !== meta.sha256 ||
-      artifact.customMetadata?.manifest_sha256 !== meta.manifest_sha256
-    )
-      continue;
-    const capturedAt = version === 2 ? new Date(meta.created_at ?? '') : artifact.uploaded;
-    if (!Number.isFinite(capturedAt.getTime())) continue;
-    confirmed.push({ version, id, key, uploaded: capturedAt, customMetadata: meta });
+    const item = await confirmedReceipt(store, receipt);
+    if (item) confirmed.push(item);
   }
   const current = confirmed.find((item) => item.id === currentID && item.version === 2);
   const currentKey = current?.key ?? fail('verified_native_backup_required');
@@ -148,27 +173,31 @@ async function rotationPlan(env: Env, currentID: string): Promise<RotationCursor
     index: 0,
   };
 }
+/** A deletion target of a stored plan: a backup ID and the key of that backup's snapshot (manifest or archive). */
+function isTarget(value: unknown): value is Target {
+  if (typeof value !== 'object' || value === null) return false;
+  const { id, key, version } = value as { readonly [Field in keyof Target]?: unknown };
+  if (typeof id !== 'string' || !UUID.test(id) || typeof key !== 'string') return false;
+  return version === 2 ? NATIVE_MANIFEST.exec(key)?.[2] === id : version === 1 && LEGACY_ARCHIVE.exec(key)?.[1] === id;
+}
+/** A stored rotation plan, checked before any deletion it names. */
+function isCursor(value: unknown): value is RotationCursor {
+  if (typeof value !== 'object' || value === null) return false;
+  const { version, targets, index } = value as { readonly [Field in keyof RotationCursor]?: unknown };
+  return (
+    version === 1 &&
+    Array.isArray(targets) &&
+    targets.length <= 200 &&
+    typeof index === 'number' &&
+    Number.isSafeInteger(index) &&
+    index >= 0 &&
+    index <= targets.length &&
+    targets.every(isTarget)
+  );
+}
 function checkedCursor(value: unknown): RotationCursor {
-  const cursor = value as RotationCursor;
-  if (
-    !cursor ||
-    cursor.version !== 1 ||
-    !Array.isArray(cursor.targets) ||
-    cursor.targets.length > 200 ||
-    !Number.isSafeInteger(cursor.index) ||
-    cursor.index < 0 ||
-    cursor.index > cursor.targets.length ||
-    cursor.targets.some(
-      (target) =>
-        !target ||
-        !UUID.test(target.id) ||
-        (target.version === 2
-          ? NATIVE_MANIFEST.exec(target.key)?.[2] !== target.id
-          : target.version !== 1 || LEGACY_ARCHIVE.exec(target.key)?.[1] !== target.id),
-    )
-  )
-    fail('native_backup_rotation_invalid');
-  return cursor;
+  if (!isCursor(value)) return fail('native_backup_rotation_invalid');
+  return value;
 }
 
 /** Persist the returned plan before the next call. Subsequent calls delete at

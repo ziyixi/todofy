@@ -3,12 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import type { AttentionItem, OpsStatus } from '../../../worker/src/api-types.ts';
 import {
-  appRecord,
-  backupOverview,
-  backupStatus,
   degradedApps,
   healthy,
-  itemSummary,
   NOW,
   PLATFORM_OPS_KEY,
   status,
@@ -16,6 +12,7 @@ import {
   withCodex,
   type Scenario,
 } from '../test/fixtures';
+import { appRecord, backupOverview, backupStatus, itemSummary } from '../test/ops-fixtures';
 import {
   freezeClock,
   installAuthenticator,

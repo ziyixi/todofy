@@ -9,7 +9,7 @@
  * Kept FLOW_KEPT_DAYS (store.ts prune); a day has a few hundred rows at most (stages x outcomes x labels).
  */
 import { DAY, FLOW_COUNTS_MAX } from './limits.ts';
-import { utcDay, type Store } from './store.ts';
+import { utcDay, type DecisionRow, type Store } from './store.ts';
 
 /** `rule` and `neighbours` only name the stages of decisions made before 2026-10-10 (a correction of one counts there). */
 export type FlowStage =
@@ -67,18 +67,18 @@ export function skipOutcome(reason: string): FlowOutcome {
   return SKIP_OUTCOMES.has(reason) ? (reason as FlowOutcome) : 'unreadable';
 }
 
+/** One counter of a day: a stage, what became of the mail there, and its label (none for an unlabelled outcome). */
+export interface FlowCounter {
+  readonly stage: FlowStage;
+  readonly outcome: FlowOutcome;
+  readonly label?: string | null;
+}
+
 /**
  * Adds `delta` (negative to take back) to one counter of the UTC day of `at`. Never below zero. Run inside the
  * transaction that writes what it counts.
  */
-export function countFlow(
-  store: Store,
-  at: number,
-  stage: FlowStage,
-  outcome: FlowOutcome,
-  label: string | null,
-  delta = 1,
-): void {
+export function countFlow(store: Store, at: number, { stage, outcome, label }: FlowCounter, delta = 1): void {
   if (delta === 0) return;
   store.run(
     `INSERT INTO flow (day, stage, outcome, label, n) VALUES (?, ?, ?, ?, ?)
@@ -90,6 +90,16 @@ export function countFlow(
     Math.max(0, delta),
     delta,
   );
+}
+
+/** Adds `delta` to the counter of a decision's day, stage and label with `outcome`. Transactional. */
+export function countDecision(
+  store: Store,
+  decision: Pick<DecisionRow, 'decided_at' | 'decider' | 'label_id'>,
+  outcome: FlowOutcome,
+  delta: number,
+): void {
+  countFlow(store, decision.decided_at, { stage: stageOf(decision.decider), outcome, label: decision.label_id }, delta);
 }
 
 /** The ranges GetMailFlow answers (MailFlow.name), in UTC days, today included. */

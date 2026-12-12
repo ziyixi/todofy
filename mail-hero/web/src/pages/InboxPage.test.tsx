@@ -46,7 +46,7 @@ it('refreshes pending placeholders to the parsed subjectless email and actual co
   await screen.findByRole('heading', { name: '（主题待解析）' });
   fake.state.messages = [message({ subject: '', sender: 'sender@example.test', snippet: 'Synthetic parsed body' })];
   fake.state.contents.set(`messages/${MESSAGE_ID}/content`, content({ text: 'Synthetic parsed body' }));
-  await waitFor(() => expect((screen.getByRole('button', { name: '刷新' }) as HTMLButtonElement).disabled).toBe(false));
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: '刷新' }).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: '刷新' }));
   await screen.findByRole('heading', { name: '（无主题）' });
   expect(screen.getAllByText('Synthetic parsed body')).toHaveLength(2);
@@ -60,7 +60,7 @@ it('sends the search box and the selects as one AIP-160 filter, and pages with t
     Message_ParseState.READY,
     '/inbox?q=%E7%8B%AC%E7%AB%8B&status=retry_wait&parse_state=ready&has_attachment=true',
   );
-  fake.answer.listMessages = async (request) => ({
+  fake.answer.listMessages = (request) => ({
     $typeName: 'mailhero.ui.v2.ListMessagesResponse',
     messages: [message()],
     nextPageToken: request.pageToken ? '' : 'page-2',

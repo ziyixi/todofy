@@ -30,8 +30,8 @@ export async function assertBackupArtifactCapacity(env: Env, requestedBytes: num
   for (const object of [...native.objects, ...pending.objects]) bytes += size(object.customMetadata?.size_bytes);
   for (const object of uploads.objects) {
     const record = await store.get(object.key);
-    if (!record || record.size > 4096) fail('backup_upload_cleanup_required');
-    const value = await record!.json<{ size_bytes: number }>();
+    if (!record || record.size > 4096) return fail('backup_upload_cleanup_required');
+    const value = await record.json<{ size_bytes: unknown }>();
     bytes += size(value.size_bytes);
   }
   if (bytes + requestedBytes > STORE_LIMIT) fail('backup_capacity_review_required');

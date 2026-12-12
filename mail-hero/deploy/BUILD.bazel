@@ -61,21 +61,6 @@ tsx.tsx_test(
 )
 
 tsx.tsx_test(
-    name = "bundle-size_test",
-    args = [
-        "--test",
-        "test/bundle-size.test.mjs",
-    ],
-    chdir = "mail-hero/deploy",
-    data = [
-        "test/bundle-size.test.mjs",
-        ":source_bundle_size_mjs",
-        "//mail-hero/cloudflare:package_metadata",
-        "//tools/bundle-size:library",
-    ],
-)
-
-tsx.tsx_test(
     name = "cloudflare-admin_test",
     args = [
         "--test",
@@ -99,8 +84,7 @@ tsx.tsx_test(
 test_suite(
     name = "check",
     tests = [
-        ":bundle-size_test",
-        ":bundle_budget_test",
+        ":bundle_size_test",
         ":cloudflare-admin_test",
         ":deploy-vars_test",
         ":wrangler-config_test",
@@ -108,7 +92,7 @@ test_suite(
 )
 
 js_test(
-    name = "bundle_budget_test",
+    name = "bundle_size_test",
     args = ["$(rootpath //mail-hero:worker_bundle)"],
     data = [
         ":source_bundle_size_mjs",

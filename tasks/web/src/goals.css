@@ -1,3 +1,5 @@
+/* A selector part inside :where() only scopes or places its rule and adds no weight: the rule ranks with the others
+   for the same element, and their order decides between them (stylelint no-descending-specificity). */
 .goals-page {
   width: min(100%, 1160px);
   margin: 0 auto;
@@ -21,10 +23,6 @@
   margin: 5px 0 0 -7px;
   color: var(--muted);
   font-size: 14px;
-}
-.goal-objective-caption .goal-evidence {
-  display: inline-flex;
-  margin-left: 8px;
 }
 .goal-year .icon-button {
   width: 24px;
@@ -151,11 +149,11 @@
 .goal-bounds.goal-single-bound {
   grid-template-columns: minmax(0, 1fr);
 }
-.goal-bounds > div + div {
+.goal-bounds > :where(div) + div {
   padding-left: 22px;
   border-left: 1px solid var(--line);
 }
-.goal-bounds > div:first-child {
+.goal-bounds > div:where(:first-child) {
   padding-right: 22px;
 }
 .goal-bounds dt {
@@ -211,7 +209,7 @@
   min-height: 48px;
   border-bottom: 1px solid var(--line);
 }
-.goal-milestones > li > span {
+.goal-milestones > :where(li) > span {
   flex: 1;
   overflow-wrap: anywhere;
 }
@@ -220,8 +218,8 @@
   font-size: 13px;
 }
 .goal-milestones .is-completed,
-.goal-related .is-completed > .goal-task-row > .complete-button,
-.goal-step.is-completed > .complete-button {
+.goal-step.is-completed > .complete-button,
+.goal-related .is-completed > .goal-task-row > .complete-button {
   color: var(--pc-on-accent);
   background: var(--accent-fill);
   border-radius: 50%;
@@ -282,6 +280,11 @@
   color: var(--accent);
   margin-top: 7px;
   font-size: 13px;
+}
+/* Beside the objective's caption the evidence link runs in the line. */
+.goal-objective-caption .goal-evidence {
+  display: inline-flex;
+  margin-left: 8px;
 }
 .goal-record-progress {
   margin: 18px 0 0;
@@ -389,8 +392,8 @@
   font-size: 12px;
   flex-shrink: 0;
 }
-.goal-task.is-completed > .goal-task-row > .goal-task-title,
-.goal-step.is-completed > .goal-task-title {
+.goal-step.is-completed > .goal-task-title,
+.goal-task.is-completed > .goal-task-row > .goal-task-title {
   color: var(--muted);
   text-decoration: line-through;
 }
@@ -508,10 +511,10 @@
     width: 0;
     min-width: 120px;
   }
-  .goal-bounds > div + div {
+  .goal-bounds > :where(div) + div {
     padding-left: 15px;
   }
-  .goal-bounds > div:first-child {
+  .goal-bounds > div:where(:first-child) {
     padding-right: 15px;
   }
 }
