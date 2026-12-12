@@ -8,7 +8,8 @@
 import { createHash } from 'node:crypto';
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { DrillSource } from '../src/drill.ts';
+import { DRILL_KEY, type DrillSource, type DrillState } from '../src/drill.ts';
+import { VPS_APP } from '../src/vps-backup.ts';
 import {
   CHECK_MS,
   COPY_KEEP,
@@ -316,6 +317,42 @@ describe('the copies kept', () => {
     expect([...copies].sort()).toEqual([...Array.from({ length: COPY_KEEP }, (_, i) => day(i + 3)), day(20)].sort());
     // Storage's own backups beside them are not the copies'.
     expect(bucket.objects.has('backups/2026-11-01T061300Z/manifest.json')).toBe(true);
+  });
+
+  it('keeps the drill-proven VPS copy alongside COPY_KEEP during copyStep retention', async () => {
+    const { kv, deps, bucket } = setup(1);
+    const day = (n: number) => `backups/2026-12-${String(n).padStart(2, '0')}T112000Z/`;
+    for (let n = 1; n <= COPY_KEEP + 2; n++) {
+      await bucket.put(COPY_ROOT + day(n) + 'newsletter/items/00001.ndjson.gz', 'synthetic');
+      await bucket.put(COPY_ROOT + day(n) + 'manifest.json', '{}');
+    }
+    const proven = day(1);
+    const drillState: DrillState = {
+      since: NOW,
+      job: null,
+      apps: {
+        [VPS_APP]: {
+          at: NOW,
+          ok: false,
+          reason: 'sha256_mismatch',
+          ok_at: NOW - 86_400_000,
+          ok_backup: proven,
+          backup: day(COPY_KEEP + 2),
+          tables: 1,
+          rows: 1,
+          parts: 1,
+          bytes: 10,
+          duration_ms: 5,
+        },
+      },
+    };
+    kv.put(DRILL_KEY, drillState);
+    // setup(1) already added PREFIX (day 10) to source; copying it triggers copyRetention over days 1..10.
+    await copyStep(deps, NOW);
+    expect(bucket.objects.has(COPY_ROOT + proven + 'manifest.json')).toBe(true);
+    expect(bucket.objects.has(COPY_ROOT + day(2) + 'manifest.json')).toBe(false);
+    expect(bucket.objects.has(COPY_ROOT + day(3) + 'manifest.json')).toBe(false);
+    expect(bucket.objects.has(COPY_ROOT + PREFIX + 'manifest.json')).toBe(true);
   });
 });
 

@@ -24,16 +24,19 @@
 import { Severity } from '@ziyixi/proto/ops/v1/ops_pb';
 import {
   DrillFailure,
+  drillState,
   manifestOf,
   MANIFEST,
   MAX_MANIFEST_BYTES,
   measured,
+  provenBackup,
   readBounded,
   type DrillReason,
   type DrillSource,
   type PlanPart,
 } from './drill.ts';
 import { hex } from './keys.ts';
+import { VPS_APP } from './vps-backup.ts';
 
 /** The copies' place in the bucket, beside Storage's own `backups/` and `latest.json`. */
 export const COPY_ROOT = 'vps-copies/';
@@ -139,10 +142,11 @@ async function plannedManifest(source: DrillSource, run: CopyRun): Promise<{ byt
 }
 
 /**
- * Every complete copy but the newest COPY_KEEP, and every incomplete one older than the newest complete. One listing
- * finds both, so the cleanup costs a few R2 calls however many copies there are.
+ * Every complete copy but the newest COPY_KEEP and the drill-proven copy `pinned` (a `backups/<start>/` prefix, kept
+ * alongside COPY_KEEP so failed drills never lose the last proven copy), and every incomplete one older than the newest
+ * complete. One listing finds both, so the cleanup costs a few R2 calls however many copies there are.
  */
-export async function copyRetention(bucket: CopyBucket): Promise<string[]> {
+export async function copyRetention(bucket: CopyBucket, pinned?: string): Promise<string[]> {
   const root = COPY_ROOT + 'backups/';
   const keys = new Map<string, string[]>();
   const complete = new Set<string>();
@@ -161,7 +165,7 @@ export async function copyRetention(bucket: CopyBucket): Promise<string[]> {
     cursor = listed.cursor;
   }
   const newest = [...complete].sort().reverse();
-  const kept = new Set(newest.slice(0, COPY_KEEP));
+  const kept = new Set([...newest.slice(0, COPY_KEEP), ...(pinned === undefined ? [] : [COPY_ROOT + pinned])]);
   const doomed = [...keys].filter(([prefix]) => !kept.has(prefix) && newest[0] !== undefined && prefix < newest[0]);
   const deleted = doomed.flatMap(([, objects]) => objects);
   for (let index = 0; index < deleted.length; index += 1000) await bucket.delete(deleted.slice(index, index + 1000));
@@ -222,7 +226,8 @@ export async function copyStep(
     state.run = null;
     log({ copied: run.prefix, parts: parts.length });
     try {
-      for (const prefix of await copyRetention(deps.bucket)) log({ deleted: prefix });
+      const pinned = provenBackup(drillState(deps.kv), VPS_APP);
+      for (const prefix of await copyRetention(deps.bucket, pinned)) log({ deleted: prefix });
     } catch (error) {
       // The copy is complete; the next one retries the cleanup.
       log({ retention_error: error instanceof Error ? error.name : 'unknown' });

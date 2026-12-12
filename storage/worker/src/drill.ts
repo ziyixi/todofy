@@ -122,6 +122,8 @@ export interface DrillResult {
   readonly reason: DrillReason | null;
   /** The last passed drill, kept through failed ones. */
   readonly ok_at: number | null;
+  /** The backup the last passed drill proved, kept through failed ones. */
+  readonly ok_backup?: string | null;
   readonly backup: string | null;
   readonly tables: number;
   readonly rows: number;
@@ -171,6 +173,14 @@ const hexOf = (digest: ArrayBuffer): string =>
 
 export function drillState(kv: Pick<DurableObjectStorage['kv'], 'get'>): DrillState | null {
   return kv.get<DrillState>(DRILL_KEY) ?? null;
+}
+
+/** The backup prefix the newest passed drill proved for `app`, or undefined before any drill passed. */
+export function provenBackup(state: DrillState | null, app: string): string | undefined {
+  const result = state?.apps[app];
+  if (result === undefined) return undefined;
+  const backup = result.ok_backup !== undefined ? result.ok_backup : result.ok ? result.backup : null;
+  return backup ?? undefined;
 }
 
 /** The apps drilled here: every second copy but the excluded ones, and any `extra` copy (the VPS's, vps-backup.ts). */
@@ -495,12 +505,15 @@ async function checkPart(body: ReadableStream<Uint8Array>, part: PlanPart): Prom
 
 function finished(state: DrillState, job: DrillJob, now: number, reason: DrillReason | null): void {
   const previous = state.apps[job.app];
+  const backup = job.backup === '' ? null : job.backup;
+  const okBackup = reason === null ? backup : (previous?.ok_backup ?? (previous?.ok === true ? previous.backup : null));
   state.apps[job.app] = {
     at: now,
     ok: reason === null,
     reason,
     ok_at: reason === null ? now : (previous?.ok_at ?? null),
-    backup: job.backup === '' ? null : job.backup,
+    ok_backup: okBackup,
+    backup,
     tables: job.tables.length,
     rows: job.tables.reduce((sum, table) => sum + table.rows, 0),
     parts: job.next,

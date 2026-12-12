@@ -10,15 +10,15 @@ import { COPY_KEEP, COPY_ROOT, copyRetention, type CopyBucket } from '../src/vps
 
 const entry = cleanup('storage-vps-copy');
 
-it('is registered with its real keep', () => {
-  expect(entry).toMatchObject({ keep: COPY_KEEP, pins_proven: false });
+it('is registered with its real keep, as pinning', () => {
+  expect(entry).toMatchObject({ keep: COPY_KEEP, pins_proven: true });
 });
 
 it('deletes only what the contract allows on every case', async () => {
   const wrong = await prefixBackups(entry, {
     root: `${COPY_ROOT}backups/`,
     manifest: MANIFEST,
-    run: (bucket) => copyRetention(bucket as unknown as CopyBucket),
+    run: (bucket, _current, proven) => copyRetention(bucket as unknown as CopyBucket, proven?.slice(COPY_ROOT.length)),
   });
   expect(wrong).toEqual([]);
 });

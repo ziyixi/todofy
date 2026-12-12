@@ -26,6 +26,7 @@ import {
   MAX_PARTS,
   MAX_WIDTH,
   planOf,
+  provenBackup,
   rowOf,
   STEP_PARTS,
   type DrillDeps,
@@ -569,6 +570,26 @@ describe('a drill', () => {
     await run(drill.value, end);
     expect(result(drill.state(), 'beta')?.ok).toBe(true);
     expect(drill.map.has(DRILL_KEY)).toBe(true);
+  });
+
+  it('keeps ok_backup through a later failed drill so provenBackup stays pinned', async () => {
+    const first = fixture();
+    const drill = deps(first, { apps: ['vps'] });
+    const end = await run(drill.value);
+    expect(provenBackup(drill.state(), 'vps')).toBe(PREFIX);
+    expect(result(drill.state(), 'vps')?.ok_backup).toBe(PREFIX);
+    // A later drill on a newer broken backup fails, but ok_backup keeps the earlier proven backup.
+    const nextPrefix = 'backups/2026-12-10T052300Z/';
+    first.backup = nextPrefix;
+    first.objects.set(nextPrefix + 'manifest.json', bytes('{broken'));
+    await run(drill.value, end + DRILL_INTERVAL_MS);
+    expect(result(drill.state(), 'vps')).toMatchObject({
+      ok: false,
+      reason: 'manifest_invalid',
+      backup: nextPrefix,
+      ok_backup: PREFIX,
+    });
+    expect(provenBackup(drill.state(), 'vps')).toBe(PREFIX);
   });
 });
 

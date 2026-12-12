@@ -46,7 +46,7 @@ ts_source_library(name = "ops_status", srcs = [":ops-status.ts"], deps = [
 ])
 ts_source_library(name = "vps_backup", srcs = [":vps-backup.ts"], deps = [":keys", ":store", ":usage", "//proto/ops/v1:ts", "//proto/storage/ui/v1:ts"])
 ts_source_library(name = "code_backup", srcs = [":code-backup.ts"], deps = [":store", ":vps_backup", "//proto/ops/v1:ts"])
-ts_source_library(name = "vps_copy", srcs = [":vps-copy.ts"], deps = [":drill", ":keys", "//proto/ops/v1:ts"])
+ts_source_library(name = "vps_copy", srcs = [":vps-copy.ts"], deps = [":drill", ":keys", ":vps_backup", "//proto/ops/v1:ts"])
 ts_source_library(name = "owner", srcs = [":owner.ts"], deps = [
     ":access", ":backup", ":cleanup", ":dropbox", ":env", ":errors", ":keys", ":quota", ":restore", ":scan", ":store", ":usage", "//proto/storage/ui/v1:ts",
     "//proto/ts:field-mask", "//proto/ts:http-transcoder", "//proto/ts:page-token", "//proto/ts:protobuf", "//proto/ts:protobuf-wkt",

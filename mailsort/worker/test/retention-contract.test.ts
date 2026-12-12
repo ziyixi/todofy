@@ -10,8 +10,8 @@ import { applyRetention, BACKUP_ROOT, MANIFEST, TRIGGER } from '../src/backup.ts
 
 const entry = cleanup('mailsort');
 
-it('is registered with its real keep', () => {
-  expect(entry).toMatchObject({ keep: BACKUP_KEEP, pins_proven: false });
+it('is registered with its real keep, as pinning', () => {
+  expect(entry).toMatchObject({ keep: BACKUP_KEEP, pins_proven: true });
 });
 
 it('deletes only what the contract allows on every case', async () => {
@@ -20,7 +20,7 @@ it('deletes only what the contract allows on every case', async () => {
     root: BACKUP_ROOT,
     manifest: MANIFEST,
     metadata: { [TRIGGER]: 'scheduled' },
-    run: (bucket, current) => applyRetention(bucket as unknown as R2Bucket, current, 'scheduled'),
+    run: (bucket, current, proven) => applyRetention(bucket as unknown as R2Bucket, current, 'scheduled', proven),
   });
   expect(wrong).toEqual([]);
 });

@@ -106,26 +106,23 @@ pins that copy (clause 4, checked by its cases). -/
 def keepsProvenAt (impls : List Impl) (a : App) (place : Place) (deletes : Bool) : Bool :=
   !deletes || (cleanups impls place a.id).all (·.pinsProven)
 
-/-- A copy that is never deleted: a namespace without rolling retention, or the VPS job's Dropbox backups. -/
-def neverDeletedCopy (a : App) : Bool :=
-  match a.copy with
-  | .namespace false | .storage => true
-  | _ => false
-
 /-- Once a drill passes, a drill-proven copy exists from then on (`Backup.pin_keeps_proven`), so `Backup.Producer`'s
-second half and with it `Backup.silent_safe` hold. -/
+second half and with it `Backup.silent_safe` hold. Every cleanup registered at the place where the application is
+drilled must pin its drill-proven copy: a never-deleted second copy elsewhere does not excuse rotating out the copies
+that the restore drill actually proves. -/
 def keepsProven (impls : List Impl) (a : App) : Bool :=
-  !a.stateful || neverDeletedCopy a ||
+  !a.stateful ||
     match a.drill with
-    | .self => keepsProvenAt impls a .bucket (a.backup == .bucket)
-    | .storage => keepsProvenAt impls a .copy (a.copy == .namespace true)
+    | .self => keepsProvenAt impls a .bucket !(cleanups impls .bucket a.id).isEmpty
+    | .storage => keepsProvenAt impls a .copy !(cleanups impls .copy a.id).isEmpty
     | .pending | .none => true
 
 def proven (impls : List Impl) (a : App) : List Finding :=
   if keepsProven impls a then [] else
-    let n := ((cleanups impls .bucket a.id) ++ (cleanups impls .copy a.id)).map (·.keep) |>.foldl max 0
+    let place := if a.drill == .self then Place.bucket else Place.copy
+    let n := (cleanups impls place a.id).map (·.keep) |>.foldl max 0
     [{ rule := "backup.proven-copy", subject := a.id,
-       text := s!"{a.id}: drilled from copies that are rotated out (keeps {n}) with no never-deleted second copy; " ++
+       text := s!"{a.id}: drilled from copies that are rotated out (keeps {n}) without pinning the drill-proven copy; " ++
          s!"after {n} days the drill-proven copy is gone, and a failed drill then leaves no copy known to restore" }]
 
 /-- A stateful application without a drill (or a pending one, which the platform completeness test tracks). -/

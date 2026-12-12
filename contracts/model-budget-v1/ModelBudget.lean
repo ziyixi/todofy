@@ -284,21 +284,224 @@ def caseJson (c : Case) : String :=
     | some r => "\"kind\":\"reserved\"," ++ common ++ s!",\"reservation\":{r}"
   "{" ++ shape ++ s!",\"admit\":{if answer c then "true" else "false"}" ++ "}"
 
+/-- One operation in a multi-step ledger trace: ordinary calls (`start`, `finish`, `abort`) and reserved batches
+(`reserve`, `settle`). `abort` models an ordinary call that failed without charge (`.finish 0`). -/
+inductive TraceOp where
+  | start
+  | finish (cost : Nat)
+  | abort
+  | reserve (amount : Nat)
+  | settle (amount cost : Nat)
+  deriving Repr
+
+structure StepOutcome where
+  admit : Bool
+  ledger : Ledger
+  deriving Repr, DecidableEq
+
+/-- Exact ledger transition under the contract's `admitRule` and `reserveRule`. -/
+def traceStep (cap k : Nat) (l : Ledger) : TraceOp → StepOutcome
+  | .start =>
+    let ok := admitRule cap k l
+    { admit := ok, ledger := if ok then { l with inflight := l.inflight + 1 } else l }
+  | .finish c =>
+    { admit := true, ledger := step (admitRule cap k) (reserveRule cap) l (.finish c) }
+  | .abort =>
+    { admit := true, ledger := step (admitRule cap k) (reserveRule cap) l (.finish 0) }
+  | .reserve r =>
+    let ok := reserveRule cap l r
+    { admit := ok, ledger := if ok then { l with spent := l.spent + r, reserved := l.reserved + r } else l }
+  | .settle r c =>
+    { admit := true, ledger := step (admitRule cap k) (reserveRule cap) l (.settle r c) }
+
+structure Trace where
+  id : Nat
+  cap : Nat
+  k : Nat
+  perCall : Nat
+  ordinaryOnly : Bool
+  ops : List TraceOp
+
+/-- Deterministic PRNG step (31-bit LCG). -/
+def nextRand (seed : Nat) : Nat :=
+  (seed * 1103515245 + 12345) % 2147483648
+
+/-- Generate one realizable multi-step trace where every `finish`/`abort` corresponds to an active ordinary call
+and every `settle` corresponds to an active reservation with `cost ≤ amount` and `finish cost ≤ perCall`. -/
+def genTrace (id cap k perCall : Nat) (ordinaryOnly : Bool) (steps seed0 : Nat) : Trace := Id.run do
+  let mut seed := seed0
+  let mut l : Ledger := ⟨0, 0, 0⟩
+  let mut batches : List Nat := []
+  let mut ops : Array TraceOp := #[]
+  for _ in List.range steps do
+    seed := nextRand seed
+    let pick := seed % 100
+    seed := nextRand seed
+    let val := seed
+    let op : TraceOp :=
+      if ordinaryOnly then
+        if l.inflight == 0 || pick < 50 then
+          .start
+        else if pick < 70 then
+          .abort
+        else
+          let cost := if perCall == 0 then 0 else
+            match val % 4 with
+            | 0 => 0
+            | 1 => perCall
+            | 2 => perCall / 2
+            | _ => (val % perCall) + 1
+          .finish cost
+      else if pick < 28 then
+        .start
+      else if pick < 45 && l.inflight > 0 then
+        let cost := if perCall == 0 then 0 else
+          match val % 4 with
+          | 0 => 0
+          | 1 => perCall
+          | 2 => perCall / 2
+          | _ => (val % perCall) + 1
+        .finish cost
+      else if pick < 55 && l.inflight > 0 then
+        .abort
+      else if pick < 78 then
+        let amount :=
+          match val % 5 with
+          | 0 => 1
+          | 1 => cap / 4 + 1
+          | 2 => cap - l.spent
+          | 3 => (cap - l.spent) / 2 + 1
+          | _ => (val % (perCall + 1)) + 1
+        .reserve amount
+      else
+        match batches with
+        | r :: _ =>
+          let cost :=
+            match val % 4 with
+            | 0 => 0
+            | 1 => r
+            | 2 => r / 2
+            | _ => val % (r + 1)
+          .settle r cost
+        | [] => .start
+    let outcome := traceStep cap k l op
+    match op with
+    | .reserve r =>
+      if outcome.admit then batches := batches ++ [r]
+    | .settle _ _ =>
+      batches := batches.tailD []
+    | _ => pure ()
+    l := outcome.ledger
+    ops := ops.push op
+  return { id, cap, k, perCall, ordinaryOnly, ops := ops.toList }
+
+/-- 150 deterministic multi-step traces across 6 budget regimes (30 ordinary-only, 120 interleaved with batches). -/
+def traces : List Trace := Id.run do
+  let regimes : Array (Nat × Nat × Nat) := #[
+    (1000000, 1, 250000),
+    (1000000, 3, 250000),
+    (2000000, 2, 500000),
+    (3000000, 4, 400000),
+    (500000, 2, 200000),
+    (0, 1, 100000)
+  ]
+  let mut out : Array Trace := #[]
+  for idx in List.range 150 do
+    let (cap, k, perCall) := regimes[idx % regimes.size]!
+    let ordinaryOnly := idx < 30
+    let steps := 12 + (idx % 9)
+    out := out.push (genTrace idx cap k perCall ordinaryOnly steps (idx * 7919 + 424242))
+  return out.toList
+
+def evalTrace (stepFn : Nat → Nat → Ledger → TraceOp → StepOutcome) (t : Trace) : List StepOutcome :=
+  (t.ops.foldl (fun (acc : Ledger × Array StepOutcome) op =>
+    let res := stepFn t.cap t.k acc.1 op
+    (res.ledger, acc.2.push res)) (⟨0, 0, 0⟩, #[])).2.toList
+
+/-- Broken multi-step ledger implementations that the exported traces must distinguish from the contract. -/
+def traceMutants : List (String × (Nat → Nat → Ledger → TraceOp → StepOutcome)) :=
+  [("finish does not release inflight", fun cap k l op => match op with
+      | .finish c => { admit := true, ledger := if l.inflight = 0 then l else { l with spent := l.spent + c } }
+      | _ => traceStep cap k l op),
+   ("abort leaks inflight slot", fun cap k l op => match op with
+      | .abort => { admit := true, ledger := l }
+      | _ => traceStep cap k l op),
+   ("reserve does not add to spent", fun cap k l op => match op with
+      | .reserve r =>
+        let ok := reserveRule cap l r
+        { admit := ok, ledger := if ok then { l with reserved := l.reserved + r } else l }
+      | _ => traceStep cap k l op),
+   ("settle double-counts reservation and cost", fun cap k l op => match op with
+      | .settle r c =>
+        { admit := true, ledger := if r ≤ l.reserved then { l with spent := l.spent + c, reserved := l.reserved - r } else l }
+      | _ => traceStep cap k l op),
+   ("settle drops settled cost", fun cap k l op => match op with
+      | .settle r _ =>
+        { admit := true, ledger := if r ≤ l.reserved then { l with spent := l.spent - r, reserved := l.reserved - r } else l }
+      | _ => traceStep cap k l op),
+   ("reserve consumes inflight slot", fun cap k l op => match op with
+      | .reserve r =>
+        let ok := reserveRule cap l r
+        { admit := ok, ledger := if ok then { l with spent := l.spent + r, reserved := l.reserved + r, inflight := l.inflight + 1 } else l }
+      | _ => traceStep cap k l op),
+   ("start does not increment inflight", fun cap k l op => match op with
+      | .start => { admit := admitRule cap k l, ledger := l }
+      | _ => traceStep cap k l op)]
+
+def missedTraces : List String :=
+  traceMutants.filterMap fun (name, fn) =>
+    if traces.all (fun t => evalTrace fn t == evalTrace traceStep t) then some name else none
+
+def boundViolations : List Nat :=
+  traces.filterMap fun t =>
+    let final := (evalTrace traceStep t).getLastD { admit := true, ledger := ⟨0, 0, 0⟩ }
+    if final.ledger.spent ≤ t.cap + t.k * t.perCall then none else some t.id
+
+def traceStepJson (op : TraceOp) (out : StepOutcome) : String :=
+  let opFields := match op with
+    | .start => "\"op\":\"start\""
+    | .finish c => s!"\"op\":\"finish\",\"cost\":{c}"
+    | .abort => "\"op\":\"abort\""
+    | .reserve r => s!"\"op\":\"reserve\",\"amount\":{r}"
+    | .settle r c => s!"\"op\":\"settle\",\"amount\":{r},\"cost\":{c}"
+  "{" ++ opFields ++
+    s!",\"admit\":{if out.admit then "true" else "false"}" ++
+    s!",\"spent\":{out.ledger.spent},\"reserved\":{out.ledger.reserved},\"inflight\":{out.ledger.inflight}" ++ "}"
+
+def traceJson (t : Trace) : String :=
+  let outs := evalTrace traceStep t
+  let steps := (t.ops.zip outs).map fun (op, out) => traceStepJson op out
+  let finalSpent := (outs.getLastD { admit := true, ledger := ⟨0, 0, 0⟩ }).ledger.spent
+  "{" ++ s!"\"id\":{t.id},\"cap\":{t.cap},\"inflight_limit\":{t.k},\"per_call\":{t.perCall}," ++
+    s!"\"ordinary_only\":{if t.ordinaryOnly then "true" else "false"}," ++
+    s!"\"bound\":{t.cap + t.k * t.perCall},\"final_spent\":{finalSpent}," ++
+    "\"steps\":[" ++ ",".intercalate steps ++ "]}"
+
 def json : String :=
   "{\"contract\":\"model-budget-v1\",\"unit\":\"microusd\",\"cases\":[\n" ++
-    ",\n".intercalate (cases.map caseJson) ++ "\n]}\n"
+    ",\n".intercalate (cases.map caseJson) ++ "\n],\"traces\":[\n" ++
+    ",\n".intercalate (traces.map traceJson) ++ "\n]}\n"
 
 end Cases
 
 end Contracts.Budget
 
-/-- `lean --run ModelBudget.lean OUT`: writes the admission cases, once every planted wrong rule fails one. -/
+/-- `lean --run ModelBudget.lean OUT`: writes the admission cases and multi-step ledger traces, once every planted
+wrong rule and broken ledger mutant fails at least one. -/
 def main (args : List String) : IO UInt32 := do
   let [out] := args
     | IO.eprintln "usage: ModelBudget.lean <out.json>"; return 2
   let missed := Contracts.Budget.Cases.missed
   if !missed.isEmpty then
     IO.eprintln s!"the cases do not catch: {", ".intercalate missed}"
+    return 1
+  let missedTraces := Contracts.Budget.Cases.missedTraces
+  if !missedTraces.isEmpty then
+    IO.eprintln s!"the traces do not catch: {", ".intercalate missedTraces}"
+    return 1
+  let bad := Contracts.Budget.Cases.boundViolations
+  if !bad.isEmpty then
+    IO.eprintln s!"traces exceeded month_bound: {bad}"
     return 1
   IO.FS.writeFile out Contracts.Budget.Cases.json
   return 0

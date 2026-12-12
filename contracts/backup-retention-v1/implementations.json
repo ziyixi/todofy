@@ -18,7 +18,7 @@
       "source": "mailsort/worker/src/backup.ts",
       "function": "applyRetention",
       "keep": 30,
-      "pins_proven": false,
+      "pins_proven": true,
       "test": "mailsort/worker/test/retention-contract.test.ts"
     },
     {
@@ -28,7 +28,7 @@
       "source": "watch/worker/src/backup.ts",
       "function": "applyRetention",
       "keep": 30,
-      "pins_proven": false,
+      "pins_proven": true,
       "test": "watch/worker/test/retention-contract.test.ts"
     },
     {
@@ -99,7 +99,7 @@
       "source": "storage/worker/src/vps-copy.ts",
       "function": "copyRetention",
       "keep": 7,
-      "pins_proven": false,
+      "pins_proven": true,
       "test": "storage/worker/test/retention-contract.test.ts"
     }
   ],

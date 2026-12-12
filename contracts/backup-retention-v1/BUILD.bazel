@@ -45,6 +45,19 @@ py_library(
     imports = ["."],
 )
 
+# Shared with @private//ops:backup_gate_test so private app.toml declarations are proved against the same Gate.lean.
+py_library(
+    name = "gate_lib",
+    srcs = [
+        "facts.py",
+        "gate.py",
+    ],
+    data = ["Gate.lean"],
+    imports = ["."],
+    visibility = ["//visibility:public"],
+    deps = ["//tools/bazel/lean:check_lean"],
+)
+
 # The platform gate: every app.toml, Storage's rolling retention and the registry, as Lean data, against Gate.lean.
 py_test(
     name = "gate_test",
