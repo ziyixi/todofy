@@ -1,5 +1,5 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
-load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "scripts_lint")
 
@@ -31,6 +31,15 @@ py_library(
         ":cloud_profile",
         "//tools/service-catalog:catalog",
     ],
+)
+
+py_binary(
+    name = "generate_cli",
+    srcs = ["generate.py"],
+    imports = ["."],
+    legacy_create_init = False,
+    main = "generate.py",
+    deps = [":generate"],
 )
 
 py_library(

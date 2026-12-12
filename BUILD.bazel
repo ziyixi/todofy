@@ -1,5 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//:prettier/package_json.bzl", _prettier = "bin")
+load("@rules_python//python:defs.bzl", "py_binary")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 exports_files([
@@ -190,3 +192,33 @@ filegroup(
     ],
     visibility = ["//tools/service-catalog/tests:__pkg__"],
 )
+
+_prettier.prettier_binary(
+    name = "prettier_bin",
+    visibility = ["//tools:__pkg__"],
+)
+
+[py_binary(
+    name = name,
+    srcs = ["//tools:format.py"],
+    args = [
+        "--prettier",
+        "$(location :prettier_bin)",
+        "--ruff",
+        "$(location @python_deps//ruff:data)",
+        "--mode",
+        mode,
+    ],
+    data = [
+        ":prettier_bin",
+        ":prettier_config",
+        "//tools/config:ruff_base",
+        "@python_deps//ruff:data",
+    ],
+    legacy_create_init = False,
+    main = "//tools:format.py",
+) for (name, mode) in [
+    ("format", "all"),
+    ("format_ts", "ts"),
+    ("format_py", "py"),
+]]

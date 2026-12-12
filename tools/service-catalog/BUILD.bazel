@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_library")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
@@ -16,11 +16,38 @@ py_library(
     deps = ["//tools/cloud-config:cloud_profile"],
 )
 
+py_binary(
+    name = "generate",
+    srcs = ["catalog.py"],
+    imports = ["."],
+    legacy_create_init = False,
+    main = "catalog.py",
+    deps = [":catalog"],
+)
+
+py_binary(
+    name = "rebuild_order_cli",
+    srcs = ["rebuild_order.py"],
+    imports = ["."],
+    legacy_create_init = False,
+    main = "rebuild_order.py",
+    deps = [":catalog"],
+)
+
 py_library(
     name = "completeness",
     srcs = ["completeness.py"],
     imports = ["."],
     deps = [":catalog"],
+)
+
+py_binary(
+    name = "completeness_cli",
+    srcs = ["completeness.py"],
+    imports = ["."],
+    legacy_create_init = False,
+    main = "completeness.py",
+    deps = [":completeness"],
 )
 
 # rebuild_order.py is part of :catalog (above).

@@ -19,7 +19,11 @@ from dataclasses import field as dataclass_field
 from pathlib import Path, PurePosixPath
 from typing import NoReturn
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if "BUILD_WORKSPACE_DIRECTORY" in os.environ
+    else Path(__file__).resolve().parents[2]
+)
 sys.path.insert(0, str(REPO / "tools" / "cloud-config"))
 from cloud_profile import (  # noqa: E402
     ProfileError,
