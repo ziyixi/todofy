@@ -1,8 +1,9 @@
 /**
- * src/github-actions.ts with a fake fetch: what Home asks GitHub (one request per tick, the next workflow in turn), what
- * it keeps of an answer (ids, conclusion and time only), when a workflow's failure is an item and when it recovers, the
- * warning and backoff while reads fail or are rate limited, the response bound, and nothing at all without the token.
- * Only runs GitHub starts by itself count, and a run being re-run changes nothing. Synthetic repository, token and runs.
+ * src/github-actions.ts with a fake fetch: what Home asks GitHub (the next workflow in turn, and every failing workflow
+ * again on each tick), what it keeps of an answer (ids, conclusion and time only), when a workflow's failure is an item
+ * and when it recovers, the warning and backoff while reads fail or are rate limited, the response bound, and nothing at
+ * all without the token. Only runs GitHub starts by itself count, and a run being re-run changes nothing. Synthetic
+ * repository, token and runs.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -46,6 +47,22 @@ function fake(...answers: (() => Response | Promise<Response>)[]): { fetch: Acti
     fetch: (url, init) => {
       calls.push({ url, init });
       const answer = answers[Math.min(calls.length - 1, answers.length - 1)];
+      return answer === undefined ? Promise.reject(new Error('no answer')) : Promise.resolve(answer());
+    },
+  };
+}
+
+/** The workflow file a request reads the runs of, or `states` for the workflows' listing. */
+const fileOf = (url: string): string => /\/workflows\/([^/]+)\/runs\?/.exec(url)?.[1] ?? 'states';
+
+/** A fake fetch answering by workflow file (`states` for the listing) and recording each request. */
+function byFile(answers: Readonly<Record<string, () => Response>>): { fetch: ActionsFetch; calls: Call[] } {
+  const calls: Call[] = [];
+  return {
+    calls,
+    fetch: (url, init) => {
+      calls.push({ url, init });
+      const answer = answers[fileOf(url)];
       return answer === undefined ? Promise.reject(new Error('no answer')) : Promise.resolve(answer());
     },
   };
@@ -103,20 +120,20 @@ const listing =
     Response.json({ total_count: runs.length, workflow_runs: runs });
 
 /**
- * Reads every workflow once, each answering `answer`, and counts the workflows' states as listed at `at` (all enabled),
- * so that the runs alone are read here and in the ticks that follow.
+ * Ticks until every workflow was read at least once, each answering `answer` (one tick when all are failing: they are
+ * all read again on every tick), and counts the workflows' states as listed at `at` (all enabled), so that the runs
+ * alone are read here and in the ticks that follow.
  */
 async function readAll(doc: ActionsDoc, at: number, answer: () => Response): Promise<ActionsDoc> {
   let current = doc.configured ? { ...doc, states: { ...doc.states, checked_at: at } } : doc;
-  let read = 0;
-  for (let i = 0; read < ACTIONS_WORKFLOWS.length && i < 2 * ACTIONS_WORKFLOWS.length; i++) {
-    const urls: string[] = [];
+  const read = new Set<string>();
+  for (let i = 0; read.size < ACTIONS_WORKFLOWS.length && i < 2 * ACTIONS_WORKFLOWS.length; i++) {
     const fetch: ActionsFetch = (url) => {
-      urls.push(url);
-      return Promise.resolve(url.includes('/runs?') ? answer() : statesListing()());
+      const file = fileOf(url);
+      if (file !== 'states') read.add(file);
+      return Promise.resolve(file === 'states' ? statesListing()() : answer());
     };
     current = (await pollActions(ENV, current, at + i, fetch)).doc;
-    if (urls.some((url) => url.includes('/runs?'))) read += 1;
   }
   return current.configured ? { ...current, states: { ...current.states, checked_at: at } } : current;
 }
@@ -160,7 +177,8 @@ describe('a read', () => {
     const { fetch, calls } = fake(listing(run('success', NOW - HOUR)));
     const result = await pollActions(ENV, NO_ACTIONS, NOW, fetch);
     expect(result.calls).toBe(1);
-    expect(ACTIONS_CALLS_PER_TICK).toBe(1);
+    // The read in turn, and at most every other watched workflow's while all are failing.
+    expect(ACTIONS_CALLS_PER_TICK).toBe(ACTIONS_WORKFLOWS.length + 1);
     expect(result.outcome).toBe('ok');
     expect(calls).toHaveLength(1);
     const [call] = calls;
@@ -279,10 +297,17 @@ describe('a failed run', () => {
       })),
     );
     for (const { code } of ACTIONS_WORKFLOWS) expect(actionsResolved(doc, code)).toBe(false);
-    // A later success of one workflow resolves that one only.
-    const recovered = (
-      await pollActions(ENV, doc, NOW + HOUR, fake(listing(run('success', NOW + 30 * MIN), failed)).fetch)
-    ).doc;
+    // A later success of one workflow resolves that one only. Every failing workflow is read again, ci.yml in turn.
+    const later = byFile(
+      Object.fromEntries(
+        ACTIONS_WORKFLOWS.map(({ file }) => [
+          file,
+          file === 'ci.yml' ? listing(run('success', NOW + 30 * MIN), failed) : listing(failed),
+        ]),
+      ),
+    );
+    const recovered = (await pollActions(ENV, doc, NOW + HOUR, later.fetch)).doc;
+    expect(later.calls.map((call) => fileOf(call.url))).toEqual(ACTIONS_WORKFLOWS.map(({ file }) => file));
     expect(actionsConditions(recovered).map((c) => c.code)).toEqual([
       'actions_reconcile_failed',
       'actions_content_config_failed',
@@ -435,6 +460,97 @@ describe('a failed run', () => {
     ]);
     // Without the document (a test that predates it), nothing.
     expect(candidates({ ...input, actions: NO_ACTIONS }).filter((c) => c.code.startsWith('actions_'))).toEqual([]);
+  });
+});
+
+describe('a failing workflow', () => {
+  /** Every workflow read once at NOW (none failing), then ci.yml's run failed, read at NOW + 30 minutes. */
+  async function ciFailing(): Promise<{ doc: ActionsDoc; failed: ReturnType<typeof run> }> {
+    const ok = await readAll(NO_ACTIONS, NOW, listing(run('success', NOW - HOUR)));
+    const failed = run('failure', NOW + 20 * MIN);
+    const doc = (await pollActions(ENV, ok, NOW + 30 * MIN, byFile({ 'ci.yml': listing(failed) }).fetch)).doc;
+    expect(actionsConditions(doc).map((c) => c.code)).toEqual(['actions_ci_failed']);
+    return { doc, failed };
+  }
+
+  it('is read again on every tick beside the read in turn, so a later success recovers it on the next tick', async () => {
+    const { doc, failed } = await ciFailing();
+    // The next tick reads the next workflow in turn and ci.yml again: a push fixed it ten minutes after it broke.
+    const next = byFile({
+      'personal-cloud-reconcile.yml': listing(run('success', NOW - HOUR)),
+      'ci.yml': listing(run('success', NOW + 30 * MIN), failed),
+    });
+    const result = await pollActions(ENV, doc, NOW + 60 * MIN, next.fetch);
+    expect(result).toMatchObject({ calls: 2, outcome: 'ok' });
+    expect(next.calls.map((call) => fileOf(call.url))).toEqual(['personal-cloud-reconcile.yml', 'ci.yml']);
+    expect(actionsConditions(result.doc)).toEqual([]);
+    expect(actionsResolved(result.doc, 'actions_ci_failed')).toBe(true);
+    // Recovered, it waits for its turn again: the tick after reads the next workflow only.
+    const after = byFile({ 'content-config.yml': listing(run('success', NOW - HOUR)) });
+    expect((await pollActions(ENV, result.doc, NOW + 90 * MIN, after.fetch)).calls).toBe(1);
+    expect(after.calls.map((call) => fileOf(call.url))).toEqual(['content-config.yml']);
+  });
+
+  it('is read once a tick when its turn comes, and beside the states listing when that is due', async () => {
+    const { doc, failed } = await ciFailing();
+    // Its turn: the workflows read least recently are the five others, so ci.yml is read only as a failing one.
+    const ci = doc.workflows['ci.yml'];
+    if (ci === undefined) throw new Error('ci.yml not read');
+    const turn: ActionsDoc = { ...doc, workflows: { ...doc.workflows, 'ci.yml': { ...ci, checked_at: NOW - HOUR } } };
+    const own = byFile({ 'ci.yml': listing(failed) });
+    expect((await pollActions(ENV, turn, NOW + HOUR, own.fetch)).calls).toBe(1);
+    expect(own.calls.map((call) => fileOf(call.url))).toEqual(['ci.yml']);
+    // The states listing is due: it is the read in turn, and ci.yml is read after it.
+    const due = { ...doc, states: { ...doc.states, checked_at: NOW - ACTIONS_STATES_INTERVAL_MS } };
+    const both = byFile({ states: statesListing(), 'ci.yml': listing(failed) });
+    const listed = await pollActions(ENV, due, NOW + HOUR, both.fetch);
+    expect(listed).toMatchObject({ calls: 2, outcome: 'ok' });
+    expect(both.calls.map((call) => fileOf(call.url))).toEqual(['states', 'ci.yml']);
+    expect(listed.doc.states.checked_at).toBe(NOW + HOUR);
+  });
+
+  it('keeps the tick within ACTIONS_CALLS_PER_TICK when every workflow fails and the listing is due', async () => {
+    const failing = await readAll(NO_ACTIONS, NOW, listing(run('failure', NOW - HOUR)));
+    const due = { ...failing, states: { ...failing.states, checked_at: NOW - ACTIONS_STATES_INTERVAL_MS } };
+    const { fetch, calls } = byFile({
+      states: statesListing(),
+      ...Object.fromEntries(ACTIONS_WORKFLOWS.map(({ file }) => [file, listing(run('failure', NOW - HOUR))])),
+    });
+    const result = await pollActions(ENV, due, NOW + HOUR, fetch);
+    expect(result.calls).toBe(ACTIONS_CALLS_PER_TICK);
+    expect(calls.map((call) => fileOf(call.url))).toEqual(['states', ...ACTIONS_WORKFLOWS.map(({ file }) => file)]);
+  });
+
+  it('is not read after a failed read in the same tick, which keeps what the reads before it found', async () => {
+    const { doc } = await ciFailing();
+    const next = byFile({
+      'personal-cloud-reconcile.yml': listing(run('failure', NOW + 40 * MIN)),
+      'ci.yml': () => new Response('', { status: 502 }),
+    });
+    const result = await pollActions(ENV, doc, NOW + 60 * MIN, next.fetch);
+    expect(result).toMatchObject({
+      calls: 2,
+      outcome: 'http_502',
+      doc: { consecutive_failures: 1, next_read_at: NOW + 90 * MIN, last_http_status: 502 },
+    });
+    // The read in turn found a new failure; ci.yml keeps what it had.
+    expect(actionsConditions(result.doc).map((c) => c.code)).toEqual(['actions_ci_failed', 'actions_reconcile_failed']);
+    expect(result.doc.workflows['ci.yml']).toEqual(doc.workflows['ci.yml']);
+    // Backing off, the next tick reads nothing; then both failing workflows are read beside the one in turn.
+    expect((await pollActions(ENV, result.doc, NOW + 80 * MIN, next.fetch)).outcome).toBe('backoff');
+    const resumed = byFile({
+      'content-config.yml': listing(run('success', NOW - HOUR)),
+      'ci.yml': listing(run('success', NOW + 85 * MIN)),
+      'personal-cloud-reconcile.yml': listing(run('success', NOW + 85 * MIN)),
+    });
+    const good = await pollActions(ENV, result.doc, NOW + 90 * MIN, resumed.fetch);
+    expect(resumed.calls.map((call) => fileOf(call.url))).toEqual([
+      'content-config.yml',
+      'ci.yml',
+      'personal-cloud-reconcile.yml',
+    ]);
+    expect(good.doc).toMatchObject({ consecutive_failures: 0, next_read_at: 0 });
+    expect(actionsConditions(good.doc)).toEqual([]);
   });
 });
 

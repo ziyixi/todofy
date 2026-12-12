@@ -3,9 +3,11 @@
  * that run on `main` without a person starting them, Home keeps the conclusion of the latest completed run there, read
  * through GitHub's REST API with the optional read-only GITHUB_ACTIONS_TOKEN (Actions read on this repository only).
  *
- * - Cost: at most ACTIONS_CALLS_PER_TICK (one) request per tick, for the workflow read least recently, so each is read
- *   every few ticks; GitHub's limit for a token is far above it. A failed read waits longer before the next one (doubling
- *   from one tick to ACTIONS_BACKOFF_MAX_MS), and a rate limit at least as long as GitHub asks.
+ * - Cost: one request per tick in turn, for the workflow read least recently (or the states listing), so each is read
+ *   every few ticks, plus one for each other workflow whose kept run failed, so that its recovery shows on the next tick
+ *   instead of a whole turn later: at most ACTIONS_CALLS_PER_TICK; GitHub's limit for a token is far above it. A failed
+ *   read ends the tick's reads and waits longer before the next one (doubling from one tick to ACTIONS_BACKOFF_MAX_MS),
+ *   and a rate limit at least as long as GitHub asks.
  * - What is kept: per workflow its id, the run id, the conclusion code and the run's time, never a title, a log, a URL or
  *   any other text of the answer, and no URL from it is ever followed (redirects are not followed either). An answer is
  *   read up to ACTIONS_MAX_RESPONSE_BYTES; a larger one is a failed read.
@@ -211,7 +213,7 @@ export function nextWorkflow(doc: ActionsDoc): ActionsWorkflowFile {
 }
 
 /**
- * What the tick reads: the workflows' states once every workflow's runs were read and the last listing is
+ * What the tick reads in turn: the workflows' states once every workflow's runs were read and the last listing is
  * ACTIONS_STATES_INTERVAL_MS old (or there is none), else the next workflow's runs.
  */
 export function nextRead(doc: ActionsDoc, now: number): ActionsWorkflowFile | typeof STATES_READ {
@@ -292,6 +294,25 @@ export function listedRuns(answer: unknown): ListedRun[] | null {
 const failed = (conclusion: string): conclusion is FailedConclusion =>
   (ACTIONS_FAILED_CONCLUSIONS as readonly string[]).includes(conclusion);
 const decisive = (run: ListedRun): boolean => run.conclusion === 'success' || failed(run.conclusion);
+
+/** The workflows whose kept run failed, in ACTIONS_WORKFLOWS order: each is read on every tick until it recovers. */
+export function failingWorkflows(doc: ActionsDoc): ActionsWorkflowFile[] {
+  return ACTIONS_WORKFLOWS.filter(({ file }) => {
+    const run = doc.workflows[file]?.run ?? null;
+    return run !== null && failed(run.conclusion);
+  }).map(({ file }) => file);
+}
+
+/**
+ * Every read of a tick, in order: the one in turn (nextRead), then each other workflow whose kept run failed, so that a
+ * workflow fixed by a later run is seen recovered on the next tick and not only once its turn comes round again (a
+ * turn is ACTIONS_WORKFLOWS.length ticks and a states listing: hours, during which a recovered failure was still
+ * reported). At most ACTIONS_CALLS_PER_TICK reads.
+ */
+export function tickReads(doc: ActionsDoc, now: number): (ActionsWorkflowFile | typeof STATES_READ)[] {
+  const next = nextRead(doc, now);
+  return [next, ...failingWorkflows(doc).filter((file) => file !== next)];
+}
 
 /**
  * A workflow after a successful read: its newest decisive run, and while that failed, when the failures began (the
@@ -462,10 +483,32 @@ export function readStates(previous: ActionsStatesDoc, disabled: readonly string
   return { checked_at: now, disabled: [...disabled], disabled_since: previous.disabled_since ?? now };
 }
 
+/** What a successful read resets: no backoff, no failures. */
+const READ_OK = {
+  next_read_at: 0,
+  consecutive_failures: 0,
+  unavailable_since: null,
+  last_http_status: 0,
+  rate_limited: false,
+} as const;
+
+/** A document after one successful read of `target`: the workflows' states or that workflow's runs. */
+function applyRead(
+  doc: ActionsDoc,
+  target: ActionsWorkflowFile | typeof STATES_READ,
+  value: string[] | ListedRun[],
+  now: number,
+): ActionsDoc {
+  if (target === STATES_READ) return { ...doc, states: readStates(doc.states, value as string[], now) };
+  const previous = doc.workflows[target] ?? NO_WORKFLOW;
+  return { ...doc, workflows: { ...doc.workflows, [target]: readWorkflow(previous, value as ListedRun[], now) } };
+}
+
 /**
- * The tick's read (at most one request): nothing without the token (the document is reset, so nothing stale is
- * reported), nothing before `next_read_at`, else what nextRead picks: the workflows' states or a workflow's runs. Never
- * throws.
+ * The tick's reads (at most ACTIONS_CALLS_PER_TICK requests): nothing without the token (the document is reset, so
+ * nothing stale is reported), nothing before `next_read_at`, else what tickReads picks, in order: the read in turn (the
+ * workflows' states or a workflow's runs), then every other failing workflow's runs. A failed read ends the tick's
+ * reads: what the reads before it found is kept, and the backoff applies to the next tick. Never throws.
  */
 export async function pollActions(
   env: ActionsEnv,
@@ -475,51 +518,33 @@ export async function pollActions(
 ): Promise<ActionsPoll> {
   const config = actionsConfig(env);
   if (config === null) return { doc: NO_ACTIONS, calls: 0, outcome: 'not_configured' };
-  const doc: ActionsDoc = previous.configured ? previous : { ...NO_ACTIONS, configured: true };
+  let doc: ActionsDoc = previous.configured ? previous : { ...NO_ACTIONS, configured: true };
   if (now < doc.next_read_at) return { doc, calls: 0, outcome: 'backoff' };
-  const next = nextRead(doc, now);
-  const read =
-    next === STATES_READ
-      ? await readAnswer(config, workflowsUrl(config.repository), now, fetcher, disabledWorkflows)
-      : await readAnswer(config, runsUrl(config.repository, next), now, fetcher, listedRuns);
-  if (!read.ok) {
-    const failures = doc.consecutive_failures + 1;
-    return {
-      doc: {
-        ...doc,
-        next_read_at: now + backoffMs(failures, read.asked),
-        consecutive_failures: failures,
-        unavailable_since: doc.unavailable_since ?? now,
-        last_http_status: read.http_status,
-        rate_limited: read.rate_limited,
-      },
-      calls: 1,
-      outcome: read.code,
-    };
+  let calls = 0;
+  for (const target of tickReads(doc, now)) {
+    const read =
+      target === STATES_READ
+        ? await readAnswer(config, workflowsUrl(config.repository), now, fetcher, disabledWorkflows)
+        : await readAnswer(config, runsUrl(config.repository, target), now, fetcher, listedRuns);
+    calls += 1;
+    if (!read.ok) {
+      const failures = doc.consecutive_failures + 1;
+      return {
+        doc: {
+          ...doc,
+          next_read_at: now + backoffMs(failures, read.asked),
+          consecutive_failures: failures,
+          unavailable_since: doc.unavailable_since ?? now,
+          last_http_status: read.http_status,
+          rate_limited: read.rate_limited,
+        },
+        calls,
+        outcome: read.code,
+      };
+    }
+    doc = { ...applyRead(doc, target, read.value, now), ...READ_OK };
   }
-  const updated: Pick<ActionsDoc, 'workflows' | 'states'> =
-    next === STATES_READ
-      ? { workflows: doc.workflows, states: readStates(doc.states, read.value as string[], now) }
-      : {
-          workflows: {
-            ...doc.workflows,
-            [next]: readWorkflow(doc.workflows[next] ?? NO_WORKFLOW, read.value as ListedRun[], now),
-          },
-          states: doc.states,
-        };
-  return {
-    doc: {
-      ...doc,
-      ...updated,
-      next_read_at: 0,
-      consecutive_failures: 0,
-      unavailable_since: null,
-      last_http_status: 0,
-      rate_limited: false,
-    },
-    calls: 1,
-    outcome: 'ok',
-  };
+  return { doc, calls, outcome: 'ok' };
 }
 
 /** A condition of the digest (digest.ts Candidate). */
