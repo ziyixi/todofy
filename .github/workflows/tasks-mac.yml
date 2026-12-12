@@ -63,8 +63,13 @@ jobs:
         env:
           SIGNING_P12: ${{ secrets.TASKS_MAC_SIGNING_P12 }}
           SIGNING_PASSWORD: ${{ secrets.TASKS_MAC_SIGNING_PASSWORD }}
+          SPARKLE_KEY: ${{ secrets.TASKS_MAC_SPARKLE_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          if [ -n "$SPARKLE_KEY" ] && { [ -z "$SIGNING_P12" ] || [ -z "$SIGNING_PASSWORD" ]; }; then
+            echo "::error::TASKS_MAC_SPARKLE_PRIVATE_KEY is set without TASKS_MAC_SIGNING_P12 and TASKS_MAC_SIGNING_PASSWORD; refusing to publish an ad-hoc build to tasks-mac-appcast" >&2
+            exit 1
+          fi
           if [ -z "$SIGNING_P12" ]; then
             echo "::warning::No release signing identity: the build is signed ad hoc"
             exit 0
@@ -99,6 +104,10 @@ jobs:
             ditto -c -k --sequesterRsrc --keepParent tasks/mac/build/Tasks.app "$out/Tasks-$VERSION.zip"
             echo "::warning::No Sparkle key: the release has no update feed"
             exit 0
+          fi
+          if [ -z "${TASKS_MAC_SIGN_IDENTITY:-}" ]; then
+            echo "::error::Refusing to publish appcast without a release signing identity" >&2
+            exit 1
           fi
           export TASKS_MAC_SPARKLE_KEY_FILE="$RUNNER_TEMP/sparkle-key"
           printf '%s' "$SPARKLE_KEY" > "$TASKS_MAC_SPARKLE_KEY_FILE"

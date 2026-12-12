@@ -165,4 +165,71 @@ final class ParityFixtureTests: XCTestCase {
             steps: tasks.filter { steps.contains($0.id) })
         XCTAssertEqual(shown.map(\.id), try XCTUnwrap(tray["expect"] as? [String]))
     }
+
+    func testUndoPlan() throws {
+        let file = try fixture("undo-plan")
+        for row in try XCTUnwrap(file["batch_actions"] as? [[String: Any]]) {
+            let name = try XCTUnwrap(row["action"] as? String)
+            let action = try XCTUnwrap(UndoPlan.BatchActionKind(rawValue: name))
+            XCTAssertEqual(UndoPlan.isSubtree(action), try XCTUnwrap(row["subtree"] as? Bool), name)
+            XCTAssertEqual(UndoPlan.keepsSelection(action), try XCTUnwrap(row["keeps_selection"] as? Bool), name)
+        }
+        for item in try XCTUnwrap(file["single_cases"] as? [[String: Any]]) {
+            let name = try XCTUnwrap(item["name"] as? String)
+            let action = try XCTUnwrap(UndoPlan.SingleActionKind(rawValue: try XCTUnwrap(item["action"] as? String)))
+            let paths = try XCTUnwrap(item["paths"] as? [String])
+            let resultCompleted = try XCTUnwrap(item["result_completed"] as? Bool)
+            let actual = UndoPlan.singleUndoCall(action, paths: paths, resultCompleted: resultCompleted)
+            if let expect = item["expect"] as? [String: Any] {
+                let want = UndoPlan.UndoCall(
+                    call: try XCTUnwrap(expect["call"] as? String),
+                    paths: try XCTUnwrap(expect["paths"] as? [String])
+                )
+                XCTAssertEqual(actual, want, name)
+            } else {
+                XCTAssertNil(actual, name)
+            }
+        }
+        for item in try XCTUnwrap(file["batch_cases"] as? [[String: Any]]) {
+            let name = try XCTUnwrap(item["name"] as? String)
+            let idOf: (Int) -> String = { "t\($0)" }
+            let rawParents = try XCTUnwrap(item["parents"] as? [Any])
+            var parentById: [String: String] = [:]
+            for (index, raw) in rawParents.enumerated() {
+                if let parent = raw as? Int { parentById[idOf(index)] = idOf(parent) }
+            }
+            let selected = try XCTUnwrap(item["selected"] as? [Int]).map(idOf)
+            let action = try XCTUnwrap(UndoPlan.BatchActionKind(rawValue: try XCTUnwrap(item["action"] as? String)))
+            let clearDate = try XCTUnwrap(item["clear_date"] as? Bool)
+            let stopAfter = item["stop_after"] as? Int
+            let skipped = Set(try XCTUnwrap(item["skipped"] as? [Int]).map(idOf))
+            let recurring = Set(try XCTUnwrap(item["recurring"] as? [Int]).map(idOf))
+            let plan = UndoPlan.planBatchUndo(
+                selectedIds: selected,
+                parentOf: { parentById[$0] },
+                action: action,
+                clearDate: clearDate,
+                stopAfter: stopAfter,
+                skipped: skipped,
+                recurring: recurring
+            )
+            let wantTargets = try XCTUnwrap(item["targets"] as? [Int]).map(idOf)
+            XCTAssertEqual(plan.targets, wantTargets, name)
+            XCTAssertEqual(plan.keepsSelection, try XCTUnwrap(item["keeps_selection"] as? Bool), name)
+            let wantCovered = try XCTUnwrap(item["covered"] as? [[String: Any]])
+            XCTAssertEqual(plan.targets.count, wantCovered.count, name)
+            for (root, entry) in zip(plan.targets, wantCovered) {
+                XCTAssertEqual(root, idOf(try XCTUnwrap(entry["root"] as? Int)), name)
+                XCTAssertEqual(plan.covered[root] ?? [], try XCTUnwrap(entry["ids"] as? [Int]).map(idOf), name)
+            }
+            let wantUndo = try XCTUnwrap(item["undo"] as? [[String: Any]]).map { step -> UndoPlan.BatchUndoStep in
+                UndoPlan.BatchUndoStep(
+                    call: try XCTUnwrap(step["call"] as? String),
+                    task: idOf(try XCTUnwrap(step["task"] as? Int)),
+                    paths: try XCTUnwrap(step["paths"] as? [String])
+                )
+            }
+            XCTAssertEqual(plan.undo, wantUndo, name)
+        }
+    }
 }

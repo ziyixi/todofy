@@ -85,11 +85,13 @@ public enum ReminderPlan {
         .sorted { $0.at < $1.at }
     }
 
-    /// The summary of Today (open tasks due today or overdue, the first three named), or none when Today is empty.
+    /// The summary of Today (open tasks due today or overdue, deduplicated by ID, the first three named), or none when Today is empty.
     public static func summary(_ tasks: [TaskItem], today: String) -> (title: String, body: String)? {
+        var seen = Set<String>()
         let open = tasks.filter { task in
+            guard !task.completed, task.kind != "step", seen.insert(task.id).inserted else { return false }
             let due = TaskDates.due(task)
-            return !task.completed && !due.isEmpty && due <= today
+            return !due.isEmpty && due <= today
         }
         guard !open.isEmpty else { return nil }
         let overdue = open.filter { TaskDates.due($0) < today }.count

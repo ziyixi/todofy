@@ -90,13 +90,14 @@ struct GeneralSettings: View {
         VStack(alignment: .leading, spacing: 22) {
             SettingsGroup(title: "This Mac") {
                 SettingsRow(title: "Show Today's count on the Dock icon") {
-                    KitSwitch(isOn: $dockBadge)
+                    KitSwitch(isOn: $dockBadge, label: "Show Today's count on the Dock icon", showLabel: false)
                 }
                 SettingsRow(title: "Show reminders on this Mac") {
-                    KitSwitch(isOn: $notifications)
+                    KitSwitch(isOn: $notifications, label: "Show reminders on this Mac", showLabel: false)
                 }
                 SettingsRow(title: "Pause a count-up when I'm away") {
-                    KitSwitch(isOn: Binding(get: { idle.enabled }, set: { idle.enabled = $0 }))
+                    KitSwitch(isOn: Binding(get: { idle.enabled }, set: { idle.enabled = $0 }),
+                              label: "Pause a count-up when I'm away", showLabel: false)
                 }
                 // feature: mac.login-item
                 SettingsRow(title: "Open at login", detail: error, last: true) {
@@ -108,12 +109,15 @@ struct GeneralSettings: View {
                         } catch {
                             self.error = error.localizedDescription
                         }
-                    }))
+                    }), label: "Open at login", showLabel: false)
                 }
             }
             ReminderSettingsSection()
         }
-        .onChange(of: dockBadge) { Task { await NativeSurfaces.shared.refreshToday() } }
+        .onChange(of: dockBadge) {
+            NativeSurfaces.shared.syncDockBadge()
+            Task { await NativeSurfaces.shared.refreshToday() }
+        }
         .onChange(of: notifications) { NativeSurfaces.shared.scheduleNotifications() }
     }
 }
@@ -136,7 +140,8 @@ struct ReminderSettingsSection: View {
                         .frame(width: 170)
                         .disabled(!values.timed)
                         .opacity(values.timed ? 1 : 0.5)
-                    KitSwitch(isOn: Binding(get: { values.timed }, set: { value in save { $0.timed = value } }))
+                    KitSwitch(isOn: Binding(get: { values.timed }, set: { value in save { $0.timed = value } }),
+                              label: "Tasks with a time", showLabel: false)
                 }
             }
             SettingsRow(title: "Summary of Today", last: true) {
@@ -146,7 +151,8 @@ struct ReminderSettingsSection: View {
                         .frame(width: 170)
                         .disabled(!values.dailySummary)
                         .opacity(values.dailySummary ? 1 : 0.5)
-                    KitSwitch(isOn: Binding(get: { values.dailySummary }, set: { value in save { $0.dailySummary = value } }))
+                    KitSwitch(isOn: Binding(get: { values.dailySummary }, set: { value in save { $0.dailySummary = value } }),
+                              label: "Summary of Today", showLabel: false)
                 }
             }
         }
@@ -203,7 +209,7 @@ struct UpdateSettings: View {
                     KitSwitch(isOn: Binding(get: { automatic }, set: { value in
                         Updater.shared.automatic = value
                         automatic = value
-                    }))
+                    }), label: "Check for updates automatically", showLabel: false)
                     .disabled(!Updater.shared.available)
                 }
                 SettingsRow(title: "Check now", last: true) {

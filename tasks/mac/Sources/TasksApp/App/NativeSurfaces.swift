@@ -36,7 +36,12 @@ final class NativeSurfaces {
     @ObservationIgnored private var finishing = ""
     /// The account's reminder settings, the same ones the web's Notifications dialog edits.
     var reminders = ReminderPlan.Values()
-    private var soon: [TaskItem] = []
+    /// Callbacks wired by the main window to route notification taps to a task or Today.
+    @ObservationIgnored var onOpenTask: ((String) -> Void)?
+    @ObservationIgnored var onOpenToday: (() -> Void)?
+    @ObservationIgnored private let notificationDelegate = NotificationDelegate()
+    private var timedTasks: [TaskItem] = []
+    private var upcomingTasks: [TaskItem] = []
     private var catalog = Catalog()
     private var refreshing = false
 
@@ -45,24 +50,70 @@ final class NativeSurfaces {
     var dockBadge: Bool { UserDefaults.standard.object(forKey: "native.dockBadge") as? Bool ?? true }
     var notifications: Bool { UserDefaults.standard.object(forKey: "native.notifications") as? Bool ?? true }
 
+    /// Installs the UNUserNotificationCenter delegate so notifications display while active and route clicks.
+    func installNotificationDelegate() {
+        guard !TasksServer.isDevelopment else { return }
+        UNUserNotificationCenter.current().delegate = notificationDelegate
+    }
+
+    func handleNotificationTap(taskId: String) {
+        if !taskId.isEmpty {
+            onOpenTask?(taskId)
+        } else {
+            onOpenToday?()
+        }
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
+    func syncDockBadge() {
+        NSApp?.dockTile.badgeLabel = dockBadge && todayCount > 0 ? "\(todayCount)" : nil
+    }
+
     // feature: mac.dock-badge
     func catalogChanged(_ catalog: Catalog) {
         self.catalog = catalog
         timeZone = catalog.timeZone
         todayCount = catalog.taskCounts.first { $0.view == "today" && $0.id.isEmpty }?.count ?? 0
-        NSApp?.dockTile.badgeLabel = dockBadge && todayCount > 0 ? "\(todayCount)" : nil
+        syncDockBadge()
     }
 
     func todayChanged(_ tasks: [TaskItem], catalog: Catalog) {
         self.catalog = catalog
         todayTasks = tasks.filter { !$0.completed }
+        todayCount = todayTasks.count
+        syncDockBadge()
         publish()
     }
 
     func taskCompleted(_ id: String) {
+        let removed = todayTasks.contains { $0.id == id }
         todayTasks.removeAll { $0.id == id }
-        todayCount = max(0, todayCount - 1)
-        NSApp?.dockTile.badgeLabel = dockBadge && todayCount > 0 ? "\(todayCount)" : nil
+        timedTasks.removeAll { $0.id == id }
+        upcomingTasks.removeAll { $0.id == id }
+        if removed { todayCount = max(0, todayCount - 1) }
+        syncDockBadge()
+        publish()
+    }
+
+    func taskReopened(_ task: TaskItem) {
+        let today = TaskDates.today(catalog.timeZone)
+        let due = TaskDates.due(task)
+        if !task.completed, task.kind != "step", !due.isEmpty, due <= today {
+            if let index = todayTasks.firstIndex(where: { $0.id == task.id }) {
+                todayTasks[index] = task
+            } else {
+                todayTasks.append(task)
+                todayCount = max(todayCount + 1, todayTasks.count)
+            }
+        }
+        if !task.completed, !task.dueDatetime.isEmpty {
+            if let index = timedTasks.firstIndex(where: { $0.id == task.id }) {
+                timedTasks[index] = task
+            } else {
+                timedTasks.append(task)
+            }
+        }
+        syncDockBadge()
         publish()
     }
 
@@ -78,6 +129,8 @@ final class NativeSurfaces {
             }
             let page = try await api.listTasks(.with { $0.view = "today"; $0.pageSize = 100 })
             todayTasks = page.tasks.filter { !$0.completed }
+            todayCount = todayTasks.count
+            syncDockBadge()
             await refreshReminders()
             await refreshTimer()
             // Today's Focus queue, read into the same model the Focus page shows, so both always agree.
@@ -90,16 +143,25 @@ final class NativeSurfaces {
     }
 
     // feature: reminders.settings
-    /// The reminder settings, and with a lead the upcoming tasks whose reminder falls before tomorrow's Today.
+    /// The reminder settings, open timed tasks/steps (`view = "reminders"`), and upcoming tasks for tomorrow's summary.
     func refreshReminders() async {
         let api = TasksConnection.shared
         if let settings = try? await api.getReminderSettings(.with { $0.name = "reminderSettings" }) {
             reminders = ReminderPlan.Values(settings)
         }
-        soon = []
-        if reminders.timed, reminders.leadMinutes > 0,
+        timedTasks = []
+        if reminders.timed,
+           let page = try? await api.listTasks(.with {
+               $0.view = "reminders"
+               $0.orderBy = "due_date"
+               $0.pageSize = 100
+           }) {
+            timedTasks = page.tasks
+        }
+        upcomingTasks = []
+        if reminders.dailySummary,
            let page = try? await api.listTasks(.with { $0.view = "upcoming"; $0.pageSize = 100 }) {
-            soon = page.tasks
+            upcomingTasks = page.tasks
         }
     }
 
@@ -254,21 +316,21 @@ final class NativeSurfaces {
 
     // feature: mac.notifications
     /// This Mac's reminders as local notifications (the system shows them even when the app is hidden): one per timed
-    /// task the lead before its time, and today's summary at the summary hour. They are rebuilt on every refresh, so the
-    /// summary always counts the Today list as it is now.
+    /// task or step the lead before its time, and the next morning summary (today if ahead, else tomorrow). They are
+    /// rebuilt on every refresh, so the summary always counts the open list as it is now.
     func scheduleNotifications() {
         guard !TasksServer.isDevelopment else { return }
         let center = UNUserNotificationCenter.current()
         let now = Date()
         let zone = catalog.timeZone
-        let today = TaskDates.today(zone, now: now)
-        var alerts = notifications ? ReminderPlan.timed(todayTasks + soon, values: reminders, zone: zone, now: now) : []
+        var alerts = notifications ? ReminderPlan.timed(timedTasks + todayTasks, values: reminders, zone: zone, now: now) : []
         // The system keeps at most 64 pending requests per app.
         alerts = Array(alerts.prefix(60))
-        if notifications, reminders.dailySummary, let summary = ReminderPlan.summary(todayTasks, today: today) {
+        if notifications, reminders.dailySummary {
             let at = ReminderPlan.nextSummary(hour: reminders.summaryHour, zone: zone, now: now)
-            if TaskDates.format(at, zone) == today {
-                alerts.append(.init(id: "summary-\(today)", title: summary.title, body: summary.body, at: at, task: ""))
+            let summaryDay = TaskDates.format(at, zone)
+            if let summary = ReminderPlan.summary(todayTasks + upcomingTasks, today: summaryDay) {
+                alerts.append(.init(id: "summary-\(summaryDay)", title: summary.title, body: summary.body, at: at, task: ""))
             }
         }
         Task {
@@ -289,6 +351,25 @@ final class NativeSurfaces {
                 let trigger = UNCalendarNotificationTrigger(dateMatching: parts, repeats: false)
                 try? await center.add(UNNotificationRequest(identifier: alert.id, content: content, trigger: trigger))
             }
+        }
+    }
+}
+
+private final class NotificationDelegate: NSObject, UNUserNotificationCenterDelegate {
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        willPresent notification: UNNotification
+    ) async -> UNNotificationPresentationOptions {
+        [.banner, .sound]
+    }
+
+    func userNotificationCenter(
+        _ center: UNUserNotificationCenter,
+        didReceive response: UNNotificationResponse
+    ) async {
+        let taskId = response.notification.request.content.userInfo["task"] as? String ?? ""
+        await MainActor.run {
+            NativeSurfaces.shared.handleNotificationTap(taskId: taskId)
         }
     }
 }

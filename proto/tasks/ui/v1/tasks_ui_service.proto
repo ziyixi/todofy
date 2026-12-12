@@ -573,8 +573,9 @@ message TaskCount {
 //     aip.dev/not-precedent: UndeleteTask only restores a task its owner just deleted (the list's undo); deleted tasks are never browsed. --)
 // List a view. Inbox/project default to root tasks; parent_id selects direct children.
 message ListTasksRequest {
-  // inbox, today, upcoming, project, label, filter, search, all or completed.
-  // all includes active tasks across projects; archived tasks remain readable in project and completed views.
+  // inbox, today, upcoming, project, label, filter, search, all, completed or reminders.
+  // all includes active tasks across projects; reminders returns open timed tasks and steps across active projects;
+  // archived tasks remain readable in project and completed views.
   string view = 1 [(google.api.field_behavior) = OPTIONAL];
   // Project ID for project view.
   string project_id = 2 [(google.api.field_behavior) = OPTIONAL];

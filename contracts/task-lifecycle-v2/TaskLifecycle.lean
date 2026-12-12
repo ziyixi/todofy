@@ -755,8 +755,211 @@ def caseJson (t : Trace) : String :=
     ",".intercalate (t.undos.map fun (a, u, z) => s!"[{a},{u},{z}]") ++ "],\"after\":[\n" ++
     ",\n".intercalate ((replay step t).map fun (a, s) => afterJson a s) ++ "]}"
 
+/-! ### Shared client Undo plan (`tasks/parity/fixtures/undo-plan.json`) -/
+
+inductive BatchAction where
+  | complete | move | date | deadline | priority | label | duplicate | delete
+  deriving DecidableEq, Repr
+
+def BatchAction.all : List BatchAction :=
+  [.complete, .move, .date, .deadline, .priority, .label, .duplicate, .delete]
+
+def BatchAction.name : BatchAction → String
+  | .complete => "complete"
+  | .move => "move"
+  | .date => "date"
+  | .deadline => "deadline"
+  | .priority => "priority"
+  | .label => "label"
+  | .duplicate => "duplicate"
+  | .delete => "delete"
+
+/-- Actions that write or copy a task together with its descendants: only topmost selected ancestors are sent. -/
+def BatchAction.subtree : BatchAction → Bool
+  | .complete | .move | .duplicate | .delete => true
+  | .date | .deadline | .priority | .label => false
+
+/-- Actions that leave the selection active after running. -/
+def BatchAction.keepsSelection : BatchAction → Bool
+  | .deadline | .priority | .label => true
+  | .complete | .move | .date | .duplicate | .delete => false
+
+/-- Clearing a deadline also clears its start-ahead days, so restoring `deadline` brings `lead_days` back too. -/
+def restoreMaskPaths (paths : List String) : List String :=
+  if paths.contains "deadline" && !paths.contains "lead_days" then paths ++ ["lead_days"] else paths
+
+def completionUndoPaths : List String :=
+  restoreMaskPaths ["due_date", "due_datetime", "due_timezone", "deadline"]
+
+inductive UndoCall where
+  | reopenTask
+  | undeleteTask
+  | deleteCopy
+  | updateTask (paths : List String)
+  deriving DecidableEq, Repr
+
+def UndoCall.kind : UndoCall → String
+  | .reopenTask => "reopen_task"
+  | .undeleteTask => "undelete_task"
+  | .deleteCopy => "delete_task"
+  | .updateTask _ => "update_task"
+
+def UndoCall.paths : UndoCall → List String
+  | .updateTask ps => ps
+  | _ => []
+
+/-- The topmost selected ancestor of `i` in `s`, or `i` itself when none is selected or `subtree` is false. -/
+def coveringRoot (s : State) (selected : List Nat) (subtree : Bool) (i : Nat) : Nat :=
+  if subtree && selected.length > 1 then
+    (s.above i).foldl (fun root anc => if selected.contains anc then anc else root) i
+  else i
+
+/-- Selected tasks deduplicated to written roots in selection order, with the selected IDs each root covers. -/
+def coveringGroups (s : State) (selected : List Nat) (subtree : Bool) : List (Nat × List Nat) :=
+  let pairs := selected.map fun i => (i, coveringRoot s selected subtree i)
+  let roots := selected.filter fun i => pairs.any fun (_, r) => r == i
+  roots.map fun r => (r, (pairs.filter fun (_, root) => root == r).map (·.1))
+
+def batchUndoCall (action : BatchAction) (clearDate : Bool) (recurring : Bool) : UndoCall :=
+  match action with
+  | .complete => if recurring then .updateTask completionUndoPaths else .reopenTask
+  | .delete => .undeleteTask
+  | .move => .updateTask (restoreMaskPaths ["project_id", "section_id", "parent_id"])
+  | .priority => .updateTask (restoreMaskPaths ["priority"])
+  | .deadline => .updateTask (restoreMaskPaths ["deadline"])
+  | .duplicate => .deleteCopy
+  | .label => .updateTask (restoreMaskPaths ["label_ids"])
+  | .date =>
+    let base := ["due_date", "due_datetime", "due_timezone"]
+    .updateTask (restoreMaskPaths (if clearDate then base ++ ["recurrence"] else base))
+
+structure SingleUndoCase where
+  name : String
+  action : String
+  paths : List String := []
+  resultCompleted : Bool := false
+  expect : Option UndoCall
+  deriving DecidableEq, Repr
+
+def singleUndoCases : List SingleUndoCase :=
+  [ { name := "edit title", action := "edit", paths := ["title"], expect := some (.updateTask ["title"]) }
+  , { name := "edit deadline adds lead_days", action := "edit", paths := ["deadline"],
+      expect := some (.updateTask ["deadline", "lead_days"]) }
+  , { name := "edit deadline keeps single lead_days", action := "edit", paths := ["deadline", "lead_days"],
+      expect := some (.updateTask ["deadline", "lead_days"]) }
+  , { name := "complete normal task reopens", action := "complete", resultCompleted := true, expect := some .reopenTask }
+  , { name := "complete recurring task restores dates", action := "complete", resultCompleted := false,
+      expect := some (.updateTask completionUndoPaths) }
+  , { name := "delete undeletes", action := "delete", expect := some .undeleteTask }
+  , { name := "reopen offers no undo", action := "reopen", expect := none } ]
+
+structure BatchUndoCase where
+  name : String
+  parents : List (Option Nat)
+  selected : List Nat
+  action : BatchAction
+  clearDate : Bool := false
+  stopAfter : Option Nat := none
+  skipped : List Nat := []
+  recurring : List Nat := []
+  deriving DecidableEq, Repr
+
+def BatchUndoCase.state (c : BatchUndoCase) : State :=
+  { tasks := c.parents.mapIdx fun i p => node p i, edges := [] }
+
+def BatchUndoCase.groups (c : BatchUndoCase) : List (Nat × List Nat) :=
+  coveringGroups c.state c.selected c.action.subtree
+
+def BatchUndoCase.writtenTargets (c : BatchUndoCase) : List Nat :=
+  c.groups.map (·.1)
+
+def BatchUndoCase.undoSteps (c : BatchUndoCase) : List (Nat × UndoCall) :=
+  let ran := match c.stopAfter with
+    | some k => c.writtenTargets.take k
+    | none => c.writtenTargets
+  let applied := ran.filter (!c.skipped.contains ·)
+  applied.reverse.map fun i => (i, batchUndoCall c.action c.clearDate (c.recurring.contains i))
+
+def batchUndoCases : List BatchUndoCase :=
+  [ { name := "single task complete", parents := [none], selected := [0], action := .complete }
+  , { name := "parent child grandchild complete collapses to root",
+      parents := [none, some 0, some 1], selected := [0, 1, 2], action := .complete }
+  , { name := "grandchild before parent and sibling delete reverses newest first",
+      parents := [none, some 0, some 1, none], selected := [2, 0, 3], action := .delete }
+  , { name := "unselected middle ancestor still collapses subtree move",
+      parents := [none, some 0, some 1, none], selected := [2, 0, 3], action := .move }
+  , { name := "priority is non-subtree and keeps selection",
+      parents := [none, some 0], selected := [0, 1], action := .priority }
+  , { name := "deadline is non-subtree and restores lead_days",
+      parents := [none, some 0], selected := [0, 1], action := .deadline }
+  , { name := "duplicate collapses subtree and deletes copies newest first",
+      parents := [none, some 0, none], selected := [0, 1, 2], action := .duplicate }
+  , { name := "partial failure undoes only completed prefix newest first",
+      parents := [none, none, none], selected := [0, 1, 2], action := .complete, stopAfter := some 2 }
+  , { name := "mixed normal and recurring batch completion",
+      parents := [none, none], selected := [0, 1], action := .complete, recurring := [1] }
+  , { name := "date set restores three schedule fields",
+      parents := [none, some 0], selected := [0, 1], action := .date, clearDate := false }
+  , { name := "date clear also restores recurrence",
+      parents := [none], selected := [0], action := .date, clearDate := true }
+  , { name := "label skips already-labeled task in undo",
+      parents := [none, none, none], selected := [0, 1, 2], action := .label, skipped := [1] } ]
+
+def undoPlanProblems : List String := Id.run do
+  let mut out := []
+  for c in batchUndoCases do
+    if c.action.subtree && c.writtenTargets != targets c.state c.selected then
+      out := out ++ [s!"undo_plan '{c.name}': coveringGroups targets disagree with Cases.targets"]
+    if c.action == .complete && c.recurring.isEmpty && c.skipped.isEmpty && c.stopAfter.isNone then
+      let expected := c.writtenTargets.reverse.filterMap fun i => undoOf c.state (.complete i true)
+      let got := c.undoSteps.map fun (i, _) => Call.reopen i true
+      if got != expected then
+        out := out ++ [s!"undo_plan '{c.name}': complete undo disagrees with undoOf"]
+    if c.action == .delete && c.skipped.isEmpty && c.stopAfter.isNone then
+      let expected := c.writtenTargets.reverse.filterMap fun i => undoOf c.state (.delete i true)
+      let got := c.undoSteps.map fun (i, _) => Call.undelete i
+      if got != expected then
+        out := out ++ [s!"undo_plan '{c.name}': delete undo disagrees with undoOf"]
+  return out
+
+def qstr (s : String) : String := "\"" ++ s ++ "\""
+
+def strListJson (xs : List String) : String :=
+  "[" ++ ",".intercalate (xs.map qstr) ++ "]"
+
+def natListJson (xs : List Nat) : String :=
+  "[" ++ ",".intercalate (xs.map toString) ++ "]"
+
+def undoCallJson (u : UndoCall) : String :=
+  s!"\{\"call\":{qstr u.kind},\"paths\":{strListJson u.paths}}"
+
+def singleUndoCaseJson (c : SingleUndoCase) : String :=
+  let exp := match c.expect with | some u => undoCallJson u | none => "null"
+  s!"\{\"name\":{qstr c.name},\"action\":{qstr c.action},\"paths\":{strListJson c.paths}," ++
+    s!"\"result_completed\":{c.resultCompleted},\"expect\":{exp}}"
+
+def batchUndoCaseJson (c : BatchUndoCase) : String :=
+  let covered := "[" ++ ",".intercalate (c.groups.map fun (r, ids) =>
+    s!"\{\"root\":{r},\"ids\":{natListJson ids}}") ++ "]"
+  let undo := "[" ++ ",".intercalate (c.undoSteps.map fun (i, u) =>
+    s!"\{\"call\":{qstr u.kind},\"task\":{i},\"paths\":{strListJson u.paths}}") ++ "]"
+  s!"\{\"name\":{qstr c.name},\"parents\":[" ++ ",".intercalate (c.parents.map opt) ++ "]," ++
+    s!"\"selected\":{natListJson c.selected},\"action\":{qstr c.action.name}," ++
+    s!"\"clear_date\":{c.clearDate},\"stop_after\":{opt c.stopAfter}," ++
+    s!"\"skipped\":{natListJson c.skipped},\"recurring\":{natListJson c.recurring}," ++
+    s!"\"targets\":{natListJson c.writtenTargets},\"covered\":{covered}," ++
+    s!"\"keeps_selection\":{c.action.keepsSelection},\"undo\":{undo}}"
+
+def undoPlanJson : String :=
+  let actions := "[" ++ ",".intercalate (BatchAction.all.map fun a =>
+    s!"\{\"action\":{qstr a.name},\"subtree\":{a.subtree},\"keeps_selection\":{a.keepsSelection}}") ++ "]"
+  let singles := "[" ++ ",".intercalate (singleUndoCases.map singleUndoCaseJson) ++ "]"
+  let batches := "[" ++ ",".intercalate (batchUndoCases.map batchUndoCaseJson) ++ "]"
+  s!"\{\"batch_actions\":{actions},\"single_cases\":{singles},\"batch_cases\":{batches}}"
+
 def json : String :=
   "{\"contract\":\"task-lifecycle-v2\",\"answers\":[\"ok\",\"not_found\",\"precondition\",\"conflict\"]," ++
+    "\"undo_plan\":" ++ undoPlanJson ++ "," ++
     "\"cases\":[\n" ++ ",\n".intercalate (traces.map caseJson) ++ "\n]}\n"
 
 end Cases
@@ -771,7 +974,7 @@ that they catch every broken Worker above. -/
 def main (args : List String) : IO UInt32 := do
   let [out] := args
     | IO.eprintln "usage: TaskLifecycle.lean <out.json>"; return 2
-  let found := problems.eraseDups
+  let found := (problems ++ undoPlanProblems).eraseDups
   if !found.isEmpty then
     for p in found do IO.eprintln s!"task-lifecycle-v2 cases: {p}"
     return 1

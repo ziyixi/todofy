@@ -1,0 +1,738 @@
+{
+  "batch_actions": [
+    {
+      "action": "complete",
+      "subtree": true,
+      "keeps_selection": false
+    },
+    {
+      "action": "move",
+      "subtree": true,
+      "keeps_selection": false
+    },
+    {
+      "action": "date",
+      "subtree": false,
+      "keeps_selection": false
+    },
+    {
+      "action": "deadline",
+      "subtree": false,
+      "keeps_selection": true
+    },
+    {
+      "action": "priority",
+      "subtree": false,
+      "keeps_selection": true
+    },
+    {
+      "action": "label",
+      "subtree": false,
+      "keeps_selection": true
+    },
+    {
+      "action": "duplicate",
+      "subtree": true,
+      "keeps_selection": false
+    },
+    {
+      "action": "delete",
+      "subtree": true,
+      "keeps_selection": false
+    }
+  ],
+  "single_cases": [
+    {
+      "name": "edit title",
+      "action": "edit",
+      "paths": [
+        "title"
+      ],
+      "result_completed": false,
+      "expect": {
+        "call": "update_task",
+        "paths": [
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "edit deadline adds lead_days",
+      "action": "edit",
+      "paths": [
+        "deadline"
+      ],
+      "result_completed": false,
+      "expect": {
+        "call": "update_task",
+        "paths": [
+          "deadline",
+          "lead_days"
+        ]
+      }
+    },
+    {
+      "name": "edit deadline keeps single lead_days",
+      "action": "edit",
+      "paths": [
+        "deadline",
+        "lead_days"
+      ],
+      "result_completed": false,
+      "expect": {
+        "call": "update_task",
+        "paths": [
+          "deadline",
+          "lead_days"
+        ]
+      }
+    },
+    {
+      "name": "complete normal task reopens",
+      "action": "complete",
+      "paths": [],
+      "result_completed": true,
+      "expect": {
+        "call": "reopen_task",
+        "paths": []
+      }
+    },
+    {
+      "name": "complete recurring task restores dates",
+      "action": "complete",
+      "paths": [],
+      "result_completed": false,
+      "expect": {
+        "call": "update_task",
+        "paths": [
+          "due_date",
+          "due_datetime",
+          "due_timezone",
+          "deadline",
+          "lead_days"
+        ]
+      }
+    },
+    {
+      "name": "delete undeletes",
+      "action": "delete",
+      "paths": [],
+      "result_completed": false,
+      "expect": {
+        "call": "undelete_task",
+        "paths": []
+      }
+    },
+    {
+      "name": "reopen offers no undo",
+      "action": "reopen",
+      "paths": [],
+      "result_completed": false,
+      "expect": null
+    }
+  ],
+  "batch_cases": [
+    {
+      "name": "single task complete",
+      "parents": [
+        null
+      ],
+      "selected": [
+        0
+      ],
+      "action": "complete",
+      "clear_date": false,
+      "stop_after": null,
+      "skipped": [],
+      "recurring": [],
+      "targets": [
+        0
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            0
+          ]
+        }
+      ],
+      "keeps_selection": false,
+      "undo": [
+        {
+          "call": "reopen_task",
+          "task": 0,
+          "paths": []
+        }
+      ]
+    },
+    {
+      "name": "parent child grandchild complete collapses to root",
+      "parents": [
+        null,
+        0,
+        1
+      ],
+      "selected": [
+        0,
+        1,
+        2
+      ],
+      "action": "complete",
+      "clear_date": false,
+      "stop_after": null,
+      "skipped": [],
+      "recurring": [],
+      "targets": [
+        0
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            0,
+            1,
+            2
+          ]
+        }
+      ],
+      "keeps_selection": false,
+      "undo": [
+        {
+          "call": "reopen_task",
+          "task": 0,
+          "paths": []
+        }
+      ]
+    },
+    {
+      "name": "grandchild before parent and sibling delete reverses newest first",
+      "parents": [
+        null,
+        0,
+        1,
+        null
+      ],
+      "selected": [
+        2,
+        0,
+        3
+      ],
+      "action": "delete",
+      "clear_date": false,
+      "stop_after": null,
+      "skipped": [],
+      "recurring": [],
+      "targets": [
+        0,
+        3
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            2,
+            0
+          ]
+        },
+        {
+          "root": 3,
+          "ids": [
+            3
+          ]
+        }
+      ],
+      "keeps_selection": false,
+      "undo": [
+        {
+          "call": "undelete_task",
+          "task": 3,
+          "paths": []
+        },
+        {
+          "call": "undelete_task",
+          "task": 0,
+          "paths": []
+        }
+      ]
+    },
+    {
+      "name": "unselected middle ancestor still collapses subtree move",
+      "parents": [
+        null,
+        0,
+        1,
+        null
+      ],
+      "selected": [
+        2,
+        0,
+        3
+      ],
+      "action": "move",
+      "clear_date": false,
+      "stop_after": null,
+      "skipped": [],
+      "recurring": [],
+      "targets": [
+        0,
+        3
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            2,
+            0
+          ]
+        },
+        {
+          "root": 3,
+          "ids": [
+            3
+          ]
+        }
+      ],
+      "keeps_selection": false,
+      "undo": [
+        {
+          "call": "update_task",
+          "task": 3,
+          "paths": [
+            "project_id",
+            "section_id",
+            "parent_id"
+          ]
+        },
+        {
+          "call": "update_task",
+          "task": 0,
+          "paths": [
+            "project_id",
+            "section_id",
+            "parent_id"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "priority is non-subtree and keeps selection",
+      "parents": [
+        null,
+        0
+      ],
+      "selected": [
+        0,
+        1
+      ],
+      "action": "priority",
+      "clear_date": false,
+      "stop_after": null,
+      "skipped": [],
+      "recurring": [],
+      "targets": [
+        0,
+        1
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            0
+          ]
+        },
+        {
+          "root": 1,
+          "ids": [
+            1
+          ]
+        }
+      ],
+      "keeps_selection": true,
+      "undo": [
+        {
+          "call": "update_task",
+          "task": 1,
+          "paths": [
+            "priority"
+          ]
+        },
+        {
+          "call": "update_task",
+          "task": 0,
+          "paths": [
+            "priority"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "deadline is non-subtree and restores lead_days",
+      "parents": [
+        null,
+        0
+      ],
+      "selected": [
+        0,
+        1
+      ],
+      "action": "deadline",
+      "clear_date": false,
+      "stop_after": null,
+      "skipped": [],
+      "recurring": [],
+      "targets": [
+        0,
+        1
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            0
+          ]
+        },
+        {
+          "root": 1,
+          "ids": [
+            1
+          ]
+        }
+      ],
+      "keeps_selection": true,
+      "undo": [
+        {
+          "call": "update_task",
+          "task": 1,
+          "paths": [
+            "deadline",
+            "lead_days"
+          ]
+        },
+        {
+          "call": "update_task",
+          "task": 0,
+          "paths": [
+            "deadline",
+            "lead_days"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "duplicate collapses subtree and deletes copies newest first",
+      "parents": [
+        null,
+        0,
+        null
+      ],
+      "selected": [
+        0,
+        1,
+        2
+      ],
+      "action": "duplicate",
+      "clear_date": false,
+      "stop_after": null,
+      "skipped": [],
+      "recurring": [],
+      "targets": [
+        0,
+        2
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            0,
+            1
+          ]
+        },
+        {
+          "root": 2,
+          "ids": [
+            2
+          ]
+        }
+      ],
+      "keeps_selection": false,
+      "undo": [
+        {
+          "call": "delete_task",
+          "task": 2,
+          "paths": []
+        },
+        {
+          "call": "delete_task",
+          "task": 0,
+          "paths": []
+        }
+      ]
+    },
+    {
+      "name": "partial failure undoes only completed prefix newest first",
+      "parents": [
+        null,
+        null,
+        null
+      ],
+      "selected": [
+        0,
+        1,
+        2
+      ],
+      "action": "complete",
+      "clear_date": false,
+      "stop_after": 2,
+      "skipped": [],
+      "recurring": [],
+      "targets": [
+        0,
+        1,
+        2
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            0
+          ]
+        },
+        {
+          "root": 1,
+          "ids": [
+            1
+          ]
+        },
+        {
+          "root": 2,
+          "ids": [
+            2
+          ]
+        }
+      ],
+      "keeps_selection": false,
+      "undo": [
+        {
+          "call": "reopen_task",
+          "task": 1,
+          "paths": []
+        },
+        {
+          "call": "reopen_task",
+          "task": 0,
+          "paths": []
+        }
+      ]
+    },
+    {
+      "name": "mixed normal and recurring batch completion",
+      "parents": [
+        null,
+        null
+      ],
+      "selected": [
+        0,
+        1
+      ],
+      "action": "complete",
+      "clear_date": false,
+      "stop_after": null,
+      "skipped": [],
+      "recurring": [
+        1
+      ],
+      "targets": [
+        0,
+        1
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            0
+          ]
+        },
+        {
+          "root": 1,
+          "ids": [
+            1
+          ]
+        }
+      ],
+      "keeps_selection": false,
+      "undo": [
+        {
+          "call": "update_task",
+          "task": 1,
+          "paths": [
+            "due_date",
+            "due_datetime",
+            "due_timezone",
+            "deadline",
+            "lead_days"
+          ]
+        },
+        {
+          "call": "reopen_task",
+          "task": 0,
+          "paths": []
+        }
+      ]
+    },
+    {
+      "name": "date set restores three schedule fields",
+      "parents": [
+        null,
+        0
+      ],
+      "selected": [
+        0,
+        1
+      ],
+      "action": "date",
+      "clear_date": false,
+      "stop_after": null,
+      "skipped": [],
+      "recurring": [],
+      "targets": [
+        0,
+        1
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            0
+          ]
+        },
+        {
+          "root": 1,
+          "ids": [
+            1
+          ]
+        }
+      ],
+      "keeps_selection": false,
+      "undo": [
+        {
+          "call": "update_task",
+          "task": 1,
+          "paths": [
+            "due_date",
+            "due_datetime",
+            "due_timezone"
+          ]
+        },
+        {
+          "call": "update_task",
+          "task": 0,
+          "paths": [
+            "due_date",
+            "due_datetime",
+            "due_timezone"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "date clear also restores recurrence",
+      "parents": [
+        null
+      ],
+      "selected": [
+        0
+      ],
+      "action": "date",
+      "clear_date": true,
+      "stop_after": null,
+      "skipped": [],
+      "recurring": [],
+      "targets": [
+        0
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            0
+          ]
+        }
+      ],
+      "keeps_selection": false,
+      "undo": [
+        {
+          "call": "update_task",
+          "task": 0,
+          "paths": [
+            "due_date",
+            "due_datetime",
+            "due_timezone",
+            "recurrence"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "label skips already-labeled task in undo",
+      "parents": [
+        null,
+        null,
+        null
+      ],
+      "selected": [
+        0,
+        1,
+        2
+      ],
+      "action": "label",
+      "clear_date": false,
+      "stop_after": null,
+      "skipped": [
+        1
+      ],
+      "recurring": [],
+      "targets": [
+        0,
+        1,
+        2
+      ],
+      "covered": [
+        {
+          "root": 0,
+          "ids": [
+            0
+          ]
+        },
+        {
+          "root": 1,
+          "ids": [
+            1
+          ]
+        },
+        {
+          "root": 2,
+          "ids": [
+            2
+          ]
+        }
+      ],
+      "keeps_selection": true,
+      "undo": [
+        {
+          "call": "update_task",
+          "task": 2,
+          "paths": [
+            "label_ids"
+          ]
+        },
+        {
+          "call": "update_task",
+          "task": 0,
+          "paths": [
+            "label_ids"
+          ]
+        }
+      ]
+    }
+  ]
+}

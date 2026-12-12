@@ -34,8 +34,10 @@ enum DetailsDialog {
 /// hidden; the window drags by its top strip.
 struct RootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.openWindow) private var openWindow
     @AppStorage("tasks.sidebar.collapsed") private var collapsed = false
     @State private var floatingSidebar = false
+    @State private var lastActiveRefresh = Date.distantPast
 
     var body: some View {
         @Bindable var model = model
@@ -96,12 +98,26 @@ struct RootView: View {
         // A button that names no style gets the kit's bare one, never the system's bezel.
         .buttonStyle(.kitBare)
         .task {
+            NativeSurfaces.shared.onOpenTask = { id in
+                openWindow(id: "main")
+                NSApp.activate(ignoringOtherApps: true)
+                Task { @MainActor in await model.openTask(id) }
+            }
+            NativeSurfaces.shared.onOpenToday = {
+                openWindow(id: "main")
+                model.route = .today
+                NSApp.activate(ignoringOtherApps: true)
+            }
             await model.loadCatalog()
             await model.read()
+            lastActiveRefresh = Date()
             await PreviewSnapshots.run(model)
         }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-            // useReturnRefresh: coming back to the app reads the page again.
+            // useReturnRefresh: coming back to the app reads the page again, throttled to once per minute.
+            let now = Date()
+            guard now.timeIntervalSince(lastActiveRefresh) >= 60 else { return }
+            lastActiveRefresh = now
             Task { await model.refreshAll() }
         }
     }
@@ -118,9 +134,30 @@ struct RootView: View {
 
     private func content(_ layout: WindowLayout) -> some View {
         ZStack(alignment: .bottom) {
-            page
-                // Pages scroll clear of the floating focus bar.
-                .safeAreaPadding(.bottom, FocusBar.shown(app: model) ? 64 : 0)
+            VStack(spacing: 0) {
+                if !model.catalogError.isEmpty, !model.needsSignIn {
+                    HStack(spacing: 10) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Palette.danger)
+                        Text(model.catalogError)
+                            .font(.system(size: 12.5))
+                            .foregroundStyle(Palette.danger)
+                            .lineLimit(2)
+                        Spacer(minLength: 8)
+                        Button("Retry") { Task { await model.loadCatalog() } }
+                            .buttonStyle(.kitLink)
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 30)
+                    .padding(.bottom, 8)
+                    .background(Palette.surface2)
+                    .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+                }
+                page
+                    // Pages scroll clear of the floating focus bar.
+                    .safeAreaPadding(.bottom, FocusBar.shown(app: model) ? 64 : 0)
+            }
             VStack(spacing: 0) {
                 NoticeBar()
                 FocusBar()

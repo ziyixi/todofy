@@ -273,3 +273,19 @@ test('a timed task more than 30 minutes late is skipped after an outage', async 
   expect(await runReminders(env(), kv, Date.parse('2026-10-21T15:20:00Z'))).toMatchObject({ pushes: 1 });
   expect(sent.map((push) => push.message.title)).toEqual(['Synthetic r2']);
 });
+
+test('view=reminders returns open timed tasks and steps across active projects only', async () => {
+  await harness.db.batch([
+    insert('step-timed', { ...timed('2026-10-21T16:30:00.000Z'), kind: 'step', parent_id: 'd1' }),
+    insert('step-done', { ...timed('2026-10-21T16:45:00.000Z'), kind: 'step', parent_id: 'd1', completed: 1 }),
+  ]);
+  try {
+    const response = await harness.fetch('/api/tasks/v1/tasks?view=reminders&include_completed=true&page_size=100');
+    expect(response.status).toBe(200);
+    const body = (await response.json()) as { tasks?: { id: string }[] };
+    const ids = (body.tasks ?? []).map((task) => task.id).sort();
+    expect(ids).toEqual(['r1', 'r2', 'step-timed']);
+  } finally {
+    await harness.db.prepare("DELETE FROM tasks WHERE id IN ('step-timed', 'step-done')").run();
+  }
+});
