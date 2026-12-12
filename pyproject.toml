@@ -26,7 +26,7 @@ constraint-dependencies = [
   "numpy==2.5.4",
   "openai-codex==0.163.0",
   "pandas==2.3.3",
-  "pillow==12.3.0",
+  "pillow==13.0.0",
   "protobuf==7.36.1",
   "pyarrow==22.0.0",
   "pytest==9.2.0",
