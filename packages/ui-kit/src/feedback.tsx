@@ -12,6 +12,7 @@ import {
 import { Button, LinkButton } from './Button.tsx';
 import { Dialog } from './Dialog.tsx';
 import { KitIcon } from './icons.tsx';
+import { KIT_WORDS, KitLanguageContext, type KitLanguage } from './words.ts';
 
 /** How long a toast stays: long enough to read a line and reach its 撤销. */
 export const TOAST_MS = 5000;
@@ -81,7 +82,8 @@ function ToastView({ toast, onDone }: { toast: ShownToast; onDone: (id: number) 
  * Wrap an app once: it holds the page's toasts (a polite live region at the bottom) and its one confirmation dialog.
  * Components below call `useKit()` for `toast(...)` and `await confirm(...)`.
  */
-export function KitProvider({ children }: { children: ReactNode }) {
+export function KitProvider({ children, language = 'zh' }: { children: ReactNode; language?: KitLanguage }) {
+  const words = KIT_WORDS[language];
   const [toasts, setToasts] = useState<ShownToast[]>([]);
   const [pending, setPending] = useState<PendingConfirm | null>(null);
   const next = useRef(0);
@@ -103,34 +105,36 @@ export function KitProvider({ children }: { children: ReactNode }) {
     setPending(null);
   };
   return (
-    <KitContext.Provider value={kit}>
-      {children}
-      <div className="pc-toast-region" role="status" aria-live="polite">
-        {toasts.map((toast) => (
-          <ToastView key={toast.id} toast={toast} onDone={dismiss} />
-        ))}
-      </div>
-      <Dialog
-        open={pending !== null}
-        title={pending?.title ?? ''}
-        onClose={() => answer(false)}
-        variant="confirm"
-        role="alertdialog"
-        hideClose
-        footer={
-          <>
-            <Button kind="quiet" onClick={() => answer(false)}>
-              {pending?.cancelLabel ?? '取消'}
-            </Button>
-            <Button kind={pending?.danger ? 'danger' : 'primary'} data-autofocus onClick={() => answer(true)}>
-              {pending?.confirmLabel ?? '确定'}
-            </Button>
-          </>
-        }
-      >
-        {pending?.body}
-      </Dialog>
-    </KitContext.Provider>
+    <KitLanguageContext.Provider value={language}>
+      <KitContext.Provider value={kit}>
+        {children}
+        <div className="pc-toast-region" role="status" aria-live="polite">
+          {toasts.map((toast) => (
+            <ToastView key={toast.id} toast={toast} onDone={dismiss} />
+          ))}
+        </div>
+        <Dialog
+          open={pending !== null}
+          title={pending?.title ?? ''}
+          onClose={() => answer(false)}
+          variant="confirm"
+          role="alertdialog"
+          hideClose
+          footer={
+            <>
+              <Button kind="quiet" onClick={() => answer(false)}>
+                {pending?.cancelLabel ?? words.cancel}
+              </Button>
+              <Button kind={pending?.danger ? 'danger' : 'primary'} data-autofocus onClick={() => answer(true)}>
+                {pending?.confirmLabel ?? words.confirm}
+              </Button>
+            </>
+          }
+        >
+          {pending?.body}
+        </Dialog>
+      </KitContext.Provider>
+    </KitLanguageContext.Provider>
   );
 }
 

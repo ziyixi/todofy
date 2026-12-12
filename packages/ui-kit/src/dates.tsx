@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { KitIcon } from './icons.tsx';
 import { Popover, type CloseReason } from './Popover.tsx';
+import { KIT_WORDS, useKitWords, type KitLanguage, type KitWords } from './words.ts';
 
 /** A calendar day as YYYY-MM-DD in the browser's zone (what the kit's date controls read and write). */
 export function dayOf(date: Date): string {
@@ -29,13 +30,13 @@ function shiftMonth(day: string, months: number): string {
   return dayOf(date);
 }
 
-const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+function wordsOf(words: KitWords, day: string, today: string): string {
+  return words.day(noon(day), day.slice(0, 4) !== today.slice(0, 4));
+}
 
-/** 12月12日 周六, with the year when it is not this year's. */
-export function dayLabel(day: string, today = dayOf(new Date())): string {
-  const date = noon(day);
-  const year = day.slice(0, 4) === today.slice(0, 4) ? '' : `${day.slice(0, 4)}年`;
-  return `${year}${String(date.getMonth() + 1)}月${String(date.getDate())}日 周${WEEKDAYS[date.getDay()] ?? ''}`;
+/** 12月12日 周六 (Sat, Dec 12 in English), with the year when it is not this year's. */
+export function dayLabel(day: string, today = dayOf(new Date()), language: KitLanguage = 'zh'): string {
+  return wordsOf(KIT_WORDS[language], day, today);
 }
 
 export interface CalendarProps {
@@ -55,7 +56,8 @@ export interface CalendarProps {
  * One month of days (Sunday first) with the chosen day filled and today ringed. Arrows move a day or a week, Home/End
  * to the week's ends, PageUp/PageDown a month; Enter or a click chooses. Days outside min/max cannot be chosen.
  */
-export function Calendar({ value, onChange, min, max, today = dayOf(new Date()), label = '选择日期' }: CalendarProps) {
+export function Calendar({ value, onChange, min, max, today = dayOf(new Date()), label }: CalendarProps) {
+  const words = useKitWords();
   const [focused, setFocused] = useState(value || today);
   const grid = useRef<HTMLDivElement>(null);
   // Set by the keyboard: the focus follows `focused` once the (maybe new) month is drawn.
@@ -92,16 +94,17 @@ export function Calendar({ value, onChange, min, max, today = dayOf(new Date()),
     move(step());
   };
   return (
-    <div className="pc-calendar">
+    <div className="pc-calendar" data-month={month}>
       <div className="pc-calendar-head">
         <span className="pc-calendar-title" aria-live="polite">
-          {`${month.slice(0, 4)}年${String(Number(month.slice(5)))}月`}
+          {words.month(Number(month.slice(0, 4)), Number(month.slice(5)))}
         </span>
         <button
           type="button"
           className="pc-icon-btn"
           data-size="s"
-          aria-label="上个月"
+          data-turn="previous"
+          aria-label={words.previousMonth}
           onClick={() => setFocused(shiftMonth(focused, -1))}
         >
           <KitIcon name="chevronLeft" />
@@ -110,16 +113,22 @@ export function Calendar({ value, onChange, min, max, today = dayOf(new Date()),
           type="button"
           className="pc-icon-btn"
           data-size="s"
-          aria-label="下个月"
+          data-turn="next"
+          aria-label={words.nextMonth}
           onClick={() => setFocused(shiftMonth(focused, 1))}
         >
           <KitIcon name="chevronRight" />
         </button>
       </div>
-      <div className="pc-calendar-grid" role="grid" aria-label={label} ref={grid}>
+      <div className="pc-calendar-grid" role="grid" aria-label={label ?? words.chooseDate} ref={grid}>
         <div role="row" className="pc-calendar-week">
-          {WEEKDAYS.map((weekday) => (
-            <span role="columnheader" className="pc-calendar-weekday" key={weekday} aria-label={`周${weekday}`}>
+          {words.weekdays.map((weekday, index) => (
+            <span
+              role="columnheader"
+              className="pc-calendar-weekday"
+              key={words.weekdayNames[index]}
+              aria-label={words.weekdayNames[index]}
+            >
               {weekday}
             </span>
           ))}
@@ -134,7 +143,7 @@ export function Calendar({ value, onChange, min, max, today = dayOf(new Date()),
                 className="pc-calendar-day"
                 data-day={day}
                 data-outside={day.slice(0, 7) === month ? undefined : ''}
-                aria-label={dayLabel(day, '')}
+                aria-label={wordsOf(words, day, '')}
                 aria-selected={day === value}
                 aria-current={day === today ? 'date' : undefined}
                 aria-disabled={allowed(day) ? undefined : true}
@@ -178,18 +187,8 @@ export interface DateFieldProps {
  * the day in words, and a frosted panel with the month, 今天 and, when allowed, 清除.
  */
 export function DateField(props: DateFieldProps) {
-  const {
-    label,
-    showLabel,
-    value,
-    onChange,
-    min,
-    max,
-    placeholder = '选择日期',
-    clearable,
-    disabled,
-    firstFocus,
-  } = props;
+  const { label, showLabel, value, onChange, min, max, placeholder, clearable, disabled, firstFocus } = props;
+  const words = useKitWords();
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
@@ -203,7 +202,7 @@ export function DateField(props: DateFieldProps) {
     if (day !== value) onChange(day);
   };
   const todayAllowed = (min === undefined || today >= min) && (max === undefined || today <= max);
-  const text = value ? dayLabel(value, today) : placeholder;
+  const text = value ? wordsOf(words, value, today) : (placeholder ?? words.chooseDate);
   const button = (
     <button
       ref={trigger}
@@ -212,7 +211,7 @@ export function DateField(props: DateFieldProps) {
       className="pc-select"
       aria-haspopup="dialog"
       aria-expanded={open}
-      aria-label={showLabel ? undefined : `${label}：${text}`}
+      aria-label={showLabel ? undefined : `${label}${words.colon}${text}`}
       aria-labelledby={showLabel ? `${id}-label ${id}` : undefined}
       disabled={disabled}
       data-autofocus={firstFocus ? '' : undefined}
@@ -278,6 +277,7 @@ function DatePanelBody({
   todayAllowed: boolean;
   clearable: boolean;
 }) {
+  const words = useKitWords();
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     // The chosen day (or today) takes the focus as the panel opens, so the arrows work at once.
@@ -288,11 +288,11 @@ function DatePanelBody({
       <Calendar value={value} onChange={onPick} min={min} max={max} today={today} label={label} />
       <div className="pc-date-panel-foot">
         <button type="button" className="pc-link" disabled={!todayAllowed} onClick={() => onPick(today)}>
-          今天
+          {words.today}
         </button>
         {clearable && value ? (
           <button type="button" className="pc-link" onClick={() => onPick('')}>
-            清除
+            {words.clear}
           </button>
         ) : null}
       </div>
@@ -318,6 +318,7 @@ function two(value: number): string {
  * two small boxes; ArrowUp/ArrowDown step them, and a value only reaches `onChange` once both parts are valid.
  */
 export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) {
+  const words = useKitWords();
   const id = useId();
   const [hours = '', minutes = ''] = value ? value.split(':') : [];
   const [draft, setDraft] = useState<{ hours: string; minutes: string } | null>(null);
@@ -343,7 +344,7 @@ export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) 
       inputMode="numeric"
       maxLength={2}
       placeholder="--"
-      aria-label={`${label}：${name}`}
+      aria-label={`${label}${words.colon}${name}`}
       value={shown[part]}
       disabled={disabled}
       onChange={(event) => commit({ ...shown, [part]: event.currentTarget.value.replace(/\D/g, '') })}
@@ -368,9 +369,9 @@ export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) 
           if (!event.currentTarget.contains(event.relatedTarget)) setDraft(null);
         }}
       >
-        {box('hours', '时')}
+        {box('hours', words.hours)}
         <span aria-hidden="true">:</span>
-        {box('minutes', '分')}
+        {box('minutes', words.minutes)}
       </div>
     </div>
   );

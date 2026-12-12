@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useId, useRef, type ReactNode } from 'react';
 import { IconButton } from './Button.tsx';
 import { KitIcon } from './icons.tsx';
+import { useKitWords } from './words.ts';
 
 export interface DialogProps {
   open: boolean;
@@ -25,6 +26,7 @@ export interface DialogProps {
  * `data-autofocus` takes focus.
  */
 export function Dialog({ open, title, onClose, children, footer, size, hideClose, variant, role }: DialogProps) {
+  const words = useKitWords();
   const id = useId();
   const ref = useRef<HTMLDialogElement>(null);
   const dismiss = useEffectEvent(() => onClose());
@@ -63,7 +65,9 @@ export function Dialog({ open, title, onClose, children, footer, size, hideClose
         <h2 className="pc-dialog-title" id={`${id}-title`}>
           {title}
         </h2>
-        {hideClose ? null : <IconButton label="关闭" icon={<KitIcon name="close" />} size="s" onClick={onClose} />}
+        {hideClose ? null : (
+          <IconButton label={words.close} icon={<KitIcon name="close" />} size="s" onClick={onClose} />
+        )}
       </header>
       <div className="pc-dialog-body">{children}</div>
       {footer === undefined ? null : <footer className="pc-dialog-foot">{footer}</footer>}

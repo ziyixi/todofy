@@ -1,5 +1,6 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { KitIcon } from './icons.tsx';
+import { useKitWords } from './words.ts';
 
 export interface Choice<T> {
   value: T;
@@ -187,7 +188,10 @@ export interface PagerProps {
 }
 
 /** Steps through periods: previous, the current one, next. */
-export function Pager({ children, onPrevious, onNext, previousLabel = '上一页', nextLabel = '下一页' }: PagerProps) {
+export function Pager({ children, onPrevious, onNext, previousLabel: previous, nextLabel: next }: PagerProps) {
+  const words = useKitWords();
+  const previousLabel = previous ?? words.previousPage;
+  const nextLabel = next ?? words.nextPage;
   return (
     <div className="pc-pager">
       <button
