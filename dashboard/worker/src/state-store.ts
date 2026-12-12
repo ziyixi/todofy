@@ -393,6 +393,8 @@ export abstract class HomeStore extends DurableObject<Env> {
       policy: () => this.policyState ?? POLICY_MISSING,
       registry: guarded,
       proofs: this.passkeys,
+      fixGrantKey: env.OPS_FIX_GRANT_KEY,
+      mergedScopeEnv: env,
     });
     this.guardrails = guardrails;
     const lastTickAt = (): number | null => (this.doc<MetaDoc>('meta') ?? NO_META).last_tick_at;

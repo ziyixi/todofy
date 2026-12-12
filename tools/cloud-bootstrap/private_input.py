@@ -2,13 +2,75 @@
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import os
+import re
 import secrets
 import stat
 import tempfile
 from pathlib import Path
+
+_ED_P = (1 << 255) - 19
+_ED_D = (-121665 * pow(121666, _ED_P - 2, _ED_P)) % _ED_P
+_ED_I = pow(2, (_ED_P - 1) // 4, _ED_P)
+_ED_BY = (4 * pow(5, _ED_P - 2, _ED_P)) % _ED_P
+_HEX64 = re.compile(r"[0-9a-f]{64}")
+
+
+def _ed_base_point() -> tuple[int, int, int, int]:
+    xx = ((_ED_BY * _ED_BY - 1) * pow(_ED_D * _ED_BY * _ED_BY + 1, _ED_P - 2, _ED_P)) % _ED_P
+    x = pow(xx, (_ED_P + 3) // 8, _ED_P)
+    if (x * x - xx) % _ED_P != 0:
+        x = (x * _ED_I) % _ED_P
+    bx = _ED_P - x if x & 1 else x
+    return (bx, _ED_BY, 1, (bx * _ED_BY) % _ED_P)
+
+
+_ED_B = _ed_base_point()
+
+
+def _ed_add(p1: tuple[int, int, int, int], p2: tuple[int, int, int, int]) -> tuple[int, int, int, int]:
+    x1, y1, z1, t1 = p1
+    x2, y2, z2, t2 = p2
+    a = ((y1 - x1) * (y2 - x2)) % _ED_P
+    b = ((y1 + x1) * (y2 + x2)) % _ED_P
+    c = (2 * _ED_D * t1 * t2) % _ED_P
+    d = (2 * z1 * z2) % _ED_P
+    e, f, g, h = (b - a) % _ED_P, (d - c) % _ED_P, (d + c) % _ED_P, (b + a) % _ED_P
+    return ((e * f) % _ED_P, (g * h) % _ED_P, (f * g) % _ED_P, (e * h) % _ED_P)
+
+
+def ed25519_public_key(seed_hex: str) -> str:
+    """Derive the 32-byte RFC 8032 Ed25519 public key (unpadded base64url) from a 64-hex seed."""
+    if not isinstance(seed_hex, str) or _HEX64.fullmatch(seed_hex) is None:
+        raise BootstrapError("OPS_FIX_GRANT_KEY_INVALID")
+    digest = bytearray(hashlib.sha512(bytes.fromhex(seed_hex)).digest()[:32])
+    digest[0] &= 248
+    digest[31] &= 63
+    digest[31] |= 64
+    scalar = int.from_bytes(digest, "little")
+    result = (0, 1, 1, 0)
+    acc = _ED_B
+    while scalar > 0:
+        if scalar & 1:
+            result = _ed_add(result, acc)
+        acc = _ed_add(acc, acc)
+        scalar >>= 1
+    x, y, z, _ = result
+    zi = pow(z, _ED_P - 2, _ED_P)
+    rx, ry = (x * zi) % _ED_P, (y * zi) % _ED_P
+    encoded = (ry | ((rx & 1) << 255)).to_bytes(32, "little")
+    return base64.urlsafe_b64encode(encoded).rstrip(b"=").decode("ascii")
+
+
+def derived_variables(configured: dict[str, str]) -> dict[str, str]:
+    """Non-secret repository variables derived from generated production secrets."""
+    seed = configured.get("DASHBOARD_OPS_FIX_GRANT_KEY")
+    if not seed:
+        return {}
+    return {"OPS_FIX_GRANT_PUBLIC_KEY": ed25519_public_key(seed)}
 
 
 class BootstrapError(ValueError):
@@ -143,6 +205,7 @@ def reuse_worker_secrets(value: dict, result: dict[str, str]) -> None:
                 "REPORT_HMAC_KEY",
                 "CF_ANALYTICS_TOKEN",
                 "RECEIVE_ADDRESS",
+                "OPS_FIX_GRANT_KEY",
             }:
                 source = prefix + "_" + name
                 if source in result and result[source] != item:
@@ -204,7 +267,12 @@ def generate_missing(value: dict, result: dict[str, str]) -> None:
     ):
         if not result.get(name):
             result[name] = secrets.token_urlsafe(32)
-    for name in ("FLEET_REPORT_HMAC_KEY", "MAIL_HERO_CREDENTIAL_KEY", "MAIL_HERO_BACKUP_RECEIPT_KEY"):
+    for name in (
+        "FLEET_REPORT_HMAC_KEY",
+        "MAIL_HERO_CREDENTIAL_KEY",
+        "MAIL_HERO_BACKUP_RECEIPT_KEY",
+        "DASHBOARD_OPS_FIX_GRANT_KEY",
+    ):
         if not result.get(name):
             result[name] = secrets.token_hex(32)
 

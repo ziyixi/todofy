@@ -1,0 +1,41 @@
+# Known secrets, variables, and shell-script exemptions not yet produced by `tools/cloud-bootstrap --mode fresh`.
+#
+# rule REBUILD-PARITY (.github/scripts/test_rebuild_parity.py, tools/rules/rules.toml):
+# This ledger ONLY SHRINKS. Every entry must explain why a clean rebuild does not auto-generate it yet; stale entries
+# fail the test, and new production secrets or workflow variables must be wired into `tools/cloud-bootstrap` instead of
+# adding entries here.
+
+[workflow_secrets]
+DASHBOARD_ALERT_MAIL_API_KEY = "retired fallback mail secret kept only for existing deploy compatibility (dashboard/docs/setup.md)"
+DASHBOARD_ALERT_MAIL_FROM = "retired fallback mail sender kept only for existing deploy compatibility (dashboard/docs/setup.md)"
+DASHBOARD_GITHUB_ACTIONS_TOKEN = "optional owner-created fine-grained GitHub token (Actions read + public Contents read)"
+FLEET_REPORT_HMAC_KEY_PREVIOUS = "optional temporary rotation-window secret for Fleet report HMAC rollover"
+K3S_CLUSTER_CA = "cluster CA exported after initial k3s host bootstrap"
+PRIVATE_DEPLOY_VARS = "optional private-lane deployment variable map outside public bootstrap"
+PRIVATE_RECOVERY_SECRETS = "optional private-lane recovery secret map outside public bootstrap"
+TASKS_MAC_SIGNING_P12 = "optional Apple Developer ID signing certificate supplied by owner for macOS release"
+TASKS_MAC_SIGNING_PASSWORD = "optional password for TASKS_MAC_SIGNING_P12"
+TASKS_MAC_SPARKLE_PRIVATE_KEY = "optional Sparkle EdDSA signing key supplied by owner for macOS appcast"
+TODOFY_PRIVATE_SSH_KEY = "read-only deploy key for the separate private repository"
+
+[workflow_vars]
+CI_REUSE_MODE = "optional CI rollback switch (unset = tree reuse, sha = exact-SHA fallback)"
+DASHBOARD_PASSKEY_RECOVERY = "optional emergency passkey recovery toggle (unset = off)"
+MAILSORT_MODE = "optional emergency mode ceiling for mailsort (unset = off)"
+VPS_BOOTSTRAP_CERT = "optional custom bootstrap certificate override for VPS drill/setup"
+WEBSITE_BOOTSTRAP_APPROVAL = "optional one-time website bootstrap approval flag"
+WEBSITE_LEGACY_REPOSITORY = "optional legacy website repository compatibility variable"
+
+[app_secrets]
+"fleet:REPORT_HMAC_KEY_PREVIOUS" = "optional temporary rotation-window secret for Fleet report HMAC rollover"
+"home:ALERT_MAIL_API_KEY" = "retired fallback mail secret kept only for existing deploy compatibility"
+"home:ALERT_MAIL_FROM" = "retired fallback mail sender kept only for existing deploy compatibility"
+"home:GITHUB_ACTIONS_TOKEN" = "optional owner-created fine-grained GitHub token (Actions read + public Contents read)"
+"home:PLATFORM_OPS_TOKEN" = "generated on the VPS platform-settings side and reused from vps.platform_env during adopt"
+"mail-hero:ACCESS_CLIENT_ID" = "optional Access service token client ID for external webhook caller"
+"mail-hero:ACCESS_CLIENT_SECRET" = "optional Access service token client secret for external webhook caller"
+"model-router:ANTHROPIC_ADMIN_KEY" = "optional Anthropic organization admin key for invoice reconciliation"
+"todofy:MAIL_WEBHOOK_TOKEN_SHA256_PREVIOUS" = "optional temporary rotation-window digest for mail webhook rollover"
+
+[shell_cert_sha1]
+# Empty: no shell script may hardcode a personal 40-hex certificate SHA-1 fingerprint.

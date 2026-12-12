@@ -28,6 +28,7 @@ from github_secrets import set_production, worker_secret_values
 from inventory_pr import create as inventory_pr
 from private_input import (
     BootstrapError,
+    derived_variables,
     generated_secrets,
     read_document,
     read_private,
@@ -187,7 +188,7 @@ def main(argv: list[str] | None = None) -> int:
                 raise BootstrapError("VPS_PRIVATE_OUTPUT_MISMATCH")
         else:
             write_private(args.output, vps, REPO)
-        setup = initialize_github(profile["repository"], mode=args.mode)
+        setup = initialize_github(profile["repository"], mode=args.mode, extra_variables=derived_variables(configured))
         set_production(profile["repository"], configured)
         event("production_secrets_set", secret_names=sorted(configured), vps_private_written=True, **setup)
         return 0

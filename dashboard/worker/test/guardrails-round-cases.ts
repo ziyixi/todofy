@@ -15,6 +15,7 @@ import {
   draft,
   FIX,
   FIX_SCOPE,
+  harness,
   HOUR,
   MINUTE,
   newItem,
@@ -515,6 +516,115 @@ export function roundCases(): void {
         expect(again.ok && again.fixes.map((fix) => fix.item.id)).toEqual([item.id]);
         expect(h.readRows('SELECT ci_failures FROM ops_fix_locks')).toEqual([{ ci_failures: 0 }]);
       }
+    });
+
+    it('does not burn the daily merge cap or count unreported when an approved fix is explained', async () => {
+      const h = await ready((value) => {
+        at(policyOf(value), 'owner_caps').approve_code_fix = 3;
+      });
+      const first = await approvedFix(h, 1);
+      const second = await approvedFix(h, 2);
+      const listed = await h.guard.fixList('ops', FIX);
+      if (!listed.ok) throw new Error('refused');
+      expect(listed.fixes.map((fix) => fix.item.id)).toEqual([first.id]);
+      const lock = listed.fixes[0]?.lock;
+      if (lock === undefined) throw new Error('no lock');
+      const explained = await h.guard.fixReport(
+        'ops',
+        {
+          lock_id: lock.lock_id,
+          token: lock.token,
+          item_id: first.id,
+          etag: fresh(h, first.number).etag,
+          result: 'explained',
+          reason: 'dev_change',
+          days: 2,
+          pull_request: 581,
+        },
+        FIX + MINUTE,
+      );
+      expect(explained).toMatchObject({ ok: true, item: { state: 'harmless' } });
+      // Same day: merges_per_day = 1 was NOT consumed by the explained handout, so the second approved fix is handed out.
+      const again = await h.guard.fixList('ops', FIX + 2 * MINUTE);
+      expect(again.ok && again.fixes.map((fix) => fix.item.id)).toEqual([second.id]);
+    });
+
+    it('signs split Ed25519 Ops-Fix-Grant trailers and audits post-merge public scope violations', async () => {
+      // RFC 8032 TEST 1 seed -> deterministic Ed25519 public key d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a.
+      const seed = '9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60';
+      const pubHex = 'd75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a';
+      const pubRaw = new Uint8Array((pubHex.match(/../g) ?? []).map((byte) => Number.parseInt(byte, 16)));
+      const fetches: string[] = [];
+      const h = await harness(undefined, undefined, {
+        fixGrantKey: seed,
+        mergedScopeEnv: { GITHUB_REPOSITORY: 'example/repo', GITHUB_ACTIONS_TOKEN: 'synthetic_token_0123456789' },
+        scopeFetch: (url: string) => {
+          fetches.push(url);
+          return Promise.resolve(
+            new Response(
+              JSON.stringify({
+                files: [
+                  { filename: 'mail-hero/worker/src/other.ts' },
+                  { filename: 'synthetic/guarded/secret.ts' },
+                  { filename: 'handoff/ignored.md' },
+                ],
+              }),
+              { status: 200, headers: { 'content-type': 'application/json' } },
+            ),
+          );
+        },
+      });
+      setSwitches(h, 'allow_t1', 'allow');
+      const item = await approvedFix(h, 1);
+      const listed = await h.guard.fixList('ops', FIX);
+      if (!listed.ok) throw new Error('refused');
+      const fix = listed.fixes[0];
+      if (fix === undefined) throw new Error('no fix');
+      expect(fix.public_grant).toMatch(/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]{86}$/);
+      expect(fix.private_grant).toBeUndefined();
+      // Verify the WebCrypto signature against the RFC 8032 public key and domain separator.
+      const [payloadB64 = '', sigB64 = ''] = (fix.public_grant ?? '').split('.');
+      const decodeB64Url = (input: string): Uint8Array => {
+        const padded = input.replace(/-/g, '+').replace(/_/g, '/') + '='.repeat((4 - (input.length % 4)) % 4);
+        return Uint8Array.from(atob(padded), (ch) => ch.charCodeAt(0));
+      };
+      const payloadBytes = decodeB64Url(payloadB64);
+      const sigBytes = decodeB64Url(sigB64);
+      const payload = JSON.parse(new TextDecoder().decode(payloadBytes)) as Record<string, unknown>;
+      expect(payload).toMatchObject({
+        v: 1,
+        repo: 'public',
+        item: item.id,
+        pin: false,
+        scopes: FIX_SCOPE,
+      });
+      const verifyKey = await crypto.subtle.importKey('raw', pubRaw, { name: 'Ed25519' }, false, ['verify']);
+      const domain = new TextEncoder().encode('todofy.ops.fix.grant.v1\x00');
+      const msg = new Uint8Array(domain.length + payloadBytes.length);
+      msg.set(domain, 0);
+      msg.set(payloadBytes, domain.length);
+      expect(await crypto.subtle.verify({ name: 'Ed25519' }, verifyKey, sigBytes, msg)).toBe(true);
+
+      // Post-merge commit scope violation logs counts only (never file paths).
+      const merged = await h.guard.fixReport(
+        'ops',
+        {
+          lock_id: fix.lock.lock_id,
+          token: fix.lock.token,
+          item_id: item.id,
+          etag: fresh(h, item.number).etag,
+          result: 'merged',
+          commit: 'c'.repeat(40),
+        },
+        FIX + MINUTE,
+      );
+      expect(merged).toMatchObject({ ok: true, item: { state: 'fixed_pending_verify' } });
+      expect(fetches).toEqual([`https://api.github.com/repos/example/repo/commits/${'c'.repeat(40)}`]);
+      expect(
+        audit(h)
+          .filter((row) => row.op === 'fix_scope_violation')
+          .map((row) => [row.result, JSON.parse(row.params) as unknown]),
+      ).toEqual([['violation', { out_of_scope: 2, guarded: 1 }]]);
     });
   });
 

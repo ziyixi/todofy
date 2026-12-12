@@ -180,3 +180,11 @@ config = ["tools/bazel/lean/defs.bzl"]
 check = ["tools/bazel/lean/check_lean.py", "tools/bazel/lean/export_cases.py"]
 ledger = ["contracts/*/exceptions.toml"]
 fix = "bazel test //contracts/<name>:check plus the implementation test its README names; fix the code, not the cases. A changed rule is a new contracts/<name>-v<N+1> with its own cases; an exceptions.toml waiver goes in the same commit that fixes its gap."
+
+[[rule]]
+id = "REBUILD-PARITY"
+rule = "工作流引用的 secrets/vars 与应用的 personal/manual secrets 须能由 tools/cloud-bootstrap --mode fresh 自动生成或登记在只减不增的手工缺口台账；shell 脚本不得硬编码个人证书 SHA-1 指纹。"
+config = ["tools/cloud-bootstrap/bootstrap_manual_gaps.toml"]
+check = [".github/scripts/test_rebuild_parity.py"]
+ledger = ["tools/cloud-bootstrap/bootstrap_manual_gaps.toml"]
+fix = "Wire the new secret/var into tools/cloud-bootstrap (private_input.py / github_config.py / bootstrap.py), or read any certificate SHA-1 from an optional environment variable."

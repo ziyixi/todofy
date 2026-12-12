@@ -143,10 +143,17 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBinding
    */
   readonly CF_ANALYTICS_TOKEN?: string;
   /**
-   * Optional read-only GitHub token (Actions read on GITHUB_REPOSITORY only), sent only with github-actions.ts's GETs of
-   * the allowlisted workflows' runs at api.github.com; never logged, served or sent elsewhere. Without it nothing is read.
+   * Optional read-only GitHub token (Actions read and public Contents read on GITHUB_REPOSITORY), sent only with
+   * github-actions.ts's GETs of allowlisted workflows and post-merge fix commit scope verification at api.github.com;
+   * never logged, served or sent elsewhere. Without it nothing is read.
    */
   readonly GITHUB_ACTIONS_TOKEN?: string;
+  /**
+   * Optional 64-hex RFC 8032 Ed25519 signing seed (GitHub environment secret DASHBOARD_OPS_FIX_GRANT_KEY): signs
+   * `Ops-Fix-Grant` commit trailers issued by `ops_fix_list` (guardrails/fix-grant.ts), verified in CI with the
+   * matching public key variable `OPS_FIX_GRANT_PUBLIC_KEY`. Never logged or served.
+   */
+  readonly OPS_FIX_GRANT_KEY?: string;
   /**
    * Retired with the fallback mail (docs/design.md §5.6): declared so a release accepts the Worker's existing values;
    * nothing reads them and Home sends no mail.

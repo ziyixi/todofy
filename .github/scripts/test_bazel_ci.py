@@ -864,7 +864,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             cache_actions = [step["uses"].split("@")[0] for step in steps if "cache" in step.get("uses", "")]
             self.assertEqual(
                 cache_actions,
-                ["actions/cache/restore", "actions/cache/restore", "actions/cache/save"],
+                ["actions/cache/restore", "actions/cache/restore"],
             )
 
     def test_branch_pushes_require_the_pinned_private_commit_on_the_private_main(self):
@@ -1908,6 +1908,7 @@ exec "$SYNTHETIC_GIT" "$@"
                 "BRANCH": "${{ github.ref_name }}",
                 "PRIVATE_REVISION": "${{ inputs.revision }}",
                 "BASE_PRIVATE_REVISION": "${{ steps.baseline.outputs.revision }}",
+                "OPS_FIX_GRANT_PUBLIC_KEY": "${{ vars.OPS_FIX_GRANT_PUBLIC_KEY }}",
             },
         )
         self.assertNotIn("with", step)
@@ -2534,10 +2535,13 @@ exec "$SYNTHETIC_GIT" "$@"
             {
                 "changes": ["~/.cache/personal-cloud-bazel/repository"],
                 "checks": ["~/.cache/personal-cloud-bazel/actions"],
-                "private-plan": ["~/.cache/personal-cloud-bazel/actions"],
-                "private-shards": ["~/.cache/personal-cloud-bazel/actions"],
             },
         )
+        # Private checks never save action outputs to the public Actions cache and write only to an ephemeral dir.
+        private_text = (ROOT / ".github/workflows/private-check.yml").read_text()
+        self.assertNotIn("actions/cache/save", private_text)
+        self.assertNotIn("--disk_cache=$HOME/.cache/personal-cloud-bazel/actions", private_text)
+        self.assertIn("--disk_cache=$RUNNER_TEMP/private-bazel-actions", private_text)
         script = (ROOT / "tools/bazel/ci/run.py").read_text()
         self.assertLess(
             script.index('"shutdown"]'),
@@ -2626,17 +2630,14 @@ exec "$SYNTHETIC_GIT" "$@"
                 self.assertEqual(first_match(producer, published, family=family, week="2026-W48"), 1)
                 self.assertEqual(first_match(producer, published, family=family, files=changed, week="2026-W48"), 2)
                 self.assertIsNone(first_match(producer, published, family="cpu", files=changed, week="2026-W48"))
+        private_actions = "${{ runner.temp }}/private-bazel-actions"
         for job in ("private-plan", "private-shards"):
-            private = restore(job, actions)
+            private = restore(job, private_actions)
             for family in ("node", "python", "workerd"):
                 with self.subTest(consumer=job, family=family):
                     published = render(producer["key"], sha="previous", family=family, week="2026-W48")
                     self.assertIsNotNone(first_match(private, published))
                     self.assertIsNone(first_match(private, published, runner="macOS"))
-            published_self = render(private["key"], sha="previous", week="2026-W47")
-            with self.subTest(consumer=job, family="self"):
-                self.assertEqual(first_match(private, published_self, week="2026-W47"), 0)
-                self.assertEqual(first_match(private, published_self, week="2026-W48"), 1)
 
     def test_private_selection_uses_the_pinned_entry_point_and_only_returns_a_boolean(self):
         check = workflow_data(ROOT / ".github/workflows/private-check.yml")

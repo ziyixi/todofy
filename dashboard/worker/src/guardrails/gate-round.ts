@@ -48,6 +48,7 @@ import type { OpsPolicy, PolicyRule } from '../ops-policy.ts';
 import { DAY_MS, HOUR_MS, MINUTE_MS } from '../time.ts';
 import { recentOutOfWindow } from './conditions.ts';
 import { optionOf, sealPlan } from './fingerprint.ts';
+import { issueFixGrants, verifyMergedCommitScope } from './fix-grant.ts';
 import { ROUND_EXPIRED, ROUND_RUNNING, ROUNDS_PER_SLOT } from './lease.ts';
 import {
   attemptsAllowed,
@@ -536,7 +537,7 @@ export abstract class GuardRound extends GuardBase {
         return { token, hash: await sha256(token), lock_id: newId('f') };
       }),
     );
-    return this.storage.transactionSync(() => {
+    const outcome = this.storage.transactionSync(() => {
       const call: AuditCall = {
         ref: { via, lease_id: secrets[0]?.lock_id ?? newId('f') },
         item: null,
@@ -596,8 +597,23 @@ export abstract class GuardRound extends GuardBase {
         left--;
       }
       const explain = this.explainLocks(policy, owners, secrets.slice(waiting.length), now);
-      return { ok: true, fixes, explain };
+      return { ok: true as const, fixes, explain };
     });
+    if (!outcome.ok || this.fixGrantKey === undefined || outcome.fixes.length === 0) return outcome;
+    const signed = await Promise.all(
+      outcome.fixes.map(async (fix) => ({
+        ...fix,
+        ...(await issueFixGrants(this.fixGrantKey, {
+          itemId: fix.item.id,
+          planId: fix.approved.plan_id,
+          fingerprint: fix.approved.fingerprint,
+          scope: fix.approved.scope,
+          now,
+          lockExpiresAt: fix.lock.expires_at,
+        })),
+      })),
+    );
+    return { ok: true, fixes: signed, explain: outcome.explain };
   }
 
   /**
@@ -676,7 +692,7 @@ export abstract class GuardRound extends GuardBase {
       this.readRows<{ n: number }>(
         `SELECT
         (SELECT count(*) FROM ops_audit l WHERE l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ? AND NOT EXISTS (SELECT 1 FROM ops_audit f
-          WHERE f.item = l.item AND f.lease_id = l.lease_id AND f.op = 'fix_failed' AND f.result = 'ok'))
+          WHERE f.item = l.item AND f.lease_id = l.lease_id AND f.op IN ('fix_failed','fix_explained') AND f.result = 'ok'))
       + (SELECT count(*) FROM ops_audit m WHERE m.op = 'fix_merged' AND m.result = 'ok' AND m.at >= ? AND NOT EXISTS (SELECT 1 FROM ops_audit l
           WHERE l.item = m.item AND l.lease_id = m.lease_id AND l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ?))
       + (SELECT count(*) FROM ops_fix_locks WHERE expires_at > ? AND taken_at < ? AND approval != ?) AS n`,
@@ -695,7 +711,7 @@ export abstract class GuardRound extends GuardBase {
     return (
       this.readRows<{ n: number }>(
         `SELECT count(*) AS n FROM ops_audit l WHERE l.item = ? AND l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ?
-        AND NOT EXISTS (SELECT 1 FROM ops_audit r WHERE r.item = l.item AND r.lease_id = l.lease_id AND r.op IN ('fix_merged','ci_failed','fix_failed')
+        AND NOT EXISTS (SELECT 1 FROM ops_audit r WHERE r.item = l.item AND r.lease_id = l.lease_id AND r.op IN ('fix_merged','ci_failed','fix_failed','fix_explained')
           AND r.result = 'ok')
         AND NOT EXISTS (SELECT 1 FROM ops_fix_locks k WHERE k.item = l.item AND k.lock_id = l.lease_id AND k.expires_at > ?)`,
         item,
@@ -723,7 +739,7 @@ export abstract class GuardRound extends GuardBase {
     const hash = await sha256(input.token);
     const before = this.inbox.get(number);
     const sealed = input.plan === undefined || before === null ? null : await sealPlan(input.plan, before);
-    return this.storage.transactionSync(() => {
+    const outcome = this.storage.transactionSync(() => {
       const call: AuditCall = { ref: { via, lease_id: input.lock_id }, item: number, op: 'fix_report', now };
       const policy = this.validPolicy();
       if (!this.leases.lastHandout(number, input.lock_id, hash)) return this.refuse(call, 'lock_invalid');
@@ -738,10 +754,41 @@ export abstract class GuardRound extends GuardBase {
       if (input.result === 'ci_failed' && failures < policy.policy.fix_run.ci_failures_max) {
         this.leases.ciFailed(number);
         this.audit({ ...call, op: 'ci_failed' }, { count: failures }, 'ok');
-        return { ok: true, item: itemRef(item), ci_failures: failures };
+        return { ok: true as const, item: itemRef(item), ci_failures: failures };
       }
       return this.fixFailed(call, policy, { input, item, sealed, failures });
     });
+    if (outcome.ok && input.result === 'merged' && input.commit !== undefined && before !== null) {
+      await this.auditMergedScope({ via, lockId: input.lock_id, number, commit: input.commit, before, now });
+    }
+    return outcome;
+  }
+
+  private async auditMergedScope(args: {
+    readonly via: Via;
+    readonly lockId: string;
+    readonly number: number;
+    readonly commit: string;
+    readonly before: Item;
+    readonly now: number;
+  }): Promise<void> {
+    if (this.mergedScopeEnv === undefined || args.before.approved === null) return;
+    const approved = optionOf(args.before, args.before.approved.plan_id);
+    const policy = this.validPolicy();
+    if (approved === undefined || policy === null) return;
+    const result = await verifyMergedCommitScope(
+      this.mergedScopeEnv,
+      args.commit,
+      approved.scope,
+      policy.policy.home_only.guarded_paths,
+      this.scopeFetch,
+    );
+    if (result.status !== 'violation') return;
+    this.audit(
+      { ref: { via: args.via, lease_id: args.lockId }, item: args.number, op: 'fix_scope_violation', now: args.now },
+      { out_of_scope: result.outOfScope, guarded: result.guarded },
+      'violation',
+    );
   }
 
   private fixEnded(call: AuditCall, input: FixReportInput, item: Item): Outcome<{ item: ItemRef }> {

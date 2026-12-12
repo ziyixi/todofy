@@ -85,6 +85,11 @@ option (common.wire.v1.formats) = {
   description: "Home's short hash of a fix plan option and the item's condition."
 };
 option (common.wire.v1.formats) = {
+  name: "FixGrant"
+  pattern: "[A-Za-z0-9_-]{16,1800}\\.[A-Za-z0-9_-]{86}"
+  description: "Ed25519-signed base64url(payload).base64url(signature) token for a fix run's Ops-Fix-Grant commit trailer."
+};
+option (common.wire.v1.formats) = {
   name: "Source"
   pattern: "[a-z][a-z0-9-]{0,31}"
   description: "ops-v1's Source: an app, dashboard or cloudflare."
@@ -1494,6 +1499,10 @@ message FixAssignment {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
   ];
+  // Signed public-repository Ops-Fix-Grant token when OPS_FIX_GRANT_KEY is configured; absent otherwise.
+  optional string public_grant = 6 [(common.wire.v1.field).format = "FixGrant"];
+  // Signed private-repository Ops-Fix-Grant token when the approved scope includes private/ paths; absent otherwise.
+  optional string private_grant = 7 [(common.wire.v1.field).format = "FixGrant"];
 }
 
 // One item waiting for the owner that a fix run may only explain: Home may not approve its change itself (a guarded

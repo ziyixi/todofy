@@ -176,6 +176,11 @@ def prepare(root: Path, work: Path, account: dict[str, str]) -> dict[str, Any]:
     if code != 0 or event.get("status") != "input_ready":
         raise DrillError("CHECK_" + str(event.get("error_code") or event.get("status")))
     document: dict[str, Any] = json.loads(prepared.read_text())
+    from private_input import derived_variables
+
+    derived = derived_variables(document.get("github_secrets", {}))
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", derived.get("OPS_FIX_GRANT_PUBLIC_KEY", "")):
+        raise DrillError("OPS_FIX_GRANT_PUBLIC_KEY_MISSING")
     return document
 
 

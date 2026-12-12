@@ -163,6 +163,7 @@
   trailer 块里。更新 reachability 时同步守卫。Tasks 等待 Todofy；Watch 与 Home 等待 Tasks（Home 也等待其绑定的其他 Ops 服务）。
   Worker 配置变更前运行 hostname guard；显式、精确审核主机移除/接管，不覆盖其他 Worker 或 DNS。
 - `infra/` 管理其声明范围内的 Access 与 D1/R2 存在性，变更走 gated Infra apply，不手改 dashboard。
+  新增工作流 secret/variable 或应用个人/手工 secret 须同步接入 `tools/cloud-bootstrap --mode fresh`，shell 脚本不得硬编码个人证书 SHA-1 指纹，保持 0→1 自动重建一致 [规则 REBUILD-PARITY]。
   完整配置、CI 门禁和回退见 [CI/CD](docs/ci-cd.md)、[infra README](infra/README.md)。
 
 ## 应用入口与补充约束

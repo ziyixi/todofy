@@ -47,6 +47,7 @@ test('the marker lists every input of each mode', () => {
       'DASHBOARD_ACCESS_OWNER_ALIASES',
       'DASHBOARD_CF_ANALYTICS_TOKEN',
       'DASHBOARD_GITHUB_ACTIONS_TOKEN',
+      'DASHBOARD_OPS_FIX_GRANT_KEY',
       'DASHBOARD_ALERT_MAIL_API_KEY',
       'DASHBOARD_ALERT_MAIL_FROM',
     ],
@@ -204,6 +205,31 @@ test('the read-only GitHub token is sent only when set, over the map, and refuse
       (error) =>
         error instanceof SettingError &&
         error.message === 'Invalid or missing deploy setting: DASHBOARD_GITHUB_ACTIONS_TOKEN',
+    );
+  }
+});
+
+test('the optional Ops-Fix-Grant signing seed is sent only when valid 64-hex, over the map', () => {
+  const seed = 'a1'.repeat(32);
+  assert.equal(generateSecrets({ ...environment(), DASHBOARD_OPS_FIX_GRANT_KEY: seed }).OPS_FIX_GRANT_KEY, seed);
+  for (const value of [undefined, '']) {
+    const env = { ...environment(), DASHBOARD_OPS_FIX_GRANT_KEY: value };
+    if (value === undefined) delete env.DASHBOARD_OPS_FIX_GRANT_KEY;
+    assert.ok(!Object.hasOwn(generateSecrets(env), 'OPS_FIX_GRANT_KEY'));
+  }
+  const map = JSON.stringify({ OPS_FIX_GRANT_KEY: 'b2'.repeat(32) });
+  assert.equal(generateSecrets({ ...environment(), DASHBOARD_WORKER_SECRETS: map }).OPS_FIX_GRANT_KEY, 'b2'.repeat(32));
+  assert.equal(
+    generateSecrets({ ...environment(), DASHBOARD_WORKER_SECRETS: map, DASHBOARD_OPS_FIX_GRANT_KEY: seed })
+      .OPS_FIX_GRANT_KEY,
+    seed,
+  );
+  for (const value of ['short', 'A'.repeat(64), 'z'.repeat(64), '0'.repeat(63), '0'.repeat(65)]) {
+    assert.throws(
+      () => generateSecrets({ ...environment(), DASHBOARD_OPS_FIX_GRANT_KEY: value }),
+      (error) =>
+        error instanceof SettingError &&
+        error.message === 'Invalid or missing deploy setting: DASHBOARD_OPS_FIX_GRANT_KEY',
     );
   }
 });
