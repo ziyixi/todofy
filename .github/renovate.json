@@ -1,6 +1,6 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency upgrades (docs/dependency-upgrades.md). Renovate opens grouped pull requests; green minor and patch updates of the automerge groups merge by themselves. Majors, toolchains and the groups below marked for the weekly run wait for the weekly Claude run, which fixes, merges or reverts them.",
+  "description": "Dependency upgrades (docs/dependency-upgrades.md). Renovate opens grouped pull requests only for security fixes and for the automerge groups, whose green minor and patch updates merge by themselves. Majors, toolchains and the groups below marked for the weekly run open no pull request: they wait in the Dependency Dashboard for the weekly Claude run, which does them on its own branches and leaves no Renovate pull request open.",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "timezone": "America/Los_Angeles",
   "schedule": ["* 0-5 * * 1"],
@@ -26,8 +26,9 @@
   },
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "description": "Security fixes skip the schedule and the release age. They merge by themselves like any update of their kind (minor and patch outside the weekly-run groups); the rest is the weekly run's.",
+    "description": "Security fixes skip the schedule, the release age and the dashboard approval: they always open a pull request at once. They merge by themselves like any update of their kind (minor and patch outside the weekly-run groups); the rest is the weekly run's.",
     "enabled": true,
+    "dependencyDashboardApproval": false,
     "labels": ["dependencies", "security"],
     "minimumReleaseAge": null,
     "schedule": ["at any time"]
@@ -150,7 +151,8 @@
       "description": "Majors never merge by themselves; the weekly run reads the changelog and does them.",
       "matchUpdateTypes": ["major"],
       "automerge": false,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Before 1.0 a minor release may break; the weekly run does it.",
@@ -158,7 +160,8 @@
       "matchUpdateTypes": ["minor"],
       "automerge": false,
       "groupName": null,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Wrangler, workerd, Miniflare and the Workers types redeploy every Worker, and esbuild must equal wrangler's own pin: the weekly run does them together and watches each release.",
@@ -166,7 +169,8 @@
       "groupName": "Cloudflare toolchain",
       "groupSlug": "cloudflare-toolchain",
       "automerge": false,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Playwright's version selects the WebKit builds pinned with checksums in MODULE.bazel.",
@@ -174,7 +178,8 @@
       "groupName": "Playwright",
       "groupSlug": "playwright",
       "automerge": false,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Python's protobuf runtime must match the protobuf module Bazel generates code with.",
@@ -182,7 +187,8 @@
       "groupName": "Protobuf",
       "groupSlug": "protobuf",
       "automerge": false,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "googleapis' Go code is bumped together with proto/buf.lock (//proto:api_lint_test).",
@@ -191,7 +197,8 @@
       "groupName": "googleapis",
       "groupSlug": "googleapis",
       "automerge": false,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Node.js and pnpm: MODULE.bazel, .node-version, package.json and the module lock's facts move together.",
@@ -199,7 +206,8 @@
       "groupName": "Node.js toolchain",
       "groupSlug": "node-toolchain",
       "automerge": false,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "package.json engines names the supported Node major only; the Node.js toolchain group moves it.",
@@ -213,6 +221,7 @@
       "groupSlug": "go-toolchain",
       "automerge": false,
       "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true,
       "matchDatasources": ["golang-version"]
     },
     {
@@ -228,14 +237,16 @@
       "groupSlug": "python-toolchain",
       "separateMinorPatch": true,
       "automerge": false,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "matchPackageNames": ["uv"],
       "groupName": "Python toolchain",
       "groupSlug": "python-toolchain",
       "automerge": false,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Bazel and its rules: the module lock is refreshed with bazel mod deps, which Renovate cannot run here.",
@@ -243,7 +254,8 @@
       "groupName": "Bazel and rules",
       "groupSlug": "bazel",
       "automerge": false,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "Actions inside the shared Worker release recipe: a change may need the Release-All trailer (docs/ci-cd.md).",
@@ -252,7 +264,8 @@
       "groupName": "GitHub Actions in the release recipe",
       "groupSlug": "github-actions-recipe",
       "automerge": false,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "The Mac app builds in its own workflow, outside the CI gate.",
@@ -260,7 +273,8 @@
       "groupName": "Mac app packages",
       "groupSlug": "mac",
       "automerge": false,
-      "addLabels": ["deps:pass"]
+      "addLabels": ["deps:pass"],
+      "dependencyDashboardApproval": true
     },
     {
       "description": "The Cloudflare provider is upgraded only deliberately, with a zero-diff infrastructure plan (infra/versions.tf).",

@@ -2,17 +2,21 @@
 
 Branch: none
 Status: follow-up
-Updated: 2026-12-11
+Updated: 2026-12-12
+
+## Seen
+
+- 2026-12-12: the Renovate app is installed on this repository only; its first run opened the "Dependency
+  Dashboard" issue without an onboarding pull request, and two green security pull requests were squash-merged by
+  Renovate itself.
 
 ## Remaining
 
-1. The Mend-hosted Renovate app is installed on this repository only (the private repository has no version pins of
-   its own); its first run opens the "Dependency Dashboard" issue and grouped pull requests within its schedule
-   (Mondays 00:00–05:59 Pacific) without an onboarding pull request.
-2. A green minor/patch group is squash-merged by Renovate itself after `CI gate`; a red one or a `deps:pass` group
-   waits for the weekly run.
-3. The weekly scheduled Claude run (Mondays 13:23 Pacific) exists and its first run follows
-   [docs/dependency-upgrades.md](../docs/dependency-upgrades.md); a run that changed something leaves a `run_report`
-   that the next morning brief relays.
+1. A green minor/patch group is squash-merged by Renovate itself after `CI gate` in its Monday window; `deps:pass`
+   groups open no pull request and wait under "Pending Approval" on the dashboard.
+2. The weekly scheduled Claude run (Mondays 13:23 Pacific) follows
+   [docs/dependency-upgrades.md](../docs/dependency-upgrades.md): after it no `renovate[bot]` pull request is open
+   (except a security fix that cannot land, named in the report) and the Dependency Dashboard is the only Renovate
+   issue; a run that changed something leaves a `run_report` that the next morning brief relays.
 
-Archive this file once 1 to 3 are observed.
+Archive this file once 1 and 2 are observed.
