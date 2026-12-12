@@ -1,17 +1,18 @@
 # Pin the private as-of year and seed identifier fix
 
 Branch: claude/project-thread-75jgcr
-Status: in-progress
+Status: merged
 Updated: 2026-12-12
+Archived: 2026-12-12
 
 ## Done
 
-- `private` points at the private branch head that fixes how an unreleased derivation step reads the year of an
+- `private` points at the private merge commit that fixes how an unreleased derivation step reads the year of an
   open-ended statement, and corrects one identifier in a hand-picked seed list.
 
 ## Remaining
 
-- After the private shards pass: merge the private PR, move the gitlink to its merge commit, archive this file.
+- None.
 
 ## Merge order
 
@@ -19,7 +20,7 @@ Updated: 2026-12-12
 
 ## Evidence
 
-- Private unit tests for the changed modules pass locally; the private shards run on this branch.
+- Private unit tests for the changed modules pass locally; every private Bazel shard passed on the branch head before the private merge.
 
 ## After release
 
