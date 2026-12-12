@@ -45,6 +45,7 @@ export const APPS: readonly ShellApp[] = [
   { id: 'fleet', name: '服务器', group: 'ops', icon: 'server', hue: 'slate', host: 'fleet', path: '/' },
   { id: 'model-router', name: '模型路由', group: 'ops', icon: 'gauge', hue: 'green', host: 'models', path: '/' },
   { id: 'storage', name: '存储', group: 'ops', icon: 'database', hue: 'slate', host: 'storage', path: '/' },
+  { id: 'ui', name: '组件库', group: 'ops', icon: 'layout-grid', hue: 'violet', host: 'ui', path: '/' },
   // END service-catalog switcher
 ]
 

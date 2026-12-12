@@ -6,8 +6,8 @@
     "template-injection": 18
   },
   ".github/workflows/ci.yml": {
-    "secrets-inherit": 15,
-    "undocumented-permissions": 26
+    "secrets-inherit": 1,
+    "undocumented-permissions": 12
   },
   ".github/workflows/content-config.yml": {
     "anonymous-definition": 2,
@@ -26,8 +26,7 @@
   },
   ".github/workflows/private-deploy.yml": {
     "dangerous-triggers": 1,
-    "secrets-inherit": 1,
-    "undocumented-permissions": 5
+    "undocumented-permissions": 4
   },
   ".github/workflows/private-ops.yml": {
     "concurrency-limits": 1,

@@ -41,6 +41,8 @@ packages:
   - "todofy"
   - "todofy/gateway"
   - "todofy/web"
+  - "ui/web"
+  - "ui/worker"
   - "watch/web"
   - "watch/worker"
   - "website"

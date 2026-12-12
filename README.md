@@ -54,6 +54,7 @@ GitHub Actions 发布受影响的服务，Home 和 Fleet 核对实际运行状�
 | [storage](storage/README.md) | 存储 | 应用文件与 Dropbox 连接 | Cloudflare |
 | [tasks](tasks/README.md) | 任务 | 个人任务与规划 | Cloudflare |
 | [todofy](todofy/README.md) | 邮件 › 摘要 | 邮件摘要与每日报告 | Cloudflare |
+| [ui](ui/README.md) | 组件库 | 统一的设计语言：令牌、组件和用法示例 | Cloudflare |
 | [watch](watch/README.md) | 网页监视 | 网页、订阅与接口的变化收件箱 | Cloudflare |
 | [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |
 <!-- END service-catalog app-table -->

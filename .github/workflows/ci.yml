@@ -80,6 +80,7 @@ jobs:
       storage_deploy: ${{ steps.releases.outputs.storage_deploy }}
       tasks_deploy: ${{ steps.releases.outputs.tasks_deploy }}
       todofy_deploy: ${{ steps.releases.outputs.todofy_deploy }}
+      ui_deploy: ${{ steps.releases.outputs.ui_deploy }}
       watch_deploy: ${{ steps.releases.outputs.watch_deploy }}
       website_relay_deploy: ${{ steps.releases.outputs.website_relay_deploy }}
       # END service-catalog worker-deploy-outputs
@@ -737,15 +738,20 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.mail_hero_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: mail-hero
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      MAIL_HERO_ACCESS_OWNER: ${{ secrets.MAIL_HERO_ACCESS_OWNER }}
+      MAIL_HERO_ACCESS_OWNER_ALIASES: ${{ secrets.MAIL_HERO_ACCESS_OWNER_ALIASES }}
+      MAIL_HERO_RECEIVE_ADDRESS: ${{ secrets.MAIL_HERO_RECEIVE_ADDRESS }}
+      MAIL_HERO_WORKER_SECRETS: ${{ secrets.MAIL_HERO_WORKER_SECRETS }}
 
   todofy-deploy:
     name: todofy deploy
@@ -760,15 +766,20 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.todofy_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: todofy
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      TODOFY_ACCESS_OWNER: ${{ secrets.TODOFY_ACCESS_OWNER }}
+      TODOFY_ACCESS_OWNER_ALIASES: ${{ secrets.TODOFY_ACCESS_OWNER_ALIASES }}
+      TODOFY_CORE_WORKER_SECRETS: ${{ secrets.TODOFY_CORE_WORKER_SECRETS }}
+      TODOFY_WORKER_SECRETS: ${{ secrets.TODOFY_WORKER_SECRETS }}
 
   links-deploy:
     name: links deploy
@@ -782,15 +793,19 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.links_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: links
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      LINKS_WORKER_SECRETS: ${{ secrets.LINKS_WORKER_SECRETS }}
 
   watch-deploy:
     name: watch deploy
@@ -805,15 +820,19 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.watch_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: watch
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      WATCH_WORKER_SECRETS: ${{ secrets.WATCH_WORKER_SECRETS }}
 
   website-relay-deploy:
     name: website-relay deploy
@@ -826,15 +845,17 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.website_relay_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: website-relay
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      WEBSITE_RELAY_WORKER_SECRETS: ${{ secrets.WEBSITE_RELAY_WORKER_SECRETS }}
 
   fleet-deploy:
     name: fleet deploy
@@ -847,15 +868,21 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.fleet_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: fleet
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      FLEET_ACCESS_OWNER: ${{ secrets.FLEET_ACCESS_OWNER }}
+      FLEET_ACCESS_OWNER_ALIASES: ${{ secrets.FLEET_ACCESS_OWNER_ALIASES }}
+      FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
+      FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
+      FLEET_WORKER_SECRETS: ${{ secrets.FLEET_WORKER_SECRETS }}
 
   mailsort-deploy:
     name: mailsort deploy
@@ -870,15 +897,19 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.mailsort_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: mailsort
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      MAILSORT_WORKER_SECRETS: ${{ secrets.MAILSORT_WORKER_SECRETS }}
 
   recall-deploy:
     name: recall deploy
@@ -891,15 +922,19 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.recall_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: recall
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      RECALL_WORKER_SECRETS: ${{ secrets.RECALL_WORKER_SECRETS }}
 
   tasks-deploy:
     name: tasks deploy
@@ -914,15 +949,17 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.tasks_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: tasks
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      TASKS_WORKER_SECRETS: ${{ secrets.TASKS_WORKER_SECRETS }}
 
   personal-mcp-deploy:
     name: personal-mcp deploy
@@ -940,15 +977,19 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.personal_mcp_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: personal-mcp
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      PERSONAL_MCP_WORKER_SECRETS: ${{ secrets.PERSONAL_MCP_WORKER_SECRETS }}
 
   storage-deploy:
     name: storage deploy
@@ -961,15 +1002,46 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.storage_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: storage
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+      FLEET_REPORT_HMAC_KEY: ${{ secrets.FLEET_REPORT_HMAC_KEY }}
+      FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ secrets.FLEET_REPORT_HMAC_KEY_PREVIOUS }}
+
+  ui-deploy:
+    name: ui deploy
+    needs: [changes, gate, worker-recipe-check]
+    if: >-
+      ${{ !cancelled()
+      && needs.changes.result == 'success'
+      && needs.gate.result == 'success'
+      && (needs.worker-recipe-check.result == 'success' || needs.changes.outputs.recipe_check != 'true')
+      && github.ref == 'refs/heads/main'
+      && needs.changes.outputs.ui_deploy == 'true' }}
+    permissions:
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
+    uses: ./.github/workflows/worker-release.yml
+    with:
+      app: ui
+      source_sha: ${{ github.sha }}
+      artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
   # END service-catalog worker-deploys
 
   # The mark for the Private lane, which runs after this run succeeds and is the only path that releases the private
@@ -996,7 +1068,7 @@ jobs:
   # BEGIN service-catalog home-deploy
   dashboard-deploy:
     name: Dashboard deploy
-    needs: [changes, gate, worker-recipe-check, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy]
+    needs: [changes, gate, worker-recipe-check, mail-hero-deploy, todofy-deploy, links-deploy, watch-deploy, website-relay-deploy, fleet-deploy, mailsort-deploy, recall-deploy, tasks-deploy, personal-mcp-deploy, model-router-deploy, newsletter-console-deploy, storage-deploy, ui-deploy]
     if: >-
       ${{ !cancelled()
       && needs.changes.result == 'success'
@@ -1015,19 +1087,29 @@ jobs:
       && (needs.model-router-deploy.result == 'success' || needs.changes.outputs.model_router_deploy != 'true')
       && (needs.newsletter-console-deploy.result == 'success' || needs.changes.outputs.newsletter_console_deploy != 'true')
       && (needs.storage-deploy.result == 'success' || needs.changes.outputs.storage_deploy != 'true')
+      && (needs.ui-deploy.result == 'success' || needs.changes.outputs.ui_deploy != 'true')
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.dashboard_deploy == 'true'
       && !(needs.changes.outputs.private_pending == 'true' && github.event_name == 'push') }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: dashboard
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      DASHBOARD_ALERT_MAIL_API_KEY: ${{ secrets.DASHBOARD_ALERT_MAIL_API_KEY }}
+      DASHBOARD_ALERT_MAIL_FROM: ${{ secrets.DASHBOARD_ALERT_MAIL_FROM }}
+      DASHBOARD_CF_ANALYTICS_TOKEN: ${{ secrets.DASHBOARD_CF_ANALYTICS_TOKEN }}
+      DASHBOARD_GITHUB_ACTIONS_TOKEN: ${{ secrets.DASHBOARD_GITHUB_ACTIONS_TOKEN }}
+      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
+      TODOFY_PRIVATE_SSH_KEY: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
   # END service-catalog home-deploy
 
   recall-extension-release:
@@ -1152,15 +1234,18 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.model_router_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: model-router
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    # Only the secrets this unit's release reads (ci_jobs.release_secrets; test_worker_release_workflow.py checks).
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      MODEL_ROUTER_WORKER_SECRETS: ${{ secrets.MODEL_ROUTER_WORKER_SECRETS }}
 
   newsletter-console-deploy:
     name: Newsletter console deploy
@@ -1173,15 +1258,20 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.newsletter_console_deploy == 'true' }}
     permissions:
-      contents: read
-      actions: read
-      deployments: write
+      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release
     uses: ./.github/workflows/worker-release.yml
     with:
       app: newsletter-console
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    # Only the secrets this unit's release reads (ci_jobs.release_secrets; test_worker_release_workflow.py checks).
+    secrets:
+      CF_DEPLOY_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+      DASHBOARD_ACCESS_OWNER: ${{ secrets.DASHBOARD_ACCESS_OWNER }}
+      DASHBOARD_ACCESS_OWNER_ALIASES: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
+      DASHBOARD_WORKER_SECRETS: ${{ secrets.DASHBOARD_WORKER_SECRETS }}
 
   website-deploy:
     name: Website deploy

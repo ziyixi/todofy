@@ -55,6 +55,7 @@ APP_TEST_DATA = [
     "//storage:config",
     "//tasks:config",
     "//todofy:config",
+    "//ui:config",
     "//watch:config",
     "//website:config",
 ]
