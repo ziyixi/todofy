@@ -1239,6 +1239,114 @@
   color: var(--pc-muted);
 }
 
+/* A date panel (DateField's popover): one month, Sunday first, with 今天 and 清除 under it. The chosen day is filled
+   with the accent, today is ringed, days of the next and last month are quieter, days out of range are faint. */
+.pc-date-panel {
+  display: grid;
+  gap: 8px;
+  padding: 4px;
+}
+
+.pc-calendar {
+  display: grid;
+  gap: 6px;
+  width: 252px;
+}
+
+.pc-calendar-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pc-calendar-title {
+  flex: 1;
+  padding-left: 6px;
+  font-size: var(--pc-text-s);
+  font-weight: 600;
+}
+
+.pc-calendar-grid {
+  display: grid;
+  gap: 2px;
+}
+
+.pc-calendar-week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.pc-calendar-weekday {
+  color: var(--pc-fg-2);
+  font-size: var(--pc-text-2xs);
+  line-height: 24px;
+  text-align: center;
+}
+
+.pc-calendar-day {
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pc-radius-s);
+  background: transparent;
+  color: var(--pc-fg);
+  font: inherit;
+  font-size: var(--pc-text-s);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pc-calendar-day:hover {
+  background: var(--pc-accent-soft);
+}
+
+.pc-calendar-day:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 1px;
+}
+
+.pc-calendar-day[data-outside] {
+  color: var(--pc-fg-2);
+}
+
+.pc-calendar-day[aria-current='date'] {
+  box-shadow: inset 0 0 0 1px var(--pc-accent);
+  color: var(--pc-accent);
+  font-weight: 600;
+}
+
+.pc-calendar-day[aria-selected='true'] {
+  background: var(--pc-accent);
+  color: var(--pc-on-accent);
+}
+
+.pc-calendar-day[aria-disabled='true'] {
+  background: transparent;
+  color: var(--pc-subtle);
+  cursor: default;
+}
+
+.pc-date-panel-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 6px 2px;
+  border-top: 1px solid var(--pc-separator);
+}
+
+/* A time of day: hours and minutes as two small boxes inside one field. */
+.pc-time {
+  width: fit-content;
+  gap: 2px;
+}
+
+.pc-time > .pc-time-part {
+  flex: none;
+  width: 2.2ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
 /* Text for assistive technology only. */
 .pc-visually-hidden {
   position: absolute;

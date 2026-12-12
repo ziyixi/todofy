@@ -21,6 +21,17 @@ export {
 export { Checkbox, Switch, type CheckboxProps, type SwitchProps } from './toggles.tsx';
 export { TextArea, TextField, type TextAreaProps, type TextFieldProps } from './fields.tsx';
 export { Select, type SelectOption, type SelectProps } from './Select.tsx';
+export {
+  Calendar,
+  DateField,
+  TimeField,
+  dayLabel,
+  dayOf,
+  shiftDay,
+  type CalendarProps,
+  type DateFieldProps,
+  type TimeFieldProps,
+} from './dates.tsx';
 export { Popover, type Anchor, type CloseReason, type PopoverProps } from './Popover.tsx';
 export {
   Menu,

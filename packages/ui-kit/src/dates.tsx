@@ -1,0 +1,370 @@
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
+import { KitIcon } from './icons.tsx';
+import { Popover, type CloseReason } from './Popover.tsx';
+
+/** A calendar day as YYYY-MM-DD in the browser's zone (what the kit's date controls read and write). */
+export function dayOf(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  return `${String(date.getFullYear())}-${month}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+/** Noon of a day, so adding days never trips over a daylight-saving change. */
+function noon(day: string): Date {
+  return new Date(`${day}T12:00:00`);
+}
+
+/** `day` moved by `days` calendar days. */
+export function shiftDay(day: string, days: number): string {
+  const date = noon(day);
+  date.setDate(date.getDate() + days);
+  return dayOf(date);
+}
+
+/** `day` moved by `months`, kept inside the target month (31 March − 1 month = 28/29 February). */
+function shiftMonth(day: string, months: number): string {
+  const date = noon(`${day.slice(0, 7)}-01`);
+  date.setMonth(date.getMonth() + months);
+  const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+  date.setDate(Math.min(Number(day.slice(8)), last));
+  return dayOf(date);
+}
+
+const WEEKDAYS = ['日', '一', '二', '三', '四', '五', '六'];
+
+/** 12月12日 周六, with the year when it is not this year's. */
+export function dayLabel(day: string, today = dayOf(new Date())): string {
+  const date = noon(day);
+  const year = day.slice(0, 4) === today.slice(0, 4) ? '' : `${day.slice(0, 4)}年`;
+  return `${year}${String(date.getMonth() + 1)}月${String(date.getDate())}日 周${WEEKDAYS[date.getDay()] ?? ''}`;
+}
+
+export interface CalendarProps {
+  /** The chosen day (YYYY-MM-DD), or '' for none. */
+  value: string;
+  onChange: (day: string) => void;
+  /** The first and last days that may be chosen (YYYY-MM-DD). */
+  min?: string;
+  max?: string;
+  /** The day marked as today; the browser's today by default. */
+  today?: string;
+  /** The grid's name for assistive technology. */
+  label?: string;
+}
+
+/**
+ * One month of days (Sunday first) with the chosen day filled and today ringed. Arrows move a day or a week, Home/End
+ * to the week's ends, PageUp/PageDown a month; Enter or a click chooses. Days outside min/max cannot be chosen.
+ */
+export function Calendar({ value, onChange, min, max, today = dayOf(new Date()), label = '选择日期' }: CalendarProps) {
+  const [focused, setFocused] = useState(value || today);
+  const grid = useRef<HTMLDivElement>(null);
+  const month = focused.slice(0, 7);
+  const first = `${month}-01`;
+  const start = shiftDay(first, -noon(first).getDay());
+  const days = Array.from({ length: 42 }, (_, index) => shiftDay(start, index));
+  const allowed = (day: string) => (min === undefined || day >= min) && (max === undefined || day <= max);
+  const move = (next: string) => {
+    setFocused(next);
+    window.requestAnimationFrame(() => grid.current?.querySelector<HTMLElement>(`[data-day="${next}"]`)?.focus());
+  };
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, day: string) => {
+    const weekday = noon(day).getDay();
+    const steps: Record<string, () => string> = {
+      ArrowLeft: () => shiftDay(day, -1),
+      ArrowRight: () => shiftDay(day, 1),
+      ArrowUp: () => shiftDay(day, -7),
+      ArrowDown: () => shiftDay(day, 7),
+      Home: () => shiftDay(day, -weekday),
+      End: () => shiftDay(day, 6 - weekday),
+      PageUp: () => shiftMonth(day, -1),
+      PageDown: () => shiftMonth(day, 1),
+    };
+    const step = steps[event.key];
+    if (!step) return;
+    event.preventDefault();
+    move(step());
+  };
+  return (
+    <div className="pc-calendar">
+      <div className="pc-calendar-head">
+        <span className="pc-calendar-title" aria-live="polite">
+          {`${month.slice(0, 4)}年${String(Number(month.slice(5)))}月`}
+        </span>
+        <button
+          type="button"
+          className="pc-icon-btn"
+          data-size="s"
+          aria-label="上个月"
+          onClick={() => setFocused(shiftMonth(focused, -1))}
+        >
+          <KitIcon name="chevronLeft" />
+        </button>
+        <button
+          type="button"
+          className="pc-icon-btn"
+          data-size="s"
+          aria-label="下个月"
+          onClick={() => setFocused(shiftMonth(focused, 1))}
+        >
+          <KitIcon name="chevronRight" />
+        </button>
+      </div>
+      <div className="pc-calendar-grid" role="grid" aria-label={label} ref={grid}>
+        <div role="row" className="pc-calendar-week">
+          {WEEKDAYS.map((weekday) => (
+            <span role="columnheader" className="pc-calendar-weekday" key={weekday} aria-label={`周${weekday}`}>
+              {weekday}
+            </span>
+          ))}
+        </div>
+        {Array.from({ length: 6 }, (_, week) => (
+          <div role="row" className="pc-calendar-week" key={week}>
+            {days.slice(week * 7, week * 7 + 7).map((day) => (
+              <button
+                type="button"
+                role="gridcell"
+                key={day}
+                className="pc-calendar-day"
+                data-day={day}
+                data-outside={day.slice(0, 7) === month ? undefined : ''}
+                aria-label={dayLabel(day, '')}
+                aria-selected={day === value}
+                aria-current={day === today ? 'date' : undefined}
+                aria-disabled={allowed(day) ? undefined : true}
+                tabIndex={day === focused ? 0 : -1}
+                onFocus={() => setFocused(day)}
+                onKeyDown={(event) => onKeyDown(event, day)}
+                onClick={() => {
+                  if (allowed(day)) onChange(day);
+                }}
+              >
+                {Number(day.slice(8))}
+              </button>
+            ))}
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export interface DateFieldProps {
+  /** What the day is for: the trigger's name, and its visible label with `showLabel`. */
+  label: string;
+  showLabel?: boolean;
+  /** YYYY-MM-DD, or '' for none. */
+  value: string;
+  onChange: (day: string) => void;
+  min?: string;
+  max?: string;
+  /** Shown when no day is chosen. */
+  placeholder?: string;
+  /** Offer 清除 in the panel (the value may be ''). */
+  clearable?: boolean;
+  disabled?: boolean;
+  /** Take the focus when a dialog opens (a dialog focuses the first element marked `data-autofocus`). */
+  firstFocus?: boolean;
+}
+
+/**
+ * A day, chosen from the kit's own calendar panel (never the browser's date picker): a field-like trigger showing
+ * the day in words, and a frosted panel with the month, 今天 and, when allowed, 清除.
+ */
+export function DateField(props: DateFieldProps) {
+  const {
+    label,
+    showLabel,
+    value,
+    onChange,
+    min,
+    max,
+    placeholder = '选择日期',
+    clearable,
+    disabled,
+    firstFocus,
+  } = props;
+  const id = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const [open, setOpen] = useState(false);
+  const today = dayOf(new Date());
+  const close = (reason: CloseReason | 'pick') => {
+    setOpen(false);
+    if (reason !== 'outside' && reason !== 'blur') trigger.current?.focus({ preventScroll: true });
+  };
+  const pick = (day: string) => {
+    close('pick');
+    if (day !== value) onChange(day);
+  };
+  const todayAllowed = (min === undefined || today >= min) && (max === undefined || today <= max);
+  const text = value ? dayLabel(value, today) : placeholder;
+  const button = (
+    <button
+      ref={trigger}
+      type="button"
+      id={id}
+      className="pc-select"
+      aria-haspopup="dialog"
+      aria-expanded={open}
+      aria-label={showLabel ? undefined : `${label}：${text}`}
+      aria-labelledby={showLabel ? `${id}-label ${id}` : undefined}
+      disabled={disabled}
+      data-autofocus={firstFocus ? '' : undefined}
+      onClick={() => setOpen(!open)}
+      onKeyDown={(event) => {
+        if (event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        setOpen(true);
+      }}
+    >
+      <span className="pc-select-value" data-empty={value ? undefined : ''}>
+        {text}
+      </span>
+      <span className="pc-select-chevron">
+        <KitIcon name="chevronDown" />
+      </span>
+    </button>
+  );
+  return (
+    <>
+      {showLabel ? (
+        <div className="pc-form-row">
+          <span className="pc-label" id={`${id}-label`}>
+            {label}
+          </span>
+          {button}
+        </div>
+      ) : (
+        button
+      )}
+      <Popover open={open} anchor={trigger} onClose={close} role="dialog" aria-label={label}>
+        <DatePanelBody
+          value={value}
+          today={today}
+          min={min}
+          max={max}
+          label={label}
+          onPick={pick}
+          todayAllowed={todayAllowed}
+          clearable={clearable === true}
+        />
+      </Popover>
+    </>
+  );
+}
+
+function DatePanelBody({
+  value,
+  today,
+  min,
+  max,
+  label,
+  onPick,
+  todayAllowed,
+  clearable,
+}: {
+  value: string;
+  today: string;
+  min: string | undefined;
+  max: string | undefined;
+  label: string;
+  onPick: (day: string) => void;
+  todayAllowed: boolean;
+  clearable: boolean;
+}) {
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // The chosen day (or today) takes the focus as the panel opens, so the arrows work at once.
+    panel.current?.querySelector<HTMLElement>('.pc-calendar-day[tabindex="0"]')?.focus({ preventScroll: true });
+  }, []);
+  return (
+    <div className="pc-date-panel" ref={panel}>
+      <Calendar value={value} onChange={onPick} min={min} max={max} today={today} label={label} />
+      <div className="pc-date-panel-foot">
+        <button type="button" className="pc-link" disabled={!todayAllowed} onClick={() => onPick(today)}>
+          今天
+        </button>
+        {clearable && value ? (
+          <button type="button" className="pc-link" onClick={() => onPick('')}>
+            清除
+          </button>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+export interface TimeFieldProps {
+  /** The visible label above the box (also its name). */
+  label: string;
+  /** HH:MM (24-hour), or '' for none. */
+  value: string;
+  onChange: (time: string) => void;
+  disabled?: boolean;
+}
+
+function two(value: number): string {
+  return String(value).padStart(2, '0');
+}
+
+/**
+ * A time of day in 24-hour HH:MM, typed into the kit's field (never the browser's time picker): hours and minutes are
+ * two small boxes; ArrowUp/ArrowDown step them, and a value only reaches `onChange` once both parts are valid.
+ */
+export function TimeField({ label, value, onChange, disabled }: TimeFieldProps) {
+  const id = useId();
+  const [hours = '', minutes = ''] = value ? value.split(':') : [];
+  const [draft, setDraft] = useState<{ hours: string; minutes: string } | null>(null);
+  const shown = draft ?? { hours, minutes };
+  const commit = (next: { hours: string; minutes: string }) => {
+    setDraft(next);
+    const h = Number(next.hours);
+    const m = Number(next.minutes);
+    const valid = /^\d{1,2}$/.test(next.hours) && /^\d{1,2}$/.test(next.minutes) && h < 24 && m < 60;
+    if (valid) onChange(`${two(h)}:${two(m)}`);
+    if (next.hours === '' && next.minutes === '') onChange('');
+  };
+  const step = (part: 'hours' | 'minutes', by: number) => {
+    const limit = part === 'hours' ? 24 : 60;
+    const current = Number(shown[part] || 0);
+    commit({ ...shown, [part]: two((current + by + limit) % limit) });
+  };
+  const box = (part: 'hours' | 'minutes', name: string) => (
+    <input
+      id={part === 'hours' ? id : undefined}
+      className="pc-time-part"
+      type="text"
+      inputMode="numeric"
+      maxLength={2}
+      placeholder="--"
+      aria-label={`${label}：${name}`}
+      value={shown[part]}
+      disabled={disabled}
+      onChange={(event) => commit({ ...shown, [part]: event.currentTarget.value.replace(/\D/g, '') })}
+      onKeyDown={(event) => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+        event.preventDefault();
+        step(part, event.key === 'ArrowUp' ? 1 : -1);
+      }}
+    />
+  );
+  return (
+    <div className="pc-form-row">
+      <label className="pc-label" htmlFor={id}>
+        {label}
+      </label>
+      <div
+        className="pc-field pc-time"
+        role="group"
+        aria-label={label}
+        onBlur={(event) => {
+          // Half-typed parts are dropped once the focus leaves both boxes (not when it moves from hours to minutes).
+          if (!event.currentTarget.contains(event.relatedTarget)) setDraft(null);
+        }}
+      >
+        {box('hours', '时')}
+        <span aria-hidden="true">:</span>
+        {box('minutes', '分')}
+      </div>
+    </div>
+  );
+}

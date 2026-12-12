@@ -23,6 +23,7 @@ _SOURCES = [
     ":Popover.tsx",
     ":Select.tsx",
     ":choice.tsx",
+    ":dates.tsx",
     ":display.tsx",
     ":feedback.tsx",
     ":fields.tsx",
