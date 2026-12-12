@@ -10,86 +10,89 @@ struct MenuBarLabel: View {
     @State private var planning = PlanningModel.shared
 
     var body: some View {
-        let now = surfaces.tick
+        let (icon, title) = content(now: surfaces.tick)
+        // A menu bar item shows a Label's icon alone unless asked for both.
+        Label {
+            Text(title).monospacedDigit()
+        } icon: {
+            Image(nsImage: icon)
+        }
+        .labelStyle(.titleAndIcon)
+    }
+
+    private func content(now: Date) -> (NSImage, String) {
         if let timer = surfaces.timer, timer.state == .running || timer.state == .paused {
             let elapsed = surfaces.elapsed(now: now)
             let target = timer.targetSeconds ?? 0
-            Label {
-                Text(Clock.duration(target > 0 ? max(0, target - elapsed) : elapsed)).monospacedDigit()
-            } icon: {
-                Image(nsImage: MenuBarIcon.image(progress: TimerRing.progress(elapsed: elapsed, target: target),
-                                                 center: timer.state == .running ? .dot : .pause))
-            }
-        } else if surfaces.breakEnd != nil {
-            let left = surfaces.breakLeft(now: now)
-            Label {
-                Text(Clock.duration(left)).monospacedDigit()
-            } icon: {
-                Image(nsImage: MenuBarIcon.image(progress: 1 - Double(left) / Double(max(1, surfaces.breakSeconds)), center: .cup))
-            }
-        } else {
-            let day = planning.day(planning.today)
-            let open = day?.taskIds.count ?? 0
-            let done = day?.doneTaskIds.count ?? 0
-            Label {
-                Text(open > 0 ? "\(open)" : "")
-            } icon: {
-                Image(nsImage: MenuBarIcon.image(progress: open + done > 0 ? Double(done) / Double(open + done) : 0,
-                                                 center: open == 0 && done > 0 ? .check : .none))
-            }
+            let icon = MenuBarIcon.image(progress: TimerRing.progress(elapsed: elapsed, target: target),
+                                         center: timer.state == .running ? .running : .pause)
+            return (icon, Clock.duration(target > 0 ? max(0, target - elapsed) : elapsed))
         }
+        if surfaces.breakEnd != nil {
+            let left = surfaces.breakLeft(now: now)
+            return (MenuBarIcon.image(progress: 0, center: .cup), Clock.duration(left))
+        }
+        let day = planning.day(planning.today)
+        let open = day?.taskIds.count ?? 0
+        let done = day?.doneTaskIds.count ?? 0
+        let icon = MenuBarIcon.image(progress: open + done > 0 ? Double(done) / Double(open + done) : 0,
+                                     center: open == 0 && done > 0 ? .check : .none)
+        return (icon, open > 0 ? "\(open)" : "")
     }
 }
 
-/// The menu bar item's picture, drawn as a template so macOS tints it for the menu bar: a thin track and the
-/// progress arc from the top, with a mark in the middle (a dot while counting, two bars when paused, a check when
-/// the day is done, a small cup on a break).
+/// The menu bar item's picture, drawn as a template so macOS tints it for the menu bar. Every mark is at full ink:
+/// the menu bar shows template pictures through its glass, where a half-transparent stroke all but disappears. A solid
+/// ring with a wedge inside that fills clockwise from the top (the day's done steps, or the pomodoro so far), two bars
+/// while paused, a filled disc with the check cut out once the day is done, and a cup on a break.
 enum MenuBarIcon {
-    enum Center { case none, dot, pause, check, cup }
+    enum Center { case none, running, pause, check, cup }
 
     static func image(progress: Double, center: Center) -> NSImage {
+        if center == .cup, let cup = NSImage(systemSymbolName: "cup.and.saucer.fill", accessibilityDescription: "Break")?
+            .withSymbolConfiguration(NSImage.SymbolConfiguration(pointSize: 13, weight: .semibold)) {
+            cup.isTemplate = true
+            return cup
+        }
         let image = NSImage(size: NSSize(width: 18, height: 18), flipped: false) { rect in
             let middle = NSPoint(x: rect.midX, y: rect.midY)
-            let radius: CGFloat = 6.7
-            let track = NSBezierPath()
-            track.appendArc(withCenter: middle, radius: radius, startAngle: 0, endAngle: 360)
-            track.lineWidth = 1.6
-            NSColor.black.withAlphaComponent(0.3).setStroke()
-            track.stroke()
-            let share = max(0, min(1, progress))
-            if share > 0 {
-                let arc = NSBezierPath()
-                arc.appendArc(withCenter: middle, radius: radius, startAngle: 90, endAngle: 90 - 360 * share, clockwise: true)
-                arc.lineWidth = 2.2
-                arc.lineCapStyle = .round
-                NSColor.black.setStroke()
-                arc.stroke()
+            let disc = { (radius: CGFloat) in
+                NSBezierPath(ovalIn: NSRect(x: middle.x - radius, y: middle.y - radius, width: radius * 2, height: radius * 2))
             }
             NSColor.black.setFill()
             NSColor.black.setStroke()
-            switch center {
-            case .none:
-                break
-            case .dot:
-                NSBezierPath(ovalIn: NSRect(x: middle.x - 2, y: middle.y - 2, width: 4, height: 4)).fill()
-            case .pause:
-                NSBezierPath(roundedRect: NSRect(x: middle.x - 2.3, y: middle.y - 2.5, width: 1.6, height: 5), xRadius: 0.6, yRadius: 0.6).fill()
-                NSBezierPath(roundedRect: NSRect(x: middle.x + 0.7, y: middle.y - 2.5, width: 1.6, height: 5), xRadius: 0.6, yRadius: 0.6).fill()
-            case .check:
+            if center == .check {
+                disc(8).fill()
                 let check = NSBezierPath()
-                check.move(to: NSPoint(x: middle.x - 2.7, y: middle.y + 0.1))
-                check.line(to: NSPoint(x: middle.x - 0.7, y: middle.y - 1.9))
-                check.line(to: NSPoint(x: middle.x + 2.7, y: middle.y + 2.0))
-                check.lineWidth = 1.6
+                check.move(to: NSPoint(x: middle.x - 3.7, y: middle.y + 0.1))
+                check.line(to: NSPoint(x: middle.x - 1.1, y: middle.y - 2.6))
+                check.line(to: NSPoint(x: middle.x + 3.8, y: middle.y + 2.8))
+                check.lineWidth = 2
                 check.lineCapStyle = .round
                 check.lineJoinStyle = .round
+                NSGraphicsContext.current?.compositingOperation = .destinationOut
                 check.stroke()
-            case .cup:
-                NSBezierPath(roundedRect: NSRect(x: middle.x - 2.4, y: middle.y - 2.2, width: 3.8, height: 3.6), xRadius: 0.9, yRadius: 0.9).fill()
-                let handle = NSBezierPath()
-                handle.appendArc(withCenter: NSPoint(x: middle.x + 1.6, y: middle.y - 0.4), radius: 1.1, startAngle: -90, endAngle: 90)
-                handle.lineWidth = 0.9
-                handle.stroke()
+                return true
+            }
+            let ring = disc(7.25)
+            ring.lineWidth = 1.5
+            ring.stroke()
+            if center == .pause {
+                for x in [middle.x - 2.7, middle.x + 0.9] {
+                    NSBezierPath(roundedRect: NSRect(x: x, y: middle.y - 3.2, width: 1.8, height: 6.4), xRadius: 0.6, yRadius: 0.6).fill()
+                }
+                return true
+            }
+            let share = max(0, min(1, progress))
+            let radius: CGFloat = 4.9
+            if share >= 1 {
+                disc(radius).fill()
+            } else if share > 0 {
+                let wedge = NSBezierPath()
+                wedge.move(to: middle)
+                wedge.appendArc(withCenter: middle, radius: radius, startAngle: 90, endAngle: 90 - 360 * share, clockwise: true)
+                wedge.close()
+                wedge.fill()
             }
             return true
         }

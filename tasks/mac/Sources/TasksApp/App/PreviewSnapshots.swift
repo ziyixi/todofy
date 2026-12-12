@@ -151,6 +151,7 @@ enum PreviewSnapshots {
         fit()
         await pause(0.5)
         write(view, name: "menu-bar", in: directory)
+        statusItem("menu-bar-item-running", in: directory)
         let running = surfaces.timer
         surfaces.timer = TasksApi.FocusTimer.with { $0.name = "focusTimer"; $0.state = .idle; $0.etag = "2" }
         surfaces.startBreak(seconds: 300, after: "Write the outline")
@@ -158,11 +159,13 @@ enum PreviewSnapshots {
         fit()
         await pause(0.4)
         write(view, name: "menu-bar-break", in: directory)
+        statusItem("menu-bar-item-break", in: directory)
         surfaces.endBreak()
         await pause(0.8)
         fit()
         await pause(0.4)
         write(view, name: "menu-bar-idle", in: directory)
+        statusItem("menu-bar-item-idle", in: directory)
         window.orderOut(nil)
         // Add step with a title typed: its task and estimate chips.
         MenuAddStep.snapshotTitle = "Check the numbers with finance"
@@ -184,34 +187,63 @@ enum PreviewSnapshots {
     /// a session running and paused, and a break.
     private static func icons(in directory: URL) {
         let states: [(Double, MenuBarIcon.Center, String)] = [
-            (0, .none, "4"), (0.4, .none, "3"), (1, .check, ""), (0.62, .dot, "17:05"), (0.62, .pause, "17:05"), (0.3, .cup, "3:30"),
+            (0, .none, "4"), (0.4, .none, "3"), (1, .check, ""), (0.62, .running, "17:05"), (0.62, .pause, "17:05"), (0.3, .cup, "3:30"),
         ]
         let size = NSSize(width: 560, height: 64)
-        let image = NSImage(size: size, flipped: false) { _ in
-            for (row, dark) in [false, true].enumerated() {
-                let y = CGFloat(row) * 32
-                (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1)).setFill()
-                NSRect(x: 0, y: y, width: size.width, height: 32).fill()
-                let ink = dark ? NSColor.white : NSColor.black
-                for (index, state) in states.enumerated() {
-                    let x = 14 + CGFloat(index) * 90
-                    let icon = MenuBarIcon.image(progress: state.0, center: state.1)
-                    let tinted = NSImage(size: icon.size, flipped: false) { rect in
-                        icon.draw(in: rect)
-                        ink.set()
-                        rect.fill(using: .sourceAtop)
-                        return true
-                    }
-                    tinted.draw(in: NSRect(x: x, y: y + 7, width: 18, height: 18))
-                    (state.2 as NSString).draw(at: NSPoint(x: x + 22, y: y + 8), withAttributes: [
-                        .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular), .foregroundColor: ink,
-                    ])
+        // At the Retina menu bar's scale: two pixels a point.
+        guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: Int(size.width) * 2, pixelsHigh: Int(size.height) * 2,
+                                            bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
+                                            colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+        else { return }
+        bitmap.size = size
+        NSGraphicsContext.saveGraphicsState()
+        NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: bitmap)
+        for (row, dark) in [false, true].enumerated() {
+            let y = CGFloat(row) * 32
+            (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1)).setFill()
+            NSRect(x: 0, y: y, width: size.width, height: 32).fill()
+            let ink = dark ? NSColor.white : NSColor.black
+            for (index, state) in states.enumerated() {
+                let x = 14 + CGFloat(index) * 90
+                let icon = MenuBarIcon.image(progress: state.0, center: state.1)
+                let tinted = NSImage(size: icon.size, flipped: false) { rect in
+                    icon.draw(in: rect)
+                    ink.set()
+                    rect.fill(using: .sourceAtop)
+                    return true
                 }
+                let box = NSRect(x: x + (18 - icon.size.width) / 2, y: y + 7 + (18 - icon.size.height) / 2,
+                                 width: icon.size.width, height: icon.size.height)
+                tinted.draw(in: box)
+                (state.2 as NSString).draw(at: NSPoint(x: x + 23, y: y + 8), withAttributes: [
+                    .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular), .foregroundColor: ink,
+                ])
             }
-            return true
         }
-        guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return }
+        NSGraphicsContext.restoreGraphicsState()
         try? bitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("menu-bar-icons.png"))
+    }
+
+    /// The real status item as AppKit draws it in the menu bar (the label SwiftUI makes from MenuBarLabel) at the
+    /// screen's scale, and what its image holds (size, template, pixel representations) in menu-bar-item.txt.
+    private static func statusItem(_ name: String, in directory: URL) {
+        let views = NSApp.windows.flatMap { window -> [NSView] in
+            var found: [NSView] = []
+            var stack = [window.contentView].compactMap { $0 }
+            while let view = stack.popLast() {
+                stack.append(contentsOf: view.subviews)
+                found.append(view)
+            }
+            return found
+        }
+        guard let button = views.compactMap({ $0 as? NSStatusBarButton }).first else { return }
+        write(button, name: name, in: directory)
+        let reps = button.image?.representations.map { "\(type(of: $0)) \($0.pixelsWide)x\($0.pixelsHigh)" } ?? []
+        let note = "\(name): '\(button.title)' \(button.frame.size) image \(button.image?.size ?? .zero) "
+            + "template=\(button.image?.isTemplate ?? false) reps=\(reps.joined(separator: ", "))\n"
+        let file = directory.appendingPathComponent("menu-bar-item.txt")
+        let previous = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        try? (previous + note).write(to: file, atomically: true, encoding: .utf8)
     }
 
     /// The Settings window's content, General and Account, in a plain window of its own.
