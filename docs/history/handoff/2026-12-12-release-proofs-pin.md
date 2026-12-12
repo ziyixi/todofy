@@ -1,18 +1,20 @@
 # Pin a private application whose release checks its machine proofs at once
 
 Branch: claude/release-proofs-pin-1797096736
-Status: in-progress
+Status: merged
 Updated: 2026-12-12
+Archived: 2026-12-12
 
 ## Done
 
 - The private gitlink moves to the private commit where the private application's release run checks its machine
   proofs too, within a short budget that keeps the release inside its time limit, so a release shows where the
   proofs stand at once instead of after the next scheduled run.
+- The private commit is on the private main (squash merge) before this PR merges.
 
 ## Remaining
 
-- Merge the private PR, then point this gitlink at its squash commit and archive this handoff.
+- None in this repository.
 
 ## Merge order
 
