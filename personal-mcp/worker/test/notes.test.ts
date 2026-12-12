@@ -90,7 +90,7 @@ it('searches and reads through the binding with contract-checked requests and an
         {
           document_id: DOC,
           block_id: BLOCK,
-          notebook: '10 Library',
+          notebook: 'Library',
           path: '/Synthetic',
           snippet: 'synthetic match',
           update_time: AT,
@@ -102,7 +102,7 @@ it('searches and reads through the binding with contract-checked requests and an
     readDocument: {
       document_id: DOC,
       title: 'Synthetic',
-      notebook: '10 Library',
+      notebook: 'Library',
       path: '/Synthetic',
       markdown: '# Synthetic',
       truncated: false,
@@ -114,7 +114,7 @@ it('searches and reads through the binding with contract-checked requests and an
       {
         document_id: DOC,
         block_id: BLOCK,
-        notebook: '10 Library',
+        notebook: 'Library',
         path: '/Synthetic',
         snippet: 'synthetic match',
         update_time: AT,
@@ -134,7 +134,7 @@ it('searches and reads through the binding with contract-checked requests and an
 it('lists databases without an ID and pages one with it', async () => {
   const client = tools({
     listDatabases: {
-      databases: [{ database_id: DATABASE, title: 'Synthetic', notebook: '10 Library', path: '/Synthetic' }],
+      databases: [{ database_id: DATABASE, title: 'Synthetic', notebook: 'Library', path: '/Synthetic' }],
     },
     queryDatabase: {
       database_id: DATABASE,
@@ -146,7 +146,7 @@ it('lists databases without an ID and pages one with it', async () => {
     },
   });
   expect((await client.call('notes_db_query', {})).result?.structuredContent).toEqual({
-    databases: [{ database_id: DATABASE, title: 'Synthetic', notebook: '10 Library', path: '/Synthetic' }],
+    databases: [{ database_id: DATABASE, title: 'Synthetic', notebook: 'Library', path: '/Synthetic' }],
   });
   expect(
     (await client.call('notes_db_query', { database_id: DATABASE, query: 'person', page_size: 20 })).result

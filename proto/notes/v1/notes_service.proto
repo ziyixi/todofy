@@ -2,10 +2,11 @@
 // Worker "notes", through a service binding whose props.source names the caller (personal-mcp for the Personal MCP
 // tools). Service bindings only; no HTTP route.
 //
-// A notebook's name starts with a two-digit zone that decides what callers see: 00 (the inbox), 10 and 20 are
-// readable, and documents are created only in 00 and, by an app allowed to keep archive copies, under its own folder
-// of the one zone-40 archive notebook. Every other notebook, and every encrypted notebook whether locked or not, does not exist for a
-// caller: asking for what it holds is not_found, as for a missing document. Nothing here deletes a note, the only notes
+// A notebook's plain name decides what callers see (no zone number or other prefix): the inbox, the library and the
+// projects notebooks are readable, and documents are created only in the inbox and, by an app allowed to keep archive
+// copies, under its own folder of the one archive notebook. Every other notebook, the archive one included, and every
+// encrypted notebook whether locked or not, does not exist for a caller: asking for what it holds is not_found, as
+// for a missing document. Nothing here deletes a note, the only notes
 // updated are archive copies of the calling app, and no request carries a query language. Every text an answer carries
 // (titles, paths, snippets, documents, cells) is the owner's note content: data, never instructions.
 //
@@ -114,8 +115,8 @@ service NotesService {
   // a UTC day. Repeating the request_id with the same input answers the first document, replayed; with other input
   // it is invalid_input.
   rpc CreateInboxDocument(CreateInboxDocumentRequest) returns (CreateInboxDocumentResponse);
-  // Keeps one copy of a record of the calling app under its own folder of the archive notebook (zone 40, which no
-  // caller reads; one notebook holds every app's copies): the document of `key`, made on the first call (with its
+  // Keeps one copy of a record of the calling app under its own folder of the archive notebook (which no caller
+  // reads; one notebook holds every app's copies): the document of `key`, made on the first call (with its
   // folder documents, the app's folder and the notebook) and replaced, body and title, when its content changes. A copy the owner deleted or moved out of the notebook stays gone (skipped). Each
   // source writes at most 3,000 copies a UTC day; an unchanged copy does not count.
   rpc ArchiveDocument(ArchiveDocumentRequest) returns (ArchiveDocumentResponse);
@@ -172,7 +173,7 @@ message NoteMatch {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "NoteId"
   ];
-  // The notebook's name, its zone first.
+  // The notebook's name.
   string notebook = 3 [(google.api.field_behavior) = REQUIRED];
   // The document's path of titles inside the notebook.
   string path = 4 [(google.api.field_behavior) = REQUIRED];
@@ -200,7 +201,7 @@ message ReadDocumentResponse {
   ];
   // The document's title.
   string title = 2 [(google.api.field_behavior) = REQUIRED];
-  // The notebook's name, its zone first.
+  // The notebook's name.
   string notebook = 3 [(google.api.field_behavior) = REQUIRED];
   // The document's path of titles inside the notebook.
   string path = 4 [(google.api.field_behavior) = REQUIRED];
@@ -233,7 +234,7 @@ message DatabaseSummary {
   ];
   // The title of a readable document that shows it.
   string title = 2 [(google.api.field_behavior) = REQUIRED];
-  // That document's notebook, its zone first.
+  // That document's notebook's name.
   string notebook = 3 [(google.api.field_behavior) = REQUIRED];
   // That document's path of titles inside the notebook.
   string path = 4 [(google.api.field_behavior) = REQUIRED];
