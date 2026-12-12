@@ -179,6 +179,51 @@ function activityOf(scripts: readonly string[], doc: CfScriptsDoc | null, now: n
   return { requests, errors, last_active_hour: last };
 }
 
+/**
+ * An error_rate item's metrics: its Workers' requests and errors of the UTC day so far, the error percent, and the
+ * errors split by Analytics status (usage.ts statusBucket: script_exception, client_disconnected, exceeded_resources),
+ * plus their Durable Objects' (do_*) when they have any. The item keeps them as its evidence (items/project.ts), so a
+ * fix run that reads it after the day ended still sees which kind of error it was. Never part of the item's signature.
+ */
+export function errorRateMetrics(
+  scripts: readonly string[],
+  doc: CfScriptsDoc | null,
+  now: number,
+): Record<string, number> {
+  const worker = { requests: 0, errors: 0, script_exception: 0, client_disconnected: 0, exceeded_resources: 0 };
+  let durable: {
+    do_requests: number;
+    do_errors: number;
+    do_script_exception: number;
+    do_client_disconnected: number;
+    do_exceeded_resources: number;
+  } | null = null;
+  for (const record of doc?.scripts ?? []) {
+    if (!scripts.includes(record.script)) continue;
+    const today = todayOf(record, now);
+    worker.requests += today.requests;
+    worker.errors += today.errors;
+    worker.script_exception += today.script_exception ?? 0;
+    worker.client_disconnected += today.client_disconnected ?? 0;
+    worker.exceeded_resources += today.exceeded_resources ?? 0;
+    if (today.do_requests === null) continue;
+    durable ??= {
+      do_requests: 0,
+      do_errors: 0,
+      do_script_exception: 0,
+      do_client_disconnected: 0,
+      do_exceeded_resources: 0,
+    };
+    durable.do_requests += today.do_requests;
+    durable.do_errors += today.do_errors ?? 0;
+    durable.do_script_exception += today.do_script_exception ?? 0;
+    durable.do_client_disconnected += today.do_client_disconnected ?? 0;
+    durable.do_exceeded_resources += today.do_exceeded_resources ?? 0;
+  }
+  const percent = errorPercent(worker.requests, worker.errors);
+  return { ...worker, ...(percent === null ? {} : { error_percent: percent }), ...durable };
+}
+
 function entryScripts(entry: string, registry: RegistryDef): string[] {
   return registry.workers.filter((worker) => worker.entry === entry).map((worker) => worker.script);
 }
@@ -679,13 +724,19 @@ const isObservedLevel = (level: Level): level is ObservedLevel =>
 const sameCode = (a: string, b: string): boolean =>
   a === b || (a === 'unreachable' && b === 'app_unreachable') || (a === 'app_unreachable' && b === 'unreachable');
 
-function observedItem(source: string, code: string, level: ObservedLevel, target: Target): AttentionItem {
+function observedItem(
+  source: string,
+  code: string,
+  level: ObservedLevel,
+  target: Target,
+  metrics: Record<string, number> = {},
+): AttentionItem {
   return {
     source,
     code,
     severity: level === 'critical' ? 'critical' : 'warning',
     since: null,
-    metrics: {},
+    metrics,
     target,
     observed: level,
   };
@@ -709,6 +760,7 @@ function observedItems(
   registry: RegistryDef,
 ): AttentionItem[] {
   const out: AttentionItem[] = [];
+  const now = evaluation.now;
   const all = (): AttentionItem[] => [...existing, ...out];
   const explained = (source: string, code: string): boolean =>
     all().some((item) => item.source === source && sameCode(item.code, code));
@@ -718,24 +770,33 @@ function observedItems(
     const state = entryState(entry, evaluation, registry);
     if (!isObservedLevel(state.level) || state.reason === null) continue;
     if (existing.some((item) => item.source === entry.id && sameCode(item.code, state.reason as string))) continue;
-    out.push(observedItem(entry.id, state.reason, state.level, { view: 'home', entry: entry.id }));
+    const metrics =
+      state.reason === 'error_rate' ? errorRateMetrics(entryScripts(entry.id, registry), evaluation.scripts, now) : {};
+    out.push(observedItem(entry.id, state.reason, state.level, { view: 'home', entry: entry.id }, metrics));
   }
 
   for (const flow of flowStates(evaluation, registry)) {
     const def = registry.flows.find((f) => f.id === flow.id);
     for (const stage of flow.stages) {
-      const entryId = def?.stages.find((s) => s.id === stage.id)?.entry ?? null;
-      if (entryId === null || !isObservedLevel(stage.level) || stage.reason === null) continue;
+      const stageDef = def?.stages.find((s) => s.id === stage.id);
+      const entryId = stageDef?.entry ?? null;
+      if (stageDef === undefined || entryId === null || !isObservedLevel(stage.level) || stage.reason === null)
+        continue;
       if (registry.entries.find((e) => e.id === entryId)?.status.type === 'self') continue;
       if (explained(entryId, stage.reason)) continue;
       if (all().some((item) => item.target.flow === flow.id && item.target.stage === stage.id)) continue;
+      const metrics =
+        stage.reason === 'error_rate'
+          ? errorRateMetrics(stageScripts(stageDef, registry), evaluation.scripts, now)
+          : {};
       out.push(
-        observedItem(entryId, stage.reason, stage.level, {
-          view: 'flows',
-          flow: flow.id,
-          stage: stage.id,
-          entry: entryId,
-        }),
+        observedItem(
+          entryId,
+          stage.reason,
+          stage.level,
+          { view: 'flows', flow: flow.id, stage: stage.id, entry: entryId },
+          metrics,
+        ),
       );
     }
   }
@@ -745,7 +806,13 @@ function observedItems(
       if (!isObservedLevel(row.level)) continue;
       if (row.entry !== null && explained(row.entry, 'error_rate')) continue;
       out.push(
-        observedItem(row.entry ?? 'cloudflare', 'error_rate', row.level, { view: 'cloudflare', script: row.script }),
+        observedItem(
+          row.entry ?? 'cloudflare',
+          'error_rate',
+          row.level,
+          { view: 'cloudflare', script: row.script },
+          errorRateMetrics([row.script], evaluation.scripts, now),
+        ),
       );
     }
   }

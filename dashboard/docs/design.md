@@ -404,7 +404,11 @@ private read of §9 answer exactly as before (`worker/test/home-read-golden.test
 and the strip's observed reasons (a tile, a flow stage or a Worker's error rate, before the owner's dismissals; one
 item per source and code, the most severe), plus Home's own `ops_policy_invalid` while `OPS_POLICY` is missing or
 invalid (§13). A new identity opens a `new` item. A present condition refreshes the evidence; one that did not change writes only its
-last sighting, at most hourly (rows written are a daily quota). A changed signature (the strip's own) takes a new etag,
+last sighting, at most hourly (rows written are a daily quota). An error rate's evidence is its Workers' numbers of the
+UTC day so far (`evaluate.ts` `errorRateMetrics`: requests, errors, error percent, the errors split into
+`script_exception`, `client_disconnected` and `exceeded_resources`, and the same for their Durable Objects as `do_*`),
+so its item is written at each tick while it lasts, and whoever reads the item after the day ended still sees what kind
+of error it was; the numbers are not part of the signature. A changed signature (the strip's own) takes a new etag,
 and a rise to critical records when. A closed item opens again when its signature changed or its condition recovered in
 between; a harmless one when its signature changed or its verdict's validity ended; its attempts stay. An absent condition counts
 as recovered only by the strip's own rule, with the same present conditions, except a Newsletter batch
