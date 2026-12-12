@@ -27,7 +27,9 @@ from ziyixi_proto.rpc_status import RpcError
 
 from codex_gateway.model_events import TurnEvents
 from codex_gateway.modelrouter import ModelExecutor
-from codex_gateway.runtime import MODEL
+from codex_gateway.runtime import MODELS
+
+MODEL = next(iter(MODELS))
 
 
 def context_name():
@@ -288,6 +290,24 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(sdk.calls[0][1]["effort"].value, "high")
         self.assertTrue(sdk.closed)
         self.assertFalse(pathlib.Path(sdk.thread_options["cwd"]).exists())
+
+    async def test_each_configured_model_reaches_its_thread_and_answer(self):
+        self.assertEqual(list(MODELS), ["gpt-6.2-sol", "gpt-6.1-sol"])
+        for model in MODELS:
+            with self.subTest(model=model):
+                sdk = FakeSdk(FakeTurn(1), FakeTurn(2))
+                executor = self.executor(sdk)
+                standalone = await executor.generate(GenerateRequest(model=model, input="synthetic"), self.home)
+                self.assertIsNone(standalone.error)
+                self.assertEqual(sdk.thread_options["model"], model)
+                self.assertEqual(standalone.model, model)
+                request = CreateConversationRequest(name=context_name(), model=model)
+                await executor.create(request, self.home)
+                turn = await executor.generate(GenerateRequest(conversation=request.name, input="x"), self.home)
+                self.assertIsNone(turn.error)
+                self.assertEqual(sdk.thread_options["model"], model)
+                self.assertEqual(turn.model, model)
+                await executor.close(request.name)
 
     async def test_invalid_options_fail_before_opening_the_sdk(self):
         sdk = FakeSdk()

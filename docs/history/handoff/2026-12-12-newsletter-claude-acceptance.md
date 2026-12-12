@@ -1,10 +1,13 @@
 # Newsletter on Claude: live checks after release
 
 Branch: none
-Status: follow-up
-Updated: 2026-12-08
+Status: abandoned
+Archived: 2026-12-12
 
-## Remaining
+From 2026-12-12 the Newsletter runs on the Codex subscription's `gpt-6.2-sol` (change archived as
+`docs/history/handoff/2026-12-12-newsletter-codex-sol.md`), so the Claude checks below were dropped.
+
+## Remaining (dropped)
 
 - The next three scheduled runs after the Router change archived as
   `docs/history/handoff/2026-12-05-claude-schema-limits.md`: no writer or reviewer lost to `MODEL_INVALID_ANSWER`, and

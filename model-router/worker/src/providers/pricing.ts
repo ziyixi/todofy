@@ -112,7 +112,8 @@ function tokenPrice(model: string, inputTokens: number): TokenPrice | undefined 
   switch (model) {
     // Subscription usage totals can span several model calls. Value them at the Standard
     // reference rate; the aggregate does not reveal each call's context length or tool fees.
-    // https://developers.openai.com/api/docs/models/gpt-6.1-sol
+    // https://developers.openai.com/api/docs/models/{gpt-6.2-sol,gpt-6.1-sol}
+    case 'gpt-6.2-sol':
     case 'gpt-6.1-sol':
       return { input: 2, output: 10, cachedInput: 0.1 };
 

@@ -8,12 +8,14 @@ import pathlib
 import uuid
 import zoneinfo
 
-# The Router model ID Newsletter uses unless NEWSLETTER_MODEL names another.
-DEFAULT_MODEL = "claude-haiku-5-5"
+# The Router model ID Newsletter uses unless NEWSLETTER_MODEL names another:
+# the Codex subscription's Sol 6.2 for every stage (owner, 2026-12-12), run by
+# the VPS Codex gateway on the existing ChatGPT login, never an API key.
+DEFAULT_MODEL = "gpt-6.2-sol"
 # Story writing (writer and repair_writer) uses this one unless
 # NEWSLETTER_WRITING_MODEL names another; discovery, selection and review keep
 # DEFAULT_MODEL.
-DEFAULT_WRITING_MODEL = "claude-sonnet-5-5"
+DEFAULT_WRITING_MODEL = "gpt-6.2-sol"
 
 
 def _number_env[Number: (int, float)](

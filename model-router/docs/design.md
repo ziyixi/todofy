@@ -26,8 +26,8 @@ Router 生成日志 ID，不维护客户端请求去重账本。结果返回 `na
 必要的 `error`，以及业务需要的 web observations 和 native fallback writers。
 
 `Embed` 只接收实际模型和一组输入文本，返回有序向量、用量和错误。目录里的模型使用实际模型名，
-每个条目注明 provider。Codex 订阅的现有 `gpt-6.1-sol` 保持有效，直接 OpenAI API 使用
-`openai/gpt-6.1-sol` 等带前缀的 ID，避免同名模型走错连接。API 请求发给 Responses 的仍是原生模型名。
+每个条目注明 provider。Codex 订阅的 `gpt-6.2-sol`（Newsletter 自 2026-12-12 起使用）与现有 `gpt-6.1-sol`
+保持有效，直接 OpenAI API 使用 `openai/gpt-6.1-sol` 等带前缀的 ID，避免同名模型走错连接。API 请求发给 Responses 的仍是原生模型名。
 `gemini-email`、`gemini-report` 属于旧的调用策略，不是可选模型。
 Todofy 自己维护邮件与日报的 Gemini fallback 顺序。Gemini 3.7 已自动转到 3.8，当前目录不再重复列它。
 

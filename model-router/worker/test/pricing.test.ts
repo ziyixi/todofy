@@ -19,6 +19,7 @@ describe('native model token prices', () => {
       outputTokens: 20_000,
     });
     expect(estimateCostMicrousd('gpt-6.1-sol', usage)).toBe(381_000);
+    expect(estimateCostMicrousd('gpt-6.2-sol', usage)).toBe(381_000);
     expect(usage.billingKind).toBe('subscription');
     expect(usage.estimatedCostMicrousd).toBeUndefined();
   });
