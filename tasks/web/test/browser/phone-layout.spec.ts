@@ -87,7 +87,9 @@ test('on a phone the add button opens quick add above the page, which adds tasks
   await details.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
 
-  const today = await page.evaluate(() => new Date().toISOString().slice(0, 10));
+  // Tasks' today is the account's day (as Focus reports it), not the browser's UTC date.
+  const focus = await request.get('/api/tasks/v1/focusDays?start_day=2026-01-05&end_day=2026-01-05');
+  const today = String(((await focus.json()) as { today: string }).today);
   const found = await request.get(`/api/tasks/v1/tasks?view=search&query=${encodeURIComponent(run)}`);
   const titles = ((await found.json()) as { tasks: { title: string; due_date: string }[] }).tasks
     .map((task) => `${task.title} ${task.due_date}`)
