@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       operation:
-        description: Operation on the checked main source, as the administration user
+        description: Operation on the newest green main source, as the administration user
         type: choice
         required: true
         default: k3s-check
@@ -31,33 +31,28 @@ jobs:
     timeout-minutes: 15
     environment: production
     permissions:
-      contents: read
-      checks: read
-      id-token: write
+      contents: read # main's history and the source's tree
+      actions: read # CI's completed runs on main, to select the newest green source
+      checks: read # the source's CI gate, which the private entry point checks
+      id-token: write # the token the cluster maps to its administration user
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+          fetch-depth: 0
           persist-credentials: false
-      - name: Read the event commit's private gitlink
+      # The newest commit on main's history (up to the dispatched one) whose CI succeeded, and its gitlink
+      # (.github/scripts/private_lane.py source), so a dispatch while main moves faster than CI still finds a green
+      # source; the job then works on that commit's tree.
+      - name: Select the newest green commit and its private gitlink
         id: source
         env:
-          EVENT_SHA: ${{ github.sha }}
-        run: |
-          python3 - <<'PY'
-          import os
-          import re
-          import subprocess
-
-          source = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
-          if source != os.environ["EVENT_SHA"]:
-              raise SystemExit("PRIVATE_SOURCE_MISMATCH")
-          entry = subprocess.check_output(["git", "ls-tree", "HEAD", "private"], text=True).split()
-          if len(entry) != 4 or entry[:2] != ["160000", "commit"] or entry[3] != "private" or not re.fullmatch(r"[0-9a-f]{40}", entry[2]):
-              raise SystemExit("PRIVATE_REVISION_INVALID")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write("revision=" + entry[2] + "\n")
-          PY
+          GH_TOKEN: ${{ github.token }}
+        run: python3 .github/scripts/private_lane.py source --github-output "$GITHUB_OUTPUT"
+      - name: Check out the selected source
+        env:
+          PRIVATE_PARENT_SHA: ${{ steps.source.outputs.source }}
+        run: git checkout --quiet --detach "$PRIVATE_PARENT_SHA"
       - uses: ./.github/actions/private-checkout
         with:
           revision: ${{ steps.source.outputs.revision }}
@@ -67,6 +62,7 @@ jobs:
           branch: main
       - name: Run the pinned private entry point as the administration user
         env:
+          PRIVATE_PARENT_SHA: ${{ steps.source.outputs.source }}
           PRIVATE_REVISION: ${{ steps.source.outputs.revision }}
           PRIVATE_RELEASE_OPERATION: ${{ inputs.operation }}
           # The administration user plans and applies only this directory; the private code refuses any other.
@@ -74,6 +70,8 @@ jobs:
           K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
           PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
           PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
+          K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
+          K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
           GITHUB_TOKEN: ${{ github.token }}
         # As in private-release.yml: the operation's output names private resources, so it stays in a runner file;
         # the public log shows the exit status, fixed codes and the bounded plan result.
@@ -85,7 +83,8 @@ jobs:
           log="$RUNNER_TEMP/private-operation.log"
           trap 'rm -f "$log"' EXIT
           status=0
-          python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?
+          # The entry point's checked source is the commit this job checked out (its GITHUB_SHA).
+          GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?
           if [ "$PRIVATE_RELEASE_OPERATION" = k3s-plan ]; then
             changed=$(sed -n -E 's/^\{"event":"k3s_operation","operation":"plan",.*"changed":(true|false)\}$/\1/p' "$log" | tail -n 1)
             case "$status:$changed" in

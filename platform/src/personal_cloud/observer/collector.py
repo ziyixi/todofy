@@ -8,6 +8,7 @@ import os
 import re
 import urllib.parse
 import uuid
+from typing import Any
 
 from ziyixi_proto.fleet.telemetry.v1.host_report_pb import (
     HostReport,
@@ -19,6 +20,7 @@ from ziyixi_proto.wire_json import from_wire, to_wire
 
 from ..deployment.kubernetes import Client, DependencyUnavailable
 from .discovery import discover
+from .host_components import host_components
 from .metrics import host_memory, node_metrics
 from .newsletter_outcomes import configuration, outcomes
 from .provenance import source_sha
@@ -27,7 +29,8 @@ from .systemd_snapshot import read as systemd_snapshot
 from .transport import ObserverError, _request
 
 
-def kube(env: dict[str, str]) -> dict[str, object]:
+def kube(env: dict[str, str], *, kubelet_versions: list[str] | None = None) -> dict[str, object]:
+    """The cluster section; each node's kubelet version is appended to `kubelet_versions` when one is given."""
     unknown = {
         "state": "unknown",
         "ready_count": None,
@@ -49,6 +52,10 @@ def kube(env: dict[str, str]) -> dict[str, object]:
             pods = client.pods("newsletter", timeout=8)
         finally:
             client.close()
+        if kubelet_versions is not None:
+            kubelet_versions.extend(
+                node.get("status", {}).get("nodeInfo", {}).get("kubeletVersion") for node in nodes.get("items", [])
+            )
         status = deploy.get("status", {})
         spec = deploy.get("spec", {})
         ready = status.get("readyReplicas", 0)
@@ -132,7 +139,7 @@ def runtime_status(env: dict[str, str]) -> dict[str, object] | None:
 
 
 def newsletter(env: dict[str, str]) -> dict[str, object]:
-    unknown = {
+    unknown: dict[str, object] = {
         "state": "unavailable",
         "worker_healthy": None,
         "drain_state": "unknown",
@@ -226,9 +233,18 @@ def telemetry(namespace: str, pods: object = None) -> dict[str, object] | None:
         return None
 
 
+def components(kubelet_versions: list[str], env: dict[str, str]) -> list[dict[str, str]] | None:
+    """The pinned host components' states; any failure leaves the heartbeat without them."""
+    try:
+        return host_components(kubelet_versions, connector=env.get("FLEET_EXPECT_PLATFORM_TUNNEL") == "true")
+    except Exception:  # noqa: BLE001 — an optional observation never costs the heartbeat.
+        return None
+
+
 def observe(env: dict[str, str], sequence: int) -> bytes:
     namespace = env.get("FLEET_KUBE_NAMESPACE", "personal-cloud")
-    cluster = kube(env)
+    kubelet_versions: list[str] = []
+    cluster = kube(env, kubelet_versions=kubelet_versions)
     try:
         workload_inventory, pods = discover(namespace)
         from_wire(WorkloadInventory, workload_inventory, strict=True)
@@ -241,7 +257,8 @@ def observe(env: dict[str, str], sequence: int) -> bytes:
         for name in configured_daemons(env)
         if name != "cloudflared_platform" or env.get("FLEET_EXPECT_PLATFORM_TUNNEL") == "true"
     }
-    value = {
+    # The report as wire JSON, section by section; HostReport validates it when it is encoded.
+    value: dict[str, Any] = {
         "version": "fleet-report-v1",
         "host_key": env.get("FLEET_HOST_KEY", "vps"),
         "epoch": int(env.get("FLEET_HOST_EPOCH", "1")),
@@ -258,8 +275,9 @@ def observe(env: dict[str, str], sequence: int) -> bytes:
         "observer_source_sha": source_sha(),
         "metrics": telemetry(namespace, pods),
         "workload_inventory": workload_inventory,
+        "host_components": components(kubelet_versions, env),
     }
-    for key in ("disk_used_percent", "memory_used_percent", "metrics"):
+    for key in ("disk_used_percent", "memory_used_percent", "metrics", "host_components"):
         if value[key] is None:
             value.pop(key)
     for section in ("cluster", "newsletter"):

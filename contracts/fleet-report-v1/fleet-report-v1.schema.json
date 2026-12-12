@@ -628,6 +628,10 @@
                 }
               },
               "additionalProperties": false
+            },
+            "ops_channel": {
+              "description": "The signed operations channel (platform.ops.v1): `invalid` when its settings were refused at startup, so the daemon serves with the channel off. Absent while the channel is on or not configured, and for legacy producers.",
+              "const": "invalid"
             }
           },
           "additionalProperties": false
@@ -988,6 +992,10 @@
                 "description": "Runs of the CronJob in progress.",
                 "type": "integer",
                 "minimum": 0
+              },
+              "image_pull_failed": {
+                "description": "A current Pod of the workload waits on its image (ErrImagePull or ImagePullBackOff); absent otherwise and from older observers.",
+                "type": "boolean"
               }
             },
             "additionalProperties": false
@@ -1060,6 +1068,10 @@
                 "description": "Runs of the CronJob in progress.",
                 "type": "integer",
                 "minimum": 0
+              },
+              "image_pull_failed": {
+                "description": "A current Pod of the workload waits on its image (ErrImagePull or ImagePullBackOff); absent otherwise and from older observers.",
+                "type": "boolean"
               }
             },
             "additionalProperties": false
@@ -1067,6 +1079,34 @@
         }
       },
       "additionalProperties": false
+    },
+    "host_components": {
+      "description": "The pinned host components against the observer image's pins; absent from older observers and without pins.",
+      "type": "array",
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "required": [
+          "component",
+          "state"
+        ],
+        "properties": {
+          "component": {
+            "description": "k3s (the node's kubelet version) or cloudflared (the platform connector's binary against the pinned build).",
+            "type": "string",
+            "pattern": "^(?:(k3s|cloudflared))$(?!\\n)"
+          },
+          "state": {
+            "description": "current (the pin or newer), outdated (older than the pin, or another connector build) or unknown (unreadable).",
+            "enum": [
+              "current",
+              "outdated",
+              "unknown"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
     }
   },
   "additionalProperties": false

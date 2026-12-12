@@ -258,6 +258,111 @@ def _kind(field: dict[str, Any], map_entry: dict[str, Any] | None) -> str:
     return "list" if field["label"] == "LABEL_REPEATED" else "single"
 
 
+def _format_of(raw: dict[str, Any], key: str, named: dict[str, Format], where: str, file_name: str) -> Format | None:
+    """The named format a field's rule ``key`` refers to, None when it names none."""
+    name = raw.get(key, "")
+    if not name:
+        return None
+    if name not in named:
+        raise RuleError(f"{where}: no format {name!r} in {file_name}")
+    return named[name]
+
+
+@dataclass(frozen=True)
+class _FieldCheck:
+    """Where one field is and what its values are, for the checks of its rules (field_rules)."""
+
+    where: str
+    message: dict[str, Any]
+    field: dict[str, Any]
+    value: dict[str, Any]
+    shape: str
+    enums: dict[str, dict[str, Any]]
+
+    @property
+    def value_type(self) -> str:
+        return self.value["type"]
+
+    @property
+    def can_lack(self) -> bool:
+        """Whether a value of the field can be missing: an enum, a message or a field declared optional."""
+        return self.value_type in ("TYPE_ENUM", "TYPE_MESSAGE") or bool(self.field.get("proto3Optional"))
+
+    def bounds(self, bounds: Bounds, label: str) -> None:
+        where, value_type = self.where, self.value_type
+        if bounds.allowed is not None:
+            if value_type == "TYPE_ENUM":
+                unknown = set(bounds.allowed) - set(wire_names(self.enums[self.value["typeName"]]))
+                if unknown:
+                    raise RuleError(f"{where}: {label}allowed names no value of the enum: {sorted(unknown)}")
+            elif value_type != "TYPE_STRING" or self.shape == "map":
+                raise RuleError(f"{where}: {label}allowed applies to a string or enum field")
+        if (bounds.minimum is not None or bounds.maximum is not None) and value_type not in NUMBERS:
+            raise RuleError(f"{where}: {label}minimum and maximum apply to an int32 or double field")
+        if bounds.minimum is not None and bounds.maximum is not None and bounds.minimum > bounds.maximum:
+            raise RuleError(f"{where}: {label}minimum is above maximum")
+
+    def shape_rules(self, rules: FieldRules) -> None:
+        """The rules that apply to one shape of field only: a string, a list or a map."""
+        where, shape, value_type = self.where, self.shape, self.value_type
+        if rules.format is not None and (value_type != "TYPE_STRING" or shape == "map"):
+            raise RuleError(f"{where}: format applies to a string field (key_format to a map's keys)")
+        self.bounds(rules.bounds, "")
+        if rules.open and rules.bounds.allowed is None and not any(case.bounds.allowed for case in rules.cases):
+            raise RuleError(f"{where}: open needs an allowed list")
+        if rules.max_items < 0 or (rules.max_items and shape == "single"):
+            raise RuleError(f"{where}: max_items applies to a repeated field or a map")
+        if rules.unique and (shape != "list" or value_type == "TYPE_MESSAGE"):
+            raise RuleError(f"{where}: unique applies to a repeated scalar or enum field")
+        if (rules.key_format or rules.required_keys or rules.keep_order) and shape != "map":
+            raise RuleError(f"{where}: key_format, required_keys and keep_order apply to a map")
+        if rules.write_empty and (shape == "single" or required(self.field)):
+            raise RuleError(f"{where}: write_empty applies to a repeated field or map that is not REQUIRED")
+
+    def present_when(self, rules: FieldRules) -> None:
+        where, field = self.where, self.field
+        flag = next((f for f in self.message.get("field", []) if f["name"] == rules.present_when), None)
+        if flag is None or flag["type"] != "TYPE_BOOL" or flag["label"] == "LABEL_REPEATED" or flag is field:
+            raise RuleError(
+                f"{where}: present_when names {rules.present_when!r}, not another bool field of the message"
+            )
+        if self.shape != "single" or not self.can_lack or required(field):
+            raise RuleError(f"{where}: present_when applies to a field that can lack a value and is not REQUIRED")
+
+    def cases(self, rules: FieldRules, union: str | None) -> None:
+        where = self.where
+        target = next((f for f in self.message.get("field", []) if f["name"] == union), None)
+        names = (
+            wire_names(self.enums[target["typeName"]]) if target is not None and target["type"] == "TYPE_ENUM" else ()
+        )
+        seen: set[str] = set()
+        for case in rules.cases:
+            if not case.when or set(case.when) - set(names) or seen & set(case.when):
+                raise RuleError(f"{where}: a case names a value {union} does not have, or one another case names")
+            seen |= set(case.when)
+            self.bounds(case.bounds, "a case's ")
+            if case.bounds.empty and self.shape == "single":
+                raise RuleError(f"{where}: a case's empty applies to a repeated field or a map")
+        presences = [case.presence for case in rules.cases if case.presence] + (
+            [rules.otherwise] if rules.otherwise else []
+        )
+        has_presence = self.shape == "single" and self.can_lack
+        if presences and not has_presence:
+            raise RuleError(f"{where}: a presence rule needs a field that can lack a value (optional, enum, message)")
+
+    def non_null(self, rules: FieldRules) -> None:
+        field = self.field
+        if not (
+            required(field)
+            and self.shape == "single"
+            and self.value_type in ("TYPE_ENUM", "TYPE_MESSAGE")
+            and not field.get("proto3Optional")
+        ):
+            raise RuleError(f"{self.where}: non_null applies to a REQUIRED enum or message field not declared optional")
+        if "absent" in [case.presence for case in rules.cases] + [rules.otherwise]:
+            raise RuleError(f"{self.where}: a non_null field cannot be absent in a case")
+
+
 def field_rules(
     file: dict[str, Any],
     message: dict[str, Any],
@@ -272,38 +377,15 @@ def field_rules(
         return None
     where = f"{file['package']}.{message['name']}.{field['name']}"
     named = formats(file)
-    shape = _kind(field, map_entry)
     value = map_entry["field"][1] if map_entry is not None else field
-    value_type = value["type"]
-
-    def format_of(key: str) -> Format | None:
-        name = raw.get(key, "")
-        if not name:
-            return None
-        if name not in named:
-            raise RuleError(f"{where}: no format {name!r} in {file['name']}")
-        return named[name]
-
-    def check_bounds(bounds: Bounds, label: str) -> None:
-        if bounds.allowed is not None:
-            if value_type == "TYPE_ENUM":
-                unknown = set(bounds.allowed) - set(wire_names(enums[value["typeName"]]))
-                if unknown:
-                    raise RuleError(f"{where}: {label}allowed names no value of the enum: {sorted(unknown)}")
-            elif value_type != "TYPE_STRING" or shape == "map":
-                raise RuleError(f"{where}: {label}allowed applies to a string or enum field")
-        if (bounds.minimum is not None or bounds.maximum is not None) and value_type not in NUMBERS:
-            raise RuleError(f"{where}: {label}minimum and maximum apply to an int32 or double field")
-        if bounds.minimum is not None and bounds.maximum is not None and bounds.minimum > bounds.maximum:
-            raise RuleError(f"{where}: {label}minimum is above maximum")
-
+    check = _FieldCheck(where, message, field, value, _kind(field, map_entry), enums)
     rules = FieldRules(
-        format=format_of("format"),
+        format=_format_of(raw, "format", named, where, file["name"]),
         bounds=_bounds(raw),
         open=bool(raw.get("open", False)),
         max_items=int(raw.get("maxItems", 0)),
         unique=bool(raw.get("unique", False)),
-        key_format=format_of("keyFormat"),
+        key_format=_format_of(raw, "keyFormat", named, where, file["name"]),
         required_keys=tuple(raw.get("requiredKeys", [])),
         keep_order=bool(raw.get("keepOrder", False)),
         cases=tuple(
@@ -326,60 +408,16 @@ def field_rules(
             raise RuleError(
                 f"{where}: a case's rules hold only allowed, minimum, maximum and empty, not {sorted(extra)}"
             )
-    if rules.format is not None and (value_type != "TYPE_STRING" or shape == "map"):
-        raise RuleError(f"{where}: format applies to a string field (key_format to a map's keys)")
-    check_bounds(rules.bounds, "")
-    if rules.open and rules.bounds.allowed is None and not any(case.bounds.allowed for case in rules.cases):
-        raise RuleError(f"{where}: open needs an allowed list")
-    if rules.max_items < 0 or (rules.max_items and shape == "single"):
-        raise RuleError(f"{where}: max_items applies to a repeated field or a map")
-    if rules.unique and (shape != "list" or value_type == "TYPE_MESSAGE"):
-        raise RuleError(f"{where}: unique applies to a repeated scalar or enum field")
-    if (rules.key_format or rules.required_keys or rules.keep_order) and shape != "map":
-        raise RuleError(f"{where}: key_format, required_keys and keep_order apply to a map")
-    if rules.write_empty and (shape == "single" or required(field)):
-        raise RuleError(f"{where}: write_empty applies to a repeated field or map that is not REQUIRED")
+    check.shape_rules(rules)
     if rules.present_when:
-        flag = next((f for f in message.get("field", []) if f["name"] == rules.present_when), None)
-        if flag is None or flag["type"] != "TYPE_BOOL" or flag["label"] == "LABEL_REPEATED" or flag is field:
-            raise RuleError(
-                f"{where}: present_when names {rules.present_when!r}, not another bool field of the message"
-            )
-        can_lack = value_type in ("TYPE_ENUM", "TYPE_MESSAGE") or bool(field.get("proto3Optional"))
-        if shape != "single" or not can_lack or required(field):
-            raise RuleError(f"{where}: present_when applies to a field that can lack a value and is not REQUIRED")
+        check.present_when(rules)
     union = discriminator(message)
     if (rules.cases or rules.otherwise) and union is None:
         raise RuleError(f"{where}: cases need a discriminator on {message['name']}")
     if rules.cases or rules.otherwise:
-        target = next((f for f in message.get("field", []) if f["name"] == union), None)
-        names = wire_names(enums[target["typeName"]]) if target is not None and target["type"] == "TYPE_ENUM" else ()
-        seen: set[str] = set()
-        for case in rules.cases:
-            if not case.when or set(case.when) - set(names) or seen & set(case.when):
-                raise RuleError(f"{where}: a case names a value {union} does not have, or one another case names")
-            seen |= set(case.when)
-            check_bounds(case.bounds, "a case's ")
-            if case.bounds.empty and shape == "single":
-                raise RuleError(f"{where}: a case's empty applies to a repeated field or a map")
-        presences = [case.presence for case in rules.cases if case.presence] + (
-            [rules.otherwise] if rules.otherwise else []
-        )
-        has_presence = shape == "single" and (
-            value_type in ("TYPE_ENUM", "TYPE_MESSAGE") or bool(field.get("proto3Optional"))
-        )
-        if presences and not has_presence:
-            raise RuleError(f"{where}: a presence rule needs a field that can lack a value (optional, enum, message)")
+        check.cases(rules, union)
     if rules.non_null:
-        if not (
-            required(field)
-            and shape == "single"
-            and value_type in ("TYPE_ENUM", "TYPE_MESSAGE")
-            and not field.get("proto3Optional")
-        ):
-            raise RuleError(f"{where}: non_null applies to a REQUIRED enum or message field not declared optional")
-        if "absent" in [case.presence for case in rules.cases] + [rules.otherwise]:
-            raise RuleError(f"{where}: a non_null field cannot be absent in a case")
+        check.non_null(rules)
     return rules
 
 
@@ -492,7 +530,8 @@ def variants(file: dict[str, Any], message: dict[str, Any], enums: dict[str, dic
             )
         ]
     target = next(f for f in fields if f["name"] == union)
-    own = rules[union].bounds.allowed if rules[union] is not None else None
+    union_rules = rules[union]
+    own = union_rules.bounds.allowed if union_rules is not None else None
     out = []
     for value in wire_names(enums[target["typeName"]]):
         if own is not None and value not in own:

@@ -88,6 +88,8 @@ copied_source_files(
         "sessions.ts",
         "settings.test.ts",
         "timeline.test.ts",
+        "tokens.test.ts",
+        "utilities.test.ts",
         "views/common.ts",
         "views/devices.ts",
         "views/diagnostic.ts",
@@ -408,6 +410,28 @@ proto_vitest_test(
     deps = COMMON_TEST_DEPS,
 )
 
+proto_vitest_test(
+    name = "src__tokens_test",
+    config = "//recall/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "recall/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":tokens.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
+proto_vitest_test(
+    name = "src__utilities_test",
+    config = "//recall/web:test_config",
+    data = COMMON_TEST_DATA,
+    project = "recall/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":utilities.test.ts"],
+    deps = COMMON_TEST_DEPS,
+)
+
 source_audit_files(
     exclude = SOURCE_AUDIT_EXCLUDES,
     patterns = ["**"],
@@ -425,6 +449,8 @@ test_suite(
         ":src__sessions_test",
         ":src__settings_test",
         ":src__timeline_test",
+        ":src__tokens_test",
+        ":src__utilities_test",
         "//recall/web/src/test:check",
     ],
 )
@@ -441,6 +467,8 @@ test_suite(
         ":src__sessions_test",
         ":src__settings_test",
         ":src__timeline_test",
+        ":src__tokens_test",
+        ":src__utilities_test",
         "//recall/web/src/test:unit_tests",
     ],
 )

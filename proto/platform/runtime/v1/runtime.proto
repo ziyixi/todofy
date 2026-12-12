@@ -472,4 +472,7 @@ message NodeStatus {
   // (-- api-linter: core::0122::embedded-resource=disabled
   //     aip.dev/not-precedent: The signed observer receipt embeds this bounded atomic comparison without another provider call. --)
   optional ReconcilePlan reconcile_plan = 7;
+  // The signed operations channel (platform.ops.v1): `invalid` when its settings were refused at startup, so the daemon
+  // serves with the channel off. Absent while the channel is on or not configured, and for legacy producers.
+  optional string ops_channel = 8 [(common.wire.v1.field).allowed = "invalid"];
 }

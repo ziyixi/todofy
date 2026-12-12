@@ -2,8 +2,9 @@
  * Home's passkeys through the real Worker in workerd (src/passkeys.ts, src/webauthn.ts; docs/design.md "Passkeys"):
  * the owner API's passkey methods over the loopback dev bypass at DEV_NOW (flows.ts), answered by a synthetic P-256
  * authenticator made in the test (test/passkey-authenticator.ts), with workerd's own WebCrypto verifying. A
- * registration only while the deployment's window is open; an assertion's single-use proof for its purpose; the
- * refusals as reasons with their closed codes; a removal with a proof once the window is closed; a new VPS operations
+ * registration only while the deployment's window is open, every one after the first with a registered passkey's proof
+ * unless the deployment's recovery is on; an assertion's single-use proof for its purpose; the refusals as reasons with
+ * their closed codes; a removal only with a proof and never of the last passkey; a new VPS operations
  * signing key only with a proof for exactly the key in place (src/platform-ops-key.ts); the CSRF check of every
  * ceremony; and bodies within the owner API's limit. Synthetic values only.
  */
@@ -52,14 +53,17 @@ const PATHS = {
   remove: (name: string) => `/api/v1/${name}:remove`,
   platformOpsKey: '/api/v1/platformOpsKey',
   rotate: '/api/v1/platformOpsKey:rotate',
+  inbox: '/api/v1/opsInbox',
 } as const;
-/** A synthetic plan option of a synthetic item. */
+/** A synthetic plan option of an item the harness does not have: its approval cannot take a proof now. */
 const APPROVE: PasskeyPurpose = {
   kind: 'approve',
   item: 'M-3',
   plan_id: 'plan-synthetic-1',
   fingerprint: '0123456789abcdef',
 };
+/** A purpose whose action can always take a proof (a switch of the quota plan). */
+const PLAN: PasskeyPurpose = { kind: 'quota_plan', value: 'paid' };
 
 const harnesses: FlowHarness[] = [];
 afterEach(async () => {
@@ -91,14 +95,29 @@ async function status(home: FlowHarness): Promise<PasskeyStatus> {
   return answer<PasskeyStatus>(await home.fetch(PATHS.status), PasskeyStatusSchema);
 }
 
-/** Registers `authenticator` through the two calls (the attestation changed by `overrides`): the finishing answer. */
+/**
+ * Registers `authenticator` through the two calls (the attestation changed by `overrides`), with the proof of the
+ * registered passkey `by` when given: the finishing answer.
+ */
 async function register(
   home: FlowHarness,
   authenticator: SyntheticAuthenticator,
   overrides: RegistrationOverrides = {},
+  by: SyntheticAuthenticator | null = null,
 ): Promise<Response> {
+  const proof =
+    by === null
+      ? {}
+      : {
+          proof: (
+            await answer<VerifyPasskeyAssertionResponse>(
+              await assert(home, by, { kind: 'register_passkey' }),
+              VerifyPasskeyAssertionResponseSchema,
+            )
+          ).proof.proof,
+        };
   const started = await answer<StartPasskeyRegistrationResponse>(
-    await home.post(PATHS.startRegistration, {}),
+    await home.post(PATHS.startRegistration, proof),
     StartPasskeyRegistrationResponseSchema,
   );
   const fields = await authenticator.register(started.options.challenge, ORIGIN, HOST, overrides);
@@ -167,25 +186,36 @@ it('registers a passkey only while the window is open, and answers a single-use 
     reason: 'PASSKEY_REFUSED',
     code: 'challenge_used',
   });
-  // The authenticator's passkey cannot register twice.
-  expect(await refusal(await register(home, authenticator))).toEqual({
+  // Another registration takes a registered passkey's proof; the authenticator's passkey cannot register twice.
+  expect(await refusal(await home.post(PATHS.startRegistration, {}))).toEqual({
+    status: 403,
+    reason: 'PASSKEY_REQUIRED',
+    code: 'passkey_required',
+  });
+  expect(await refusal(await register(home, authenticator, {}, authenticator))).toEqual({
     status: 409,
     reason: 'PASSKEY_EXISTS',
     code: undefined,
   });
 
   const verified = await answer<VerifyPasskeyAssertionResponse>(
-    await assert(home, authenticator, APPROVE),
+    await assert(home, authenticator, PLAN),
     VerifyPasskeyAssertionResponseSchema,
   );
-  expect(verified.proof).toMatchObject({ purpose: APPROVE, expires_at: '2026-10-01T12:02:00.000Z' });
+  expect(verified.proof).toMatchObject({ purpose: PLAN, expires_at: '2026-10-01T12:02:00.000Z' });
   expect(verified.proof.proof).toMatch(/^[A-Za-z0-9_-]{43}$/);
   const listed = await status(home);
   expect(listed.passkeys).toEqual([
     { name, label: 'laptop', created_at: '2026-10-01T12:00:00.000Z', last_used_at: '2026-10-01T12:00:00.000Z' },
   ]);
-  // A switch's purpose comes back as asked; the fields of another kind are refused by the API's strict read.
-  const raise: PasskeyPurpose = { kind: 'switch', setting: 'synthetic_switch', value: 'synthetic_level' };
+  // No proof is started for an action that cannot take it now (here, an item Home does not have).
+  expect(await refusal(await home.post(PATHS.startAssertion, { purpose: APPROVE }))).toEqual({
+    status: 400,
+    reason: 'PASSKEY_PRECONDITION',
+    code: 'purpose_closed',
+  });
+  // Another purpose comes back as asked; the fields of another kind are refused by the API's strict read.
+  const raise: PasskeyPurpose = { kind: 'quota_plan', value: 'free' };
   expect(
     (
       await answer<VerifyPasskeyAssertionResponse>(
@@ -228,15 +258,15 @@ it('answers each defect of a ceremony as PASSKEY_REFUSED with its code, spending
     ['user_not_present', { flags: FLAGS.UV }],
     ['signature_invalid', { tamper: true }],
   ] as const) {
-    expect(await refusal(await assert(home, authenticator, APPROVE, overrides)), code).toEqual({
+    expect(await refusal(await assert(home, authenticator, PLAN, overrides)), code).toEqual({
       status: 403,
       reason: 'PASSKEY_REFUSED',
       code,
     });
   }
   // Once the passkey counted, a count that goes back (a cloned authenticator) is refused.
-  expect((await assert(home, authenticator, APPROVE)).status).toBe(200);
-  expect(await refusal(await assert(home, authenticator, APPROVE, { signCount: 0 }))).toEqual({
+  expect((await assert(home, authenticator, PLAN)).status).toBe(200);
+  expect(await refusal(await assert(home, authenticator, PLAN, { signCount: 0 }))).toEqual({
     status: 403,
     reason: 'PASSKEY_REFUSED',
     code: 'counter_regression',
@@ -244,7 +274,7 @@ it('answers each defect of a ceremony as PASSKEY_REFUSED with its code, spending
   // A credential that is not registered.
   const stranger = await SyntheticAuthenticator.create();
   const started = await answer<StartPasskeyAssertionResponse>(
-    await home.post(PATHS.startAssertion, { purpose: APPROVE }),
+    await home.post(PATHS.startAssertion, { purpose: PLAN }),
     StartPasskeyAssertionResponseSchema,
   );
   const unknown = await home.post(
@@ -265,7 +295,17 @@ it('closes the window by deployment, then removes a passkey only with a proof fo
   const phone = await SyntheticAuthenticator.create();
   const laptop = await SyntheticAuthenticator.create();
   expect((await register(home, phone)).status).toBe(200);
-  expect((await register(home, laptop)).status).toBe(200);
+  const only = `passkeys/${phone.id}`;
+  // The only passkey is never removed, and no proof is started for its removal.
+  expect(await refusal(await home.post(PATHS.remove(only), {}))).toEqual({
+    status: 400,
+    reason: 'PASSKEY_PRECONDITION',
+    code: 'last_passkey',
+  });
+  expect(
+    await refusal(await home.post(PATHS.startAssertion, { purpose: { kind: 'remove_passkey', passkey: only } })),
+  ).toEqual({ status: 400, reason: 'PASSKEY_PRECONDITION', code: 'last_passkey' });
+  expect((await register(home, laptop, {}, phone)).status).toBe(200);
   // The deploy variable closes the window (deploy/deploy-vars.mjs sends `closed`).
   await home.redeploy({ PASSKEY_REGISTRATION_UNTIL: 'closed' });
   expect((await status(home)).registration_open_until).toBeNull();
@@ -288,7 +328,7 @@ it('closes the window by deployment, then removes a passkey only with a proof fo
   });
   // A proof for another purpose is refused, and spent.
   const approval = await answer<VerifyPasskeyAssertionResponse>(
-    await assert(home, phone, APPROVE),
+    await assert(home, phone, PLAN),
     VerifyPasskeyAssertionResponseSchema,
   );
   expect(await refusal(await home.post(PATHS.remove(name), { proof: approval.proof.proof }))).toEqual({
@@ -314,6 +354,29 @@ it('closes the window by deployment, then removes a passkey only with a proof fo
   expect((await status(home)).passkeys).toHaveLength(1);
 });
 
+it('registers without a proof while the deployment’s recovery is on, and lists every passkey event on the inbox', async () => {
+  const home = await start();
+  const phone = await SyntheticAuthenticator.create();
+  expect((await register(home, phone)).status).toBe(200);
+  // The deploy variable turns the recovery on (deploy/deploy-vars.mjs sends `off` or `reset`).
+  await home.redeploy({ PASSKEY_REGISTRATION_UNTIL: WINDOW_END, PASSKEY_RECOVERY: 'reset' });
+  expect((await status(home)).recovery).toBe(true);
+  const key = await SyntheticAuthenticator.create();
+  expect((await register(home, key)).status).toBe(200);
+  // Off again: a registration takes a registered passkey's proof once more.
+  await home.redeploy({ PASSKEY_REGISTRATION_UNTIL: WINDOW_END, PASSKEY_RECOVERY: 'off' });
+  expect(await refusal(await home.post(PATHS.startRegistration, {}))).toMatchObject({ code: 'passkey_required' });
+  expect((await assert(home, key, PLAN)).status).toBe(200);
+  const inbox = (await (await home.fetch(PATHS.inbox)).json()) as {
+    passkey_activity: { event: string; label: string | null; purpose: string | null }[];
+  };
+  expect(inbox.passkey_activity.map(({ event, label, purpose }) => [event, label, purpose])).toEqual([
+    ['registered', 'laptop', null],
+    ['registered', 'laptop', null],
+    ['proof', 'laptop', 'quota_plan'],
+  ]);
+});
+
 it('replaces the VPS operations signing key only with a proof for exactly the key in place, once per request id', async () => {
   const home = await start();
   const authenticator = await SyntheticAuthenticator.create();
@@ -336,7 +399,7 @@ it('replaces the VPS operations signing key only with a proof for exactly the ke
     reason: 'PASSKEY_REQUIRED',
     code: 'passkey_required',
   });
-  const approval = await proofFor(APPROVE);
+  const approval = await proofFor(PLAN);
   expect(await refusal(await rotate({ proof: approval }))).toEqual({
     status: 403,
     reason: 'PASSKEY_REQUIRED',
@@ -357,10 +420,12 @@ it('replaces the VPS operations signing key only with a proof for exactly the ke
   expect(second.public_key).not.toBe(first.public_key);
   expect(await answer<PlatformOpsKey>(await rotate({ proof }), PlatformOpsKeySchema)).toEqual(second);
   expect(await answer<PlatformOpsKey>(await home.fetch(PATHS.platformOpsKey), PlatformOpsKeySchema)).toEqual(second);
-  // A page that still shows the first key: its proof replaces nothing.
-  const stale = await proofFor(rotation);
-  const later = home.post(PATHS.rotate, { proof: stale, request_id: '00000000-0000-4000-8000-00000000000b' });
-  expect(await refusal(await later)).toEqual({ status: 403, reason: 'PASSKEY_REQUIRED', code: 'purpose_mismatch' });
+  // A page that still shows the first key starts no proof: none could replace anything.
+  expect(await refusal(await home.post(PATHS.startAssertion, { purpose: rotation }))).toEqual({
+    status: 400,
+    reason: 'PASSKEY_PRECONDITION',
+    code: 'purpose_closed',
+  });
   expect(await answer<PlatformOpsKey>(await home.fetch(PATHS.platformOpsKey), PlatformOpsKeySchema)).toEqual(second);
 });
 

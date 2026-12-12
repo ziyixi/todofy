@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createResource } from './seed';
+import { createResource, readTask, jsonBody, type WireTask, type WireTaskList, csrfToken } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'UTC' });
 
@@ -52,8 +52,8 @@ test('right click and More share actions and contextual dates stay at the clicke
   ]);
   const menuBounds = await menu.boundingBox();
   for (const label of labels.slice(0, 9)) {
-    await menu.getByRole('menuitem', { name: label!, exact: true }).hover();
-    await expect(page.getByRole('tooltip')).toHaveText(label!);
+    await menu.getByRole('menuitem', { name: label, exact: true }).hover();
+    await expect(page.getByRole('tooltip')).toHaveText(label);
     expect(await menu.boundingBox()).toEqual(menuBounds);
   }
   await menu.getByRole('menuitem', { name: 'More dates', exact: true }).click();
@@ -66,9 +66,9 @@ test('right click and More share actions and contextual dates stay at the clicke
   await picker.locator('[data-date="2044-04-08"]').click();
   await expect(picker).not.toBeVisible();
   let result = await request.get(`/api/tasks/v1/tasks/${task.id}`);
-  let saved = await result.json();
+  let saved = await jsonBody<WireTask>(result);
   expect(saved.due_date).toBe('2044-04-08');
-  expect(saved.due_datetime.slice(11, 16)).toBe('21:15');
+  expect(saved.due_datetime?.slice(11, 16)).toBe('21:15');
   expect(saved.due_timezone).toBe('America/Los_Angeles');
   expect(saved.recurrence).toBe('every week');
   await expect(row.locator('.task-meta')).toContainText('02:15 PM');
@@ -78,8 +78,9 @@ test('right click and More share actions and contextual dates stay at the clicke
       exact: true,
     })
     .click();
+  // The popup's own aria-label names it (Base UI 1.9 prefers it over the trigger's label), same as the right-click menu.
   const moreMenu = page.getByRole('menu', {
-    name: `More actions for ${task.title}`,
+    name: `Actions for ${task.title}`,
     exact: true,
   });
   await expect(moreMenu).toBeVisible();
@@ -93,7 +94,7 @@ test('right click and More share actions and contextual dates stay at the clicke
   await expect(row.getByRole('button', { name: `Complete ${task.title}`, exact: true })).toHaveClass(/priority-2/);
   await page.reload();
   result = await request.get(`/api/tasks/v1/tasks/${task.id}`);
-  saved = await result.json();
+  saved = await jsonBody<WireTask>(result);
   expect(saved.priority).toBe(2);
   await row
     .getByRole('button', {
@@ -104,9 +105,9 @@ test('right click and More share actions and contextual dates stay at the clicke
   await page.getByRole('menuitem', { name: 'Next weekend', exact: true }).click();
   await expect(page.getByRole('status').filter({ hasText: 'Task updated' })).toBeVisible();
   result = await request.get(`/api/tasks/v1/tasks/${task.id}`);
-  saved = await result.json();
+  saved = await jsonBody<WireTask>(result);
   expect(saved.due_date).toBe('2044-04-09');
-  expect(saved.due_datetime.slice(11, 16)).toBe('21:15');
+  expect(saved.due_datetime?.slice(11, 16)).toBe('21:15');
   expect(saved.recurrence).toBe('every week');
 });
 
@@ -132,8 +133,7 @@ test('Duplicate copies full details and active subtasks once even when its respo
     title: 'Synthetic duplicate completed child',
     parent_id: task.id,
   });
-  const csrf = await request.get('/api/tasks/csrf');
-  const { token } = await csrf.json();
+  const token = await csrfToken(request);
   const complete = await request.post(`/api/tasks/v1/tasks/${completed.id}:complete`, {
     headers: { 'x-csrf-token': token, origin: 'http://127.0.0.1:8798' },
     data: { request_id: crypto.randomUUID(), etag: completed.etag },
@@ -166,23 +166,20 @@ test('Duplicate copies full details and active subtasks once even when its respo
   }
   expect(dropped).toBe(true);
   const found = await request.get(`/api/tasks/v1/tasks?view=search&query=${encodeURIComponent(task.title)}`);
-  const records = (await found.json()).tasks.filter((item: { title: string }) => item.title === task.title);
+  const records = (await jsonBody<WireTaskList>(found)).tasks.filter((item) => item.title === task.title);
   expect(records).toHaveLength(2);
-  const copy = records.find((item: { id: string }) => item.id !== task.id);
-  expect(records[0].id).toBe(task.id);
-  expect(records[1].id).toBe(copy.id);
-  const full = await request.get(`/api/tasks/v1/tasks/${copy.id}`);
-  expect((await full.json()).description).toBe(description);
-  const childrenResponse = await request.get(`/api/tasks/v1/tasks?parent_id=${copy.id}&include_completed=true`);
-  const children = (await childrenResponse.json()).tasks;
-  expect(children.map((item: { title: string }) => item.title)).toEqual(['Synthetic duplicate active child']);
-  expect(children[0].id).not.toBe(active.id);
-  const childDetails = await request.get(`/api/tasks/v1/tasks/${children[0].id}`);
-  expect((await childDetails.json()).description).toBe(description);
-  const grandchildrenResponse = await request.get(
-    `/api/tasks/v1/tasks?parent_id=${children[0].id}&include_completed=true`,
-  );
-  expect((await grandchildrenResponse.json()).tasks.map((item: { title: string }) => item.title)).toEqual([
+  const copy = records.find((item) => item.id !== task.id);
+  expect(records[0]?.id).toBe(task.id);
+  expect(records[1]?.id).toBe(copy?.id);
+  expect((await readTask(request, copy?.id ?? '')).description).toBe(description);
+  const childrenResponse = await request.get(`/api/tasks/v1/tasks?parent_id=${copy?.id}&include_completed=true`);
+  const children = (await jsonBody<WireTaskList>(childrenResponse)).tasks;
+  expect(children.map((item) => item.title)).toEqual(['Synthetic duplicate active child']);
+  const child = children[0];
+  expect(child?.id).not.toBe(active.id);
+  expect((await readTask(request, child?.id ?? '')).description).toBe(description);
+  const grandchildrenResponse = await request.get(`/api/tasks/v1/tasks?parent_id=${child?.id}&include_completed=true`);
+  expect((await jsonBody<WireTaskList>(grandchildrenResponse)).tasks.map((item) => item.title)).toEqual([
     'Synthetic duplicate active grandchild',
   ]);
 });
@@ -239,7 +236,7 @@ test('sidebar and catalog menus save favorite and archive changes without deleti
   await expect(page.locator('.sidebar').getByRole('link', { name: project.title, exact: true })).toHaveCount(2);
   const response = await request.get(`/api/tasks/v1/tasks/${task.id}`);
   expect(response.status()).toBe(200);
-  expect((await response.json()).project_id).toBe(project.id);
+  expect((await jsonBody<WireTask>(response)).project_id).toBe(project.id);
 });
 
 test('contextual deadline and move choosers persist narrow changes without opening the full editor', async ({
@@ -275,7 +272,7 @@ test('contextual deadline and move choosers persist narrow changes without openi
   await deadline.getByRole('textbox', { name: 'Deadline text', exact: true }).fill('2045-12-31');
   await deadline.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(deadline).not.toBeVisible();
-  let saved = await (await request.get(`/api/tasks/v1/tasks/${parent.id}`)).json();
+  let saved = await readTask(request, parent.id);
   expect(saved.deadline).toBe('2045-12-31');
   expect(saved.due_date).toBe('2045-03-04');
   await row
@@ -294,10 +291,10 @@ test('contextual deadline and move choosers persist narrow changes without openi
   await page.getByRole('option', { name: project.title, exact: true }).click();
   await expect(row).toHaveCount(0);
   await expect(page.getByRole('dialog', { name: 'Task details', exact: true })).toHaveCount(0);
-  saved = await (await request.get(`/api/tasks/v1/tasks/${parent.id}`)).json();
+  saved = await readTask(request, parent.id);
   expect(saved.project_id).toBe(project.id);
   expect(saved.deadline).toBe('2045-12-31');
-  const savedChild = await (await request.get(`/api/tasks/v1/tasks/${child.id}`)).json();
+  const savedChild = await readTask(request, child.id);
   expect(savedChild.project_id).toBe(project.id);
   expect(savedChild.parent_id).toBe(parent.id);
 });

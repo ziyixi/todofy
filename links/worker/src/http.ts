@@ -131,6 +131,23 @@ interface Routed {
   readonly reason?: string | undefined;
 }
 
+type AccessRefusal = Extract<Awaited<ReturnType<typeof authenticate>>, { readonly ok: false }>;
+
+/** The answer to a request the Access check refused. */
+function refusedAccess(
+  request: Request,
+  auth: AccessRefusal,
+  requestId: string,
+  fail: (error: RpcError) => Routed,
+): Routed {
+  if (auth.failure === 'missing_token' || auth.failure === 'invalid_token') {
+    // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
+    const relogin = accessRelogin(request, auth, requestId);
+    return relogin === null ? fail(linksError('UNAUTHORIZED')) : { response: relogin, reason: 'UNAUTHORIZED' };
+  }
+  return fail(linksError(auth.failure === 'keys_unavailable' ? 'UNAVAILABLE' : 'ACCESS_NOT_CONFIGURED'));
+}
+
 async function owned(base: { request: Request; env: Env; url: URL; requestId: string }): Promise<Routed> {
   const { request, url } = base;
   const head = request.method === 'HEAD';
@@ -139,14 +156,7 @@ async function owned(base: { request: Request; env: Env; url: URL; requestId: st
     reason: error.reason,
   });
   const auth = await authenticate(request, base.env);
-  if (!auth.ok) {
-    if (auth.failure === 'missing_token' || auth.failure === 'invalid_token') {
-      // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
-      const relogin = accessRelogin(request, auth, base.requestId);
-      return relogin === null ? fail(linksError('UNAUTHORIZED')) : { response: relogin, reason: 'UNAUTHORIZED' };
-    }
-    return fail(linksError(auth.failure === 'keys_unavailable' ? 'UNAVAILABLE' : 'ACCESS_NOT_CONFIGURED'));
-  }
+  if (!auth.ok) return refusedAccess(request, auth, base.requestId, fail);
   const ctx: Context = { ...base, now: Date.now(), owner: auth.owner, bypassed: auth.bypassed };
   try {
     if (url.pathname === '/_/api/v1' || url.pathname.startsWith(API_PREFIX)) {

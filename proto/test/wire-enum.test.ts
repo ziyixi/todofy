@@ -57,6 +57,6 @@ describe('wireEnum', () => {
 
   test('WireName is the union of the wire names', () => {
     expectTypeOf<WireName<typeof Mode>>().toEqualTypeOf<'subtasks' | 'separate'>();
-    expectTypeOf(modes.name).returns.toEqualTypeOf<'subtasks' | 'separate' | null>();
+    expectTypeOf<ReturnType<typeof modes.name>>().toEqualTypeOf<'subtasks' | 'separate' | null>();
   });
 });

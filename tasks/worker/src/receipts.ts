@@ -77,25 +77,59 @@ export async function replay(db: D1Database, id: string, hash: RequestHash): Pro
   return receipt.response;
 }
 
+export interface CommitInput {
+  requestId: string;
+  hash: RequestHash;
+  table: Table;
+  id: string;
+  revision: number | null | 'live';
+  deleted?: boolean;
+  response: string;
+  now: number;
+}
+
+/**
+ * After a failed batch: the winning duplicate's response, or the error the stored resource or the failure explains
+ * (an existing id, a missing or changed resource, a changed reference, a taken name, the inbox's daily limit).
+ */
+async function failedCommit(db: D1Database, input: CommitInput, deletedAt: string, error: unknown): Promise<string> {
+  // Concurrent duplicate requests return the winner, including when its response was lost.
+  const previous = await replay(db, input.requestId, input.hash);
+  if (previous !== null) return previous;
+  const current = await storage(() =>
+    db
+      .prepare(`SELECT revision,${deletedAt} AS deleted_at FROM ${input.table} WHERE id=?`)
+      .bind(input.id)
+      .first<{ revision: number; deleted_at: number | null }>(),
+  );
+  if (input.revision === null && current)
+    throw new RpcError(Code.ALREADY_EXISTS, 'ALREADY_EXISTS', 'Resource ID already exists');
+  if (input.revision === 'live' && (!current || current.deleted_at !== null)) missing();
+  if (typeof input.revision === 'number' && current?.revision !== input.revision) conflict();
+  if (
+    String(error).includes('task_reference_invalid') ||
+    String(error).includes('resource_in_use') ||
+    String(error).includes('task_hierarchy_invalid')
+  )
+    throw new RpcError(
+      Code.FAILED_PRECONDITION,
+      'PRECONDITION_FAILED',
+      'Referenced resources changed; refresh before editing',
+    );
+  if (String(error).includes('UNIQUE constraint'))
+    throw new RpcError(Code.ALREADY_EXISTS, 'ALREADY_EXISTS', 'Resource name already exists');
+  // TaskInbox's per-source count for the UTC day (task_inbox_days).
+  if (String(error).includes('task_inbox_daily_limit'))
+    throw new RpcError(Code.RESOURCE_EXHAUSTED, 'DAILY_LIMIT', 'The source created its tasks for today');
+  throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'Task storage is temporarily unavailable');
+}
+
 /**
  * D1 batches are transactional. The CHECK guard aborts the entire batch on a stale revision. `revision` is the
  * resource's current one, null for a new resource, or 'live' when the write only needs the resource to exist.
  * `deleted` guards a deleted resource's revision instead (UndeleteTask).
  */
-export async function commit(
-  db: D1Database,
-  input: {
-    requestId: string;
-    hash: RequestHash;
-    table: Table;
-    id: string;
-    revision: number | null | 'live';
-    deleted?: boolean;
-    response: string;
-    now: number;
-  },
-  writes: D1PreparedStatement[],
-): Promise<string> {
+export async function commit(db: D1Database, input: CommitInput, writes: D1PreparedStatement[]): Promise<string> {
   // plan_board is one row that is never deleted.
   const deletedAt = input.table === 'plan_board' ? 'NULL' : 'deleted_at';
   const condition =
@@ -120,34 +154,6 @@ export async function commit(
     await db.batch([guard, ...writes]);
     return input.response;
   } catch (error) {
-    // Concurrent duplicate requests return the winner, including when its response was lost.
-    const previous = await replay(db, input.requestId, input.hash);
-    if (previous !== null) return previous;
-    const current = await storage(() =>
-      db
-        .prepare(`SELECT revision,${deletedAt} AS deleted_at FROM ${input.table} WHERE id=?`)
-        .bind(input.id)
-        .first<{ revision: number; deleted_at: number | null }>(),
-    );
-    if (input.revision === null && current)
-      throw new RpcError(Code.ALREADY_EXISTS, 'ALREADY_EXISTS', 'Resource ID already exists');
-    if (input.revision === 'live' && (!current || current.deleted_at !== null)) missing();
-    if (typeof input.revision === 'number' && current?.revision !== input.revision) conflict();
-    if (
-      String(error).includes('task_reference_invalid') ||
-      String(error).includes('resource_in_use') ||
-      String(error).includes('task_hierarchy_invalid')
-    )
-      throw new RpcError(
-        Code.FAILED_PRECONDITION,
-        'PRECONDITION_FAILED',
-        'Referenced resources changed; refresh before editing',
-      );
-    if (String(error).includes('UNIQUE constraint'))
-      throw new RpcError(Code.ALREADY_EXISTS, 'ALREADY_EXISTS', 'Resource name already exists');
-    // TaskInbox's per-source count for the UTC day (task_inbox_days).
-    if (String(error).includes('task_inbox_daily_limit'))
-      throw new RpcError(Code.RESOURCE_EXHAUSTED, 'DAILY_LIMIT', 'The source created its tasks for today');
-    throw new RpcError(Code.UNAVAILABLE, 'UNAVAILABLE', 'Task storage is temporarily unavailable');
+    return failedCommit(db, input, deletedAt, error);
   }
 }

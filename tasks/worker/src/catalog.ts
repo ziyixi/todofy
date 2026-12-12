@@ -95,40 +95,45 @@ interface SaveInput {
   /** The request message itself: its wire JSON identifies the receipt. */
   request: Message;
 }
-export async function saveCatalog<S extends DescMessage>(
+/** Whether a save creates the resource or updates it, and the request's time. */
+export interface SaveMode {
+  createNew: boolean;
+  now: number;
+}
+
+/** The id a save writes, and the live row an update changes (null for a create), with an update's preconditions. */
+async function saveTarget(
   db: D1Database,
   table: CatalogTable,
-  schema: S,
   input: SaveInput,
   createNew: boolean,
+): Promise<{ id: string; existing: CatalogRow | null }> {
+  if (createNew) return { id: input.id ? checkedId(input.id) : crypto.randomUUID(), existing: null };
+  const id = resourceId(input.resource.name, table);
+  const existing = await storage(() =>
+    db.prepare(`SELECT * FROM ${table} WHERE id=? AND deleted_at IS NULL`).bind(id).first<CatalogRow>(),
+  );
+  if (!existing) missing();
+  if (String(existing.revision) !== input.etag) conflict();
+  if (!input.updateMask?.paths.length) invalid('An explicit update_mask is required');
+  return { id, existing };
+}
+
+/** The row with the masked fields of the resource written over it (a boolean as 0 or 1), its revision advanced. */
+function savedRow(
+  table: CatalogTable,
+  input: SaveInput,
+  target: { id: string; existing: CatalogRow | null },
   now: number,
-): Promise<MessageShape<S>> {
+): CatalogRow {
   const resource = input.resource as unknown as Record<string, unknown>;
-  // Receipts written before the wire hash hashed this input object without the request.
-  const { request, ...saved } = input;
-  const hash = await fingerprint(`${createNew ? 'create' : 'update'}:${table}`, request, saved);
-  const previous = await replay(db, input.requestId, hash);
-  if (previous !== null) return fromWire(schema, JSON.parse(previous)).message;
-  const id = createNew
-    ? input.id
-      ? checkedId(input.id)
-      : crypto.randomUUID()
-    : resourceId(input.resource.name, table);
-  const existing = createNew
-    ? null
-    : await storage(() =>
-        db.prepare(`SELECT * FROM ${table} WHERE id=? AND deleted_at IS NULL`).bind(id).first<CatalogRow>(),
-      );
-  if (!createNew && !existing) missing();
-  if (existing && String(existing.revision) !== input.etag) conflict();
-  if (existing && !input.updateMask?.paths.length) invalid('An explicit update_mask is required');
   const fields = catalogColumns[table];
-  const requested = createNew ? '*' : updatePaths(input.updateMask);
+  const requested = target.existing ? updatePaths(input.updateMask) : '*';
   const paths = requested === '*' ? fields : requested;
-  const row: CatalogRow = existing
-    ? { ...existing }
+  const row: CatalogRow = target.existing
+    ? { ...target.existing }
     : {
-        id,
+        id: target.id,
         title: '',
         sort_order: 0,
         revision: 0,
@@ -146,25 +151,58 @@ export async function saveCatalog<S extends DescMessage>(
   row.title = row.title.trim();
   row.revision++;
   row.updated_at = now;
-  await validate(db, table, row);
-  const sectionMove = table === 'sections' && existing !== null && row.project_id !== existing.project_id;
-  const movedTasks = sectionMove ? await moveSectionTasks(db, id, row.project_id ?? '', now) : [];
+  return row;
+}
+
+/** The statements that store the row: an insert, or an update with a moved section's tasks and archive flag. */
+async function saveWrites(
+  db: D1Database,
+  table: CatalogTable,
+  row: CatalogRow,
+  existing: CatalogRow | null,
+  now: number,
+): Promise<D1PreparedStatement[]> {
+  const fields = catalogColumns[table];
+  const data = row as unknown as Record<string, string | number>;
+  if (!existing) {
+    const columns = ['id', ...fields, 'revision', 'created_at', 'updated_at'];
+    return [
+      db
+        .prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(() => '?').join(',')})`)
+        .bind(...columns.map((c) => data[c])),
+    ];
+  }
+  const sectionMove = table === 'sections' && row.project_id !== existing.project_id;
+  const movedTasks = sectionMove ? await moveSectionTasks(db, row.id, row.project_id ?? '', now) : [];
   // Apply archive visibility after moving tasks to their section's new project.
   const writtenFields = sectionMove ? fields.filter((field) => field !== 'archived') : fields;
-  const columns = ['id', ...fields, 'revision', 'created_at', 'updated_at'];
-  const data = row as unknown as Record<string, string | number>;
-  const write = createNew
-    ? db
-        .prepare(`INSERT INTO ${table}(${columns.join(',')}) VALUES(${columns.map(() => '?').join(',')})`)
-        .bind(...columns.map((c) => data[c]))
-    : db
-        .prepare(
-          `UPDATE ${table} SET ${writtenFields.map((c) => `${c}=?`).join(',')},revision=revision+1,updated_at=? WHERE id=?`,
-        )
-        .bind(...writtenFields.map((c) => data[c]), now, id);
+  const write = db
+    .prepare(
+      `UPDATE ${table} SET ${writtenFields.map((c) => `${c}=?`).join(',')},revision=revision+1,updated_at=? WHERE id=?`,
+    )
+    .bind(...writtenFields.map((c) => data[c]), now, row.id);
   const writes = [write, ...movedTasks];
   if (sectionMove && row.archived !== existing.archived)
-    writes.push(db.prepare('UPDATE sections SET archived=? WHERE id=?').bind(row.archived ?? 0, id));
+    writes.push(db.prepare('UPDATE sections SET archived=? WHERE id=?').bind(row.archived ?? 0, row.id));
+  return writes;
+}
+
+export async function saveCatalog<S extends DescMessage>(
+  db: D1Database,
+  table: CatalogTable,
+  schema: S,
+  input: SaveInput,
+  { createNew, now }: SaveMode,
+): Promise<MessageShape<S>> {
+  // Receipts written before the wire hash hashed this input object without the request.
+  const { request, ...saved } = input;
+  const hash = await fingerprint(`${createNew ? 'create' : 'update'}:${table}`, request, saved);
+  const previous = await replay(db, input.requestId, hash);
+  if (previous !== null) return fromWire(schema, JSON.parse(previous)).message;
+  const target = await saveTarget(db, table, input, createNew);
+  const row = savedRow(table, input, target, now);
+  await validate(db, table, row);
+  const writes = await saveWrites(db, table, row, target.existing, now);
   const body = JSON.stringify(toWire(schema, catalogMessage(table, row) as unknown as MessageShape<S>));
   const answer = await commit(
     db,
@@ -172,8 +210,8 @@ export async function saveCatalog<S extends DescMessage>(
       requestId: input.requestId,
       hash,
       table,
-      id,
-      revision: existing?.revision ?? null,
+      id: target.id,
+      revision: target.existing?.revision ?? null,
       response: body,
       now,
     },

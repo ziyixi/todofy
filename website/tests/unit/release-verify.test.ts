@@ -102,7 +102,8 @@ describe("website wrangler.toml", () => {
     const text = await readFile("wrangler.toml", "utf8");
     const config = parseWorkerConfig(text);
     expect(config.name).toBe("ziyixi-website");
-    expect(config.accountId).toBe("f57937bd1d93bf59e737b6d8445fb7a3");
+    // The account's id, generated from config/resources.toml (its generated check holds the two equal).
+    expect(config.accountId).toMatch(/^[0-9a-f]{32}$/);
     // Exactly the live state (docs/architecture.md "Hostnames"): wrangler replaces the Worker's Custom
     // Domains with this list at every release, so anything else would attach or detach a hostname.
     // No zone route and no preview host.

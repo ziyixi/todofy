@@ -3,31 +3,24 @@ import { CalendarDays, CalendarRange, Check, CheckCheck, Copy, Trash2, X } from 
 import { api, type Catalog } from '../api';
 import type { BatchAction } from '../useTaskActions';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
+import { DeleteChoice } from './DeleteChoice';
 import { Dialog } from './Dialog';
 import { SchedulePicker } from './SchedulePicker';
 import './task-selection.css';
 
-// feature: task.select
-// feature: task.bulk
-/**
- * The bulk actions over the selected tasks: complete, date, deadline, priority, label, move, duplicate and delete.
- * Each runs once over the whole selection (see `useTaskActions.batch`); Select all takes every row the view shows,
- * expanded branches included. Done leaves selection mode.
- */
-export function TaskSelectionBar({
-  count,
+type Batch = (action: BatchAction, value?: string | number) => Promise<void>;
+
+/** Date and Deadline: each opens its chooser at its button; a typed date applies its day to every selected task. */
+function DateButtons({
   catalog,
   busy,
+  disabled,
   onBatch,
-  onSelectAll,
-  onDone,
 }: {
-  count: number;
   catalog: Catalog;
   busy: boolean;
-  onBatch: (action: BatchAction, value?: string | number) => Promise<void>;
-  onSelectAll: () => void;
-  onDone: () => void;
+  disabled: boolean;
+  onBatch: Batch;
 }) {
   // The open date chooser: the task date or the deadline, at its button.
   const [picker, setPicker] = useState<{
@@ -35,34 +28,8 @@ export function TaskSelectionBar({
     kind: 'date' | 'deadline';
   }>();
   const [dateText, setDateText] = useState('');
-  const [confirmDelete, setConfirmDelete] = useState(false);
-  const [deleting, setDeleting] = useState(false);
-  const deletion = useDeleteConfirmation(confirmDelete, deleting, () => setConfirmDelete(false));
-  const none = count === 0;
-  const disabled = busy || none;
-  async function remove() {
-    setDeleting(true);
-    try {
-      await onBatch('delete');
-      setConfirmDelete(false);
-    } finally {
-      setDeleting(false);
-    }
-  }
   return (
-    <div className="selection-bar" role="toolbar" aria-label="Selected tasks">
-      <span className="selection-count" aria-live="polite">
-        {none ? 'Select tasks' : `${count} selected`}
-      </span>
-      <button type="button" className="text-button" disabled={busy} onClick={onSelectAll}>
-        <CheckCheck size={15} />
-        Select all
-      </button>
-      <span className="selection-divider" aria-hidden />
-      <button type="button" className="text-button" disabled={disabled} onClick={() => void onBatch('complete')}>
-        <Check size={15} />
-        Complete
-      </button>
+    <>
       <button
         type="button"
         className="text-button"
@@ -127,6 +94,14 @@ export function TaskSelectionBar({
           onChange={(date) => onBatch('deadline', date)}
         />
       )}
+    </>
+  );
+}
+
+/** Priority, label and project: each choice applies once to the whole selection. */
+function BatchSelects({ catalog, disabled, onBatch }: { catalog: Catalog; disabled: boolean; onBatch: Batch }) {
+  return (
+    <>
       <select
         aria-label="Set priority of selected tasks"
         value=""
@@ -177,6 +152,62 @@ export function TaskSelectionBar({
             </option>
           ))}
       </select>
+    </>
+  );
+}
+
+// feature: task.select
+// feature: task.bulk
+/**
+ * The bulk actions over the selected tasks: complete, date, deadline, priority, label, move, duplicate and delete.
+ * Each runs once over the whole selection (see `useTaskActions.batch`); Select all takes every row the view shows,
+ * expanded branches included. Done leaves selection mode.
+ */
+export function TaskSelectionBar({
+  count,
+  catalog,
+  busy,
+  onBatch,
+  onSelectAll,
+  onDone,
+}: {
+  count: number;
+  catalog: Catalog;
+  busy: boolean;
+  onBatch: Batch;
+  onSelectAll: () => void;
+  onDone: () => void;
+}) {
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const { confirmButton, onKeyDown } = useDeleteConfirmation(confirmDelete, deleting, () => setConfirmDelete(false));
+  const none = count === 0;
+  const disabled = busy || none;
+  async function remove() {
+    setDeleting(true);
+    try {
+      await onBatch('delete');
+      setConfirmDelete(false);
+    } finally {
+      setDeleting(false);
+    }
+  }
+  return (
+    <div className="selection-bar" role="toolbar" aria-label="Selected tasks">
+      <span className="selection-count" aria-live="polite">
+        {none ? 'Select tasks' : `${count} selected`}
+      </span>
+      <button type="button" className="text-button" disabled={busy} onClick={onSelectAll}>
+        <CheckCheck size={15} />
+        Select all
+      </button>
+      <span className="selection-divider" aria-hidden />
+      <button type="button" className="text-button" disabled={disabled} onClick={() => void onBatch('complete')}>
+        <Check size={15} />
+        Complete
+      </button>
+      <DateButtons catalog={catalog} busy={busy} disabled={disabled} onBatch={onBatch} />
+      <BatchSelects catalog={catalog} disabled={disabled} onBatch={onBatch} />
       <button type="button" className="text-button" disabled={disabled} onClick={() => void onBatch('duplicate')}>
         <Copy size={15} />
         Duplicate
@@ -194,20 +225,19 @@ export function TaskSelectionBar({
           <p className="task-delete-copy">
             Delete <strong>{count}</strong> selected {count === 1 ? 'task' : 'tasks'} and their subtasks?
           </p>
-          <footer className="dialog-footer" onKeyDown={deletion.onKeyDown}>
+          <footer className="dialog-footer">
             <span className="spacer" />
-            <button type="button" className="secondary-button" onClick={() => setConfirmDelete(false)}>
-              Cancel
-            </button>
-            <button
-              ref={deletion.confirmButton}
-              type="button"
-              className="danger-button"
+            <DeleteChoice
+              keep="Cancel"
+              remove={`Delete ${count === 1 ? 'task' : 'tasks'}`}
+              keepClass="secondary-button"
+              removeClass="danger-button"
               disabled={deleting}
-              onClick={() => void remove()}
-            >
-              Delete {count === 1 ? 'task' : 'tasks'}
-            </button>
+              confirmButton={confirmButton}
+              onKeyDown={onKeyDown}
+              onKeep={() => setConfirmDelete(false)}
+              onRemove={() => void remove()}
+            />
           </footer>
         </Dialog>
       )}

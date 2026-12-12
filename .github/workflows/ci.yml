@@ -39,8 +39,8 @@ jobs:
     # deployments: the private release records the pinned and released private sources are compared with.
     permissions:
       contents: read
-      actions: read
-      deployments: read
+      actions: read # finds the run whose checked artifacts this commit reuses
+      deployments: read # the private release records the pinned and released private sources are compared with
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       has_checks: ${{ steps.plan.outputs.has_work }}
@@ -133,7 +133,7 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         with:
           path: ~/.cache/personal-cloud-bazel/repository
-          key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
+          key: bazel-9.3.3-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           lookup-only: true
       # CI_REUSE_MODE picks main's reuse rule: unset means tree, sha (the rollback) restores the exact-SHA rule, and
       # any other value fails the step with REUSE_MODE_INVALID. In either mode --shadow makes this step decide tree
@@ -183,9 +183,9 @@ jobs:
         if: steps.baseline.outputs.fast_lane != 'true'
         with:
           path: ~/.cache/personal-cloud-bazel/repository
-          key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
+          key: bazel-9.3.3-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-repository-
+            bazel-9.3.3-${{ runner.os }}-repository-
       # full: only the verified branch plan's main_always leaves run again (no Target Determinator); partial: the
       # usual plan without the leaves that branch run already checked green; none: the usual plan. Full analyzes
       # nothing, so a main push that missed the exact repository cache (a changed lockfile), whose Changes job saves
@@ -246,7 +246,7 @@ jobs:
         env:
           BASE: ${{ steps.baseline.outputs.base }}
         run: bazel run //proto:breaking "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- "$BASE"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: bazel-plan-${{ steps.tree.outputs.tree }}
           path: bazel-plan.json
@@ -277,9 +277,9 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/personal-cloud-bazel/repository
-          key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
+          key: bazel-9.3.3-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-repository-
+            bazel-9.3.3-${{ runner.os }}-repository-
       - name: Cache bucket (UTC ISO week)
         id: cache-bucket
         run: printf 'week=%s\n' "$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
@@ -287,11 +287,11 @@ jobs:
         id: action-cache
         with:
           path: ~/.cache/personal-cloud-bazel/actions
-          key: bazel-9.3.1-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}
+          key: bazel-9.3.3-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}
           restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-${{ matrix.cache }}-
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+            bazel-9.3.3-${{ runner.os }}-${{ matrix.cache }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.3.3-${{ runner.os }}-${{ matrix.cache }}-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: bazel-plan-${{ needs.changes.outputs.tree }}
       - name: Prepare the isolated browser environment
@@ -323,12 +323,12 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/setup-bazel
+      # Release builds restore only main's exact repository entry (downloads checked against their recorded hashes;
+      # the builders turn the repository contents cache off) and no action cache.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/personal-cloud-bazel/repository
-          key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
-          restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-repository-
+          key: bazel-9.3.3-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
       - name: Build the declared Worker archive
         if: matrix.kind == 'worker'
         env:
@@ -337,7 +337,7 @@ jobs:
         run: |
           python3 tools/cloud-release/artifact.py build --app "$RELEASE_APP" --sha "$GITHUB_SHA" \
             --target "$RELEASE_TARGET" --directory "$RUNNER_TEMP/worker-artifact"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.kind == 'worker'
         with:
           name: worker-${{ matrix.app }}-${{ needs.changes.outputs.tree }}
@@ -359,12 +359,12 @@ jobs:
         env:
           RELEASE_TARGET: ${{ matrix.target }}
         run: |
-          options=(--stamp "--embed_label=$GITHUB_SHA" "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions")
+          options=(--stamp "--embed_label=$GITHUB_SHA" "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--repo_contents_cache=")
           bazel build "$RELEASE_TARGET" "${options[@]}"
           archive=$(bazel cquery "$RELEASE_TARGET" "${options[@]}" --output=files)
           mkdir "$RUNNER_TEMP/recall-extensions"
           tar -xzf "$archive" -C "$RUNNER_TEMP/recall-extensions"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: matrix.kind == 'extension'
         with:
           name: recall-extensions-${{ github.sha }}
@@ -378,7 +378,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
+      actions: read # reads the earlier runs the verification baseline comes from (releases.py baseline)
     outputs:
       private_sha: ${{ steps.private.outputs.sha }}
       base: ${{ steps.baseline.outputs.base }}
@@ -416,7 +416,7 @@ jobs:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:
       contents: read
-      packages: read
+      packages: read # the storage rollback drill pulls a pinned private image
 
   gate:
     name: CI gate
@@ -466,8 +466,10 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
-      packages: write
+      actions: read # downloads the checked image artifact
+      packages: write # publishes the image to GHCR
+      attestations: write # publish-image records the pushed digest's provenance attestation
+      id-token: write # the attestation is signed with this job's OIDC token
     environment: production
     concurrency:
       group: newsletter-production
@@ -497,8 +499,10 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
-      packages: write
+      actions: read # downloads the checked image artifact
+      packages: write # publishes the image to GHCR
+      attestations: write # publish-image records the pushed digest's provenance attestation
+      id-token: write # the attestation is signed with this job's OIDC token
     environment: production
     concurrency:
       group: platform-image-production
@@ -530,8 +534,10 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
-      packages: write
+      actions: read # downloads the checked image artifact
+      packages: write # publishes the image to GHCR
+      attestations: write # publish-image records the pushed digest's provenance attestation
+      id-token: write # the attestation is signed with this job's OIDC token
     environment: production
     concurrency:
       group: codex-gateway-image-production
@@ -587,23 +593,22 @@ jobs:
       && vars.VPS_DEPLOY_ENABLED == 'true' }}
     permissions:
       contents: read
-      checks: read
-      packages: write
-      deployments: write
-      id-token: write
+      checks: read # the private release reads the commit's checks
+      packages: write # publishes the private images
+      deployments: write # records the private release
+      id-token: write # the cluster identity of the protected private publisher
     uses: ./.github/workflows/private-release.yml
     with:
       revision: ${{ needs.changes.outputs.private_sha }}
       operation: k3s-apply
       manifests: platform/k3s/observer-discovery
+    # A cluster-only operation: no infrastructure secret or deploy setting reaches its runner.
     secrets:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
-      CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
-      INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
-      INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
       PLATFORM_ACCESS_CLIENT_ID: ${{ secrets.PLATFORM_ACCESS_CLIENT_ID }}
       PLATFORM_ACCESS_CLIENT_SECRET: ${{ secrets.PLATFORM_ACCESS_CLIENT_SECRET }}
-      PRIVATE_DEPLOY_VARS: ${{ secrets.PRIVATE_DEPLOY_VARS }}
+      K3S_ACCESS_CLIENT_ID: ${{ secrets.K3S_ACCESS_CLIENT_ID }}
+      K3S_ACCESS_CLIENT_SECRET: ${{ secrets.K3S_ACCESS_CLIENT_SECRET }}
       K3S_CLUSTER_CA: ${{ secrets.K3S_CLUSTER_CA }}
 
   vps-deploy:
@@ -630,7 +635,7 @@ jobs:
     environment: production
     permissions:
       contents: read
-      deployments: write
+      deployments: write # records the VPS deployment
     concurrency:
       group: vps-production
       cancel-in-progress: false
@@ -669,7 +674,7 @@ jobs:
     environment: production
     permissions:
       contents: read
-      deployments: write
+      deployments: write # records the VPS deployment
     concurrency:
       group: vps-production
       cancel-in-progress: false
@@ -707,15 +712,15 @@ jobs:
       matrix: ${{ fromJSON(needs.changes.outputs.recipe_check_matrix) }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # the release recipe's deployment records (the preflight writes none)
     uses: ./.github/workflows/worker-release.yml
     with:
       app: ${{ matrix.app }}
       check_only: true
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   # The plain Worker releases, one per release unit, each after the units its Workers bind (tools/service-catalog/
   # ci_jobs.py; ci_jobs.HAND_KEPT names the jobs written by hand and why). Generated: run catalog.py.
@@ -733,14 +738,14 @@ jobs:
       && needs.changes.outputs.mail_hero_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: mail-hero
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   todofy-deploy:
     name: todofy deploy
@@ -756,14 +761,14 @@ jobs:
       && needs.changes.outputs.todofy_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: todofy
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   links-deploy:
     name: links deploy
@@ -778,14 +783,14 @@ jobs:
       && needs.changes.outputs.links_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: links
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   watch-deploy:
     name: watch deploy
@@ -801,14 +806,14 @@ jobs:
       && needs.changes.outputs.watch_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: watch
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   website-relay-deploy:
     name: website-relay deploy
@@ -822,14 +827,14 @@ jobs:
       && needs.changes.outputs.website_relay_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: website-relay
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   fleet-deploy:
     name: fleet deploy
@@ -843,14 +848,14 @@ jobs:
       && needs.changes.outputs.fleet_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: fleet
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   mailsort-deploy:
     name: mailsort deploy
@@ -866,14 +871,14 @@ jobs:
       && needs.changes.outputs.mailsort_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: mailsort
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   recall-deploy:
     name: recall deploy
@@ -887,14 +892,14 @@ jobs:
       && needs.changes.outputs.recall_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: recall
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   tasks-deploy:
     name: tasks deploy
@@ -910,14 +915,14 @@ jobs:
       && needs.changes.outputs.tasks_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: tasks
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   personal-mcp-deploy:
     name: personal-mcp deploy
@@ -936,14 +941,14 @@ jobs:
       && needs.changes.outputs.personal_mcp_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: personal-mcp
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   storage-deploy:
     name: storage deploy
@@ -957,14 +962,14 @@ jobs:
       && needs.changes.outputs.storage_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: storage
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
   # END service-catalog worker-deploys
 
   # The mark for the Private lane, which runs after this run succeeds and is the only path that releases the private
@@ -1015,14 +1020,14 @@ jobs:
       && !(needs.changes.outputs.private_pending == 'true' && github.event_name == 'push') }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: dashboard
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
   # END service-catalog home-deploy
 
   recall-extension-release:
@@ -1037,15 +1042,24 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
-      actions: read
+      contents: write # creates the extension's tag and release
+      actions: read # downloads the built extension artifact
+      id-token: write # the Sigstore identity that signs the zips' build provenance
+      attestations: write # stores that provenance, which install-extension --release verifies
     steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: recall-extensions-${{ github.sha }}
           path: ${{ runner.temp }}/recall-extension
           github-token: ${{ github.token }}
           run-id: ${{ needs.changes.outputs.extension_artifact_run_id || github.run_id }}
+      # Before any release names them: a release's zips are these files, byte for byte, under their version names.
+      - name: Attest the extension zips' build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: |
+            ${{ runner.temp }}/recall-extension/recall-extension-*.zip
+            ${{ runner.temp }}/recall-extension/recall-orion-*.zip
       - name: Publish the extension's version unless its tag or content exists
         env:
           GH_TOKEN: ${{ github.token }}
@@ -1119,9 +1133,8 @@ jobs:
               echo "Checked and built in: $REUSED_RUN_URL"
             fi
             echo
-            # shellcheck disable=SC2016 # the backticks are Markdown in the release notes
-            echo 'Chrome install: `npm run install-extension -- <this zip>` in recall/extension (recall/extension/README.md).'
-            echo 'iPhone: download recall-orion-v<version>.zip into Files, then Orion > Extensions > + > Install from file. See recall/docs/mobile.md.'
+            echo "Chrome install: \`npm run install-extension -- --release $tag\` in recall/extension, which verifies the zip's build provenance (recall/extension/README.md)."
+            echo "iPhone: add \`--orion-out <folder>\` to that command for the verified recall-orion-v$version.zip, then Orion > Extensions > + > Install from file. See recall/docs/mobile.md."
           } > "$RUNNER_TEMP/release-notes.md"
           gh release create "$tag" "$zip" "$orion_zip" --target "$GITHUB_SHA" --title "recall extension $version" \
             --notes-file "$RUNNER_TEMP/release-notes.md"
@@ -1140,14 +1153,14 @@ jobs:
       && needs.changes.outputs.model_router_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: model-router
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   newsletter-console-deploy:
     name: Newsletter console deploy
@@ -1161,14 +1174,14 @@ jobs:
       && needs.changes.outputs.newsletter_console_deploy == 'true' }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: newsletter-console
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   website-deploy:
     name: Website deploy
@@ -1182,7 +1195,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: write
+      actions: write # dispatches the website release workflow
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -14,6 +14,7 @@ panel <= 15 min and 9 GB.
 
 from __future__ import annotations
 
+import functools
 import resource
 import sys
 import time
@@ -331,7 +332,8 @@ def main(argv: Sequence[str]) -> None:
     for sampling in ("weekly", "daily"):
         timed(
             f"panel, {sampling}",
-            lambda sampling=sampling: research_datasets.panel(
+            functools.partial(
+                research_datasets.panel,
                 version,
                 version.ids,
                 time_policy=POLICY,

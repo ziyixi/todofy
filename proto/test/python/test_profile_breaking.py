@@ -44,7 +44,7 @@ def image(
         return field
 
     state = {"name": "state", "number": 2, "label": "LABEL_OPTIONAL", "type": "TYPE_ENUM", "typeName": ".t.v1.State"}
-    out = {"name": "Out", "field": [string("code", 1, out_rules), state]}
+    out: dict[str, Any] = {"name": "Out", "field": [string("code", 1, out_rules), state]}
     if case_rules is not None:
         out["field"].append(string("note", 3, case_rules, proto3Optional=True))
     if union is not None:

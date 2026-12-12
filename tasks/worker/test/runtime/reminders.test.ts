@@ -14,6 +14,7 @@ import {
   DEFAULT_SETTINGS,
   type PushMessage,
   type ReminderKv,
+  type ReminderStore,
 } from '../../src/reminders.ts';
 import { base64url } from '../../src/web-push.ts';
 import { measuredReads, startHarness, type Harness } from './harness.ts';
@@ -27,9 +28,8 @@ let harness: Harness;
 
 class MemoryKv implements ReminderKv {
   readonly map = new Map<string, unknown>();
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the shape of ctx.storage.kv.get<T>
-  get<T = unknown>(key: string): T | undefined {
-    return structuredClone(this.map.get(key)) as T | undefined;
+  get<K extends keyof ReminderStore>(key: K): ReminderStore[K] | undefined {
+    return structuredClone(this.map.get(key)) as ReminderStore[K] | undefined;
   }
   put(key: string, value: unknown): void {
     this.map.set(key, structuredClone(value));

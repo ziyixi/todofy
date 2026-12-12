@@ -1,10 +1,11 @@
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPrototype } from './fixture';
 import { FocusView } from '../src/FocusView';
 import { recordArea } from '../src/FocusEntries';
 import { pendingEntry } from '../src/plan-updates';
 import type { FocusEntry, FocusTaskInfo, PendingChange, RunOperation } from '../src/model';
+import { settle } from './setup';
 
 afterEach(cleanup);
 
@@ -41,7 +42,7 @@ async function setup(unlisted?: FocusTaskInfo) {
   }
   // As the App runs a write: in order, with the change it waits on.
   const changes: PendingChange[] = [];
-  const run: RunOperation = vi.fn(async (operation, change) => {
+  const run = vi.fn<RunOperation>(async (operation, change) => {
     if (change) changes.push(change);
     await operation();
     return true;
@@ -87,20 +88,18 @@ it("changes, deletes and adds a step's records through the write queue, each row
   });
   expect((session as HTMLInputElement).value).toBe('25');
   expect(
-    (
-      within(records).getByRole('spinbutton', {
-        name: 'Minutes, added',
-      }) as HTMLInputElement
-    ).value,
+    within(records).getByRole<HTMLInputElement>('spinbutton', {
+      name: 'Minutes, added',
+    }).value,
   ).toBe('15');
   fireEvent.change(session, { target: { value: '40' } });
-  await act(async () => {
+  await settle(() => {
     fireEvent.keyDown(session, { key: 'Enter' });
   });
   expect(writes.update).toHaveBeenCalledExactlyOnceWith(entries[0], 40 * 60);
   expect(changes.at(-1)).toEqual({ pending: [pendingEntry('session')] });
   expect(within(records).getByRole('status').textContent).toBe('Saved');
-  await act(async () => {
+  await settle(() => {
     fireEvent.click(within(records).getAllByRole('button', { name: 'Delete record' })[1]!);
   });
   expect(writes.remove).toHaveBeenCalledExactlyOnceWith(entries[1]);
@@ -111,7 +110,7 @@ it("changes, deletes and adds a step's records through the write queue, each row
   fireEvent.click(within(records).getByRole('button', { name: 'Add time' }));
   const minutes = within(records).getByRole('spinbutton', { name: 'Add time' });
   expect((minutes as HTMLInputElement).value).toBe('15');
-  await act(async () => {
+  await settle(() => {
     fireEvent.keyDown(minutes, { key: 'Enter' });
   });
   expect(writes.add).toHaveBeenCalledExactlyOnceWith({
@@ -134,9 +133,9 @@ it('refuses zero minutes; Escape puts the saved value back, a second Escape clos
     name: '40m logged (Write the introduction)',
   });
   let records = open('40m logged (Write the introduction)');
-  const session = within(records).getByRole('spinbutton', {
+  const session = within(records).getByRole<HTMLInputElement>('spinbutton', {
     name: 'Minutes, 16:40',
-  }) as HTMLInputElement;
+  });
   fireEvent.change(session, { target: { value: '0' } });
   fireEvent.keyDown(session, { key: 'Enter' });
   expect(writes.update).not.toHaveBeenCalled();
@@ -175,7 +174,7 @@ it("adds time to a step Plan does not list in its parent's area", async () => {
   const records = open('Log time (Synthetic unlisted step)');
   expect(within(records).getByText('No time recorded.')).toBeTruthy();
   fireEvent.click(within(records).getByRole('button', { name: 'Add time' }));
-  await act(async () => {
+  await settle(() => {
     fireEvent.click(within(records).getByRole('button', { name: 'Add' }));
   });
   expect(writes.add).toHaveBeenCalledExactlyOnceWith({

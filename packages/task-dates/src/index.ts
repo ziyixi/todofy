@@ -96,6 +96,87 @@ function calendar(date: string): Date {
   return new Date(`${date}T00:00:00Z`);
 }
 
+interface RuleParts {
+  options: Partial<Options>;
+  /** The rule's first date: the start date, or the next named weekday for a weekday rule. */
+  ruleStart: Date;
+}
+
+/** An RFC 5545 RRULE line, without the parts that would end or time the series. */
+function rruleOptions(text: string): Partial<Options> {
+  if (
+    !/^RRULE:FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;[A-Z]+=[A-Z0-9,+-]+)*$/i.test(text) ||
+    /;(COUNT|UNTIL|BYHOUR|BYMINUTE|BYSECOND)=/i.test(text)
+  )
+    throw new TaskDateError('Unsupported recurrence rule');
+  return RRule.parseString(text.toUpperCase());
+}
+
+/** `every N days`, `every week`, `every 3 months` and the like. */
+function intervalOptions(interval: RegExpExecArray): Partial<Options> {
+  const frequencies = {
+    day: RRule.DAILY,
+    week: RRule.WEEKLY,
+    month: RRule.MONTHLY,
+    year: RRule.YEARLY,
+  };
+  const unit = group(interval, 2).replace(/s$/, '') as keyof typeof frequencies;
+  return { freq: frequencies[unit], interval: Number(interval[1] ?? 1) };
+}
+
+/** `every monday` or `every 2 weeks friday`. */
+function weekdayParts(weekday: RegExpExecArray, afterCompletion: boolean, start: Date): RuleParts {
+  if (afterCompletion) throw new TaskDateError('Completion-based weekday rules are not supported');
+  const byweekday = weekdays[group(weekday, 2).slice(0, 3) as keyof typeof weekdays];
+  // A newly entered biweekly rule starts on the next named weekday, then repeats every N weeks.
+  const first = new RRule({ freq: RRule.WEEKLY, byweekday: [byweekday], dtstart: start }, true).after(start, true);
+  if (!first) throw new TaskDateError('Recurrence has no next occurrence');
+  return {
+    options: { freq: RRule.WEEKLY, interval: Number(weekday[1] ?? 1), byweekday: [byweekday] },
+    ruleStart: first,
+  };
+}
+
+/** `every 14th march`: that day of that month each year. */
+function annualOptions(annual: RegExpExecArray): Partial<Options> {
+  const month = months.indexOf(group(annual, 2).slice(0, 3)) + 1;
+  const day = Number(annual[1]);
+  if (!validDate(`2000-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`))
+    throw new TaskDateError('Invalid annual calendar date');
+  return { freq: RRule.YEARLY, bymonth: month, bymonthday: day };
+}
+
+/** The rule for one of the supported English phrases (already lower case, `every!` written as `every`). */
+function phraseParts(plain: string, afterCompletion: boolean, start: Date): RuleParts {
+  if (/^every (weekday|workday)$/.test(plain)) {
+    return {
+      options: { freq: RRule.WEEKLY, byweekday: [RRule.MO, RRule.TU, RRule.WE, RRule.TH, RRule.FR] },
+      ruleStart: start,
+    };
+  }
+  const interval = /^every (?:(\d{1,3}) )?(day|days|week|weeks|month|months|year|years)$/.exec(plain);
+  if (interval) return { options: intervalOptions(interval), ruleStart: start };
+  const weekday =
+    /^every (?:(\d{1,3}) weeks? )?(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)$/.exec(
+      plain,
+    );
+  if (weekday) return weekdayParts(weekday, afterCompletion, start);
+  if (plain === 'every 30th') {
+    if (afterCompletion) throw new TaskDateError('Completion-based calendar dates are not supported');
+    // Owner's monthly rule: the 30th, or February's last day, without changing the next month's target.
+    return { options: { freq: RRule.MONTHLY, bymonthday: [30, -1], bysetpos: 1 }, ruleStart: start };
+  }
+  const annual =
+    /^every (\d{1,2})(?:st|nd|rd|th) (jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/.exec(
+      plain,
+    );
+  if (annual) {
+    if (afterCompletion) throw new TaskDateError('Completion-based calendar dates are not supported');
+    return { options: annualOptions(annual), ruleStart: start };
+  }
+  throw new TaskDateError('Unsupported recurrence; choose an explicit supported rule');
+}
+
 /** Keep the supported grammar explicit: an unrecognized Todoist expression blocks import acceptance. */
 export function recurrenceRule(text: string, start: string): { rule: RecurrenceRule; afterCompletion: boolean } {
   if (!validDate(start) || text.length > 200) throw new TaskDateError('Invalid recurrence');
@@ -111,67 +192,9 @@ export function recurrenceRule(text: string, start: string): { rule: RecurrenceR
   const normalized = aliases[raw] ?? raw;
   const afterCompletion = normalized.startsWith('every!') || normalized === 'every day' || normalized === 'every week';
   const plain = normalized.replace(/^every!/, 'every');
-  let ruleStart = calendar(start);
-  let options: Partial<Options>;
-  if (/^rrule:/i.test(text)) {
-    if (
-      !/^RRULE:FREQ=(DAILY|WEEKLY|MONTHLY|YEARLY)(;[A-Z]+=[A-Z0-9,+-]+)*$/i.test(text) ||
-      /;(COUNT|UNTIL|BYHOUR|BYMINUTE|BYSECOND)=/i.test(text)
-    )
-      throw new TaskDateError('Unsupported recurrence rule');
-    options = RRule.parseString(text.toUpperCase());
-  } else if (/^every (weekday|workday)$/.test(plain)) {
-    options = {
-      freq: RRule.WEEKLY,
-      byweekday: [RRule.MO, RRule.TU, RRule.WE, RRule.TH, RRule.FR],
-    };
-  } else {
-    const interval = /^every (?:(\d{1,3}) )?(day|days|week|weeks|month|months|year|years)$/.exec(plain);
-    const weekday =
-      /^every (?:(\d{1,3}) weeks? )?(mon(?:day)?|tue(?:sday)?|wed(?:nesday)?|thu(?:rsday)?|fri(?:day)?|sat(?:urday)?|sun(?:day)?)$/.exec(
-        plain,
-      );
-    const annual =
-      /^every (\d{1,2})(?:st|nd|rd|th) (jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)$/.exec(
-        plain,
-      );
-    if (interval) {
-      const frequencies = {
-        day: RRule.DAILY,
-        week: RRule.WEEKLY,
-        month: RRule.MONTHLY,
-        year: RRule.YEARLY,
-      };
-      const unit = group(interval, 2).replace(/s$/, '') as keyof typeof frequencies;
-      options = { freq: frequencies[unit], interval: Number(interval[1] ?? 1) };
-    } else if (weekday) {
-      if (afterCompletion) throw new TaskDateError('Completion-based weekday rules are not supported');
-      const byweekday = weekdays[group(weekday, 2).slice(0, 3) as keyof typeof weekdays];
-      options = {
-        freq: RRule.WEEKLY,
-        interval: Number(weekday[1] ?? 1),
-        byweekday: [byweekday],
-      };
-      // A newly entered biweekly rule starts on the next named weekday, then repeats every N weeks.
-      const first = new RRule({ freq: RRule.WEEKLY, byweekday: [byweekday], dtstart: ruleStart }, true).after(
-        ruleStart,
-        true,
-      );
-      if (!first) throw new TaskDateError('Recurrence has no next occurrence');
-      ruleStart = first;
-    } else if (plain === 'every 30th') {
-      if (afterCompletion) throw new TaskDateError('Completion-based calendar dates are not supported');
-      // Owner's monthly rule: the 30th, or February's last day, without changing the next month's target.
-      options = { freq: RRule.MONTHLY, bymonthday: [30, -1], bysetpos: 1 };
-    } else if (annual) {
-      if (afterCompletion) throw new TaskDateError('Completion-based calendar dates are not supported');
-      const month = months.indexOf(group(annual, 2).slice(0, 3)) + 1;
-      const day = Number(annual[1]);
-      if (!validDate(`2000-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`))
-        throw new TaskDateError('Invalid annual calendar date');
-      options = { freq: RRule.YEARLY, bymonth: month, bymonthday: day };
-    } else throw new TaskDateError('Unsupported recurrence; choose an explicit supported rule');
-  }
+  const { options, ruleStart } = /^rrule:/i.test(text)
+    ? { options: rruleOptions(text), ruleStart: calendar(start) }
+    : phraseParts(plain, afterCompletion, calendar(start));
   if ((options.interval ?? 1) < 1 || (options.interval ?? 1) > 365)
     throw new TaskDateError('Recurrence interval out of range');
   return {

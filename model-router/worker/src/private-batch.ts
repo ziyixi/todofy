@@ -28,7 +28,14 @@ import {
 import { batchReservationMicrousd } from './providers/pricing.ts';
 import { addUsage, estimateTokens, zeroUsage } from './providers/usage.ts';
 import { Code, RpcError, invalid, resourceId } from './errors.ts';
-import { checkCaller, running, spendLimitMicrousd, validateStandaloneGenerate, type SpendHooks } from './generation.ts';
+import {
+  allowModel,
+  checkCaller,
+  running,
+  spendLimitMicrousd,
+  validateStandaloneGenerate,
+  type SpendHooks,
+} from './generation.ts';
 import type { Env, ProviderContext, ProviderResult } from './types.ts';
 
 /** One round of batch calls (check, results, the next submission) ends within this. */
@@ -88,6 +95,7 @@ function batchEntries(
       invalid('INVALID_BATCH', 'Give each entry a request and a unique ID of 1 to 64 letters, digits, _ or -.');
     ids.add(entry.id);
     validateStandaloneGenerate(request, app);
+    allowModel(app, request.model, request.effort, request.maxOutputTokens);
     validateConfig(request);
     if (request.model !== model) invalid('INVALID_BATCH', 'Every entry of a batch uses the same model.');
     if (request.timeoutMs) invalid('INVALID_PARAMETER', 'A batch entry has no deadline of its own.');

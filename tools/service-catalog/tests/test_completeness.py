@@ -1,4 +1,5 @@
-"""Platform capabilities: the repository's own declarations pass; synthetic apps show each finding and each refused shape."""
+"""Platform capabilities: the repository's own declarations pass; synthetic apps show each finding and each refused
+shape."""
 
 import contextlib
 import io
@@ -188,10 +189,8 @@ class RepositoryTests(unittest.TestCase):
         )
         self.assertEqual(pending, [("mail-hero", "restore_drill", "mail-hero-copy-drill")])
 
-    def test_the_drill_leaves_out_the_private_copy_and_mail_hero(self):
-        self.assertEqual(
-            completeness.drill_excluded(catalog.load_catalog().root), frozenset({"mail-hero", "private-backup"})
-        )
+    def test_the_drill_leaves_out_only_the_private_copy(self):
+        self.assertEqual(completeness.drill_excluded(catalog.load_catalog().root), frozenset({"private-backup"}))
 
     def test_vault_checklist_names_manual_owner_machine_and_held_credentials(self):
         rows = completeness.vault_checklist(catalog.load_catalog())
@@ -360,8 +359,10 @@ class FindingTests(unittest.TestCase):
     def test_a_stateless_app_with_storage_states_why(self):
         fixture = Fixture(self)
         fixture.demo(
-            platform='[platform]\nprofile = "owner-app"\nstate = "stateless"\n[platform.switcher]\ngroup = "daily"\norder = 1\n',
-            bindings='[[d1_databases]]\nbinding = "DB"\ndatabase_name = "demo"\ndatabase_id = "00000000-0000-0000-0000-000000000000"\n',
+            platform='[platform]\nprofile = "owner-app"\nstate = "stateless"\n'
+            '[platform.switcher]\ngroup = "daily"\norder = 1\n',
+            bindings='[[d1_databases]]\nbinding = "DB"\ndatabase_name = "demo"\n'
+            'database_id = "00000000-0000-0000-0000-000000000000"\n',
         )
         self.assertEqual(
             fixture.findings(), [("PLATFORM_STATE_NOTE_MISSING", "demo", ""), ("PLATFORM_UNOWNED", "", "second_copy")]
@@ -370,7 +371,8 @@ class FindingTests(unittest.TestCase):
         fixture.demo(
             platform='[platform]\nprofile = "owner-app"\nstate = "stateless"\nnote = "只是缓存，可以重建"\n'
             '[platform.switcher]\ngroup = "daily"\norder = 1\n',
-            bindings='[[d1_databases]]\nbinding = "DB"\ndatabase_name = "demo"\ndatabase_id = "00000000-0000-0000-0000-000000000000"\n',
+            bindings='[[d1_databases]]\nbinding = "DB"\ndatabase_name = "demo"\n'
+            'database_id = "00000000-0000-0000-0000-000000000000"\n',
         )
         self.assertEqual(fixture.findings(), [])
 
@@ -378,7 +380,8 @@ class FindingTests(unittest.TestCase):
         fixture = Fixture(self)
         fixture.storage(callers={"private-backup": "private-backup-copies"})
         fixture.demo(
-            platform='[platform]\nprofile = "site"\nstate = "stateless"\n[platform.switcher]\ngroup = "daily"\norder = 1\n',
+            platform='[platform]\nprofile = "site"\nstate = "stateless"\n'
+            '[platform.switcher]\ngroup = "daily"\norder = 1\n',
             bindings="",
         )
         fixture.write("packages/ui-shell/src/apps.ts", APPS_TS)
@@ -665,7 +668,8 @@ metadata:
             'target = "cloudflare"\n[platform]\nprofile = "owner-app"\nstate = "stateful"\n'
             '[platform.backup]\njob = "alpha-snapshot"\n[platform.second_copy]\nnamespace = "private-backup-copies"\n'
             '[platform.restore_drill]\nby = "self"\njob = "alpha-drill"\n'
-            '[platform.switcher]\ngroup = "research"\norder = 1\n[platform.vps]\nvolumes = ["alpha-data", "alpha-state"]\n'
+            '[platform.switcher]\ngroup = "research"\norder = 1\n'
+            '[platform.vps]\nvolumes = ["alpha-data", "alpha-state"]\n'
         )
         fixture.write("private/alpha/app.toml", app_toml)
         fixture.write(
@@ -818,7 +822,10 @@ class ShapeTests(unittest.TestCase):
             catalog.switcher_region(loaded).splitlines(),
             [
                 "  { id: 'demo', name: 'Demo', group: 'daily', icon: 'mail', hue: 'blue', host: 'demo', path: '/' },",
-                "  { id: 'storage', name: 'Demo', group: 'ops', icon: 'mail', hue: 'blue', host: 'storage', path: '/' },",
+                (
+                    "  { id: 'storage', name: 'Demo', group: 'ops', icon: 'mail', hue: 'blue', host: 'storage', "
+                    "path: '/' },"
+                ),
             ],
         )
         # The private pairs stay as the file holds them; the public ones follow the declarations.

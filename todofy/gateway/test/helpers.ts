@@ -53,7 +53,7 @@ export function failure(status: number, code: string, retryAfter: number | null 
   return { status, body: null, error: { code, message: `core: ${code}` }, retry_after: retryAfter };
 }
 
-/** The ReadableStream argument of an ingest or owner_api call, as text. */
+/** The ReadableStream argument of an ingest call, as text. */
 export function bodyText(call: CoreCall | undefined): Promise<string> {
   return new Response(call?.args.at(-1) as ReadableStream | null).text();
 }

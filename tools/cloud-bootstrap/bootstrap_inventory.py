@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from collections.abc import Iterator
 from pathlib import Path
 
 from private_input import BootstrapError
@@ -34,6 +35,9 @@ PLATFORM_ADDRESSES = {
     "cloudflare_zero_trust_access_service_token.platform_ops",
     "cloudflare_zero_trust_access_policy.platform_ops",
     "cloudflare_zero_trust_access_application.platform_ops",
+    "cloudflare_zero_trust_access_service_token.k3s_api",
+    "cloudflare_zero_trust_access_policy.k3s_api",
+    "cloudflare_zero_trust_access_application.k3s_api",
     "cloudflare_zero_trust_access_service_token.platform_deploy",
     "cloudflare_zero_trust_access_policy.platform_deploy",
     'cloudflare_zero_trust_access_application.platform_machine["runtime"]',
@@ -48,6 +52,9 @@ OPERATIONS_ADDRESSES = {
     'cloudflare_zero_trust_access_application.personal_mcp_ops["personal-mcp-ops-owner"]',
     "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
     "cloudflare_zero_trust_access_policy.personal_mcp_ops",
+    # The Tasks Mac app's machine identity on the Tasks owner application.
+    "cloudflare_zero_trust_access_service_token.tasks_mac",
+    "cloudflare_zero_trust_access_policy.tasks_mac",
 }
 MANAGED_ADDRESSES = (
     PLATFORM_ADDRESSES
@@ -61,7 +68,7 @@ MANAGED_ADDRESSES = (
 
 
 def resource_values(plan: dict) -> dict[str, dict]:
-    def collect(module: dict):
+    def collect(module: dict) -> Iterator[tuple[str, dict]]:
         for item in module.get("resources", []):
             if item.get("mode") == "managed":
                 yield item["address"], item.get("values", {})
@@ -115,7 +122,7 @@ def exported_resources(previous: dict, plan: dict, *, fresh: bool) -> dict:
         audiences = output["access_aud"]["value"]
         databases = output["d1_database_ids"]["value"]
         if not isinstance(audiences, dict) or not isinstance(databases, dict):
-            raise ValueError
+            raise TypeError
         result = {
             "version": 1,
             "account_id": previous["account_id"],
@@ -154,6 +161,14 @@ def exported_resources(previous: dict, plan: dict, *, fresh: bool) -> dict:
         }
         # References remain external until their rules are adopted by HCL. They cannot cross accounts.
         result["referenced_policy_ids"] = {} if fresh else dict(previous.get("referenced_policy_ids", {}))
+        # The inference token's public client digest (infra/platform.tf), which the Codex gateway's image bakes.
+        digests = {} if fresh else dict(previous.get("access_client_digests", {}))
+        entry = output.get("codex_gateway_client_digest")
+        digest = entry.get("value") if isinstance(entry, dict) else None
+        if isinstance(digest, str) and re.fullmatch(r"[0-9a-f]{64}", digest):
+            digests["codex-gateway"] = digest
+        if digests:
+            result["access_client_digests"] = digests
         return result
     except (KeyError, TypeError, ValueError):
         raise BootstrapError("INVENTORY_OUTPUT_INVALID") from None

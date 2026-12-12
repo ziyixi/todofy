@@ -38,9 +38,9 @@
 // todofy/api/machine-api-v1.openapi.yaml describes them.
 //
 // Before todofy.ui.v1 (until 2026-10-02) the same operations were the hand-written routes of
-// todofy/api/owner-api-v1.openapi.yaml under /api/v1; each rpc below names the route it replaces. Those paths now
-// answer 410 with Todofy's old error envelope and the code `reload_required` (todofy/gateway/src/owner.ts), so a
-// tab still running the old UI tells the owner to reload.
+// todofy/api/owner-api-v1.openapi.yaml under /api/v1; each rpc below names the route it replaces. Those paths
+// answered 410 with Todofy's old error envelope and the code `reload_required` until 2026-12-11; they are NOT_FOUND
+// now (todofy/gateway/src/owner.ts).
 //
 // buf lint. The methods that answer a resource (the Gets and ReconcileMailEvent) carry two `buf:lint:ignore`
 // lines: RPC_RESPONSE_STANDARD_NAME and RPC_REQUEST_RESPONSE_UNIQUE, which the AIPs contradict (a standard method

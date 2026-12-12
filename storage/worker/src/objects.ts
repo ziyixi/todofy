@@ -9,8 +9,8 @@ import {
   type ListObjectsResponse,
   type ObjectMetadata,
 } from '@ziyixi/proto/storage/objects/v1/objects_pb';
-import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { formatMatches, fromWire, toWire } from '@ziyixi/proto/wire-json';
+import { canWrite, refuseWrite } from './access.ts';
 import type { Dropbox } from './dropbox.ts';
 import { MAX_OBJECT_BYTES, MAX_PAGE_SIZE } from './env.ts';
 import { badRequest, failure, readJson } from './errors.ts';
@@ -103,6 +103,18 @@ export async function list(request: Request, client: ClientRow, dropbox: Dropbox
 }
 
 /** One listing page of a namespace (README "HTTP protocol"). The list route's and BackupObjects' read. */
+/** A listing page: its entries, whether more follow and a cursor that is usable when they do. */
+function validListing(
+  answer: Record<string, unknown>,
+): answer is { entries: unknown[]; has_more: boolean; cursor: string } & Record<string, unknown> {
+  return (
+    Array.isArray(answer.entries) &&
+    typeof answer.has_more === 'boolean' &&
+    typeof answer.cursor === 'string' &&
+    !(answer.has_more && (answer.cursor === '' || answer.cursor.length > 4096))
+  );
+}
+
 export async function listObjects(
   clientNamespace: string,
   input: Pick<ListObjectsRequest, 'prefix' | 'cursor' | 'pageSize'>,
@@ -133,15 +145,9 @@ export async function listObjects(
       return create(ListObjectsResponseSchema, { objects: [], nextCursor: '' });
     throw error;
   }
-  if (
-    !Array.isArray(answer.entries) ||
-    typeof answer.has_more !== 'boolean' ||
-    typeof answer.cursor !== 'string' ||
-    (answer.has_more && (answer.cursor === '' || answer.cursor.length > 4096))
-  )
-    throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
+  if (!validListing(answer)) throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
   const objects: ObjectMetadata[] = [];
-  for (const entry of answer.entries as unknown[]) {
+  for (const entry of answer.entries) {
     if (typeof entry !== 'object' || entry === null || Array.isArray(entry))
       throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
     const item = entry as Record<string, unknown>;
@@ -168,6 +174,16 @@ function contentKey(request: Request): string {
   return objectKey(query.get('key') ?? '');
 }
 
+/** Refuses a range the object cannot satisfy, passing on the provider's content-range when it is well formed. */
+async function rangeNotSatisfiable(response: Response): Promise<never> {
+  await response.body?.cancel();
+  const contentRange = response.headers.get('content-range');
+  throw new RpcError(Code.OUT_OF_RANGE, 'RANGE_NOT_SATISFIABLE', 'The requested range is unavailable.', {
+    httpStatus: 416,
+    headers: contentRange !== null && /^bytes \*\/[0-9]+$/.test(contentRange) ? { 'content-range': contentRange } : {},
+  });
+}
+
 export async function readContent(request: Request, client: ClientRow, dropbox: Dropbox): Promise<Response> {
   const key = contentKey(request);
   const path = providerPath(client.namespace, key);
@@ -176,15 +192,7 @@ export async function readContent(request: Request, client: ClientRow, dropbox: 
   if (range !== null && (range.length > 128 || !/^bytes=(?:[0-9]+-[0-9]*|-[0-9]+)$/.test(range))) badRequest();
   const result = await dropbox.download(path, range);
   const response = result.response;
-  if (response.status === 416) {
-    await response.body?.cancel();
-    const contentRange = response.headers.get('content-range');
-    throw new RpcError(Code.OUT_OF_RANGE, 'RANGE_NOT_SATISFIABLE', 'The requested range is unavailable.', {
-      httpStatus: 416,
-      headers:
-        contentRange !== null && /^bytes \*\/[0-9]+$/.test(contentRange) ? { 'content-range': contentRange } : {},
-    });
-  }
+  if (response.status === 416) await rangeNotSatisfiable(response);
   try {
     const object = objectMetadata(result.metadata, client.namespace, key);
     if (expected !== null && expected !== object.revision) throw failure(Code.ABORTED, 'REVISION_CONFLICT');
@@ -241,9 +249,10 @@ async function replacedSize(dropbox: Dropbox, clientNamespace: string, key: stri
 }
 
 export async function writeContent(request: Request, client: ClientRow, dropbox: Dropbox): Promise<Written> {
-  if (client.access !== Client_Access.READ_WRITE) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
+  if (!canWrite(client)) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
   const key = contentKey(request);
   const mode = writeMode(request);
+  refuseWrite(client, key, mode['.tag'] === 'update');
   const rawLength = request.headers.get('content-length');
   if (rawLength === null) throw failure(Code.FAILED_PRECONDITION, 'UPLOAD_LENGTH_MISMATCH', 411);
   if (!/^(0|[1-9][0-9]{0,9})$/.test(rawLength)) badRequest();
@@ -268,12 +277,12 @@ export interface WriteInput {
 
 /** Streams one create-only or revision-matched write of exactly `length` bytes into the client's namespace. */
 export async function writeObject(
-  client: Pick<ClientRow, 'namespace' | 'access'>,
+  client: Pick<ClientRow, 'namespace' | 'access'> & { readonly update_keys?: string },
   dropbox: Dropbox,
   input: WriteInput,
 ): Promise<Written> {
-  if (client.access !== Client_Access.READ_WRITE) throw failure(Code.PERMISSION_DENIED, 'READ_ONLY');
   const { key, mode, length, expectedHash } = input;
+  refuseWrite(client, key, mode['.tag'] === 'update');
   const path = providerPath(client.namespace, key);
   if (!Number.isSafeInteger(length) || length < 0) badRequest();
   if (length > MAX_OBJECT_BYTES) throw failure(Code.RESOURCE_EXHAUSTED, 'UPLOAD_TOO_LARGE', 413);

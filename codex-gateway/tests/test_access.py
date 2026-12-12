@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 import httpx
 import jwt
-from auth_fixtures import AUDIENCE, ISSUER, JWK, access_headers, assertion, local_jwks
+from auth_fixtures import AUDIENCE, ISSUER, JWK, access_headers, assertion, client_digest, local_jwks
 from cryptography.hazmat.primitives.asymmetric import rsa
 from model_fixtures import StubExecutor
 
@@ -162,6 +162,19 @@ class AccessRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 503)
         self.assertNotIn("synthetic-private-upstream", response.text)
         self.assertEqual(self.calls, [])
+
+    async def test_a_baked_client_digest_admits_only_that_service_token(self):
+        """config/resources.toml's digest of the inference token's client ID, baked beside the audience: another
+        service token on the same application is refused before the body is read."""
+        info = json.loads(self.info.read_text())
+        self.info.write_text(json.dumps({**info, "access_client_digest": client_digest()}))
+        self.app.state.access_verifier = None
+        response = await self.client.post(RUN, json=BODY, headers=access_headers())
+        self.assertEqual(response.status_code, 200, response.text)
+        response = await self.client.post(RUN, json=BODY, headers=access_headers(common_name="other-client.access"))
+        self.assertEqual(response.status_code, 401)
+        self.assertEqual(response.json()["error"]["details"][0]["reason"], "INFERENCE_NOT_AUTHORIZED")
+        self.assertEqual(len(self.calls), 1)
 
     async def test_unconfigured_image_policy_has_no_environment_or_bearer_fallback(
         self,

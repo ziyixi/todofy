@@ -3,7 +3,19 @@ import userEvent from '@testing-library/user-event';
 import type { CanaryRun } from '../../../worker/src/api-types.ts';
 import type { GuardAppView, GuardView } from '../../../worker/src/api-types.ts';
 import { canaryActive, canaryDisabled, guardShed, healthy, type Scenario } from '../test/fixtures';
-import { apiError, freezeClock, json, renderApp, serve, type Call, type Handler, PATHS } from '../test/harness';
+import {
+  apiError,
+  freezeClock,
+  installAuthenticator,
+  json,
+  passkeyAnswer,
+  renderApp,
+  SECRET,
+  serve,
+  type Call,
+  type Handler,
+  PATHS,
+} from '../test/harness';
 import { canaryConfirmText } from './CanaryRun';
 
 const STARTED: CanaryRun = {
@@ -208,16 +220,24 @@ describe("the canary run and the guard on the apps' pages", () => {
     expect(dialog).toHaveTextContent('工具调用、订阅、回调投递与重试和备份不受影响');
   });
 
-  it('restores only Mail Hero and states the automatic override expiry', async () => {
+  it('restores only Mail Hero with the passkey and states the automatic override expiry', async () => {
+    installAuthenticator();
     const scenario = guardShed();
-    const { calls, actions, user } = await open(scenario, () => json({ guard: healthy().ops.guard }), 'mail-hero');
+    const { calls, actions, user } = await open(
+      scenario,
+      (call) => passkeyAnswer(call) ?? json({ guard: healthy().ops.guard }),
+      'mail-hero',
+    );
     await user.click(await within(actions).findByRole('button', { name: '邮件 › 收件：恢复' }));
     const dialog = screen.getByRole('dialog', { name: '邮件 › 收件：恢复正常执行？' });
     expect(dialog).toHaveTextContent('其他服务保持原状态');
     expect(dialog).toHaveTextContent('00:00 UTC');
-    await user.click(within(dialog).getByRole('button', { name: '确认' }));
+    await user.click(within(dialog).getByRole('button', { name: '用通行密钥确认' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-    expect(JSON.parse(posts(calls)[0]?.body ?? '{}')).toMatchObject({ app: 'mail-hero', level: 'normal' });
+    const override = posts(calls).find((call) => call.path === PATHS.guard);
+    expect(JSON.parse(override?.body ?? '{}')).toMatchObject({ app: 'mail-hero', level: 'normal', proof: SECRET });
+    const assertion = posts(calls).find((call) => call.path.endsWith(':startPasskeyAssertion'));
+    expect(JSON.parse(assertion?.body ?? '{}')).toEqual({ purpose: { kind: 'guard_clear', app: 'mail-hero' } });
   });
 
   it('closes on Escape without sending and returns focus; Tab stays inside the dialog', async () => {

@@ -1159,7 +1159,7 @@ class _StdlibProgressBar:
 
 def _open_progress_bar(total_bytes: int, desc: str) -> Any:
     try:
-        from tqdm.auto import tqdm  # type: ignore[import-not-found]
+        from tqdm.auto import tqdm
 
         return tqdm(
             total=total_bytes,
@@ -1622,6 +1622,74 @@ def _raw_source_with_tail(
     return out
 
 
+def _appended_feature_columns(
+    base: _LoadedTrainingBundle,
+    tail_x: pd.DataFrame,
+    *,
+    tier1_set: set[str],
+    bin_set: set[str],
+    sparse_set: set[str],
+    macro_set: set[str],
+    ok_s_tail: np.ndarray | None,
+    ok_s_any: bool,
+    n_base: int,
+    n_tail: int,
+    tail_si: np.ndarray,
+    tail_fit_ok: np.ndarray,
+) -> tuple[
+    dict[str, np.ndarray],
+    dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]],
+    dict[str, tuple[np.ndarray, np.ndarray]],
+]:
+    """The feature columns, sparse columns and binary prefix sums of a bundle with the tail rows appended."""
+    x_cols_np: dict[str, np.ndarray] = {}
+    sparse_csr: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
+    binary_prefix: dict[str, tuple[np.ndarray, np.ndarray]] = {}
+    for col in base.x_tier1_cols:
+        arr = np.ascontiguousarray(tail_x[col].to_numpy(dtype=np.float32, copy=True))
+        if col in tier1_set:
+            if _is_sec_semantic_feature(col):
+                arr[~np.isfinite(arr)] = np.nan
+            else:
+                np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
+        elif col in macro_set:
+            cz = base.macro_causal_z.get(col)
+            if cz is not None and ok_s_tail is not None:
+                out_m = np.zeros(n_tail, dtype=np.float32)
+                if ok_s_any:
+                    out_m[ok_s_tail] = cz[tail_si[ok_s_tail]]
+                arr = out_m
+            else:
+                np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
+        elif col in bin_set:
+            fin_fit = np.isfinite(arr) & tail_fit_ok
+            pos_fit = fin_fit & (arr > 0.5)
+            base_pos, base_fin = base.binary_prefix[col]
+            pos_csum = np.empty(n_base + n_tail + 1, dtype=np.int32)
+            fin_csum = np.empty(n_base + n_tail + 1, dtype=np.int32)
+            pos_csum[: n_base + 1] = base_pos
+            fin_csum[: n_base + 1] = base_fin
+            pos_csum[n_base + 1 :] = base_pos[-1] + np.cumsum(pos_fit, dtype=np.int32)
+            fin_csum[n_base + 1 :] = base_fin[-1] + np.cumsum(fin_fit, dtype=np.int32)
+            binary_prefix[col] = (pos_csum, fin_csum)
+            np.nan_to_num(arr, copy=False, nan=0.0, posinf=1.0, neginf=0.0)
+        elif col in sparse_set:
+            nz_mask = np.isfinite(arr) & (arr != 0.0)
+            nz_rel = np.flatnonzero(nz_mask).astype(np.int32)
+            nz_v = np.ascontiguousarray(arr[nz_rel], dtype=np.float32)
+            b_idx, b_abs, b_sign, b_ok = base.sparse_csr[col]
+            sparse_csr[col] = (
+                np.ascontiguousarray(np.concatenate([b_idx, nz_rel + n_base])),
+                np.ascontiguousarray(np.concatenate([b_abs, np.abs(nz_v)])),
+                np.ascontiguousarray(np.concatenate([b_sign, np.sign(nz_v)])),
+                np.ascontiguousarray(np.concatenate([b_ok, tail_fit_ok[nz_rel]])),
+            )
+        else:
+            np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
+        x_cols_np[col] = np.ascontiguousarray(np.concatenate([base.x_cols_np[col], arr]))
+    return x_cols_np, sparse_csr, binary_prefix
+
+
 def _append_final_anchor_to_loaded(
     base: _LoadedTrainingBundle,
     tail_anc: pd.DataFrame,
@@ -1694,51 +1762,20 @@ def _append_final_anchor_to_loaded(
     n_base = len(base.anchors_df)
     n_tail = len(tail_anc_aligned)
 
-    x_cols_np: dict[str, np.ndarray] = {}
-    sparse_csr: dict[str, tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]] = {}
-    binary_prefix: dict[str, tuple[np.ndarray, np.ndarray]] = {}
-    for col in base.x_tier1_cols:
-        arr = np.ascontiguousarray(tail_x[col].to_numpy(dtype=np.float32, copy=True))
-        if col in tier1_set:
-            if _is_sec_semantic_feature(col):
-                arr[~np.isfinite(arr)] = np.nan
-            else:
-                np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
-        elif col in macro_set:
-            cz = base.macro_causal_z.get(col)
-            if cz is not None and ok_s_tail is not None:
-                out_m = np.zeros(n_tail, dtype=np.float32)
-                if ok_s_any:
-                    out_m[ok_s_tail] = cz[tail_si[ok_s_tail]]
-                arr = out_m
-            else:
-                np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
-        elif col in bin_set:
-            fin_fit = np.isfinite(arr) & tail_fit_ok
-            pos_fit = fin_fit & (arr > 0.5)
-            base_pos, base_fin = base.binary_prefix[col]
-            pos_csum = np.empty(n_base + n_tail + 1, dtype=np.int32)
-            fin_csum = np.empty(n_base + n_tail + 1, dtype=np.int32)
-            pos_csum[: n_base + 1] = base_pos
-            fin_csum[: n_base + 1] = base_fin
-            pos_csum[n_base + 1 :] = base_pos[-1] + np.cumsum(pos_fit, dtype=np.int32)
-            fin_csum[n_base + 1 :] = base_fin[-1] + np.cumsum(fin_fit, dtype=np.int32)
-            binary_prefix[col] = (pos_csum, fin_csum)
-            np.nan_to_num(arr, copy=False, nan=0.0, posinf=1.0, neginf=0.0)
-        elif col in sparse_set:
-            nz_mask = np.isfinite(arr) & (arr != 0.0)
-            nz_rel = np.flatnonzero(nz_mask).astype(np.int32)
-            nz_v = np.ascontiguousarray(arr[nz_rel], dtype=np.float32)
-            b_idx, b_abs, b_sign, b_ok = base.sparse_csr[col]
-            sparse_csr[col] = (
-                np.ascontiguousarray(np.concatenate([b_idx, nz_rel + n_base])),
-                np.ascontiguousarray(np.concatenate([b_abs, np.abs(nz_v)])),
-                np.ascontiguousarray(np.concatenate([b_sign, np.sign(nz_v)])),
-                np.ascontiguousarray(np.concatenate([b_ok, tail_fit_ok[nz_rel]])),
-            )
-        else:
-            np.nan_to_num(arr, copy=False, nan=0.0, posinf=4.0, neginf=-4.0)
-        x_cols_np[col] = np.ascontiguousarray(np.concatenate([base.x_cols_np[col], arr]))
+    x_cols_np, sparse_csr, binary_prefix = _appended_feature_columns(
+        base,
+        tail_x,
+        tier1_set=tier1_set,
+        bin_set=bin_set,
+        sparse_set=sparse_set,
+        macro_set=macro_set,
+        ok_s_tail=ok_s_tail,
+        ok_s_any=ok_s_any,
+        n_base=n_base,
+        n_tail=n_tail,
+        tail_si=tail_si,
+        tail_fit_ok=tail_fit_ok,
+    )
 
     labels_cols_np: dict[str, np.ndarray] = {}
     for col in base.labels_cols_order:
@@ -2266,7 +2303,7 @@ class JaxTrainingBatch:
             "session_idx": s_vec[w_idx],
         }
         if as_jax:
-            import jax.numpy as jnp  # type: ignore[import-not-found]
+            import jax.numpy as jnp
 
             return {k: jnp.asarray(v) for k, v in result.items()}
         return result
@@ -2407,7 +2444,8 @@ class TrainingView:
         max_w = int(np.max(ends - starts))
         if max_w > eff_pad:
             raise ValueError(
-                f"Cross-section size {max_w} exceeds pad_to={eff_pad}; pass a larger pad_to (e.g. {((max_w + 127) // 128) * 128})."
+                f"Cross-section size {max_w} exceeds pad_to={eff_pad}; "
+                f"pass a larger pad_to (e.g. {((max_w + 127) // 128) * 128})."
             )
 
         x_tab = np.zeros((t_weeks, eff_pad, d_tab), dtype=np.float32)
@@ -2502,7 +2540,7 @@ class TrainingView:
         sig_sessions = [clocks.day(sig_ord[int(s0)]) for s0 in starts]
 
         if as_jax:
-            import jax.numpy as jnp  # type: ignore[import-not-found]
+            import jax.numpy as jnp
 
             batch = JaxTrainingBatch(
                 x_tab=jnp.asarray(x_tab),
@@ -2896,9 +2934,9 @@ def slice_training_view(
         f_stop = max(0, min(fit_s_idx + 1, p_cut.data.shape[1]))
         if f_stop > 0 and loaded.seq_prefix:
             for cname in SEQ_PRICE_CHANNELS:
-                pref = loaded.seq_prefix.get(cname)
-                if pref is not None:
-                    cnt_c, s1_c, s2_c = pref
+                seq_pref = loaded.seq_prefix.get(cname)
+                if seq_pref is not None:
+                    cnt_c, s1_c, s2_c = seq_pref
                     cnt = float(cnt_c[f_stop])
                     if cnt > 0.0:
                         mu = float(s1_c[f_stop]) / cnt

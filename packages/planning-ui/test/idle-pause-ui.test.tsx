@@ -2,8 +2,9 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, expect, it, vi } from 'vitest';
 import { App, type PlanningAppProps } from '../src/App';
 import { AWAY_AFTER_MS, BEAT_MS } from '../src/idle-pause';
-import type { FocusState, PlusActions, PlusData, TimerSnapshot } from '../src/model';
+import type { FocusState, PlusActions, PlusData, TimerOptions, TimerSnapshot } from '../src/model';
 import { stubPictureInPicture } from './setup';
+import { settle } from './setup';
 
 // Idle Detection, the permission, Web Locks and Document Picture-in-Picture are stubbed: jsdom has none of them.
 // The fake detector reports what the test says the OS reports; the fake Tasks keeps the one timer.
@@ -14,7 +15,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 
 class FakeDetector extends EventTarget {
   static all: FakeDetector[] = [];
-  static requestPermission = vi.fn(async (): Promise<PermissionState> => 'granted');
+  static requestPermission = vi.fn((): Promise<PermissionState> => Promise.resolve('granted'));
   userState: 'active' | 'idle' | null = null;
   screenState: 'locked' | 'unlocked' | null = null;
   options?: { threshold: number; signal: AbortSignal };
@@ -22,9 +23,11 @@ class FakeDetector extends EventTarget {
     super();
     FakeDetector.all.push(this);
   }
-  async start(options: { threshold: number; signal: AbortSignal }) {
+  start(options: { threshold: number; signal: AbortSignal }) {
     this.options = options;
     [this.userState, this.screenState] = os;
+
+    return Promise.resolve();
   }
 }
 let os: ['active' | 'idle', 'locked' | 'unlocked'] = ['active', 'unlocked'];
@@ -33,7 +36,7 @@ const live = () => FakeDetector.all.filter((detector) => !detector.options?.sign
 /** The OS reports a change to every running detector. */
 async function report(user: 'active' | 'idle', screen: 'locked' | 'unlocked') {
   os = [user, screen];
-  await act(async () => {
+  await settle(() => {
     for (const detector of live()) {
       detector.userState = user;
       detector.screenState = screen;
@@ -48,7 +51,7 @@ function stubIdleDetection(permission: PermissionState = 'granted') {
   });
   const status = Object.assign(new EventTarget(), { state: permission });
   Object.defineProperty(navigator, 'permissions', {
-    value: { query: vi.fn(async () => status) },
+    value: { query: vi.fn(() => Promise.resolve(status)) },
     configurable: true,
   });
   return status;
@@ -121,14 +124,7 @@ function fakeTimer(start: Timer = running()) {
   let timer = start;
   let etag = 1;
   return vi.fn(
-    async (
-      action: string,
-      _taskId: string,
-      _focus: FocusState,
-      _target?: number,
-      _area?: string,
-      at?: string,
-    ): Promise<TimerSnapshot> => {
+    (action: string, _taskId: string, _focus: FocusState, { at }: TimerOptions = {}): Promise<TimerSnapshot> => {
       const next = `e${++etag}`;
       const time = at ?? iso(Date.now());
       if (action === 'pause') timer = { ...timer, status: 'paused', pausedAt: time, etag: next };
@@ -137,8 +133,8 @@ function fakeTimer(start: Timer = running()) {
           ...running({ startedAt: time, etag: next }),
           elapsedSeconds: timer.elapsedSeconds,
         };
-      else return { timerEtag: next };
-      return { timerEtag: next, timer };
+      else return Promise.resolve({ timerEtag: next });
+      return Promise.resolve({ timerEtag: next, timer });
     },
   );
 }
@@ -167,7 +163,7 @@ function mount(loaded: PlusData, props: Partial<PlanningAppProps> = {}, more: Pa
     unmount: view.unmount,
   };
 }
-const toggle = () => screen.getByRole('checkbox', { name: 'Pause when away' }) as HTMLInputElement;
+const toggle = () => screen.getByRole<HTMLInputElement>('checkbox', { name: 'Pause when away' });
 const bar = () => screen.getByRole('complementary', { name: 'Focus' });
 /** What the main window's live regions say. */
 const spoken = () => screen.getAllByRole('status').map((region) => region.textContent);
@@ -200,7 +196,7 @@ it("asks for the permission only from the toggle's click; refused, it stays off 
     'Count-up pauses when the screen locks or after 10 min without input, and asks when you’re back whether to count that time.',
   );
   expect(FakeDetector.requestPermission).not.toHaveBeenCalled();
-  await act(async () => fireEvent.click(toggle()));
+  await settle(() => fireEvent.click(toggle()));
   expect(FakeDetector.requestPermission).toHaveBeenCalledTimes(1);
   expect(onIdlePause).toHaveBeenLastCalledWith(false);
   expect(toggle().checked).toBe(false);
@@ -208,7 +204,7 @@ it("asks for the permission only from the toggle's click; refused, it stays off 
   expect(FakeDetector.all).toHaveLength(0);
   // Allowed on the next click: the host keeps the setting, and watching starts.
   FakeDetector.requestPermission.mockResolvedValue('granted');
-  await act(async () => fireEvent.click(toggle()));
+  await settle(() => fireEvent.click(toggle()));
   expect(onIdlePause).toHaveBeenLastCalledWith(true);
   expect(screen.queryByText('The browser didn’t allow away detection.')).toBeNull();
   page.rerender({ idlePause: true, onIdlePause });
@@ -216,7 +212,7 @@ it("asks for the permission only from the toggle's click; refused, it stays off 
   expect(toggle().checked).toBe(true);
   expect(live()).toHaveLength(1);
   // Turning it off asks nothing.
-  await act(async () => fireEvent.click(toggle()));
+  await settle(() => fireEvent.click(toggle()));
   expect(onIdlePause).toHaveBeenLastCalledWith(false);
   expect(FakeDetector.requestPermission).toHaveBeenCalledTimes(2);
 });
@@ -227,7 +223,7 @@ it('a revoked permission shows the toggle off', async () => {
   await settled();
   expect(toggle().checked).toBe(true);
   expect(live()).toHaveLength(1);
-  await act(async () => {
+  await settle(() => {
     status.state = 'denied';
     status.dispatchEvent(new Event('change'));
   });
@@ -240,17 +236,15 @@ it('runs one detector at the 10-minute threshold while a count-up runs, and stop
   const page = mount(data());
   await settled();
   expect(live()).toHaveLength(1);
-  expect(live()[0]!.options).toEqual({
-    threshold: AWAY_AFTER_MS,
-    signal: expect.any(AbortSignal),
-  });
+  const signal: unknown = expect.any(AbortSignal);
+  expect(live()[0]!.options).toEqual({ threshold: AWAY_AFTER_MS, signal });
   page.rerender({ idlePause: false });
   await act(async () => {});
   expect(live()).toHaveLength(0);
   page.rerender({ idlePause: true });
   await act(async () => {});
   expect(live()).toHaveLength(1);
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop session' })));
+  await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Stop session' })));
   expect(live()).toHaveLength(0);
   expect(FakeDetector.all).toHaveLength(2);
   cleanup();
@@ -274,21 +268,16 @@ it('pauses at the moment the screen locked; back, the bar and the mini timer ask
   const { windows } = stubPictureInPicture();
   const page = mount(data());
   await settled();
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Mini timer' })));
+  await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Mini timer' })));
   const pip = windows[0]!;
   const mini = within(pip.document.body);
 
   vi.setSystemTime(NOW + 5 * MIN);
   await report('active', 'locked');
   expect(page.timer).toHaveBeenCalledTimes(1);
-  expect(page.timer).toHaveBeenLastCalledWith(
-    'pause',
-    'step',
-    expect.objectContaining({ timerEtag: 'e1' }),
-    undefined,
-    undefined,
-    iso(NOW + 5 * MIN),
-  );
+  expect(page.timer).toHaveBeenLastCalledWith('pause', 'step', expect.objectContaining({ timerEtag: 'e1' }), {
+    at: iso(NOW + 5 * MIN),
+  });
   expect(within(bar()).getByText('Paused')).toBeTruthy();
 
   vi.setSystemTime(NOW + 17 * MIN);
@@ -329,30 +318,18 @@ it('pauses at the moment the screen locked; back, the bar and the mini timer ask
   expect(within(bar()).getByText('Away for 15 min — count it?')).toBeTruthy();
   expect(mini.getByRole('status').textContent).toBe('Away for 15 min — count it?');
 
-  await act(async () => fireEvent.click(mini.getByRole('button', { name: 'Keep' })));
+  await settle(() => fireEvent.click(mini.getByRole('button', { name: 'Keep' })));
   expect(page.timer).toHaveBeenCalledTimes(2);
-  expect(page.timer).toHaveBeenLastCalledWith(
-    'resume',
-    'step',
-    expect.objectContaining({ timerEtag: 'e2' }),
-    undefined,
-    undefined,
-    iso(NOW + 5 * MIN),
-  );
+  expect(page.timer).toHaveBeenLastCalledWith('resume', 'step', expect.objectContaining({ timerEtag: 'e2' }), {
+    at: iso(NOW + 5 * MIN),
+  });
   expect(within(bar()).getByText('Focus')).toBeTruthy();
   expect(pip.document.querySelector('.mini')?.hasAttribute('data-away')).toBe(false);
   expect(spoken()).toContain('Away time counted.');
   // Watching again: the next absence pauses again.
   vi.setSystemTime(NOW + 20 * MIN);
   await report('idle', 'unlocked');
-  expect(page.timer).toHaveBeenLastCalledWith(
-    'pause',
-    'step',
-    expect.anything(),
-    undefined,
-    undefined,
-    iso(NOW + 10 * MIN),
-  );
+  expect(page.timer).toHaveBeenLastCalledWith('pause', 'step', expect.anything(), { at: iso(NOW + 10 * MIN) });
 });
 
 it('a failed pause shows its error once and tries again quietly on the next beat; Discard resumes from now', async () => {
@@ -364,7 +341,7 @@ it('a failed pause shows its error once and tries again quietly on the next beat
     .fn(tasks)
     .mockRejectedValueOnce(new Error('Synthetic offline'))
     .mockRejectedValueOnce(new Error('Synthetic offline again'));
-  const page = mount(data(), {}, { timer: timer as never });
+  const page = mount(data(), {}, { timer });
   await settled();
   vi.setSystemTime(NOW + 5 * MIN);
   await report('active', 'locked');
@@ -372,22 +349,22 @@ it('a failed pause shows its error once and tries again quietly on the next beat
   expect(screen.getByRole('alert').textContent).toContain('Synthetic offline');
   // The next beat sends the same pause; its failure shows nothing new.
   vi.setSystemTime(NOW + 5 * MIN + BEAT_MS);
-  await act(async () => vi.advanceTimersByTime(BEAT_MS));
+  await settle(() => vi.advanceTimersByTime(BEAT_MS));
   expect(timer).toHaveBeenCalledTimes(2);
-  expect(timer.mock.calls[1]!.slice(-1)).toEqual([iso(NOW + 5 * MIN)]);
+  expect(timer.mock.calls[1]!.at(-1)).toEqual({ at: iso(NOW + 5 * MIN) });
   expect(screen.getByRole('alert').textContent).toContain('Synthetic offline');
   expect(screen.getByRole('alert').textContent).not.toContain('again');
   vi.setSystemTime(NOW + 5 * MIN + 2 * BEAT_MS);
-  await act(async () => vi.advanceTimersByTime(BEAT_MS));
+  await settle(() => vi.advanceTimersByTime(BEAT_MS));
   expect(timer).toHaveBeenCalledTimes(3);
-  expect(timer.mock.calls[2]!.slice(-1)).toEqual([iso(NOW + 5 * MIN)]);
+  expect(timer.mock.calls[2]!.at(-1)).toEqual({ at: iso(NOW + 5 * MIN) });
   // Saved: the error goes.
   expect(screen.queryByRole('alert')).toBeNull();
 
   vi.setSystemTime(NOW + 30 * MIN);
   await report('active', 'unlocked');
-  await act(async () => fireEvent.click(within(bar()).getByRole('button', { name: 'Discard' })));
-  expect(timer).toHaveBeenLastCalledWith('resume', 'step', expect.anything(), undefined, undefined, undefined);
+  await settle(() => fireEvent.click(within(bar()).getByRole('button', { name: 'Discard' })));
+  expect(timer).toHaveBeenLastCalledWith('resume', 'step', expect.anything(), { at: undefined });
   expect(spoken()).toContain('Resumed from now.');
   expect(within(bar()).getByRole('button', { name: 'Pause' })).toBeTruthy();
   page.unmount();
@@ -407,15 +384,10 @@ it("the session's Focus card answers the question in Resume's place, and keeps S
   expect(screen.queryByRole('button', { name: 'Resume: Synthetic step' })).toBeNull();
   expect(screen.getByRole('button', { name: 'Keep: Synthetic step' }).textContent).toBe('Keep');
   expect(screen.getByRole('button', { name: 'Stop session: Synthetic step' })).toBeTruthy();
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Discard: Synthetic step' })));
-  expect(page.timer).toHaveBeenLastCalledWith(
-    'resume',
-    'step',
-    expect.objectContaining({ timerEtag: 'e2' }),
-    undefined,
-    undefined,
-    undefined,
-  );
+  await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Discard: Synthetic step' })));
+  expect(page.timer).toHaveBeenLastCalledWith('resume', 'step', expect.objectContaining({ timerEtag: 'e2' }), {
+    at: undefined,
+  });
   expect(spoken()).toContain('Resumed from now.');
   expect(screen.getByRole('button', { name: 'Pause: Synthetic step' })).toBeTruthy();
   expect(within(bar()).queryByText(/Away for/)).toBeNull();
@@ -431,7 +403,7 @@ it('an away pause queued behind a timer write is sent with the etag that write r
     if (timer.mock.calls.length === 1) await new Promise<void>((resolve) => (release = resolve));
     return tasks(...args);
   });
-  mount(data(), {}, { timer: timer as never });
+  mount(data(), {}, { timer });
   await settled();
   // The bar's Pause is in flight when the screen locks: the away pause waits behind it in the write queue.
   fireEvent.click(within(bar()).getByRole('button', { name: 'Pause' }));
@@ -472,10 +444,11 @@ it('watches in one window only: with the watch held elsewhere, it waits for it',
   });
   mount(data());
   await settled();
-  expect(request).toHaveBeenCalledWith('tasks.idle-pause', { signal: expect.any(AbortSignal) }, expect.any(Function));
+  const signal: unknown = expect.any(AbortSignal);
+  expect(request).toHaveBeenCalledWith('tasks.idle-pause', { signal }, expect.any(Function));
   expect(FakeDetector.all).toHaveLength(0);
   // The other window closed: this one takes the watch.
-  await act(async () => grant());
+  await settle(() => grant());
   expect(live()).toHaveLength(1);
   cleanup();
   expect(live()).toHaveLength(0);
@@ -499,7 +472,7 @@ it('behind another page, the timer bar shows only while the question waits', asy
   expect(within(bar()).getByText('Away for 4 min — count it?')).toBeTruthy();
   expect(screen.queryByRole('heading')).toBeNull();
   expect(document.querySelector('.plus-root')?.className).toBe('plus-root plus-root-background');
-  await act(async () => fireEvent.click(within(bar()).getByRole('button', { name: 'Keep' })));
+  await settle(() => fireEvent.click(within(bar()).getByRole('button', { name: 'Keep' })));
   expect(screen.queryByRole('complementary')).toBeNull();
   expect(document.querySelector('.plus-root')).toBeNull();
 });
@@ -513,7 +486,7 @@ it('turned off while away, it asks at once', async () => {
   vi.setSystemTime(NOW + 5 * MIN);
   await report('idle', 'unlocked');
   // Idle at 09:05 is no input since 08:55, before the session's segment: Tasks moves it to its start.
-  expect(page.timer.mock.calls[0]!.at(-1)).toBe(iso(NOW - 5 * MIN));
+  expect(page.timer.mock.calls[0]!.at(-1)).toEqual({ at: iso(NOW - 5 * MIN) });
   vi.setSystemTime(NOW + 7 * MIN);
   page.rerender({ idlePause: false });
   await act(async () => {});

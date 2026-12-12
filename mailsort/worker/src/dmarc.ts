@@ -75,3 +75,29 @@ export function dmarcAligned(authenticationResults: readonly string[], fromDomai
   const from = /\bheader\.from\s*=\s*([a-z0-9.-]+)/.exec(result);
   return from !== null && from[1]?.replace(/\.$/, '') === fromDomain.toLowerCase();
 }
+
+/**
+ * Account-security senders of the services this system relies on: sign-in alerts, password and token changes and
+ * verification codes. An entry with '@' is one exact address; any other entry is a domain and its subdomains. A mail
+ * from one of them that passes aligned DMARC is never archived (pipeline.ts applyClassification): its label can only
+ * keep it in the Inbox. The DMARC result is what makes the From domain trustworthy, so a look-alike stays ordinary mail.
+ */
+export const SECURITY_SENDERS: readonly string[] = [
+  'accounts.google.com',
+  'noreply@github.com',
+  'notify.cloudflare.com',
+  'no-reply@dropbox.com',
+  'mail.anthropic.com',
+  'id.apple.com',
+  'tm.openai.com',
+];
+
+/** Whether `address` (lower case, as mask.ts firstMailbox reads it) is one of SECURITY_SENDERS. */
+export function securitySender(address: string): boolean {
+  const at = address.lastIndexOf('@');
+  if (at <= 0) return false;
+  const domain = address.slice(at + 1);
+  return SECURITY_SENDERS.some((entry) =>
+    entry.includes('@') ? entry === address : domain === entry || domain.endsWith(`.${entry}`),
+  );
+}

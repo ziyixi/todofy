@@ -7,6 +7,8 @@ Lean's kernel checks every proof, so a file that compiles is proved, except wher
 code that runs differently from what was proved (`implemented_by`, `extern`, `unsafe`). The check refuses those
 declarations in the source, then appends `#print axioms` for every theorem and fails on any axiom outside the allowed
 list (by default Lean's three standard ones). Standard library only.
+
+This is rule LEAN-CONTRACT of tools/rules/rules.toml (what it means, its waivers, how to fix a failure).
 """
 
 from __future__ import annotations
@@ -122,7 +124,9 @@ def main(argv: list[str] | None = None) -> int:
     problems = check(args.lean, args.source, allowed)
     for problem in problems:
         print(problem, file=sys.stderr)
-    if not problems:
+    if problems:
+        print("rule LEAN-CONTRACT (tools/rules/rules.toml)", file=sys.stderr)
+    else:
         print(f"{args.source.name}: {len(theorem_names(args.source.read_text(encoding='utf-8')))} theorems checked")
     return 1 if problems else 0
 

@@ -82,6 +82,7 @@
   新工作流的权限逐项写注释说明用途（这条由评审把关）。
 - 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
+- Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）[规则 TASKS-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]。
 - 新应用用 `tools/new_app.py` 生成；`app.toml` 的 `[platform]` 写全横切能力（备份、第二副本、恢复演练、监控），
   不适用的写明豁免 [规则 PLATFORM]。
 
@@ -98,6 +99,7 @@
   个人 MCP 的两条运维连接各有自己的 Access audience，令牌互不通用。`/ops` 给无人值守的运维轮和修复运行（owner 或
   列出的 Access 服务令牌）：运维轮只能经 Home 跑 owner 批的运维策略为该事项给出的 T1 操作、提交 T2 提议，修复运行只
   读写已批准的修复（owner 批准，或按 owner 批的策略由 Home 批准；安全类与守护路径只由 owner 在 Home 上批），
+  对 Home 不能自批的非安全类待 owner 事项只能不改代码地报「已解释」暂时放下，
   这是有界、可经 agent 模式随时收回的常设授权。`/ops-owner` 只认 owner，是 owner 委托给 LLM 的接口，只做收紧类
   指令和带指纹、一次性令牌的批准，放权类只在 Home 上做。
   Newsletter 保留外部 `ziyixi-protos`、wire JSON 和现有机器 HTTP 模型；其内部部署 drain API 使用应用文档中的版本化 JSON 合同。
@@ -107,8 +109,8 @@
   只有依赖失败是可重试 UNAVAILABLE，意外代码错误是 INTERNAL。
 - 合同包含语义、生成 Schema、无依赖规则与 golden fixture，不放应用实现。[contracts README](contracts/README.md) 列明所有权。
   生成 Schema 不手改，legacy Schema/fixture 和冻结字节不改写；历史证据不是可随手删除的重复代码。
-- Lean 合同（`contracts/*-v1/*.lean`，共用 `tools/bazel/lean/defs.bzl` 的 `lean_contract`）只写接口规则与证明、导出用例，
-  不生成代码；实现手写，各自的测试读导出的用例。删旧备份的代码都登记在
+- Lean 合同（`contracts/*-v*/*.lean`，共用 `tools/bazel/lean/defs.bzl` 的 `lean_contract`）只写接口规则与证明、导出用例，
+  不生成代码；实现手写，各自的测试读导出的用例；改规则开新版本 [规则 LEAN-CONTRACT]。删旧备份的代码都登记在
   [backup-retention-v1](contracts/backup-retention-v1/README.md) 的 `implementations.json`，其 `gate_test` 每次由各 app.toml
   生成事实证明前提成立；`exceptions.toml` 只减不增，修好缺口同提交删掉例外，不靠加例外放过新缺口。
   模型预算只在 Model Router 的 `worker/src/budget.json`，[model-budget-v1](contracts/model-budget-v1/README.md) 的 gate
@@ -124,8 +126,8 @@
   会停止投递、处理、检查或采集的运行时暂停只作为 T2 操作：每次都带到期时间且不超过 app.toml 声明的上限，
   到期时间不晚于应用时钟即提前结束；改模式的操作（如 mailsort 的模式）不超过部署变量的上限。
   canary 不创建任务、摘要、提醒等业务副作用，不进入真实指标；Todofy 经 Router 调用当前邮件模型并记录合成结果。
-- 旧 UI 的兼容回复必须让旧客户端明确提示刷新。保留日期见 [历史兼容表](docs/history.md#owner-api-compatibility)
-  和 HANDOFF；不能提前删 410 路由或旧 core RPC。
+- 旧 UI 的兼容回复必须让旧客户端明确提示刷新。旧 UI 兼容窗口已于 2026-12-11 关闭并删除
+  （[历史](docs/history.md#owner-api-compatibility)）；新的兼容窗口同样不能提前删。
 
 ## 生产配置与发布
 

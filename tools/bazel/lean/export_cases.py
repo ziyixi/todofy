@@ -5,7 +5,8 @@ usage: export_cases.py <lean> <source.lean> <out.json> [exporter args ...]
 Runs `lean --run <source.lean> <tmp.json> <exporter args ...>`; the exporter writes one JSON object that names its
 `contract` and holds its `cases`. The file written to <out.json> is that object with `statement` (the SHA-256 of the
 Lean source) right after `contract`, so an implementation's test can say which statement its cases came from.
-Standard library only.
+An exporter refuses to write cases that miss one of its planted broken implementations (rule LEAN-CONTRACT of
+tools/rules/rules.toml). Standard library only.
 """
 
 from __future__ import annotations
@@ -26,7 +27,9 @@ def stamp(data: object, source: bytes) -> dict:
         or not isinstance(data.get("contract"), str)
         or not isinstance(data.get("cases"), list)
     ):
-        raise ValueError("the exporter must write an object with a `contract` name and a `cases` list")
+        raise ValueError(  # noqa: TRY004  # main catches ValueError for every malformed export
+            "the exporter must write an object with a `contract` name and a `cases` list"
+        )
     if "statement" in data:
         raise ValueError("the exporter must not write `statement`; this wrapper adds it")
     rest = {key: value for key, value in data.items() if key != "contract"}

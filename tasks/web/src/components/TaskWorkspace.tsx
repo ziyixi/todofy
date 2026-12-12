@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState, type Dispatch, type SetStateAction, type RefObject } from 'react';
+import {
+  useEffect,
+  useRef,
+  useState,
+  type ComponentProps,
+  type Dispatch,
+  type SetStateAction,
+  type RefObject,
+} from 'react';
 import {
   CalendarDays,
   Check,
@@ -46,49 +54,25 @@ interface Props {
   openTask: (id: string) => Promise<void>;
   editCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
 }
-// feature: task.add
-// feature: task.drag.detach
-export function TaskWorkspace({
-  title,
-  route,
-  catalog,
-  catalogLoading,
-  list,
-  actions,
-  search,
-  setSearch,
-  searchRef,
-  titlebarSearch,
-  date,
-  setDate,
-  includeCompleted,
-  setIncludeCompleted,
-  orderBy,
-  setOrderBy,
-  addTask,
-  addTaskOn,
-  openTask,
-  editCatalog,
-}: Props) {
-  const { batch, busyIds, selected, setSelected, complete } = actions;
-  const [historyVisible, setHistoryVisible] = useState(false);
-  const [layout, setLayout] = useState<UpcomingLayout>(upcomingLayout);
-  const board = route.page === 'upcoming' && layout === 'board';
-  function chooseLayout(next: UpcomingLayout) {
-    rememberUpcomingLayout(next);
-    setLayout(next);
-  }
-  const project = catalog.projects.find((item) => item.id === route.id);
-  // Selection mode: the Select button, or any selected task (menu, Ctrl/Cmd/Shift-click). A new view leaves it.
+type Selection = ReturnType<typeof useSelection>;
+
+/**
+ * Selection mode: the Select button, or any selected task (menu, Ctrl/Cmd/Shift-click). A new view leaves it, and a
+ * Shift-click range never starts from a row of an earlier view. Escape leaves it unless a field, dialog or popup
+ * takes the key first.
+ */
+function useSelection(route: Route, actions: Props['actions']) {
+  const { selected, setSelected } = actions;
   const [selectMode, setSelectMode] = useState(false);
   const selecting = selectMode || selected.size > 0;
   const view = useRef<HTMLDivElement>(null);
-  const anchor = useRef('');
-  const [viewKey, setViewKey] = useState(`${route.page}:${route.id || ''}`);
-  if (viewKey !== `${route.page}:${route.id || ''}`) {
-    setViewKey(`${route.page}:${route.id || ''}`);
+  // The last clicked row, with the visit of the view it was clicked in; each new view is a new visit.
+  const anchor = useRef({ visit: -1, id: '' });
+  const viewKey = `${route.page}:${route.id || ''}`;
+  const [visit, setVisit] = useState({ viewKey, count: 0 });
+  if (visit.viewKey !== viewKey) {
+    setVisit({ viewKey, count: visit.count + 1 });
     setSelectMode(false);
-    anchor.current = '';
   }
   /** The rows the view shows, in order: top-level tasks and the children of expanded branches. */
   function visibleIds() {
@@ -97,8 +81,8 @@ export function TaskWorkspace({
   }
   /** A click toggles one task; a Shift-click adds every row between the last clicked one and this one. */
   function select(id: string, range = false) {
-    const from = anchor.current;
-    anchor.current = id;
+    const from = anchor.current.visit === visit.count ? anchor.current.id : '';
+    anchor.current = { visit: visit.count, id };
     if (range && from && from !== id) {
       const ids = visibleIds();
       const [start, end] = [ids.indexOf(from), ids.indexOf(id)].sort((a, b) => a - b);
@@ -114,7 +98,7 @@ export function TaskWorkspace({
   function stopSelecting() {
     setSelectMode(false);
     setSelected(new Set());
-    anchor.current = '';
+    anchor.current = { visit: -1, id: '' };
   }
   useEffect(() => {
     if (!selecting) return;
@@ -131,147 +115,184 @@ export function TaskWorkspace({
         return;
       setSelectMode(false);
       setSelected(new Set());
-      anchor.current = '';
+      anchor.current = { visit: -1, id: '' };
     }
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
   }, [selecting, setSelected]);
+  return { selecting, view, visibleIds, select, stopSelecting, startSelecting: () => setSelectMode(true) };
+}
+
+/** Today's date under Today's title, or a note that the project is archived. */
+function ViewSubtitle({ route, catalog, archived }: { route: Route; catalog: Catalog; archived: boolean }) {
+  if (route.page === 'today')
+    return (
+      <p className="view-subtitle">
+        {new Date().toLocaleDateString(undefined, {
+          timeZone: catalog.timeZone || undefined,
+          weekday: 'long',
+          month: 'long',
+          day: 'numeric',
+        })}
+      </p>
+    );
+  if (route.page === 'project' && archived) return <p className="view-subtitle">Archived project</p>;
+  return null;
+}
+
+/** A project's Edit project and new Section buttons. */
+function ProjectTools({
+  project,
+  catalogLoading,
+  editCatalog,
+}: {
+  project: Catalog['projects'][number] | undefined;
+  catalogLoading: boolean;
+  editCatalog: Props['editCatalog'];
+}) {
   return (
-    <div className={`list-view${board ? ' is-board' : ''}`} ref={view}>
-      <header className="view-header">
-        <div>
-          <h1>{title}</h1>
-          {route.page === 'today' && (
-            <p className="view-subtitle">
-              {new Date().toLocaleDateString(undefined, {
-                timeZone: catalog.timeZone || undefined,
-                weekday: 'long',
-                month: 'long',
-                day: 'numeric',
-              })}
-            </p>
-          )}
-          {route.page === 'project' && project?.archived && <p className="view-subtitle">Archived project</p>}
-        </div>
-        <div className="view-tools">
-          {route.page !== 'completed' && (
-            <label className="completed-toggle">
-              <input
-                type="checkbox"
-                checked={includeCompleted}
-                onChange={(event) => setIncludeCompleted(event.target.checked)}
-              />
-              Completed
-            </label>
-          )}
-          {route.page !== 'completed' && (
-            <button
-              type="button"
-              className="icon-button selection-toggle"
-              aria-label="Select tasks"
-              aria-pressed={selecting}
-              title="Select tasks"
-              onClick={() => (selecting ? stopSelecting() : setSelectMode(true))}
-            >
-              <SquareCheck size={17} />
-            </button>
-          )}
-          <select
-            className="sort-select"
-            aria-label="Sort tasks"
-            value={orderBy}
-            onChange={(event) => setOrderBy(event.target.value)}
-          >
-            <option value="sort_order">Custom order</option>
-            <option value="title">Name</option>
-            <option value="priority">Priority</option>
-            <option value="due_date">Date</option>
-          </select>
-          {route.page === 'project' && (
-            <>
-              <button
-                className="icon-button"
-                aria-label="Edit project"
-                disabled={catalogLoading || !project}
-                onClick={() => editCatalog('project', project)}
-              >
-                <Pencil size={17} />
-              </button>
-              <button className="text-button" onClick={() => editCatalog('section')}>
-                <Plus size={15} />
-                Section
-              </button>
-            </>
-          )}
+    <>
+      <button
+        className="icon-button"
+        aria-label="Edit project"
+        disabled={catalogLoading || !project}
+        onClick={() => editCatalog('project', project)}
+      >
+        <Pencil size={17} />
+      </button>
+      <button className="text-button" onClick={() => editCatalog('section')}>
+        <Plus size={15} />
+        Section
+      </button>
+    </>
+  );
+}
+
+/** The view's title and its tools: Completed, Select, sort, project editing and Refresh. */
+function ViewHeader({
+  props,
+  project,
+  selecting,
+  onToggleSelect,
+}: {
+  props: Props;
+  project: Catalog['projects'][number] | undefined;
+  selecting: boolean;
+  onToggleSelect: () => void;
+}) {
+  const { title, route, catalog, list, includeCompleted, setIncludeCompleted, orderBy, setOrderBy } = props;
+  const listPage = route.page !== 'completed';
+  return (
+    <header className="view-header">
+      <div>
+        <h1>{title}</h1>
+        <ViewSubtitle route={route} catalog={catalog} archived={Boolean(project?.archived)} />
+      </div>
+      <div className="view-tools">
+        {listPage && (
+          <label className="completed-toggle">
+            <input
+              type="checkbox"
+              checked={includeCompleted}
+              onChange={(event) => setIncludeCompleted(event.target.checked)}
+            />
+            Completed
+          </label>
+        )}
+        {listPage && (
           <button
-            className="icon-button view-refresh"
-            aria-label="Refresh tasks"
-            disabled={list.loading}
-            onClick={() => void list.read()}
+            type="button"
+            className="icon-button selection-toggle"
+            aria-label="Select tasks"
+            aria-pressed={selecting}
+            title="Select tasks"
+            onClick={onToggleSelect}
           >
-            <RefreshCw size={17} className={list.loading ? 'spinning' : ''} />
+            <SquareCheck size={17} />
           </button>
-        </div>
-      </header>
-      {route.page === 'search' && !titlebarSearch && (
-        <div className="search-box">
-          <Search size={19} />
-          <input
-            ref={searchRef}
-            autoFocus
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search tasks"
-            aria-label="Search tasks"
-          />
-          <kbd>/</kbd>
-        </div>
-      )}
-      {route.page === 'upcoming' && (
-        <div className="week-switcher">
-          <span>
-            <CalendarDays size={16} />
-            {new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
-              month: 'long',
-              year: 'numeric',
-            })}
-          </span>
-          <span className="upcoming-layout" role="group" aria-label="Upcoming layout">
-            {(['list', 'board'] as const).map((choice) => (
-              <button key={choice} type="button" aria-pressed={layout === choice} onClick={() => chooseLayout(choice)}>
-                {choice === 'list' ? 'List' : 'Board'}
-              </button>
-            ))}
-          </span>
-          <button
-            className="icon-button"
-            aria-label="Previous week"
-            onClick={() => setDate((current) => shiftDate(current || date, -7))}
-          >
-            <ChevronLeft size={17} />
+        )}
+        <select
+          className="sort-select"
+          aria-label="Sort tasks"
+          value={orderBy}
+          onChange={(event) => setOrderBy(event.target.value)}
+        >
+          <option value="sort_order">Custom order</option>
+          <option value="title">Name</option>
+          <option value="priority">Priority</option>
+          <option value="due_date">Date</option>
+        </select>
+        {route.page === 'project' && (
+          <ProjectTools project={project} catalogLoading={props.catalogLoading} editCatalog={props.editCatalog} />
+        )}
+        <button
+          className="icon-button view-refresh"
+          aria-label="Refresh tasks"
+          disabled={list.loading}
+          onClick={() => void list.read()}
+        >
+          <RefreshCw size={17} className={list.loading ? 'spinning' : ''} />
+        </button>
+      </div>
+    </header>
+  );
+}
+
+/** Upcoming's month, its list or board layout, and the previous, current and next week. */
+function WeekSwitcher({
+  date,
+  setDate,
+  timeZone,
+  layout,
+  onLayout,
+}: {
+  date: string;
+  setDate: Props['setDate'];
+  timeZone: string;
+  layout: UpcomingLayout;
+  onLayout: (layout: UpcomingLayout) => void;
+}) {
+  return (
+    <div className="week-switcher">
+      <span>
+        <CalendarDays size={16} />
+        {new Date(`${date}T12:00:00`).toLocaleDateString(undefined, {
+          month: 'long',
+          year: 'numeric',
+        })}
+      </span>
+      <span className="upcoming-layout" role="group" aria-label="Upcoming layout">
+        {(['list', 'board'] as const).map((choice) => (
+          <button key={choice} type="button" aria-pressed={layout === choice} onClick={() => onLayout(choice)}>
+            {choice === 'list' ? 'List' : 'Board'}
           </button>
-          <button className="text-button" onClick={() => setDate(todayDate(new Date(), catalog.timeZone || undefined))}>
-            Today
-          </button>
-          <button
-            className="icon-button"
-            aria-label="Next week"
-            onClick={() => setDate((current) => shiftDate(current || date, 7))}
-          >
-            <ChevronRight size={17} />
-          </button>
-        </div>
-      )}
-      {selecting && (
-        <TaskSelectionBar
-          count={selected.size}
-          catalog={catalog}
-          busy={busyIds.size > 0}
-          onBatch={(action, value) => batch(action, value, catalog.timeZone)}
-          onSelectAll={() => setSelected(new Set(visibleIds()))}
-          onDone={stopSelecting}
-        />
-      )}
+        ))}
+      </span>
+      <button
+        className="icon-button"
+        aria-label="Previous week"
+        onClick={() => setDate((current) => shiftDate(current || date, -7))}
+      >
+        <ChevronLeft size={17} />
+      </button>
+      <button className="text-button" onClick={() => setDate(todayDate(new Date(), timeZone || undefined))}>
+        Today
+      </button>
+      <button
+        className="icon-button"
+        aria-label="Next week"
+        onClick={() => setDate((current) => shiftDate(current || date, 7))}
+      >
+        <ChevronRight size={17} />
+      </button>
+    </div>
+  );
+}
+
+/** The list's read error with Retry, and the loading line while nothing is shown yet. */
+function ListStatus({ list, catalogLoading }: { list: Props['list']; catalogLoading: boolean }) {
+  return (
+    <>
       {list.error && (
         <p role="alert" className="error-message">
           {list.error}
@@ -286,61 +307,143 @@ export function TaskWorkspace({
           Loading tasks…
         </p>
       )}
-      {board ? (
-        <UpcomingBoard
-          key={date}
-          start={date}
-          tasks={list.tasks}
-          catalog={catalog}
-          busyIds={busyIds}
-          selected={selected}
-          selecting={selecting}
-          onSelect={select}
-          onOpen={(id) => void openTask(id)}
-          onComplete={(task) => void complete(task)}
-          onAdd={addTaskOn}
-          menuActions={actions}
-          showCompleted={includeCompleted}
-          orderBy={orderBy}
-        />
-      ) : (
-        <TaskList
-          key={`${route.page}:${route.id || ''}:${route.page === 'upcoming' ? date : ''}`}
-          showCompleted={includeCompleted || route.page === 'completed'}
-          orderBy={orderBy}
-          menuActions={actions}
-          tasks={list.tasks}
-          catalog={catalog}
-          busyIds={busyIds}
-          selected={selected}
-          selecting={selecting}
-          onSelect={select}
-          onOpen={(id) => void openTask(id)}
-          onComplete={(task) => void complete(task)}
-          groupBy={route.page === 'upcoming' ? 'date' : route.page === 'project' ? 'section' : 'none'}
-        />
-      )}
-      {!board && !list.loading && !list.error && !catalogLoading && !list.tasks.length && (
-        <div className="empty-state">
-          <Check size={26} />
-          <h2>
-            {route.page === 'search'
-              ? search.trim()
-                ? 'No matching tasks'
-                : 'Find a task'
-              : route.page === 'today'
-                ? 'Nothing scheduled for today'
-                : 'No tasks here'}
-          </h2>
-          <p>
-            {route.page === 'search'
-              ? search.trim()
-                ? 'Try a different title or description.'
-                : 'Search by title or description.'
-              : 'Add a task when you have something to capture.'}
-          </p>
+    </>
+  );
+}
+
+function groupFor(page: Route['page']) {
+  if (page === 'upcoming') return 'date';
+  if (page === 'today') return 'today';
+  return page === 'project' ? 'section' : 'none';
+}
+
+/** Upcoming's board, or the list every other view (and Upcoming's list layout) shows. */
+function ViewTasks({ props, board, selection }: { props: Props; board: boolean; selection: Selection }) {
+  const { route, catalog, list, actions, includeCompleted, orderBy, date, openTask } = props;
+  const { busyIds, selected, complete } = actions;
+  const shared = {
+    tasks: list.tasks,
+    catalog,
+    busyIds,
+    selected,
+    selecting: selection.selecting,
+    onSelect: selection.select,
+    onOpen: (id: string) => void openTask(id),
+    onComplete: (task: Parameters<typeof complete>[0]) => void complete(task),
+    menuActions: actions,
+    orderBy,
+  };
+  if (board)
+    return (
+      <UpcomingBoard key={date} start={date} onAdd={props.addTaskOn} showCompleted={includeCompleted} {...shared} />
+    );
+  return (
+    <TaskList
+      key={`${route.page}:${route.id || ''}:${route.page === 'upcoming' ? date : ''}`}
+      showCompleted={includeCompleted || route.page === 'completed'}
+      groupBy={groupFor(route.page)}
+      {...shared}
+    />
+  );
+}
+
+/** What an empty view says: search asks for a query or reports no match; other views invite a new task. */
+function EmptyState({ page, search }: { page: Route['page']; search: string }) {
+  const searching = page === 'search';
+  const query = Boolean(search.trim());
+  let heading = page === 'today' ? 'Nothing scheduled for today' : 'No tasks here';
+  let hint = 'Add a task when you have something to capture.';
+  if (searching) {
+    heading = query ? 'No matching tasks' : 'Find a task';
+    hint = query ? 'Try a different title or description.' : 'Search by title or description.';
+  }
+  return (
+    <div className="empty-state">
+      <Check size={26} />
+      <h2>{heading}</h2>
+      <p>{hint}</p>
+    </div>
+  );
+}
+
+/** The project's Edit section buttons. */
+function SectionEdits({
+  catalog,
+  projectId,
+  editCatalog,
+}: {
+  catalog: Catalog;
+  projectId: string;
+  editCatalog: Props['editCatalog'];
+}) {
+  return catalog.sections
+    .filter((section) => section.projectId === projectId)
+    .map((section) => (
+      <button className="section-edit" key={section.id} onClick={() => editCatalog('section', section)}>
+        Edit section: {section.title}
+      </button>
+    ));
+}
+
+// feature: task.add
+// feature: task.drag.detach
+export function TaskWorkspace(props: Props) {
+  const { route, catalog, catalogLoading, list, actions, search, date, addTask, openTask } = props;
+  const { batch, busyIds, selected, setSelected } = actions;
+  const [historyVisible, setHistoryVisible] = useState(false);
+  const [layout, setLayout] = useState<UpcomingLayout>(upcomingLayout);
+  const board = route.page === 'upcoming' && layout === 'board';
+  function chooseLayout(next: UpcomingLayout) {
+    rememberUpcomingLayout(next);
+    setLayout(next);
+  }
+  const project = catalog.projects.find((item) => item.id === route.id);
+  const selection = useSelection(route, actions);
+  const { selecting, view, visibleIds, stopSelecting } = selection;
+  const empty = !board && !list.loading && !list.error && !catalogLoading && !list.tasks.length;
+  return (
+    <div className={`list-view${board ? ' is-board' : ''}`} ref={view}>
+      <ViewHeader
+        props={props}
+        project={project}
+        selecting={selecting}
+        onToggleSelect={() => (selecting ? stopSelecting() : selection.startSelecting())}
+      />
+      {route.page === 'search' && !props.titlebarSearch && (
+        <div className="search-box">
+          <Search size={19} />
+          <SearchField
+            fieldRef={props.searchRef}
+            value={search}
+            onChange={(event) => props.setSearch(event.target.value)}
+            placeholder="Search tasks"
+            aria-label="Search tasks"
+          />
+          <kbd>/</kbd>
         </div>
       )}
+      {route.page === 'upcoming' && (
+        <WeekSwitcher
+          date={date}
+          setDate={props.setDate}
+          timeZone={catalog.timeZone}
+          layout={layout}
+          onLayout={chooseLayout}
+        />
+      )}
+      {selecting && (
+        <TaskSelectionBar
+          count={selected.size}
+          catalog={catalog}
+          busy={busyIds.size > 0}
+          onBatch={(action, value) => batch(action, value, catalog.timeZone)}
+          onSelectAll={() => setSelected(new Set(visibleIds()))}
+          onDone={stopSelecting}
+        />
+      )}
+      <ListStatus list={list} catalogLoading={catalogLoading} />
+      <ViewTasks props={props} board={board} selection={selection} />
+      {empty && <EmptyState page={route.page} search={search} />}
       {route.page !== 'completed' && !board && (
         <button className="list-add" onClick={addTask}>
           <Plus size={18} />
@@ -356,14 +459,9 @@ export function TaskWorkspace({
           {list.loading ? 'Loading…' : 'Load more tasks'}
         </button>
       )}
-      {route.page === 'project' &&
-        catalog.sections
-          .filter((section) => section.projectId === route.id)
-          .map((section) => (
-            <button className="section-edit" key={section.id} onClick={() => editCatalog('section', section)}>
-              Edit section: {section.title}
-            </button>
-          ))}
+      {route.page === 'project' && (
+        <SectionEdits catalog={catalog} projectId={route.id} editCatalog={props.editCatalog} />
+      )}
       {route.page === 'completed' && (
         <>
           <button className="text-button history-toggle" onClick={() => setHistoryVisible((current) => !current)}>
@@ -374,4 +472,13 @@ export function TaskWorkspace({
       )}
     </div>
   );
+}
+
+/** The search page's field, which takes focus as it appears, as autoFocus would. */
+function SearchField({
+  fieldRef,
+  ...props
+}: ComponentProps<'input'> & { fieldRef: RefObject<HTMLInputElement | null> }) {
+  useEffect(() => fieldRef.current?.focus(), [fieldRef]);
+  return <input ref={fieldRef} {...props} />;
 }

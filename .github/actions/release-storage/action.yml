@@ -21,6 +21,10 @@ inputs:
     description: "The Fleet report key, from which the VPS backup job's Storage key is derived"
     required: false
     default: ''
+  fleet-report-hmac-key-previous:
+    description: "While the Fleet report key changes, the key being replaced, from which the previous VPS key is derived"
+    required: false
+    default: ''
   required:
     description: "Whether the checked release is required"
     required: false
@@ -47,6 +51,7 @@ runs:
         STORAGE_ACCESS_OWNER_ALIASES: ${{ inputs.dashboard-access-owner-aliases }}
         DASHBOARD_WORKER_SECRETS: ${{ inputs.dashboard-worker-secrets }}
         FLEET_REPORT_HMAC_KEY: ${{ inputs.fleet-report-hmac-key }}
+        FLEET_REPORT_HMAC_KEY_PREVIOUS: ${{ inputs.fleet-report-hmac-key-previous }}
       shell: bash -e {0}
       run: node ../deploy/deploy-vars.mjs secrets "$RUNNER_TEMP/storage-secrets.json"
     - name: Deploy and verify the Worker

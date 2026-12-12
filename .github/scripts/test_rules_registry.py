@@ -204,8 +204,10 @@ class RegistryLogicTest(unittest.TestCase):
         self.assertEqual(
             ledger_problems(SAMPLE, files),
             [
-                "tools/css/stylelint_baseline.json: a ledger file no rule registers; add it to its rule's `ledger` in "
-                "tools/rules/rules.toml",
+                (
+                    "tools/css/stylelint_baseline.json: a ledger file no rule registers; add it to its rule's "
+                    "`ledger` in tools/rules/rules.toml"
+                ),
                 "ledger x/py_baseline.json matches no tracked file",
             ],
         )

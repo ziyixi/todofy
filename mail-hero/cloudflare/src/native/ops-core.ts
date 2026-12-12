@@ -45,6 +45,7 @@ import { HttpError } from './security.ts';
 import { isCode, opsError, parseGuardInput, timestamp } from './ops-guard.ts';
 import { parseRunId, parseRunOpInput } from './ops-catalog.ts';
 import { secondCopyOps } from './second-copy.ts';
+import type { IntakeFacts } from './intake.ts';
 import type { CopyFacts } from '@ziyixi/backup-copy';
 import { withSecretFingerprints } from '@ziyixi/ops-kit';
 
@@ -61,6 +62,8 @@ const MAX_METRICS = fieldRules(SignalSchema.field.metrics).maxItems;
 const MAX_COUNTERS = fieldRules(OpsStatusSchema.field.counters).maxItems;
 /** Mail Hero's own rule for PUBLIC_HOST: a lowercase DNS name (the URL it makes must still be a contract HttpsUrl). */
 const HOST = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
+/** inbound_silent: no real mail saved for this long while Mail Hero forwards (36 hours). */
+export const INBOUND_SILENCE_MS = 36 * 3_600_000;
 /** The only D1 statement of status() beyond alertSnapshot's five (one row per alert code). */
 export const ACTIVE_ALERTS_SQL = 'SELECT code,active_since FROM alerts WHERE active=1 LIMIT 16';
 /** status() D1 statements: alertSnapshot (5) and ACTIVE_ALERTS_SQL (1). */
@@ -120,6 +123,8 @@ export interface CoordinatorOpsStatus {
   second_copy?: CopyFacts;
   /** The rolling retention's hold on another lineage's snapshots (second-copy.ts retentionHold): its code and end. */
   second_copy_retention?: { code: string; until: number } | null;
+  /** Today's intake by sender class, its refusals and the newest saved mail (intake.ts). */
+  intake?: IntakeFacts;
 }
 
 export interface StatusInput {
@@ -132,6 +137,37 @@ export interface StatusInput {
   coordinator: CoordinatorOpsStatus | null;
   snapshot: AlertSnapshot | null;
   active: Array<{ code: string; active_since: string | null }> | null;
+}
+
+/**
+ * The source's own silence and the coordinator's refusals: inbound_silent once no real mail was saved for
+ * INBOUND_SILENCE_MS while Mail Hero forwards (from when it began counting, before the first), ingest_rejecting once a
+ * reservation was refused today.
+ */
+function intakeSignals(
+  intake: IntakeFacts | undefined,
+  forwarding: boolean,
+  time: number,
+): Array<[string, Record<string, number>]> {
+  if (!intake) return [];
+  const out: Array<[string, Record<string, number>]> = [];
+  const quiet = time - (intake.last_saved_at ?? intake.since);
+  if (forwarding && quiet >= INBOUND_SILENCE_MS)
+    out.push(['inbound_silent', { age_seconds: Math.floor(quiet / 1000) }]);
+  if (intake.rejected > 0) out.push(['ingest_rejecting', { count: intake.rejected }]);
+  return out;
+}
+function intakeCounters(intake: IntakeFacts | undefined, time: number): Record<string, number> {
+  if (!intake) return {};
+  return {
+    ingest_rejected_today: intake.rejected,
+    ingest_today_trusted: intake.trusted,
+    ingest_today_untrusted: intake.untrusted,
+    ingest_today_unverified: intake.auth_none,
+    ...(intake.last_saved_at === null
+      ? {}
+      : { last_mail_age_seconds: Math.max(0, Math.floor((time - intake.last_saved_at) / 1000)) }),
+  };
 }
 
 /** The guard the coordinator answered (its own GuardState, written by ops-guard.ts), as a message. */
@@ -208,6 +244,8 @@ function statusSignals(facts: StatusFacts, active: NonNullable<StatusInput['acti
   const quota = ingestQuota(facts);
   if (quota) add('ingest_quota_80', 'warning', quota);
   if (!snapshot.forwarding) add('forwarding_off', 'info');
+  for (const [code, metrics] of intakeSignals(coordinator.intake, !!snapshot.forwarding && !facts.maintenance, time))
+    add(code, 'warning', metrics);
   if (coordinator.backup_active) add('backup_active', 'info');
   const guard = coordinator.guard;
   if (guard.level === 'shed' && guard.until)
@@ -250,6 +288,7 @@ function statusCounters({ time, coordinator, snapshot, messageLimit, byteLimit, 
       logical_bytes: snapshot.logical_bytes,
       ingest_today_messages: today.messages,
       ingest_today_bytes: today.bytes,
+      ...intakeCounters(coordinator.intake, time),
       ...(messageLimit ? { ingest_limit_messages: messageLimit } : {}),
       ...(byteLimit ? { ingest_limit_bytes: byteLimit } : {}),
       ...copies.counters,

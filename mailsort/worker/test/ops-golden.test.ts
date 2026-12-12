@@ -5,7 +5,8 @@ import { expect, test } from 'vitest';
 import { GuardStateSchema, OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { validate } from '../../../contracts/ops-v1/validate.mjs';
-import { guardState, iso, setGuard, sortStatus, uiUrl } from '../src/ops-status.ts';
+import { saveClassificationPrompt } from '../src/classification-prompt.ts';
+import { guardState, iso, PROMPT_CHANGED_MS, setGuard, sortStatus, uiUrl } from '../src/ops-status.ts';
 import { writeSettings, DEFAULTS } from '../src/settings.ts';
 import { Store } from '../src/store.ts';
 
@@ -54,6 +55,25 @@ test('Ops reports only the selected provider failure and keeps Claude accounting
   expect(sortStatus(target, configured, NOW).signals).toMatchObject([
     { code: 'claude_spend_limit', severity: 'warning' },
   ]);
+});
+
+test('Ops names a saved prompt for seven days as info, without degrading health', () => {
+  const target = store();
+  writeSettings(target, { ...DEFAULTS, mode: 'live', classificationProvider: 'codex' }, NOW);
+  target.setMeta('auth_state', 'ok');
+  target.setMeta('last_sync_at', String(NOW));
+  expect(sortStatus(target, env, NOW).signals).toEqual([]);
+  const savedAt = NOW - 2 * HOUR;
+  saveClassificationPrompt(target, { baseText: 'base', personalRules: '' }, savedAt);
+  const status = sortStatus(target, env, NOW);
+  expect(status.health).toBe('ok');
+  expect(status.signals).toEqual([
+    { code: 'prompt_changed', severity: 'info', since: iso(savedAt), metrics: { age_seconds: 7200 } },
+  ]);
+  expect(validate(SCHEMA, 'OpsStatus', status)).toEqual([]);
+  const codes = (at: number) => sortStatus(target, env, at).signals.map((item) => item.code);
+  expect(codes(savedAt + PROMPT_CHANGED_MS - 1)).toContain('prompt_changed');
+  expect(codes(savedAt + PROMPT_CHANGED_MS)).not.toContain('prompt_changed');
 });
 
 function sqlStorage(): SqlStorage {

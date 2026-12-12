@@ -272,9 +272,35 @@ test.describe("public site", () => {
     await expect(navigation.locator("a[aria-current]")).toHaveCount(0);
   });
 
+  test("the Drive notebook privacy policy is public, outside the navigation, and states Limited Use", async ({
+    page,
+  }) => {
+    const response = await page.goto("/privacy/drive-notebooks");
+    expect(response?.status()).toBe(200);
+    await expect(
+      page.getByRole("heading", { level: 1, name: "Drive notebook access privacy policy" }),
+    ).toBeVisible();
+    await expect(page.locator("main")).toContainText(
+      "The workspace's use and transfer to any other app of information received from Google APIs will adhere to the Google API Services User Data Policy, including the Limited Use requirements.",
+    );
+    await expect(page.locator("main")).toContainText("drive.file");
+    await expect(
+      page.getByRole("link", { name: "https://myaccount.google.com/permissions" }),
+    ).toHaveAttribute("href", "https://myaccount.google.com/permissions");
+    await expect(page.locator("main time")).toHaveAttribute("datetime", "2026-12-11");
+    const navigation = page.getByRole("navigation", { name: "Primary" });
+    await expect(navigation.locator('a[href^="/privacy"]')).toHaveCount(0);
+  });
+
   test("rendered pages retain canonical and Open Graph metadata", async ({ page }) => {
     const origin = "https://www.ziyixi.science";
-    const sharedRoutes = ["/", "/blog", "/publications", "/privacy/mailsort"];
+    const sharedRoutes = [
+      "/",
+      "/blog",
+      "/publications",
+      "/privacy/mailsort",
+      "/privacy/drive-notebooks",
+    ];
 
     for (const route of sharedRoutes) {
       await page.goto(route);
@@ -341,6 +367,7 @@ test.describe("public site", () => {
       "/blog",
       "/publications",
       "/privacy/mailsort",
+      "/privacy/drive-notebooks",
       "/feed.xml",
       "/sitemap.xml",
     ]) {
@@ -382,7 +409,7 @@ test.describe("public site", () => {
   });
 
   test("core pages have no serious or critical axe findings", async ({ page }) => {
-    const paths = ["/", "/blog", "/publications", "/privacy/mailsort"];
+    const paths = ["/", "/blog", "/publications", "/privacy/mailsort", "/privacy/drive-notebooks"];
     await page.goto("/blog");
     const articleLink = page.locator('main a[href^="/blog/"]').first();
     const articlePath =

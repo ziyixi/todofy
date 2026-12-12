@@ -73,6 +73,32 @@ function bigBytes(size: number): Uint8Array<ArrayBuffer> {
 const text = (seed: number, length: number) =>
   `Synthetic “${String(seed)}” it's 汉字\n${'x'.repeat(length)}`.slice(0, Math.max(length, 24));
 
+/** `entries` work entries over 20 works: every fifth a Watch report, the rest checkpoints, one with a blob. */
+function seedEntries(sql: SqlStorage, entries: number): void {
+  for (let index = 0; index < entries; index++) {
+    const work = `00000000-0000-4000-8000-${String(1 + (index % 20)).padStart(12, '0')}`;
+    const report = index % 5 === 0;
+    sql.exec(
+      `INSERT INTO work_entries (work_id, kind, summary, created_at, observed_at, evidence_ref, source_type, source_ref,
+      report_id, request_id, review_json, input_fingerprint, mutation, applied_etag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      work,
+      report ? 'progress' : 'checkpoint',
+      text(index, 700),
+      '2026-10-03T00:00:00Z',
+      report ? '2026-10-03T00:00:00Z' : null,
+      index === 3 ? new Uint8Array([0, 1, 2, 255]).buffer : '',
+      report ? 'watch' : null,
+      report ? 'watches/synthetic-1' : null,
+      report ? `watch:${String(index)}` : null,
+      report ? null : `request-${String(index)}`,
+      index % 9 === 0 ? '{"reason":"Synthetic review"}' : null,
+      `fingerprint-${String(index)}`,
+      report ? null : 'checkpoint',
+      report ? null : index,
+    );
+  }
+}
+
 export class TestStore extends SubscriptionStore {
   override async alarm(): Promise<void> {
     /* driven by the test */
@@ -216,28 +242,7 @@ export class TestStore extends SubscriptionStore {
         '{"type":"task"}',
       );
     }
-    for (let index = 0; index < entries; index++) {
-      const work = `00000000-0000-4000-8000-${String(1 + (index % 20)).padStart(12, '0')}`;
-      const report = index % 5 === 0;
-      sql.exec(
-        `INSERT INTO work_entries (work_id, kind, summary, created_at, observed_at, evidence_ref, source_type, source_ref,
-        report_id, request_id, review_json, input_fingerprint, mutation, applied_etag) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        work,
-        report ? 'progress' : 'checkpoint',
-        text(index, 700),
-        '2026-10-03T00:00:00Z',
-        report ? '2026-10-03T00:00:00Z' : null,
-        index === 3 ? new Uint8Array([0, 1, 2, 255]).buffer : '',
-        report ? 'watch' : null,
-        report ? 'watches/synthetic-1' : null,
-        report ? `watch:${String(index)}` : null,
-        report ? null : `request-${String(index)}`,
-        index % 9 === 0 ? '{"reason":"Synthetic review"}' : null,
-        `fingerprint-${String(index)}`,
-        report ? null : 'checkpoint',
-        report ? null : index,
-      );
-    }
+    seedEntries(sql, entries);
     sql.exec(
       'UPDATE work SET last_report_seq=(SELECT coalesce(max(seq),0) FROM work_entries e WHERE e.work_id=work.id AND report_id IS NOT NULL)',
     );

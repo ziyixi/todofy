@@ -19,7 +19,7 @@ import {
   type GetUsageRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { PRIVATE_CALLER_APPS, providerFor } from './catalog.ts';
-import type { PremiseBreach, PremiseKind, SpendProvider } from './budget.ts';
+import { capWindowStart, type PremiseBreach, type PremiseKind, type SpendProvider } from './budget.ts';
 import type { Env } from './types.ts';
 import { Code, RpcError, invalid } from './errors.ts';
 
@@ -196,7 +196,27 @@ function addToRollup(
   return { bucketKey, entry };
 }
 
+/**
+ * A rollup whose flush failed goes back into memory, merged with the calls its bucket gathered meanwhile, so a later
+ * flush writes it and pendingPrivateCost counts it until then.
+ */
+function restoreRollup(bucketKey: string, entry: RollupEntry, now: number): void {
+  const newer = privateRollups.get(bucketKey);
+  if (!newer) {
+    privateRollups.set(bucketKey, { ...entry, lastFlushMs: now });
+    return;
+  }
+  newer.maxCompletedMs = Math.max(newer.maxCompletedMs, entry.maxCompletedMs);
+  newer.pendingCalls += entry.pendingCalls;
+  newer.inputTokens += entry.inputTokens;
+  newer.outputTokens += entry.outputTokens;
+  newer.cachedInputTokens += entry.cachedInputTokens;
+  newer.cacheWriteTokens += entry.cacheWriteTokens;
+  newer.costMicrousd += entry.costMicrousd;
+}
+
 export type { SpendProvider };
+
 const SPEND_PREFIX: Record<SpendProvider, string> = { openai: 'openai/', anthropic: 'claude-', gemini: 'gemini-' };
 // Each total names its provider's partial index (migrations 0005, 0006 and 0008): the GLOB must stay a literal that
 // matches the index's WHERE clause, or SQLite scans requests_started instead.
@@ -249,10 +269,10 @@ export class Store {
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
     return (await this.env.DB.prepare(MONTHLY_COST[provider]).bind(start, end).first<number>('cost')) ?? 0;
   }
-  /** One caller's share of that estimate (the same partial index, then its app). */
+  /** One caller's share of that estimate (the same partial index, then its app), from its cap window's start. */
   async monthlyCallerCost(app: string, provider: SpendProvider, now = Date.now()): Promise<number> {
     const date = new Date(now);
-    const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+    const start = capWindowStart(app, now);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
     return (
       (await this.env.DB.prepare(`${MONTHLY_COST[provider]} AND app = ?`)
@@ -308,11 +328,12 @@ export class Store {
   }
   /**
    * One caller's recorded estimate for the UTC month of `now` over every limited provider, in microusd: its budget.json
-   * cap's spend. Read through requests_app_started, the caller's own rows of the month.
+   * cap's spend, counted from its cap window's start (budget.ts capWindowStart). Read through requests_app_started, the
+   * caller's own rows of the month.
    */
   async monthlyCallerTotal(app: string, now = Date.now()): Promise<number> {
     const date = new Date(now);
-    const start = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+    const start = capWindowStart(app, now);
     const end = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
     return (
       (await this.env.DB.prepare(
@@ -323,17 +344,39 @@ export class Store {
     );
   }
 
+  /**
+   * Each API provider's failures for a refused key or account (MODEL_AUTH) since its last success, among the requests
+   * started since `since`; a provider without such failures is left out (ops.ts provider_auth_failed).
+   */
+  async authFailures(since: number): Promise<{ provider: SpendProvider; failures: number }[]> {
+    const result = await this.env.DB.prepare(
+      `WITH recent AS (
+        SELECT CASE WHEN model GLOB 'openai/*' THEN 'openai' WHEN model GLOB 'claude-*' THEN 'anthropic' ELSE 'gemini' END
+          AS provider, started_ms, state,
+          json_extract(COALESCE(json_extract(generation_json,'$.generation'),generation_json),'$.error.reason') AS reason
+        FROM requests WHERE started_ms >= ?1 AND (model GLOB 'openai/*' OR model GLOB 'claude-*' OR model GLOB 'gemini-*'))
+      SELECT provider, count(*) AS failures FROM recent AS failed WHERE reason = 'MODEL_AUTH' AND started_ms > COALESCE(
+        (SELECT max(started_ms) FROM recent WHERE recent.provider = failed.provider AND recent.state = 'succeeded'), 0)
+      GROUP BY provider`,
+    )
+      .bind(since)
+      .all<{ provider: SpendProvider; failures: number }>();
+    return result.results;
+  }
+
+  /** Registers a running request: its metadata row, and its body when the record keeps content (catalog.ts keepsContent). */
   async start(value: RequestRecord, request: GenerateRequest): Promise<void> {
     const generation = generationOf(value);
     const id = generation.name.slice('requests/'.length);
     const key = `requests/${value.app}/${id}.json`;
-    await this.env.REQUEST_BODIES.put(
-      key,
-      JSON.stringify({ request: toWire(GenerateRequestSchema, request), output: '' }),
-      {
-        httpMetadata: { contentType: 'application/json' },
-      },
-    );
+    if (value.contentAvailable)
+      await this.env.REQUEST_BODIES.put(
+        key,
+        JSON.stringify({ request: toWire(GenerateRequestSchema, request), output: '' }),
+        {
+          httpMetadata: { contentType: 'application/json' },
+        },
+      );
     // input_hash is an unused legacy column; no caller supplies a replay identity anymore.
     await this.env.DB.prepare(
       "INSERT INTO requests (id,app,model,state,started_ms,body_key,content_expire_ms,input_hash,generation_json) VALUES (?,?,?,?,?,?,?,'',?)",
@@ -350,19 +393,21 @@ export class Store {
       )
       .run();
   }
-  async finish(value: RequestRecord, request: GenerateRequest): Promise<void> {
+  /** Records the ended request (its body only when it keeps content); answers whether D1 holds its usage. */
+  async finish(value: RequestRecord, request: GenerateRequest): Promise<boolean> {
     const generation = generationOf(value);
     const id = generation.name.slice('requests/'.length);
     try {
-      await this.env.REQUEST_BODIES.put(
-        `requests/${value.app}/${id}.json`,
-        JSON.stringify({
-          request: toWire(GenerateRequestSchema, request),
-          output: generation.output,
-          ...(generation.observations ? { observations: toWire(ObservationsSchema, generation.observations) } : {}),
-        }),
-        { httpMetadata: { contentType: 'application/json' } },
-      );
+      if (value.contentAvailable)
+        await this.env.REQUEST_BODIES.put(
+          `requests/${value.app}/${id}.json`,
+          JSON.stringify({
+            request: toWire(GenerateRequestSchema, request),
+            output: generation.output,
+            ...(generation.observations ? { observations: toWire(ObservationsSchema, generation.observations) } : {}),
+          }),
+          { httpMetadata: { contentType: 'application/json' } },
+        );
     } catch {
       value = { ...value, contentAvailable: false };
     }
@@ -372,9 +417,11 @@ export class Store {
       )
         .bind(generation.model, value.state, millis(value.completedAt), metadata(value), id)
         .run();
+      return true;
     } catch {
       // The caller still receives its result; the daily sweep marks the running row interrupted.
       console.warn('model_request_finish_unrecorded');
+      return false;
     }
   }
   async finishPrivate(value: RequestRecord): Promise<boolean> {
@@ -389,7 +436,9 @@ export class Store {
       return true;
     }
     privateRollups.delete(bucketKey);
-    return await this.flushRollup(stored, generation, entry);
+    // Never drop a completed private extraction result if D1 usage logging fails; its usage waits for the next flush.
+    if (!(await this.flushRollup(stored, generation, entry))) restoreRollup(bucketKey, entry, now);
+    return true;
   }
   /** Records one of an isolate's first private calls as a row of its own; false when D1 refuses it. */
   private async insertPrivateCall(
@@ -420,7 +469,8 @@ export class Store {
       return false;
     }
   }
-  /** Adds a removed rollup bucket's totals to its hourly row, creating the row on the bucket's first flush. */
+  /** Adds a removed rollup bucket's totals to its hourly row, creating the row on the bucket's first flush; false when
+   * D1 refuses it. */
   private async flushRollup(stored: RequestRecord, generation: Generation, entry: RollupEntry): Promise<boolean> {
     const usage = generation.usage;
     const seed = metadata(
@@ -483,7 +533,6 @@ export class Store {
         .run();
       return true;
     } catch {
-      // Never drop a completed private extraction result if D1 usage logging fails.
       console.warn('private_request_d1_quota');
       return false;
     }

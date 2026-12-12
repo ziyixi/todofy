@@ -263,13 +263,13 @@ main > .notice {
     border-color 120ms ease;
 }
 
-.btn:hover:not(:disabled) {
-  border-color: color-mix(in srgb, var(--fg) 25%, var(--border));
-}
-
 .btn:disabled {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: color-mix(in srgb, var(--fg) 25%, var(--border));
 }
 
 .btn-primary {
@@ -846,17 +846,17 @@ pre.pre {
   white-space: nowrap;
 }
 
-.trend-table th:first-child {
-  text-align: left;
-  font-weight: 500;
-}
-
 .trend-table thead th {
   position: sticky;
   top: 0;
   background: var(--surface);
   color: var(--muted);
   font-weight: 600;
+}
+
+.trend-table th:first-child {
+  text-align: left;
+  font-weight: 500;
 }
 
 .count-grid li {
@@ -946,6 +946,11 @@ pre.pre {
   color: var(--tone);
 }
 
+.menu-item > span {
+  display: flex;
+  flex-direction: column;
+}
+
 .check-list li > span {
   display: flex;
   flex-direction: column;
@@ -996,11 +1001,6 @@ pre.pre {
   padding: var(--space-3);
   color: inherit;
   text-decoration: none;
-}
-
-.menu-item > span {
-  display: flex;
-  flex-direction: column;
 }
 
 .menu-item svg {
@@ -1186,11 +1186,14 @@ pre.pre {
   }
 }
 
+/* Reduced motion stops every animation and transition. `:not(#a#b)` matches every element (none has two ids) and
+   weighs two ids, more than any selector in these stylesheets (they use none), so this needs no `!important` (nothing
+   here sets motion inline). */
 @media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
+  *:not(#a#b),
+  *:not(#a#b)::before,
+  *:not(#a#b)::after {
+    animation: none;
+    transition: none;
   }
 }

@@ -109,6 +109,8 @@ export interface ApiContext {
   /** Whether a Worker secret holds a digest of each route's token too. */
   readonly readArchive: (blob: DayBlob) => Promise<Uint8Array>;
   readonly secretTokens: Readonly<Record<TokenRoute, boolean>>;
+  /** Whether the export routes are served (env.ts exportRoutesOn): while they are not, no export token is made. */
+  readonly exportRoutes: boolean;
 }
 
 /** The Settings fields an update mask may name; denylist_patterns, site_only_patterns and text_retention_days are writable. */
@@ -203,9 +205,7 @@ function answered(ctx: ApiContext, requestId: string): boolean {
 /** A mutation once per request_id: the mutation, its log entry and its rows' charge are one transaction. */
 function once<Desc extends DescMessage>(
   ctx: ApiContext,
-  requestId: string,
-  method: string,
-  resource: string,
+  { requestId, method, resource }: { readonly requestId: string; readonly method: string; readonly resource: string },
   schema: Desc,
   run: () => MessageShape<Desc>,
 ): MessageShape<Desc> {
@@ -336,10 +336,15 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
   async deletePage(request, ctx) {
     const id = pageName(request.name);
     const deleted: { rowid: number | null } = { rowid: null };
-    const answer = once(ctx, request.requestId, 'DeletePage', request.name, EmptySchema, () => {
-      deleted.rowid = deletePage(ctx.store, id, ctx.now) ?? fail('NOT_FOUND');
-      return create(EmptySchema);
-    });
+    const answer = once(
+      ctx,
+      { requestId: request.requestId, method: 'DeletePage', resource: request.name },
+      EmptySchema,
+      () => {
+        deleted.rowid = deletePage(ctx.store, id, ctx.now) ?? fail('NOT_FOUND');
+        return create(EmptySchema);
+      },
+    );
     ctx.searches.clear();
     // The texts leave R2 at once (the blob route reads R2 without asking the object); the alarm removes the rows.
     if (deleted.rowid !== null) await deletePageBlobs(ctx.store, ctx.bucket, deleted.rowid);
@@ -617,26 +622,31 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
     if (retentionDays !== undefined && retentionDays !== null && !validRetention(retentionDays))
       fail('INVALID_RETENTION');
     return Promise.resolve(
-      once(ctx, request.requestId, 'UpdateSettings', 'settings', SettingsSchema, () => {
-        const current = readDenylist(ctx.store);
-        if (input.etag !== '' && input.etag !== current.etag)
-          throw recallError('ETAG_MISMATCH', [{ schema: SettingsSchema, message: currentSettings(ctx.store) }]);
-        if (patterns === undefined && siteOnly === undefined && retentionDays === undefined)
+      once(
+        ctx,
+        { requestId: request.requestId, method: 'UpdateSettings', resource: 'settings' },
+        SettingsSchema,
+        () => {
+          const current = readDenylist(ctx.store);
+          if (input.etag !== '' && input.etag !== current.etag)
+            throw recallError('ETAG_MISMATCH', [{ schema: SettingsSchema, message: currentSettings(ctx.store) }]);
+          if (patterns === undefined && siteOnly === undefined && retentionDays === undefined)
+            return currentSettings(ctx.store);
+          // The two lists hold at most OWNER_PATTERNS_MAX patterns together.
+          if ((patterns ?? current.patterns).length + (siteOnly ?? current.siteOnly).length > OWNER_PATTERNS_MAX)
+            fail('LIMIT_REACHED');
+          writeSettings(
+            ctx.store,
+            {
+              ...(patterns === undefined ? {} : { patterns }),
+              ...(siteOnly === undefined ? {} : { siteOnly }),
+              ...(retentionDays === undefined ? {} : { retentionDays }),
+            },
+            ctx.now,
+          );
           return currentSettings(ctx.store);
-        // The two lists hold at most OWNER_PATTERNS_MAX patterns together.
-        if ((patterns ?? current.patterns).length + (siteOnly ?? current.siteOnly).length > OWNER_PATTERNS_MAX)
-          fail('LIMIT_REACHED');
-        writeSettings(
-          ctx.store,
-          {
-            ...(patterns === undefined ? {} : { patterns }),
-            ...(siteOnly === undefined ? {} : { siteOnly }),
-            ...(retentionDays === undefined ? {} : { retentionDays }),
-          },
-          ctx.now,
-        );
-        return currentSettings(ctx.store);
-      }),
+        },
+      ),
     );
   },
 
@@ -657,25 +667,32 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
       pkceChallenge(verifier),
       sha256Hex(new TextEncoder().encode(state)),
     ]);
-    return once(ctx, request.requestId, 'ConnectDropboxBackup', request.name, ConnectDropboxBackupResponseSchema, () =>
-      create(ConnectDropboxBackupResponseSchema, {
-        authorizeUrl: startConnect(ctx.store, ctx.dropbox.endpoints, host, {
-          appKey,
-          state,
-          stateSha256,
-          verifier,
-          challenge,
-          expiresMs: ctx.now + DROPBOX_CONNECT_MS,
+    return once(
+      ctx,
+      { requestId: request.requestId, method: 'ConnectDropboxBackup', resource: request.name },
+      ConnectDropboxBackupResponseSchema,
+      () =>
+        create(ConnectDropboxBackupResponseSchema, {
+          authorizeUrl: startConnect(ctx.store, ctx.dropbox.endpoints, host, {
+            appKey,
+            state,
+            stateSha256,
+            verifier,
+            challenge,
+            expiresMs: ctx.now + DROPBOX_CONNECT_MS,
+          }),
         }),
-      }),
     );
   },
 
   async disconnectDropboxBackup(request, ctx) {
     if (request.name !== 'dropboxBackup') fail('NOT_FOUND');
     if (!answered(ctx, request.requestId)) await ctx.dropbox.disconnect();
-    return once(ctx, request.requestId, 'DisconnectDropboxBackup', request.name, DropboxBackupSchema, () =>
-      backupMessage(ctx.store),
+    return once(
+      ctx,
+      { requestId: request.requestId, method: 'DisconnectDropboxBackup', resource: request.name },
+      DropboxBackupSchema,
+      () => backupMessage(ctx.store),
     );
   },
 
@@ -683,7 +700,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
     const id = request.name.startsWith('devices/') ? request.name.slice('devices/'.length) : '';
     if (!UUID.test(id)) bad('not a device name');
     return Promise.resolve(
-      once(ctx, request.requestId, 'DeleteDevice', request.name, EmptySchema, () => {
+      once(ctx, { requestId: request.requestId, method: 'DeleteDevice', resource: request.name }, EmptySchema, () => {
         const row =
           ctx.store.one<{ queued_count: number; has_records: number }>(
             `SELECT d.queued_count,
@@ -714,29 +731,42 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
     const id = namedTokenId(token.name);
     if (route === null && id === null) fail('NOT_FOUND');
     return Promise.resolve(
-      once(ctx, request.requestId, 'UpdateMachineToken', token.name, MachineTokenSchema, () => {
-        if (!renameToken(ctx.store, token.name, label)) fail('NOT_FOUND');
-        if (route !== null) return tokenMessage(ctx.store, route, ctx.now, ctx.secretTokens[route]);
-        const stored = namedTokens(ctx.store).find((current) => current.id === id) ?? fail('NOT_FOUND');
-        return namedTokenMessage(stored);
-      }),
+      once(
+        ctx,
+        { requestId: request.requestId, method: 'UpdateMachineToken', resource: token.name },
+        MachineTokenSchema,
+        () => {
+          if (!renameToken(ctx.store, token.name, label)) fail('NOT_FOUND');
+          if (route !== null) return tokenMessage(ctx.store, route, ctx.now, ctx.secretTokens[route]);
+          const stored = namedTokens(ctx.store).find((current) => current.id === id) ?? fail('NOT_FOUND');
+          return namedTokenMessage(stored);
+        },
+      ),
     );
   },
 
   async createMachineToken(request, ctx) {
     const label = tokenLabel(request.machineToken?.label ?? '');
     if (answered(ctx, request.requestId))
-      return once(ctx, request.requestId, 'CreateMachineToken', 'machineTokens', MachineTokenSchema, () =>
-        fail('INTERNAL'),
+      return once(
+        ctx,
+        { requestId: request.requestId, method: 'CreateMachineToken', resource: 'machineTokens' },
+        MachineTokenSchema,
+        () => fail('INTERNAL'),
       );
     const token = newToken('ingest');
     const digest = await tokenDigest(token);
     const created = { value: false };
-    const stored = once(ctx, request.requestId, 'CreateMachineToken', 'machineTokens', MachineTokenSchema, () => {
-      const made = addNamedToken(ctx.store, label, digest, ctx.now) ?? fail('LIMIT_REACHED');
-      created.value = true;
-      return made;
-    });
+    const stored = once(
+      ctx,
+      { requestId: request.requestId, method: 'CreateMachineToken', resource: 'machineTokens' },
+      MachineTokenSchema,
+      () => {
+        const made = addNamedToken(ctx.store, label, digest, ctx.now) ?? fail('LIMIT_REACHED');
+        created.value = true;
+        return made;
+      },
+    );
     // A matching request may finish during hashing; only the transaction that created it can show the bearer.
     if (created.value) stored.token = token;
     return stored;
@@ -744,19 +774,29 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
 
   async regenerateMachineToken(request, ctx) {
     const route = tokenRoute(request.name) ?? fail('NOT_FOUND');
+    // Nothing reads an export token while its routes are off; an existing one can still be deleted.
+    if (route === 'export' && !ctx.exportRoutes) fail('NOT_FOUND');
     // A repeated request changes nothing and answers without the token: it is shown once, and never stored.
     if (answered(ctx, request.requestId))
-      return once(ctx, request.requestId, 'RegenerateMachineToken', request.name, MachineTokenSchema, () =>
-        fail('INTERNAL'),
+      return once(
+        ctx,
+        { requestId: request.requestId, method: 'RegenerateMachineToken', resource: request.name },
+        MachineTokenSchema,
+        () => fail('INTERNAL'),
       );
     const token = newToken(route);
     const digest = await tokenDigest(token);
     const created = { value: false };
-    const stored = once(ctx, request.requestId, 'RegenerateMachineToken', request.name, MachineTokenSchema, () => {
-      storeToken(ctx.store, route, digest, ctx.now, request.revokePrevious);
-      created.value = true;
-      return tokenMessage(ctx.store, route, ctx.now, ctx.secretTokens[route]);
-    });
+    const stored = once(
+      ctx,
+      { requestId: request.requestId, method: 'RegenerateMachineToken', resource: request.name },
+      MachineTokenSchema,
+      () => {
+        storeToken(ctx.store, route, digest, ctx.now, request.revokePrevious);
+        created.value = true;
+        return tokenMessage(ctx.store, route, ctx.now, ctx.secretTokens[route]);
+      },
+    );
     // Replays return the saved metadata without attaching a token this transaction did not store.
     if (created.value) stored.token = token;
     return stored;
@@ -767,11 +807,16 @@ export const handlers: ServiceHandlers<ShapeOf<typeof RecallUiService>, ApiConte
     const namedId = namedTokenId(request.name);
     if (route === null && namedId === null) fail('NOT_FOUND');
     return Promise.resolve(
-      once(ctx, request.requestId, 'DeleteMachineToken', request.name, EmptySchema, () => {
-        const deleted = route === null ? deleteNamedToken(ctx.store, namedId ?? '') : deleteToken(ctx.store, route);
-        if (!deleted) fail('NOT_FOUND');
-        return create(EmptySchema);
-      }),
+      once(
+        ctx,
+        { requestId: request.requestId, method: 'DeleteMachineToken', resource: request.name },
+        EmptySchema,
+        () => {
+          const deleted = route === null ? deleteNamedToken(ctx.store, namedId ?? '') : deleteToken(ctx.store, route);
+          if (!deleted) fail('NOT_FOUND');
+          return create(EmptySchema);
+        },
+      ),
     );
   },
 };

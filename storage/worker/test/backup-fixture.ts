@@ -198,6 +198,7 @@ export function seed(target: StateStore, usageRows = 50_000): void {
       create_time: at,
       revoked: 0,
       last_use_time: index === 0 ? 0 : at,
+      update_keys: '[]',
     });
   }
   const usage =

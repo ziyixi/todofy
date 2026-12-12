@@ -43,7 +43,8 @@ def build(app: str, sha: str, directory: Path, target: str) -> None:
         "--stamp",
         "--embed_label=" + tree,
         "--repository_cache=" + str(cache / "repository"),
-        "--disk_cache=" + str(cache / "actions"),
+        # A release build reuses no repository rule output and no action result another job may have written.
+        "--repo_contents_cache=",
     ]
     subprocess.run(["bazel", "build", target, *options], cwd=ROOT, check=True)
     outputs = subprocess.check_output(
@@ -119,8 +120,8 @@ def stage(app: str, sha: str, directory: Path, source: Path) -> None:
         assets = root / "gateway" / gateway["assets"]["directory"]
         shutil.copytree(destination / "assets", assets, dirs_exist_ok=True)
     else:
-        config = tomllib.loads((source / WORKERS[app][0]).read_text())
-        if assets := config.get("assets"):
+        root_config = tomllib.loads((source / WORKERS[app][0]).read_text())
+        if assets := root_config.get("assets"):
             relative = Path(assets["directory"])
             shutil.copytree(destination / relative, root / relative, dirs_exist_ok=True)
 

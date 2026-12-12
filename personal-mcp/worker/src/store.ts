@@ -46,6 +46,7 @@ import {
 import { runSecondCopy, secondCopyDue, secondCopyFacts } from './second-copy.ts';
 import { OpRunStore, opsError, parseRunOpInput } from './op-runs.ts';
 import { NewsletterNotesStore, type NewsletterFeedback } from './newsletter-notes.ts';
+import { RunReportStore } from './run-reports.ts';
 import { ActionNoticeStore, type PrivateActionSource, type PrivateActionSyncResult } from './private-actions.ts';
 import {
   DRILL_OBJECT,
@@ -94,6 +95,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
   readonly work: WorkStore;
   readonly actions: ActionNoticeStore;
   readonly newsletter: NewsletterNotesStore;
+  readonly runReports: RunReportStore;
   private readonly workWatches: WorkWatchSource;
   /** ops.catalog.v1's run ledger (op-runs.ts): backup_now over the daily backup's job, and backup_verify. */
   private readonly runs: OpRunStore;
@@ -154,6 +156,7 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
     });
     this.actions = new ActionNoticeStore(ctx.storage);
     this.newsletter = new NewsletterNotesStore(ctx.storage);
+    this.runReports = new RunReportStore(ctx.storage);
     this.workWatches = new WorkWatchSource(ctx.storage, this.work, env);
     this.runs = new OpRunStore(
       ctx.storage,
@@ -208,6 +211,11 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
         Response.json({ error: 'restore_unfinished' }, { status: 503, headers: { 'retry-after': '60' } }),
       );
     if (connection.role !== 'main') return withPrivateHeaders(await this.serveOps(request, connection.role));
+    return await this.serveMcp(request);
+  }
+
+  /** The main connection's MCP request: a subscription attempt is recorded, and a tool call notes its time. */
+  private async serveMcp(request: Request): Promise<Response> {
     const attempt =
       request.headers.get('Mcp-Method') === 'events/subscribe'
         ? await this.recordSubscriptionRequest(request)
@@ -763,53 +771,56 @@ export class SubscriptionStore extends DurableObject<Env> implements GateApi {
         Date.now(),
       )
       .toArray();
-    for (const delivery of pending) {
-      const sub = this.ctx.storage.sql
-        .exec<Subscription>('SELECT * FROM subscriptions WHERE id = ?', delivery.subscription_id)
-        .toArray()[0];
-      if (!sub || sub.owner !== this.owner() || (sub.expires_at !== null && sub.expires_at <= Date.now())) {
-        this.ctx.storage.sql.exec(
-          'DELETE FROM deliveries WHERE subscription_id = ? AND event_id = ?',
-          delivery.subscription_id,
-          delivery.event_id,
-        );
-        continue;
-      }
-      let code = 'callback_unreachable';
-      let accepted = false;
-      let retry = true;
-      try {
-        validateCallback(sub.url, sub.secret, this.env.CALLBACK_HOSTS);
-        const response = await postSigned(sub, delivery.event_id, delivery.body);
-        accepted = response.ok;
-        code = accepted ? '' : `callback_http_${String(response.status)}`;
-        retry = response.status === 408 || response.status === 429 || response.status >= 500;
-        await response.body?.cancel();
-      } catch (error) {
-        if (error instanceof ProtocolError) {
-          code = 'callback_host_unapproved';
-          retry = false;
-        }
-      }
-      const attempts = delivery.attempts + 1;
-      const delay = RETRY_MS[attempts - 1];
-      const state = accepted ? 'accepted' : retry && delay !== undefined ? 'pending' : 'failed';
-      this.ctx.storage.sql.exec(
-        `UPDATE deliveries SET state=?, attempts=?, next_at=?, accepted_at=?, error_code=?
-        WHERE subscription_id=? AND event_id=?`,
-        state,
-        attempts,
-        Date.now() + (delay ?? 0),
-        accepted ? Date.now() : null,
-        code || null,
-        sub.id,
-        delivery.event_id,
-      );
-    }
+    for (const delivery of pending) await this.deliver(delivery);
     await this.runBackupStep(Date.now());
     // The monthly restore drill's call to its scratch (restore.ts), when due.
     if (storeDrillDue(this.ctx.storage, this.env.BACKUPS, Date.now()) <= Date.now()) await this.drillStep(Date.now());
     await this.schedulePending();
+  }
+
+  /** One pending delivery: posted signed to its live subscription, then accepted, retried later or failed. */
+  private async deliver(delivery: Delivery): Promise<void> {
+    const sub = this.ctx.storage.sql
+      .exec<Subscription>('SELECT * FROM subscriptions WHERE id = ?', delivery.subscription_id)
+      .toArray()[0];
+    if (!sub || sub.owner !== this.owner() || (sub.expires_at !== null && sub.expires_at <= Date.now())) {
+      this.ctx.storage.sql.exec(
+        'DELETE FROM deliveries WHERE subscription_id = ? AND event_id = ?',
+        delivery.subscription_id,
+        delivery.event_id,
+      );
+      return;
+    }
+    let code = 'callback_unreachable';
+    let accepted = false;
+    let retry = true;
+    try {
+      validateCallback(sub.url, sub.secret, this.env.CALLBACK_HOSTS);
+      const response = await postSigned(sub, delivery.event_id, delivery.body);
+      accepted = response.ok;
+      code = accepted ? '' : `callback_http_${String(response.status)}`;
+      retry = response.status === 408 || response.status === 429 || response.status >= 500;
+      await response.body?.cancel();
+    } catch (error) {
+      if (error instanceof ProtocolError) {
+        code = 'callback_host_unapproved';
+        retry = false;
+      }
+    }
+    const attempts = delivery.attempts + 1;
+    const delay = RETRY_MS[attempts - 1];
+    const state = accepted ? 'accepted' : retry && delay !== undefined ? 'pending' : 'failed';
+    this.ctx.storage.sql.exec(
+      `UPDATE deliveries SET state=?, attempts=?, next_at=?, accepted_at=?, error_code=?
+      WHERE subscription_id=? AND event_id=?`,
+      state,
+      attempts,
+      Date.now() + (delay ?? 0),
+      accepted ? Date.now() : null,
+      code || null,
+      sub.id,
+      delivery.event_id,
+    );
   }
 
   private activeSources(): SourceName[] {

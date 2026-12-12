@@ -142,8 +142,9 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             set(response.json()),
-            {"service", "status", "source_sha", "release_request_id"},
+            {"service", "status", "source_sha", "release_request_id", "login_state"},
         )
+        self.assertEqual(response.json()["login_state"], "unknown")
         self.assertEqual(response.json()["service"], "codex-gateway")
         info = self.home / "build-info.json"
         info.write_text(json.dumps({"source_sha": "a" * 40}))
@@ -450,10 +451,8 @@ class ProcessCleanupTests(unittest.TestCase):
                 parent.wait(timeout=5)
             if receipt.exists():
                 for pid in [int(value) for value in receipt.read_text().split()]:
-                    try:
+                    with contextlib.suppress(ProcessLookupError):
                         os.kill(pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
 
     def test_sdk_process_termination_kills_descendants(self):
         with tempfile.TemporaryDirectory(prefix="model-supervisor-test-") as directory:

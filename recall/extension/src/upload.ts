@@ -37,7 +37,15 @@ import {
   UNSUPPORTED_HOLD_MS,
   UPLOAD_TIMEOUT_MS,
 } from './limits.ts';
-import { getDevice, lastError, ownerDenylist, uploadState, type Device, type UploadState } from './store.ts';
+import {
+  DEFAULT_SERVER,
+  getDevice,
+  lastError,
+  ownerDenylist,
+  uploadState,
+  type Device,
+  type UploadState,
+} from './store.ts';
 import { isoTime } from './visits.ts';
 
 export const BATCHES_PATH = '/api/machine/v1/batches';
@@ -240,8 +248,9 @@ export async function flush(ctx: Context, at: number, reason: FlushReason): Prom
       ids: new Set(unsupported.map((item) => item.id)),
       until: at + UNSUPPORTED_HOLD_MS,
     });
+    // The owner's lists come from recall's own server alone: a development server's answer never replaces them.
     const denylist = await ownerDenylist.get(ctx.chrome);
-    if (denylist.etag !== result.denylist_etag) {
+    if (device.server === DEFAULT_SERVER && denylist.etag !== result.denylist_etag) {
       await ownerDenylist.set(ctx.chrome, {
         patterns: result.denylist_patterns,
         siteOnly: result.site_only_patterns ?? [],
@@ -259,9 +268,24 @@ export async function flush(ctx: Context, at: number, reason: FlushReason): Prom
     });
     return { kind: 'sent', items: items.length, status: 200 };
   }
+  return unsent(ctx, { items, response, replacedToken: tokenNow !== token, current, at });
+}
+
+/** An upload that failed or was refused: its items wait for another attempt, and the next one backs off. */
+async function unsent(
+  ctx: Context,
+  upload: {
+    readonly items: readonly OutboxItem[];
+    readonly response: Response | null;
+    readonly replacedToken: boolean;
+    readonly current: UploadState;
+    readonly at: number;
+  },
+): Promise<FlushOutcome> {
+  const { items, response, current, at } = upload;
   await settleItems(ctx.db, items, 'attempt');
   // A refusal of a token the owner has since replaced says nothing about the new one.
-  if (response?.status === 401 && tokenNow !== token) return { kind: 'sent', items: items.length, status: 401 };
+  if (response?.status === 401 && upload.replacedToken) return { kind: 'sent', items: items.length, status: 401 };
   const next =
     response === null || response.status === 200
       ? failed(current, at)

@@ -387,7 +387,9 @@ it('backs a filled store up, restores it through the owner call into a new envir
   );
   const verified = run('verify', '--in', copy);
   expect(verified.status, verified.stderr).toBe(0);
-  expect(verified.stdout).toContain('PASS subscriptions rows=3\n');
+  expect(verified.stdout).toContain('PASS work rows=1\n');
+  // The push path's tables are not in a backup (docs/backup.md).
+  expect(verified.stdout).not.toMatch(/subscriptions|deliveries/);
   const uploaded = run('upload', '--in', copy, '--local', '--persist-to', rootB);
   expect(uploaded.status, uploaded.stderr).toBe(0);
   expect(run('upload', '--in', copy, '--local', '--persist-to', rootB).stderr).toMatch(/already holds .* complete/);
@@ -435,15 +437,31 @@ it('backs a filled store up, restores it through the owner call into a new envir
     expected: 3,
     restored: 3,
   });
+  // The restore leaves the push path's tables empty: the client subscribes again.
+  const empty = await tool<{ status: { subscriptions: number; deliveries: Record<string, number> } }>(
+    target,
+    'connection_status',
+    {},
+  );
+  expect(empty.status).toMatchObject({ subscriptions: 0, deliveries: {} });
+  expect(received.length).toBe(restoredAt);
+  for (const [name, args] of [
+    ['task.changed', {}],
+    ['work.attention', {}],
+  ] as const)
+    await rpc(target, 'events/subscribe', { name, arguments: args, delivery: callback, ttlMs: null, cursor: null });
 
   // The same Work, plus the Watch change replayed once from the restored cursor; the task feed takes a new baseline.
-  await expect.poll(() => received.length, { timeout: 15_000 }).toBe(restoredAt + 1);
   // Its entry is numbered past the gap (three entries before the backup), so its event ID is new to the receiver.
-  expect(received.at(-1)).toMatchObject({
-    eventId: `work_${workId}_${String(3 + WORK_SEQ_GAP + 1)}`,
-    name: 'work.attention',
-    data: { work_id: workId, source: { type: 'watch', ref: watched } },
-  });
+  const replayed = `work_${workId}_${String(3 + WORK_SEQ_GAP + 1)}`;
+  await expect
+    .poll(() => received.filter((event) => (event as { eventId?: string }).eventId === replayed), { timeout: 15_000 })
+    .toEqual([
+      expect.objectContaining({
+        name: 'work.attention',
+        data: expect.objectContaining({ work_id: workId, source: { type: 'watch', ref: watched } }) as unknown,
+      }),
+    ]);
   const after = await tool<{
     work: Record<string, unknown>;
     entries: unknown[];
@@ -485,7 +503,7 @@ it('backs a filled store up, restores it through the owner call into a new envir
       sources: { name: string; error_code: string | null }[];
     };
   }>(target, 'connection_status', {});
-  expect(resumed.status.subscriptions).toBe(3);
+  expect(resumed.status.subscriptions).toBe(2);
   expect(resumed.status.sources.map((source) => [source.name, source.error_code])).toEqual([
     ['task.changed', null],
     ['work.watch', null],

@@ -23,6 +23,7 @@ export interface Env {
   CODEX_ACCESS_CLIENT_ID?: string;
   CODEX_ACCESS_CLIENT_SECRET?: string;
   MODEL_ROUTER_NEWSLETTER_TOKEN?: string;
+  MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS?: string;
   [name: string]: unknown;
 }
 export interface ProviderContext {

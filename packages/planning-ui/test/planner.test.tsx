@@ -68,7 +68,7 @@ it('opens Review with four real stages and keeps an unplanned task outside the c
   expect(committed.getAllByRole('button', { name: /No priority/u })).toHaveLength(4);
   expect(
     committed.getByRole('button', {
-      name: /^Prepare the next research check-in, Work, No priority, 2 days left/u,
+      name: /^Prepare the next research check-in, 2 days left.*, Work, No priority$/u,
     }),
   ).toBeTruthy();
   expect(screen.queryByText('Independent unplanned task')).toBeNull();
@@ -311,20 +311,16 @@ it('keeps timed steps readable while preventing their move, and marks rather tha
   );
   expect(document.querySelectorAll('.planning-tray-step .planning-step-long')).toHaveLength(1);
   expect(
-    (
-      tray.getByRole('button', {
-        name: /^Drag step: Write the introduction/u,
-      }) as HTMLButtonElement
-    ).disabled,
+    tray.getByRole<HTMLButtonElement>('button', {
+      name: /^Drag step: Write the introduction/u,
+    }).disabled,
   ).toBe(true);
   fireEvent.click(tray.getByRole('button', { name: /^Write the introduction/u }));
   expect(data.editTask).toHaveBeenCalledWith(task);
   expect(
-    (
-      screen.getByRole('button', {
-        name: 'Remove from 2026-10-13: Write the introduction',
-      }) as HTMLButtonElement
-    ).disabled,
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Remove from 2026-10-13: Write the introduction',
+    }).disabled,
   ).toBe(true);
 });
 

@@ -3,6 +3,119 @@ import { CalendarDays, Check, Circle, Plus, Timer, Trash2 } from 'lucide-react';
 import { api, describeError, type Task } from '../api';
 import { dateLabel } from '../dates';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
+import { DeleteChoice } from './DeleteChoice';
+
+type ChildKind = 'task' | 'step';
+
+/** In selection mode a checkbox; otherwise the step's complete (or reopen) button. */
+function StepToggle({
+  step,
+  selecting,
+  selected,
+  busy,
+  onSelect,
+  onComplete,
+}: {
+  step: Task;
+  selecting: boolean;
+  selected: boolean;
+  busy: boolean;
+  onSelect: (id: string, range?: boolean) => void;
+  onComplete: () => void;
+}) {
+  if (selecting)
+    return (
+      <span className="task-selection-slot">
+        <input
+          className="task-select"
+          type="checkbox"
+          aria-label={`Select ${step.title}`}
+          checked={selected}
+          onChange={(event) => onSelect(step.id, (event.nativeEvent as MouseEvent).shiftKey)}
+        />
+      </span>
+    );
+  return (
+    <button
+      className={`complete-button priority-${step.priority}`}
+      aria-label={`${step.completed ? 'Reopen' : 'Complete'} ${step.title}`}
+      disabled={busy}
+      onClick={onComplete}
+    >
+      {step.completed ? (
+        <Check size={12} />
+      ) : (
+        <>
+          <Circle size={16} />
+          <Check size={10} className="complete-hover-check" aria-hidden />
+        </>
+      )}
+    </button>
+  );
+}
+
+/** The step's date (overdue when past and open), its estimate and its kind. */
+function StepMeta({ step, today }: { step: Task; today: string }) {
+  const date = step.dueDate || step.dueDatetime.slice(0, 10);
+  return (
+    <span className="task-step-meta">
+      {date && (
+        <span className={date < today && !step.completed ? 'overdue' : ''}>
+          <CalendarDays size={11} />
+          {dateLabel(date, today)}
+        </span>
+      )}
+      <span title="Step estimate">
+        <Timer size={11} />
+        {step.durationMinutes ? `${step.durationMinutes}m` : '—'}
+      </span>
+      <span className="task-step-kind">Step</span>
+    </span>
+  );
+}
+
+/** The composer's child type, and a Step's estimate beside it. */
+function ChildKindFields({
+  kind,
+  setKind,
+  minutes,
+  setMinutes,
+  busy,
+}: {
+  kind: ChildKind;
+  setKind: (kind: ChildKind) => void;
+  minutes: number;
+  setMinutes: (minutes: number) => void;
+  busy: boolean;
+}) {
+  return (
+    <>
+      <select
+        aria-label="Child type"
+        value={kind}
+        disabled={busy}
+        onChange={(event) => setKind(event.target.value as ChildKind)}
+      >
+        <option value="task">Subtask</option>
+        <option value="step">Step</option>
+      </select>
+      {kind === 'step' && (
+        <select
+          aria-label="Step estimate"
+          value={minutes}
+          disabled={busy}
+          onChange={(event) => setMinutes(Number(event.target.value))}
+        >
+          {[15, 30, 45, 60, 90, 120].map((value) => (
+            <option value={value} key={value}>
+              {value}m
+            </option>
+          ))}
+        </select>
+      )}
+    </>
+  );
+}
 
 /**
  * A Step in a main-list branch: a compact row under the Subtasks, with completion, its date and estimate, and a
@@ -33,8 +146,7 @@ export function TaskStepRow({
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
   const request = useRef('');
-  const deletion = useDeleteConfirmation(confirming, deleting, () => setConfirming(false));
-  const date = step.dueDate || step.dueDatetime.slice(0, 10);
+  const { confirmButton, onKeyDown } = useDeleteConfirmation(confirming, deleting, () => setConfirming(false));
   async function remove() {
     if (!onDelete || deleting) return;
     setDeleting(true);
@@ -53,33 +165,14 @@ export function TaskStepRow({
         className={`task-row task-step-row${step.completed ? ' is-completed' : ''}${selected.has(step.id) ? ' is-selected' : ''}`}
       >
         <span className="task-expand-space" aria-hidden />
-        {selecting ? (
-          <span className="task-selection-slot">
-            <input
-              className="task-select"
-              type="checkbox"
-              aria-label={`Select ${step.title}`}
-              checked={selected.has(step.id)}
-              onChange={(event) => onSelect(step.id, (event.nativeEvent as MouseEvent).shiftKey)}
-            />
-          </span>
-        ) : (
-          <button
-            className={`complete-button priority-${step.priority}`}
-            aria-label={`${step.completed ? 'Reopen' : 'Complete'} ${step.title}`}
-            disabled={busy}
-            onClick={onComplete}
-          >
-            {step.completed ? (
-              <Check size={12} />
-            ) : (
-              <>
-                <Circle size={16} />
-                <Check size={10} className="complete-hover-check" aria-hidden />
-              </>
-            )}
-          </button>
-        )}
+        <StepToggle
+          step={step}
+          selecting={selecting}
+          selected={selected.has(step.id)}
+          busy={busy}
+          onSelect={onSelect}
+          onComplete={onComplete}
+        />
         <button
           className="task-open"
           onClick={(event) => {
@@ -90,19 +183,7 @@ export function TaskStepRow({
         >
           <span className="task-title">{step.title}</span>
         </button>
-        <span className="task-step-meta">
-          {date && (
-            <span className={date < today && !step.completed ? 'overdue' : ''}>
-              <CalendarDays size={11} />
-              {dateLabel(date, today)}
-            </span>
-          )}
-          <span title="Step estimate">
-            <Timer size={11} />
-            {step.durationMinutes ? `${step.durationMinutes}m` : '—'}
-          </span>
-          <span className="task-step-kind">Step</span>
-        </span>
+        <StepMeta step={step} today={today} />
         {onDelete && (
           <button
             className="icon-button task-step-delete"
@@ -119,20 +200,19 @@ export function TaskStepRow({
         )}
       </div>
       {confirming && (
-        <div className="task-step-confirm" role="alert" onKeyDown={deletion.onKeyDown}>
+        <div className="task-step-confirm" role="alert">
           <span>{error || 'Delete this step?'}</span>
-          <button type="button" className="text-button" onClick={() => setConfirming(false)}>
-            Keep
-          </button>
-          <button
-            ref={deletion.confirmButton}
-            type="button"
-            className="text-button danger"
+          <DeleteChoice
+            keep="Keep"
+            remove="Delete step"
+            keepClass="text-button"
+            removeClass="text-button danger"
             disabled={deleting}
-            onClick={() => void remove()}
-          >
-            Delete step
-          </button>
+            confirmButton={confirmButton}
+            onKeyDown={onKeyDown}
+            onKeep={() => setConfirming(false)}
+            onRemove={() => void remove()}
+          />
         </div>
       )}
     </li>
@@ -154,7 +234,7 @@ export function TaskTreeAdd({
 }) {
   const [open, setOpen] = useState(false);
   const [title, setTitle] = useState('');
-  const [kind, setKind] = useState<'task' | 'step'>('task');
+  const [kind, setKind] = useState<ChildKind>('task');
   const [minutes, setMinutes] = useState(30);
   const [busy, setBusy] = useState(false);
   const [requestId, setRequestId] = useState(() => crypto.randomUUID());
@@ -234,29 +314,7 @@ export function TaskTreeAdd({
             }
           }}
         />
-        <select
-          aria-label="Child type"
-          value={kind}
-          disabled={busy}
-          onChange={(event) => setKind(event.target.value as 'task' | 'step')}
-        >
-          <option value="task">Subtask</option>
-          <option value="step">Step</option>
-        </select>
-        {kind === 'step' && (
-          <select
-            aria-label="Step estimate"
-            value={minutes}
-            disabled={busy}
-            onChange={(event) => setMinutes(Number(event.target.value))}
-          >
-            {[15, 30, 45, 60, 90, 120].map((value) => (
-              <option value={value} key={value}>
-                {value}m
-              </option>
-            ))}
-          </select>
-        )}
+        <ChildKindFields kind={kind} setKind={setKind} minutes={minutes} setMinutes={setMinutes} busy={busy} />
         <button type="button" className="secondary-button" disabled={busy} onClick={close}>
           Cancel
         </button>

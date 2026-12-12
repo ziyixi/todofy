@@ -43,6 +43,7 @@ import zipfile
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from typing import TextIO
 
 SCHEMA = 1
 DEFAULT_REPO = "ziyixi/todofy"
@@ -407,10 +408,10 @@ def compute_reuse(rows: list[dict]) -> dict:
 
 def compute_runner_minutes(runs: list[dict]) -> dict:
     total = 0.0
-    by_category: Counter = Counter()
-    by_class: Counter = Counter()
-    runs_by_class: Counter = Counter()
-    wall_by_class: Counter = Counter()
+    by_category: defaultdict[str, float] = defaultdict(float)
+    by_class: defaultdict[str, float] = defaultdict(float)
+    runs_by_class: Counter[str] = Counter()
+    wall_by_class: defaultdict[str, float] = defaultdict(float)
     for run in runs:
         spent = 0.0
         for job in executed(run.get("jobs") or []):
@@ -583,7 +584,8 @@ def compute_private_retests(main: list[dict], branches: list[dict]) -> dict:
 
 
 def compute_post_gate(main: list[dict]) -> dict:
-    full, narrow = [], []
+    full: list[float] = []
+    narrow: list[float] = []
     for run in main:
         jobs = [job for job in final_attempt(run) if job.get("conclusion") not in NOT_RUN and job.get("completed_at")]
         gates = [job for job in jobs if job["name"] == GATE]
@@ -691,10 +693,10 @@ HEADLINES = (
 )
 
 
-def headline(report: dict, keys: tuple[str, str]):
-    value = report
+def headline(report: dict, keys: tuple[str, str]) -> object:
+    value: object = report
     for key in keys:
-        value = (value or {}).get(key)
+        value = value.get(key) if isinstance(value, dict) else None
     return value
 
 
@@ -711,7 +713,7 @@ def compare_reports(previous: dict, current: dict) -> dict:
 
 def percent(part: float | None, whole: float | None = None) -> str:
     if whole is not None:
-        part = part / whole if whole else None
+        part = part / whole if whole and part is not None else None
     return "n/a" if part is None else f"{part * 100:.1f}%"
 
 
@@ -751,7 +753,8 @@ def render_text(report: dict, compared: dict | None = None) -> str:
         ),
         (
             f"reuse eligibility of main runs: same SHA {reuse['sha_eligible']}/{reuse['main_runs']}"
-            f" ({percent(reuse['sha_eligible'], reuse['main_runs'])}), same tree {reuse['tree_eligible']}/{reuse['main_runs']}"
+            f" ({percent(reuse['sha_eligible'], reuse['main_runs'])}),"
+            f" same tree {reuse['tree_eligible']}/{reuse['main_runs']}"
             f" ({percent(reuse['tree_eligible'], reuse['main_runs'])}), same tree and base"
             f" {reuse['tree_base_eligible']}/{reuse['main_runs']}; actual: artifacts {actual['artifacts_reused']}"
             f"/{actual['known_artifacts']}, private check {actual['private_verified']}/{actual['known_private']},"
@@ -762,7 +765,8 @@ def render_text(report: dict, compared: dict | None = None) -> str:
             f"runner minutes: {number(minutes_['total'])}; pin runs {percent(minutes_['pin_share'])}"
             f" ({classes});"
             f" pure pin {minutes_['pure_pin']['runs']} runs, {percent(minutes_['pure_pin']['runner_share'])} of runner"
-            f" minutes, {percent(minutes_['pure_pin']['wall_share'])} of wall; private jobs {percent(minutes_['private_share'])}"
+            f" minutes, {percent(minutes_['pure_pin']['wall_share'])} of wall;"
+            f" private jobs {percent(minutes_['private_share'])}"
         ),
         (
             f"app releases without an app change: {releases['without_app_change']}/{releases['app_releases']}"
@@ -771,7 +775,8 @@ def render_text(report: dict, compared: dict | None = None) -> str:
             f" {releases['extension_jobs']}"
         ),
         (
-            f"Home: release jobs {home['release_jobs']} (runs succeeded {home['runs_succeeded']}, uploads {home['uploads']});"
+            f"Home: release jobs {home['release_jobs']} (runs succeeded {home['runs_succeeded']},"
+            f" uploads {home['uploads']});"
             f" own {home['own']}, private-triggered {home['private_triggered']}; first-parent dashboard/ commits"
             f" {number(home['dashboard_commits'])}"
         ),
@@ -780,10 +785,14 @@ def render_text(report: dict, compared: dict | None = None) -> str:
             + (f" ({categories})" if categories else "")
             + (f"; public failed steps: {steps}" if steps else "")
         ),
-        f"reruns: {reruns['recovered']}/{reruns['runs']} recovered (main {reruns['main_recovered']}/{reruns['main_runs']})",
+        (
+            f"reruns: {reruns['recovered']}/{reruns['runs']} recovered"
+            f" (main {reruns['main_recovered']}/{reruns['main_runs']})"
+        ),
         (
             f"private re-tests: {retests['tested']} of {retests['main_moved']} main gitlink moves ran private tests"
-            f" ({retests['sharded']} sharded); {retests['already_passed_on_branch']} re-tested a revision already passed"
+            f" ({retests['sharded']} sharded); {retests['already_passed_on_branch']} re-tested a revision"
+            " already passed"
             f" on a branch ({number(retests['runner_minutes'])} runner min)"
         ),
         (
@@ -1079,7 +1088,7 @@ def collect_run(github: GitHub, git: Git, repo: str, raw: dict, *, logs: bool, r
     return run
 
 
-def gap_or(read: Callable, missing):
+def gap_or[T, M](read: Callable[[], T], missing: M) -> T | M:
     """A commit GitHub no longer serves is a coverage gap; other failures stop the collection."""
     try:
         return read()
@@ -1128,9 +1137,9 @@ def collect(
     git: Git,
     repo: str,
     workflow: str,
+    *,
     since: str,
     until: str,
-    *,
     logs: bool = True,
     cache: Cache | None = None,
     ref: str = "origin/main",
@@ -1211,8 +1220,8 @@ def collect_durations(github: GitHub, repo: str, workflow: str, count: int) -> t
             if text is None:
                 continue
             logs += 1
-            for label, seconds in passed_seconds(text).items():
-                samples[label].append(seconds)
+            for label, passed in passed_seconds(text).items():
+                samples[label].append(passed)
     if not samples:
         raise DataError("No workerd test times in the selected main runs")
     seconds = median_seconds(samples)
@@ -1257,7 +1266,7 @@ def durations_parser() -> argparse.ArgumentParser:
     return result
 
 
-def durations_main(argv: list[str], *, github: GitHub | None = None, stdout=None) -> int:
+def durations_main(argv: list[str], *, github: GitHub | None = None, stdout: TextIO | None = None) -> int:
     stdout = stdout or sys.stdout
     try:
         args = durations_parser().parse_args(argv)
@@ -1409,11 +1418,12 @@ def compare_archives(github: GitHub, repo: str, main_run: int, branch_run: str, 
         if app not in built or app not in reusable:
             rows.append({"app": app, "status": "unpaired"})
             continue
-        if built[app] is None or reusable[app] is None:
+        main_artifact, branch_artifact = built[app], reusable[app]
+        if main_artifact is None or branch_artifact is None:
             rows.append({"app": app, "status": "expired"})
             continue
-        main_manifest = archive_manifest(github, repo, built[app])
-        branch_manifest = archive_manifest(github, repo, reusable[app])
+        main_manifest = archive_manifest(github, repo, main_artifact)
+        branch_manifest = archive_manifest(github, repo, branch_artifact)
         if main_manifest is None or branch_manifest is None:
             status = "unreadable"
         elif not all(
@@ -1447,7 +1457,7 @@ def collect_reuse(github: GitHub, repo: str, workflow: str, count: int, *, archi
                 "saved": skipped_minutes(jobs) if scope == "full" else None,
                 "archives": (
                     compare_archives(github, repo, run["id"], decision["run_id"], decision["tree"])
-                    if archives and scope in ("full", "partial")
+                    if archives and decision is not None and scope in ("full", "partial")
                     else []
                 ),
             }
@@ -1512,20 +1522,28 @@ def render_reuse(report: dict) -> str:
     ran = report["still_ran_minutes"]
     archives = report["archives"]
     lines = [
-        f"Tree reuse shadow: {report['main_runs']} main push runs, {report['decisions']} with a decision "
-        f"({report['without_decision']} without: older than the shadow or expired logs)",
+        (
+            f"Tree reuse shadow: {report['main_runs']} main push runs, {report['decisions']} with a decision "
+            f"({report['without_decision']} without: older than the shadow or expired logs)"
+        ),
         "  modes: " + (", ".join(f"{mode} {count}" for mode, count in report["modes"].items()) or "none"),
-        f"  scope: full {scopes['full']} ({percent(report['full_share'])}), partial {scopes['partial']}, "
-        f"none {scopes['none']}",
+        (
+            f"  scope: full {scopes['full']} ({percent(report['full_share'])}), partial {scopes['partial']}, "
+            f"none {scopes['none']}"
+        ),
         "  reasons: " + (", ".join(f"{reason} {count}" for reason, count in report["reasons"].items()) or "none"),
-        f"  sha mode (shadow), would-be saved on {saved['full_runs']} full-scope runs: {number(saved['total'])} "
-        f"runner min (public checks {number(saved['public_checks'])}, Worker archives "
-        f"{number(saved['worker_artifacts'])}, private tests {number(saved['private_tests'])}); per run p50 "
-        f"{number(saved['per_full_run']['p50'])}, p90 {number(saved['per_full_run']['p90'])}",
-        f"  tree mode (acted on), still ran on {ran['full_runs']} full-scope runs: {number(ran['total'])} runner min "
-        f"(public checks {number(ran['public_checks'])}, Worker archives {number(ran['worker_artifacts'])}, "
-        f"private tests {number(ran['private_tests'])}); per run p50 {number(ran['per_full_run']['p50'])}, "
-        f"p90 {number(ran['per_full_run']['p90'])}",
+        (
+            f"  sha mode (shadow), would-be saved on {saved['full_runs']} full-scope runs: {number(saved['total'])} "
+            f"runner min (public checks {number(saved['public_checks'])}, Worker archives "
+            f"{number(saved['worker_artifacts'])}, private tests {number(saved['private_tests'])}); per run p50 "
+            f"{number(saved['per_full_run']['p50'])}, p90 {number(saved['per_full_run']['p90'])}"
+        ),
+        (
+            f"  tree mode (acted on), still ran on {ran['full_runs']} full-scope runs: {number(ran['total'])} "
+            f"runner min (public checks {number(ran['public_checks'])}, Worker archives "
+            f"{number(ran['worker_artifacts'])}, private tests {number(ran['private_tests'])}); per run p50 "
+            f"{number(ran['per_full_run']['p50'])}, p90 {number(ran['per_full_run']['p90'])}"
+        ),
     ]
     if archives["checked"]:
         lines.append(
@@ -1556,7 +1574,7 @@ def reuse_parser() -> argparse.ArgumentParser:
     return result
 
 
-def reuse_main(argv: list[str], *, github: GitHub | None = None, stdout=None) -> int:
+def reuse_main(argv: list[str], *, github: GitHub | None = None, stdout: TextIO | None = None) -> int:
     stdout = stdout or sys.stdout
     try:
         args = reuse_parser().parse_args(argv)
@@ -1904,7 +1922,7 @@ def lane_main(
     git: Git | None = None,
     roots: Callable[[str | None], list[Path]],
     now: Callable[[], dt.datetime],
-    stdout=None,
+    stdout: TextIO | None = None,
 ) -> int:
     stdout = stdout or sys.stdout
     try:
@@ -2012,7 +2030,7 @@ def main(
     git: Git | None = None,
     roots: Callable[[str | None], list[Path]] = repository_roots,
     now: Callable[[], dt.datetime] = lambda: dt.datetime.now(dt.UTC),
-    stdout=None,
+    stdout: TextIO | None = None,
 ) -> int:
     stdout = stdout or sys.stdout
     argv = sys.argv[1:] if argv is None else argv
@@ -2046,8 +2064,8 @@ def main(
                 git,
                 args.repo,
                 args.workflow,
-                iso(since),
-                iso(until),
+                since=iso(since),
+                until=iso(until),
                 logs=not args.no_logs,
                 cache=Cache(Path(args.cache_dir), args.repo) if args.cache_dir else None,
                 ref=args.ref,

@@ -34,7 +34,8 @@ import {
   type DescFile,
   type DescMessage,
 } from '@bufbuild/protobuf';
-import type { ReflectMessage } from '@bufbuild/protobuf/reflect';
+import type { ReflectList, ReflectMap, ReflectMessage } from '@bufbuild/protobuf/reflect';
+import { FeatureSet_FieldPresence } from '@bufbuild/protobuf/wkt';
 import {
   field as fieldOption,
   formats as formatsOption,
@@ -46,7 +47,7 @@ import {
 import { field_behavior, FieldBehavior } from './google/api/field_behavior_pb.ts';
 
 /** FeatureSet.FieldPresence.IMPLICIT: a proto3 scalar without `optional` (its default value is "unset"). */
-const IMPLICIT = 2;
+const IMPLICIT = FeatureSet_FieldPresence.IMPLICIT;
 
 interface Format {
   readonly name: string;
@@ -325,7 +326,7 @@ function checkMessage(r: ReflectMessage, path: string, context: Context): string
   let variant: string | undefined;
   if (discriminator !== null && discriminator.fieldKind === 'enum') {
     const at = join(path, discriminator.name);
-    if (!context.unrecognized.has(at)) variant = wireName(discriminator.enum, r.get(discriminator) as number);
+    if (!context.unrecognized.has(at)) variant = wireName(discriminator.enum, r.get(discriminator));
   }
   for (const field of byNumber(r.desc)) {
     const violation = checkField(r, field, join(path, field.name), variant, context);
@@ -351,7 +352,7 @@ function checkMessage(r: ReflectMessage, path: string, context: Context): string
 function hasValue(r: ReflectMessage, field: DescField, at: string, context: Context): boolean {
   switch (field.fieldKind) {
     case 'enum':
-      return (r.get(field) as number) !== 0 || context.unrecognized.has(at);
+      return r.get(field) !== 0 || context.unrecognized.has(at);
     case 'scalar':
       return r.isSet(field) || (field.presence === IMPLICIT && isRequired(field));
     case 'message':
@@ -371,6 +372,15 @@ function isRequired(field: DescField): boolean {
   return required;
 }
 
+/** What checking a field's values reads: its compiled rules, the active case's bounds and the read's context. */
+interface Scope {
+  readonly rules: Compiled;
+  readonly extra: readonly Bounds[];
+  readonly context: Context;
+  /** The discriminator's value when its active case requires the list or map empty. */
+  readonly emptyWhen?: string;
+}
+
 function checkField(
   r: ReflectMessage,
   field: DescField,
@@ -380,107 +390,138 @@ function checkField(
 ): string | null {
   const rules = compiled(field);
   const active = variant === undefined ? undefined : rules.cases.find((c) => c.when.has(variant));
-  const presence = variant === undefined ? Presence.UNSPECIFIED : (active?.presence ?? rules.otherwise);
   const has = hasValue(r, field, at, context);
+  const missing = presenceViolation(r, { rules, active, variant, has, at });
+  if (missing !== null || !has) return missing;
+  const scope: Scope = {
+    rules,
+    extra: active === undefined ? [] : [active],
+    context,
+    ...(active?.empty === true ? { emptyWhen: variant ?? '' } : {}),
+  };
+  switch (field.fieldKind) {
+    case 'scalar':
+      return checkScalar(field.scalar, r.get(field), at, scope);
+    case 'enum': {
+      if (context.unrecognized.has(at)) return null; // a value this build does not know: nothing to compare
+      const name = wireName(field.enum, r.get(field));
+      return name === undefined ? null : checkAllowed(name, at, scope);
+    }
+    case 'message':
+      return checkMessage(r.get(field), at, context);
+    case 'list':
+      return checkList(field, r.get(field), at, scope);
+    case 'map':
+      return checkMap(field, r.get(field), at, scope);
+  }
+}
+
+/** Whether a list or map of `size` items breaks its rules' max_items. */
+function tooMany(rules: Compiled, size: number): boolean {
+  return rules.maxItems > 0 && size > rules.maxItems;
+}
+
+/** The violation of a field's presence rules (non-null, the discriminator's case, present_when), or null. */
+function presenceViolation(
+  r: ReflectMessage,
+  field: {
+    readonly rules: Compiled;
+    readonly active: CompiledCase | undefined;
+    readonly variant: string | undefined;
+    readonly has: boolean;
+    readonly at: string;
+  },
+): string | null {
+  const { rules, active, variant, has, at } = field;
+  const presence = variant === undefined ? Presence.UNSPECIFIED : (active?.presence ?? rules.otherwise);
   if (rules.nonNull && !has) return `${at}: required`;
   if (presence === Presence.REQUIRED && !has) return `${at}: required when the discriminator is ${variant ?? ''}`;
   if (presence === Presence.ABSENT && has) return `${at}: not allowed when the discriminator is ${variant ?? ''}`;
   if (rules.presentWhen !== null && !has && r.get(rules.presentWhen) === true)
     return `${at}: required when ${rules.presentWhen.name} is true`;
-  if (!has) return null;
-  const extra = active === undefined ? [] : [active];
-  const caseEmpty = active?.empty ?? false;
-  switch (field.fieldKind) {
-    case 'scalar':
-      return checkScalar(field.scalar, r.get(field), at, rules, extra, context);
-    case 'enum': {
-      if (context.unrecognized.has(at)) return null; // a value this build does not know: nothing to compare
-      const name = wireName(field.enum, r.get(field) as number);
-      return name === undefined ? null : checkAllowed(name, at, rules, extra, context);
+  return null;
+}
+
+function checkList(
+  field: DescField & { fieldKind: 'list' },
+  list: ReflectList,
+  at: string,
+  scope: Scope,
+): string | null {
+  const { rules, context } = scope;
+  if (tooMany(rules, list.size)) return `${at}: more than ${String(rules.maxItems)} items`;
+  if (scope.emptyWhen !== undefined && list.size > 0)
+    return `${at}: not empty when the discriminator is ${scope.emptyWhen}`;
+  const seen = new Set<unknown>();
+  let i = 0;
+  for (const item of list) {
+    // A lenient read drops an enum item whose name it did not know (listed as `<path>[<index>]`): the kept items
+    // keep their own indexes, so each is checked, and reported, where it was on the wire.
+    while (context.unrecognized.has(`${at}[${String(i)}]`)) i++;
+    const itemAt = `${at}[${String(i++)}]`;
+    if (rules.unique) {
+      if (seen.has(item)) return `${at}: items are not unique`;
+      seen.add(item);
     }
-    case 'message':
-      return checkMessage(r.get(field) as ReflectMessage, at, context);
-    case 'list': {
-      const list = r.get(field);
-      if (rules.maxItems > 0 && list.size > rules.maxItems) return `${at}: more than ${String(rules.maxItems)} items`;
-      if (caseEmpty && list.size > 0) return `${at}: not empty when the discriminator is ${variant ?? ''}`;
-      const seen = new Set<unknown>();
-      let i = 0;
-      for (const item of list) {
-        // A lenient read drops an enum item whose name it did not know (listed as `<path>[<index>]`): the kept items
-        // keep their own indexes, so each is checked, and reported, where it was on the wire.
-        while (context.unrecognized.has(`${at}[${String(i)}]`)) i++;
-        const itemAt = `${at}[${String(i++)}]`;
-        if (rules.unique) {
-          if (seen.has(item)) return `${at}: items are not unique`;
-          seen.add(item);
-        }
-        let violation: string | null = null;
-        if (field.listKind === 'message') violation = checkMessage(item as ReflectMessage, itemAt, context);
-        else if (field.listKind === 'enum') {
-          const name = wireName(field.enum, item as number);
-          if (name !== undefined) violation = checkAllowed(name, itemAt, rules, extra, context);
-        } else violation = checkScalar(field.scalar, item, itemAt, rules, extra, context);
-        if (violation !== null) return violation;
-      }
-      return null;
-    }
-    case 'map': {
-      const map = r.get(field);
-      if (rules.maxItems > 0 && map.size > rules.maxItems) return `${at}: more than ${String(rules.maxItems)} entries`;
-      if (caseEmpty && map.size > 0) return `${at}: not empty when the discriminator is ${variant ?? ''}`;
-      for (const key of rules.requiredKeys) if (!map.has(key)) return `${at}: lacks a required key`;
-      const entryAt = `${at}{}`;
-      for (const [key, value] of map) {
-        if (rules.keyFormat !== null && !matches(rules.keyFormat, key as string))
-          return `${entryAt}: a key does not match ${rules.keyFormat.name}`;
-        let violation: string | null = null;
-        if (field.mapKind === 'message') violation = checkMessage(value as ReflectMessage, entryAt, context);
-        else if (field.mapKind === 'scalar')
-          violation = checkScalar(
-            field.scalar,
-            value,
-            entryAt,
-            { ...rules, format: null, allowed: null },
-            extra,
-            context,
-          );
-        if (violation !== null) return violation;
-      }
-      return null;
-    }
+    const violation = checkItem(field, item, itemAt, scope);
+    if (violation !== null) return violation;
   }
+  return null;
+}
+
+function checkItem(field: DescField & { fieldKind: 'list' }, item: unknown, at: string, scope: Scope): string | null {
+  if (field.listKind === 'message') return checkMessage(item as ReflectMessage, at, scope.context);
+  if (field.listKind === 'enum') {
+    const name = wireName(field.enum, item as number);
+    return name === undefined ? null : checkAllowed(name, at, scope);
+  }
+  return checkScalar(field.scalar, item, at, scope);
+}
+
+function checkMap(field: DescField & { fieldKind: 'map' }, map: ReflectMap, at: string, scope: Scope): string | null {
+  const { rules, context } = scope;
+  if (tooMany(rules, map.size)) return `${at}: more than ${String(rules.maxItems)} entries`;
+  if (scope.emptyWhen !== undefined && map.size > 0)
+    return `${at}: not empty when the discriminator is ${scope.emptyWhen}`;
+  for (const key of rules.requiredKeys) if (!map.has(key)) return `${at}: lacks a required key`;
+  const entryAt = `${at}{}`;
+  const values: Scope = { ...scope, rules: { ...rules, format: null, allowed: null } };
+  for (const [key, value] of map) {
+    if (rules.keyFormat !== null && !matches(rules.keyFormat, key as string))
+      return `${entryAt}: a key does not match ${rules.keyFormat.name}`;
+    let violation: string | null = null;
+    if (field.mapKind === 'message') violation = checkMessage(value as ReflectMessage, entryAt, context);
+    else if (field.mapKind === 'scalar') violation = checkScalar(field.scalar, value, entryAt, values);
+    if (violation !== null) return violation;
+  }
+  return null;
 }
 
 function matches(format: Format, value: string): boolean {
-  return format.regex.test(value) && (format.maxLength === 0 || [...value].length <= format.maxLength);
+  return format.regex.test(value) && (format.maxLength === 0 || codePointLength(value) <= format.maxLength);
 }
 
-function checkAllowed(
-  value: string,
-  at: string,
-  rules: Compiled,
-  extra: readonly Bounds[],
-  context: Context,
-): string | null {
+/** The length of `value` in code points, as Python's len() counts a str (a string iterates by code point). */
+function codePointLength(value: string): number {
+  let length = 0;
+  for (let i = 0; i < value.length; i += (value.codePointAt(i) ?? 0) > 0xffff ? 2 : 1) length += 1;
+  return length;
+}
+
+function checkAllowed(value: string, at: string, scope: Scope): string | null {
+  const { rules, extra, context } = scope;
   if (context.lenient && rules.open) return null;
   for (const b of [rules, ...extra])
     if (b.allowed !== null && !b.allowed.has(value)) return `${at}: not an allowed value`;
   return null;
 }
 
-function checkScalar(
-  scalar: ScalarType,
-  value: unknown,
-  at: string,
-  rules: Compiled,
-  extra: readonly Bounds[],
-  context: Context,
-): string | null {
+function checkScalar(scalar: ScalarType, value: unknown, at: string, scope: Scope): string | null {
+  const { rules, extra } = scope;
   if (scalar === ScalarType.STRING) {
     if (rules.format !== null && !matches(rules.format, value as string))
       return `${at}: does not match ${rules.format.name}`;
-    return checkAllowed(value as string, at, rules, extra, context);
+    return checkAllowed(value as string, at, scope);
   }
   if (typeof value === 'number') {
     for (const b of [rules, ...extra]) {

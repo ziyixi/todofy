@@ -12,7 +12,7 @@ import {
 import { WatchSchema, Watch_State } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { ChangeSchema, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { SnapshotSchema, SnapshotImageSchema } from '@ziyixi/proto/watch/ui/v1/snapshot_pb';
-import { answer, bindingTransport } from './source-tools.ts';
+import { answer, bindingTransport, UNTRUSTED } from './source-tools.ts';
 import { workIdSchema, workError } from './work-model.ts';
 import type { WorkStore } from './work-store.ts';
 
@@ -83,6 +83,7 @@ const settings = {
 };
 const readOnly = { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const write = { ...readOnly, readOnlyHint: false };
+const fetches = { ...write, idempotentHint: false };
 
 function changeEvidence(change: Change) {
   return {
@@ -96,14 +97,15 @@ function changeEvidence(change: Change) {
   };
 }
 
-export function registerWatchTools(
-  server: McpServer,
-  env: WatchToolEnv,
-  work: WorkStore,
-  beforeCreate: () => Promise<void>,
-): void {
-  const client = createWatchClient(env);
+/** What the watch tools share: the Watch client, the work store and the hook a create waits on. */
+interface WatchTools {
+  readonly client: ReturnType<typeof createWatchClient>;
+  readonly work: WorkStore;
+  readonly beforeCreate: () => Promise<void>;
+}
 
+/** Watch reads: a page of watches, one watch, and a preview of a page before it is watched. */
+function registerWatchReads(server: McpServer, { client }: WatchTools): void {
   server.registerTool(
     'watch_list',
     {
@@ -142,10 +144,10 @@ export function registerWatchTools(
     'watch_preview',
     {
       title: 'Preview a watch',
-      description:
-        'Fetch and extract the selected region before creating a watch. If the requested condition is already true, act on that evidence now. Source robots rules, cached reads and fetch spacing still apply; no model is called.',
+      description: `Fetch and extract the selected region before creating a watch. If the requested condition is already true, act on that evidence now. Source robots rules, cached reads and fetch spacing still apply; no model is called. ${UNTRUSTED}`,
       inputSchema: z.strictObject({ ...settings, name: name.optional(), refresh: z.boolean().default(false) }),
-      annotations: readOnly,
+      // It fetches the URL it is given, so it is no read: each call reaches out anew.
+      annotations: fetches,
     },
     (input) =>
       answer('WATCH', async () => {
@@ -159,7 +161,10 @@ export function registerWatchTools(
         );
       }),
   );
+}
 
+/** Watch writes: a new watch and an update of its settings. */
+function registerWatchCreate(server: McpServer, { client, work, beforeCreate }: WatchTools): void {
   server.registerTool(
     'watch_create',
     {
@@ -246,7 +251,10 @@ export function registerWatchTools(
         ),
       ),
   );
+}
 
+/** Watch control and changes: pause, resume, check now or delete, and the changes a watch found. */
+function registerWatchControl(server: McpServer, { client, work }: WatchTools): void {
   server.registerTool(
     'watch_control',
     {
@@ -314,8 +322,7 @@ export function registerWatchTools(
     'watch_changes',
     {
       title: 'Read watch change evidence',
-      description:
-        'Read one change by name, or one page of changes for a watch. before_context and after_context are bounded frozen excerpts; before_snapshot and after_snapshot can be read with watch_read and viewed with watch_view. Judge relevance against the work goal and checkpoint the verdict and reason. Missing or truncated evidence cannot prove irrelevance.',
+      description: `Read one change by name, or one page of changes for a watch. before_context and after_context are bounded frozen excerpts; before_snapshot and after_snapshot can be read with watch_read and viewed with watch_view. Judge relevance against the work goal and checkpoint the verdict and reason. Missing or truncated evidence cannot prove irrelevance. ${UNTRUSTED}`,
       inputSchema: z.strictObject({
         name: changeName.optional(),
         parent: z.union([name, z.literal('watches/-')]).default('watches/-'),
@@ -337,13 +344,15 @@ export function registerWatchTools(
         return { ...toWire(ListChangesResponseSchema, page), changes: page.changes.map(changeEvidence) };
       }),
   );
+}
 
+/** Watch content: a change read in full and the view of a watch. */
+function registerWatchContent(server: McpServer, { client }: WatchTools): void {
   server.registerTool(
     'watch_read',
     {
       title: 'Read a Watch snapshot',
-      description:
-        'Read a bounded window of stored page Markdown with capture metadata, links, completeness and image status. Use latest_snapshot from watch_get or frozen before_snapshot/after_snapshot refs. Follow next_offset using the same snapshot. content_truncated describes capture loss; next_offset describes unread stored text. This never fetches a page or calls a model.',
+      description: `Read a bounded window of stored page Markdown with capture metadata, links, completeness and image status. Use latest_snapshot from watch_get or frozen before_snapshot/after_snapshot refs. Follow next_offset using the same snapshot. content_truncated describes capture loss; next_offset describes unread stored text. This never fetches a page or calls a model. ${UNTRUSTED}`,
       inputSchema: z.strictObject({
         snapshot: snapshotName,
         offset: z.number().int().min(0).max(262144).default(0),
@@ -377,8 +386,7 @@ export function registerWatchTools(
     'watch_view',
     {
       title: 'View a Watch screenshot',
-      description:
-        'Return the stored snapshot screenshot as actual MCP image content. Use watch_read for capture time and completeness. Missing images and capture errors stay explicit. This never fetches the current page or substitutes another snapshot; base64 text alone is not a viewed image.',
+      description: `Return the stored snapshot screenshot as actual MCP image content. Use watch_read for capture time and completeness. Missing images and capture errors stay explicit. This never fetches the current page or substitutes another snapshot; base64 text alone is not a viewed image. ${UNTRUSTED}`,
       inputSchema: z.strictObject({ snapshot: snapshotName }),
       annotations: readOnly,
     },
@@ -404,4 +412,18 @@ export function registerWatchTools(
         : reply;
     },
   );
+}
+
+export function registerWatchTools(
+  server: McpServer,
+  env: WatchToolEnv,
+  work: WorkStore,
+  beforeCreate: () => Promise<void>,
+): void {
+  const client = createWatchClient(env);
+  const tools: WatchTools = { client, work, beforeCreate };
+  registerWatchReads(server, tools);
+  registerWatchCreate(server, tools);
+  registerWatchControl(server, tools);
+  registerWatchContent(server, tools);
 }

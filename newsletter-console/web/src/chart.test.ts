@@ -69,8 +69,8 @@ describe('the bar geometry', () => {
   it('stacks segments from the bottom edge, in proportion to the scale', () => {
     expect(stacked.top).toBe(400);
     const [a, b] = stacked.columns[0]?.segments ?? [];
-    const lower = segmentRect(stacked, 0, a!, 600, 100);
-    const upper = segmentRect(stacked, 0, b!, 600, 100);
+    const lower = segmentRect(stacked, 0, a!, { width: 600, height: 100 });
+    const upper = segmentRect(stacked, 0, b!, { width: 600, height: 100 });
     expect(lower.y + lower.height).toBeCloseTo(100);
     expect(lower.height).toBeCloseTo(75);
     expect(upper.y + upper.height).toBeCloseTo(lower.y);
@@ -78,15 +78,14 @@ describe('the bar geometry', () => {
   });
 
   it('centres each bar in its date, never wider than MAX_BAR, inside the box', () => {
-    const third = segmentRect(stacked, 2, stacked.columns[2]!.segments[0]!, 600, 100);
+    const third = segmentRect(stacked, 2, stacked.columns[2]!.segments[0]!, { width: 600, height: 100 });
     expect(third.width).toBe(MAX_BAR);
     expect(third.x + third.width / 2).toBeCloseTo(500);
     const narrow = segmentRect(
       stackByModel([day('2026-10-29', 'a', 1)], '2026-08-01', '2026-10-29'),
       89,
       { model: 'a', value: 1, from: 0, to: 1 },
-      720,
-      160,
+      { width: 720, height: 160 },
     );
     expect(narrow.width).toBeCloseTo(0.64 * 8);
     expect(narrow.x + narrow.width).toBeLessThanOrEqual(720);

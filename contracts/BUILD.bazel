@@ -98,6 +98,7 @@ source_audit_files(
         "recall-archive-v1/**",
     ],
     deps = [
+        "//contracts/access-admission-v1:source_audit_files",
         "//contracts/backup-retention-v1:source_audit_files",
         "//contracts/mail-events-v1:source_audit_files",
         "//contracts/mailsort-lifecycle-v1:source_audit_files",
@@ -106,7 +107,8 @@ source_audit_files(
         "//contracts/release-ledger-v1:source_audit_files",
         "//contracts/research-clock-v1:source_audit_files",
         "//contracts/storage-objects-v1:source_audit_files",
-        "//contracts/task-lifecycle-v1:source_audit_files",
+        "//contracts/task-lifecycle-v2:source_audit_files",
+        "//contracts/worker-bindings-v1:source_audit_files",
     ],
 )
 
@@ -115,6 +117,7 @@ test_suite(
     tests = [
         ":ops_v1_types_typecheck_test",
         ":ops_v1_validate_test",
+        "//contracts/access-admission-v1:check",
         "//contracts/backup-retention-v1:check",
         "//contracts/mail-events-v1:check",
         "//contracts/mailsort-lifecycle-v1:check",
@@ -123,7 +126,8 @@ test_suite(
         "//contracts/release-ledger-v1:check",
         "//contracts/research-clock-v1:check",
         "//contracts/storage-objects-v1:check",
-        "//contracts/task-lifecycle-v1:check",
+        "//contracts/task-lifecycle-v2:check",
+        "//contracts/worker-bindings-v1:check",
     ],
     visibility = ["//visibility:public"],
 )

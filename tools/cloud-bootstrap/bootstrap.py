@@ -6,17 +6,26 @@ from __future__ import annotations
 import argparse
 import json
 import secrets
+import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(REPO / "infra/scripts"), str(REPO / "tools/cloud-config")]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "infra/scripts"))
+sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "tools/cloud-config"))
 
-import infra_state  # noqa: E402
-from cloud_profile import ProfileError, load_profile, load_resources, owner_machine_secrets, worker_secret_specs  # noqa: E402
+import infra_state
+from bootstrap_inventory import write_resources
+from cloud_profile import (
+    ProfileError,
+    load_profile,
+    load_resources,
+    owner_machine_secrets,
+    worker_secret_specs,
+)
+from finalize import namespaces
 from github_config import initialize as initialize_github
-from github_secrets import set_production, worker_secret_values  # noqa: E402
-from bootstrap_inventory import write_resources  # noqa: E402
+from github_secrets import set_production, worker_secret_values
+from inventory_pr import create as inventory_pr
 from private_input import (
     BootstrapError,
     generated_secrets,
@@ -25,15 +34,30 @@ from private_input import (
     update_private,
     vps_credentials,
     write_private,
-)  # noqa: E402
-from tofu_bootstrap import run as cloud_bootstrap  # noqa: E402
-from finalize import namespaces  # noqa: E402
-from inventory_pr import create as inventory_pr
-from generate import generated_files, write as render_config
-from catalog import generated_files as catalog_files, load_catalog  # noqa: E402
+)
+from tofu_bootstrap import run as cloud_bootstrap
+
+REPO = Path(__file__).resolve().parents[2]
+
+# The GitHub secret each captured service token fills: Home presents the platform operations token and Personal MCP
+# accepts its operations token by client id (<PREFIX>_<NAME>, which github_secrets.worker_secret_values copies into the
+# Worker's map); the jobs that reach the Kubernetes API present its transport token (K3S_ACCESS_*, workflow secrets).
+# The Codex gateway's token is one of Model Router's owner-machine secrets, so it stays in the private file only.
+SERVICE_TOKEN_SECRETS = {
+    "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_ID": ("platform_ops_bootstrap", "client_id"),
+    "DASHBOARD_PLATFORM_OPS_ACCESS_CLIENT_SECRET": ("platform_ops_bootstrap", "client_secret"),
+    "PERSONAL_MCP_OPS_ACCESS_SERVICE_TOKENS": ("personal_mcp_ops_bootstrap", "client_id"),
+    "K3S_ACCESS_CLIENT_ID": ("k3s_api_bootstrap", "client_id"),
+    "K3S_ACCESS_CLIENT_SECRET": ("k3s_api_bootstrap", "client_secret"),
+}
+GENERATORS = (
+    ["tools/cloud-config/generate.py"],
+    ["tools/service-catalog/catalog.py"],
+    ["tools/service-catalog/inventory.py", "--generate"],
+)
 
 
-def event(status: str, **fields) -> None:
+def event(status: str, **fields: object) -> None:
     print(json.dumps({"event": "cloud_bootstrap", "status": status, **fields}, sort_keys=True))
 
 
@@ -51,8 +75,32 @@ def materialize(private: dict, specs: dict, *, fresh: bool) -> tuple[dict, list[
 def export_inventory(path: Path, value: dict) -> None:
     write_resources(path, value)
     if path.resolve() == (REPO / "config/resources.toml").resolve():
-        render_config(REPO, generated_files(REPO))
-        render_config(REPO, catalog_files(load_catalog(REPO)))
+        # The generators the inventory PR runs (inventory_pr.py), each writing its whole output set: configurations,
+        # catalogue, and Home's account inventory, which names every D1 and Durable Object id.
+        for command in GENERATORS:
+            subprocess.run([sys.executable, *command], cwd=REPO, check=True, timeout=300)
+
+
+def captured_secrets(credentials: dict, configured: dict, *, fresh: bool) -> dict[str, str]:
+    """The GitHub secrets `cloud` takes from the apply: the platform's deploy token and every SERVICE_TOKEN_SECRETS
+    entry. A new account's are new objects and replace any earlier value; on an adopted account a configured value is
+    kept (the owner may list more than one token)."""
+    captured = {}
+    wanted = {
+        "PLATFORM_ACCESS_CLIENT_ID": credentials.get("client_id"),
+        "PLATFORM_ACCESS_CLIENT_SECRET": credentials.get("client_secret"),
+    }
+    tokens = credentials.get("service_tokens", {})
+    for binding, (name, field) in SERVICE_TOKEN_SECRETS.items():
+        wanted[binding] = tokens.get(name, {}).get(field) if isinstance(tokens.get(name), dict) else None
+    for binding, value in wanted.items():
+        if not isinstance(value, str) or not value:
+            if fresh:
+                raise BootstrapError("PLATFORM_CREDENTIAL_OUTPUT_MISSING")
+            continue
+        if fresh or binding.startswith("PLATFORM_ACCESS_") or binding not in configured:
+            captured[binding] = value
+    return captured
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -107,18 +155,12 @@ def main(argv: list[str] | None = None) -> int:
             configured = private.get("github_secrets", {})
             if not isinstance(configured, dict):
                 raise BootstrapError("GITHUB_SECRETS_INVALID")
-            captured = {}
-            for binding, field in (
-                ("PLATFORM_ACCESS_CLIENT_ID", "client_id"),
-                ("PLATFORM_ACCESS_CLIENT_SECRET", "client_secret"),
-            ):
-                value = credentials.get(field)
-                if isinstance(value, str) and value:
-                    captured[binding] = value
-                elif args.mode == "fresh":
-                    raise BootstrapError("PLATFORM_CREDENTIAL_OUTPUT_MISSING")
-            private["github_secrets"] = {**configured, **captured}
+            private["github_secrets"] = {
+                **configured,
+                **captured_secrets(credentials, configured, fresh=args.mode == "fresh"),
+            }
             private["connector_token"] = credentials["connector_token"]
+            private["service_tokens"] = credentials.get("service_tokens", {})
             update_private(args.private_file, private, REPO)
             event("cloud_in_sync", inventory_updated=True)
             return 0
@@ -134,10 +176,9 @@ def main(argv: list[str] | None = None) -> int:
         connector = private.get("connector_token", private.get("vps", {}).get("connector_token", ""))
         if not isinstance(connector, str) or not connector:
             raise BootstrapError("CONNECTOR_TOKEN_MISSING_RUN_CLOUD")
-        # A fresh environment starts with one token; the release token can be narrowed later (README "Cloudflare token 权限").
-        configured.update(
-            {name: configured.get("CF_API_TOKEN", "") for name in ("MAIL_HERO_CF_API_TOKEN", "CF_DEPLOY_TOKEN")}
-        )
+        # A fresh environment starts with one token; the release token can be narrowed later
+        # (README "Cloudflare token 权限").
+        configured.update({"CF_DEPLOY_TOKEN": configured.get("CF_API_TOKEN", "")})
         private["github_secrets"] = configured
         update_private(args.private_file, private, REPO)
         vps = vps_credentials(private, configured, connector)

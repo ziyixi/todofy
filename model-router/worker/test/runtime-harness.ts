@@ -35,10 +35,13 @@ export const schema = JSON.stringify({
 export async function seedCost(
   h: Awaited<ReturnType<typeof startHarness>>,
   cost: number,
-  { model = api, state = 'succeeded', started = Date.now(), legacy = false, app = 'console' } = {},
+  { model = api, state = 'succeeded', started = Date.now(), legacy = false, app = 'console', reason = '' } = {},
 ) {
   const id = crypto.randomUUID();
-  const generation = { usage: { estimated_cost_microusd: cost, billing_kind: 'api' } };
+  const generation = {
+    usage: { estimated_cost_microusd: cost, billing_kind: 'api' },
+    ...(reason ? { error: { code: 16, reason } } : {}),
+  };
   await h.db
     .prepare('INSERT INTO requests VALUES (?,?,?,?,?,?,?,?,?,?)')
     .bind(
@@ -82,7 +85,8 @@ export async function startHarness({
   ownerBypass = true,
   maintenance = false,
   anthropic = false,
-}: { ownerBypass?: boolean; maintenance?: boolean; anthropic?: boolean } = {}) {
+  previousToken = '',
+}: { ownerBypass?: boolean; maintenance?: boolean; anthropic?: boolean; previousToken?: string } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'model-router-runtime-'));
   const calls: UpstreamCall[] = [];
   const geminiOutputs: string[] = [];
@@ -392,6 +396,7 @@ export async function startHarness({
             ...(anthropic ? { ANTHROPIC_API_KEY: 'synthetic-claude-key' } : {}),
             OPENAI_API_KEY: 'synthetic-openai-key',
             MODEL_ROUTER_NEWSLETTER_TOKEN: machineToken,
+            ...(previousToken ? { MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS: previousToken } : {}),
           },
           serviceBindings: {
             ASSETS: () => new Response('Synthetic private assets'),

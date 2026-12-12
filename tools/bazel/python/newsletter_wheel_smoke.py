@@ -43,7 +43,7 @@ def install_bazel_runtime(archive: pathlib.Path, wheels: list[pathlib.Path], env
                 raise ValueError(f"Unsatisfied packaged dependency: {required.name}")
 
 
-def test_packaged_wheel_smoke():
+def test_packaged_wheel_smoke() -> None:
     project = pathlib.Path(os.environ["NEWSLETTER_PROJECT"])
     version = tomllib.loads(project.read_text())["project"]["version"]
     dist = pathlib.Path(os.environ["TEST_TMPDIR"]) / "dist"

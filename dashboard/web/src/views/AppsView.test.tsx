@@ -133,22 +133,25 @@ describe('应用', () => {
     expect(await screen.findByRole('heading', { level: 1, name: '应用' })).toBeInTheDocument();
     const apps = await screen.findByRole('region', { name: '应用' });
     // A card opens the app itself; its 详情 link opens the app's page here.
-    const mail = await within(apps).findByRole('link', { name: '邮件 › 收件：正常，今日收件 37，打开应用' });
+    // Its name holds what it shows, the description included.
+    const mail = await within(apps).findByRole('link', { name: /^邮件 › 收件，.+：正常，今日收件 37，打开应用$/ });
     expect(mail).toHaveAttribute('href', 'https://mail-hero.ziyixi.science/');
     expect(within(apps).getByRole('link', { name: '详情：邮件 › 收件' })).toHaveAttribute('href', '#/apps/mail-hero');
     // The same card grid as 首页's at every width; the description is the one extra, two lines at most on a phone (base.css .card-desc).
     expect(within(apps).getByRole('list', { name: '应用' })).toHaveClass('grid', 'grid-narrow');
     expect(mail.querySelector('.card-desc')).toHaveTextContent(/\S/);
     // Each card says what the app is (the registry's description) and never a made-up green: Storage's is its own status.
-    expect(within(apps).getByRole('link', { name: '存储：正常，打开应用' })).toHaveAttribute(
+    expect(within(apps).getByRole('link', { name: /^存储，.+：正常，打开应用$/ })).toHaveAttribute(
       'href',
       'https://storage.ziyixi.science/',
     );
     expect(
-      within(screen.getByRole('region', { name: '站点' })).getByRole('link', { name: /^个人网站：正常，响应 180 ms/ }),
+      within(screen.getByRole('region', { name: '站点' })).getByRole('link', {
+        name: /^个人网站，.+：正常，响应 180 ms/,
+      }),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole('region', { name: '后台服务' })).getByRole('link', { name: /^网站同步：/ }),
+      within(screen.getByRole('region', { name: '后台服务' })).getByRole('link', { name: /^网站同步，.+：/ }),
     ).toHaveAttribute('href', '#/apps/notion-publish');
     const platform = screen.getByRole('region', { name: '平台' });
     expect(
@@ -157,7 +160,7 @@ describe('应用', () => {
         .map((link) => link.getAttribute('href')),
     ).toEqual(['#/apps/home']);
     // Home itself is judged from the view's last tick (the home view has no entry for it), never 未知 once it ticked.
-    expect(within(platform).getByRole('link', { name: '个人控制台：正常，查看应用页' })).toBeInTheDocument();
+    expect(within(platform).getByRole('link', { name: /^个人控制台，.+：正常，查看应用页$/ })).toBeInTheDocument();
     // The home view, and the inbox once for the 事项 badge.
     await waitFor(() =>
       expect(calls.map((call) => call.path).sort()).toEqual([PATHS.home, PATHS.inbox, PATHS.registry]),

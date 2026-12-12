@@ -147,7 +147,7 @@ through that existing package, preserving one runtime. For a schema outside the 
 
 For raw pnpm/uv development, `node proto/tools/ensure.mjs` runs `bazel build //proto:materialized` from the
 repository root and copies that target's generated modules into the existing source export paths. It requires
-Bazel 9.3.1 on PATH; `BAZEL` can name its executable. Bazel decides freshness using the same graph as CI.
+Bazel 9.3.3 on PATH; `BAZEL` can name its executable. Bazel decides freshness using the same graph as CI.
 The script does not install dependencies or invoke generators. `materialized/manifest.json` records declared
 input hashes and generated output hashes; `.generated.json` is its ignored copy in the source tree.
 
@@ -511,8 +511,8 @@ validation and authentication path. Current budgets and acceptance tests belong 
 4. Move the old routes off: an old UI tab calls the old paths until it reloads, so either keep them for one
    release as `additional_bindings` (when the old request and answer shapes still decode) or answer them
    with a "reload" error in the old envelope; remove that after one release. Check what the deployed old client
-   does with that answer: a client that shows any code's message gets `reload_required`; the dashboard's shows the message only for its known codes, so it sends `not_found`
-   (`dashboard/worker/test/http.test.ts` runs that client's error handling on the answer).
+   does with that answer: a client that shows any code's message gets `reload_required`; the dashboard's showed the message only for its known codes, so it sent `not_found`
+   (its unit test ran that client's error handling on the answer until the window closed on 2026-12-11).
 5. Budget what the runtime costs ([Cost](#http-apis)): the Worker's and the UI's bundles against
    budgets with `tools/bundle-size` (a ratchet of about 1.2 times the measured size, raised only on purpose), and
    the heaviest requests' CPU, the isolate's first API request included, with `tools/workerd-cpu` (bounds in

@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import re
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -114,7 +115,7 @@ def create_app(
     executor = model_executor or ModelExecutor()
 
     @asynccontextmanager
-    async def lifespan(_app: FastAPI):
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         try:
             yield
         finally:
@@ -123,6 +124,7 @@ def create_app(
     app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.access_verifier = access_verifier
     source_sha = _baked_source_sha()
+    login_state = getattr(executor, "login_state", lambda: "unknown")
 
     @app.exception_handler(RpcError)
     async def rpc_error(_request: Request, error: RpcError) -> JSONResponse:
@@ -136,6 +138,8 @@ def create_app(
                 "status": "ok",
                 "source_sha": source_sha,
                 "release_request_id": os.getenv("CODEX_GATEWAY_RELEASE_REQUEST_ID", ""),
+                # From this process's own recent calls (modelrouter.LoginRecord); the status daemon reads it.
+                "login_state": login_state(),
             },
             headers=PRIVATE_HEADERS,
         )

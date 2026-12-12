@@ -7,8 +7,11 @@ import re
 import sqlite3
 import threading
 import time
+from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import replace
+from enum import Enum
+from typing import TYPE_CHECKING, NoReturn
 from urllib.parse import parse_qsl, urlsplit
 
 import uvicorn
@@ -18,34 +21,41 @@ from starlette.requests import ClientDisconnect
 from starlette.responses import JSONResponse
 from ziyixi_proto.common.errors.v1.errors_pb import CommonReason
 from ziyixi_proto.http_routes import decode_json_body, decode_request, match_path
+from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as api
 from ziyixi_proto.platform.runtime.v1.errors_pb import ErrorReason
 from ziyixi_proto.rpc_status import RpcError, status_body
 from ziyixi_proto.wire_json import WireJsonError, to_wire
 
-from .config import configuration
+from .config import Configuration, configuration
 from .reader import CA_FILE, TOKEN_FILE, Reader, ReadError
+
+if TYPE_CHECKING:
+    from ..deployment.ops_commands import OpsCommands
+    from ..deployment.router import Router
 
 CACHE_SECONDS = 30
 MAX_STALENESS_SECONDS = 60
 MAX_BODY_BYTES = 16 * 1024
 
 
-def _error(code, reason, message, **options):
+def _error(code: str, reason: Enum, message: str, **options: object) -> RpcError:
     return RpcError(code, reason.name, message, domain="platform.ziyixi.science", **options)
 
 
 class Cache:
-    def __init__(self, reader, *, clock=time.monotonic):
+    def __init__(self, reader: Reader, *, clock: Callable[[], float] = time.monotonic) -> None:
         self.reader, self.clock = reader, clock
-        self.value, self.observed = None, None
+        # The cached snapshot and when it was read; observed is only read while a value is cached.
+        self.value: pb.NodeStatus | None = None
+        self.observed = 0.0
         self.lock = threading.Lock()
 
-    def invalidate(self):
+    def invalidate(self) -> None:
         with self.lock:
-            self.value, self.observed = None, None
+            self.value, self.observed = None, 0.0
 
-    def get(self):
+    def get(self) -> pb.NodeStatus:
         with self.lock:
             if self.value is not None and self.clock() - self.observed < CACHE_SECONDS:
                 return self.value
@@ -83,12 +93,14 @@ def _offset(token: str, total: int) -> int:
 
 
 class Service:
-    def __init__(self, cache: Cache, keys: tuple[str, ...]):
+    def __init__(self, cache: Cache, keys: tuple[str, ...]) -> None:
         self.cache, self.keys = cache, keys
-        self.summary = None
-        self.plan = None
+        self.summary: Callable[[], pb.ReleaseSummary | None] | None = None
+        self.plan: Callable[[], pb.ReconcilePlan] | None = None
+        # NodeStatus.ops_channel: "invalid" when the operations settings were refused at startup.
+        self.ops_channel: str | None = None
 
-    def snapshot(self):
+    def snapshot(self) -> pb.NodeStatus:
         return self.cache.get()
 
     def handles(self, target: str) -> bool:
@@ -99,7 +111,7 @@ class Service:
             if binding.method == "GET" and binding.rpc in {"GetNodeStatus", "GetWorkload", "ListWorkloads"}
         )
 
-    def get(self, target: str):
+    def get(self, target: str) -> pb.WorkloadStatus | pb.NodeStatus | api.ListWorkloadsResponse:
         parsed = urlsplit(target)
         if parsed.fragment or len(parsed.query) > 2048:
             raise _error(
@@ -148,6 +160,8 @@ class Service:
                 value = self.snapshot()
                 if self.summary is not None:
                     value = replace(value, current_release=self.summary())
+                if self.ops_channel is not None:
+                    value = replace(value, ops_channel=self.ops_channel)
                 return replace(value, reconcile_plan=self.plan()) if self.plan is not None else value
             if binding.rpc == "ListWorkloads":
                 offset = _offset(request.page_token, len(self.keys))
@@ -198,8 +212,8 @@ async def _read_body(request: Request) -> bytes:
     return bytes(raw)
 
 
-def _body_parser(raw: bytes):
-    def read_body():
+def _body_parser(raw: bytes) -> Callable[[], object]:
+    def read_body() -> object:
         try:
             return decode_json_body(raw, max_bytes=MAX_BODY_BYTES)
         except ValueError:
@@ -229,7 +243,7 @@ def _target(request: Request) -> str:
         ) from None
 
 
-def create_app(service: Service, router=None, ops=None) -> FastAPI:
+def create_app(service: Service, router: "Router | None" = None, ops: "OpsCommands | None" = None) -> FastAPI:
     """The proto bindings own schema/routing; FastAPI supplies transport and lifecycle only.
 
     `ops` (deployment/ops_commands.py) answers its own path prefix with its own credential; the
@@ -237,7 +251,7 @@ def create_app(service: Service, router=None, ops=None) -> FastAPI:
     """
 
     @asynccontextmanager
-    async def lifespan(app):
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         try:
             yield
         finally:
@@ -274,7 +288,7 @@ def create_app(service: Service, router=None, ops=None) -> FastAPI:
         ],
         include_in_schema=False,
     )
-    async def dispatch(request: Request):
+    async def dispatch(request: Request) -> JSONResponse:
         try:
             target = _target(request)
             handler = ops if ops is not None and ops.handles(target) else router
@@ -282,14 +296,14 @@ def create_app(service: Service, router=None, ops=None) -> FastAPI:
                 code, value = 200, to_wire(await run_in_threadpool(service.get, target))
             elif handler is not None and request.method in {"GET", "POST"}:
 
-                def no_body():
+                def no_body() -> NoReturn:
                     raise _error(
                         "INVALID_ARGUMENT",
                         CommonReason.BAD_REQUEST,
                         "The request does not have a body.",
                     )
 
-                read_body = no_body
+                read_body: Callable[[], object] = no_body
                 if request.method == "POST":
                     # Authorize before asking ASGI for any bytes. The controller also checks its
                     # credentials before decoding the preloaded body; no unauthenticated parser.
@@ -315,8 +329,8 @@ def create_app(service: Service, router=None, ops=None) -> FastAPI:
             code, value = error.http_status, status_body(error)
         except Exception:  # noqa: BLE001 — sanitize the API boundary; never log provider exception text.
             # Do not let default tracebacks or raw provider exceptions reach responses or logs.
-            error = _error("INTERNAL", CommonReason.INTERNAL, "Runtime status failed.")
-            code, value = error.http_status, status_body(error)
+            failure = _error("INTERNAL", CommonReason.INTERNAL, "Runtime status failed.")
+            code, value = failure.http_status, status_body(failure)
         return JSONResponse(
             value,
             status_code=code,
@@ -326,7 +340,10 @@ def create_app(service: Service, router=None, ops=None) -> FastAPI:
     return app
 
 
-def main(controller_factory=None, ops_factory=None):
+def main(
+    controller_factory: "Callable[[Configuration, Service], Router] | None" = None,
+    ops_factory: "Callable[[], OpsCommands | None] | None" = None,
+) -> int:
     try:
         with open(
             os.environ.get("PLATFORM_RUNTIME_CONFIG", "/etc/personal-cloud/runtime.json"),
@@ -344,20 +361,25 @@ def main(controller_factory=None, ops_factory=None):
     )
     service = Service(Cache(reader), tuple(item.key for item in config.workloads))
     if controller_factory is None:
-        from ..deployment.router import create_router as controller_factory
+        from ..deployment.router import create_router
+
+        controller_factory = create_router
     try:
         router = controller_factory(config, service)
     except (OSError, ValueError, sqlite3.Error):
         reader.close()
         return 1
     if ops_factory is None:
-        from ..deployment.ops_commands import create_ops as ops_factory
+        from ..deployment.ops_commands import create_ops
+
+        ops_factory = create_ops
     try:
         ops = ops_factory()
     except (OSError, ValueError, sqlite3.Error):
-        router.close()
-        reader.close()
-        return 1
+        # Refused operations settings stop only that channel: the release and status APIs keep serving, and the node
+        # status says so (Fleet's ops_channel_invalid) until the settings are fixed and the daemon restarts.
+        ops = None
+        service.ops_channel = "invalid"
     service.summary = router.summary
     service.plan = router.plan
     uvicorn.run(

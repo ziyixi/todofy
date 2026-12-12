@@ -10,6 +10,8 @@ import {
   retryAfter,
 } from '../src/native/pipeline.ts';
 import { HttpError } from '../src/native/security.ts';
+import { blankComments, classifySender, ownerEnvelope, spfSource } from '../src/native/sender-class.ts';
+import { intakeFacts, UNTRUSTED_DAILY_MESSAGES, UNTRUSTED_PER_SENDER } from '../src/native/intake.ts';
 
 // A strict test stand-in for workerd's native FixedLengthStream. The integration
 // suite independently runs the actual runtime implementation.
@@ -207,8 +209,14 @@ test('an unusable reservation fails intake before R2, and every stored or failed
   await Promise.all(stored.promises);
   const [key] = [...stored.objects.keys()];
   assert.match(key, RAW_KEY);
+  // The reservation carries the sender class, the header behind it and the salted sender hash (sender-class.ts).
+  const [[, reserved]] = stored.calls;
+  assert.match(reserved.sender_hash, /^[0-9a-f]{16}$/);
   assert.deepEqual(stored.calls, [
-    ['/reserve-ingest', { key, size: bytes.byteLength }],
+    [
+      '/reserve-ingest',
+      { key, size: bytes.byteLength, auth: 'none', sender_class: 'untrusted', sender_hash: reserved.sender_hash },
+    ],
     ['/ingest/settle', { key, saved: true }],
     ['/enqueue', { type: 'parse', key }],
   ]);
@@ -661,4 +669,149 @@ test('handleDeliveryRequest refuses other methods, large bodies and malformed re
     { kind: 'message', options: { messageID: 'm', revisionID: 'r', actionID: 'x'.repeat(201) } },
   ])
     assert.equal((await handleDeliveryRequest(env, post(body))).status, 400, JSON.stringify(body));
+});
+
+// ---- sender class (sender-class.ts) and intake accounting (intake.ts) ----------------------------------------------
+
+const OWNERS = { ACCESS_OWNER: 'owner.name@gmail.com', ACCESS_OWNER_ALIASES: 'other@owner.example' };
+const FORWARDED = 'ownername+caf_=inbox=mail.example.org@gmail.com';
+const ARC =
+  'i=2; mx.cloudflare.net; dkim=pass header.d=gmail.com; spf=pass (mx.cloudflare.net: domain of sender designates 192.0.2.1 as permitted sender) smtp.mailfrom=gmail.com; dmarc=pass header.from=example.org';
+
+test('the owner forwarding form of an owner address is trusted only with the receiving server SPF pass', async () => {
+  assert.equal(ownerEnvelope(FORWARDED, [OWNERS.ACCESS_OWNER]), true);
+  assert.equal(ownerEnvelope('Owner.Name@gmail.com', [OWNERS.ACCESS_OWNER]), true);
+  assert.equal(ownerEnvelope('other+caf_=x=y@owner.example', ['other@owner.example']), true);
+  assert.equal(ownerEnvelope('ownername+other@gmail.com', [OWNERS.ACCESS_OWNER]), false);
+  assert.equal(ownerEnvelope('ownername@googlemail.com', [OWNERS.ACCESS_OWNER]), false);
+  assert.equal(ownerEnvelope('someone@gmail.com', [OWNERS.ACCESS_OWNER]), false);
+  const sender = (from, headers) => classifySender({ from, headers: new Headers(headers) }, OWNERS);
+  const trusted = await sender(FORWARDED, { 'ARC-Authentication-Results': ARC });
+  assert.deepEqual([trusted.senderClass, trusted.auth], ['trusted', 'arc']);
+  assert.match(trusted.hash, /^[0-9a-f]{16}$/);
+  // A pass for another domain, a stranger's envelope, no header at all: untrusted.
+  const stranger = await sender('attacker@evil.example', { 'ARC-Authentication-Results': ARC });
+  assert.deepEqual([stranger.senderClass, stranger.auth], ['untrusted', 'none']);
+  assert.deepEqual((await sender(FORWARDED, {})).senderClass, 'untrusted');
+  // A message whose headers cannot be read proves nothing.
+  const unreadable = await classifySender({ from: FORWARDED }, OWNERS);
+  assert.deepEqual([unreadable.senderClass, unreadable.auth], ['untrusted', 'none']);
+});
+
+test('only the topmost header of the receiving server counts, and nothing inside its comments or quotes', () => {
+  const source = (headers) => spfSource(new Headers(headers), 'gmail.com');
+  assert.equal(source({ 'Authentication-Results': 'mx.cloudflare.net; spf=pass smtp.mailfrom=gmail.com' }), 'results');
+  assert.equal(
+    source({
+      'Received-SPF': 'pass (mx.cloudflare.net: ok) receiver=mx.cloudflare.net; envelope-from=a+caf_=b@gmail.com',
+    }),
+    'received_spf',
+  );
+  // Another server's header, a header the sender appended below the receiver's, two spf results: none.
+  assert.equal(source({ 'Authentication-Results': 'mx.google.com; spf=pass smtp.mailfrom=gmail.com' }), 'none');
+  const forged = new Headers();
+  forged.append('Authentication-Results', 'mx.cloudflare.net; spf=fail smtp.mailfrom=gmail.com');
+  forged.append('Authentication-Results', 'mx.cloudflare.net; spf=pass smtp.mailfrom=gmail.com');
+  assert.equal(spfSource(forged, 'gmail.com'), 'none');
+  assert.equal(
+    source({
+      'Authentication-Results': 'mx.cloudflare.net; spf=pass smtp.mailfrom=gmail.com; spf=pass smtp.mailfrom=gmail.com',
+    }),
+    'none',
+  );
+  // A quoted local part that spells a pass, and a comment that does: blanked before the results are read.
+  assert.equal(
+    source({
+      'Authentication-Results':
+        'mx.cloudflare.net; spf=fail smtp.mailfrom="x;spf=pass smtp.mailfrom=gmail.com"@evil.example',
+    }),
+    'none',
+  );
+  assert.equal(source({ 'Received-SPF': 'fail (x; receiver=mx.cloudflare.net) envelope-from=a@gmail.com' }), 'none');
+  assert.equal(blankComments('a (b "c)" d) e'), `a${' '.repeat(12)}e`);
+  assert.equal(blankComments('a (open'), null);
+});
+
+test('the email handler sends the sender class, keeps it with the raw and refuses for good on 403', async () => {
+  const e = env();
+  const sent = [];
+  const original = e.value.COORDINATOR.get();
+  e.value.COORDINATOR.get = () => ({
+    fetch: async (url, init) => {
+      if (url.endsWith('/reserve-ingest')) sent.push(JSON.parse(init.body));
+      return original.fetch(url, init);
+    },
+  });
+  Object.assign(e.value, OWNERS);
+  await emailHandler({ ...message(), headers: new Headers() }, e.value, e.ctx);
+  assert.equal(sent[0].sender_class, 'untrusted');
+  assert.equal(sent[0].auth, 'none');
+  assert.match(sent[0].sender_hash, /^[0-9a-f]{16}$/);
+  assert.equal([...e.objects.values()][0].customMetadata.sender_class, 'untrusted');
+  const refused = env();
+  refused.value.COORDINATOR.get = () => ({ fetch: async () => new Response(null, { status: 403 }) });
+  const rejected = [];
+  await emailHandler({ ...message(), setReject: (reason) => rejected.push(reason) }, refused.value, refused.ctx);
+  assert.deepEqual(rejected, ['Sender limit reached']);
+  assert.equal(refused.objects.size, 0);
+});
+
+test('reservations keep the sender class; refusals are counted by reason; enforce limits only untrusted mail', async () => {
+  const keyOf = (n) => `raw/${String(n).padStart(8, '0')}-1111-4111-8111-111111111111.eml`;
+  const reserve = (coordinator, n, extra) =>
+    coordinator.fetch(internal('/reserve-ingest', { key: keyOf(n), size: 10, ...extra }));
+  const untrusted = (hash) => ({ sender_class: 'untrusted', auth: 'none', sender_hash: hash });
+  // observe: no refusal for the class, and only the daily cap counts.
+  const observed = coordinatorState(),
+    watching = new MailCoordinator(observed.state, capacityEnv({ INGEST_DAILY_MESSAGE_LIMIT: '2' }));
+  assert.equal((await reserve(watching, 1, untrusted('a'.repeat(16)))).status, 200);
+  assert.equal(
+    (await reserve(watching, 2, { sender_class: 'trusted', auth: 'arc', sender_hash: 'b'.repeat(16) })).status,
+    200,
+  );
+  assert.equal((await reserve(watching, 3, untrusted('a'.repeat(16)))).status, 429);
+  const sql = observed.state.storage.sql,
+    day = new Date().toISOString().slice(0, 10);
+  const facts = intakeFacts(sql, day);
+  assert.deepEqual(
+    [facts.trusted, facts.untrusted, facts.auth_none, facts.rejected, facts.last_saved_at],
+    [1, 1, 1, 1, null],
+  );
+  assert.ok(facts.since <= Date.now());
+  assert.deepEqual(
+    observed.database
+      .prepare('SELECT reason,n FROM ingest_refusals')
+      .all()
+      .map((r) => ({ ...r })),
+    [{ reason: 'daily_limit', n: 1 }],
+  );
+  observed.database.close();
+  // enforce: untrusted mail has its own share and per-sender cap, answered 403; trusted mail is not held.
+  const enforced = coordinatorState(),
+    strict = new MailCoordinator(enforced.state, capacityEnv({ INGEST_SENDER_POLICY: 'enforce' }));
+  for (let n = 0; n < UNTRUSTED_PER_SENDER; n++)
+    assert.equal((await reserve(strict, n, untrusted('c'.repeat(16)))).status, 200);
+  assert.equal((await reserve(strict, 100, untrusted('c'.repeat(16)))).status, 403);
+  for (let n = UNTRUSTED_PER_SENDER; n < UNTRUSTED_DAILY_MESSAGES; n++)
+    assert.equal((await reserve(strict, n, untrusted(n.toString(16).padStart(16, '0')))).status, 200);
+  assert.equal((await reserve(strict, 101, untrusted('d'.repeat(16)))).status, 403);
+  // An older handler that sends no class is held like untrusted mail.
+  assert.equal((await reserve(strict, 102, {})).status, 403);
+  assert.equal(
+    (await reserve(strict, 103, { sender_class: 'trusted', auth: 'arc', sender_hash: 'e'.repeat(16) })).status,
+    200,
+  );
+  assert.equal(intakeFacts(enforced.state.storage.sql, day).rejected, 3);
+  enforced.database.close();
+});
+
+test('an upload saved by real mail is the newest receipt intake facts report', async () => {
+  const s = coordinatorState(),
+    coordinator = new MailCoordinator(s.state, capacityEnv());
+  assert.equal((await coordinator.fetch(internal('/reserve-ingest', { key: key1, size: 10 }))).status, 200);
+  const day = new Date().toISOString().slice(0, 10);
+  assert.equal(intakeFacts(s.state.storage.sql, day).last_saved_at, null);
+  s.database.prepare("UPDATE ingest_uploads SET status='saved',created=1234").run();
+  assert.equal(intakeFacts(s.state.storage.sql, day).last_saved_at, 1234);
+  s.database.close();
 });

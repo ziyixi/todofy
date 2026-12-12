@@ -3,6 +3,12 @@ name: Private Bazel
 on:
   workflow_call:
     inputs:
+      # The parent commit to check out and plan from (the Private lane's source, a green commit on main's history);
+      # empty is the caller's own commit.
+      source:
+        type: string
+        required: false
+        default: ''
       revision:
         type: string
         required: true
@@ -43,7 +49,7 @@ jobs:
     # packages: the storage v4 rollback drill pulls a pinned private image.
     permissions:
       contents: read
-      packages: read
+      packages: read # the storage rollback drill pulls a pinned private image
     outputs:
       release_required: ${{ steps.plan.outputs.release_required }}
       build_required: ${{ steps.plan.outputs.build_required }}
@@ -55,6 +61,7 @@ jobs:
         run: echo "PRIVATE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.source }}
           fetch-depth: 0
           persist-credentials: false
       - name: Read the baseline private revision
@@ -210,7 +217,8 @@ jobs:
           fi
           python3 "$gate/ops/fix_gate.py" --parent . --base "$BASE_SHA" --branch "$BRANCH"
       # Home's ops bindings in the pinned private Workers' configs (.github/scripts/ops_bindings.py, as the public ones are
-      # checked): only an app's own OpsReportApi binding; the log says only whether the rule holds.
+      # checked): only an app's own OpsReportApi binding; and their whole binding surface: own objects, buckets no public
+      # app owns, other private Workers and only the listed public entrypoints. The log says only whether the rules hold.
       - name: Check the private Workers' bindings of Home
         if: ${{ !inputs.verified }}
         run: python3 .github/scripts/ops_bindings.py --private private
@@ -237,13 +245,14 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/personal-cloud-bazel/repository
-          key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
+          key: bazel-9.3.3-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-repository-
+            bazel-9.3.3-${{ runner.os }}-repository-
       - name: Select the pinned private checks and release inputs
         id: plan
         env:
           BASE_SHA: ${{ inputs.base }}
+          VERIFIED: ${{ inputs.verified }}
         run: |
           python3 private/ci/plan.py --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" --plan-checks --targets-output "$RUNNER_TEMP/private-targets.txt"
           printf 'PRIVATE_PLAN_SUMMARY mode=%s count=%s total=%s release=%s verified=%s\n' \
@@ -251,7 +260,7 @@ jobs:
             "$(awk -F= '$1=="test_count"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
             "$(awk -F= '$1=="total_test_count"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
             "$(awk -F= '$1=="release_required"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
-            "${{ inputs.verified }}"
+            "$VERIFIED"
       # The pull request gate of OPS_POLICY: the pinned private revision's compiled policy, checked with Home's own parser
       # and registry (its private registration included) as the release step checks it; nothing is printed or kept.
       - name: Check the compiled ops policy with Home's parser and registry
@@ -270,7 +279,8 @@ jobs:
       # test, and the index holds that list's digest and size and the positions of the selected tests in it, in the
       # planner's order (tools/bazel/ci/private_target_index.py). The list's order and digest are keyed (HMAC-SHA256)
       # with the private checkout's tree id, which reaches only the script. Bazel's output names private targets, so it
-      # goes to a runner file printed only when the query fails; the query stops at the test steps' deadline.
+      # goes to a runner file, kept for the sealed failure output when the query fails; the query stops at the test
+      # steps' deadline.
       - name: Index the selected private tests for the shards
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'sharded' }}
         run: |
@@ -286,12 +296,13 @@ jobs:
           status=0
           timeout --signal=INT --kill-after=60 "$(left)" bazel query 'tests(@private//:check)' --output=label "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" > "$universe" 2> "$log" || status=$?
           if [ "$status" != 0 ]; then
-            cat "$log"
+            mkdir -p "$RUNNER_TEMP/private-failure-logs"
+            cp "$log" "$RUNNER_TEMP/private-failure-logs/query.log"
             echo "::error::PRIVATE_TARGET_QUERY_FAILED"
             exit 1
           fi
           PRIVATE_TARGET_INDEX_KEY="$key" python3 tools/bazel/ci/private_target_index.py encode --universe "$universe" --targets "$RUNNER_TEMP/private-targets.txt" --output "$RUNNER_TEMP/private-target-index.json"
-      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'sharded' }}
         with:
           name: private-target-index-${{ github.sha }}
@@ -306,14 +317,14 @@ jobs:
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'single' }}
         with:
           path: ~/.cache/personal-cloud-bazel/actions
-          key: bazel-9.3.1-${{ runner.os }}-private-single-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}
+          key: bazel-9.3.3-${{ runner.os }}-private-single-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}
           restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-private-single-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-private-shard-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-python-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-node-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-workerd-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-private-single-
+            bazel-9.3.3-${{ runner.os }}-private-single-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.3.3-${{ runner.os }}-private-shard-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.3.3-${{ runner.os }}-python-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.3.3-${{ runner.os }}-node-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.3.3-${{ runner.os }}-workerd-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.3.3-${{ runner.os }}-private-single-
       # Private browser checks (named *browser_test) use the pinned Chromium archive and need its OS libraries.
       - name: Prepare the isolated browser environment
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'single' }}
@@ -326,15 +337,15 @@ jobs:
         if: ${{ !inputs.verified && steps.plan.outputs.run_mode == 'single' }}
         env:
           BUILD_REQUIRED: ${{ steps.plan.outputs.build_required }}
-        # Bazel's output names private targets even when everything passes, so it goes to a runner file: a passing
-        # build or test prints none of it, and a failing one prints all of it, failing tests' logs included
-        # (--test_output=errors). Progress, result paths and the per-test summary are off. A failing test runs up to
-        # three times; non-passing and retried tests are listed by label hash from the build event file.
+        # Bazel's output names private targets even when everything passes, so it goes to a runner file: the log never
+        # shows it, and a failing build or test keeps all of it, failing tests' logs included (--test_output=errors),
+        # for the job's sealed failure output. Progress, result paths and the per-test summary are off. A failing test
+        # runs up to three times; non-passing and retried tests are listed by label hash from the build event file.
         # Captured output is lost if the job's 35-minute limit cancels the step, and a test that hangs through its
         # retries can outlast it, so Bazel (and then the rollback drill) gets a deadline 31 minutes after the job
-        # starts: an interrupt (SIGINT, then SIGKILL 60 s later) ends it as a failure that prints its output and
+        # starts: an interrupt (SIGINT, then SIGKILL 60 s later) ends it as a failure that keeps its output and prints
         # the summary. Bazel prints a test's logs only once all its attempts end, so at the deadline the step also
-        # prints the logs of the attempts that failed during this step (test_attempts/attempt_<N>.log). A kill
+        # keeps the logs of the attempts that failed during this step (test_attempts/attempt_<N>.log). A kill
         # before the deadline is PRIVATE_COMMAND_KILLED, not PRIVATE_DEADLINE_REACHED.
         run: |
           options=("--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" "--disk_cache=$HOME/.cache/personal-cloud-bazel/actions")
@@ -357,10 +368,12 @@ jobs:
                 tail -n 2000 "$file" || true
               done
           }
+          kept="$RUNNER_TEMP/private-failure-logs"
           failed() {
-            cat "$log"
+            mkdir -p "$kept"
+            cp "$log" "$kept/bazel.log"
             if [ "$1" = 124 ] || { [ "$1" = 137 ] && [ "$(date +%s)" -ge "$deadline" ]; }; then
-              attempt_logs
+              attempt_logs > "$kept/attempts.log"
               echo "::error::PRIVATE_DEADLINE_REACHED"
             elif [ "$1" = 137 ]; then
               echo "::error::PRIVATE_COMMAND_KILLED"
@@ -390,9 +403,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         # The drill's Bazel output names a private target even when it passes: a passing drill prints only its own
-        # fixed-code notices and warnings (<PREFIX>_ROLLBACK_DRILL_<CODE>), a failing one prints all of its output.
-        # It ends at the test step's deadline (five minutes from now if that step set none), so a hanging drill
-        # still prints its output.
+        # fixed-code notices and warnings (<PREFIX>_ROLLBACK_DRILL_<CODE>), a failing one also its fixed-code errors,
+        # and keeps all of its output for the sealed failure output. It ends at the test step's deadline (five minutes
+        # from now if that step set none), so a hanging drill still keeps its output.
         run: |
           log="$RUNNER_TEMP/rollback-drill.log"
           trap 'rm -f "$log"' EXIT
@@ -403,7 +416,9 @@ jobs:
           if [ "$status" = 0 ]; then
             grep -E '^::(notice|warning)::[A-Z0-9]+_ROLLBACK_DRILL_[A-Z0-9_]+$' "$log" || true
           else
-            cat "$log"
+            grep -E '^::(notice|warning|error)::[A-Z0-9]+_ROLLBACK_DRILL_[A-Z0-9_]+$' "$log" || true
+            mkdir -p "$RUNNER_TEMP/private-failure-logs"
+            cp "$log" "$RUNNER_TEMP/private-failure-logs/rollback-drill.log"
             if [ "$status" = 124 ] || { [ "$status" = 137 ] && [ "$(date +%s)" -ge "$deadline" ]; }; then
               echo "::error::PRIVATE_DEADLINE_REACHED"
             elif [ "$status" = 137 ]; then
@@ -421,6 +436,31 @@ jobs:
         with:
           path: ~/.cache/personal-cloud-bazel/actions
           key: ${{ steps.action-cache.outputs.cache-primary-key }}
+      # A failing step above kept Bazel's, the query's or the drill's output in a runner directory instead of printing
+      # it, since it names private targets and quotes private test output. Only its ciphertext leaves the runner:
+      # sealed with keys derived from the private checkout's tree id (tools/bazel/ci/private_failure_logs.py) and
+      # kept 3 days; the private repository's ci/failure_logs.py opens it from a checkout that holds the commit.
+      - name: Seal the kept private failure output
+        if: failure()
+        env:
+          PRIVATE_REVISION: ${{ inputs.revision }}
+        run: |
+          kept="$RUNNER_TEMP/private-failure-logs"
+          if [ ! -d "$kept" ]; then exit 0; fi
+          if ! key=$(git -C private rev-parse --verify --quiet 'HEAD^{tree}' 2> /dev/null); then
+            rm -rf "$kept"
+            echo "::error::PRIVATE_FAILURE_LOGS_KEY_FAILED"
+            exit 1
+          fi
+          PRIVATE_FAILURE_LOGS_KEY="$key" PRIVATE_FAILURE_LOGS_REVISION="$PRIVATE_REVISION" \
+            python3 tools/bazel/ci/private_failure_logs.py seal --directory "$kept" --output "$RUNNER_TEMP/private-failure-logs.bin"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: private-failure-logs-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/private-failure-logs.bin
+          retention-days: 3
+          if-no-files-found: ignore
 
   shards:
     name: Test private targets shard ${{ matrix.shard }}
@@ -430,7 +470,7 @@ jobs:
     timeout-minutes: 35
     permissions:
       contents: read
-      packages: read
+      packages: read # the storage rollback drill pulls a pinned private image
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.shard_matrix) }}
@@ -439,6 +479,7 @@ jobs:
         run: echo "PRIVATE_JOB_START=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ inputs.source }}
           persist-credentials: false
       - uses: ./.github/actions/private-checkout
         with:
@@ -451,9 +492,9 @@ jobs:
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/personal-cloud-bazel/repository
-          key: bazel-9.3.1-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
+          key: bazel-9.3.3-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
           restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-repository-
+            bazel-9.3.3-${{ runner.os }}-repository-
       - name: Cache bucket (UTC ISO week)
         id: cache-bucket
         run: printf 'week=%s\n' "$(date -u +%G-W%V)" >> "$GITHUB_OUTPUT"
@@ -461,22 +502,22 @@ jobs:
         id: action-cache
         with:
           path: ~/.cache/personal-cloud-bazel/actions
-          key: bazel-9.3.1-${{ runner.os }}-private-shard-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}
+          key: bazel-9.3.3-${{ runner.os }}-private-shard-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-${{ steps.cache-bucket.outputs.week }}
           restore-keys: |
-            bazel-9.3.1-${{ runner.os }}-private-shard-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-private-single-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-python-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-node-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-workerd-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
-            bazel-9.3.1-${{ runner.os }}-private-shard-${{ matrix.shard }}-
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+            bazel-9.3.3-${{ runner.os }}-private-shard-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.3.3-${{ runner.os }}-private-single-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.3.3-${{ runner.os }}-python-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.3.3-${{ runner.os }}-node-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.3.3-${{ runner.os }}-workerd-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}-
+            bazel-9.3.3-${{ runner.os }}-private-shard-${{ matrix.shard }}-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: private-target-index-${{ github.sha }}
           path: ${{ runner.temp }}
       # The plan job's index names positions in the private test list: the shard runs the planner's query again, checks
       # the list's digest under the same tree id's key and writes its share of the selection, the same round robin as
-      # before (p % n == i over the planner's order). Bazel's output goes to a runner file printed only when the query
-      # fails; the query stops at the test step's deadline.
+      # before (p % n == i over the planner's order). Bazel's output goes to a runner file, kept for the sealed
+      # failure output when the query fails; the query stops at the test step's deadline.
       - name: Select this shard's private targets
         env:
           SHARD_INDEX: ${{ matrix.shard }}
@@ -494,7 +535,8 @@ jobs:
           status=0
           timeout --signal=INT --kill-after=60 "$(left)" bazel query 'tests(@private//:check)' --output=label "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" > "$universe" 2> "$log" || status=$?
           if [ "$status" != 0 ]; then
-            cat "$log"
+            mkdir -p "$RUNNER_TEMP/private-failure-logs"
+            cp "$log" "$RUNNER_TEMP/private-failure-logs/query.log"
             echo "::error::PRIVATE_TARGET_QUERY_FAILED"
             exit 1
           fi
@@ -504,9 +546,9 @@ jobs:
           SHARD_INDEX: ${{ matrix.shard }}
           SHARD_COUNT: ${{ matrix.shards }}
           BUILD_REQUIRED: ${{ needs.plan.outputs.build_required }}
-        # As in single mode: the shard's targets are a count and a digest of its list, Bazel's output reaches the
-        # log only when the build or a test fails, and Bazel and the drill share a deadline 31 minutes after the
-        # job starts, at which the step also prints the logs of the test attempts that failed before it.
+        # As in single mode: the shard's targets are a count and a digest of its list, Bazel's output is kept for the
+        # sealed failure output only when the build or a test fails, and Bazel and the drill share a deadline 31
+        # minutes after the job starts, at which the step also keeps the logs of the test attempts that failed.
         run: |
           deadline=$((${PRIVATE_JOB_START:-$(date +%s)} + 31 * 60))
           echo "PRIVATE_DEADLINE=$deadline" >> "$GITHUB_ENV"
@@ -522,10 +564,12 @@ jobs:
                 tail -n 2000 "$file" || true
               done
           }
+          kept="$RUNNER_TEMP/private-failure-logs"
           failed() {
-            cat "$log"
+            mkdir -p "$kept"
+            cp "$log" "$kept/bazel.log"
             if [ "$1" = 124 ] || { [ "$1" = 137 ] && [ "$(date +%s)" -ge "$deadline" ]; }; then
-              attempt_logs
+              attempt_logs > "$kept/attempts.log"
               echo "::error::PRIVATE_DEADLINE_REACHED"
             elif [ "$1" = 137 ]; then
               echo "::error::PRIVATE_COMMAND_KILLED"
@@ -566,9 +610,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         # The drill's Bazel output names a private target even when it passes: a passing drill prints only its own
-        # fixed-code notices and warnings (<PREFIX>_ROLLBACK_DRILL_<CODE>), a failing one prints all of its output.
-        # It ends at the test step's deadline (five minutes from now if that step set none), so a hanging drill
-        # still prints its output.
+        # fixed-code notices and warnings (<PREFIX>_ROLLBACK_DRILL_<CODE>), a failing one also its fixed-code errors,
+        # and keeps all of its output for the sealed failure output. It ends at the test step's deadline (five minutes
+        # from now if that step set none), so a hanging drill still keeps its output.
         run: |
           log="$RUNNER_TEMP/rollback-drill.log"
           trap 'rm -f "$log"' EXIT
@@ -579,7 +623,9 @@ jobs:
           if [ "$status" = 0 ]; then
             grep -E '^::(notice|warning)::[A-Z0-9]+_ROLLBACK_DRILL_[A-Z0-9_]+$' "$log" || true
           else
-            cat "$log"
+            grep -E '^::(notice|warning|error)::[A-Z0-9]+_ROLLBACK_DRILL_[A-Z0-9_]+$' "$log" || true
+            mkdir -p "$RUNNER_TEMP/private-failure-logs"
+            cp "$log" "$RUNNER_TEMP/private-failure-logs/rollback-drill.log"
             if [ "$status" = 124 ] || { [ "$status" = 137 ] && [ "$(date +%s)" -ge "$deadline" ]; }; then
               echo "::error::PRIVATE_DEADLINE_REACHED"
             elif [ "$status" = 137 ]; then
@@ -597,6 +643,31 @@ jobs:
         with:
           path: ~/.cache/personal-cloud-bazel/actions
           key: ${{ steps.action-cache.outputs.cache-primary-key }}
+      # A failing step above kept Bazel's, the query's or the drill's output in a runner directory instead of printing
+      # it, since it names private targets and quotes private test output. Only its ciphertext leaves the runner:
+      # sealed with keys derived from the private checkout's tree id (tools/bazel/ci/private_failure_logs.py) and
+      # kept 3 days; the private repository's ci/failure_logs.py opens it from a checkout that holds the commit.
+      - name: Seal the kept private failure output
+        if: failure()
+        env:
+          PRIVATE_REVISION: ${{ inputs.revision }}
+        run: |
+          kept="$RUNNER_TEMP/private-failure-logs"
+          if [ ! -d "$kept" ]; then exit 0; fi
+          if ! key=$(git -C private rev-parse --verify --quiet 'HEAD^{tree}' 2> /dev/null); then
+            rm -rf "$kept"
+            echo "::error::PRIVATE_FAILURE_LOGS_KEY_FAILED"
+            exit 1
+          fi
+          PRIVATE_FAILURE_LOGS_KEY="$key" PRIVATE_FAILURE_LOGS_REVISION="$PRIVATE_REVISION" \
+            python3 tools/bazel/ci/private_failure_logs.py seal --directory "$kept" --output "$RUNNER_TEMP/private-failure-logs.bin"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: private-failure-logs-${{ github.job }}-${{ strategy.job-index }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/private-failure-logs.bin
+          retention-days: 3
+          if-no-files-found: ignore
 
   # Production jobs refuse a pinned private commit that is not yet on the private main, and so does the main run's
   # own private check. A branch push fails here first, so its gate stays red until the private change has landed.

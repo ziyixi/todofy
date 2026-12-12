@@ -63,6 +63,8 @@ export const EXPECTS_MAX = 8;
 export const ITEMS_TABLE = 'ops_items';
 const STATES_SQL = ITEM_STATES.map((state) => `'${state}'`).join(',');
 const VIAS_SQL = VIAS.map((via) => `'${via}'`).join(',');
+/** The audit rows of Home's passkeys (../passkeys.ts PASSKEY_EVENTS), as SQL: a partial index's condition. */
+export const PASSKEY_AUDIT_OPS = "op IN ('passkey_registered', 'passkey_removed', 'passkey_proof')";
 
 /** HomeState's inbox tables (state.ts SCHEMA), created at every start; the backup copies them (backup.ts). */
 export const ITEM_SCHEMA = [
@@ -113,6 +115,8 @@ export const ITEM_SCHEMA = [
   )`,
   'CREATE INDEX IF NOT EXISTS ops_audit_by_at ON ops_audit (at)',
   'CREATE INDEX IF NOT EXISTS ops_audit_by_item ON ops_audit (item, at)',
+  // The passkeys' few rows, which Home's pages list (../ops-home.ts): a query names exactly PASSKEY_AUDIT_OPS to use it.
+  `CREATE INDEX IF NOT EXISTS ops_audit_passkeys ON ops_audit (at) WHERE ${PASSKEY_AUDIT_OPS}`,
 ];
 
 // ---- values ------------------------------------------------------------------------------------------------

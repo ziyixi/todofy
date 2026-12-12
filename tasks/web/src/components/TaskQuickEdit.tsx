@@ -32,37 +32,18 @@ export function draftOf(task: Task): TaskDraft {
 }
 
 type Property = 'date' | 'deadline' | 'priority' | 'labels' | 'project';
+type Patch = (values: Partial<TaskDraft>) => void;
+type OpenChange = (property: Property) => (next: boolean) => void;
 
-// feature: task.quick-edit
 /**
- * Todoist-style inline editing in the list (the row menu's Edit): name, description, date, deadline, priority,
- * labels and project, saved in one etag-checked write. The row is read once (GetTask) for the full description and
- * a fresh etag; until it arrives the description is disabled at its final height, so nothing jumps. Enter in the
- * name saves, Escape cancels, Ctrl/Cmd+Enter saves from the description. Everything else stays in task details.
+ * The quick editor's draft. The row is read once (GetTask) for the full description and a fresh etag; what the
+ * owner already changed stays, and everything else comes from the fresh read.
  */
-export function TaskQuickEdit({
-  task,
-  catalog,
-  onSave,
-  onClose,
-  onOpenDetails,
-}: {
-  task: Task;
-  catalog: Catalog;
-  onSave: (draft: TaskDraft, original: Task) => Promise<unknown>;
-  onClose: () => void;
-  onOpenDetails: () => void;
-}) {
+function useQuickEditDraft(task: Task) {
   const [original, setOriginal] = useState<Task>();
   const [draft, setDraft] = useState<TaskDraft>(() => draftOf(task));
-  const [dateText, setDateText] = useState('');
-  const [open, setOpen] = useState<Property | null>(null);
-  const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const title = useRef<HTMLInputElement>(null);
-  const root = useRef<HTMLDivElement>(null);
   const touched = useRef(new Set<keyof TaskDraft>());
-  const zone = draft.dueTimezone || catalog.timeZone;
   useEffect(() => {
     let active = true;
     void api
@@ -84,14 +65,174 @@ export function TaskQuickEdit({
       active = false;
     };
   }, [task.name]);
-  useEffect(() => {
-    title.current?.focus();
-    title.current?.select();
-  }, []);
   function patch(values: Partial<TaskDraft>) {
     for (const key of Object.keys(values) as (keyof TaskDraft)[]) touched.current.add(key);
     setDraft((current) => ({ ...current, ...values }));
   }
+  return { original, draft, error, setError, patch };
+}
+
+/** Date (typed or picked), deadline, priority and labels. */
+function QuickEditChips({
+  task,
+  original,
+  catalog,
+  draft,
+  patch,
+  busy,
+  open,
+  change,
+  close,
+}: {
+  task: Task;
+  original: Task | undefined;
+  catalog: Catalog;
+  draft: TaskDraft;
+  patch: Patch;
+  busy: boolean;
+  open: Property | null;
+  change: OpenChange;
+  close: () => void;
+}) {
+  const [dateText, setDateText] = useState('');
+  const zone = draft.dueTimezone || catalog.timeZone;
+  return (
+    <div className="quick-edit-chips">
+      <SchedulePicker
+        label="Date"
+        open={open === 'date'}
+        onOpenChange={change('date')}
+        value={draft.dueDate}
+        disabled={busy}
+        timeZone={zone}
+        onChange={async (date) => {
+          const schedule = await scheduledDate(date, scheduledTime(draft.dueDatetime, zone), zone);
+          patch({ ...schedule, ...(!date ? { recurrence: '' } : {}) });
+        }}
+        text={dateText}
+        onTextChange={setDateText}
+        onParse={async () => {
+          const result = await taskScheduleFromText(original ?? task, dateText, catalog.timeZone);
+          patch(result.values);
+          setDateText('');
+          close();
+        }}
+        time={scheduledTime(draft.dueDatetime, zone)}
+        recurrence={draft.recurrence}
+      />
+      <SchedulePicker
+        label="Deadline"
+        open={open === 'deadline'}
+        onOpenChange={change('deadline')}
+        value={draft.deadline}
+        disabled={busy}
+        timeZone={catalog.timeZone}
+        onChange={(deadline) => patch({ deadline })}
+      />
+      <PriorityPicker
+        value={draft.priority}
+        disabled={busy}
+        open={open === 'priority'}
+        onOpenChange={change('priority')}
+        onChange={(priority) => patch({ priority })}
+      />
+      <LabelPicker
+        labels={catalog.labels}
+        selectedIds={draft.labelIds}
+        onChange={(labelIds) => patch({ labelIds })}
+        disabled={busy}
+        open={open === 'labels'}
+        onOpenChange={change('labels')}
+      />
+    </div>
+  );
+}
+
+/** The project (a move to another project leaves the parent), Details, Cancel and Save. */
+function QuickEditFooter({
+  catalog,
+  draft,
+  patch,
+  busy,
+  saving,
+  open,
+  change,
+  onOpenDetails,
+  onClose,
+  onSave,
+}: {
+  catalog: Catalog;
+  draft: TaskDraft;
+  patch: Patch;
+  busy: boolean;
+  saving: boolean;
+  open: Property | null;
+  change: OpenChange;
+  onOpenDetails: () => void;
+  onClose: () => void;
+  onSave: () => void;
+}) {
+  return (
+    <footer className="quick-edit-footer">
+      <ProjectPicker
+        catalog={catalog}
+        projectId={draft.projectId}
+        sectionId={draft.sectionId}
+        disabled={busy}
+        open={open === 'project'}
+        onOpenChange={change('project')}
+        onChange={(projectId, sectionId) =>
+          patch({
+            projectId,
+            sectionId,
+            parentId: draft.projectId === projectId ? draft.parentId : '',
+          })
+        }
+      />
+      <span className="spacer" />
+      <button type="button" className="text-button" onClick={onOpenDetails} title="Open task details">
+        <Maximize2 size={13} />
+        Details
+      </button>
+      <button type="button" className="secondary-button" onClick={onClose}>
+        Cancel
+      </button>
+      <button type="button" className="primary-button" disabled={busy || !draft.title.trim()} onClick={onSave}>
+        {saving ? 'Saving…' : 'Save'}
+      </button>
+    </footer>
+  );
+}
+
+// feature: task.quick-edit
+/**
+ * Todoist-style inline editing in the list (the row menu's Edit): name, description, date, deadline, priority,
+ * labels and project, saved in one etag-checked write. The row is read once (GetTask) for the full description and
+ * a fresh etag; until it arrives the description is disabled at its final height, so nothing jumps. Enter in the
+ * name saves, Escape cancels, Ctrl/Cmd+Enter saves from the description. Everything else stays in task details.
+ */
+export function TaskQuickEdit({
+  task,
+  catalog,
+  onSave,
+  onClose,
+  onOpenDetails,
+}: {
+  task: Task;
+  catalog: Catalog;
+  onSave: (draft: TaskDraft, original: Task) => Promise<unknown>;
+  onClose: () => void;
+  onOpenDetails: () => void;
+}) {
+  const { original, draft, error, setError, patch } = useQuickEditDraft(task);
+  const [open, setOpen] = useState<Property | null>(null);
+  const [saving, setSaving] = useState(false);
+  const title = useRef<HTMLInputElement>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    title.current?.focus();
+    title.current?.select();
+  }, []);
   const busy = saving || !original;
   async function save() {
     if (!original || saving) return;
@@ -127,9 +268,10 @@ export function TaskQuickEdit({
       void save();
     }
   }
-  const change = (property: Property) => (next: boolean) =>
+  const change: OpenChange = (property) => (next) =>
     setOpen((current) => (next ? property : current === property ? null : current));
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- Escape and Enter reach the editor from any of its fields and buttons; the group itself takes no focus.
     <div
       ref={root}
       className="task-quick-edit"
@@ -157,92 +299,34 @@ export function TaskQuickEdit({
         disabled={busy}
         onChange={(event) => patch({ description: event.target.value })}
       />
-      <div className="quick-edit-chips">
-        <SchedulePicker
-          label="Date"
-          open={open === 'date'}
-          onOpenChange={change('date')}
-          value={draft.dueDate}
-          disabled={busy}
-          timeZone={zone}
-          onChange={async (date) => {
-            const schedule = await scheduledDate(date, scheduledTime(draft.dueDatetime, zone), zone);
-            patch({ ...schedule, ...(!date ? { recurrence: '' } : {}) });
-          }}
-          text={dateText}
-          onTextChange={setDateText}
-          onParse={async () => {
-            const result = await taskScheduleFromText(original ?? task, dateText, catalog.timeZone);
-            patch(result.values);
-            setDateText('');
-            setOpen(null);
-          }}
-          time={scheduledTime(draft.dueDatetime, zone)}
-          recurrence={draft.recurrence}
-        />
-        <SchedulePicker
-          label="Deadline"
-          open={open === 'deadline'}
-          onOpenChange={change('deadline')}
-          value={draft.deadline}
-          disabled={busy}
-          timeZone={catalog.timeZone}
-          onChange={(deadline) => patch({ deadline })}
-        />
-        <PriorityPicker
-          value={draft.priority}
-          disabled={busy}
-          open={open === 'priority'}
-          onOpenChange={change('priority')}
-          onChange={(priority) => patch({ priority })}
-        />
-        <LabelPicker
-          labels={catalog.labels}
-          selectedIds={draft.labelIds}
-          onChange={(labelIds) => patch({ labelIds })}
-          disabled={busy}
-          open={open === 'labels'}
-          onOpenChange={change('labels')}
-        />
-      </div>
+      <QuickEditChips
+        task={task}
+        original={original}
+        catalog={catalog}
+        draft={draft}
+        patch={patch}
+        busy={busy}
+        open={open}
+        change={change}
+        close={() => setOpen(null)}
+      />
       {error && (
         <p className="quick-edit-error" role="alert">
           {error}
         </p>
       )}
-      <footer className="quick-edit-footer">
-        <ProjectPicker
-          catalog={catalog}
-          projectId={draft.projectId}
-          sectionId={draft.sectionId}
-          disabled={busy}
-          open={open === 'project'}
-          onOpenChange={change('project')}
-          onChange={(projectId, sectionId) =>
-            patch({
-              projectId,
-              sectionId,
-              parentId: draft.projectId === projectId ? draft.parentId : '',
-            })
-          }
-        />
-        <span className="spacer" />
-        <button type="button" className="text-button" onClick={onOpenDetails} title="Open task details">
-          <Maximize2 size={13} />
-          Details
-        </button>
-        <button type="button" className="secondary-button" onClick={onClose}>
-          Cancel
-        </button>
-        <button
-          type="button"
-          className="primary-button"
-          disabled={busy || !draft.title.trim()}
-          onClick={() => void save()}
-        >
-          {saving ? 'Saving…' : 'Save'}
-        </button>
-      </footer>
+      <QuickEditFooter
+        catalog={catalog}
+        draft={draft}
+        patch={patch}
+        busy={busy}
+        saving={saving}
+        open={open}
+        change={change}
+        onOpenDetails={onOpenDetails}
+        onClose={onClose}
+        onSave={() => void save()}
+      />
     </div>
   );
 }

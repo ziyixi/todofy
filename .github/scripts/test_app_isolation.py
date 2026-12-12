@@ -5,14 +5,14 @@ This is rule ISOLATION of tools/rules/rules.toml (what it means and how to fix a
 Root AGENTS.md: an app imports only its own code and the shared code in proto/ (the npm package @ziyixi/proto and the
 Python package ziyixi-proto), contracts/ and packages/. tools/ is test, build and deploy tooling: an app's tests and
 its build and deploy scripts may import it, the sources it ships never do; its tsconfig files may extend the shared
-flags in tools/config, and its eslint.config.js may import the lint presets there. The website is stricter: of the shared
-code it uses only proto/.
+flags in tools/config, and its eslint.config.js may import the lint presets there. The website is stricter: of the
+shared code it uses only proto/.
 
 For every app of the service catalog this resolves
 - the relative imports of its TypeScript and JavaScript files (static, re-export, side-effect, dynamic, require),
 - the paths its Python files add to sys.path or load with importlib's spec_from_file_location, and
-- the local dependencies of its package.json files (workspace:, file:, link:), the "paths" and "extends" of its tsconfig files
-  and the path sources and workspace members of its pyproject.toml files,
+- the local dependencies of its package.json files (workspace:, file:, link:), the "paths" and "extends" of its tsconfig
+  files and the path sources and workspace members of its pyproject.toml files,
 and requires every target to lie in the app itself or in a directory the app may use. A bare specifier is an installed
 package (covered by the package.json check) or a path alias. tsconfig "paths" are checked to stay in the app; the vite
 and vitest aliases, which this does not read, map the same in-app prefixes ("@" to "." or "./src"). An alias followed
@@ -21,13 +21,14 @@ Python 3.11+ (tomllib), as CI's ubuntu-24.04 python3 has; standard library only.
 """
 
 import ast
-from functools import cache
+import contextlib
 import json
 import os
 import re
 import subprocess
 import sys
 import unittest
+from functools import cache
 from pathlib import Path, PurePosixPath
 
 try:
@@ -94,6 +95,131 @@ class Unanchored(Exception):
 PARAMETER, OPAQUE = object(), object()
 
 
+def _constant(node: ast.expr) -> str:
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    raise Unresolved(ast.unparse(node))
+
+
+class _PathExpressions:
+    """Follows a path expression of one module, `file`, to the path it names (python_paths)."""
+
+    def __init__(self, file: Path):
+        self.file = file
+
+    def evaluate(self, node: ast.expr, scope: dict, depth: int = 0) -> Path:
+        if depth > 50:
+            raise Unresolved(ast.unparse(node))
+        if isinstance(node, ast.Name):
+            return self._name(node, scope, depth)
+        if isinstance(node, ast.Call):
+            return self._call(node, scope, depth)
+        if isinstance(node, ast.Attribute) and node.attr == "parent":
+            return self.evaluate(node.value, scope, depth + 1).parent
+        if (
+            isinstance(node, ast.Subscript)
+            and isinstance(node.value, ast.Attribute)
+            and node.value.attr == "parents"
+            and isinstance(node.slice, ast.Constant)
+            and isinstance(node.slice.value, int)
+        ):
+            return self.evaluate(node.value.value, scope, depth + 1).parents[node.slice.value]
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
+            return self.evaluate(node.left, scope, depth + 1) / _constant(node.right)
+        raise Unresolved(ast.unparse(node))
+
+    def _name(self, node: ast.Name, scope: dict, depth: int) -> Path:
+        if node.id == "__file__":
+            return self.file
+        bound = scope.get(node.id, OPAQUE)
+        if bound is PARAMETER:
+            raise Unanchored(node.id)
+        if bound is OPAQUE:
+            raise Unresolved(node.id)
+        return self.evaluate(bound, scope, depth + 1)
+
+    def _call(self, node: ast.Call, scope: dict, depth: int) -> Path:
+        function = ast.unparse(node.func)
+        if function in PATH_CALLS and len(node.args) == 1:
+            return self.evaluate(node.args[0], scope, depth + 1)
+        if function == "os.path.dirname" and len(node.args) == 1:
+            return self.evaluate(node.args[0], scope, depth + 1).parent
+        if function == "os.path.join" and node.args:
+            return self.evaluate(node.args[0], scope, depth + 1).joinpath(*map(_constant, node.args[1:]))
+        if isinstance(node.func, ast.Attribute):
+            base, method = node.func.value, node.func.attr
+            if method in {"resolve", "absolute"} and not node.args:
+                return self.evaluate(base, scope, depth + 1)
+            if method == "with_name" and len(node.args) == 1:
+                return self.evaluate(base, scope, depth + 1).with_name(_constant(node.args[0]))
+            if method == "joinpath":
+                return self.evaluate(base, scope, depth + 1).joinpath(*map(_constant, node.args))
+        raise Unresolved(ast.unparse(node))
+
+
+class _PathReader(ast.NodeVisitor):
+    """Collects the paths a module adds to sys.path or loads, following names in source order (python_paths)."""
+
+    def __init__(self, file: Path):
+        self.paths = _PathExpressions(file)
+        self.found: list[Path] = []
+        # A name maps to the expression it was last assigned, PARAMETER or OPAQUE; a missing name is OPAQUE.
+        self.scope: dict[str, object] = {}
+
+    def visit_FunctionDef(self, node):
+        outer = self.scope
+        # Closures see the module's names; parameters shadow them with an unknown value.
+        self.scope = {**outer, **{arg.arg: PARAMETER for arg in ast.walk(node.args) if isinstance(arg, ast.arg)}}
+        self.generic_visit(node)
+        self.scope = outer
+
+    visit_AsyncFunctionDef = visit_FunctionDef
+    visit_Lambda = visit_FunctionDef
+
+    # Any binding not followed below (a tuple target, for, with, an import) leaves its names OPAQUE.
+    def visit_Name(self, node):
+        if isinstance(node.ctx, ast.Store):
+            self.scope[node.id] = OPAQUE
+
+    def visit_alias(self, node):
+        self.scope[node.asname or node.name.split(".")[0]] = OPAQUE
+
+    def visit_Assign(self, node):
+        self.generic_visit(node)
+        for target in node.targets:
+            if isinstance(target, ast.Name):
+                self.scope[target.id] = node.value
+
+    def visit_AnnAssign(self, node):
+        self.generic_visit(node)
+        if isinstance(node.target, ast.Name) and node.value:
+            self.scope[node.target.id] = node.value
+
+    visit_NamedExpr = visit_AnnAssign
+
+    def visit_AugAssign(self, node):
+        previous = self.scope.get(node.target.id, OPAQUE) if isinstance(node.target, ast.Name) else OPAQUE
+        self.generic_visit(node)
+        if isinstance(previous, ast.expr):
+            self.scope[node.target.id] = ast.BinOp(previous, node.op, node.value)
+        elif isinstance(node.target, ast.Name):
+            self.scope[node.target.id] = previous
+
+    def visit_Call(self, node):
+        self.generic_visit(node)
+        function = ast.unparse(node.func)
+        if function == "sys.path.insert" and len(node.args) == 2:
+            argument = node.args[1]
+        elif function == "sys.path.append" and len(node.args) == 1:
+            argument = node.args[0]
+        elif function.endswith("spec_from_file_location") and len(node.args) >= 2:
+            argument = node.args[1]
+        else:
+            return
+        with contextlib.suppress(Unanchored):
+            self.found.append(Path(os.path.normpath(self.paths.evaluate(argument, self.scope))))
+
+
 def python_paths(source: str, file: Path) -> list[Path]:
     """Every path a module adds to sys.path or loads with spec_from_file_location.
 
@@ -102,113 +228,9 @@ def python_paths(source: str, file: Path) -> list[Path]:
     module's own reach and is skipped. Any other form, a name bound by a tuple, for, with or import among them, raises
     Unresolved, so a new way of reaching another directory is looked at instead of passing silently.
     """
-
-    def constant(node: ast.expr) -> str:
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            return node.value
-        raise Unresolved(ast.unparse(node))
-
-    def evaluate(node: ast.expr, scope: dict, depth: int = 0) -> Path:
-        if depth > 50:
-            raise Unresolved(ast.unparse(node))
-        if isinstance(node, ast.Name):
-            if node.id == "__file__":
-                return file
-            bound = scope.get(node.id, OPAQUE)
-            if bound is PARAMETER:
-                raise Unanchored(node.id)
-            if bound is OPAQUE:
-                raise Unresolved(node.id)
-            return evaluate(bound, scope, depth + 1)
-        if isinstance(node, ast.Call):
-            function = ast.unparse(node.func)
-            if function in PATH_CALLS and len(node.args) == 1:
-                return evaluate(node.args[0], scope, depth + 1)
-            if function == "os.path.dirname" and len(node.args) == 1:
-                return evaluate(node.args[0], scope, depth + 1).parent
-            if function == "os.path.join" and node.args:
-                return evaluate(node.args[0], scope, depth + 1).joinpath(*map(constant, node.args[1:]))
-            if isinstance(node.func, ast.Attribute):
-                base, method = node.func.value, node.func.attr
-                if method in {"resolve", "absolute"} and not node.args:
-                    return evaluate(base, scope, depth + 1)
-                if method == "with_name" and len(node.args) == 1:
-                    return evaluate(base, scope, depth + 1).with_name(constant(node.args[0]))
-                if method == "joinpath":
-                    return evaluate(base, scope, depth + 1).joinpath(*map(constant, node.args))
-        if isinstance(node, ast.Attribute) and node.attr == "parent":
-            return evaluate(node.value, scope, depth + 1).parent
-        if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Attribute) and node.value.attr == "parents":
-            if isinstance(node.slice, ast.Constant) and isinstance(node.slice.value, int):
-                return evaluate(node.value.value, scope, depth + 1).parents[node.slice.value]
-        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
-            return evaluate(node.left, scope, depth + 1) / constant(node.right)
-        raise Unresolved(ast.unparse(node))
-
-    found: list[Path] = []
-
-    class Reader(ast.NodeVisitor):
-        def __init__(self):
-            # A name maps to the expression it was last assigned, PARAMETER or OPAQUE; a missing name is OPAQUE.
-            self.scope: dict[str, object] = {}
-
-        def visit_FunctionDef(self, node):
-            outer = self.scope
-            # Closures see the module's names; parameters shadow them with an unknown value.
-            self.scope = {**outer, **{arg.arg: PARAMETER for arg in ast.walk(node.args) if isinstance(arg, ast.arg)}}
-            self.generic_visit(node)
-            self.scope = outer
-
-        visit_AsyncFunctionDef = visit_FunctionDef
-        visit_Lambda = visit_FunctionDef
-
-        # Any binding not followed below (a tuple target, for, with, an import) leaves its names OPAQUE.
-        def visit_Name(self, node):
-            if isinstance(node.ctx, ast.Store):
-                self.scope[node.id] = OPAQUE
-
-        def visit_alias(self, node):
-            self.scope[node.asname or node.name.split(".")[0]] = OPAQUE
-
-        def visit_Assign(self, node):
-            self.generic_visit(node)
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    self.scope[target.id] = node.value
-
-        def visit_AnnAssign(self, node):
-            self.generic_visit(node)
-            if isinstance(node.target, ast.Name) and node.value:
-                self.scope[node.target.id] = node.value
-
-        visit_NamedExpr = visit_AnnAssign
-
-        def visit_AugAssign(self, node):
-            previous = self.scope.get(node.target.id, OPAQUE) if isinstance(node.target, ast.Name) else OPAQUE
-            self.generic_visit(node)
-            if isinstance(previous, ast.expr):
-                self.scope[node.target.id] = ast.BinOp(previous, node.op, node.value)
-            elif isinstance(node.target, ast.Name):
-                self.scope[node.target.id] = previous
-
-        def visit_Call(self, node):
-            self.generic_visit(node)
-            function = ast.unparse(node.func)
-            if function == "sys.path.insert" and len(node.args) == 2:
-                argument = node.args[1]
-            elif function == "sys.path.append" and len(node.args) == 1:
-                argument = node.args[0]
-            elif function.endswith("spec_from_file_location") and len(node.args) >= 2:
-                argument = node.args[1]
-            else:
-                return
-            try:
-                found.append(Path(os.path.normpath(evaluate(argument, self.scope))))
-            except Unanchored:
-                pass
-
-    Reader().visit(ast.parse(source))
-    return found
+    reader = _PathReader(file)
+    reader.visit(ast.parse(source))
+    return reader.found
 
 
 def violation(app: str, importer: PurePosixPath, target: Path) -> str | None:

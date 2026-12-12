@@ -13,6 +13,7 @@ import {
   type PlanningState,
   type SeedTask,
 } from './planning-stub';
+import { readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
 
@@ -154,7 +155,7 @@ test('a dependency is added in the details, and completing its prerequisite in F
   await expect(waiting).toHaveCount(0);
   await expect(
     page.getByRole('region', { name: 'Committed', exact: true }).getByRole('button', {
-      name: /^Synthetic launch,.*Prerequisites completed$/u,
+      name: /^Synthetic launch, Prerequisites completed, /u,
     }),
   ).toBeVisible();
   expect(state.requests).toEqual([]);
@@ -200,7 +201,7 @@ test('a deadline and its start-ahead days are saved in one UpdateTask', async ({
   const state = await stubPlanning(page, {
     tasks: [outcome('report', 'Synthetic report')],
   });
-  const { etag } = (await (await request.get('/api/tasks/v1/tasks/report')).json()) as Json;
+  const { etag } = await readTask(request, 'report');
   const deadline = addDays(state.today, 10);
   await openPlan(page, state);
   const dialog = await details(page, 'Synthetic report');
@@ -343,7 +344,12 @@ test('the weekly review link opens the checklist once and clears its parameter',
   await expect(review).toHaveCount(0);
   // Plan remembers the closed checklist; only the link's parameter could open it again.
   await expect
-    .poll(() => page.evaluate(() => JSON.parse(localStorage.getItem('tasks.plan-view') ?? '{}').review?.open))
+    .poll(() =>
+      page.evaluate(() => {
+        const saved: unknown = JSON.parse(localStorage.getItem('tasks.plan-view') ?? '{}');
+        return (saved as { review?: { open?: boolean } }).review?.open;
+      }),
+    )
     .toBe(false);
   await page.reload();
   await expect(page.getByRole('region', { name: 'Weekly goals' })).toBeVisible();
@@ -391,7 +397,7 @@ test("a Step's panel sets only its time in Tasks, and shows it again when reopen
       body: expect.objectContaining({ duration_minutes: 60 }),
     },
   ]);
-  const saved = await (await request.get(`/api/tasks/v1/tasks/${draft}`)).json();
+  const saved = await readTask(request, draft);
   expect(saved.duration_minutes).toBe(60);
   // The saved estimate stays pressed and focused, moves nothing, and costs no planning read.
   await expect(sixty).toHaveAttribute('aria-pressed', 'true');
@@ -481,7 +487,7 @@ test('Plan deletes a Step inline, removes its queue row and preserves its record
   await addRecord(draft, today, 15, 'work');
   const before = await readFocus(today, today);
   expect(before.entries).toHaveLength(1);
-  const original = await (await request.get(`/api/tasks/v1/tasks/${draft}`)).json();
+  const original = await readTask(request, draft);
   await page.setViewportSize({ width: 1800, height: 1000 });
   await openPlan(page, state);
   await page.getByRole('tab', { name: 'Week', exact: true }).click();

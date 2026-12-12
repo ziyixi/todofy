@@ -1,0 +1,138 @@
+import AppKit
+import SwiftUI
+import TasksKit
+
+/// Window pictures of a development build against the stand-in API (tasks/mac/scripts/preview.py, synthetic data):
+/// with `TASKS_SNAPSHOT_DIR` set, the app shows the main pages, a task's details and the menu bar window, writes each
+/// as a PNG there and quits. It never runs against production (TasksServer.isDevelopment).
+@MainActor
+enum PreviewSnapshots {
+    static var directory: URL? {
+        guard TasksServer.isDevelopment, let path = ProcessInfo.processInfo.environment["TASKS_SNAPSHOT_DIR"], !path.isEmpty
+        else { return nil }
+        return URL(fileURLWithPath: path, isDirectory: true)
+    }
+
+    /// The window sizes to picture, from `TASKS_SNAPSHOT_SIZES` ("1440x900,1080x1500"); one size keeps plain names.
+    private static var sizes: [(name: String, size: NSSize)] {
+        let raw = ProcessInfo.processInfo.environment["TASKS_SNAPSHOT_SIZES"] ?? ""
+        let parsed = raw.split(separator: ",").compactMap { item -> (String, NSSize)? in
+            let parts = item.split(separator: "x").compactMap { Double($0) }
+            return parts.count == 2 ? (String(item), NSSize(width: parts[0], height: parts[1])) : nil
+        }
+        return parsed.isEmpty ? [("", NSSize(width: 1440, height: 900))] : parsed
+    }
+
+    static func run(_ model: AppModel) async {
+        guard let directory else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let defaults = UserDefaults.standard
+        let layout = defaults.string(forKey: "tasks.upcoming-layout")
+        let tab = defaults.string(forKey: "plan.tab")
+        let pages: [(String, Route)] = [
+            ("today", Route(page: .today)), ("inbox", Route(page: .inbox)), ("upcoming", Route(page: .upcoming)),
+            ("project", Route(page: .project, id: model.catalog.projects.first { !$0.inbox }?.id ?? "")),
+            ("completed", Route(page: .completed)), ("catalog", Route(page: .catalog)), ("plan", Route(page: .plan)),
+            ("focus", Route(page: .focus)), ("mail", Route(page: .mail)), ("goals", Route(page: .goals)),
+            ("gtd", Route(page: .gtd)),
+        ]
+        for (label, size) in sizes {
+            let prefix = label.isEmpty ? "" : "\(label)-"
+            mainWindow()?.setContentSize(size)
+            defaults.set("list", forKey: "tasks.upcoming-layout")
+            defaults.set("review", forKey: "plan.tab")
+            for (name, route) in pages {
+                model.editor = nil
+                model.route = route
+                await pause(2)
+                capture(prefix + name, in: directory)
+            }
+            // The other layouts of Upcoming and Plan.
+            defaults.set("board", forKey: "tasks.upcoming-layout")
+            model.route = Route(page: .upcoming)
+            await pause(1.5)
+            capture(prefix + "upcoming-board", in: directory)
+            defaults.set("week", forKey: "plan.tab")
+            model.route = Route(page: .plan)
+            await pause(1.5)
+            capture(prefix + "plan-week", in: directory)
+            // A task's details beside Today, and a new task.
+            model.route = Route(page: .today)
+            await pause(1.5)
+            if let first = model.tasks.first(where: { $0.childCount > 0 }) ?? model.tasks.first {
+                await model.openTask(first.id)
+                await pause(2)
+                capture(prefix + "today-details", in: directory)
+            }
+            // The date panel over the details, as the Date row opens it.
+            if let root = Overlays.shared.root {
+                let width = root.bounds.width
+                let today = model.today
+                Overlays.shared.show("snapshot-date", at: CGRect(x: max(8, width - 404 - 20 - 300), y: 150, width: 0, height: 0)) {
+                    DatePanel(value: DateChoice(date: today, time: "14:00", rule: "RRULE:FREQ=WEEKLY"), showsTime: true,
+                              showsRepeat: true) { _, _ in }
+                }
+                await pause(1.5)
+                capture(prefix + "date-panel", in: directory)
+                Overlays.shared.close()
+            }
+            model.addTask()
+            await pause(1.5)
+            capture(prefix + "new-task", in: directory)
+            model.editor = nil
+            // A row's menu (as right-click opens it) and a delete confirmation.
+            await pause(1)
+            if let first = model.tasks.first, let root = Overlays.shared.root {
+                TaskMenu.open(first, at: CGRect(x: root.bounds.width * 0.42, y: 210, width: 0, height: 0)) {}
+                await pause(1.5)
+                capture(prefix + "task-menu", in: directory)
+                Overlays.shared.close()
+                TaskMenu.confirmDelete(first, model: model)
+                await pause(1)
+                capture(prefix + "confirm", in: directory)
+                Overlays.shared.dismissDialog()
+            }
+        }
+        defaults.set(layout, forKey: "tasks.upcoming-layout")
+        defaults.set(tab, forKey: "plan.tab")
+        await menuBar(model, in: directory)
+        NSApp.terminate(nil)
+    }
+
+    private static func pause(_ seconds: Double) async {
+        try? await Task.sleep(for: .seconds(seconds))
+    }
+
+    /// The menu bar window's content, hosted in a plain window of its own (the status item cannot be opened here).
+    private static func menuBar(_ model: AppModel, in directory: URL) async {
+        let surfaces = NativeSurfaces.shared
+        await surfaces.refreshTimer()
+        let view = NSHostingView(rootView: MenuBarView().environment(model).environment(surfaces))
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 384, height: 600), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        await pause(2.5)
+        window.setContentSize(NSSize(width: 384, height: view.fittingSize.height))
+        view.layoutSubtreeIfNeeded()
+        await pause(0.5)
+        write(view, name: "menu-bar", in: directory)
+        window.orderOut(nil)
+    }
+
+    private static func capture(_ name: String, in directory: URL) {
+        guard let window = mainWindow(), let view = window.contentView?.superview ?? window.contentView else { return }
+        write(view, name: name, in: directory)
+    }
+
+    private static func write(_ view: NSView, name: String, in directory: URL) {
+        let bounds = view.bounds
+        guard let picture = view.bitmapImageRepForCachingDisplay(in: bounds) else { return }
+        view.cacheDisplay(in: bounds, to: picture)
+        try? picture.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("\(name).png"))
+    }
+
+    private static func mainWindow() -> NSWindow? {
+        NSApp.windows.first { $0.isVisible && $0.frame.width >= 600 && !($0 is NSPanel) }
+    }
+}

@@ -109,7 +109,7 @@ it('keeps an outcome card to a title and one left-aligned line, the deadline fir
   card('zh');
   const button = screen.getByRole('button');
   // The area is in the name and the edge colour, no longer a word on the card.
-  expect(button.getAttribute('aria-label')).toMatch(/^Hear back about the venue quote, 工作, 未设优先级, /u);
+  expect(button.getAttribute('aria-label')).toMatch(/^Hear back about the venue quote, .+, 工作, 未设优先级$/u);
   expect(button.querySelector('.planning-outcome-context')).toBeNull();
   expect(button.querySelector('.planning-outcome-title')!.hasAttribute('title')).toBe(false);
   expect(button.querySelectorAll('.planning-outcome-status')).toHaveLength(1);
@@ -123,7 +123,7 @@ it('keeps an outcome card to a title and one left-aligned line, the deadline fir
   // The deadline's full date stays the status's tooltip; screen readers hear the whole line.
   expect(document.querySelector('.planning-outcome-status')!.getAttribute('title')).toBe('Deadline: Thu, Oct 22');
   expect(screen.getByRole('button').getAttribute('aria-label')).toContain(
-    'Waiting for “Book the room” · Deadline Oct 22',
+    'Deadline Oct 22 · Waiting for “Book the room”, Thu, Oct 22',
   );
 });
 
@@ -194,7 +194,7 @@ it('names Parked in both languages and omits Waiting', async () => {
   expect(screen.queryByRole('region', { name: '等待中' })).toBeNull();
   expect(
     screen.getByRole('button', {
-      name: 'Submit the expense claim, 工作, 未设优先级, 明天截止，10月14日周三',
+      name: 'Submit the expense claim, 明天截止，10月14日周三, 工作, 未设优先级',
     }),
   ).toBeTruthy();
   expect(screen.getByRole('button', { name: '开始: Submit the expense claim' })).toBeTruthy();

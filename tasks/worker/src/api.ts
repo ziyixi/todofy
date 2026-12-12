@@ -38,6 +38,8 @@ export interface ApiContext {
   owner: string;
   bypassed: boolean;
   internal: boolean;
+  /** The TasksUiService methods (proto names) a service binding may call; null permits every method. */
+  methods: ReadonlySet<string> | null;
 }
 export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContext> = {
   getCatalog: (input, { env, now }) => getCatalog(env.DB, accountZone(env), now, input.includeTaskCounts !== false),
@@ -107,8 +109,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
         resource: input.project,
         request: input,
       },
-      true,
-      now,
+      { createNew: true, now },
     );
   },
   updateProject: (input, { env, now }) => {
@@ -125,8 +126,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
         ...(input.updateMask ? { updateMask: input.updateMask } : {}),
         request: input,
       },
-      false,
-      now,
+      { createNew: false, now },
     );
   },
   deleteProject: (input, { env, now }) => deleteCatalog(env.DB, 'projects', input, now),
@@ -142,8 +142,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
         resource: input.section,
         request: input,
       },
-      true,
-      now,
+      { createNew: true, now },
     );
   },
   updateSection: (input, { env, now }) => {
@@ -160,8 +159,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
         ...(input.updateMask ? { updateMask: input.updateMask } : {}),
         request: input,
       },
-      false,
-      now,
+      { createNew: false, now },
     );
   },
   deleteSection: (input, { env, now }) => deleteCatalog(env.DB, 'sections', input, now),
@@ -177,8 +175,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
         resource: input.label,
         request: input,
       },
-      true,
-      now,
+      { createNew: true, now },
     );
   },
   updateLabel: (input, { env, now }) => {
@@ -195,8 +192,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
         ...(input.updateMask ? { updateMask: input.updateMask } : {}),
         request: input,
       },
-      false,
-      now,
+      { createNew: false, now },
     );
   },
   deleteLabel: (input, { env, now }) => deleteCatalog(env.DB, 'labels', input, now),
@@ -212,8 +208,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
         resource: input.savedFilter,
         request: input,
       },
-      true,
-      now,
+      { createNew: true, now },
     );
   },
   updateSavedFilter: (input, { env, now }) => {
@@ -230,8 +225,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof TasksUiService>, ApiContex
         ...(input.updateMask ? { updateMask: input.updateMask } : {}),
         request: input,
       },
-      false,
-      now,
+      { createNew: false, now },
     );
   },
   deleteSavedFilter: (input, { env, now }) => deleteCatalog(env.DB, 'filters', input, now),

@@ -43,20 +43,21 @@ import stat
 import subprocess
 import sys
 import time
-from datetime import datetime, timezone
+from collections.abc import Callable
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Callable, Optional
+from types import ModuleType
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import infra_state  # noqa: E402  (same directory)
-from infra_state import Refused  # noqa: E402
+import infra_state
+from infra_state import Refused
 
 REPO = infra_state.REPO
 ADMIN = REPO / "mail-hero" / "deploy" / "cloudflare-admin.py"
 WRANGLER = REPO / "mail-hero" / "cloudflare" / "node_modules" / ".bin" / "wrangler"
 # The objects infra/ manages (README.md "Managed here"; test_infra_config.py ties the two together and to
 # the keys of access.tf and storage.tf, so adding an object without raising this fails the Changes job).
-EXPECTED_OBJECTS = 65
+EXPECTED_OBJECTS = 70
 EXIT_NOT_IMPORT_ONLY = 4
 
 
@@ -109,8 +110,10 @@ def read_passphrase_file(path: Path) -> str:
     return path.expanduser().read_text().strip()
 
 
-def load_admin():
+def load_admin() -> ModuleType:
     spec = importlib.util.spec_from_file_location("cloudflare_admin", ADMIN)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"cannot load {ADMIN}")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -136,7 +139,9 @@ def create_bucket(token: str, account: str) -> int:
     return 0
 
 
-def ensure_bucket(session: infra_state.Session, create: Callable[[], int], sleep=time.sleep) -> str:
+def ensure_bucket(
+    session: infra_state.Session, create: Callable[[], int], sleep: Callable[[float], object] = time.sleep
+) -> str:
     status, _ = session.s3("HEAD", "")
     if status == 200:
         return "exists"
@@ -165,7 +170,7 @@ def probe_conditional_writes(session: infra_state.Session) -> str:
     return f"not proven (HTTP {first} then {second}); keep the concurrency group, no use_lockfile"
 
 
-def bootstrap(args: argparse.Namespace, env: dict[str, str], admin=None) -> int:
+def bootstrap(args: argparse.Namespace, env: dict[str, str], admin: ModuleType | None = None) -> int:
     expected = args.expect
     step(1, "preconditions: OpenTofu, passphrase, values, token")
     version = tofu_version()
@@ -181,7 +186,7 @@ def bootstrap(args: argparse.Namespace, env: dict[str, str], admin=None) -> int:
         env["CLOUDFLARE_API_TOKEN"] = admin.credential(token_file)
     except (OSError, ValueError):
         raise Refused("the admin helper's token file is unavailable (owner-only file, chmod 600)") from None
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     # A new private directory under the parent (never an existing one): it keeps only tofu's log afterwards.
     work = infra_state.new_work_dir(
         args.work_dir or Path.home() / ".cache" / "todofy-infra", env, prefix=f"bootstrap-{stamp}-"
@@ -243,7 +248,7 @@ def bootstrap(args: argparse.Namespace, env: dict[str, str], admin=None) -> int:
         session.cleanup()
 
 
-def main(argv: Optional[list[str]] = None) -> int:
+def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument(
         "--var-file", type=Path, required=True, help="values file outside the repository (local_tfvars.py)"

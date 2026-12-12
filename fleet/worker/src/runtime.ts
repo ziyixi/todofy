@@ -10,7 +10,9 @@ export function workload(report: HostReport, key: string): WorkloadStatus | null
 export function runtimeHealthReady(item: WorkloadStatus): boolean {
   return (
     ['healthy', 'unsupported'].includes(item.health_state) ||
-    (item.health_state === 'degraded' && (item.unknown_count ?? 0) > 0)
+    (item.health_state === 'degraded' &&
+      // The gateway's degraded health is its login (health.ts codex_login_invalid), not its release.
+      ((item.unknown_count ?? 0) > 0 || item.workload_key === 'codex-gateway'))
   );
 }
 

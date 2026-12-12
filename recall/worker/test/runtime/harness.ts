@@ -57,6 +57,8 @@ export const SYNTHETIC_BINDINGS: Readonly<Record<string, string>> = {
   ACCESS_OWNER_ALIASES: '',
   INGEST_TOKEN_SHA256: sha256(INGEST_TOKEN),
   EXPORT_TOKEN_SHA256: sha256(EXPORT_TOKEN),
+  // The suites read the change feed and the blob route; production leaves them off (a harness may pass undefined).
+  EXPORT_ROUTES: 'on',
   DEV_AUTH_BYPASS: 'true',
   DEV_MANUAL_ALARMS: 'true',
 };

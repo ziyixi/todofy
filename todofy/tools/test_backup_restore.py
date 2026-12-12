@@ -103,7 +103,8 @@ def export(db: sqlite3.Connection, root: Path, table: sql.Table, prefix: str, pa
     """What runtime/backup.py stores for one table: its pages (and deferred values), a part per two pages."""
     db.row_factory = sqlite3.Row
     max_rid = db.execute(sql.max_rowid(table)).fetchone()["n"] or 0
-    parts, last, pages = [], 0, 0
+    parts: list[dict[str, Any]] = []
+    last, pages = 0, 0
     part = layout.Part()
     while rows := db.execute(sql.page(table), (last, max_rid, page_rows)).fetchall():
         for group in (
@@ -377,8 +378,10 @@ def test_long_values_are_appended_by_key_and_short_rows_stay_one_insert():
     table = {"name": "summaries", "columns": list(sql.SUMMARIES.columns), "key": ["event_id"]}
     short = row_statements(table, ["e1", 1, "s", "x", "m", "", 0, 3, None, None])
     assert short == [
-        "INSERT INTO summaries (event_id, created_at, subject, summary, model, task_id, imported, category_id,"
-        " triaged_at, brief) VALUES ('e1', 1, 's', 'x', 'm', '', 0, 3, NULL, NULL) ON CONFLICT DO NOTHING;"
+        (
+            "INSERT INTO summaries (event_id, created_at, subject, summary, model, task_id, imported, category_id,"
+            " triaged_at, brief) VALUES ('e1', 1, 's', 'x', 'm', '', 0, 3, NULL, NULL) ON CONFLICT DO NOTHING;"
+        )
     ]
     statements = row_statements(table, ["e'1", 1, "s", "长" * 100_000, "m", "", 0, None, None, "短"])
     assert statements[0].endswith("VALUES ('e''1', 1, 's', '', 'm', '', 0, NULL, NULL, '短') ON CONFLICT DO NOTHING;")

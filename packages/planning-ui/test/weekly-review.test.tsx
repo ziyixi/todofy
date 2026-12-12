@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { useState } from 'react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
-import { fakeActions } from './transport';
+import { fakeActions, requestUrl } from './transport';
 import { PlanView, type PlanViewProps } from '../src/PlanView';
 import { isoWeek, oldestUntouched, unscheduledCommitments, untouchedDays, WAITING_LABELS } from '../src/weekly-review';
 import { DEFAULT_PLAN_VIEW, mergePlanView, type PlanViewPatch, type PlanViewState } from '../src/plan-view-state';
@@ -38,7 +38,7 @@ async function props(actions: PlusActions = createPrototype()): Promise<PlanView
     editTask: vi.fn(),
     onWeekChange: vi.fn(),
     completeTask: vi.fn(),
-    completeReview: vi.fn(async () => true),
+    completeReview: vi.fn(() => Promise.resolve(true)),
   };
 }
 function openReview() {
@@ -116,12 +116,14 @@ it('keeps unclarified mail as the first line only, never as cards on the board',
 it("lists deadlines without a start-ahead choice in one line, with the editor's lead control", async () => {
   const actions = createPrototype();
   // Todofy's confirmed task: the lead chosen, so no longer missing one.
-  const lead = vi.spyOn(actions, 'updateLead').mockImplementation(async (task, deadline, leadDays) => ({
-    ...task,
-    deadline,
-    leadDays,
-    missingLead: false,
-  }));
+  const lead = vi.spyOn(actions, 'updateLead').mockImplementation((task, deadline, leadDays) =>
+    Promise.resolve({
+      ...task,
+      deadline,
+      leadDays,
+      missingLead: false,
+    }),
+  );
   const data = await props(actions);
   const template = data.plan.tasks[0]!;
   data.plan.tasks.push(
@@ -544,35 +546,41 @@ it('completes the review task only when Finish review is clicked, outside Focus'
 });
 
 it("maps a task's last change and next week's choices from Tasks", async () => {
-  const api = fakeActions(async (input) => {
-    const path = new URL(String(input)).pathname;
+  const api = fakeActions((input) => {
+    const path = requestUrl(input).pathname;
     if (path === '/api/tasks/v1/plan')
-      return Response.json({
-        name: 'plan',
-        week_start: '2026-10-12',
-        today: '2026-10-13',
-        time_zone: 'UTC',
-        next_week_task_ids: ['kept'],
-      });
+      return Promise.resolve(
+        Response.json({
+          name: 'plan',
+          week_start: '2026-10-12',
+          today: '2026-10-13',
+          time_zone: 'UTC',
+          next_week_task_ids: ['kept'],
+        }),
+      );
     if (path === '/api/tasks/v1/tasks')
-      return Response.json({
-        tasks: [
-          {
-            id: 'a',
-            name: 'tasks/a',
-            title: 'Synthetic a',
-            update_time: '2026-10-01T16:00:00Z',
-          },
-          { id: 'b', name: 'tasks/b', title: 'Synthetic b' },
-        ],
-      });
-    if (path === '/api/tasks/v1/focusTimer') return Response.json({ name: 'focusTimer', etag: '1' });
-    return Response.json({
-      days: [12, 13, 14, 15, 16, 17, 18].map((day) => ({
-        day: `2026-10-${day}`,
-      })),
-      today: '2026-10-13',
-    });
+      return Promise.resolve(
+        Response.json({
+          tasks: [
+            {
+              id: 'a',
+              name: 'tasks/a',
+              title: 'Synthetic a',
+              update_time: '2026-10-01T16:00:00Z',
+            },
+            { id: 'b', name: 'tasks/b', title: 'Synthetic b' },
+          ],
+        }),
+      );
+    if (path === '/api/tasks/v1/focusTimer') return Promise.resolve(Response.json({ name: 'focusTimer', etag: '1' }));
+    return Promise.resolve(
+      Response.json({
+        days: [12, 13, 14, 15, 16, 17, 18].map((day) => ({
+          day: `2026-10-${day}`,
+        })),
+        today: '2026-10-13',
+      }),
+    );
   });
   const { plan } = await api.load();
   expect(plan.nextWeekTaskIds).toEqual(['kept']);

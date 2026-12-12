@@ -126,7 +126,7 @@ export function recommendationReport(patch: Partial<RecommendationReport> = {}):
     top_n: 10,
     ...WINDOW,
     ...patch,
-  } as RecommendationReport;
+  };
 }
 
 export function setup(patch: Partial<Integration> = {}): Integration {

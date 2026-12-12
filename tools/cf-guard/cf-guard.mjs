@@ -43,6 +43,38 @@ function isRecord(value) {
 // ---------------------------------------------------------------------------------------------------------
 // wrangler.toml -> what `wrangler deploy` / `wrangler triggers deploy` applies
 
+/** The config's route entries: its `route` alone, or its `routes` list. */
+function routeEntries(config, source) {
+  if (config.route !== undefined && config.routes !== undefined) {
+    throw new GuardError(`${source}: set either route or routes, not both.`);
+  }
+  if (config.route !== undefined) return [config.route];
+  if (config.routes === undefined) return [];
+  if (!Array.isArray(config.routes)) throw new GuardError(`${source}: routes must be a list.`);
+  return config.routes;
+}
+
+/** One route entry as a Custom Domain ({ customDomain }) or a zone route ({ route }). */
+function readRoute(entry, source) {
+  const route = typeof entry === 'string' ? { pattern: entry } : entry;
+  if (!isRecord(route) || typeof route.pattern !== 'string' || route.pattern === '') {
+    throw new GuardError(`${source}: every route needs a pattern.`);
+  }
+  if (route.zone_id !== undefined && (typeof route.zone_id !== 'string' || !ZONE_ID.test(route.zone_id))) {
+    throw new GuardError(`${source}: route ${route.pattern} has an invalid zone_id.`);
+  }
+  if (route.zone_name !== undefined && (typeof route.zone_name !== 'string' || !HOSTNAME.test(route.zone_name))) {
+    throw new GuardError(`${source}: route ${route.pattern} has an invalid zone_name.`);
+  }
+  const target = { zoneId: route.zone_id, zoneName: route.zone_name };
+  if (route.custom_domain !== true) return { route: { pattern: route.pattern, ...target } };
+  const hostname = route.pattern.toLowerCase();
+  if (!HOSTNAME.test(hostname)) {
+    throw new GuardError(`${source}: Custom Domain ${route.pattern} must be a bare hostname.`);
+  }
+  return { customDomain: { hostname, ...target } };
+}
+
 /**
  * The Worker name, account and the two route categories, read the way wrangler splits them: a route with
  * custom_domain = true is a Custom Domain, every other route (a string or { pattern, zone_id|zone_name })
@@ -61,38 +93,12 @@ export function triggersFromConfig(config, source = 'wrangler.toml') {
   if (typeof accountId !== 'string' || !ACCOUNT_ID.test(accountId)) {
     throw new GuardError(`${source}: needs the 32-character account_id.`);
   }
-  if (config.route !== undefined && config.routes !== undefined) {
-    throw new GuardError(`${source}: set either route or routes, not both.`);
-  }
-  let entries = [];
-  if (config.route !== undefined) entries = [config.route];
-  else if (config.routes !== undefined) {
-    if (!Array.isArray(config.routes)) throw new GuardError(`${source}: routes must be a list.`);
-    entries = config.routes;
-  }
   const customDomains = [];
   const routes = [];
-  for (const entry of entries) {
-    const route = typeof entry === 'string' ? { pattern: entry } : entry;
-    if (!isRecord(route) || typeof route.pattern !== 'string' || route.pattern === '') {
-      throw new GuardError(`${source}: every route needs a pattern.`);
-    }
-    if (route.zone_id !== undefined && (typeof route.zone_id !== 'string' || !ZONE_ID.test(route.zone_id))) {
-      throw new GuardError(`${source}: route ${route.pattern} has an invalid zone_id.`);
-    }
-    if (route.zone_name !== undefined && (typeof route.zone_name !== 'string' || !HOSTNAME.test(route.zone_name))) {
-      throw new GuardError(`${source}: route ${route.pattern} has an invalid zone_name.`);
-    }
-    const target = { zoneId: route.zone_id, zoneName: route.zone_name };
-    if (route.custom_domain === true) {
-      const hostname = route.pattern.toLowerCase();
-      if (!HOSTNAME.test(hostname)) {
-        throw new GuardError(`${source}: Custom Domain ${route.pattern} must be a bare hostname.`);
-      }
-      customDomains.push({ hostname, ...target });
-    } else {
-      routes.push({ pattern: route.pattern, ...target });
-    }
+  for (const entry of routeEntries(config, source)) {
+    const { customDomain, route } = readRoute(entry, source);
+    if (customDomain) customDomains.push(customDomain);
+    else routes.push(route);
   }
   for (const [label, list, key] of [
     ['Custom Domain', customDomains, 'hostname'],
@@ -279,150 +285,161 @@ export async function planWorker(client, triggers, { allowRemove = new Set(), al
   const { name, accountId } = triggers;
   const lines = [];
   const failures = [];
-  const zoneCache = new Map();
-  const account = `/accounts/${accountId}`;
-
-  // Custom Domains
+  const plan = {
+    client,
+    name,
+    accountId,
+    account: `/accounts/${accountId}`,
+    lines,
+    failures,
+    zoneCache: new Map(),
+    allowRemove,
+    /** A conflict of one kind (CONFLICT_KINDS) for one hostname or pattern, allowed only as `<kind>:<name>`. */
+    conflict(kind, key, message) {
+      const entry = `${kind}:${key}`;
+      if (allowConflict.has(entry)) {
+        lines.push(`  allowed conflict (CF_GUARD_ALLOW_CONFLICT ${entry}): ${message}`);
+      } else {
+        lines.push(`  CONFLICT ${entry}`);
+        failures.push(message);
+      }
+    },
+  };
   if (triggers.customDomains.length === 0) {
     lines.push("custom domains: none listed (wrangler leaves this Worker's Custom Domains alone)");
   } else {
-    const listed = new Set(triggers.customDomains.map((domain) => domain.hostname));
-    const live = (await client.list(`${account}/workers/domains`, { service: name }, 'list Custom Domains'))
-      .filter((domain) => isRecord(domain) && domain.service === name && typeof domain.hostname === 'string')
-      .map((domain) => domain.hostname.toLowerCase());
-    const liveSet = new Set(live);
-    lines.push(`custom domains: ${listed.size} listed, ${liveSet.size} live`);
-    let unlisted = 0;
-    for (const host of [...liveSet].sort()) {
-      if (listed.has(host)) {
-        lines.push(`  keep    ${host}`);
-      } else if (allowRemove.has(host)) {
-        lines.push(`  remove  ${host} (allowed by CF_GUARD_ALLOW_REMOVE)`);
-      } else {
-        unlisted += 1;
-      }
-    }
-    if (unlisted > 0) {
-      lines.push(`  REMOVE  ${unlisted} live Custom Domain(s) not in wrangler.toml`);
-      failures.push(
-        `${unlisted} live Custom Domain(s) of ${name} are not in wrangler.toml; the deploy would detach them (${UNLISTED_HINT}).`,
-      );
-    }
-    for (const domain of triggers.customDomains) {
-      const host = domain.hostname;
-      const holders = (
-        await client.list(`${account}/workers/domains`, { hostname: host }, 'look up a Custom Domain')
-      ).filter((item) => isRecord(item) && typeof item.hostname === 'string' && item.hostname.toLowerCase() === host);
-      const elsewhere = holders.some((item) => item.service !== name);
-      if (elsewhere) {
-        conflict(
-          'worker',
-          host,
-          `Custom Domain ${host} belongs to a different Worker; the deploy would move it to ${name}.`,
-        );
-        continue;
-      }
-      if (liveSet.has(host)) continue;
-      lines.push(`  add     ${host}`);
-      // A hostname new to this Worker: wrangler (in CI) overwrites an existing address record for it.
-      let records;
-      try {
-        const zone = await zoneForTarget(client, accountId, domain, host, zoneCache);
-        if (!zone) throw new GuardError(`no zone of this account contains ${host}`);
-        records = await client.list(
-          `/zones/${zone.id}/dns_records`,
-          { name: host, per_page: '100' },
-          'list DNS records',
-        );
-      } catch (error) {
-        // Never allowable: an allowance written for a record seen by hand must not also cover an unread zone.
-        lines.push(`  UNCHECKED ${host}`);
-        failures.push(
-          `cannot check the DNS records of the new Custom Domain ${host} (${error instanceof Error ? error.message : 'error'}); give the token DNS read on its zone and run again (no allowance covers this).`,
-        );
-        continue;
-      }
-      const types = [
-        ...new Set(
-          records
-            .filter((record) => isRecord(record) && String(record.name).toLowerCase() === host)
-            .map((record) => String(record.type))
-            .filter((type) => ADDRESS_TYPES.has(type)),
-        ),
-      ].sort();
-      if (types.length > 0) {
-        conflict(
-          'dns',
-          host,
-          `new Custom Domain ${host} already has a DNS ${types.join('/')} record; the Custom Domain API refuses a record it did not create (error 100117), so delete it right before the deploy (save it first for a rollback).`,
-        );
-      }
-    }
+    await planCustomDomains(plan, triggers.customDomains);
   }
-
-  // Zone routes
   if (triggers.routes.length === 0) {
     lines.push("zone routes: none listed (wrangler leaves this Worker's zone routes alone)");
   } else {
-    const zones = new Map();
-    for (const route of triggers.routes) {
-      const zone = await zoneForTarget(client, accountId, route, patternHost(route.pattern), zoneCache);
-      if (!zone) {
-        failures.push(`no zone of this account matches route ${route.pattern}.`);
-        continue;
-      }
-      zones.set(zone.id, zone);
-    }
-    // PUT /workers/scripts/<name>/routes replaces the script's routes in every zone, not only these.
-    const accountZones = await client.list('/zones', { 'account.id': accountId, per_page: '50' }, 'list zones');
-    for (const zone of accountZones) {
-      if (isRecord(zone) && typeof zone.id === 'string') zones.set(zone.id, { id: zone.id, name: zone.name });
-    }
-    const listed = new Set(triggers.routes.map((route) => route.pattern));
-    const mine = new Set();
-    const others = new Set();
-    for (const zone of zones.values()) {
-      for (const route of await client.list(`/zones/${zone.id}/workers/routes`, {}, 'list zone routes')) {
-        if (!isRecord(route) || typeof route.pattern !== 'string') continue;
-        (route.script === name ? mine : others).add(route.pattern);
-      }
-    }
-    lines.push(`zone routes: ${listed.size} listed, ${mine.size} live`);
-    let unlisted = 0;
-    for (const pattern of [...mine].sort()) {
-      if (listed.has(pattern)) {
-        lines.push(`  keep    ${pattern}`);
-      } else if (allowRemove.has(pattern)) {
-        lines.push(`  remove  ${pattern} (allowed by CF_GUARD_ALLOW_REMOVE)`);
-      } else {
-        unlisted += 1;
-      }
-    }
-    if (unlisted > 0) {
-      lines.push(`  REMOVE  ${unlisted} live zone route(s) not in wrangler.toml`);
-      failures.push(
-        `${unlisted} live zone route(s) of ${name} are not in wrangler.toml; the deploy would delete them (${UNLISTED_HINT}).`,
-      );
-    }
-    for (const pattern of [...listed].sort()) {
-      if (mine.has(pattern)) continue;
-      if (others.has(pattern)) {
-        conflict('route', pattern, `zone route ${pattern} belongs to a different Worker.`);
-      } else {
-        lines.push(`  add     ${pattern}`);
-      }
-    }
+    await planZoneRoutes(plan, triggers.routes);
   }
   return { lines, failures };
+}
 
-  /** A conflict of one kind (CONFLICT_KINDS) for one hostname or pattern, allowed only as `<kind>:<name>`. */
-  function conflict(kind, key, message) {
-    const entry = `${kind}:${key}`;
-    if (allowConflict.has(entry)) {
-      lines.push(`  allowed conflict (CF_GUARD_ALLOW_CONFLICT ${entry}): ${message}`);
+/**
+ * Lists the live entries to keep or remove (an allowed removal) and counts the rest, which fail the plan: `noun` names
+ * them, and `verb` says what the deploy would do to them.
+ */
+function planLive(plan, live, listed, { noun, verb }) {
+  let unlisted = 0;
+  for (const key of [...live].sort()) {
+    if (listed.has(key)) {
+      plan.lines.push(`  keep    ${key}`);
+    } else if (plan.allowRemove.has(key)) {
+      plan.lines.push(`  remove  ${key} (allowed by CF_GUARD_ALLOW_REMOVE)`);
     } else {
-      lines.push(`  CONFLICT ${entry}`);
-      failures.push(message);
+      unlisted += 1;
+    }
+  }
+  if (unlisted > 0) {
+    plan.lines.push(`  REMOVE  ${unlisted} live ${noun}(s) not in wrangler.toml`);
+    plan.failures.push(
+      `${unlisted} live ${noun}(s) of ${plan.name} are not in wrangler.toml; the deploy would ${verb} them (${UNLISTED_HINT}).`,
+    );
+  }
+}
+
+async function planCustomDomains(plan, domains) {
+  const { client, name, account, lines } = plan;
+  const listed = new Set(domains.map((domain) => domain.hostname));
+  const live = (await client.list(`${account}/workers/domains`, { service: name }, 'list Custom Domains'))
+    .filter((domain) => isRecord(domain) && domain.service === name && typeof domain.hostname === 'string')
+    .map((domain) => domain.hostname.toLowerCase());
+  const liveSet = new Set(live);
+  lines.push(`custom domains: ${listed.size} listed, ${liveSet.size} live`);
+  planLive(plan, liveSet, listed, { noun: 'Custom Domain', verb: 'detach' });
+  for (const domain of domains) {
+    const host = domain.hostname;
+    const holders = (
+      await client.list(`${account}/workers/domains`, { hostname: host }, 'look up a Custom Domain')
+    ).filter((item) => isRecord(item) && typeof item.hostname === 'string' && item.hostname.toLowerCase() === host);
+    const elsewhere = holders.some((item) => item.service !== name);
+    if (elsewhere) {
+      plan.conflict(
+        'worker',
+        host,
+        `Custom Domain ${host} belongs to a different Worker; the deploy would move it to ${name}.`,
+      );
+      continue;
+    }
+    if (liveSet.has(host)) continue;
+    lines.push(`  add     ${host}`);
+    await checkNewDomain(plan, domain);
+  }
+}
+
+/** A hostname new to this Worker: wrangler (in CI) overwrites an existing address record for it. */
+async function checkNewDomain(plan, domain) {
+  const host = domain.hostname;
+  let records;
+  try {
+    const zone = await zoneForTarget(plan.client, plan.accountId, domain, host, plan.zoneCache);
+    if (!zone) throw new GuardError(`no zone of this account contains ${host}`);
+    records = await plan.client.list(
+      `/zones/${zone.id}/dns_records`,
+      { name: host, per_page: '100' },
+      'list DNS records',
+    );
+  } catch (error) {
+    // Never allowable: an allowance written for a record seen by hand must not also cover an unread zone.
+    plan.lines.push(`  UNCHECKED ${host}`);
+    plan.failures.push(
+      `cannot check the DNS records of the new Custom Domain ${host} (${error instanceof Error ? error.message : 'error'}); give the token DNS read on its zone and run again (no allowance covers this).`,
+    );
+    return;
+  }
+  const types = [
+    ...new Set(
+      records
+        .filter((record) => isRecord(record) && String(record.name).toLowerCase() === host)
+        .map((record) => String(record.type))
+        .filter((type) => ADDRESS_TYPES.has(type)),
+    ),
+  ].sort();
+  if (types.length > 0) {
+    plan.conflict(
+      'dns',
+      host,
+      `new Custom Domain ${host} already has a DNS ${types.join('/')} record; the Custom Domain API refuses a record it did not create (error 100117), so delete it right before the deploy (save it first for a rollback).`,
+    );
+  }
+}
+
+async function planZoneRoutes(plan, routes) {
+  const { client, name, accountId, lines, failures } = plan;
+  const zones = new Map();
+  for (const route of routes) {
+    const zone = await zoneForTarget(client, accountId, route, patternHost(route.pattern), plan.zoneCache);
+    if (!zone) {
+      failures.push(`no zone of this account matches route ${route.pattern}.`);
+      continue;
+    }
+    zones.set(zone.id, zone);
+  }
+  // PUT /workers/scripts/<name>/routes replaces the script's routes in every zone, not only these.
+  const accountZones = await client.list('/zones', { 'account.id': accountId, per_page: '50' }, 'list zones');
+  for (const zone of accountZones) {
+    if (isRecord(zone) && typeof zone.id === 'string') zones.set(zone.id, { id: zone.id, name: zone.name });
+  }
+  const listed = new Set(routes.map((route) => route.pattern));
+  const mine = new Set();
+  const others = new Set();
+  for (const zone of zones.values()) {
+    for (const route of await client.list(`/zones/${zone.id}/workers/routes`, {}, 'list zone routes')) {
+      if (!isRecord(route) || typeof route.pattern !== 'string') continue;
+      (route.script === name ? mine : others).add(route.pattern);
+    }
+  }
+  lines.push(`zone routes: ${listed.size} listed, ${mine.size} live`);
+  planLive(plan, mine, listed, { noun: 'zone route', verb: 'delete' });
+  for (const pattern of [...listed].sort()) {
+    if (mine.has(pattern)) continue;
+    if (others.has(pattern)) {
+      plan.conflict('route', pattern, `zone route ${pattern} belongs to a different Worker.`);
+    } else {
+      lines.push(`  add     ${pattern}`);
     }
   }
 }

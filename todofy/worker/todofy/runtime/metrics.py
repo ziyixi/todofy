@@ -29,8 +29,10 @@ from todofy.runtime.model import ModelResult
 
 DO_SCHEMA = (
     # Counters of days not yet written to D1, by UTC day of the event.
-    "CREATE TABLE IF NOT EXISTS metric_counts (day TEXT NOT NULL, key TEXT NOT NULL, value INTEGER NOT NULL,"
-    " PRIMARY KEY (day, key))",
+    (
+        "CREATE TABLE IF NOT EXISTS metric_counts (day TEXT NOT NULL, key TEXT NOT NULL, value INTEGER NOT NULL,"
+        " PRIMARY KEY (day, key))"
+    ),
     # Arrival-to-completion seconds of each completion, for the day's percentiles.
     "CREATE TABLE IF NOT EXISTS metric_latency (day TEXT NOT NULL, seconds INTEGER NOT NULL)",
     "CREATE INDEX IF NOT EXISTS metric_latency_day ON metric_latency (day, seconds)",
@@ -38,8 +40,10 @@ DO_SCHEMA = (
     # cursor_event/cursor_at: that row's event_id and time (NULL for cursor 0, an empty
     # ledger), so a flush notices a database the cursor does not belong to;
     # flushed_day: the last day written to D1 or skipped as incomplete.
-    "CREATE TABLE IF NOT EXISTS metric_flush (id INTEGER PRIMARY KEY CHECK (id = 1),"
-    " next_at INTEGER NOT NULL DEFAULT 0, cursor INTEGER, cursor_event TEXT, cursor_at INTEGER, flushed_day TEXT)",
+    (
+        "CREATE TABLE IF NOT EXISTS metric_flush (id INTEGER PRIMARY KEY CHECK (id = 1),"
+        " next_at INTEGER NOT NULL DEFAULT 0, cursor INTEGER, cursor_event TEXT, cursor_at INTEGER, flushed_day TEXT)"
+    ),
     "INSERT INTO metric_flush (id) VALUES (1) ON CONFLICT DO NOTHING",
 )
 ADD_COUNT = (
@@ -85,7 +89,7 @@ def write_point(env: Any, point: StepPoint) -> None:
         return
     try:
         dataset.writeDataPoint(to_js(point.data_point()))
-    except Exception as exc:  # metrics must never fail the step they describe
+    except Exception as exc:  # noqa: BLE001  # metrics must never fail the step they describe
         print(json.dumps({"metrics": "write_failed", "error": type(exc).__name__}))
 
 
@@ -97,7 +101,7 @@ def record(env: Any, store: Any, point: StepPoint, now: int) -> None:
         day = core.day_of(now)
         for key, value in point.counters().items():
             store.exec(ADD_COUNT, day, key, value)
-    except Exception as exc:  # metrics must never fail the step they describe
+    except Exception as exc:  # noqa: BLE001  # metrics must never fail the step they describe
         print(json.dumps({"metrics": "count_failed", "error": type(exc).__name__}))
 
 
@@ -211,13 +215,6 @@ def _forget_before(store: Any, day: str) -> None:
     """Drop counters of days that are written, or were only partly seen."""
     store.exec("DELETE FROM metric_counts WHERE day < ?", day)
     store.exec("DELETE FROM metric_latency WHERE day < ?", day)
-
-
-async def daily(db: Any, days: int, now: int) -> dict[str, Any]:
-    """The owner API's DailyMetrics: the ``days`` finished UTC days before today, oldest first."""
-    first, last = core.day_of(now - days * DAY), core.shift(core.day_of(now), -1)
-    rows = (await db.prepare(sql.DAYS.sql).bind(first, last, days * MAX_KEYS_PER_DAY).all()).results
-    return {"days": core.daily_series(((row["day"], row["key"], row["value"]) for row in rows), first, days)}
 
 
 async def day_page(db: Any, size: int, before: str | None, now: int) -> tuple[list[dict[str, Any]], str | None]:

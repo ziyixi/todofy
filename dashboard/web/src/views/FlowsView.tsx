@@ -21,6 +21,12 @@ import { routeHash } from '../router';
 const ATTENTION = new Set(['warning', 'critical', 'unknown']);
 
 /**
+ * A stage's canary badge as its button says it: the badge's own words first (the button's name holds its visible text,
+ * WCAG 2.5.3), then 金丝雀 in brackets where the badge does not say it.
+ */
+const canaryWords = (label: string) => (label.includes('金丝雀') ? label : `${label}（金丝雀）`);
+
+/**
  * The one fact a stage node shows under its level word: a counter, the probe, today's requests, or
  * when its app was last read ("可达 · 14:30 检查"); never the level word again.
  */
@@ -262,11 +268,18 @@ function FlowCard({
   const bodyId = useId();
   const titleId = useId();
 
+  // When the route comes to focus this flow (or one of its stages), the card opens on that stage: state adjusted while
+  // rendering, as React advises for a prop change, and the scroll after the commit.
+  const [route, setRoute] = useState({ focused, routeStage });
+  if (route.focused !== focused || route.routeStage !== routeStage) {
+    setRoute({ focused, routeStage });
+    if (focused) {
+      setOpen(true);
+      if (routeStage !== undefined) setSelected(routeStage);
+    }
+  }
   useEffect(() => {
-    if (!focused) return;
-    setOpen(true);
-    if (routeStage !== undefined) setSelected(routeStage);
-    card.current?.scrollIntoView?.({ block: 'start' });
+    if (focused) card.current?.scrollIntoView?.({ block: 'start' });
   }, [focused, routeStage]);
 
   const stageState = (id: string) => state?.stages.find((stage) => stage.id === id);
@@ -331,7 +344,7 @@ function FlowCard({
                     type="button"
                     className={`stage-node stage-${stageLevel}${stageDismissed ? ' stage-dismissed' : ''}`}
                     aria-pressed={selected === stage.id}
-                    aria-label={`阶段 ${index + 1} ${stage.name}：${stageDismissed ? '本批提醒已关闭' : LEVEL[stageLevel].word}，${count}${badge ? `，金丝雀${badge.label}` : ''}`}
+                    aria-label={`阶段 ${index + 1} ${stage.name}：${stageDismissed ? '提醒已关闭' : LEVEL[stageLevel].word}，${count}${badge ? `，${canaryWords(badge.label)}` : ''}`}
                     onClick={() => setSelected(stage.id)}
                   >
                     <span className="stage-name">

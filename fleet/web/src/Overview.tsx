@@ -94,100 +94,149 @@ export function NodeSummary({
   now: number;
 }) {
   const values = latestValues(node);
-  const get = (key: string): number | undefined => values.get(key);
+  const get: Get = (key) => values.get(key);
   const freshness = node ? nodeFreshness(node.receive_time, now) : (reportFreshness ?? 'never_seen');
-  const cpuCount = node?.cpu_count ?? 0;
-  const memoryUsed = get('memory_used_bytes');
-  const memoryTotal = get('memory_total_bytes');
-  const swapUsed = get('swap_used_bytes');
-  const roles = orderRoles(labelsOf(values.keys(), 'filesystem_used_bytes'));
-  const receive = get('network_receive_bytes_per_second');
-  const transmit = get('network_transmit_bytes_per_second');
-  const load1 = get('load_1m');
   const name = node ? nodeKey(node.name) : (report?.host_key ?? '');
   return (
     <article className={freshness === 'fresh' ? 'node' : 'node dated'} aria-label={`节点 ${name}`}>
       <header>
         <h3>{name}</h3>
-        {node ? (
-          <p>
-            <Mark state={freshness} text={NODE_STATES[freshness]} /> · 样本 {time(node.sample_time)}（
-            {ago(node.sample_time, now)}）
-          </p>
-        ) : unread ? (
-          <p>
-            <Mark state="unknown" text="指标暂时无法读取" /> · 只显示主机报告中的百分比
-          </p>
-        ) : (
-          <p>
-            <Mark state="unknown" text="未上报指标" /> · 观察器尚未发送节点数值
-          </p>
-        )}
+        <SampleLine node={node} freshness={freshness} unread={unread} now={now} />
         <p className="uptime">{uptime(node, now)}</p>
       </header>
       <dl className="tiles">
-        <div>
-          <dt>CPU 使用率</dt>
-          <dd className="value">{percent(get('cpu_percent'))}</dd>
-          <dd>
-            {cpuCount ? `${cpuCount} 核` : '核数未知'}
-            {get('cpu_iowait_percent') != null ? ` · I/O 等待 ${percent(get('cpu_iowait_percent'))}` : ''}
-          </dd>
-          {node && get('cpu_percent') == null && <dd className="muted">需要同一次开机内的连续两份报告</dd>}
-        </div>
-        <div>
-          <dt>内存</dt>
-          {memoryUsed != null && memoryTotal ? (
-            <>
-              <dd className="value">{bytesOf(memoryUsed, memoryTotal)}</dd>
-              <dd>
-                <Meter value={(100 * memoryUsed) / memoryTotal} /> {percent((100 * memoryUsed) / memoryTotal)}
-                {swapUsed != null ? ` · 交换 ${bytes(swapUsed)}` : ''}
-              </dd>
-            </>
-          ) : (
-            <>
-              <dd className="value">{percent(report?.memory_used_percent)}</dd>
-              <dd>{report?.memory_used_percent != null ? '只有百分比' : '未上报'}</dd>
-            </>
-          )}
-        </div>
-        <div className="disks">
-          <dt>磁盘</dt>
-          {roles.length ? (
-            roles.map((role) => {
-              const used = get(`filesystem_used_bytes:${role}`) ?? 0;
-              const total = used + (get(`filesystem_available_bytes:${role}`) ?? 0);
-              const share = total > 0 ? (100 * used) / total : null;
-              return (
-                <dd key={role} className="disk">
-                  <span>{roleName(role)}</span>
-                  {share != null && <Meter value={share} />}
-                  <span>
-                    {percent(share)} · {bytesOf(used, total)}
-                  </span>
-                </dd>
-              );
-            })
-          ) : (
-            <>
-              <dd className="value">{percent(report?.disk_used_percent)}</dd>
-              <dd>{report?.disk_used_percent != null ? '观察器卷，只有百分比' : '未上报'}</dd>
-            </>
-          )}
-        </div>
-        <div>
-          <dt>网络</dt>
-          <dd className="value">{receive != null ? `↓ ${rate(receive)}` : '未知'}</dd>
-          <dd>{transmit != null ? `↑ ${rate(transmit)}` : node ? '需要连续两份报告' : '未上报'}</dd>
-        </div>
-        <div>
-          <dt>负载</dt>
-          <dd className="value">{load(load1)}</dd>
-          <dd>{load1 != null ? `5 分钟 ${load(get('load_5m'))} · 15 分钟 ${load(get('load_15m'))}` : '未上报'}</dd>
-        </div>
+        <CpuTile get={get} node={node} />
+        <MemoryTile get={get} report={report} />
+        <DiskTile get={get} roles={orderRoles(labelsOf(values.keys(), 'filesystem_used_bytes'))} report={report} />
+        <NetworkTile get={get} node={node} />
+        <LoadTile get={get} />
       </dl>
     </article>
+  );
+}
+
+type Get = (key: string) => number | undefined;
+
+function SampleLine({
+  node,
+  freshness,
+  unread,
+  now,
+}: {
+  node: Node | undefined;
+  freshness: string;
+  unread: boolean;
+  now: number;
+}) {
+  if (node)
+    return (
+      <p>
+        <Mark state={freshness} text={NODE_STATES[freshness]} /> · 样本 {time(node.sample_time)}（
+        {ago(node.sample_time, now)}）
+      </p>
+    );
+  if (unread)
+    return (
+      <p>
+        <Mark state="unknown" text="指标暂时无法读取" /> · 只显示主机报告中的百分比
+      </p>
+    );
+  return (
+    <p>
+      <Mark state="unknown" text="未上报指标" /> · 观察器尚未发送节点数值
+    </p>
+  );
+}
+
+function CpuTile({ get, node }: { get: Get; node: Node | undefined }) {
+  const cpuCount = node?.cpu_count ?? 0;
+  return (
+    <div>
+      <dt>CPU 使用率</dt>
+      <dd className="value">{percent(get('cpu_percent'))}</dd>
+      <dd>
+        {cpuCount ? `${cpuCount} 核` : '核数未知'}
+        {get('cpu_iowait_percent') != null ? ` · I/O 等待 ${percent(get('cpu_iowait_percent'))}` : ''}
+      </dd>
+      {node && get('cpu_percent') == null && <dd className="muted">需要同一次开机内的连续两份报告</dd>}
+    </div>
+  );
+}
+
+function MemoryTile({ get, report }: { get: Get; report: HostReport | undefined }) {
+  const memoryUsed = get('memory_used_bytes');
+  const memoryTotal = get('memory_total_bytes');
+  const swapUsed = get('swap_used_bytes');
+  return (
+    <div>
+      <dt>内存</dt>
+      {memoryUsed != null && memoryTotal ? (
+        <>
+          <dd className="value">{bytesOf(memoryUsed, memoryTotal)}</dd>
+          <dd>
+            <Meter value={(100 * memoryUsed) / memoryTotal} /> {percent((100 * memoryUsed) / memoryTotal)}
+            {swapUsed != null ? ` · 交换 ${bytes(swapUsed)}` : ''}
+          </dd>
+        </>
+      ) : (
+        <>
+          <dd className="value">{percent(report?.memory_used_percent)}</dd>
+          <dd>{report?.memory_used_percent != null ? '只有百分比' : '未上报'}</dd>
+        </>
+      )}
+    </div>
+  );
+}
+
+function DiskTile({ get, roles, report }: { get: Get; roles: string[]; report: HostReport | undefined }) {
+  return (
+    <div className="disks">
+      <dt>磁盘</dt>
+      {roles.length ? (
+        roles.map((role) => {
+          const used = get(`filesystem_used_bytes:${role}`) ?? 0;
+          const total = used + (get(`filesystem_available_bytes:${role}`) ?? 0);
+          const share = total > 0 ? (100 * used) / total : null;
+          return (
+            <dd key={role} className="disk">
+              <span>{roleName(role)}</span>
+              {share != null && <Meter value={share} />}
+              <span>
+                {percent(share)} · {bytesOf(used, total)}
+              </span>
+            </dd>
+          );
+        })
+      ) : (
+        <>
+          <dd className="value">{percent(report?.disk_used_percent)}</dd>
+          <dd>{report?.disk_used_percent != null ? '观察器卷，只有百分比' : '未上报'}</dd>
+        </>
+      )}
+    </div>
+  );
+}
+
+function NetworkTile({ get, node }: { get: Get; node: Node | undefined }) {
+  const receive = get('network_receive_bytes_per_second');
+  const transmit = get('network_transmit_bytes_per_second');
+  return (
+    <div>
+      <dt>网络</dt>
+      <dd className="value">{receive != null ? `↓ ${rate(receive)}` : '未知'}</dd>
+      <dd>{transmit != null ? `↑ ${rate(transmit)}` : node ? '需要连续两份报告' : '未上报'}</dd>
+    </div>
+  );
+}
+
+function LoadTile({ get }: { get: Get }) {
+  const load1 = get('load_1m');
+  return (
+    <div>
+      <dt>负载</dt>
+      <dd className="value">{load(load1)}</dd>
+      <dd>{load1 != null ? `5 分钟 ${load(get('load_5m'))} · 15 分钟 ${load(get('load_15m'))}` : '未上报'}</dd>
+    </div>
   );
 }
 

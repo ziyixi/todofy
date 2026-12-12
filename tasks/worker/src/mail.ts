@@ -106,14 +106,38 @@ function cut(text: string, units: number): string {
   const code = text.charCodeAt(units - 1);
   return text.slice(0, code >= 0xd800 && code <= 0xdbff ? units - 1 : units);
 }
-/** The task's title and description: the subject, the summary (cut to fit, saying so), a link back and the footer. */
+/**
+ * A mail's summary as Markdown text that makes no link: the description renders as GitHub-flavoured Markdown, and the
+ * summary comes from untrusted mail. Backslashes and the characters of link, image and HTML syntax (`[ ] < >`) are
+ * escaped, so the summary's other formatting (lists, emphasis) stays; and the forms GFM turns into links by
+ * themselves are written in brackets, `https[:]//`, `www[.]`, `mailto[:]`, `name[@]host`, which also hold after the
+ * escapes are read.
+ */
+export function inertMarkdown(text: string): string {
+  return text
+    .replace(/:\/\//g, '[:]//')
+    .replace(/\b(www)\./gi, '$1[.]')
+    .replace(/\b(mailto|xmpp):/gi, '$1[:]')
+    .replace(/([\w.+-])@(?=[\w-]+\.)/g, '$1[@]')
+    .replace(/[\\[\]<>]/g, (char) => `\\${char}`);
+}
+/** `cut`, without ending inside a backslash escape. */
+function cutEscaped(text: string, units: number): string {
+  const head = cut(text, units);
+  let slashes = 0;
+  while (slashes < head.length && head[head.length - 1 - slashes] === '\\') slashes++;
+  return slashes % 2 ? head.slice(0, -1) : head;
+}
+/** The task's title and description: the subject, the summary (made inert, cut to fit, saying so), a link back and the
+ * footer. The title is plain text wherever Tasks shows it. */
 export function mailTaskText(item: MailItem, origin: string): { title: string; description: string } {
   const footer = `\n\n[查看完整邮件摘要](${origin}/?mail=${item.id}#/mail)\n\n${FOOTER_PREFIX}${item.id}`;
   const available = MAX_DESCRIPTION - footer.length;
-  const notice = cut(item.summary, available) === item.summary ? '' : CUT_NOTICE;
+  const summary = inertMarkdown(item.summary);
+  const notice = summary.length <= available ? '' : CUT_NOTICE;
   return {
     title: cut(item.title.trim() ? item.title : NO_SUBJECT, MAX_TITLE),
-    description: cut(item.summary, available - notice.length) + notice + footer,
+    description: cutEscaped(summary, available - notice.length) + notice + footer,
   };
 }
 

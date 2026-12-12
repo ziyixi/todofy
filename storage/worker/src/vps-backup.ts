@@ -3,7 +3,8 @@
  * SQLite databases (Newsletter's and the release ledger) in the shared backup format into the namespace `vps-copies`,
  * through the ordinary machine route `POST /api/storage/v1/content`, with a key no owner console made: the deployment
  * derives it from the Fleet report key the VPS already holds (HKDF-SHA256, deploy-vars.mjs), and puts only the derived
- * key here as the Worker secret VPS_BACKUP_KEY. Storage never holds the Fleet key itself.
+ * key here as the Worker secret VPS_BACKUP_KEY. Storage never holds the Fleet key itself. While the Fleet key changes,
+ * VPS_BACKUP_KEY_PREVIOUS holds the key derived from the previous one and admits the same client.
  *
  * The client may only create objects (a batch), stat, list and read them: no replacing PUT, and nothing deletes. It reads
  * so that a new server's installer restores the newest backup (`personal-cloud restore`): the VPS holds that data anyway.
@@ -56,29 +57,42 @@ export function machineKey(key: string | undefined): key is string {
   return key !== undefined && KEY.test(key);
 }
 
+/** Whether `hash` is the digest of a configured value of an application key's shape (a cleared slot is not one). */
+async function keyMatches(key: string | undefined, hash: string): Promise<boolean> {
+  return machineKey(key) && hash === (await digest(key));
+}
+
 /**
- * A fixed machine client (this one, or the code backup's, code-backup.ts) when `hash` is its configured key's digest;
- * null for any other key or without one.
+ * A fixed machine client (this one, or the code backup's, code-backup.ts) when `hash` is the digest of its configured
+ * key or, beside it, of the previous one (a cleared or malformed slot admits nothing); null for any other key or
+ * without a configured one.
  */
 export async function fixedClient(
   key: string | undefined,
   hash: string,
   client: Pick<ClientRow, 'id' | 'label' | 'namespace'>,
+  previous?: string,
 ): Promise<ClientRow | null> {
-  if (!machineKey(key) || hash !== (await digest(key))) return null;
+  if (!machineKey(key)) return null;
+  if (!(await keyMatches(key, hash)) && !(await keyMatches(previous, hash))) return null;
   return {
     ...client,
-    access: Client_Access.READ_WRITE,
+    // An append key without update patterns (access.ts): it creates and never replaces.
+    access: Client_Access.APPEND,
     token_sha256: hash,
     create_time: 0,
     revoked: 0,
     last_use_time: 0,
+    update_keys: '[]',
   };
 }
 
-/** The fixed client when `hash` is the configured key's digest; null for any other key or without one. */
-export function vpsClient(key: string | undefined, hash: string): Promise<ClientRow | null> {
-  return fixedClient(key, hash, { id: VPS_CLIENT_ID, label: 'VPS backup', namespace: VPS_NAMESPACE });
+/**
+ * The fixed client when `hash` is the digest of the configured key or, beside it, of the previous one; null for any
+ * other key or without a configured one.
+ */
+export function vpsClient(key: string | undefined, hash: string, previous?: string): Promise<ClientRow | null> {
+  return fixedClient(key, hash, { id: VPS_CLIENT_ID, label: 'VPS backup', namespace: VPS_NAMESPACE }, previous);
 }
 
 export function vpsAllowed(operation: Operation): boolean {

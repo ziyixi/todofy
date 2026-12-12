@@ -123,6 +123,34 @@ function labelTable(answer: LabelReport, labels: readonly Label[]): HTMLElement 
   );
 }
 
+type ClaudeBudget = NonNullable<ServiceStatus['claudeBudget']>;
+
+/** When the next batch may run while Claude classifies, else which provider does. */
+function nextBatch(status: ServiceStatus, usage: ClaudeBudget, active: boolean, now: number): HTMLElement {
+  if (!active)
+    return el(
+      'p',
+      { class: 'hint' },
+      `当前使用 ${classificationProviderName(classificationProvider(status.classifier?.provider))}，其用量见 Model Router 控制台；这里保留 Claude API 的费用记录与月上限。`,
+    );
+  return el(
+    'p',
+    { class: 'hint' },
+    usage.nextBatchTime === undefined
+      ? '下批判断时间尚未提供'
+      : `下批判断最早在 ${relative(usage.nextBatchTime, now)}（${when(usage.nextBatchTime)}）。`,
+  );
+}
+
+function lastError(usage: ClaudeBudget, active: boolean): HTMLElement | null {
+  if (usage.lastErrorCode === '') return null;
+  return el(
+    'p',
+    { class: active ? 'hint warn' : 'hint' },
+    `${active ? '最近一次请求' : 'Claude 历史请求'}：${claudeErrorMessage(usage.lastErrorCode)}`,
+  );
+}
+
 /** Monthly usage comes only from the returned budget record; an older response is not zero spend. */
 function budget(status: ServiceStatus, now: number): HTMLElement {
   const usage = status.claudeBudget;
@@ -170,19 +198,7 @@ function budget(status: ServiceStatus, now: number): HTMLElement {
       { class: 'hint' },
       '费用按这些用量及标价估算，不含赠金、折扣或本应用以外的调用；工作区消费以 Anthropic 账单为准。',
     ),
-    active
-      ? el(
-          'p',
-          { class: 'hint' },
-          usage.nextBatchTime === undefined
-            ? '下批判断时间尚未提供'
-            : `下批判断最早在 ${relative(usage.nextBatchTime, now)}（${when(usage.nextBatchTime)}）。`,
-        )
-      : el(
-          'p',
-          { class: 'hint' },
-          `当前使用 ${classificationProviderName(classificationProvider(status.classifier?.provider))}，其用量见 Model Router 控制台；这里保留 Claude API 的费用记录与月上限。`,
-        ),
+    nextBatch(status, usage, active, now),
     el(
       'p',
       { class: 'meta' },
@@ -190,13 +206,7 @@ function budget(status: ServiceStatus, now: number): HTMLElement {
         ? '尚无已记录用量的 Claude 响应'
         : `最近用量记录 ${when(usage.lastRequestTime)}`,
     ),
-    usage.lastErrorCode === ''
-      ? null
-      : el(
-          'p',
-          { class: active ? 'hint warn' : 'hint' },
-          `${active ? '最近一次请求' : 'Claude 历史请求'}：${claudeErrorMessage(usage.lastErrorCode)}`,
-        ),
+    lastError(usage, active),
     !active || (note === '' && waiting === '')
       ? null
       : el('p', { class: 'hint' }, [note, waiting].filter((text) => text !== '').join('；')),

@@ -3,16 +3,18 @@
 import hashlib
 import json
 import sqlite3
+from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from enum import Enum
 from pathlib import Path
 
 from ziyixi_proto.platform.runtime.v1.errors_pb import ErrorReason
 from ziyixi_proto.rpc_status import RpcError
 
 
-def error(code, reason, message):
+def error(code: str, reason: Enum, message: str) -> RpcError:
     return RpcError(code, reason.name, message, domain="platform.ziyixi.science")
 
 
@@ -40,7 +42,7 @@ class Record:
 
 
 class Store:
-    def __init__(self, path: Path):
+    def __init__(self, path: Path) -> None:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.path = path
         # Establish owner-only mode before SQLite creates its WAL/SHM companions.
@@ -83,7 +85,7 @@ class Store:
             """)
 
     @contextmanager
-    def transaction(self):
+    def transaction(self) -> Iterator[sqlite3.Connection]:
         database = sqlite3.connect(self.path, timeout=5)
         database.row_factory = sqlite3.Row
         database.execute("PRAGMA journal_mode=WAL")
@@ -274,7 +276,8 @@ class Store:
     ) -> None:
         with self.transaction() as database:
             database.execute(
-                "UPDATE releases SET phase=?, checkpoint=?, revision=revision+1, updated=?, error_code=?, observed=? WHERE identity=?",
+                "UPDATE releases SET phase=?, checkpoint=?, revision=revision+1, updated=?, error_code=?, observed=?"
+                " WHERE identity=?",
                 (phase, checkpoint, now(), error_code, json.dumps(observed), identity),
             )
 

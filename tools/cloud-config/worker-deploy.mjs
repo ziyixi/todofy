@@ -19,7 +19,7 @@
  *   node ../deploy/deploy-vars.mjs exec -- npx --no-install wrangler deploy [--dry-run] \
  *     --config ../wrangler.toml --secrets-file "$RUNNER_TEMP/<app>-secrets.json"     (from worker/)
  */
-import { mergeWorkerSecrets, validWorkerSecrets, workerSecretSpec } from './worker-secrets.mjs';
+import { maskSecretValues, mergeWorkerSecrets, validWorkerSecrets, workerSecretSpec } from './worker-secrets.mjs';
 import { spawnSync } from 'node:child_process';
 import { readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -29,6 +29,8 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 const ACCESS_EMAIL = /^(?=[\x21-\x7e]+$)[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MAX_ALIASES = 8;
 const MAX_LIST_CHARS = 2048;
+// --secrets-file only adds or replaces secrets: a value to empty is uploaded as one space (read as unset), not left out.
+const CLEARED = ' ';
 
 // The committed identifiers a deploy can be gated on: the shape of a real value, and the all-zeros placeholder.
 const IDENTIFIERS = {
@@ -118,6 +120,157 @@ const uncommented = (text) =>
     .join('\n');
 const assignment = (key, value) => new RegExp(`^\\s*${key}\\s*=${value === undefined ? '' : `\\s*"${value}"`}`, 'm');
 
+const given = (env, from) => typeof env[from] === 'string' && env[from] !== '';
+/** The `secrets` rows' values: required rows always, optional rows (and their group) only when set. */
+function personal(secrets, env) {
+  const found = {};
+  for (const row of secrets) {
+    const rows = row.group === undefined ? [row] : secrets.filter(({ group }) => group === row.group);
+    if ((row.optional || row.clear) && !rows.some(({ from }) => given(env, from))) {
+      if (row.clear) found[row.name] = CLEARED;
+      continue;
+    }
+    found[row.name] = checked(env, row.from, row.pattern);
+  }
+  return found;
+}
+
+/** Worker secrets for `wrangler deploy --secrets-file`, from the deploy's options `o`. */
+function deploySecrets(o, env) {
+  const { worker, owner, map } = o;
+  let merged;
+  if (owner === false) {
+    merged = mergeWorkerSecrets(worker, env, personal(o.secrets, env), SettingError);
+  } else if (owner === null) {
+    if (!env[map]) throw new SettingError(map);
+    const complete = mergeWorkerSecrets(worker, env, {}, SettingError);
+    checked(complete, 'ACCESS_OWNER', ACCESS_EMAIL);
+    merged = { ...complete, ACCESS_OWNER_ALIASES: aliases(complete, 'ACCESS_OWNER_ALIASES', true).join(',') || ' ' };
+  } else {
+    const list = aliases(env, `${owner}_ALIASES`, false);
+    merged = mergeWorkerSecrets(
+      worker,
+      env,
+      {
+        ACCESS_OWNER: checked(env, owner, ACCESS_EMAIL),
+        // --secrets-file only adds or replaces secrets: an emptied list is uploaded as one space (read as no
+        // aliases) rather than left out, which would keep the previous aliases working.
+        ACCESS_OWNER_ALIASES: list.join(',') || ' ',
+        ...personal(o.secrets, env),
+      },
+      SettingError,
+    );
+  }
+  if (o.ownerOnly.some((name) => Object.hasOwn(merged, name))) throw new SettingError(map);
+  for (const { name, from, pattern, derive, clear } of o.derived) {
+    if (Object.hasOwn(merged, name)) throw new SettingError(map);
+    merged[name] = clear && !given(env, from) ? CLEARED : derive(checked(env, from, pattern));
+  }
+  if (o.fits && !Object.values(merged).every(o.fits)) throw new SettingError(map);
+  return merged;
+}
+
+/**
+ * Why the --secrets-file at `path` would drop or break a personal binding, or null: it must be a JSON object holding
+ * the owner values and every required `secrets` row, each valid, and only bindings the manifest declares.
+ */
+function secretsFileProblemOf({ worker, secrets }, path) {
+  let content;
+  try {
+    content = JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return 'the --secrets-file is missing or not JSON';
+  }
+  if (!content || typeof content !== 'object' || Array.isArray(content))
+    return 'the --secrets-file is not a JSON object';
+  const rows = [
+    { name: 'ACCESS_OWNER', valid: (value) => ACCESS_EMAIL.test(value) },
+    { name: 'ACCESS_OWNER_ALIASES', valid: (value) => value === ' ' || validAliases(value) },
+    ...secrets
+      .filter(({ optional, clear }) => !optional && !clear)
+      .map(({ name, pattern }) => ({ name, valid: (value) => pattern.test(value) })),
+  ];
+  const names = rows.map(({ name }) => name);
+  if (!names.every((name) => Object.hasOwn(content, name)) || !validWorkerSecrets(worker, content, false)) {
+    return `the --secrets-file must hold ${names.join(', ')} and only declared bindings`;
+  }
+  const invalid = rows.find(({ name, valid }) => typeof content[name] !== 'string' || !valid(content[name]));
+  return invalid ? `${invalid.name} in the --secrets-file is invalid` : null;
+}
+
+/** The command line's work, through the deploy's functions `d` and its options `o`. */
+function runDeploy(d, o, argv, env) {
+  const [command, ...rest] = argv;
+  if (command === 'check' && rest.length === 0) {
+    d.injectedVars(env);
+    d.generateSecrets(env);
+    console.log('Deploy values are valid (not printed).');
+    return 0;
+  }
+  if (command === 'secrets' && rest.length === 1) {
+    d.writeSecrets(rest[0], env);
+    console.log(`Wrote the secrets file${o.written.length ? `: ${o.written.join(', ')}` : ''} (values not printed).`);
+    for (const line of o.notes(env)) console.log(line);
+    return 0;
+  }
+  if (command === 'exec' && rest[0] === '--') {
+    const child = rest.slice(1);
+    const reason = d.refusal(child);
+    if (reason) {
+      console.error(`Refused: ${reason}.`);
+      return 2;
+    }
+    const extra = d.wranglerArgs(env);
+    console.log(`Adding --var for ${o.injected.map(({ name }) => name).join(', ')} (values not printed).`);
+    const result = spawnSync(child[0], [...child.slice(1), ...extra], { stdio: 'inherit', env });
+    if (result.error) {
+      console.error(`Could not start ${child[0]}.`);
+      return 1;
+    }
+    return result.status ?? 1;
+  }
+  console.error('Usage: deploy-vars.mjs check | secrets <path> | exec -- <wrangler deploy command…>');
+  return 2;
+}
+
+/**
+ * The --config and --secrets-file values of a wrangler command line, or the problem with a flag this wrapper refuses.
+ */
+function scanArgv(argv) {
+  let config = null;
+  const files = [];
+  for (let index = 0; index < argv.length; index += 1) {
+    const arg = argv[index];
+    if (arg === '--env' || arg === '-e' || arg.startsWith('--env=') || /^-e./.test(arg))
+      return { problem: '--env is not allowed: the top level is production' };
+    if (arg === '--keep-vars' || arg.startsWith('--keep-vars='))
+      return { problem: '--keep-vars is not allowed: the config is the source of truth' };
+    if (arg === '--var' || arg.startsWith('--var=')) return { problem: '--var is added by this wrapper only' };
+    if (arg === '--config' || arg === '-c') config = argv[index + 1] ?? '';
+    else if (arg.startsWith('--config=')) config = arg.slice('--config='.length);
+    else if (arg === '--secrets-file') files.push(argv[index + 1] ?? '');
+    else if (arg.startsWith('--secrets-file=')) files.push(arg.slice('--secrets-file='.length));
+  }
+  return { problem: null, config, files };
+}
+
+/** Whether `path` is the committed config itself (after links), false when it does not resolve. */
+function namesConfig(path, CONFIG) {
+  let target;
+  try {
+    target = realpathSync(path);
+  } catch {
+    return false;
+  }
+  return target === realpathSync(CONFIG);
+}
+
+function guardRefusal(key, rule) {
+  return rule === 'zeros'
+    ? `${key} in the committed config is the all-zeros placeholder (a real deploy needs the real resource)`
+    : `${key} is missing from the committed config, malformed or all zeros (a deploy needs the real resource)`;
+}
+
 /**
  * The wrapper of the app whose deploy/deploy-vars.mjs is `url` (its import.meta.url; the committed config is the
  * wrangler.toml beside deploy/):
@@ -131,10 +284,13 @@ const assignment = (key, value) => new RegExp(`^\\s*${key}\\s*=${value === undef
  *   whose secrets are the map's and the `secrets` rows';
  * - secrets: every other personal input, a {name, from, pattern} row like the injected ones. An `optional` row is sent
  *   only when its input is set (absent or empty sends nothing, so a value the map or an earlier deploy put stays); the
- *   optional rows of one `group` are sent all or none: when any is set, each must be valid;
+ *   optional rows of one `group` are sent all or none: when any is set, each must be valid. A `clear` row (a rotation's
+ *   previous key) is optional too, but while its input is absent or empty it is sent as CLEARED, so the value an
+ *   earlier deploy put stops working at the next deploy;
  * - derived: Worker secrets computed from a checked input by the row's `derive(value)` (a one-way derivation, so the
  *   Worker never holds the input itself), {name, from, pattern, derive}; they are written beside the map's bindings
- *   and never come from a map, so a Worker that borrows its identity (identity_from) may have them too;
+ *   and never come from a map, so a Worker that borrows its identity (identity_from) may have them too. A `clear`
+ *   derived row is sent as CLEARED while its input is absent or empty;
  * - ownerOnly: secrets the owner puts from their own machine, never by a deploy: a map that names one is refused;
  * - guard: {identifier: rule} (IDENTIFIERS, RULES), checked in this order;
  * - secretsFile: whether `exec` needs exactly one --secrets-file that holds the owner values and every required
@@ -164,6 +320,17 @@ export function workerDeploy(
   for (const [key, rule] of Object.entries(guard)) {
     if (identifier(key) === undefined || !RULES.includes(rule)) throw new Error(`Unknown deploy guard: ${key} ${rule}`);
   }
+  // The names `secrets` reports: the owner values and the rows always written (an optional row may be left out).
+  const written = [
+    ...(owner === false ? [] : ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES']),
+    ...secrets.filter(({ optional, clear }) => clear || !optional).map(({ name }) => name),
+    ...derived.map(({ name }) => name),
+  ];
+  const o = { worker, injected, owner, secrets, derived, ownerOnly, fits, notes, map, written };
+  const generateSecrets = (env) => deploySecrets(o, env);
+  const secretsFileProblem = (path) => secretsFileProblemOf(o, path);
+  const run = (argv, env = process.env) =>
+    runDeploy({ injectedVars, generateSecrets, writeSecrets, refusal, wranglerArgs }, o, argv, env);
 
   /** {NAME: value} for every injected var, at `now` (a `read` row's value may depend on it). */
   function injectedVars(env, now = Date.now()) {
@@ -181,80 +348,6 @@ export function workerDeploy(
     return Object.entries(injectedVars(env, now)).flatMap(([name, value]) => ['--var', `${name}:${value}`]);
   }
 
-  const given = (env, from) => typeof env[from] === 'string' && env[from] !== '';
-  /** The `secrets` rows' values: required rows always, optional rows (and their group) only when set. */
-  function personal(env) {
-    const found = {};
-    for (const row of secrets) {
-      const rows = row.group === undefined ? [row] : secrets.filter(({ group }) => group === row.group);
-      if (row.optional && !rows.some(({ from }) => given(env, from))) continue;
-      found[row.name] = checked(env, row.from, row.pattern);
-    }
-    return found;
-  }
-
-  /** Worker secrets for `wrangler deploy --secrets-file`. */
-  function generateSecrets(env) {
-    let merged;
-    if (owner === false) {
-      merged = mergeWorkerSecrets(worker, env, personal(env), SettingError);
-    } else if (owner === null) {
-      if (!env[map]) throw new SettingError(map);
-      const complete = mergeWorkerSecrets(worker, env, {}, SettingError);
-      checked(complete, 'ACCESS_OWNER', ACCESS_EMAIL);
-      merged = { ...complete, ACCESS_OWNER_ALIASES: aliases(complete, 'ACCESS_OWNER_ALIASES', true).join(',') || ' ' };
-    } else {
-      const list = aliases(env, `${owner}_ALIASES`, false);
-      merged = mergeWorkerSecrets(
-        worker,
-        env,
-        {
-          ACCESS_OWNER: checked(env, owner, ACCESS_EMAIL),
-          // --secrets-file only adds or replaces secrets: an emptied list is uploaded as one space (read as no
-          // aliases) rather than left out, which would keep the previous aliases working.
-          ACCESS_OWNER_ALIASES: list.join(',') || ' ',
-          ...personal(env),
-        },
-        SettingError,
-      );
-    }
-    if (ownerOnly.some((name) => Object.hasOwn(merged, name))) throw new SettingError(map);
-    for (const { name, from, pattern, derive } of derived) {
-      if (Object.hasOwn(merged, name)) throw new SettingError(map);
-      merged[name] = derive(checked(env, from, pattern));
-    }
-    if (fits && !Object.values(merged).every(fits)) throw new SettingError(map);
-    return merged;
-  }
-
-  /**
-   * Why the --secrets-file at `path` would drop or break a personal binding, or null: it must be a JSON object holding
-   * the owner values and every required `secrets` row, each valid, and only bindings the manifest declares.
-   */
-  function secretsFileProblem(path) {
-    let content;
-    try {
-      content = JSON.parse(readFileSync(path, 'utf8'));
-    } catch {
-      return 'the --secrets-file is missing or not JSON';
-    }
-    if (!content || typeof content !== 'object' || Array.isArray(content))
-      return 'the --secrets-file is not a JSON object';
-    const rows = [
-      { name: 'ACCESS_OWNER', valid: (value) => ACCESS_EMAIL.test(value) },
-      { name: 'ACCESS_OWNER_ALIASES', valid: (value) => value === ' ' || validAliases(value) },
-      ...secrets
-        .filter(({ optional }) => !optional)
-        .map(({ name, pattern }) => ({ name, valid: (value) => pattern.test(value) })),
-    ];
-    const names = rows.map(({ name }) => name);
-    if (!names.every((name) => Object.hasOwn(content, name)) || !validWorkerSecrets(worker, content, false)) {
-      return `the --secrets-file must hold ${names.join(', ')} and only declared bindings`;
-    }
-    const invalid = rows.find(({ name, valid }) => typeof content[name] !== 'string' || !valid(content[name]));
-    return invalid ? `${invalid.name} in the --secrets-file is invalid` : null;
-  }
-
   /** Which guarded identifier the committed config does not hold for real yet, or null (a text scan of the TOML). */
   function placeholderIn(text) {
     const lines = uncommented(text);
@@ -266,9 +359,11 @@ export function workerDeploy(
     return assignment(key, zeros).test(lines) || (guard[key] !== 'zeros' && !assignment(key, real).test(lines));
   }
 
-  /** Writes the secrets file owner-only, never over an existing file. */
+  /** Writes the secrets file owner-only, never over an existing file; on a runner, masks each value first. */
   function writeSecrets(path, env) {
-    writeFileSync(path, JSON.stringify(generateSecrets(env), null, 2) + '\n', { mode: 0o600, flag: 'wx' });
+    const values = generateSecrets(env);
+    maskSecretValues(Object.values(values), env);
+    writeFileSync(path, JSON.stringify(values, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
   }
 
   /**
@@ -277,82 +372,21 @@ export function workerDeploy(
    */
   function refusal(argv, cwd = process.cwd(), readConfig = () => readFileSync(CONFIG, 'utf8')) {
     if (argv.length === 0) return 'no command given';
-    let config = null;
-    const files = [];
-    for (let index = 0; index < argv.length; index += 1) {
-      const arg = argv[index];
-      if (arg === '--env' || arg === '-e' || arg.startsWith('--env=') || /^-e./.test(arg))
-        return '--env is not allowed: the top level is production';
-      if (arg === '--keep-vars' || arg.startsWith('--keep-vars='))
-        return '--keep-vars is not allowed: the config is the source of truth';
-      if (arg === '--var' || arg.startsWith('--var=')) return '--var is added by this wrapper only';
-      if (arg === '--config' || arg === '-c') config = argv[index + 1] ?? '';
-      else if (arg.startsWith('--config=')) config = arg.slice('--config='.length);
-      else if (arg === '--secrets-file') files.push(argv[index + 1] ?? '');
-      else if (arg.startsWith('--secrets-file=')) files.push(arg.slice('--secrets-file='.length));
-    }
+    const scan = scanArgv(argv);
+    if (scan.problem) return scan.problem;
+    const { config, files } = scan;
     if (!argv.includes('deploy')) return 'only a deploy (or a --dry-run deploy) runs through this wrapper';
     if (!config) return `--config must name ${CONFIG}`;
-    let target;
-    try {
-      target = realpathSync(resolve(cwd, config));
-    } catch {
-      return `--config must name ${CONFIG}`;
-    }
-    if (target !== realpathSync(CONFIG)) return `--config must name ${CONFIG}`;
+    if (!namesConfig(resolve(cwd, config), CONFIG)) return `--config must name ${CONFIG}`;
     const lines = uncommented(readConfig());
     const dryRun = argv.includes('--dry-run');
     const blocked = Object.keys(guard).find(
       (key) => unready(key, lines) && (!dryRun || (guard[key] === 'strict' && assignment(key).test(lines))),
     );
-    if (!blocked) {
-      if (!secretsFile) return null;
-      if (files.length !== 1 || !files[0]) return 'exactly one --secrets-file (written by `secrets`) is required';
-      return secretsFileProblem(resolve(cwd, files[0]));
-    }
-    return guard[blocked] === 'zeros'
-      ? `${blocked} in the committed config is the all-zeros placeholder (a real deploy needs the real resource)`
-      : `${blocked} is missing from the committed config, malformed or all zeros (a deploy needs the real resource)`;
-  }
-
-  // The names `secrets` reports: the owner values and the rows always written (an optional row may be left out).
-  const written = [
-    ...(owner === false ? [] : ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES']),
-    ...secrets.filter(({ optional }) => !optional).map(({ name }) => name),
-    ...derived.map(({ name }) => name),
-  ];
-  function run(argv, env = process.env) {
-    const [command, ...rest] = argv;
-    if (command === 'check' && rest.length === 0) {
-      injectedVars(env);
-      generateSecrets(env);
-      console.log('Deploy values are valid (not printed).');
-      return 0;
-    }
-    if (command === 'secrets' && rest.length === 1) {
-      writeSecrets(rest[0], env);
-      console.log(`Wrote the secrets file${written.length ? `: ${written.join(', ')}` : ''} (values not printed).`);
-      for (const line of notes(env)) console.log(line);
-      return 0;
-    }
-    if (command === 'exec' && rest[0] === '--') {
-      const child = rest.slice(1);
-      const reason = refusal(child);
-      if (reason) {
-        console.error(`Refused: ${reason}.`);
-        return 2;
-      }
-      const extra = wranglerArgs(env);
-      console.log(`Adding --var for ${injected.map(({ name }) => name).join(', ')} (values not printed).`);
-      const result = spawnSync(child[0], [...child.slice(1), ...extra], { stdio: 'inherit', env });
-      if (result.error) {
-        console.error(`Could not start ${child[0]}.`);
-        return 1;
-      }
-      return result.status ?? 1;
-    }
-    console.error('Usage: deploy-vars.mjs check | secrets <path> | exec -- <wrangler deploy command…>');
-    return 2;
+    if (blocked) return guardRefusal(blocked, guard[blocked]);
+    if (!secretsFile) return null;
+    if (files.length !== 1 || !files[0]) return 'exactly one --secrets-file (written by `secrets`) is required';
+    return secretsFileProblem(resolve(cwd, files[0]));
   }
 
   /** Runs the command line when the wrapper is the script node started, not when a test or drift_desired.py imports it. */
@@ -372,7 +406,7 @@ export function workerDeploy(
     }
   }
 
-  return {
+  const deploy = {
     CONFIG,
     INJECTED: injected,
     OWNER_ONLY_SECRETS: ownerOnly,
@@ -387,4 +421,5 @@ export function workerDeploy(
     run,
     main,
   };
+  return deploy;
 }

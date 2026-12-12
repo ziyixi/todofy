@@ -13,6 +13,7 @@ import io
 import json
 import tempfile
 import unittest
+from typing import Any, ClassVar
 from unittest import mock
 
 import pandas as pd
@@ -193,7 +194,7 @@ class Session:
 
 class SurrogateFormulaTest(unittest.TestCase):
     def test_fact_id_matches_json_dumps_for_every_kind_of_text(self) -> None:
-        values = [
+        values: list[list[str | None]] = [
             ["0000000101", "us-gaap", "Revenues", "USD", "", "2025-12-31", "0001-26-1"],
             ["0000000101", "dei", 'Tag"Quote', "USD", "2025-01-01", "2025-12-31", "a"],
             ["0000000101", "ifrs", "Back\\slash", "EUR", "", "2025-12-31", "b"],
@@ -203,7 +204,7 @@ class SurrogateFormulaTest(unittest.TestCase):
             ["0000000101", "ifrs", "emoji \U0001f600", "EUR", "", "2025-12-31", "e"],
             ["0000000101", "us-gaap", "Cash", "USD", None, "2025-12-31", "f"],
         ]
-        table = pa.Table.from_pylist([dict(zip(surrogates.FACT_ID_FIELDS, row)) for row in values])
+        table = pa.Table.from_pylist([dict(zip(surrogates.FACT_ID_FIELDS, row, strict=True)) for row in values])
         expected = [hashlib.sha256(json.dumps(row, separators=(",", ":")).encode()).hexdigest() for row in values]
         self.assertEqual(surrogates.fact_ids(table).to_pylist(), expected)
         self.assertEqual(surrogates.fact_ids(table.slice(0, 0)).to_pylist(), [])
@@ -214,7 +215,8 @@ class SurrogateFormulaTest(unittest.TestCase):
                 dict(
                     zip(
                         surrogates.FACT_ID_FIELDS,
-                        ["0000000101", "us-gaap", f"Tag{i}", "USD"] + [None if i == 3 else "", "2025-12-31", f'a"{i}'],
+                        ["0000000101", "us-gaap", f"Tag{i}", "USD", None if i == 3 else "", "2025-12-31", f'a"{i}'],
+                        strict=True,
                     )
                 )
                 for i in range(7)
@@ -267,6 +269,9 @@ class SurrogateFormulaTest(unittest.TestCase):
 
 
 class ReleaseV4Test(unittest.TestCase):
+    v3: ClassVar[dict[str, bytes]]
+    v4: ClassVar[dict[str, bytes]]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls.v3 = v3_bundle()
@@ -408,7 +413,8 @@ class ReleaseV4Test(unittest.TestCase):
             Session(_manifest(objects, relocated_columns={})) as new,
         ):
             expected = old.event_observations().drop(columns=cut, errors="ignore")
-            for options in ({"with_text": True}, {}):
+            variants: tuple[dict[str, Any], ...] = ({"with_text": True}, {})
+            for options in variants:
                 assert_frame_equal(new.event_observations(**options), expected, check_exact=True)
 
     def test_fact_id_must_be_stored_or_derived(self) -> None:

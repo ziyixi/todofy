@@ -223,6 +223,7 @@ ts_source_library(
         ":providers_common",
         ":providers_gemini",
         ":providers_openai",
+        ":providers_usage",
         ":schema",
         ":store",
         "//proto/modelrouter/inference/v1:ts",

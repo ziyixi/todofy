@@ -12,7 +12,15 @@ import { OpsStatusSchema, GuardStateSchema, GuardLevel, Health, Severity } from 
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { withSecretFingerprints } from '@ziyixi/ops-kit';
 import { drillReport } from './backup.ts';
-import { BATCH_BREACH_MS, premiseReport } from './budget.ts';
+import {
+  BATCH_BREACH_MS,
+  BUDGET_CALLERS,
+  callerBudget,
+  premiseReport,
+  PROVIDER_STOP_MICROUSD,
+  SPEND_PROVIDERS,
+  type SpendProvider,
+} from './budget.ts';
 import { BATCH_STUCK_MS, DAY, PRIVATE_BATCH_STUCK_MS, Store, batchLostSql } from './store.ts';
 import type { RouterEngine } from './engine.ts';
 import {
@@ -40,6 +48,7 @@ export const VAULT_CREDENTIALS = {
     'CODEX_ACCESS_CLIENT_SECRET',
     'GEMINI_API_KEY',
     'MODEL_ROUTER_NEWSLETTER_TOKEN',
+    'MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS',
     'OPENAI_API_KEY',
   ],
 } as const;
@@ -48,6 +57,13 @@ export const VAULT_CREDENTIALS = {
 function engine(env: Env): DurableObjectStub<RouterEngine> {
   return env.ENGINE.get(env.ENGINE.idFromName('router-v1')) as DurableObjectStub<RouterEngine>;
 }
+
+/** The share of the Anthropic monthly stop at which anthropic_spend_80 warns, before calls stop at the whole. */
+const SPEND_WARN_SHARE = 0.8;
+/** An API provider's MODEL_AUTH failures since its last success, in the last day, that raise provider_auth_failed. */
+const AUTH_FAILURES = 3;
+/** The shortest machine token that passes without machine_credential_short. */
+const MIN_TOKEN_LENGTH = 32;
 
 interface StatusSignal {
   code: string;
@@ -98,6 +114,73 @@ function statusSignals(
   return signals;
 }
 
+const usd = (microusd: number): number => Math.round(microusd / 10_000) / 100;
+
+/** The UTC month's recorded estimate of each limited provider; a failed read is left out. */
+async function monthEstimates(store: Store, now: number): Promise<[SpendProvider, number][]> {
+  const providers = SPEND_PROVIDERS;
+  const costs = await Promise.all(providers.map((provider) => store.monthlyCost(provider, now).catch(() => null)));
+  return providers.flatMap((provider, i): [SpendProvider, number][] => {
+    const cost = costs[i];
+    return cost === null || cost === undefined ? [] : [[provider, cost]];
+  });
+}
+
+/** How many callers' recorded estimates for the month over every limited provider reached their budget.json cap. */
+async function callersAtLimit(store: Store, now: number): Promise<number> {
+  const totals = await Promise.all(BUDGET_CALLERS.map((app) => store.monthlyCallerTotal(app, now).catch(() => 0)));
+  return BUDGET_CALLERS.filter((app, i) => (totals[i] ?? 0) >= callerBudget(app).capMicrousd).length;
+}
+
+/**
+ * The spend and credential signals (model-router/docs/design.md "Ops signals"): anthropic_spend_80 and api_spend_limit
+ * against budget.json's provider stops, caller_spend_limit for callers at their budget.json cap, provider_auth_failed for an API
+ * key refused AUTH_FAILURES times in a row, machine_credential_short for a short Newsletter token; and the estimates'
+ * counters.
+ */
+async function spendAndKeySignals(
+  env: Env,
+  store: Store,
+  now: number,
+): Promise<{ signals: StatusSignal[]; counters: Record<string, number> }> {
+  const estimates = await monthEstimates(store, now);
+  const signals: StatusSignal[] = [];
+  const anthropic = estimates.find(([provider]) => provider === 'anthropic')?.[1];
+  const anthropicStop = PROVIDER_STOP_MICROUSD.anthropic;
+  if (anthropic !== undefined && anthropic >= SPEND_WARN_SHARE * anthropicStop && anthropic < anthropicStop)
+    signals.push({
+      code: 'anthropic_spend_80',
+      severity: Severity.WARNING,
+      metrics: { percent: Math.floor((anthropic / anthropicStop) * 100) },
+    });
+  const stopped = estimates.filter(([provider, cost]) => cost >= PROVIDER_STOP_MICROUSD[provider]);
+  if (stopped.length)
+    signals.push({
+      code: 'api_spend_limit',
+      severity: Severity.WARNING,
+      metrics: Object.fromEntries(stopped.map(([provider, cost]) => [`${provider}_estimated_month_usd`, usd(cost)])),
+    });
+  const callers = await callersAtLimit(store, now);
+  if (callers) signals.push({ code: 'caller_spend_limit', severity: Severity.WARNING, metrics: { count: callers } });
+  const refused = (await store.authFailures(now - DAY).catch(() => [])).filter((row) => row.failures >= AUTH_FAILURES);
+  if (refused.length)
+    signals.push({
+      code: 'provider_auth_failed',
+      severity: Severity.CRITICAL,
+      metrics: Object.fromEntries(refused.map((row) => [`${row.provider}_auth_failures`, row.failures])),
+    });
+  if (
+    [env.MODEL_ROUTER_NEWSLETTER_TOKEN, env.MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS].some(
+      (token) => token && token.length < MIN_TOKEN_LENGTH,
+    )
+  )
+    signals.push({ code: 'machine_credential_short', severity: Severity.WARNING, metrics: {} });
+  const counters = Object.fromEntries(
+    estimates.map(([provider, cost]) => [`${provider}_estimated_month_usd`, usd(cost)]),
+  );
+  return { signals, counters };
+}
+
 export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catalog.OpCatalogService {
   async status(): Promise<wire.OpsStatus> {
     const now = Date.now();
@@ -117,8 +200,8 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       .first<{ stale: number }>();
     const backup = await engine(this.env).backupStatus();
     const drill = drillReport(await engine(this.env).drillStatus(), now);
-    // Router's own Anthropic estimate for the UTC month (design.md "Anthropic estimate"); a failed read leaves it out.
-    const estimate = await new Store(this.env).monthlyCost('anthropic', now).catch(() => null);
+    // Router's own estimates for the UTC month (design.md "Anthropic estimate"), and the spend and key signals.
+    const spend = await spendAndKeySignals(this.env, new Store(this.env), now);
     // contracts/model-budget-v1's premises, checked on the Router's own settles (budget.ts premiseReport); a failed read
     // leaves the counters out and raises nothing.
     const premises = await new Store(this.env)
@@ -127,7 +210,10 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       .catch(() => null);
     const pause = await engine(this.env).callerPause();
     const backupAge = Math.floor((now - (backup.completedMs || backup.startedMs)) / 1000);
-    const signals = statusSignals(now, { stale: stuck?.stale ?? 0, backupAge, drill, premises, pause });
+    const signals = [
+      ...spend.signals,
+      ...statusSignals(now, { stale: stuck?.stale ?? 0, backupAge, drill, premises, pause }),
+    ];
     const status = toWire(
       OpsStatusSchema,
       create(OpsStatusSchema, {
@@ -148,7 +234,7 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
           interrupted: stuck?.stale ?? 0,
           ...(backup.completedMs ? { backup_age_seconds: backupAge } : {}),
           ...(drill.passedAgeHours === null ? {} : { restore_drill_age_hours: drill.passedAgeHours }),
-          ...(estimate === null ? {} : { anthropic_estimated_month_usd: Math.round(estimate / 10_000) / 100 }),
+          ...spend.counters,
           ...(premises === null
             ? {}
             : {

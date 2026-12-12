@@ -160,6 +160,7 @@ UPLOAD_TOO_LARGE:['warn','对象超过 32 MiB 上限','拆分后再写入。'],
 QUOTA_EXCEEDED:['bad','备份额度已满','B 档命名空间的写入返回 507；调高额度（最多 500 GB）或减少占用后自动恢复，A 档照常写入。'],
 WRITE_PRECONDITION_REQUIRED:['warn','写入缺少条件','写入必须带 If-None-Match 或 If-Match。'],
 READ_ONLY:['warn','只读密钥尝试写入','确认调用方使用了正确的密钥。'],
+WRITE_MODE_NOT_ALLOWED:['warn','追加密钥尝试改写','追加密钥只新建对象，只改写创建时列出的指针键；确认调用方使用了正确的密钥。'],
 CURSOR_INVALID:['warn','列表续页无效','从第一页重新列出。'],
 RANGE_NOT_SATISFIABLE:['warn','读取范围超出对象','检查 Range。'],
 INTERNAL:['warn','存储服务内部错误','查看 Worker 日志。'],
@@ -288,11 +289,11 @@ return h('div',{class:'cleanup'},toggle,batches.slice(0,3).map((b)=>{const s=BAT
 return h('p',{class:'muted'},mark(s[0],s[1]),' 清单 ',h('code',{text:b.manifest_id}),' · '+num(b.entry_count)+' 个对象 · '+bytes(b.total_bytes)+
 (b.state==='trashed'&&b.purge_time?(on?' · '+when(b.purge_time)+' 永久删除':' · 清理已关闭，暂停永久删除'):'')+(b.failure_reason?' · '+b.failure_reason:''));}));}
 function renderNamespaces(){const box=byId('namespaces');box.hidden=false;const list=namespaces();
-const cards=list.map((n)=>{const rw=n.keys.filter((k)=>k.access==='read_write').length,ro=n.keys.length-rw;const rows=usage().filter((r)=>r.namespace===n.name);
+const cards=list.map((n)=>{const rw=n.keys.filter((k)=>k.access==='read_write').length,ap=n.keys.filter((k)=>k.access==='append').length,ro=n.keys.length-rw-ap;const rows=usage().filter((r)=>r.namespace===n.name);
 const last=n.keys.map((k)=>k.last_use_time).filter(Boolean).sort().pop(),t=daysAgo(rows,0);
 const week=sum(rows,'request_count',(r)=>r.day>=utcDay(6));
 return h('article',{class:'card'},h('header',{},h('code',{text:n.name}),h('span',{class:'muted',text:last?'最近活动 '+ago(last):'近期无活动'})),
-h('p',{text:n.keys.length?n.keys.length+' 个密钥（'+[rw?rw+' 读写':null,ro?ro+' 只读':null].filter(Boolean).join(' · ')+'）':'没有有效密钥'}),
+h('p',{text:n.keys.length?n.keys.length+' 个密钥（'+[rw?rw+' 读写':null,ap?ap+' 追加':null,ro?ro+' 只读':null].filter(Boolean).join(' · ')+'）':'没有有效密钥'}),
 h('p',{text:'本 UTC 日 '+num(sum(t,'request_count'))+' 次 · 写入 '+num(sum(t,'object_count',isWrite))+' 个 / '+bytes(sum(t,'upload_bytes'))+' · 近 7 天 '+num(week)+' 次'}),
 h('p',{text:'计入额度 '+gb(quotaOf(n.name)?.used_bytes)}),tierControl(n.name),cleanupBlock(n.name),objectsBlock(n.name));});
 fill('namespaces',h('div',{class:'head'},h('h2',{text:'命名空间'}),scanButton()),scanSummary(),quotaBlock(),cards.length?h('div',{class:'cards'},cards):h('p',{class:'empty',text:'还没有应用密钥。'}));}
@@ -324,16 +325,22 @@ function keyRow(k){const todayCount=sum(today(),'request_count',(r)=>r.client===
 const revoke=h('button',{type:'button',class:'quiet',text:'撤销',onclick:()=>{if(row.querySelector('.confirm'))return;
 row.append(confirmBox('撤销后，使用“'+k.label+'”的应用会立即收到 401；文件不受影响，此密钥无法恢复。','确认撤销',
 async()=>{await api(k.name,{method:'DELETE'});await load();status('密钥“'+k.label+'”已撤销。');},(e)=>{e.currentTarget.parentElement.remove();revoke.focus();}));}});
-const row=h('div',{class:'row'},h('div',{class:'name'},h('span',{text:k.label}),h('span',{class:'badge'+(k.access==='read_write'?' rw':''),text:k.access==='read_write'?'读写':'只读'})),revoke,
-h('p',{class:'meta',text:['创建于 '+date(k.create_time),k.last_use_time?'最近使用 '+ago(k.last_use_time):'尚未使用','本 UTC 日 '+num(todayCount)+' 次'].join(' · ')}));return row;}
+const row=h('div',{class:'row'},h('div',{class:'name'},h('span',{text:k.label}),h('span',{class:'badge'+(k.access==='read_only'?'':' rw'),text:ACCESS[k.access]??'只读'})),revoke,
+h('p',{class:'meta',text:['创建于 '+date(k.create_time),k.last_use_time?'最近使用 '+ago(k.last_use_time):'尚未使用','本 UTC 日 '+num(todayCount)+' 次',
+k.access==='append'?(k.update_keys?.length?'可改写 '+k.update_keys.join('、'):'只新建'):null].filter(Boolean).join(' · ')}));return row;}
+const ACCESS={read_only:'只读',read_write:'读写',append:'追加'};
 function createForm(){const names=h('datalist',{id:'namespace-options'},namespaces().map((n)=>h('option',{value:n.name})));
 return h('form',{class:'create',onsubmit:(e)=>{e.preventDefault();const f=e.currentTarget;perform(e.submitter,async()=>{
-const result=await api('clients?request_id='+crypto.randomUUID(),{method:'POST',body:JSON.stringify({label:f.label.value,namespace:f.namespace.value,access:f.access.value})});
+const append=f.access.value==='append',update_keys=append?f.update_keys.value.split(/[\s,，]+/).filter(Boolean):[];
+const result=await api('clients?request_id='+crypto.randomUUID(),{method:'POST',body:JSON.stringify({label:f.label.value,namespace:f.namespace.value,access:f.access.value,update_keys})});
 issued=result.api_key??'';creating=false;await load();status('密钥已创建。');});}},
 h('label',{},'名称',h('input',{name:'label',required:true,maxlength:80,placeholder:'例如：数据导出'})),
 h('label',{},'命名空间',h('input',{name:'namespace',required:true,pattern:'[a-z][a-z0-9_\\-]{0,63}',placeholder:'小写字母开头，如 exports',list:'namespace-options',autocomplete:'off',spellcheck:'false'}),names),
 h('label',{},'权限',h('div',{class:'seg',role:'radiogroup'},h('label',{},h('input',{type:'radio',name:'access',value:'read_only',checked:true}),h('span',{text:'只读'})),
-h('label',{},h('input',{type:'radio',name:'access',value:'read_write'}),h('span',{text:'读取和条件写入'})))),h('button',{class:'primary',text:'创建'}));}
+h('label',{},h('input',{type:'radio',name:'access',value:'append'}),h('span',{text:'读取和新建'})),
+h('label',{},h('input',{type:'radio',name:'access',value:'read_write'}),h('span',{text:'读取和条件写入'})))),
+h('label',{},'追加密钥可改写的键（可选，最多 8 个，* 代表任意字符）',h('input',{name:'update_keys',maxlength:1100,placeholder:'例如：latest.json',autocomplete:'off',spellcheck:'false'})),
+h('button',{class:'primary',text:'创建'}));}
 function renderKeys(){const groups=namespaces().filter((n)=>n.keys.length);
 const parts=[h('div',{class:'head'},h('h2',{},'应用密钥',h('span',{class:'muted',text:clients().length+' / 64'})),
 h('button',{type:'button',class:creating?'':'primary',text:creating?'取消':'新建密钥','aria-expanded':String(creating),onclick:()=>{creating=!creating;renderKeys();}}))];

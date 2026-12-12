@@ -1,5 +1,7 @@
 """Checks tasks/parity/features.toml against both clients' code (tasks/AGENTS.md "Web and Mac stay in step").
 
+This is rule TASKS-PARITY of tools/rules/rules.toml.
+
 Every feature's clients carry a `feature: <id>` comment and call each of its rpcs; a one-sided feature says why; a todo
 is listed in todo_baseline.json, which only shrinks; every TasksUiService and MailService method belongs to a feature
 or to [unused]. Run from the repository root (Bazel runs it as //tasks/parity:check_features_test):

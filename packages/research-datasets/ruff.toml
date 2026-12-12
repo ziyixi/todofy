@@ -6,5 +6,11 @@ extend = "../../tools/config/ruff.toml"
 # builder changes every hash, so these files stay byte for byte as written: edit them by hand.
 exclude = ["src/research_datasets/groups/*.py"]
 
+[lint.per-file-ignores]
+# The same reason keeps the builders' remaining size findings (complexity, statements per function) and their if/else
+# blocks: splitting a builder into helpers or rewriting a block as a ternary changes its source text, and with it every
+# stored feature key and the frozen 2.8.4 training contract.
+"src/research_datasets/groups/*.py" = ["C901", "PLR0915", "SIM108"]
+
 [lint.isort]
 known-first-party = ["research_datasets"]

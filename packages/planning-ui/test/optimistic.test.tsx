@@ -5,6 +5,7 @@ import { App } from '../src/App';
 import { createPrototype } from './fixture';
 import { predictMove, predictStage } from '../src/plan-updates';
 import type { DayPlan, PlanningTask, PlusActions, PlusData } from '../src/model';
+import { settle } from './setup';
 
 // jsdom has no layout for real pointer drags (covered by the packaged browser tests), so this
 // stand-in hands each drop straight to the board's own onDragEnd.
@@ -86,7 +87,7 @@ async function mountPlan(actions: PlusActions) {
 }
 /** Drops, then lets the write queue start the next write. */
 async function drop(source: Record<string, unknown>, target: Record<string, unknown>) {
-  await act(async () =>
+  await settle(() =>
     drops.latest!({
       canceled: false,
       operation: { source: { data: source }, target: { data: target } },
@@ -113,23 +114,23 @@ it('shows a stage drag at once as one pending card, then the confirmed task', as
   // Screen readers hear that it waits; its handle cannot drag but keeps keyboard focus.
   expect(
     within(card).getByRole('button', {
-      name: 'Clear out the old development branch, Work, No priority, Updating…',
+      name: 'Clear out the old development branch, 1 step · 1 planned, Work, No priority, Updating…',
     }),
   ).toBeTruthy();
-  const handle = within(card).getByRole('button', {
+  const handle = within(card).getByRole<HTMLButtonElement>('button', {
     name: 'Move outcome: Clear out the old development branch, Updating…',
-  }) as HTMLButtonElement;
+  });
   expect(handle.getAttribute('aria-disabled')).toBe('true');
   expect(handle.disabled).toBe(false);
   // Only that card waits; the board and the next drag stay available.
   expect(
-    (
-      screen.getAllByRole('button', {
+    screen
+      .getAllByRole<HTMLButtonElement>('button', {
         name: /^Move outcome:/u,
-      }) as HTMLButtonElement[]
-    ).filter((button) => !button.disabled && !button.hasAttribute('aria-disabled')).length,
+      })
+      .filter((button) => !button.disabled && !button.hasAttribute('aria-disabled')).length,
   ).toBeGreaterThan(0);
-  expect((screen.getByRole('button', { name: 'Refresh' }) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh' }).disabled).toBe(false);
   expect(writes).toHaveLength(1);
   await act(() => writes[0]!.confirm());
   expect(card.isConnected).toBe(true);
@@ -166,7 +167,7 @@ it('queues day drags in order and rolls back every pending change when one fails
 
   await drop({ taskId: 'copy', sourceDate: '2026-10-13' }, { date: '2026-10-16' });
   expect(ids('2026-10-16')).toEqual(['copy']);
-  await act(async () => moves[1]!.fail());
+  await settle(() => moves[1]!.fail());
   // The failed drag and the one queued behind it both roll back; the earlier one stays.
   await waitFor(() =>
     expect(screen.getByRole('alert').textContent).toContain(
@@ -186,19 +187,17 @@ it('keeps a removed card in place and pending until Tasks confirms the removal',
   const queue = hold(actions, 'removeFromDay');
   await mountPlan(actions);
   fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
-  const remove = screen.getByRole('button', {
+  const remove = screen.getByRole<HTMLButtonElement>('button', {
     name: 'Remove from 2026-10-14: Clear out the old development branch',
-  }) as HTMLButtonElement;
-  await act(async () => fireEvent.click(remove));
+  });
+  await settle(() => fireEvent.click(remove));
   const card = day('2026-10-14').querySelector('[data-task-id="cleanup"]')!;
   expect(card.getAttribute('aria-busy')).toBe('true');
   expect(remove.disabled).toBe(true);
   expect(
-    (
-      screen.getByRole('button', {
-        name: 'Remove from 2026-10-12: Check the layout on a phone',
-      }) as HTMLButtonElement
-    ).disabled,
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Remove from 2026-10-12: Check the layout on a phone',
+    }).disabled,
   ).toBe(false);
   await act(() => queue[0]!.confirm());
   expect(ids('2026-10-14')).toEqual([]);
@@ -252,9 +251,9 @@ it("predicts moves like moveTaskToDay, including today's Focus queue, and stage 
 });
 
 function removeFrom(date: string, title: string) {
-  return screen.getByRole('button', {
+  return screen.getByRole<HTMLButtonElement>('button', {
     name: `Remove from ${date}: ${title}`,
-  }) as HTMLButtonElement;
+  });
 }
 async function serverDay(actions: PlusActions, date: string) {
   return (await actions.loadDays('2026-10-12')).days.find((day) => day.date === date)?.taskIds;
@@ -276,11 +275,11 @@ it('adds to today while a removal from today waits, keeping the removal', async 
   const removals = hold(actions, 'removeFromDay');
   await mountPlan(actions);
   fireEvent.click(screen.getByRole('tab', { name: 'Week' }));
-  await act(async () => fireEvent.click(removeFrom('2026-10-13', 'Write the introduction')));
+  await settle(() => fireEvent.click(removeFrom('2026-10-13', 'Write the introduction')));
   fireEvent.click(screen.getByRole('tab', { name: 'Review' }));
   fireEvent.click(
     screen.getByRole('button', {
-      name: 'Make the home desk comfortable, Personal, No priority',
+      name: 'Make the home desk comfortable, 1 step · 0 planned, Personal, No priority',
     }),
   );
   fireEvent.click(
@@ -319,19 +318,17 @@ it("keeps a pending card's details read-only until its drag settles, and the Bet
   const goals = within(screen.getByRole('region', { name: 'Weekly goals' }));
   // A Bet is text tied to no task, so a pending drag holds none of its writes.
   expect(
-    (
-      goals.getByRole('button', {
-        name: /^Edit work goal:/u,
-      }) as HTMLButtonElement
-    ).disabled,
+    goals.getByRole<HTMLButtonElement>('button', {
+      name: /^Edit work goal:/u,
+    }).disabled,
   ).toBe(false);
   fireEvent.click(
     screen.getByRole('button', {
-      name: 'Ship the small website refresh, Work, No priority, Updating…',
+      name: 'Ship the small website refresh, 2 steps · 2 planned, Work, No priority, Updating…',
     }),
   );
   const editor = () => within(screen.getByRole('region', { name: 'Steps & timing' }));
-  const planning = () => editor().getByRole('combobox', { name: 'Planning' }) as HTMLSelectElement;
+  const planning = () => editor().getByRole<HTMLSelectElement>('combobox', { name: 'Planning' });
   const saves = () =>
     editor()
       .getAllByRole('button', { name: 'Save' })
@@ -339,7 +336,7 @@ it("keeps a pending card's details read-only until its drag settles, and the Bet
   expect(editor().getByRole('img', { name: 'Updating…' })).toBeTruthy();
   expect(planning().disabled).toBe(true);
   expect(saves()).toEqual([true, true]);
-  await act(async () => writes[0]!.fail());
+  await settle(() => writes[0]!.fail());
   // The drag was not saved: the details show the stage the server kept, with nothing to save.
   await waitFor(() => expect(planning().disabled).toBe(false));
   expect(planning().value).toBe('committed');
@@ -354,11 +351,9 @@ it('acknowledges committed work in its start window when dragged to another stag
   await mountPlan(actions);
   const research = (await actions.load()).plan.tasks.find((task) => task.id === 'research')!;
   expect(
-    (
-      screen.getByRole('button', {
-        name: 'Start: Prepare the next research check-in',
-      }) as HTMLButtonElement
-    ).disabled,
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Start: Prepare the next research check-in',
+    }).disabled,
   ).toBe(false);
   await drop({ task: research, lane: 'committed' }, { lane: 'weekly' });
   const card = within(screen.getByRole('region', { name: 'Week' }))
@@ -414,7 +409,7 @@ it('acknowledges an automatic Parked card by dragging it into a stage lane in on
   await drop({ task: passport, lane: 'parked' }, { lane: 'weekly' });
   expect(laneTitles('Parked')).toEqual(['Plan a small balcony garden']);
   // A failed write puts the card back where it was.
-  await act(async () => writes[1]!.fail());
+  await settle(() => writes[1]!.fail());
   expect(laneTitles('Parked')).toEqual(['Renew the passport', 'Plan a small balcony garden']);
   expect(screen.getByRole('alert').textContent).toContain('Change not saved; restored.');
 });
@@ -541,7 +536,7 @@ it('picks up a dependency-ready task with one stage write and keeps its dates an
   await mountPlan(actions);
   expect(
     within(screen.getByRole('region', { name: 'Parked' })).getByRole('button', {
-      name: 'Clear out the old development branch, Work, No priority, Prerequisites completed',
+      name: 'Clear out the old development branch, Prerequisites completed, Work, No priority',
     }),
   ).toBeTruthy();
   await drop({ task: cleanup, lane: 'parked' }, { lane: 'monthly' });
@@ -677,7 +672,7 @@ it('reorders a card inside its lane at once, with one ReorderTasks of the whole 
     .closest<HTMLElement>('.review-draggable')!;
   expect(card.getAttribute('aria-busy')).toBe('true');
   // Not saved: it goes back, and the same move again is the same request.
-  await act(async () => reorders[0]!.fail());
+  await settle(() => reorders[0]!.fail());
   await waitFor(() => expect(laneTitles('Committed')[1]).toBe('Prepare the next research check-in'));
   await drop(cardData('research'), cardData('desk'));
   expect(reorders[1]!.args).toEqual(reorders[0]!.args);
@@ -770,7 +765,7 @@ it("reorders Week's commitments at once, with one ReorderTasks of the Committed 
     'Move commitment: Prepare the next research check-in, Updating…',
   );
   // Not saved: it goes back, and the same move again is the same request.
-  await act(async () => reorders[0]!.fail());
+  await settle(() => reorders[0]!.fail());
   await waitFor(() => expect(commitments()).toEqual(['release', 'research', 'notes', 'desk']));
   await drop(commitment('research').data!, commitment('desk').data!);
   expect(reorders[1]!.args).toEqual(reorders[0]!.args);
@@ -861,11 +856,9 @@ it("reorders a next step among its siblings at once, with one ReorderTasks of th
   const arranged = document.querySelector<HTMLElement>('.planning-tray-step[data-task-id="layout"]')!;
   expect(arranged.classList.contains('is-arranged')).toBe(true);
   expect(
-    (
-      within(arranged).getByRole('button', {
-        name: 'Drag step: Check the layout on a phone, already planned on Mon',
-      }) as HTMLButtonElement
-    ).disabled,
+    within(arranged).getByRole<HTMLButtonElement>('button', {
+      name: 'Drag step: Check the layout on a phone, already planned on Mon',
+    }).disabled,
   ).toBe(true);
   expect(drops.sortables.get('tray:layout')?.disabled).toBe(true);
   await drop(step('layout'), { date: '2026-10-16' });
@@ -992,7 +985,7 @@ it("reorders today's Focus queue at once, with one MoveFocusStep inside the day"
     'Move step: Download this month’s receipt, Updating…',
   );
   // Not saved: it goes back.
-  await act(async () => moves[0]!.fail());
+  await settle(() => moves[0]!.fail());
   await waitFor(() => expect(focusQueue()).toEqual(['copy', 'outline', 'receipt']));
   // Moved to the end, it goes before nothing.
   await drop(focusStep('copy').data!, focusStep('receipt').data!);

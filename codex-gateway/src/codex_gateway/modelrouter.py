@@ -37,6 +37,8 @@ DEFAULT_TIMEOUT_MS = 110_000
 MAX_TIMEOUT_MS = 840_000
 MAX_GENERATION_OUTPUT_BYTES = 2 * 1024 * 1024
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
+# Model-auth failures in a row, with no success since, after which /healthz reports the login invalid.
+LOGIN_INVALID_AFTER = 3
 
 
 def invalid(message: str = "Invalid model request") -> RpcError:
@@ -108,10 +110,39 @@ class ExecutionContext:
     cleanup_lock: asyncio.Lock = dataclasses.field(default_factory=asyncio.Lock)
 
 
+@dataclasses.dataclass
+class LoginRecord:
+    """What this process's own calls showed of the subscription login; nothing here calls the CLI."""
+
+    failures: int = 0
+    last_success: float | None = None
+    last_failure: float | None = None
+
+    def record(self, error: ModelError | None) -> None:
+        # A turn that answered, even with an unusable answer, ran under a working login; other
+        # failures say nothing about it.
+        if error is None or error.code == 13:
+            self.failures = 0
+            self.last_success = time.time()
+        elif error.code == 16 and error.reason == "MODEL_AUTH":
+            self.failures += 1
+            self.last_failure = time.time()
+
+    def state(self) -> str:
+        if self.failures >= LOGIN_INVALID_AFTER:
+            return "invalid"
+        return "unknown" if self.last_success is None else "ok"
+
+
 class ModelExecutor:
     def __init__(self, *, sdk: Any = None):
         self.sdk = sdk
         self.contexts: dict[str, ExecutionContext] = {}
+        self.login = LoginRecord()
+
+    def login_state(self) -> str:
+        """unknown before any call settles it, ok after a success, invalid after repeated model-auth failures."""
+        return self.login.state()
 
     @staticmethod
     def validate_create(request: CreateConversationRequest) -> None:
@@ -158,7 +189,9 @@ class ModelExecutor:
     async def _open(self, context: ExecutionContext, home: pathlib.Path) -> None:
         sdk = self.sdk
         if sdk is None:
-            import openai_codex as sdk
+            import openai_codex
+
+            sdk = openai_codex
         context.directory = tempfile.TemporaryDirectory(prefix="model-router-")
         workspace = pathlib.Path(context.directory.name)
         context.client = sdk.AsyncCodex(
@@ -204,12 +237,13 @@ class ModelExecutor:
             if not context.closing:
                 await self._close(context)
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # the SDK raises arbitrary types; execution_error maps them
             if not context.closing:
                 await self._close(context)
             if isinstance(error, TimeoutError):
                 raise RpcError("DEADLINE_EXCEEDED", "MODEL_TIMEOUT", "Model setup timed out") from None
             failure = execution_error(error)
+            self.login.record(failure)
             status = {
                 3: "INVALID_ARGUMENT",
                 8: "RESOURCE_EXHAUSTED",
@@ -227,7 +261,7 @@ class ModelExecutor:
         if context:
             try:
                 await self._close(context)
-            except Exception:
+            except Exception:  # noqa: BLE001  # any cleanup failure answers UNAVAILABLE
                 raise RpcError(
                     "UNAVAILABLE",
                     "MODEL_CLEANUP_PENDING",
@@ -241,7 +275,7 @@ class ModelExecutor:
         if context.client is not None:
             try:
                 await asyncio.wait_for(context.client.close(), timeout=5)
-            except Exception:
+            except Exception:  # noqa: BLE001  # a failed close falls back to killing the process
                 if process is None:
                     raise RuntimeError("SDK cleanup failed") from None
         if process is not None:
@@ -274,6 +308,7 @@ class ModelExecutor:
         self.validate_generate(request)
         budget = timeout_ms(request.timeout_ms)
         standalone = not request.conversation
+        context: ExecutionContext | None
         if standalone:
             context = ExecutionContext(
                 options=CreateConversationRequest(
@@ -295,7 +330,9 @@ class ModelExecutor:
                 raise RpcError("ABORTED", "CONVERSATION_BUSY", "Context has an active operation")
         return await self._generate(request, home, context, budget, standalone)
 
-    async def _generate(self, request, home, context, budget, standalone) -> Generation:
+    async def _generate(
+        self, request: GenerateRequest, home: pathlib.Path, context: ExecutionContext, budget: int, standalone: bool
+    ) -> Generation:
         context.task = asyncio.current_task()
         options = context.options
         events = TurnEvents(context.totals, context.turns == 0, options.web_research)
@@ -312,8 +349,8 @@ class ModelExecutor:
                     turn_options["output_schema"] = json.loads(options.output_schema_json)
                 context.turn = await context.thread.turn(request.input, **turn_options)
                 context.turns += 1
-                await events.collect(context.turn)
-                if len(events.output.encode()) > MAX_GENERATION_OUTPUT_BYTES:
+                output = await events.collect(context.turn)
+                if len(output.encode()) > MAX_GENERATION_OUTPUT_BYTES:
                     error = ModelError(
                         code=13,
                         reason="MODEL_OUTPUT_LIMIT",
@@ -321,7 +358,7 @@ class ModelExecutor:
                     )
                 elif options.output_schema_json:
                     try:
-                        decoded = json.loads(events.output)
+                        decoded = json.loads(output)
                         json.dumps(decoded, allow_nan=False)
                         jsonschema.Draft202012Validator(json.loads(options.output_schema_json)).validate(decoded)
                     except (ValueError, TypeError, jsonschema.ValidationError):
@@ -345,7 +382,7 @@ class ModelExecutor:
                 reason="MODEL_UNSUPPORTED_TOOL",
                 message="Model returned an unsupported tool event",
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # the SDK raises arbitrary types; execution_error maps them
             error = execution_error(exc)
         finally:
             context.totals = None if events.usage_invalid else events.latest
@@ -353,6 +390,8 @@ class ModelExecutor:
                 await self._cleanup(context)
             context.turn = None
             context.task = None
+        if not cancelled:
+            self.login.record(error)
         # A completed answer with invalid format can be corrected in this thread.
         # Its original expiry and explicit Close still own cleanup.
         if (

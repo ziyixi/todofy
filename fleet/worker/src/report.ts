@@ -44,33 +44,38 @@ export class ReceiptError extends Error {
   }
 }
 
+/** Throws when the decoded report breaks a rule its schema cannot state (order, cross-field agreement). */
+function checkReportShape(input: unknown, report: Report): void {
+  if (!validNewsletter(report.newsletter)) throw new Error('invalid_newsletter_outcomes');
+  if (report.metrics && !validMetrics(report.metrics)) throw new Error('invalid_metrics');
+  if (report.workload_inventory) {
+    // Each list in ascending order, and no alias in both.
+    const lists = [report.workload_inventory.workloads ?? [], report.workload_inventory.jobs ?? []];
+    const sorted = (keys: string[]) => keys.every((key, index) => index === 0 || key > (keys[index - 1] ?? ''));
+    const keys = lists.map((list) => list.map((item) => item.workload_key));
+    if (!keys.every(sorted) || new Set(keys.flat()).size !== keys.flat().length) {
+      throw new Error('invalid_workload_inventory');
+    }
+  }
+  if (typeof input === 'object' && input !== null && 'configured_daemons' in input) {
+    const daemons = report.configured_daemons;
+    if (
+      !daemons?.k3s ||
+      !daemons.ssh ||
+      Object.entries(daemons).some(([name, daemon]) => report.daemons[name]?.state !== daemon.state)
+    ) {
+      throw new Error('invalid_configured_daemons');
+    }
+  }
+}
+
 export function parseReport(text: string, host: string, epoch: string, now: number): Report {
   let report: Report;
   try {
     const input: unknown = JSON.parse(text);
     const decoded = fromWire(HostReportSchema, input, { strict: true });
     report = toWire(HostReportSchema, decoded.message);
-    if (!validNewsletter(report.newsletter)) throw new Error('invalid_newsletter_outcomes');
-    if (report.metrics && !validMetrics(report.metrics)) throw new Error('invalid_metrics');
-    if (report.workload_inventory) {
-      // Each list in ascending order, and no alias in both.
-      const lists = [report.workload_inventory.workloads ?? [], report.workload_inventory.jobs ?? []];
-      const sorted = (keys: string[]) => keys.every((key, index) => index === 0 || key > (keys[index - 1] ?? ''));
-      const keys = lists.map((list) => list.map((item) => item.workload_key));
-      if (!keys.every(sorted) || new Set(keys.flat()).size !== keys.flat().length) {
-        throw new Error('invalid_workload_inventory');
-      }
-    }
-    if (typeof input === 'object' && input !== null && 'configured_daemons' in input) {
-      const daemons = report.configured_daemons;
-      if (
-        !daemons?.k3s ||
-        !daemons.ssh ||
-        Object.entries(daemons).some(([name, daemon]) => report.daemons[name]?.state !== daemon.state)
-      ) {
-        throw new Error('invalid_configured_daemons');
-      }
-    }
+    checkReportShape(input, report);
   } catch {
     throw new ReceiptError('invalid_report', 400);
   }
@@ -101,15 +106,25 @@ export function reportCodes(report: Report): string[] {
     if (daemon.state !== 'active') codes.push(`daemon_${name}_${daemon.state}`);
   }
   if (report.cluster.state !== 'ready') codes.push(`cluster_${report.cluster.state}`);
-  if (report.newsletter.state !== 'healthy' || report.newsletter.worker_healthy !== true) {
-    codes.push('newsletter_unavailable');
-  }
-  if (['draining', 'frozen'].includes(report.newsletter.drain_state)) {
-    codes.push('newsletter_paused');
-  }
-  if ((report.newsletter.unknown_count ?? 0) > 0) {
-    codes.push('newsletter_unknown');
-  }
+  return [
+    ...codes,
+    ...newsletterCodes(report),
+    ...resourceCodes(report),
+    ...runtimeCodes(report),
+    ...workloadCodes(report),
+  ].sort();
+}
+
+function newsletterCodes({ newsletter }: Report): string[] {
+  const codes: string[] = [];
+  if (newsletter.state !== 'healthy' || newsletter.worker_healthy !== true) codes.push('newsletter_unavailable');
+  if (['draining', 'frozen'].includes(newsletter.drain_state)) codes.push('newsletter_paused');
+  if ((newsletter.unknown_count ?? 0) > 0) codes.push('newsletter_unknown');
+  return codes;
+}
+
+function resourceCodes(report: Report): string[] {
+  const codes: string[] = [];
   // Any observed filesystem: the observer's own volume (legacy percent) and, from metrics, the root and K3s ones.
   const filesystems = Object.values(report.metrics?.filesystems ?? {});
   if (
@@ -118,32 +133,38 @@ export function reportCodes(report: Report): string[] {
   ) {
     codes.push('disk_high');
   }
-  if ((report.memory_used_percent ?? 0) >= 90) {
-    codes.push('memory_high');
-  }
-  const workloads = report.runtime?.workloads ?? [];
-  if (!workloads.length || workloads.some((item) => !releaseReady(item))) {
-    codes.push('deployment_pending');
-  }
-  const phase = report.runtime?.current_release?.phase;
-  if (phase === 'held') {
-    codes.push('release_held');
-  }
-  if (phase === 'failed') {
-    codes.push('release_failed');
-  }
-  if (phase && !['ready', 'held', 'failed'].includes(phase)) {
-    codes.push('release_in_progress');
-  }
-  const plan = report.runtime?.reconcile_plan;
+  if ((report.memory_used_percent ?? 0) >= 90) codes.push('memory_high');
+  // A host component older than the observer image's pin (platform/versions.json) waits for the host's upgrade.
+  if ((report.host_components ?? []).some((item) => item.state === 'outdated')) codes.push('host_component_outdated');
+  return codes;
+}
+
+/** The code of a current release that is not ready; any other phase is one still in progress. */
+const PHASE_CODES: Readonly<Record<string, string>> = { held: 'release_held', failed: 'release_failed' };
+
+function runtimeCodes({ runtime }: Report): string[] {
+  const codes: string[] = [];
+  const workloads = runtime?.workloads ?? [];
+  if (!workloads.length || workloads.some((item) => !releaseReady(item))) codes.push('deployment_pending');
+  const phase = runtime?.current_release?.phase;
+  if (phase && phase !== 'ready') codes.push(PHASE_CODES[phase] ?? 'release_in_progress');
+  const plan = runtime?.reconcile_plan;
   if (plan?.state === 'repairable') codes.push('runtime_drift');
   if (plan?.state === 'manual_required' && plan.changes.length > 0) codes.push('runtime_repair_manual');
   if (plan?.state === 'unavailable') codes.push('runtime_comparison_unavailable');
+  // The daemon refused its operations settings at startup and serves with that channel off.
+  if (runtime?.ops_channel === 'invalid') codes.push('ops_channel_invalid');
+  return codes;
+}
+
+function workloadCodes(report: Report): string[] {
+  const codes: string[] = [];
   const inventory = report.workload_inventory;
   if (unreadyWorkloads(report).length) codes.push('workload_unready');
   if (failedJobs(report).length) codes.push('workload_job_failed');
+  if (pullFailedWorkloads(report).length) codes.push('workload_image_pull_failed');
   if (inventory && inventory.state !== 'observed') codes.push('workload_inventory_incomplete');
-  return codes.sort();
+  return codes;
 }
 
 /** A labelled Deployment not serving: degraded, or still starting (Home waits out a rollout, see health.ts). */
@@ -158,4 +179,12 @@ export function unreadyWorkloads(report: Report): WorkloadObservation[] {
 
 export function failedJobs(report: Report): WorkloadObservation[] {
   return (report.workload_inventory?.jobs ?? []).filter(failedJob);
+}
+
+/** A labelled Deployment or CronJob with a current Pod waiting on its image. */
+export const pullFailed = (item: WorkloadObservation): boolean => item.image_pull_failed === true;
+
+export function pullFailedWorkloads(report: Report): WorkloadObservation[] {
+  const inventory = report.workload_inventory;
+  return [...(inventory?.workloads ?? []), ...(inventory?.jobs ?? [])].filter(pullFailed);
 }

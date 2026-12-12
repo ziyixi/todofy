@@ -19,8 +19,10 @@ import type {
   ShellFields,
   ViewId,
 } from '../../../worker/src/api-types.ts';
+import type { PasskeyPurpose } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { ApiError, api, type ItemState } from './client';
 import { applyAttentionResult } from './attention-cache';
+import { proveWithPasskey } from './passkey-proof';
 
 /**
  * Only the visible view is read, every 5 minutes while the page is visible (the cron updates the data
@@ -113,10 +115,19 @@ export function useRefreshCloudflare() {
   });
 }
 
+/** A proof of the owner's passkey for exactly `purpose`, or its failure thrown as an ApiError the page shows. */
+async function proofFor(purpose: PasskeyPurpose): Promise<string> {
+  const proved = await proveWithPasskey(purpose);
+  if (!proved.ok) throw new ApiError(0, 'passkey_failed', proved.message);
+  return proved.proof;
+}
+
+/** The active quota plan: either one changes what the guard sheds, so the owner's passkey confirms it first. */
 export function useSwitchQuotaPlan() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: (plan: QuotaPlan) => api.switchQuotaPlan(plan),
+    mutationFn: async (plan: QuotaPlan) =>
+      api.switchQuotaPlan(plan, await proofFor({ kind: 'quota_plan', value: plan })),
     onSuccess: (cloudflare) => {
       client.setQueryData(viewKey('cloudflare'), cloudflare);
       void client.invalidateQueries({ predicate: otherViews('cloudflare') });
@@ -144,7 +155,9 @@ export function useRequestWebsiteSync() {
 export function useSetGuard() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ level, app }: { level: GuardLevel; app: string }) => api.setGuard(level, app),
+    // Clearing a shed relaxes the guard: the owner's passkey confirms it first; forcing one is a click.
+    mutationFn: async ({ level, app }: { level: GuardLevel; app: string }) =>
+      api.setGuard(level, app, level === 'normal' ? await proofFor({ kind: 'guard_clear', app }) : undefined),
     onSuccess: ({ guard }) => {
       client.setQueryData<OpsView>(viewKey('ops'), (old) => (old ? { ...old, guard } : old));
       client.setQueryData<CloudflareView>(viewKey('cloudflare'), (old) => (old ? { ...old, guard } : old));

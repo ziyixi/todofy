@@ -21,9 +21,12 @@
  *
  * Home's pages (`home`, the owner behind Access, CSRF checked by the owner API): every decision on any item, an
  * approval with the owner's passkey proof for exactly it (`approve`, or `home_op` for what only Home takes:
- * ../passkeys.ts) spent last, after every other check passed; a switch down at once and up only with a proof and while
- * no incident that lowered it is open (setSwitch); an incident cleared with a proof (clearIncident); a change undone
- * (undoChange). Home's writes take request ids and count towards none of the owner's caps.
+ * ../passkeys.ts) spent last, after every other check passed, and so the close or shelve of an item of the security
+ * class or of a critical one whose condition is present (`decide`); a switch down at once and up only with a proof and
+ * while no incident that lowered it is open (setSwitch); an incident cleared with a proof (clearIncident); a change
+ * undone with a proof (undoChange: only the guard's shed has an undo, and undoing it relaxes). Home's writes take
+ * request ids and count towards none of the owner's caps. purposeOpen tells the passkeys whether such an action could
+ * take a proof now, so that no proof is asked for one that could not.
  *
  * Home's self-test item (selftest.ts) is the exception to the switches: the agent writes it at the agent mode
  * `read_only` and the owner at the command switch `read_only` (neither at `off`), and `ops_selftest` creates or resets
@@ -39,6 +42,7 @@ import { recordAudit, type AuditRef, type ReadRows } from '../items/audit.ts';
 import { decide, EXPLAINED_REASONS, type ItemEvent, type Refusal } from '../items/machine.ts';
 import {
   checkNote,
+  conditionRecovered,
   isCode,
   isId,
   isSelftest,
@@ -190,10 +194,11 @@ export interface ClearInput {
   readonly incident: unknown;
   readonly proof?: string;
 }
-/** Home's undo of a change in effect. */
+/** Home's undo of a change in effect, with the owner's passkey proof for exactly it. */
 export interface UndoInput {
   readonly request_id: string;
   readonly change_id: unknown;
+  readonly proof?: string;
 }
 export interface CommandInput {
   readonly request_id: string;
@@ -214,6 +219,22 @@ export interface FixAssignment {
   readonly approved: Pick<PlanOption, 'plan_id' | 'version' | 'fingerprint' | 'summary' | 'scope'>;
   readonly conclusion: FixPlan['conclusion'];
   readonly root_cause: FixPlan['root_cause'];
+  readonly lock: { readonly lock_id: string; readonly token: string; readonly expires_at: number };
+}
+/**
+ * One item waiting for the owner that a fix run may only explain (ops_fix_report `explained`): Home may not approve its
+ * change itself, so the run never changes code for it.
+ */
+export interface ExplainAssignment {
+  readonly item: ItemRef;
+  readonly app: string;
+  readonly code: string;
+  /** When the item opened (or opened again): a run compares it with the merges and branches of that time. */
+  readonly opened_at: number;
+  readonly conclusion: FixPlan['conclusion'];
+  readonly root_cause: FixPlan['root_cause'];
+  /** What the plan recommends, which Home may not approve itself. */
+  readonly recommendation: PlanOption['summary'];
   readonly lock: { readonly lock_id: string; readonly token: string; readonly expires_at: number };
 }
 
@@ -318,6 +339,15 @@ const VERIFIED_OPS: ReadonlySet<string> = new Set(['storage:cleanup_by_manifest'
  * every window).
  */
 export const FIX_UNREPORTED_MAX = 2;
+
+/**
+ * At most this many items waiting for the owner go to one fix-run handout to be explained, each at most once per
+ * EXPLAIN_EVERY_MS: an item the run could not explain stays the owner's until the next day's look.
+ */
+export const EXPLAIN_MAX = 8;
+export const EXPLAIN_EVERY_MS = DAY_MS;
+/** An explanation lock's `approval` (lease.ts takeLock): it approves nothing, so no fix's CI failures carry over to it. */
+const EXPLAIN_LOCK = 'explain';
 
 /** An accepted operation's expected signals hold this long when it has no timed end. */
 export const EXPECT_UNTIMED_MS = DAY_MS;
@@ -1044,8 +1074,9 @@ export class Guardrails {
    * ended without a report FIX_UNREPORTED_MAX times is void instead: the item returns to the owner with its plan, so a
    * run that merges and never reports cannot take the same approval in every window. Never Home's self-test item: its
    * code change is synthetic (approved under its read-only exception), and it stays approved until its next reset.
+   * With them, the items waiting for the owner a run may only explain (explainable, explainLocks).
    */
-  async fixList(via: Via, now: number): Promise<Outcome<{ fixes: FixAssignment[] }>> {
+  async fixList(via: Via, now: number): Promise<Outcome<{ fixes: FixAssignment[]; explain: ExplainAssignment[] }>> {
     if (via !== 'ops') return refused('connection_not_allowed');
     const policy = this.validPolicy();
     // The code changes Home approves itself join the queue first: those written before the policy said so, and those a
@@ -1062,8 +1093,9 @@ export class Guardrails {
             HOME_SOURCE,
             SELFTEST_CODE,
           ).map((row) => row.number);
+    const owners = policy === null ? [] : this.explainable(now);
     const secrets = await Promise.all(
-      waiting.map(async () => {
+      [...waiting, ...owners].map(async () => {
         const token = newSecret();
         return { token, hash: await sha256(token), lock_id: newId('f') };
       }),
@@ -1123,8 +1155,71 @@ export class Guardrails {
         });
         left--;
       }
-      return { ok: true, fixes };
+      const explain = this.explainLocks(policy, owners, secrets.slice(waiting.length), now);
+      return { ok: true, fixes, explain };
     });
+  }
+
+  /**
+   * The items in needs_owner a fix run may look at to explain, oldest first: neither Home's self-test nor an owner's
+   * question, their condition still present (the brief lists them), and not looked at within EXPLAIN_EVERY_MS. Whether
+   * each is of the security class or locked is judged in the handout's transaction (explainLocks).
+   */
+  private explainable(now: number): number[] {
+    return this.readRows<{ number: number }>(
+      `SELECT i.number FROM ops_items i WHERE i.state = 'needs_owner' AND NOT (i.app = ? AND i.code = ?) AND i.code != ?
+      AND NOT EXISTS (SELECT 1 FROM ops_audit a WHERE a.item = i.number AND a.op = 'explain_lock' AND a.result = 'ok' AND a.at > ?)
+      ORDER BY i.state_at, i.number LIMIT ?`,
+      HOME_SOURCE,
+      SELFTEST_CODE,
+      OWNER_QUESTION,
+      now - EXPLAIN_EVERY_MS,
+      EXPLAIN_MAX * 2,
+    ).map((row) => row.number);
+  }
+
+  /**
+   * Locks at most EXPLAIN_MAX of `numbers` (explainable) for a fix run to explain, with the policy's lock maximum; an
+   * explanation takes none of the day's merges (handoutsUsed) and never voids an approval (it holds none). In the
+   * caller's transaction.
+   */
+  private explainLocks(
+    policy: OpsPolicy,
+    numbers: readonly number[],
+    secrets: readonly { token: string; hash: string; lock_id: string }[],
+    now: number,
+  ): ExplainAssignment[] {
+    const locked = this.leases.locked(now);
+    const out: ExplainAssignment[] = [];
+    for (const [index, number] of numbers.entries()) {
+      const item = this.inbox.get(number);
+      const secret = secrets[index];
+      if (
+        out.length >= EXPLAIN_MAX ||
+        item === null ||
+        secret === undefined ||
+        locked.has(number) ||
+        item.state !== 'needs_owner' ||
+        item.plan === null ||
+        conditionRecovered(item) ||
+        this.security(policy, item)
+      )
+        continue;
+      const until = now + policy.policy.fix_run.item_lock_max_minutes * MINUTE_MS;
+      this.leases.takeLock(number, secret.lock_id, secret.hash, EXPLAIN_LOCK, now, until);
+      this.audit({ via: 'ops', lease_id: secret.lock_id }, number, 'explain_lock', { until }, 'ok', now);
+      out.push({
+        item: itemRef(item),
+        app: item.app,
+        code: item.code,
+        opened_at: item.opened_at,
+        conclusion: item.plan.conclusion,
+        root_cause: item.plan.root_cause,
+        recommendation: item.plan.recommendation.summary,
+        lock: { lock_id: secret.lock_id, token: secret.token, expires_at: until },
+      });
+    }
+    return out;
   }
 
   /**
@@ -1140,12 +1235,13 @@ export class Guardrails {
           WHERE f.item = l.item AND f.lease_id = l.lease_id AND f.op = 'fix_failed' AND f.result = 'ok'))
       + (SELECT count(*) FROM ops_audit m WHERE m.op = 'fix_merged' AND m.result = 'ok' AND m.at >= ? AND NOT EXISTS (SELECT 1 FROM ops_audit l
           WHERE l.item = m.item AND l.lease_id = m.lease_id AND l.op = 'fix_lock' AND l.result = 'ok' AND l.at >= ?))
-      + (SELECT count(*) FROM ops_fix_locks WHERE expires_at > ? AND taken_at < ?) AS n`,
+      + (SELECT count(*) FROM ops_fix_locks WHERE expires_at > ? AND taken_at < ? AND approval != ?) AS n`,
         dayStart,
         dayStart,
         dayStart,
         now,
         dayStart,
+        EXPLAIN_LOCK,
       )[0]?.n ?? 0
     );
   }
@@ -1209,6 +1305,12 @@ export class Guardrails {
       if (item === null) return this.refuse(ref, number, 'fix_report', now, 'item_not_found');
       if (item.etag !== input.etag || before?.etag !== item.etag)
         return this.refuse(ref, number, 'fix_report', now, 'item_changed');
+      // An explanation lock only explains an item that waits for the owner, never one of the security class; a fix's lock
+      // only reports on its approved item.
+      const explaining = this.leases.lock(number)?.approval === EXPLAIN_LOCK;
+      if (explaining !== (item.state === 'needs_owner') || (explaining && input.result !== 'explained'))
+        return this.refuse(ref, number, 'fix_report', now, 'lock_invalid');
+      if (explaining && this.security(policy, item)) return this.refuse(ref, number, 'fix_report', now, 'lock_invalid');
       const pullRequest = input.pull_request === undefined ? {} : { pull_request: input.pull_request };
       if (input.result === 'merged') {
         const merged = this.inbox.step(
@@ -1515,6 +1617,10 @@ export class Guardrails {
             : decision.kind === 'close'
               ? { kind: 'close', reason: decision.reason }
               : { kind: 'owner_done' };
+      if (via === 'home' && (event.kind === 'close' || event.kind === 'shelve')) {
+        const denied = this.decideDenied(item, event, proof, now);
+        if (denied !== null) return this.refuse(ref, number, op, now, denied);
+      }
       const outcome = this.inbox.step(number, item.etag, event, ref, now);
       return outcome.ok ? { ok: true, item: itemRef(outcome.item) } : refused(outcome.code);
     }
@@ -1694,7 +1800,7 @@ export class Guardrails {
       case 'owner_question':
         return this.ownerQuestion(ref, requestId, command, now);
       case 'undo':
-        return this.undo(ref, requestId, command.change_id, now);
+        return this.undo(ref, requestId, command.change_id, now, null);
       case 'tighten':
         return this.tighten(ref, requestId, policy, command, now);
     }
@@ -1770,6 +1876,7 @@ export class Guardrails {
     requestId: string,
     changeId: string,
     now: number,
+    proof: ProofInput,
   ): Outcome<{ applied: string; run_id: string }> {
     const change = this.ledger.get(changeId);
     if (change === null || !inEffect(change, now)) return this.refuse(ref, null, 'undo', now, 'change_not_found');
@@ -1783,6 +1890,11 @@ export class Guardrails {
       (operation) => operation.entry === change.app && operation.id === change.op,
     );
     if (def?.method !== 'set_guard') return this.refuse(ref, null, 'undo', now, 'not_yet_available');
+    // Undoing the shed relaxes the guard: on Home it takes the owner's passkey proof for exactly this change, spent last.
+    if (ref.via === 'home') {
+      const denied = this.proofDenied(proof, { kind: 'undo', change: change.run_id }, now);
+      if (denied !== null) return this.refuse(ref, null, 'undo', now, denied);
+    }
     const runId = newId('op');
     this.ledger.record({
       run_id: runId,
@@ -1905,6 +2017,72 @@ export class Guardrails {
     return this.security(this.validPolicy(), item);
   }
 
+  /** Whether closing or shelving `item` on Home takes the owner's passkey: one of the security class, or critical and present. */
+  decideNeedsProof(item: Item): boolean {
+    return this.isSecurity(item) || (item.severity === 'critical' && item.active);
+  }
+
+  /**
+   * Why Home's close or shelve of `item` is refused before it steps (null: it may step): for an item that takes the
+   * owner's passkey (decideNeedsProof), what the inbox would refuse, then the proof for exactly that decision, spent last.
+   */
+  private decideDenied(
+    item: Item,
+    event: Extract<ItemEvent, { kind: 'close' | 'shelve' }>,
+    proof: ProofInput,
+    now: number,
+  ): GuardCode | null {
+    if (!this.decideNeedsProof(item)) return null;
+    const dry = decide(item, event, 'owner', now, { policy: this.inbox.policy() });
+    if (!dry.ok) return dry.code;
+    return this.proofDenied(proof, { kind: 'decide', item: item.id, decision: event.kind }, now);
+  }
+
+  /**
+   * Whether the Home action `purpose` names could take the owner's passkey proof now (../passkeys.ts asks before it
+   * issues a challenge): an option the owner may approve now with that purpose; a switch going up while no incident
+   * keeps it down; an open incident; a change in effect Home can undo; an item whose close or shelve takes a proof.
+   * Any other purpose is not the guardrails' to judge (true).
+   */
+  purposeOpen(purpose: PasskeyPurpose, now: number): boolean {
+    switch (purpose.kind) {
+      case 'approve':
+      case 'home_op': {
+        const number = parseItemId(purpose.item);
+        const item = number === null ? null : this.inbox.get(number);
+        return (
+          item !== null &&
+          this.homeApprovable(item).some(
+            (option) =>
+              option.plan_id === purpose.plan_id &&
+              option.fingerprint === purpose.fingerprint &&
+              option.home_only === (purpose.kind === 'home_op'),
+          )
+        );
+      }
+      case 'switch':
+        return (
+          isSwitchName(purpose.setting) &&
+          isSwitchValue(purpose.setting, purpose.value) &&
+          this.raising(purpose.setting, purpose.value, this.state()) &&
+          this.switches.blocking(purpose.setting).length === 0
+        );
+      case 'clear_incident':
+        return isIncidentName(purpose.incident) && this.switches.incidents()[purpose.incident] !== undefined;
+      case 'undo': {
+        const change = this.ledger.get(purpose.change);
+        return change !== null && inEffect(change, now) && this.undoable(change);
+      }
+      case 'decide': {
+        const number = parseItemId(purpose.item);
+        const item = number === null ? null : this.inbox.get(number);
+        return item !== null && this.decideNeedsProof(item);
+      }
+      default:
+        return true;
+    }
+  }
+
   /** What Home's pages read of the guardrails: the switches, the open incidents, the changes in effect and the agent's health. */
   homeFacts(now: number): HomeFacts {
     const state = this.state();
@@ -1979,10 +2157,7 @@ export class Guardrails {
     now: number,
   ): Outcome<{ switch: SwitchView }> {
     const state = this.state();
-    const order = SWITCH_ORDER[name];
-    const base = this.switches.stored()[name]?.value ?? state.policy?.policy.defaults[name];
-    const raising = base === undefined ? value !== 'off' : order.indexOf(value) > order.indexOf(base);
-    if (raising) {
+    if (this.raising(name, value, state)) {
       if (this.switches.blocking(name).length > 0) return this.refuse(ref, null, 'switch', now, 'incident_open');
       const denied = this.proofDenied(proof, { kind: 'switch', setting: name, value }, now);
       if (denied !== null) return this.refuse(ref, null, 'switch', now, denied);
@@ -1992,6 +2167,13 @@ export class Guardrails {
     }
     this.audit(ref, null, 'switch', { [name]: value }, 'ok', now);
     return { ok: true, switch: this.switchView(name, state) };
+  }
+
+  /** Whether setting `name` to `value` raises it above the value stored (or, with none, the policy's default). */
+  private raising(name: SwitchName, value: SwitchValue, state: PolicyState): boolean {
+    const order = SWITCH_ORDER[name];
+    const base = this.switches.stored()[name]?.value ?? state.policy?.policy.defaults[name];
+    return base === undefined ? value !== 'off' : order.indexOf(value) > order.indexOf(base);
   }
 
   /**
@@ -2033,12 +2215,23 @@ export class Guardrails {
     });
   }
 
-  /** Home's undo of a change in effect, one made on Home too (only the guard's shed has an undo so far). */
+  /**
+   * Home's undo of a change in effect, one made on Home too (only the guard's shed has an undo so far), with the owner's
+   * passkey proof for exactly it.
+   */
   async undoChange(via: Via, input: UndoInput, now: number): Promise<Outcome<{ applied: string; run_id: string }>> {
     if (via !== 'home') return refused('connection_not_allowed');
-    if (!isObject(input) || !isId(input.request_id) || !isId(input.change_id)) return refused('invalid_input');
+    if (
+      !isObject(input) ||
+      !isId(input.request_id) ||
+      !isId(input.change_id) ||
+      (input.proof !== undefined && typeof input.proof !== 'string')
+    )
+      return refused('invalid_input');
     const changeId = input.change_id;
     const digest = await digestOf({ tool: 'undo', change_id: changeId });
+    // The proof is not part of the request's digest: a repeat of the same request with another proof answers the first result.
+    const proof = await proofInput(input.proof);
     const ref: AuditRef = { via, request_id: input.request_id };
     return this.storage.transactionSync(() => {
       const replay = this.requests.replay(input.request_id, digest);
@@ -2047,7 +2240,7 @@ export class Guardrails {
       const outcome =
         this.validPolicy() === null
           ? this.refuse(ref, null, 'undo', now, 'policy_unavailable')
-          : this.undo(ref, input.request_id, changeId, now);
+          : this.undo(ref, input.request_id, changeId, now, proof);
       this.requests.remember(input.request_id, digest, 'exempt', outcome.ok, outcome, now);
       return outcome;
     });

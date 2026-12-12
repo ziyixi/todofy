@@ -26,7 +26,8 @@ bundle); `test/contract.test.ts` reads what the extension builds with the genera
 
 Every version is kept on GitHub. A push to `main` that changes `extension/` or `../shared/` publishes the build CI
 tested as the Release `recall-extension-v<version>` (the repository's Releases page): its zip
-`recall-extension-v<version>.zip`, and the commit and the CI run in its notes. A version is published once (CI skips a
+`recall-extension-v<version>.zip`, and the commit and the CI run in its notes. Before it publishes, the job attests
+both zips' build provenance (`actions/attest-build-provenance`), which `install-extension --release` verifies. A version is published once (CI skips a
 tag that exists) and CI never deletes one. A build whose files match the latest release's, apart from the version and
 commit stamped into `manifest.json`, publishes nothing, so a dependency-only change does not ship an empty version. Nothing personal is in a build: recall's host is public and the token
 is pasted into the installed extension, so a download cannot write to recall. CI also keeps every commit's build,
@@ -35,8 +36,10 @@ release holds exactly the files CI tested.
 
 ## iPhone: Orion
 
-The same CI build also produces `recall-orion-v<version>.zip`. Download this file on the iPhone, then Orion →
-**••• → Extensions → + → file-based extension**, and select the ZIP. In Recall's web settings, add a separate
+The same CI build also produces `recall-orion-v<version>.zip`. The agent on the Mac downloads and verifies it with
+`npm run install-extension -- --release recall-extension-v<version> --orion-out <folder>` and hands the verified ZIP to
+the owner (AirDrop or iCloud Drive into Files); then Orion → **••• → Extensions → + → file-based extension**, and
+select the ZIP. In Recall's web settings, add a separate
 plugin token named `iPhone`; paste it into the extension's settings and save. The default device label is
 `iPhone · Orion`. Keep the Mac's existing token. Saving settings is independent of page capture and upload;
 an unconfirmed save shows its pending step after twelve seconds and keeps the pasted token.
@@ -63,24 +66,28 @@ Installing is the agent's part, on the owner's Mac (from `recall/extension`):
 
 ```sh
 gh release list --repo ziyixi/todofy --limit 5     # the newest recall-extension-v<version>
-gh release download recall-extension-v<version> --repo ziyixi/todofy --dir <a new empty folder>
-npm run install-extension -- <that folder>/recall-extension-v<version>.zip
+npm run install-extension -- --release recall-extension-v<version>
 ```
 
-or explicitly build and install locally:
+`--release` downloads the release's zip into a new temporary folder and runs `gh attestation verify` on it (this
+repository, signed by `.github/workflows/ci.yml` from `refs/heads/main`, on a GitHub-hosted runner); a zip that fails
+is not installed. A release published before the job attested its zips cannot be installed this way; install the
+next one.
+
+For development only, explicitly build and install locally:
 
 ```sh
 bazel build //recall/extension:extension_artifact
 cd recall/extension
-npm run install-extension  # uses the Bazel desktop output; this changes the installed extension
+npm run install-extension -- --dev  # uses the Bazel desktop output; this changes the installed extension
 ```
 
 The output is `bazel-bin/recall/extension/dist/`, containing desktop/Orion folders and ZIPs. Plain local builds use
 a stable development identity; the release build stamps the selected source SHA. Do not run installation merely
 to verify a build. [Workspace setup](../../docs/dependencies.md) describes the pinned Bazel prerequisite.
 
-`install-extension` takes this package's build, a build folder or zip, a release's zip or the CI artifact
-`recall-extension-<sha>.zip` as downloaded; it needs no dependency installation. It unpacks beside the target, checks the files, the
+`install-extension --dev` also takes a build folder or zip, or the CI artifact `recall-extension-<sha>.zip` as
+downloaded, unverified; it needs no dependency installation beyond `gh` for `--release`. It unpacks beside the target, checks the files, the
 version and the key, swaps the folders with two renames (the old one becomes `~/recall-extension.prev`) and writes
 `BUILD` last. The running extension reloads into the new build on its next tick, so an update needs nothing from the
 owner. Keep the folder outside Google Drive (a cloud-only file there would fail to load) and in the same place, so

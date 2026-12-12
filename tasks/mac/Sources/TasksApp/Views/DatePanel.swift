@@ -1,0 +1,521 @@
+import SwiftUI
+import TasksKit
+
+/// A date, its clock time and its repeat rule, as the date panel edits them.
+struct DateChoice: Equatable {
+    var date = ""
+    var time = ""
+    var rule = ""
+}
+
+// feature: task.field.schedule
+/// A date property (SchedulePicker): its value as a coloured label, opening the date panel below itself. Typed text is
+/// only this field's input ("tomorrow", "next fri", "YYYY-MM-DD", read by the server's PreviewDate); titles are never
+/// parsed.
+struct DateField: View {
+    @Environment(AppModel.self) private var model
+    @Binding var date: String
+    var time: Binding<String>?
+    var recurrence: Binding<String>?
+    var deadline = false
+    var onParsed: ((TasksApi.PreviewDateResponse) -> Void)?
+    @Environment(\.overlayLevel) private var level
+    @State private var anchor = KitAnchorBox()
+    @State private var key = UUID().uuidString
+
+    var body: some View {
+        Button {
+            open()
+        } label: {
+            HStack(spacing: 6) {
+                if date.isEmpty {
+                    Text(deadline ? "Add deadline" : "Add date").foregroundStyle(Palette.tick)
+                } else {
+                    Image(systemName: deadline ? "flag" : "calendar").font(.system(size: 12))
+                    Text(summary).lineLimit(1)
+                    if let rule = recurrence?.wrappedValue, !rule.isEmpty {
+                        HStack(spacing: 3) {
+                            Image(systemName: "repeat").font(.system(size: 10.5))
+                            Text(Recurrence.label(rule)).lineLimit(1)
+                        }
+                        .foregroundStyle(Palette.subtle)
+                        .padding(.leading, 2)
+                    }
+                }
+            }
+            .font(.system(size: 13))
+            .foregroundStyle(color)
+            .padding(.horizontal, 8)
+            .frame(minHeight: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(KitHoverFill())
+        .kitAnchor(anchor)
+        .accessibilityLabel(deadline ? "Deadline" : "Date")
+        .accessibilityValue(date.isEmpty ? "None" : summary)
+    }
+
+    private var summary: String {
+        var text = TaskDates.label(date, today: model.today)
+        if let time, !time.wrappedValue.isEmpty { text += " \(time.wrappedValue)" }
+        return text
+    }
+
+    private var color: Color {
+        if deadline { return date < model.today ? Palette.tasksOverdue : Palette.tasksDeadline }
+        if date < model.today { return Palette.tasksOverdue }
+        if date == model.today { return Palette.tasksGreen }
+        if date == TaskDates.shift(model.today, days: 1) { return Palette.tasksAmber }
+        return Palette.fg
+    }
+
+    private func open() {
+        let overlays = Overlays.shared
+        let date = $date
+        let time = time
+        let recurrence = recurrence
+        let level = level
+        let value = DateChoice(date: date.wrappedValue, time: time?.wrappedValue ?? "", rule: recurrence?.wrappedValue ?? "")
+        overlays.open(key, from: level, at: overlays.rect(of: anchor.view)) {
+            DatePanel(value: value, deadline: deadline, showsTime: time != nil, showsRepeat: recurrence != nil, onParsed: onParsed) { choice, done in
+                date.wrappedValue = choice.date
+                time?.wrappedValue = choice.time
+                recurrence?.wrappedValue = choice.rule
+                if done { overlays.dismiss(from: level) }
+            }
+        }
+    }
+}
+
+/// The date panel (the web's SchedulePicker, drawn as frosted glass): a typed date, quick dates with their weekday,
+/// the month calendar, and for a task's date its time and repeat rule.
+struct DatePanel: View {
+    @Environment(AppModel.self) private var model
+    let deadline: Bool
+    let showsTime: Bool
+    let showsRepeat: Bool
+    var onParsed: ((TasksApi.PreviewDateResponse) -> Void)?
+    /// Every change; `done` when the choice ends the panel (a quick date, a day, a typed date).
+    let onChange: (DateChoice, Bool) -> Void
+    @Environment(\.overlayLevel) private var level
+    @State private var value: DateChoice
+    @State private var month = ""
+    @State private var text = ""
+    @State private var error = ""
+    @State private var parsing = false
+    @State private var customTime = false
+    /// After the time or repeat rule changed, picking a day keeps the panel open.
+    @State private var adjusted = false
+
+    init(value: DateChoice, deadline: Bool = false, showsTime: Bool = false, showsRepeat: Bool = false,
+         onParsed: ((TasksApi.PreviewDateResponse) -> Void)? = nil, onChange: @escaping (DateChoice, Bool) -> Void)
+    {
+        self.deadline = deadline
+        self.showsTime = showsTime
+        self.showsRepeat = showsRepeat
+        self.onParsed = onParsed
+        self.onChange = onChange
+        _value = State(initialValue: value)
+        _month = State(initialValue: value.date.isEmpty ? "" : String(value.date.prefix(7)) + "-01")
+        _customTime = State(initialValue: !value.time.isEmpty && !DatePanel.presets.contains(value.time))
+    }
+
+    static let presets = ["09:00", "12:00", "14:00", "18:00"]
+
+    var body: some View {
+        // A short window gets the same panel with a scrolling body instead of one that runs off the bottom.
+        ViewThatFits(in: .vertical) {
+            panel.glass()
+            ScrollView(.vertical, showsIndicators: false) { panel }.frame(width: 296).glass()
+        }
+    }
+
+    private var panel: some View {
+        let today = model.today
+        let shown = month.isEmpty ? String(today.prefix(7)) + "-01" : month
+        return VStack(alignment: .leading, spacing: 0) {
+            KitTextField(prompt: deadline ? "Type a deadline, like Dec 18" : "Type a date, like next fri", text: $text,
+                         icon: "calendar", height: 32, autofocus: false) { parse() }
+                .padding(2)
+                .padding(.bottom, 4)
+            if !error.isEmpty {
+                Text(error).font(.system(size: 11.5)).foregroundStyle(Palette.danger).padding(.horizontal, 8).padding(.bottom, 4)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            ForEach(quickDates(today), id: \.title) { choice in
+                KitMenuRow(title: choice.title, icon: choice.icon, iconColor: choice.color, detail: TaskDates.shortWeekday(choice.date),
+                           checked: value.date == choice.date) {
+                    pick(choice.date)
+                }
+            }
+            KitMenuRow(title: deadline ? "No deadline" : "No date", icon: "nosign", iconColor: Palette.subtle, checked: value.date.isEmpty) {
+                value = DateChoice()
+                onChange(value, true)
+            }
+            KitMenuDivider()
+            monthHeader(shown, today: today)
+            MonthGrid(month: shown, today: today, selected: value.date) { pick($0) }
+                .padding(.horizontal, 4)
+            if showsTime {
+                KitMenuDivider().padding(.top, 4)
+                timeRow
+            }
+            if showsRepeat {
+                if !showsTime { KitMenuDivider().padding(.top, 4) }
+                RepeatEditor(rule: Binding(get: { value.rule }, set: { rule in
+                    value.rule = rule
+                    adjusted = true
+                    onChange(value, false)
+                }), date: value.date.isEmpty ? today : value.date)
+                    .disabled(value.date.isEmpty)
+                    .opacity(value.date.isEmpty ? 0.5 : 1)
+            }
+        }
+        .padding(6)
+        .frame(width: 296)
+    }
+
+    private struct Quick {
+        var title: String
+        var date: String
+        var icon: String
+        var color: Color
+    }
+
+    private func quickDates(_ today: String) -> [Quick] {
+        let weekday = TaskDates.weekday(today)
+        return [
+            Quick(title: "Today", date: today, icon: "sun.max", color: Palette.tasksGreen),
+            Quick(title: "Tomorrow", date: TaskDates.shift(today, days: 1), icon: "sunrise", color: Palette.tasksAmber),
+            Quick(title: "This weekend", date: TaskDates.shift(today, days: (6 - weekday + 7) % 7), icon: "sofa", color: Palette.tasksBlue),
+            Quick(title: "Next week", date: Vocabulary.nextWeek(today), icon: "calendar.badge.plus", color: Palette.tasksViolet),
+        ]
+    }
+
+    private func monthHeader(_ shown: String, today: String) -> some View {
+        HStack(spacing: 2) {
+            Text(TaskDates.monthYear(shown)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+            Spacer()
+            Button {
+                month = MonthGrid.add(shown, months: -1)
+            } label: {
+                Image(systemName: "chevron.left")
+            }
+            .buttonStyle(.kitIcon(size: 26))
+            .accessibilityLabel("Previous month")
+            Button("Today") { month = String(today.prefix(7)) + "-01" }
+                .buttonStyle(.kit(.quiet, small: true))
+            Button {
+                month = MonthGrid.add(shown, months: 1)
+            } label: {
+                Image(systemName: "chevron.right")
+            }
+            .buttonStyle(.kitIcon(size: 26))
+            .accessibilityLabel("Next month")
+        }
+        .padding(.leading, 10)
+        .padding(.trailing, 4)
+        .padding(.top, 2)
+        .padding(.bottom, 6)
+    }
+
+    private var timeRow: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Image(systemName: "clock").font(.system(size: 12)).foregroundStyle(Palette.muted).frame(width: 16)
+                Text("Time").font(.system(size: 13)).foregroundStyle(Palette.fg)
+                Spacer(minLength: 4)
+                Text(value.time.isEmpty ? "No time" : value.time)
+                    .font(.system(size: 12.5)).monospacedDigit()
+                    .foregroundStyle(value.time.isEmpty ? Palette.subtle : Palette.accentFg)
+            }
+            HStack(spacing: 5) {
+                ForEach(Self.presets, id: \.self) { preset in
+                    timeChip(preset, on: value.time == preset && !customTime) { setTime(preset) }
+                }
+                timeChip("Other", on: customTime) { customTime.toggle() }
+            }
+            if customTime {
+                HStack(spacing: 8) {
+                    KitTextField(prompt: "HH:mm", text: Binding(get: { value.time }, set: { setTime($0) }), height: 28)
+                        .frame(width: 86)
+                    Text(model.timeZone.replacingOccurrences(of: "_", with: " ")).font(.system(size: 11.5)).foregroundStyle(Palette.subtle)
+                        .lineLimit(1)
+                    Spacer()
+                }
+            }
+            if !value.time.isEmpty {
+                Button("Clear time") {
+                    customTime = false
+                    setTime("")
+                }
+                .buttonStyle(.kitLink)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .disabled(value.date.isEmpty)
+        .opacity(value.date.isEmpty ? 0.5 : 1)
+    }
+
+    private func timeChip(_ title: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: on ? .semibold : .regular))
+                .monospacedDigit()
+                .foregroundStyle(on ? Palette.accentFg : Palette.muted)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(maxWidth: .infinity, minHeight: 24)
+                .background(RoundedRectangle(cornerRadius: 6).fill(on ? Palette.accentBg : .clear))
+                .overlay { if !on { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.border) } }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func setTime(_ time: String) {
+        value.time = time
+        adjusted = true
+        onChange(value, false)
+    }
+
+    private func pick(_ date: String) {
+        value.date = date
+        if date.isEmpty { value.time = "" }
+        month = String(date.prefix(7)) + "-01"
+        onChange(value, !adjusted)
+    }
+
+    private func parse() {
+        let typed = text.trimmingCharacters(in: .whitespaces)
+        guard !typed.isEmpty, !parsing else { return }
+        parsing = true
+        error = ""
+        Task {
+            defer { parsing = false }
+            do {
+                let result = try await model.api.previewDate(.with {
+                    $0.text = typed
+                    $0.referenceDate = model.today
+                    $0.timeZone = model.timeZone
+                })
+                if deadline, !result.recurrence.isEmpty || !result.dueDatetime.isEmpty {
+                    error = "A deadline uses a single date. Add a time or repeat rule under Date."
+                    return
+                }
+                guard !result.dueDate.isEmpty || !result.dueDatetime.isEmpty else {
+                    error = "That date could not be read."
+                    return
+                }
+                value.date = result.dueDate.isEmpty ? String(result.dueDatetime.prefix(10)) : result.dueDate
+                if showsTime {
+                    value.time = result.dueDatetime.isEmpty ? "" :
+                        TaskDates.clock(result.dueDatetime, result.dueTimezone.isEmpty ? model.timeZone : result.dueTimezone)
+                }
+                if showsRepeat, !result.recurrence.isEmpty { value.rule = result.recurrence }
+                text = ""
+                if let onParsed {
+                    onChange(value, false)
+                    onParsed(result)
+                    Overlays.shared.dismiss(from: level.map { $0 - 1 })
+                } else {
+                    onChange(value, true)
+                }
+            } catch {
+                self.error = describeError(error)
+            }
+        }
+    }
+}
+
+/// A month of days, Sunday first: the chosen day filled with the accent, today ringed, other months' days faint.
+struct MonthGrid: View {
+    let month: String
+    let today: String
+    let selected: String
+    let pick: (String) -> Void
+
+    var body: some View {
+        let days = Self.days(month)
+        VStack(spacing: 2) {
+            HStack(spacing: 0) {
+                ForEach(["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"], id: \.self) { name in
+                    Text(name).font(.system(size: 11)).foregroundStyle(Palette.subtle).frame(maxWidth: .infinity)
+                }
+            }
+            .padding(.bottom, 2)
+            ForEach(0..<(days.count / 7), id: \.self) { week in
+                HStack(spacing: 0) {
+                    ForEach(days[(week * 7)..<(week * 7 + 7)], id: \.self) { day in
+                        DayCell(day: day, inMonth: day.prefix(7) == month.prefix(7), today: day == today, selected: day == selected) {
+                            pick(day)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                }
+            }
+        }
+    }
+
+    /// Whole weeks covering the month.
+    static func days(_ month: String) -> [String] {
+        let first = String(month.prefix(7)) + "-01"
+        let start = TaskDates.shift(first, days: -TaskDates.weekday(first))
+        let next = add(first, months: 1)
+        let count = TaskDates.weekday(first) + (Int(TaskDates.dayNumber(TaskDates.shift(next, days: -1))) ?? 30)
+        let weeks = (count + 6) / 7
+        return (0..<(weeks * 7)).map { TaskDates.shift(start, days: $0) }
+    }
+
+    /// The first day of the month `months` away.
+    static func add(_ month: String, months: Int) -> String {
+        let parts = month.prefix(7).split(separator: "-").compactMap { Int($0) }
+        guard parts.count == 2 else { return month }
+        let index = parts[0] * 12 + (parts[1] - 1) + months
+        return String(format: "%04d-%02d-01", index / 12, index % 12 + 1)
+    }
+}
+
+private struct DayCell: View {
+    let day: String
+    let inMonth: Bool
+    let today: Bool
+    let selected: Bool
+    let action: () -> Void
+    @State private var hover = false
+
+    var body: some View {
+        Button(action: action) {
+            Text(String(Int(day.suffix(2)) ?? 0))
+                .font(.system(size: 12.5, weight: selected || today ? .semibold : .regular))
+                .monospacedDigit()
+                .foregroundStyle(selected ? Palette.onAccent : (today ? Palette.accentFg : (inMonth ? Palette.fg : Palette.tick)))
+                .frame(width: 30, height: 30)
+                .background {
+                    if selected {
+                        Circle().fill(Palette.accent)
+                    } else if today {
+                        Circle().strokeBorder(Palette.accent, lineWidth: 1.5)
+                    } else if hover {
+                        Circle().fill(Palette.hover)
+                    }
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .accessibilityLabel(TaskDates.longDate(day))
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The repeat rule (RecurrencePicker) over Recurrence.read/write, the model the web uses: a frequency select, the
+/// interval, weekdays, month and day, and counting from completion.
+struct RepeatEditor: View {
+    @Binding var rule: String
+    let date: String
+
+    var body: some View {
+        let options = Recurrence.read(rule, date: date)
+        let custom = options.preserved != nil
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Image(systemName: "repeat").font(.system(size: 12)).foregroundStyle(Palette.muted).frame(width: 16)
+                Text("Repeat").font(.system(size: 13)).foregroundStyle(Palette.fg)
+                Spacer(minLength: 4)
+                KitSelect(selection: Binding(
+                    get: { custom ? "custom" : options.frequency.rawValue },
+                    set: { value in
+                        guard let frequency = RepeatFrequency(rawValue: value) else { return }
+                        var next = custom ? Recurrence.read("", date: date) : options
+                        next.frequency = frequency
+                        next.preserved = nil
+                        rule = Recurrence.write(next)
+                    }
+                ), options: frequencies(custom: custom), plain: true, width: 220, valueColor: Palette.accentFg)
+            }
+            if custom {
+                Text("Your existing schedule is unchanged. Choose a frequency to replace it.")
+                    .font(.system(size: 11.5)).foregroundStyle(Palette.subtle)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 24)
+            } else if ![.none, .weekdays].contains(options.frequency) {
+                details(options)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+
+    private func frequencies(custom: Bool) -> [KitOption<String>] {
+        var list: [KitOption<String>] = [
+            KitOption(value: "none", title: "Does not repeat"), KitOption(value: "daily", title: "Daily"),
+            KitOption(value: "weekdays", title: "Weekdays"), KitOption(value: "weekly", title: "Weekly"),
+            KitOption(value: "monthly", title: "Monthly"), KitOption(value: "yearly", title: "Yearly"),
+        ]
+        if custom { list.append(KitOption(value: "custom", title: "Existing custom schedule")) }
+        return list
+    }
+
+    @ViewBuilder
+    private func details(_ options: RepeatOptions) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                Text("Every").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
+                KitNumberField(value: Binding(get: { options.interval }, set: { value in
+                    var next = Recurrence.read(rule, date: date)
+                    next.interval = max(1, min(365, value))
+                    rule = Recurrence.write(next)
+                }), width: 44, range: 1...365,
+                suffix: ["daily": "days", "weekly": "weeks", "monthly": "months", "yearly": "years"][options.frequency.rawValue] ?? "")
+            }
+            if !options.afterCompletion, options.frequency == .weekly {
+                HStack(spacing: 4) {
+                    ForEach(Array(Recurrence.days.enumerated()), id: \.offset) { index, day in
+                        let on = options.days.contains(day)
+                        Button {
+                            var next = options
+                            next.days = on ? next.days.filter { $0 != day } : Recurrence.days.filter { next.days.contains($0) || $0 == day }
+                            if next.days.isEmpty { return }
+                            rule = Recurrence.write(next)
+                        } label: {
+                            Text(["M", "T", "W", "T", "F", "S", "S"][index])
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .foregroundStyle(on ? Palette.onAccent : Palette.muted)
+                                .frame(width: 26, height: 26)
+                                .background(Circle().fill(on ? Palette.accent : Palette.line))
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][index])
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+            }
+            if !options.afterCompletion, options.frequency == .yearly {
+                KitSelect(selection: Binding(get: { options.month }, set: { value in
+                    var next = options
+                    next.month = value
+                    rule = Recurrence.write(next)
+                }), options: (1...12).map { KitOption(value: $0, title: Calendar.current.monthSymbols[$0 - 1]) }, width: 180)
+                    .frame(width: 160)
+            }
+            if !options.afterCompletion, options.frequency == .monthly || options.frequency == .yearly {
+                KitSelect(selection: Binding(get: { options.monthDay }, set: { value in
+                    var next = options
+                    next.monthDay = value
+                    rule = Recurrence.write(next)
+                }), options: (1...31).map { KitOption(value: $0, title: "Day \($0)") }
+                    + (options.frequency == .monthly ? [KitOption(value: -1, title: "Last day")] : []), width: 180)
+                    .frame(width: 160)
+            }
+            KitSwitch(isOn: Binding(get: { options.afterCompletion }, set: { value in
+                var next = options
+                next.afterCompletion = value
+                rule = Recurrence.write(next)
+            }), label: "Count from completion")
+        }
+        .padding(.leading, 24)
+    }
+}

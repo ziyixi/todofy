@@ -322,6 +322,9 @@ function WorkersTable({
         </p>
       ) : (
         <div className="panel table-wrap">
+          {/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role -- The
+              phone layout sets `display` on the table's elements, which drops their table semantics in browsers; the
+              explicit table roles keep them. */}
           <table className="workers" role="table">
             <thead role="rowgroup">
               <tr role="row">
@@ -474,6 +477,7 @@ function WorkersTable({
               </tr>
             </tfoot>
           </table>
+          {/* eslint-enable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */}
         </div>
       )}
       <More>

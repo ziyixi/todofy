@@ -27,6 +27,7 @@ import { capDayStart, localDate, slotAt, slotsBetween, zonedInstant } from '../s
 import { projectItems } from '../src/items/project.ts';
 import type { FixPlan, Item } from '../src/items/schema.ts';
 import { OpQueue } from '../src/op-queue.ts';
+import type { PasskeyPurpose } from '../src/passkeys.ts';
 import { effectiveAgentMode, POLICY_INVALID, POLICY_MISSING, type CheckInWindow } from '../src/ops-policy.ts';
 import { platformOps } from '../src/platform-ops-client.ts';
 import { PlatformOpsKey } from '../src/platform-ops-key.ts';
@@ -437,7 +438,7 @@ describe('the fix runs', () => {
       scope: FIX_SCOPE,
     });
     // The lock is out: nothing more today.
-    expect(await h.guard.fixList('ops', FIX + MINUTE)).toEqual({ ok: true, fixes: [] });
+    expect(await h.guard.fixList('ops', FIX + MINUTE)).toEqual({ ok: true, fixes: [], explain: [] });
     const lock = listed.fixes[0]?.lock;
     if (lock === undefined) throw new Error('no lock');
     // The report is taken under the lock, outside the window and in read-only mode.
@@ -463,7 +464,7 @@ describe('the fix runs', () => {
     ).toEqual([['ok', { commit: 'a'.repeat(40) }]]);
     setSwitches(h, 'allow_t1', 'allow');
     // Today's merge is done: nothing more until the next cap day.
-    expect(await h.guard.fixList('ops', FIX + 10 * MINUTE)).toEqual({ ok: true, fixes: [] });
+    expect(await h.guard.fixList('ops', FIX + 10 * MINUTE)).toEqual({ ok: true, fixes: [], explain: [] });
     const tomorrow = await h.guard.fixList('ops', FIX + DAY);
     expect(tomorrow.ok && tomorrow.fixes.map((fix) => fix.item.id)).toEqual([second.id]);
     // A merge reported without its commit records none.
@@ -544,7 +545,7 @@ describe('the fix runs', () => {
     expect(await report(lock.expires_at + MINUTE)).toMatchObject({ ok: true, item: { state: 'fixed_pending_verify' } });
     expect(audit(h).filter((row) => row.op === 'fix_merged' && row.result === 'ok')).toHaveLength(1);
     expect(code(await report(lock.expires_at + 2 * MINUTE))).toBe('lock_invalid');
-    expect(await h.guard.fixList('ops', FIX + DAY)).toEqual({ ok: true, fixes: [] });
+    expect(await h.guard.fixList('ops', FIX + DAY)).toEqual({ ok: true, fixes: [], explain: [] });
   });
 
   it("counts a handout that ended without a report against its day's merges, as one that may have merged", async () => {
@@ -562,7 +563,7 @@ describe('the fix runs', () => {
     const morning = await h.guard.fixList('ops', FIX);
     expect(morning.ok && morning.fixes.map((fix) => fix.item.id)).toEqual([first.id]);
     // Its lock ended unreported: the afternoon's window hands out nothing that day.
-    expect(await h.guard.fixList('ops', FIX + 6 * HOUR)).toEqual({ ok: true, fixes: [] });
+    expect(await h.guard.fixList('ops', FIX + 6 * HOUR)).toEqual({ ok: true, fixes: [], explain: [] });
     const tomorrow = await h.guard.fixList('ops', FIX + DAY);
     expect(tomorrow.ok && tomorrow.fixes.map((fix) => fix.item.id)).toEqual([first.id]);
     expect(fresh(h, second.number).state).toBe('approved_pending_fix');
@@ -576,7 +577,7 @@ describe('the fix runs', () => {
       const listed = await h.guard.fixList('ops', FIX + day * DAY);
       expect(listed.ok && listed.fixes.map((fix) => fix.item.id), String(day)).toEqual([item.id]);
     }
-    expect(await h.guard.fixList('ops', FIX + 2 * DAY)).toEqual({ ok: true, fixes: [] });
+    expect(await h.guard.fixList('ops', FIX + 2 * DAY)).toEqual({ ok: true, fixes: [], explain: [] });
     const back = fresh(h, item.number);
     expect([back.state, back.approved, back.plan]).toEqual(['needs_owner', null, before]);
     expect(
@@ -693,13 +694,16 @@ describe('the fix runs', () => {
         ['fix_failed', 'ok'],
         ['ci_failed', 'ok'],
       ]);
-      // Never handed out again, and the old lock reports nothing more.
-      expect(await h.guard.fixList('ops', FIX + DAY)).toEqual({ ok: true, fixes: [] });
+      // Never handed out again as a fix: it waits for the owner, so a run may only explain it; the old lock reports
+      // nothing more.
+      const waiting = await h.guard.fixList('ops', FIX + DAY);
+      expect(waiting.ok && [waiting.fixes, waiting.explain.map((entry) => entry.item.id)]).toEqual([[], [item.id]]);
       expect(code(await report('merged', FIX + 3 * MINUTE))).toBe('lock_invalid');
       // The owner may approve the plan again: its count starts over.
       const { plan_id, fingerprint } = before.recommendation;
       expect(code(await approve(h, after, plan_id, fingerprint, 2, FIX + 2 * HOUR))).toBe('ok');
-      const again = await h.guard.fixList('ops', FIX + DAY);
+      // The next day's run takes it (that day's explanation lock held it until it ended).
+      const again = await h.guard.fixList('ops', FIX + 2 * DAY);
       expect(again.ok && again.fixes.map((fix) => fix.item.id)).toEqual([item.id]);
       expect(h.readRows('SELECT ci_failures FROM ops_fix_locks')).toEqual([{ ci_failures: 0 }]);
     }
@@ -807,8 +811,9 @@ describe("Home's approval of code changes by the policy", () => {
     expect(code(await h.guard.fixList('ops', FIX + 6 * HOUR))).toBe('out_of_window');
     expect(fresh(h, item.number).state).toBe('needs_owner');
     await giveUp(FIX + DAY);
-    // Two approvals in the attempts' window: the third stays with the owner.
-    expect(await h.guard.fixList('ops', FIX + 2 * DAY)).toEqual({ ok: true, fixes: [] });
+    // Two approvals in the attempts' window: the third stays with the owner, and a run may only explain it.
+    const waiting = await h.guard.fixList('ops', FIX + 2 * DAY);
+    expect(waiting.ok && [waiting.fixes, waiting.explain.map((entry) => entry.item.id)]).toEqual([[], [item.id]]);
     expect(fresh(h, item.number)).toMatchObject({ state: 'needs_owner', approved: null });
     expect(audit(h).filter((row) => row.op === 'auto_approve' && row.result === 'ok')).toHaveLength(2);
   });
@@ -857,6 +862,151 @@ describe("Home's approval of code changes by the policy", () => {
     ).toEqual([{ reason: 'dev_change', until: FIX + MINUTE + 2 * DAY, pull_request: 433 }]);
     expect(h.readRows('SELECT * FROM ops_fix_locks')).toEqual([]);
     expect(code(await report({ reason: 'dev_change', days: 2 }))).toBe('lock_invalid');
+  });
+});
+
+describe('the explanations of items Home may not approve itself', () => {
+  const auto = (value: JsonObject) => {
+    at(policyOf(value), 'fix_run').auto_approve = true;
+  };
+  const capacity = (h: Harness, n: number) =>
+    newItem(h, 'synthetic_capacity', { object: `fix-${String(n)}`, metrics: { percent: 99 } });
+  const GUARDED = ['synthetic/guarded/deep/step.ts'];
+
+  it("hands a fix run the items waiting for the owner, never a security item's or a recovered one's, at most once a day, taking none of the day's merges", async () => {
+    const h = await ready(auto);
+    const lease = await checkIn(h);
+    // Home approves the first itself; the guarded path's change and the owner-only option wait for the owner.
+    const fix = await escalate(h, lease, capacity(h, 1), draft(), 'R-mail-hero-43');
+    const guarded = await escalate(h, lease, capacity(h, 2), draft({ scope: GUARDED }), 'R-mail-hero-43');
+    const ownerOnly = await escalate(
+      h,
+      lease,
+      capacity(h, 3),
+      draft({ type: 'owner_only', summary: text('Synthetic: free space.') }),
+      'R-mail-hero-43',
+    );
+    const gap = await escalate(
+      h,
+      lease,
+      newItem(h, 'synthetic_gap', { app: 'dashboard' }),
+      draft({ target: 'dashboard' }),
+      'R-home-42',
+    );
+    await end(h, lease, ROUND + 2 * MINUTE);
+    expect([fix.state, guarded.state, ownerOnly.state, gap.state]).toEqual([
+      'approved_pending_fix',
+      'needs_owner',
+      'needs_owner',
+      'needs_owner',
+    ]);
+    // Out of the window nothing is handed out.
+    expect(code(await h.guard.fixList('ops', FIX - 3 * MINUTE))).toBe('out_of_window');
+    const listed = await h.guard.fixList('ops', FIX);
+    if (!listed.ok) throw new Error('refused');
+    // The day's one merge goes to the approved fix; the explanations take none of it.
+    expect(listed.fixes.map((entry) => entry.item.id)).toEqual([fix.id]);
+    expect(listed.explain.map((entry) => [entry.item.id, entry.app, entry.code])).toEqual([
+      [guarded.id, 'mail-hero', 'synthetic_capacity'],
+      [ownerOnly.id, 'mail-hero', 'synthetic_capacity'],
+    ]);
+    expect(listed.explain[0]).toMatchObject({
+      opened_at: guarded.opened_at,
+      conclusion: planOf(guarded).conclusion,
+      root_cause: planOf(guarded).root_cause,
+      recommendation: planOf(guarded).recommendation.summary,
+      lock: { expires_at: FIX + 95 * MINUTE },
+    });
+    expect(
+      audit(h)
+        .filter((row) => row.op === 'explain_lock')
+        .map((row) => [row.item, row.result]),
+    ).toEqual([
+      [guarded.number, 'ok'],
+      [ownerOnly.number, 'ok'],
+    ]);
+    // Locked, then looked at today: not again until a day after the look.
+    expect(await h.guard.fixList('ops', FIX + MINUTE)).toEqual({ ok: true, fixes: [], explain: [] });
+    expect(await h.guard.fixList('ops', FIX + 3 * HOUR)).toMatchObject({ ok: false, code: 'out_of_window' });
+    const tomorrow = await h.guard.fixList('ops', FIX + DAY);
+    expect(tomorrow.ok && tomorrow.explain.map((entry) => entry.item.id)).toEqual([guarded.id, ownerOnly.id]);
+    // One whose condition went away waits only for Home to close it.
+    h.store.storage.sql.exec("UPDATE ops_items SET active = 0, object = '' WHERE number = ?", guarded.number);
+    const after = await h.guard.fixList('ops', FIX + 2 * DAY);
+    expect(after.ok && after.explain.map((entry) => entry.item.id)).toEqual([ownerOnly.id]);
+  });
+
+  it('takes only an explanation under an explanation lock, for an item still waiting for the owner, and frees the lock', async () => {
+    const h = await ready(auto);
+    const lease = await checkIn(h);
+    const item = await escalate(h, lease, capacity(h, 1), draft({ scope: GUARDED }), 'R-mail-hero-43');
+    await end(h, lease, ROUND + 2 * MINUTE);
+    const listed = await h.guard.fixList('ops', FIX);
+    const lock = listed.ok ? listed.explain[0]?.lock : undefined;
+    if (lock === undefined) throw new Error('no lock');
+    const report = (fields: Record<string, unknown>) =>
+      h.guard.fixReport(
+        'ops',
+        {
+          lock_id: lock.lock_id,
+          token: lock.token,
+          item_id: item.id,
+          etag: fresh(h, item.number).etag,
+          ...fields,
+        } as never,
+        FIX + MINUTE,
+      );
+    for (const fields of [
+      { result: 'merged', commit: 'a'.repeat(40) },
+      { result: 'ci_failed' },
+      { result: 'failed', plan: draft() },
+    ]) {
+      expect(code(await report(fields)), JSON.stringify(fields)).toBe('lock_invalid');
+    }
+    expect(fresh(h, item.number).state).toBe('needs_owner');
+    expect(await report({ result: 'explained', reason: 'handed_off', days: 3, pull_request: 537 })).toMatchObject({
+      ok: true,
+      item: { state: 'harmless' },
+    });
+    expect(fresh(h, item.number)).toMatchObject({
+      state: 'harmless',
+      reason: 'handed_off',
+      harmless_until: FIX + MINUTE + 3 * DAY,
+      approved: null,
+    });
+    expect(h.readRows('SELECT * FROM ops_fix_locks')).toEqual([]);
+    expect(code(await report({ result: 'explained', reason: 'dev_change', days: 1 }))).toBe('lock_invalid');
+  });
+
+  it('refuses an explanation once the owner approved the item, and hands the approval out when the lock ends', async () => {
+    const h = await ready();
+    const lease = await checkIn(h);
+    const item = await escalate(h, lease, capacity(h, 1), draft(), 'R-mail-hero-43');
+    await end(h, lease, ROUND + 2 * MINUTE);
+    const listed = await h.guard.fixList('ops', FIX);
+    const lock = listed.ok ? listed.explain[0]?.lock : undefined;
+    if (lock === undefined) throw new Error('no lock');
+    const { plan_id, fingerprint } = planOf(item).recommendation;
+    expect(code(await approve(h, item, plan_id, fingerprint, 1, FIX + MINUTE))).toBe('ok');
+    const explained = await h.guard.fixReport(
+      'ops',
+      {
+        lock_id: lock.lock_id,
+        token: lock.token,
+        item_id: item.id,
+        etag: fresh(h, item.number).etag,
+        result: 'explained',
+        reason: 'dev_change',
+        days: 1,
+      },
+      FIX + 2 * MINUTE,
+    );
+    expect(code(explained)).toBe('lock_invalid');
+    expect(fresh(h, item.number).state).toBe('approved_pending_fix');
+    // The explanation lock holds the item until it ends; then the approved fix is handed out.
+    expect(await h.guard.fixList('ops', FIX + 3 * MINUTE)).toEqual({ ok: true, fixes: [], explain: [] });
+    const next = await h.guard.fixList('ops', FIX + DAY);
+    expect(next.ok && next.fixes.map((entry) => entry.item.id)).toEqual([item.id]);
   });
 });
 
@@ -2155,17 +2305,22 @@ describe("the owner's approval", () => {
       ).toEqual({ ok: false, code: 'security_home_only', home_path: HOME_PATH });
       expect(fresh(h, gap.number).state, decision.kind).toBe('needs_owner');
       expect(switches(h).mcp_command, decision.kind).toMatchObject({ value: 'read_only', reason: 'forbidden_request' });
-      // On Home the owner decides it.
-      expect(
-        code(
-          await h.guard.decide(
-            'home',
-            { request_id: request(n + 9), item_id: gap.id, etag: view.item.etag, decision },
-            ROUND + HOUR,
-          ),
-        ),
-        decision.kind,
-      ).toBe('ok');
+      // On Home the owner decides it: a close or shelve with the passkey's proof for exactly that decision, spent last.
+      const home = (n: number, proof?: string) =>
+        h.guard.decide(
+          'home',
+          { request_id: request(n), item_id: gap.id, etag: view.item.etag, decision, ...(proof ? { proof } : {}) },
+          ROUND + HOUR,
+        );
+      if (decision.kind === 'shelve' || decision.kind === 'close') {
+        expect(h.guard.decideNeedsProof(fresh(h, gap.number)), decision.kind).toBe(true);
+        expect(code(await home(n + 9)), decision.kind).toBe('passkey_required');
+        const other = decision.kind === 'close' ? 'shelve' : 'close';
+        const wrong = await h.proofs.issue({ kind: 'decide', item: gap.id, decision: other });
+        expect(code(await home(n + 10, wrong)), decision.kind).toBe('purpose_mismatch');
+        const proof = await h.proofs.issue({ kind: 'decide', item: gap.id, decision: decision.kind });
+        expect(code(await home(n + 11, proof)), decision.kind).toBe('ok');
+      } else expect(code(await home(n + 9)), decision.kind).toBe('ok');
       closeStores();
     }
   });
@@ -2218,7 +2373,24 @@ describe("the owner's approval", () => {
         ROUND + HOUR,
       );
     expect(code(await close(1, 'ops_owner'))).toBe('condition_present');
-    expect(code(await close(2, 'home'))).toBe('ok');
+    // On Home a critical item whose condition is present closes with the passkey's proof.
+    expect(code(await close(2, 'home'))).toBe('passkey_required');
+    const proof = await h.proofs.issue({ kind: 'decide', item: item.id, decision: 'close' });
+    expect(
+      code(
+        await h.guard.decide(
+          'home',
+          {
+            request_id: request(3),
+            item_id: item.id,
+            etag: fresh(h, item.number).etag,
+            decision: { kind: 'close', reason: 'synthetic_done' },
+            proof,
+          },
+          ROUND + HOUR,
+        ),
+      ),
+    ).toBe('ok');
   });
 
   it("caps the owner's writes in total and by class, without counting refusals or lowering a switch", async () => {
@@ -2572,6 +2744,34 @@ describe('the owner on Home', () => {
     );
   });
 
+  it('tells the passkeys which of Home’s actions could take a proof now', async () => {
+    const h = await ready();
+    const item = await proposed(h);
+    const { plan_id, fingerprint } = planOf(item).recommendation;
+    const open = (purpose: PasskeyPurpose, now = ROUND + HOUR) => h.guard.purposeOpen(purpose, now);
+    expect(open({ kind: 'approve', item: item.id, plan_id, fingerprint })).toBe(true);
+    expect(open({ kind: 'home_op', item: item.id, plan_id, fingerprint })).toBe(false);
+    expect(open({ kind: 'approve', item: item.id, plan_id, fingerprint: '0'.repeat(32) })).toBe(false);
+    expect(open({ kind: 'approve', item: 'M-999', plan_id, fingerprint })).toBe(false);
+    // An item outside the security class whose condition is not critical closes without a proof.
+    expect(h.guard.decideNeedsProof(fresh(h, item.number))).toBe(false);
+    expect(open({ kind: 'decide', item: item.id, decision: 'close' })).toBe(false);
+    expect(code(await setSwitch(h, 1, 'agent_mode', 'read_only'))).toBe('ok');
+    expect(open({ kind: 'switch', setting: 'agent_mode', value: 'allow_t1' })).toBe(true);
+    expect(open({ kind: 'switch', setting: 'agent_mode', value: 'read_only' })).toBe(false);
+    expect(open({ kind: 'switch', setting: 'agent_mode', value: 'allow' })).toBe(false);
+    expect(open({ kind: 'switch', setting: 'synthetic_switch', value: 'off' })).toBe(false);
+    expect(open({ kind: 'clear_incident', incident: 'out_of_window' })).toBe(false);
+    expect(open({ kind: 'undo', change: 'op-missing' })).toBe(false);
+    // An incident open (a second late check-in opens it): it may be cleared, and the switch it holds down may not go up.
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, ROUND + 2 * HOUR))).toBe('out_of_window');
+    expect(code(await h.guard.checkin('ops', { action: 'start' }, ROUND + 3 * HOUR))).toBe('out_of_window');
+    expect(open({ kind: 'clear_incident', incident: 'out_of_window' }, ROUND + 4 * HOUR)).toBe(true);
+    expect(open({ kind: 'switch', setting: 'agent_mode', value: 'allow_t1' }, ROUND + 4 * HOUR)).toBe(false);
+    // Purposes that are not the guardrails' are not theirs to refuse.
+    expect(open({ kind: 'quota_plan', value: 'paid' })).toBe(true);
+  });
+
   it("undoes a change in effect, Home's own too, and lists what it can undo", async () => {
     const h = await ready();
     h.store.storage.sql.exec(
@@ -2584,12 +2784,19 @@ describe('the owner on Home', () => {
     expect(h.guard.homeFacts(ROUND).changes).toMatchObject([
       { id: 'op-home-made', op: 'shed', undo: 'home', undoable: true },
     ]);
-    const undo = (n: number, change_id: string) =>
-      h.guard.undoChange('home', { request_id: request(n), change_id }, ROUND + MINUTE);
-    expect(await undo(1, 'op-home-made')).toMatchObject({ ok: true, applied: 'undo' });
+    const undo = (n: number, change_id: string, proof?: string) =>
+      h.guard.undoChange('home', { request_id: request(n), change_id, ...(proof ? { proof } : {}) }, ROUND + MINUTE);
+    // Undoing the shed relaxes the guard: the owner's passkey proof for exactly this change.
+    expect(h.guard.purposeOpen({ kind: 'undo', change: 'op-home-made' }, ROUND + MINUTE)).toBe(true);
+    expect(code(await undo(5, 'op-home-made'))).toBe('passkey_required');
+    const other = await h.proofs.issue({ kind: 'undo', change: 'op-other' });
+    expect(code(await undo(6, 'op-home-made', other))).toBe('purpose_mismatch');
+    const proof = await h.proofs.issue({ kind: 'undo', change: 'op-home-made' });
+    expect(await undo(1, 'op-home-made', proof)).toMatchObject({ ok: true, applied: 'undo' });
     expect(h.readRows("SELECT via, undo_of FROM ops_runs WHERE kind = 'undo'")).toEqual([
       { via: 'home', undo_of: 'op-home-made' },
     ]);
+    expect(h.guard.purposeOpen({ kind: 'undo', change: 'op-home-made' }, ROUND + MINUTE)).toBe(false);
     expect(code(await undo(2, 'op-home-made'))).toBe('change_not_found');
     expect(code(await undo(3, 'not a change'))).toBe('invalid_input');
     expect(

@@ -33,13 +33,6 @@
   padding: 7px 0 6px;
   gap: 8px;
 }
-.task-row.is-nested .task-title {
-  font-size: 13px;
-  line-height: 1.45;
-}
-.task-row.is-nested .task-open {
-  gap: 2px;
-}
 .task-row.is-nested .task-meta:empty {
   display: none;
 }
@@ -56,8 +49,15 @@
   flex-direction: row;
   align-items: center;
 }
+.task-row.is-nested .task-open {
+  gap: 2px;
+}
 .task-step-row .task-title {
   font-size: 13px;
+}
+.task-row.is-nested .task-title {
+  font-size: 13px;
+  line-height: 1.45;
 }
 .task-step-row .complete-button {
   height: 20px;

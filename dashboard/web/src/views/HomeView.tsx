@@ -2,14 +2,21 @@ import type { HomeView as HomeViewData } from '../../../worker/src/api-types.ts'
 import { toApiError } from '../api/client';
 import type { useOpsInbox } from '../api/queries';
 import { AppGrid } from '../components/AppCard';
-import { ActivityTimeline, ChangesLine, NeedsOwner, OpsStatusLine, SwitchesCard } from '../components/OpsCards';
+import {
+  ActivityTimeline,
+  ChangesLine,
+  NeedsOwner,
+  OpsStatusLine,
+  PasskeyActivityLine,
+  SwitchesCard,
+} from '../components/OpsCards';
 import { Button, Column, Columns, Notice, Section } from '../components/ui';
 import { appGroups, type Reg } from '../lib/registry';
 import { routeHash } from '../router';
 
 /**
- * 首页 `#/` (docs/design.md "Home's pages"; DESIGN 4.10): a line on the agent's health and the changes in effect (only
- * while there are any); then, two columns on a wide screen, the cards that need the owner and the two switches on the
+ * 首页 `#/` (docs/design.md "Home's pages"; DESIGN 4.10): a line on the agent's health, the changes in effect and what
+ * the owner's passkeys did lately (each only while there are any); then, two columns on a wide screen, the cards that need the owner and the two switches on the
  * left, and on the right what the agent did lately above the apps, one card each with one status mark and one number,
  * each opening the app's page. A phone shows the same order in one column. The inbox is read on its own (GetOpsInbox,
  * by the app shell); the apps come from the home view, whose cards keep their links while it loads or fails.
@@ -39,6 +46,7 @@ export function HomeView({
         <div className="stack">
           <OpsStatusLine inbox={inbox.data} now={now} />
           <ChangesLine reg={registry} changes={inbox.data.changes} switches={inbox.data.switches} now={now} />
+          <PasskeyActivityLine reg={registry} activity={inbox.data.passkey_activity ?? []} now={now} />
         </div>
       ) : null}
       <Columns>

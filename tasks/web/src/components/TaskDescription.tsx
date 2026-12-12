@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { AlignLeft, Pencil } from 'lucide-react';
 import DescriptionMarkdown from './DescriptionMarkdown';
 
+/** Focuses a field as it mounts, as autoFocus would, without the attribute. */
+const focusOnMount = (node: HTMLElement | null) => node?.focus();
+
 export function TaskDescription({
   value,
   onChange,
@@ -25,7 +28,7 @@ export function TaskDescription({
             id="task-description"
             className="description-input"
             aria-label="Description"
-            autoFocus
+            ref={focusOnMount}
             placeholder="Description"
             value={value}
             disabled={busy}
@@ -36,9 +39,11 @@ export function TaskDescription({
             type="button"
             className="text-button description-done"
             disabled={busy}
-            onClick={async () => {
-              if (await onDone()) setEditing(false);
-            }}
+            onClick={() =>
+              void onDone().then((done) => {
+                if (done) setEditing(false);
+              })
+            }
           >
             Done
           </button>

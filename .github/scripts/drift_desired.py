@@ -52,7 +52,7 @@ VERSION = 1
 
 # Shared public inventory, validated by the catalog and independent Wrangler tests.
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
-from catalog import load_catalog  # noqa: E402
+from catalog import Catalog, load_catalog  # noqa: E402
 
 WORKERS = load_catalog(REPO).worker_configs()
 
@@ -81,7 +81,7 @@ WRAPPER_EXCEPTIONS = {
 }
 
 
-def wrappers(catalog) -> dict:
+def wrappers(catalog: Catalog) -> dict:
     """Every Worker release unit's wrapper, in release-unit order; the static website, released by its own workflow,
     has none."""
     import ci_jobs  # here: ci_jobs imports catalog, which this module loads first
@@ -149,7 +149,7 @@ def _toml(path: str) -> dict:
 def _binding(name: str, type_: str, source: str, optional: bool = False) -> dict:
     if not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]{0,63}", name):
         raise GeneratorError(f"binding name {name!r} is not a plain identifier")
-    entry = {"name": name, "type": type_, "source": source}
+    entry: dict[str, str | bool] = {"name": name, "type": type_, "source": source}
     if optional:
         entry["optional"] = True
     return entry
@@ -203,7 +203,7 @@ def _placeholder(name: str) -> str:
         return "placeholder"
     if name.endswith("_ALERT_MAIL_API_KEY"):
         return "re_" + "0" * 32
-    if name.endswith("_KEY"):
+    if name.endswith(("_KEY", "_KEY_PREVIOUS")):
         return "0" * 64
     if name.endswith("_GITHUB_ACTIONS_TOKEN"):
         return "github_pat_" + "0" * 40
@@ -239,7 +239,7 @@ def _js_wrapper(path: str, inputs: dict[str, str]) -> dict:
         raise GeneratorError("Node.js is needed to read the JavaScript deploy-vars wrappers")
     env = {"PATH": os.environ.get("PATH", ""), "DRIFT_WRAPPER": str(REPO / path), "DRIFT_INPUTS": json.dumps(inputs)}
     result = subprocess.run(
-        [node, "--input-type=module", "-e", JS_READER], capture_output=True, text=True, env=env, cwd=REPO
+        [node, "--input-type=module", "-e", JS_READER], capture_output=True, text=True, env=env, cwd=REPO, check=False
     )
     if result.returncode != 0:
         raise GeneratorError(f"could not read {path} (node exited {result.returncode})")

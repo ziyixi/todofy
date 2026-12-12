@@ -238,7 +238,11 @@ describe('owner override', () => {
     expect(body.guard.apps['mail-hero']?.desired).toMatchObject({ level: 'shed', source: 'owner' });
     expect(body.guard.apps.todofy?.desired?.source).toBe('auto');
     expect(await guardCalls(h)).toMatchObject({ todofy: [] });
-    const cleared = await h.post(PATHS.guard, { level: 'normal', app: 'mail-hero' });
+    const cleared = await h.post(PATHS.guard, {
+      level: 'normal',
+      app: 'mail-hero',
+      proof: await h.prove({ kind: 'guard_clear', app: 'mail-hero' }),
+    });
     expect(cleared.status).toBe(200);
     const clearBody = (await cleared.json()) as OverrideGuardResponse;
     expect(clearBody.guard.apps['mail-hero']?.override).toMatchObject({
@@ -260,7 +264,8 @@ describe('owner override', () => {
     await h.answer('watch', 'status', { value: await status('watch', { capabilities: [] }) });
     await h.tick(NOW - 20 * 60_000);
     for (const app of ['mail-hero', 'todofy'] as const) {
-      expect((await h.post(PATHS.guard, { app, level: 'normal' })).status).toBe(200);
+      const proof = await h.prove({ kind: 'guard_clear', app });
+      expect((await h.post(PATHS.guard, { app, level: 'normal', proof })).status).toBe(200);
     }
     expect((await h.snapshot()).digest.items.some((item) => item.code === 'guard_shed')).toBe(false);
     await h.tick(NOW + 60_000);
@@ -315,7 +320,11 @@ describe('owner override', () => {
     await h.answer('mail-hero', 'status', { value: await status('mail-hero', { guard: held }) });
     await h.refresh('home');
 
-    const response = await h.post(PATHS.guard, { app: 'mail-hero', level: 'normal' });
+    // Clearing it is refused without the owner's passkey ...
+    expect((await h.post(PATHS.guard, { app: 'mail-hero', level: 'normal' })).status).toBe(403);
+    // ... and with one for exactly that app.
+    const proof = await h.prove({ kind: 'guard_clear', app: 'mail-hero' });
+    const response = await h.post(PATHS.guard, { app: 'mail-hero', level: 'normal', proof });
     expect(response.status).toBe(200);
     expect(await h.callsOf('mail-hero', 'setGuard')).toEqual([
       [{ level: 'normal', reason: 'owner_clear', until: null }],

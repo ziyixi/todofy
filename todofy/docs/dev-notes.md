@@ -48,7 +48,7 @@ uv run pywrangler dev -c gateway/wrangler.toml -c wrangler.toml \
 | `migrations/`, `api/`, root `proto/`/`contracts/` | Storage history, machine contract, current messages and frozen fixtures |
 | `tests/unit`, `tests/fakes`, `tests/runtime` | Host rules, loopback providers and real paired workerd scenarios |
 
-`runtime/api.py`/`owner_api` retain only the dated old-gateway compatibility surface. The gateway's current public
+`runtime/api.py` holds the ledger readers behind `owner_ui`. The gateway's current public
 entrypoints are `Ops` and `Mail`. Historical column names mentioning Todoist remain data identities, not an active
 integration. Do not rename stored identities during build or doc cleanup.
 
@@ -109,7 +109,7 @@ path and existing budgets. Binding-provided Mail access gates reads/writes befor
 
 The authoritative RPC shapes and errors are in [gateway-contract.md](gateway-contract.md); public owner/report/mail
 messages are in root proto. Update both sides of an internal signature in one change, with compatible deployment
-ordering. Keep dated old-client responses until [their window](../../docs/history.md#owner-api-compatibility) closes.
+ordering. The dated old-client responses were removed on 2026-12-11 ([history](../../docs/history.md#owner-api-compatibility)).
 
 ## 6. Backups, metrics and local harness details
 

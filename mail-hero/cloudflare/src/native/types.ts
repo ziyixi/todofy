@@ -21,6 +21,8 @@ export interface Env {
   MAINTENANCE_MODE?: string;
   INGEST_DAILY_MESSAGE_LIMIT?: string;
   INGEST_DAILY_BYTE_LIMIT?: string;
+  /** `observe` (the default) counts each mail's sender class; `enforce` also limits untrusted mail (intake.ts). */
+  INGEST_SENDER_POLICY?: string;
   BACKUP_TOKEN?: string;
   BACKUP_RECEIPT_KEY?: string;
   NATIVE_BACKUP_ENABLED?: string;

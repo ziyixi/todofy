@@ -141,10 +141,9 @@ struct CatalogPage: View {
                 group("Labels", kind: .label, items: model.catalog.labels.sorted { $0.sortOrder < $1.sortOrder }
                     .map { ($0.id, $0.title, $0.color, "", Route(page: .label, id: $0.id)) })
             }
-            .padding(28)
-            .frame(maxWidth: 820, alignment: .leading)
+            .pageColumn(Theme.listWidth)
         }
-        .background(Palette.bg)
+        .background(Palette.surface)
     }
 
     private func group(_ title: String, kind: CatalogKind,
@@ -159,7 +158,7 @@ struct CatalogPage: View {
                 } label: {
                     Image(systemName: "plus")
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.kitIcon(size: 26))
                 .help("Add \(kind.rawValue)")
             }
             Divider()
@@ -174,16 +173,16 @@ struct CatalogPage: View {
                     if let count = model.count(kind.rawValue, item.id), count > 0 {
                         Text("\(count)").foregroundStyle(Palette.muted).font(.caption).monospacedDigit()
                     }
-                    Menu {
-                        CatalogMenuItems(kind: kind, id: item.id)
+                    Button {
+                        CatalogMenu.open(kind: kind, id: item.id)
                     } label: {
                         Image(systemName: "ellipsis")
                     }
-                    .menuStyle(.borderlessButton)
-                    .fixedSize()
+                    .buttonStyle(.kitIcon(size: 26))
+                    .accessibilityLabel("More actions for \(item.title)")
                 }
                 .padding(.vertical, 4)
-                .contextMenu { CatalogMenuItems(kind: kind, id: item.id) }
+                .onRightClick { CatalogMenu.open(kind: kind, id: item.id) }
             }
         }
     }

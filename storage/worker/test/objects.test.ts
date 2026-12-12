@@ -8,8 +8,10 @@ import {
   ListObjectsResponseSchema,
   ObjectMetadataSchema,
 } from '@ziyixi/proto/storage/objects/v1/objects_pb';
+import { Client_Access } from '@ziyixi/proto/storage/ui/v1/client_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { canWrite, keyMatches, keyPattern, patternList, refuseWrite, updateKeys } from '../src/access.ts';
 import type { Dropbox } from '../src/dropbox.ts';
 import { encodeCursor, LIST_CURSOR_TTL_MS } from '../src/keys.ts';
 import { list, readContent, stat, writeContent } from '../src/objects.ts';
@@ -161,6 +163,39 @@ describe('metadata and binary reads', () => {
   });
 });
 
+describe('append keys (src/access.ts)', () => {
+  it('matches update patterns with * over any run of characters and refuses malformed ones', () => {
+    expect(keyMatches('*latest.json.gz', 'a/b/latest.json.gz')).toBe(true);
+    expect(keyMatches('state/*.json', 'state/x/y.json')).toBe(true);
+    expect(keyMatches('state/*.json', 'state/xjson')).toBe(false);
+    expect(keyMatches('control/jobs.db', 'control/jobs.db')).toBe(true);
+    expect(keyMatches('control/jobs.db', 'control/jobs.db.old')).toBe(false);
+    for (const bad of ['', '*', '*/*', 'a//b', './a', 'a/../b', 'a b', 'x'.repeat(129), 7])
+      expect(keyPattern(bad), String(bad)).toBe(false);
+    expect(patternList(['a', 'b'])).toEqual(['a', 'b']);
+    expect(patternList(['a', 'a'])).toBeNull();
+    expect(patternList(Array.from({ length: 9 }, (_, index) => 'k' + String(index)))).toBeNull();
+    expect(updateKeys({ update_keys: 'not json' })).toEqual([]);
+  });
+
+  it('lets an append key create, and refuses a read-only key any write', () => {
+    const append = { access: Client_Access.APPEND, update_keys: '["*latest.json"]' };
+    expect(() => {
+      refuseWrite(append, 'backups/x/part.gz', false);
+      refuseWrite(append, 'backups/latest.json', true);
+      refuseWrite({ access: Client_Access.READ_WRITE }, 'any', true);
+    }).not.toThrow();
+    expect(() => {
+      refuseWrite(append, 'backups/x/part.gz', true);
+    }).toThrow(expect.objectContaining({ reason: 'WRITE_MODE_NOT_ALLOWED' }));
+    expect(() => {
+      refuseWrite({ access: Client_Access.READ_ONLY }, 'any', false);
+    }).toThrow(expect.objectContaining({ reason: 'READ_ONLY' }));
+    expect(canWrite({ access: Client_Access.APPEND })).toBe(true);
+    expect(canWrite({ access: Client_Access.UNSPECIFIED })).toBe(false);
+  });
+});
+
 describe('streamed conditional writes', () => {
   it('rejects a read-only write, blind write or oversized length before provider access', async () => {
     const upstream = vi.fn();
@@ -177,6 +212,18 @@ describe('streamed conditional writes', () => {
     await expect(writeContent(request({ 'content-length': '3' }), client, provider)).rejects.toMatchObject({
       reason: 'WRITE_PRECONDITION_REQUIRED',
     });
+    // An append key replaces only a key its update patterns match.
+    const append = { ...client, access: Client_Access.APPEND, update_keys: '["state/*latest.json"]' };
+    await expect(
+      writeContent(request({ 'if-match': '"abc123"', 'content-length': '3' }), append, provider),
+    ).rejects.toMatchObject({ reason: 'WRITE_MODE_NOT_ALLOWED', httpStatus: 403 });
+    await expect(
+      writeContent(
+        request({ 'if-match': '"abc123"', 'content-length': '3' }),
+        { ...append, update_keys: '[]' },
+        provider,
+      ),
+    ).rejects.toMatchObject({ reason: 'WRITE_MODE_NOT_ALLOWED' });
     await expect(
       writeContent(request({ 'if-none-match': '*', 'content-length': '33554433' }), client, provider),
     ).rejects.toMatchObject({ reason: 'UPLOAD_TOO_LARGE' });
@@ -214,7 +261,8 @@ describe('streamed conditional writes', () => {
         headers: { 'if-match': '"abc123"', 'content-length': '3' },
         body: 'abc',
       }),
-      client,
+      // An append key's replacement of a key one of its patterns matches is the same revision-matched upload.
+      { ...client, access: Client_Access.APPEND, update_keys: '["*.bin"]' },
       provider,
     );
     expect(written.response.headers.get('etag')).toBe('"def456"');

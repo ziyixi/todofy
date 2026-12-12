@@ -72,7 +72,12 @@ export function Modal({ title, onClose, children, footer, busy = false, variant 
   }, []);
 
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
+    // A click on the backdrop is a pointer shortcut for Escape and the close button, so it has no role of its own.
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}
+    >
       <div
         className={`modal modal-${variant}`}
         role="dialog"

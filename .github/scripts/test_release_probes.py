@@ -86,11 +86,11 @@ class RecallExtensionRelease(unittest.TestCase):
         block = blocks[self.JOB]
         self.assertEqual(
             re.findall(
-                r"^      (\w+): (\w+)$",
+                r"^      ([\w-]+): (\w+)(?: +#.*)?$",
                 block.split("    permissions:\n", 1)[1].split("    steps:", 1)[0],
                 re.MULTILINE,
             ),
-            [("contents", "write"), ("actions", "read")],
+            [("contents", "write"), ("actions", "read"), ("id-token", "write"), ("attestations", "write")],
         )
         self.assertEqual(
             [name for name, other in blocks.items() if "contents: write" in other],
@@ -105,6 +105,21 @@ class RecallExtensionRelease(unittest.TestCase):
                 self.assertNotIn(self.JOB, needs(other))
         # CI runs only on pushes and dispatches (test_bazel_ci.py), so this is a main push or a dispatch on main.
         self.assertIn("github.ref == 'refs/heads/main'", job_condition(block))
+
+    def test_it_attests_both_zips_before_it_publishes(self):
+        block = workflow_jobs()[self.JOB]
+        attest = block.index("uses: actions/attest-build-provenance@")
+        self.assertRegex(block, r"uses: actions/attest-build-provenance@[0-9a-f]{40} # v\d")
+        self.assertLess(block.index("uses: actions/download-artifact@"), attest)
+        self.assertLess(attest, block.index(f"name: {self.STEP}"))
+        subjects = block[attest:].split("subject-path: |\n", 1)[1].split("      - name:", 1)[0]
+        self.assertEqual(
+            [line.strip() for line in subjects.splitlines() if line.strip()],
+            [
+                "${{ runner.temp }}/recall-extension/recall-extension-*.zip",
+                "${{ runner.temp }}/recall-extension/recall-orion-*.zip",
+            ],
+        )
 
     def test_it_publishes_the_checked_zip_without_rebuilding(self):
         block = workflow_jobs()[self.JOB]
@@ -130,6 +145,7 @@ class RecallExtensionRelease(unittest.TestCase):
 
     def publish(
         self,
+        *,
         refs="",
         version_name=SHA[:7],
         fail_api=False,
@@ -222,7 +238,8 @@ class RecallExtensionRelease(unittest.TestCase):
                     else ";;\n"
                 )
                 + f'  "release download") mkdir -p "$5"; cp "{root}"/previous/*.zip "$5"/ ;;\n'
-                + f'  "release create") cp "$4" "{root}/published.zip"; cp "$5" "{root}/orion.zip"; cp "${{11}}" "{root}/notes.md" ;;\n'
+                + f'  "release create") cp "$4" "{root}/published.zip"; cp "$5" "{root}/orion.zip";'
+                f' cp "${{11}}" "{root}/notes.md" ;;\n'
                 '  *) echo "unexpected gh call" >&2; exit 3 ;;\n'
                 "esac\n"
             )
@@ -288,9 +305,10 @@ class RecallExtensionRelease(unittest.TestCase):
                 self.assertRegex(
                     calls[2],
                     rf"^release create {re.escape(self.TAG)} \S+/recall-extension-v{re.escape(self.VERSION)}\.zip "
-                    rf"\S+/recall-orion-v{re.escape(self.VERSION)}\.zip --target {SHA} --title recall extension {re.escape(self.VERSION)} --notes-file \S+$",
+                    rf"\S+/recall-orion-v{re.escape(self.VERSION)}\.zip --target {SHA} "
+                    rf"--title recall extension {re.escape(self.VERSION)} --notes-file \S+$",
                 )
-                # The files at the zip's root, as `npm run install-extension -- <zip>` reads them.
+                # The files at the zip's root, as `npm run install-extension -- --release <tag>` reads them.
                 self.assertEqual(
                     names,
                     [
@@ -305,7 +323,8 @@ class RecallExtensionRelease(unittest.TestCase):
                 )
                 self.assertIn(SHA, notes)
                 self.assertIn(f"CI run: {self.run_url}", notes)
-                self.assertIn("npm run install-extension -- <this zip>", notes)
+                self.assertIn(f"npm run install-extension -- --release {self.TAG}", notes)
+                self.assertIn("--orion-out", notes)
                 self.assertNotIn("Checked and built in", notes)
         reused = f"https://github.com/{REPOSITORY}/actions/runs/800"
         _, _, _, _, notes = self.publish(reused=reused)
@@ -399,8 +418,9 @@ class WebsiteRelease(unittest.TestCase):
             "-f trigger=push",
         ):
             self.assertIn(flag, block)
-        self.assertIn("      actions: write\n", block)
-        self.assertIn("      contents: read\n", block)
+        # Each permission may carry its explanatory comment.
+        self.assertRegex(block, r"(?m)^      actions: write(?: #.*)?$")
+        self.assertRegex(block, r"(?m)^      contents: read(?: #.*)?$")
         for absent in ("deployments:", "concurrency:", "environment:", "secrets."):
             self.assertNotIn(absent, block)
         self.assertNotIn("workflow_call:", self.RELEASE.read_text())
@@ -567,7 +587,9 @@ class AccessProbe(unittest.TestCase):
                 f'answers="{root}/answers"\n'
                 # The last answer repeats for every later request.
                 'line=$(head -n 1 "$answers")\n'
-                'if [ "$(wc -l < "$answers")" -gt 1 ]; then tail -n +2 "$answers" > "$answers.next"; mv "$answers.next" "$answers"; fi\n'
+                'if [ "$(wc -l < "$answers")" -gt 1 ]; then\n'
+                '  tail -n +2 "$answers" > "$answers.next"; mv "$answers.next" "$answers"\n'
+                "fi\n"
                 # "<answer>|<status>": curl prints what it has, then exits with that status, as on a timeout.
                 'printf "%s" "${line%%|*}"\n'
                 'case "$line" in *"|"*) exit "${line##*|}" ;; esac\n'
@@ -608,7 +630,9 @@ class AccessProbe(unittest.TestCase):
         """The links deploy's probe is this very script too, fed from links/wrangler.toml, on the paths the path-scoped
         Access app covers: its exact destination /_, the launcher /_/ and the owner API."""
         name = "- name: Check that Access answers unauthenticated requests\n"
-        step = lambda job: workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
+
+        def step(job):
+            return workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
 
         def body(job):
             """The step's `run: |` lines only (the next step's leading comments are not part of it)."""
@@ -641,7 +665,9 @@ class AccessProbe(unittest.TestCase):
         """The watch deploy's probe is this very script too, fed from watch/wrangler.toml, on the inbox, the owner API
         and the add-from-phone page: the whole host is behind the Access application "watch"."""
         name = "- name: Check that Access answers unauthenticated requests\n"
-        step = lambda job: workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
+
+        def step(job):
+            return workflow_jobs()[job].split(name, 1)[1].split("\n      - ", 1)[0]
 
         def body(job):
             """The step's `run: |` lines only (the next step's leading comments are not part of it)."""
@@ -1140,6 +1166,7 @@ class LinksProductionCheck(unittest.TestCase):
         self,
         deployment,
         version,
+        *,
         migrations="\u2705 No migrations to apply!",
         token="synthetic-token",
         fail="",
@@ -1148,9 +1175,9 @@ class LinksProductionCheck(unittest.TestCase):
         fail_reads=99,
     ):
         """Runs the step; the stub answers `deployments status`, `versions view` and `d1 migrations list`, or exits 1
-        for the command named in `fail` (its first `fail_reads` calls). The first deployment reads answer `earlier`, one each, as Cloudflare can for a
-        few seconds after a deploy; a stubbed sleep records the waits in self.sleeps. Returns (exit code, output, the
-        commands npx was asked to run)."""
+        for the command named in `fail` (its first `fail_reads` calls). The first deployment reads answer `earlier`, one
+        each, as Cloudflare can for a few seconds after a deploy; a stubbed sleep records the waits in self.sleeps.
+        Returns (exit code, output, the commands npx was asked to run)."""
         if shutil.which("jq") is None and os.environ.get("GITHUB_ACTIONS") != "true":
             self.skipTest("needs jq (the runner has it)")
         with tempfile.TemporaryDirectory() as root:
@@ -1172,7 +1199,9 @@ class LinksProductionCheck(unittest.TestCase):
                 f'echo "$*" >> "{root}/calls"\n'
                 'args=" $* "\n'
                 + (
-                    f'case "$args" in *" {fail} "*) [ "$(grep -c -- " {fail} " "{root}/calls")" -gt {fail_reads} ] || exit 1 ;; esac\n'
+                    f'case "$args" in *" {fail} "*)\n'
+                    f'  [ "$(grep -c -- " {fail} " "{root}/calls")" -gt {fail_reads} ] || exit 1 ;;\n'
+                    "esac\n"
                     if fail
                     else ""
                 )
@@ -1408,6 +1437,10 @@ class HostnameGuard(unittest.TestCase):
 
     def test_each_deploy_guards_its_configs_before_changing_production(self):
         blocks = workflow_jobs()
+        compiled_deploy = (
+            'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" '
+            "--no-bundle --config"
+        )
         for job, configs, token, first_change in (
             (
                 "todofy-deploy",
@@ -1418,14 +1451,14 @@ class HostnameGuard(unittest.TestCase):
             (
                 "mail-hero-deploy",
                 ["mail-hero/wrangler.toml"],
-                "MAIL_HERO_CF_API_TOKEN",
+                "CF_DEPLOY_TOKEN",
                 "wrangler d1 migrations apply",
             ),
             (
                 "dashboard-deploy",
                 ["dashboard/wrangler.toml"],
                 "CF_DEPLOY_TOKEN",
-                'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config',
+                compiled_deploy,
             ),
             (
                 "links-deploy",
@@ -1437,13 +1470,13 @@ class HostnameGuard(unittest.TestCase):
                 "watch-deploy",
                 ["watch/wrangler.toml"],
                 "CF_DEPLOY_TOKEN",
-                'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config',
+                compiled_deploy,
             ),
             (
                 "fleet-deploy",
                 ["fleet/wrangler.toml"],
                 "CF_DEPLOY_TOKEN",
-                'deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config',
+                compiled_deploy,
             ),
         ):
             block = blocks[job]

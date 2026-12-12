@@ -5,8 +5,10 @@ Dropbox 统一归档。手机不需要连接 Dropbox，也不用复制电脑的�
 
 ## 手机安装
 
-1. 在 [GitHub Releases](https://github.com/ziyixi/todofy/releases) 下载当前版本的
-   `recall-orion-v<version>.zip`，保存到“文件 → 我的 iPhone”。不要选 Chrome 的 `recall-extension` 包。
+1. 由 Mac 上的代理在 `recall/extension` 运行
+   `npm run install-extension -- --release recall-extension-v<version> --orion-out <文件夹>`：它下载当前版本的
+   `recall-orion-v<version>.zip` 并用 `gh attestation verify` 核验构建来源，通过后才放进该文件夹。代理把这个 ZIP
+   交给 owner（隔空投送或 iCloud 云盘），保存到“文件 → 我的 iPhone”。不要选 Chrome 的 `recall-extension` 包。
 2. Orion → `…` → 设置，允许 Chrome 扩展；再进入 `…` → 扩展 → `+` → 从文件安装，选择该 ZIP。
 3. 在手机打开 Recall → 设置 → 插件口令，填写 `iPhone`，点“添加口令”，复制。
    打开 Orion 的 Recall 扩展设置，粘贴口令，设备名称沿用现有名称（例如 `iPhone · Orion`），保存。服务器地址已经填好。

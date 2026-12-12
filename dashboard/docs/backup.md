@@ -208,8 +208,9 @@ and `BACKUP_UNSUPPORTED` (a format, schema version, table or column this release
 4. Reload every Home tab, then check that the next tick ran and the status shows a new backup of the restored store.
    On 用量, check the quota plan and every guard override: they are as they were at the backup (below).
 5. The restored store has no passkeys: open a registration window (`DASHBOARD_PASSKEY_REGISTRATION_UNTIL`,
-   [setup](setup.md#2-authentication-and-publication-inputs)), release Home, register on Home (应用 › 个人控制台, 通行密钥), then close the window.
-   Until then every Home-only action is refused.
+   [setup](setup.md#2-authentication-and-publication-inputs)), release Home, register on Home (应用 › 个人控制台, 通行密钥; the
+   first needs no proof, a second is proved by the first), then close the window. Until then every Home-only action is
+   refused.
 
 ### After a restore: five hazards
 
@@ -270,8 +271,9 @@ outcome. Home reads that outcome back every 5 minutes while it runs and keeps th
 (`own_restore_drill`, not in its backups).
 
 - The first drill starts after the first complete backup; a passed drill repeats 30 days later, a failed one (or a start
-  the scratch refused) a day later. A drill still running after 6 hours fails `drill_timeout`; a scratch that cannot be
-  reached is tried again 5 minutes later and never counts as a failed drill.
+  the scratch refused) a day later, or at the first tick of a new release (`BUILD_SHA`), so a fix is proved when it
+  ships. A drill still running after 6 hours fails `drill_timeout`; a scratch that cannot be reached is tried again 5
+  minutes later and never counts as a failed drill.
 - `restore_drill_failed` (warning, source `dashboard`): the newest drill failed; its code is the metric (a start's
   refusal such as `backup_not_found`, a step's failure such as `part_missing`, `verification_failed` or `drill_timeout`).
 - `restore_drill_stale` (warning): no passed drill for 35 days, counted from the first drill while none has passed.
@@ -279,8 +281,10 @@ outcome. Home reads that outcome back every 5 minutes while it runs and keeps th
   object refuses those two. Nothing is sent and no other app is called: the drill reads `HOME_BACKUPS` only.
 - The first drill (2026-12-10) found that a new store could not take production's backups (`backup_unsupported`):
   `canary_runs` there still has `canary_id`, unused since 2026-10-05, which every store made before then has and every
-  backup of it names. A new store creates that column too (`worker/src/state.ts` SCHEMA), so a release restores every
-  backup it kept; a column a store keeps must stay in SCHEMA for as long as a backup may hold it.
+  backup of it names. A new store creates that column too (`worker/src/state.ts` SCHEMA), and a store made without it
+  (from 2026-10-05, the drill's scratch among them: its tables outlive a drill, and CREATE TABLE IF NOT EXISTS adds no
+  column) gets it at its next start (`migrateCanaryId`), so every backup restores into every new store; a column a store
+  keeps must stay in SCHEMA for as long as a backup may hold it, and an existing store needs an ALTER for it.
 - Storage's monthly drill keeps reading Home's second copy in Dropbox as before; this one checks Home's own restore.
 
 ## Rehearse locally

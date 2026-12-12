@@ -12,6 +12,15 @@ export function fakeActions(fetcher: (input: URL, init: RequestInit) => Promise<
   return createPlanningActions({ tasks: transport });
 }
 
+/** The URL a fetch fake received (a Request's own URL). */
+export const requestUrl = (input: RequestInfo | URL) => new URL(input instanceof Request ? input.url : input);
+
+/** The JSON a fetch fake or an HTTP send received: the planning actions send text bodies. */
+export function sentJson(body: BodyInit | null | undefined): unknown {
+  if (typeof body !== 'string') throw new TypeError('The request has no text body');
+  return JSON.parse(body);
+}
+
 export const json = (body: unknown) =>
   new Response(JSON.stringify(body), {
     headers: { 'Content-Type': 'application/json' },
@@ -49,18 +58,18 @@ export function tasksStub(answers: Record<string, () => Response>) {
     etag?: string;
     body: unknown;
   }[] = [];
-  const api = fakeActions(async (input, init) => {
+  const api = fakeActions((input, init) => {
     const url = new URL(String(input));
     const method = init?.method ?? 'GET';
     requests.push({
       method,
       path: url.pathname,
       ...(url.searchParams.has('etag') ? { etag: url.searchParams.get('etag')! } : {}),
-      body: init?.body ? (JSON.parse(String(init.body)) as unknown) : undefined,
+      body: init?.body ? sentJson(init.body) : undefined,
     });
     const answer = answers[`${method} ${url.pathname}`];
-    if (!answer) throw new Error(`Unexpected request: ${method} ${url.pathname}`);
-    return answer();
+    if (!answer) return Promise.reject(new Error(`Unexpected request: ${method} ${url.pathname}`));
+    return Promise.resolve(answer());
   });
   return { api, requests };
 }

@@ -49,6 +49,12 @@ only the case they were given, only the first occurrence, the whole text, or the
 | `handoff-mask` | the same file's `shown` | mask |
 | `merged-log` | `tools/handoff/merged.py` `Message.annotation` (the merged-branch check's public log) | mask |
 
+The private repository's deny-list scan of the parent's handoff files (rule P1, level `word`) and the mask of the
+paths it prints into the public log run the same cases in its own `ci/test_private_name_contract.py`, with each name
+of its deny-list the cases hold for (a name of ASCII letters none of whose letters is a context piece). They are not in
+implementations.json because the parent's own checks run without the private checkout; the private test reads the
+cases through `@personal_cloud//contracts/private-name-v1:cases`.
+
 [.github/scripts/test_private_name_guards.py](../../.github/scripts/test_private_name_guards.py) finds every public
 code file that builds the name from pieces and requires it to be one of these sources, a registered synthetic input
 (a test that only writes the name into its data) or a waiver in [exceptions.toml](exceptions.toml). Waivers only

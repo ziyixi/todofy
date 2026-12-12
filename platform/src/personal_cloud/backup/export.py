@@ -3,7 +3,7 @@
 A job takes a consistent snapshot of each database with SQLite's online backup API (the live writer is never held
 for longer than one page batch), then writes every table of the snapshot as gzip parts of JSON-array rows:
 
-  backups/<job start>/<database>/<table>/<n:05d>.ndjson.gz   one row per line: its rowid (a rowid table), then its columns
+  backups/<job start>/<database>/<table>/<n:05d>.ndjson.gz   a row per line: its rowid (a rowid table), then its columns
   backups/<job start>/manifest.json                          written last: a prefix without it is incomplete
 
 The manifest (`vps-backup-v1`) names each database's schema (every CREATE statement in sqlite_master, in its order),
@@ -169,7 +169,8 @@ def export_database(database: sqlite3.Connection, name: str, prefix: str, store:
     schema = [
         {"type": kind, "name": item, "table": table, "sql": sql}
         for kind, item, table, sql in database.execute(
-            "SELECT type, name, tbl_name, sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid"
+            "SELECT type, name, tbl_name, sql FROM sqlite_master"
+            " WHERE sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid"
         )
     ]
     sequences: dict[str, int] = {}

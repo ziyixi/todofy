@@ -6,6 +6,8 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Env } from '../src/env.ts';
 import { errorResponse, failure, readJson } from '../src/errors.ts';
 import { handleRequest } from '../src/http.ts';
+import { digest } from '../src/keys.ts';
+import { forgetMachineKeys, KEYS_CACHE_MS, KEYS_RECHECK_MS } from '../src/machine-gate.ts';
 import { handlers, type OwnerContext } from '../src/owner.ts';
 import type { Store } from '../src/store.ts';
 import { SCRIPT, page } from '../src/ui.ts';
@@ -232,6 +234,32 @@ describe('owner client handlers', () => {
       ),
     ).rejects.toMatchObject({ code: Code.NOT_FOUND, reason: 'NOT_FOUND' });
 
+    // An append key keeps its update patterns; only an append key may have them, and a replay must repeat them.
+    const appendId = '00000000-0000-4000-8000-000000000002';
+    const appendInput = (updateKeys: string[], access: Client_Access = Client_Access.APPEND) =>
+      ({ requestId: appendId, client: { label: 'Append', namespace: 'synthetic', access, updateKeys } }) as never;
+    for (const [keys, access] of [
+      [['latest.json'], Client_Access.READ_WRITE],
+      [['latest.json'], Client_Access.READ_ONLY],
+      [['*'], Client_Access.APPEND],
+      [['a', 'a'], Client_Access.APPEND],
+    ] as const)
+      await expect(handlers.createClient(appendInput([...keys], access), context)).rejects.toMatchObject({
+        reason: 'BAD_REQUEST',
+      });
+    const appended = (await handlers.createClient(appendInput(['*latest.json']), context)) as {
+      apiKey: string;
+      access: Client_Access;
+      updateKeys: string[];
+    };
+    expect(appended).toMatchObject({ access: Client_Access.APPEND, updateKeys: ['*latest.json'] });
+    expect(appended.apiKey).toMatch(/^sto_/);
+    expect(store.client(appendId)?.update_keys).toBe('["*latest.json"]');
+    await expect(handlers.createClient(appendInput(['other.json']), context)).rejects.toMatchObject({
+      reason: 'BAD_REQUEST',
+    });
+    await handlers.deleteClient({ name: 'clients/' + appendId } as never, context);
+
     for (let index = 0; index < 64; index++) {
       seedNamespaceAndKey(
         {
@@ -303,19 +331,96 @@ describe('machine gate', () => {
     expect(get).not.toHaveBeenCalled();
   });
 
-  it('forwards a well-formed key for the object to authenticate', async () => {
+  it('refuses a well-formed key the object does not hold without forwarding it, and reads the digests again at most every 10 seconds', async () => {
+    forgetMachineKeys();
+    vi.useFakeTimers();
+    try {
+      const { env, get } = environment();
+      const known = 'sto_' + 'k'.repeat(43);
+      const digests = vi.fn(() => Promise.resolve([] as string[]));
+      const forwarded = vi.fn(() => Promise.resolve(Response.json({}, { status: 404 })));
+      get.mockReturnValue({ fetch: forwarded, machineDigests: digests });
+      const send = (key: string, path = 'stat') =>
+        handleRequest(
+          new Request('https://storage.example.test/api/storage/v1/' + path, {
+            method: 'POST',
+            headers: { authorization: 'Bearer ' + key },
+          }),
+          env,
+        );
+      const unknown = 'sto_' + 'u'.repeat(43);
+      const first = await send(unknown);
+      expect(first.status).toBe(401);
+      expect(await first.text()).toContain('UNAUTHORIZED');
+      expect(digests).toHaveBeenCalledOnce();
+      expect(digests).toHaveBeenLastCalledWith(0);
+      // A subpath of a bypassed route is refused the same way: the Worker routes exact paths.
+      expect((await send(unknown, 'stat/extra')).status).toBe(401);
+      expect(digests).toHaveBeenCalledOnce();
+      // A key created since: seen once the 10 seconds passed, with the refusals counted so far.
+      digests.mockResolvedValue([await digest(known)]);
+      expect((await send(known)).status).toBe(401);
+      vi.advanceTimersByTime(KEYS_RECHECK_MS);
+      expect((await send(known)).status).toBe(404);
+      expect(digests).toHaveBeenCalledTimes(2);
+      expect(digests).toHaveBeenLastCalledWith(3);
+      expect(forwarded).toHaveBeenCalledOnce();
+      // A known key costs no read while the digests are kept; a subpath goes on to the object, which answers 404.
+      expect((await send(known, 'stat/extra')).status).toBe(404);
+      expect(digests).toHaveBeenCalledTimes(2);
+      vi.advanceTimersByTime(KEYS_CACHE_MS);
+      expect((await send(known)).status).toBe(404);
+      expect(digests).toHaveBeenCalledTimes(3);
+      expect(digests).toHaveBeenLastCalledWith(0);
+    } finally {
+      vi.useRealTimers();
+      forgetMachineKeys();
+    }
+  });
+
+  it('forwards the derived keys without a read, every key while a restore is unfinished, and answers 503 when the object cannot be asked', async () => {
+    forgetMachineKeys();
     const { env, get } = environment();
+    const vpsKey = 'sto_' + 'v'.repeat(43);
+    const codeKey = 'sto_' + 'c'.repeat(43);
     const forwarded = vi.fn(() => Promise.resolve(Response.json({}, { status: 401 })));
-    get.mockReturnValue({ fetch: forwarded });
-    const response = await handleRequest(
-      new Request('https://storage.example.test/api/storage/v1/stat', {
-        method: 'POST',
-        headers: { authorization: 'Bearer sto_' + 'a'.repeat(43) },
-      }),
-      env,
-    );
-    expect(response.status).toBe(401);
-    expect(forwarded).toHaveBeenCalledOnce();
+    const digests = vi.fn(() => Promise.resolve(null as string[] | null));
+    get.mockReturnValue({ fetch: forwarded, machineDigests: digests });
+    const send = (key: string, environment = env) =>
+      handleRequest(
+        new Request('https://storage.example.test/api/storage/v1/stat', {
+          method: 'POST',
+          headers: { authorization: 'Bearer ' + key },
+        }),
+        environment,
+      );
+    const previousKey = 'sto_' + 'p'.repeat(43);
+    const derived = {
+      ...env,
+      VPS_BACKUP_KEY: vpsKey,
+      CODE_BACKUP_KEY: codeKey,
+      VPS_BACKUP_KEY_PREVIOUS: ' ',
+      CODE_BACKUP_KEY_PREVIOUS: previousKey,
+    };
+    expect((await send(vpsKey, derived)).status).toBe(401);
+    expect((await send(codeKey, derived)).status).toBe(401);
+    // While the Fleet key changes, a key derived from the previous one is forwarded beside its current one.
+    expect((await send(previousKey, derived)).status).toBe(401);
+    expect(digests).not.toHaveBeenCalled();
+    expect(forwarded).toHaveBeenCalledTimes(3);
+    // Restoring: the object refuses every machine request itself.
+    expect((await send('sto_' + 'a'.repeat(43))).status).toBe(401);
+    expect(forwarded).toHaveBeenCalledTimes(4);
+    forgetMachineKeys();
+    digests.mockRejectedValue(new Error('overloaded'));
+    const unavailable = await send('sto_' + 'a'.repeat(43));
+    expect(unavailable.status).toBe(503);
+    // Without the code backup's key configured, its key is no derived one, nor is a previous one without its current
+    // key: the object is asked and cannot answer.
+    expect((await send(codeKey, { ...env, VPS_BACKUP_KEY: vpsKey })).status).toBe(503);
+    expect((await send(previousKey, { ...env, VPS_BACKUP_KEY_PREVIOUS: previousKey })).status).toBe(503);
+    expect(forwarded).toHaveBeenCalledTimes(4);
+    forgetMachineKeys();
   });
 });
 
@@ -338,6 +443,10 @@ describe('owner console', () => {
     expect(SCRIPT).toContain("api('namespaces/'+name+'?update_mask=tier'");
     expect(SCRIPT).toContain('Recall 的归档用自己的 Dropbox 连接');
     expect(SCRIPT).toContain('QUOTA_EXCEEDED');
+    // An append key: created with its update patterns, its refused replacement explained.
+    expect(SCRIPT).toContain("value:'append'");
+    expect(SCRIPT).toContain('update_keys');
+    expect(SCRIPT).toContain('WRITE_MODE_NOT_ALLOWED');
   });
 
   it('wears the shared frame: tokens and shell styles first, the app bar with the switcher, links in its own zone', () => {

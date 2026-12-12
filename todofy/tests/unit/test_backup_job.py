@@ -4,6 +4,7 @@ restored, is tests/runtime/test_backup.py. Synthetic rows only.
 """
 
 import asyncio
+import builtins
 import gzip
 import json
 import types
@@ -43,7 +44,7 @@ class Bucket:
             return types.SimpleNamespace(delimitedPrefixes=prefixes, objects=[], truncated=False)
         return types.SimpleNamespace(objects=[types.SimpleNamespace(key=key) for key in keys], truncated=False)
 
-    async def delete(self, keys: list[str]) -> None:
+    async def delete(self, keys: builtins.list[str]) -> None:
         for key in keys:
             self.objects.pop(key, None)
 

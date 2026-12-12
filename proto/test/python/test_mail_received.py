@@ -81,14 +81,15 @@ class ConsumerTest(unittest.TestCase):
             self.assertEqual(str(caught.exception), error)
 
     def test_what_consumers_have_always_accepted_reads(self) -> None:
-        for change, message in [
+        cases: list[tuple[dict[str, object], dict[str, object]]] = [
             ({"event_id": "F8C1E9A0-1A98-4FB8-8CA1-4C0A3E710001"}, {}),
             ({}, {"sent_at": "2026-09-23T16:00:00.123456789+05:30"}),
             ({}, {"sent_at": "+010000-01-01T00:00:00.000Z"}),
             ({}, {"sent_at": None, "rfc_message_id": None}),
             ({}, {"subject": "   "}),
             ({}, {"subject": "﻿", "text": ""}),
-        ]:
+        ]
+        for change, message in cases:
             with self.subTest(change=change, message=message):
                 from_wire(pb.MailReceivedEvent, mutate(change, message))
 

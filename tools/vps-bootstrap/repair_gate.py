@@ -1,22 +1,28 @@
 """Offline admission maintenance; no lifecycle, recovery, provider or background worker."""
 
+from __future__ import annotations
+
 import json
 import re
 import sys
 from pathlib import Path
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from newsletter.store import Store
 
 
 class GateError(RuntimeError):
     """One safe recovery error without database or upstream content."""
 
 
-def quiet(value):
+def quiet(value: dict) -> dict[str, dict]:
     if value.get("busy") is not False or any(value.get("inflight", {}).values()):
         raise GateError("REPAIR_ADMISSION_BUSY")
     return {name: dict(value[name]) for name in ("unknown", "queued")}
 
 
-def rekey(store, previous, target, *, interrupted=False):
+def rekey(store: Store, previous: str, target: str, *, interrupted: bool = False) -> dict[str, object]:
     """Transfer a stopped owner's gate with ordinary domain transitions; preserve history."""
     value = store.deployment.status()
     before = quiet(value)
@@ -43,7 +49,7 @@ def rekey(store, previous, target, *, interrupted=False):
     return {"version": 1, "state": "frozen", "request_key": target, **before}
 
 
-def main():
+def main() -> None:
     # The root wrapper stops every business pod before creating this fixed Job.
     from newsletter.ownership import exclusive_store
     from newsletter.store import Store

@@ -4,12 +4,12 @@ from __future__ import annotations
 
 import json
 import subprocess
+from collections.abc import Callable
 
 from private_input import BootstrapError
 
 DEFAULT_VARIABLES = {
     "DASHBOARD_CANARY_ENABLED": "false",
-    "DASHBOARD_PASSKEY_REGISTRATION_UNTIL": "closed",
     "MAIL_HERO_FORCE_SEND_PAUSED": "true",
     "MAIL_HERO_MAINTENANCE_MODE": "false",
     "MAIL_HERO_NATIVE_BACKUP_ENABLED": "true",
@@ -19,9 +19,13 @@ DEFAULT_VARIABLES = {
     "VPS_DEPLOY_ENABLED": "false",
     "PERSONAL_CLOUD_AUTO_REPAIR": "false",
 }
+# Variables only the production environment's jobs read: created on the environment, never on the repository.
+ENVIRONMENT_VARIABLES = {
+    "DASHBOARD_PASSKEY_REGISTRATION_UNTIL": "closed",
+}
 
 
-def api(path: str, method: str = "GET", body: dict | None = None, *, missing: bool = False):
+def api(path: str, method: str = "GET", body: dict | None = None, *, missing: bool = False) -> object:
     arguments = ["gh", "api", path, "--method", method]
     if body is not None:
         arguments.extend(["--input", "-"])
@@ -47,8 +51,8 @@ def api(path: str, method: str = "GET", body: dict | None = None, *, missing: bo
         raise BootstrapError("GITHUB_CONFIGURATION_INVALID") from None
 
 
-def variable_names(path: str, call=api) -> set[str]:
-    names = set()
+def variable_names(path: str, call: Callable[..., object] = api) -> set[str]:
+    names: set[str] = set()
     for page in range(1, 11):
         result = call(path + "?per_page=100&page=" + str(page))
         if not isinstance(result, dict) or not isinstance(result.get("variables"), list):
@@ -62,7 +66,7 @@ def variable_names(path: str, call=api) -> set[str]:
     raise BootstrapError("GITHUB_VARIABLES_LIMIT_EXCEEDED")
 
 
-def initialize(repository: str, *, mode: str = "fresh", call=api) -> dict:
+def initialize(repository: str, *, mode: str = "fresh", call: Callable[..., object] = api) -> dict:
     repo = call("repos/" + repository)
     if not isinstance(repo, dict) or repo.get("default_branch") != "main":
         raise BootstrapError("GITHUB_MAIN_BRANCH_REQUIRED")
@@ -79,5 +83,9 @@ def initialize(repository: str, *, mode: str = "fresh", call=api) -> dict:
     for name, value in DEFAULT_VARIABLES.items():
         if name not in existing:
             call(root + "/actions/variables", "POST", {"name": name, "value": value})
+            variables.append(name)
+    for name, value in ENVIRONMENT_VARIABLES.items():
+        if name not in existing:
+            call(root + "/environments/production/variables", "POST", {"name": name, "value": value})
             variables.append(name)
     return {"environments_created": created, "variables_created": variables}

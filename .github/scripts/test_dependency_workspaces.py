@@ -108,7 +108,43 @@ class DependencyWorkspaces(unittest.TestCase):
             versions[package["name"]].add(package["version"])
         self.assertFalse({name: values for name, values in versions.items() if len(values) != 1})
 
-    def test_the_node_installer_uses_one_frozen_lock_and_selection_specific_cache(self):
+    def test_uv_lock_was_resolved_from_the_current_constraint_pins(self):
+        # Renovate bumps a pin in pyproject.toml without running uv lock (docs/dependency-upgrades.md). Bazel installs
+        # from uv.lock, so a stale lock would pass every check while installing the old version: fail here instead.
+        # Fix: `uv lock`, then commit uv.lock.
+        uv = tomllib.loads((ROOT / "pyproject.toml").read_text())["tool"]["uv"]
+        lock = tomllib.loads((ROOT / "uv.lock").read_text())
+
+        def normal(name: str) -> str:
+            return name.lower().replace("_", "-").replace(".", "-")
+
+        def pinned(pins: list[str]) -> dict[str, str]:
+            return {normal(pin.split("==", 1)[0]): pin.split("==", 1)[1] for pin in pins}
+
+        def recorded(entries: list[dict[str, str]]) -> dict[str, str | None]:
+            return {
+                normal(entry["name"]): entry["specifier"].removeprefix("==") if "specifier" in entry else None
+                for entry in entries
+            }
+
+        for key, manifest_key in (
+            ("constraint-dependencies", "constraints"),
+            ("build-constraint-dependencies", "build-constraints"),
+        ):
+            pins = pinned(uv.get(key, []))
+            locked = recorded(lock["manifest"].get(manifest_key, []))
+            with self.subTest(pins=key):
+                self.assertEqual(set(locked), set(pins), "uv.lock was not resolved from these pins: run uv lock")
+                for name, version in pins.items():
+                    if locked[name] is not None:
+                        self.assertEqual(locked[name], version, f"uv.lock pins another {name}: run uv lock")
+        versions = {normal(package["name"]): package["version"] for package in lock["package"]}
+        for name, version in pinned(uv["constraint-dependencies"]).items():
+            if name in versions:
+                with self.subTest(package=name):
+                    self.assertEqual(versions[name], version, f"uv.lock installs another {name}: run uv lock")
+
+    def test_the_node_installer_uses_one_frozen_lock_and_no_shared_cache(self):
         path = ROOT / ".github/actions/setup-workspace/action.yml"
         action = workflow_data(path)
         steps = action["runs"]["steps"]
@@ -116,9 +152,8 @@ class DependencyWorkspaces(unittest.TestCase):
         self.assertEqual(setup_node["with"], {"node-version-file": ".node-version"})
         setup_pnpm = next(step for step in steps if step.get("uses", "").startswith("pnpm/action-setup@"))
         self.assertEqual(setup_pnpm["with"]["package_json_file"], "${{ inputs.root }}/package.json")
-        cache = next(step for step in steps if step.get("uses", "").startswith("actions/cache@"))
-        for value in ("pnpm-lock.yaml", "inputs.root", "inputs.filters"):
-            self.assertIn(value, cache["with"]["key"])
+        # Its callers are release jobs that hold production secrets: no package store comes from a shared cache.
+        self.assertFalse([step for step in steps if "actions/cache" in step.get("uses", "")])
         install = next(step for step in steps if step.get("name") == "Install the locked workspace selection")
         self.assertEqual(install["working-directory"], "${{ inputs.root }}")
         self.assertIn("--filter @ziyixi/personal-cloud", install["run"])
@@ -175,3 +210,25 @@ class DependencyWorkspaces(unittest.TestCase):
                             "uv.lock",
                             step["with"]["cache-dependency-glob"].splitlines(),
                         )
+
+    def test_the_daily_dependency_audit_reads_only_and_scans_every_root_lock(self):
+        """The Dependency audit runs on its schedule or by hand, never on a push, with read-only contents, and scans the
+        root locks with the scanner audit.py pins by digest; the lockfiles it names are the root ones."""
+        workflow = workflow_data(ROOT / ".github/workflows/dependency-audit.yml")
+        self.assertEqual(set(workflow["on"]), {"schedule", "workflow_dispatch"})
+        self.assertEqual(workflow["permissions"], {"contents": "read"})
+        [job] = workflow["jobs"].values()
+        self.assertEqual(job["permissions"], {"contents": "read"})
+        checkout, install, scan = job["steps"]
+        self.assertTrue(checkout["uses"].startswith("actions/checkout@"))
+        self.assertEqual(checkout["with"]["persist-credentials"], "false")
+        self.assertEqual(
+            install["run"], 'python3 tools/dependency-audit/audit.py install --into "$RUNNER_TEMP/osv-scanner"'
+        )
+        self.assertEqual(
+            scan["run"], 'python3 tools/dependency-audit/audit.py scan --scanner "$RUNNER_TEMP/osv-scanner"'
+        )
+        source = (ROOT / "tools/dependency-audit/audit.py").read_text()
+        self.assertIn('LOCKFILES = ("pnpm-lock.yaml", "uv.lock", "go.mod")', source)
+        for lockfile in ("pnpm-lock.yaml", "uv.lock", "go.mod", "go.sum"):
+            self.assertIn(lockfile, tracked_names())

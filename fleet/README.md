@@ -4,8 +4,8 @@ Fleet 保存 VPS 的有界状态报告，显示 k3s、系统 daemon、Newsletter
 它没有 SSH、远程命令或 Kubernetes 修改权限。Newsletter 仍是独立 VPS 服务。
 
 Newsletter 的未确认数量是六类记录的合计，可能包含历史运行中断及重叠计数，不能当作失败邮件数。
-只有投递、采编和 Notion 备份写入的未确认记录，以及每日投递逾期（最近接管超过 28 小时或结果未确认超过 2.5 小时），
-才作为警告交给 Home；其余计数只作提示。阈值依据 07:00（洛杉矶）每日任务及夏令时，见 `worker/src/health.ts`。
+只有投递、采编和 Notion 备份写入的未确认记录，以及每日投递逾期（洛杉矶时间 09:30 后当天仍没有接管记录，或结果未确认超过 2.5 小时），
+才作为警告交给 Home；其余计数只作提示。时限依据 06:00（洛杉矶）开始、07:00–09:00 每小时接续的每日任务，按当地日历日期判断，夏令时不影响，见 `worker/src/health.ts`。
 Fleet 只显示计数；运行、期刊与 Notion 备份的详情在 Newsletter 控制台，按 Newsletter 自己的 SQLite 记录读取。
 Fleet 保留只读；提醒的关闭与恢复在 Home 管理。导航地址由本应用 `wrangler.toml` 的公开 `HOME_URL` 与
 `NEWSLETTER_URL` 声明（`tools/cloud-config/generate.py` 按公开配置生成），UI 构建时读取；不从观察报告或另一应用的配置推断地址。
@@ -76,7 +76,14 @@ Kubernetes 状态、就绪与期望副本数、重启次数和是否声明就绪
 旧报告未提供清单、发现不可用或清单截断时，页面会说明未知范围。缺少计数显示未知；没有声明探针时明确显示
 “未声明就绪探针”。这些观测使用报告时间，发布版本仍由独立的运行时与发布证据核验。提醒只按状态得出，不按应用写死：
 常驻服务未就绪超过 10 分钟为 `workload_unready`（警告），定时任务上次运行失败为 `workload_job_failed`（警告，下次成功即消失），
+服务或定时任务的 Pod 等待镜像（`ErrImagePull`、`ImagePullBackOff`，observer 只报 `image_pull_failed`）超过 10 分钟为
+`workload_image_pull_failed`（警告，计数是这样的行数），按该应用的恢复手册重新发布一次即可；
 清单不完整为 `workload_inventory_incomplete`（提示）。由 Fleet 提供 Home 状态的 VPS 应用（Newsletter、Codex 推理，
 由 app.toml 生成）各自承担自己工作负载的提醒和计数 `workloads`、`workloads_unready`、`jobs_failed`；其余（平台、私有应用、
 未归属）算在服务器（Fleet）自己的状态上。
+部署守护进程启动时拒绝了运维通道（platform.ops.v1）的设置时，它关闭该通道、照常提供发布和状态接口，运行时快照带
+`ops_channel: invalid`，服务器（Fleet）的状态因此出现 `ops_channel_invalid`（警告），设置修正并重启后消失。
+主机上的 k3s 或平台 connector 比 observer 镜像里的 `platform/versions.json` 旧时（observer 只报每个组件的
+`current`/`outdated`/`unknown`），服务器（Fleet）的状态出现 `host_component_outdated`（警告）；主机组件只在 VPS bootstrap
+里更新，更新后下一轮报告即消失，Fleet 从不自动升级。
 Fleet 接收端先于新 observer 发布，旧报告继续有效。合同见 [fleet-report-v1](../contracts/fleet-report-v1/README.md)。

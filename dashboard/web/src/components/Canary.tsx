@@ -241,6 +241,16 @@ export function CanaryFacts({ canary, now }: { canary: CanaryView; now: Date }) 
   );
 }
 
+/** After the delivered step's attempt count: the last HTTP status and an error code the status does not already say. */
+function attemptsNote(delivery: CanaryRun['delivery'], state: StepState): string {
+  const status = delivery.last_http_status !== null ? `，最后 HTTP ${delivery.last_http_status}` : '';
+  const error =
+    delivery.error_code && state !== 'done' && delivery.error_code !== `http_${delivery.last_http_status}`
+      ? `，${canaryCodeLabel(delivery.error_code)}`
+      : '';
+  return status + error;
+}
+
 export function RunTimeline({ run, now }: { run: CanaryRun; now: Date }) {
   const status = runStatus(run);
   const detail = runDetail(run);
@@ -284,13 +294,7 @@ export function RunTimeline({ run, now }: { run: CanaryRun; now: Date }) {
                 </span>
                 {step.key === 'delivered' && (run.delivery.attempts > 0 || run.delivery.error_code) ? (
                   <span className="small muted">
-                    尝试 {run.delivery.attempts} 次
-                    {run.delivery.last_http_status !== null ? `，最后 HTTP ${run.delivery.last_http_status}` : ''}
-                    {run.delivery.error_code &&
-                    state !== 'done' &&
-                    run.delivery.error_code !== `http_${run.delivery.last_http_status}`
-                      ? `，${canaryCodeLabel(run.delivery.error_code)}`
-                      : ''}
+                    尝试 {run.delivery.attempts} 次{attemptsNote(run.delivery, state)}
                   </span>
                 ) : null}
                 {step.key === 'queued' && run.start_code && state === 'current' ? (

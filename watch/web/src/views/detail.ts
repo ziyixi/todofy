@@ -23,6 +23,148 @@ const FILTERS: readonly (readonly [string, string])[] = [
   ['state = SUPPRESSED', '已过滤'],
 ];
 
+/** The failures in a row since when, and the last one's reason; null without any. */
+function failureFact(health: Watch['health']): readonly [string, string] | null {
+  const count = health?.consecutiveFailureCount ?? 0;
+  if (count <= 0) return null;
+  return [
+    '连续失败',
+    `${String(count)} 次，自 ${when(health?.failureStartTime)}：${failureText(health?.lastFailure ?? 0, health?.lastHttpStatus ?? 0)}`,
+  ];
+}
+
+/** The watch's facts: its URL, the last and next check, the failures in a row, backoff, masked changes, shadow mode. */
+function healthFacts(watch: Watch, now: number): (readonly [string, string])[] {
+  const health = watch.health;
+  const facts: (readonly [string, string])[] = [
+    ['网址', watch.uri],
+    ['上次检查', lastCheck(watch, now)],
+    [
+      '下次检查',
+      health?.nextCheckTime === undefined
+        ? '暂停中'
+        : `${when(health.nextCheckTime)}（${relative(health.nextCheckTime, now)}）`,
+    ],
+  ];
+  const failures = failureFact(health);
+  if (failures) facts.push(failures);
+  if (health?.backoffEndTime !== undefined) facts.push(['网站要求放慢', `直到 ${when(health.backoffEndTime)}`]);
+  if ((health?.maskedChangeCount ?? 0) > 0)
+    facts.push(['被遮盖的变化', `${String(health?.maskedChangeCount ?? 0)} 次（相对时间、时间戳等）`]);
+  if (watch.shadowMode) facts.push(['影子模式', `到 ${when(watch.shadowEndTime)}`]);
+  return facts;
+}
+
+/** A button that runs one of the watch's actions, then says it is done and loads the page again. */
+function actButton(
+  label: string,
+  run: (requestId: string) => Promise<Watch>,
+  { done, reload }: { readonly done: string; readonly reload: () => void },
+): HTMLButtonElement {
+  return button(
+    label,
+    () => {
+      const requestId = newRequestId();
+      void withRetry(() => run(requestId)).then(
+        () => {
+          toast(done);
+          reload();
+        },
+        (error: unknown) => toast(errorMessage(error)),
+      );
+    },
+    { class: 'small' },
+  );
+}
+
+/** The watch's actions: check now, pause or resume, and delete (after the host confirms). */
+function watchActions(
+  ctx: ViewContext,
+  watch: Watch,
+  { name, reload }: { readonly name: string; readonly reload: () => void },
+): HTMLElement {
+  const paused = watch.state === Watch_State.PAUSED;
+  return el(
+    'div',
+    { class: 'actions' },
+    actButton('立即检查', (requestId) => api.checkWatch({ name, requestId }), { done: '已安排检查', reload }),
+    paused
+      ? actButton('恢复', (requestId) => api.resumeWatch({ name, etag: watch.etag, requestId }), {
+          done: '已恢复',
+          reload,
+        })
+      : actButton('暂停', (requestId) => api.pauseWatch({ name, etag: watch.etag, requestId }), {
+          done: '已暂停',
+          reload,
+        }),
+    button(
+      '删除',
+      () => {
+        if (!ctx.host.confirm(`删除“${watch.displayName}”和它的全部变化记录？`)) return;
+        const requestId = newRequestId();
+        void withRetry(() => api.deleteWatch({ name, etag: watch.etag, requestId })).then(
+          () => {
+            toast('已删除');
+            ctx.go('/watches');
+          },
+          (error: unknown) => toast(errorMessage(error)),
+        );
+      },
+      { class: 'small danger' },
+    ),
+  );
+}
+
+/** The settings section: the URL and the form, saved with SAVE_MASK; a conflict loads the latest. */
+function renderSettings(
+  settings: HTMLElement,
+  watch: Watch,
+  { name, reload }: { readonly name: string; readonly reload: () => Promise<void> },
+): void {
+  const draft = draftOf(watch);
+  const unignore = async (line: string) => {
+    try {
+      await setIgnored(name, line, false);
+      toast('已取消忽略这一行');
+      await reload();
+    } catch (error) {
+      toast(errorMessage(error));
+    }
+  };
+  const form = settingsForm(draft, () => undefined, { onUnignore: unignore });
+  const uri = el('input', { type: 'url', 'aria-label': '网址', autocapitalize: 'none', spellcheck: 'false' });
+  uri.value = draft.uri;
+  uri.addEventListener('input', () => {
+    draft.uri = uri.value.trim();
+  });
+  const requestId = newRequestId();
+  const save = button(
+    '保存设置',
+    () => {
+      // Only what the form edits (SAVE_MASK): a field it does not show, and the ignored lines, stay as stored.
+      void withRetry(() =>
+        api.updateWatch({ watch: watchOf(draft), updateMask: { paths: [...SAVE_MASK] }, requestId }),
+      ).then(
+        () => {
+          toast('已保存');
+          void reload();
+        },
+        (error: unknown) => {
+          toast(errorMessage(error));
+          if (conflictWatch(error) !== null) void reload();
+        },
+      );
+    },
+    { class: 'primary' },
+  );
+  settings.replaceChildren(
+    el('summary', {}, '设置'),
+    el('label', { class: 'field' }, el('span', { class: 'label' }, '网址'), uri),
+    form.element,
+    el('div', { class: 'actions' }, save),
+  );
+}
+
 export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
   const name = `watches/${id}`;
   let filter = '';
@@ -65,46 +207,9 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
     }
   };
 
-  const act = (label: string, run: (requestId: string) => Promise<Watch>, done: string) =>
-    button(
-      label,
-      () => {
-        const requestId = newRequestId();
-        void withRetry(() => run(requestId)).then(
-          () => {
-            toast(done);
-            void load();
-          },
-          (error: unknown) => toast(errorMessage(error)),
-        );
-      },
-      { class: 'small' },
-    );
-
   const renderHead = (watch: Watch) => {
-    const now = ctx.host.now();
     const state = watchState(watch);
-    const health = watch.health;
-    const facts: (readonly [string, string])[] = [
-      ['网址', watch.uri],
-      ['上次检查', lastCheck(watch, now)],
-      [
-        '下次检查',
-        health?.nextCheckTime === undefined
-          ? '暂停中'
-          : `${when(health.nextCheckTime)}（${relative(health.nextCheckTime, now)}）`,
-      ],
-    ];
-    if ((health?.consecutiveFailureCount ?? 0) > 0)
-      facts.push([
-        '连续失败',
-        `${String(health?.consecutiveFailureCount ?? 0)} 次，自 ${when(health?.failureStartTime)}：${failureText(health?.lastFailure ?? 0, health?.lastHttpStatus ?? 0)}`,
-      ]);
-    if (health?.backoffEndTime !== undefined) facts.push(['网站要求放慢', `直到 ${when(health.backoffEndTime)}`]);
-    if ((health?.maskedChangeCount ?? 0) > 0)
-      facts.push(['被遮盖的变化', `${String(health?.maskedChangeCount ?? 0)} 次（相对时间、时间戳等）`]);
-    if (watch.shadowMode) facts.push(['影子模式', `到 ${when(watch.shadowEndTime)}`]);
-    const paused = watch.state === Watch_State.PAUSED;
+    const facts = healthFacts(watch, ctx.host.now());
     fill(
       head,
       el(
@@ -114,77 +219,10 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
         el('span', { class: `chip ${state.tone}` }, state.label),
       ),
       el('dl', { class: 'facts' }, ...facts.flatMap(([term, value]) => [el('dt', {}, term), el('dd', {}, value)])),
-      health?.pendingConfirmation === true
+      watch.health?.pendingConfirmation === true
         ? el('p', { class: 'hint' }, '有一个变化等待约 15 分钟后的二次确认。')
         : null,
-      el(
-        'div',
-        { class: 'actions' },
-        act('立即检查', (requestId) => api.checkWatch({ name, requestId }), '已安排检查'),
-        paused
-          ? act('恢复', (requestId) => api.resumeWatch({ name, etag: watch.etag, requestId }), '已恢复')
-          : act('暂停', (requestId) => api.pauseWatch({ name, etag: watch.etag, requestId }), '已暂停'),
-        button(
-          '删除',
-          () => {
-            if (!ctx.host.confirm(`删除“${watch.displayName}”和它的全部变化记录？`)) return;
-            const requestId = newRequestId();
-            void withRetry(() => api.deleteWatch({ name, etag: watch.etag, requestId })).then(
-              () => {
-                toast('已删除');
-                ctx.go('/watches');
-              },
-              (error: unknown) => toast(errorMessage(error)),
-            );
-          },
-          { class: 'small danger' },
-        ),
-      ),
-    );
-  };
-
-  const renderSettings = (watch: Watch) => {
-    const draft = draftOf(watch);
-    const unignore = async (line: string) => {
-      try {
-        await setIgnored(name, line, false);
-        toast('已取消忽略这一行');
-        await load();
-      } catch (error) {
-        toast(errorMessage(error));
-      }
-    };
-    const form = settingsForm(draft, () => undefined, { onUnignore: unignore });
-    const uri = el('input', { type: 'url', 'aria-label': '网址', autocapitalize: 'none', spellcheck: 'false' });
-    uri.value = draft.uri;
-    uri.addEventListener('input', () => {
-      draft.uri = uri.value.trim();
-    });
-    const requestId = newRequestId();
-    const save = button(
-      '保存设置',
-      () => {
-        // Only what the form edits (SAVE_MASK): a field it does not show, and the ignored lines, stay as stored.
-        void withRetry(() =>
-          api.updateWatch({ watch: watchOf(draft), updateMask: { paths: [...SAVE_MASK] }, requestId }),
-        ).then(
-          () => {
-            toast('已保存');
-            void load();
-          },
-          (error: unknown) => {
-            toast(errorMessage(error));
-            if (conflictWatch(error) !== null) void load();
-          },
-        );
-      },
-      { class: 'primary' },
-    );
-    settings.replaceChildren(
-      el('summary', {}, '设置'),
-      el('label', { class: 'field' }, el('span', { class: 'label' }, '网址'), uri),
-      form.element,
-      el('div', { class: 'actions' }, save),
+      watchActions(ctx, watch, { name, reload: () => void load() }),
     );
   };
 
@@ -193,7 +231,7 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
       const watch = await api.getWatch({ name });
       ignoredLines = watch.normalize?.ignoredLines ?? [];
       renderHead(watch);
-      renderSettings(watch);
+      renderSettings(settings, watch, { name, reload: load });
       evidence.replaceChildren(currentEvidence(watch.latestSnapshot));
       await loadChanges();
     } catch (error) {

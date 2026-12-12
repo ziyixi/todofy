@@ -55,7 +55,8 @@ export function App() {
     refetchInterval: 60_000,
   });
   const snapshot: FleetStatus | null = status.data ? toWire(FleetStatusSchema, status.data) : null;
-  const now = status.dataUpdatedAt || Date.now();
+  // The overview shows only with a snapshot, so the status has been read: its time is the overview's now.
+  const now = status.dataUpdatedAt;
 
   return (
     <>

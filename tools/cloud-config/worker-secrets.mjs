@@ -21,6 +21,26 @@ const RETIRED = {
 // The keyless owner apps whose older maps may still hold the retired CSRF key.
 const KEYLESS = ['home', 'links', 'watch', 'mailsort', 'recall', 'tasks', 'todofy', 'model-router'];
 
+// The runner masks a GitHub secret only as its whole value, so the values inside a map are new strings to it. It
+// matches one log line at a time: each line of a value is masked, and lines this short are not (masking "}" or a
+// space would garble every later line).
+const MASK_MIN_LENGTH = 4;
+
+/**
+ * On a GitHub Actions runner only (GITHUB_ACTIONS, GITHUB_RUN_ID and RUNNER_TEMP all set), ask it to mask every value
+ * in all later log lines; anywhere else this prints nothing, since only the runner consumes the command.
+ */
+export function maskSecretValues(values, env = process.env, write = (text) => process.stdout.write(text)) {
+  if (env.GITHUB_ACTIONS !== 'true' || !env.GITHUB_RUN_ID || !env.RUNNER_TEMP) return;
+  const lines = new Set();
+  for (const value of values) {
+    for (const line of String(value ?? '').split(/\r\n|\r|\n/)) {
+      if (line.trim().length >= MASK_MIN_LENGTH) lines.add(line);
+    }
+  }
+  for (const line of lines) write(`::add-mask::${line.replaceAll('%', '%25')}\n`);
+}
+
 /** The Worker's generated manifest, ./secrets/<worker>.json (generate.py worker_secret_manifests): only its own. */
 export function workerSecretSpec(worker) {
   if (typeof worker !== 'string' || !WORKER_NAME.test(worker)) throw new Error('Unknown Worker secret declaration');
@@ -37,6 +57,40 @@ export function workerSecretSpec(worker) {
   return specs.get(worker);
 }
 
+function isRecord(value) {
+  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** The GitHub secret's map as parsed, without the keys this Worker never takes from it. */
+function suppliedSecrets(worker, spec, raw, SettingError) {
+  let parsed;
+  try {
+    parsed = JSON.parse(raw);
+  } catch {
+    throw new SettingError(spec.github_secret);
+  }
+  if (KEYLESS.includes(spec.identity_from ?? worker) && isRecord(parsed)) delete parsed.CSRF_SIGNING_KEY;
+  if (spec.identity_from) parsed = borrowedSecrets(spec, parsed, SettingError);
+  if (Object.hasOwn(RETIRED, worker) && isRecord(parsed)) {
+    parsed = Object.fromEntries(Object.entries(parsed).filter(([name]) => !RETIRED[worker].includes(name)));
+  }
+  return parsed;
+}
+
+/**
+ * A borrowed owner identity (cloud_profile.py identity_from): the source's map must be a valid (possibly partial) map of
+ * the source, whose declared names this Worker's manifest carries (`source`), and only the keys this Worker declares are
+ * taken from it, so none of the source's other bindings (its tokens) can reach this Worker.
+ */
+function borrowedSecrets(spec, parsed, SettingError) {
+  if (!spec.source || !validSecrets(spec.source, parsed, false)) throw new SettingError(spec.github_secret);
+  return Object.fromEntries(
+    [...spec.required, ...spec.optional]
+      .filter((name) => Object.hasOwn(parsed, name))
+      .map((name) => [name, parsed[name]]),
+  );
+}
+
 /** Empty GitHub secret means legacy deployment. A supplied map must be complete after personal overlay. */
 export function mergeWorkerSecrets(worker, env, personal, SettingError) {
   const spec = workerSecretSpec(worker);
@@ -50,28 +104,7 @@ export function mergeWorkerSecrets(worker, env, personal, SettingError) {
       throw new SettingError(spec.github_secret);
     return personal;
   }
-  let parsed;
-  try {
-    parsed = JSON.parse(raw);
-  } catch {
-    throw new SettingError(spec.github_secret);
-  }
-  if (KEYLESS.includes(spec.identity_from ?? worker) && parsed && typeof parsed === 'object' && !Array.isArray(parsed))
-    delete parsed.CSRF_SIGNING_KEY;
-  if (spec.identity_from) {
-    // A borrowed owner identity (cloud_profile.py identity_from): the source's map must be a valid (possibly partial)
-    // map of the source, whose declared names this Worker's manifest carries (`source`), and only the keys this Worker
-    // declares are taken from it, so none of the source's other bindings (its tokens) can reach this Worker.
-    if (!spec.source || !validSecrets(spec.source, parsed, false)) throw new SettingError(spec.github_secret);
-    parsed = Object.fromEntries(
-      [...spec.required, ...spec.optional]
-        .filter((name) => Object.hasOwn(parsed, name))
-        .map((name) => [name, parsed[name]]),
-    );
-  }
-  if (Object.hasOwn(RETIRED, worker) && parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-    parsed = Object.fromEntries(Object.entries(parsed).filter(([name]) => !RETIRED[worker].includes(name)));
-  }
+  const parsed = suppliedSecrets(worker, spec, raw, SettingError);
   if (!validWorkerSecrets(worker, parsed, false)) throw new SettingError(spec.github_secret);
   const merged = { ...parsed, ...personal };
   if (!validWorkerSecrets(worker, merged, true)) throw new SettingError(spec.github_secret);
@@ -110,6 +143,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const [command, worker, path, ...extra] = process.argv.slice(2);
     if (command !== 'secrets' || !worker || !path || extra.length) throw new Error('usage');
     const secrets = mergeWorkerSecrets(worker, process.env, {}, SettingError);
+    maskSecretValues(Object.values(secrets));
     writeFileSync(path, JSON.stringify(secrets, null, 2) + '\n', { mode: 0o600, flag: 'wx' });
     console.log('Wrote the Worker secrets file (values not printed).');
   } catch (error) {

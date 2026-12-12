@@ -1,6 +1,6 @@
 // Pause when away, wired to the browser: the Idle Detection API (Chrome 94+), a heartbeat and a Web Lock, around
 // the decision in idle-pause.ts. TypeScript's DOM library does not declare the API yet.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import {
   AWAY_AFTER_MS,
   BEAT_MS,
@@ -80,56 +80,14 @@ function watched(timer: FocusState['timer']): WatchedTimer | undefined {
  */
 export function useIdlePause({ enabled, onEnabled, timer, send, onAnswered }: IdlePauseOptions): IdlePause {
   const supported = 'IdleDetector' in window;
-  const [permission, setPermission] = useState<PermissionState>();
+  const [permission, setPermission] = usePermission(supported);
   const [refused, setRefused] = useState(false);
-  const state = useRef(IDLE_START);
-  const [phase, setPhase] = useState(IDLE_START.phase);
-  // The latest callbacks, for commands answered after a render.
-  const latest = useRef({ send, onAnswered });
-  useEffect(() => {
-    latest.current = { send, onAnswered };
-  });
-  const dispatch = useCallback((event: IdleEvent) => {
-    const [next, command] = idleStep(state.current, event);
-    state.current = next;
-    setPhase(next.phase);
-    if (command) void execute(command);
-    async function execute(command: IdleCommand) {
-      const saved = await latest.current.send(command, command.action === 'pause' && command.retry);
-      if (!saved) return dispatch({ type: 'failed', at: Date.now() });
-      if (command.action === 'resume') return latest.current.onAnswered?.(command.at !== undefined);
-      const pausedAt = saved.timer?.pausedAt;
-      if (saved.timer?.status === 'paused' && pausedAt)
-        dispatch({
-          type: 'paused',
-          etag: saved.timerEtag,
-          pausedAt: Date.parse(pausedAt),
-        });
-      else dispatch({ type: 'failed', at: Date.now() });
-    }
-  }, []);
-
-  // The permission as the browser holds it now: revoked later, the toggle shows off.
-  useEffect(() => {
-    if (!supported) return;
-    let status: PermissionStatus | undefined;
-    const changed = () => status && setPermission(status.state);
-    navigator.permissions
-      ?.query({ name: 'idle-detection' as PermissionName })
-      .then((answer) => {
-        status = answer;
-        changed();
-        status.addEventListener('change', changed);
-      })
-      .catch(() => {});
-    return () => status?.removeEventListener('change', changed);
-  }, [supported]);
+  const { phase, dispatch } = useIdleMachine(send, onAnswered);
 
   const current = watched(timer);
   // Each confirmed change of the timer comes with a new etag; a read that changes nothing sends nothing.
-  useEffect(() => {
-    dispatch({ type: 'timer', timer: current, at: Date.now() });
-  }, [dispatch, current?.etag, current?.countingUp, current?.pausedAt]);
+  const sendTimer = useEffectEvent(() => dispatch({ type: 'timer', timer: current, at: Date.now() }));
+  useEffect(() => sendTimer(), [current?.etag, current?.countingUp, current?.pausedAt]);
 
   // This window asks for the watch while there is anything to watch, and keeps it while its pause waits.
   const wanted = Boolean(
@@ -138,62 +96,11 @@ export function useIdlePause({ enabled, onEnabled, timer, send, onAnswered }: Id
     permission === 'granted' &&
     (current?.countingUp || ['pausing', 'away', 'asking'].includes(phase.name)),
   );
-  const [held, setHeld] = useState(false);
-  useEffect(() => {
-    if (!wanted) return;
-    if (!('locks' in navigator)) {
-      setHeld(true);
-      return () => setHeld(false);
-    }
-    // Queued behind another window's watch, this one takes over when that window closes.
-    const controller = new AbortController();
-    let release = () => {};
-    navigator.locks
-      .request(
-        WATCH_LOCK,
-        { signal: controller.signal },
-        () =>
-          new Promise<void>((resolve) => {
-            release = resolve;
-            setHeld(true);
-          }),
-      )
-      .catch(() => {});
-    return () => {
-      controller.abort();
-      release();
-      setHeld(false);
-    };
-  }, [wanted]);
+  const held = useWatchLock(wanted);
   useEffect(() => {
     dispatch({ type: 'allow', allowed: held, at: Date.now() });
   }, [dispatch, held]);
-
-  useEffect(() => {
-    if (!held) return;
-    const controller = new AbortController();
-    const detector = new window.IdleDetector!();
-    const report = () =>
-      dispatch({
-        type: 'reading',
-        reading: {
-          idle: detector.userState === 'idle',
-          locked: detector.screenState === 'locked',
-        },
-        at: Date.now(),
-      });
-    detector.addEventListener('change', report);
-    detector.start({ threshold: AWAY_AFTER_MS, signal: controller.signal }).then(report, () => {
-      // Revoked since it was read: the toggle shows off and the watch ends.
-      if (!controller.signal.aborted) setPermission('denied');
-    });
-    return () => {
-      controller.abort();
-      detector.removeEventListener('change', report);
-      // The next detector's first reading is a new baseline.
-      dispatch({ type: 'reading', reading: undefined, at: Date.now() });
-    };
-  }, [dispatch, held]);
+  useIdleDetector(held, dispatch, () => setPermission('denied'));
 
   // A pause waiting to be sent again needs the beat too, after the toggle went off.
   const beating = ['arming', 'watching', 'pausing'].includes(phase.name);
@@ -207,7 +114,7 @@ export function useIdlePause({ enabled, onEnabled, timer, send, onAnswered }: Id
     setRefused(false);
     if (!checked) return onEnabled?.(false);
     // Asked only from this click: the browser wants the click's activation.
-    window.IdleDetector!.requestPermission().then(
+    window.IdleDetector?.requestPermission().then(
       (answer) => {
         setPermission(answer);
         setRefused(answer !== 'granted');
@@ -237,4 +144,121 @@ export function useIdlePause({ enabled, onEnabled, timer, send, onAnswered }: Id
       },
     }),
   };
+}
+
+/**
+ * The decision in idle-pause.ts, held for this window: `dispatch` steps it with an event and sends the command
+ * that step makes through the latest `send`, then steps it again with what Tasks answered.
+ */
+function useIdleMachine(send: IdlePauseOptions['send'], onAnswered: IdlePauseOptions['onAnswered']) {
+  const state = useRef(IDLE_START);
+  const [phase, setPhase] = useState(IDLE_START.phase);
+  // The latest callbacks, for commands answered after a render.
+  const latest = useRef({ send, onAnswered });
+  useEffect(() => {
+    latest.current = { send, onAnswered };
+  });
+  const dispatch = useCallback(function step(event: IdleEvent) {
+    const [next, command] = idleStep(state.current, event);
+    state.current = next;
+    setPhase(next.phase);
+    if (command) void execute(command);
+    async function execute(command: IdleCommand) {
+      const saved = await latest.current.send(command, command.action === 'pause' && command.retry);
+      if (!saved) return step({ type: 'failed', at: Date.now() });
+      if (command.action === 'resume') return latest.current.onAnswered?.(command.at !== undefined);
+      const pausedAt = saved.timer?.pausedAt;
+      if (saved.timer?.status === 'paused' && pausedAt)
+        step({
+          type: 'paused',
+          etag: saved.timerEtag,
+          pausedAt: Date.parse(pausedAt),
+        });
+      else step({ type: 'failed', at: Date.now() });
+    }
+  }, []);
+  return { phase, dispatch };
+}
+
+/** The permission as the browser holds it now: revoked later, the toggle shows off. */
+function usePermission(supported: boolean) {
+  const permission = useState<PermissionState>();
+  const [, setPermission] = permission;
+  useEffect(() => {
+    if (!supported) return;
+    let status: PermissionStatus | undefined;
+    const changed = () => status && setPermission(status.state);
+    navigator.permissions
+      ?.query({ name: 'idle-detection' as PermissionName })
+      .then((answer) => {
+        status = answer;
+        changed();
+        status.addEventListener('change', changed);
+      })
+      .catch(() => {});
+    return () => status?.removeEventListener('change', changed);
+  }, [supported, setPermission]);
+  return permission;
+}
+
+/**
+ * Whether this window holds the watch while it is `wanted`. Queued behind another window's watch, it takes over
+ * when that window closes; without Web Locks, wanting it is holding it.
+ */
+function useWatchLock(wanted: boolean): boolean {
+  const locks = 'locks' in navigator;
+  const [locked, setLocked] = useState(false);
+  useEffect(() => {
+    if (!wanted || !locks) return;
+    const controller = new AbortController();
+    let release = () => {};
+    navigator.locks
+      .request(
+        WATCH_LOCK,
+        { signal: controller.signal },
+        () =>
+          new Promise<void>((resolve) => {
+            release = resolve;
+            setLocked(true);
+          }),
+      )
+      .catch(() => {});
+    return () => {
+      controller.abort();
+      release();
+      setLocked(false);
+    };
+  }, [wanted, locks]);
+  return locks ? locked : wanted;
+}
+
+/** One idle detector while the watch is held, reporting each reading; `onRefused` when it may no longer run. */
+function useIdleDetector(held: boolean, dispatch: (event: IdleEvent) => void, onRefused: () => void) {
+  const refuse = useEffectEvent(onRefused);
+  useEffect(() => {
+    const Detector = window.IdleDetector;
+    if (!held || !Detector) return;
+    const controller = new AbortController();
+    const detector = new Detector();
+    const report = () =>
+      dispatch({
+        type: 'reading',
+        reading: {
+          idle: detector.userState === 'idle',
+          locked: detector.screenState === 'locked',
+        },
+        at: Date.now(),
+      });
+    detector.addEventListener('change', report);
+    detector.start({ threshold: AWAY_AFTER_MS, signal: controller.signal }).then(report, () => {
+      // Revoked since it was read: the toggle shows off and the watch ends.
+      if (!controller.signal.aborted) refuse();
+    });
+    return () => {
+      controller.abort();
+      detector.removeEventListener('change', report);
+      // The next detector's first reading is a new baseline.
+      dispatch({ type: 'reading', reading: undefined, at: Date.now() });
+    };
+  }, [dispatch, held]);
 }

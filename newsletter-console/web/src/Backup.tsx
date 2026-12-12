@@ -68,8 +68,26 @@ function Target({ counts, now }: { counts: ReplicaCounts; now: string | undefine
   );
 }
 
-function Exception({ item }: { item: ReplicaException }) {
-  const replica = item.replica;
+/** An exception's target, issue date, title (a link when it has an edition) and state. */
+function ExceptionHead({ item }: { item: ReplicaException }) {
+  return (
+    <div className="exception-head">
+      <span className="chip quiet">{replicaTarget(item.target)}</span>
+      <span className="exception-date">{item.issue_date ? issueDate(item.issue_date) : '日期未记录'}</span>
+      {item.edition ? (
+        <a className="exception-title" href={issueHref(item.edition)}>
+          {item.title || '未命名期刊'}
+        </a>
+      ) : (
+        <span className="exception-title">{item.title || '未命名材料'}</span>
+      )}
+      <Mark word={replicaState(item.replica?.state)} />
+    </div>
+  );
+}
+
+/** The attempts, the next retry and the last confirmed write, then the error code and the Notion link. */
+function ExceptionFacts({ replica }: { replica: ReplicaException['replica'] }) {
   const notion = httpsUrl(replica?.notion_url);
   const facts = [
     replica?.attempt_count ? `已尝试 ${String(replica.attempt_count)} 次` : null,
@@ -79,37 +97,33 @@ function Exception({ item }: { item: ReplicaException }) {
     .filter(Boolean)
     .join(' · ');
   return (
-    <li>
-      <div className="exception-head">
-        <span className="chip quiet">{replicaTarget(item.target)}</span>
-        <span className="exception-date">{item.issue_date ? issueDate(item.issue_date) : '日期未记录'}</span>
-        {item.edition ? (
-          <a className="exception-title" href={issueHref(item.edition)}>
-            {item.title || '未命名期刊'}
+    <p className="muted small">
+      {facts}
+      {replica?.error_code ? (
+        <>
+          {facts ? ' · ' : ''}
+          <code>{replica.error_code}</code>
+        </>
+      ) : null}
+      {notion ? (
+        <>
+          {facts || replica?.error_code ? ' · ' : ''}
+          <a href={notion} target="_blank" rel="noopener noreferrer">
+            在 Notion 中打开
           </a>
-        ) : (
-          <span className="exception-title">{item.title || '未命名材料'}</span>
-        )}
-        <Mark word={replicaState(replica?.state)} />
-      </div>
+        </>
+      ) : null}
+    </p>
+  );
+}
+
+function Exception({ item }: { item: ReplicaException }) {
+  const replica = item.replica;
+  return (
+    <li>
+      <ExceptionHead item={item} />
       <p className="exception-guidance">{GUIDANCE[replica?.state ?? ''] ?? ''}</p>
-      <p className="muted small">
-        {facts}
-        {replica?.error_code ? (
-          <>
-            {facts ? ' · ' : ''}
-            <code>{replica.error_code}</code>
-          </>
-        ) : null}
-        {notion ? (
-          <>
-            {facts || replica?.error_code ? ' · ' : ''}
-            <a href={notion} target="_blank" rel="noopener noreferrer">
-              在 Notion 中打开
-            </a>
-          </>
-        ) : null}
-      </p>
+      <ExceptionFacts replica={replica} />
       {replica?.state === 'conflict' && replica.conflict_detail ? (
         <p className="muted small">
           最近一次读取的差异：<code>{replica.conflict_detail}</code>

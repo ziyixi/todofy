@@ -1,9 +1,10 @@
-import { act, cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { PlanView } from '../src/PlanView';
 import { createPrototype } from './fixture';
-import type { FocusRange, PlusData } from '../src/model';
+import type { EstimateResult, FocusRange, PlusActions, PlusData } from '../src/model';
+import { settle } from './setup';
 afterEach(cleanup);
 it('commits a candidate in one action and moves it into the committed group', async () => {
   const actions = createPrototype();
@@ -58,7 +59,7 @@ it("shows a step's own start window in Parked while its parent occupies the comm
   const parked = within(screen.getByRole('region', { name: 'Parked' }));
   // Its area, in its name and edge colour, comes from its parent.
   const card = parked.getByRole('button', {
-    name: 'Write the introduction, Work, No priority, Deadline tomorrow, Wed, Oct 14',
+    name: 'Write the introduction, Deadline tomorrow, Wed, Oct 14, Work, No priority',
   });
   expect(card.style.getPropertyValue('--area-color')).toBe('var(--plus-area-work)');
   expect(screen.getByText(/3\/5 work/)).toBeTruthy();
@@ -181,9 +182,9 @@ it('keeps a confirmed refresh when older duplicate week reads finish late', asyn
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   const scheduled = '.planning-calendar-day[data-date="2026-10-20"] .planning-calendar-step[data-task-id="copy"]';
   await waitFor(() => expect(document.querySelector(scheduled)).toBeTruthy());
-  await act(async () => requests[1]!(structuredClone(staleFuture)));
+  await settle(() => requests[1]!(structuredClone(staleFuture)));
   expect(document.querySelector(scheduled)).toBeTruthy();
-  await act(async () => requests[0]!(structuredClone(staleFuture)));
+  await settle(() => requests[0]!(structuredClone(staleFuture)));
   expect(document.querySelector(scheduled)).toBeTruthy();
   expect((await actions.load('2026-10-19')).days.find((day) => day.date === '2026-10-20')?.taskIds).toContain('copy');
 });
@@ -204,7 +205,7 @@ it('keeps the latest week after navigating away and back while an older full ref
     },
   };
   const originalDays = actions.loadDays;
-  actions.loadDays = vi.fn(async (week) =>
+  actions.loadDays = vi.fn<PlusActions['loadDays']>(async (week) =>
     week === '2026-10-11' ? { days: structuredClone(latest), tasks: named, today: '2026-10-13' } : originalDays(week),
   );
   const originalLoad = actions.load;
@@ -229,7 +230,7 @@ it('keeps the latest week after navigating away and back while an older full ref
   await waitFor(() => expect(document.querySelector('.planning-calendar-day[data-date="2026-10-19"]')).toBeTruthy());
   fireEvent.click(screen.getByRole('button', { name: 'This week' }));
   await waitFor(() => expect(document.querySelector(scheduled)).toBeTruthy());
-  await act(async () => finishRefresh(structuredClone(stale)));
+  await settle(() => finishRefresh(structuredClone(stale)));
   expect(document.querySelector(scheduled)).toBeTruthy();
   // The older read named another week's tasks; the week shown keeps the names its read gave.
   expect(
@@ -294,7 +295,7 @@ it('keeps a ticked calendar step in its day, done and out of the total, and leav
 it("names another week's done steps from that week's read", async () => {
   const actions = createPrototype();
   const originalDays = actions.loadDays;
-  actions.loadDays = vi.fn(async (week) => {
+  actions.loadDays = vi.fn<PlusActions['loadDays']>(async (week) => {
     const range = await originalDays(week);
     if (week !== '2026-10-18') return range;
     range.days[0]!.completedTaskIds = ['done-next-week'];
@@ -326,7 +327,7 @@ it("persists and clears an existing step's estimate through the task editor, eac
       name: 'Write the introduction',
     }),
   );
-  const estimate = screen.getByLabelText('Estimate: Write the introduction') as HTMLSelectElement;
+  const estimate = screen.getByLabelText<HTMLSelectElement>('Estimate: Write the introduction');
   fireEvent.change(estimate, { target: { value: '45' } });
   await waitFor(() => expect(estimate.value).toBe('45'));
   expect((await actions.load()).plan.tasks.find((task) => task.id === 'copy')?.estimatedMinutes).toBe(45);
@@ -334,7 +335,7 @@ it("persists and clears an existing step's estimate through the task editor, eac
   await waitFor(() => expect(estimate.value).toBe('0'));
   expect((await actions.load()).plan.tasks.find((task) => task.id === 'copy')?.estimatedMinutes).toBeUndefined();
   // An estimate is a write of the task, which answers its new etag: the next write goes under it.
-  const first = await update.mock.results[0]!.value;
+  const first = await (update.mock.results[0]!.value as Promise<EstimateResult>);
   expect(update.mock.calls[1]![0].etag).toBe(first.etag);
 });
 it('selects a Week commitment on a click, keeps it selected, and opens its panel on a double-click', async () => {

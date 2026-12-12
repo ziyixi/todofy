@@ -110,11 +110,6 @@
       "count": 1
     }
   },
-  "test/runtime/api.test.ts": {
-    "max-lines": {
-      "count": 1
-    }
-  },
   "test/smoke/smoke.mts": {
     "complexity": {
       "count": 1

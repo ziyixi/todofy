@@ -16,8 +16,15 @@ final class NativeSurfaces {
     var timeZone = ""
     var timer: TasksApi.FocusTimer? {
         // Pause when away follows every confirmed change of the timer.
-        didSet { IdleWatcher.shared.timerChanged(timer) }
+        didSet {
+            IdleWatcher.shared.timerChanged(timer)
+            updateTicker()
+        }
     }
+    /// The menu bar clock's second, ticking only while a timer runs. A TimelineView inside the menu bar label kept the
+    /// status item re-rendering without pause, so the label reads this instead.
+    var tick = Date()
+    @ObservationIgnored private var ticker: Timer?
     var timerTitle = ""
     var lastError = ""
     /// The account's reminder settings, the same ones the web's Notifications dialog edits.
@@ -125,6 +132,18 @@ final class NativeSurfaces {
         }
     }
 
+    private func updateTicker() {
+        let running = timer?.state == .running
+        if running, ticker == nil {
+            ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+                Task { @MainActor in NativeSurfaces.shared.tick = Date() }
+            }
+        } else if !running {
+            ticker?.invalidate()
+            ticker = nil
+        }
+    }
+
     /// Seconds on the running or paused timer now (planning-ui elapsed()).
     func elapsed(now: Date = Date()) -> Int {
         guard let timer, timer.state == .running || timer.state == .paused else { return 0 }
@@ -149,7 +168,7 @@ final class NativeSurfaces {
         }
         // feature: mac.widget
         let snapshot = WidgetSnapshot(updated: Date(), today: today, count: todayTasks.count, rows: Array(rows))
-        if (try? snapshot.save()) != nil { WidgetCenter.shared.reloadAllTimelines() }
+        if !TasksServer.isDevelopment, (try? snapshot.save()) != nil { WidgetCenter.shared.reloadAllTimelines() }
         scheduleNotifications()
     }
 
@@ -158,6 +177,7 @@ final class NativeSurfaces {
     /// task the lead before its time, and today's summary at the summary hour. They are rebuilt on every refresh, so the
     /// summary always counts the Today list as it is now.
     func scheduleNotifications() {
+        guard !TasksServer.isDevelopment else { return }
         let center = UNUserNotificationCenter.current()
         let now = Date()
         let zone = catalog.timeZone

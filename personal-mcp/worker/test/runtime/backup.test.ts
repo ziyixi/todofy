@@ -173,12 +173,9 @@ async function backupJob(rt: Runtime, object: string, now: number): Promise<Step
 
 it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change here', async () => {
   const rt = await start();
-  expect(SCHEMA_VERSION).toBe(5);
+  expect(SCHEMA_VERSION).toBe(7);
+  // Not the push path's subscriptions and deliveries (PUSH_TABLES), nor delivery_totals.
   expect(await rt.call('fresh', 'tables')).toEqual([
-    [
-      'deliveries',
-      ['rowid', 'subscription_id', 'event_id', 'body', 'state', 'attempts', 'next_at', 'accepted_at', 'error_code'],
-    ],
     ['event_sources', ['rowid', 'name', 'state', 'checked_at', 'error_code']],
     ['newsletter_editions', ['rowid', 'issue_date', 'title', 'items_json', 'sent_at', 'received_at']],
     ['newsletter_feedback', ['rowid', 'id', 'kind', 'text', 'issue_date', 'heading', 'created_at', 'removed_at']],
@@ -219,8 +216,8 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
       'private_weekly_cycles',
       ['rowid', 'source', 'cycle', 'state', 'pipeline_state', 'reason', 'late', 'blocker_groups', 'updated_at'],
     ],
+    ['run_reports', ['rowid', 'run', 'day', 'summary', 'reported_at']],
     ['step_batches', ['rowid', 'request_id', 'input_hash', 'identities']],
-    ['subscriptions', ['rowid', 'id', 'owner', 'url', 'secret', 'expires_at', 'verified_at', 'name', 'arguments']],
     ['test_events', ['rowid', 'id']],
     [
       'work',
@@ -273,27 +270,8 @@ it('pins the store tables a backup holds; bump SCHEMA_VERSION with any change he
   expect((await rt.bucket.list()).objects).toEqual([]);
 });
 
-it('backs up every table and KV key in bounded steps, then restores them row for row into an empty object', async () => {
-  const rt = await start();
-  await rt.call('owner', 'seed', 2400, 1200);
-  // A store restored once and backed up before it numbered a new entry: its sequence is past its last entry.
-  await rt.call('owner', 'exec', "UPDATE sqlite_sequence SET seq = 1207 WHERE name = 'work_entries'");
-  const source = await rt.call<Dump>('owner', 'dump');
-  expect(source.work_entries?.length).toBe(1200);
-
-  // The first step plans and reads; rows written after the plan are not in this backup.
-  const first = { ...(await rt.call<Step>('owner', 'backupStep', SLOT)), at: SLOT };
-  expect(first.due).toBe(SLOT + CONTINUE_MS);
-  const prefix = `backups/${new Date(SLOT).toISOString().slice(0, 19).replaceAll(':', '')}Z/`;
-  expect(first.state?.job?.prefix).toBe(prefix);
-  await rt.call(
-    'owner',
-    'exec',
-    `INSERT INTO deliveries (subscription_id, event_id, body, next_at) VALUES ('sub_late', 'late', '{}', 1)`,
-  );
-  const steps = [first, ...(await backupJob(rt, 'owner', first.due))];
-  expect(steps.length).toBeGreaterThan(2);
-  // Each step stored at most STEP_BYTES of rows, plus the row that crossed it.
+/** Each step but the last stored at most STEP_BYTES of rows, plus the row that crossed it. */
+async function expectBoundedSteps(rt: Runtime, steps: readonly Step[]): Promise<void> {
   const known = new Set<string>();
   for (const step of steps.slice(0, -1)) {
     const parts = [
@@ -311,6 +289,82 @@ it('backs up every table and KV key in bounded steps, then restores them row for
     }
     expect(bytes).toBeLessThanOrEqual(STEP_BYTES + largest);
   }
+}
+
+/** Every backed-up table and the KV keys hold the source's rows, with the row counts and the work entries' sequence. */
+async function expectBackupRows(rt: Runtime, manifest: Manifest, source: Dump): Promise<void> {
+  for (const table of manifest.tables) {
+    expect(table.sql).toMatch(new RegExp(`^CREATE TABLE ${table.name} `));
+    const rows: unknown[] = [];
+    for (const part of table.parts)
+      rows.push(...(await partLines(rt.bucket, part)).map((line) => JSON.parse(line) as unknown));
+    expect(rows, table.name).toEqual(asBackupRows(source[table.name] ?? []));
+    expect(table.rows).toBe(rows.length);
+    expect(table.sequence, table.name).toBe(table.name === 'work_entries' ? 6007 : null);
+  }
+  expect(manifest.tables.find((table) => table.name === 'work_entries')?.parts.length).toBeGreaterThan(1);
+  const kv: unknown[] = [];
+  for (const part of manifest.kv.parts)
+    kv.push(...(await partLines(rt.bucket, part)).map((line) => JSON.parse(line) as unknown));
+  expect(kv).toEqual(source.kv);
+  expect(kv.map((entry) => (entry as string[])[0])).toEqual([
+    'last_subscription_at',
+    'last_subscription_request',
+    'last_tool_at',
+  ]);
+}
+
+/** The target's restore, step by step: each step reads under RESTORE_STEP_BYTES, and the last verifies every table. */
+async function restoreInSteps(rt: Runtime, manifest: Manifest): Promise<void> {
+  const partsOf = (state: RestoreState) => state.tables.flatMap((table) => table.parts);
+  let previous = 0;
+  for (let index = 0; ; index++) {
+    expect(index).toBeLessThan(20);
+    const step = await rt.call<{ next: number | null; state: RestoreState }>('target', 'restoreStep', SLOT);
+    const all = partsOf(step.state);
+    const loaded =
+      step.state.tables.slice(0, step.state.next.table).reduce((sum, table) => sum + table.parts.length, 0) +
+      step.state.next.part;
+    let bytes = 0;
+    for (const part of all.slice(previous, loaded - 1))
+      bytes += (await partLines(rt.bucket, part)).reduce((sum, line) => sum + line.length + 1, 0);
+    expect(bytes).toBeLessThan(RESTORE_STEP_BYTES);
+    previous = loaded;
+    if (step.next === null) {
+      expect(step.state.phase).toBe('done');
+      expect(step.state.verification?.every((item) => item.ok)).toBe(true);
+      expect(step.state.verification?.map((item) => [item.name, item.restored])).toEqual([
+        ...manifest.tables.map((table) => [table.name, table.rows]),
+        ['kv', 3],
+      ]);
+      break;
+    }
+    expect(step.next).toBe(SLOT + CONTINUE_MS);
+  }
+}
+
+it('backs up every table and KV key in bounded steps, then restores them row for row into an empty object', async () => {
+  const rt = await start();
+  // work_entries big enough that the job takes more than one step.
+  await rt.call('owner', 'seed', 2400, 6000);
+  // A store restored once and backed up before it numbered a new entry: its sequence is past its last entry.
+  await rt.call('owner', 'exec', "UPDATE sqlite_sequence SET seq = 6007 WHERE name = 'work_entries'");
+  const source = await rt.call<Dump>('owner', 'dump');
+  expect(source.work_entries?.length).toBe(6000);
+
+  // The first step plans and reads; rows written after the plan are not in this backup.
+  const first = { ...(await rt.call<Step>('owner', 'backupStep', SLOT)), at: SLOT };
+  expect(first.due).toBe(SLOT + CONTINUE_MS);
+  const prefix = `backups/${new Date(SLOT).toISOString().slice(0, 19).replaceAll(':', '')}Z/`;
+  expect(first.state?.job?.prefix).toBe(prefix);
+  await rt.call(
+    'owner',
+    'exec',
+    `INSERT INTO work_entries (seq, work_id, kind, summary, created_at) VALUES (6005, 'late', 'checkpoint', 'Late', '')`,
+  );
+  const steps = [first, ...(await backupJob(rt, 'owner', first.due))];
+  expect(steps.length).toBeGreaterThan(2);
+  await expectBoundedSteps(rt, steps);
   const done = steps.at(-1);
   expect(done?.at).toBe(SLOT + (steps.length - 1) * CONTINUE_MS);
   expect(done?.state).toMatchObject({
@@ -331,33 +385,17 @@ it('backs up every table and KV key in bounded steps, then restores them row for
     started_at: new Date(SLOT).toISOString().replace('.000', ''),
     trigger: 'scheduled',
     excluded: {
-      tables: ['delivery_totals'],
+      tables: ['delivery_totals', 'subscriptions', 'deliveries'],
       kv: ['backup', 'restore', 'verify', 'second_copy', 'second_copy_pull', 'own_restore_drill', 'guard'],
     },
   });
   expect((await rt.bucket.head(`${prefix}${MANIFEST}`))?.customMetadata).toEqual({ trigger: 'scheduled' });
   expect(manifest.tables.map((table) => table.name)).toEqual(
-    Object.keys(source).filter((name) => !['delivery_totals', 'sqlite_sequence', 'kv'].includes(name)),
+    Object.keys(source).filter(
+      (name) => !['delivery_totals', 'subscriptions', 'deliveries', 'sqlite_sequence', 'kv'].includes(name),
+    ),
   );
-  for (const table of manifest.tables) {
-    expect(table.sql).toMatch(new RegExp(`^CREATE TABLE ${table.name} `));
-    const rows: unknown[] = [];
-    for (const part of table.parts)
-      rows.push(...(await partLines(rt.bucket, part)).map((line) => JSON.parse(line) as unknown));
-    expect(rows, table.name).toEqual(asBackupRows(source[table.name] ?? []));
-    expect(table.rows).toBe(rows.length);
-    expect(table.sequence, table.name).toBe(table.name === 'work_entries' ? 1207 : null);
-  }
-  expect(manifest.tables.find((table) => table.name === 'deliveries')?.parts.length).toBeGreaterThan(1);
-  const kv: unknown[] = [];
-  for (const part of manifest.kv.parts)
-    kv.push(...(await partLines(rt.bucket, part)).map((line) => JSON.parse(line) as unknown));
-  expect(kv).toEqual(source.kv);
-  expect(kv.map((entry) => (entry as string[])[0])).toEqual([
-    'last_subscription_at',
-    'last_subscription_request',
-    'last_tool_at',
-  ]);
+  await expectBackupRows(rt, manifest, source);
   // Not due again before the next slot.
   expect((await rt.call<Step>('owner', 'backupStep', SLOT + DAY - 1)).state?.job).toBeNull();
 
@@ -395,32 +433,7 @@ it('backs up every table and KV key in bounded steps, then restores them row for
     SLOT,
   );
   expect(started).toMatchObject({ status: 202, restore: { phase: 'running', parts: { loaded: 0 } } });
-  const partsOf = (state: RestoreState) => state.tables.flatMap((table) => table.parts);
-  let previous = 0;
-  for (let index = 0; ; index++) {
-    expect(index).toBeLessThan(20);
-    const step = await rt.call<{ next: number | null; state: RestoreState }>('target', 'restoreStep', SLOT);
-    const all = partsOf(step.state);
-    const loaded =
-      step.state.tables.slice(0, step.state.next.table).reduce((sum, table) => sum + table.parts.length, 0) +
-      step.state.next.part;
-    let bytes = 0;
-    for (const part of all.slice(previous, loaded - 1))
-      bytes += (await partLines(rt.bucket, part)).reduce((sum, line) => sum + line.length + 1, 0);
-    expect(bytes).toBeLessThan(RESTORE_STEP_BYTES);
-    previous = loaded;
-    if (step.next === null) {
-      expect(step.state.phase).toBe('done');
-      expect(step.state.verification?.every((item) => item.ok)).toBe(true);
-      expect(step.state.verification?.map((item) => [item.name, item.restored])).toEqual([
-        ...manifest.tables.map((table) => [table.name, table.rows]),
-        ['kv', 3],
-        ['delivery_totals', manifest.tables.find((table) => table.name === 'deliveries')?.rows],
-      ]);
-      break;
-    }
-    expect(step.next).toBe(SLOT + CONTINUE_MS);
-  }
+  await restoreInSteps(rt, manifest);
   const restored = await rt.call<Dump>('target', 'dump');
   // Every event source is marked to be checked at once; everything else is the source, rowids and blob included.
   expect(restored.event_sources?.map((row) => (row as unknown[]).slice(3))).toEqual([
@@ -432,14 +445,18 @@ it('backs up every table and KV key in bounded steps, then restores them row for
   // an event ID the lost store may have sent; every etag moves by the gap, so no etag a Dot holds from it matches.
   const etag = manifest.tables.find((table) => table.name === 'work')?.columns.indexOf('etag') ?? -1;
   expect(etag).toBeGreaterThan(0);
+  // The push path's tables stay empty: a client subscribes again.
   const expected = {
     ...source,
+    subscriptions: [],
+    deliveries: [],
+    delivery_totals: [],
     event_sources: source.event_sources?.map((row) => [...(row as unknown[]).slice(0, 3), 0, 'restored']),
     work: source.work?.map((row) =>
       (row as unknown[]).map((value, index) => (index === etag ? (value as number) + WORK_SEQ_GAP : value)),
     ),
     sqlite_sequence: source.sqlite_sequence?.map((row) =>
-      (row as unknown[])[1] === 'work_entries' ? [(row as unknown[])[0], 'work_entries', 1207 + WORK_SEQ_GAP] : row,
+      (row as unknown[])[1] === 'work_entries' ? [(row as unknown[])[0], 'work_entries', 6007 + WORK_SEQ_GAP] : row,
     ),
   };
   expect(restored).toEqual(expected);
@@ -489,17 +506,16 @@ it('repeats a failed restore step without duplicates, fails after three, refuses
   const steps = await backupJob(rt, 'owner', SLOT);
   const prefix = steps.at(-1)?.state?.last_key ?? '';
   expect(await rt.call('target', 'beginRestore', prefix, SLOT)).toMatchObject({ status: 202 });
-  // A row in the way of the first part's tenth: the part's first nine rows roll back with it.
-  const deliveries = source.deliveries as unknown[][];
-  const blocking = deliveries[9]?.[0] as number;
+  // A row in the way of the first part's third (event_sources): the part's first two rows roll back with it.
+  const sources = source.event_sources as unknown[][];
+  const blocking = sources[2]?.[0] as number;
   await rt.call(
     'target',
     'exec',
-    'INSERT INTO deliveries (rowid, subscription_id, event_id, body, next_at) VALUES (?, ?, ?, ?, ?)',
+    'INSERT INTO event_sources (rowid, name, state, checked_at) VALUES (?, ?, ?, ?)',
     blocking,
-    'sub_blocking',
     'blocking',
-    '{"timestamp":"2026-10-20T00:00:00Z"}',
+    '{}',
     1,
   );
   const blocked = await rt.call<{ next: number | null; state: RestoreState }>('target', 'restoreStep', SLOT);
@@ -507,7 +523,7 @@ it('repeats a failed restore step without duplicates, fails after three, refuses
     next: SLOT + RESTORE_RETRY_MS,
     state: { phase: 'running', errors: 1, error_code: 'insert_failed', next: { table: 0, part: 0 } },
   });
-  expect(await rt.call('target', 'exec', 'SELECT count(*) AS n FROM deliveries')).toEqual([{ n: 1 }]);
+  expect(await rt.call('target', 'exec', 'SELECT count(*) AS n FROM event_sources')).toEqual([{ n: 1 }]);
   // While it is unfinished, Ops reports maintenance.
   const ops = await rt.call<{ health: string; modes: { maintenance: boolean }; signals: { code: string }[] }>(
     'target',
@@ -515,7 +531,7 @@ it('repeats a failed restore step without duplicates, fails after three, refuses
   );
   expect(ops).toMatchObject({ health: 'down', modes: { maintenance: true } });
   expect(ops.signals.map((signal) => signal.code)).toContain('maintenance_mode');
-  await rt.call('target', 'exec', 'DELETE FROM deliveries WHERE rowid = ?', blocking);
+  await rt.call('target', 'exec', 'DELETE FROM event_sources WHERE rowid = ?', blocking);
   // Two more failed reads fail it; the owner's call with the same backup resumes it, another backup is refused.
   await rt.call('target', 'fail', { get: 2 });
   await rt.call('target', 'restoreStep', SLOT);
@@ -534,8 +550,11 @@ it('repeats a failed restore step without duplicates, fails after three, refuses
     if ((await rt.call<{ next: number | null }>('target', 'restoreStep', SLOT)).next === null) break;
   }
   const restored = await rt.call<Dump>('target', 'dump');
-  expect(restored.deliveries).toEqual(source.deliveries);
+  expect(restored.event_sources?.map((row) => (row as unknown[]).slice(0, 2))).toEqual(
+    sources.map((row) => row.slice(0, 2)),
+  );
   expect(restored.work_entries).toEqual(source.work_entries);
+  expect([restored.subscriptions, restored.deliveries]).toEqual([[], []]);
   const after = await rt.call<{ health: string; modes: { maintenance: boolean } }>('target', 'getOpsStatus');
   expect(after.modes.maintenance).toBe(false);
 });
@@ -556,9 +575,9 @@ it('keeps the newest complete backups and deletes older ones and incomplete left
   await rt.call('owner', 'r2Calls');
   const steps = await backupJob(rt, 'owner', SLOT);
   const current = steps.at(-1)?.state?.last_key ?? '';
-  // The first step's ten parts, the manifest and latest.json, then one listing and one delete: well inside Free's 50
+  // The first step's eight parts, the manifest and latest.json, then one listing and one delete: well inside Free's 50
   // subrequests, however many backups the bucket keeps.
-  expect(await rt.call('owner', 'r2Calls')).toBe(10 + 2 + 2);
+  expect(await rt.call('owner', 'r2Calls')).toBe(8 + 2 + 2);
   const listed = await rt.bucket.list({ prefix: 'backups/', delimiter: '/' });
   expect(listed.delimitedPrefixes).toEqual([...older.slice(-(KEEP - 1)), current]);
   expect((await rt.bucket.list({ prefix: incomplete })).objects).toEqual([]);
@@ -596,11 +615,7 @@ it('drills the newest backup in its scratch object with its own restore, which e
   await rt.call('owner', 'realAlarm');
   const record = await rt.call<DrillRecord>('owner', 'drill');
   expect(record).toMatchObject({ running: null, last: { code: '' } });
-  expect(record.last?.rows).toBe(
-    state.verification
-      ?.filter((check) => check.name !== 'delivery_totals')
-      .reduce((sum, check) => sum + check.restored, 0),
-  );
+  expect(record.last?.rows).toBe(state.verification?.reduce((sum, check) => sum + check.restored, 0));
   const ops = await rt.call<{ counters: Record<string, number>; signals: { code: string }[] }>('owner', 'getOpsStatus');
   expect(ops.counters.restore_drill_age_hours).toBe(0);
   expect(ops.signals.map((signal) => signal.code)).not.toContain('restore_drill_failed');

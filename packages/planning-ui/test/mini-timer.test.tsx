@@ -4,6 +4,7 @@ import { App, type PlanningAppProps } from '../src/App';
 import { miniRule } from '../src/MiniTimer';
 import type { FocusState, PlusActions, PlusData, TimerSnapshot } from '../src/model';
 import { fakePipWindow, stubPictureInPicture, type FakePipWindow } from './setup';
+import { settle } from './setup';
 
 // Document Picture-in-Picture is stubbed in setup.ts: each window's document is an iframe's,
 // whose timers are its own, and whose first close() fires pagehide as Chrome's does.
@@ -90,10 +91,12 @@ function data(session: Timer | undefined = timer()): PlusData {
 function mount(loaded: PlusData, more: Partial<PlusActions> = {}) {
   const actions = {
     load: vi.fn().mockResolvedValue(loaded),
-    timer: vi.fn(async (): Promise<TimerSnapshot> => ({
-      timerEtag: 'paused',
-      timer: timer({ status: 'paused', etag: 'paused', elapsedSeconds: 60 }),
-    })),
+    timer: vi.fn((): Promise<TimerSnapshot> =>
+      Promise.resolve({
+        timerEtag: 'paused',
+        timer: timer({ status: 'paused', etag: 'paused', elapsedSeconds: 60 }),
+      }),
+    ),
     completeTask: vi.fn().mockResolvedValue(undefined),
     ...more,
   } as unknown as PlusActions;
@@ -114,7 +117,7 @@ function mount(loaded: PlusData, more: Partial<PlusActions> = {}) {
 const toggle = () => screen.getByRole('button', { name: 'Mini timer' });
 /** Presses the timer bar's toggle; answers the window it opened and queries in it. */
 async function open(stub: ReturnType<typeof stubPictureInPicture>) {
-  await act(async () => fireEvent.click(toggle()));
+  await settle(() => fireEvent.click(toggle()));
   const pip = stub.windows.at(-1)!;
   return { pip, mini: within(pip.document.body) };
 }
@@ -171,35 +174,32 @@ it("acts through the timer bar's own commands and the one write queue", async ()
   const { actions } = mount(data());
   await screen.findByRole('button', { name: 'Mini timer' });
   const { pip, mini } = await open(stub);
-  await act(async () => fireEvent.click(mini.getByRole('button', { name: 'Pause: Synthetic focused step' })));
+  await settle(() => fireEvent.click(mini.getByRole('button', { name: 'Pause: Synthetic focused step' })));
   expect(actions.timer).toHaveBeenCalledTimes(1);
-  expect(actions.timer).toHaveBeenLastCalledWith(
-    'pause',
-    'step',
-    expect.objectContaining({ timerEtag: 'running' }),
-    undefined,
-    undefined,
-  );
+  expect(actions.timer).toHaveBeenLastCalledWith('pause', 'step', expect.objectContaining({ timerEtag: 'running' }), {
+    targetSeconds: undefined,
+    area: undefined,
+  });
   // Paused, in the main window too: the status shows at rest, and the first control resumes.
   expect(screen.getByRole('button', { name: 'Resume' })).toBeTruthy();
   expect(pip.document.querySelector('.mini')?.getAttribute('data-status')).toBe('paused');
   expect(pip.document.querySelector('.mini-status')?.textContent).toBe('Paused');
-  await act(async () => fireEvent.click(mini.getByRole('button', { name: 'Resume: Synthetic focused step' })));
-  expect(actions.timer).toHaveBeenLastCalledWith(
-    'resume',
-    'step',
-    expect.objectContaining({ timerEtag: 'paused' }),
-    undefined,
-    undefined,
-  );
-  await act(async () =>
+  await settle(() => fireEvent.click(mini.getByRole('button', { name: 'Resume: Synthetic focused step' })));
+  expect(actions.timer).toHaveBeenLastCalledWith('resume', 'step', expect.objectContaining({ timerEtag: 'paused' }), {
+    targetSeconds: undefined,
+    area: undefined,
+  });
+  await settle(() =>
     fireEvent.click(
       mini.getByRole('button', {
         name: 'Stop session: Synthetic focused step',
       }),
     ),
   );
-  expect(actions.timer).toHaveBeenLastCalledWith('stop', 'step', expect.anything(), undefined, undefined);
+  expect(actions.timer).toHaveBeenLastCalledWith('stop', 'step', expect.anything(), {
+    targetSeconds: undefined,
+    area: undefined,
+  });
   expect(actions.timer).toHaveBeenCalledTimes(3);
 });
 
@@ -208,7 +208,7 @@ it('completes the step through the same completion and closes once it is confirm
   const { actions } = mount(data());
   await screen.findByRole('button', { name: 'Mini timer' });
   const { pip, mini } = await open(stub);
-  await act(async () =>
+  await settle(() =>
     fireEvent.click(
       mini.getByRole('button', {
         name: 'Complete task: Synthetic focused step',
@@ -271,12 +271,12 @@ it('disables every control while a write waits, then shows a failed write until 
   });
   await screen.findByRole('button', { name: 'Mini timer' });
   const { pip, mini } = await open(stub);
-  await act(async () => fireEvent.click(mini.getByRole('button', { name: 'Pause: Synthetic focused step' })));
-  const buttons = mini.getAllByRole('button') as HTMLButtonElement[];
+  await settle(() => fireEvent.click(mini.getByRole('button', { name: 'Pause: Synthetic focused step' })));
+  const buttons = mini.getAllByRole<HTMLButtonElement>('button');
   expect(buttons).toHaveLength(3);
   expect(buttons.every((button) => button.disabled)).toBe(true);
   expect(pip.document.querySelector('.mini')?.getAttribute('aria-busy')).toBe('true');
-  await act(async () => fail(new Error('Synthetic conflict')));
+  await settle(() => fail(new Error('Synthetic conflict')));
   // The main window keeps the full error; the mini timer says only that it was not saved.
   expect(screen.getByRole('alert').textContent).toContain('Synthetic conflict');
   expect(mini.getByText('Not saved. Check the main window.').className).toBe('mini-message mini-error');
@@ -285,7 +285,7 @@ it('disables every control while a write waits, then shows a failed write until 
     timerEtag: 'paused',
     timer: timer({ status: 'paused', etag: 'paused' }),
   });
-  await act(async () => fireEvent.click(mini.getByRole('button', { name: 'Pause: Synthetic focused step' })));
+  await settle(() => fireEvent.click(mini.getByRole('button', { name: 'Pause: Synthetic focused step' })));
   expect(mini.queryByText('Not saved. Check the main window.')).toBeNull();
   expect(pip.document.querySelector('.mini-foot')).toBeTruthy();
 });
@@ -293,18 +293,21 @@ it('disables every control while a write waits, then shows a failed write until 
 it('closes when the session ends and when the page unmounts; the owner closing it unpresses the button', async () => {
   const stub = stubPictureInPicture();
   const page = mount(data(), {
-    timer: vi.fn(async () => ({ timerEtag: 'idle' })),
+    timer: vi.fn(() => Promise.resolve({ timerEtag: 'idle' })),
   });
   await screen.findByRole('button', { name: 'Mini timer' });
   const first = await open(stub);
-  await act(async () =>
+  await settle(() =>
     fireEvent.click(
       first.mini.getByRole('button', {
         name: 'Stop session: Synthetic focused step',
       }),
     ),
   );
-  expect(page.actions.timer).toHaveBeenCalledWith('stop', 'step', expect.anything(), undefined, undefined);
+  expect(page.actions.timer).toHaveBeenCalledWith('stop', 'step', expect.anything(), {
+    targetSeconds: undefined,
+    area: undefined,
+  });
   expect(first.pip.closed).toBe(true);
   expect(screen.queryByRole('button', { name: 'Mini timer' })).toBeNull();
   cleanup();
@@ -314,13 +317,13 @@ it('closes when the session ends and when the page unmounts; the owner closing i
   await screen.findByRole('button', { name: 'Mini timer' });
   // The owner closes it: Chrome fires pagehide.
   const closedByOwner = await open(again);
-  await act(async () => closedByOwner.pip.close());
+  await settle(() => closedByOwner.pip.close());
   expect(toggle().getAttribute('aria-pressed')).toBe('false');
   // Pressed again, it opens a new window; pressed once more, it closes it.
   const toggled = await open(again);
   expect(again.requestWindow).toHaveBeenCalledTimes(2);
   expect(toggle().getAttribute('aria-pressed')).toBe('true');
-  await act(async () => fireEvent.click(toggle()));
+  await settle(() => fireEvent.click(toggle()));
   expect(toggled.pip.closed).toBe(true);
   expect(toggle().getAttribute('aria-pressed')).toBe('false');
   const unmounted = await open(again);
@@ -338,13 +341,13 @@ it('closes a window that opens after the session ended or the page left', async 
     configurable: true,
   });
   const page = mount(data(), {
-    timer: vi.fn(async () => ({ timerEtag: 'idle' })),
+    timer: vi.fn(() => Promise.resolve({ timerEtag: 'idle' })),
   });
   await screen.findByRole('button', { name: 'Mini timer' });
   fireEvent.click(toggle());
-  await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Stop session' })));
+  await settle(() => fireEvent.click(screen.getByRole('button', { name: 'Stop session' })));
   const late = fakePipWindow();
-  await act(async () => opened[0]!(late));
+  await settle(() => opened[0]!(late));
   expect(late.closed).toBe(true);
   cleanup();
 
@@ -353,7 +356,7 @@ it('closes a window that opens after the session ended or the page left', async 
   fireEvent.click(toggle());
   cleanup();
   const orphan = fakePipWindow();
-  await act(async () => opened[1]!(orphan));
+  await settle(() => opened[1]!(orphan));
   expect(orphan.closed).toBe(true);
   expect(page.actions.timer).toHaveBeenCalledTimes(1);
 });
@@ -369,7 +372,9 @@ it("ticks on the mini timer's own timers, at the session's next whole second", a
   expect(time.textContent).toBe('24:13');
   expect(pip.setTimeout).toHaveBeenLastCalledWith(expect.any(Function), 1000);
   // The main window's timers (run late while it is hidden) do not tick it: the bar moves on, it does not.
-  act(() => vi.advanceTimersByTime(1000));
+  act(() => {
+    vi.advanceTimersByTime(1000);
+  });
   expect(screen.getByRole('complementary').textContent).toContain('24:14');
   expect(time.textContent).toBe('24:13');
   act(() => pip.tick());
@@ -393,14 +398,14 @@ it('keeps the mini timer and nothing else in the background, and reports the ses
   // The same window and nodes, still working.
   expect(pip.closed).toBe(false);
   expect(pip.document.querySelectorAll('.mini')).toHaveLength(1);
-  await act(async () => fireEvent.click(mini.getByRole('button', { name: 'Pause: Synthetic focused step' })));
+  await settle(() => fireEvent.click(mini.getByRole('button', { name: 'Pause: Synthetic focused step' })));
   expect(page.actions.timer).toHaveBeenCalledTimes(1);
   expect(pip.document.querySelector('.mini-status')?.textContent).toBe('Paused');
   // Stopped: the session ends, which the host hears, and the window closes.
   (page.actions.timer as ReturnType<typeof vi.fn>).mockResolvedValue({
     timerEtag: 'idle',
   });
-  await act(async () =>
+  await settle(() =>
     fireEvent.click(
       mini.getByRole('button', {
         name: 'Stop session: Synthetic focused step',
@@ -433,10 +438,12 @@ it('waits with full reads in the background and reads once when shown again', as
 it('behind another page, a task write elsewhere reads the timer at once, and in full while the mini timer is open', async () => {
   const stub = stubPictureInPicture();
   const onSession = vi.fn();
-  const readTimer = vi.fn(async (): Promise<TimerSnapshot> => ({
-    timerEtag: 'running',
-    timer: timer(),
-  }));
+  const readTimer = vi.fn((): Promise<TimerSnapshot> =>
+    Promise.resolve({
+      timerEtag: 'running',
+      timer: timer(),
+    }),
+  );
   const page = mount(data(), { readTimer });
   page.rerender({ onSession });
   await screen.findByRole('button', { name: 'Mini timer' });

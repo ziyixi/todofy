@@ -77,6 +77,89 @@ function TaskMenuIcon({
   );
 }
 
+type Run = (operation: Promise<unknown>) => void;
+
+/** Today, Tomorrow, Next week (Monday), Next weekend (Saturday) and More dates. */
+function ScheduleShortcuts({
+  task,
+  timeZone,
+  actions,
+  busy,
+  run,
+  onProperty,
+}: {
+  task: Task;
+  timeZone: string;
+  actions: TaskMenuActions;
+  busy: boolean;
+  run: Run;
+  onProperty: (property: TaskMenuProperty) => void;
+}) {
+  const today = todayDate(new Date(), timeZone || undefined);
+  const weekday = new Date(`${today}T12:00:00`).getDay();
+  const nextWeek = shiftDate(today, (7 - weekday) % 7 || 7);
+  return (
+    <div className="task-menu-shortcuts" aria-label="Schedule shortcuts">
+      <TaskMenuIcon disabled={busy} label="Today" onClick={() => run(actions.scheduleTask(task, today, timeZone))}>
+        <Sun size={17} style={{ color: 'var(--tasks-green)' }} />
+      </TaskMenuIcon>
+      <TaskMenuIcon
+        disabled={busy}
+        label="Tomorrow"
+        onClick={() => run(actions.scheduleTask(task, shiftDate(today, 1), timeZone))}
+      >
+        <Sunrise size={17} style={{ color: 'var(--tasks-amber)' }} />
+      </TaskMenuIcon>
+      <TaskMenuIcon
+        disabled={busy}
+        label="Next week"
+        onClick={() => run(actions.scheduleTask(task, nextWeek, timeZone))}
+      >
+        <CalendarArrowUp size={17} style={{ color: 'var(--tasks-violet)' }} />
+      </TaskMenuIcon>
+      <TaskMenuIcon
+        disabled={busy}
+        label="Next weekend"
+        onClick={() => run(actions.scheduleTask(task, shiftDate(today, (6 - weekday + 7) % 7 || 7), timeZone))}
+      >
+        <Sofa size={17} style={{ color: 'var(--tasks-blue)' }} />
+      </TaskMenuIcon>
+      <TaskMenuIcon disabled={busy} label="More dates" onClick={() => onProperty('date')}>
+        <CalendarDays size={17} />
+      </TaskMenuIcon>
+    </div>
+  );
+}
+
+/** Priorities 1 to 4, the current one marked. */
+function PriorityShortcuts({
+  task,
+  actions,
+  busy,
+  run,
+}: {
+  task: Task;
+  actions: TaskMenuActions;
+  busy: boolean;
+  run: Run;
+}) {
+  return (
+    <div className="task-menu-shortcuts" aria-label="Priority shortcuts">
+      {['var(--tasks-red)', 'var(--tasks-orange)', 'var(--tasks-blue)', 'var(--tasks-grey)'].map((color, index) => (
+        <TaskMenuIcon
+          key={color}
+          className={`task-menu-icon${task.priority === index + 1 ? ' is-current' : ''}`}
+          disabled={busy}
+          label={`Priority ${index + 1}`}
+          onClick={() => run(actions.setPriority(task, index + 1))}
+        >
+          <Flag size={16} style={{ color }} fill={index < 3 ? 'currentColor' : 'none'} />
+        </TaskMenuIcon>
+      ))}
+    </div>
+  );
+}
+
 // feature: task.menu.priority
 // feature: task.menu.schedule
 // feature: task.menu.deadline
@@ -107,62 +190,20 @@ export function TaskMenuItems({
   onSelect?: () => void;
   selected?: boolean;
 }) {
-  const today = todayDate(new Date(), catalog.timeZone || undefined);
-  const weekday = new Date(`${today}T12:00:00`).getDay();
-  const nextWeek = shiftDate(today, (7 - weekday) % 7 || 7);
   function run(operation: Promise<unknown>) {
     void operation.catch((reason) => actions.setNotice(describeError(reason)));
   }
   return (
     <>
-      <div className="task-menu-shortcuts" aria-label="Schedule shortcuts">
-        <TaskMenuIcon
-          disabled={busy}
-          label="Today"
-          onClick={() => run(actions.scheduleTask(task, today, catalog.timeZone))}
-        >
-          <Sun size={17} style={{ color: 'var(--tasks-green)' }} />
-        </TaskMenuIcon>
-        <TaskMenuIcon
-          disabled={busy}
-          label="Tomorrow"
-          onClick={() => run(actions.scheduleTask(task, shiftDate(today, 1), catalog.timeZone))}
-        >
-          <Sunrise size={17} style={{ color: 'var(--tasks-amber)' }} />
-        </TaskMenuIcon>
-        <TaskMenuIcon
-          disabled={busy}
-          label="Next week"
-          onClick={() => run(actions.scheduleTask(task, nextWeek, catalog.timeZone))}
-        >
-          <CalendarArrowUp size={17} style={{ color: 'var(--tasks-violet)' }} />
-        </TaskMenuIcon>
-        <TaskMenuIcon
-          disabled={busy}
-          label="Next weekend"
-          onClick={() =>
-            run(actions.scheduleTask(task, shiftDate(today, (6 - weekday + 7) % 7 || 7), catalog.timeZone))
-          }
-        >
-          <Sofa size={17} style={{ color: 'var(--tasks-blue)' }} />
-        </TaskMenuIcon>
-        <TaskMenuIcon disabled={busy} label="More dates" onClick={() => onProperty('date')}>
-          <CalendarDays size={17} />
-        </TaskMenuIcon>
-      </div>
-      <div className="task-menu-shortcuts" aria-label="Priority shortcuts">
-        {['var(--tasks-red)', 'var(--tasks-orange)', 'var(--tasks-blue)', 'var(--tasks-grey)'].map((color, index) => (
-          <TaskMenuIcon
-            key={color}
-            className={`task-menu-icon${task.priority === index + 1 ? ' is-current' : ''}`}
-            disabled={busy}
-            label={`Priority ${index + 1}`}
-            onClick={() => run(actions.setPriority(task, index + 1))}
-          >
-            <Flag size={16} style={{ color }} fill={index < 3 ? 'currentColor' : 'none'} />
-          </TaskMenuIcon>
-        ))}
-      </div>
+      <ScheduleShortcuts
+        task={task}
+        timeZone={catalog.timeZone}
+        actions={actions}
+        busy={busy}
+        run={run}
+        onProperty={onProperty}
+      />
+      <PriorityShortcuts task={task} actions={actions} busy={busy} run={run} />
       <Menu.Separator className="task-menu-separator" />
       <Menu.Item className="task-menu-item" disabled={Boolean(onQuickEdit) && busy} onClick={onQuickEdit ?? onOpen}>
         <Pencil size={15} />

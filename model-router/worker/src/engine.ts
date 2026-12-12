@@ -27,13 +27,17 @@ import {
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { ConsoleService, RequestRecordSchema } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp } from './store.ts';
-import { SPEND_PROVIDERS, type SpendProvider } from './budget.ts';
+import { SPEND_PROVIDERS } from './budget.ts';
 import { validateConfig, providerOutputSchema, lifetime } from './schema.ts';
 import {
+  callerModels,
+  keepsContent,
   modelCatalog,
   privateCaller,
   providerFor,
   routeFor,
+  CONSOLE_APP,
+  CONSOLE_ONLY_EFFORTS,
   PRIVATE_INFERENCE_APP,
   type CatalogRoute,
 } from './catalog.ts';
@@ -131,20 +135,85 @@ interface DailyPrune {
 }
 /** The restore drill's state (backup.ts DrillState), armed by the first daily job. */
 const DRILL_KEY = 'restore-drill';
-// The owner's console and the callers pause_background_callers holds: a caller in neither list gets a 403, so a new one
-// is never left outside the pause. Each has a budget.json entry (budget.ts ROUTER_CALLERS, test/budget.test.ts).
-const knownApps = new Set(['console', ...BACKGROUND_CALLERS, PRIVATE_INFERENCE_APP]);
+// The owner's console and the callers pause_background_callers holds on this object: a caller in neither list gets a
+// 403, so a new one is never left outside the pause. The private callers take the stateless route (handlePrivateInference).
+// Each has a budget.json entry (budget.ts ROUTER_CALLERS, test/budget.test.ts).
+const knownApps = new Set([CONSOLE_APP, ...BACKGROUND_CALLERS]);
 
-const privateSpendCache: Partial<
-  Record<SpendProvider, { month: string; costMicrousd: number; syncedAt: number; unrecorded: number }>
-> = {};
+/** A month estimate the private route keeps per isolate: synced from D1 at most every PRIVATE_CACHE_SYNC_MS. */
+interface SpendCache {
+  month: string;
+  costMicrousd: number;
+  syncedAt: number;
+  /** What this isolate counted that D1 does not hold: failed writes, and reserved amounts of unknown usage. */
+  unrecorded: number;
+}
+/** The private route's estimates: the account's per provider (key `<provider>`), each private caller's (`<app>:<provider>`). */
+const privateSpend = new Map<string, SpendCache>();
 const PRIVATE_CACHE_SYNC_MS = 300_000;
 
-/** Each private caller's recorded estimate per provider for the UTC month, cached like privateSpendCache. */
-const callerSpendCache = new Map<
-  string,
-  { month: string; costMicrousd: number; syncedAt: number; unrecorded: number }
->();
+function spendUnreadable(): RpcError {
+  return new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The monthly usage could not be read.');
+}
+
+/**
+ * One estimate of the private route: the cached one while fresh, else D1's recorded total plus the rollups still in
+ * memory (`pending`) and what this isolate could not record, never below the cached one. A failed read keeps the
+ * month's cached estimate for another interval; with none (a new isolate, a new month) the call fails closed.
+ */
+async function syncedSpend(
+  key: string,
+  monthSuffix: string,
+  read: () => Promise<number>,
+  pending: () => number,
+): Promise<number> {
+  const now = Date.now();
+  const cache = privateSpend.get(key);
+  const current = cache?.month === monthSuffix ? cache : undefined;
+  if (current && now - current.syncedAt < PRIVATE_CACHE_SYNC_MS) return current.costMicrousd;
+  let recorded: number;
+  try {
+    recorded = await read();
+  } catch {
+    if (!current) throw spendUnreadable();
+    privateSpend.set(key, { ...current, syncedAt: now });
+    return current.costMicrousd;
+  }
+  const unrecorded = current?.unrecorded ?? 0;
+  const costMicrousd = Math.max(current?.costMicrousd ?? 0, recorded + pending() + unrecorded);
+  privateSpend.set(key, { month: monthSuffix, costMicrousd, syncedAt: now, unrecorded });
+  return costMicrousd;
+}
+
+/** Adds a call's cost to the month's estimate; one not synced yet is read from D1 at its next use, plus what D1 lacks. */
+function addSpend(key: string, monthSuffix: string, cost: number, recordedInD1: boolean): void {
+  const cache = privateSpend.get(key);
+  const current =
+    cache?.month === monthSuffix ? cache : { month: monthSuffix, costMicrousd: 0, syncedAt: 0, unrecorded: 0 };
+  privateSpend.set(key, {
+    ...current,
+    costMicrousd: current.costMicrousd + cost,
+    unrecorded: current.unrecorded + (recordedInD1 ? 0 : cost),
+  });
+}
+
+/** How often each isolate of the private route reads pause_background_callers' pause from the engine object. */
+const PRIVATE_PAUSE_READ_MS = 60_000;
+let privatePause: { readAt: number; pause: CallerPause | null } | null = null;
+
+/**
+ * pause_background_callers' pause for the private route, read from the engine object at most once a minute per isolate.
+ * A failed read keeps the last answer (none at first) until the next read is due.
+ */
+async function privateCallerPause(env: Env): Promise<CallerPause | null> {
+  const now = Date.now();
+  if (privatePause === null || now - privatePause.readAt >= PRIVATE_PAUSE_READ_MS) {
+    const engine = env.ENGINE.get(env.ENGINE.idFromName('router-v1')) as DurableObjectStub<RouterEngine>;
+    const pause = await engine.callerPause().catch(() => privatePause?.pause ?? null);
+    privatePause = { readAt: now, pause };
+  }
+  return privatePause.pause !== null && privatePause.pause.until > now ? privatePause.pause : null;
+}
 
 /**
  * A private caller's ordinary calls running in this isolate, and its admissions in progress (contracts/model-budget-v1's
@@ -165,34 +234,51 @@ function holdSlot(counts: Map<string, number>, app: string): () => void {
   };
 }
 
-/** One provider's share of a private caller's recorded estimate for the month, cached like privateSpendCache. */
-async function privateCallerCost(
-  store: Store,
-  app: string,
-  provider: SpendProvider,
-  started: number,
-  monthSuffix: string,
-): Promise<number> {
-  const now = Date.now();
-  const key = `${app}:${provider}`;
-  const cache = callerSpendCache.get(key);
-  const unrecorded = cache?.month === monthSuffix ? cache.unrecorded : 0;
-  if (!cache || cache.month !== monthSuffix || now - cache.syncedAt >= PRIVATE_CACHE_SYNC_MS) {
-    const d1Cost = await store.monthlyCallerCost(app, provider, started).catch(() => cache?.costMicrousd ?? 0);
-    const prevCost = cache?.month === monthSuffix ? cache.costMicrousd : 0;
-    callerSpendCache.set(key, {
-      month: monthSuffix,
-      costMicrousd: Math.max(prevCost, d1Cost + pendingPrivateCost(provider, monthSuffix, app) + unrecorded),
-      syncedAt: now,
-      unrecorded,
-    });
-  }
-  return callerSpendCache.get(key)?.costMicrousd ?? 0;
+/** The private route's spend hooks for `app`: the account's estimates and the caller's own, synced per isolate. */
+function privateSpendHooks(store: Store, app: string): SpendHooks {
+  return {
+    readMonthCost: (provider, started, monthSuffix) =>
+      syncedSpend(
+        provider,
+        monthSuffix,
+        () => store.monthlyCost(provider, started),
+        () => pendingPrivateCost(provider, monthSuffix),
+      ),
+    readCallerMonthCost: async (started, monthSuffix) => {
+      let total = 0;
+      for (const provider of SPEND_PROVIDERS)
+        total += await syncedSpend(
+          `${app}:${provider}`,
+          monthSuffix,
+          () => store.monthlyCallerCost(app, provider, started),
+          () => pendingPrivateCost(provider, monthSuffix, app),
+        );
+      return total;
+    },
+    readInflight: () => Promise.resolve(privateInflight.get(app) ?? 0),
+    admitting: (work) =>
+      serialized(privateAdmissions, app, async () => {
+        const value = await work();
+        return { value, release: holdSlot(privateInflight, app) };
+      }),
+    recordMonthCost: (provider, monthSuffix, cost, recordedInD1) => {
+      addSpend(provider, monthSuffix, cost, recordedInD1);
+      addSpend(`${app}:${provider}`, monthSuffix, cost, recordedInD1);
+    },
+    adjustMonthCost: (provider, monthSuffix, delta) => {
+      // D1 already holds the settled row; another month's estimate, or none, reads it at its next sync.
+      for (const key of [provider, `${app}:${provider}`]) {
+        const cache = privateSpend.get(key);
+        if (cache?.month === monthSuffix)
+          privateSpend.set(key, { ...cache, costMicrousd: Math.max(0, cache.costMicrousd + delta) });
+      }
+    },
+  };
 }
 
 /**
  * Stateless worker entrypoint for the private callers (catalog.ts privateCaller): no Durable Object wall-clock
- * duration, no stored content, and the monthly API spend limits plus each caller's own stops.
+ * duration, no stored content, the monthly API spend limits plus each caller's own stops, and pause_background_callers.
  */
 export async function handlePrivateInference(request: Request, env: Env, app: string): Promise<Response> {
   if (!allowsPrivateRoute(request, app))
@@ -205,74 +291,10 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
       crypto.randomUUID(),
       request.method === 'HEAD',
     );
+  const held = request.method === 'POST' ? pausedCall(request, app, await privateCallerPause(env)) : null;
+  if (held) return modelApi.errorResponse(held, crypto.randomUUID(), false);
   const store = new Store(env);
-  const hooks: SpendHooks = {
-    readMonthCost: async (provider, started, monthSuffix) => {
-      const now = Date.now();
-      const cache = privateSpendCache[provider];
-      const unrecorded = cache?.month === monthSuffix ? cache.unrecorded : 0;
-      if (!cache || cache.month !== monthSuffix || now - cache.syncedAt >= PRIVATE_CACHE_SYNC_MS) {
-        const d1Cost = await store.monthlyCost(provider, started).catch(() => cache?.costMicrousd ?? 0);
-        const prevCost = cache?.month === monthSuffix ? cache.costMicrousd : 0;
-        privateSpendCache[provider] = {
-          month: monthSuffix,
-          costMicrousd: Math.max(prevCost, d1Cost + pendingPrivateCost(provider, monthSuffix) + unrecorded),
-          syncedAt: now,
-          unrecorded,
-        };
-      }
-      return privateSpendCache[provider]?.costMicrousd ?? 0;
-    },
-    readCallerMonthCost: async (started, monthSuffix) => {
-      let total = 0;
-      for (const provider of SPEND_PROVIDERS)
-        total += await privateCallerCost(store, app, provider, started, monthSuffix);
-      return total;
-    },
-    readInflight: () => Promise.resolve(privateInflight.get(app) ?? 0),
-    admitting: (work) =>
-      serialized(privateAdmissions, app, async () => {
-        const value = await work();
-        return { value, release: holdSlot(privateInflight, app) };
-      }),
-    recordMonthCost: (provider, monthSuffix, cost, recordedInD1) => {
-      const cache = privateSpendCache[provider];
-      if (!cache || cache.month !== monthSuffix) {
-        privateSpendCache[provider] = {
-          month: monthSuffix,
-          costMicrousd: cost,
-          syncedAt: Date.now(),
-          unrecorded: recordedInD1 ? 0 : cost,
-        };
-      } else {
-        privateSpendCache[provider] = {
-          ...cache,
-          costMicrousd: cache.costMicrousd + cost,
-          unrecorded: cache.unrecorded + (recordedInD1 ? 0 : cost),
-        };
-      }
-      const key = `${app}:${provider}`;
-      const own = callerSpendCache.get(key);
-      // Without a synced total the next read loads one from D1, which already holds this call or its unrecorded share.
-      if (own?.month === monthSuffix) {
-        callerSpendCache.set(key, {
-          ...own,
-          costMicrousd: own.costMicrousd + cost,
-          unrecorded: own.unrecorded + (recordedInD1 ? 0 : cost),
-        });
-      }
-    },
-    adjustMonthCost: (provider, monthSuffix, delta) => {
-      // D1 already holds the settled row; another month's cache, or none, reads it at its next sync.
-      const cache = privateSpendCache[provider];
-      if (cache?.month === monthSuffix)
-        privateSpendCache[provider] = { ...cache, costMicrousd: Math.max(0, cache.costMicrousd + delta) };
-      const key = `${app}:${provider}`;
-      const own = callerSpendCache.get(key);
-      if (own?.month === monthSuffix)
-        callerSpendCache.set(key, { ...own, costMicrousd: Math.max(0, own.costMicrousd + delta) });
-    },
-  };
+  const hooks = privateSpendHooks(store, app);
   const notAllowed = () => Promise.reject(new RpcError(Code.PERMISSION_DENIED, 'METHOD_NOT_ALLOWED', 'Not allowed.'));
   const target: ModelEngine = {
     environment: env,
@@ -305,7 +327,7 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
  */
 async function embedTexts(req: EmbedRequest, app: string, env: Env, store: Store) {
   const route = routeFor(req.model);
-  allowModel(app, route.provider);
+  allowModel(app, req.model);
   const policy = privateCaller(app);
   if (policy && !policy.embedModels.has(req.model))
     throw new RpcError(Code.PERMISSION_DENIED, 'MODEL_NOT_ALLOWED', 'This caller may use only its allowlisted models.');
@@ -326,7 +348,7 @@ async function embedTexts(req: EmbedRequest, app: string, env: Env, store: Store
     state: 'running',
     startedAt: timestamp(started),
     contentExpireTime: timestamp(started + CONTENT_DAYS * DAY),
-    contentAvailable: policy === null,
+    contentAvailable: keepsContent(app),
   });
   if (policy === null) await store.start(trace, request);
   const result = await embedWorkersAI(req.inputs, {
@@ -360,15 +382,17 @@ async function embedTexts(req: EmbedRequest, app: string, env: Env, store: Store
 
 /**
  * The error a new call of a non-interactive caller gets while pause_background_callers holds (`pause`), or null: every
- * POST but the closing of a conversation and the awaiting of a submitted turn, from a caller of BACKGROUND_CALLERS. A retryable UNAVAILABLE with reason
- * MODEL_MAINTENANCE (mailsort defers its whole pass for it; the Python client keeps only the code, so Todofy retries
- * each mail on its own backoff) and a Retry-After header at the pause's end.
+ * POST but the closing of a conversation, the awaiting of a submitted turn and the cancelling of a batch, from a caller
+ * of BACKGROUND_CALLERS or a private caller. A retryable UNAVAILABLE with reason MODEL_MAINTENANCE (mailsort defers its
+ * whole pass for it; the Python client keeps only the code, so Todofy retries each mail on its own backoff) and a
+ * Retry-After header at the pause's end.
  */
 export function pausedCall(request: Request, app: string, pause: CallerPause | null): RpcError | null {
-  if (pause === null || !BACKGROUND_CALLERS.includes(app) || request.method !== 'POST') return null;
-  // Closing a context and awaiting a submitted turn finish work already under way.
+  if (pause === null || !(BACKGROUND_CALLERS.includes(app) || privateCaller(app)) || request.method !== 'POST')
+    return null;
+  // Closing a context, awaiting a submitted turn and cancelling a batch finish work already under way.
   const path = new URL(request.url).pathname;
-  if (path.endsWith(':close') || path.endsWith(':awaitTurn')) return null;
+  if (path.endsWith(':close') || path.endsWith(':awaitTurn') || path.endsWith(':cancel')) return null;
   const seconds = Math.max(1, Math.ceil((pause.until - Date.now()) / 1000));
   return new RpcError(Code.UNAVAILABLE, 'MODEL_MAINTENANCE', 'Model Router has paused background calls for a while.', {
     headers: { 'retry-after': String(seconds) },
@@ -420,7 +444,7 @@ const modelApi = new HttpTranscoder(
       const models = modelCatalog(ctx.engine.environment);
       return Promise.resolve(
         create(ListModelsResponseSchema, {
-          models: privateModelsOf(ctx.app, models),
+          models: callerCatalog(ctx.app, models),
         }),
       );
     },
@@ -451,12 +475,13 @@ const consoleApi = new HttpTranscoder(
   },
 );
 
-/** A private caller's catalog: only the models it may generate or embed with. */
-function privateModelsOf<T extends { id: string }>(app: string, models: T[]): T[] {
-  const policy = privateCaller(app);
-  return policy
-    ? models.filter((model) => policy.generateModels.has(model.id) || policy.embedModels.has(model.id))
-    : models;
+/** A caller's catalog (allowModel): only the models it may use, without the efforts only the console may ask for. */
+function callerCatalog<T extends { id: string; efforts: string[] }>(app: string, models: T[]): T[] {
+  const allowed = callerModels(app);
+  if (allowed === null) return models;
+  return models
+    .filter((model) => allowed.has(model.id))
+    .map((model) => ({ ...model, efforts: model.efforts.filter((effort) => !CONSOLE_ONLY_EFFORTS.has(effort)) }));
 }
 
 /** The methods a private caller may call: list, generate and its batches, and embed when it lists an embedding model. */
@@ -498,9 +523,8 @@ export class RouterEngine extends DurableObject<Env> {
   /** One provider check per batch context at a time: a second AwaitTurn shares the running one. */
   private readonly checks = new Map<string, Promise<Generation>>();
   private readonly runs: OpRunStore;
-  /** Admissions in progress per caller, and a private caller's ordinary calls running here (it keeps no running row). */
+  /** Admissions in progress per caller (only binding callers and the console reach this object; knownApps). */
   private readonly admissions = new Map<string, Promise<unknown>>();
-  private readonly privateInflight = new Map<string, number>();
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.environment = env;
@@ -513,16 +537,6 @@ export class RouterEngine extends DurableObject<Env> {
     // pause_background_callers (ops-catalog.ts): a new call of a non-interactive caller waits for its end.
     const held = pausedCall(request, app, this.runs.pause(Date.now()));
     if (held) return modelApi.errorResponse(held, crypto.randomUUID(), request.method === 'HEAD');
-    if (privateCaller(app) && !allowsPrivateRoute(request, app))
-      return modelApi.errorResponse(
-        new RpcError(
-          Code.PERMISSION_DENIED,
-          'METHOD_NOT_ALLOWED',
-          'This caller may only list models or generate text.',
-        ),
-        crypto.randomUUID(),
-        request.method === 'HEAD',
-      );
     const context = { engine: this, app, owner: request.headers.get('x-router-owner') === 'true' };
     const result =
       (await modelApi.handle(request, context, crypto.randomUUID())) ??
@@ -568,50 +582,32 @@ export class RouterEngine extends DurableObject<Env> {
       controller,
     );
   }
-  /** Storage keys are <provider>_monthly:<month> and <provider>_unrecorded:<month>; OpenAI's keep their old names. */
+  /**
+   * The month's estimates are D1's recorded totals plus what D1 does not hold (a failed write, the reserved amount of a
+   * call without known usage), kept under <provider>_unrecorded:<month> and, for the caller's own,
+   * caller_unrecorded:<app>:<month>. A failed read of the provider's estimate refuses the call.
+   */
   private spendHooks(app: string): SpendHooks {
-    const kept = privateCaller(app) !== null;
     return {
       readCallerMonthCost: async (started, monthSuffix) => {
-        let pending = 0;
-        for (const provider of SPEND_PROVIDERS) pending += pendingPrivateCost(provider, monthSuffix, app);
-        return (await this.store.monthlyCallerTotal(app, started)) + pending;
+        const unrecorded = (await this.ctx.storage.get<number>(`caller_unrecorded:${app}:${monthSuffix}`)) ?? 0;
+        return (await this.store.monthlyCallerTotal(app, started)) + unrecorded;
       },
-      readInflight: async (started) =>
-        kept ? (this.privateInflight.get(app) ?? 0) : this.store.runningCount(app, started),
+      readInflight: (started) => this.store.runningCount(app, started),
       admitting: (work) =>
-        serialized(this.admissions, app, async () => {
-          const value = await work();
-          return { value, release: kept ? holdSlot(this.privateInflight, app) : () => undefined };
-        }),
+        serialized(this.admissions, app, async () => ({ value: await work(), release: () => undefined })),
       readMonthCost: async (provider, started, monthSuffix) => {
         const unrecorded = (await this.ctx.storage.get<number>(`${provider}_unrecorded:${monthSuffix}`)) ?? 0;
-        if (app === PRIVATE_INFERENCE_APP) {
-          const cacheKey = `${provider}_monthly:${monthSuffix}`;
-          const cached = await this.ctx.storage.get<number>(cacheKey);
-          if (cached === undefined) {
-            const monthCost = (await this.store.monthlyCost(provider, started).catch(() => 0)) + unrecorded;
-            await this.ctx.storage.put(cacheKey, monthCost);
-            return monthCost;
-          }
-          return cached;
+        try {
+          return (await this.store.monthlyCost(provider, started)) + unrecorded;
+        } catch {
+          throw spendUnreadable();
         }
-        return (await this.store.monthlyCost(provider, started)) + unrecorded;
       },
       recordMonthCost: async (provider, monthSuffix, cost, recordedInD1) => {
-        const cacheKey = `${provider}_monthly:${monthSuffix}`;
-        if (app === PRIVATE_INFERENCE_APP) {
-          const prev = (await this.ctx.storage.get<number>(cacheKey)) ?? 0;
-          await this.ctx.storage.put(cacheKey, prev + cost);
-          if (!recordedInD1) {
-            const unrecKey = `${provider}_unrecorded:${monthSuffix}`;
-            const prevUnrec = (await this.ctx.storage.get<number>(unrecKey)) ?? 0;
-            await this.ctx.storage.put(unrecKey, prevUnrec + cost);
-          }
-        } else {
-          const prev = await this.ctx.storage.get<number>(cacheKey);
-          if (prev !== undefined) await this.ctx.storage.put(cacheKey, prev + cost);
-        }
+        if (recordedInD1) return;
+        for (const key of [`${provider}_unrecorded:${monthSuffix}`, `caller_unrecorded:${app}:${monthSuffix}`])
+          await this.ctx.storage.put(key, ((await this.ctx.storage.get<number>(key)) ?? 0) + cost);
       },
     };
   }
@@ -860,7 +856,7 @@ export class RouterEngine extends DurableObject<Env> {
     const route = routeFor(req.model);
     if (route.provider !== 'codex' && route.provider !== 'anthropic')
       invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Contexts use Codex or Claude models.');
-    allowModel(app, route.provider);
+    allowModel(app, req.model, req.effort);
     validateConfig(
       create(GenerateRequestSchema, {
         model: req.model,

@@ -110,6 +110,11 @@ export interface SqlRestoreConfig {
   verify?: (sql: SqlStorage, tables: ReadonlySet<string>) => Verification[];
   /** The app's fresh start, in the last step's transaction: its sequence gaps and marks. */
   finish?: (sql: SqlStorage, state: RestoreState, now: number) => void;
+  /**
+   * Tables of excludedTables that older backups of this app still hold and that a restore leaves out (Personal MCP's
+   * push tables). Any other excluded table listed by a manifest is refused, as before.
+   */
+  retiredTables?: readonly string[];
 }
 
 export interface SqlRestore {
@@ -249,73 +254,332 @@ function wipe(storage: BackupStorage): void {
   });
 }
 
-export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): SqlRestore {
-  const { format, schemaVersion, order } = backup.config;
-  const withKv = backup.config.kvSkip !== undefined;
+/** What every restore step reads: the app's backup (its format, tables and order) and its restore hooks. */
+interface RestoreContext {
+  readonly backup: SqlBackup;
+  readonly config: SqlRestoreConfig;
+}
 
-  /** An unfinished restore: resumed for the same backup (or none named), refused for another; a drill's end starts over. */
-  function resume(storage: BackupStorage, named: string, drill: boolean): StartedRestore | null {
-    const current = restoreState(storage);
-    if (!current) return null;
-    if (current.drill) {
-      if (!drill) return refused('restore_running');
-      if (current.phase !== 'running') return null;
-    } else {
-      if (current.phase === 'done') return null;
-      if (drill) return refused('restore_running');
-    }
-    if (named !== '' && current.backup !== named) return refused('restore_running');
-    if (current.phase === 'failed')
-      storage.kv.put(RESTORE_KEY, { ...current, phase: 'running', errors: 0, error_code: '' });
-    return { ok: true, state: restoreState(storage) ?? current };
+type Manifest = Record<string, unknown> & { readonly created_at: string };
+
+/** An unfinished restore: resumed for the same backup (or none named), refused for another; a drill's end starts over. */
+function resume(storage: BackupStorage, named: string, drill: boolean): StartedRestore | null {
+  const current = restoreState(storage);
+  if (!current) return null;
+  if (current.drill) {
+    if (!drill) return refused('restore_running');
+    if (current.phase !== 'running') return null;
+  } else {
+    if (current.phase === 'done') return null;
+    if (drill) return refused('restore_running');
   }
+  if (named !== '' && current.backup !== named) return refused('restore_running');
+  if (current.phase === 'failed')
+    storage.kv.put(RESTORE_KEY, { ...current, phase: 'running', errors: 0, error_code: '' });
+  return { ok: true, state: restoreState(storage) ?? current };
+}
 
-  /** The manifest's families when this release has each table with its columns (and primary key). */
-  function manifestTables(
-    manifest: Record<string, unknown>,
-    store: readonly StoreTable[],
-    prefix: string,
-  ): RestoreTable[] | StartedRestore {
-    if (!Array.isArray(manifest.tables)) return refused('backup_unreadable');
-    const listed: unknown[] = manifest.tables;
-    if (!listed.every((table) => isRecord(table) && typeof table.name === 'string' && strings(table.columns)))
-      return refused('backup_unreadable');
-    // A table or columns this release does not have first, whatever else is wrong with the backup.
-    for (const table of listed as { name: string; columns: string[]; key?: unknown }[]) {
-      const current = store.find((candidate) => candidate.name === table.name);
-      if (
-        !current ||
-        !table.columns.every((column) => current.columns.includes(column)) ||
-        (order === 'key' ? JSON.stringify(table.key) !== JSON.stringify(current.key) : table.columns[0] !== 'rowid')
+/**
+ * The manifest's families when this release has each table with its columns (and primary key). A retired table
+ * (config.retiredTables) that an older backup still holds is not restored.
+ */
+function manifestTables(
+  { backup, config }: RestoreContext,
+  manifest: Record<string, unknown>,
+  store: readonly StoreTable[],
+  prefix: string,
+): RestoreTable[] | StartedRestore {
+  const { order } = backup.config;
+  if (!Array.isArray(manifest.tables)) return refused('backup_unreadable');
+  const all: unknown[] = manifest.tables;
+  if (!all.every((table) => isRecord(table) && typeof table.name === 'string' && strings(table.columns)))
+    return refused('backup_unreadable');
+  const retired = config.retiredTables ?? [];
+  const listed = (all as { name: string }[]).filter((table) => !retired.includes(table.name));
+  // A table or columns this release does not have first, whatever else is wrong with the backup.
+  for (const table of listed as { name: string; columns: string[]; key?: unknown }[]) {
+    const current = store.find((candidate) => candidate.name === table.name);
+    if (
+      !current ||
+      !table.columns.every((column) => current.columns.includes(column)) ||
+      (order === 'key' ? JSON.stringify(table.key) !== JSON.stringify(current.key) : table.columns[0] !== 'rowid')
+    )
+      return refused('backup_unsupported', table.name);
+  }
+  const tables: RestoreTable[] = [];
+  for (const table of listed as {
+    name: string;
+    columns: string[];
+    rows?: unknown;
+    parts?: unknown;
+    sequence?: unknown;
+  }[]) {
+    if (!count(table.rows) || !parts(table.parts, prefix)) return refused('backup_unreadable');
+    const key = store.find((candidate) => candidate.name === table.name)?.key;
+    tables.push({
+      name: table.name,
+      columns: table.columns,
+      ...(order === 'key' ? { key: key ?? [] } : {}),
+      rows: table.rows,
+      parts: table.parts,
+      sequence: typeof table.sequence === 'number' ? table.sequence : null,
+    });
+  }
+  if (backup.config.kvSkip !== undefined) {
+    const kv = manifest.kv;
+    if (!isRecord(kv) || !count(kv.rows) || !parts(kv.parts, prefix)) return refused('backup_unreadable');
+    tables.push({ name: KV_FAMILY, columns: null, rows: kv.rows, parts: kv.parts, sequence: null });
+  }
+  return tables;
+}
+
+/** The backup to restore: the named one, or the newest complete one's (latest.json); null when there is none. */
+async function backupPrefix(bucket: R2Bucket, named: string): Promise<string | null> {
+  if (named !== '') return named;
+  const latest = await bucket.get(LATEST);
+  const key: unknown =
+    latest === null
+      ? null
+      : await latest.json<{ key?: unknown }>().then(
+          (value) => value.key,
+          () => null,
+        );
+  return typeof key === 'string' && PREFIX.test(key) ? key : null;
+}
+
+/** The backup's manifest when it is in the app's format with a creation time, or the refusal. */
+async function readManifest(
+  bucket: R2Bucket,
+  prefix: string,
+  format: string,
+): Promise<{ readonly manifest: Manifest } | { readonly refusal: StartedRestore }> {
+  const object = await bucket.get(prefix + MANIFEST);
+  if (!object) return { refusal: refused('backup_not_found') };
+  let manifest: unknown;
+  try {
+    manifest = await object.json();
+  } catch {
+    return { refusal: refused('backup_unreadable') };
+  }
+  if (
+    !isRecord(manifest) ||
+    manifest.format !== format ||
+    typeof manifest.created_at !== 'string' ||
+    !TIMESTAMP.test(manifest.created_at)
+  )
+    return { refusal: refused('backup_unreadable') };
+  return { manifest: manifest as Manifest };
+}
+
+/** The new restore's first state, with nothing loaded yet. */
+function firstState(
+  prefix: string,
+  manifest: Manifest,
+  schema: number,
+  { tables, drill, now }: { readonly tables: RestoreTable[]; readonly drill: boolean; readonly now: number },
+): RestoreState {
+  return {
+    backup: prefix,
+    phase: 'running',
+    ...(drill ? { drill: true as const } : {}),
+    started_at: now,
+    finished_at: null,
+    backup_created_at: manifest.created_at,
+    schema_version: schema,
+    tables,
+    next: { table: 0, part: 0 },
+    loaded: {},
+    errors: 0,
+    error_code: '',
+    verification: null,
+  };
+}
+
+/** Reads a part's rows (JSON lines); a line that is not JSON fails the part. */
+function parseRows(lines: string[]): unknown[] {
+  try {
+    return lines.map((line) => JSON.parse(line) as unknown);
+  } catch {
+    throw new RestoreFailure('part_unreadable');
+  }
+}
+
+/** Puts a part's key-value pairs and reads each back. */
+function loadKv(storage: BackupStorage, rows: unknown[]): void {
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== 'string')
+      throw new RestoreFailure('part_unreadable');
+    storage.kv.put(row[0], row[1]);
+    if (JSON.stringify([row[0], storage.kv.get(row[0])]) !== JSON.stringify(row))
+      throw new RestoreFailure('row_mismatch');
+  }
+}
+
+/** Inserts a part's rows and reads them back: the same bytes, or the transaction rolls back. */
+function load({ backup }: RestoreContext, storage: BackupStorage, table: RestoreTable, lines: string[]): void {
+  const rows = parseRows(lines);
+  if (table.columns === null) {
+    loadKv(storage, rows);
+    return;
+  }
+  const columns = table.columns.map((column) => `"${column}"`).join(',');
+  const insert = `INSERT INTO "${table.name}"(${columns}) VALUES (${table.columns.map(() => '?').join(',')})`;
+  const checked: unknown[][] = [];
+  for (const row of rows) {
+    if (!Array.isArray(row) || row.length !== table.columns.length) throw new RestoreFailure('part_unreadable');
+    const values = row.map(decodeValue);
+    try {
+      storage.sql.exec(insert, ...values);
+    } catch {
+      throw new RestoreFailure('insert_failed');
+    }
+    checked.push(row);
+  }
+  const first = checked[0],
+    last = checked.at(-1);
+  if (first === undefined || last === undefined) return;
+  let stored: Iterable<unknown[]>;
+  if (table.key) {
+    const keyed = { name: table.name, sql: '', columns: table.columns, key: table.key };
+    stored = backup.tableRows(storage.sql, keyed, {
+      from: backup.rowKey(keyed, first),
+      through: backup.rowKey(keyed, last),
+    });
+  } else {
+    stored = storage.sql
+      .exec(
+        `SELECT ${columns} FROM "${table.name}" WHERE rowid >= ? AND rowid <= ? ORDER BY rowid`,
+        first[0] as number,
+        last[0] as number,
       )
-        return refused('backup_unsupported', table.name);
-    }
-    const tables: RestoreTable[] = [];
-    for (const table of listed as {
-      name: string;
-      columns: string[];
-      rows?: unknown;
-      parts?: unknown;
-      sequence?: unknown;
-    }[]) {
-      if (!count(table.rows) || !parts(table.parts, prefix)) return refused('backup_unreadable');
-      const key = store.find((candidate) => candidate.name === table.name)?.key;
-      tables.push({
-        name: table.name,
-        columns: table.columns,
-        ...(order === 'key' ? { key: key ?? [] } : {}),
-        rows: table.rows,
-        parts: table.parts,
-        sequence: typeof table.sequence === 'number' ? table.sequence : null,
-      });
-    }
-    if (withKv) {
-      const kv = manifest.kv;
-      if (!isRecord(kv) || !count(kv.rows) || !parts(kv.parts, prefix)) return refused('backup_unreadable');
-      tables.push({ name: KV_FAMILY, columns: null, rows: kv.rows, parts: kv.parts, sequence: null });
-    }
-    return tables;
+      .raw();
   }
+  if ([...stored].map(rowLine).join('\n') !== lines.join('\n')) throw new RestoreFailure('row_mismatch');
+}
+
+/** The verification, the sequences that must not go back and the app's fresh start, in one transaction; a drill's end. */
+function finish({ backup, config }: RestoreContext, storage: BackupStorage, state: RestoreState, now: number): void {
+  const verification: Verification[] = state.tables.map((table) => {
+    const restored =
+      table.columns === null
+        ? (state.loaded[table.name] ?? 0)
+        : storage.sql
+            .exec<{ n: number }>(`SELECT count(*) AS n FROM "${table.name}" WHERE ${backup.rowFilter(table.name)}`)
+            .one().n;
+    return { name: table.name, expected: table.rows, restored, ok: restored === table.rows };
+  });
+  verification.push(...(config.verify?.(storage.sql, new Set(state.tables.map((table) => table.name))) ?? []));
+  const ok = verification.every((item) => item.ok);
+  const end: RestoreState = {
+    ...state,
+    phase: ok ? 'done' : 'failed',
+    finished_at: now,
+    verification,
+    error_code: ok ? '' : 'verification_failed',
+  };
+  storage.transactionSync(() => {
+    // Never below the backup's sequence: rows after its last one may have been numbered already.
+    for (const table of state.tables) {
+      if (table.sequence === null || table.columns === null) continue;
+      storage.sql.exec('DELETE FROM sqlite_sequence WHERE name = ?', table.name);
+      storage.sql.exec(
+        `INSERT INTO sqlite_sequence (name, seq) VALUES (?, max((SELECT coalesce(max(rowid), 0) FROM "${table.name}"), ?))`,
+        table.name,
+        table.sequence,
+      );
+    }
+    config.finish?.(storage.sql, state, now);
+    storage.kv.delete(BACKUP_KEY);
+    storage.kv.put(RESTORE_KEY, end);
+  });
+  if (state.drill) {
+    wipe(storage);
+    storage.kv.put(RESTORE_KEY, end);
+  }
+  log({
+    [ok ? 'done' : 'failed']: state.backup,
+    rows: verification.reduce((sum, item) => sum + item.restored, 0),
+    ...(state.drill ? { drill: true } : {}),
+  });
+}
+
+/** Loads parts in order within one step's byte and read budget, each in its own transaction with its progress. */
+async function loadParts(
+  context: RestoreContext,
+  storage: BackupStorage,
+  bucket: R2Bucket,
+  state: RestoreState,
+): Promise<void> {
+  let budget = RESTORE_STEP_BYTES;
+  let reads = 0;
+  while (budget > 0 && reads < RESTORE_STEP_PARTS && state.next.table < state.tables.length) {
+    const table = state.tables[state.next.table];
+    const part = table?.parts[state.next.part];
+    if (!table || !part) {
+      state.next = { table: state.next.table + 1, part: 0 };
+      continue;
+    }
+    reads += 1;
+    const lines = await readPart(bucket, part);
+    const next = { table: state.next.table, part: state.next.part + 1 };
+    const loaded = { ...state.loaded, [table.name]: (state.loaded[table.name] ?? 0) + lines.length };
+    storage.transactionSync(() => {
+      load(context, storage, table, lines);
+      storage.kv.put(RESTORE_KEY, { ...state, next, loaded, errors: 0, error_code: '' });
+    });
+    state.next = next;
+    state.loaded = loaded;
+    state.errors = 0;
+    state.error_code = '';
+    budget -= lines.reduce((sum, line) => sum + line.length + 1, 0);
+  }
+}
+
+/** Counts a failed step; the third in a row fails the restore (and wipes a drill's rows). */
+function stepFailed(storage: BackupStorage, state: RestoreState, error: unknown, now: number): number | null {
+  const code = error instanceof RestoreFailure ? error.code : 'storage_error';
+  const latest = restoreState(storage) ?? state;
+  const errors = latest.errors + 1;
+  const failed = errors >= RESTORE_MAX_ERRORS;
+  log({
+    error: code,
+    errors,
+    ...(failed ? { failed: latest.backup } : {}),
+    ...(latest.drill ? { drill: true } : {}),
+  });
+  const end: RestoreState = {
+    ...latest,
+    errors,
+    error_code: code,
+    ...(failed ? { phase: 'failed' as const, finished_at: now } : {}),
+  };
+  if (failed && latest.drill) wipe(storage);
+  storage.kv.put(RESTORE_KEY, end);
+  return failed ? null : now + RESTORE_RETRY_MS;
+}
+
+async function restoreStep(
+  context: RestoreContext,
+  storage: BackupStorage,
+  bucket: R2Bucket | undefined,
+  now: number,
+): Promise<number | null> {
+  const state = restoreState(storage);
+  if (state?.phase !== 'running') return null;
+  try {
+    if (!bucket) throw new RestoreFailure(context.config.unbound ?? 'backup_not_found');
+    await loadParts(context, storage, bucket, state);
+    if (state.next.table < state.tables.length) return now + RESTORE_CONTINUE_MS;
+    finish(context, storage, state, now);
+    return null;
+  } catch (error) {
+    return stepFailed(storage, state, error, now);
+  }
+}
+
+export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): SqlRestore {
+  const context: RestoreContext = { backup, config };
+  const { format, schemaVersion } = backup.config;
 
   async function startRestore(
     storage: BackupStorage,
@@ -330,58 +594,21 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
     if (resumed) return resumed;
     if (!backup.storeIsEmpty(storage.sql)) return refused('store_not_empty');
     if (!bucket) return refused('backup_not_found');
-    let prefix = named;
-    if (prefix === '') {
-      const latest = await bucket.get(LATEST);
-      const key: unknown =
-        latest === null
-          ? null
-          : await latest.json<{ key?: unknown }>().then(
-              (value) => value.key,
-              () => null,
-            );
-      if (typeof key !== 'string' || !PREFIX.test(key)) return refused('backup_not_found');
-      prefix = key;
-    }
-    const object = await bucket.get(prefix + MANIFEST);
-    if (!object) return refused('backup_not_found');
-    let manifest: unknown;
-    try {
-      manifest = await object.json();
-    } catch {
-      return refused('backup_unreadable');
-    }
-    if (
-      !isRecord(manifest) ||
-      manifest.format !== format ||
-      typeof manifest.created_at !== 'string' ||
-      !TIMESTAMP.test(manifest.created_at)
-    )
-      return refused('backup_unreadable');
+    const prefix = await backupPrefix(bucket, named);
+    if (prefix === null) return refused('backup_not_found');
+    const read = await readManifest(bucket, prefix, format);
+    if ('refusal' in read) return read.refusal;
+    const { manifest } = read;
     // A backup newer than this release: deploy the release that made it first.
     const schema = manifest.schema_version;
     if (typeof schema !== 'number' || schema > schemaVersion) return refused('backup_unsupported');
-    const tables = manifestTables(manifest, backup.storeTables(storage.sql), prefix);
+    const tables = manifestTables(context, manifest, backup.storeTables(storage.sql), prefix);
     if (!Array.isArray(tables)) return tables;
     // Other calls ran while the backup was read: check again, with nothing awaited until the state is stored.
     const raced = resume(storage, prefix, drill);
     if (raced) return raced;
     if (!backup.storeIsEmpty(storage.sql)) return refused('store_not_empty');
-    const state: RestoreState = {
-      backup: prefix,
-      phase: 'running',
-      ...(drill ? { drill: true as const } : {}),
-      started_at: now,
-      finished_at: null,
-      backup_created_at: manifest.created_at,
-      schema_version: schema,
-      tables,
-      next: { table: 0, part: 0 },
-      loaded: {},
-      errors: 0,
-      error_code: '',
-      verification: null,
-    };
+    const state = firstState(prefix, manifest, schema, { tables, drill, now });
     // Rows that are no data would collide with the backup's own or be counted with them.
     storage.transactionSync(() => {
       backup.deleteNoDataRows(storage.sql);
@@ -391,162 +618,12 @@ export function sqlRestore(backup: SqlBackup, config: SqlRestoreConfig = {}): Sq
     return { ok: true, state };
   }
 
-  /** Inserts a part's rows and reads them back: the same bytes, or the transaction rolls back. */
-  function load(storage: BackupStorage, table: RestoreTable, lines: string[]): void {
-    let rows: unknown[];
-    try {
-      rows = lines.map((line) => JSON.parse(line) as unknown);
-    } catch {
-      throw new RestoreFailure('part_unreadable');
-    }
-    if (table.columns === null) {
-      for (const row of rows) {
-        if (!Array.isArray(row) || row.length !== 2 || typeof row[0] !== 'string')
-          throw new RestoreFailure('part_unreadable');
-        storage.kv.put(row[0], row[1]);
-        if (JSON.stringify([row[0], storage.kv.get(row[0])]) !== JSON.stringify(row))
-          throw new RestoreFailure('row_mismatch');
-      }
-      return;
-    }
-    const columns = table.columns.map((column) => `"${column}"`).join(',');
-    const insert = `INSERT INTO "${table.name}"(${columns}) VALUES (${table.columns.map(() => '?').join(',')})`;
-    const checked: unknown[][] = [];
-    for (const row of rows) {
-      if (!Array.isArray(row) || row.length !== table.columns.length) throw new RestoreFailure('part_unreadable');
-      const values = row.map(decodeValue);
-      try {
-        storage.sql.exec(insert, ...values);
-      } catch {
-        throw new RestoreFailure('insert_failed');
-      }
-      checked.push(row);
-    }
-    const first = checked[0],
-      last = checked.at(-1);
-    if (first === undefined || last === undefined) return;
-    let stored: Iterable<unknown[]>;
-    if (table.key) {
-      const keyed = { name: table.name, sql: '', columns: table.columns, key: table.key };
-      stored = backup.tableRows(storage.sql, keyed, {
-        from: backup.rowKey(keyed, first),
-        through: backup.rowKey(keyed, last),
-      });
-    } else {
-      stored = storage.sql
-        .exec(
-          `SELECT ${columns} FROM "${table.name}" WHERE rowid >= ? AND rowid <= ? ORDER BY rowid`,
-          first[0] as number,
-          last[0] as number,
-        )
-        .raw();
-    }
-    if ([...stored].map(rowLine).join('\n') !== lines.join('\n')) throw new RestoreFailure('row_mismatch');
-  }
-
-  /** The verification, the sequences that must not go back and the app's fresh start, in one transaction; a drill's end. */
-  function finish(storage: BackupStorage, state: RestoreState, now: number): void {
-    const verification: Verification[] = state.tables.map((table) => {
-      const restored =
-        table.columns === null
-          ? (state.loaded[table.name] ?? 0)
-          : storage.sql
-              .exec<{ n: number }>(`SELECT count(*) AS n FROM "${table.name}" WHERE ${backup.rowFilter(table.name)}`)
-              .one().n;
-      return { name: table.name, expected: table.rows, restored, ok: restored === table.rows };
-    });
-    verification.push(...(config.verify?.(storage.sql, new Set(state.tables.map((table) => table.name))) ?? []));
-    const ok = verification.every((item) => item.ok);
-    const end: RestoreState = {
-      ...state,
-      phase: ok ? 'done' : 'failed',
-      finished_at: now,
-      verification,
-      error_code: ok ? '' : 'verification_failed',
-    };
-    storage.transactionSync(() => {
-      // Never below the backup's sequence: rows after its last one may have been numbered already.
-      for (const table of state.tables) {
-        if (table.sequence === null || table.columns === null) continue;
-        storage.sql.exec('DELETE FROM sqlite_sequence WHERE name = ?', table.name);
-        storage.sql.exec(
-          `INSERT INTO sqlite_sequence (name, seq) VALUES (?, max((SELECT coalesce(max(rowid), 0) FROM "${table.name}"), ?))`,
-          table.name,
-          table.sequence,
-        );
-      }
-      config.finish?.(storage.sql, state, now);
-      storage.kv.delete(BACKUP_KEY);
-      storage.kv.put(RESTORE_KEY, end);
-    });
-    if (state.drill) {
-      wipe(storage);
-      storage.kv.put(RESTORE_KEY, end);
-    }
-    log({
-      [ok ? 'done' : 'failed']: state.backup,
-      rows: verification.reduce((sum, item) => sum + item.restored, 0),
-      ...(state.drill ? { drill: true } : {}),
-    });
-  }
-
-  async function restoreStep(
-    storage: BackupStorage,
-    bucket: R2Bucket | undefined,
-    now: number,
-  ): Promise<number | null> {
-    const state = restoreState(storage);
-    if (state?.phase !== 'running') return null;
-    try {
-      if (!bucket) throw new RestoreFailure(config.unbound ?? 'backup_not_found');
-      let budget = RESTORE_STEP_BYTES;
-      let reads = 0;
-      while (budget > 0 && reads < RESTORE_STEP_PARTS && state.next.table < state.tables.length) {
-        const table = state.tables[state.next.table];
-        const part = table?.parts[state.next.part];
-        if (!table || !part) {
-          state.next = { table: state.next.table + 1, part: 0 };
-          continue;
-        }
-        reads += 1;
-        const lines = await readPart(bucket, part);
-        const next = { table: state.next.table, part: state.next.part + 1 };
-        const loaded = { ...state.loaded, [table.name]: (state.loaded[table.name] ?? 0) + lines.length };
-        storage.transactionSync(() => {
-          load(storage, table, lines);
-          storage.kv.put(RESTORE_KEY, { ...state, next, loaded, errors: 0, error_code: '' });
-        });
-        state.next = next;
-        state.loaded = loaded;
-        state.errors = 0;
-        state.error_code = '';
-        budget -= lines.reduce((sum, line) => sum + line.length + 1, 0);
-      }
-      if (state.next.table < state.tables.length) return now + RESTORE_CONTINUE_MS;
-      finish(storage, state, now);
-      return null;
-    } catch (error) {
-      const code = error instanceof RestoreFailure ? error.code : 'storage_error';
-      const latest = restoreState(storage) ?? state;
-      const errors = latest.errors + 1;
-      const failed = errors >= RESTORE_MAX_ERRORS;
-      log({
-        error: code,
-        errors,
-        ...(failed ? { failed: latest.backup } : {}),
-        ...(latest.drill ? { drill: true } : {}),
-      });
-      const end: RestoreState = {
-        ...latest,
-        errors,
-        error_code: code,
-        ...(failed ? { phase: 'failed' as const, finished_at: now } : {}),
-      };
-      if (failed && latest.drill) wipe(storage);
-      storage.kv.put(RESTORE_KEY, end);
-      return failed ? null : now + RESTORE_RETRY_MS;
-    }
-  }
-
-  return { restoreState, restoreUnfinished, restoreDue, restoreProgress, startRestore, restoreStep };
+  return {
+    restoreState,
+    restoreUnfinished,
+    restoreDue,
+    restoreProgress,
+    startRestore,
+    restoreStep: (storage, bucket, now) => restoreStep(context, storage, bucket, now),
+  };
 }

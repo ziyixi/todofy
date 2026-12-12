@@ -76,6 +76,7 @@ describe('the diagram', () => {
       'approved_pending_fix -fix_merged/agent-> fixed_pending_verify',
       'approved_pending_fix -fix_failed/agent-> needs_owner',
       'approved_pending_fix -fix_explained/agent-> harmless',
+      'needs_owner -fix_explained/agent-> harmless',
       'needs_owner -owner_done/owner-> fixed_pending_verify',
       'needs_owner -reject/owner-> in_progress',
       'needs_owner -shelve/owner-> shelved',

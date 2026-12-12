@@ -330,6 +330,7 @@ describe("entry health (the tile: the entry's own health, Q2)", () => {
       'backup_failed',
       'second_copy_failed',
       'second_copy_stale',
+      'second_copy_missing',
     ]);
     expect(state('links', { statuses: {} })).toMatchObject({ level: 'unknown', reason: 'never_checked', metric: null });
     const stale = status('links', {

@@ -249,7 +249,7 @@ def _decision_ny_dates(decision_ns: np.ndarray) -> list[date | None]:
         return out
     ts_index = pd.DatetimeIndex(decision_ns[valid_idx], tz="UTC").tz_convert(NEW_YORK)
     ny_dates = ts_index.date
-    for pos, d_val in zip(valid_idx.tolist(), ny_dates):
+    for pos, d_val in zip(valid_idx.tolist(), ny_dates, strict=True):
         out[pos] = d_val
     return out
 
@@ -350,7 +350,7 @@ def _extract_fundamental_numeric(
 
     chosen_val: str | None = None
     chosen_st: str | None = None
-    for v_col, s_col in zip(value_cols, status_cols):
+    for v_col, s_col in zip(value_cols, status_cols, strict=True):
         if v_col in work.columns:
             chosen_val = v_col
             chosen_st = s_col if s_col in work.columns else None
@@ -505,7 +505,7 @@ def reference_features(
     # Evaluate once per unique decision_ns because reference series are asset-invariant.
     unique_ns = sorted({int(x) for x in decision_ns.tolist() if x != NAT})
     ns_to_date: dict[int, date | None] = {}
-    for ns_val, d_val in zip(decision_ns.tolist(), ny_dates):
+    for ns_val, d_val in zip(decision_ns.tolist(), ny_dates, strict=True):
         if ns_val != NAT and int(ns_val) not in ns_to_date:
             ns_to_date[int(ns_val)] = d_val
 
@@ -897,7 +897,9 @@ def insider_features(
 
     n = len(candidates)
     sample_ciks = _resolve_candidate_ciks(version, candidates)
-    mapped_assets = list(dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks) if cik))
+    mapped_assets = list(
+        dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks, strict=True) if cik)
+    )
     if mapped_assets:
         tx_df, present = _read_optional_family(
             version,
@@ -1204,51 +1206,15 @@ class _ShortInterestRow:
     split_flag: bool
 
 
-def short_interest_features(
-    version: Any,
-    candidates: pd.DataFrame,
+def _short_interest_rows(
+    si_df: pd.DataFrame,
     *,
-    time_policy: str,
-    fundamentals: pd.DataFrame | None = None,
-    allow_unverified_links: bool = False,
-) -> pd.DataFrame:
-    """Point-in-time FINRA bi-monthly exchange short-interest features."""
-    policy = _validate_candidates(candidates, time_policy)
-    selected_assets = list(dict.fromkeys(candidates["asset_id"].astype(str)))
-    si_df, present = _read_optional_family(
-        version,
-        "short_interest",
-        symbols=selected_assets if selected_assets else None,
-    )
-    if not present or si_df is None:
-        return _empty_result(candidates, ["short_interest"])
-
-    n = len(candidates)
-    decision_ns = clocks.instants(candidates["decision_at"])
-    sig_days = [_parse_iso_day(s) or clocks.day(s) for s in candidates["signal_session"]]
-    shares_out = _extract_fundamental_numeric(
-        fundamentals,
-        candidates,
-        (
-            "shares_outstanding_value",
-            "shares_outstanding_i_value",
-            "instant_shares_outstanding_value",
-        ),
-        (
-            "shares_outstanding_status",
-            "shares_outstanding_i_status",
-            "instant_shares_outstanding_status",
-        ),
-    )
-
-    # Prepare session ordinal axis for session-age counting.
-    cal_raw = getattr(version, "calendar", None)
-    if cal_raw is None and isinstance(version, Mapping):
-        cal_raw = version.get("calendar", [])
-    archive_start_ns = _first_short_interest_available_ns(version, cal_raw or [])
-    min_day = min(sig_days) if sig_days else date(2017, 12, 29)
-    max_day = max(sig_days) if sig_days else date(2026, 12, 31)
-
+    min_day: date,
+    policy: str,
+    allow_unverified_links: bool,
+) -> tuple[dict[str, list[_ShortInterestRow]], date]:
+    """The usable short-interest rows per asset in settlement order, and min_day moved back to the earliest
+    settlement among them."""
     by_asset: dict[str, list[_ShortInterestRow]] = {}
     if not si_df.empty and {"asset_id", "settlement_date", "available_at"}.issubset(si_df.columns):
         work = si_df.copy()
@@ -1306,6 +1272,60 @@ def short_interest_features(
                         split_flag=_is_split_flagged(rec.get("split_flag")),
                     )
                 )
+    return by_asset, min_day
+
+
+def short_interest_features(
+    version: Any,
+    candidates: pd.DataFrame,
+    *,
+    time_policy: str,
+    fundamentals: pd.DataFrame | None = None,
+    allow_unverified_links: bool = False,
+) -> pd.DataFrame:
+    """Point-in-time FINRA bi-monthly exchange short-interest features."""
+    policy = _validate_candidates(candidates, time_policy)
+    selected_assets = list(dict.fromkeys(candidates["asset_id"].astype(str)))
+    si_df, present = _read_optional_family(
+        version,
+        "short_interest",
+        symbols=selected_assets if selected_assets else None,
+    )
+    if not present or si_df is None:
+        return _empty_result(candidates, ["short_interest"])
+
+    n = len(candidates)
+    decision_ns = clocks.instants(candidates["decision_at"])
+    sig_days = [_parse_iso_day(s) or clocks.day(s) for s in candidates["signal_session"]]
+    shares_out = _extract_fundamental_numeric(
+        fundamentals,
+        candidates,
+        (
+            "shares_outstanding_value",
+            "shares_outstanding_i_value",
+            "instant_shares_outstanding_value",
+        ),
+        (
+            "shares_outstanding_status",
+            "shares_outstanding_i_status",
+            "instant_shares_outstanding_status",
+        ),
+    )
+
+    # Prepare session ordinal axis for session-age counting.
+    cal_raw = getattr(version, "calendar", None)
+    if cal_raw is None and isinstance(version, Mapping):
+        cal_raw = version.get("calendar", [])
+    archive_start_ns = _first_short_interest_available_ns(version, cal_raw or [])
+    min_day = min(sig_days) if sig_days else date(2017, 12, 29)
+    max_day = max(sig_days) if sig_days else date(2026, 12, 31)
+
+    by_asset, min_day = _short_interest_rows(
+        si_df,
+        min_day=min_day,
+        policy=policy,
+        allow_unverified_links=allow_unverified_links,
+    )
 
     session_ords = _extended_session_ordinals(cal_raw or [], min_day, max_day)
 
@@ -1412,7 +1432,9 @@ def text_change_features(
 
     n = len(candidates)
     sample_ciks = _resolve_candidate_ciks(version, candidates)
-    mapped_assets = list(dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks) if cik))
+    mapped_assets = list(
+        dict.fromkeys(aid for aid, cik in zip(candidates["asset_id"].astype(str), sample_ciks, strict=True) if cik)
+    )
     if mapped_assets:
         txt_df, present = _read_optional_family(
             version,
@@ -1716,10 +1738,7 @@ def _rank_eligible_mask(version: Any, candidates: pd.DataFrame) -> np.ndarray:
     if "in_universe" in candidates.columns:
         in_uni = candidates["in_universe"]
         # Static-universe candidates have all-NA in_universe; treat non-False as eligible.
-        if in_uni.isna().all():
-            member_mask = np.ones(n, dtype=bool)
-        else:
-            member_mask = in_uni.fillna(False).to_numpy(dtype=bool)
+        member_mask = np.ones(n, dtype=bool) if in_uni.isna().all() else in_uni.fillna(False).to_numpy(dtype=bool)
     else:
         member_mask = np.ones(n, dtype=bool)
 
@@ -1786,10 +1805,7 @@ def extra_features(
         if not part.columns.empty:
             frames.append(part)
 
-    if frames:
-        result = pd.concat(frames, axis=1)
-    else:
-        result = pd.DataFrame(index=candidates.index)
+    result = pd.concat(frames, axis=1) if frames else pd.DataFrame(index=candidates.index)
 
     if ranks and not result.columns.empty and len(candidates) > 0:
         eligible = _rank_eligible_mask(version, candidates)

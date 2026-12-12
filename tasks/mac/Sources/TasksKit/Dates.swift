@@ -63,6 +63,13 @@ public enum TaskDates {
     public static func shortWeekday(_ value: String) -> String { display(value, "EEE") }
     public static func dayNumber(_ value: String) -> String { display(value, "d") }
 
+    /// A seven-day span from `start`: "Dec 11 – 17", or "Dec 29 – Jan 4" across a month.
+    public static func weekRange(_ start: String) -> String {
+        let end = shift(start, days: 6)
+        let sameMonth = start.prefix(7) == end.prefix(7)
+        return "\(display(start, "MMMd")) – \(display(end, sameMonth ? "d" : "MMMd"))"
+    }
+
     /// The clock time of an RFC 3339 instant in `timeZone`, "HH:mm" (scheduledTime).
     public static func clock(_ datetime: String, _ timeZone: String) -> String {
         guard !datetime.isEmpty, let date = parseInstant(datetime) else { return "" }

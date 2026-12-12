@@ -131,7 +131,8 @@ function filterOf(input: {
   return Object.keys(filter).length > 0 ? { filter } : {};
 }
 
-export function registerGraphTools(server: McpServer, env: GraphToolEnv): void {
+/** Graph lookups: resolving an entity and listing its links. */
+function registerGraphLookups(server: McpServer, env: GraphToolEnv): void {
   server.registerTool(
     'graph_resolve',
     {
@@ -206,7 +207,10 @@ export function registerGraphTools(server: McpServer, env: GraphToolEnv): void {
         ),
       ),
   );
+}
 
+/** Graph paths between entities and the recent links. */
+function registerGraphPaths(server: McpServer, env: GraphToolEnv): void {
   server.registerTool(
     'graph_paths',
     {
@@ -272,4 +276,9 @@ export function registerGraphTools(server: McpServer, env: GraphToolEnv): void {
         ),
       ),
   );
+}
+
+export function registerGraphTools(server: McpServer, env: GraphToolEnv): void {
+  registerGraphLookups(server, env);
+  registerGraphPaths(server, env);
 }

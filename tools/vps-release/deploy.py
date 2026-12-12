@@ -4,6 +4,7 @@ import argparse
 import json
 import os
 import time
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -56,6 +57,8 @@ def verified_snapshot(node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...]
                     and type(item.unknown_count) is int
                     and item.unknown_count > 0
                 )
+                # The gateway's degraded health is its login, not its release.
+                and not (item.workload_key == "codex-gateway" and item.health_state == "degraded")
             )
             or not fresh(item.observed_at, now)
         ):
@@ -77,22 +80,33 @@ def verified_snapshot(node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...]
     return True
 
 
+def deployed_source(node: pb.NodeStatus, keys: set[str]) -> str | None:
+    """The one source the selected workloads' configured release targets name; None before any or when they differ."""
+    sources = {
+        item.workload_key: item.release.desired.source_sha
+        for item in node.workloads
+        if item.workload_key in keys and item.release is not None and item.release.desired is not None
+    }
+    values = set(sources.values())
+    return values.pop() if set(sources) == keys and len(values) == 1 else None
+
+
 class Deployment:
     def __init__(
         self,
         transport: Transport,
         *,
-        monotonic=time.monotonic,
-        sleep=time.sleep,
-        now=lambda: datetime.now(UTC),
-    ):
+        monotonic: Callable[[], float] = time.monotonic,
+        sleep: Callable[[float], None] = time.sleep,
+        now: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self.transport, self.monotonic, self.sleep, self.now = (
             transport,
             monotonic,
             sleep,
             now,
         )
-        self.business_state = {}
+        self.business_state: dict[str, dict[str, object]] = {}
 
     def call(self, method: str, request: object, deadline: float) -> object:
         while True:
@@ -110,6 +124,14 @@ class Deployment:
                 raise ReleaseFailure("RELEASE_OBSERVATION_TIMEOUT")
             return result
 
+    def call_as[T](self, kind: type[T], method: str, request: object, deadline: float) -> T:
+        """`call` for an RPC that answers a `kind` message. The bindings decode exactly the RPC's response message,
+        so any other answer is an invalid response."""
+        result = self.call(method, request, deadline)
+        if not isinstance(result, kind):
+            raise ReleaseFailure("DEPLOYMENT_RESPONSE_INVALID")
+        return result
+
     def wait(self, deadline: float) -> None:
         remaining = deadline - self.monotonic()
         if remaining <= 0:
@@ -124,6 +146,7 @@ class Deployment:
         resume: bool = False,
         timeout: int = 1800,
         gateway_only: bool = False,
+        expect_current: bool = False,
     ) -> pb.Release:
         if not 30 <= timeout <= 3600:
             raise ReleaseFailure("INVALID_DEPLOYMENT_TIMEOUT")
@@ -136,11 +159,13 @@ class Deployment:
         gateway_only = gateway_only or (digests is not None and set(digests) == {"codex-gateway"})
         identity = release_id(sha, gateway_only=gateway_only)
         name = "releases/" + identity
-        if resume:
-            release = self.call("GetRelease", service.GetReleaseRequest(name=name), deadline)
+        # The checks above leave `digests` None exactly when resuming.
+        if digests is None:
+            release = self.call_as(pb.Release, "GetRelease", service.GetReleaseRequest(name=name), deadline)
             targets = self.frozen_targets(release, sha, name)
             if release.phase in {"held", "failed"}:
-                release = self.call(
+                release = self.call_as(
+                    pb.Release,
                     "ResumeRelease",
                     service.ResumeReleaseRequest(
                         name=name,
@@ -159,12 +184,21 @@ class Deployment:
                 )
                 for key, digest in sorted(digests.items())
             )
-            release = self.call(
+            expected = None
+            if expect_current:
+                # The daemon refuses the release if these workloads deploy another source by the time it arrives.
+                node = self.call_as(
+                    pb.NodeStatus, "GetNodeStatus", service.GetNodeStatusRequest(name="nodeStatus"), deadline
+                )
+                expected = deployed_source(node, {target.workload_key for target in targets})
+            release = self.call_as(
+                pb.Release,
                 "CreateRelease",
                 service.CreateReleaseRequest(
                     release_id=identity,
                     request_id=identity,
                     release=pb.Release(targets=targets),
+                    expected_source_sha=expected,
                 ),
                 deadline,
             )
@@ -173,7 +207,8 @@ class Deployment:
             if release.phase in {"held", "failed"}:
                 raise ReleaseFailure(release.error_code or "RELEASE_HELD")
             if release.phase == "ready":
-                node = self.call(
+                node = self.call_as(
+                    pb.NodeStatus,
                     "GetNodeStatus",
                     service.GetNodeStatusRequest(name="nodeStatus"),
                     deadline,
@@ -195,14 +230,16 @@ class Deployment:
             if self.monotonic() >= deadline:
                 raise ReleaseFailure("RELEASE_OBSERVATION_TIMEOUT")
             self.wait(deadline)
-            release = self.call("GetRelease", service.GetReleaseRequest(name=name), deadline)
+            release = self.call_as(pb.Release, "GetRelease", service.GetReleaseRequest(name=name), deadline)
 
-    def ready_repair(self, node, targets, original_name, deadline):
+    def ready_repair(
+        self, node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...], original_name: str, deadline: float
+    ) -> pb.Release | None:
         """Adopt a physically verified later repair of the same frozen images/source."""
         summary = node.current_release
         if summary is None or summary.phase != "ready" or summary.name == original_name:
             return None
-        candidate = self.call("GetRelease", service.GetReleaseRequest(name=summary.name), deadline)
+        candidate = self.call_as(pb.Release, "GetRelease", service.GetReleaseRequest(name=summary.name), deadline)
         expected = {(x.workload_key, x.source_sha, x.image_digest) for x in targets}
         actual = {(x.workload_key, x.source_sha, x.image_digest) for x in candidate.targets}
         if (
@@ -273,6 +310,11 @@ def main() -> int:
         action="store_true",
         help="Explicitly continue the same held operation with its current etag",
     )
+    parser.add_argument(
+        "--expect-current",
+        action="store_true",
+        help="Name the workloads' currently deployed source, which the daemon compares before accepting the release",
+    )
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--evidence-file", type=Path)
     args = parser.parse_args()
@@ -313,6 +355,7 @@ def main() -> int:
             resume=args.resume,
             timeout=args.timeout,
             gateway_only=args.gateway_only,
+            expect_current=args.expect_current,
         )
         if args.evidence_file is not None:
             write_evidence(args.evidence_file, release)

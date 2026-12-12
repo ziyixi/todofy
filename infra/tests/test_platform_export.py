@@ -1,13 +1,13 @@
 """Only authenticated ciphertext and a fixed, managed tunnel query leave the runner."""
 
 import json
-from pathlib import Path
 import shutil
 import subprocess
 import sys
 import tempfile
-from types import SimpleNamespace
 import unittest
+from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1] / "scripts"))
@@ -40,6 +40,7 @@ class EncryptedBootstrap(unittest.TestCase):
                 "/CN=synthetic-bootstrap",
             ],
             capture_output=True,
+            check=False,
         )
         self.assertEqual(result.returncode, 0)
         self.key.chmod(0o600)
@@ -71,13 +72,41 @@ class EncryptedBootstrap(unittest.TestCase):
         with patch.object(platform_export.subprocess, "run", execute):
             platform_export.encrypted_export(self.session, self.env, fetch, self.root, output_name=output_name)
 
+    def test_a_recipient_with_another_fingerprint_is_refused_before_anything_is_read(self):
+        result = subprocess.run(
+            ["openssl", "x509", "-in", str(self.cert), "-noout", "-fingerprint", "-sha256"],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        fingerprint = result.stdout.strip().split("=", 1)[1]
+        self.assertIsNone(platform_export.recipient_problem(self.env))
+        for expected in (fingerprint, fingerprint.replace(":", "").lower()):
+            with self.subTest(expected=expected):
+                self.assertIsNone(
+                    platform_export.recipient_problem({**self.env, "VPS_BOOTSTRAP_CERT_SHA256": expected})
+                )
+        self.env["VPS_BOOTSTRAP_CERT_SHA256"] = "0" * 64
+        self.assertEqual(platform_export.recipient_problem(self.env), "PLATFORM_EXPORT_RECIPIENT_MISMATCH")
+        with (
+            patch.object(platform_export.subprocess, "run") as run,
+            self.assertRaisesRegex(platform_export.ExportFailed, "^PLATFORM_EXPORT_RECIPIENT_MISMATCH$"),
+        ):
+            platform_export.encrypted_export(
+                self.session, self.env, lambda _: self.fail("unexpected request"), self.root
+            )
+        run.assert_not_called()
+        self.assertEqual(list(self.root.glob("*.cms")), [])
+
     def test_machine_identity_handoff_has_only_its_token_and_app_identity(self):
-        """The inference gateway's, the operations agent's and Home's platform operations tokens, each with the
-        application that admits it."""
+        """The inference gateway's, the Kubernetes API transport's, the operations agent's, Home's platform operations
+        and the Tasks Mac app's tokens, each with the application that admits it."""
         for output_name, artifact in (
             ("codex_gateway_bootstrap", "codex-gateway-bootstrap.cms"),
+            ("k3s_api_bootstrap", "k3s-api-bootstrap.cms"),
             ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.cms"),
             ("platform_ops_bootstrap", "platform-ops-bootstrap.cms"),
+            ("tasks_mac_bootstrap", "tasks-mac-bootstrap.cms"),
         ):
             with self.subTest(output=output_name):
                 self.value = {
@@ -107,6 +136,7 @@ class EncryptedBootstrap(unittest.TestCase):
                         str(self.key),
                     ],
                     capture_output=True,
+                    check=False,
                 )
                 self.assertEqual(decrypted.returncode, 0)
                 self.assertEqual(json.loads(decrypted.stdout), {**self.value, "version": 1})
@@ -119,8 +149,10 @@ class EncryptedBootstrap(unittest.TestCase):
             "audience": "not-an-audience",
         }
         for output_name, artifact in (
+            ("k3s_api_bootstrap", "k3s-api-bootstrap.cms"),
             ("personal_mcp_ops_bootstrap", "personal-mcp-ops-bootstrap.cms"),
             ("platform_ops_bootstrap", "platform-ops-bootstrap.cms"),
+            ("tasks_mac_bootstrap", "tasks-mac-bootstrap.cms"),
         ):
             with self.subTest(output=output_name):
                 with self.assertRaisesRegex(platform_export.ExportFailed, "^Invalid bootstrap output$"):
@@ -161,6 +193,7 @@ class EncryptedBootstrap(unittest.TestCase):
                 str(self.key),
             ],
             capture_output=True,
+            check=False,
         )
         self.assertEqual(decrypted.returncode, 0)
         self.assertEqual(json.loads(decrypted.stdout), {**self.value, "connector_token": self.connector, "version": 1})

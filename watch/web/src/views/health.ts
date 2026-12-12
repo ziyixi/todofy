@@ -5,7 +5,12 @@
  * check. On an empty store (a new object after a disaster) it offers the restore of a backup (docs/backup.md), and it
  * shows a restore's progress and its verification.
  */
-import { BackupRestore_State, BackupStatus_State, type BackupStatus } from '@ziyixi/proto/common/backup/v1/backup_pb';
+import {
+  BackupRestore_State,
+  BackupStatus_State,
+  type BackupRestore,
+  type BackupStatus,
+} from '@ziyixi/proto/common/backup/v1/backup_pb';
 import type { ServiceStatus } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import type { Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, backupApi, errorMessage, listAllWatches } from '../api.ts';
@@ -24,6 +29,37 @@ function backupText(backup: BackupStatus | undefined, now: number): string {
   return failed === '' ? relative(last, now) : `${relative(last, now)}（${failed}）`;
 }
 
+/** What a restore did: its state, and the rows and page evidence it checked once it has any. */
+function restoreLines(restore: BackupRestore, running: boolean): HTMLElement[] {
+  const lines: HTMLElement[] = [];
+  const state = running
+    ? `正在从 ${restore.backup} 恢复，完成前不能修改；刷新查看进度`
+    : restore.state === BackupRestore_State.SUCCEEDED
+      ? `已从 ${restore.backup} 恢复（${when(restore.endTime)}）`
+      : `从 ${restore.backup} 恢复失败（${restore.errorCode}），可以重新开始`;
+  lines.push(el('p', {}, state));
+  if (restore.tables.length > 0) {
+    lines.push(
+      el(
+        'ul',
+        { class: 'restore-check' },
+        ...restore.tables.map((table) =>
+          el('li', {}, `${table.table} ${String(table.restoredRowCount)} / ${String(table.expectedRowCount)} 行`),
+        ),
+      ),
+    );
+    const objects = restore.objects;
+    lines.push(
+      el(
+        'p',
+        {},
+        `页面证据：恢复 ${String(objects?.restoredCount ?? 0)} · 已有 ${String(objects?.presentCount ?? 0)} · 缺失 ${String(objects?.missingCount ?? 0)} · 校验不符 ${String(objects?.mismatchedCount ?? 0)}`,
+      ),
+    );
+  }
+  return lines;
+}
+
 /** A restore's progress and verification, and on an empty store (or after a failed restore) the way to start one. */
 function restoreSection(
   ctx: ViewContext,
@@ -36,33 +72,7 @@ function restoreSection(
   const canStart = restore?.state === BackupRestore_State.FAILED || (!running && watches.length === 0);
   if (restore === undefined && !canStart) return null;
   const lines: HTMLElement[] = [];
-  if (restore !== undefined) {
-    const state = running
-      ? `正在从 ${restore.backup} 恢复，完成前不能修改；刷新查看进度`
-      : restore.state === BackupRestore_State.SUCCEEDED
-        ? `已从 ${restore.backup} 恢复（${when(restore.endTime)}）`
-        : `从 ${restore.backup} 恢复失败（${restore.errorCode}），可以重新开始`;
-    lines.push(el('p', {}, state));
-    if (restore.tables.length > 0) {
-      lines.push(
-        el(
-          'ul',
-          { class: 'restore-check' },
-          ...restore.tables.map((table) =>
-            el('li', {}, `${table.table} ${String(table.restoredRowCount)} / ${String(table.expectedRowCount)} 行`),
-          ),
-        ),
-      );
-      const objects = restore.objects;
-      lines.push(
-        el(
-          'p',
-          {},
-          `页面证据：恢复 ${String(objects?.restoredCount ?? 0)} · 已有 ${String(objects?.presentCount ?? 0)} · 缺失 ${String(objects?.missingCount ?? 0)} · 校验不符 ${String(objects?.mismatchedCount ?? 0)}`,
-        ),
-      );
-    }
-  }
+  if (restore !== undefined) lines.push(...restoreLines(restore, running));
   if (canStart) {
     const input = el('input', {
       type: 'text',

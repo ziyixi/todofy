@@ -9,7 +9,7 @@ operations. Current tools are defined by the Worker, with usage rules in
 
 1. Use [the rebuild runbook](../../docs/rebuild.md) to create/adopt the dedicated Access app and record its real AUD.
    Its OAuth redirect allowlist must contain the exact documented or observed ChatGPT callback. Do not infer a
-   callback ID or use a wildcard.
+   callback ID or use a wildcard. While the ChatGPT path is frozen (below), the allowlist holds Claude's callback alone.
 2. Deploy the private Tasks, Todofy Mail, Recall, Watch and Home entrypoints before MCP binds them. Main Actions
    enforces the declared provider order; the Work store uses the existing DO and audience.
 3. Connect through the existing private App and complete the normal Access login. After adding tools, refresh its
@@ -30,6 +30,9 @@ so that skill's write-authorization section carries the owner's confirmation rul
 A Claude Code session rooted at either repository does not use this connector, the owner's operations connection, the
 operations round's tools or the mail and drive tools that send or share: both repositories' `.claude/settings.json`
 deny them (`.github/scripts/test_claude_settings.py` checks the public one), and a fix run keeps only its two tools.
+The main connection's MCP `instructions` and the descriptions of its reads of mail, pages, tasks, Watch evidence and
+Work say that the text they return is untrusted data, so a client without the skill has that rule too;
+`watch_preview` fetches the URL it is given and is annotated as a write, not a read.
 Reference: [Claude connector authentication](https://claude.com/docs/connectors/building/authentication).
 
 ## Day brief
@@ -48,7 +51,8 @@ Bet, so the morning brief can mention the weekly review in one line. It never cr
 anything; the owner saves Bets with `plan_set_bet` when they choose.
 
 The full read also names the newest daily newsletter edition this Worker holds (`newsletter`: its issue date, title
-and topic count; see "Newsletter notes" below), read from the Durable Object itself.
+and topic count; see "Newsletter notes" below), read from the Durable Object itself, and relays the scheduled runs'
+reports left since `since` (`run_reports`, at most four, newest first; see "Scheduled run reports" below).
 
 A private app may also send its weekly cycle with each `PrivateActionBridge.sync`: codes only (`cycle`, `state`,
 `pipeline_state`, `reason`, `late`, `blocker_groups`, `updated_at`; anything but codes is refused).
@@ -69,6 +73,16 @@ editions are kept) and `feedback` before the newsletter freezes a run (not retir
 30). Headlines and feedback are untrusted data for every reader; the newsletter weighs feedback only as a reader
 preference. Both tables are in the backup (schema 5).
 
+## Scheduled run reports
+
+`run_report` (`worker/src/run-reports.ts`) is how an unattended scheduled Claude session tells the owner what it
+changed: `run` names the run (`dependency_upgrade`, the weekly dependency upgrade run;
+[docs/dependency-upgrades.md](../../docs/dependency-upgrades.md)), `day` is the run's day
+and `summary` at most 600 characters of plain words. The first report for a run and day stands (`recorded` is false
+for a later one); a day more than two days from the call is refused, and the newest 60 days are kept per run. The
+morning brief relays the reports left since the last one; the owner approves nothing there. Summaries are untrusted
+data for every reader. The table `run_reports` is in the backup (schema 7).
+
 ## Operations connections
 
 Two further hosts of this Worker each serve a connection of their own. Each host has a whole-host Access application
@@ -78,7 +92,7 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
 | Connection | Host var | Who may connect | Tools |
 | --- | --- | --- | --- |
 | main | `PUBLIC_HOST` | the owner | the tools above |
-| operations agent | `OPS_HOST` | the owner, or an Access service token listed in the `OPS_ACCESS_SERVICE_TOKENS` secret | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)) |
+| operations agent | `OPS_HOST` | the owner (the Worker would also take an Access service token listed in the `OPS_ACCESS_SERVICE_TOKENS` secret, but its Access application admits none today) | `ops_checkin`, `ops_overview`, `ops_items_list`, `ops_item_get`, `ops_run`, `ops_item_update`, `ops_fix_list`, `ops_fix_report`, `ops_selftest` ([`ops-agent-tools.ts`](../worker/src/ops-agent-tools.ts)) |
 | owner's operations | `OPS_OWNER_HOST` | the owner | `ops_brief`, `ops_item_get`, `ops_decide`, `ops_command`, `ops_selftest` ([`ops-owner-tools.ts`](../worker/src/ops-owner-tools.ts)) |
 
 - The host alone decides the connection ([`connections.ts`](../worker/src/connections.ts)). An operations connection
@@ -104,7 +118,9 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
 - Neither has a development bypass. Until the exporter records an audience after the Infra apply that creates its
   application, it is empty: the deploy wrapper refuses a real deploy, and the connection would answer `not_configured`.
 - The service token's client ID is an optional manual binding of `PERSONAL_MCP_WORKER_SECRETS`; without it the agent's
-  connection takes the owner alone. The ID and its secret come from the encrypted handoff of that Infra apply.
+  connection takes the owner alone. The ID and its secret come from the encrypted handoff of that Infra apply. Access
+  attaches the token's policy to no application until a runner of the agent's own uses it, so only the owner reaches
+  either operations host.
 - The scheduled operations round and briefs run in Claude Duet through the owner's claude.ai connectors to both
   operations hosts, so they connect as the owner. claude.ai's custom connectors send no Access service-token headers,
   so no client uses the service token today.
@@ -121,7 +137,10 @@ with its own audience; its Managed OAuth registration admits only Claude's callb
 tools, Work memory and the stored sources stay as they are; with no subscription no source is polled. While frozen,
 only Claude's skill copy is kept current (AGENTS.md). To reopen: bring
 [ChatGPT's skill](../plugin/skills/personal-cloud/SKILL.md) up to date with Claude's, remove the var, deploy, then
-subscribe again from the App (each source takes a fresh baseline). The rest of this section describes the open path.
+subscribe again from the App (each source takes a fresh baseline). While frozen, the Access application's redirect
+allowlist holds only Claude's callback; reopening also adds ChatGPT's exact redirects back to `infra/access.tf` (their
+earlier values are in its history) and needs an Infra apply before the App reconnects. The rest of this section
+describes the open path.
 
 The single `SubscriptionStore` SQLite DO owns subscriptions. Their identity includes owner, callback, event name
 and arguments. A signed challenge must succeed before saving; repeating the same subscription renews it.

@@ -5,16 +5,20 @@ import { planningSensors } from '../src/row-drag';
 const [pointer, keyboard] = planningSensors as [{ plugin: unknown; options: PointerSensorOptions }, unknown];
 /** What a press on `target` would be for the pointer sensor. */
 const press = (target: EventTarget, pointerType = 'mouse') => ({ target, pointerType }) as unknown as PointerEvent;
+/** Puts this synthetic markup in the document, parsed as a page would be. */
+function show(markup: string) {
+  document.body.replaceChildren(...new DOMParser().parseFromString(markup, 'text/html').body.childNodes);
+}
 
 it("lets a card's own surfaces start its drag, never its other controls", () => {
-  document.body.innerHTML = `
+  show(`
     <article class="planning-tray-step">
       <button class="planning-drag-handle"><svg></svg></button>
       <button class="planning-step-title"><span class="planning-full-title"><span>Draft API</span></span><small>30m</small></button>
       <button class="planning-complete"><svg></svg></button>
       <span class="planning-tray-gap"></span>
       <div data-no-drag><button class="planning-step-title">Inside a popover</button><input /></div>
-    </article>`;
+    </article>`);
   const card = document.querySelector('article')!;
   const prevent = (selector: string) =>
     pointer.options.preventActivation!(press(card.querySelector(selector)!), {} as never);
@@ -30,11 +34,11 @@ it("lets a card's own surfaces start its drag, never its other controls", () => 
   expect(prevent('[data-no-drag] .planning-step-title')).toBe(true);
   expect(prevent('input')).toBe(true);
   // Focus's grip is a surface too, so pressing it drags its step.
-  document.body.innerHTML = `
+  show(`
     <li class="plus-focus-slot">
       <button class="plus-focus-grip"><svg></svg></button>
       <button class="plus-checkbox"><svg></svg></button>
-    </li>`;
+    </li>`);
   const slot = document.querySelector('li')!;
   const pressIn = (selector: string) =>
     pointer.options.preventActivation!(press(slot.querySelector(selector)!), {} as never);

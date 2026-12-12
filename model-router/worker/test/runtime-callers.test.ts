@@ -421,13 +421,16 @@ describe('Claude research contexts', () => {
       model: haiku,
       started: Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - 1,
     });
-    await seedCost(harness, stop - 1, { model: 'claude-sonnet-5-5', app: 'newsletter' });
+    // The earlier batch turns in this harness ended without usage, so their reserved amounts already count.
+    await seedCost(harness, stop - 5_000_000, { model: 'claude-sonnet-5-5', app: 'newsletter' });
     const below = await harness.models.generate({
       model: haiku,
       input: 'Synthetic below-limit Claude request',
       timeoutMs: 300_000,
     });
     expect(below.error, JSON.stringify(below.error)).toBeUndefined();
+    // Another caller's spend again, so the console's own cap stays out of the way of its OpenAI call below.
+    await seedCost(harness, 5_000_000, { model: haiku, app: 'newsletter' });
     await expect(
       harness.models.generate({ model: haiku, input: 'Synthetic after-limit Claude request' }),
     ).rejects.toMatchObject({

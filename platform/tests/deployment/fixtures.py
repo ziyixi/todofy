@@ -1,10 +1,14 @@
 """Shared synthetic deployment fixtures without cluster or network access."""
 
+import dataclasses
 import tempfile
+import unittest
+from collections.abc import Iterable
 from copy import deepcopy
 from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
 import yaml
@@ -54,7 +58,7 @@ TARGETS = (
 )
 
 
-def asset():
+def asset() -> dict:
     directory = Path(__file__).resolve().parents[2] / "k3s/newsletter"
     names = yaml.safe_load((directory / "kustomization.yaml").read_text())["resources"]
     return {
@@ -64,11 +68,11 @@ def asset():
     }
 
 
-def counts(names):
+def counts(names: Iterable[str]) -> dict[str, int]:
     return {name: 0 for name in names}
 
 
-def drain(state="active", key=None):
+def drain(state: str = "active", key: str | None = None) -> dict[str, Any]:
     return {
         "version": 1,
         "state": state,
@@ -99,27 +103,36 @@ def drain(state="active", key=None):
     }
 
 
-class Fixture:
-    def initialize(self):
+# A mixin of unittest.TestCase subclasses: it uses their assertions and cleanups.
+if TYPE_CHECKING:
+    _TestCase = unittest.TestCase
+else:
+    _TestCase = object
+
+
+class Fixture(_TestCase):
+    def initialize(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
         self.addCleanup(self.directory.cleanup)
         self.at = AT
-        self.events = []
+
+        self.events: list[tuple[Any, ...]] = []
         self.store = Store(Path(self.directory.name) / "ledger.sqlite3")
-        self.resource_state = {}
+
+        self.resource_state: dict[tuple[str, str], dict] = {}
         owner = self
 
         class Kube:
             fail = False
             replace_process = False
 
-            def patch(inner, kind, name, change):
+            def patch(inner, kind: str, name: str, change: dict) -> None:
                 if inner.fail:
                     raise DependencyUnavailable()
                 owner.events.append(("patch", kind, name, deepcopy(change)))
                 owner.resource_state.setdefault((kind, name), {}).update(deepcopy(change))
 
-            def apply(inner, item):
+            def apply(inner, item: dict) -> None:
                 if inner.fail:
                     raise DependencyUnavailable()
                 name, kind = item["metadata"]["name"], item["kind"]
@@ -131,13 +144,20 @@ class Fixture:
                 ):
                     raise SystemExit("synthetic-recreate")
 
-            def close(inner):
+            def get(inner, kind: str, name: str, *, timeout: float = 10) -> dict:
+                # Tests that read the cluster replace this; an unreplaced read fails as a missing attribute did.
+                raise AttributeError("get")
+
+            def dry_run(inner, resource: dict, *, timeout: float = 10) -> dict:
+                raise AttributeError("dry_run")
+
+            def close(inner) -> None:
                 pass
 
         class Admission:
             state, unknown, busy = "active", False, False
 
-            def call(inner, action, key):
+            def call(inner, action: str, key: str, *, timeout: float = 10) -> dict:
                 owner.events.append(("admission", action))
                 if action == "begin":
                     inner.state = "draining"
@@ -155,7 +175,7 @@ class Fixture:
                 value["busy"] = inner.busy
                 return value
 
-            def close(inner):
+            def close(inner) -> None:
                 pass
 
         self.kube, self.admission = Kube(), Admission()
@@ -165,21 +185,21 @@ class Fixture:
         self.reads = SimpleNamespace(cache=SimpleNamespace(invalidate=Mock()), snapshot=self.snapshot)
         self.controller = self.make_controller()
 
-    def make_controller(self, **options):
+    def make_controller(self, **options: Any) -> Controller:
         return Controller(
             CONFIG,
             self.store,
             self.kube,
             self.admission,
             Renderer(CONFIG, asset=options.pop("asset", asset())),
-            self.reads,
+            reads=self.reads,
             source_sha=options.pop("source_sha", lambda: SHA),
             process_request_id=options.pop("process_request_id", REQUEST),
             clock=lambda: self.at,
             **options,
         )
 
-    def snapshot(self):
+    def snapshot(self) -> pb.NodeStatus:
         values = []
         for target in TARGETS:
             newsletter = target.workload_key == "newsletter"
@@ -217,13 +237,11 @@ class Fixture:
             workloads=tuple(values),
         )
 
-    def create(self, **changes):
+    def create(self, **changes: Any) -> pb.Release:
         request = api.CreateReleaseRequest(release_id=IDENTITY, request_id=REQUEST, release=pb.Release(targets=TARGETS))
-        return self.controller.create(
-            request if not changes else api.CreateReleaseRequest(**{**request.__dict__, **changes})
-        )
+        return self.controller.create(dataclasses.replace(request, **changes))
 
-    def until(self, checkpoint):
+    def until(self, checkpoint: str) -> None:
         for _ in range(25):
             if self.store.get(IDENTITY).checkpoint == checkpoint:
                 return

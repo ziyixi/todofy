@@ -386,9 +386,7 @@ async function put(
   ctx: BackupContext,
   token: string,
   path: string,
-  bytes: Uint8Array,
-  mode: 'add' | 'overwrite',
-  hash?: string,
+  { bytes, mode, hash }: { readonly bytes: Uint8Array; readonly mode: 'add' | 'overwrite'; readonly hash?: string },
 ): Promise<string> {
   const digest = hash ?? (await contentHash(bytes));
   await uploadFile(ctx.fetch, ctx.endpoints, token, { path: `/${path}`, bytes, mode, contentHash: digest });
@@ -408,19 +406,22 @@ async function checkFolder(ctx: BackupContext, token: string): Promise<void> {
   if (feed !== ctx.store.feedId()) throw new DropboxError('dropbox_other_feed');
 }
 
+/** One archive pass's means: the context, the connection and its token, the subrequest budget and the warnings. */
+interface Pass {
+  readonly ctx: BackupContext;
+  readonly conn: Connection;
+  readonly token: string;
+  readonly budget: Budget;
+  readonly warn: (code: string) => void;
+}
+
 /**
  * The blobs a day's lines refer to, each written once. 'more': the budget ran out; 'again': a blob's record was
  * deleted since the day was read (render it again). A live record whose object R2 lacks or holds with other bytes is
  * a loss recall reports (blob_missing, blob_corrupt) without holding the archive back.
  */
-async function writeBlobs(
-  ctx: BackupContext,
-  conn: Connection,
-  token: string,
-  blobs: readonly DayBlob[],
-  budget: Budget,
-  warn: (code: string) => void,
-): Promise<'ok' | 'more' | 'again'> {
+async function writeBlobs(pass: Pass, blobs: readonly DayBlob[]): Promise<'ok' | 'more' | 'again'> {
+  const { ctx, conn, token, budget, warn } = pass;
   const { store } = ctx;
   for (const blob of blobs) {
     if (
@@ -455,7 +456,7 @@ async function writeBlobs(
     budget.spend();
     let hash = await contentHash(bytes);
     try {
-      await put(ctx, token, `blobs/${blob.path}`, bytes, 'add', hash);
+      await put(ctx, token, `blobs/${blob.path}`, { bytes, mode: 'add', hash });
     } catch (error) {
       // Another file holds the path: left as it is (a blob is never written over), and said. Recorded without a hash,
       // so it is not tried again, and retention never takes the text for archived.
@@ -500,6 +501,40 @@ function failed(ctx: BackupContext, error: unknown): PassResult {
   return code === 'dropbox_refused' ? { state: 'idle' } : { state: 'retry', at };
 }
 
+/** Every dirty day's blobs and file, in batches; false when the budget or the render cap ran out first. */
+async function writeDays(pass: Pass): Promise<boolean> {
+  const { ctx, token, budget } = pass;
+  const { store } = ctx;
+  let rendered = 0;
+  for (let days = dirtyDays(store, 8); days.length > 0; days = dirtyDays(store, 8)) {
+    for (const day of days) {
+      if (!budget.has(1) || rendered >= ARCHIVE_RENDER_MAX) return false;
+      const file = renderDay(store, day);
+      rendered += file.count;
+      const blobs = await writeBlobs(pass, file.blobs);
+      if (blobs !== 'ok') return false;
+      const bytes = utf8(file.text);
+      const hash = await contentHash(bytes);
+      // A day written before with these bytes, or never written and empty, needs no call.
+      const upload = hash !== day.content_hash && !(file.count === 0 && day.content_hash === null);
+      if (upload) {
+        if (!budget.has(1)) return false;
+        budget.spend();
+        await put(ctx, token, dayPath(day.day), { bytes, mode: 'overwrite', hash });
+      }
+      ctx.transact(() => {
+        store.run(
+          `UPDATE archive_days SET dirty = 0, content_hash = ? WHERE day = ?`,
+          upload ? hash : day.content_hash,
+          day.day,
+        );
+        if (upload) store.setMeta(KEY.upload, String(ctx.now));
+      });
+    }
+  }
+  return true;
+}
+
 /** One archive pass (the alarm's, one at a time with uploads); see the file's comment. */
 export async function archivePass(ctx: BackupContext): Promise<PassResult> {
   const { store } = ctx;
@@ -532,49 +567,20 @@ export async function archivePass(ctx: BackupContext): Promise<PassResult> {
     }
     if (needVersion) {
       budget.spend();
-      await put(ctx, token, 'VERSION', utf8(VERSION_TEXT), 'overwrite');
+      await put(ctx, token, 'VERSION', { bytes: utf8(VERSION_TEXT), mode: 'overwrite' });
       ctx.transact(() => {
         store.setMeta(KEY.version, conn.target);
         store.setMeta(KEY.upload, String(ctx.now));
       });
     }
-    let rendered = 0;
-    for (let days = dirtyDays(store, 8); days.length > 0; days = dirtyDays(store, 8)) {
-      for (const day of days) {
-        if (!budget.has(1) || rendered >= ARCHIVE_RENDER_MAX) return { state: 'more' };
-        const file = renderDay(store, day);
-        rendered += file.count;
-        const blobs = await writeBlobs(ctx, conn, token, file.blobs, budget, warn);
-        if (blobs !== 'ok') return { state: 'more' };
-        const bytes = utf8(file.text);
-        const hash = await contentHash(bytes);
-        // A day written before with these bytes, or never written and empty, needs no call.
-        const upload = hash !== day.content_hash && !(file.count === 0 && day.content_hash === null);
-        if (upload) {
-          if (!budget.has(1)) return { state: 'more' };
-          budget.spend();
-          await put(ctx, token, dayPath(day.day), bytes, 'overwrite', hash);
-        }
-        ctx.transact(() => {
-          store.run(
-            `UPDATE archive_days SET dirty = 0, content_hash = ? WHERE day = ?`,
-            upload ? hash : day.content_hash,
-            day.day,
-          );
-          if (upload) store.setMeta(KEY.upload, String(ctx.now));
-        });
-      }
-    }
+    if (!(await writeDays({ ctx, conn, token, budget, warn }))) return { state: 'more' };
     if (!stateWritten(store) || syncedSeq(store) < scanned) {
       if (!budget.has(1)) return { state: 'more' };
       budget.spend();
-      await put(
-        ctx,
-        token,
-        'state.json',
-        utf8(stateText(store.feedId(), `https://${ctx.host}`, scanned, ctx.now)),
-        'overwrite',
-      );
+      await put(ctx, token, 'state.json', {
+        bytes: utf8(stateText(store.feedId(), `https://${ctx.host}`, scanned, ctx.now)),
+        mode: 'overwrite',
+      });
       ctx.transact(() => {
         store.setMeta(KEY.synced, String(scanned));
         store.setMeta(KEY.upload, String(ctx.now));
@@ -659,6 +665,39 @@ function randomBelow(n: number): number {
   return n <= 0 ? 0 : (crypto.getRandomValues(new Uint32Array(1))[0] ?? 0) % n;
 }
 
+/** state.json must be this version's, of this feed, kept by `dropbox`, at the seq recall last wrote. */
+function checkState(text: string, feedId: string, synced: number): void {
+  type ArchiveState = { version?: unknown; feed_id?: unknown; consumer?: unknown; synced_seq?: unknown } | null;
+  let state: ArchiveState;
+  try {
+    state = JSON.parse(text) as ArchiveState;
+  } catch {
+    state = null;
+  }
+  if (
+    state?.version !== ARCHIVE_VERSION ||
+    state.feed_id !== feedId ||
+    state.consumer !== ARCHIVE_KEEPER ||
+    state.synced_seq !== synced
+  )
+    throw new DrillFinding('state_mismatch');
+}
+
+/** The newest DRILL_NEWEST_DAYS written days and DRILL_SAMPLED_DAYS older ones at random. */
+function sampledDays(store: Store): DayRow[] {
+  const written = `FROM archive_days WHERE dirty = 0 AND content_hash IS NOT NULL`;
+  const days = store.all<DayRow>(`SELECT * ${written} ORDER BY day DESC LIMIT ?`, DRILL_NEWEST_DAYS);
+  const older = store.count(`SELECT count(*) AS n ${written}`) - days.length;
+  for (let i = 0; i < DRILL_SAMPLED_DAYS && older > 0; i++) {
+    const day = store.one<DayRow>(
+      `SELECT * ${written} ORDER BY day DESC LIMIT 1 OFFSET ?`,
+      DRILL_NEWEST_DAYS + randomBelow(older),
+    );
+    if (day !== undefined && !days.some((row) => row.day === day.day)) days.push(day);
+  }
+  return days;
+}
+
 /**
  * Reads the archive back from Dropbox and checks it against what recall wrote and holds: VERSION; state.json (this
  * feed, kept by `dropbox`, the seq recall last wrote); the newest DRILL_NEWEST_DAYS written days and DRILL_SAMPLED_DAYS
@@ -680,32 +719,9 @@ async function readBack(ctx: BackupContext, conn: Connection, synced: number): P
   };
   const decode = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
   if (decode(await read('VERSION')) !== VERSION_TEXT) throw new DrillFinding('version_mismatch');
-  type ArchiveState = { version?: unknown; feed_id?: unknown; consumer?: unknown; synced_seq?: unknown } | null;
-  const stateBytes = await read('state.json');
-  let state: ArchiveState;
-  try {
-    state = JSON.parse(decode(stateBytes)) as ArchiveState;
-  } catch {
-    state = null;
-  }
-  if (
-    state?.version !== ARCHIVE_VERSION ||
-    state.feed_id !== store.feedId() ||
-    state.consumer !== ARCHIVE_KEEPER ||
-    state.synced_seq !== synced
-  )
-    throw new DrillFinding('state_mismatch');
+  checkState(decode(await read('state.json')), store.feedId(), synced);
 
-  const written = `FROM archive_days WHERE dirty = 0 AND content_hash IS NOT NULL`;
-  const days = store.all<DayRow>(`SELECT * ${written} ORDER BY day DESC LIMIT ?`, DRILL_NEWEST_DAYS);
-  const older = store.count(`SELECT count(*) AS n ${written}`) - days.length;
-  for (let i = 0; i < DRILL_SAMPLED_DAYS && older > 0; i++) {
-    const day = store.one<DayRow>(
-      `SELECT * ${written} ORDER BY day DESC LIMIT 1 OFFSET ?`,
-      DRILL_NEWEST_DAYS + randomBelow(older),
-    );
-    if (day !== undefined && !days.some((row) => row.day === day.day)) days.push(day);
-  }
+  const days = sampledDays(store);
   let rendered = 0;
   for (const day of days) {
     if (rendered >= ARCHIVE_RENDER_MAX) break;

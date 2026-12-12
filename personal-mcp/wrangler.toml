@@ -48,11 +48,12 @@ CALLBACK_HOSTS = "connectors.api.openai.com"
 # events/list is empty and events/subscribe refuses. Remove this line to reopen it (docs/connection.md).
 EVENTS_FROZEN = "true"
 
+# Tasks' "mcp" access: only the TasksUiService methods the tools call (tasks/worker/src/binding-access.ts).
 [[services]]
 binding = "TASKS"
 service = "tasks"
 entrypoint = "TasksApi"
-props = { access = "read-write" }
+props = { access = "mcp" }
 
 [[services]]
 binding = "TODOFY_MAIL"

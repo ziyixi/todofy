@@ -9,8 +9,7 @@
  * HomeState writes and the UI reads, field for field. This file only names them for the code (aliases and the
  * parts of a message a builder fills in), and adds what the IDL does not describe:
  *
- * - the transport outside the service: GET /api/csrf (CsrfResponse), GET /health (HealthResponse), and the error
- *   envelope of the retired /api/v2 routes, which answer 410 with a reload message for one release (LegacyApiError);
+ * - the transport outside the service: GET /health (HealthResponse);
  * - OpsApp, the apps this build binds (the registry's ops_v1 entries; OpsStatus.app is open on the wire);
  * - the constants of the dashboard's rules (thresholds, budgets, bounds), which are behaviour, not wire.
  *
@@ -230,38 +229,11 @@ export type OpsBinding = 'MAIL_HERO' | 'TODOFY' | 'LINKS' | 'WATCH' | 'NOTION_PU
 
 // ---- transport outside the service --------------------------------------------------------------------------
 
-/**
- * GET /api/csrf -> 200 `{token: "1"}`, no cookie: a static compatibility answer for tabs still running a UI that
- * fetched a token before each mutation, until 2026-11-02 with the retired routes below. The current UI sends
- * `X-CSRF-Token: 1` directly; the Worker checks Origin, that nonempty header and the JSON media type. Transport,
- * not part of DashboardUiService.
- */
-export interface CsrfResponse {
-  readonly token: string;
-}
-
 /** GET /health (no app auth; Access still guards the host) -> 200. */
 export interface HealthResponse {
   readonly service: 'home';
   readonly status: 'ok';
   readonly build: string;
-}
-
-/**
- * The error envelope of the retired /api/v2 routes, which answer 410 with the reload message until 2026-11-02 (one
- * release), under the code `not_found`: the old UI shows the message only for a code it knows (http.ts LEGACY_CODES),
- * so a tab still running it tells the owner to reload. An authentication failure there keeps the old code
- * (`unauthorized`, ...; a bug is `unavailable`). Every other error is a google.rpc.Status
- * (proto/dashboard/ui/v1/errors.proto).
- */
-export interface LegacyApiError {
-  readonly error: {
-    readonly code: string;
-    /** Short Chinese message; never contains request data. */
-    readonly message: string;
-    /** 16 lowercase hex characters, also in the Worker's single log line for this error. */
-    readonly request_id: string;
-  };
 }
 
 // ---- constants shared by the Worker (evaluation) and the UI (explanations) ------------------------------------

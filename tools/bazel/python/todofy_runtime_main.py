@@ -47,20 +47,20 @@ os.environ["BAZEL_WORKERD"] = subprocess.check_output([os.environ["BAZEL_WORKERD
 
 
 class RuntimeResults:
-    def __init__(self):
-        self.skipped = []
+    def __init__(self) -> None:
+        self.skipped: list[str] = []
 
-    def pytest_runtest_logreport(self, report):
+    def pytest_runtest_logreport(self, report: pytest.TestReport) -> None:
         if report.skipped:
             self.skipped.append(report.nodeid)
 
-    def pytest_collectreport(self, report):
+    def pytest_collectreport(self, report: pytest.CollectReport) -> None:
         if report.skipped:
             self.skipped.append(report.nodeid)
 
 
 results = RuntimeResults()
-arguments = sys.argv[1:] + ["--basetemp=" + str(Path(os.environ["TEST_TMPDIR"]) / "pytest")]
+arguments = [*sys.argv[1:], "--basetemp=" + str(Path(os.environ["TEST_TMPDIR"]) / "pytest")]
 if output := os.environ.get("XML_OUTPUT_FILE"):
     arguments += ["--junitxml=" + output, "-o", "junit_family=xunit2"]
 status = pytest.main(arguments, plugins=[results])

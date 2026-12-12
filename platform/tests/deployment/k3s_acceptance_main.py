@@ -9,17 +9,20 @@ import time
 import unittest
 import uuid
 from pathlib import Path
+from typing import IO
 
 ROOT = Path(__file__).absolute().parents[2]
 # This digest pins the isolated test fixture, independently of the VPS installer.
 IMAGE_DIGEST = "sha256:ca7f37d993d82ef0dcdcfecb2e0e2618ea541dbaffc620c8cedebe01a82acd0d"
 
 
-def docker(*args, **kwargs):
-    return subprocess.run(["docker", *args], check=True, text=True, **kwargs)
+def docker(
+    *args: str, stdout: int | IO[str] | None = None, capture_output: bool = False
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(["docker", *args], check=True, text=True, stdout=stdout, capture_output=capture_output)
 
 
-def main():
+def main() -> int:
     name = "todofy-k3s-acceptance-" + uuid.uuid4().hex
     version = json.loads((ROOT / "versions.json").read_text())["k3s"]["version"]
     image = "docker.io/rancher/k3s:" + version.replace("+", "-") + "@" + IMAGE_DIGEST

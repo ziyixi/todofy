@@ -1,7 +1,7 @@
 import { beginTaskDrag, dragTask } from './drag';
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test';
 import { reachesTodofy } from './planning-stub';
-import { createResource } from './seed';
+import { createResource, readTask, jsonBody, type WireCatalog } from './seed';
 
 function writer(request: APIRequestContext) {
   return (resource: string, value: Record<string, unknown>) => createResource(request, resource, value);
@@ -24,7 +24,7 @@ test('sidebar drops move a subtask family, add a label and schedule Today withou
   page,
   request,
 }) => {
-  const write = await writer(request);
+  const write = writer(request);
   const suffix = crypto.randomUUID();
   const source = await write('projects', {
     title: `Synthetic source ${suffix}`,
@@ -73,7 +73,7 @@ test('sidebar drops move a subtask family, add a label and schedule Today withou
     page.getByText(child.title, { exact: true }),
     page.getByRole('link', { name: destination.title, exact: true }),
   );
-  const readChild = async () => (await request.get(`/api/tasks/v1/tasks/${child.id}`)).json();
+  const readChild = () => readTask(request, child.id);
   await expect.poll(async () => (await readChild()).project_id).toBe(destination.id);
   expect(await readChild()).toMatchObject({
     deadline: '2040-04-22',
@@ -82,7 +82,7 @@ test('sidebar drops move a subtask family, add a label and schedule Today withou
   });
   expect((await readChild()).parent_id || '').toBe('');
   for (const id of [grandchild.id, step.id]) {
-    const descendant = await (await request.get(`/api/tasks/v1/tasks/${id}`)).json();
+    const descendant = await readTask(request, id);
     expect(descendant).toMatchObject({
       project_id: destination.id,
       parent_id: child.id,
@@ -94,7 +94,7 @@ test('sidebar drops move a subtask family, add a label and schedule Today withou
   await dragTask(page, drag(), page.getByRole('link', { name: addedLabel.title, exact: true }));
   await expect.poll(async () => (await readChild()).label_ids).toEqual([firstLabel.id, addedLabel.id]);
   await dragTask(page, drag(), page.getByRole('link', { name: 'Today', exact: true }));
-  const catalog = await (await request.get('/api/tasks/v1/catalog')).json();
+  const catalog = await jsonBody<WireCatalog>(await request.get('/api/tasks/v1/catalog'));
   const today = new Intl.DateTimeFormat('en-CA', {
     timeZone: catalog.time_zone || 'UTC',
   }).format(new Date());
@@ -106,13 +106,13 @@ test('sidebar drops move a subtask family, add a label and schedule Today withou
     id: child.id,
     deadline: '2040-04-22',
   });
-  const descendant = await (await request.get(`/api/tasks/v1/tasks/${grandchild.id}`)).json();
+  const descendant = await readTask(request, grandchild.id);
   expect(descendant.project_id || '').toBe('');
   expect(descendant.parent_id).toBe(child.id);
 });
 
 test('a sidebar link wheel-scrolled under a still pointer lights and takes the drop', async ({ page, request }) => {
-  const write = await writer(request);
+  const write = writer(request);
   const suffix = crypto.randomUUID();
   const source = await write('projects', {
     title: `Synthetic source ${suffix}`,
@@ -142,16 +142,14 @@ test('a sidebar link wheel-scrolled under a still pointer lights and takes the d
   await expect(link(upper)).toHaveAttribute('data-task-drop', 'true');
   await expect(link(lower)).not.toHaveAttribute('data-task-drop');
   await page.mouse.up();
-  await expect
-    .poll(async () => (await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).project_id)
-    .toBe(upper.id);
+  await expect.poll(async () => (await readTask(request, task.id)).project_id).toBe(upper.id);
 });
 
 test('a sidebar link in the bottom fifth holds still under the pointer and takes the drop', async ({
   page,
   request,
 }) => {
-  const write = await writer(request);
+  const write = writer(request);
   const suffix = crypto.randomUUID();
   const source = await write('projects', {
     title: `Synthetic source ${suffix}`,
@@ -188,13 +186,11 @@ test('a sidebar link in the bottom fifth holds still under the pointer and takes
   expect(await sidebar.evaluate((e) => e.scrollTop)).toBe(placed.scrollTop);
   await expect(link).toHaveAttribute('data-task-drop', 'true');
   await page.mouse.up();
-  await expect
-    .poll(async () => (await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json()).project_id)
-    .toBe(destination.id);
+  await expect.poll(async () => (await readTask(request, task.id)).project_id).toBe(destination.id);
 });
 
 test("planning tags come with the rows, each task's own, and never masquerade as labels", async ({ page, request }) => {
-  const write = await writer(request);
+  const write = writer(request);
   const project = await write('projects', {
     title: `Synthetic metadata ${crypto.randomUUID()}`,
   });
@@ -246,6 +242,6 @@ test("planning tags come with the rows, each task's own, and never masquerade as
   });
   await expect(children.locator('.task-native-properties')).toContainText('#Routine');
   expect(todofy).toEqual([]);
-  const persisted = await (await request.get(`/api/tasks/v1/tasks/${parent.id}`)).json();
+  const persisted = await readTask(request, parent.id);
   expect(persisted.label_ids).toEqual([label.id]);
 });

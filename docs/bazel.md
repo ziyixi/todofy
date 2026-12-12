@@ -162,7 +162,7 @@ Ordinary commands use `--lockfile_mode=error`; they do not update dependency res
 existing lock together. Rule upgrades explicitly refresh the module lock with
 `bazel mod deps --lockfile_mode=update`. There is no paid remote execution service or extra dependency mirror.
 
-Node remains 26.9.0 and Python 3.14.7. Actions installs exactly that Node from `.node-version`, and OpenTofu from
+Node is 26.15.0 and Python 3.14.11. Actions installs exactly that Node from `.node-version`, and OpenTofu from
 `.opentofu-version`; a toolchain test keeps both equal to `MODULE.bazel`. Python uses the pinned standalone archive, not a developer virtualenv. The Python
 Worker keeps its own existing `pylock.toml` runtime contract. Package installation is separate from Bazel execution;
 checks do not depend on a local `node_modules` or `.venv`.
@@ -234,7 +234,9 @@ Newsletter console, also carries `recipe-canary:worker`. None of those tags cont
 Workers; [CI/CD](ci-cd.md#what-runs) says what then releases.
 
 Bazel caches reusable test/build actions; CPU and live integration checks execute as required. Source identities are
-terminal inputs. Actions keeps repository/action caches by platform and execution group. Native browser tests use
+terminal inputs. Actions keeps repository/action caches by platform and execution group. Release jobs, and the
+jobs that build the archives and images they publish, restore only main's exact repository cache entry, with the
+repository contents cache off, never an action cache, a package store or a prefix match. Native browser tests use
 declared browser archives and synthetic loopback fixtures, not the owner's installed browser or profile.
 
 Host integration prerequisites, including Docker and the CI runner's kernel-policy check, are outside the app build

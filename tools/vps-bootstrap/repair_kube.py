@@ -1,18 +1,21 @@
 """Ordinary kubectl operations bounded to the stopped bootstrap's fixed runtime."""
 
 import re
+import subprocess
 import time
+from collections.abc import Sequence
+from typing import Unpack
 
 import cluster
 from repair_checks import decode
 
-from config import require
+from config import fail, require
 
 DEPLOYMENTS = ("platform-runtime", "newsletter", "newsletter-config-sync")
 SELECTOR = "app in (platform-runtime,newsletter,newsletter-config-sync)"
 
 
-def declared_fields(actual, expected):
+def declared_fields(actual: object, expected: object) -> bool:
     """Retain every declared field while permitting Kubernetes API defaults."""
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(
@@ -28,20 +31,22 @@ def declared_fields(actual, expected):
 
 
 class Runtime:
-    def __init__(self, namespace):
+    def __init__(self, namespace: str) -> None:
         self.namespace = namespace
 
-    def call(self, args, **options):
+    def call(
+        self, args: Sequence[str], **options: Unpack[cluster.KubectlOptions]
+    ) -> subprocess.CompletedProcess[bytes]:
         return cluster.kubectl(["-n", self.namespace, *args], **options)
 
-    def get(self, kind, name=None):
+    def get(self, kind: str, name: str | None = None) -> dict:
         args = ["get", kind]
         if name:
             args.append(name)
         args += ["-o", "json"]
         return decode(self.call(args).stdout)
 
-    def admission(self, previous_sha):
+    def admission(self, previous_sha: str) -> dict[str, dict]:
         value = decode(
             self.call(
                 [
@@ -83,7 +88,7 @@ class Runtime:
         require(not any(value["inflight"].values()), "REPAIR_ADMISSION_NOT_QUIET")
         return {name: value[name] for name in ("unknown", "queued")}
 
-    def daily_jobs(self):
+    def daily_jobs(self) -> list[str]:
         require(
             self.get("cronjob", "newsletter-daily")["spec"].get("suspend") is True,
             "REPAIR_DAILY_NOT_SUSPENDED",
@@ -109,7 +114,7 @@ class Runtime:
                 found.append(item["metadata"]["uid"])
         return sorted(found)
 
-    def expected(self, old, new=None, *, first=False):
+    def expected(self, old: dict, new: dict | None = None, *, first: bool = False) -> None:
         variants = [old] if new is None else [old, new]
         for name in DEPLOYMENTS:
             current = self.get("deployment", name)
@@ -166,7 +171,7 @@ class Runtime:
                 "REPAIR_RELEASE_CHANGED",
             )
 
-    def stop(self):
+    def stop(self) -> None:
         # Stop the controller before business processes. No failure starts them again.
         for name in DEPLOYMENTS:
             self.call(["scale", "deployment/" + name, "--replicas=0"])
@@ -177,9 +182,9 @@ class Runtime:
             if not value.get("items"):
                 return
             time.sleep(2)
-        require(False, "REPAIR_PROCESS_STOP_TIMEOUT")
+        fail("REPAIR_PROCESS_STOP_TIMEOUT")
 
-    def gate_job(self, value):
+    def gate_job(self, value: dict) -> dict:
         name = value["metadata"]["name"]
         existing = self.call(["get", "job", name, "--ignore-not-found", "-o", "json"])
         if existing.stdout.strip():
@@ -216,4 +221,4 @@ class Runtime:
                 )
                 return receipt
             time.sleep(2)
-        require(False, "REPAIR_GATE_JOB_TIMEOUT")
+        fail("REPAIR_GATE_JOB_TIMEOUT")

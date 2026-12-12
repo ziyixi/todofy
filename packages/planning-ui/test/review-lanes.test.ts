@@ -349,43 +349,50 @@ it('hides every waiting task and shows eligible ready or parked tasks at most on
     stage: 'committed',
     explicitStage: 'committed',
   });
-  for (let combination = 0; combination < 1 << marks.length; combination++)
-    for (const deadline of ['', on(-3), TODAY, on(5), on(40)])
-      for (const plan of stages)
-        for (const parentId of ['', outcome.id])
-          for (const mustStart of [false, true])
-            for (const missingLead of [false, true]) {
-              const labels = marks.filter((_, bit) => (combination >> bit) & 1);
-              // Todofy's must_start never comes with a missing deadline or these labels.
-              if (mustStart && (!deadline || labels.some((label) => ['active', 'blocked', 'parked'].includes(label))))
-                continue;
-              const item = task('grid', {
-                ...plan,
-                parentId,
-                planningFlags: labels,
-                deadline,
-                mustStart,
-                missingLead,
-              });
-              const lanes = boardLanes({ tasks: [outcome, item], dependencies: [], laneOrders: {} }, TODAY);
-              const shown = Object.values(lanes).filter((cards) => cards.includes(item)).length;
-              const name = JSON.stringify(item);
-              expect(shown, name).toBeLessThanOrEqual(1);
-              if (labels.includes('waiting') || labels.includes('blocked')) {
-                expect(shown, name).toBe(0);
-                continue;
-              }
-              if (labels.includes('parked')) {
-                expect(lanes.parked, name).toContain(item);
-                continue;
-              }
-              if (mustStart) {
-                expect(cardState(item, TODAY), name).toBe('start');
-                // Committed work keeps its status in Committed: its own card, or a step of its outcome's.
-                if (plan.stage === 'committed') expect(lanes.committed.includes(item), name).toBe(!parentId);
-                else expect(lanes.parked, name).toContain(item);
-              }
-            }
+  const both = [false, true];
+  const grid = Array.from({ length: 1 << marks.length }, (_, combination) =>
+    marks.filter((_, bit) => (combination >> bit) & 1),
+  ).flatMap((labels) =>
+    ['', on(-3), TODAY, on(5), on(40)].flatMap((deadline) =>
+      stages.flatMap((plan) =>
+        ['', outcome.id].flatMap((parentId) =>
+          both.flatMap((mustStart) =>
+            both.map((missingLead) => ({ labels, deadline, plan, parentId, mustStart, missingLead })),
+          ),
+        ),
+      ),
+    ),
+  );
+  for (const { labels, deadline, plan, parentId, mustStart, missingLead } of grid) {
+    // Todofy's must_start never comes with a missing deadline or these labels.
+    if (mustStart && (!deadline || labels.some((label) => ['active', 'blocked', 'parked'].includes(label)))) continue;
+    const item = task('grid', {
+      ...plan,
+      parentId,
+      planningFlags: labels,
+      deadline,
+      mustStart,
+      missingLead,
+    });
+    const lanes = boardLanes({ tasks: [outcome, item], dependencies: [], laneOrders: {} }, TODAY);
+    const shown = Object.values(lanes).filter((cards) => cards.includes(item)).length;
+    const name = JSON.stringify(item);
+    expect(shown, name).toBeLessThanOrEqual(1);
+    if (labels.includes('waiting') || labels.includes('blocked')) {
+      expect(shown, name).toBe(0);
+      continue;
+    }
+    if (labels.includes('parked')) {
+      expect(lanes.parked, name).toContain(item);
+      continue;
+    }
+    if (mustStart) {
+      expect(cardState(item, TODAY), name).toBe('start');
+      // Committed work keeps its status in Committed: its own card, or a step of its outcome's.
+      if (plan.stage === 'committed') expect(lanes.committed.includes(item), name).toBe(!parentId);
+      else expect(lanes.parked, name).toContain(item);
+    }
+  }
 });
 
 /**

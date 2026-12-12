@@ -29,7 +29,8 @@ CIK_2 = "0000000002"
 
 class IndustryTest(unittest.TestCase):
     def test_sic_is_flagged_non_pit(self) -> None:
-        """sic_pit is always False; public_reconstructed uses latest snapshot while observed_content hides future captures."""
+        """sic_pit is always False; public_reconstructed uses latest snapshot while observed_content hides future
+        captures."""
         profiles = pd.DataFrame(
             [
                 {

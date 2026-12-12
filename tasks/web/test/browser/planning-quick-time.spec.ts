@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { readFocus, stubPlanning, tasksToday } from './planning-stub';
+import { readTask } from './seed';
 
 test.use({
   serviceWorkers: 'block',
@@ -43,7 +44,7 @@ test('Quick keeps its configured clock when dragged to a calendar day and offers
       },
     ],
   });
-  const before = await (await request.get(`/api/tasks/v1/tasks/${id}`)).json();
+  const before = await readTask(request, id);
   await page.goto(`/?task=${id}#/inbox`);
   const native = page.getByRole('dialog', {
     name: 'Task details',
@@ -92,7 +93,7 @@ test('Quick keeps its configured clock when dragged to a calendar day and offers
   });
   await page.reload();
   await expect(day.locator(`[data-task-id="${id}"] .planning-calendar-step-meta strong`)).toHaveText('13:25');
-  const after = await (await request.get(`/api/tasks/v1/tasks/${id}`)).json();
+  const after = await readTask(request, id);
   expect(after.due_date).toBe(before.due_date);
   expect(after.due_datetime).toBe(before.due_datetime);
   expect(after.due_timezone).toBe(before.due_timezone);

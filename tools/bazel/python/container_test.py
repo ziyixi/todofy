@@ -9,15 +9,26 @@ import subprocess
 import sys
 import tarfile
 from pathlib import Path
+from typing import IO
 
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--service", choices=("newsletter", "platform", "codex-gateway"), required=True)
 parser.add_argument("--image", type=Path, required=True)
 parser.add_argument("--manifest", type=Path, required=True)
 args = parser.parse_args()
+
+
+def member(archive: tarfile.TarFile, name: str) -> IO[bytes]:
+    """A regular file of the OCI archive; anything else is a malformed archive."""
+    file = archive.extractfile(name)
+    if file is None:
+        raise ValueError("The declared image archive is malformed")
+    return file
+
+
 with tarfile.open(args.image) as image:
-    descriptor = json.load(image.extractfile("manifest.json"))[0]
-    config_bytes = image.extractfile(descriptor["Config"]).read()
+    descriptor = json.load(member(image, "manifest.json"))[0]
+    config_bytes = member(image, descriptor["Config"]).read()
 config = json.loads(config_bytes)
 sha = config["config"]["Labels"]["org.opencontainers.image.revision"]
 if not re.fullmatch(r"[0-9a-f]{40}", sha):
@@ -53,7 +64,7 @@ if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
     raise ValueError("Docker must return a fixed image identity")
 
 
-def run(command, *, source=None):
+def run(command: list[str], *, source: bytes | None = None) -> None:
     subprocess.run(command, input=source, check=True, timeout=120)
 
 

@@ -28,7 +28,7 @@ group = "apps"
 icon = "mail"
 accent = "teal"
 access = true
-app_only_signals = ["backup_stale", "backup_failed", "second_copy_failed", "second_copy_stale", "restore_drill_failed",
+app_only_signals = ["backup_stale", "backup_failed", "second_copy_failed", "second_copy_stale", "second_copy_missing", "restore_drill_failed",
   "restore_drill_stale"]
 order = 9
 worker = "mailsort"

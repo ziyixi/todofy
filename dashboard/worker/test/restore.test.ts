@@ -42,7 +42,7 @@ import {
 import { DRILL_KEY, DRILL_POLL_MS } from '@ziyixi/backup-kit';
 import { drillConditions } from '../src/backup.ts';
 import { runSecondCopy, secondCopyFacts } from '../src/second-copy.ts';
-import { HOME_OBJECT, HomeState, SCHEMA } from '../src/state.ts';
+import { HOME_OBJECT, HomeState, migrateCanaryId, SCHEMA } from '../src/state.ts';
 import {
   MemoryBucket,
   backupJob,
@@ -411,6 +411,26 @@ describe('a restore', () => {
     expect(dump(target.database).canary_runs).toEqual(dump(source.database).canary_runs);
   });
 
+  it('gives a store made without canary_id (from 2026-10-05, the drill scratch among them) the column, and then restores', async () => {
+    const { source, bucket } = await backedUp(5);
+    const current = SCHEMA.find((statement) => statement.includes('CREATE TABLE IF NOT EXISTS canary_runs')) ?? '';
+    const target = homeStore();
+    target.database.exec('DROP TABLE canary_runs');
+    target.database.exec(current.replace(/,\s*canary_id TEXT NOT NULL DEFAULT 'mail-todofy'/, ''));
+    // Such a store refuses every backup of a store that has the column.
+    expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({
+      ok: false,
+      code: 'backup_unsupported',
+    });
+    // Its next start adds it; a second start changes nothing.
+    migrateCanaryId(target.storage);
+    migrateCanaryId(target.storage);
+    expect(await startRestore(target.storage, bucket.bucket, PREFIX, SLOT)).toEqual({ ok: true });
+    await restoreAll(target, bucket);
+    expect(restoreState(target.storage)).toMatchObject({ phase: 'done', error_code: '' });
+    expect(dump(target.database).canary_runs).toEqual(dump(source.database).canary_runs);
+  });
+
   it("ends the operation queue's unfinished runs lost: the lost store may have sent or ended them since", async () => {
     const source = homeStore();
     seed(source.database, 5);
@@ -619,7 +639,7 @@ describe('HomeState while a restore is unfinished', () => {
         () => home.platformOpsKey(SLOT),
         () => home.rotatePlatformOpsKey(undefined, request, SLOT),
         () => home.passkeyStatus(SLOT),
-        () => home.startPasskeyRegistration(SLOT),
+        () => home.startPasskeyRegistration('', SLOT),
         () => home.startPasskeyAssertion({ kind: 'remove_passkey', passkey: 'passkeys/AAAA' }, SLOT),
         () => home.removePasskey('passkeys/AAAA', '', SLOT),
         () => home.finishPasskeyRegistration({} as never, SLOT),
@@ -634,7 +654,7 @@ describe('HomeState while a restore is unfinished', () => {
         () => home.appRecord('apps/mail-hero', SLOT),
         () => home.decideOpsItem({ name: 'items/M-1', request_id: request } as never, SLOT),
         () => home.setOpsSwitch('agent_mode', 'off', undefined, request, SLOT),
-        () => home.undoOpsChange('changes/op-00000000-0000-4000-8000-000000000001', request, SLOT),
+        () => home.undoOpsChange('changes/op-00000000-0000-4000-8000-000000000001', undefined, request, SLOT),
         () => home.clearOpsIncident('incidents/agent_mode', undefined, request, SLOT),
         () => home.usageHistoryView('workers_requests', 7, SLOT),
         () => home.addUsageWindow({ hours: 2 } as never, request, SLOT),

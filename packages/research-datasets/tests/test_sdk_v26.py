@@ -93,6 +93,45 @@ def _make_price_rows(
     return pd.DataFrame(p_rows), pd.DataFrame(dr_rows)
 
 
+def _instant_ns(text: str) -> int:
+    """Nanoseconds since the epoch of an offset-bearing timestamp."""
+    instant = clocks.clock(text)
+    assert instant is not None
+    return int(instant.value)
+
+
+def _macro_reference_rows(sessions: list[date]) -> list[dict[str, Any]]:
+    """Daily FRED rows for the cutoff test, each available at midnight ET of the next session; volatility and
+    credit spreads jump from session 230."""
+    n_s = len(sessions)
+    ref_rows: list[dict[str, Any]] = []
+    for idx in range(n_s - 1):
+        av = _et_iso(sessions[idx + 1], 0, 0)
+        vix_val = 36.0 if idx >= 230 else 16.0
+        vxv_val = 28.0 if idx >= 230 else 19.0
+        for sid, val in (
+            ("DTB3", 4.5),
+            ("DGS10", 4.0 + 0.005 * np.sin(idx / 5.0)),
+            ("DGS2", 3.8 + 0.004 * np.cos(idx / 7.0)),
+            ("BAA10Y", 2.0 if idx < 230 else 3.2),
+            ("VIXCLS", vix_val),
+            ("VXVCLS", vxv_val),
+            ("DCOILWTICO", 75.0 + 2.0 * np.sin(idx / 6.0)),
+            ("DTWEXBGS", 120.0 + 1.0 * np.cos(idx / 8.0)),
+        ):
+            ref_rows.append(
+                {
+                    "series_id": sid,
+                    "date": sessions[idx].isoformat(),
+                    "value": float(val),
+                    "observation_sequence": 1,
+                    "observed_at": av,
+                    "available_at": av,
+                }
+            )
+    return ref_rows
+
+
 class SdkV26UpgradesTest(unittest.TestCase):
     def test_fund_store_q4_derivation_concept_fixes_and_causal_splits(self) -> None:
         sessions = _nyse_sessions(date(2024, 1, 2), 260)
@@ -133,6 +172,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
             unit: str,
             ps: str | None,
             pe: str,
+            *,
             form: str,
             filed: str,
             val: str,
@@ -175,9 +215,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-03-31",
-            "10-Q",
-            "2024-05-01",
-            "100000000",
+            form="10-Q",
+            filed="2024-05-01",
+            val="100000000",
         )
         add_fact(
             "us-gaap",
@@ -185,9 +225,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-03-31",
-            "10-Q",
-            "2024-05-01",
-            "20000000",
+            form="10-Q",
+            filed="2024-05-01",
+            val="20000000",
         )
         add_fact(
             "us-gaap",
@@ -195,9 +235,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD/shares",
             "2024-01-01",
             "2024-03-31",
-            "10-Q",
-            "2024-05-01",
-            "4.00",
+            form="10-Q",
+            filed="2024-05-01",
+            val="4.00",
         )
         add_fact(
             "us-gaap",
@@ -205,9 +245,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             None,
             "2024-03-31",
-            "10-Q",
-            "2024-05-01",
-            "500000000",
+            form="10-Q",
+            filed="2024-05-01",
+            val="500000000",
         )
         add_fact(
             "dei",
@@ -215,9 +255,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "shares",
             None,
             "2024-03-31",
-            "10-Q",
-            "2024-05-01",
-            "5000000",
+            form="10-Q",
+            filed="2024-05-01",
+            val="5000000",
         )
 
         # Q2 2024 (6M YTD + 3M, pre-split, filed 2024-08-01): Rev YTD=$220M (Q2=$120M), NI YTD=$45M (Q2=$25M)
@@ -227,9 +267,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-06-30",
-            "10-Q",
-            "2024-08-01",
-            "220000000",
+            form="10-Q",
+            filed="2024-08-01",
+            val="220000000",
         )
         add_fact(
             "us-gaap",
@@ -237,9 +277,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-06-30",
-            "10-Q",
-            "2024-08-01",
-            "45000000",
+            form="10-Q",
+            filed="2024-08-01",
+            val="45000000",
         )
         add_fact(
             "us-gaap",
@@ -247,21 +287,22 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD/shares",
             "2024-04-01",
             "2024-06-30",
-            "10-Q",
-            "2024-08-01",
-            "5.00",
+            form="10-Q",
+            filed="2024-08-01",
+            val="5.00",
         )
 
-        # Q3 2024 (9M YTD only, post-split 20M shares, filed 2024-11-01): Rev YTD=$350M (Q3=$130M), NI YTD=$75M (Q3=$30M)
+        # Q3 2024 (9M YTD only, post-split 20M shares, filed 2024-11-01): Rev YTD=$350M (Q3=$130M), NI YTD=$75M
+        # (Q3=$30M)
         add_fact(
             "us-gaap",
             "Revenues",
             "USD",
             "2024-01-01",
             "2024-09-30",
-            "10-Q",
-            "2024-11-01",
-            "350000000",
+            form="10-Q",
+            filed="2024-11-01",
+            val="350000000",
         )
         add_fact(
             "us-gaap",
@@ -269,9 +310,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-09-30",
-            "10-Q",
-            "2024-11-01",
-            "75000000",
+            form="10-Q",
+            filed="2024-11-01",
+            val="75000000",
         )
         add_fact(
             "us-gaap",
@@ -279,9 +320,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD/shares",
             "2024-07-01",
             "2024-09-30",
-            "10-Q",
-            "2024-11-01",
-            "1.50",
+            form="10-Q",
+            filed="2024-11-01",
+            val="1.50",
         )
 
         # FY 2024 10-K (NO standalone Q4! Must derive Q4 = FY - 9M: rev=$150M, ni=$35M)
@@ -291,9 +332,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-12-31",
-            "10-K",
-            "2025-02-15",
-            "500000000",
+            form="10-K",
+            filed="2025-02-15",
+            val="500000000",
         )
         add_fact(
             "us-gaap",
@@ -301,9 +342,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD",
             "2024-01-01",
             "2024-12-31",
-            "10-K",
-            "2025-02-15",
-            "110000000",
+            form="10-K",
+            filed="2025-02-15",
+            val="110000000",
         )
         add_fact(
             "us-gaap",
@@ -311,9 +352,9 @@ class SdkV26UpgradesTest(unittest.TestCase):
             "USD/shares",
             "2024-01-01",
             "2024-12-31",
-            "10-K",
-            "2025-02-15",
-            "5.50",
+            form="10-K",
+            filed="2025-02-15",
+            val="5.50",
         )
 
         ver = _SyntheticVersion(
@@ -334,7 +375,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
             cal=cal,
         )
         # Snapshot 0 (filed 2024-05-01, BEFORE 2024-09-01 4:1 split): EPS = 4.0, shares = 5M, equity = $500M
-        snap0 = fstore.slice_snapshot(0, int(clocks.clock("2024-05-02T10:00:00Z").value))
+        snap0 = fstore.slice_snapshot(0, _instant_ns("2024-05-02T10:00:00Z"))
         self.assertEqual(snap0["values"].shape[0], 1)
         self.assertAlmostEqual(float(snap0["values"][0, 0]), 100_000_000.0, places=0)
         self.assertAlmostEqual(float(snap0["values"][0, 6]), 4.0, places=3)  # diluted_eps (unsplit!)
@@ -345,7 +386,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
         # Should contain all 4 quarters including derived Q2 ($120M), Q3 ($130M), Q4 ($150M),
         # AND Q1 EPS scaled 4.0 -> 1.0, Q1 shares scaled 5M -> 20M!
         last_id = len(fstore.snap_epoch_ns) - 1
-        snap_last = fstore.slice_snapshot(last_id, int(clocks.clock("2025-02-16T10:00:00Z").value))
+        snap_last = fstore.slice_snapshot(last_id, _instant_ns("2025-02-16T10:00:00Z"))
         pes = [date.fromordinal(int(o)) for o in snap_last["period_end_ordinals"]]
         self.assertEqual(
             pes,
@@ -659,7 +700,8 @@ class SdkV26UpgradesTest(unittest.TestCase):
         rng = np.random.default_rng(7)
         t_len = 280
         mkt = rng.normal(0.0004, 0.01, size=t_len)
-        # Asset 0: beta=1.5 with one extreme +80% outlier day; Asset 1: beta=0.8; Asset 2: dead-water low vol; Asset 3: IPO last 40d
+        # Asset 0: beta=1.5 with one extreme +80% outlier day; Asset 1: beta=0.8; Asset 2: dead-water low vol; Asset 3:
+        # IPO last 40d
         r0 = 1.5 * mkt + rng.normal(0.0, 0.005, size=t_len)
         r0[120] = 0.80  # extreme outlier clipped by Welch symmetric bounds
         r1 = 0.8 * mkt + rng.normal(0.0, 0.012, size=t_len)
@@ -837,31 +879,7 @@ class SdkV26UpgradesTest(unittest.TestCase):
                 },
             ]
         )
-        ref_rows = []
-        for idx in range(n_s - 1):
-            av = _et_iso(sessions[idx + 1], 0, 0)
-            vix_val = 36.0 if idx >= 230 else 16.0
-            vxv_val = 28.0 if idx >= 230 else 19.0
-            for sid, val in (
-                ("DTB3", 4.5),
-                ("DGS10", 4.0 + 0.005 * np.sin(idx / 5.0)),
-                ("DGS2", 3.8 + 0.004 * np.cos(idx / 7.0)),
-                ("BAA10Y", 2.0 if idx < 230 else 3.2),
-                ("VIXCLS", vix_val),
-                ("VXVCLS", vxv_val),
-                ("DCOILWTICO", 75.0 + 2.0 * np.sin(idx / 6.0)),
-                ("DTWEXBGS", 120.0 + 1.0 * np.cos(idx / 8.0)),
-            ):
-                ref_rows.append(
-                    {
-                        "series_id": sid,
-                        "date": sessions[idx].isoformat(),
-                        "value": float(val),
-                        "observation_sequence": 1,
-                        "observed_at": av,
-                        "available_at": av,
-                    }
-                )
+        ref_rows = _macro_reference_rows(sessions)
 
         ver = _SyntheticVersion(
             calendar=sessions,

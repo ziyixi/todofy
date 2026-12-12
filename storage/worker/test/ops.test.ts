@@ -24,6 +24,7 @@ import {
 } from '../src/op-runs.ts';
 import { buildOpsStatus, SCAN_STALE_SIGNAL_MS, STORAGE_CAPABILITIES, type StatusFacts } from '../src/ops-status.ts';
 import { MAX_QUOTA_BYTES } from '../src/quota.ts';
+import { noteRefused, REFUSED_WARN, refusedState } from '../src/refusals.ts';
 import { dueJob, nextAlarm } from '../src/schedule.ts';
 
 const NOW = Date.parse('2026-11-28T12:00:00Z');
@@ -177,6 +178,53 @@ describe('the restore drills in the status', () => {
       { code: 'restore_drill_stale', severity: 'warning', metrics: { apps: 1 } },
     ]);
     expect(warned.health).toBe('degraded');
+  });
+});
+
+describe('refused application keys (src/refusals.ts)', () => {
+  const kv = () => {
+    const values = new Map<string, unknown>();
+    return {
+      get: (key: string) => values.get(key),
+      put: (key: string, value: unknown) => {
+        values.set(key, value);
+      },
+    } as unknown as Pick<DurableObjectStorage['kv'], 'get' | 'put'>;
+  };
+
+  it('counts refusals per UTC day and warns from REFUSED_WARN in today or yesterday', () => {
+    const store = kv();
+    for (const ignored of [0, -1, 1.5, '3', null]) noteRefused(store, ignored, NOW);
+    expect(refusedState(store)).toBeNull();
+    expect(status(facts({ refused: null })).counters.machine_refused_today).toBe(0);
+    noteRefused(store, REFUSED_WARN - 1, NOW);
+    expect(status(facts({ refused: refusedState(store) }))).toMatchObject({
+      health: 'ok',
+      counters: { machine_refused_today: REFUSED_WARN - 1 },
+      signals: [],
+    });
+    noteRefused(store, 1, NOW);
+    const warned = status(facts({ refused: refusedState(store) }));
+    expect(warned.signals).toEqual([
+      { code: 'machine_auth_refused', severity: 'warning', metrics: { refused: REFUSED_WARN } },
+    ]);
+    expect(warned.health).toBe('degraded');
+    // The next UTC day keeps yesterday's count for the warning; the day after, both are gone.
+    const tomorrow = NOW + 24 * HOUR;
+    const refusedAt = (at: number) => {
+      const answer = buildOpsStatus(facts({ refused: refusedState(store) }), at);
+      return {
+        today: answer.counters.machine_refused_today,
+        signals: answer.signals.filter((signal) => signal.code === 'machine_auth_refused'),
+      };
+    };
+    expect(refusedAt(tomorrow)).toEqual({
+      today: 0,
+      signals: [{ code: 'machine_auth_refused', severity: 'warning', metrics: { refused: REFUSED_WARN } }],
+    });
+    noteRefused(store, 2, tomorrow);
+    expect(refusedState(store)).toEqual({ day: '2026-11-29', count: 2, previous: REFUSED_WARN });
+    expect(refusedAt(tomorrow + 48 * HOUR)).toEqual({ today: 0, signals: [] });
   });
 });
 

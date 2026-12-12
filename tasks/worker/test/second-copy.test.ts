@@ -131,7 +131,12 @@ test('copies the newest backup, daily or manual, a bounded number a step and the
   kv.put(STATE_KEY, { last_key: MANUAL, last_backup_at: NOW + 4 * 3_600_000, job: null });
   expect(secondCopyFacts(env, kv).status).toBe('waiting');
   await drive(env, kv, copies, NOW + 4 * 3_600_000);
-  expect(copies.calls.slice(1 + daily.keys.length).map((call) => call.key)).toEqual(manual.keys);
+  // Its job first checks the daily copy (its manifest and three of its parts), then creates the manual one's objects.
+  const later = copies.calls.slice(1 + daily.keys.length);
+  expect(later.filter((call) => call.method === 'stat').map((call) => call.key)).toHaveLength(4);
+  expect(later.filter((call) => call.method === 'stat')[0]?.key).toBe(`${DAILY}manifest.json`);
+  expect(later.filter((call) => call.method === 'create').map((call) => call.key)).toEqual(manual.keys);
+  expect(kv.get<CopyState>(COPY_KEY)?.missing ?? null).toBeNull();
   expect(kv.get<CopyState>(COPY_KEY)?.copied).toMatchObject({ prefix: MANUAL, backup_at: NOW + 4 * 3_600_000 });
 });
 

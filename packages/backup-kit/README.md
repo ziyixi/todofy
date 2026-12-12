@@ -20,7 +20,8 @@ new backups alike.
 - `format` and `schemaVersion`, written into every manifest, and `excluded`, the manifest's record of what a backup
   leaves out;
 - `runMinute`, the UTC minute of the daily start;
-- `excludedTables`, which a backup leaves out and a restore does not fill;
+- `excludedTables`, which a backup leaves out and a restore does not fill (a manifest that lists one is refused, unless
+  the restore names it in `retiredTables`: a table older backups still hold);
 - `order`: `rowid` (Home, Personal MCP: each line starts with the rowid, read up to the max rowid the first step
   planned) or `key` (Storage: read by primary key, for a WITHOUT ROWID table or rows a backup filters out);
 - `rowFilters` (by key), the rows a backup holds; `noDataRows`, rows that do not make a store non-empty;
@@ -63,7 +64,9 @@ app's `finish` runs on real data too. Its end, passed or failed, empties the scr
 step and keeps only the state with its verification. A drill's state never counts as finished, so the scratch never
 serves, backs up or runs the app's work, and the next drill starts over it. `drillTick` (`src/drill.ts`) reads only a
 `DrillState` of the scratch: Mailsort and Watch, whose restores are their own (their backups keep their own layout),
-give their drill mode's state in that shape with their `drillView`.
+give their drill mode's state in that shape with their `drillView`. An app that passes its release (`BUILD_SHA`) to
+`drillTick` and `drillDue` (Home does) tries a failed drill again at once under a new release instead of a day later, so a
+fix is proved when it ships.
 
 ## Verification (`backup_verify`)
 

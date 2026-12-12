@@ -74,6 +74,23 @@ copied_source_files(
 )
 
 js_library(
+    name = "src__components__DeleteChoice",
+    srcs = [":components/DeleteChoice.tsx"],
+    deps = [
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
+    name = "src__useLatestRead",
+    srcs = [":useLatestRead.ts"],
+    deps = [
+        ":src__api",
+        "//tasks/web:node_modules/react",
+    ],
+)
+
+js_library(
     name = "src__outdated",
     srcs = [":outdated.ts"],
     deps = [
@@ -439,6 +456,7 @@ js_library(
     srcs = [":components/TaskRow.tsx"],
     deps = [
         ":src__api",
+        ":src__components__DeleteChoice",
         ":src__components__Dialog",
         ":src__components__TaskDrag",
         ":src__components__TaskMenu",
@@ -461,11 +479,13 @@ js_library(
     ],
     deps = [
         ":src__api",
+        ":src__components__DeleteChoice",
         ":src__components__TaskDrag",
         ":src__components__TaskRow",
         ":src__dates",
         ":src__expanded-tasks",
         ":src__useDeleteConfirmation",
+        ":src__useLatestRead",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -506,6 +526,7 @@ js_library(
     srcs = [":components/CompletedHistory.tsx"],
     deps = [
         ":src__api",
+        ":src__useLatestRead",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/lucide-react",
@@ -521,6 +542,7 @@ js_library(
     ],
     deps = [
         ":src__api",
+        ":src__components__DeleteChoice",
         ":src__components__Dialog",
         ":src__components__SchedulePicker",
         ":src__useDeleteConfirmation",
@@ -678,11 +700,13 @@ js_library(
     ],
     deps = [
         ":src__api",
+        ":src__components__DeleteChoice",
         ":src__components__TaskChildRow",
         ":src__components__TaskDrag",
         ":src__dates",
         ":src__task-order",
         ":src__useDeleteConfirmation",
+        ":src__useLatestRead",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -753,6 +777,7 @@ js_library(
     ],
     deps = [
         ":src__api",
+        ":src__components__DeleteChoice",
         ":src__components__Dialog",
         ":src__components__GoalPicker",
         ":src__components__TaskChildren",
@@ -902,6 +927,7 @@ js_library(
         ":src__gtd__GtdCompletion",
         ":src__gtd__GtdTime",
         ":src__gtd__model",
+        ":src__useLatestRead",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/lucide-react",
@@ -951,6 +977,7 @@ js_library(
     srcs = [":components/GoalRelatedTasks.tsx"],
     deps = [
         ":src__api",
+        ":src__useLatestRead",
         "//packages/planning-ui:lib",
         "//proto/tasks/ui/v1:ts",
         "//tasks/web:node_modules/lucide-react",
@@ -971,6 +998,7 @@ js_library(
         ":src__components__GoalProgress",
         ":src__components__GoalRelatedTasks",
         ":src__goals-client",
+        ":src__useLatestRead",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:protobuf",
         "//tasks/web:node_modules/@base-ui/react",
@@ -1033,6 +1061,7 @@ js_library(
         ":src__outdated",
         ":src__phone",
         ":src__routes",
+        ":src__task-drag",
         ":src__titlebar",
         ":src__push",
         ":src__usePullToRefresh",
@@ -1067,6 +1096,7 @@ proto_vitest_test(
         "//tasks/web:node_modules/jsdom",
         "//tasks/web:package_json",
         "//tasks/web:test_config",
+        "//tasks/web/test:react_helpers_ts",
         "//tasks/web/test:source_setup_ts",
     ],
     project = "tasks/web",
@@ -1114,6 +1144,7 @@ proto_vitest_test(
         "//tasks/web:node_modules/react-dom",
         "//tasks/web:package_json",
         "//tasks/web:test_config",
+        "//tasks/web/test:react_helpers_ts",
         "//tasks/web/test:source_setup_ts",
     ],
     project = "tasks/web",
@@ -1194,6 +1225,22 @@ proto_vitest_test(
         "//tasks/web:node_modules/@base-ui/react",
         "//tasks/web:node_modules/@testing-library/react",
         "//tasks/web:node_modules/lucide-react",
+        "//tasks/web:node_modules/react",
+        "//tasks/web:node_modules/vitest",
+    ],
+)
+
+proto_vitest_test(
+    name = "src__components__DescriptionMarkdown_test",
+    config = "//tasks/web:test_config",
+    data = COMMON_TEST_DATA_2,
+    project = "tasks/web",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":components/DescriptionMarkdown.test.tsx"],
+    deps = [
+        ":src__components__DescriptionMarkdown",
+        "//tasks/web:node_modules/@testing-library/react",
         "//tasks/web:node_modules/react",
         "//tasks/web:node_modules/vitest",
     ],
@@ -1424,6 +1471,7 @@ proto_vitest_test(
         "//tasks/web:node_modules/jsdom",
         "//tasks/web:package_json",
         "//tasks/web:test_config",
+        "//tasks/web/test:react_helpers_ts",
         "//tasks/web/test:source_setup_ts",
     ],
     project = "tasks/web",

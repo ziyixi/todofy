@@ -41,7 +41,7 @@ def session_rows(
     skip: Sequence[int] = (),
 ) -> list[dict[str, Any]]:
     """daily_returns rows without actions: tr_index = close / first close."""
-    rows = []
+    rows: list[dict[str, Any]] = []
     for index, close in enumerate(closes):
         if index in skip:
             continue
@@ -117,12 +117,14 @@ class LabelVersion:
         ids = list(self.universe["asset_id"])
         if symbols is None or symbols == "all":
             return ids
-        by_symbol = dict(zip(self.universe["symbol"], self.universe["asset_id"]))
+        by_symbol = dict(zip(self.universe["symbol"], self.universe["asset_id"], strict=True))
         values = [symbols] if isinstance(symbols, str) else list(symbols)
         return [by_symbol.get(value, value) for value in values]
 
     def prices(self, asset_ids: Sequence[str], adjusted: bool = True) -> pd.DataFrame:
         frame = self.price_rows
+        if frame is None:
+            raise TypeError("this fake version holds no price rows")
         return frame[frame["asset_id"].isin(list(asset_ids))].copy()
 
     def family(
@@ -170,7 +172,9 @@ def random_material(seed: int) -> dict[str, Any]:
     rng = np.random.default_rng(seed)
     days = pd.bdate_range("2025-01-06", periods=160).date.tolist()
     ids = [asset(10 + n) for n in range(8)]
-    daily, prices, exits = [], [], []
+    daily: list[dict[str, Any]] = []
+    prices: list[dict[str, Any]] = []
+    exits: list[dict[str, Any]] = []
     bases = [
         "cash",
         "worthless",
@@ -618,7 +622,7 @@ class SplitTest(unittest.TestCase):
                 train_end=SESSIONS[10],
                 validation_end=SESSIONS[20],
                 cal=cal,
-                embargo_sessions=1.5,
+                embargo_sessions=1.5,  # type: ignore[arg-type]  # a fractional embargo is refused
             )
 
     def test_empty_middle_split_purges_train_against_test(self) -> None:
@@ -700,7 +704,7 @@ class NeutralizeTest(unittest.TestCase):
         # The same groups read from the universe entries are flagged as not PIT.
         universe = [
             {"asset_id": item, "symbol": f"S{n}", "sector": sector}
-            for n, (item, sector) in enumerate(zip([*ids, BENCH], [*sectors, "a"]))
+            for n, (item, sector) in enumerate(zip([*ids, BENCH], [*sectors, "a"], strict=True))
         ]
         version = LabelVersion([*ids, BENCH], families={"daily_returns": rows}, universe=universe)
         from_universe = research_datasets.forward_returns(
@@ -872,6 +876,7 @@ class FamilyLabelTest(unittest.TestCase):
             self.assertEqual(run["parameters"]["universe_rule"], V2)
             self.assertEqual(set(labels["return_basis"]), {"total_return"})
             self.assertTrue(labels["trainable_1d"].any())
+            assert splits is not None
             embargoed = splits[splits["purge_reason"] == "embargo"]
             # H=1 labels end before the next split; the embargo drops two sessions.
             self.assertEqual(

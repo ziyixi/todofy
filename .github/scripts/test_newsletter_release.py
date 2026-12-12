@@ -9,6 +9,8 @@ from unittest.mock import patch
 
 REPO = Path(__file__).absolute().parents[2]
 spec = importlib.util.spec_from_file_location("newsletter_image", REPO / "tools/container-release/image.py")
+if spec is None or spec.loader is None:
+    raise ImportError("image.py has no module loader")
 release = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(release)
 
@@ -104,7 +106,7 @@ class ImageRelease(unittest.TestCase):
             with (
                 patch.object(release.subprocess, "run") as run,
                 patch.object(release, "inspect", return_value="sha256:" + "c" * 64),
+                self.assertRaises(ValueError),
             ):
-                with self.assertRaises(ValueError):
-                    release.publish("a" * 40, root)
+                release.publish("a" * 40, root)
             self.assertEqual(len(run.call_args_list), 1)

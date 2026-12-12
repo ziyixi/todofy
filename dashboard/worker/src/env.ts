@@ -103,8 +103,8 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBinding
   readonly BACKUP_COPIES?: BackupObjects;
   readonly ASSETS: Fetcher;
 
-  // vars (committed in ../wrangler.toml; BUILD_SHA, CANARY_ENABLED and PASSKEY_REGISTRATION_UNTIL added at deploy by
-  // deploy/deploy-vars.mjs)
+  // vars (committed in ../wrangler.toml; BUILD_SHA, CANARY_ENABLED, PASSKEY_REGISTRATION_UNTIL and PASSKEY_RECOVERY
+  // added at deploy by deploy/deploy-vars.mjs)
   /** The dashboard's own host, e.g. home.ziyixi.science: the CSRF Origin. */
   readonly PUBLIC_HOST: string;
   readonly ACCESS_ISSUER: string;
@@ -127,6 +127,11 @@ export interface Env extends OpsPolicySecrets, PrivateCatalogSecrets, OpsBinding
    * `closed` (the GitHub variable DASHBOARD_PASSKEY_REGISTRATION_UNTIL, added at deploy by deploy/deploy-vars.mjs).
    */
   readonly PASSKEY_REGISTRATION_UNTIL?: string;
+  /**
+   * `reset` or `off` (passkeys.ts passkeyRecovery): `reset` lets a registration in the window go without a registered
+   * passkey's proof (the GitHub variable DASHBOARD_PASSKEY_RECOVERY, added at deploy by deploy/deploy-vars.mjs).
+   */
+  readonly PASSKEY_RECOVERY?: string;
   readonly BUILD_SHA?: string;
 
   // secrets

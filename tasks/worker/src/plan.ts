@@ -16,6 +16,7 @@ import {
 import type { GetPlanRequest, UpdateWeeklyBetRequest } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 import { localDate, validDate } from '@ziyixi/task-dates';
 import { conflict, invalid, precondition, storage } from './errors.ts';
+import type { Check } from './focus.ts';
 import { selectableKeyResult, validateKeyResultLink } from './goal-validation.ts';
 import { BET_AREAS, betText, betWeeks, betWritable, LANES, mondayOf, planningWeekId, type Lanes } from './planning.ts';
 
@@ -92,7 +93,13 @@ export async function getPlan(db: D1Database, input: GetPlanRequest, zone: strin
   });
 }
 
-export async function updateWeeklyBet(db: D1Database, input: UpdateWeeklyBetRequest, zone: string, now: number) {
+/** The fields an update writes (text unless masked) and the Bet's week and area from its name. */
+function checkedBetUpdate(input: UpdateWeeklyBetRequest): {
+  bet: WeeklyBet;
+  paths: readonly string[];
+  week: string;
+  area: string;
+} {
   const bet = input.weeklyBet;
   if (!bet) invalid();
   const paths = input.updateMask?.paths.length ? updatePaths(input.updateMask) : ['text'];
@@ -102,6 +109,39 @@ export async function updateWeeklyBet(db: D1Database, input: UpdateWeeklyBetRequ
   const week = name?.[1] ?? '';
   const area = name?.[2] ?? '';
   if (!validDate(week) || mondayOf(week) !== week) invalid('A goal is named weeklyBets/{monday}-{work|personal}');
+  return { bet, paths, week, area };
+}
+
+interface BetWrite {
+  week: string;
+  area: string;
+  text: string;
+  keyResultId: string;
+  /** The condition a newly linked Key Result must meet at write time, or null when the link did not change. */
+  check: Check | null;
+  /** The revision read; the update applies only while it is still the stored one. */
+  revision: number;
+  now: number;
+}
+
+/** Inserts or compare-and-sets the Bet; null when another write saved it since it was read. */
+function writeBet(db: D1Database, { week, area, text, keyResultId, check, revision, now }: BetWrite) {
+  return storage(() =>
+    db
+      .prepare(
+        `INSERT INTO weekly_bets(week_start,area,text,revision,created_at,updated_at,key_result_id)
+        SELECT ?,?,?,1,?,?,? WHERE ${check?.sql ?? '1'}
+        ON CONFLICT(week_start,area) DO UPDATE SET text=excluded.text,key_result_id=excluded.key_result_id,revision=weekly_bets.revision+1,
+          updated_at=excluded.updated_at WHERE weekly_bets.revision=?
+        RETURNING week_start,area,text,key_result_id,revision,updated_at`,
+      )
+      .bind(week, area, text, now, now, keyResultId, ...(check?.values ?? []), revision)
+      .first<BetRow>(),
+  );
+}
+
+export async function updateWeeklyBet(db: D1Database, input: UpdateWeeklyBetRequest, zone: string, now: number) {
+  const { bet, paths, week, area } = checkedBetUpdate(input);
   const saved = await storage(() =>
     db
       .prepare(
@@ -129,19 +169,15 @@ export async function updateWeeklyBet(db: D1Database, input: UpdateWeeklyBetRequ
   if (input.etag !== current.etag) conflict();
   const changedLink = keyResultId && keyResultId !== current.keyResultId;
   const title = changedLink ? await validateKeyResultLink(db, keyResultId) : current.keyResultTitle;
-  const check = changedLink ? selectableKeyResult(keyResultId) : null;
-  const written = await storage(() =>
-    db
-      .prepare(
-        `INSERT INTO weekly_bets(week_start,area,text,revision,created_at,updated_at,key_result_id)
-        SELECT ?,?,?,1,?,?,? WHERE ${check?.sql ?? '1'}
-        ON CONFLICT(week_start,area) DO UPDATE SET text=excluded.text,key_result_id=excluded.key_result_id,revision=weekly_bets.revision+1,
-          updated_at=excluded.updated_at WHERE weekly_bets.revision=?
-        RETURNING week_start,area,text,key_result_id,revision,updated_at`,
-      )
-      .bind(week, area, text, now, now, keyResultId, ...(check?.values ?? []), saved?.revision ?? 0)
-      .first<BetRow>(),
-  );
+  const written = await writeBet(db, {
+    week,
+    area,
+    text,
+    keyResultId,
+    check: changedLink ? selectableKeyResult(keyResultId) : null,
+    revision: saved?.revision ?? 0,
+    now,
+  });
   // Saved by someone else since it was read.
   if (!written) {
     if (changedLink) await validateKeyResultLink(db, keyResultId);

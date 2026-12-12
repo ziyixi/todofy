@@ -55,6 +55,107 @@ function stripLevel(item: AttentionItem): StripLevel {
   return level === 'info' ? 'warning' : level;
 }
 
+type Attention = ShellFields['attention'];
+
+/** The reminders the owner dismissed, folded, each with its restore control; nothing when there are none. */
+function DismissedList({ reg, dismissed }: { reg: Reg; dismissed: Attention['items'] }) {
+  if (!dismissed.length) return null;
+  return (
+    <details className="attention-dismissed">
+      <summary>已忽略 {dismissed.length} 项提醒 · 可恢复</summary>
+      <ul>
+        {dismissed.map((item) => (
+          <li key={item.name ?? `${item.source}:${item.code}`}>
+            <strong>
+              {targetLabel(reg, item.target, item.source)}：{itemText(item)}
+            </strong>
+            <AttentionActions item={item} />
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
+/** Held switches as small 已暂停 tags and page-only info items as plain ones; nothing when there are neither. */
+function StripExtras({ reg, held, info }: { reg: Reg; held: Attention['held']; info: Attention['info'] }) {
+  if (held.length === 0 && info.length === 0) return null;
+  return (
+    <ul className="strip-tags" aria-label="已暂停与提示">
+      {held.map((item) => {
+        const flow = flowOf(reg, item.target.flow);
+        const stage = stageOf(flow, item.target.stage);
+        const what = `${nameOf(reg, item.entry)}${stage ? ` ${stage.name}` : ''}`;
+        return (
+          <li key={`held:${item.entry}:${item.code}`}>
+            <a className="tag tag-held" href={targetHash(reg, item.target)}>
+              <LevelShape level="held" size={10} />
+              已暂停：{what}（{signalLabel(item.code)}）
+            </a>
+          </li>
+        );
+      })}
+      {info.map((item) => (
+        <li key={`info:${item.source}:${item.code}`}>
+          <a className="tag" href={targetHash(reg, item.target)}>
+            <Info size={13} aria-hidden="true" />
+            {signalLabel(item.code)}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The quiet strip's word: no patrol yet, what waits in the inbox, only dismissed reminders, or 全部正常. */
+function QuietTitle({
+  neverRan,
+  owner,
+  anyDismissed,
+}: {
+  neverRan: boolean;
+  owner: OwnerWaiting | undefined;
+  anyDismissed: boolean;
+}) {
+  if (neverRan) return <LevelMark level="unknown" word="尚未完成巡检" />;
+  if (owner !== undefined && owner.count > 0) {
+    return (
+      <a href={routeHash({ view: 'items' })}>
+        <LevelMark level={owner.critical ? 'critical' : 'warning'} word={`有 ${String(owner.count)} 件需要你处理`} />
+      </a>
+    );
+  }
+  if (anyDismissed) return <span>暂无未处理提醒</span>;
+  return <LevelMark level="ok" word="全部正常" />;
+}
+
+/** One reminder in the strip: its shape, where and what, since when, the link to its explanation and its controls. */
+function StripItem({ reg, item, now, full }: { reg: Reg; item: Attention['items'][number]; now: Date; full: boolean }) {
+  const where = targetLabel(reg, item.target, item.source);
+  const text = `${where}：${itemText(item)}`;
+  return (
+    <li className="strip-item">
+      <LevelShape level={stripLevel(item)} size={10} />
+      <span className="strip-text">
+        {text}
+        {item.since ? (
+          <span className="strip-since">
+            {' · 开始于 '}
+            <time dateTime={item.since} title={formatFullTime(item.since)}>
+              {formatDayTime(item.since, now)}
+            </time>
+          </span>
+        ) : null}
+      </span>
+      <a className="strip-link" href={targetHash(reg, item.target)}>
+        查看<span className="visually-hidden">：{text}</span>
+        <span aria-hidden="true"> →</span>
+      </a>
+      <AttentionActions item={item} compact={!full} />
+    </li>
+  );
+}
+
 /**
  * The strip under the top bar, the same items on every tab (docs/design-v2.md §1): one quiet line when all
  * is fine, else the worst items first (at most 3, then "还有 N 项") each linking to where it is
@@ -87,68 +188,16 @@ export function AttentionStrip({
   const lastTick = shell.refresh.last_tick_at;
   const shown = expanded ? items : items.slice(0, ATTENTION_SHOWN);
   const rest = items.length - shown.length;
-  const dismissedList = dismissed.length ? (
-    <details className="attention-dismissed">
-      <summary>已忽略 {dismissed.length} 项提醒 · 可恢复</summary>
-      <ul>
-        {dismissed.map((item) => (
-          <li key={item.name ?? `${item.source}:${item.code}`}>
-            <strong>
-              {targetLabel(reg, item.target, item.source)}：{itemText(item)}
-            </strong>
-            <AttentionActions item={item} />
-          </li>
-        ))}
-      </ul>
-    </details>
-  ) : null;
+  const dismissedList = <DismissedList reg={reg} dismissed={dismissed} />;
 
-  const extras =
-    held.length > 0 || info.length > 0 ? (
-      <ul className="strip-tags" aria-label="已暂停与提示">
-        {held.map((item) => {
-          const flow = flowOf(reg, item.target.flow);
-          const stage = stageOf(flow, item.target.stage);
-          const what = `${nameOf(reg, item.entry)}${stage ? ` ${stage.name}` : ''}`;
-          return (
-            <li key={`held:${item.entry}:${item.code}`}>
-              <a className="tag tag-held" href={targetHash(reg, item.target)}>
-                <LevelShape level="held" size={10} />
-                已暂停：{what}（{signalLabel(item.code)}）
-              </a>
-            </li>
-          );
-        })}
-        {info.map((item) => (
-          <li key={`info:${item.source}:${item.code}`}>
-            <a className="tag" href={targetHash(reg, item.target)}>
-              <Info size={13} aria-hidden="true" />
-              {signalLabel(item.code)}
-            </a>
-          </li>
-        ))}
-      </ul>
-    ) : null;
+  const extras = <StripExtras reg={reg} held={held} info={info} />;
 
   if (items.length === 0) {
     const neverRan = shell.attention.level === 'unknown' || lastTick === null;
     return (
       <section className="strip strip-quiet" aria-labelledby="strip-title">
         <h2 id="strip-title" className="strip-title">
-          {neverRan ? (
-            <LevelMark level="unknown" word="尚未完成巡检" />
-          ) : owner !== undefined && owner.count > 0 ? (
-            <a href={routeHash({ view: 'items' })}>
-              <LevelMark
-                level={owner.critical ? 'critical' : 'warning'}
-                word={`有 ${String(owner.count)} 件需要你处理`}
-              />
-            </a>
-          ) : dismissed.length ? (
-            <span>暂无未处理提醒</span>
-          ) : (
-            <LevelMark level="ok" word="全部正常" />
-          )}
+          <QuietTitle neverRan={neverRan} owner={owner} anyDismissed={dismissed.length > 0} />
           <span className="strip-meta"> · 下次巡检 {nextTick}</span>
         </h2>
         {extras}
@@ -187,34 +236,15 @@ export function AttentionStrip({
         </Notice>
       ) : null}
       <ul className="strip-items" aria-label="需关注的项目">
-        {shown.map((item) => {
-          const where = targetLabel(reg, item.target, item.source);
-          const text = `${where}：${itemText(item)}`;
-          return (
-            <li
-              key={`${item.source}:${item.code}:${item.target.view}:${item.target.flow ?? ''}:${item.target.stage ?? ''}:${item.target.script ?? ''}`}
-              className="strip-item"
-            >
-              <LevelShape level={stripLevel(item)} size={10} />
-              <span className="strip-text">
-                {text}
-                {item.since ? (
-                  <span className="strip-since">
-                    {' · 开始于 '}
-                    <time dateTime={item.since} title={formatFullTime(item.since)}>
-                      {formatDayTime(item.since, now)}
-                    </time>
-                  </span>
-                ) : null}
-              </span>
-              <a className="strip-link" href={targetHash(reg, item.target)}>
-                查看<span className="visually-hidden">：{text}</span>
-                <span aria-hidden="true"> →</span>
-              </a>
-              <AttentionActions item={item} compact={!full} />
-            </li>
-          );
-        })}
+        {shown.map((item) => (
+          <StripItem
+            key={`${item.source}:${item.code}:${item.target.view}:${item.target.flow ?? ''}:${item.target.stage ?? ''}:${item.target.script ?? ''}`}
+            reg={reg}
+            item={item}
+            now={now}
+            full={full}
+          />
+        ))}
       </ul>
       {items.length > ATTENTION_SHOWN ? (
         <button

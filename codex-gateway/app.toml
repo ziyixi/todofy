@@ -11,7 +11,7 @@ group = "services"
 icon = "server"
 accent = "slate"
 access = false
-app_only_signals = ["host_never_seen", "host_stale", "host_missing", "codex_gateway_unavailable", "deployment_pending"]
+app_only_signals = ["host_never_seen", "host_stale", "host_missing", "codex_gateway_unavailable", "codex_login_invalid", "deployment_pending"]
 order = 5
 position = 32
 [entries.status]

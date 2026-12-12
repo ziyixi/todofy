@@ -36,7 +36,7 @@ class SelectedGenerationTest(unittest.TestCase):
         module = types.ModuleType("selected_generation_fixture")
         sys.modules[module.__name__] = module
         try:
-            exec(generated["selected/v1/item_pb.py"], module.__dict__)
+            exec(generated["selected/v1/item_pb.py"], module.__dict__)  # noqa: S102  # loads the generated module
             item = from_wire(module.Item, {"value": "synthetic"}, strict=True).message
             self.assertEqual(to_wire(item), {"value": "synthetic"})
         finally:

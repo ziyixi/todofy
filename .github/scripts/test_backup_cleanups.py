@@ -30,9 +30,9 @@ CONTRACT = REPO / "contracts/backup-retention-v1"
 
 
 DELETE = re.compile(
-    r"\b(?:\w*bucket|\w*store|BACKUP\w*|\w*copies)\b!?\??\.delete\(|\bdeleteKeys\(|\bdelete_objects?\(", re.I
+    r"\b(?:\w*bucket|\w*store|BACKUP\w*|\w*copies)\b!?\??\.delete\(|\bdeleteKeys\(|\bdelete_objects?\(", re.IGNORECASE
 )
-BACKUP_NAME = re.compile(r"backup|retention|copy|snapshot", re.I)
+BACKUP_NAME = re.compile(r"backup|retention|copy|snapshot", re.IGNORECASE)
 SOURCE = re.compile(r"\.(?:ts|mts|mjs|js|py)$")
 NOT_SOURCE = re.compile(
     r"(?:^|/)(?:test|tests|__tests__|fixtures|node_modules)/|\.test\.|_test\.py$|(?:^|/)test_[^/]*\.py$"

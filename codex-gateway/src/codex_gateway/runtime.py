@@ -1,6 +1,7 @@
 """Pinned official CLI configuration and safe execution boundaries."""
 
 import asyncio
+import contextlib
 import json
 import os
 import pathlib
@@ -135,8 +136,7 @@ def execution_error(error: BaseException) -> ModelError:
     if (
         category == "unauthorized"
         or http_status in (401, 403)
-        or isinstance(error, RpcError)
-        and error.code in ("UNAUTHENTICATED", "PERMISSION_DENIED")
+        or (isinstance(error, RpcError) and error.code in ("UNAUTHENTICATED", "PERMISSION_DENIED"))
     ):
         return ModelError(code=16, reason="MODEL_AUTH", message="Model authentication unavailable")
     if category in ("usagelimitexceeded", "sessionbudgetexceeded"):
@@ -175,7 +175,6 @@ async def _assert_no_skills(client: Any, workspace: pathlib.Path) -> None:
 
 
 async def _interrupt(turn: Any) -> None:
-    try:
+    # Best effort: the turn has already failed or been cancelled, and the caller reports that whatever this raises.
+    with contextlib.suppress(Exception):
         await asyncio.wait_for(turn.interrupt(), timeout=2)
-    except Exception:
-        pass

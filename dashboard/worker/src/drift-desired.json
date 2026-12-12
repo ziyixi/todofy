@@ -79,6 +79,12 @@
           "name": "REPORT_HMAC_KEY",
           "type": "secret_text",
           "source": "deploy"
+        },
+        {
+          "name": "REPORT_HMAC_KEY_PREVIOUS",
+          "type": "secret_text",
+          "source": "deploy",
+          "optional": true
         }
       ],
       "personal": []
@@ -318,6 +324,11 @@
           "type": "secret_text",
           "source": "manual",
           "optional": true
+        },
+        {
+          "name": "PASSKEY_RECOVERY",
+          "type": "plain_text",
+          "source": "deploy"
         },
         {
           "name": "PASSKEY_REGISTRATION_UNTIL",
@@ -617,6 +628,11 @@
           "source": "config"
         },
         {
+          "name": "INGEST_SENDER_POLICY",
+          "type": "plain_text",
+          "source": "config"
+        },
+        {
           "name": "MAIL_STORE",
           "type": "r2_bucket",
           "source": "config"
@@ -856,6 +872,12 @@
         },
         {
           "name": "MODEL_ROUTER_NEWSLETTER_TOKEN",
+          "type": "secret_text",
+          "source": "manual",
+          "optional": true
+        },
+        {
+          "name": "MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS",
           "type": "secret_text",
           "source": "manual",
           "optional": true
@@ -1230,6 +1252,11 @@
           "source": "deploy"
         },
         {
+          "name": "CODE_BACKUP_KEY_PREVIOUS",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
           "name": "PUBLIC_HOST",
           "type": "plain_text",
           "source": "config"
@@ -1251,6 +1278,11 @@
         },
         {
           "name": "VPS_BACKUP_KEY",
+          "type": "secret_text",
+          "source": "deploy"
+        },
+        {
+          "name": "VPS_BACKUP_KEY_PREVIOUS",
           "type": "secret_text",
           "source": "deploy"
         }
@@ -1287,6 +1319,11 @@
           "type": "secret_text",
           "source": "deploy",
           "optional": true
+        },
+        {
+          "name": "ACCESS_SERVICE_TOKENS",
+          "type": "plain_text",
+          "source": "config"
         },
         {
           "name": "ASSETS",

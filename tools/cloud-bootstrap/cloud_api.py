@@ -7,18 +7,34 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
+from http.client import HTTPMessage
+from typing import IO
 
 from private_input import BootstrapError
 
 API = "https://api.cloudflare.com/client/v4"
+# A Cloudflare call as `request` makes it: (token, path[, method[, body]]) -> the result.
+Fetch = Callable[..., object]
+# One page as `list_page` reads it: (token, path, parameters) -> the whole document.
+PageFetch = Callable[[str, str, dict], dict]
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, request, fp, code, msg, headers, newurl):
+    # The signature is urllib's: the override must accept what HTTPRedirectHandler passes positionally.
+    def redirect_request(  # noqa: PLR0917
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
         return None
 
 
-def _document(token: str, path: str, method: str, body: dict | None, parameters: dict | None = None):
+def _document(token: str, path: str, method: str, body: dict | None, parameters: dict | None = None) -> dict:
     if not path.startswith(("/accounts/", "/zones/")) or ".." in path or "?" in path:
         raise BootstrapError("CLOUDFLARE_PATH_INVALID")
     suffix = "?" + urllib.parse.urlencode(parameters) if parameters else ""
@@ -43,7 +59,7 @@ def _document(token: str, path: str, method: str, body: dict | None, parameters:
     return document
 
 
-def request(token: str, path: str, method: str = "GET", body: dict | None = None):
+def request(token: str, path: str, method: str = "GET", body: dict | None = None) -> object:
     return _document(token, path, method, body).get("result")
 
 
@@ -57,7 +73,7 @@ def list_page(token: str, path: str, parameters: dict | None = None) -> dict:
     return _document(token, path, "GET", None, parameters)
 
 
-def verify_target(token: str, account: str, zone: str, zone_name: str, fetch=request) -> None:
+def verify_target(token: str, account: str, zone: str, zone_name: str, fetch: Fetch = request) -> None:
     if not all(re.fullmatch(r"[0-9a-f]{32}", key) for key in (account, zone)):
         raise BootstrapError("CLOUDFLARE_IDENTITY_INVALID")
     result = fetch(token, "/zones/" + zone)
@@ -70,13 +86,13 @@ def verify_target(token: str, account: str, zone: str, zone_name: str, fetch=req
         raise BootstrapError("CLOUDFLARE_TARGET_MISMATCH")
 
 
-def create_state_bucket(token: str, account: str, fetch=request) -> None:
+def create_state_bucket(token: str, account: str, fetch: Fetch = request) -> None:
     if re.fullmatch(r"[0-9a-f]{32}", account) is None:
         raise BootstrapError("CLOUDFLARE_IDENTITY_INVALID")
     fetch(token, "/accounts/" + account + "/r2/buckets", "POST", {"name": "infra-state"})
 
 
-def ensure_workers_subdomain(token: str, account: str, subdomain: str, fresh: bool, fetch=request) -> None:
+def ensure_workers_subdomain(token: str, account: str, subdomain: str, fresh: bool, fetch: Fetch = request) -> None:
     path = "/accounts/" + account + "/workers/subdomain"
     try:
         result = fetch(token, path)

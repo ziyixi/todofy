@@ -94,7 +94,7 @@ def observe(*, wanted=None, deploy=None, running=None, business=None):
         deploy if deploy is not None else deployment(),
         running if running is not None else pods(),
         business if business is not None else newsletter(monitor()),
-        AT,
+        at=AT,
     )
 
 
@@ -286,7 +286,7 @@ class Evidence(unittest.TestCase):
             None,
             None,
             Business(admission="unsupported", health="unsupported"),
-            AT,
+            at=AT,
         )
         self.assertEqual(
             (
@@ -349,6 +349,22 @@ class CodexGatewayAdapterTests(unittest.TestCase):
         self.assertEqual(value.source_sha, "a" * 40)
         self.assertEqual(value.request_id, "e72013ab-1338-4928-8cec-d853ed778167")
 
+    def test_gateway_invalid_login_is_degraded_health_on_a_released_process(self):
+        for state, health in (("invalid", "degraded"), ("ok", "healthy"), ("unknown", "healthy"), (None, "healthy")):
+            with self.subTest(state=state):
+                value = codex_gateway(
+                    {
+                        "service": "codex-gateway",
+                        "status": "ok",
+                        "source_sha": "a" * 40,
+                        "release_request_id": "e72013ab-1338-4928-8cec-d853ed778167",
+                        **({} if state is None else {"login_state": state}),
+                    }
+                )
+                self.assertEqual(value.health, health)
+                self.assertTrue(value.worker_healthy)
+                self.assertEqual(value.source_sha, "a" * 40)
+
     def test_gateway_health_without_valid_build_or_request_cannot_verify_a_release(
         self,
     ):
@@ -394,7 +410,7 @@ class CodexGatewayAdapterTests(unittest.TestCase):
             None,
             None,
             business,
-            datetime(2026, 10, 25, 12, tzinfo=UTC),
+            at=datetime(2026, 10, 25, 12, tzinfo=UTC),
         )
         wire = to_wire(observed)
         self.assertNotIn("inference_status", wire)

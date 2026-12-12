@@ -213,21 +213,26 @@ export function focusDaysAnswer(
 function moveResult(text: string) {
   return fromWire(MoveFocusStepResponseSchema, JSON.parse(text)).message;
 }
-/**
- * One step's move in one batch. No source adds it, no destination removes it, the same day reorders it and two days
- * move it. The new position is the midpoint before `before_task_id`, or last; a gap too small to halve renumbers
- * the destination day 1..n in the same batch. The answer is built from the rows read, and the receipt freezes it.
- */
-export async function moveFocusStep(db: D1Database, input: MoveFocusStepRequest, now: number) {
-  const hash = await fingerprint('moveFocusStep', input);
-  const previous = await replay(db, input.requestId, hash);
-  if (previous !== null) return moveResult(previous);
+/** A move's step and days, checked: `source` and `destination` are empty when the request names none. */
+interface Move {
+  taskId: string;
+  source: string;
+  destination: string;
+  before: string;
+}
+
+function checkedMove(input: MoveFocusStepRequest): Move {
   const taskId = checkedId(input.taskId);
   const source = input.sourceDay && checkedDay(input.sourceDay, 'source_day');
   const destination = input.destinationDay && checkedDay(input.destinationDay, 'destination_day');
   if (!source && !destination) invalid('Name a source or a destination day');
   const before = input.beforeTaskId && checkedId(input.beforeTaskId);
   if (before && (!destination || before === taskId)) invalid('before_task_id needs a destination day and another step');
+  return { taskId, source, destination, before };
+}
+
+/** The step and the queues of the move's days, after checking the step may leave and enter them. */
+async function readMove(db: D1Database, { taskId, source, destination }: Move): Promise<QueueRow[]> {
   const [taskResult, rowsResult] = await storage(() =>
     db.batch<Record<string, unknown>>([
       db.prepare('SELECT completed,kind,planning_flags FROM tasks WHERE id=? AND deleted_at IS NULL').bind(taskId),
@@ -247,6 +252,79 @@ export async function moveFocusStep(db: D1Database, input: MoveFocusStepRequest,
     precondition(EXECUTABLE_ONLY);
   const rows = (rowsResult?.results ?? []) as unknown as QueueRow[];
   if (source && !rows.some((row) => row.day === source && row.task_id === taskId)) precondition(MOVED);
+  return rows;
+}
+
+/** The destination day's queue with the step placed, and the writes and commit checks that store it. */
+function placeStep(
+  db: D1Database,
+  { taskId, destination, before }: Move,
+  rows: QueueRow[],
+  now: number,
+): { ordered: QueueRow[]; writes: D1PreparedStatement[]; checks: Check[] } {
+  const queue = rows.filter((row) => row.day === destination && row.task_id !== taskId);
+  if (queue.length >= DAY_STEPS) precondition(FULL);
+  const index = before ? queue.findIndex((row) => row.task_id === before) : queue.length;
+  if (index < 0) precondition(MOVED);
+  const next = queue[index]?.position;
+  const last = queue[index - 1]?.position ?? (next === undefined ? 0 : next - 1);
+  const moved: QueueRow = { day: destination, task_id: taskId, position: 0, done_at: null, completed: 0 };
+  const ordered = [...queue.slice(0, index), moved, ...queue.slice(index)];
+  const writes: D1PreparedStatement[] = [];
+  if (next === undefined) moved.position = last + 1;
+  else if (next - last >= 1e-6) moved.position = (last + next) / 2;
+  else {
+    ordered.forEach((row, place) => {
+      row.position = place + 1;
+    });
+    writes.push(
+      db
+        .prepare(
+          `UPDATE day_steps SET position=j.value->>'position',updated_at=? FROM json_each(?) j
+            WHERE day_steps.day=? AND day_steps.task_id=j.value->>'task_id' AND day_steps.deleted_at IS NULL`,
+        )
+        .bind(now, JSON.stringify(queue.map((row) => ({ task_id: row.task_id, position: row.position }))), destination),
+    );
+  }
+  writes.push(
+    db
+      .prepare(
+        `INSERT INTO day_steps(day,task_id,position,created_at,updated_at) VALUES(?,?,?,?,?)
+          ON CONFLICT(day,task_id) DO UPDATE SET position=excluded.position,done_at=NULL,deleted_at=NULL,
+            updated_at=excluded.updated_at`,
+      )
+      .bind(destination, taskId, moved.position, now, now),
+  );
+  // Another write may have filled the day or completed the step since the read.
+  const checks: Check[] = [
+    {
+      sql: `(SELECT count(*) FROM day_steps WHERE day=? AND task_id<>? AND deleted_at IS NULL)<${String(DAY_STEPS)}`,
+      values: [destination, taskId],
+      message: FULL,
+    },
+    { sql: 'EXISTS(SELECT 1 FROM tasks WHERE id=? AND completed=0)', values: [taskId], message: OPEN_ONLY },
+    {
+      sql: `EXISTS(SELECT 1 FROM tasks WHERE id=? AND (kind='step' OR
+          EXISTS(SELECT 1 FROM json_each(tasks.planning_flags) WHERE value IN ('task','quick'))))`,
+      values: [taskId],
+      message: EXECUTABLE_ONLY,
+    },
+  ];
+  return { ordered, writes, checks };
+}
+
+/**
+ * One step's move in one batch. No source adds it, no destination removes it, the same day reorders it and two days
+ * move it. The new position is the midpoint before `before_task_id`, or last; a gap too small to halve renumbers
+ * the destination day 1..n in the same batch. The answer is built from the rows read, and the receipt freezes it.
+ */
+export async function moveFocusStep(db: D1Database, input: MoveFocusStepRequest, now: number) {
+  const hash = await fingerprint('moveFocusStep', input);
+  const previous = await replay(db, input.requestId, hash);
+  if (previous !== null) return moveResult(previous);
+  const move = checkedMove(input);
+  const { taskId, source, destination } = move;
+  const rows = await readMove(db, move);
   const writes: D1PreparedStatement[] = [];
   const checks: Check[] = [];
   const after = new Map<string, QueueRow[]>();
@@ -262,58 +340,10 @@ export async function moveFocusStep(db: D1Database, input: MoveFocusStepRequest,
         .bind(now, now, source, taskId),
     );
   if (destination) {
-    const queue = rows.filter((row) => row.day === destination && row.task_id !== taskId);
-    if (queue.length >= DAY_STEPS) precondition(FULL);
-    const index = before ? queue.findIndex((row) => row.task_id === before) : queue.length;
-    if (index < 0) precondition(MOVED);
-    const next = queue[index]?.position;
-    const last = queue[index - 1]?.position ?? (next === undefined ? 0 : next - 1);
-    const moved: QueueRow = { day: destination, task_id: taskId, position: 0, done_at: null, completed: 0 };
-    const ordered = [...queue.slice(0, index), moved, ...queue.slice(index)];
-    if (next === undefined) moved.position = last + 1;
-    else if (next - last >= 1e-6) moved.position = (last + next) / 2;
-    else {
-      ordered.forEach((row, place) => {
-        row.position = place + 1;
-      });
-      writes.push(
-        db
-          .prepare(
-            `UPDATE day_steps SET position=j.value->>'position',updated_at=? FROM json_each(?) j
-            WHERE day_steps.day=? AND day_steps.task_id=j.value->>'task_id' AND day_steps.deleted_at IS NULL`,
-          )
-          .bind(
-            now,
-            JSON.stringify(queue.map((row) => ({ task_id: row.task_id, position: row.position }))),
-            destination,
-          ),
-      );
-    }
-    writes.push(
-      db
-        .prepare(
-          `INSERT INTO day_steps(day,task_id,position,created_at,updated_at) VALUES(?,?,?,?,?)
-          ON CONFLICT(day,task_id) DO UPDATE SET position=excluded.position,done_at=NULL,deleted_at=NULL,
-            updated_at=excluded.updated_at`,
-        )
-        .bind(destination, taskId, moved.position, now, now),
-    );
-    after.set(destination, ordered);
-    // Another write may have filled the day or completed the step since the read.
-    checks.push(
-      {
-        sql: `(SELECT count(*) FROM day_steps WHERE day=? AND task_id<>? AND deleted_at IS NULL)<${String(DAY_STEPS)}`,
-        values: [destination, taskId],
-        message: FULL,
-      },
-      { sql: 'EXISTS(SELECT 1 FROM tasks WHERE id=? AND completed=0)', values: [taskId], message: OPEN_ONLY },
-      {
-        sql: `EXISTS(SELECT 1 FROM tasks WHERE id=? AND (kind='step' OR
-          EXISTS(SELECT 1 FROM json_each(tasks.planning_flags) WHERE value IN ('task','quick'))))`,
-        values: [taskId],
-        message: EXECUTABLE_ONLY,
-      },
-    );
+    const placed = placeStep(db, move, rows, now);
+    writes.push(...placed.writes);
+    checks.push(...placed.checks);
+    after.set(destination, placed.ordered);
   }
   const days = [...after].map(([day, queue]) => dayMessage(day, queue));
   const response = JSON.stringify(toWire(MoveFocusStepResponseSchema, create(MoveFocusStepResponseSchema, { days })));

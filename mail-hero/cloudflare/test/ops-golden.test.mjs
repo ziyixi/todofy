@@ -166,6 +166,20 @@ async function cases() {
         guard: { ...shedGuard, deferred: [] },
       },
     }),
+    // No real mail saved for 40 hours while forwarding, two refused reservations today (intake.ts).
+    'status/intake': status({
+      coordinator: {
+        ...coordinator,
+        intake: {
+          last_saved_at: NOW - 40 * HOUR,
+          since: NOW - 100 * HOUR,
+          rejected: 2,
+          trusted: 3,
+          untrusted: 1,
+          auth_none: 1,
+        },
+      },
+    }),
     'status/maintenance': status({ env: { ...env, MAINTENANCE_MODE: 'true' } }),
     'status/unavailable': status({ coordinator: null }),
     'status/unavailable-shed': status({ snapshot: null, coordinator: { ...coordinator, guard: shedGuard } }),

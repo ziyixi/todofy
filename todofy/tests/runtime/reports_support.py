@@ -23,7 +23,14 @@ MODEL = "gemini-probe"
 PUBLIC_HOST = "todofy.example"
 NEWSLETTER = ("newsletter", "correct horse")
 ROTATED = ("newsletter", "battery staple")
-TABLES = ("mail_events", "summaries", "daily_reports", "owner_actions", "auth_failures", "legacy_mail_text")
+TABLES: tuple[str, ...] = (
+    "mail_events",
+    "summaries",
+    "daily_reports",
+    "owner_actions",
+    "auth_failures",
+    "legacy_mail_text",
+)
 TABLES += ("event_transitions",)
 # 2026-09-28T15:00:00Z, after the 13:30 precompute time.
 NOW = int(datetime(2026, 9, 28, 15, tzinfo=UTC).timestamp())

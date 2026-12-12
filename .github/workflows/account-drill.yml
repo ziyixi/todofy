@@ -1,0 +1,81 @@
+name: New account drill
+
+# A synthetic Cloudflare account stands in for a new one (tools/cloud-bootstrap/account_drill.py): this commit is
+# regenerated for it as docs/rebuild.md steps 2 to 4 do (profile, private input, bootstrap HCL planned from empty state
+# with a local backend, the applied plan's export, the VPS private file), then every test whose inputs that changed runs
+# on the result, as CI would on the new owner's first pull request. Every value is synthetic and nothing reaches
+# Cloudflare or GitHub: no secret, no state, no provider call. It runs when the rebuild path changes, weekly, and on
+# demand; Home reports a failed run on main.
+on:
+  push:
+    branches: ['**']
+    paths:
+      - .github/workflows/account-drill.yml
+      - .opentofu-version
+      - MODULE.bazel
+      - config/**
+      - infra/**
+      - '**/app.toml'
+      - '**/wrangler.toml'
+      - dashboard/worker/src/registry.ts
+      - tools/cloud-bootstrap/**
+      - tools/cloud-config/**
+      - tools/cloud-release/**
+      - tools/service-catalog/**
+      - tools/vps-bootstrap/config.py
+      - tools/vps-bootstrap/prepare.py
+  schedule:
+    - cron: '41 10 * * 4'
+  workflow_dispatch:
+
+# Read-only: the checkout and the Actions cache; the drill writes nothing outside the runner.
+permissions:
+  contents: read
+
+concurrency:
+  group: account-drill-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  drill:
+    name: Rebuild for a new account and test it
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-bazel
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/personal-cloud-bazel/repository
+          key: bazel-9.3.3-${{ runner.os }}-repository-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', 'pnpm-lock.yaml', 'uv.lock') }}
+          restore-keys: |
+            bazel-9.3.3-${{ runner.os }}-repository-
+      - uses: opentofu/setup-opentofu@a1320f892987e89d278cc92dc5adc984fb93aca4 # v2.0.2
+        with:
+          tofu_version_file: .opentofu-version
+          # The wrapper would copy tofu's output into step outputs; the drill's plan stays in the runner's temp.
+          tofu_wrapper: false
+          github_token: ${{ github.token }}
+      - name: Regenerate this checkout for a synthetic account
+        run: |
+          set -euo pipefail
+          bazel run //tools/cloud-bootstrap:account_drill "--repository_cache=$HOME/.cache/personal-cloud-bazel/repository" -- \
+            --work "$RUNNER_TEMP/account-drill"
+      # Timing (cpu) and image (container) checks read no account value, and manual targets run only on request; CI
+      # runs them on every change as before.
+      - name: Run every test whose inputs changed
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/account-drill"
+          cache="--repository_cache=$HOME/.cache/personal-cloud-bazel/repository"
+          mapfile -t changed < <(grep -v '^$' "$work/changed.txt")
+          affected="kind('.*_test', rdeps(//..., set(${changed[*]})))"
+          bazel query "$cache" --keep_going "$affected except attr(tags, 'manual|cpu|container', $affected)" > "$work/tests.txt"
+          printf '%s tests read a changed file\n' "$(wc -l < "$work/tests.txt")"
+          if grep -q . <(bazel query "$cache" "attr(tags, browser, set($(tr '\n' ' ' < "$work/tests.txt")))"); then
+            bazel run //tools/bazel/browser:install_dependencies "$cache"
+          fi
+          bazel test "$cache" --build_tests_only --keep_going --local_test_jobs=2 --test_output=errors \
+            "--target_pattern_file=$work/tests.txt"

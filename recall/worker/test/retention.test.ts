@@ -55,7 +55,7 @@ function page(store: Store, title = 'Guide'): number {
     last_visit_ms: 0,
   });
   const rowid = Number(store.one<{ rowid: number }>(`SELECT rowid FROM pages WHERE url = ?`, url)?.rowid);
-  writeIndexRow(store, rowid, title, url, '', false);
+  writeIndexRow(store, rowid, { title, url }, '', false);
   return rowid;
 }
 
@@ -132,7 +132,7 @@ function doc(store: Store, pageRowid: number, options: DocOptions): string {
   );
   if (options.latest !== undefined) {
     const row = store.one<{ title: string; url: string }>(`SELECT title, url FROM pages WHERE rowid = ?`, pageRowid);
-    writeIndexRow(store, pageRowid, row?.title ?? '', row?.url ?? '', options.latest, true);
+    writeIndexRow(store, pageRowid, { title: row?.title ?? '', url: row?.url ?? '' }, options.latest, true);
     store.run(
       `UPDATE pages SET latest_document = ?, latest_capture_ms = ?, latest_text_sha256 = ?, text_indexed = ?, document_count = document_count + 1 WHERE rowid = ?`,
       id,

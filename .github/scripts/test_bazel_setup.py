@@ -13,9 +13,9 @@ from pathlib import Path
 from workflow_sources import ROOT, workflow_data
 
 ACTION = ROOT / ".github/actions/setup-bazel/action.yml"
-VERSION = "9.3.1"
-SOURCE = "https://releases.bazel.build/9.3.1/release/bazel-9.3.1-linux-x86_64"
-SHA256 = "7f775b54bbec487efaf0f49ccda1d2ed02cd34f582edfdd6aeeec76e39ef585c"
+VERSION = "9.3.3"
+SOURCE = "https://releases.bazel.build/9.3.3/release/bazel-9.3.3-linux-x86_64"
+SHA256 = "24f30faa845410547a4fdeaa8d083e2eb9e95438b996ca76a0102ff8ef171334"
 PAYLOAD = b"synthetic Bazel download\n"
 PREVIOUS = b"previous verified Bazel binary\n"
 
@@ -33,7 +33,7 @@ class DownloadService:
         service = self
 
         class Handler(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):  # noqa: N802 - BaseHTTPRequestHandler's method name
+            def do_GET(self):
                 index = min(len(service.requests), len(service.responses) - 1)
                 service.requests.append(self.path)
                 status, body = service.responses[index]

@@ -6,6 +6,7 @@ import ipaddress
 import re
 import tomllib
 from pathlib import Path
+from typing import NoReturn
 
 DAEMON_UNITS = {
     "k3s": "k3s.service",
@@ -21,6 +22,9 @@ MANAGED_ADDRESSES = frozenset(
         "cloudflare_zero_trust_access_service_token.platform_ops",
         "cloudflare_zero_trust_access_policy.platform_ops",
         "cloudflare_zero_trust_access_application.platform_ops",
+        "cloudflare_zero_trust_access_service_token.k3s_api",
+        "cloudflare_zero_trust_access_policy.k3s_api",
+        "cloudflare_zero_trust_access_application.k3s_api",
         "cloudflare_zero_trust_access_service_token.platform_deploy",
         "cloudflare_zero_trust_access_policy.platform_deploy",
         'cloudflare_zero_trust_access_application.platform_machine["runtime"]',
@@ -32,6 +36,8 @@ MANAGED_ADDRESSES = frozenset(
         'cloudflare_zero_trust_access_application.personal_mcp_ops["personal-mcp-ops-owner"]',
         "cloudflare_zero_trust_access_service_token.personal_mcp_ops",
         "cloudflare_zero_trust_access_policy.personal_mcp_ops",
+        "cloudflare_zero_trust_access_service_token.tasks_mac",
+        "cloudflare_zero_trust_access_policy.tasks_mac",
         "cloudflare_zero_trust_access_identity_provider.github[0]",
         "cloudflare_zero_trust_access_identity_provider.email[0]",
         "cloudflare_email_routing_rule.mail_hero[0]",
@@ -43,9 +49,14 @@ class ProfileError(ValueError):
     """Only a field or filename is safe to include in a public diagnostic."""
 
 
+def fail(field: str) -> NoReturn:
+    raise ProfileError(f"Invalid cloud configuration field: {field}")
+
+
 def require(condition: bool, field: str) -> None:
+    """`fail` unless `condition`; where the type checker must learn from the check, `if not ...: fail(...)`."""
     if not condition:
-        raise ProfileError(f"Invalid cloud configuration field: {field}")
+        fail(field)
 
 
 def read_public(path: Path) -> dict:
@@ -59,13 +70,15 @@ def read_public(path: Path) -> dict:
 
 
 def fields(value: object, expected: set[str], field: str, optional: set[str] | None = None) -> dict:
-    require(isinstance(value, dict), field)
+    if not isinstance(value, dict):
+        fail(field)
     require(expected <= set(value) <= expected | (optional or set()), field)
     return value
 
 
 def hostname(value: object, field: str) -> str:
-    require(isinstance(value, str) and len(value) <= 253, field)
+    if not (isinstance(value, str) and len(value) <= 253):
+        fail(field)
     require(
         re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", value)
         is not None,
@@ -140,7 +153,8 @@ def load_profile(root: Path) -> dict:
 
 
 def identifiers(value: object, field: str, pattern: str) -> dict[str, str]:
-    require(isinstance(value, dict), field)
+    if not isinstance(value, dict):
+        fail(field)
     for name, identifier in value.items():
         require(re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name) is not None, field)
         require(isinstance(identifier, str) and re.fullmatch(pattern, identifier) is not None, f"{field}.{name}")
@@ -182,7 +196,8 @@ def connection_vars(worker: str, key: str) -> tuple[str, str]:
 
 
 def connection_key(worker: str, variable: str) -> str | None:
-    """The access_aud key of the connection whose audience the Worker var `variable` holds, or None for any other var."""
+    """The access_aud key of the connection whose audience the Worker var `variable` holds, or None for any other
+    var."""
     match = CONNECTION_AUDIENCE.fullmatch(variable)
     return None if match is None else worker + "-" + match.group(1).lower().replace("_", "-")
 
@@ -215,7 +230,7 @@ def owner_machine_secrets(root: Path) -> dict[str, list[str]]:
 
 
 def _worker_secret_declarations(root: Path) -> dict[str, dict]:
-    result = {}
+    result: dict[str, dict] = {}
     for manifest in sorted(root.glob("*/app.toml")):
         for worker in read_public(manifest).get("workers", []):
             relative = worker.get("config")
@@ -229,7 +244,8 @@ def _worker_secret_declarations(root: Path) -> dict[str, dict]:
             )
             config = read_public(root / relative)
             name = config.get("name")
-            require(isinstance(name, str) and name not in result, "worker secret name")
+            if not (isinstance(name, str) and name not in result):
+                fail("worker secret name")
             declarations = {}
             for field in SECRET_FIELDS:
                 bindings = worker.get(field, [])
@@ -279,13 +295,13 @@ def _worker_secret_declarations(root: Path) -> dict[str, dict]:
         if source is None:
             continue
         origin = result.get(source)
-        require(
+        if not (
             origin is not None
             and borrowed[source] is None
             and "ACCESS_OWNER" in origin["spec"]["required"]
-            and set(result[name]["spec"]["optional"]) <= set(origin["spec"]["optional"]),
-            "worker.identity_from",
-        )
+            and set(result[name]["spec"]["optional"]) <= set(origin["spec"]["optional"])
+        ):
+            fail("worker.identity_from")
         result[name]["spec"] = {
             **result[name]["spec"],
             "github_secret": origin["spec"]["github_secret"],
@@ -299,7 +315,14 @@ def load_resources(root: Path) -> dict:
         read_public(root / "config/resources.toml"),
         {"version", "account_id", "zone_id", "access_audiences", "d1_databases", "durable_objects"},
         "resources",
-        {"access_app_ids", "access_policy_ids", "standalone_access_app_ids", "referenced_policy_ids", "managed_ids"},
+        {
+            "access_app_ids",
+            "access_policy_ids",
+            "standalone_access_app_ids",
+            "referenced_policy_ids",
+            "managed_ids",
+            "access_client_digests",
+        },
     )
     require(type(value["version"]) is int and value["version"] == 1, "resources.version")
     for key in ("account_id", "zone_id"):
@@ -313,6 +336,9 @@ def load_resources(root: Path) -> dict:
     for key in ("access_app_ids", "access_policy_ids", "standalone_access_app_ids", "referenced_policy_ids"):
         if key in value:
             identifiers(value[key], "resources." + key, r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
+    # A machine application's one service token, as the SHA-256 of its client ID (infra outputs, e.g. codex-gateway).
+    digests = identifiers(value.get("access_client_digests", {}), "resources.access_client_digests", r"[0-9a-f]{64}")
+    require(set(digests) <= set(value["access_audiences"]), "resources.access_client_digests")
     managed = value.get("managed_ids", {})
     require(isinstance(managed, dict) and set(managed) <= MANAGED_ADDRESSES, "resources.managed_ids")
     for address, identifier in managed.items():

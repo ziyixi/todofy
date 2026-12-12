@@ -95,7 +95,7 @@ it('starts the selected pomodoro through the existing action and finishes a relo
   });
   fireEvent.click(screen.getByRole('button', { name: 'Start: Synthetic focused step' }));
   await act(async () => {});
-  expect(timer).toHaveBeenCalledWith('start', 'step', expect.anything(), 1500, 'work');
+  expect(timer).toHaveBeenCalledWith('start', 'step', expect.anything(), { targetSeconds: 1500, area: 'work' });
   cleanup();
   loaded.focus.timer = {
     taskId: 'step',
@@ -113,13 +113,8 @@ it('starts the selected pomodoro through the existing action and finishes a relo
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1000);
   });
-  expect(timer).toHaveBeenCalledWith(
-    'finish',
-    'step',
-    expect.objectContaining({
-      timer: expect.objectContaining({ etag: 'running' }),
-    }),
-  );
+  const running: unknown = expect.objectContaining({ etag: 'running' });
+  expect(timer).toHaveBeenCalledWith('finish', 'step', expect.objectContaining({ timer: running }));
   expect(screen.queryByRole('button', { name: 'Pause: Synthetic focused step' })).toBeNull();
   await act(async () => {
     await vi.advanceTimersByTimeAsync(1000);

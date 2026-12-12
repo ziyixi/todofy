@@ -37,19 +37,23 @@ Invocation logs and traces remain off. Screenshot pixels are not redacted by the
 | --- | --- | --- |
 | Owner browser | UI, `/api/v1/*`, `/api/csrf` | Access owner JWT; Origin and CSRF before reading a mutation body |
 | Extension | `POST /api/machine/v1/batches` | Ingest bearer token, write only |
-| Feed reader | `GET /api/machine/v1/changes`, `GET /api/machine/v1/blobs/<path>` | Export bearer token, read only |
+| Feed reader | `GET /api/machine/v1/changes`, `GET /api/machine/v1/blobs/<path>` | Export bearer token, read only; served only while `EXPORT_ROUTES` is `on` |
 | Dropbox browser callback | `GET /api/dropbox/callback` | Access owner plus the initiating connection's one-time state |
 
 Access Bypass covers exactly the three machine destinations above, with a wildcard only for blob paths. Before any
 object call, the Worker matches method/path, bounds compressed input at 1 MiB and compares bearer SHA-256 digests in
 constant time. Other paths/methods, invalid credentials and missing configuration return their explicit HTTP errors.
 Machine credentials do not authorize owner APIs; Access does not replace machine credentials. Blob reads reach R2
-directly and consult the object only on a missing key.
+directly and consult the object only on a missing key. No consumer reads the feed today, so the two export routes are
+off: unless the Worker var `EXPORT_ROUTES` is `on` (it is not set in `wrangler.toml`), they answer 404 like any unknown
+path before any token check, `RegenerateMachineToken` refuses the export token (`NOT_FOUND`), and 设置 shows an existing
+export token only so it can be renamed or stopped. Turning them on is a reviewed config change with its consumer.
 
 ### 2.2 Tokens: made in 设置, shown once, kept as digests
 
 Owner mutations create 32 random bytes with the `recall_ingest_` or `recall_export_` prefix and answer the token once.
-Only its SHA-256 is stored; idempotency answers remove the token. Export credentials are optional for Dropbox backup.
+Only its SHA-256 is stored; idempotency answers remove the token. Export credentials are optional for Dropbox backup
+and are made only while the export routes are on (§2.1).
 Named upload credentials can be disabled independently. Rename changes only the label and preserves identity,
 digest, timestamps and grace period; credential labels do not bind devices.
 
@@ -138,9 +142,10 @@ The synthetic corpus and hostile-input tests protect these rules. Notices remain
 `shared/denylist.ts` matches host/subdomains and optional case-insensitive path prefixes, including hash routes:
 
 - Recall itself is never recorded.
-- Mail, messaging/AI chat, identity, password managers, financial sites and account/API consoles keep only site-root
-  identity, with no path, title, text or screenshot.
-- The owner's other apps, login/auth paths and no-text list keep scrubbed URL/title without capture.
+- Mail, messaging/AI chat, identity, password managers, financial sites and account/API consoles (code hosts'
+  repository and organization settings included) keep only site-root identity, with no path, title, text or screenshot.
+- The owner's other apps, login/auth paths, secret/token/credential/API-key paths and no-text list keep scrubbed
+  URL/title without capture.
 
 Private owner patterns stay in two settings lists, at most 200 together. Upload answers include both lists and their
 etag; the Worker enforces them on every received item, including old clients. Site-only reduction recomputes page ID
@@ -162,7 +167,9 @@ and a 25-second request timeout. Mobile durably queues changed captures/ended vi
 
 No queued item expires. Above 200 MB the extension stops capturing text while visits continue. Uninstalling deletes
 the local outbox; switching it off leaves queued data. Settings saving is independent of capture/upload and reports
-an unconfirmed save after twelve seconds without discarding the pasted token.
+an unconfirmed save after twelve seconds without discarding the pasted token. The server is recall's own origin, or a
+loopback one for a local Worker in development; saving another server without a new token clears the stored token, and
+the owner's lists from an upload answer replace the extension's only when recall's own origin sent them.
 
 ### 3.9 Heartbeat and device
 
@@ -174,14 +181,18 @@ Actual ingest may register it again. Inactivity alone does not justify deletion 
 
 ### 3.10 Distribution and updates
 
-Bazel builds Chrome and Orion folders/ZIPs; main Actions publishes the tested artifacts as immutable version releases.
+Bazel builds Chrome and Orion folders/ZIPs; main Actions attests both ZIPs' build provenance and publishes the tested
+artifacts as version releases.
 Versions use `<year>.<month×100+day>.<hour×100+minute>` with no leading-zero components. Stamped release builds embed
 source identity; ordinary local builds have stable development identity. [Extension instructions](../extension/README.md)
 own install/update details.
 
-The installer validates files, version and public key in a sibling folder, swaps with two renames and writes `BUILD`
-last. The running Chrome extension reloads once only when `BUILD` and manifest agree on a different version. Half
-writes, swap gaps or a stale capture build do not become a valid update. IndexedDB survives reload. Orion phone ZIP
+The installer takes a release by its tag: it downloads the ZIP into a new folder and installs it only after
+`gh attestation verify` confirms it was built by this repository's CI workflow from `main`; a local build needs
+`--dev`. It validates files, version and public key in a sibling folder, swaps with two renames and writes `BUILD`
+last. The running Chrome extension reloads once only when `BUILD` and manifest agree on a higher version (compared
+part by part as numbers); an older or equal build is never loaded. Half writes, swap gaps or a stale capture build do
+not become a valid update. IndexedDB survives reload. Orion phone ZIP
 installation is explicit and has no unpacked-folder self-update.
 
 ## 4. Ingest

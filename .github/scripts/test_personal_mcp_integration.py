@@ -5,7 +5,6 @@ import tomllib
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).absolute().parents[2]
 
 
@@ -36,12 +35,14 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertEqual(
             config["services"],
             [
-                {"binding": "TASKS", "service": "tasks", "entrypoint": "TasksApi", "props": {"access": "read-write"}},
+                # Tasks' method set for the tools (test_tasks_mcp_access_names_every_call_the_tools_make).
+                {"binding": "TASKS", "service": "tasks", "entrypoint": "TasksApi", "props": {"access": "mcp"}},
                 # Todofy's Mail entry: reads and dismissal, never a deletion; Tasks converts the mail (through TASKS).
                 {"binding": "TODOFY_MAIL", "service": "todofy", "entrypoint": "Mail", "props": {"access": "triage"}},
                 {"binding": "RECALL", "service": "recall", "entrypoint": "RecallApi"},
                 {"binding": "HOME", "service": "home", "entrypoint": "HomeApi"},
-                # The notes gateway's NotesApi, its source only in the props (the gateway's notebook rule decides what answers).
+                # The notes gateway's NotesApi, its source only in the props (the gateway's notebook rule decides what
+                # answers).
                 {"binding": "NOTES", "service": "notes", "entrypoint": "NotesApi", "props": {"source": "personal-mcp"}},
                 # The link graph's read-only GraphQueryApi, its source only in the props (the gateway's policy decides).
                 {
@@ -58,7 +59,8 @@ class PersonalMcpIntegration(unittest.TestCase):
                     "props": {"source": "personal-mcp"},
                 },
                 {"binding": "WATCH", "service": "watch", "entrypoint": "WatchApi", "props": {"access": "read-write"}},
-                # Home's ops entrypoint once per operations connection, its role only in the props (worker/src/ops-*-tools.ts).
+                # Home's ops entrypoint once per operations connection, its role only in the props
+                # (worker/src/ops-*-tools.ts).
                 {
                     "binding": "HOME_OPS_AGENT",
                     "service": "home",
@@ -85,6 +87,32 @@ class PersonalMcpIntegration(unittest.TestCase):
         for key in ("d1_databases", "assets", "triggers"):
             self.assertNotIn(key, config)
 
+    def test_tasks_mcp_access_names_every_call_the_tools_make(self):
+        """Tasks' "mcp" access (tasks/worker/src/binding-access.ts) admits exactly the TasksUiService methods that
+        personal-mcp's Tasks clients call: a new call fails here until Tasks admits it, and an unused method leaves."""
+        allowed = (ROOT / "tasks/worker/src/binding-access.ts").read_text()
+        block = re.search(r"MCP_METHODS: ReadonlySet<string> = new Set\(\[(.*?)\]\);", allowed, re.DOTALL).group(1)
+        methods = set(re.findall(r"'([A-Za-z]+)'", block))
+        calls: set[str] = set()
+        fetches = 0
+        for path in sorted((ROOT / "personal-mcp/worker/src").glob("*.ts")):
+            source = path.read_text()
+            fetches += source.count("TASKS.fetch(")
+            clients = set(re.findall(r"\b(?:const|let) (\w+) = createTasksClient\(", source))
+            names = re.findall(r"createTasksClient\(\w*\)\.(\w+)\(", source)
+            for client in clients:
+                # Not a property of the same name (focus?.tasks.map).
+                names += re.findall(rf"(?<![\w.]){client}\.(\w+)\(", source)
+            calls |= {name[0].upper() + name[1:] for name in names}
+        # Only createTasksClient reaches the binding, so its clients' calls are every Tasks call.
+        self.assertEqual(fetches, 1)
+        self.assertIn("GetCatalog", calls)
+        self.assertEqual(calls, methods)
+        rpcs = re.findall(
+            r"^  rpc (\w+)\(", (ROOT / "proto/tasks/ui/v1/tasks_ui_service.proto").read_text(), re.MULTILINE
+        )
+        self.assertLessEqual(methods, set(rpcs))
+
     def test_managed_oauth_applies_only_to_the_private_mcp_and_exact_callback(self):
         source = (ROOT / "infra/access.tf").read_text()
         self.assertIn('oauth_configuration = each.key == "personal-mcp" ? {', source)
@@ -93,13 +121,10 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertIn("allow_any_on_localhost = false", block)
         self.assertIn("allow_any_on_loopback  = false", block)
         allowed = re.search(r"allowed_uris\s*=\s*\[([^\]]+)\]", block).group(1)
+        # Claude's hosted callback alone while the ChatGPT App is frozen (EVENTS_FROZEN, docs/connection.md).
+        self.assertEqual(re.findall(r'"([^"\n]+)"', allowed), ["https://claude.ai/api/mcp/auth_callback"])
         self.assertEqual(
-            re.findall(r'"([^"\n]+)"', allowed),
-            [
-                "https://chatgpt.com/connector_platform_oauth_redirect",
-                "https://chatgpt.com/connector/oauth/FSrczCNZCMHZ",
-                "https://claude.ai/api/mcp/auth_callback",
-            ],
+            tomllib.loads((ROOT / "personal-mcp/wrangler.toml").read_text())["vars"]["EVENTS_FROZEN"], "true"
         )
         self.assertNotIn("*", allowed)
         # The owner applications' personal-mcp branch and the operations connections are the only Managed OAuth.
@@ -107,8 +132,8 @@ class PersonalMcpIntegration(unittest.TestCase):
 
     def test_operations_connections_are_hosts_of_the_mcp_zone_admitting_only_claudes_callback(self):
         """The agent's and the owner's operations connections: whole hosts beside mcp.<zone>, each its own application
-        (and audience) with the shared owner policies, Managed OAuth with the same grant as the private MCP, and only
-        Claude's hosted callback (no ChatGPT redirect, no localhost or loopback client)."""
+        (and audience) with the shared GitHub owner policy, Managed OAuth with the same grant as the private MCP, and
+        only Claude's hosted callback (no ChatGPT redirect, no localhost or loopback client)."""
         source = (ROOT / "infra/access.tf").read_text()
         apps = re.search(r"^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n", source, re.DOTALL | re.MULTILINE).group(1)
         rows = re.findall(
@@ -158,5 +183,6 @@ class PersonalMcpIntegration(unittest.TestCase):
             r'oauth_configuration = each\.key == "personal-mcp" \? \{(.*?)\n  \} : null', source, re.DOTALL
         )
         self.assertIn('session_duration = "8760h"', private.group(1))
-        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["owner", "github_owner", "personal_mcp_ops"])
+        self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["github_owner"])
+        self.assertIn("allowed_idps               = [local.github_idp]", application)
         self.assertIn("prevent_destroy = true", application)

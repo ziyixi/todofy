@@ -217,6 +217,23 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
                 self.assertFalse(directory.exists())
                 self.assertNotIn(name, executor.contexts)
 
+    async def test_login_state_follows_this_process_calls(self):
+        executor = self.executor(FakeSdk(*(FakeTurn(failure_info="unauthorized") for _ in range(3)), FakeTurn(1)))
+        self.assertEqual(executor.login_state(), "unknown")
+        states = []
+        for _ in range(4):
+            await executor.generate(GenerateRequest(model=MODEL, input="synthetic"), self.home)
+            states.append(executor.login_state())
+        self.assertEqual(states, ["unknown", "unknown", "invalid", "ok"])
+        refused = self.executor(FakeSdk(account_type="apikey"))
+        for _ in range(3):
+            answer = await refused.generate(GenerateRequest(model=MODEL, input="x"), self.home)
+            self.assertEqual(answer.error.reason, "MODEL_AUTH")
+        self.assertEqual(refused.login_state(), "invalid")
+        busy = self.executor(FakeSdk(FakeTurn(error=ServerBusyError(-32000, "Synthetic busy"))))
+        await busy.generate(GenerateRequest(model=MODEL, input="x"), self.home)
+        self.assertEqual(busy.login_state(), "unknown")
+
     async def test_unknown_snapshot_does_not_turn_into_zero_or_cumulative_usage(self):
         sdk = FakeSdk(FakeTurn(1, usage=False), FakeTurn(2), FakeTurn(3))
         executor = self.executor(sdk)

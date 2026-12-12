@@ -212,5 +212,5 @@
 .plus-bet-goal > [role='alert'] {
   display: block;
   margin-top: 4px;
-  color: #a45a38;
+  color: var(--pc-plan-goal-alert);
 }

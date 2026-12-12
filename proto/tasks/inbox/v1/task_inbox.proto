@@ -1,6 +1,6 @@
 // Tasks' create-only machine entry: the TaskInbox Workers entrypoint, through a service binding whose props.source
-// names the caller (home for Home's daily digest, watch for Watch's notifications). It creates; it never reads,
-// updates or deletes, and it has no HTTP route. Each source creates at most 20 tasks per UTC day. A refused call
+// names the caller (watch for Watch's notifications, private-app for a private application). It creates; it never
+// reads, updates or deletes, and it has no HTTP route. Each source creates at most 20 tasks per UTC day. A refused call
 // throws an Error whose message is an ErrorCode's wire name.
 //
 // (-- api-linter: core::0127::http-annotation=disabled
@@ -74,8 +74,8 @@ message CreateInboxTaskResponse {
 enum ErrorCode {
   // Never thrown.
   ERROR_CODE_UNSPECIFIED = 0;
-  // The source is not home or watch, the input breaks a rule, or the request_id was used for other input. A retry
-  // fails the same way.
+  // The source is not watch or private-app, the input breaks a rule, or the request_id was used for other input. A
+  // retry fails the same way.
   ERROR_CODE_INVALID_INPUT = 1;
   // The source created 20 tasks this UTC day. Retry the same request on the next one.
   ERROR_CODE_DAILY_LIMIT = 2;

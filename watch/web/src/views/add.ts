@@ -15,7 +15,7 @@
 import { FailureReason } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { PreviewBlock, PreviewWatchResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { button, el, fill, toast } from '@ziyixi/ui-dom';
+import { button, el, fill, toast, type Child } from '@ziyixi/ui-dom';
 import { failureText, hostOf, sharedUrl, watchIdOf, when } from '../format.ts';
 import { emptyDraft, settingsForm, watchOf, type Draft } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
@@ -41,12 +41,115 @@ function fetchLine(preview: PreviewWatchResponse): string {
   return parts.join(' · ');
 }
 
+type PickMode = 'include' | 'exclude';
+
+/** Adds the block's selector to the mode's list (and takes it off the other), or takes it off when it is there. */
+function toggleSelector(draft: Draft, mode: PickMode, selector: string): void {
+  const list = mode === 'include' ? draft.include : draft.exclude;
+  const other = mode === 'include' ? draft.exclude : draft.include;
+  const at = list.indexOf(selector);
+  if (at >= 0) list.splice(at, 1);
+  else {
+    list.push(selector);
+    const elsewhere = other.indexOf(selector);
+    if (elsewhere >= 0) other.splice(elsewhere, 1);
+  }
+}
+
+/** A page block as a button that picks it, marked counted or dropped, landmark, included or excluded. */
+function blockButton(block: PreviewBlock, draft: Draft, toggle: (block: PreviewBlock) => void): HTMLButtonElement {
+  const included = draft.include.includes(block.selector);
+  const excluded = draft.exclude.includes(block.selector);
+  const classes = [
+    'block',
+    block.counted ? 'counted' : 'dropped',
+    block.landmark ? 'landmark' : '',
+    included ? 'included' : '',
+    excluded ? 'excluded' : '',
+  ].filter((name) => name !== '');
+  const node = button('', () => toggle(block), {
+    class: classes.join(' '),
+    title: block.selector,
+    'aria-pressed': String(included || excluded),
+  });
+  fill(
+    node,
+    el('span', { class: 'tag' }, `<${block.tag}>`),
+    block.landmark
+      ? el('span', { class: 'note' }, block.counted ? '导航/页眉区，已选入' : '导航/页眉区，默认不计入')
+      : null,
+    el('span', { class: 'text' }, block.text),
+  );
+  return node;
+}
+
+/** The preview's sections: the fetch, the health gate, the values read, the blocks, the items and the lines. */
+function previewChildren(
+  preview: PreviewResult,
+  draft: Draft,
+  picks: readonly HTMLElement[],
+  blocks: readonly HTMLElement[],
+): Child[] {
+  const failed = preview.failure !== FailureReason.UNSPECIFIED;
+  const selected = [
+    ...draft.include.map((selector) => `只看 ${selector}`),
+    ...draft.exclude.map((selector) => `排除 ${selector}`),
+  ];
+  return [
+    el('p', { class: 'muted' }, fetchLine(preview)),
+    failed
+      ? el('p', { class: 'warn' }, `健康检查未通过：${failureText(preview.failure, preview.fetch?.httpStatus ?? 0)}`)
+      : null,
+    preview.numberValue !== '' ? el('p', {}, `读到的数值：${preview.numberValue}`) : null,
+    preview.availability !== '' ? el('p', {}, `供货状态：${preview.availability}`) : null,
+    blocks.length > 0 ? el('h2', {}, '页面区块（点按选择）') : null,
+    blocks.length > 0 ? el('div', { class: 'row' }, ...picks) : null,
+    selected.length > 0 ? el('ul', { class: 'selected' }, ...selected.map((text) => el('li', {}, text))) : null,
+    blocks.length > 0 ? el('div', { class: 'blocks' }, ...blocks) : null,
+    preview.items.length > 0 ? el('h2', {}, `条目（${String(preview.items.length)}）`) : null,
+    preview.items.length > 0
+      ? el('ul', { class: 'lines' }, ...preview.items.slice(0, PREVIEW_LINES).map((item) => el('li', {}, item.text)))
+      : null,
+    el(
+      'h2',
+      {},
+      `将比较的内容（${String(preview.normalizedLines.length)} 行${preview.linesTruncated ? '，已截断' : ''}）`,
+    ),
+    el(
+      'ul',
+      { class: 'lines normalized' },
+      ...preview.normalizedLines.slice(0, PREVIEW_LINES).map((line) => el('li', {}, line)),
+    ),
+    preview.maskedTokenCount > 0
+      ? el('p', { class: 'hint' }, `已遮盖 ${String(preview.maskedTokenCount)} 处相对时间、时间戳或随机串`)
+      : null,
+  ];
+}
+
+/** The status line after a preview: the failed gate, or how many lines it compares and blocks are picked. */
+function previewStatus(preview: PreviewResult, draft: Draft): string {
+  if (preview.failure !== FailureReason.UNSPECIFIED)
+    return `健康检查未通过：${failureText(preview.failure, preview.fetch?.httpStatus ?? 0)}`;
+  return `将比较 ${String(preview.normalizedLines.length)} 行，已选 ${String(draft.include.length + draft.exclude.length)} 个区块`;
+}
+
+function sharedNoteOf(shared: string): HTMLElement | null {
+  if (shared === '') return null;
+  return el(
+    'p',
+    { class: 'hint shared' },
+    '分享来的网址，来自 ',
+    el('strong', {}, hostOf(shared)),
+    '。点“预览”才会抓取。',
+  );
+}
+
 export function renderAdd(ctx: ViewContext): Promise<void> {
   const shared = sharedUrl(window.location.hash);
   // The URL is in the form now: it leaves the address bar and the history entry.
   if (window.location.hash !== '') window.history.replaceState(null, '', '/new');
   const draft: Draft = emptyDraft(shared);
-  let pickMode: 'include' | 'exclude' = 'include';
+  let pickMode: PickMode = 'include';
   let last: PreviewResult | null = null;
 
   const uri = el('input', {
@@ -64,16 +167,7 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
   const refreshButton = button('重新抓取', () => void runPreview(true), { class: 'small', hidden: true });
   const result = el('section', { class: 'preview', 'aria-label': '预览' });
   const status = el('p', { class: 'visually-hidden', role: 'status', 'aria-live': 'polite' });
-  const sharedNote =
-    shared === ''
-      ? null
-      : el(
-          'p',
-          { class: 'hint shared' },
-          '分享来的网址，来自 ',
-          el('strong', {}, hostOf(shared)),
-          '。点“预览”才会抓取。',
-        );
+  const sharedNote = sharedNoteOf(shared);
   const save = button('保存', () => void doSave(), { class: 'primary', disabled: true });
   const form = settingsForm(draft, () => {
     // A change of what is read shows in the next preview; a change of the rest needs none.
@@ -81,7 +175,7 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
   });
   const pickInclude = button('只看这些', () => setMode('include'), { class: 'small', 'aria-pressed': 'true' });
   const pickExclude = button('排除这些', () => setMode('exclude'), { class: 'small', 'aria-pressed': 'false' });
-  const setMode = (mode: 'include' | 'exclude') => {
+  const setMode = (mode: PickMode) => {
     pickMode = mode;
     pickInclude.setAttribute('aria-pressed', String(mode === 'include'));
     pickExclude.setAttribute('aria-pressed', String(mode === 'exclude'));
@@ -94,82 +188,14 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
   warning.hidden = !draft.uri.startsWith('http:');
 
   const toggleBlock = (block: PreviewBlock) => {
-    const list = pickMode === 'include' ? draft.include : draft.exclude;
-    const other = pickMode === 'include' ? draft.exclude : draft.include;
-    const at = list.indexOf(block.selector);
-    if (at >= 0) list.splice(at, 1);
-    else {
-      list.push(block.selector);
-      const elsewhere = other.indexOf(block.selector);
-      if (elsewhere >= 0) other.splice(elsewhere, 1);
-    }
+    toggleSelector(draft, pickMode, block.selector);
     void runPreview(false);
   };
 
   const renderResult = (preview: PreviewResult) => {
-    const failed = preview.failure !== FailureReason.UNSPECIFIED;
-    const blocks = preview.blocks.map((block) => {
-      const included = draft.include.includes(block.selector);
-      const excluded = draft.exclude.includes(block.selector);
-      const classes = [
-        'block',
-        block.counted ? 'counted' : 'dropped',
-        block.landmark ? 'landmark' : '',
-        included ? 'included' : '',
-        excluded ? 'excluded' : '',
-      ].filter((name) => name !== '');
-      const node = button('', () => toggleBlock(block), {
-        class: classes.join(' '),
-        title: block.selector,
-        'aria-pressed': String(included || excluded),
-      });
-      fill(
-        node,
-        el('span', { class: 'tag' }, `<${block.tag}>`),
-        block.landmark
-          ? el('span', { class: 'note' }, block.counted ? '导航/页眉区，已选入' : '导航/页眉区，默认不计入')
-          : null,
-        el('span', { class: 'text' }, block.text),
-      );
-      return node;
-    });
-    const selected = [
-      ...draft.include.map((selector) => `只看 ${selector}`),
-      ...draft.exclude.map((selector) => `排除 ${selector}`),
-    ];
-    fill(
-      result,
-      el('p', { class: 'muted' }, fetchLine(preview)),
-      failed
-        ? el('p', { class: 'warn' }, `健康检查未通过：${failureText(preview.failure, preview.fetch?.httpStatus ?? 0)}`)
-        : null,
-      preview.numberValue !== '' ? el('p', {}, `读到的数值：${preview.numberValue}`) : null,
-      preview.availability !== '' ? el('p', {}, `供货状态：${preview.availability}`) : null,
-      blocks.length > 0 ? el('h2', {}, '页面区块（点按选择）') : null,
-      blocks.length > 0 ? el('div', { class: 'row' }, pickInclude, pickExclude) : null,
-      selected.length > 0 ? el('ul', { class: 'selected' }, ...selected.map((text) => el('li', {}, text))) : null,
-      blocks.length > 0 ? el('div', { class: 'blocks' }, ...blocks) : null,
-      preview.items.length > 0 ? el('h2', {}, `条目（${String(preview.items.length)}）`) : null,
-      preview.items.length > 0
-        ? el('ul', { class: 'lines' }, ...preview.items.slice(0, PREVIEW_LINES).map((item) => el('li', {}, item.text)))
-        : null,
-      el(
-        'h2',
-        {},
-        `将比较的内容（${String(preview.normalizedLines.length)} 行${preview.linesTruncated ? '，已截断' : ''}）`,
-      ),
-      el(
-        'ul',
-        { class: 'lines normalized' },
-        ...preview.normalizedLines.slice(0, PREVIEW_LINES).map((line) => el('li', {}, line)),
-      ),
-      preview.maskedTokenCount > 0
-        ? el('p', { class: 'hint' }, `已遮盖 ${String(preview.maskedTokenCount)} 处相对时间、时间戳或随机串`)
-        : null,
-    );
-    status.textContent = failed
-      ? `健康检查未通过：${failureText(preview.failure, preview.fetch?.httpStatus ?? 0)}`
-      : `将比较 ${String(preview.normalizedLines.length)} 行，已选 ${String(draft.include.length + draft.exclude.length)} 个区块`;
+    const blocks = preview.blocks.map((block) => blockButton(block, draft, toggleBlock));
+    fill(result, ...previewChildren(preview, draft, [pickInclude, pickExclude], blocks));
+    status.textContent = previewStatus(preview, draft);
   };
 
   const runPreview = async (refresh: boolean) => {

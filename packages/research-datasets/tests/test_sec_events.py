@@ -47,8 +47,8 @@ def _make_fact(
     tag: str,
     value: float,
     period_start: str,
-    period_end: str,
     *,
+    period_end: str,
     unit: str = "USD/shares",
     form: str = "10-Q",
     period_kind: str = "quarter",
@@ -119,6 +119,7 @@ class ClocksAndSecVocabularyTest(unittest.TestCase):
         ts_late = sec_public_clock("2026-01-22T22:45:00Z", "2026-01-23")
         self.assertEqual(ts_late, pd.Timestamp("2026-01-23T11:00:00Z"))
         self.assertEqual(sec_public_clock(ts_late, "2026-01-23"), ts_late)
+        assert ts_late is not None
         self.assertEqual(sec_public_clock(ts_late.isoformat(), date(2026, 1, 23)), ts_late)
 
         # Schedule 13D / Section 16 same-day exception (accepted 21:15 ET, same filing date)
@@ -682,7 +683,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
                         "EarningsPerShareDiluted",
                         eps * scale,
                         ps,
-                        pe,
+                        period_end=pe,
                         accession=acc,
                         public_at=pub_at,
                     )
@@ -694,7 +695,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
                         "Revenues",
                         rev,
                         ps,
-                        pe,
+                        period_end=pe,
                         unit="USD",
                         accession=acc,
                         public_at=pub_at,
@@ -710,7 +711,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
                             "EarningsPerShareDiluted",
                             peps * scale,
                             pps,
-                            ppe,
+                            period_end=ppe,
                             accession=acc,
                             public_at=pub_at,
                         )
@@ -722,7 +723,7 @@ class EarningsAndSueFeaturesTest(unittest.TestCase):
                             "Revenues",
                             prev_rev,
                             pps,
-                            ppe,
+                            period_end=ppe,
                             unit="USD",
                             accession=acc,
                             public_at=pub_at,
@@ -1216,7 +1217,7 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
         periods = ["2023-12-31", "2024-03-31", "2024-06-30"]
         base_slots = [22, 68, 118]
         for aid in assets:
-            for p_i, (pe, slot) in enumerate(zip(periods, base_slots)):
+            for p_i, (pe, slot) in enumerate(zip(periods, base_slots, strict=True)):
                 for cand_j, offset in enumerate((0, 6)):
                     idx = slot + offset
                     pub_ns = int(cal.decisions[idx]) + 2 * 3_600_000_000_000
@@ -1268,14 +1269,14 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
         ]
         avail_slots = [1, 2, 3, 4, 5, 6, 30, 78, 126]
         for cik in (CIK_1, CIK_2):
-            for q_idx, (pe, s_idx) in enumerate(zip(hist_pes, avail_slots)):
+            for q_idx, (quarter_end, s_idx) in enumerate(zip(hist_pes, avail_slots, strict=True)):
                 av_ts = pd.Timestamp(int(cal.decisions[s_idx]), tz="UTC")
                 late_ts = av_ts + pd.Timedelta(days=90)
                 q_rows.append(
                     {
                         "cik": cik,
                         "concept": "eps_diluted",
-                        "period_end": pe,
+                        "period_end": quarter_end,
                         "value_first": 1.10 + 0.09 * q_idx + (0.03 if q_idx % 2 else -0.02),
                         "prior_year_value_first": 1.00 + 0.07 * q_idx,
                         "basis_first": "reported",
@@ -1289,7 +1290,7 @@ class LookaheadInvarianceAndPanelIntegrationTest(unittest.TestCase):
                     {
                         "cik": cik,
                         "concept": "revenue",
-                        "period_end": pe,
+                        "period_end": quarter_end,
                         "value_first": 1000.0 + 65.0 * q_idx + (25.0 if q_idx % 2 else -15.0),
                         "prior_year_value_first": 920.0 + 55.0 * q_idx,
                         "basis_first": "reported",

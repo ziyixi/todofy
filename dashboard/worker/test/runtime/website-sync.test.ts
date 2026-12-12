@@ -64,7 +64,7 @@ describe('website content sync owner requests', () => {
     await h.tick(NOW);
     for (let i = 0; i < 18; i++) {
       expect(
-        (await h.post(PATHS.guard, { level: 'normal', app: 'mail-hero', request_id: crypto.randomUUID() })).status,
+        (await h.post(PATHS.guard, { level: 'shed', app: 'mail-hero', request_id: crypto.randomUUID() })).status,
       ).toBe(200);
     }
     await h.redeploy({ DEV_NOW: new Date(NOW + 5 * 86_400_000).toISOString(), BUILD_SHA: 'restart' });

@@ -30,8 +30,10 @@
  * changes only with a ledger row whose mail was in Spam when its decision read it.
  * Ownership is by Gmail label ID, never by name: a label is mailsort's once its store links it (one it created, or a
  * Gmail label of exactly the planned name that it adopted), and the owner's other labels never are.
- * The OAuth grant is the second wall: gmail.readonly in shadow, gmail.modify in live, never https://mail.google.com/
- * (the only scope that can delete for good). test/gmail-guard.test.ts records every call a fake fetch receives and
+ * The OAuth grant bounds the rest: gmail.readonly in shadow, where Google refuses every write; gmail.modify in live,
+ * which Google lets do every read and change except permanent deletion and settings (trash, drafts and send among
+ * them), so in live this table is what keeps mailsort to label writes; never https://mail.google.com/ (the only scope
+ * that can delete for good). test/gmail-guard.test.ts records every call a fake fetch receives and
  * checks it against an independent copy of this table, and throws random operations at the guard.
  *
  * Nothing here logs. Answers are read with a byte cap and parsed as JSON; their content is untrusted mail data.

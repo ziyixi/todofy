@@ -88,7 +88,7 @@ class RouterAndBackgroundController(unittest.TestCase):
                 kube,
                 admission,
                 renderer,
-                SimpleNamespace(),
+                reads=SimpleNamespace(),
                 clock=lambda: datetime(2026, 10, 2, 12, tzinfo=UTC),
             )
             plan = pb.ReconcilePlan(

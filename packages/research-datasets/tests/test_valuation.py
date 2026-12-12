@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import math
 import unittest
+from collections.abc import Mapping
 from datetime import date, timedelta
 from typing import Any
 
@@ -131,12 +132,12 @@ class ValuationTest(unittest.TestCase):
         self,
     ) -> None:
         session = date(2025, 5, 1)
-        universe = [
+        universe: list[Mapping[str, Any]] = [
             {"asset_id": ASSET_A, "symbol": "ABC.A"},
             {"asset_id": ASSET_B, "symbol": "ABC-B"},
             {"asset_id": ASSET_SINGLE, "symbol": "ABCA"},
         ]
-        history = [
+        history: list[Mapping[str, Any]] = [
             {
                 "asset_id": ASSET_A,
                 "symbol": "ABC.A",
@@ -702,7 +703,8 @@ class ValuationTest(unittest.TestCase):
         self.assertEqual(by_concept["eps_diluted"], date(2025, 5, 5))
 
     def test_ratios_use_issuer_market_cap_and_period_alignment(self) -> None:
-        """All 14 valuation outputs compute cleanly including debt-free approximate EV and split-adjusted net_issuance_1y."""
+        """All 14 valuation outputs compute cleanly including debt-free approximate EV and split-adjusted
+        net_issuance_1y."""
         cal = _business_days("2024-04-01", "2025-05-30")
         facts = [
             # Prior year cover shares (1000 pre-split -> 2000 post 2:1 split)

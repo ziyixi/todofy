@@ -239,49 +239,69 @@ interface UncheckedPolicy {
   readonly serviceTokens?: unknown;
 }
 
+/** A comma-separated list of at most `maxChars` characters, each item mapped and the empty ones dropped. */
+function commaList(value: unknown, maxChars: number, item: (raw: string) => string): string[] | null {
+  const raw = trimmed(value);
+  if (raw.length > maxChars) return null;
+  return raw
+    .split(',')
+    .map((part) => item(part.trim()))
+    .filter((part) => part !== '');
+}
+
+function checkedIssuer(policy: UncheckedPolicy): string | null {
+  const issuer = trimmed(policy.issuer).replace(/\/+$/, '');
+  if (ACCESS_ISSUER.test(issuer) || (policy.loopbackIssuer === true && LOOPBACK_ISSUER.test(issuer))) return issuer;
+  return null;
+}
+
+interface Timings {
+  readonly nbfLeeway: number;
+  readonly ttlMs: number;
+  readonly cooldownMs: number;
+}
+
+function checkedTimings(policy: UncheckedPolicy): Timings | null {
+  const nbfLeeway = policy.nbfLeewaySeconds;
+  const ttlMs = policy.jwks?.ttlMs ?? DEFAULT_TTL_MS;
+  const cooldownMs = policy.jwks?.refreshCooldownMs ?? DEFAULT_COOLDOWN_MS;
+  if (!inRange(nbfLeeway, MAX_NBF_LEEWAY_SECONDS) || !inRange(ttlMs, MAX_JWKS_MS) || !inRange(cooldownMs, MAX_JWKS_MS))
+    return null;
+  return { nbfLeeway, ttlMs, cooldownMs };
+}
+
+function validTokenSource(source: UncheckedPolicy['tokenSource']): boolean {
+  const { emptyHeader, cookie } = source ?? {};
+  return (emptyHeader === 'missing' || emptyHeader === 'use-cookie') && (cookie === 'first' || cookie === 'last');
+}
+
+function checkedAliases(policy: UncheckedPolicy, fold: (email: string) => string): string[] | null {
+  const aliases = commaList(policy.aliases, ACCESS_MAX_ALIASES_CHARS, fold);
+  if (aliases === null || aliases.length > ACCESS_MAX_ALIASES || !aliases.every(validEmail)) return null;
+  return aliases;
+}
+
+function checkedServiceTokens(policy: UncheckedPolicy): string[] | null {
+  const tokens = commaList(policy.serviceTokens, ACCESS_MAX_ALIASES_CHARS, (id) => id);
+  if (tokens === null || tokens.length > ACCESS_MAX_SERVICE_TOKENS || !tokens.every((id) => SERVICE_TOKEN_ID.test(id)))
+    return null;
+  return tokens;
+}
+
 function normaliseConfig(policy: UncheckedPolicy): Config | null {
   const caseInsensitive = policy.emailMatch === 'case-insensitive';
   if (!caseInsensitive && policy.emailMatch !== 'exact') return null;
   const fold = (email: string): string => (caseInsensitive ? asciiLowerCase(email) : email);
 
-  const issuer = trimmed(policy.issuer).replace(/\/+$/, '');
-  if (!ACCESS_ISSUER.test(issuer) && !(policy.loopbackIssuer === true && LOOPBACK_ISSUER.test(issuer))) return null;
-
+  const issuer = checkedIssuer(policy);
   const audience = trimmed(policy.audience);
   const owner = fold(trimmed(policy.owner));
-  if (audience === '') return null;
-
-  const rawAliases = trimmed(policy.aliases);
-  if (rawAliases.length > ACCESS_MAX_ALIASES_CHARS) return null;
-  const aliases = rawAliases
-    .split(',')
-    .map((alias) => fold(alias.trim()))
-    .filter((alias) => alias !== '');
-  if (aliases.length > ACCESS_MAX_ALIASES || !aliases.every(validEmail)) return null;
-
-  const ttlMs = policy.jwks?.ttlMs ?? DEFAULT_TTL_MS;
-  const cooldownMs = policy.jwks?.refreshCooldownMs ?? DEFAULT_COOLDOWN_MS;
-  if (
-    !inRange(policy.nbfLeewaySeconds, MAX_NBF_LEEWAY_SECONDS) ||
-    !inRange(ttlMs, MAX_JWKS_MS) ||
-    !inRange(cooldownMs, MAX_JWKS_MS)
-  ) {
-    return null;
-  }
-  const { emptyHeader, cookie } = policy.tokenSource ?? {};
-  if ((emptyHeader !== 'missing' && emptyHeader !== 'use-cookie') || (cookie !== 'first' && cookie !== 'last'))
-    return null;
-
+  const aliases = checkedAliases(policy, fold);
+  const timings = checkedTimings(policy);
   const audienceMatch = policy.audienceMatch ?? 'member';
-  if (audienceMatch !== 'member' && audienceMatch !== 'exact') return null;
-  const rawServiceTokens = trimmed(policy.serviceTokens);
-  if (rawServiceTokens.length > ACCESS_MAX_ALIASES_CHARS) return null;
-  const serviceTokens = rawServiceTokens
-    .split(',')
-    .map((id) => id.trim())
-    .filter((id) => id !== '');
-  if (serviceTokens.length > ACCESS_MAX_SERVICE_TOKENS || !serviceTokens.every((id) => SERVICE_TOKEN_ID.test(id)))
-    return null;
+  const serviceTokens = checkedServiceTokens(policy);
+  if (issuer === null || audience === '' || aliases === null || timings === null || serviceTokens === null) return null;
+  if (!validTokenSource(policy.tokenSource) || (audienceMatch !== 'member' && audienceMatch !== 'exact')) return null;
   // A machine-only policy (no owner, no aliases, at least one service token) accepts only those tokens.
   const machineOnly = owner === '' && aliases.length === 0 && serviceTokens.length > 0;
   if (!machineOnly && !validEmail(owner)) return null;
@@ -294,9 +314,7 @@ function normaliseConfig(policy: UncheckedPolicy): Config | null {
     caseInsensitive,
     exactAudience: audienceMatch === 'exact',
     serviceTokens: new Set(serviceTokens),
-    nbfLeeway: policy.nbfLeewaySeconds,
-    ttlMs,
-    cooldownMs,
+    ...timings,
   };
 }
 
@@ -355,6 +373,8 @@ function claimsProblem(claims: JsonObject, config: Config): AccessFailureDetail 
     if (!finite(nbf)) return 'claims';
     if (nbf > now + config.nbfLeeway) return 'not_yet_valid';
   }
+  // An application token says `type: "app"` or nothing; a team-wide `org` token never opens an application (#40).
+  if (claims.type === 'org') return 'claims';
   return null;
 }
 

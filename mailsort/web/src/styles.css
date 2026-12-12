@@ -48,9 +48,11 @@
   box-sizing: border-box;
 }
 
-/* `hidden` wins over every display rule. */
-[hidden] {
-  display: none !important;
+/* `hidden` wins over every display rule. `:not(#a#b)` matches every element (none has two ids) and weighs two
+   ids, more than any selector in this stylesheet and the shared ones, so this needs no `!important` (nothing here
+   sets display inline). */
+[hidden]:not(#a#b) {
+  display: none;
 }
 
 /* The shared body text (15 px) on the body, so that rem stays the browser's 16 px. */
@@ -425,6 +427,12 @@ button.link {
   background: var(--sunken);
 }
 
+.leaf-name > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .meter > span {
   display: block;
   height: 100%;
@@ -514,16 +522,8 @@ button.link {
   border-top: 1px solid var(--line);
 }
 
-.rows > li:first-child {
-  border-top: 0;
-}
-
 .rows > li.active {
   box-shadow: inset 3px 0 0 var(--accent);
-}
-
-.rows > li:focus-visible {
-  outline-offset: -2px;
 }
 
 .row-head {
@@ -651,9 +651,6 @@ kbd {
   margin: 0;
   padding: 0;
   list-style: none;
-}
-
-.label-list {
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: var(--radius);
@@ -661,10 +658,6 @@ kbd {
 }
 
 /* Between label rows only, never between lines inside an open detail. */
-.label-list > li + li {
-  border-top: 1px solid var(--line);
-}
-
 .leaf-row {
   display: flex;
   align-items: center;
@@ -709,12 +702,6 @@ kbd {
   display: grid;
   flex: 1 1 auto;
   min-width: 0;
-}
-
-.leaf-name > span {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .leaf.open .leaf-name > span:first-child {
@@ -765,6 +752,11 @@ kbd {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
+}
+
+.priority-row .leaf-count,
+.priority-row .meta {
+  grid-column: 2;
 }
 
 .part h3 .meta {
@@ -921,7 +913,14 @@ kbd {
   overflow-wrap: anywhere;
 }
 
-.priority-row .leaf-count,
-.priority-row .meta {
-  grid-column: 2;
+.label-list > li + li {
+  border-top: 1px solid var(--line);
+}
+
+.rows > li:first-child {
+  border-top: 0;
+}
+
+.rows > li:focus-visible {
+  outline-offset: -2px;
 }

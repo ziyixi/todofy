@@ -245,7 +245,13 @@ describe('GitHub Actions on main', () => {
       },
     });
     h.routes.set(url('ci.yml'), listing('failure', 101, '2026-09-29T09:40:00Z'));
-    for (const file of ['personal-cloud-reconcile.yml', 'content-config.yml', 'vps-drill.yml', 'code-backup.yml'])
+    for (const file of [
+      'personal-cloud-reconcile.yml',
+      'content-config.yml',
+      'vps-drill.yml',
+      'account-drill.yml',
+      'code-backup.yml',
+    ])
       h.routes.set(url(file), listing('success', 102, '2026-09-29T09:00:00Z'));
     await h.tick('2026-09-29T10:00:00Z');
     expect(github(h)).toEqual([url('ci.yml')]);
@@ -274,11 +280,13 @@ describe('GitHub Actions on main', () => {
     await h.tick('2026-09-29T12:00:00Z');
     await h.tick('2026-09-29T12:30:00Z');
     await h.tick('2026-09-29T13:00:00Z');
+    await h.tick('2026-09-29T13:30:00Z');
     expect(github(h)).toEqual([
       url('ci.yml'),
       url('personal-cloud-reconcile.yml'),
       url('content-config.yml'),
       url('vps-drill.yml'),
+      url('account-drill.yml'),
       url('code-backup.yml'),
       `https://api.github.com/repos/${REPOSITORY}/actions/workflows?per_page=100`,
       url('ci.yml'),

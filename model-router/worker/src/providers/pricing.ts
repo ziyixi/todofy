@@ -91,6 +91,20 @@ export function batchReservationMicrousd(
   return Math.ceil((inputTokens * input + maxOutputTokens * price.output) / 2);
 }
 
+/**
+ * The most one streamed request of this size should cost: its input at the highest input rate the model has (the
+ * reservation rates, else the input rate), its whole output cap at the output rate. Undefined for a model without a
+ * price. The engine counts it against the month for a call that ended without a known estimate.
+ */
+export function reservedCostMicrousd(model: string, inputTokens: number, maxOutputTokens: number): number | undefined {
+  const price = tokenPrice(model, inputTokens);
+  if (!price) return undefined;
+  const rates = reservationRates(model);
+  const input = rates.reservationInputMicrousdPerToken ?? price.input;
+  const output = rates.reservationOutputMicrousdPerToken ?? price.output;
+  return Math.ceil(inputTokens * input + maxOutputTokens * output);
+}
+
 function tokenPrice(model: string, inputTokens: number): TokenPrice | undefined {
   // API calls have one known context size; Codex's cumulative reference totals do not.
   const openai = openaiTokenPrice(model, inputTokens > 272_000);

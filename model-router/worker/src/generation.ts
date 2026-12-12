@@ -24,12 +24,22 @@ import {
   budget,
   MAX_INPUT_BYTES,
 } from './schema.ts';
-import { privateCaller, providerFor, routeFor, type CatalogRoute } from './catalog.ts';
+import {
+  callerModels,
+  keepsContent,
+  privateCaller,
+  providerFor,
+  routeFor,
+  CALLER_MAX_OUTPUT_TOKENS,
+  CONSOLE_ONLY_EFFORTS,
+  type CatalogRoute,
+} from './catalog.ts';
 import { executorClient } from './executor.ts';
 import { generateClaude, type ClaudeHistory } from './providers/claude.ts';
 import { generateGemini } from './providers/gemini.ts';
 import { generateOpenAI } from './providers/openai.ts';
-import { estimateCostMicrousd } from './providers/pricing.ts';
+import { estimateCostMicrousd, reservedCostMicrousd } from './providers/pricing.ts';
+import { estimateTokens } from './providers/usage.ts';
 import { timedOut } from './providers/common.ts';
 import { Code, RpcError, invalid } from './errors.ts';
 import type { Env, ProviderResult } from './types.ts';
@@ -135,7 +145,7 @@ export function running(request: RunningRequest): Pick<Begun, 'value' | 'trace'>
     state: 'running',
     startedAt: timestamp(started),
     contentExpireTime: timestamp(started + CONTENT_DAYS * DAY),
-    contentAvailable: privateCaller(app) === null,
+    contentAvailable: keepsContent(app),
     batch,
   });
   return { value, trace };
@@ -230,7 +240,7 @@ export async function beginGeneration(call: GenerationCall): Promise<Begun> {
   const { effective, req, context, app, store, spendHooks } = call;
   validateConfig(effective);
   const route = routeFor(effective.model);
-  allowModel(app, route.provider);
+  allowModel(app, effective.model, effective.effort, effective.maxOutputTokens);
   const started = Date.now();
   const timeout = budget(req.timeoutMs);
   // A batch turn's deadline is its context's; its own timeout covers only the submission.
@@ -344,6 +354,32 @@ export function errorOf(error: unknown, signal: AbortSignal): ReturnType<typeof 
   return create(ModelErrorSchema, { code, reason, message });
 }
 
+/** Error codes of a call the provider did not charge: it never reached the provider, or was refused before generating. */
+const UNCHARGED_CODES: ReadonlySet<number> = new Set([
+  Code.INVALID_ARGUMENT,
+  Code.FAILED_PRECONDITION,
+  Code.UNAUTHENTICATED,
+  Code.PERMISSION_DENIED,
+  Code.RESOURCE_EXHAUSTED,
+]);
+
+/**
+ * What an ended call counts against its month: its estimate; for a call that may have run without one (usage unknown
+ * or unpriced), the most it should cost (pricing.ts reservedCostMicrousd) from its text's token estimate and its output
+ * cap, which D1 does not hold (`recorded` false); nothing for a call the provider never ran.
+ */
+function spentMicrousd(begun: Begun): { cost: number; recorded: boolean } {
+  const { value, effective, route } = begun;
+  const known = value.usage?.estimatedCostMicrousd;
+  if (known !== undefined) return { cost: known, recorded: true };
+  if (value.error && UNCHARGED_CODES.has(value.error.code)) return { cost: 0, recorded: true };
+  const text = [effective.input, effective.outputSchemaJson, ...effective.instructions.map((block) => block.text)].join(
+    '\n',
+  );
+  const cap = effective.maxOutputTokens || (route.provider === 'anthropic' && effective.conversation ? 64_000 : 16_384);
+  return { cost: reservedCostMicrousd(effective.model, estimateTokens(text), cap) ?? 0, recorded: false };
+}
+
 /** Records the ended request and its cost, and answers the caller. */
 export async function completeGeneration(begun: Begun, store: Store, spendHooks: SpendHooks): Promise<Generation> {
   const { value, trace, app, limited, spendMonthSuffix } = begun;
@@ -356,17 +392,15 @@ export async function completeGeneration(begun: Begun, store: Store, spendHooks:
   trace.generation = value;
   trace.completedAt = timestamp(Date.now());
   trace.durationMs = Date.now() - begun.started;
-  const cost = spendMonthSuffix !== null ? (value.usage?.estimatedCostMicrousd ?? 0) : 0;
-  let recordedInD1 = true;
-  if (privateCaller(app)) {
-    recordedInD1 = await store.finishPrivate(trace);
-  } else {
-    await store.finish(trace, begun.effective);
-  }
-  if (limited && spendMonthSuffix !== null && cost > 0) {
-    await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1);
-    // contracts/model-budget-v1's per-call premise (budget.ts callOverBound): a breach is evidence, never the call's fault.
-    const bound = callOverBound(app, cost);
+  const recordedInD1 = privateCaller(app)
+    ? await store.finishPrivate(trace)
+    : await store.finish(trace, begun.effective);
+  if (limited && spendMonthSuffix !== null) {
+    const { cost, recorded } = spentMicrousd(begun);
+    if (cost > 0) await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1 && recorded);
+    // contracts/model-budget-v1's per-call premise (budget.ts callOverBound), on a known estimate only (a reserved amount
+    // is a most, not a cost): a breach is evidence, never the call's fault.
+    const bound = recorded && cost > 0 ? callOverBound(app, cost) : null;
     if (bound !== null)
       await store
         .recordPremiseBreach({ month: spendMonthSuffix, app, kind: 'call', costMicrousd: cost, boundMicrousd: bound })
@@ -440,13 +474,20 @@ export async function executeGeneration(call: GenerationCall, controller: AbortC
   }
 }
 
-/** The external Newsletter token reaches only the research providers: subscription Codex and the Claude API. */
-export function allowModel(app: string, provider: string): void {
-  if (app === 'newsletter' && provider !== 'codex' && provider !== 'anthropic')
+/**
+ * What a caller may ask for: its own models (catalog.ts callerModels) and, for every caller but the owner's console, no
+ * xhigh or max effort and at most CALLER_MAX_OUTPUT_TOKENS output tokens. Refused before anything is registered.
+ */
+export function allowModel(app: string, model: string, effort = '', maxOutputTokens = 0): void {
+  const models = callerModels(app);
+  if (models === null) return;
+  if (!models.has(model))
+    throw new RpcError(Code.PERMISSION_DENIED, 'MODEL_NOT_ALLOWED', 'This caller may use only its allowlisted models.');
+  if (CONSOLE_ONLY_EFFORTS.has(effort) || maxOutputTokens > CALLER_MAX_OUTPUT_TOKENS)
     throw new RpcError(
       Code.PERMISSION_DENIED,
       'MODEL_NOT_ALLOWED',
-      'This caller may use only Codex and Claude models.',
+      `This caller may not use xhigh or max effort or more than ${String(CALLER_MAX_OUTPUT_TOKENS)} output tokens.`,
     );
 }
 

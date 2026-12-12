@@ -44,6 +44,7 @@ ts_source_library(
     name = "tasks",
     srcs = [":tasks.ts"],
     deps = [
+        ":source-tools",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
         "//personal-mcp/worker:node_modules/zod",
         "//proto/tasks/ui/v1:ts",
@@ -177,6 +178,7 @@ ts_source_library(
     name = "work-tools",
     srcs = [":work-tools.ts"],
     deps = [
+        ":source-tools",
         ":work-model",
         ":work-store",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
@@ -208,6 +210,15 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "run-reports",
+    srcs = [":run-reports.ts"],
+    deps = [
+        "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
+        "//personal-mcp/worker:node_modules/zod",
+    ],
+)
+
+ts_source_library(
     name = "private-actions",
     srcs = [":private-actions.ts"],
     deps = [
@@ -225,6 +236,7 @@ ts_source_library(
         ":graph-review",
         ":newsletter-notes",
         ":private-actions",
+        ":run-reports",
         ":source-tools",
         ":tasks",
         "//personal-mcp/worker:node_modules/@modelcontextprotocol/server",
@@ -246,6 +258,7 @@ ts_source_library(
         ":newsletter-notes",
         ":notes",
         ":private-actions",
+        ":run-reports",
         ":tasks",
         ":watch",
         ":work-store",
@@ -361,6 +374,7 @@ ts_source_library(
         ":ops-server",
         ":private-actions",
         ":restore",
+        ":run-reports",
         ":second-copy",
         ":server",
         ":watch",
@@ -486,6 +500,7 @@ js_library(
         ":private-actions",
         ":recall",
         ":restore",
+        ":run-reports",
         ":second-copy",
         ":server",
         ":source-tools",

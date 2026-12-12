@@ -57,7 +57,7 @@ export async function checkOrionOptions({ webkit, expect, folder }) {
         return;
       }
       const file = path.slice(1);
-      if (!['sw.js', 'options.js', 'options.css', 'probe.js'].includes(file)) {
+      if (!['sw.js', 'options.js', 'options.css', 'tokens.css', 'probe.js'].includes(file)) {
         res.statusCode = 404;
         res.end();
         return;

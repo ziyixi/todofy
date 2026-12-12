@@ -231,15 +231,17 @@ describe('the heartbeat', () => {
     expect((await sentBatch(h.net.requests[1])).device.last_error_code).toBeUndefined();
   });
 
-  it('carries the label and the server the owner set', async () => {
+  it('carries the label and the server the owner set, and takes the denylist from recall alone', async () => {
     const h = await ready();
-    h.net.answer = () => answer(200);
+    h.net.answer = () => answer(200, { ...OK, denylist_etag: 'local', site_only_patterns: [] });
     expect(
-      await saveSettings(h.ctx, { server: 'http://127.0.0.1:8797', label: ' MacBook · 工作 ', token: '' }),
+      await saveSettings(h.ctx, { server: 'http://127.0.0.1:8797', label: ' MacBook · 工作 ', token: INGEST_TOKEN }),
     ).toEqual({ ok: true });
     await flush(h.ctx, T0, 'manual');
     expect(h.net.requests[0]?.url).toBe('http://127.0.0.1:8797/api/machine/v1/batches');
     expect((await sentBatch(h.net.requests[0])).device.label).toBe('MacBook · 工作');
+    // A development server's answer never replaces the owner's lists from recall.
+    expect((await ownerDenylist.get(h.ctx.chrome)).etag).not.toBe('local');
   });
 });
 

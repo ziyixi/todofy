@@ -316,6 +316,71 @@
       "op_catalog"
     ]
   },
+  "status/intake": {
+    "version": "ops-v1",
+    "app": "mail-hero",
+    "generated_at": "2026-09-29T12:00:00.000Z",
+    "health": "degraded",
+    "modes": {
+      "maintenance": false,
+      "force_send_paused": false,
+      "send_paused": false,
+      "forwarding": true,
+      "backup_active": false
+    },
+    "guard": {
+      "level": "normal",
+      "reason": null,
+      "until": null,
+      "set_at": null,
+      "deferred": []
+    },
+    "signals": [
+      {
+        "code": "inbound_silent",
+        "severity": "warning",
+        "metrics": {
+          "age_seconds": 144000
+        }
+      },
+      {
+        "code": "ingest_rejecting",
+        "severity": "warning",
+        "metrics": {
+          "count": 2
+        }
+      }
+    ],
+    "counters": {
+      "jobs_pending": 2,
+      "jobs_failed": 0,
+      "parse_failed": 0,
+      "delivery_failed": 0,
+      "policy_error": 0,
+      "blocked_waiting": 0,
+      "paused_waiting": 0,
+      "oldest_pending_age_seconds": 0,
+      "capacity_used_bytes": 1000,
+      "capacity_limit_bytes": 5368709120,
+      "logical_bytes": 900,
+      "ingest_today_messages": 4,
+      "ingest_today_bytes": 4096,
+      "ingest_rejected_today": 2,
+      "ingest_today_trusted": 3,
+      "ingest_today_untrusted": 1,
+      "ingest_today_unverified": 1,
+      "last_mail_age_seconds": 144000,
+      "ingest_limit_messages": 300,
+      "ingest_limit_bytes": 268435456
+    },
+    "last_backup_at": "2026-09-29T11:00:00.000Z",
+    "ui_url": "https://mail.example.org/",
+    "capabilities": [
+      "canary_producer",
+      "guard",
+      "op_catalog"
+    ]
+  },
   "status/maintenance": {
     "version": "ops-v1",
     "app": "mail-hero",

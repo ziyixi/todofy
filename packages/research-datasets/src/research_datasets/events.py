@@ -120,7 +120,7 @@ def story_keys(news_versions: pd.DataFrame | None) -> pd.DataFrame | None:
         frame["source"].to_numpy(dtype=object) if "source" in frame.columns else np.full(len(frame), None, dtype=object)
     )
     keep = np.fromiter(
-        (isinstance(s, str) and s != "" and e is not None for s, e in zip(story, event)),
+        (isinstance(s, str) and s != "" and e is not None for s, e in zip(story, event, strict=True)),
         bool,
         len(frame),
     )
@@ -178,6 +178,7 @@ def _rows(
     sources: set[str],
     policy: str,
     zones: Mapping[str, str],
+    *,
     stories: pd.DataFrame | None,
 ) -> tuple[_Rows | None, dict[str, int]]:
     """Validate and sort the rows of ``sources``; count rows of unknown sources."""
@@ -189,7 +190,7 @@ def _rows(
     else:
         codes, uniques = np.full(len(observations), -1), pd.Index([])
     tally = np.bincount(codes[codes >= 0], minlength=len(uniques))
-    for value, rows in zip(uniques, tally):
+    for value, rows in zip(uniques, tally, strict=True):
         if not (isinstance(value, str) and value in SOURCE_CONTRACTS) and rows:
             name = value if isinstance(value, str) and value else "(missing)"
             skipped[name] = skipped.get(name, 0) + int(rows)
@@ -249,7 +250,7 @@ def _rows(
         names = assets.to_numpy(dtype=object)
         raw = np.empty(len(pair_row), dtype=object)
         last, current = -1, {}
-        for position, (row, asset) in enumerate(zip(pair_row.tolist(), pair_asset.tolist())):
+        for position, (row, asset) in enumerate(zip(pair_row.tolist(), pair_asset.tolist(), strict=True)):
             if row != last:
                 current, last = clocks.mapping(cells[row]), row
             raw[position] = current.get(names[asset])
@@ -305,7 +306,7 @@ def _carried_kinds(frame: pd.DataFrame, chain: np.ndarray) -> list[tuple[str, ..
         out: list[tuple[str, ...]] = []
         last_chain = -1
         current: tuple[str, ...] = ()
-        for ch, cell in zip(chain.tolist(), raw_cells):
+        for ch, cell in zip(chain.tolist(), raw_cells, strict=True):
             if ch != last_chain:
                 last_chain = ch
                 current = ()
@@ -321,7 +322,7 @@ def _carried_kinds(frame: pd.DataFrame, chain: np.ndarray) -> list[tuple[str, ..
         if "items" in frame.columns
         else np.full(len(frame), "", dtype=object)
     )
-    return [tuple(classify_sec_filing(f, it)) for f, it in zip(forms, items)]
+    return [tuple(classify_sec_filing(f, it)) for f, it in zip(forms, items, strict=True)]
 
 
 def _passes(frame: pd.DataFrame, chain: np.ndarray, spec: EventSpec) -> np.ndarray:
@@ -427,6 +428,7 @@ def _reconstructed(
     passes: np.ndarray,
     b: np.ndarray,
     shape: tuple[int, int],
+    *,
     zone: ZoneInfo,
     selected: int,
 ) -> EventMatrices:
@@ -477,6 +479,37 @@ def _reconstructed(
             np.searchsorted(b, end, "left") - 1,
         )
     return EventMatrices(counts, missing, np.zeros(shape, dtype=bool), undatable)
+
+
+def _blind_marks(
+    b: np.ndarray,
+    *,
+    keep: np.ndarray,
+    available: np.ndarray,
+    recorded: np.ndarray,
+    chain: np.ndarray,
+    pair_row: np.ndarray,
+    pair_asset: np.ndarray,
+) -> list[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """The unresolved windows of _observed's kept versions that have no capture clock (none or one entry)."""
+    # A later version without a capture clock leaves the decision unresolved until a
+    # still later version becomes available.
+    blind = np.flatnonzero(keep & (available == NAT))
+    if not blind.size:
+        return []
+    later = pd.Series(np.where(available != NAT, available, NEVER)[::-1])
+    suffix = later.groupby(chain[::-1]).cummin().to_numpy()[::-1]
+    after = np.r_[suffix[1:], NEVER]
+    after[np.r_[chain[1:] != chain[:-1], True]] = NEVER
+    members = pd.DataFrame({"chain": chain[pair_row], "asset": pair_asset})
+    members = members.drop_duplicates().sort_values(["chain", "asset"])
+    member_chain = members["chain"].to_numpy()
+    member_asset = members["asset"].to_numpy()
+    lo = np.searchsorted(member_chain, chain[blind], "left")
+    hi = np.searchsorted(member_chain, chain[blind], "right")
+    which_blind, member = _expand(lo, hi - lo)
+    start = np.where(recorded[blind] != NAT, recorded[blind] - GRACE_NS, NAT)[which_blind]
+    return [(member_asset[member], *_decisions_in(b, start, after[blind][which_blind]))]
 
 
 def _observed(
@@ -549,23 +582,11 @@ def _observed(
             *_decisions_in(b, seg_low[which][unknown], seg_high[which][unknown]),
         )
     ]
-    # A later version without a capture clock leaves the decision unresolved until a
-    # still later version becomes available.
-    blind = np.flatnonzero(keep & (available == NAT))
-    if blind.size:
-        later = pd.Series(np.where(available != NAT, available, NEVER)[::-1])
-        suffix = later.groupby(chain[::-1]).cummin().to_numpy()[::-1]
-        after = np.r_[suffix[1:], NEVER]
-        after[np.r_[chain[1:] != chain[:-1], True]] = NEVER
-        members = pd.DataFrame({"chain": chain[pair_row], "asset": pair_asset})
-        members = members.drop_duplicates().sort_values(["chain", "asset"])
-        member_chain = members["chain"].to_numpy()
-        member_asset = members["asset"].to_numpy()
-        lo = np.searchsorted(member_chain, chain[blind], "left")
-        hi = np.searchsorted(member_chain, chain[blind], "right")
-        which_blind, member = _expand(lo, hi - lo)
-        start = np.where(recorded[blind] != NAT, recorded[blind] - GRACE_NS, NAT)[which_blind]
-        marks.append((member_asset[member], *_decisions_in(b, start, after[blind][which_blind])))
+    marks.extend(
+        _blind_marks(
+            b, keep=keep, available=available, recorded=recorded, chain=chain, pair_row=pair_row, pair_asset=pair_asset
+        )
+    )
     for asset_marks, first_window, last_window in marks:
         missing |= _mark(shape, asset_marks, first_window, last_window)
     public_missing = _mark(
@@ -596,7 +617,9 @@ def _observed(
     latest = np.r_[starts[1:], len(frame)] - 1
     story = rows.story[low:high][latest][entry_chain]
     uid = frame["event_uid"].astype(str).to_numpy(dtype=object)[latest][entry_chain]
-    counted = _story_counted(seen, entry_key, entry_asset, entry_first, decision, story, uid, intervals)
+    counted = _story_counted(
+        seen, entry_key, entry_asset, entry_first, decision, story=story, uid=uid, intervals=intervals
+    )
     np.add.at(counts, (entry_asset[counted], window[counted]), 1)
     return EventMatrices(counts, missing, public_missing)
 
@@ -607,6 +630,7 @@ def _story_counted(
     asset: np.ndarray,
     first: np.ndarray,
     decision: np.ndarray,
+    *,
     story: np.ndarray,
     uid: np.ndarray,
     intervals: pd.DataFrame,
@@ -626,7 +650,7 @@ def _story_counted(
         if item in wanted:
             spans.setdefault(item, []).append((low, high))
     members_of: dict[int, list[int]] = {}
-    for entry, code in zip(storied[shared].tolist(), group[shared].tolist()):
+    for entry, code in zip(storied[shared].tolist(), group[shared].tolist(), strict=True):
         members_of.setdefault(code, []).append(entry)
     for members in members_of.values():
         ordered = sorted(members, key=lambda item: (first[item], uid[item]))
@@ -679,7 +703,7 @@ def event_matrices(
         {spec.source for spec in specs},
         policy,
         zones,
-        story_keys(news_versions),
+        stories=story_keys(news_versions),
     )
     result = {}
     for spec in specs:
@@ -691,7 +715,7 @@ def event_matrices(
         passes = _passes(rows.frame.iloc[span[0] : span[1]], rows.chain[span[0] : span[1]], spec)
         if policy == "public_reconstructed":
             zone = clocks.source_zone(spec.source, zones)
-            result[spec.name] = _reconstructed(rows, span, passes, boundaries, shape, zone, selected)
+            result[spec.name] = _reconstructed(rows, span, passes, boundaries, shape, zone=zone, selected=selected)
         else:
             result[spec.name] = _observed(rows, span, passes, boundaries, shape)
     return result, dict(sorted(skipped.items()))
@@ -783,7 +807,7 @@ def _parse_checks(checks: pd.DataFrame, source: str, assets: pd.Index, vocabular
         (
             not (start is None or start == "" or (not isinstance(start, date) and pd.isna(start)))
             and not (end is None or end == "" or (not isinstance(end, date) and pd.isna(end)))
-            for start, end in zip(starts, ends)
+            for start, end in zip(starts, ends, strict=True)
         ),
         bool,
         len(starts),
@@ -1058,10 +1082,10 @@ def event_features(
         sources=list(dict.fromkeys(spec.source for spec in specs)),
     )
     labels, bases = np.array(vocabulary, dtype=object), np.array(BASES, dtype=object)
-    population = np.asarray(population, dtype=np.int64)
+    positions = np.asarray(population, dtype=np.int64)
     rank_windows = slice(first_signal, windows) if output_windows is None else output_windows
     rank_count = windows - first_signal if output_windows is None else len(output_windows)
-    selected_population = population < selected
+    selected_population = positions < selected
 
     def full(matrix: np.ndarray, fill: Any) -> np.ndarray:
         if decided < windows:
@@ -1118,14 +1142,14 @@ def event_features(
             columns[f"{name}_events_{size}d"] = rows(total)
             if size == RANK_WINDOW:
                 ranks = np.full((selected, rank_count), np.nan)
-                if population.size:
+                if positions.size:
                     rank_input = (
-                        total[population, rank_windows]
+                        total[positions, rank_windows]
                         if output_windows is None
-                        else total[np.ix_(population, output_windows)]
+                        else total[np.ix_(positions, output_windows)]
                     )
                     ranked = pd.DataFrame(rank_input.T).rank(axis=1, pct=True).to_numpy().T
-                    ranks[population[selected_population]] = ranked[selected_population]
+                    ranks[positions[selected_population]] = ranked[selected_population]
                 columns[f"{name}_events_rank_{size}d"] = ranks.ravel()
         if name == spec.source:
             columns[f"{name}_new_event_count"] = columns[f"{name}_events_1d"].copy()
@@ -1141,9 +1165,9 @@ def event_features(
         },
         "rank_population": {
             "basis": "universe_non_benchmark",
-            "members": int(population.size),
-            "selected": int((population < selected).sum()),
-            "ranked": bool(population.size),
+            "members": int(positions.size),
+            "selected": int((positions < selected).sum()),
+            "ranked": bool(positions.size),
         },
     }
     return columns, summary
@@ -1156,7 +1180,7 @@ def _daily_source_coverage(
 
     def counts(codes: np.ndarray, vocabulary: Sequence[str]) -> dict[str, int]:
         tally = np.bincount(codes.ravel(), minlength=len(vocabulary))
-        values = {str(name): int(count) for name, count in zip(vocabulary, tally) if name and count}
+        values = {str(name): int(count) for name, count in zip(vocabulary, tally, strict=False) if name and count}
         return dict(sorted(values.items(), key=lambda item: (-item[1], item[0])))
 
     covered = basis != 0

@@ -27,6 +27,16 @@ on:
         required: false
         default: ''
         type: string
+      export_handoff:
+        description: Export the encrypted credential handoff for the recipient certificate in VPS_BOOTSTRAP_CERT
+        required: false
+        default: false
+        type: boolean
+      export_recipient_sha256:
+        description: With export_handoff, the recipient certificate's SHA-256 fingerprint you expect; a certificate with another one is refused before the apply
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: read
@@ -64,44 +74,61 @@ jobs:
       # The inputs reach the script through the environment only, never through the run line.
       - name: Back up the state, plan, gate and apply the saved plan (redacted summary only)
         env:
-          # The existing deploy token for now (owner decision 2026-10-01); CF_INFRA_TOKEN replaces it later
-          # (infra/README.md "Replacing the token"). The R2 S3 credentials are derived from it and masked.
+          # The R2 S3 credentials are derived from the token and masked.
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           INFRA_STATE_PASSPHRASE: ${{ secrets.INFRA_STATE_PASSPHRASE }}
           INFRA_TFVARS: ${{ secrets.INFRA_TFVARS }}
           INFRA_APPLY_EXPECT: ${{ inputs.expect }}
           INFRA_CONFIRM_DESTRUCTIVE: ${{ inputs.confirm_destructive }}
-          VPS_BOOTSTRAP_CERT: ${{ vars.VPS_BOOTSTRAP_CERT }}
+          # The handoff is exported only when this dispatch asks for it.
+          VPS_BOOTSTRAP_CERT: ${{ inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT || '' }}
+          VPS_BOOTSTRAP_CERT_SHA256: ${{ inputs.export_recipient_sha256 }}
         run: python3 infra/scripts/infra_state.py apply --environment production
       - name: Preserve only the encrypted one-time bootstrap handoff
-        if: vars.VPS_BOOTSTRAP_CERT != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: platform-bootstrap-${{ github.run_id }}
           path: ${{ runner.temp }}/platform-bootstrap.cms
           retention-days: 1
           if-no-files-found: error
       - name: Preserve only the encrypted inference Access handoff
-        if: vars.VPS_BOOTSTRAP_CERT != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: codex-gateway-bootstrap-${{ github.run_id }}
           path: ${{ runner.temp }}/codex-gateway-bootstrap.cms
           retention-days: 1
           if-no-files-found: error
+      - name: Preserve only the encrypted Kubernetes API transport Access handoff
+        if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: k3s-api-bootstrap-${{ github.run_id }}
+          path: ${{ runner.temp }}/k3s-api-bootstrap.cms
+          retention-days: 1
+          if-no-files-found: error
       - name: Preserve only the encrypted operations agent Access handoff
-        if: vars.VPS_BOOTSTRAP_CERT != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: personal-mcp-ops-bootstrap-${{ github.run_id }}
           path: ${{ runner.temp }}/personal-mcp-ops-bootstrap.cms
           retention-days: 1
           if-no-files-found: error
       - name: Preserve only the encrypted platform operations Access handoff
-        if: vars.VPS_BOOTSTRAP_CERT != ''
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: platform-ops-bootstrap-${{ github.run_id }}
           path: ${{ runner.temp }}/platform-ops-bootstrap.cms
+          retention-days: 1
+          if-no-files-found: error
+      - name: Preserve only the encrypted Tasks Mac app Access handoff
+        if: inputs.export_handoff && vars.VPS_BOOTSTRAP_CERT != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tasks-mac-bootstrap-${{ github.run_id }}
+          path: ${{ runner.temp }}/tasks-mac-bootstrap.cms
           retention-days: 1
           if-no-files-found: error

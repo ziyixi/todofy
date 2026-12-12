@@ -118,11 +118,15 @@ def stubbed_pyodide(monkeypatch: pytest.MonkeyPatch) -> Iterator[dict[str, Any]]
     before = set(sys.modules)
     clock = {"ms": 0}
     stubs = {name: types.ModuleType(name) for name in ("js", "pyodide", "pyodide.ffi", "workers")}
-    stubs["js"].Date = types.SimpleNamespace(now=lambda: clock["ms"])
-    stubs["js"].Object = types.SimpleNamespace(fromEntries=lambda entries: dict(entries))
-    stubs["pyodide.ffi"].to_js = lambda value, dict_converter=None: value
-    stubs["pyodide.ffi"].JsException = type("JsException", (Exception,), {})
-    stubs["workers"].fetch = None
+    vars(stubs["js"]).update(
+        Date=types.SimpleNamespace(now=lambda: clock["ms"]),
+        Object=types.SimpleNamespace(fromEntries=lambda entries: dict(entries)),
+    )
+    vars(stubs["pyodide.ffi"]).update(
+        to_js=lambda value, dict_converter=None: value,
+        JsException=type("JsException", (Exception,), {}),
+    )
+    vars(stubs["workers"]).update(fetch=None)
     for name in ("DurableObject", "Response", "WorkerEntrypoint", "Request"):
         setattr(stubs["workers"], name, object)
     for name, module in stubs.items():
@@ -258,7 +262,9 @@ class _Budget:
         from todofy.runtime import reports
 
         try:
-            return 200, await reports.compute(self.env, self, kind, top_n, now, REPORT_ON_DEMAND_BUDGET * 1000)
+            return 200, await reports.compute(
+                self.env, self, kind, top_n, now, budget_ms=REPORT_ON_DEMAND_BUDGET * 1000
+            )
         except reports.ReportError as exc:
             return exc.status, exc.code
 
@@ -303,7 +309,9 @@ class HostProbe:
 
                     try:
                         data["report"] = asyncio.run(
-                            reports.compute(env, budget, args["kind"], args["top_n"], args["now"], args["budget_ms"])
+                            reports.compute(
+                                env, budget, args["kind"], args["top_n"], args["now"], budget_ms=args["budget_ms"]
+                            )
                         )
                     except reports.ReportError as exc:
                         data["error"] = [exc.status, exc.code]

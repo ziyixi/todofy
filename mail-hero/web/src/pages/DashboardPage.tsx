@@ -351,12 +351,13 @@ function AttemptStats({ overview, ...counted }: CountedRange & { overview: Overv
   return (
     <>
       <div className="dashboard-metrics">
+        {/* Each tile is named by what it shows (the result, its count, what it means, 查看相关事件), not by a separate
+            label: a label must hold the visible text (WCAG 2.5.3). */}
         {metrics.map(({ result, detail, icon: Icon }) => (
           <Link
             to={drilldown(result, from, to)}
             className={`dashboard-metric dashboard-metric-${resultName(result)}`}
             key={result}
-            aria-label={`查看此区间${resultLabel(result)}的投递事件`}
           >
             <span className="dashboard-metric-top">
               <span>{resultLabel(result)}的尝试</span>

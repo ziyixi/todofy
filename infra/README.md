@@ -11,7 +11,8 @@ Current resource identities are in `config/resources.toml`; application membersh
 | --- | --- |
 | Owner Access apps and the two shared owner policies | `access.tf` |
 | Personal MCP's two operations connections and the operations agent's service token | `access.tf` |
-| Selected GitHub and email-PIN identity providers | `identity.tf` |
+| The Tasks Mac app's service token, admitted on the Tasks owner app | `access.tf` |
+| Selected GitHub and email-PIN identity providers (the apps here allow GitHub only) | `identity.tf` |
 | Exact Mail Hero receiving-address rule | `mail-routing.tf`; enabled after its Worker exists |
 | Dedicated runtime Tunnel, runtime/API CNAMEs and machine Access apps | `platform.tf` |
 | D1 databases and private R2 buckets | `storage.tf`; existence and identities, not application data |
@@ -27,10 +28,14 @@ The receiving subdomain's Email Routing setup and root mailbox DNS remain outsid
 Unrelated Access apps, identity providers, tunnels, DNS and account settings are not adopted. Creation-time
 collision checks read only the bounded inventories needed to refuse an existing name or hostname.
 
-The Kubernetes hostname is a second destination of the existing runtime machine Access application. Its Tunnel
-route carries TCP to the local API with that application's audience required; Kubernetes verifies the separate
-short-lived Actions identity. Existing runtime application, Tunnel and DNS identities remain unchanged.
-Introducing this hostname checks bounded DNS, Worker-domain and Access inventories before applying the saved plan.
+The Kubernetes hostname has its own machine Access application, with its own service token's non-identity policy
+first; the deployment policy stays attached after it while the jobs that reach the Kubernetes API move to that token
+(`K3S_ACCESS_CLIENT_ID`/`_SECRET`, the deployment token while those are empty). The runtime application lists only the
+runtime host. The hostname's Tunnel route carries TCP to the local API with the Kubernetes application's audience
+required; Kubernetes verifies the separate short-lived Actions identity. The Tunnel and DNS identities remain
+unchanged. Introducing this hostname, or an application destination for it, checks bounded DNS, Worker-domain and
+Access inventories before applying the saved plan (the two managed applications that may hold it are not conflicts).
+The token's credentials leave only through the encrypted one-time handoff (`k3s-api-bootstrap`).
 
 The deployment daemon's operations path (`/api/ops/v1/*` on the runtime host) has its own path application that
 admits only Home's service token. Its Tunnel rule sends the path to the same loopback daemon, but only with that
@@ -130,7 +135,10 @@ application data restoration is independent.
 
 ## Outputs
 
-[outputs.tf](outputs.tf) exposes public `access_aud`, `d1_database_ids` and `r2_bucket_names`.
+[outputs.tf](outputs.tf) exposes public `access_aud`, `d1_database_ids` and `r2_bucket_names`; platform.tf adds the
+public `codex_gateway_client_digest` (the SHA-256 of the inference token's client ID, never the ID). The state driver
+prints that digest until `config/resources.toml` records it under `access_client_digests`, and fails a plan whose
+digest differs from a recorded one: the Codex gateway's image bakes the recorded value.
 The state driver compares planned values with every production Wrangler configuration. Unknown identities are
 accepted only for a resource no deployed configuration names yet. After creation, bootstrap records real identities
 in `config/resources.toml` and regenerates configuration; resource IDs are not hand-copied into multiple files.
@@ -154,8 +162,10 @@ each with its own audience (`access_aud` keys `personal-mcp-ops` and `personal-m
 `access.tf` is generated from `personal-mcp/app.toml`'s `[[access]]` rules of kind `connection`; the Worker's
 `OPS_ACCESS_AUDIENCE` and `OPS_OWNER_ACCESS_AUDIENCE` hold the recorded audiences, which the outputs check compares
 with `access_aud` as it does `ACCESS_AUDIENCE` (an empty one, before the exporter records it, names no application).
-Their Dynamic Client Registration admits only Claude's hosted callback. The agent's connection also admits its own
-service token; its credentials leave only through the encrypted one-time handoff, as the inference token's do.
+Their Dynamic Client Registration admits only Claude's hosted callback, and like the owner applications they allow the
+GitHub provider alone with the shared GitHub owner policy. The agent's service token and its policy stay declared for a
+runner of its own, attached to no application; its credentials leave only through the encrypted one-time handoff, as
+the inference token's do.
 
 ## Retiring an app
 

@@ -14,6 +14,8 @@ sys.path.insert(0, str(TOOL))
 import cloud_profile  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("cloud_config_generate", TOOL / "generate.py")
+if spec is None or spec.loader is None:
+    raise ImportError("generate.py has no module loader")
 generate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(generate)
 
@@ -74,6 +76,20 @@ SAFETY_BUDGET = "10"
 GEMINI_MODELS = "model-report,model-fallback"
 GEMINI_EMAIL_MODELS = "model-email,model-report"
 """
+
+
+def alternate_profile(text):
+    """config/cloud.toml moved to another zone, repository, Access team and workers.dev subdomain: the current values
+    are read from the file, so the test holds on any account the repository is regenerated for (docs/rebuild.md)."""
+    current = tomllib.loads(text)
+    for old, new in (
+        (current["repository"], "new-owner/new-cloud"),
+        (current["access_issuer"], "https://new-team.cloudflareaccess.com"),
+        ('"' + current["workers_dev_subdomain"] + '"', '"new-workers"'),
+        (current["zone"], "example.test"),
+    ):
+        text = text.replace(old, new)
+    return current, text
 
 
 class CloudConfigurationTests(unittest.TestCase):
@@ -433,6 +449,16 @@ SAFETY_BUDGET = "10"
             self.assertNotIn("private-value", str(caught.exception))
             self.assertNotIn("unknown-resource-secret", str(caught.exception))
 
+    def test_client_digests_are_hex_sha256_of_an_application_with_an_audience(self):
+        root = self.fixture()
+        digest = "d" * 64
+        (root / "config/resources.toml").write_text(RESOURCE + f'[access_client_digests]\ndemo = "{digest}"\n')
+        self.assertEqual(cloud_profile.load_resources(root)["access_client_digests"], {"demo": digest})
+        for line in (f'demo = "{digest.upper()}"', f'demo = "{digest[:63]}"', f'other = "{digest}"'):
+            (root / "config/resources.toml").write_text(RESOURCE + f"[access_client_digests]\n{line}\n")
+            with self.subTest(line=line), self.assertRaises(cloud_profile.ProfileError):
+                cloud_profile.load_resources(root)
+
     def test_worker_secret_declarations_are_public_bounded_and_do_not_read_values(self):
         root = self.fixture()
         manifest = (
@@ -571,6 +597,7 @@ SAFETY_BUDGET = "10"
                 "CODEX_ACCESS_CLIENT_ID",
                 "CODEX_ACCESS_CLIENT_SECRET",
                 "MODEL_ROUTER_NEWSLETTER_TOKEN",
+                "MODEL_ROUTER_NEWSLETTER_TOKEN_PREVIOUS",
             ]
         )
         expected = {"home": ["VAULT_FINGERPRINTS"], "mailsort": grant, "recall": digests, "model-router": router}
@@ -598,8 +625,10 @@ SAFETY_BUDGET = "10"
         for name, extra, config in (
             (
                 "reader",
-                'identity_from = "demo"\npersonal_secrets = ["ACCESS_OWNER"]\nmanual_secrets = []\n'
-                "optional_secrets = []\n",
+                (
+                    'identity_from = "demo"\npersonal_secrets = ["ACCESS_OWNER"]\nmanual_secrets = []\n'
+                    "optional_secrets = []\n"
+                ),
                 'main = "src/index.ts"\n',
             ),
             (
@@ -783,12 +812,7 @@ SAFETY_BUDGET = "10"
 
     def test_bootstrap_hcl_uses_fresh_profile_without_resource_ids_or_public_worker_writes(self):
         root = self.repository_fixture()
-        cloud = (root / "config/cloud.toml").read_text().replace("ziyixi.science", "example.test")
-        cloud = (
-            cloud.replace("ziyixi/todofy", "new-owner/new-cloud")
-            .replace("ziyixi.cloudflareaccess.com", "new-team.cloudflareaccess.com")
-            .replace("cloudflare-579", "new-workers")
-        )
+        _, cloud = alternate_profile((root / "config/cloud.toml").read_text())
         (root / "config/cloud.toml").write_text(cloud)
         (root / "config/resources.toml").write_text("""version = 1
 account_id = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -827,12 +851,7 @@ zone_id = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
     def test_alternate_profile_changes_routes_policies_images_and_site_without_old_account_probes(self):
         root = self.repository_fixture()
         source = TOOL.parents[1]
-        cloud = (root / "config/cloud.toml").read_text().replace("ziyixi.science", "example.test")
-        cloud = (
-            cloud.replace("ziyixi/todofy", "new-owner/new-cloud")
-            .replace("ziyixi.cloudflareaccess.com", "new-team.cloudflareaccess.com")
-            .replace("cloudflare-579", "new-workers")
-        )
+        current, cloud = alternate_profile((root / "config/cloud.toml").read_text())
         (root / "config/cloud.toml").write_text(cloud)
         resources = (root / "config/resources.toml").read_text()
         account = tomllib.loads(resources)["account_id"]
@@ -851,8 +870,8 @@ zone_id = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         self.assertEqual(relay["vars"]["GITHUB_REPOSITORY"], "new-owner/new-cloud")
         self.assertEqual(relay["vars"]["CANONICAL_HOST"], "www.example.test")
         self.assertIn("https://www.example.test", outputs["website/content/site.config.ts"])
-        self.assertNotIn("ziyixi.science", outputs["watch/worker/src/deployment.ts"])
-        self.assertNotIn("cloudflare-579", outputs["watch/worker/src/deployment.ts"])
+        self.assertNotIn(current["zone"], outputs["watch/worker/src/deployment.ts"])
+        self.assertNotIn(current["workers_dev_subdomain"], outputs["watch/worker/src/deployment.ts"])
         self.assertIn("new-workers.workers.dev", outputs["watch/worker/src/deployment.ts"])
         self.assertNotIn("todofy/worker/todofy/deployment.py", outputs)
         self.assertIn(
@@ -877,7 +896,7 @@ zone_id = "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
             for url in (entry["url"], entry["status"].get("url")):
                 if url:
                     self.assertIn("example.test", url)
-                    self.assertNotIn("ziyixi.science", url)
+                    self.assertNotIn(current["zone"], url)
         self.assertEqual(
             cloud_profile.deployment_urls(cloud_profile.load_profile(root)),
             {

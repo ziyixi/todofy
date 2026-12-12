@@ -9,6 +9,7 @@ import { StorageUiService } from '@ziyixi/proto/storage/ui/v1/storage_ui_service
 import { ListObjectsResponseSchema, ObjectMetadataSchema } from '@ziyixi/proto/storage/objects/v1/objects_pb';
 import { toWire, WireJsonError } from '@ziyixi/proto/wire-json';
 import { credentialFingerprints, withCredentials } from '@ziyixi/ops-kit';
+import { canWrite } from './access.ts';
 import { backupStatus, CONTINUE_MS, runBackup } from './backup.ts';
 import { batchCreate } from './batch.ts';
 import { Cleanup, cleanupProgress, parseTarget, trashRestoreProgress } from './cleanup.ts';
@@ -33,6 +34,7 @@ import { OPERATION_TABLE, OpRunStore, opsError, parseRunOpInput, type OperationI
 import { buildOpsStatus } from './ops-status.ts';
 import { backupHandlers, handlers, type OwnerContext } from './owner.ts';
 import { Quota } from './quota.ts';
+import { noteRefused, refusedState } from './refusals.ts';
 import {
   OWN_DRILL_OBJECT,
   ownDrillDue,
@@ -186,12 +188,17 @@ export class StorageState extends DurableObject<Env> {
     if (restoreUnfinished(this.ctx.storage)) restoreRunning();
     const hash = await digest(authorization.slice('Bearer '.length));
     // The VPS backup job's and the code backup's fixed keys (vps-backup.ts, code-backup.ts) create, stat, list and read
-    // in their own namespace only.
+    // in their own namespace only: append keys without update patterns (access.ts). While the Fleet key changes, each
+    // also admits the key derived from the previous one.
     const client =
       this.store.authenticate(hash) ??
-      (await vpsClient(this.env.VPS_BACKUP_KEY, hash)) ??
-      (await codeClient(this.env.CODE_BACKUP_KEY, hash));
-    if (client === null) throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
+      (await vpsClient(this.env.VPS_BACKUP_KEY, hash, this.env.VPS_BACKUP_KEY_PREVIOUS)) ??
+      (await codeClient(this.env.CODE_BACKUP_KEY, hash, this.env.CODE_BACKUP_KEY_PREVIOUS));
+    if (client === null) {
+      // A key the Worker's gate still held (revoked since it read them): counted like the gate's own refusals.
+      noteRefused(this.ctx.storage.kv, 1, Date.now());
+      throw failure(Code.UNAUTHENTICATED, 'UNAUTHORIZED');
+    }
     const operation = operationOf(request, new URL(request.url).pathname);
     if (fixed(client) && !vpsAllowed(operation)) throw failure(Code.PERMISSION_DENIED, 'PERMISSION_DENIED', 403);
     try {
@@ -222,7 +229,7 @@ export class StorageState extends DurableObject<Env> {
         return { response: await readContent(request, client, this.dropbox) };
       // A successful write consumed exactly its declared Content-Length, and adds its bytes to the namespace's total.
       case 'put': {
-        if (client.access === Client_Access.READ_WRITE) this.quota.refuseWrite(client.namespace);
+        if (canWrite(client)) this.quota.refuseWrite(client.namespace);
         const written = await writeContent(request, client, this.dropbox);
         this.quota.add(client.namespace, written.addedBytes);
         return { response: written.response, amounts: { objects: 1, uploadBytes: contentLength(request.headers) } };
@@ -231,7 +238,7 @@ export class StorageState extends DurableObject<Env> {
         // The VPS's and the code's copies are tier-A data, like BackupObjects' namespaces, until the owner sets them
         // otherwise.
         if (fixed(client)) this.quota.startTier(client.namespace, 'a');
-        if (client.access === Client_Access.READ_WRITE) this.quota.refuseWrite(client.namespace);
+        if (canWrite(client)) this.quota.refuseWrite(client.namespace);
         const result = await batchCreate(request, client, this.dropbox);
         this.quota.add(client.namespace, result.createdBytes);
         if (
@@ -291,6 +298,16 @@ export class StorageState extends DurableObject<Env> {
       this.ctx.storage.transactionSync(write);
     });
     this.dropbox.flushRepeatedFailure();
+  }
+
+  /**
+   * The Worker's machine gate (machine-gate.ts): the digests of the keys not revoked, after adding the refusals the
+   * gate counted since its last call (refusals.ts); null while a restore is unfinished, when this object answers every
+   * machine request itself.
+   */
+  machineDigests(refused: unknown): string[] | null {
+    noteRefused(this.ctx.storage.kv, refused, Date.now());
+    return restoreUnfinished(this.ctx.storage) ? null : this.store.activeDigests();
   }
 
   // ---- the Alarm's jobs (schedule.ts): a restore, the daily backup, the object scan, a cleanup, drills and the copy -
@@ -669,6 +686,7 @@ export class StorageState extends DurableObject<Env> {
             },
           }
         : {}),
+      refused: refusedState(this.ctx.storage.kv),
       ...(this.env.VPS_BACKUP_KEY === undefined ? {} : { vps: vpsState(this.ctx.storage.kv) }),
       ...(this.env.CODE_BACKUP_KEY === undefined ? {} : { code: codeState(this.ctx.storage.kv) }),
       ...(this.copies() ? { vpsCopy: copyState(this.ctx.storage.kv) } : {}),

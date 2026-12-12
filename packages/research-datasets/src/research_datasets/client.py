@@ -286,10 +286,10 @@ class LocalClient:
     def usage(self) -> dict[str, int]:
         return dict(self._stats)
 
-    def _say(self, before: tuple[int, int, int], label: str) -> None:
+    def _say(self, before: tuple[int, ...], label: str) -> None:
         del before, label
 
-    def _mark(self) -> tuple[int, int, int]:
+    def _mark(self) -> tuple[int, ...]:
         return (
             self._stats["requests"],
             self._stats["bytes"],
@@ -790,6 +790,46 @@ def _range(start: Any, end: Any) -> tuple[str | None, str | None]:
     return start_s, end_s
 
 
+def _family_filters(
+    family: str,
+    ds: pads.Dataset,
+    names: set[str],
+    identity_column: str,
+    *,
+    identities: list[str] | None,
+    metrics: Sequence[str] | None,
+    tags: Sequence[str] | None,
+    event_uids: Sequence[str] | None,
+) -> tuple[list[tuple[str, Sequence[Any]]], set[str] | None]:
+    """A family read's scalar column filters and the asset_ids a linking family's rows must carry (None: any)."""
+    scalar_filters: list[tuple[str, Sequence[Any]]] = []
+    if event_uids is not None and "event_uid" in names:
+        uid_type = ds.schema.field("event_uid").type
+        if uid_type in (pa.string(), pa.large_string()):
+            # Keep null rows for the calendar resolver's legacy string conversion.
+            scalar_filters.append(("event_uid", [*event_uids, None]))
+    asset_ids_wanted = None
+    if identities is not None:
+        # Families that link events to securities carry an asset_ids list instead.
+        if "asset_ids" in names and (family == "event_observations" or identity_column not in names):
+            asset_ids_wanted = set(identities)
+        elif identity_column in names:
+            scalar_filters.append((identity_column, identities))
+        elif identity_column == "cik" and "issuer_cik" in names:
+            scalar_filters.append(("issuer_cik", identities))
+        else:
+            raise DatasetError("INTEGRITY", f"{family} 缺少证券身份列。")
+    if metrics is not None:
+        if "metric" not in names:
+            raise DatasetError("INTEGRITY", f"{family} 缺少 metric 列。")
+        scalar_filters.append(("metric", metrics))
+    if tags is not None:
+        if "tag" not in names:
+            raise DatasetError("INTEGRITY", f"{family} 缺少 tag 列。")
+        scalar_filters.append(("tag", tags))
+    return scalar_filters, asset_ids_wanted
+
+
 def _scan_batches(
     dataset: pads.Dataset,
     *,
@@ -843,7 +883,7 @@ def _scan_batches(
                         asset_ids_wanted.intersection(values or ())
                         or asset_ids_wanted.intersection(dict(previous or ()))
                     )
-                    for values, previous in zip(associations, history)
+                    for values, previous in zip(associations, history, strict=True)
                 ],
                 type=pa.bool_(),
             )
@@ -854,7 +894,7 @@ def _scan_batches(
             ev_col = batch.column("event_date").to_pylist() if "event_date" in names else [None] * batch.num_rows
             fl_col = batch.column("filing_date").to_pylist() if "filing_date" in names else [None] * batch.num_rows
             keep = []
-            for ev, fl in zip(ev_col, fl_col):
+            for ev, fl in zip(ev_col, fl_col, strict=True):
                 day = _index_day(ev) or _index_day(fl)
                 keep.append(day is not None and (not start or day >= start) and (not end or day <= end))
             batch = batch.filter(pa.array(keep, type=pa.bool_()))
@@ -948,7 +988,7 @@ def _copy_frame(frame: pd.DataFrame) -> pd.DataFrame:
 class Dataset:
     """One immutable frozen research dataset version (dataset UUID): every read here is reproducible."""
 
-    def __init__(self, client: Client, manifest: dict[str, Any], manifest_sha256: str = "") -> None:
+    def __init__(self, client: Client | LocalClient, manifest: dict[str, Any], manifest_sha256: str = "") -> None:
         check_manifest(manifest)
         self._client, self.manifest = client, manifest
         self.manifest_sha256 = manifest_sha256
@@ -965,7 +1005,8 @@ class Dataset:
         rows = self.manifest.get("bar_counts", {})
         return (
             f"<research_datasets version {self.id} · 截止 {self.cutoff} · {len(self.manifest['universe']):,} 个证券 · "
-            f"原始 {rows.get('raw', 0):,} / 复权 {rows.get('all', 0):,} 行 · 事件 {self.manifest.get('event_count', 0):,}>"
+            f"原始 {rows.get('raw', 0):,} / 复权 {rows.get('all', 0):,} 行 · "
+            f"事件 {self.manifest.get('event_count', 0):,}>"
         )
 
     def usage(self) -> dict[str, int]:
@@ -1323,6 +1364,7 @@ class Dataset:
                     hist["asset_id"].astype(str),
                     hist["cik"].fillna("").astype(str),
                     status_col,
+                    strict=True,
                 ):
                     if aid not in selected or st != "verified":
                         continue
@@ -1413,6 +1455,33 @@ class Dataset:
             selected.append(item)
         return selected
 
+    def _family_identities(
+        self, family: str, identity_column: str, symbols: str | Sequence[str] | None, *, attrs: dict[str, Any]
+    ) -> tuple[list[str] | None, list[str]]:
+        """The identities a family read selects (None: all) and the assets without a frozen issuer mapping, which an
+        issuer family also records in ``attrs``."""
+        unmapped: list[str] = []
+        whole = symbols is None or symbols == "all"
+        identities: list[str] | None
+        if identity_column == "cik":
+            identities, unmapped = self._issuer_ids(symbols)
+            attrs.update(unmapped_asset_ids=unmapped, unmapped_asset_count=len(unmapped))
+        elif identity_column == "series_id":
+            if whole or symbols is None:
+                identities = None
+            else:
+                raw_ids = [symbols] if isinstance(symbols, str) else list(symbols)
+                if not raw_ids or any(not isinstance(item, str) or not item.strip() for item in raw_ids):
+                    raise DatasetError("BAD_REQUEST", "series_id 需要非空的序列标识。")
+                identities = list(dict.fromkeys(item.strip().upper() for item in raw_ids))
+        elif identity_column == "none":
+            if not whole:
+                raise DatasetError("BAD_REQUEST", f"{family} 不按证券划分：请不传 symbols。")
+            identities = None
+        else:
+            identities = None if whole else self.resolve(symbols)
+        return identities, unmapped
+
     def _read_family(
         self,
         family: str,
@@ -1429,25 +1498,7 @@ class Dataset:
         spec = self._require_family(family)
         attrs: dict[str, Any] = {"dataset_version": self.id, "family": family}
         identity_column = spec.identity
-        unmapped: list[str] = []
-        whole = symbols is None or symbols == "all"
-        if identity_column == "cik":
-            identities, unmapped = self._issuer_ids(symbols)
-            attrs.update(unmapped_asset_ids=unmapped, unmapped_asset_count=len(unmapped))
-        elif identity_column == "series_id":
-            if whole:
-                identities = None
-            else:
-                raw_ids = [symbols] if isinstance(symbols, str) else list(symbols)
-                if not raw_ids or any(not isinstance(item, str) or not item.strip() for item in raw_ids):
-                    raise DatasetError("BAD_REQUEST", "series_id 需要非空的序列标识。")
-                identities = list(dict.fromkeys(item.strip().upper() for item in raw_ids))
-        elif identity_column == "none":
-            if not whole:
-                raise DatasetError("BAD_REQUEST", f"{family} 不按证券划分：请不传 symbols。")
-            identities = None
-        else:
-            identities = None if whole else self.resolve(symbols)
+        identities, unmapped = self._family_identities(family, identity_column, symbols, attrs=attrs)
         if columns is not None:
             columns = list(dict.fromkeys(columns))
             if not columns or any(not isinstance(name, str) for name in columns):
@@ -1500,31 +1551,16 @@ class Dataset:
             raise DatasetError("BAD_REQUEST", f"{family} 不支持按日期筛选。")
         if (start_s or end_s) and time_col not in names:
             raise DatasetError("CAPABILITY_MISSING", f"{family} 缺少 {time_col} 时间列。")
-        scalar_filters: list[tuple[str, Sequence[Any]]] = []
-        if event_uids is not None and "event_uid" in names:
-            uid_type = ds.schema.field("event_uid").type
-            if uid_type in (pa.string(), pa.large_string()):
-                # Keep null rows for the calendar resolver's legacy string conversion.
-                scalar_filters.append(("event_uid", [*event_uids, None]))
-        asset_ids_wanted = None
-        if identities is not None:
-            # Families that link events to securities carry an asset_ids list instead.
-            if "asset_ids" in names and (family == "event_observations" or identity_column not in names):
-                asset_ids_wanted = set(identities)
-            elif identity_column in names:
-                scalar_filters.append((identity_column, identities))
-            elif identity_column == "cik" and "issuer_cik" in names:
-                scalar_filters.append(("issuer_cik", identities))
-            else:
-                raise DatasetError("INTEGRITY", f"{family} 缺少证券身份列。")
-        if metrics is not None:
-            if "metric" not in names:
-                raise DatasetError("INTEGRITY", f"{family} 缺少 metric 列。")
-            scalar_filters.append(("metric", metrics))
-        if tags is not None:
-            if "tag" not in names:
-                raise DatasetError("INTEGRITY", f"{family} 缺少 tag 列。")
-            scalar_filters.append(("tag", tags))
+        scalar_filters, asset_ids_wanted = _family_filters(
+            family,
+            ds,
+            names,
+            identity_column,
+            identities=identities,
+            metrics=metrics,
+            tags=tags,
+            event_uids=event_uids,
+        )
         table = _scan_batches(
             ds,
             scalar_filters=scalar_filters,

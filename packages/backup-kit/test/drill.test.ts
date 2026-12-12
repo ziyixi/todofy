@@ -181,6 +181,31 @@ it('keeps a refused start and a failed restore as failed drills, tried again aft
   expect(drillRecord(main.storage.kv)?.last?.code).toBe('backup_not_found');
 });
 
+it('tries a failed drill again at once under another release, when the app passes its release', async () => {
+  const kv = objectStorage('').storage.kv;
+  const scratch = fakeScratch();
+  scratch.refusal = 'backup_unsupported';
+  // A record kept before the release was (no build): an app that passes one tries again at once.
+  let record = await drillTick(kv, scratch, NOW);
+  expect(record.last).toEqual({ started_at: NOW, finished_at: NOW, backup: '', code: 'backup_unsupported', rows: 0 });
+  expect(drillDue(record, NOW)).toBe(NOW + DRILL_RETRY_MS);
+  expect(drillDue(record, NOW + HOUR, 'a1')).toBe(NOW + HOUR);
+
+  // Failed again under release a1: the next try is a day later under a1, at once under a2.
+  record = await drillTick(kv, scratch, NOW + HOUR, 'a1');
+  expect(record.last).toMatchObject({ code: 'backup_unsupported', build: 'a1' });
+  expect(drillDue(record, NOW + HOUR, 'a1')).toBe(NOW + HOUR + DRILL_RETRY_MS);
+  expect(drillDue(record, NOW + 2 * HOUR, 'a2')).toBe(NOW + 2 * HOUR);
+
+  // A passed drill waits its 30 days whatever the release.
+  scratch.refusal = null;
+  await drillTick(kv, scratch, NOW + 2 * HOUR, 'a2');
+  scratch.state = ended('done');
+  record = await drillTick(kv, scratch, NOW + 3 * HOUR, 'a2');
+  expect(record.last).toMatchObject({ code: '', build: 'a2' });
+  expect(drillDue(record, NOW + 3 * HOUR, 'a3')).toBe(NOW + 3 * HOUR + DRILL_INTERVAL_MS);
+});
+
 it('ends a drill that fails a verification or runs past its deadline', async () => {
   const kv = objectStorage('').storage.kv;
   const scratch = fakeScratch();

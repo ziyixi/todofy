@@ -13,7 +13,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
 import cloudflare
 import control
-from api import Api, ReleaseError
+from api import MAX_BYTES, Api, ReleaseError
 from cloudflare import (
     binding_differences,
     deployment_version,
@@ -24,7 +24,7 @@ from control import WORKERS, declared_tree, operational_values, prepare, select_
 from deployments import APPS, last_good, record_success, release_units
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[2] / "service-catalog"))
-from catalog import REPO, load_catalog  # noqa: E402
+from catalog import REPO, load_catalog
 
 SHA = "a" * 40
 TREE = "c" * 40
@@ -102,6 +102,33 @@ class ApiMetadataTests(unittest.TestCase):
         for response in [{"success": False, "result": []}, [], {"result": []}]:
             with self.subTest(response=response), self.assertRaisesRegex(ReleaseError, "CLOUDFLARE_RESPONSE_INVALID"):
                 self.api(response).call("/accounts/demo/r2/buckets", include_metadata=True)
+
+    def test_a_comparison_is_read_only_from_its_page_without_files(self):
+        """GitHub lists a comparison's changed files, patches included, only on its first page, which passed MAX_BYTES
+        on a day of merges: a comparison is read from its second page of one commit, and any other comparison path
+        (the first page, another query) is refused before a request."""
+        compare = "/repos/example/cloud/compare/" + "d" * 40 + "..." + "e" * 40
+        paths = []
+
+        class Opener:
+            def open(self, request, timeout):
+                paths.append(request.full_url)
+                return io.BytesIO(json.dumps({"status": "ahead"}).encode())
+
+        api = Api("github", "synthetic-token", Opener())
+        self.assertEqual(api.call(compare + "?per_page=1&page=2"), {"status": "ahead"})
+        self.assertEqual(paths, ["https://api.github.com" + compare + "?per_page=1&page=2"])
+        for refused in (compare, compare + "?per_page=1", compare + "?per_page=1&page=1", compare + "?page=2&x=1"):
+            with self.subTest(path=refused), self.assertRaisesRegex(ReleaseError, "^PROVIDER_PATH_INVALID$"):
+                api.call(refused)
+        self.assertEqual(len(paths), 1)
+
+        class Large:
+            def open(self, request, timeout):
+                return io.BytesIO(b" " * (MAX_BYTES + 1))
+
+        with self.assertRaisesRegex(ReleaseError, "^PROVIDER_RESPONSE_TOO_LARGE$"):
+            Api("github", "synthetic-token", Large()).call(compare + "?per_page=1&page=2")
 
 
 class ReleaseTests(unittest.TestCase):
@@ -315,6 +342,167 @@ class ReleaseTests(unittest.TestCase):
                         deployment_id="1" if record_only else "",
                         require_ci_success=True,
                     )
+
+    def test_a_forward_release_takes_a_main_source_and_never_replaces_a_newer_release(self):
+        """The Private lane's Home deploy names a source that may be older than its own commit: under the release lock
+        the source must be on main, and the release is superseded (releases nothing) when the app's newest verified
+        release is from a newer commit. CI's success at the source is checked only for a release that goes ahead."""
+        head, source, older, newer = SHA, "b" * 40, "d" * 40, "e" * 40
+        base = "/repos/example/cloud"
+        environment = {"GITHUB_REPOSITORY": "example/cloud", "GITHUB_SHA": "f" * 40}
+        main = (base + "/git/ref/heads/main", {})
+        listing = (base + "/deployments?environment=production&task=deploy:dashboard&per_page=100", {})
+
+        def compare(first, second):
+            return (base + "/compare/" + first + "..." + second + "?per_page=1&page=2", {})
+
+        def receipt(sha):
+            return [[{"id": 5, "sha": sha, "payload": {"format": "personal-cloud-release-v1"}}], [{"state": "success"}]]
+
+        statuses = (base + "/deployments/5/statuses?per_page=10", {})
+        go = {"source_sha": source, "private_sha": ""}
+        superseded = {**go, "superseded": True}
+        cases = (
+            # No verified release yet: any source on main goes ahead.
+            (
+                "first release",
+                [{"object": {"sha": head}}, {"status": "ahead"}, []],
+                go,
+                [main, compare(source, head), listing],
+            ),
+            # The source is main's head and the app's release: no comparison is needed.
+            (
+                "source is head and released",
+                [{"object": {"sha": source}}, *receipt(source)],
+                go,
+                [main, listing, statuses],
+            ),
+            (
+                "older release",
+                [{"object": {"sha": head}}, {"status": "ahead"}, *receipt(older), {"status": "ahead"}],
+                go,
+                [main, compare(source, head), listing, statuses, compare(older, source)],
+            ),
+            (
+                "newer release",
+                [{"object": {"sha": head}}, {"status": "ahead"}, *receipt(newer), {"status": "behind"}],
+                superseded,
+                [main, compare(source, head), listing, statuses, compare(newer, source)],
+            ),
+        )
+        with patch.dict(os.environ, environment):
+            for name, results, expected, requests in cases:
+                with self.subTest(name=name):
+                    api = FakeApi(results)
+                    self.assertEqual(select_source("dashboard", source, False, api, forward=True), expected)
+                    self.assertEqual(api.requests, requests)
+            # CI's success is read after the forward check, and only when the release goes ahead.
+            runs = {
+                "workflow_runs": [
+                    {
+                        "id": 7,
+                        "head_sha": source,
+                        "head_branch": "main",
+                        "event": "push",
+                        "status": "completed",
+                        "conclusion": "success",
+                    }
+                ]
+            }
+            api = FakeApi([{"object": {"sha": source}}, [], runs])
+            self.assertEqual(prepare("dashboard", source, False, api, forward=True, require_ci_success=True), source)
+            self.assertEqual(len(api.requests), 3)
+            api = FakeApi([{"object": {"sha": head}}, {"status": "ahead"}, *receipt(newer), {"status": "behind"}])
+            self.assertEqual(
+                select_source("dashboard", source, False, api, forward=True, require_ci_success=True), superseded
+            )
+            self.assertEqual(len(api.requests), 5)
+            # A source off main's history, or an answer that cannot be read, fails closed.
+            for name, results, code in (
+                ("behind main", [{"object": {"sha": head}}, {"status": "behind"}], "RELEASE_SOURCE_NOT_MAIN"),
+                ("diverged", [{"object": {"sha": head}}, {"status": "diverged"}], "RELEASE_SOURCE_NOT_MAIN"),
+                ("unknown comparison", [{"object": {"sha": head}}, {"status": "?"}], "RELEASE_SOURCE_NOT_VERIFIED"),
+                ("no comparison", [{"object": {"sha": head}}, []], "RELEASE_SOURCE_NOT_VERIFIED"),
+                ("unreadable main", [{"object": {"sha": head.upper()}}], "RELEASE_SOURCE_NOT_VERIFIED"),
+                ("no main", [{}], "RELEASE_SOURCE_NOT_VERIFIED"),
+                (
+                    "unknown release comparison",
+                    [{"object": {"sha": head}}, {"status": "ahead"}, *receipt(older), {}],
+                    "RELEASE_SOURCE_NOT_VERIFIED",
+                ),
+                (
+                    "unreadable receipts",
+                    [{"object": {"sha": head}}, {"status": "ahead"}, {}],
+                    "DEPLOYMENT_RECORD_INVALID",
+                ),
+            ):
+                with self.subTest(name=name), self.assertRaisesRegex(ReleaseError, "^" + code + "$"):
+                    select_source("dashboard", source, False, FakeApi(results), forward=True)
+            # Without it the source must still be the caller's commit; it never combines with a repair, a receipt
+            # completion or a reviewed main revision.
+            with self.assertRaisesRegex(ReleaseError, "^RELEASE_SOURCE_UNCHECKED$"):
+                select_source("dashboard", source, False, FakeApi([]))
+            for options in ({"repair": True}, {"record_only": True, "deployment_id": "1"}, {"expected": head}):
+                repair = options.pop("repair", False)
+                expected_main = options.pop("expected", "")
+                with self.subTest(options=options), self.assertRaisesRegex(ReleaseError, "^RELEASE_MODE_INVALID$"):
+                    select_source("dashboard", "", repair, FakeApi([]), expected_main, forward=True, **options)
+
+    def test_the_cli_writes_whether_a_forward_release_was_superseded(self):
+        head, source, newer = SHA, "b" * 40, "e" * 40
+        receipt = [
+            [{"id": 5, "sha": newer, "payload": {"format": "personal-cloud-release-v1"}}],
+            [{"state": "success"}],
+        ]
+        for name, results, superseded, logged in (
+            (
+                "superseded",
+                [{"object": {"sha": head}}, {"status": "ahead"}, *receipt, {"status": "behind"}],
+                "true",
+                json.dumps({"event": "release_superseded", "app": "dashboard"}) + "\n",
+            ),
+            ("goes ahead", [{"object": {"sha": source}}, []], "false", ""),
+        ):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                outputs, variables = Path(directory) / "output", Path(directory) / "env"
+                printed = io.StringIO()
+                with (
+                    patch.dict(
+                        os.environ,
+                        {
+                            "GITHUB_REF": "refs/heads/main",
+                            "GITHUB_REPOSITORY": "example/cloud",
+                            "GITHUB_SHA": "f" * 40,
+                            "GITHUB_OUTPUT": str(outputs),
+                            "GITHUB_ENV": str(variables),
+                        },
+                    ),
+                    patch.object(
+                        sys,
+                        "argv",
+                        ["control.py", "prepare", "--app", "dashboard", "--source-sha", source, "--forward"],
+                    ),
+                    patch("control.Api", return_value=FakeApi(results)),
+                    redirect_stdout(printed),
+                ):
+                    self.assertEqual(control.main(), 0)
+                self.assertEqual(printed.getvalue(), logged)
+                self.assertEqual(outputs.read_text(), f"source_sha={source}\nprivate_sha=\nsuperseded={superseded}\n")
+                self.assertEqual(variables.read_text(), f"BUILD_SOURCE_SHA={source}\n")
+        # Only prepare takes it.
+        for operation in ("preflight", "record", "placeholders"):
+            output = io.StringIO()
+            with (
+                self.subTest(operation=operation),
+                patch.dict(os.environ, {"GITHUB_REF": "refs/heads/main", "GITHUB_REPOSITORY": "example/cloud"}),
+                patch.object(
+                    sys, "argv", ["control.py", operation, "--app", "dashboard", "--source-sha", SHA, "--forward"]
+                ),
+                patch("control.Api", side_effect=AssertionError("no provider client")),
+                redirect_stdout(output),
+            ):
+                self.assertEqual(control.main(), 1)
+            self.assertEqual(output.getvalue(), json.dumps({"error_code": "RELEASE_MODE_INVALID"}) + "\n")
 
     def test_require_ci_success_is_only_a_prepare_option(self):
         for operation in ("preflight", "record"):
@@ -556,9 +744,11 @@ class ReleaseTests(unittest.TestCase):
             for app, text in (
                 (
                     "demo",
-                    'id = "demo"\n[[workers]]\nconfig = "demo/edge/wrangler.toml"\n'
-                    '[[workers]]\nconfig = "demo/wrangler.toml"\n'
-                    '[[workers]]\nconfig = "demo/relay/wrangler.toml"\nrelease = "demo-relay"\n',
+                    (
+                        'id = "demo"\n[[workers]]\nconfig = "demo/edge/wrangler.toml"\n'
+                        '[[workers]]\nconfig = "demo/wrangler.toml"\n'
+                        '[[workers]]\nconfig = "demo/relay/wrangler.toml"\nrelease = "demo-relay"\n'
+                    ),
                 ),
                 ("image", 'id = "image"\ntarget = "vps"\n'),
             ):
@@ -577,8 +767,8 @@ class ReleaseTests(unittest.TestCase):
                 "example/cloud",
                 "model-router",
                 SHA,
-                {"workers": []},
-                "https://github.com/example/cloud/actions/runs/1",
+                evidence={"workers": []},
+                run_url="https://github.com/example/cloud/actions/runs/1",
             ),
             1,
         )
@@ -595,8 +785,8 @@ class ReleaseTests(unittest.TestCase):
                 "example/cloud",
                 "fleet",
                 SHA,
-                {"workers": []},
-                "https://github.com/example/cloud/actions/runs/1",
+                evidence={"workers": []},
+                run_url="https://github.com/example/cloud/actions/runs/1",
             ),
             1,
         )
@@ -677,17 +867,17 @@ class ReleaseTests(unittest.TestCase):
             ]
 
         changed = [{"field": "BUILD_TREE", "reason": "BUILD_IDENTITY_CHANGED"}]
-        self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA, TREE), [])
-        self.assertEqual(binding_differences({}, declared, {}, live("d" * 40), SHA, TREE), changed)
+        self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA, tree=TREE), [])
+        self.assertEqual(binding_differences({}, declared, {}, live("d" * 40), SHA, tree=TREE), changed)
         # A caller that cannot name the tree never accepts a live one.
         self.assertEqual(binding_differences({}, declared, {}, live(TREE), SHA), changed)
-        missing = binding_differences({}, declared, {}, live(TREE)[:1], SHA, TREE)
+        missing = binding_differences({}, declared, {}, live(TREE)[:1], SHA, tree=TREE)
         self.assertIn({"field": "BUILD_TREE", "reason": "BINDING_MISSING"}, missing)
         self.assertIn(changed[0], missing)
         # A Worker that does not declare the tree is checked by its commit alone.
         commit_only = {"bindings": identity[:1]}
         self.assertEqual(binding_differences({}, commit_only, {}, live(TREE)[:1], SHA), [])
-        self.assertEqual(binding_differences({}, commit_only, {}, live(TREE)[:1], SHA, TREE), [])
+        self.assertEqual(binding_differences({}, commit_only, {}, live(TREE)[:1], SHA, tree=TREE), [])
 
     def test_build_identities_are_never_operational_inputs(self):
         desired = {
@@ -701,6 +891,31 @@ class ReleaseTests(unittest.TestCase):
             os.environ.pop("TASKS_BUILD_SHA", None)
             os.environ.pop("TASKS_BUILD_TREE", None)
             self.assertEqual(operational_values("tasks", desired), {"PAUSED": "false"})
+
+    def test_an_unset_switch_is_missing_unless_its_wrapper_reads_unset_as_a_value(self):
+        desired = {
+            "bindings": [
+                {"name": "CANARY_ENABLED", "type": "plain_text", "source": "deploy"},
+                {"name": "PASSKEY_RECOVERY", "type": "plain_text", "source": "deploy"},
+            ]
+        }
+        for recovery in (None, ""):
+            env = {"DASHBOARD_CANARY_ENABLED": "true"}
+            if recovery is not None:
+                env["DASHBOARD_PASSKEY_RECOVERY"] = recovery
+            with patch.dict(os.environ, env):
+                if recovery is None:
+                    os.environ.pop("DASHBOARD_PASSKEY_RECOVERY", None)
+                self.assertEqual(
+                    operational_values("dashboard", desired), {"CANARY_ENABLED": "true", "PASSKEY_RECOVERY": "off"}
+                )
+        with patch.dict(os.environ, {"DASHBOARD_CANARY_ENABLED": "true", "DASHBOARD_PASSKEY_RECOVERY": "reset"}):
+            self.assertEqual(operational_values("dashboard", desired)["PASSKEY_RECOVERY"], "reset")
+        with (
+            patch.dict(os.environ, {"DASHBOARD_CANARY_ENABLED": "", "DASHBOARD_PASSKEY_RECOVERY": "off"}),
+            self.assertRaisesRegex(ReleaseError, "OPERATIONAL_INPUT_MISSING"),
+        ):
+            operational_values("dashboard", desired)
 
     def test_the_tree_is_read_from_the_source_only_when_a_worker_declares_it(self):
         configs = [{"name": "tasks"}]
@@ -784,7 +999,8 @@ class ReleaseTests(unittest.TestCase):
                 {"account_id": "a" * 32},
                 [{"d1_databases": [{"database_id": UUID}]}],
             )
-        # Read again after each of cloudflare.READBACK_WAITS (a 404 can be Cloudflare's lag after a deploy), and only read.
+        # Read again after each of cloudflare.READBACK_WAITS (a 404 can be Cloudflare's lag after a deploy), and only
+        # read.
         self.assertEqual([call.args for call in sleep.call_args_list], [(5,), (10,), (15,)])
         self.assertEqual([kwargs for _, kwargs in api.requests], [{}] * 4)
 

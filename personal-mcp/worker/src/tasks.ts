@@ -10,8 +10,9 @@ import {
   MoveFocusStepResponseSchema,
   TasksUiService,
 } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
-import { fromWire, toWire } from '@ziyixi/proto/wire-json';
+import { fromWire, toWire, type WireOf } from '@ziyixi/proto/wire-json';
 import { z } from 'zod';
+import { UNTRUSTED } from './source-tools.ts';
 
 export interface TaskToolEnv {
   TASKS: Fetcher;
@@ -97,19 +98,20 @@ const changesSchema = z
   .refine((changes) => Object.keys(changes).length > 0, 'Supply at least one field to change.');
 
 /** Each tool names an owner action; none accepts an arbitrary RPC or changes planning implicitly. */
-export function registerTaskTools(server: McpServer, env: TaskToolEnv, writes: TaskWriteState): void {
-  const tasks = createTasksClient(env);
-  async function saved(task: Task) {
-    await writes.rememberTask(task.id, task.etag);
-    return { task: toWire(TaskSchema, task) };
-  }
+/** What the task tools share: the Tasks client, the write state, and how a written task is remembered and answered. */
+interface TaskTools {
+  readonly tasks: ReturnType<typeof createTasksClient>;
+  readonly writes: TaskWriteState;
+  readonly saved: (task: Task) => Promise<{ task: WireOf<typeof TaskSchema> }>;
+}
 
+/** Tasks reads: a bounded task page, and one task with its Steps. */
+function registerTaskReads(server: McpServer, { tasks }: TaskTools): void {
   server.registerTool(
     'tasks_list',
     {
       title: 'List tasks',
-      description:
-        'Read one bounded task page. Native fields include labels, planning facts and dependencies. Follow next_page_token with identical selectors. Ordinary views omit Steps; all and parent_id include them. Catalog resolves project, section and label names.',
+      description: `Read one bounded task page. Native fields include labels, planning facts and dependencies. Follow next_page_token with identical selectors. Ordinary views omit Steps; all and parent_id include them. Catalog resolves project, section and label names. ${UNTRUSTED}`,
       inputSchema: z
         .strictObject({
           view: z
@@ -157,8 +159,7 @@ export function registerTaskTools(server: McpServer, env: TaskToolEnv, writes: T
     'tasks_get',
     {
       title: 'Read task details',
-      description:
-        'Read a full task, including its etag, dependencies and native planning facts. Optionally read one page of its direct Subtasks and Steps, including completed children. Follow children.next_page_token for the rest. Catalog contains label and project names.',
+      description: `Read a full task, including its etag, dependencies and native planning facts. Optionally read one page of its direct Subtasks and Steps, including completed children. Follow children.next_page_token for the rest. Catalog contains label and project names. ${UNTRUSTED}`,
       inputSchema: z.strictObject({
         task_id: id,
         include_children: z.boolean().default(true),
@@ -189,7 +190,10 @@ export function registerTaskTools(server: McpServer, env: TaskToolEnv, writes: T
         };
       }),
   );
+}
 
+/** Tasks additions: an Inbox task and its Steps. */
+function registerTaskAdds(server: McpServer, { tasks, writes, saved }: TaskTools): void {
   server.registerTool(
     'tasks_create_inbox',
     {
@@ -268,7 +272,10 @@ export function registerTaskTools(server: McpServer, env: TaskToolEnv, writes: T
         return { tasks: created };
       }),
   );
+}
 
+/** Tasks changes: an update, completion and deletion. */
+function registerTaskChanges(server: McpServer, { tasks, saved }: TaskTools): void {
   server.registerTool(
     'tasks_update',
     {
@@ -328,7 +335,10 @@ export function registerTaskTools(server: McpServer, env: TaskToolEnv, writes: T
         return { deleted_task_id: input.task_id };
       }),
   );
+}
 
+/** Plan and Focus: the day queue, its arrangement, the weekly bet and the running timer. */
+function registerPlanTools(server: McpServer, { tasks }: TaskTools): void {
   server.registerTool(
     'plan_get',
     {
@@ -435,4 +445,17 @@ export function registerTaskTools(server: McpServer, env: TaskToolEnv, writes: T
         return { focus_days: toWire(ListFocusDaysResponseSchema, days), timer: toWire(FocusTimerSchema, timer) };
       }),
   );
+}
+
+export function registerTaskTools(server: McpServer, env: TaskToolEnv, writes: TaskWriteState): void {
+  const tasks = createTasksClient(env);
+  async function saved(task: Task) {
+    await writes.rememberTask(task.id, task.etag);
+    return { task: toWire(TaskSchema, task) };
+  }
+  const tools: TaskTools = { tasks, writes, saved };
+  registerTaskReads(server, tools);
+  registerTaskAdds(server, tools);
+  registerTaskChanges(server, tools);
+  registerPlanTools(server, tools);
 }

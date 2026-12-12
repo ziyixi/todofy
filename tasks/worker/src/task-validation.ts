@@ -32,7 +32,8 @@ export function taskValues(
     key_result_id: task.keyResultId,
   };
 }
-export function validateTaskFields(row: TaskRow): string[] {
+/** Kind, effort, a Step's parent and Key Result, the title, description and position. */
+function checkShape(row: TaskRow): void {
   if (!['task', 'step'].includes(row.kind || 'task') || !['', 'deep', 'shallow'].includes(row.effort || ''))
     invalid('Choose a task or step and a valid effort preference');
   if (row.kind === 'step' && row.key_result_id) invalid('A Step inherits its direct parent Key Result');
@@ -48,6 +49,10 @@ export function validateTaskFields(row: TaskRow): string[] {
     row.duration_minutes > 10080
   )
     invalid();
+}
+
+/** Calendar dates, a timed date that agrees with its zone, and a supported recurrence. */
+function checkDates(row: TaskRow): void {
   for (const date of [row.due_date, row.deadline]) if (date && !validDate(date)) invalid('Invalid calendar date');
   if (row.due_datetime) {
     const timestamp = Date.parse(row.due_datetime);
@@ -67,15 +72,19 @@ export function validateTaskFields(row: TaskRow): string[] {
       invalid('Unsupported recurrence; choose an explicit supported rule');
     }
   }
+}
+
+export function validateTaskFields(row: TaskRow): string[] {
+  checkShape(row);
+  checkDates(row);
   const labels = JSON.parse(row.label_ids) as string[];
   if (labels.length > 30) invalid('Too many labels');
   for (const id of [row.project_id, row.section_id, row.parent_id, ...labels]) if (id) checkedId(id);
   return labels;
 }
 
-/** `old` is the stored row of an update: a child keeps its place under a parent that was completed since. */
-export async function validateTask(db: D1Database, row: TaskRow, old?: TaskRow): Promise<void> {
-  const labels = validateTaskFields(row);
+/** The live, unarchived project, section, parent and labels the row names, read in one batch. */
+async function checkReferences(db: D1Database, row: TaskRow, labels: string[], old?: TaskRow): Promise<void> {
   const checks: D1PreparedStatement[] = [];
   if (row.project_id)
     checks.push(
@@ -105,47 +114,57 @@ export async function validateTask(db: D1Database, row: TaskRow, old?: TaskRow):
         .prepare('SELECT id FROM labels WHERE deleted_at IS NULL AND id IN (SELECT value FROM json_each(?))')
         .bind(row.label_ids),
     );
-  if (checks.length) {
-    const results = await storage(() => db.batch(checks));
-    for (const [index, result] of results.entries()) {
-      const expected = labels.length && index === results.length - 1 ? labels.length : 1;
-      if (result.results.length !== expected) precondition('A task reference is missing or archived');
-    }
+  if (!checks.length) return;
+  const results = await storage(() => db.batch(checks));
+  for (const [index, result] of results.entries()) {
+    const expected = labels.length && index === results.length - 1 ? labels.length : 1;
+    if (result.results.length !== expected) precondition('A task reference is missing or archived');
   }
-  if (row.parent_id) {
-    const ancestors = await storage(() =>
-      db
-        .prepare(
-          `WITH RECURSIVE ancestors(id,parent_id,depth) AS (
+}
+
+async function checkAncestors(db: D1Database, row: TaskRow): Promise<void> {
+  const ancestors = await storage(() =>
+    db
+      .prepare(
+        `WITH RECURSIVE ancestors(id,parent_id,depth) AS (
       SELECT id,parent_id,1 FROM tasks WHERE id=? UNION ALL SELECT t.id,t.parent_id,a.depth+1 FROM tasks t JOIN ancestors a ON t.id=a.parent_id WHERE a.depth<32
     ) SELECT id,depth FROM ancestors`,
+      )
+      .bind(row.parent_id)
+      .all<{ id: string; depth: number }>(),
+  );
+  if (ancestors.results.some((a) => a.id === row.id || a.depth >= 32))
+    invalid('Task hierarchy would contain a cycle or exceed 32 levels');
+}
+
+/** The Key Result the row counts toward: a Step's parent's, else its own; null when it has none. */
+function linkedKeyResult(db: D1Database, row: TaskRow): Promise<{ id: string; title: string | null } | null> {
+  if (row.kind === 'step')
+    return storage(() =>
+      db
+        .prepare(
+          `SELECT p.key_result_id AS id,k.title FROM tasks p LEFT JOIN key_results k
+          ON k.id=p.key_result_id AND k.deleted_at IS NULL WHERE p.id=? AND p.deleted_at IS NULL`,
         )
         .bind(row.parent_id)
-        .all<{ id: string; depth: number }>(),
+        .first<{ id: string; title: string | null }>(),
     );
-    if (ancestors.results.some((a) => a.id === row.id || a.depth >= 32))
-      invalid('Task hierarchy would contain a cycle or exceed 32 levels');
-  }
+  if (!row.key_result_id) return Promise.resolve(null);
+  return storage(() =>
+    db
+      .prepare('SELECT id,title FROM key_results WHERE id=? AND deleted_at IS NULL')
+      .bind(row.key_result_id)
+      .first<{ id: string; title: string | null }>(),
+  );
+}
+
+/** `old` is the stored row of an update: a child keeps its place under a parent that was completed since. */
+export async function validateTask(db: D1Database, row: TaskRow, old?: TaskRow): Promise<void> {
+  const labels = validateTaskFields(row);
+  await checkReferences(db, row, labels, old);
+  if (row.parent_id) await checkAncestors(db, row);
   if (!old || row.key_result_id !== old.key_result_id || row.parent_id !== old.parent_id || row.kind !== old.kind) {
-    const linked =
-      row.kind === 'step'
-        ? await storage(() =>
-            db
-              .prepare(
-                `SELECT p.key_result_id AS id,k.title FROM tasks p LEFT JOIN key_results k
-          ON k.id=p.key_result_id AND k.deleted_at IS NULL WHERE p.id=? AND p.deleted_at IS NULL`,
-              )
-              .bind(row.parent_id)
-              .first<{ id: string; title: string | null }>(),
-          )
-        : row.key_result_id
-          ? await storage(() =>
-              db
-                .prepare('SELECT id,title FROM key_results WHERE id=? AND deleted_at IS NULL')
-                .bind(row.key_result_id)
-                .first<{ id: string; title: string | null }>(),
-            )
-          : null;
+    const linked = await linkedKeyResult(db, row);
     row.effective_key_result_id = linked?.id ?? '';
     row.key_result_title = linked?.title ?? '';
   }

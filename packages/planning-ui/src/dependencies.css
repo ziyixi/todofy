@@ -29,8 +29,10 @@
   min-width: 0;
   padding: 0;
   text-align: left;
-  font-size: 13px !important;
   overflow-wrap: anywhere;
+}
+.plus-root .plus-dependency-title {
+  font-size: 13px;
 }
 /* A title opens that task, here or in Todoist: the underline says so, on hover or keyboard focus only. */
 button.plus-dependency-title:hover,

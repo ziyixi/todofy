@@ -143,6 +143,8 @@ class FakeRouterState:
         default_factory=list
     )
     polls: int = 0
+    # Errors the next batch checks raise, in order, before answering.
+    poll_errors: list[Exception] = dataclasses.field(default_factory=list)
     _queued: tuple[str, models.Generation] | None = None
     _left: int | None = 0
 
@@ -180,6 +182,8 @@ class FakeRouterState:
         assert self.conversation is not None and self.conversation.batch
         assert request.name == self.conversation.name and self._queued
         self.polls += 1
+        if self.poll_errors:
+            raise self.poll_errors.pop(0)
         if self._left is None or self._left > 0:
             if self._left is not None:
                 self._left -= 1

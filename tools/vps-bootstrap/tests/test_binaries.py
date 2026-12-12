@@ -11,8 +11,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 
 import binaries
 import cluster
@@ -20,6 +19,8 @@ import host
 import install
 
 import config
+
+ROOT = Path(__file__).absolute().parents[3]
 
 CONTENT = b"synthetic official connector executable"
 EXPECTED = hashlib.sha256(CONTENT).hexdigest()

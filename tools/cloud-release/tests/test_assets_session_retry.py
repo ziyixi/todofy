@@ -14,9 +14,10 @@ UNKNOWN = (
 
 
 def failure(path, code):
-    """wrangler 4.142.0's report of a failed API request (one blank line between the request and the error)."""
+    """wrangler 4.172.1's report of a failed API request, as in 4.142.0 (a blank line between request and error)."""
     return (
-        f"\x1b[31m✘ [ERROR] A request to the Cloudflare API (/accounts/{'0' * 32}/workers/scripts/app/{path}) failed.\x1b[0m\n"
+        f"\x1b[31m✘ [ERROR] A request to the Cloudflare API (/accounts/{'0' * 32}/workers/scripts/app/{path}) "
+        "failed.\x1b[0m\n"
         f"\n  {UNKNOWN} [code: {code}]\n"
     )
 

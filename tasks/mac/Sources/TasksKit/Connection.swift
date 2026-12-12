@@ -12,18 +12,26 @@ public enum TasksCredential: Equatable, Sendable {
     case none
 }
 
-/// The Keychain item that holds the credential. Only this app reads it.
+/// The Keychain item that holds the credential, in the login keychain.
+///
+/// The app reads and writes it through Apple's `security` tool, which creates the item and so is the program on its
+/// access list. The app is signed with its own certificate rather than a Developer ID, so an item the app opened
+/// itself was tied to each build's code hash, and macOS asked for the login password after every update.
 public enum CredentialStore {
-    static let service = "science.ziyixi.tasks.access"
+    static let service = "science.ziyixi.tasks.credential"
+    static let account = "credential"
+    static let label = "Tasks (Personal Cloud) access"
+    /// The item earlier builds opened with the Security framework; moved to `service` on first read.
+    static let legacyService = "science.ziyixi.tasks.access"
+    static let tool = URL(fileURLWithPath: "/usr/bin/security")
 
     public static func load() -> TasksCredential {
-        guard let data = read("credential"), let object = try? JSONSerialization.jsonObject(with: data) as? [String: String]
-        else { return .none }
-        if let id = object["client_id"], let secret = object["client_secret"], !id.isEmpty, !secret.isEmpty {
-            return .serviceToken(clientId: id, clientSecret: secret)
-        }
-        if let cookie = object["session"], !cookie.isEmpty { return .session(cookie: cookie) }
-        return .none
+        if let data = toolRead() { return decode(data) }
+        // An item an earlier build wrote itself: read it once (macOS may ask this one last time), move it, drop it.
+        guard let data = legacyRead() else { return .none }
+        let credential = decode(data)
+        if credential != .none, (try? toolWrite(data)) != nil { legacyDelete() }
+        return credential
     }
 
     public static func save(_ credential: TasksCredential) throws {
@@ -32,18 +40,69 @@ public enum CredentialStore {
         case .serviceToken(let id, let secret): object = ["client_id": id, "client_secret": secret]
         case .session(let cookie): object = ["session": cookie]
         case .none:
-            delete("credential")
+            toolDelete()
+            legacyDelete()
             return
         }
-        try write("credential", JSONSerialization.data(withJSONObject: object))
+        try toolWrite(JSONSerialization.data(withJSONObject: object))
+        legacyDelete()
     }
 
-    static func base(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: account]
+    static func decode(_ data: Data) -> TasksCredential {
+        guard let object = try? JSONSerialization.jsonObject(with: data) as? [String: String] else { return .none }
+        if let id = object["client_id"], let secret = object["client_secret"], !id.isEmpty, !secret.isEmpty {
+            return .serviceToken(clientId: id, clientSecret: secret)
+        }
+        if let cookie = object["session"], !cookie.isEmpty { return .session(cookie: cookie) }
+        return .none
     }
 
-    static func read(_ account: String) -> Data? {
-        var query = base(account)
+    /// The stored value is the credential JSON in base64, so it passes through the tool as one plain word.
+    static func toolRead(service: String = service) -> Data? {
+        let result = run(["find-generic-password", "-s", service, "-a", account, "-w"])
+        guard result.status == 0 else { return nil }
+        return Data(base64Encoded: result.output.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// Writes through the tool's interactive mode, so the value goes over a pipe and never into a process's arguments.
+    static func toolWrite(_ data: Data, service: String = service) throws {
+        let value = data.base64EncodedString()
+        let command = "add-generic-password -U -s \(service) -a \(account) -l \"\(label)\" -w \(value)\n"
+        run(["-i"], input: command)
+        guard toolRead(service: service) == data else { throw CredentialStoreError() }
+    }
+
+    static func toolDelete(service: String = service) {
+        run(["delete-generic-password", "-s", service, "-a", account])
+    }
+
+    @discardableResult
+    static func run(_ arguments: [String], input: String? = nil) -> (status: Int32, output: String) {
+        let process = Process()
+        process.executableURL = tool
+        process.arguments = arguments
+        let output = Pipe()
+        let stdin = Pipe()
+        process.standardOutput = output
+        process.standardError = FileHandle.nullDevice
+        process.standardInput = input == nil ? FileHandle.nullDevice : stdin
+        do { try process.run() } catch { return (-1, "") }
+        if let input {
+            stdin.fileHandleForWriting.write(Data(input.utf8))
+            try? stdin.fileHandleForWriting.close()
+        }
+        let data = output.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self))
+    }
+
+    static func legacyQuery() -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: legacyService,
+         kSecAttrAccount as String: account]
+    }
+
+    static func legacyRead() -> Data? {
+        var query = legacyQuery()
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var result: AnyObject?
@@ -51,27 +110,11 @@ public enum CredentialStore {
         return result as? Data
     }
 
-    static func write(_ account: String, _ data: Data) throws {
-        let status = SecItemUpdate(base(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        if status == errSecItemNotFound {
-            var item = base(account)
-            item[kSecValueData as String] = data
-            item[kSecAttrLabel as String] = "Tasks (Personal Cloud) access"
-            let added = SecItemAdd(item as CFDictionary, nil)
-            guard added == errSecSuccess else { throw KeychainError(status: added) }
-        } else if status != errSecSuccess {
-            throw KeychainError(status: status)
-        }
-    }
-
-    static func delete(_ account: String) { SecItemDelete(base(account) as CFDictionary) }
+    static func legacyDelete() { SecItemDelete(legacyQuery() as CFDictionary) }
 }
 
-public struct KeychainError: Error, LocalizedError {
-    public let status: OSStatus
-    public var errorDescription: String? {
-        "Keychain error \(status): \(SecCopyErrorMessageString(status, nil) as String? ?? "unknown")"
-    }
+public struct CredentialStoreError: Error, LocalizedError {
+    public var errorDescription: String? { "Could not save the credential in the Keychain." }
 }
 
 /// Where Tasks answers. A local Worker (`TASKS_API_URL` or the `apiURL` default) is for development only.
@@ -83,6 +126,10 @@ public enum TasksServer {
         if let text = UserDefaults.standard.string(forKey: "apiURL"), let url = URL(string: text) { return url }
         return production
     }
+
+    /// A development origin: it never gets the Keychain credential, and the app leaves the widget and this Mac's
+    /// notifications alone while it reads one.
+    public static var isDevelopment: Bool { url.host != production.host }
 }
 
 /// Access refused the request (an expired session or a missing credential): sign in again.
@@ -168,7 +215,7 @@ final class CredentialCache: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         if let value { return value }
-        let loaded = CredentialStore.load()
+        let loaded = TasksServer.isDevelopment ? .none : CredentialStore.load()
         value = loaded
         return loaded
     }

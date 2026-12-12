@@ -115,7 +115,12 @@ test('private inputs, source identity and every declared development bypass stay
     DEV_AUTH_BYPASS: 'true',
     DEV_NOW: 'synthetic',
   });
-  assert.deepEqual(Object.keys(secrets).sort(), ['ACCESS_OWNER', 'ACCESS_OWNER_ALIASES', 'REPORT_HMAC_KEY']);
+  assert.deepEqual(Object.keys(secrets).sort(), [
+    'ACCESS_OWNER',
+    'ACCESS_OWNER_ALIASES',
+    'REPORT_HMAC_KEY',
+    'REPORT_HMAC_KEY_PREVIOUS',
+  ]);
   for (const name of [...Object.keys(secrets), ...INJECTED.map(({ name }) => name), ...declared]) {
     assert.ok(!Object.hasOwn(config.vars, name), name);
   }

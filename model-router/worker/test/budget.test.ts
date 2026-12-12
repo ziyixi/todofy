@@ -15,6 +15,7 @@ import {
   BUDGET_CALLERS,
   callerBudget,
   callOverBound,
+  capWindowStart,
   premiseReport,
   PROVIDER_STOP_MICROUSD,
   ROUTER_CALLERS,
@@ -67,6 +68,29 @@ it('has a budget for exactly the callers the Router admits', () => {
   }
   expect(callerBudget('not-a-caller')).toMatchObject({ capMicrousd: 0, inflight: 0 });
   expect(Object.values(PROVIDER_STOP_MICROUSD).every((stop) => stop > 0)).toBe(true);
+});
+
+it("counts a caller's spend from its counted_from in that month and from each later month's start", () => {
+  const declared = JSON.parse(readFileSync(new URL('../src/budget.json', import.meta.url), 'utf8')) as {
+    callers: Record<string, { counted_from?: string }>;
+  };
+  for (const app of BUDGET_CALLERS) {
+    const from = declared.callers[app]?.counted_from;
+    if (from === undefined) {
+      expect(capWindowStart(app, Date.UTC(2026, 11, 20))).toBe(Date.UTC(2026, 11, 1));
+      continue;
+    }
+    const at = Date.parse(from);
+    const date = new Date(at);
+    const nextMonth = Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1);
+    expect(capWindowStart(app, at)).toBe(at);
+    expect(capWindowStart(app, nextMonth - 1)).toBe(at);
+    expect(capWindowStart(app, nextMonth)).toBe(nextMonth);
+    expect(capWindowStart(app, Date.UTC(date.getUTCFullYear() + 1, 5, 15))).toBe(
+      Date.UTC(date.getUTCFullYear() + 1, 5, 1),
+    );
+  }
+  expect(capWindowStart('no-such-caller', Date.UTC(2026, 11, 20))).toBe(Date.UTC(2026, 11, 1));
 });
 
 it("records a settled call above its caller's per_call_usd, and only that", () => {

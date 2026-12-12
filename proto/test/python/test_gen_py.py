@@ -114,7 +114,8 @@ class HttpBindingsTest(unittest.TestCase):
         )
         module = source["platform/runtime/v1/service_pb.py"]
         self.assertIn(
-            'HttpBinding("platform.runtime.v1.RuntimeService", "CreateRelease", "POST", "/api/v1/releases", Input, Output, "release")',
+            'HttpBinding("platform.runtime.v1.RuntimeService", "CreateRelease", "POST", "/api/v1/releases", '
+            'Input, Output, "release")',
             module,
         )
         self.assertIn('"/api/v1/releases:resume", Input, Output, "*")', module)
@@ -171,7 +172,7 @@ class FieldMaskTest(unittest.TestCase):
     def test_the_writer_refuses_paths_a_reader_would_refuse(self) -> None:
         for paths in (("Title",), ("a,b",), ("",), "title", (1,)):
             with self.subTest(paths=paths), self.assertRaises(WireJsonError):
-                to_wire(pb.Book(highlights=paths))  # type: ignore[arg-type]
+                to_wire(pb.Book(highlights=paths))
 
 
 if __name__ == "__main__":

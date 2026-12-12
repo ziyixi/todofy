@@ -329,7 +329,7 @@ class ApiLinter(unittest.TestCase):
     def setUp(self):
         self.go_mod = (REPO / "go.mod").read_text()
 
-    def build_rule(self, build: Path, kind: str, name: str) -> dict[str, ast.expr]:
+    def build_rule(self, build: Path, kind: str, name: str) -> dict[str | None, ast.expr]:
         calls = [
             node
             for node in ast.walk(ast.parse(build.read_text()))

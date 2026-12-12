@@ -1,19 +1,19 @@
 """Exact inventory fails on new objects and on missing registered resources."""
 
-import sys
-import json
-import copy
 import contextlib
+import copy
 import io
-import unittest
+import json
+import sys
 import tempfile
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
-from catalog import CatalogError
 import inventory
+from catalog import CatalogError
 from inventory import (
     compare,
     configuration_changes,
@@ -171,17 +171,53 @@ class InventoryTests(unittest.TestCase):
             self.assertEqual(changes[-1]["change"], "unregistered")
 
     def test_private_mcp_namespace_is_registered_after_first_deployment(self):
-        namespace = inventory.load_resources(inventory.REPO)["durable_objects"]["personal-mcp-subscriptions"]
-        self.assertIn(namespace, expected()["do"])
+        recorded = inventory.load_resources(inventory.REPO)["durable_objects"]
+        if not recorded:
+            # A new account before bootstrap's `finalize`: no namespace is recorded, so the Worker is still pending.
+            self.assertIn("personal-mcp", pending()["workers"])
+            return
+        self.assertIn(recorded["personal-mcp-subscriptions"], expected()["do"])
         self.assertNotIn("personal-mcp", pending()["workers"])
+
+    def test_a_new_account_waits_for_every_namespace_until_finalize_records_them(self):
+        """bootstrap's `cloud --mode fresh` writes config/resources.toml with an empty Durable Object table; its
+        `finalize` fills it from the first deployment. In between, every Worker that binds a Durable Object is pending
+        (it may be absent, its namespaces expected nowhere), and the generated inventory still builds. One recorded
+        namespace makes the table strict again."""
+        resources = inventory.load_resources(inventory.REPO)
+        fresh = {**resources, "durable_objects": {}}
+        binding = {
+            script
+            for script, config in inventory.load_catalog(inventory.REPO).configs.items()
+            if config.get("durable_objects", {}).get("bindings")
+        }
+        self.assertIn("home", binding)
+        with patch.object(inventory, "load_resources", return_value=fresh):
+            wanted, allowed = expected(), pending()
+        self.assertEqual(wanted["do"], [])
+        self.assertEqual(set(allowed["workers"]), binding)
+        self.assertEqual(compare(wanted, wanted, allowed), [])
+        if resources["durable_objects"]:
+            one = dict(list(resources["durable_objects"].items())[:1])
+            with (
+                patch.object(inventory, "load_resources", return_value={**resources, "durable_objects": one}),
+                self.assertRaises(KeyError),
+            ):
+                expected()
 
     def test_a_worker_before_its_first_deploy_may_be_absent_but_nothing_else_may(self):
         """FIRST_DEPLOY_PENDING: the Worker and its buckets stay registered, absent or present; its namespaces have no
         id yet (recall/docs/design.md section 11, which the example follows)."""
-        wanted = expected()
-        self.assertLessEqual(set(pending()["workers"]), set(wanted["workers"]))
-        with patch.object(inventory, "FIRST_DEPLOY_PENDING", {"recall"}):
-            allowed = pending()
+        resources = inventory.load_resources(inventory.REPO)
+        if not resources["durable_objects"]:
+            # A new account before `finalize`: stand in an established table, so only the listed Worker waits.
+            keys = sorted(set(inventory.DO_KEYS.values()))
+            resources = {**resources, "durable_objects": {key: f"{index:032x}" for index, key in enumerate(keys)}}
+        with patch.object(inventory, "load_resources", return_value=resources):
+            wanted = expected()
+            self.assertLessEqual(set(pending()["workers"]), set(wanted["workers"]))
+            with patch.object(inventory, "FIRST_DEPLOY_PENDING", {"recall"}):
+                allowed = pending()
         self.assertEqual(allowed, {"workers": ["recall"], "r2": ["recall-store"]})
         self.assertLessEqual(set(allowed["r2"]), set(wanted["r2"]))
         before = {kind: [name for name in names if name not in allowed.get(kind, ())] for kind, names in wanted.items()}
@@ -189,7 +225,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(compare(wanted, wanted, allowed), [])
         self.assertEqual({item["identity"] for item in compare(wanted, before)}, {"recall", "recall-store"})
         for kind in wanted:
-            actual = {**before, kind: before[kind][1:] + ["synthetic-extra"]}
+            actual = {**before, kind: [*before[kind][1:], "synthetic-extra"]}
             changes = compare(wanted, actual, allowed)
             with self.subTest(kind=kind):
                 self.assertEqual([item["change"] for item in changes], ["missing", "unregistered"])

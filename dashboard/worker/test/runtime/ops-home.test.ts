@@ -185,13 +185,16 @@ it("approves Home's item only with a passkey proof for exactly that option, and 
       ...(proof === undefined ? {} : { proof }),
     });
   expect(await refusal(await decide())).toEqual({ status: 403, reason: 'PASSKEY_REQUIRED', code: 'passkey_required' });
+  // No proof is started for what the option cannot take (it is not Home-only).
+  expect(
+    await refusal(
+      await home.post('/api/v1/passkeyStatus:startPasskeyAssertion', {
+        purpose: { kind: 'home_op', item: id, plan_id: option.plan_id, fingerprint: option.fingerprint },
+      }),
+    ),
+  ).toEqual({ status: 400, reason: 'PASSKEY_PRECONDITION', code: 'purpose_closed' });
   // A proof for another purpose is refused and spent; replayed, it is used.
-  const other = await proofFor(home, authenticator, {
-    kind: 'home_op',
-    item: id,
-    plan_id: option.plan_id,
-    fingerprint: option.fingerprint,
-  });
+  const other = await proofFor(home, authenticator, { kind: 'quota_plan', value: 'paid' });
   expect(await refusal(await decide(other))).toEqual({
     status: 403,
     reason: 'PASSKEY_REQUIRED',
@@ -218,9 +221,11 @@ it("approves Home's item only with a passkey proof for exactly that option, and 
     decisions: [],
     approved: { plan_id: option.plan_id, type: 'code_change' },
   });
-  expect(after.history.map((row) => [row.via, row.op, row.result]).slice(0, 5)).toEqual([
+  // The proof for exactly this item is on its record too.
+  expect(after.history.map((row) => [row.via, row.op, row.result]).slice(0, 6)).toEqual([
     ['home', 'approve', 'item_changed'],
     ['home', 'approve', 'ok'],
+    ['home', 'passkey_proof', 'ok'],
     ['home', 'approve', 'proof_used'],
     ['home', 'approve', 'purpose_mismatch'],
     ['home', 'approve', 'passkey_required'],
@@ -276,6 +281,14 @@ it('lowers a switch at once and raises it only with a proof, and answers a refus
 it('clears an incident only with a proof for exactly it, once, and the switch it holds down goes up after', async () => {
   const home = await start({ queueProbe: true });
   const authenticator = await registered(home);
+  const set = (value: string, proof?: string) =>
+    home.post('/api/v1/opsSwitches/agent_mode:set', {
+      value,
+      request_id: request(),
+      ...(proof === undefined ? {} : { proof }),
+    });
+  await answer(await set('off'), SetOpsSwitchResponseSchema);
+  const up = await proofFor(home, authenticator, { kind: 'switch', setting: 'agent_mode', value: 'read_only' });
   // An `/ops` call outside its windows, as the guardrails record it (guardrails/switches.ts INCIDENTS_KEY).
   const at = Date.parse(T) - 3_600_000;
   await (
@@ -286,28 +299,31 @@ it('clears an incident only with a proof for exactly it, once, and the switch it
     JSON.stringify({ out_of_window: { first_at: at, last_at: at, count: 1 } }),
     at,
   );
-  const set = (value: string, proof?: string) =>
-    home.post('/api/v1/opsSwitches/agent_mode:set', {
-      value,
-      request_id: request(),
-      ...(proof === undefined ? {} : { proof }),
-    });
   const clear = (proof?: string) =>
     home.post('/api/v1/opsIncidents/out_of_window:clear', {
       request_id: request(),
       ...(proof === undefined ? {} : { proof }),
     });
-  await answer(await set('off'), SetOpsSwitchResponseSchema);
-  // The incident holds the agent mode down before any proof's turn: the switch's proof stays unspent.
-  const up = await proofFor(home, authenticator, { kind: 'switch', setting: 'agent_mode', value: 'read_only' });
+  const startProof = async (purpose: PasskeyPurpose) =>
+    refusal(await home.post('/api/v1/passkeyStatus:startPasskeyAssertion', { purpose }));
+  // While the incident holds the agent mode down no proof starts for raising it, nor for clearing an incident not open.
+  expect(await startProof({ kind: 'switch', setting: 'agent_mode', value: 'read_only' })).toEqual({
+    status: 400,
+    reason: 'PASSKEY_PRECONDITION',
+    code: 'purpose_closed',
+  });
+  expect(await startProof({ kind: 'clear_incident', incident: 'agent_cap' })).toMatchObject({
+    code: 'purpose_closed',
+  });
+  // The incident holds the agent mode down before any proof's turn: the switch's proof, made before it, stays unspent.
   expect(await refusal(await set('read_only', up))).toEqual({
     status: 400,
     reason: 'OPS_REFUSED',
     code: 'incident_open',
   });
   expect(await refusal(await clear())).toEqual({ status: 403, reason: 'PASSKEY_REQUIRED', code: 'passkey_required' });
-  // A proof for another incident is refused and spent; replayed, it is used.
-  const other = await proofFor(home, authenticator, { kind: 'clear_incident', incident: 'agent_cap' });
+  // A proof for another purpose is refused and spent; replayed, it is used.
+  const other = await proofFor(home, authenticator, { kind: 'quota_plan', value: 'paid' });
   expect(await refusal(await clear(other))).toEqual({
     status: 403,
     reason: 'PASSKEY_REQUIRED',

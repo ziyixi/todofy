@@ -277,9 +277,9 @@ describe('auth.ts and http.ts', () => {
     const csrfPost = await handleRequest(new Request('http://127.0.0.1/api/csrf', { method: 'POST' }), env);
     expect(csrfPost.status).toBe(405);
 
-    // /api/v1/* -> 410 RELOAD_REQUIRED
+    // The retired mailsort.ui.v1 paths -> 404
     const v1 = await handleRequest(new Request('http://127.0.0.1/api/v1/labels'), env);
-    expect(v1.status).toBe(410);
+    expect(v1.status).toBe(404);
 
     // /api/v2/* oversized body, forwarded request, and DO throw -> 503
     const tooLarge = await handleRequest(
