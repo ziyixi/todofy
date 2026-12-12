@@ -21,8 +21,10 @@ allowlists, Access issuer/AUD, account and D1 IDs, Fleet's node key, the Website
 Newsletter/Platform images (`ghcr.io/<repository>-newsletter` and `ghcr.io/<repository>-platform`).
 A Worker's further Access connection (an `[[access]]` rule of kind `connection`,
 [service catalog](../../docs/service-catalog.md)) gets its host in `<NAME>_HOST` and its own recorded audience in
-`<NAME>_ACCESS_AUDIENCE`, which stays empty until the exporter records it. Every recorded audience must be taken by
-a Worker's `ACCESS_AUDIENCE`, a connection's audience or a baked consumer; any other fails generation.
+`<NAME>_ACCESS_AUDIENCE`, which stays empty until the exporter records it. A new app's Worker has no
+`ACCESS_AUDIENCE` until the Infra apply that creates its Access application: the recorded audience of a Worker of
+that name adds it as the last field of `[vars]`. Every recorded audience must be taken by a Worker's
+`ACCESS_AUDIENCE`, a connection's audience or a baked consumer; any other fails generation.
 
 Watch receives its own generated deployment module containing the zone and exact workers.dev suffix that its
 URL policy must refuse. Runtime apps do not import this tool or one another. Stable protocol names, authentication

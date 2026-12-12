@@ -56,6 +56,24 @@ def literal_field(text: str, name: str, value: str, section: str | None = None) 
     return text[:start] + body + text[end:]
 
 
+def added_field(text: str, name: str, value: str, section: str) -> str:
+    """Add one quoted field as the last line of a table's fields; every other byte stays."""
+    blocks = list(re.finditer(r"(?m)^\[\[?([^\]\n]+)\]\]?[ \t]*(?:#.*)?$", text))
+    found = [
+        (index, match)
+        for index, match in enumerate(blocks)
+        if match.group(1) == section and not match.group(0).startswith("[[")
+    ]
+    require(len(found) == 1, "config section " + section)
+    index, match = found[0]
+    end = blocks[index + 1].start() if index + 1 < len(blocks) else len(text)
+    body = text[match.end() : end]
+    require(not re.search(r"(?m)^" + re.escape(name) + r"\s*=", body), "config field " + name)
+    fields = list(re.finditer(r'(?m)^[A-Za-z0-9_]+\s*=\s*"[^"\n]*"[ \t]*(?:#.*)?$', body))
+    at = match.end() + (fields[-1].end() if fields else 0)
+    return text[:at] + f"\n{name} = {json.dumps(value)}" + text[at:]
+
+
 def d1_fields(text: str, resources: dict) -> str:
     pattern = re.compile(r"(?ms)^\[\[d1_databases\]\][^\n]*\n(.*?)(?=^\[|\Z)")
 
@@ -356,6 +374,11 @@ def generated_files(root: Path) -> dict[str, str]:
             require(name in resources["access_audiences"], "Access audience coverage")
             used_audiences.add(name)
             text = literal_field(text, "ACCESS_AUDIENCE", resources["access_audiences"][name], "vars")
+        elif name in resources["access_audiences"]:
+            # A new app's Worker has no ACCESS_AUDIENCE until the Infra apply that creates its Access application; the
+            # exporter's record of that application's AUD adds it (README.md "Adding an app").
+            used_audiences.add(name)
+            text = added_field(text, "ACCESS_AUDIENCE", resources["access_audiences"][name], "vars")
         # A further connection's own host and audience (cloud_profile.connection_vars). Its audience exists only after
         # the Infra apply that creates its application: until the exporter records it the field stays empty, which names
         # no application (the deploy wrapper refuses a real deploy and infra_state.py's outputs check passes it over).

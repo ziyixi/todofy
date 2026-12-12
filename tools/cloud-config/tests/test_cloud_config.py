@@ -261,6 +261,21 @@ SAFETY_BUDGET = "10"
             with self.subTest(field=old), self.assertRaises(cloud_profile.ProfileError):
                 generate.generated_files(root)
 
+    def test_a_new_apps_worker_takes_its_audience_once_recorded(self):
+        """A new app's Worker has no ACCESS_AUDIENCE until the Infra apply that creates its Access application; the
+        exporter's record of that application's AUD adds it after the last field of [vars], and every other byte stays.
+        """
+        audience = 'ACCESS_AUDIENCE = "' + "d" * 64 + '"\n'
+        root = self.fixture()
+        (root / "demo/wrangler.toml").write_text(CONFIG.replace(audience, ""))
+        (root / "config/resources.toml").write_text(RESOURCE.replace('demo = "' + "b" * 64 + '"\n', ""))
+        self.assertNotIn("ACCESS_AUDIENCE", generate.generated_files(root)["demo/wrangler.toml"])
+        (root / "config/resources.toml").write_text(RESOURCE)
+        updated = generate.generated_files(root)["demo/wrangler.toml"]
+        recorded = audience.replace("d", "b")
+        expected = generate.generated_files(self.fixture())["demo/wrangler.toml"].replace(recorded, "")
+        self.assertEqual(updated, expected + recorded)
+
     def test_only_the_images_baked_audiences_need_no_worker(self):
         # The inference gateway's and the console's: Newsletter's image bakes it before the console Worker takes it.
         for name in ("codex-gateway", "newsletter-console", "unregistered-vps"):
