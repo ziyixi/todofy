@@ -1,15 +1,14 @@
 import SwiftUI
 import TasksKit
 
-/// Add or edit a project, section, label or saved filter (CatalogEditor), with Delete behind a confirmation.
-struct CatalogEditorSheet: View {
+/// Add or edit a project, section, label or saved filter (CatalogEditor) as the app's own centred panel, with Delete
+/// behind a confirmation.
+struct CatalogEditorPanel: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
     let request: CatalogEditorRequest
     @State private var draft: CatalogDraft
     @State private var busy = false
     @State private var error = ""
-    @State private var confirmDelete = false
     @State private var requestId = TasksConnection.requestId()
 
     init(request: CatalogEditorRequest) {
@@ -32,63 +31,82 @@ struct CatalogEditorSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("\(editing ? "Edit" : "Add") \(noun)").font(.headline)
-            if !error.isEmpty { Text(error).foregroundStyle(Palette.danger).font(.callout) }
-            Form {
-                TextField("Name", text: $draft.title)
-                if request.kind == .project {
-                    Picker("Parent project", selection: $draft.parentId) {
-                        Text("No parent").tag("")
-                        ForEach(model.catalog.projects.filter { !$0.inbox && !$0.archived && $0.id != request.project?.id }, id: \.id) {
-                            Text($0.title).tag($0.id)
+            Text("\(editing ? "Edit" : "Add") \(noun)").font(.system(size: 16, weight: .semibold)).foregroundStyle(Palette.fg)
+            if !error.isEmpty { Text(error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
+            field("Name") {
+                KitTextField(prompt: "Name", text: $draft.title, autofocus: true) { submit() }
+            }
+            if request.kind == .project {
+                field("Parent project") {
+                    KitSelect(selection: $draft.parentId, options: [KitOption(value: "", title: "No parent")]
+                        + model.catalog.projects.filter { !$0.inbox && !$0.archived && $0.id != request.project?.id }.map {
+                            KitOption(value: $0.id, title: $0.title, swatch: $0.color)
+                        }, width: 300)
+                }
+            }
+            if request.kind == .section {
+                field("Project") {
+                    KitSelect(selection: $draft.projectId, options: model.catalog.projects.filter { !$0.archived }.map {
+                        KitOption(value: $0.id, title: $0.title, swatch: $0.color)
+                    }, placeholder: "Choose a project", width: 300)
+                }
+            }
+            if request.kind != .section {
+                field("Color") { ColorField(hex: $draft.color) }
+            }
+            if request.kind == .filter {
+                field("Query") {
+                    KitTextField(prompt: "@waiting & !@blocked", text: $draft.query, axis: .vertical, lines: 2...4)
+                }
+                Text("Use labels (@), projects (#), priority, dates and &, |, !. Commas separate groups.")
+                    .font(.system(size: 12)).foregroundStyle(Palette.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                if request.kind != .section { KitSwitch(isOn: $draft.favorite, label: "Add to favorites") }
+                if request.kind == .project, editing { KitSwitch(isOn: $draft.archived, label: "Archived") }
+            }
+            HStack(spacing: 6) {
+                if editing, !(request.project?.inbox ?? false) {
+                    Button {
+                        Overlays.shared.confirm("Delete this \(noun)?", message: CatalogDraft.deleteConsequences[request.kind] ?? "",
+                                                action: "Delete \(noun)") {
+                            run { try await model.deleteCatalog(request) }
+                        }
+                    } label: {
+                        HStack(spacing: 5) {
+                            Image(systemName: "trash").font(.system(size: 11.5))
+                            Text("Delete")
                         }
                     }
-                    if editing { Toggle("Archived", isOn: $draft.archived) }
-                }
-                if request.kind == .section {
-                    Picker("Project", selection: $draft.projectId) {
-                        ForEach(model.catalog.projects.filter { !$0.archived }, id: \.id) { Text($0.title).tag($0.id) }
-                    }
-                }
-                if request.kind != .section {
-                    ColorField(hex: $draft.color)
-                }
-                if request.kind == .filter {
-                    TextField("Query", text: $draft.query, prompt: Text("@waiting & !@blocked"), axis: .vertical)
-                        .lineLimit(2...4)
-                    Text("Use labels (@), projects (#), priority, dates and &, |, !. Commas separate groups.")
-                        .font(.caption).foregroundStyle(Palette.muted)
-                }
-                if request.kind != .section { Toggle("Add to favorites", isOn: $draft.favorite) }
-            }
-            .formStyle(.grouped)
-            if confirmDelete {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Delete this \(noun)? \(CatalogDraft.deleteConsequences[request.kind] ?? "")").font(.callout)
-                    HStack {
-                        Button("Cancel") { confirmDelete = false }
-                        Button("Delete \(noun)", role: .destructive) { run { try await model.deleteCatalog(request) } }
-                    }
-                }
-                .padding(10)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Palette.dangerBg))
-            }
-            HStack {
-                if editing, !(request.project?.inbox ?? false) {
-                    Button("Delete", role: .destructive) { confirmDelete = true }.disabled(busy)
+                    .buttonStyle(.kit(.dangerQuiet, small: true))
+                    .disabled(busy)
                 }
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(editing ? "Save" : "Add") {
-                    run { try await model.saveCatalog(request, draft, requestId: requestId) }
-                }
-                .keyboardShortcut(.defaultAction)
-                .disabled(busy || draft.title.trimmingCharacters(in: .whitespaces).isEmpty
-                    || (request.kind == .section && draft.projectId.isEmpty))
+                Button("Cancel") { model.catalogEditor = nil }.buttonStyle(.kit(.quiet, small: true))
+                Button(busy ? "Saving…" : (editing ? "Save" : "Add")) { submit() }
+                    .buttonStyle(.kit(.primary, small: true))
+                    .disabled(!valid)
             }
+            .padding(.top, 2)
         }
         .padding(20)
-        .frame(width: 440)
+        .frame(width: 420, alignment: .leading)
+    }
+
+    private var valid: Bool {
+        !busy && !draft.title.trimmingCharacters(in: .whitespaces).isEmpty && !(request.kind == .section && draft.projectId.isEmpty)
+    }
+
+    private func submit() {
+        guard valid else { return }
+        run { try await model.saveCatalog(request, draft, requestId: requestId) }
+    }
+
+    private func field(_ title: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 12, weight: .medium)).foregroundStyle(Palette.muted)
+            content()
+        }
     }
 
     private func run(_ work: @escaping () async throws -> Void) {
@@ -97,7 +115,7 @@ struct CatalogEditorSheet: View {
         Task {
             do {
                 try await work()
-                dismiss()
+                model.catalogEditor = nil
             } catch {
                 self.error = describeError(error)
             }
@@ -106,24 +124,17 @@ struct CatalogEditorSheet: View {
     }
 }
 
-/// The named colour picker (ColorPicker): Todoist's palette, plus the item's own colour when it is not one of them.
+/// The named colour select (ColorPicker): Todoist's palette as swatches, plus the item's own colour when it is not one
+/// of them.
 struct ColorField: View {
     @Binding var hex: String
 
     var body: some View {
         let current = hex.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "#"))
         let known = TaskColors.all.contains { $0.hex == current }
-        Picker("Color", selection: Binding(get: { current }, set: { hex = "#\($0)" })) {
-            if !known { colorRow("Custom", current).tag(current) }
-            ForEach(TaskColors.all, id: \.hex) { colorRow($0.name, $0.hex).tag($0.hex) }
-        }
-    }
-
-    private func colorRow(_ name: String, _ value: String) -> some View {
-        HStack {
-            Image(systemName: "circle.fill").foregroundStyle(Theme.color(hex: value))
-            Text(name)
-        }
+        let options = (known ? [] : [KitOption(value: current, title: "Custom", swatch: current)])
+            + TaskColors.all.map { KitOption(value: $0.hex, title: $0.name, swatch: $0.hex) }
+        KitSelect(selection: Binding(get: { current }, set: { hex = "#\($0)" }), options: options, width: 240)
     }
 }
 
@@ -149,10 +160,8 @@ struct CatalogPage: View {
     private func group(_ title: String, kind: CatalogKind,
                        items: [(id: String, title: String, color: String, detail: String, route: Route)]) -> some View
     {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text(title).font(.headline)
-                Spacer()
+        VStack(alignment: .leading, spacing: 0) {
+            SectionHeading(title: title, count: items.count) {
                 Button {
                     model.catalogEditor = CatalogEditorRequest(kind: kind)
                 } label: {
@@ -160,30 +169,60 @@ struct CatalogPage: View {
                 }
                 .buttonStyle(.kitIcon(size: 26))
                 .help("Add \(kind.rawValue)")
+                .accessibilityLabel("Add \(kind.rawValue)")
             }
-            Divider()
-            if items.isEmpty { Text("None yet").foregroundStyle(Palette.muted).font(.callout) }
-            ForEach(items, id: \.id) { item in
+            if items.isEmpty {
+                Text(kind == .label ? "No labels yet." : "No saved filters yet.")
+                    .font(.system(size: 13)).foregroundStyle(Palette.muted).padding(.vertical, 10)
+            }
+            ForEach(items, id: \.id) { item in CatalogRow(kind: kind, item: item) }
+        }
+    }
+}
+
+/// One label or filter: its mark, name and query, the count, and a menu on hover or right-click.
+private struct CatalogRow: View {
+    @Environment(AppModel.self) private var model
+    let kind: CatalogKind
+    let item: (id: String, title: String, color: String, detail: String, route: Route)
+    @State private var hover = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button {
+                model.route = item.route
+            } label: {
                 HStack(spacing: 10) {
                     Image(systemName: kind == .label ? "tag" : "line.3.horizontal.decrease")
+                        .font(.system(size: 12.5))
                         .foregroundStyle(Theme.color(hex: item.color))
-                    Button(item.title) { model.route = item.route }.buttonStyle(.plain)
-                    if !item.detail.isEmpty { Text(item.detail).foregroundStyle(Palette.muted).font(.caption).lineLimit(1) }
-                    Spacer()
+                        .frame(width: 18)
+                    Text(item.title).font(.system(size: 14)).foregroundStyle(Palette.fg).lineLimit(1)
+                    if !item.detail.isEmpty {
+                        Text(item.detail).font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
                     if let count = model.count(kind.rawValue, item.id), count > 0 {
-                        Text("\(count)").foregroundStyle(Palette.muted).font(.caption).monospacedDigit()
+                        Text("\(count)").font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle)
                     }
-                    Button {
-                        CatalogMenu.open(kind: kind, id: item.id)
-                    } label: {
-                        Image(systemName: "ellipsis")
-                    }
-                    .buttonStyle(.kitIcon(size: 26))
-                    .accessibilityLabel("More actions for \(item.title)")
                 }
-                .padding(.vertical, 4)
-                .onRightClick { CatalogMenu.open(kind: kind, id: item.id) }
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            Button {
+                CatalogMenu.open(kind: kind, id: item.id)
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .buttonStyle(.kitIcon(size: 26))
+            .opacity(hover ? 1 : 0)
+            .accessibilityLabel("More actions for \(item.title)")
         }
+        .padding(.horizontal, 8)
+        .frame(minHeight: 38)
+        .background(RoundedRectangle(cornerRadius: 8).fill(hover ? Palette.hover : Color.clear))
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 8) }
+        .onHover { hover = $0 }
+        .onRightClick { CatalogMenu.open(kind: kind, id: item.id) }
     }
 }

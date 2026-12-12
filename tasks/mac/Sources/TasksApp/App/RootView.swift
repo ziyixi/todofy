@@ -77,22 +77,27 @@ struct RootView: View {
                         .padding(8)
                         .transition(.move(edge: .leading).combined(with: .opacity))
                 }
-                OverlayLayer()
+                if let request = model.catalogEditor {
+                    KitModal(close: { model.catalogEditor = nil }) {
+                        CatalogEditorPanel(request: request).id(request.id)
+                    }
+                } else if model.needsSignIn {
+                    KitModal(close: { model.needsSignIn = false }) {
+                        AccountSetup(compact: true).frame(width: 480)
+                    }
+                }
+                OverlayLayer(primary: true)
             }
             .animation(.spring(response: 0.32, dampingFraction: 0.9), value: model.editor?.id)
             .animation(.spring(response: 0.3, dampingFraction: 0.9), value: layout.rail)
             .animation(.spring(response: 0.3, dampingFraction: 0.9), value: floatingSidebar)
+            .animation(.easeOut(duration: 0.14), value: model.catalogEditor?.id)
+            .animation(.easeOut(duration: 0.14), value: model.needsSignIn)
             .onChange(of: model.route) { _, _ in floatingSidebar = false }
             .onChange(of: layout.rail) { _, rail in if !rail { floatingSidebar = false } }
         }
         .background(Palette.surface)
         .ignoresSafeArea()
-        .sheet(item: $model.catalogEditor) { request in
-            CatalogEditorSheet(request: request).environment(model)
-        }
-        .sheet(isPresented: $model.needsSignIn) {
-            AccountSetup().environment(model)
-        }
         .task {
             await model.loadCatalog()
             await model.read()

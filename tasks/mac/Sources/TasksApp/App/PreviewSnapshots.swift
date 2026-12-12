@@ -26,6 +26,10 @@ enum PreviewSnapshots {
     static func run(_ model: AppModel) async {
         guard let directory else { return }
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        // `TASKS_SNAPSHOT_APPEARANCE=dark` pictures the night palette.
+        if ProcessInfo.processInfo.environment["TASKS_SNAPSHOT_APPEARANCE"] == "dark" {
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+        }
         let defaults = UserDefaults.standard
         let layout = defaults.string(forKey: "tasks.upcoming-layout")
         let tab = defaults.string(forKey: "plan.tab")
@@ -109,10 +113,17 @@ enum PreviewSnapshots {
                 capture(prefix + "confirm", in: directory)
                 Overlays.shared.dismissDialog()
             }
+            // The label editor over Labels & filters.
+            model.route = Route(page: .catalog)
+            model.catalogEditor = CatalogEditorRequest(kind: .label, label: model.catalog.labels.first)
+            await pause(1.5)
+            capture(prefix + "label-editor", in: directory)
+            model.catalogEditor = nil
         }
         defaults.set(layout, forKey: "tasks.upcoming-layout")
         defaults.set(tab, forKey: "plan.tab")
         await menuBar(model, in: directory)
+        await settings(model, in: directory)
         NSApp.terminate(nil)
     }
 
@@ -134,6 +145,18 @@ enum PreviewSnapshots {
         view.layoutSubtreeIfNeeded()
         await pause(0.5)
         write(view, name: "menu-bar", in: directory)
+        window.orderOut(nil)
+    }
+
+    /// The Settings window's content, General and Account, in a plain window of its own.
+    private static func settings(_ model: AppModel, in directory: URL) async {
+        let view = NSHostingView(rootView: SettingsView().environment(model))
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 580, height: 540), styleMask: [.borderless],
+                              backing: .buffered, defer: false)
+        window.contentView = view
+        window.orderFront(nil)
+        await pause(2)
+        write(view, name: "settings", in: directory)
         window.orderOut(nil)
     }
 

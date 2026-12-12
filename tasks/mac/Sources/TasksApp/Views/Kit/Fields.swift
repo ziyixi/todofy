@@ -13,6 +13,8 @@ struct KitTextField: View {
     var bare = false
     var height: CGFloat = 32
     var autofocus = false
+    /// Hides what is typed (a secret).
+    var secure = false
     var onSubmit: () -> Void = {}
     @FocusState private var focused: Bool
 
@@ -22,13 +24,19 @@ struct KitTextField: View {
                 Image(systemName: icon).font(.system(size: 12)).foregroundStyle(Palette.subtle)
                     .padding(.top, axis == .vertical ? 2 : 0)
             }
-            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Palette.tick), axis: axis)
-                .textFieldStyle(.plain)
-                .font(font)
-                .foregroundStyle(Palette.fg)
-                .lineLimit(lines)
-                .focused($focused)
-                .onSubmit(onSubmit)
+            Group {
+                if secure {
+                    SecureField("", text: $text, prompt: Text(prompt).foregroundStyle(Palette.tick))
+                } else {
+                    TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Palette.tick), axis: axis)
+                        .lineLimit(lines)
+                }
+            }
+            .textFieldStyle(.plain)
+            .font(font)
+            .foregroundStyle(Palette.fg)
+            .focused($focused)
+            .onSubmit(onSubmit)
             if !text.isEmpty, !bare, axis == .horizontal, icon == "magnifyingglass" {
                 Button {
                     text = ""
