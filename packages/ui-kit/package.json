@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./kit.css": "./src/kit.css",
+    "./testing": "./src/testing.ts",
     "./components.toml": "./components.toml"
   },
   "scripts": {

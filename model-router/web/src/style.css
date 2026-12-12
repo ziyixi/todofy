@@ -53,7 +53,6 @@ a {
 }
 button,
 input,
-select,
 textarea {
   font: inherit;
   color: inherit;
@@ -61,7 +60,6 @@ textarea {
 button,
 a,
 input,
-select,
 textarea,
 summary {
   -webkit-tap-highlight-color: transparent;
@@ -110,7 +108,6 @@ main:focus {
   outline: none;
 }
 input,
-select,
 textarea {
   width: 100%;
   min-height: 37px;
@@ -132,17 +129,9 @@ textarea::placeholder {
   opacity: 0.8;
 }
 input:disabled,
-select:disabled,
 textarea:disabled {
   background: var(--code-bg);
   color: var(--muted);
-}
-input[type='checkbox'] {
-  width: 15px;
-  min-height: auto;
-  height: 15px;
-  accent-color: var(--accent);
-  margin: 0;
 }
 label {
   display: flex;
@@ -315,27 +304,14 @@ code {
   background: var(--surface);
   margin-bottom: 20px;
 }
-.filters > label {
+/* Each filter is a kit field (label above, control below), sharing the row. */
+.filters > .pc-form-row {
   min-width: 125px;
   flex: 1;
   max-width: 240px;
-  color: var(--muted);
-  font-size: 0.72rem;
-  gap: 5px;
 }
 .advanced-options > label {
   margin-top: 10px;
-}
-.filters > label:nth-child(2) {
-  min-width: 100px;
-}
-.filters input,
-.filters select {
-  min-height: 35px;
-  padding-top: 6px;
-  padding-bottom: 6px;
-  font-size: 0.8rem;
-  color: var(--fg);
 }
 .panel {
   border: 1px solid var(--border);
@@ -830,15 +806,6 @@ tbody tr:last-child td {
   justify-content: space-between;
   gap: 8px;
   margin-top: 6px;
-}
-.checkbox-label {
-  display: inline-flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 7px;
-  font-size: 0.72rem;
-  color: var(--muted);
-  font-weight: 400;
 }
 .schema-editor {
   padding: 11px 12px;

@@ -358,6 +358,8 @@
 /* A real check box, drawn: <label class="pc-check"><input type="checkbox"><span class="pc-check-box"></span>Text</label> */
 .pc-check {
   display: inline-flex;
+  /* An app may style every <label> as a column; the kit says what it needs. */
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   color: var(--pc-fg);
@@ -419,6 +421,7 @@
 /* An on/off switch: <button class="pc-switch" role="switch" aria-checked="true">, its label beside it. */
 .pc-toggle {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   color: var(--pc-fg);
@@ -516,9 +519,13 @@
 .pc-field > input,
 .pc-field > textarea {
   flex: 1;
+  /* The field draws the box; an app's own input rules (a min-height, a radius, a shadow) must not draw a second. */
   min-width: 0;
+  min-height: 0;
   padding: 0;
   border: 0;
+  border-radius: 0;
+  box-shadow: none;
   outline: 0;
   background: transparent;
   color: inherit;

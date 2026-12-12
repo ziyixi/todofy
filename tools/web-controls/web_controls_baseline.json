@@ -49,13 +49,6 @@
     "date-input": 2,
     "select": 2
   },
-  "model-router/web/src/Filters.tsx": {
-    "select": 3
-  },
-  "model-router/web/src/Playground.tsx": {
-    "checkbox": 2,
-    "select": 2
-  },
   "packages/planning-ui/src/AddStep.tsx": {
     "select": 1
   },

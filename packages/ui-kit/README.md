@@ -17,6 +17,8 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
 - **React components** (`src/*.tsx`, exported from `src/index.ts`) write that markup and add the behaviour: keyboard
   use, focus, names for assistive technology, floating placement. `KitProvider` holds the page's toasts and its
   confirmation dialog (`useKit().toast(...)`, `await useKit().confirm(...)`).
+- **`@ziyixi/ui-kit/testing`** (tests only): `chooseOption(user, trigger, option)` opens a `Select` and picks an
+  option by its text, the way the owner does.
 - **`components.toml`** lists each component once: its class, its React exports, its `@ziyixi/ui-dom` builder and its
   Mac counterpart. The component library site has one page per entry. `test/registry.test.ts` keeps the list, the
   stylesheet and the exports in step, and checks that kit.css uses only declared tokens.

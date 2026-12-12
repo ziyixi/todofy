@@ -5,7 +5,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { CopyButton, Meter } from '../components/ui';
 import { RouteError } from './RouteError';
 import { overview, recommendationReport, setup, summaryReport } from '../test/fixtures';
-import { apiError, choose, mockApi, renderApp } from '../test/harness';
+import { chooseOption } from '@ziyixi/ui-kit/testing';
+import { apiError, mockApi, renderApp } from '../test/harness';
 
 describe('digest page', () => {
   it('shows the stored reports and their raw JSON', async () => {
@@ -37,7 +38,7 @@ describe('digest page', () => {
     expect(await screen.findByText('还没有日报')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: '重新生成推荐' }));
     const dialog = screen.getByRole('dialog', { name: '重新生成推荐任务' });
-    await choose(user, '推荐数量', '前 3 项', dialog);
+    await chooseOption(user, within(dialog).getByLabelText('推荐数量'), '前 3 项');
     await user.click(within(dialog).getByRole('button', { name: '重新生成' }));
     expect(await within(dialog).findByRole('alert')).toHaveTextContent('RATE_LIMITED');
     const post = calls.find((call) => call.method === 'POST');
@@ -80,9 +81,9 @@ describe('digest page', () => {
     renderApp('/digest');
     await user.click(await screen.findByRole('button', { name: '重新生成推荐' }));
     const dialog = screen.getByRole('dialog', { name: '重新生成推荐任务' });
-    await choose(user, '推荐数量', '前 3 项', dialog);
+    await chooseOption(user, within(dialog).getByLabelText('推荐数量'), '前 3 项');
     expect(dialog).toHaveTextContent('不会读到这一份');
-    await choose(user, '推荐数量', '前 10 项', dialog);
+    await chooseOption(user, within(dialog).getByLabelText('推荐数量'), '前 10 项');
     expect(dialog).toHaveTextContent('就是这一份');
   });
 

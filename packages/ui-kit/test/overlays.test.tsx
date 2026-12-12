@@ -13,6 +13,7 @@ import {
   useKit,
   type MenuItem,
 } from '../src/index.ts';
+import { chooseOption } from '../src/testing.ts';
 
 const AREAS = [
   { value: 'all', label: '全部' },
@@ -80,6 +81,17 @@ describe('select', () => {
     const trigger = screen.getByLabelText('推荐数量');
     expect(trigger).toHaveTextContent('前 3 项');
     expect(trigger).toHaveAttribute('data-autofocus');
+  });
+
+  it('is driven in app tests by chooseOption, which names the missing option', async () => {
+    const onPick = vi.fn();
+    render(<AreaSelect onPick={onPick} />);
+    const user = userEvent.setup();
+    await chooseOption(user, screen.getByRole('button', { name: '范围：全部' }), /家/);
+    expect(onPick).toHaveBeenCalledWith('home');
+    await expect(chooseOption(user, screen.getByRole('button', { name: '范围：家里' }), '公司')).rejects.toThrow(
+      /No option 公司; the list has: .*工作/,
+    );
   });
 });
 

@@ -3,23 +3,26 @@ import userEvent from '@testing-library/user-event';
 import { vi } from 'vitest';
 import { Playground } from './Playground';
 import { generation, mockApi, models, record } from './test/fixtures';
+import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { deferred, renderApp } from './test/harness';
 
 test('uses native provider-labelled models and sends a flat request with cleared options after a model change', async () => {
   const user = userEvent.setup();
   const api = mockApi();
   renderApp(<Playground api={api} models={models} onGenerated={vi.fn()} />);
+  await user.click(screen.getByLabelText('模型'));
   expect(screen.getByRole('option', { name: 'Anthropic · claude-opus-5-5' })).toBeInTheDocument();
-  expect(screen.getByRole('option', { name: 'Codex · gpt-6.1-sol' })).toHaveValue('gpt-6.1-sol');
-  expect(screen.getByRole('option', { name: 'OpenAI API · gpt-6.1-sol' })).toHaveValue('openai/gpt-6.1-sol');
+  expect(screen.getByRole('option', { name: 'Codex · gpt-6.1-sol' })).toBeInTheDocument();
+  expect(screen.getByRole('option', { name: 'OpenAI API · gpt-6.1-sol' })).toBeInTheDocument();
   expect(screen.queryByRole('option', { name: /BGE/ })).not.toBeInTheDocument();
+  await user.keyboard('{Escape}');
   expect(screen.queryByLabelText('Temperature')).not.toBeInTheDocument();
   expect(screen.queryByLabelText('要求实际网页检索观测')).not.toBeInTheDocument();
-  await user.selectOptions(screen.getByLabelText('推理强度'), 'high');
+  await chooseOption(user, screen.getByLabelText('推理强度'), 'high');
   await user.click(screen.getByText('其他选项', { selector: 'summary' }));
   await user.type(screen.getByLabelText('最大输出 token'), '90');
   await user.click(screen.getByLabelText('允许供应商原生回退'));
-  await user.selectOptions(screen.getByLabelText('模型'), 'gpt-6.1-sol');
+  await chooseOption(user, screen.getByLabelText('模型'), 'Codex · gpt-6.1-sol');
   expect(screen.queryByLabelText('推理强度')).not.toBeInTheDocument();
   expect(screen.getByLabelText('最大输出 token')).toHaveValue(null);
   expect(screen.getByLabelText('允许供应商原生回退')).not.toBeChecked();
@@ -43,8 +46,8 @@ test('runs the selected OpenAI API route without confusing the same-named Codex 
     }),
   });
   renderApp(<Playground api={api} models={models} onGenerated={vi.fn()} />);
-  await user.selectOptions(screen.getByLabelText('模型'), 'openai/gpt-6.1-sol');
-  await user.selectOptions(screen.getByLabelText('推理强度'), 'medium');
+  await chooseOption(user, screen.getByLabelText('模型'), 'OpenAI API · gpt-6.1-sol');
+  await chooseOption(user, screen.getByLabelText('推理强度'), 'medium');
   await user.type(screen.getByLabelText('输入'), 'Synthetic API route check');
   await user.click(screen.getByRole('button', { name: '运行推理' }));
   await waitFor(() =>
@@ -72,7 +75,7 @@ test('renders final text safely and keeps unknown subscription usage and estimat
     }),
   });
   renderApp(<Playground api={api} models={models} onGenerated={vi.fn()} />);
-  await user.selectOptions(screen.getByLabelText('模型'), 'gpt-6.1-sol');
+  await chooseOption(user, screen.getByLabelText('模型'), 'Codex · gpt-6.1-sol');
   await user.type(screen.getByLabelText('输入'), 'A synthetic input');
   await user.click(screen.getByRole('button', { name: '运行推理' }));
   const result = screen.getByRole('region', { name: '推理结果' });
@@ -162,9 +165,9 @@ test('copies retained native options and prevents running an unconfigured model'
   expect(screen.getByLabelText('Instructions 1')).toHaveValue('Synthetic instructions');
   expect(screen.getByLabelText('稳定内容，可用于提示缓存')).toBeChecked();
   expect(screen.getByLabelText('输入')).toHaveValue(record.request?.input);
-  expect(screen.getByLabelText('推理强度')).toHaveValue('high');
+  expect(screen.getByLabelText('推理强度')).toHaveTextContent('high');
   expect(screen.getByLabelText('最大输出 token')).toHaveValue(100);
-  await user.selectOptions(screen.getByLabelText('模型'), 'gemini-3.8-flash');
+  await chooseOption(user, screen.getByLabelText('模型'), /gemini-3\.8-flash/);
   expect(screen.getByRole('button', { name: '运行推理' })).toBeDisabled();
   expect(api.generate).not.toHaveBeenCalled();
 });

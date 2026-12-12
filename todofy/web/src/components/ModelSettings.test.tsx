@@ -2,7 +2,8 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { setup } from '../test/fixtures';
-import { apiError, choose, mockApi, renderApp } from '../test/harness';
+import { chooseOption } from '@ziyixi/ui-kit/testing';
+import { apiError, mockApi, renderApp } from '../test/harness';
 
 describe('model settings', () => {
   it('shows separate Codex and OpenAI API choices and saves both routes without computing content', async () => {
@@ -28,7 +29,7 @@ describe('model settings', () => {
     expect(screen.getByRole('option', { name: /Sol 6.1 · OpenAI API/ })).toBeInTheDocument();
     expect(screen.getByRole('option', { name: /gpt-6-astra.*未配置/ })).toHaveAttribute('aria-disabled', 'true');
     await user.click(screen.getByRole('option', { name: /\(openai\/gpt-6\.1-sol\)/ }));
-    await choose(user, '日报与推荐', /\(openai\/gpt-6\.1-sol\)/);
+    await chooseOption(user, screen.getByLabelText('日报与推荐'), /\(openai\/gpt-6\.1-sol\)/);
     await user.click(screen.getByRole('button', { name: '保存模型' }));
     await waitFor(() => expect(settings.etag).toBe('2'));
     view.unmount();
@@ -52,7 +53,7 @@ describe('model settings', () => {
     renderApp('/setup');
     expect(await screen.findByLabelText('逐封邮件摘要')).toHaveTextContent('gemini-3.5-flash-lite');
     expect(screen.getByLabelText('日报与推荐')).toHaveTextContent('gemini-3.8-flash');
-    await choose(user, '逐封邮件摘要', /\(gpt-6\.1-sol\)/);
+    await chooseOption(user, screen.getByLabelText('逐封邮件摘要'), /\(gpt-6\.1-sol\)/);
     await user.click(screen.getByRole('button', { name: '保存模型' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
     const update = calls.find((call) => call.method === 'PATCH')!;
@@ -68,7 +69,7 @@ describe('model settings', () => {
     mockApi({ 'GET /api/v1/integration': setup(), 'PATCH /api/v1/modelSettings': apiError(409, 'ETAG_MISMATCH') });
     renderApp('/setup');
     await screen.findByLabelText('逐封邮件摘要');
-    await choose(user, '逐封邮件摘要', /\(gpt-6\.1-sol\)/);
+    await chooseOption(user, screen.getByLabelText('逐封邮件摘要'), /\(gpt-6\.1-sol\)/);
     await user.click(screen.getByRole('button', { name: '保存模型' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('ETAG_MISMATCH');
     expect(screen.getByLabelText('逐封邮件摘要')).toHaveTextContent('(gpt-6.1-sol)');

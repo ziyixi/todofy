@@ -7,6 +7,7 @@ import type {
   Instruction,
   Model,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_wire';
+import { Checkbox, Select } from '@ziyixi/ui-kit';
 import type { RouterApi } from './api';
 import { Failure, GenerationOutput, Status, UsageDetails } from './components';
 import { modelLabel, modelName, providerLabel, requestId } from './format';
@@ -70,31 +71,30 @@ function ModelSelect({
   disabled: boolean;
   onChange: (id: string) => void;
 }) {
+  const options = [
+    ...(selectedId && !selected
+      ? [
+          {
+            value: selectedId,
+            label: `${providerLabel(models.find((model) => model.id === selectedId)?.provider)} · ${modelName(selectedId)}（此处不可运行）`,
+          },
+        ]
+      : []),
+    ...textModels.map((model) => ({
+      value: model.id ?? '',
+      label: modelLabel(model) + (model.configured ? '' : '（未配置）'),
+    })),
+  ];
   return (
-    <label>
-      模型
-      <select
-        aria-label="模型"
-        value={selectedId || selected?.id || ''}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={disabled}
-        required
-      >
-        {!textModels.length && <option value="">暂无文本模型</option>}
-        {selectedId && !selected && (
-          <option value={selectedId}>
-            {providerLabel(models.find((model) => model.id === selectedId)?.provider)} · {modelName(selectedId)}
-            （此处不可运行）
-          </option>
-        )}
-        {textModels.map((model) => (
-          <option key={model.id} value={model.id}>
-            {modelLabel(model)}
-            {!model.configured ? '（未配置）' : ''}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select
+      label="模型"
+      showLabel
+      value={selectedId || selected?.id || null}
+      options={options}
+      placeholder="暂无文本模型"
+      disabled={disabled}
+      onChange={onChange}
+    />
   );
 }
 
@@ -120,21 +120,14 @@ function EffortSelect({
   onChange: (effort: string) => void;
 }) {
   return (
-    <label>
-      推理强度
-      <select
-        value={efforts.includes(effort) ? effort : ''}
-        onChange={(event) => onChange(event.target.value)}
-        disabled={disabled}
-      >
-        <option value="">默认</option>
-        {efforts.map((value) => (
-          <option key={value} value={value}>
-            {value}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select
+      label="推理强度"
+      showLabel
+      value={efforts.includes(effort) ? effort : ''}
+      options={[{ value: '', label: '默认' }, ...efforts.map((value) => ({ value, label: value }))]}
+      disabled={disabled}
+      onChange={onChange}
+    />
   );
 }
 
@@ -172,14 +165,9 @@ function InstructionFields({
             placeholder="说明模型应如何处理输入"
           />
           <div className="instruction-actions">
-            <label className="checkbox-label">
-              <input
-                type="checkbox"
-                checked={block.cache ?? false}
-                onChange={(event) => updateInstruction(index, { cache: event.target.checked })}
-              />
+            <Checkbox checked={block.cache ?? false} onChange={(cache) => updateInstruction(index, { cache })}>
               稳定内容，可用于提示缓存
-            </label>
+            </Checkbox>
             {instructions.length > 1 && (
               <button
                 type="button"
@@ -269,15 +257,9 @@ function AdvancedOptions({
           disabled={disabled}
         />
       </label>
-      <label className="checkbox-label">
-        <input
-          type="checkbox"
-          checked={allowFallback}
-          onChange={(event) => onAllowFallback(event.target.checked)}
-          disabled={disabled}
-        />
+      <Checkbox checked={allowFallback} onChange={onAllowFallback} disabled={disabled}>
         允许供应商原生回退
-      </label>
+      </Checkbox>
     </details>
   );
 }

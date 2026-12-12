@@ -4,6 +4,7 @@ import { vi } from 'vitest';
 import { App } from './App';
 import { mockApi, summary, usage } from './test/fixtures';
 import { renderApp } from './test/harness';
+import { chooseOption } from '@ziyixi/ui-kit/testing';
 
 test('overview separates reported tokens, incomplete subscription estimates and API usage estimates', async () => {
   renderApp(<App api={mockApi()} />);
@@ -87,10 +88,10 @@ test('request pagination and filters switch dropdowns, use bounded API calls, an
   await user.click(screen.getByRole('button', { name: '下一页' }));
   await waitFor(() => expect(listRequests).toHaveBeenLastCalledWith(expect.any(Object), 'next-synthetic-token'));
   expect(screen.getByText('第 2 页')).toBeInTheDocument();
-  await user.selectOptions(screen.getByLabelText('时间'), '30');
+  await chooseOption(user, screen.getByLabelText('时间'), /30/);
   await user.type(screen.getByLabelText('应用'), '  other-synthetic-app  ');
-  await user.selectOptions(screen.getByLabelText('模型'), 'claude-opus-5-5');
-  await user.selectOptions(screen.getByLabelText('状态'), 'failed');
+  await chooseOption(user, screen.getByLabelText('模型'), /claude-opus-5-5/);
+  await chooseOption(user, screen.getByLabelText('状态'), '失败');
   await user.click(screen.getByRole('button', { name: '应用筛选' }));
   await waitFor(() =>
     expect(listRequests).toHaveBeenLastCalledWith(
@@ -119,10 +120,10 @@ test('request pagination and filters switch dropdowns, use bounded API calls, an
       '',
     ),
   );
-  expect(screen.getByLabelText('时间')).toHaveValue('7');
+  expect(screen.getByLabelText('时间')).toHaveTextContent(/7/);
   expect(screen.getByLabelText('应用')).toHaveValue('');
-  expect(screen.getByLabelText('模型')).toHaveValue('');
-  expect(screen.getByLabelText('状态')).toHaveValue('');
+  expect(screen.getByLabelText('模型')).toHaveTextContent('全部模型');
+  expect(screen.getByLabelText('状态')).toHaveTextContent('全部状态');
   expect(screen.queryByRole('button', { name: '重置筛选' })).not.toBeInTheDocument();
 });
 

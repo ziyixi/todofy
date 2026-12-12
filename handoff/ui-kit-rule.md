@@ -18,6 +18,10 @@ Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.
   is gone); Vite dedupes React because the kit is linked with React as a peer (as the site does).
 - Todofy on the kit: both model choices and the digest's top-N are `Select` (a test helper `choose` drives it);
   the kit's `Select` gained `firstFocus` (a dialog's first focus, through `data-autofocus`).
+- Model Router on the kit: the request filters (time, app, model, state) and the playground's model and effort are
+  `Select`/`TextField`, its two check boxes `Checkbox`.
+- Kit: `@ziyixi/ui-kit/testing` `chooseOption` (tests pick an option the way the owner does); its check box, toggle
+  and field rules now hold against an app's global `label`/`input` rules (a column label, a 37 px input).
 
 ## Next
 
@@ -30,4 +34,4 @@ Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.
 ## Evidence
 
 - Local Bazel: `//tools/web-controls/...`, `//.github/scripts:audit_test`, `//.github/scripts:docs_test`,
-  `//packages/ui-kit:check`, `//ui:check`, `//fleet/...` and `//todofy/web/...` (with `ui_check`).
+  `//packages/ui-kit:check`, `//ui:check`, `//fleet/...`, `//todofy/web/...` and `//model-router/web/...` (with `ui_check`).

@@ -30,6 +30,7 @@ _SOURCES = [
     ":index.ts",
     ":list.tsx",
     ":place.ts",
+    ":testing.ts",
     ":toggles.tsx",
 ]
 
