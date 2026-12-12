@@ -160,6 +160,12 @@ ledger = ["tasks/mac/native_controls_baseline.json"]
 fix = "Use the kit (KitSelect, KitMenuPanel, KitSwitch, KitTextField, Overlays.confirm, ...) instead of the stock control; after removing old ones: python3 tasks/mac/scripts/check_native_controls.py --write-baseline"
 
 [[rule]]
+id = "MAC-HIT-AREA"
+rule = "Tasks 的 Mac 端里，鼠标悬停时亮起的行和按钮整块都能点，不只是文字：不用 .plain 按钮样式，悬停高亮的视图要有 contentShape 并自己响应点击（或是按钮），按钮样式给标签加 contentShape。"
+check = ["tasks/mac/scripts/check_hit_areas.py"]
+fix = "Use .buttonStyle(.kitBare) for chrome-less buttons; give a hovered row .contentShape(Rectangle()) and .onTapGesture with its main action (inner buttons keep theirs), or mark a hover that only reveals buttons with // hit-area: <why>"
+
+[[rule]]
 id = "LEAN-CONTRACT"
 rule = "跨系统的接口规则写在 contracts/<名字>-vN/ 的 Lean 文件里：证明不靠 sorry 或新公理，导出用例前先抓住预设的坏实现，每个实现的测试每次都回放这些用例；改规则开新版本，豁免只减不增。"
 config = ["tools/bazel/lean/defs.bzl"]

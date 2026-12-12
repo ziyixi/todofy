@@ -55,7 +55,9 @@ struct TaskEditorSheet: View {
     @State private var pasted: [(title: String, requestId: String)]?
     @State private var editingDescription = false
     @State private var moreAnchor = KitAnchorBox()
-    @AppStorage("tasks.details.planning-open") private var planningOpen = false
+    /// Planning shows open in every task (the owner's choice); folding it is remembered until opened again.
+    @AppStorage("tasks.details.planning-folded") private var planningFolded = false
+    private var planningOpen: Bool { !planningFolded }
 
     init(request: EditorRequest, timeZone: String, twoColumns: Bool = true) {
         self.request = request
@@ -377,11 +379,11 @@ struct TaskEditorSheet: View {
         }), deadline: true)
     }
 
-    /// The planning fields, folded to one summary line until opened (the web's TaskPlanningFields).
+    /// The planning fields (the web's TaskPlanningFields), open by default; the summary line folds them.
     private var planningSection: some View {
         VStack(alignment: .leading, spacing: 0) {
             Button {
-                withAnimation(.easeOut(duration: 0.15)) { planningOpen.toggle() }
+                withAnimation(.easeOut(duration: 0.15)) { planningFolded.toggle() }
             } label: {
                 HStack(spacing: 0) {
                     HStack(spacing: 9) {
@@ -398,7 +400,7 @@ struct TaskEditorSheet: View {
                 .frame(height: 34)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.kitBare)
             if planningOpen {
                 VStack(alignment: .leading, spacing: 0) { planningFields }
                     .padding(.leading, 14)
@@ -788,7 +790,7 @@ private struct ChildRow: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.kitBare)
             if child.durationMinutes > 0 {
                 Text(TaskDates.minutes(child.durationMinutes)).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.subtle)
             }
@@ -801,6 +803,8 @@ private struct ChildRow: View {
         }
         .frame(minHeight: 34)
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
+        .contentShape(Rectangle())
+        .onTapGesture(perform: open)
         .onHover { hover = $0 }
     }
 }

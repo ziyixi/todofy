@@ -361,15 +361,15 @@ rpcs = ["GetGtdReport"]
 
 [[feature]]
 id = "mac.menu-bar"
-title = "Menu bar: today's count, timer and today's tasks"
+title = "Menu bar: today's Focus steps (reorder, complete, start, add a step), the timer, and a break after a pomodoro"
 only = "mac"
-why = "A macOS menu bar extra; a web page cannot place one."
+why = "A macOS menu bar extra; a web page cannot place one. It shows the same Focus day as both clients' Focus page."
 
 [[feature]]
 id = "mac.quick-add"
-title = "Quick add from the menu bar"
+title = "Add a step for today from the menu bar"
 only = "mac"
-why = "Part of the menu bar; the web adds tasks in the page (task.add)."
+why = "Part of the menu bar; the web adds steps in the page (plan.add-steps)."
 
 [[feature]]
 id = "mac.dock-badge"

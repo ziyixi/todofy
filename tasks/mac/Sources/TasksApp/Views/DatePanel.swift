@@ -271,7 +271,7 @@ struct DatePanel: View {
                 .overlay { if !on { RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.border) } }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.kitBare)
     }
 
     private func setTime(_ time: String) {
@@ -403,7 +403,7 @@ private struct DayCell: View {
                 }
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.kitBare)
         .onHover { hover = $0 }
         .accessibilityLabel(TaskDates.longDate(day))
         .accessibilityAddTraits(selected ? .isSelected : [])
@@ -487,7 +487,7 @@ struct RepeatEditor: View {
                                 .background(Circle().fill(on ? Palette.accent : Palette.line))
                                 .contentShape(Circle())
                         }
-                        .buttonStyle(.plain)
+                        .buttonStyle(.kitBare)
                         .accessibilityLabel(["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"][index])
                         .accessibilityAddTraits(on ? .isSelected : [])
                     }

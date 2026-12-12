@@ -28,6 +28,7 @@ struct SettingsView: View {
         }
         .frame(width: 580, height: 540)
         .background(Palette.surface)
+        .buttonStyle(.kitBare)
         .overlay { OverlayLayer() }
     }
 }
