@@ -262,6 +262,8 @@
 }
 
 .pc-seg-option:hover {
+  /* An app's page-wide button:hover must not fill the track. */
+  background: transparent;
   color: var(--pc-fg);
 }
 
@@ -620,6 +622,10 @@
 .pc-switch:focus-visible {
   outline: 2px solid var(--pc-focus);
   outline-offset: 2px;
+}
+
+.pc-switch:hover {
+  background: var(--pc-border-strong);
 }
 
 .pc-switch::after {

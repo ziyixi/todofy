@@ -1,9 +1,11 @@
 // The owner console: one HTML document and one same-origin script (CSP script-src 'self'). The shared stylesheets
-// (@ziyixi/ui-tokens, @ziyixi/ui-shell) come first, inlined as text, then the console's own rules, whose names below
-// are aliases of the shared tokens. The bar is the shared app bar with the server-written switcher. Status words
+// (@ziyixi/ui-tokens, @ziyixi/ui-shell, the component kit @ziyixi/ui-kit) come first, inlined as text, then the
+// console's own rules, whose names below are aliases of the shared tokens. Its choices are the kit's markup (`.pc-seg`,
+// `.pc-switch`), written by the script's `seg` and `kitSwitch` (rule UI-KIT). The bar is the shared app bar with the server-written switcher. Status words
 // carry a shape; colour only reinforces them. No polling.
 import tokens from '@ziyixi/ui-tokens/tokens.css';
 import shell from '@ziyixi/ui-shell/shell.css';
+import kit from '@ziyixi/ui-kit/kit.css';
 import { switcherHtml } from '@ziyixi/ui-shell/markup';
 
 const OWN_STYLE = String.raw`
@@ -28,7 +30,7 @@ button:hover{background:var(--surface-2)}button:disabled{opacity:.55;cursor:defa
 button.primary{background:var(--accent);border-color:var(--accent);color:var(--pc-on-accent)}button.primary:hover{background:var(--pc-accent-fg)}
 button.quiet{border-color:transparent;background:transparent;color:var(--muted);padding:6px 8px}button.quiet:hover{color:var(--fg);background:var(--surface-2)}
 button.danger{color:var(--bad);border-color:var(--pc-danger-border);background:var(--bad-bg)}
-a:focus-visible,button:focus-visible,input:focus-visible,.seg input:focus-visible+span{outline:2px solid var(--accent);outline-offset:2px}
+a:focus-visible,button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
 main section{border:1px solid var(--border);border-radius:12px;background:var(--surface);padding:22px 24px;margin-bottom:16px}
 .head{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:8px 16px;margin-bottom:14px}.head .muted{font-size:.82rem}
 .mark{white-space:nowrap;font-weight:600}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}.unknown{color:var(--unknown)}
@@ -43,8 +45,8 @@ main section{border:1px solid var(--border);border-radius:12px;background:var(--
 .meter{display:block;height:6px;border-radius:3px;background:var(--line);overflow:hidden;margin:2px 0 8px}
 .meter>span{display:block;height:100%;border-radius:3px;background:var(--accent)}.meter.warn>span{background:var(--warn-bar)}.meter.bad>span{background:var(--bad-bar)}
 .quota{margin:10px 0 16px;padding:12px 16px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line)}.quota p{font-size:.9rem}
-.quota form{margin-top:8px}.quota input{width:9em}.seg.tier{margin-top:8px}
-.cleanup{margin-top:8px}.cleanup .check{display:flex;gap:6px;align-items:baseline;font-size:.84rem;color:var(--fg-2)}.cleanup .check input{width:auto}
+.quota form{margin-top:8px}.quota input{width:9em}.tier{margin-top:8px}
+.cleanup{margin-top:8px}
 .legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:.82rem;color:var(--fg-2)}
 .legend li{display:flex;align-items:center;gap:6px}.key{display:inline-block;width:10px;height:10px;border-radius:2px}
 #trend svg{display:block;width:100%;height:auto;margin-top:8px}.axis{font-size:11px;fill:var(--muted)}.grid{stroke:var(--line)}.base{stroke:var(--axis)}
@@ -71,12 +73,8 @@ h2 .muted{font-weight:400;margin-left:4px}.group>h3 span{font-weight:400;color:v
 .badge{display:inline-block;font-size:.75rem;font-weight:600;padding:1px 8px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);color:var(--fg-2)}
 .badge.rw{background:var(--accent-bg);border-color:var(--pc-info-border);color:var(--accent)}
 form.create{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) auto auto;gap:12px;align-items:end;padding:16px;margin-bottom:16px;border-radius:10px;background:var(--surface-2);border:1px solid var(--line)}
-form label{display:grid;gap:4px;font-size:.84rem;color:var(--muted)}form.connect{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
+form label,form .field{display:grid;gap:4px;font-size:.84rem;color:var(--muted)}form .pc-seg{justify-self:start}form.connect{display:flex;flex-wrap:wrap;align-items:end;gap:12px}
 input{width:100%;padding:7px 10px;border:1px solid var(--border);border-radius:8px;background:var(--surface)}
-.seg{display:inline-flex;border:1px solid var(--border);border-radius:9px;padding:2px;background:var(--surface)}
-.seg label{position:relative;display:block}.seg input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer;width:auto}
-.seg span{display:block;padding:5px 12px;border-radius:7px;font-size:.87rem;color:var(--muted);white-space:nowrap}
-.seg input:checked+span{background:var(--accent-bg);color:var(--accent);font-weight:650}
 .issued{margin-bottom:16px;padding:14px 16px;border-radius:10px;border:1px solid var(--pc-warn-border);background:var(--notice-bg)}
 .issued .secret{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
 .issued code{flex:1 1 20em;min-width:0;padding:8px 10px;border-radius:8px;background:var(--surface);border:1px solid var(--border)}
@@ -93,12 +91,12 @@ footer{margin-top:24px;font-size:.85rem;color:var(--muted)}
 @media(max-width:860px){.tiles{grid-template-columns:repeat(2,minmax(0,1fr))}.cards,.facts{grid-template-columns:1fr}form.create{grid-template-columns:1fr 1fr}}
 @media(max-width:600px){main{padding:20px 16px 40px}#updated{display:none}
 main section{padding:18px 16px;border-radius:10px}.tiles>div{padding:12px}.tiles dd.value{font-size:1.15rem}
-form.create{grid-template-columns:1fr}.seg{display:flex}.seg label{flex:1}.seg span{text-align:center}
+form.create{grid-template-columns:1fr}
 .folders li{grid-template-columns:minmax(0,1fr) auto}.folders .size{grid-area:1/2}.folders .bar{grid-area:2/1/3/3}
 .facts div{grid-template-columns:6em 1fr}.events li{grid-template-columns:1fr}.events .detail{text-align:left}}
 `;
 
-const STYLE = tokens + shell + OWN_STYLE;
+const STYLE = tokens + shell + kit + OWN_STYLE;
 
 /** The console's one document; the switcher links each app in the zone of `hostname`, the request's host. */
 export function page(hostname: string): string {
@@ -128,6 +126,17 @@ for(const c of children.flat(3))if(c!=null&&c!==false)el.append(c);return el;}
 function svg(tag,attrs,text){const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));if(text!=null)el.textContent=text;return el;}
 const SHAPE={ok:'●',warn:'▲',bad:'■',unknown:'◆'};
 const mark=(tone,text)=>h('span',{class:'mark '+tone},h('span',{'aria-hidden':'true',text:SHAPE[tone]+' '}),text);
+// The component kit's segmented choice: one pressed option of a few; onPick(value) when another is pressed.
+function seg(label,options,value,onPick){const box=h('div',{class:'pc-seg',role:'group','aria-label':label});
+const press=(v)=>{for(const b of box.children)b.setAttribute('aria-pressed',String(b.dataset.value===v));};
+box.append(...options.map((o)=>h('button',{type:'button',class:'pc-seg-option','data-value':o.value,'aria-pressed':String(o.value===value),text:o.text,
+onclick:(e)=>{if(e.currentTarget.getAttribute('aria-pressed')==='true')return;press(o.value);onPick(o.value);}})));return box;}
+// The kit's on/off switch, named by the words beside it; onChange(on).
+let kitIds=0;
+function kitSwitch(text,on,onChange){const id='kit-switch-'+(++kitIds);
+const button=h('button',{type:'button',role:'switch',class:'pc-switch','aria-checked':String(on),'aria-labelledby':id,
+onclick:()=>{const next=button.getAttribute('aria-checked')!=='true';button.setAttribute('aria-checked',String(next));onChange(next);}});
+return h('label',{class:'pc-toggle'},h('span',{class:'pc-toggle-text'},h('span',{id,text})),button);}
 const num=(n)=>Number(n??0).toLocaleString('zh-CN');
 function bytes(n){n=Number(n??0);const u=['B','KiB','MiB','GiB','TiB'];let e=0;while(e<u.length-1&&n>=1024**(e+1))e++;const x=n/1024**e;
 return(e===0?String(Math.round(x)):x>=100?x.toFixed(0):x>=10?x.toFixed(1):x.toFixed(2))+' '+u[e];}
@@ -179,6 +188,8 @@ const code=body?.error?.details?.find((d)=>d['@type']==='type.googleapis.com/goo
 throw new Error(ERRORS[code]??'操作失败（'+code+'）');}return body;}
 const status=(text)=>{byId('status').textContent=text;};
 async function perform(button,operation){if(button)button.disabled=true;status('');try{await operation();}catch(error){status(error.message);}finally{if(button)button.disabled=false;}}
+// A choice saved at once (a tier, the cleanup switch): refused, it shows the stored state again.
+const choose=(operation)=>perform(null,async()=>{try{await operation();}catch(error){if(state)render();throw error;}});
 let state=null;let issued='';let creating=false;
 const usage=()=>state?.usage??[];const clients=()=>state?.clients??[];
 const sum=(rows,field,pred=()=>true)=>rows.reduce((t,r)=>t+(pred(r)?Number(r[field]??0):0),0);
@@ -276,15 +287,15 @@ await api('quota?update_mask=limit_bytes',{method:'PATCH',body:JSON.stringify({n
 h('label',{},'上限（GB，最多 '+gb(max)+'）',input),h('button',{text:'保存'})),
 h('p',{class:'note',text:'每次写入计入所在命名空间，扫描完成后按扫描结果校正。达到上限后，B 档命名空间的写入返回 507 QUOTA_EXCEEDED，A 档照常写入。Recall 的归档用自己的 Dropbox 连接，不计在这里；设上限时请为它留出空间。'}));}
 function tierControl(name){const tier=quotaOf(name)?.tier??'b';
-return h('div',{class:'seg tier',role:'radiogroup','aria-label':'档位'},['a','b'].map((v)=>h('label',{},h('input',{type:'radio',name:'tier-'+name,value:v,checked:tier===v,
-onchange:()=>perform(null,async()=>{await api('namespaces/'+name+'?update_mask=tier',{method:'PATCH',body:JSON.stringify({name:'namespaces/'+name,tier:v})});
-await load();status('“'+name+'”已设为 '+v.toUpperCase()+' 档。');})}),h('span',{text:v==='a'?'A 档：满额照常写入':'B 档：满额拒绝写入'}))));}
+return h('div',{class:'tier'},seg('档位',[{value:'a',text:'A 档：满额照常写入'},{value:'b',text:'B 档：满额拒绝写入'}],tier,
+(v)=>choose(async()=>{await api('namespaces/'+name+'?update_mask=tier',{method:'PATCH',body:JSON.stringify({name:'namespaces/'+name,tier:v})});
+await load();status('“'+name+'”已设为 '+v.toUpperCase()+' 档。');})));}
 const BATCH={running:['unknown','正在清理'],trashed:['ok','在回收站'],restoring:['unknown','正在移回'],restored:['ok','已移回'],purging:['unknown','正在永久删除'],
 purged:['ok','已永久删除'],failed:['warn','未执行'],held:['warn','部分留在回收站']};
 function cleanupBlock(name){const on=quotaOf(name)?.cleanup_enabled===true;const batches=(state.cleanup_batches??[]).filter((b)=>b.namespace===name);
-const toggle=h('label',{class:'check'},h('input',{type:'checkbox',checked:on,onchange:(e)=>{const checked=e.currentTarget.checked;perform(null,async()=>{
+const toggle=kitSwitch('允许按应用的删除清单清理（在 Home 上用通行密钥执行，先进回收站 14 天）',on,(checked)=>choose(async()=>{
 await api('namespaces/'+name+'?update_mask=cleanup_enabled',{method:'PATCH',body:JSON.stringify({name:'namespaces/'+name,tier:quotaOf(name)?.tier??'b',cleanup_enabled:checked})});
-await load();status('“'+name+'”的按清单清理已'+(checked?'开启':'关闭')+'。');});}}),' 允许按应用的删除清单清理（在 Home 上用通行密钥执行，先进回收站 14 天）');
+await load();status('“'+name+'”的按清单清理已'+(checked?'开启':'关闭')+'。');}));
 return h('div',{class:'cleanup'},toggle,batches.slice(0,3).map((b)=>{const s=BATCH[b.state]??['unknown',b.state];
 return h('p',{class:'muted'},mark(s[0],s[1]),' 清单 ',h('code',{text:b.manifest_id}),' · '+num(b.entry_count)+' 个对象 · '+bytes(b.total_bytes)+
 (b.state==='trashed'&&b.purge_time?(on?' · '+when(b.purge_time)+' 永久删除':' · 清理已关闭，暂停永久删除'):'')+(b.failure_reason?' · '+b.failure_reason:''));}));}
@@ -330,15 +341,15 @@ h('p',{class:'meta',text:['创建于 '+date(k.create_time),k.last_use_time?'最�
 k.access==='append'?(k.update_keys?.length?'可改写 '+k.update_keys.join('、'):'只新建'):null].filter(Boolean).join(' · ')}));return row;}
 const ACCESS={read_only:'只读',read_write:'读写',append:'追加'};
 function createForm(){const names=h('datalist',{id:'namespace-options'},namespaces().map((n)=>h('option',{value:n.name})));
+const access=h('input',{type:'hidden',name:'access',value:'read_only'});
 return h('form',{class:'create',onsubmit:(e)=>{e.preventDefault();const f=e.currentTarget;perform(e.submitter,async()=>{
 const append=f.access.value==='append',update_keys=append?f.update_keys.value.split(/[\s,，]+/).filter(Boolean):[];
 const result=await api('clients?request_id='+crypto.randomUUID(),{method:'POST',body:JSON.stringify({label:f.label.value,namespace:f.namespace.value,access:f.access.value,update_keys})});
 issued=result.api_key??'';creating=false;await load();status('密钥已创建。');});}},
 h('label',{},'名称',h('input',{name:'label',required:true,maxlength:80,placeholder:'例如：数据导出'})),
 h('label',{},'命名空间',h('input',{name:'namespace',required:true,pattern:'[a-z][a-z0-9_\\-]{0,63}',placeholder:'小写字母开头，如 exports',list:'namespace-options',autocomplete:'off',spellcheck:'false'}),names),
-h('label',{},'权限',h('div',{class:'seg',role:'radiogroup'},h('label',{},h('input',{type:'radio',name:'access',value:'read_only',checked:true}),h('span',{text:'只读'})),
-h('label',{},h('input',{type:'radio',name:'access',value:'append'}),h('span',{text:'读取和新建'})),
-h('label',{},h('input',{type:'radio',name:'access',value:'read_write'}),h('span',{text:'读取和条件写入'})))),
+h('div',{class:'field'},h('span',{'aria-hidden':'true',text:'权限'}),access,
+seg('权限',[{value:'read_only',text:'只读'},{value:'append',text:'读取和新建'},{value:'read_write',text:'读取和条件写入'}],'read_only',(v)=>{access.value=v;})),
 h('label',{},'追加密钥可改写的键（可选，最多 8 个，* 代表任意字符）',h('input',{name:'update_keys',maxlength:1100,placeholder:'例如：latest.json',autocomplete:'off',spellcheck:'false'})),
 h('button',{class:'primary',text:'创建'}));}
 function renderKeys(){const groups=namespaces().filter((n)=>n.keys.length);
