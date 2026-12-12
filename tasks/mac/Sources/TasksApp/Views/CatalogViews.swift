@@ -208,7 +208,7 @@ private struct CatalogRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.kitBare)
             Button {
                 CatalogMenu.open(kind: kind, id: item.id)
             } label: {
@@ -222,6 +222,8 @@ private struct CatalogRow: View {
         .frame(minHeight: 38)
         .background(RoundedRectangle(cornerRadius: 8).fill(hover ? Palette.hover : Color.clear))
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 8) }
+        .contentShape(Rectangle())
+        .onTapGesture { model.route = item.route }
         .onHover { hover = $0 }
         .onRightClick { CatalogMenu.open(kind: kind, id: item.id) }
     }

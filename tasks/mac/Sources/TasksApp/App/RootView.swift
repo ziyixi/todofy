@@ -93,6 +93,8 @@ struct RootView: View {
         }
         .background(Palette.surface)
         .ignoresSafeArea()
+        // A button that names no style gets the kit's bare one, never the system's bezel.
+        .buttonStyle(.kitBare)
         .task {
             await model.loadCatalog()
             await model.read()

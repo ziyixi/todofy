@@ -56,7 +56,7 @@ struct KitMenuRow: View {
             .background(RoundedRectangle(cornerRadius: 7).fill(lit ? (destructive ? Palette.dangerBg : Palette.accent.opacity(0.11)) : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.kitBare)
         .onHover { inside in
             hover = inside
             onHover(inside)
@@ -105,7 +105,7 @@ struct KitStripButton: View {
                 .background(RoundedRectangle(cornerRadius: 8).fill(on ? Palette.accent.opacity(0.12) : (hover ? Palette.hover : .clear)))
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.kitBare)
         .onHover { hover = $0 }
         .help(help)
         .accessibilityLabel(help)

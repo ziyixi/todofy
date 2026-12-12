@@ -133,21 +133,73 @@ enum PreviewSnapshots {
         try? await Task.sleep(for: .seconds(seconds))
     }
 
-    /// The menu bar window's content, hosted in a plain window of its own (the status item cannot be opened here).
+    /// The menu bar window's content, hosted in a plain window of its own (the status item cannot be opened here):
+    /// with the stand-in's running session, then on a break, then before a session; and the item's icons.
     private static func menuBar(_ model: AppModel, in directory: URL) async {
         let surfaces = NativeSurfaces.shared
         await surfaces.refreshTimer()
         let view = NSHostingView(rootView: MenuBarView().environment(model).environment(surfaces))
-        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 384, height: 600), styleMask: [.borderless],
+        let window = NSWindow(contentRect: NSRect(x: 80, y: 80, width: 384, height: 700), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.contentView = view
         window.orderFront(nil)
-        await pause(2.5)
-        window.setContentSize(NSSize(width: 384, height: view.fittingSize.height))
-        view.layoutSubtreeIfNeeded()
+        await pause(3)
+        let fit = {
+            window.setContentSize(NSSize(width: 384, height: view.fittingSize.height))
+            view.layoutSubtreeIfNeeded()
+        }
+        fit()
         await pause(0.5)
         write(view, name: "menu-bar", in: directory)
+        let running = surfaces.timer
+        surfaces.timer = TasksApi.FocusTimer.with { $0.name = "focusTimer"; $0.state = .idle; $0.etag = "2" }
+        surfaces.startBreak(seconds: 300, after: "Write the outline")
+        await pause(1.2)
+        fit()
+        await pause(0.4)
+        write(view, name: "menu-bar-break", in: directory)
+        surfaces.endBreak()
+        await pause(0.8)
+        fit()
+        await pause(0.4)
+        write(view, name: "menu-bar-idle", in: directory)
+        surfaces.timer = running
         window.orderOut(nil)
+        icons(in: directory)
+    }
+
+    /// The menu bar item's icons, as macOS tints them on a light and a dark menu bar: the day's progress, all done,
+    /// a session running and paused, and a break.
+    private static func icons(in directory: URL) {
+        let states: [(Double, MenuBarIcon.Center, String)] = [
+            (0, .none, "4"), (0.4, .none, "3"), (1, .check, ""), (0.62, .dot, "17:05"), (0.62, .pause, "17:05"), (0.3, .cup, "3:30"),
+        ]
+        let size = NSSize(width: 560, height: 64)
+        let image = NSImage(size: size, flipped: false) { _ in
+            for (row, dark) in [false, true].enumerated() {
+                let y = CGFloat(row) * 32
+                (dark ? NSColor(white: 0.16, alpha: 1) : NSColor(white: 0.93, alpha: 1)).setFill()
+                NSRect(x: 0, y: y, width: size.width, height: 32).fill()
+                let ink = dark ? NSColor.white : NSColor.black
+                for (index, state) in states.enumerated() {
+                    let x = 14 + CGFloat(index) * 90
+                    let icon = MenuBarIcon.image(progress: state.0, center: state.1)
+                    let tinted = NSImage(size: icon.size, flipped: false) { rect in
+                        icon.draw(in: rect)
+                        ink.set()
+                        rect.fill(using: .sourceAtop)
+                        return true
+                    }
+                    tinted.draw(in: NSRect(x: x, y: y + 7, width: 18, height: 18))
+                    (state.2 as NSString).draw(at: NSPoint(x: x + 22, y: y + 8), withAttributes: [
+                        .font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .regular), .foregroundColor: ink,
+                    ])
+                }
+            }
+            return true
+        }
+        guard let tiff = image.tiffRepresentation, let bitmap = NSBitmapImageRep(data: tiff) else { return }
+        try? bitmap.representation(using: .png, properties: [:])?.write(to: directory.appendingPathComponent("menu-bar-icons.png"))
     }
 
     /// The Settings window's content, General and Account, in a plain window of its own.

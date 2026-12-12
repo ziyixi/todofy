@@ -187,7 +187,7 @@ struct TaskRowView: View {
                         .frame(width: 12, height: 20)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.kitBare)
                 .foregroundStyle(Palette.subtle)
                 .opacity(hover || expanded ? 1 : 0.6)
                 .accessibilityLabel("\(expanded ? "Collapse" : "Expand") subtasks for \(task.title)")
