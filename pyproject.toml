@@ -28,7 +28,7 @@ constraint-dependencies = [
   "pandas==2.3.3",
   "pillow==12.3.0",
   "protobuf==7.36.1",
-  "pyarrow==22.0.0",
+  "pyarrow==23.0.1",
   "pytest==9.2.0",
   "pytest-asyncio==1.5.0",
   "pytest-xdist==3.8.0",
