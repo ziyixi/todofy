@@ -4,7 +4,7 @@
  * disclosure, a small ⋯ menu, the keys hint, skeleton rows, the error line with 重试, the site badge and the
  * searchable picker. Plain DOM, text only ever as text.
  */
-import { button, el, meter as sharedMeter, type Child } from '@ziyixi/ui-dom';
+import { button, el, meter as sharedMeter, textField, type Child } from '@ziyixi/ui-dom';
 
 export { card, emptyState, kpi, segmented } from '@ziyixi/ui-dom';
 
@@ -230,5 +230,5 @@ export function picker(
     }
   });
   void refresh();
-  return el('div', { class: 'picker' }, input, list);
+  return el('div', { class: 'picker' }, textField(input, { icon: 'search' }), list);
 }

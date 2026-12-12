@@ -16,5 +16,6 @@ export {
   type DatePanelOptions,
   type TimeFieldOptions,
 } from './dates.ts';
+export { markInvalid, textField, type TextFieldOptions } from './fields.ts';
 export { kitIcon, openPopover, type CloseReason, type Popover, type PopoverOptions } from './popover.ts';
 export { selectField, type DomOption, type SelectFieldOptions } from './select.ts';

@@ -8,7 +8,7 @@
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { button, el, emptyState, fill, toast } from '@ziyixi/ui-dom';
+import { button, el, emptyState, fill, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, relative, watchState, when } from '../format.ts';
 import { currentEvidence } from '../evidence.ts';
 import { draftOf, SAVE_MASK, settingsForm, watchOf } from '../settings.ts';
@@ -167,7 +167,7 @@ function renderSettings(
   );
   settings.replaceChildren(
     el('summary', {}, '设置'),
-    el('label', { class: 'field' }, el('span', { class: 'label' }, '网址'), uri),
+    textField(uri, { label: '网址' }),
     form.element,
     el('div', { class: 'actions' }, save),
   );

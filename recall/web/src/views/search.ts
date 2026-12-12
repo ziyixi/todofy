@@ -21,7 +21,7 @@ import { quoteLiteral } from '@ziyixi/proto/filter';
 import { api, ApiError, errorMessage } from '../api.ts';
 import { emptyState, errorLine, keys, picker, segmented, skeleton, type PickerOption } from '../components.ts';
 import { addDays, dayKey, parseDay } from '../day.ts';
-import { button, dateField, el, fill, typing } from '@ziyixi/ui-dom';
+import { button, dateField, el, fill, textField, typing } from '@ziyixi/ui-dom';
 import { duration, monthText, ms, shortWhen } from '../format.ts';
 import { highlightWords, loneCharactersHint, marked } from '../marks.ts';
 import {
@@ -142,7 +142,7 @@ class SearchView {
     enterkeyhint: 'search',
     spellcheck: 'false',
   });
-  private readonly form = el('form', { class: 'search-form', role: 'search' }, this.box);
+  private readonly form = el('form', { class: 'search-form', role: 'search' }, textField(this.box, { icon: 'search' }));
   private readonly hint = el('p', { class: 'hint op-hint', 'aria-live': 'polite', hidden: true });
   private readonly termsHint = el('p', { class: 'hint terms-hint', 'aria-live': 'polite', hidden: true });
   private readonly chips = el('div', { class: 'filters', role: 'group', 'aria-label': '条件' });
@@ -443,7 +443,10 @@ class SearchView {
       event.preventDefault();
       apply();
     });
-    custom.append(el('div', { class: 'actions' }, field, button('确定', apply, { class: 'primary small' })), problem);
+    custom.append(
+      el('div', { class: 'actions' }, textField(field), button('确定', apply, { class: 'primary small' })),
+      problem,
+    );
     const options: (readonly [number | 'custom', string])[] = [...DWELL_PRESETS, ['custom', '自定义']];
     return [
       segmented<number | 'custom'>('停留', options, preset ?? 'custom', (value) => {

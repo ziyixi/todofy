@@ -197,14 +197,8 @@ describe('reading and touching', () => {
   });
 
   it('gives buttons, chips and rows touch targets of 44 px', () => {
-    for (const selector of [
-      'button',
-      'button.filter',
-      'input,\nselect',
-      '.session-pages li',
-      '.visits li',
-      'details.more > summary',
-    ]) {
+    // Text boxes are the kit's (`.pc-field`), 40 px tall on a touch screen.
+    for (const selector of ['button', 'button.filter', '.session-pages li', '.visits li', 'details.more > summary']) {
       expect([selector, rule(selector).get('min-height')]).toEqual([selector, '44px']);
     }
     expect(rule('button.icon').get('min-width')).toBe('44px');

@@ -117,6 +117,7 @@ name = "输入框"
 group = "输入"
 css = [".pc-field", ".pc-form-row"]
 react = ["TextField", "TextArea"]
+dom = ["textField"]
 mac = ["KitTextField", "KitNumberField"]
 summary = "单行或多行文字输入，可带标签、图标、单位、提示和错误。"
 

@@ -159,20 +159,6 @@ button {
   color: inherit;
 }
 
-input,
-textarea {
-  width: 100%;
-  min-height: 40px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-textarea {
-  padding: var(--space-2) 12px;
-}
-
 button {
   display: inline-flex;
   align-items: center;
@@ -609,16 +595,6 @@ kbd {
 .prompt-editor {
   display: grid;
   gap: var(--space-2);
-}
-
-.prompt-editor label {
-  display: grid;
-  gap: var(--space-1);
-}
-
-.prompt-editor textarea {
-  line-height: 1.5;
-  resize: vertical;
 }
 
 .prompt-core summary {

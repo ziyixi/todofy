@@ -165,16 +165,6 @@ button {
   color: inherit;
 }
 
-input,
-select {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
 button {
   display: inline-flex;
   align-items: center;
@@ -285,8 +275,8 @@ details.more > * + * {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-.actions input {
-  width: auto;
+/* A text box in a row of actions takes the room left beside its buttons. */
+.actions .pc-field {
   min-width: 0;
   flex: 1 1 12rem;
 }
@@ -797,11 +787,6 @@ button.fold {
 
 /* ---- 搜索 (views/search.ts) ---------------------------------------------------------------------------------------- */
 
-/* 16 px, so a phone does not zoom into the box. */
-.search-form input {
-  font-size: 16px;
-}
-
 /* The filter chips, and the popover under them: under its chip on a wide screen, a full-width panel on a phone. */
 .filters-wrap {
   position: relative;
@@ -1260,7 +1245,7 @@ h2.page-title {
   margin-top: var(--space-2);
 }
 
-.token-rename input {
+.token-rename .pc-field {
   flex: 1 1 10rem;
   min-width: 0;
 }

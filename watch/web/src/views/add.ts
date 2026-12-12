@@ -15,7 +15,7 @@
 import { FailureReason } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { PreviewBlock, PreviewWatchResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { button, el, fill, toast, type Child } from '@ziyixi/ui-dom';
+import { button, el, fill, textField, toast, type Child } from '@ziyixi/ui-dom';
 import { failureText, hostOf, sharedUrl, watchIdOf, when } from '../format.ts';
 import { emptyDraft, settingsForm, watchOf, type Draft } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
@@ -249,7 +249,7 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
 
   ctx.main.replaceChildren(
     el('h1', {}, '添加监视'),
-    el('div', { class: 'row' }, uri, previewButton),
+    el('div', { class: 'row' }, textField(uri), previewButton),
     ...(sharedNote === null ? [] : [sharedNote]),
     warning,
     refreshButton,

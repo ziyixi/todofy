@@ -34,7 +34,7 @@ import {
   WatchSourceSchema,
   type Watch,
 } from '@ziyixi/proto/watch/ui/v1/watch_pb';
-import { button, checkbox, el, fill, selectField, type Child } from '@ziyixi/ui-dom';
+import { button, checkbox, el, fill, selectField, textField, type Child } from '@ziyixi/ui-dom';
 import { INTERVALS } from './format.ts';
 
 /** The update_mask of the settings form's save (AIP-134): what it edits, and the etag (AIP-154). */
@@ -355,13 +355,16 @@ function select(draft: Draft, field: Field, label: string, options: Options, onC
   });
 }
 
-function labelled(text: string, control: Child, hint?: string): HTMLElement {
+function labelled(text: string, control: HTMLElement, hint?: string): HTMLElement {
+  // A text box takes the kit's box, labelled; a select names itself, so its caption only shows the name.
+  if (control instanceof HTMLInputElement)
+    return textField(control, { label: text, ...(hint === undefined ? {} : { hint }) });
   return el(
-    'label',
-    { class: 'field' },
-    el('span', { class: 'label' }, text),
+    'div',
+    { class: 'pc-form-row' },
+    el('span', { class: 'pc-label' }, text),
     control,
-    hint === undefined ? null : el('span', { class: 'hint' }, hint),
+    hint === undefined ? null : el('span', { class: 'pc-hint' }, hint),
   );
 }
 

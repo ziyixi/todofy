@@ -14,7 +14,7 @@ import {
 import type { ServiceStatus } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import type { Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, backupApi, errorMessage, listAllWatches } from '../api.ts';
-import { button, el, emptyState, fill, toast } from '@ziyixi/ui-dom';
+import { button, el, emptyState, fill, textField, toast } from '@ziyixi/ui-dom';
 import { HEALTH_GROUPS, healthGroup, relative, when, type HealthGroup } from '../format.ts';
 import type { ViewContext } from '../app.ts';
 import { watchRow } from './watches.ts';
@@ -94,7 +94,7 @@ function restoreSection(
           if (yes) restore();
         });
     });
-    lines.push(el('div', { class: 'field' }, input, start));
+    lines.push(el('div', { class: 'row' }, textField(input), start));
   }
   return el('section', { class: 'restore' }, el('h2', {}, '从备份恢复'), ...lines);
 }

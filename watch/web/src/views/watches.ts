@@ -6,7 +6,7 @@
 import { quoteLiteral } from '@ziyixi/proto/filter';
 import { WatchHealth_Outcome, Watch_Fetcher, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, errorMessage, listAllWatches, newRequestId, withRetry } from '../api.ts';
-import { button, el, emptyState, toast } from '@ziyixi/ui-dom';
+import { button, el, emptyState, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, hostOf, relative, watchIdOf, watchState } from '../format.ts';
 import type { ViewContext } from '../app.ts';
 
@@ -77,7 +77,7 @@ export async function renderWatches(ctx: ViewContext): Promise<void> {
   });
   const list = el('section', { class: 'list', 'aria-label': '监视' });
   // 添加 is the app bar's action (app.ts), on every page.
-  ctx.main.replaceChildren(el('h1', {}, '监视'), search, list);
+  ctx.main.replaceChildren(el('h1', {}, '监视'), textField(search, { icon: 'search' }), list);
   const load = async () => {
     try {
       const text = search.value.trim();

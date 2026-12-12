@@ -4,7 +4,16 @@ import { createRequire } from 'node:module';
 import { dayLabel, dayOf, shiftDay } from '@ziyixi/ui-kit/plain';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import * as dom from '../src/index.ts';
-import { checkbox, confirmDialog, confirmMessage, dateField, selectField, timeField } from '../src/index.ts';
+import {
+  checkbox,
+  confirmDialog,
+  confirmMessage,
+  dateField,
+  markInvalid,
+  selectField,
+  textField,
+  timeField,
+} from '../src/index.ts';
 
 beforeAll(() => {
   // jsdom has no top layer: a modal <dialog> is shown by its open attribute.
@@ -114,6 +123,40 @@ describe('checkbox', () => {
     input.click();
     expect(onChange).toHaveBeenCalledWith(true, expect.any(Event));
     expect(checkbox({ checked: true, label: '选择', round: true }).dataset['shape']).toBe('round');
+  });
+});
+
+describe('text field', () => {
+  it('puts the app’s own input in the kit’s box, with an icon and a unit', () => {
+    const input = document.createElement('input');
+    input.name = 'minutes';
+    const box = textField(input, { icon: 'search', suffix: '分钟' });
+    expect(box.className).toBe('pc-field');
+    expect([...box.children].map((node) => node.tagName.toLowerCase())).toEqual(['svg', 'input', 'span']);
+    expect(box.querySelector('.pc-field-suffix')?.textContent).toBe('分钟');
+    expect(input.id).toBe('');
+  });
+
+  it('labels the row and describes the control by its hint', () => {
+    const area = document.createElement('textarea');
+    area.setAttribute('aria-describedby', 'note');
+    const row = textField(area, { label: '个人规则', hint: '下一批生效' });
+    expect(row.className).toBe('pc-form-row');
+    const label = row.querySelector('label.pc-label');
+    expect(label?.getAttribute('for')).toBe(area.id);
+    expect(label?.textContent).toBe('个人规则');
+    expect(row.querySelector('.pc-field > textarea')).toBe(area);
+    expect(area.getAttribute('aria-describedby')).toBe(`note ${area.id}-hint`);
+    expect(row.querySelector('.pc-hint')?.textContent).toBe('下一批生效');
+  });
+
+  it('marks the box invalid and valid again', () => {
+    const input = document.createElement('input');
+    const box = textField(input);
+    markInvalid(input, true);
+    expect([box.hasAttribute('data-invalid'), input.getAttribute('aria-invalid')]).toEqual([true, 'true']);
+    markInvalid(input, false);
+    expect([box.hasAttribute('data-invalid'), input.hasAttribute('aria-invalid')]).toEqual([false, false]);
   });
 });
 

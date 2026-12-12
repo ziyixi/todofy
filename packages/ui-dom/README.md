@@ -11,6 +11,8 @@ the toast or a meter lands once. No framework, text only ever as text (never HTM
   segmented control and empty state, drawn by `@ziyixi/ui-kit/kit.css`.
 - The component kit's controls, the markup and keys of `@ziyixi/ui-kit`'s React components (rule UI-KIT keeps the
   browser's own out of the apps), built from the kit's React-free part `@ziyixi/ui-kit/plain`:
+  - `textField(control, { label?, hint?, icon?, suffix? })`: the app's own input or textarea in the kit's box, with
+    the labelled row around it given a label or a hint; `markInvalid(control, invalid)` marks the box for an error.
   - `selectField({ label, options, value, onChange, name? })`: a select; with `name`, a hidden input inside the
     trigger carries the value, so `FormData` and `form.elements` read it.
   - `checkbox({ checked, onChange, text })`: the kit's box over a real input.
