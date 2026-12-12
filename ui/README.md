@@ -26,5 +26,5 @@ to use them, keyboard and screen-reader behaviour, and the Mac counterpart. It h
 
 ## Checks
 
-`bazel test //ui:check`: the site's and the Worker's type checks, lint and unit tests, the bundle budget;
+`bazel test //ui:check`: the site's and the Worker's type checks, lint and unit tests, the bundle size guard;
 `bazel test //ui/web:ui_check` opens every page in Chromium (axe, sideways scroll, errors) at 1440, 390 and 390 night.

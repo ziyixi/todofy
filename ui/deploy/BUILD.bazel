@@ -7,13 +7,13 @@ package(default_visibility = ["//ui:__subpackages__"])
 test_suite(
     name = "check",
     tests = [
-        ":bundle_budget_test",
+        ":bundle_size_test",
         ":lint",
     ],
 )
 
 js_test(
-    name = "bundle_budget_test",
+    name = "bundle_size_test",
     args = ["$(rootpath //ui:worker_bundle)"],
     data = [
         ":source_bundle_size_mjs",
