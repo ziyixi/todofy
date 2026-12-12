@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.0.0",
   "type": "module",
-  "description": "Plain-DOM helpers and components of the framework-free web UIs: elements, the toast, cards, meters.",
+  "description": "Plain-DOM helpers and components of the framework-free web UIs: elements, the toast, cards, meters and the kit's controls.",
   "exports": {
     ".": "./src/index.ts"
   },
@@ -11,6 +11,9 @@
     "typecheck": "bazel test //packages/ui-dom:typecheck_tests",
     "test": "bazel test //packages/ui-dom:unit_tests",
     "check": "bazel test //packages/ui-dom:check"
+  },
+  "dependencies": {
+    "@ziyixi/ui-kit": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "catalog:",

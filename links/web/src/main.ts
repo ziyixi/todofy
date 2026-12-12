@@ -1,6 +1,10 @@
-/** The launcher's entry: the shared tokens and shell, its own styles, then the page (view.ts) mounted on #app. */
+/**
+ * The launcher's entry: the shared tokens, shell and component kit, its own styles, then the page (view.ts) mounted
+ * on #app.
+ */
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
+import '@ziyixi/ui-kit/kit.css';
 import './styles.css';
 import { mountLauncher } from './view.ts';
 

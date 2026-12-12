@@ -10,7 +10,19 @@ import { Watch_Fetcher, Watch_NotifyPolicy, WatchSchema } from '@ziyixi/proto/wa
 import { PreviewWatchResponseSchema } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { mountApp } from './app.ts';
 import { draftOf, emptyDraft, watchOf } from './settings.ts';
-import { button, buttons, change, FakeServer, mount, NOW, settle, until, watch } from './test/fakeServer.ts';
+import {
+  button,
+  buttons,
+  change,
+  choose,
+  FakeServer,
+  mount,
+  NOW,
+  select,
+  settle,
+  until,
+  watch,
+} from './test/fakeServer.ts';
 
 const text = (root: HTMLElement) => root.textContent ?? '';
 
@@ -93,15 +105,14 @@ describe('the settings form', () => {
   it('saves one browser capture choice with an allowed interval', async () => {
     const server = new FakeServer([watch('news', { checkIntervalMinutes: 60 })]);
     const root = await mount(server, '/watches/news');
-    const capture = root.querySelector('option[value="browser"]')?.parentElement;
-    if (!(capture instanceof HTMLSelectElement)) throw new Error('no capture method');
-    capture.value = 'browser';
-    capture.dispatchEvent(new Event('change'));
-    const interval = [...root.querySelectorAll('label.field')]
-      .find((field) => field.querySelector('.label')?.textContent === '检查频率')
-      ?.querySelector('select');
-    expect(interval?.value).toBe('360');
-    expect([...(interval?.options ?? [])].every((option) => Number(option.value) >= 360)).toBe(true);
+    choose(root, '抓取方式', '浏览器（文字和截图）');
+    const interval = select(root, '检查频率');
+    expect(interval.getAttribute('aria-label')).toBe('检查频率：每 6 小时');
+    interval.click();
+    const intervals = [...document.querySelectorAll('.pc-pop [role="option"]')].map((option) => option.textContent);
+    expect(intervals[0]).toBe('每 6 小时');
+    expect(intervals).not.toContain('每小时');
+    interval.click();
     button(root, '保存设置').click();
     await until(() => server.mutations().length === 1);
     const [save] = server.mutations();
@@ -202,7 +213,7 @@ describe('ignored lines', () => {
     // The toast's 撤销 is gone for the first line; the watch's page lists both, each with 取消忽略.
     window.history.replaceState(null, '', '/watches/news');
     root.replaceChildren();
-    await mountApp(root, { now: () => NOW, confirm: () => true });
+    await mountApp(root, { now: () => NOW, confirm: () => Promise.resolve(true) });
     await until(() => root.querySelectorAll('ul.ignored li').length === 2);
     const first = [...root.querySelectorAll('ul.ignored li')].find((li) =>
       (li.textContent ?? '').includes('Visitors 121'),

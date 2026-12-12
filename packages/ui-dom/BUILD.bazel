@@ -87,6 +87,7 @@ ts_project(
     tsconfig = "//packages/ui-dom:compiler_config",
     deps = [
         "//packages/ui-dom:node_modules/@types/node",
+        "//packages/ui-dom:node_modules/@ziyixi/ui-kit",
         "//packages/ui-dom:node_modules/vitest",
     ],
 )
@@ -99,6 +100,7 @@ alias(
 package_lint(
     deps = [
         "//packages/ui-dom:node_modules/@types/node",
+        "//packages/ui-dom:node_modules/@ziyixi/ui-kit",
         "//packages/ui-dom:node_modules/vitest",
     ],
 )

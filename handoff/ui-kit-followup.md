@@ -13,13 +13,18 @@ Updated: 2026-12-12
    `tools/service-catalog/catalog.py` and `tools/service-catalog/inventory.py --generate`, raise
    `ui/deploy/deploy-vars.mjs`'s guard to 'strict', and open the site through Access. Until then the Worker refuses
    every owner request (the site's README "Before its first real use").
-2. Plain-DOM builders in `@ziyixi/ui-dom` (select, date field, check box, choice cards, confirm) for Watch, Recall,
-   Mailsort, Links and Storage, the last apps with the browser's own controls. Each lowers
-   `tools/web-controls/web_controls_baseline.json` with `--write-baseline`.
+2. Recall, Mailsort and Storage still draw the browser's own controls (the ledger
+   `tools/web-controls/web_controls_baseline.json` lists them). Recall and Mailsort move onto `@ziyixi/ui-dom`'s kit
+   builders as Links and Watch did (their `Host.confirm` becomes `confirmDialog`); Storage's server-written page uses
+   the kit's classes directly. Each lowers the ledger with `--write-baseline`.
+3. `@ziyixi/ui-dom`'s `card`, `kpi`, `meter`, `segmented` and `emptyState` still draw each app's own classes, and the
+   apps' text boxes and form rows are their own: move them onto the kit's `.pc-*` markup so the framework-free apps
+   read like the React ones.
 
 ## Done
 
 - The kit and its site (`docs/history/handoff/2026-12-12-ui-kit.md`), rule UI-KIT and Fleet, Todofy, Model Router,
   Home and Mail Hero on the kit (`docs/history/handoff/2026-12-12-ui-kit-rule.md`), planning-ui on the kit
   (`docs/history/handoff/2026-12-12-ui-kit-planning.md`), Tasks web on the kit
-  (`docs/history/handoff/2026-12-12-ui-kit-tasks-web.md`).
+  (`docs/history/handoff/2026-12-12-ui-kit-tasks-web.md`), the plain-DOM builders with Links and Watch on them
+  (`docs/history/handoff/2026-12-12-ui-kit-dom.md`).

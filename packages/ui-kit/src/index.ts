@@ -14,7 +14,6 @@ export {
   Pills,
   Segmented,
   Tabs,
-  moveIndex,
   type Choice,
   type ChoiceCard,
   type ChoiceCardsProps,
@@ -31,13 +30,11 @@ export {
   Calendar,
   DateField,
   TimeField,
-  dayLabel,
-  dayOf,
-  shiftDay,
   type CalendarProps,
   type DateFieldProps,
   type TimeFieldProps,
 } from './dates.tsx';
+export { dayLabel, dayOf, shiftDay } from './days.ts';
 export { Popover, type Anchor, type CloseReason, type PopoverProps } from './Popover.tsx';
 export {
   Menu,
@@ -48,7 +45,8 @@ export {
   type MenuItem,
   type MenuProps,
 } from './Menu.tsx';
-export { typeahead, type Row } from './list.tsx';
+export { type Row } from './list.tsx';
+export { moveIndex, typeahead } from './keys.ts';
 export { Dialog, type DialogProps } from './Dialog.tsx';
 export {
   KitLanguageScope,

@@ -72,6 +72,7 @@ name = "勾选框"
 group = "选择"
 css = [".pc-check"]
 react = ["Checkbox"]
+dom = ["checkbox"]
 mac = ["KitCheckbox", "KitCheckMark"]
 summary = "独立的是/否选项，或多选里的一项；圆形用于完成任务。"
 
@@ -106,6 +107,7 @@ name = "下拉选择"
 group = "选择"
 css = [".pc-select"]
 react = ["Select"]
+dom = ["selectField"]
 mac = ["KitSelect", "KitOption", "KitOptionList"]
 summary = "从一列选项里选一个，组件库自己画的下拉，不用浏览器原生下拉框。"
 
@@ -124,6 +126,7 @@ name = "日期"
 group = "输入"
 css = [".pc-calendar", ".pc-date-panel"]
 react = ["DateField", "Calendar"]
+dom = ["dateField"]
 mac = ["DateField", "DatePanel"]
 summary = "选一天：按钮写出日期，点开是组件库自己画的月历，不用浏览器的日期框。"
 
@@ -133,6 +136,7 @@ name = "时间"
 group = "输入"
 css = [".pc-time"]
 react = ["TimeField"]
+dom = ["timeField"]
 summary = "一天里的时刻（24 小时制，时和分两格），不用浏览器的时间框。"
 
 [[component]]
@@ -150,6 +154,7 @@ name = "浮层"
 group = "浮层"
 css = [".pc-pop", ".pc-glass"]
 react = ["Popover"]
+dom = ["openPopover"]
 mac = ["Overlays", "glass"]
 summary = "挂在触发元素旁的毛玻璃面板，菜单、下拉和日期面板都用它；放不下时自动翻到上方。"
 
@@ -168,6 +173,7 @@ name = "确认框"
 group = "浮层"
 css = [".pc-dialog"]
 react = ["KitProvider", "useKit"]
+dom = ["confirmDialog"]
 mac = ["Overlays"]
 summary = "删除这类不能直接撤销的动作前问一句；能撤销的就直接做并给撤销提示。"
 

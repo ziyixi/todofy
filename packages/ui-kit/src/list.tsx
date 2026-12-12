@@ -1,6 +1,6 @@
 import { useEffect, useRef, type CSSProperties, type KeyboardEvent, type ReactNode } from 'react';
-import { moveIndex } from './choice.tsx';
 import { KitIcon } from './icons.tsx';
+import { moveIndex, typeahead } from './keys.ts';
 
 /** One row of a menu or a select's list. */
 export interface Row {
@@ -17,17 +17,6 @@ export interface Row {
 
 /** A row's place in the list: a selectable row (by its index among them), a divider or a group caption. */
 export type Slot = { row: Row; index: number } | { separator: true } | { caption: string };
-
-/** The index of the next selectable row after `from` whose label starts with `letter` (type to jump). */
-export function typeahead(rows: readonly Row[], from: number, letter: string): number {
-  const wanted = letter.toLocaleLowerCase();
-  for (let step = 1; step <= rows.length; step++) {
-    const index = (from + step) % rows.length;
-    const row = rows[index];
-    if (row && !row.disabled && row.label.toLocaleLowerCase().startsWith(wanted)) return index;
-  }
-  return from;
-}
 
 export function Dot({ color }: { color: string }) {
   return <span className="pc-menu-dot" aria-hidden="true" style={{ '--pc-dot': color } as CSSProperties} />;

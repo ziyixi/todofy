@@ -242,6 +242,11 @@ button:disabled {
   color: var(--muted);
 }
 
+/* The kit's select and date field stand as tall as the form's own boxes. */
+.field .pc-select {
+  min-height: 2.75rem;
+}
+
 .error {
   color: var(--warn);
   min-height: 1.2em;
@@ -267,16 +272,8 @@ button:disabled {
   color: var(--muted);
 }
 
-.footer label:not(.button) {
+.footer .pc-check {
   margin-right: auto;
-  display: inline-flex;
-  gap: 0.35rem;
-  align-items: center;
-}
-
-.footer input[type='checkbox'] {
-  width: auto;
-  min-height: 0;
 }
 
 .visually-hidden {

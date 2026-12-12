@@ -7,6 +7,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./kit.css": "./src/kit.css",
+    "./plain": "./src/plain.ts",
     "./testing": "./src/testing.ts",
     "./components.toml": "./components.toml"
   },
@@ -21,6 +22,14 @@
   "peerDependencies": {
     "react": "catalog:",
     "react-dom": "catalog:"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    }
   },
   "devDependencies": {
     "@testing-library/dom": "catalog:",

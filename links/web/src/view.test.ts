@@ -80,6 +80,20 @@ function fill(root: HTMLElement, values: Record<string, string>): void {
   }
 }
 
+/** Picks `option` in the kit select named `label` (its trigger reads "label：value"). */
+function choose(root: HTMLElement, label: string, option: string): void {
+  const trigger = [...root.querySelectorAll<HTMLButtonElement>('button.pc-select')].find((node) =>
+    node.getAttribute('aria-label')?.startsWith(`${label}：`),
+  );
+  if (trigger === undefined) throw new Error(`no select ${label}`);
+  trigger.click();
+  const row = [...document.querySelectorAll<HTMLButtonElement>('.pc-pop [role="option"]')].find(
+    (node) => node.textContent === option,
+  );
+  if (row === undefined) throw new Error(`no option ${option}`);
+  row.click();
+}
+
 function submit(root: HTMLElement): void {
   root.querySelector('form')?.dispatchEvent(new Event('submit', { cancelable: true }));
 }
@@ -123,7 +137,8 @@ describe('the launcher', () => {
     type(search(root), 'New');
     button(root, '新建 s/new').click();
     expect(root.querySelector<HTMLInputElement>('[name="key"]')?.value).toBe('new');
-    fill(root, { target: 'https://new.example.com/', visibility: 'public', tags: 'a, b' });
+    fill(root, { target: 'https://new.example.com/', tags: 'a, b' });
+    choose(root, '可见性', '公开：任何人可用');
     submit(root);
     await until(() => keys(root).includes('new'));
     const [call] = server.mutations('/_/api/v1/links');
@@ -190,9 +205,7 @@ describe('the launcher', () => {
     expect(server.mutations(':undelete')).toHaveLength(1);
     button(row(root, 'gh'), '删除').click();
     await until(() => !keys(root).includes('gh'));
-    const toggle = root.querySelector<HTMLInputElement>('input[type="checkbox"]') as HTMLInputElement;
-    toggle.checked = true;
-    toggle.dispatchEvent(new Event('change'));
+    (root.querySelector('.pc-check input') as HTMLInputElement).click();
     await until(() => keys(root).includes('gh'));
     expect(row(root, 'gh').textContent).toContain('已删除');
     button(row(root, 'gh'), '恢复').click();
