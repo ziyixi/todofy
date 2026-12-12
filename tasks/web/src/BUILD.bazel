@@ -926,6 +926,7 @@ js_library(
     srcs = [":components/GoalProgress.tsx"],
     deps = [
         ":src__api",
+        ":src__components__DescriptionMarkdown",
         ":src__components__Dialog",
         ":src__dates",
         "//proto/tasks/ui/v1:ts",
@@ -938,6 +939,7 @@ js_library(
     name = "src__components__GoalDefinition",
     srcs = [":components/GoalDefinition.tsx"],
     deps = [
+        ":src__components__DescriptionMarkdown",
         ":src__components__GoalProgress",
         "//proto/tasks/ui/v1:ts",
         "//proto/ts:protobuf",
