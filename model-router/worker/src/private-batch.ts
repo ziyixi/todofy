@@ -136,7 +136,7 @@ export async function createBatch(
   // takes no in-flight slot, so its count is released at once.
   const { value: batch, release } = await hooks.admitting(async () => {
     const monthCost = await hooks.readMonthCost('anthropic', started, monthSuffix);
-    if (monthCost + reservation >= spendLimitMicrousd('anthropic'))
+    if (monthCost + reservation >= spendLimitMicrousd('anthropic', started))
       throw new RpcError(
         Code.RESOURCE_EXHAUSTED,
         'MODEL_SPEND_LIMIT',

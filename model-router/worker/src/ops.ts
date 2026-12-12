@@ -17,7 +17,7 @@ import {
   BUDGET_CALLERS,
   callerBudget,
   premiseReport,
-  PROVIDER_STOP_MICROUSD,
+  providerStop,
   SPEND_PROVIDERS,
   type SpendProvider,
 } from './budget.ts';
@@ -129,7 +129,7 @@ async function monthEstimates(store: Store, now: number): Promise<[SpendProvider
 /** How many callers' recorded estimates for the month over every limited provider reached their budget.json cap. */
 async function callersAtLimit(store: Store, now: number): Promise<number> {
   const totals = await Promise.all(BUDGET_CALLERS.map((app) => store.monthlyCallerTotal(app, now).catch(() => 0)));
-  return BUDGET_CALLERS.filter((app, i) => (totals[i] ?? 0) >= callerBudget(app).capMicrousd).length;
+  return BUDGET_CALLERS.filter((app, i) => (totals[i] ?? 0) >= callerBudget(app, now).capMicrousd).length;
 }
 
 /**
@@ -146,14 +146,14 @@ async function spendAndKeySignals(
   const estimates = await monthEstimates(store, now);
   const signals: StatusSignal[] = [];
   const anthropic = estimates.find(([provider]) => provider === 'anthropic')?.[1];
-  const anthropicStop = PROVIDER_STOP_MICROUSD.anthropic;
+  const anthropicStop = providerStop('anthropic', now);
   if (anthropic !== undefined && anthropic >= SPEND_WARN_SHARE * anthropicStop && anthropic < anthropicStop)
     signals.push({
       code: 'anthropic_spend_80',
       severity: Severity.WARNING,
       metrics: { percent: Math.floor((anthropic / anthropicStop) * 100) },
     });
-  const stopped = estimates.filter(([provider, cost]) => cost >= PROVIDER_STOP_MICROUSD[provider]);
+  const stopped = estimates.filter(([provider, cost]) => cost >= providerStop(provider, now));
   if (stopped.length)
     signals.push({
       code: 'api_spend_limit',

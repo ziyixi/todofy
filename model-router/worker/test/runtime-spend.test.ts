@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { startHarness, machineToken, origin, sol, api, gemini, bge, seedCost } from './runtime-harness.ts';
-import { callerBudget, PROVIDER_STOP_MICROUSD } from '../src/budget.ts';
+import { callerBudget, providerStop } from '../src/budget.ts';
 
 describe('Monthly spend limits and caller policies on the Router', () => {
   let harness: Awaited<ReturnType<typeof startHarness>>;
@@ -40,7 +40,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     // another caller's spend keeps the console's own cap (budget.json) out of the way.
     const isolated = await startHarness();
     try {
-      await seedCost(isolated, PROVIDER_STOP_MICROUSD.openai - 1, { app: 'newsletter' });
+      await seedCost(isolated, providerStop('openai', Date.now()) - 1, { app: 'newsletter' });
       expect(
         (await isolated.models.generate({ model: api, input: 'Synthetic below-limit request' })).error,
       ).toBeUndefined();
@@ -57,7 +57,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
   it('counts a call without an estimate at its reserved amount', async () => {
     const isolated = await startHarness();
     try {
-      await seedCost(isolated, PROVIDER_STOP_MICROUSD.openai - 200_000, { app: 'newsletter' });
+      await seedCost(isolated, providerStop('openai', Date.now()) - 200_000, { app: 'newsletter' });
       // A snapshot without a price leaves the estimate unknown.
       isolated.openaiReplies.push({
         body: {
@@ -82,7 +82,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     const isolated = await startHarness();
     try {
       // The console's budget.json cap is $2; the provider's stop is far away.
-      await seedCost(isolated, callerBudget('console').capMicrousd - 200_000);
+      await seedCost(isolated, callerBudget('console', Date.now()).capMicrousd - 200_000);
       isolated.openaiReplies.push({
         body: {
           model: 'gpt-6.1-sol-synthetic-snapshot',
@@ -106,7 +106,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     const now = new Date();
     const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
     const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
-    const stop = PROVIDER_STOP_MICROUSD.openai;
+    const stop = providerStop('openai', Date.now());
     await seedCost(harness, stop, { started: start - 1 });
     await seedCost(harness, stop, { started: next });
     await seedCost(harness, stop, { model: sol, started: start });
@@ -118,7 +118,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
   });
 
   it('leaves Codex and Claude on their existing paths when the OpenAI API estimate is at the limit', async () => {
-    await seedCost(harness, PROVIDER_STOP_MICROUSD.openai, { app: 'newsletter' });
+    await seedCost(harness, providerStop('openai', Date.now()), { app: 'newsletter' });
     expect(
       (await harness.models.generate({ model: sol, input: 'Synthetic Codex request at API limit' })).error,
     ).toBeUndefined();
@@ -190,11 +190,17 @@ describe('Monthly spend limits and caller policies on the Router', () => {
   it('raises the spend and key signals from the request ledger', async () => {
     const haiku = 'claude-haiku-5-5';
     const started = Date.now() - 10_000;
-    // budget.json: Anthropic stops at $95 (80% is $76), OpenAI at $10; Newsletter's cap is $35, the private jobs' $40
-    // and the console's $2, so all three of these callers are at their caps.
+    // budget.json for this month: Newsletter at $40 and the private jobs at their cap are both at their caps and put
+    // Anthropic between 80% of its stop and the stop; the console's $10 on OpenAI is at its $2 cap and OpenAI's stop.
+    const jobsCap = callerBudget('private-jobs', started).capMicrousd;
+    const anthropic = 40_000_000 + jobsCap;
+    const anthropicStop = providerStop('anthropic', started);
+    expect(anthropic).toBeGreaterThanOrEqual(0.8 * anthropicStop);
+    expect(anthropic).toBeLessThan(anthropicStop);
+    expect(callerBudget('newsletter', started).capMicrousd).toBeLessThanOrEqual(40_000_000);
     await seedCost(harness, 40_000_000, { model: 'claude-sonnet-5-5', app: 'newsletter', started });
-    await seedCost(harness, 40_000_000, { model: haiku, app: 'private-jobs', started });
-    await seedCost(harness, 10_000_000, { started });
+    await seedCost(harness, jobsCap, { model: haiku, app: 'private-jobs', started });
+    await seedCost(harness, providerStop('openai', started), { started });
     // A Gemini key refused once before a success is no longer refused; the Claude key's three refusals stand.
     await seedCost(harness, 0, { model: gemini, state: 'failed', reason: 'MODEL_AUTH', started: started + 1 });
     await seedCost(harness, 0, { model: gemini, started: started + 2 });
@@ -207,13 +213,17 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     };
     const status = (await (await ops.fetch(origin)).json()) as Status;
     expect(status.counters).toMatchObject({
-      anthropic_estimated_month_usd: 80,
+      anthropic_estimated_month_usd: anthropic / 1_000_000,
       openai_estimated_month_usd: 10,
       gemini_estimated_month_usd: 0,
     });
     expect(status.signals).toEqual(
       expect.arrayContaining([
-        { code: 'anthropic_spend_80', severity: 'warning', metrics: { percent: 84 } },
+        {
+          code: 'anthropic_spend_80',
+          severity: 'warning',
+          metrics: { percent: Math.floor((anthropic / anthropicStop) * 100) },
+        },
         { code: 'api_spend_limit', severity: 'warning', metrics: { openai_estimated_month_usd: 10 } },
         { code: 'caller_spend_limit', severity: 'warning', metrics: { count: 3 } },
         { code: 'provider_auth_failed', severity: 'critical', metrics: { anthropic_auth_failures: 3 } },

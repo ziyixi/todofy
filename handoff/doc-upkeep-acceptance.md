@@ -11,5 +11,8 @@ Updated: 2026-12-12
 2. After new commits it lands one public pull request (and a private one when private documents drifted) whose squash
    commit ends with the `Doc-Upkeep:` trailer, merged by the run once `CI gate` is green.
 3. Its state file names the range ends it checked, so the next run starts after them.
+4. The front page: while Antigravity's rewrite of `README.md` has not landed the runs leave it alone; the first run
+   after it lands records it as the reference and keeps it current in its style
+   ([the front page](../docs/doc-upkeep.md#the-front-page)).
 
-Archive this file once 1 to 3 are observed.
+Archive this file once 1 to 4 are observed.

@@ -4,8 +4,8 @@
 
 1. budget_facts.py turns budget.json into Lean data, appended to Gate.lean's rules.
 2. `lean --run` prints the findings in plain words.
-3. check_lean.py compiles the same file with `budget_holds` appended (`BudgetGate.gate ... = true`, by `decide`), with
-   warnings as errors, and audits every theorem's axioms.
+3. check_lean.py compiles the same file with `budget_holds` appended (`BudgetGate.gateAll configs = true`, by
+   `decide`: the base budget and every month's own), with warnings as errors, and audits every theorem's axioms.
 
 The test that runs it belongs to the Router (contracts/ names no application), so the Router's own check holds every
 cap change to the total. Standard library only.
@@ -21,13 +21,14 @@ import budget_facts
 import check_lean
 
 GATE = pathlib.Path(__file__).parent / "Gate.lean"
-ARGS = "Contracts.BudgetFacts.total Contracts.BudgetFacts.stops Contracts.BudgetFacts.callers"
+ARGS = "Contracts.BudgetFacts.configs"
 REPORT = f"\ndef main : IO UInt32 := Contracts.BudgetGate.report {ARGS}\n"
 THEOREM = f"""
 namespace Contracts.BudgetGate
 
-/-- The declared bounds add up to at most the total, and every caller can be admitted. -/
-theorem budget_holds : gate {ARGS} = true := by decide
+/-- In the base budget and every month's own, the declared bounds add up to at most the total, and every caller can be
+admitted. -/
+theorem budget_holds : gateAll {ARGS} = true := by decide
 
 end Contracts.BudgetGate
 """
