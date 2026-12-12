@@ -6,9 +6,6 @@
   "dashboard/web/src/styles/base.css": {
     "no-descending-specificity": 1
   },
-  "fleet/web/src/style.css": {
-    "no-descending-specificity": 5
-  },
   "mail-hero/web/src/styles.css": {
     "block-no-empty": 1,
     "declaration-no-important": 6,
@@ -19,8 +16,5 @@
   },
   "model-router/web/src/style.css": {
     "no-descending-specificity": 17
-  },
-  "recall/web/src/styles.css": {
-    "no-descending-specificity": 5
   }
 }

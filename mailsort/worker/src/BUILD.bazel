@@ -260,6 +260,7 @@ ts_source_library(
         "//proto/common/backup/v1:ts",
         "//proto/common/errors/v1:ts",
         "//proto/mailsort/ui/v2:ts",
+        "//proto/ts:field-mask",
         "//proto/ts:rpc-status",
     ],
 )

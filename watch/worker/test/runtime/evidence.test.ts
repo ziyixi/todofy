@@ -130,10 +130,10 @@ beforeAll(async () => {
           }
           return object;
         }} : this.env.EVIDENCE_STORE;
-        const pair = await saveEvidence(this.store, bucket, 'synthetic', 'read-one', input.now, document);
+        const pair = await saveEvidence(this.store, bucket, { id: 'synthetic', read_hash: 'read-one' }, input.now, document);
         if (input.pinBaseline && pair) {
           const normalized = await encodeSnapshot({lines:['Synthetic baseline'],keys:['Synthetic baseline'],number:null,availability:null,truncated:false});
-          const id = this.store.insertSnapshot('synthetic',input.now,'synthetic',normalized.lines,normalized.bytes,pair.after);
+          const id = this.store.insertSnapshot('synthetic',input.now,'synthetic',normalized,pair.after);
           this.store.updateWatch('synthetic',{baseline_id:id});
         }
         await cleanEvidence(this.store, this.env.EVIDENCE_STORE);

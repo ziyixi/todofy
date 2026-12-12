@@ -37,6 +37,36 @@ export const CLASSIFICATION_OUTPUT_SCHEMA = {
   additionalProperties: false,
 };
 
+/** One answered mail: one of the batch's IDs not answered before, a bucket, and a reason of at most 1000 characters. */
+function classificationItem(
+  item: unknown,
+  ids: ReadonlySet<string>,
+  seen: ReadonlySet<string>,
+): ClassificationItem | null {
+  if (
+    !item ||
+    typeof item !== 'object' ||
+    Array.isArray(item) ||
+    Object.keys(item).length !== 3 ||
+    !('id' in item) ||
+    !('bucket' in item) ||
+    !('reason' in item)
+  )
+    return null;
+  const { id, bucket, reason } = item;
+  if (
+    typeof id !== 'string' ||
+    !ids.has(id) ||
+    seen.has(id) ||
+    (bucket !== 'P1' && bucket !== 'P2' && bucket !== 'P3' && bucket !== 'P4') ||
+    typeof reason !== 'string' ||
+    !reason.trim() ||
+    reason.length > 1000
+  )
+    return null;
+  return { id, bucket, reason };
+}
+
 export function classificationItems(value: unknown, ids: ReadonlySet<string>): ClassificationItem[] | null {
   if (
     !value ||
@@ -50,30 +80,11 @@ export function classificationItems(value: unknown, ids: ReadonlySet<string>): C
     return null;
   const seen = new Set<string>();
   const items: ClassificationItem[] = [];
-  for (const item of value.items as unknown[]) {
-    if (
-      !item ||
-      typeof item !== 'object' ||
-      Array.isArray(item) ||
-      Object.keys(item).length !== 3 ||
-      !('id' in item) ||
-      !('bucket' in item) ||
-      !('reason' in item)
-    )
-      return null;
-    const { id, bucket, reason } = item;
-    if (
-      typeof id !== 'string' ||
-      !ids.has(id) ||
-      seen.has(id) ||
-      (bucket !== 'P1' && bucket !== 'P2' && bucket !== 'P3' && bucket !== 'P4') ||
-      typeof reason !== 'string' ||
-      !reason.trim() ||
-      reason.length > 1000
-    )
-      return null;
-    seen.add(id);
-    items.push({ id, bucket, reason });
+  for (const entry of value.items as unknown[]) {
+    const item = classificationItem(entry, ids, seen);
+    if (item === null) return null;
+    seen.add(item.id);
+    items.push(item);
   }
   return items;
 }

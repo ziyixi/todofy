@@ -235,8 +235,13 @@ async function main(): Promise<void> {
   }
 }
 
-/** The whole path; answers the tokens it made, which the dev server's log must not hold. */
-async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
+type MachineInit = { method?: string; headers?: Record<string, string>; body?: Uint8Array };
+
+/**
+ * The owner API through the shared client the UI uses (web/src/api.ts), the dev server's loopback login standing in for
+ * Access.
+ */
+function ownerApi(origin: string) {
   const send = async (call: HttpCall): Promise<Response> => {
     const headers: Record<string, string> = { accept: 'application/json' };
     if (call.httpMethod !== 'GET') {
@@ -248,33 +253,49 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
       ...(call.body === undefined ? {} : { body: call.body }),
     });
   };
-  // The owner API through the shared client the UI uses (web/src/api.ts), the dev server's loopback login standing in
-  // for Access.
-  const api = createHttpClient(RecallUiService, send);
-  const machine = (
-    path: string,
-    token: string,
-    init: { method?: string; headers?: Record<string, string>; body?: Uint8Array } = {},
-  ) =>
-    fetch(`${origin}/api/machine/v1/${path}`, {
-      ...init,
-      headers: { authorization: `Bearer ${token}`, ...init.headers },
-    });
-  const feed = async (): Promise<WirePage> => {
-    const response = await machine('changes?after=0&limit=500', EXPORT_TOKEN);
-    check(response.status === 200, 'the feed answers the export token');
-    const json = await response.json<WirePage>();
-    fromWire(ChangePageSchema, json, { strict: true });
-    return json;
-  };
+  return createHttpClient(RecallUiService, send);
+}
 
+/** What the run's steps share: the local Worker, the fake Dropbox, the owner API and the two machine tokens. */
+interface Smoke {
+  readonly origin: string;
+  readonly dropbox: FakeDropbox;
+  readonly api: ReturnType<typeof ownerApi>;
+  readonly ingestToken: string;
+  readonly exportToken: string;
+}
+
+/** A machine route of the local Worker, with a bearer token. */
+function machine(origin: string, path: string, token: string, init: MachineInit = {}): Promise<Response> {
+  return fetch(`${origin}/api/machine/v1/${path}`, {
+    ...init,
+    headers: { authorization: `Bearer ${token}`, ...init.headers },
+  });
+}
+
+/** The whole change feed, read with the export token, strictly a ChangePage. */
+async function feed(smoke: Smoke): Promise<WirePage> {
+  const response = await machine(smoke.origin, 'changes?after=0&limit=500', smoke.exportToken);
+  check(response.status === 200, 'the feed answers the export token');
+  const json = await response.json<WirePage>();
+  fromWire(ChangePageSchema, json, { strict: true });
+  return json;
+}
+
+/**
+ * GET /health, then 设置 → 插件口令: the owner makes the extension's token, and the feed's (optional) export token,
+ * each shown once and opening its own route only. (The Worker keeps the digests a minute and looks again for a refused
+ * token after 10 s, so the first machine call comes after both.)
+ */
+async function machineTokens(
+  origin: string,
+  api: ReturnType<typeof ownerApi>,
+): Promise<{ ingestToken: string; exportToken: string }> {
   const health = await fetch(`${origin}/health`);
   check(
     health.status === 200 && (await health.json<{ service: string }>()).service === 'recall',
     'GET /health answers',
   );
-  // 设置 → 插件口令: the owner makes the extension's token, and the feed's (optional) export token. (The Worker keeps
-  // the digests a minute and looks again for a refused token after 10 s, so the first machine call comes after both.)
   const ingest = await api.regenerateMachineToken({ name: 'machineTokens/ingest', requestId: crypto.randomUUID() });
   const exported = await api.regenerateMachineToken({ name: 'machineTokens/export', requestId: crypto.randomUUID() });
   const INGEST_TOKEN = ingest.token;
@@ -285,10 +306,10 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
   );
   const shown = await (await fetch(`${origin}/api/v1/serviceStatus`)).text();
   check(!shown.includes(INGEST_TOKEN) && !shown.includes(EXPORT_TOKEN), 'the status never shows a token again');
-  check((await machine('changes', INGEST_TOKEN)).status === 401, 'the ingest token does not open the feed');
+  check((await machine(origin, 'changes', INGEST_TOKEN)).status === 401, 'the ingest token does not open the feed');
   check(
     (
-      await machine('batches', EXPORT_TOKEN, {
+      await machine(origin, 'batches', EXPORT_TOKEN, {
         method: 'POST',
         headers: { 'content-type': 'application/gzip' },
         body: new Uint8Array(),
@@ -296,9 +317,15 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
     ).status === 401,
     'the export token does not open the upload',
   );
-  check((await machine('other', EXPORT_TOKEN)).status === 404, 'any other machine path is 404');
+  check((await machine(origin, 'other', EXPORT_TOKEN)).status === 404, 'any other machine path is 404');
+  return { ingestToken: INGEST_TOKEN, exportToken: EXPORT_TOKEN };
+}
 
-  // The owner keeps a site's texts out and another site to its name (设置 → 网站名单), before the extension has heard.
+/**
+ * The owner keeps a site's texts out and another site to its name (设置 → 网站名单), before the extension has heard.
+ * Answers the lists' new etag.
+ */
+async function ownerLists(api: ReturnType<typeof ownerApi>): Promise<string> {
   const settings = await api.getSettings({ name: 'settings' });
   const updated = await api.updateSettings({
     settings: { name: 'settings', denylistPatterns: [DENIED_SITE], siteOnlyPatterns: [SITE_ONLY], etag: settings.etag },
@@ -311,9 +338,27 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
       updated.etag !== settings.etag,
     "the owner API takes the owner's two lists with the etag",
   );
+  return updated.etag;
+}
 
-  // The extension uploads its session, then sends the heartbeat.
-  const report = await uploadAsTheExtension(origin, INGEST_TOKEN);
+type IngestItem = IngestBatch['items'][number];
+type Visit = Extract<IngestItem, { kind: 'visit' }>['visit'];
+
+/** The extension's session as it uploaded it: the batch, its visits (five of them by role), and the article's text. */
+interface Session {
+  readonly batch: IngestBatch;
+  readonly visits: readonly Visit[];
+  readonly article: Visit;
+  readonly map: Visit;
+  readonly mail: Visit;
+  readonly team: Visit;
+  readonly dotted: Visit;
+  readonly text: Extract<IngestItem, { kind: 'document' }>['document'];
+}
+
+/** The extension uploads its session, then sends the heartbeat; the upload's answer brings it the owner's lists. */
+async function extensionSession(smoke: Smoke, etag: string): Promise<Session> {
+  const report = await uploadAsTheExtension(smoke.origin, smoke.ingestToken);
   const batch = report.sent[0];
   if (batch === undefined) throw new Error('smoke: the extension sent nothing');
   check(
@@ -331,7 +376,7 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
   check(
     report.denylist.patterns.join() === DENIED_SITE &&
       report.denylist.siteOnly.join() === SITE_ONLY &&
-      report.denylist.etag === updated.etag,
+      report.denylist.etag === etag,
     "the upload's answer brought the owner's two lists and their etag to the extension",
   );
   const visits = batch.items.flatMap((item) => (item.kind === 'visit' ? [item.visit] : []));
@@ -349,9 +394,13 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
   ) {
     throw new Error('smoke: the session is not what the extension should record');
   }
+  return { batch, visits, article, map, mail, team, dotted, text };
+}
 
-  // The change feed: each record as the extension sent it, after the server's own denylist.
-  const first = await feed();
+/** The change feed: each visit as the extension sent it, after the server's own denylist. Answers the feed. */
+async function checkFeedVisits(smoke: Smoke, session: Session): Promise<WirePage> {
+  const { visits, map, mail, team, dotted } = session;
+  const first = await feed(smoke);
   const byId = new Map(first.changes.map((change) => [change.id, change]));
   check(
     visits.every(
@@ -380,7 +429,16 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
       byId.get(`visits/${dotted.id}`)?.visit?.site === 'guides.example.com',
     'a host written with a trailing dot is recorded without it',
   );
-  const documentChange = byId.get(`documents/${text.id}`);
+  return first;
+}
+
+/**
+ * The article's text in the feed, joined to its visit, and the blob route: the stored bytes, their digest, the text the
+ * extension sent (already scrubbed). Answers the blob's path.
+ */
+async function checkFeedText(smoke: Smoke, session: Session, first: WirePage): Promise<string> {
+  const { article, text } = session;
+  const documentChange = first.changes.find((change) => change.id === `documents/${text.id}`);
   check(
     documentChange?.page_id === article.page_id && documentChange.document?.visit === `visits/${article.id}`,
     "the article's text is in the feed, joined to its visit",
@@ -390,11 +448,9 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
     "the denylisted site's text, uploaded before the extension knew the list, was dropped by the server",
   );
   check(first.last_seq === first.head_seq && first.changes.length === 7, 'a short page: last_seq is head_seq');
-
-  // The blob route: the stored bytes, their digest, the text the extension sent (already scrubbed).
   const blob = documentChange?.blobs[0];
   if (blob === undefined) throw new Error('smoke: the document change has no blob');
-  const blobResponse = await machine(`blobs/${blob.path}`, EXPORT_TOKEN);
+  const blobResponse = await machine(smoke.origin, `blobs/${blob.path}`, smoke.exportToken);
   const bytes = new Uint8Array(await blobResponse.arrayBuffer());
   check(
     blobResponse.status === 200 && bytes.length === blob.size_bytes && sha256(bytes) === blob.sha256,
@@ -408,8 +464,13 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
     new TextDecoder().decode(gunzipSync(bytes)) === text.text && text.text.includes('api_key=[redacted]'),
     'the stored text is the scrubbed text the extension sent',
   );
+  return blob.path;
+}
 
-  // The owner API, as the UI calls it.
+/** The owner API, as the UI calls it: the status, the timeline, search with a snippet, the page and its text. */
+async function checkOwnerViews(smoke: Smoke, session: Session, first: WirePage): Promise<void> {
+  const { api } = smoke;
+  const { batch, visits, article, text } = session;
   const status = await api.getServiceStatus({ name: 'serviceStatus' });
   check(
     status.devices[0]?.deviceId === batch.device.device_id &&
@@ -439,9 +500,21 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
   const page = await api.getPage({ name: `pages/${article.page_id}` });
   const latest = await api.getDocument({ name: page.latestDocument });
   check(latest.text === text.text, "GetDocument (the page detail) gives the article's text");
+}
 
-  // An old device's late upload: a page read 400 days ago with its text (nothing is refused for its age), past the
-  // retention window (seven days until the owner changes it). It waits for Dropbox: nothing leaves Cloudflare before.
+/** The late upload's page and text, its blob, and the feed as it stood before the archive's first pass. */
+interface OldText {
+  readonly page: string;
+  readonly document: string;
+  readonly blob: WireBlob;
+  readonly feed: WirePage;
+}
+
+/**
+ * An old device's late upload: a page read 400 days ago with its text (nothing is refused for its age), past the
+ * retention window (seven days until the owner changes it). It waits for Dropbox: nothing leaves Cloudflare before.
+ */
+async function lateUpload(smoke: Smoke, session: Session): Promise<OldText> {
   const old = normalizeUrl(OLD_URL);
   if (old === null) throw new Error('smoke: the old URL does not normalize');
   const oldPage = await pageIdOf(old.url);
@@ -453,7 +526,7 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
     version: 'recall-ingest-v1',
     batch_id: crypto.randomUUID(),
     sent_time: new Date(sentMs).toISOString(),
-    device: { ...batch.device, queued_count: 0 },
+    device: { ...session.batch.device, queued_count: 0 },
     items: [
       {
         kind: 'visit',
@@ -483,7 +556,7 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
       },
     ],
   };
-  const oldUpload = await machine('batches', INGEST_TOKEN, {
+  const oldUpload = await machine(smoke.origin, 'batches', smoke.ingestToken, {
     method: 'POST',
     headers: { 'content-type': 'application/gzip' },
     body: gzipSync(JSON.stringify(oldBatch)),
@@ -492,22 +565,31 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
     oldUpload.status === 200 && (await oldUpload.json<{ accepted_count: number }>()).accepted_count === 2,
     'a late upload of a page read 400 days ago is accepted',
   );
-  const beforeArchive = await feed();
+  const beforeArchive = await feed(smoke);
   const oldBlob = beforeArchive.changes.find((change) => change.id === `documents/${oldDocument}`)?.blobs[0];
   if (oldBlob === undefined) throw new Error('smoke: the old text is not in the feed');
-  const paused = await api.getServiceStatus({ name: 'serviceStatus' });
+  const paused = await smoke.api.getServiceStatus({ name: 'serviceStatus' });
   check(
     paused.textRetentionDays === 7 &&
       paused.textRetentionPausedReason === 'dropbox_not_connected' &&
       paused.archivedTextCount === 0,
     'before Dropbox is connected, retention waits and says why',
   );
-  check((await machine(`blobs/${oldBlob.path}`, EXPORT_TOKEN)).status === 200, 'the old text is still in Cloudflare');
+  check(
+    (await machine(smoke.origin, `blobs/${oldBlob.path}`, smoke.exportToken)).status === 200,
+    'the old text is still in Cloudflare',
+  );
+  return { page: oldPage, document: oldDocument, blob: oldBlob, feed: beforeArchive };
+}
 
-  // 设置 → 备份到 Dropbox: the App key, 连接, Dropbox's page (the fake approves at once), back to the callback.
-  const { authorizeUrl } = await api.connectDropboxBackup({
+/**
+ * 设置 → 备份到 Dropbox: the App key, 连接, Dropbox's page (the fake approves at once), back to the callback. Answers the
+ * authorize URL.
+ */
+async function connectDropbox(smoke: Smoke): Promise<string> {
+  const { authorizeUrl } = await smoke.api.connectDropboxBackup({
     name: 'dropboxBackup',
-    appKey: dropbox.appKey,
+    appKey: smoke.dropbox.appKey,
     requestId: crypto.randomUUID(),
   });
   const approved = await fetch(authorizeUrl, { redirect: 'manual' });
@@ -516,37 +598,46 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
     back.origin === 'https://recall.localhost' && back.pathname === '/api/dropbox/callback',
     "Dropbox sends the browser back to recall's callback",
   );
-  const connected = await fetch(`${origin}${back.pathname}${back.search}`, { redirect: 'manual' });
+  const connected = await fetch(`${smoke.origin}${back.pathname}${back.search}`, { redirect: 'manual' });
   check(
     connected.status === 303 && connected.headers.get('location') === '/settings?dropbox=connected',
     'the callback exchanges the code (PKCE, the App key alone) and returns to 设置',
   );
-  const caughtUp = async (seq: number) => {
-    const started = Date.now();
-    for (;;) {
-      const state = dropbox.files.get('/state.json');
-      if (
-        state !== undefined &&
-        (JSON.parse(new TextDecoder().decode(state)) as { synced_seq: number }).synced_seq === seq
-      )
-        return;
-      if (Date.now() - started > 30_000) throw new Error('smoke: the archive did not reach Dropbox within 30 s');
-      await new Promise((resolve) => setTimeout(resolve, 250));
-    }
-  };
-  await caughtUp(beforeArchive.head_seq);
-  check(true, "the alarm's first pass wrote the archive to Dropbox");
-  checkArchive(dropbox, beforeArchive, null);
-  const synced = (await api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup;
-  check(
-    synced?.connected === true && synced.syncedSeq === beforeArchive.head_seq && synced.pendingCount === 0,
-    'GetServiceStatus shows Dropbox connected and caught up',
-  );
+  return authorizeUrl;
+}
 
-  // The retention step right after that pass: the old text, now confirmed in Dropbox, leaves Cloudflare. Not a deletion.
+/** Waits (30 s at most) until the archive's state.json in the fake's app folder says it synced up to `seq`. */
+async function caughtUp(dropbox: FakeDropbox, seq: number): Promise<void> {
   const started = Date.now();
   for (;;) {
-    const answer = await machine(`blobs/${oldBlob.path}`, EXPORT_TOKEN);
+    const state = dropbox.files.get('/state.json');
+    if (
+      state !== undefined &&
+      (JSON.parse(new TextDecoder().decode(state)) as { synced_seq: number }).synced_seq === seq
+    )
+      return;
+    if (Date.now() - started > 30_000) throw new Error('smoke: the archive did not reach Dropbox within 30 s');
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
+/**
+ * The alarm's first pass writes the archive to Dropbox, and the retention step right after it moves the old text,
+ * now confirmed in Dropbox, out of Cloudflare. Not a deletion: the page, its search and the feed stay as they were.
+ */
+async function checkRetention(smoke: Smoke, old: OldText): Promise<void> {
+  const { api, dropbox } = smoke;
+  await caughtUp(dropbox, old.feed.head_seq);
+  check(true, "the alarm's first pass wrote the archive to Dropbox");
+  checkArchive(dropbox, old.feed, null);
+  const synced = (await api.getServiceStatus({ name: 'serviceStatus' })).dropboxBackup;
+  check(
+    synced?.connected === true && synced.syncedSeq === old.feed.head_seq && synced.pendingCount === 0,
+    'GetServiceStatus shows Dropbox connected and caught up',
+  );
+  const started = Date.now();
+  for (;;) {
+    const answer = await machine(smoke.origin, `blobs/${old.blob.path}`, smoke.exportToken);
     await answer.arrayBuffer();
     if (answer.status === 410) break;
     if (Date.now() - started > 30_000)
@@ -557,47 +648,53 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
     true,
     'after the pass that wrote it to Dropbox, the text past the window left Cloudflare: the blob route answers 410',
   );
-  const archivedBytes = dropbox.files.get(`/blobs/${oldBlob.path}`);
+  const archivedBytes = dropbox.files.get(`/blobs/${old.blob.path}`);
   check(
     archivedBytes !== undefined &&
-      sha256(archivedBytes) === oldBlob.sha256 &&
+      sha256(archivedBytes) === old.blob.sha256 &&
       new TextDecoder().decode(gunzipSync(archivedBytes)) === OLD_TEXT,
     'Dropbox holds the old text, byte for byte',
   );
-  const archivedDetail = await api.getDocument({ name: `pages/${oldPage}/documents/${oldDocument}` });
+  const archivedDetail = await api.getDocument({ name: `pages/${old.page}/documents/${old.document}` });
   check(
     archivedDetail.textArchived &&
       archivedDetail.text === OLD_TEXT &&
-      archivedDetail.archivePath === `blobs/${oldBlob.path}`,
+      archivedDetail.archivePath === `blobs/${old.blob.path}`,
     'GetDocument reads the archived text from Dropbox',
   );
-  check((await api.getPage({ name: `pages/${oldPage}` })).visitCount === 1, 'the page and its visit stay');
+  check((await api.getPage({ name: `pages/${old.page}` })).visitCount === 1, 'the page and its visit stay');
   const byTitle = await api.searchPages({ query: '旧笔记' });
   check(
     (await api.searchPages({ query: 'quokka-retention' })).results.length === 1 &&
-      byTitle.results.some((result) => result.page === `pages/${oldPage}`),
+      byTitle.results.some((result) => result.page === `pages/${old.page}`),
     'archived text remains searchable, along with its title',
   );
-  deepStrictEqual(await feed(), beforeArchive);
+  deepStrictEqual(await feed(smoke), old.feed);
   check(true, 'retention changed nothing in the feed: no tombstone, no new seq');
   const retained = await api.getServiceStatus({ name: 'serviceStatus' });
   check(
     retained.archivedTextCount === 1 && retained.documentCount === 2 && retained.textRetentionPausedReason === '',
     'GetServiceStatus counts one text in Cloudflare and one only in Dropbox',
   );
+}
 
-  // The owner deletes the article's page: its records leave the feed, a tombstone takes their place, and the next pass
-  // adds the tombstone line; Dropbox keeps every file it had (the archive only grows).
+/**
+ * The owner deletes the article's page: its records leave the feed, a tombstone takes their place, and the next pass
+ * adds the tombstone line; Dropbox keeps every file it had (the archive only grows), `blobPath` (the article's) too.
+ */
+async function checkDeletion(smoke: Smoke, session: Session, blobPath: string): Promise<void> {
+  const { dropbox } = smoke;
+  const { article } = session;
   const kept = new Map(dropbox.files);
-  await api.deletePage({ name: `pages/${article.page_id}`, requestId: crypto.randomUUID() });
-  const second = await feed();
+  await smoke.api.deletePage({ name: `pages/${article.page_id}`, requestId: crypto.randomUUID() });
+  const second = await feed(smoke);
   check(
     second.changes.every((change) => change.page_id !== article.page_id) &&
       second.changes.some((change) => change.tombstone?.target === `pages/${article.page_id}`),
     "after DeletePage the feed holds the page's tombstone instead of its records",
   );
-  await caughtUp(second.head_seq);
-  checkArchive(dropbox, second, blob.path);
+  await caughtUp(dropbox, second.head_seq);
+  checkArchive(dropbox, second, blobPath);
   check(
     [...kept.keys()].every((path) => dropbox.files.has(path)),
     'Dropbox kept every file it had',
@@ -613,7 +710,23 @@ async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
       new Set(uploadsOf('/blobs/').map((call) => call.path)).size === uploadsOf('/blobs/').length,
     'each blob was added once, never overwritten',
   );
-  return [INGEST_TOKEN, EXPORT_TOKEN, new URL(authorizeUrl).searchParams.get('state') ?? ''];
+}
+
+/** The whole path; answers the tokens it made (and the OAuth state), which the dev server's log must not hold. */
+async function run(origin: string, dropbox: FakeDropbox): Promise<string[]> {
+  const api = ownerApi(origin);
+  const tokens = await machineTokens(origin, api);
+  const smoke: Smoke = { origin, dropbox, api, ...tokens };
+  const etag = await ownerLists(api);
+  const session = await extensionSession(smoke, etag);
+  const first = await checkFeedVisits(smoke, session);
+  const blobPath = await checkFeedText(smoke, session, first);
+  await checkOwnerViews(smoke, session, first);
+  const old = await lateUpload(smoke, session);
+  const authorizeUrl = await connectDropbox(smoke);
+  await checkRetention(smoke, old);
+  await checkDeletion(smoke, session, blobPath);
+  return [tokens.ingestToken, tokens.exportToken, new URL(authorizeUrl).searchParams.get('state') ?? ''];
 }
 
 /**

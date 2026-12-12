@@ -326,10 +326,12 @@ function backupStale(): unknown {
   target.setMeta('auth_state', 'ok');
   target.setMeta('last_sync_at', String(NOW - 4 * MINUTE));
   return sortStatus(target, env, NOW, {
-    status: 'failed',
-    last_backup_at: NOW - 4 * 24 * HOUR - MINUTE,
-    last_key: 'backups/2026-10-01T000000Z/',
-    since: NOW - 40 * 24 * HOUR,
+    backup: {
+      status: 'failed',
+      last_backup_at: NOW - 4 * 24 * HOUR - MINUTE,
+      last_key: 'backups/2026-10-01T000000Z/',
+      since: NOW - 40 * 24 * HOUR,
+    },
   });
 }
 
@@ -367,16 +369,14 @@ test("the monthly restore drill: its age once one passed, a failed drill's code,
       rows: 0,
     },
   };
-  const failed = sortStatus(target, { ...env, MODE: 'off' }, NOW, null, null, drill);
+  const failed = sortStatus(target, { ...env, MODE: 'off' }, NOW, { drill });
   expect(validate(SCHEMA, 'OpsStatus', failed)).toEqual([]);
   expect(failed.signals).toMatchObject([
     { code: 'restore_drill_failed', severity: 'warning', metrics: { part_sha256: 1, age_hours: 1 } },
   ]);
   expect(failed.counters.restore_drill_age_hours).toBe(3);
-  const never = sortStatus(target, { ...env, MODE: 'off' }, NOW, null, null, {
-    ...drill,
-    last: null,
-    last_passed_at: null,
+  const never = sortStatus(target, { ...env, MODE: 'off' }, NOW, {
+    drill: { ...drill, last: null, last_passed_at: null },
   });
   expect(never.signals).toMatchObject([
     { code: 'restore_drill_stale', severity: 'warning', metrics: { has_passed: 0 } },

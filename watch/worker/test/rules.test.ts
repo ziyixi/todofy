@@ -556,7 +556,7 @@ describe('scheduler, pipeline, and backup cell helpers', () => {
     } as unknown as CheckDeps;
     const row = { id: 'w1' } as WatchRow;
     const pending = { id: 'c1', summary: '新增 1 行', snapshot_id: 42 } as ChangeRow;
-    decideAsSeen(deps, row, cfg, pending, T, '（未完成二次确认）');
+    decideAsSeen({ deps, row, config: cfg, at: { now: T, fetchedAt: null } }, pending, '（未完成二次确认）');
     expect(calls.change).toEqual({
       id: 'c1',
       fields: { state: 'confirmed', resolve_time: T, summary: '新增 1 行（未完成二次确认）', before_snapshot_id: null },

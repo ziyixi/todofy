@@ -143,19 +143,38 @@ function providerSignals(
   return modelError !== '' ? [signal(modelSignal(provider, modelError), Severity.WARNING, {})] : [];
 }
 
+/** Gmail's signals while sorting is on: its authorization, and a sync older than SYNC_STALE_MS. */
+function gmailSignals(store: Store, auth: ReturnType<typeof authState>, synced: number | null, now: number): Signal[] {
+  if (auth === 'failed')
+    return [
+      signal('gmail_auth_failed', Severity.CRITICAL, { failures: Number(store.getMeta('auth_failures') ?? '0') }),
+    ];
+  if (auth === 'not_configured') return [signal('gmail_not_configured', Severity.WARNING, {})];
+  if (auth === 'ok' && (synced === null || now - synced > SYNC_STALE_MS))
+    return [
+      signal(
+        'sync_stale',
+        Severity.WARNING,
+        synced === null ? {} : { minutes: Math.floor((now - synced) / MINUTE) },
+        synced ?? undefined,
+      ),
+    ];
+  return [];
+}
+
+/** The daily backup's facts (null without its bucket), its second copy's and the monthly restore drill's record. */
+export interface StatusFacts {
+  readonly backup?: BackupFacts | null;
+  readonly copy?: CopyFacts | null;
+  readonly drill?: DrillRecord | null;
+}
+
 /**
  * status(): a few indexed counts and meta rows, the daily backup's facts (null without its bucket), its second copy's
  * (second-copy.ts; nothing when null or not configured) and the monthly restore drill's record (restore.ts; nothing
  * before its first drill).
  */
-export function sortStatus(
-  store: Store,
-  env: StatusEnv,
-  now: number,
-  backup: BackupFacts | null = null,
-  copy: CopyFacts | null = null,
-  drill: DrillRecord | null = null,
-): wire.OpsStatus {
+export function sortStatus(store: Store, env: StatusEnv, now: number, facts: StatusFacts = {}): wire.OpsStatus {
   const url = uiUrl(publicHost(env));
   const ceiling = modeCeiling(env);
   const base = {
@@ -175,34 +194,18 @@ export function sortStatus(
     const claude = store.claudeUsage(month);
     const lastSync = Number(store.getMeta('last_sync_at') ?? '');
     const synced = Number.isFinite(lastSync) && lastSync > 0 ? lastSync : null;
-    const pending = store.count(`SELECT count(*) AS n FROM pending`);
-    const review = store.count(`SELECT count(*) AS n FROM review WHERE state = 'pending'`);
 
-    const backups = backupOps(backup, now);
-    const copies = secondCopyOps(copy, now);
-    const drills = drillOps(drill, now, { warning: Severity.WARNING });
+    const backups = backupOps(facts.backup ?? null, now);
+    const copies = secondCopyOps(facts.copy ?? null, now);
+    const drills = drillOps(facts.drill ?? null, now, { warning: Severity.WARNING });
     const signals: Signal[] = [...backups.signals, ...copies.signals, ...drills.signals].map((item) =>
       signal(item.code, item.severity, item.metrics),
     );
-    if (mode !== 'off') {
-      if (auth === 'failed')
-        signals.push(
-          signal('gmail_auth_failed', Severity.CRITICAL, { failures: Number(store.getMeta('auth_failures') ?? '0') }),
-        );
-      if (auth === 'not_configured') signals.push(signal('gmail_not_configured', Severity.WARNING, {}));
-      if (auth === 'ok' && (synced === null || now - synced > SYNC_STALE_MS)) {
-        signals.push(
-          signal(
-            'sync_stale',
-            Severity.WARNING,
-            synced === null ? {} : { minutes: Math.floor((now - synced) / MINUTE) },
-            synced ?? undefined,
-          ),
-        );
-      }
-    }
     if (mode !== 'off')
-      signals.push(...providerSignals(store, env, settings.classificationProvider, month, claude.cost_micros));
+      signals.push(
+        ...gmailSignals(store, auth, synced, now),
+        ...providerSignals(store, env, settings.classificationProvider, month, claude.cost_micros),
+      );
     signals.push(...promptSignals(store, now));
     signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
 
@@ -210,8 +213,8 @@ export function sortStatus(
       decided_today: usage.decided,
       applied_today: usage.applied,
       unsure_today: usage.unsure,
-      review_pending: review,
-      pending,
+      review_pending: store.count(`SELECT count(*) AS n FROM review WHERE state = 'pending'`),
+      pending: store.count(`SELECT count(*) AS n FROM pending`),
       gmail_calls_today: usage.gmail_calls,
       claude_spent_usd: claude.cost_micros / 1_000_000,
       claude_monthly_limit_usd: CLAUDE_MONTHLY_LIMIT_MICROS / 1_000_000,

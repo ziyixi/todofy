@@ -8,6 +8,7 @@
 import type { ErrorReason as BackupReason } from '@ziyixi/proto/common/backup/v1/errors_pb';
 import type { CommonReason } from '@ziyixi/proto/common/errors/v1/errors_pb';
 import type { ErrorReason } from '@ziyixi/proto/mailsort/ui/v2/errors_pb';
+import { FieldMaskError, updatePaths } from '@ziyixi/proto/field-mask';
 import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
 
 /** ErrorInfo.domain: the API's name (MailsortUiService's default_host). */
@@ -159,6 +160,25 @@ export function isReason(value: string): value is Reason {
 export function sortError(reason: Reason, details: RpcError['details'] = []): RpcError {
   const { code, message } = REASONS[reason];
   return new RpcError(code, reason, message, { details });
+}
+
+/** Throws BAD_REQUEST with `message`: a request the IDL accepts but the owner API does not. */
+export function bad(message = REASONS.BAD_REQUEST.message): never {
+  throw new RpcError(REASONS.BAD_REQUEST.code, 'BAD_REQUEST', message);
+}
+
+export function notFound(): never {
+  throw sortError('NOT_FOUND');
+}
+
+/** The paths of an update_mask (`*` for none), or BAD_REQUEST when it is not valid. */
+export function maskPaths(mask: Parameters<typeof updatePaths>[0]): '*' | readonly string[] {
+  try {
+    return updatePaths(mask);
+  } catch (error) {
+    if (error instanceof FieldMaskError) bad('update_mask is not valid');
+    throw error;
+  }
 }
 
 /** The LocalizedMessage of a reason. */

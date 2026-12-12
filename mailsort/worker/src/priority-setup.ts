@@ -13,7 +13,9 @@ function save(store: Store, setup: PrioritySetup): void {
   store.setMeta('priority_setup', JSON.stringify(setup));
 }
 
+/** The four priority labels in place of the old ones, once: a setup that prepared them keeps them. */
 function prepareLabels(ctx: ApiContext, setup: PrioritySetup): PrioritySetup {
+  if (setup.labelsPrepared === true) return setup;
   return ctx.transact(() => {
     const { store } = ctx;
     store.run(`INSERT OR REPLACE INTO retired_labels (id, retire_time) SELECT id, ? FROM labels`, ctx.now);
@@ -47,17 +49,74 @@ function prepareLabels(ctx: ApiContext, setup: PrioritySetup): PrioritySetup {
   });
 }
 
+/**
+ * Starts the setup: the undos already requested finish first, no priority label may exist outside this app, and the
+ * labels to remove (the app's own, and the parents it made that nest nothing else) are frozen with the history cursor,
+ * the old labels disabled and their automatic intents superseded.
+ */
+async function beginSetup(ctx: ApiContext, write: WriteContext, allowed: () => boolean): Promise<PrioritySetup> {
+  // Finish already requested undos before removing their labels. Old automatic intents are superseded below.
+  const undos = ctx.store.all<{ id: string }>(
+    `SELECT id FROM ledger WHERE state = 'undo_intended' ORDER BY id LIMIT 5`,
+  );
+  if (undos.length > 0)
+    await executeWrites(
+      write,
+      undos.map((row) => row.id),
+      undos.length,
+    );
+  if (ctx.store.count(`SELECT count(*) AS n FROM ledger WHERE state = 'undo_intended'`) > 0)
+    throw sortError('CONSOLIDATION_PENDING_WRITES');
+  const current = await write.gmail.labels();
+  const old = ctx.store.all<LabelRow>(`SELECT * FROM labels ORDER BY id`);
+  // A priority name owned outside this app is not part of this operation.
+  const owned = ctx.store.ownedGmailIds();
+  if (
+    current.some(
+      (label) => PRIORITY_LABELS.some((priority) => priority.displayName === label.name) && !owned.has(label.id),
+    )
+  ) {
+    throw sortError('LABEL_EXISTS');
+  }
+  if (old.some((label) => PRIORITY_LABELS.some((priority) => priority.id === label.id)))
+    throw sortError('LABEL_EXISTS');
+  const parents = ctx.store.all<{ gmail_id: string }>(`SELECT gmail_id FROM gmail_parents`);
+  const byId = new Map(current.map((label) => [label.id, label]));
+  const parentIds = parents.flatMap((parent) => {
+    const name = byId.get(parent.gmail_id)?.name;
+    return name !== undefined && current.every((label) => !label.name.startsWith(`${name}/`) || owned.has(label.id))
+      ? [parent.gmail_id]
+      : [];
+  });
+  const remaining = [...new Set([...owned, ...parentIds])].filter((id) => isUserLabelId(id) && byId.has(id));
+  const cursor = ctx.store.getMeta('history_cursor') ?? (await write.gmail.currentHistoryId());
+  return ctx.transact(() => {
+    if (ctx.busy() || ctx.store.count(`SELECT count(*) AS n FROM ledger WHERE state = 'undo_intended'`) > 0) {
+      throw sortError('CONSOLIDATION_PENDING_WRITES');
+    }
+    if (!allowed()) throw sortError('GMAIL_WRITE_NOT_ALLOWED');
+    if (JSON.stringify(old) !== JSON.stringify(ctx.store.all<LabelRow>(`SELECT * FROM labels ORDER BY id`)))
+      throw sortError('ETAG_MISMATCH');
+    const frozen: PrioritySetup = { remaining, removedLabelCount: 0, startedAt: ctx.now };
+    save(ctx.store, frozen);
+    // Keep an established cursor: advancing it here could skip mail arriving during the preflight.
+    if (ctx.store.getMeta('history_cursor') === null) ctx.store.setMeta('history_cursor', cursor);
+    ctx.store.run(`UPDATE labels SET enabled = 0`);
+    ctx.store.run(`UPDATE ledger SET state = 'failed', last_code = 'priority_replaced' WHERE state = 'intended'`);
+    return frozen;
+  });
+}
+
 export async function initializePriorities(
   ctx: ApiContext,
 ): Promise<{ completed: boolean; removedLabelCount: number }> {
   const saved = prioritySetup(ctx.store);
-  let setup: PrioritySetup;
   if (priorityStartedAt(ctx.store) > 0) return { completed: true, removedLabelCount: saved?.removedLabelCount ?? 0 };
   if (ctx.busy()) {
     throw sortError('CONSOLIDATION_PENDING_WRITES');
   }
   const client = await ctx.gmail();
-  if (client === 'not_configured' || client === 'stopped') throw sortError('GMAIL_NOT_AUTHORIZED');
+  if (typeof client === 'string') throw sortError('GMAIL_NOT_AUTHORIZED');
   const allowed = () => writeScope(ctx.store) && readSettings(ctx.store).mode !== 'off' && ctx.ceiling !== 'off';
   if (!allowed()) throw sortError('GMAIL_WRITE_NOT_ALLOWED');
   const write: WriteContext = {
@@ -69,58 +128,7 @@ export async function initializePriorities(
     gate: () => (allowed() ? null : 'mode_changed'),
   };
 
-  if (saved === null) {
-    // Finish already requested undos before removing their labels. Old automatic intents are superseded below.
-    const undos = ctx.store.all<{ id: string }>(
-      `SELECT id FROM ledger WHERE state = 'undo_intended' ORDER BY id LIMIT 5`,
-    );
-    if (undos.length > 0)
-      await executeWrites(
-        write,
-        undos.map((row) => row.id),
-        undos.length,
-      );
-    if (ctx.store.count(`SELECT count(*) AS n FROM ledger WHERE state = 'undo_intended'`) > 0)
-      throw sortError('CONSOLIDATION_PENDING_WRITES');
-    const current = await client.labels();
-    const old = ctx.store.all<LabelRow>(`SELECT * FROM labels ORDER BY id`);
-    // A priority name owned outside this app is not part of this operation.
-    const owned = ctx.store.ownedGmailIds();
-    if (
-      current.some(
-        (label) => PRIORITY_LABELS.some((priority) => priority.displayName === label.name) && !owned.has(label.id),
-      )
-    ) {
-      throw sortError('LABEL_EXISTS');
-    }
-    if (old.some((label) => PRIORITY_LABELS.some((priority) => priority.id === label.id)))
-      throw sortError('LABEL_EXISTS');
-    const parents = ctx.store.all<{ gmail_id: string }>(`SELECT gmail_id FROM gmail_parents`);
-    const byId = new Map(current.map((label) => [label.id, label]));
-    const parentIds = parents.flatMap((parent) => {
-      const name = byId.get(parent.gmail_id)?.name;
-      return name !== undefined && current.every((label) => !label.name.startsWith(`${name}/`) || owned.has(label.id))
-        ? [parent.gmail_id]
-        : [];
-    });
-    const remaining = [...new Set([...owned, ...parentIds])].filter((id) => isUserLabelId(id) && byId.has(id));
-    const cursor = ctx.store.getMeta('history_cursor') ?? (await client.currentHistoryId());
-    setup = ctx.transact(() => {
-      if (ctx.busy() || ctx.store.count(`SELECT count(*) AS n FROM ledger WHERE state = 'undo_intended'`) > 0) {
-        throw sortError('CONSOLIDATION_PENDING_WRITES');
-      }
-      if (!allowed()) throw sortError('GMAIL_WRITE_NOT_ALLOWED');
-      if (JSON.stringify(old) !== JSON.stringify(ctx.store.all<LabelRow>(`SELECT * FROM labels ORDER BY id`)))
-        throw sortError('ETAG_MISMATCH');
-      const frozen: PrioritySetup = { remaining, removedLabelCount: 0, startedAt: ctx.now };
-      save(ctx.store, frozen);
-      // Keep an established cursor: advancing it here could skip mail arriving during the preflight.
-      if (ctx.store.getMeta('history_cursor') === null) ctx.store.setMeta('history_cursor', cursor);
-      ctx.store.run(`UPDATE labels SET enabled = 0`);
-      ctx.store.run(`UPDATE ledger SET state = 'failed', last_code = 'priority_replaced' WHERE state = 'intended'`);
-      return frozen;
-    });
-  } else setup = saved;
+  let setup = saved ?? (await beginSetup(ctx, write, allowed));
 
   // Each click uses at most the existing request budget. Retrying a removed ID is harmless (404).
   while (setup.remaining.length > 0 && ctx.budget.has(2)) {
@@ -138,7 +146,7 @@ export async function initializePriorities(
     });
   }
   if (setup.remaining.length > 0) return { completed: false, removedLabelCount: setup.removedLabelCount };
-  if (setup.labelsPrepared !== true) setup = prepareLabels(ctx, setup);
+  setup = prepareLabels(ctx, setup);
 
   for (const label of ctx.store.labels()) {
     if (label.gmail_state === 'linked') continue;
