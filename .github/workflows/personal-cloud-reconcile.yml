@@ -32,7 +32,7 @@ on:
         # Generated: run tools/service-catalog/catalog.py (ci_jobs.reconcile_region).
         options:
           # BEGIN service-catalog reconcile-record-options
-          [mail-hero, todofy, dashboard, links, watch, website-relay, fleet, mailsort, recall, tasks, personal-mcp, model-router, newsletter-console, storage]
+          [mail-hero, todofy, dashboard, links, watch, website-relay, fleet, mailsort, recall, tasks, personal-mcp, model-router, newsletter-console, storage, ui]
           # END service-catalog reconcile-record-options
         default: tasks
       record_deployment_id:
@@ -253,7 +253,7 @@ jobs:
         # Every Worker the release recipe publishes. Generated: run tools/service-catalog/catalog.py.
         app:
           # BEGIN service-catalog reconcile-matrix
-          [mail-hero, todofy, dashboard, links, watch, website-relay, fleet, mailsort, recall, tasks, personal-mcp, model-router, newsletter-console, storage]
+          [mail-hero, todofy, dashboard, links, watch, website-relay, fleet, mailsort, recall, tasks, personal-mcp, model-router, newsletter-console, storage, ui]
           # END service-catalog reconcile-matrix
     permissions:
       contents: read

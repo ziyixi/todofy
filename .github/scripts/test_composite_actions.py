@@ -283,12 +283,18 @@ class CompositeActions(unittest.TestCase):
             - {"todofy", "website-relay"},
         )
         # Home is the one without a production-version step, Personal MCP the one with its own Access check, and an app
-        # whose Access application "Infra apply" has not created yet has none to check (ci_jobs.standard_action).
+        # whose Access application "Infra apply" has not created yet (none declared, or no ACCESS_AUDIENCE recorded)
+        # has none to check (ci_jobs.standard_action).
         self.assertEqual({app for app, values in found.items() if values["production"] != "true"}, {"dashboard"})
         manifests = [tomllib.loads(path.read_text()) for path in sorted(ROOT.glob("*/app.toml"))]
+        recorded = {
+            values["worker"]
+            for app, values in found.items()
+            if "ACCESS_AUDIENCE" in tomllib.loads((ROOT / app / "wrangler.toml").read_text()).get("vars", {})
+        }
         gated = {
             rule["worker"] for manifest in manifests for rule in manifest.get("access", []) if rule["kind"] == "owner"
-        }
+        } & recorded
         self.assertEqual(
             {app for app, values in found.items() if not values["access-paths"]},
             {"personal-mcp"} | {app for app, values in found.items() if values["worker"] not in gated},

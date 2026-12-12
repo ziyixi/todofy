@@ -337,6 +337,20 @@ const ENTRIES: readonly EntryDef[] = [
     app_only_signals: ['maintenance_mode', 'backup_stale', 'backup_failed', 'provider_not_connected', 'provider_connection_invalid', 'provider_insufficient_space', 'provider_unavailable', 'provider_error', 'quota_warning', 'quota_exceeded', 'scan_stale', 'restore_drill_failed', 'restore_drill_stale', 'vps_backup_stale', 'vps_copy_stale', 'code_backup_stale', 'code_drill_stale', 'machine_auth_refused'],
     order: 35,
   },
+  {
+    id: 'ui',
+    name: '组件库',
+    description: '统一的设计语言：令牌、组件和用法示例',
+    group: 'apps',
+    icon: 'notebook-pen',
+    accent: 'teal',
+    url: 'https://ui.ziyixi.science/',
+    access: true,
+    status: { type: 'ops_v1', binding: 'UI', guard: false },
+    tile_metric: null,
+    app_only_signals: ['access_not_configured'],
+    order: 36,
+  },
   // END service-catalog entries
   {
     // Not a monorepo app: the self-hosted VPS and home server keep their backups in the account's R2
@@ -376,6 +390,7 @@ const WORKERS: readonly WorkerDef[] = [
   { script: 'model-router', entry: 'model-router', role: '统一模型推理与私有控制台' },
   { script: 'newsletter-console', entry: 'newsletter-console', role: '每日简报的只读控制台' },
   { script: 'storage', entry: 'storage', role: '共享文件存储' },
+  { script: 'ui', entry: 'ui', role: '组件库' },
   // END service-catalog workers
 ];
 

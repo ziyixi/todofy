@@ -6,7 +6,13 @@
 import { OpsStatusSchema } from '@ziyixi/proto/ops/v1/ops_pb';
 import type * as wire from '@ziyixi/proto/ops/v1/ops_wire';
 import { fromWire } from '@ziyixi/proto/wire-json';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
+import {
+  deployedAccess,
+  READY_ONLY_AS_DEPLOYED,
+  readiness,
+  refusedHosts,
+} from '../../../tools/worker-test/owner-surface.mts';
 import type { Env } from '../src/env.ts';
 import { ownerAuthConfigured } from '../src/http.ts';
 import { appStatus, appUrl, type AppFacts } from '../src/ops-status.ts';
@@ -47,41 +53,14 @@ describe('the ops-v1 status', () => {
 
   it('names its page only from a plain host name', () => {
     expect(appUrl('{{app}}.example.test')).toBe('https://{{app}}.example.test/');
-    for (const host of [
-      undefined,
-      '',
-      'App.example.test',
-      'app.example.test:8443',
-      'app.example.test/x',
-      'localhost',
-    ]) {
-      expect(appUrl(host), String(host)).toBeNull();
-    }
+    for (const host of refusedHosts('{{app}}.example.test')) expect(appUrl(host), String(host)).toBeNull();
   });
 });
 
 describe('Access readiness', () => {
-  const env = (change: Partial<Env> = {}): Env => ({
-    PUBLIC_HOST: '{{app}}.example.test',
-    ACCESS_ISSUER: 'https://synthetic.cloudflareaccess.com',
-    ACCESS_AUDIENCE: 'a'.repeat(64),
-    ACCESS_OWNER: 'owner@example.com',
-    ...change,
-  });
+  const deployed: Env = deployedAccess('{{app}}.example.test');
 
-  it('is ready with the deployed policy, and asks nothing of the network', async () => {
-    const fetch = vi.fn(() => Promise.reject(new Error('no network in this test')));
-    vi.stubGlobal('fetch', fetch);
-    expect(await ownerAuthConfigured(env())).toBe(true);
-    expect(fetch).not.toHaveBeenCalled();
-  });
-
-  it('is not ready without the audience or the owner, or with a dev bypass outside loopback', async () => {
-    const without = (name: keyof Env): Env =>
-      Object.fromEntries(Object.entries(env()).filter(([key]) => key !== name)) as unknown as Env;
-    expect(await ownerAuthConfigured(without('ACCESS_AUDIENCE'))).toBe(false);
-    expect(await ownerAuthConfigured(without('ACCESS_OWNER'))).toBe(false);
-    expect(await ownerAuthConfigured(env({ ACCESS_ISSUER: 'not a url' }))).toBe(false);
-    expect(await ownerAuthConfigured(env({ DEV_AUTH_BYPASS: 'true' }))).toBe(false);
+  it('holds only with the deployed policy, and asks nothing of the network', async () => {
+    expect(await readiness(ownerAuthConfigured, deployed)).toEqual(READY_ONLY_AS_DEPLOYED);
   });
 });

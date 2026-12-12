@@ -1,0 +1,172 @@
+{
+  "origin": "https://ui.test",
+  "now": "2026-12-11T12:00:00Z",
+  "pages": [
+    {
+      "name": "overview",
+      "path": "/",
+      "heading": "组件库"
+    },
+    {
+      "name": "foundation-colors",
+      "path": "/#/foundations/colors",
+      "heading": "颜色"
+    },
+    {
+      "name": "foundation-type",
+      "path": "/#/foundations/type",
+      "heading": "文字"
+    },
+    {
+      "name": "foundation-space",
+      "path": "/#/foundations/space",
+      "heading": "间距与尺寸"
+    },
+    {
+      "name": "foundation-shape",
+      "path": "/#/foundations/shape",
+      "heading": "圆角与阴影"
+    },
+    {
+      "name": "foundation-glass",
+      "path": "/#/foundations/glass",
+      "heading": "毛玻璃与浮层"
+    },
+    {
+      "name": "foundation-motion",
+      "path": "/#/foundations/motion",
+      "heading": "动效"
+    },
+    {
+      "name": "foundation-modes",
+      "path": "/#/foundations/modes",
+      "heading": "夜间与触屏"
+    },
+    {
+      "name": "foundation-icons",
+      "path": "/#/foundations/icons",
+      "heading": "图标"
+    },
+    {
+      "name": "foundation-writing",
+      "path": "/#/foundations/writing",
+      "heading": "文案"
+    },
+    {
+      "name": "component-button",
+      "path": "/#/components/button",
+      "heading": "按钮"
+    },
+    {
+      "name": "component-icon-button",
+      "path": "/#/components/icon-button",
+      "heading": "图标按钮"
+    },
+    {
+      "name": "component-link-button",
+      "path": "/#/components/link-button",
+      "heading": "文字按钮"
+    },
+    {
+      "name": "component-segmented",
+      "path": "/#/components/segmented",
+      "heading": "分段选择"
+    },
+    {
+      "name": "component-tabs",
+      "path": "/#/components/tabs",
+      "heading": "页签"
+    },
+    {
+      "name": "component-pager",
+      "path": "/#/components/pager",
+      "heading": "翻页"
+    },
+    {
+      "name": "component-checkbox",
+      "path": "/#/components/checkbox",
+      "heading": "勾选框"
+    },
+    {
+      "name": "component-switch",
+      "path": "/#/components/switch",
+      "heading": "开关"
+    },
+    {
+      "name": "component-select",
+      "path": "/#/components/select",
+      "heading": "下拉选择"
+    },
+    {
+      "name": "component-text-field",
+      "path": "/#/components/text-field",
+      "heading": "输入框"
+    },
+    {
+      "name": "component-menu",
+      "path": "/#/components/menu",
+      "heading": "菜单"
+    },
+    {
+      "name": "component-popover",
+      "path": "/#/components/popover",
+      "heading": "浮层"
+    },
+    {
+      "name": "component-dialog",
+      "path": "/#/components/dialog",
+      "heading": "对话框"
+    },
+    {
+      "name": "component-confirm",
+      "path": "/#/components/confirm",
+      "heading": "确认框"
+    },
+    {
+      "name": "component-toast",
+      "path": "/#/components/toast",
+      "heading": "提示条"
+    },
+    {
+      "name": "component-tag",
+      "path": "/#/components/tag",
+      "heading": "标签"
+    },
+    {
+      "name": "component-card",
+      "path": "/#/components/card",
+      "heading": "卡片"
+    },
+    {
+      "name": "component-stat",
+      "path": "/#/components/stat",
+      "heading": "数字"
+    },
+    {
+      "name": "component-progress",
+      "path": "/#/components/progress",
+      "heading": "进度条"
+    },
+    {
+      "name": "component-loading",
+      "path": "/#/components/loading",
+      "heading": "加载中"
+    },
+    {
+      "name": "component-empty-state",
+      "path": "/#/components/empty-state",
+      "heading": "空状态"
+    },
+    {
+      "name": "component-table",
+      "path": "/#/components/table",
+      "heading": "表格"
+    },
+    {
+      "name": "component-markdown",
+      "path": "/#/components/markdown",
+      "heading": "Markdown 正文"
+    }
+  ],
+  "api": {}
+}

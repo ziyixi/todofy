@@ -13,7 +13,8 @@ tools/service-catalog/catalog.py` writes them; [docs/service-catalog.md](../docs
    `access_not_configured`.
 2. Add its Access application: an `[[access]]` rule in `app.toml` (kind `owner`, `paths = [""]`), then the steps of
    [infra/README.md "Adding an app"](../infra/README.md#adding-an-app) (Infra apply, the recorded identities, the
-   committed `ACCESS_AUDIENCE`).
+   committed `ACCESS_AUDIENCE`). That commit also raises `deploy/deploy-vars.mjs`'s guard to `'strict'`, and the
+   release then checks that Access answers on `/`.
 3. Once it holds data, declare its backup, second copy and restore drill in `[platform]`.
 
 ## Checks

@@ -3,17 +3,20 @@ unit, after the units its Workers bind.
 
 Python 3.11+. catalog.py writes the output into `.github/workflows/ci.yml` (regions `worker-deploy-outputs`, the Changes
 job's outputs, `worker-deploys`, the jobs, and `home-deploy`, Home's job) and the list of Workers the reconcile compares
-into `.github/workflows/personal-cloud-reconcile.yml` (regions `reconcile-matrix` and `reconcile-record-options`). A
-release unit's job waits for the release of every other unit whose Worker one of its Workers binds (a service binding or
-a Durable Object another script hosts: rebuild_order.edges), so a callee's new entrypoint is live before its caller
-deploys. A binding that closes a cycle does not order (the members rebuild_order would deploy as placeholders on a fresh
-account), and Home binds every app, so it releases last in its own job (home_region). The jobs in HAND_KEPT are written
-in ci.yml outside the regions, for the reason each names.
+into `.github/workflows/personal-cloud-reconcile.yml` (regions `reconcile-matrix` and `reconcile-record-options`), and
+Home's secrets into the Private lane's redeploy of it (`.github/workflows/private-deploy.yml`, region
+`home-deploy-secrets`). A release unit's job waits for the release of every other unit whose Worker one of its Workers
+binds (a service binding or a Durable Object another script hosts: rebuild_order.edges), so a callee's new entrypoint is
+live before its caller deploys. A binding that closes a cycle does not order (the members rebuild_order would deploy as
+placeholders on a fresh account), and Home binds every app, so it releases last in its own job (home_region). The jobs
+in HAND_KEPT are written in ci.yml outside the regions, for the reason each names. A job passes the recipe only the
+secrets its unit's release reads (release_secrets), never `secrets: inherit`, and says what each permission is for.
 
 It also writes the shared release recipe's call of each unit's own action, `.github/actions/release-<unit>`, into
 `.github/workflows/worker-release.yml` (regions `release-url`, the deployment's URL, and `release-steps`, one step per
 unit). Each input the action declares gets the GitHub secret of the same name in upper snake case, apart from
-RELEASE_INPUTS and an input `<name>-file`, which names the file `<name>.json` the recipe writes for it.
+RELEASE_INPUTS and an input `<name>-file`, which names the file `<name>.json` the recipe writes for it. The recipe
+declares every secret a unit's release reads (region `release-secrets`), so a caller can name them one by one.
 
 A unit with no action file, or one whose action starts with GENERATED_ACTION, gets the standard action
 (standard_action): prepare the release workspace, write the secrets file from the owner's identity and the Worker's
@@ -115,7 +118,7 @@ def outputs_region(catalog: Catalog) -> str:
     )
 
 
-def job(unit: str, after: list[str]) -> str:
+def job(catalog: Catalog, unit: str, after: list[str]) -> str:
     needs = ", ".join(["changes", "gate", "worker-recipe-check", *(f"{other}-deploy" for other in after)])
     conditions = [
         "!cancelled()",
@@ -137,20 +140,18 @@ def job(unit: str, after: list[str]) -> str:
     if: >-
       {condition}
     permissions:
-      contents: read
-      actions: read # downloads the checked Worker artifact
-      deployments: write # records the production deployment
+{PERMISSIONS}
     uses: ./.github/workflows/worker-release.yml
     with:
       app: {unit}
       source_sha: ${{{{ github.sha }}}}
       artifact_run_id: ${{{{ needs.changes.outputs.artifact_run_id || github.run_id }}}}
-    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name"""
+{secrets_block(catalog, unit)}"""
 
 
 def jobs_region(catalog: Catalog) -> str:
     after = predecessors(catalog)
-    return "\n\n".join(job(unit, after[unit]) for unit in units(catalog) if unit not in HAND_KEPT)
+    return "\n\n".join(job(catalog, unit, after[unit]) for unit in units(catalog) if unit not in HAND_KEPT)
 
 
 def home_region(catalog: Catalog) -> str:
@@ -178,15 +179,13 @@ def home_region(catalog: Catalog) -> str:
     if: >-
       {condition}
     permissions:
-      contents: read
-      actions: read # downloads the checked Worker artifact
-      deployments: write # records the production deployment
+{PERMISSIONS}
     uses: ./.github/workflows/worker-release.yml
     with:
       app: {HOME}
       source_sha: ${{{{ github.sha }}}}
       artifact_run_id: ${{{{ needs.changes.outputs.artifact_run_id || github.run_id }}}}
-    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name"""
+{secrets_block(catalog, HOME)}"""
 
 
 def release_table_region(catalog: Catalog) -> str:
@@ -210,6 +209,40 @@ def release_table_region(catalog: Catalog) -> str:
             action = f"[`release-{unit}`](../{action_path(unit)})"
         rows.append(f"| `{unit}` | {job} | {waits} | {action} |")
     return "\n".join(rows)
+
+
+# What a release job's token may do, each with what the recipe (worker-release.yml) uses it for.
+PERMISSIONS = """      contents: read # check out the released source
+      actions: read # download the Worker archive CI built
+      deployments: write # the production environment records the release"""
+# The secrets the recipe reads outside the units' own actions: the deploy token (preflight, placeholders, the record),
+# and for Home only the key that checks out the private source its registration is generated from.
+RECIPE_SECRETS = ("CF_DEPLOY_TOKEN",)
+HOME_SECRETS = ("TODOFY_PRIVATE_SSH_KEY",)
+SECRET = re.compile(r"\$\{\{ secrets\.([A-Z][A-Z0-9_]*) \}\}")
+
+
+def release_secrets(catalog: Catalog, unit: str) -> list[str]:
+    """The GitHub secrets a unit's release reads: the recipe's own, and the one behind each input of its action."""
+    inputs, _ = release_action(catalog.root, unit, action_text(catalog, unit))
+    names = {*RECIPE_SECRETS, *(HOME_SECRETS if unit == HOME else ())}
+    for name in inputs:
+        names.update(SECRET.findall(release_input(name)))
+    return sorted(names)
+
+
+def secrets_block(catalog: Catalog, unit: str) -> str:
+    """A release job's `secrets:`: only the ones its unit's release reads."""
+    return "\n".join(
+        ["    secrets:", *(f"      {name}: ${{{{ secrets.{name} }}}}" for name in release_secrets(catalog, unit))]
+    )
+
+
+def recipe_secrets_region(catalog: Catalog) -> str:
+    """worker-release.yml's declared secrets: every one a unit's release reads, none required (a caller passes its
+    unit's; a release whose secret is missing fails in its own deploy-vars check)."""
+    names = sorted({name for unit in released_units(catalog) for name in release_secrets(catalog, unit)})
+    return "\n".join(["    secrets:", *(f"      {name}:\n        required: false" for name in names)])
 
 
 # The inputs of a unit's release action that no GitHub secret of the same name holds.
@@ -304,8 +337,10 @@ def action_text(catalog: Catalog, unit: str) -> str | None:
 def standard_action(catalog: Catalog, unit: str) -> str:
     """The standard release action of a unit with one Worker at `<app>/wrangler.toml`, `worker/` and
     `deploy/deploy-vars.mjs`, whose owner is Home's (ACCESS_OWNER from Home's identity secrets) and whose Access
-    application, if any, gates the whole host. worker-deploy's literal inputs come from the app's files, as
-    .github/scripts/test_composite_actions.py checks for every action that calls it."""
+    application, if any, gates the whole host. The release checks that Access answers once the Worker records the
+    application's AUD (ACCESS_AUDIENCE in its wrangler.toml): before "Infra apply" creates the application there is
+    nothing to answer, and the Worker refuses every owner request. worker-deploy's literal inputs come from the app's
+    files, as .github/scripts/test_composite_actions.py checks for every action that calls it."""
 
     def refuse(reason: str) -> CatalogError:
         return CatalogError(
@@ -337,6 +372,7 @@ def standard_action(catalog: Catalog, unit: str) -> str:
         if manifest.is_file():
             packages.append(json.loads(manifest.read_text())["name"] + "...")
     config = catalog.configs[script]
+    access = bool(rules) and "ACCESS_AUDIENCE" in config.get("vars", {})
     flag = {True: "'true'", False: "'false'"}
     inputs = sorted({"cf-api-token", "required", *environment.values()})
     lines = [
@@ -387,7 +423,7 @@ def standard_action(catalog: Catalog, unit: str) -> str:
         f"        d1: {flag[bool(config.get('d1_databases'))]}",
         f"        assets: {flag['assets' in config]}",
         "        production: 'true'",
-        f"        access-paths: {'/' if rules else chr(39) * 2}",
+        f"        access-paths: {'/' if access else chr(39) * 2}",
         "        cf-api-token: ${{ inputs.cf-api-token }}",
         "        host: ${{ steps.config.outputs.host }}",
         "        access-issuer: ${{ steps.config.outputs.access_issuer }}",

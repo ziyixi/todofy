@@ -23,6 +23,12 @@ import { SERIES, HUES, contrast, parseTokens, resolveToken } from '@ziyixi/ui-to
   `--pc-motion-fast`/`--pc-motion` (0 under reduced motion). Two app-specific colour groups keep older palettes out of
   app stylesheets: `--pc-light-content` (a white ground in both schemes, for content drawn for a white page) and
   `--pc-recall-options-*` (the recall extension's options page).
+- **Component kit** (used by [`@ziyixi/ui-kit`](../ui-kit/README.md) and, generated, by the Mac app): control
+  heights `--pc-button-h`/`-s` (30/26 px), `--pc-field-h` (32), `--pc-row-h` (menu rows, 30), `--pc-tag-h` (22), larger
+  on a touch screen (`pointer: coarse`); `--pc-radius-xs` and `--pc-radius-pop` (13, floating layers); frosted glass
+  (`--pc-glass`, `--pc-glass-edge`, `--pc-glass-blur`, `--pc-shadow-pop`), `--pc-shadow-raised` (a segmented pill),
+  `--pc-shadow-lift` (a dragged card), the focus ring `--pc-ring`, `--pc-accent-soft` (a menu row under the pointer),
+  `--pc-separator`, `--pc-scrim` and `--pc-knob`. Shadows stay for things that float or are lifted.
 - **Density**: `data-density="compact"` on any element shrinks body text to 14 px and controls to 32 px for dense
   pages; it changes no colour.
 

@@ -1,0 +1,38 @@
+{
+  "name": "ui-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The component library site: the design language's foundations and every @ziyixi/ui-kit component with live examples, served by the Worker \"ui\".",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "bazel test //ui/web:typecheck_tests",
+    "lint": "bazel test //ui/web:lint",
+    "test": "bazel test //ui/web:unit_tests",
+    "build": "bazel build //ui/web:bundle",
+    "check": "bazel test //ui:check"
+  },
+  "dependencies": {
+    "@ziyixi/ui-kit": "workspace:*",
+    "@ziyixi/ui-shell": "workspace:*",
+    "@ziyixi/ui-tokens": "workspace:*",
+    "lucide-react": "catalog:",
+    "react": "catalog:",
+    "react-dom": "catalog:",
+    "smol-toml": "catalog:"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "catalog:",
+    "@testing-library/jest-dom": "catalog:",
+    "@testing-library/react": "catalog:",
+    "@testing-library/user-event": "catalog:",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "@vitejs/plugin-react": "catalog:",
+    "jsdom": "catalog:",
+    "typescript": "catalog:",
+    "vite": "catalog:",
+    "vitest": "catalog:"
+  }
+}

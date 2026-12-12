@@ -1,0 +1,43 @@
+load("@npm//:defs.bzl", "npm_link_all_packages")
+load("@npm//ui/web:vite/package_json.bzl", vite = "bin")
+load("//tools/bazel:web.bzl", "web_package")
+load("//tools/bazel/browser:defs.bzl", "ui_check")
+
+package(default_visibility = ["//ui:__subpackages__"])
+
+npm_link_all_packages(name = "node_modules")
+
+# The library site: no API and no proto of its own; it reads the kit's registry and the token stylesheet as text.
+web_package(
+    app = "ui",
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+        "//:node_modules/vitest",
+    ],
+    npm = [
+        "@vitejs/plugin-react",
+        "@ziyixi/ui-kit",
+        "lucide-react",
+        "react",
+        "react-dom",
+        "smol-toml",
+    ],
+    # No proto of its own: the macro's proto package still needs its runtime.
+    protos = ["//proto/ts:protobuf"],
+    resolve_json_module = None,
+    scripts = False,
+    types_npm = [
+        "@testing-library/dom",
+        "@testing-library/jest-dom",
+        "@testing-library/react",
+        "@testing-library/user-event",
+        "@types/node",
+        "@types/react",
+        "@types/react-dom",
+    ],
+    vite = vite.vite_binary,
+)
+
+# The built site in Chromium (ui_check.json): axe, sideways scroll, errors, on every page (rule UI).
+ui_check()

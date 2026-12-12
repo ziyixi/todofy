@@ -1,0 +1,5 @@
+{
+  // The library site's settings. The shared flags: ../../tools/config/tsconfig.web-react.json.
+  "extends": "../../tools/config/tsconfig.web-react.json",
+  "include": ["src", "vite.config.ts", "eslint.config.js"]
+}

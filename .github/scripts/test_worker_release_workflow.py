@@ -11,10 +11,12 @@ from workflow_sources import jobs, release_jobs, workflow_data
 
 ROOT = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(ROOT / "tools" / "service-catalog"))
+import ci_jobs  # noqa: E402
 from catalog import load_catalog  # noqa: E402
 
 # The Worker release units: the catalog's, without the assets-only website and its own release workflow.
-APPS = tuple(sorted({worker["release"] for worker in load_catalog(ROOT).workers} - {"website"}))
+CATALOG = load_catalog(ROOT)
+APPS = tuple(sorted({worker["release"] for worker in CATALOG.workers} - {"website"}))
 REQUIRED = "steps.preflight.outputs.required == 'true'"
 
 
@@ -235,7 +237,11 @@ with tempfile.TemporaryDirectory() as directory:
                 self.assertIn("gate", caller["needs"])
                 self.assertEqual(caller["with"]["app"], app)
                 self.assertEqual(caller["with"]["source_sha"], "${{ github.sha }}")
-                self.assertEqual(caller["secrets"], "inherit")
+                # Only its unit's secrets, each under its own name (ci_jobs.release_secrets), never `inherit`.
+                self.assertEqual(
+                    caller["secrets"],
+                    {name: f"${{{{ secrets.{name} }}}}" for name in ci_jobs.release_secrets(CATALOG, app)},
+                )
 
     def test_the_shared_recipe_check_runs_only_the_check_only_preflight_of_the_listed_users(self):
         """A changed shared recipe really releases only its canary; releases.py lists every other user that is not

@@ -1,0 +1,156 @@
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { createRef, useState } from 'react';
+import { describe, expect, it, vi } from 'vitest';
+import { Button, Checkbox, IconButton, Pager, Segmented, Switch, Tabs, TextField, moveIndex } from '../src/index.ts';
+
+describe('buttons', () => {
+  it('draw the kit classes and never submit a form by accident', () => {
+    render(
+      <>
+        <Button kind="primary">保存</Button>
+        <Button size="s">取消</Button>
+      </>,
+    );
+    const save = screen.getByRole('button', { name: '保存' });
+    expect(save).toHaveClass('pc-btn');
+    expect(save).toHaveAttribute('data-kind', 'primary');
+    expect(save).toHaveAttribute('type', 'button');
+    const cancel = screen.getByRole('button', { name: '取消' });
+    expect(cancel).not.toHaveAttribute('data-kind');
+    expect(cancel).toHaveAttribute('data-size', 's');
+  });
+
+  it('hand their element to a ref, so a popover can hang from one', () => {
+    const anchor = createRef<HTMLButtonElement>();
+    render(<Button ref={anchor}>本周进度</Button>);
+    expect(anchor.current).toBe(screen.getByRole('button', { name: '本周进度' }));
+  });
+
+  it('name an icon button and mark it pressed', () => {
+    render(<IconButton label="置顶" icon={<svg />} pressed />);
+    const button = screen.getByRole('button', { name: '置顶' });
+    expect(button).toHaveAttribute('aria-pressed', 'true');
+    expect(button).toHaveAttribute('title', '置顶');
+  });
+});
+
+describe('choices', () => {
+  it('press one segment and report the change', async () => {
+    const onChange = vi.fn();
+    render(
+      <Segmented
+        label="视图"
+        value="list"
+        onChange={onChange}
+        options={[
+          { value: 'list', label: '列表' },
+          { value: 'board', label: '看板' },
+        ]}
+      />,
+    );
+    expect(screen.getByRole('button', { name: '列表' })).toHaveAttribute('aria-pressed', 'true');
+    await userEvent.click(screen.getByRole('button', { name: '看板' }));
+    expect(onChange).toHaveBeenCalledWith('board');
+  });
+
+  it('move between tabs with the arrow keys, one tab stop', async () => {
+    function Host() {
+      const [value, setValue] = useState('a');
+      return (
+        <Tabs
+          label="部分"
+          value={value}
+          onChange={setValue}
+          options={[
+            { value: 'a', label: '概览' },
+            { value: 'b', label: '完成', count: 3 },
+            { value: 'c', label: '时间' },
+          ]}
+        />
+      );
+    }
+    render(<Host />);
+    const first = screen.getByRole('tab', { name: '概览' });
+    expect(first).toHaveAttribute('tabindex', '0');
+    expect(screen.getByRole('tab', { name: /完成/ })).toHaveAttribute('tabindex', '-1');
+    first.focus();
+    await userEvent.keyboard('{ArrowLeft}');
+    expect(screen.getByRole('tab', { name: '时间' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tab', { name: '时间' })).toHaveFocus();
+  });
+
+  it('wrap arrow, Home and End keys', () => {
+    expect(moveIndex('ArrowRight', 2, 3)).toBe(0);
+    expect(moveIndex('ArrowUp', 0, 3)).toBe(2);
+    expect(moveIndex('Home', 2, 3)).toBe(0);
+    expect(moveIndex('End', 0, 3)).toBe(2);
+    expect(moveIndex('a', 0, 3)).toBeNull();
+    expect(moveIndex('ArrowDown', -1, 0)).toBeNull();
+  });
+
+  it('step a pager both ways', async () => {
+    const previous = vi.fn();
+    const next = vi.fn();
+    render(
+      <Pager onPrevious={previous} onNext={next}>
+        12 月 6 – 12 日
+      </Pager>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: '上一页' }));
+    await userEvent.click(screen.getByRole('button', { name: '下一页' }));
+    expect(previous).toHaveBeenCalledOnce();
+    expect(next).toHaveBeenCalledOnce();
+  });
+});
+
+describe('check boxes and switches', () => {
+  it('toggle a drawn check box through its real input, by its text', async () => {
+    const onChange = vi.fn();
+    render(
+      <Checkbox checked={false} onChange={onChange}>
+        显示已完成
+      </Checkbox>,
+    );
+    await userEvent.click(screen.getByText('显示已完成'));
+    expect(onChange).toHaveBeenCalledWith(true);
+    expect(screen.getByRole('checkbox', { name: '显示已完成' })).not.toBeChecked();
+  });
+
+  it('switch a setting by its label', async () => {
+    function Host() {
+      const [on, setOn] = useState(false);
+      return (
+        <Switch checked={on} onChange={setOn}>
+          离开时暂停
+        </Switch>
+      );
+    }
+    render(<Host />);
+    const toggle = screen.getByRole('switch', { name: '离开时暂停' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    await userEvent.click(screen.getByText('离开时暂停'));
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    await userEvent.click(toggle);
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+  });
+});
+
+describe('text fields', () => {
+  it('label the box and describe it with its error and hint', async () => {
+    const onChange = vi.fn();
+    render(<TextField label="名称" value="" onChange={onChange} error="不能为空" hint="最多 80 字" suffix="字" />);
+    const box = screen.getByRole('textbox', { name: '名称' });
+    expect(box).toHaveAttribute('aria-invalid', 'true');
+    expect(box).toHaveAccessibleDescription('不能为空 最多 80 字');
+    expect(box.closest('.pc-field')).toHaveAttribute('data-invalid');
+    await userEvent.type(box, 'a');
+    expect(onChange).toHaveBeenCalledWith('a');
+  });
+
+  it('need no row when there is no label, hint or error', () => {
+    const { container } = render(<TextField aria-label="搜索" value="x" onChange={() => {}} />);
+    expect(container.querySelector('.pc-form-row')).toBeNull();
+    expect(screen.getByRole('textbox', { name: '搜索' })).toHaveValue('x');
+  });
+});

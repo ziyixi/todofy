@@ -1,0 +1,108 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("@npm//ui/worker:vitest/package_json.bzl", vitest = "bin")
+load("//tools/bazel:js.bzl", "copied_source_files", "proto_vitest_test", "workspace_link")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_EXCLUDES = "SOURCE_SUBPACKAGE_AUDIT_EXCLUDES")
+
+package(default_visibility = ["//ui:__subpackages__"])
+
+exports_files(
+    glob(
+        ["**"],
+        exclude = SOURCE_AUDIT_EXCLUDES,
+    ),
+    visibility = ["//ui:__subpackages__"],
+)
+
+copied_source_files(
+    name = "types_srcs",
+    srcs = [
+        "http.test.ts",
+        "ops-status.test.ts",
+    ],
+)
+
+copied_source_files(
+    name = "lint_sources",
+    srcs = glob(
+        ["**/*.ts"],
+        allow_empty = True,
+        exclude = ["BUILD.bazel"],
+    ),
+)
+
+# What worker_package's lint and type checks read from here: no workerd suite or shared test helpers yet.
+js_library(name = "lint_data")
+
+js_library(name = "runtime_helpers")
+
+js_library(name = "test_support")
+
+workspace_link(
+    name = "http_test_edge_auth_link",
+    src = "//packages/edge-auth:pkg",
+    project = "ui/worker",
+)
+
+proto_vitest_test(
+    name = "http_test",
+    config = "//ui/worker:test_config",
+    data = [
+        ":http_test_edge_auth_link",
+        "//ui/worker:node_modules/vitest",
+        "//ui/worker:package_json",
+    ],
+    project = "ui/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":http.test.ts"],
+    deps = [
+        "//ui/worker/src:env",
+        "//ui/worker/src:http",
+    ],
+)
+
+workspace_link(
+    name = "ops-status_test_edge_auth_link",
+    src = "//packages/edge-auth:pkg",
+    project = "ui/worker",
+)
+
+proto_vitest_test(
+    name = "ops-status_test",
+    config = "//ui/worker:test_config",
+    data = [
+        ":ops-status_test_edge_auth_link",
+        "//ui/worker:node_modules/vitest",
+        "//ui/worker:package_json",
+        "//tools/worker-test:lib",
+    ],
+    project = "ui/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":ops-status.test.ts"],
+    deps = [
+        "//ui/worker/src:env",
+        "//ui/worker/src:http",
+        "//ui/worker/src:ops_status",
+        "//proto/ops/v1:ts",
+        "//proto/ts:wire-json",
+    ],
+)
+
+source_audit_files(
+    exclude = SOURCE_AUDIT_EXCLUDES,
+    patterns = ["**"],
+)
+
+test_suite(name = "check")
+
+# No workerd suite yet (worker_package's runtime_tests names this one).
+test_suite(
+    name = "runtime_tests",
+    tags = ["workerd"],
+)
+
+test_suite(
+    name = "unit_tests",
+    tags = ["unit"],
+)

@@ -27,6 +27,7 @@
     "packages/research-datasets": 10,
     "packages/task-dates": 5,
     "packages/ui-dom": 5,
+    "packages/ui-kit": 3,
     "packages/ui-shell": 5,
     "packages/ui-tokens": 5,
     "packages/worker-kit": 5,

@@ -1,0 +1,55 @@
+load("@aspect_rules_js//js:defs.bzl", "js_library")
+load("//tools/bazel:js.bzl", "copied_source_files")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+
+package(default_visibility = ["//packages/ui-kit:__subpackages__"])
+
+exports_files(
+    glob(
+        [
+            "*.ts",
+            "*.tsx",
+            "*.css",
+        ],
+        allow_empty = True,
+    ),
+    visibility = ["//packages/ui-kit:__subpackages__"],
+)
+
+_SOURCES = [
+    ":Button.tsx",
+    ":Dialog.tsx",
+    ":Menu.tsx",
+    ":Popover.tsx",
+    ":Select.tsx",
+    ":choice.tsx",
+    ":display.tsx",
+    ":feedback.tsx",
+    ":fields.tsx",
+    ":icons.tsx",
+    ":index.ts",
+    ":list.tsx",
+    ":place.ts",
+    ":toggles.tsx",
+]
+
+js_library(
+    name = "lib",
+    srcs = _SOURCES + [":kit.css"],
+    types = _SOURCES,
+    visibility = ["//packages/ui-kit:__subpackages__"],
+    deps = [
+        "//packages/ui-kit:node_modules/@ziyixi/ui-tokens",
+        "//packages/ui-kit:node_modules/react",
+        "//packages/ui-kit:node_modules/react-dom",
+    ],
+)
+
+source_audit_files(
+    patterns = ["**"],
+)
+
+copied_source_files(
+    name = "typecheck_sources",
+    srcs = _SOURCES,
+)
