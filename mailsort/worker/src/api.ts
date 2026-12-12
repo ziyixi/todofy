@@ -25,23 +25,14 @@ import {
   UndoLedgerEntriesResponseSchema,
   MailsortUiService,
 } from '@ziyixi/proto/mailsort/ui/v2/mailsort_ui_service_pb';
-import {
-  SettingsSchema,
-  ClassificationProvider,
-  type Settings,
-  LabelCountSchema,
-  LabelReportSchema,
-  ServiceStatus_AuthState,
-  ServiceStatusSchema,
-  type ServiceStatus,
-} from '@ziyixi/proto/mailsort/ui/v2/status_pb';
+import { SettingsSchema } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { decodePageToken, encodePageToken, PageTokenError, type PageParameters } from '@ziyixi/proto/page-token';
 import { create, type DescMessage, type JsonValue, type MessageShape } from '@ziyixi/proto/protobuf';
-import { EmptySchema, timestampMs, timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
+import { EmptySchema, timestampMs } from '@ziyixi/proto/protobuf/wkt';
 import { RpcError } from '@ziyixi/proto/rpc-status';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { backupFacts, type Kv } from './backup.ts';
-import { type ModeName, modelRouterBinding } from './env.ts';
+import type { ModeName } from './env.ts';
 import { ClassificationPromptSchema } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb';
 import {
   classificationPromptMessage,
@@ -49,7 +40,7 @@ import {
   saveClassificationPrompt,
   validClassificationPrompt,
 } from './classification-prompt.ts';
-import { type ModelBinding, createModelClient, type Model } from '@ziyixi/model-router-client';
+import type { ModelBinding } from '@ziyixi/model-router-client';
 import { deleteExample, deleteExamplesOfLabel } from './examples.ts';
 import { setVerdict } from './feedback.ts';
 import { FLOW_RANGES, readFlow } from './flow.ts';
@@ -65,46 +56,21 @@ import {
   PAGE,
   UNDO_BATCH,
   UNDO_RANGE_MAX_MS,
-  DAILY_WRITE_LIMIT_MAX,
-  RUN_WRITE_LIMIT_MAX,
-  DAY,
 } from './limits.ts';
-import {
-  exampleMessage,
-  flowMessage,
-  labelMessage,
-  ledgerMessage,
-  replayMessage,
-  reviewMessage,
-  MODES,
-  modeName,
-  labelName,
-} from './model.ts';
+import { exampleMessage, flowMessage, labelMessage, ledgerMessage, replayMessage, reviewMessage } from './model.ts';
 import { labelIdFor, ownerPath, treeConflict } from './paths.ts';
 import { bad, maskPaths, notFound, sortError } from './reasons.ts';
 import { replaySummary } from './replay.ts';
 import { restoreState, restoreUnfinished, restoreView, startRestore } from './restore.ts';
 import { secondCopyStale } from './second-copy.ts';
 import { initializePriorities } from './priority-setup.ts';
+import { classificationModels, settingsMessage, updateSettings } from './api-settings.ts';
+import { labelReport, serviceStatus } from './api-status.ts';
+import { syncLabelRows } from './label-sync.ts';
 import { prioritySetup, priorityStartedAt } from './priority.ts';
-import { authState, type Budget, writeScope, type AuthState } from './session.ts';
-import {
-  effectiveMode,
-  readSettings,
-  CLASSIFICATION_INTERVAL_MINUTES,
-  writeSettings,
-  type ClassificationProviderName,
-  type SettingsValue,
-} from './settings.ts';
-import {
-  type DecisionRow,
-  type LabelRow,
-  type LedgerRow,
-  type ReviewRow,
-  type Store,
-  CLAUDE_MONTHLY_LIMIT_MICROS,
-  utcDay,
-} from './store.ts';
+import { authState, type Budget, writeScope } from './session.ts';
+import { effectiveMode, readSettings } from './settings.ts';
+import type { DecisionRow, LabelRow, LedgerRow, ReviewRow, Store } from './store.ts';
 import { startUnread, unreadProgress } from './unread.ts';
 import {
   cancelAutomatic,
@@ -113,20 +79,10 @@ import {
   hasSublabels,
   intend,
   intendUndo,
-  syncLabelRows,
   undoable,
   userLabelsByName,
   type WriteContext,
 } from './writes.ts';
-import { configurationCode } from './classification-model.ts';
-import {
-  CLASSIFICATION_EFFORT,
-  CLAUDE_MODEL,
-  CODEX_MODEL,
-  classificationProvider,
-  classifierEffort,
-  classifierModel,
-} from './classifier-config.ts';
 
 /** What every handler gets from MailsortState. */
 export interface ApiContext {
@@ -1066,326 +1022,4 @@ function backupStatusMessage(ctx: ApiContext): BackupStatus {
     second_copy: secondCopyView(copy, secondCopyStale(copy, ctx.now)),
   });
   return fromWire(BackupStatusSchema, view).message;
-}
-
-/*
- * Settings (GetSettings, UpdateSettings): the message, the models Model Router offers, and an update_mask applied field
- * by field to the settings stored now.
- */
-const CLASSIFICATION_PROVIDERS: Readonly<Record<ClassificationProviderName, ClassificationProvider>> = {
-  claude: ClassificationProvider.CLAUDE,
-  codex: ClassificationProvider.CODEX,
-  openai: ClassificationProvider.OPENAI,
-  google: ClassificationProvider.GOOGLE,
-};
-const PROVIDER_NAMES: readonly ClassificationProviderName[] = ['claude', 'codex', 'openai', 'google'];
-
-async function classificationModels(env: ApiContext['env']): Promise<Model[]> {
-  const binding = modelRouterBinding(env);
-  if (!binding) return [];
-  const { models } = await createModelClient(binding).listModels({});
-  return models.filter((model) => model.kind === 'text' && classificationProvider(model.provider) !== null);
-}
-
-function settingsMessage(ctx: ApiContext, value: SettingsValue): Settings {
-  return create(SettingsSchema, {
-    name: 'settings',
-    mode: MODES[value.mode],
-    classificationProvider: CLASSIFICATION_PROVIDERS[value.classificationProvider],
-    classificationModel: classifierModel(value),
-    classificationEffort: classifierEffort(value),
-    classificationIntervalMinutes: value.classificationIntervalMinutes,
-    effectiveMode: MODES[effectiveMode(value, ctx.ceiling)],
-    runWriteLimit: value.runWriteLimit,
-    dailyWriteLimit: value.dailyWriteLimit,
-    etag: value.etag,
-  });
-}
-
-function invalid(): never {
-  throw sortError('INVALID_SETTINGS');
-}
-
-function integer(value: number, min: number, max: number): number {
-  if (!Number.isInteger(value) || value < min || value > max) invalid();
-  return value;
-}
-
-type Draft = Omit<SettingsValue, 'etag'>;
-
-/**
- * A provider chosen by itself: Claude or Codex with its default model and effort. With a model selected in the same
- * update (`selecting`), any provider; the model's own then decides (selectModel).
- */
-function withProvider(next: Draft, value: ClassificationProvider, selecting: boolean): Draft {
-  const provider = PROVIDER_NAMES.find((name) => CLASSIFICATION_PROVIDERS[name] === value);
-  if (provider === undefined || (!selecting && provider !== 'claude' && provider !== 'codex')) invalid();
-  return {
-    ...next,
-    classificationProvider: provider,
-    ...(selecting
-      ? {}
-      : {
-          classificationModel: provider === 'claude' ? CLAUDE_MODEL : CODEX_MODEL,
-          classificationEffort: CLASSIFICATION_EFFORT,
-        }),
-  };
-}
-
-/** What each field of an update_mask does to the settings; `selecting`: the update also selects a model. */
-const FIELDS = new Map<string, (next: Draft, input: Settings, selecting: boolean) => Draft>([
-  ['mode', (next, input) => ({ ...next, mode: modeName(input.mode) ?? invalid() })],
-  ['classification_provider', (next, input, selecting) => withProvider(next, input.classificationProvider, selecting)],
-  ['classification_model', (next, input) => ({ ...next, classificationModel: input.classificationModel })],
-  ['classification_effort', (next, input) => ({ ...next, classificationEffort: input.classificationEffort })],
-  [
-    'run_write_limit',
-    (next, input) => ({ ...next, runWriteLimit: integer(input.runWriteLimit, 1, RUN_WRITE_LIMIT_MAX) }),
-  ],
-  [
-    'classification_interval_minutes',
-    (next, input) => {
-      if (!CLASSIFICATION_INTERVAL_MINUTES.includes(input.classificationIntervalMinutes)) invalid();
-      return { ...next, classificationIntervalMinutes: input.classificationIntervalMinutes };
-    },
-  ],
-  [
-    'daily_write_limit',
-    (next, input) => ({ ...next, dailyWriteLimit: integer(input.dailyWriteLimit, 1, DAILY_WRITE_LIMIT_MAX) }),
-  ],
-]);
-/** Retired fields an older UI may still name: accepted and ignored. */
-const IGNORED_FIELDS = ['name', 'etag', 'effective_mode', 'breaker_tripped', 'breaker_reason', 'daily_neuron_budget'];
-
-/**
- * The model the update selects, one Model Router has configured, with its provider and an effort it supports: the
- * requested one, else for a newly chosen model the default effort when it has it, else its first.
- */
-function selectModel(next: Draft, input: Settings, paths: readonly string[], models: readonly Model[]): Draft {
-  const id = paths.includes('classification_model') ? input.classificationModel : classifierModel(next);
-  const selected = models.find((model) => model.id === id && model.configured);
-  const provider = selected === undefined ? null : classificationProvider(selected.provider);
-  if (selected === undefined || provider === null) invalid();
-  let effort = classifierEffort(next);
-  if (paths.includes('classification_model'))
-    effort = selected.efforts.includes(CLASSIFICATION_EFFORT) ? CLASSIFICATION_EFFORT : (selected.efforts[0] ?? '');
-  if (paths.includes('classification_effort')) effort = input.classificationEffort;
-  if (selected.efforts.length ? !selected.efforts.includes(effort) : effort !== '') invalid();
-  return { ...next, classificationProvider: provider, classificationModel: selected.id, classificationEffort: effort };
-}
-
-/**
- * UpdateSettings' change, run inside its request-log transaction: the update_mask's fields applied to the settings
- * stored now (`models`: Model Router's, when it selects a model), then saved. A new provider, model or effort is tried
- * at once, as is any save after a configuration failure.
- */
-function updateSettings(
-  ctx: ApiContext,
-  input: Settings,
-  paths: readonly string[],
-  models: readonly Model[],
-): Settings {
-  const current = readSettings(ctx.store);
-  if (input.etag !== '' && input.etag !== current.etag)
-    throw sortError('ETAG_MISMATCH', [{ schema: SettingsSchema, message: settingsMessage(ctx, current) }]);
-  const selecting = paths.includes('classification_model') || paths.includes('classification_effort');
-  let next: Draft = { ...current };
-  for (const path of paths) {
-    const apply = FIELDS.get(path);
-    if (apply !== undefined) next = apply(next, input, selecting);
-    else if (!IGNORED_FIELDS.includes(path)) bad('update_mask names an unknown field');
-  }
-  if (selecting) next = selectModel(next, input, paths, models);
-  if (
-    next.classificationProvider !== current.classificationProvider ||
-    classifierModel(next) !== classifierModel(current) ||
-    classifierEffort(next) !== classifierEffort(current)
-  ) {
-    ctx.store.setMeta('next_model_at', String(ctx.now));
-    ctx.store.run('UPDATE pending SET not_before = ? WHERE deferred > 0', ctx.now);
-    // The other provider's outages say nothing about this one's: its deferral backoff starts over.
-    ctx.store.deleteMeta('model_deferrals');
-  }
-  const saved = writeSettings(ctx.store, next, ctx.now);
-  // A configuration failure waits an hour; any save may be its fix, so the next pass tries again at once.
-  if (configurationCode(ctx.store.getMeta(`${saved.classificationProvider}_error`) ?? ''))
-    ctx.store.setMeta('next_model_at', String(ctx.now));
-  return settingsMessage(ctx, saved);
-}
-
-/*
- * The read-only views of the pipeline: GetServiceStatus (the pipeline's state, today's counts, the classifier and
- * Claude's month) and GetLabelReport (the last 7 days per label).
- */
-const AUTH_STATES: Readonly<Record<AuthState, ServiceStatus_AuthState>> = {
-  not_configured: ServiceStatus_AuthState.NOT_CONFIGURED,
-  failed: ServiceStatus_AuthState.FAILED,
-  ok: ServiceStatus_AuthState.OK,
-  unknown: ServiceStatus_AuthState.OK,
-};
-
-/** Whether a time read from meta was ever recorded (a positive, finite epoch). */
-function recorded(ms: number): boolean {
-  return Number.isFinite(ms) && ms > 0;
-}
-
-/** The selected classifier: its model and effort, whether Model Router has it configured, its last error and success. */
-function classifierStatus(store: Store, settings: SettingsValue, configured: boolean, nextBatch: number) {
-  const provider = settings.classificationProvider;
-  const lastSuccess = Number(store.getMeta(`${provider}_last_success_at`) ?? 0);
-  return {
-    provider: CLASSIFICATION_PROVIDERS[provider],
-    model: classifierModel(settings),
-    effort: classifierEffort(settings),
-    configured,
-    classificationIntervalMinutes: settings.classificationIntervalMinutes,
-    lastErrorCode: store.getMeta(`${provider}_error`) ?? (configured ? '' : `${provider}_not_configured`),
-    ...(recorded(nextBatch) ? { nextBatchTime: timestampFromMs(nextBatch) } : {}),
-    ...(recorded(lastSuccess) ? { lastSuccessTime: timestampFromMs(lastSuccess) } : {}),
-  };
-}
-
-/** Claude's month: its spend against the app's limit, its tokens, its last request and, while selected, its next batch. */
-function claudeMonth(store: Store, month: string, claudeNext: number | null) {
-  const claude = store.claudeUsage(month);
-  const lastRequest = Number(store.getMeta('claude_last_request_at') ?? 0);
-  return {
-    model: CLAUDE_MODEL,
-    effort: CLASSIFICATION_EFFORT,
-    month,
-    limitUsd: CLAUDE_MONTHLY_LIMIT_MICROS / 1_000_000,
-    spentUsd: claude.cost_micros / 1_000_000,
-    inputTokens: claude.input_tokens,
-    outputTokens: claude.output_tokens,
-    cacheWriteTokens: claude.cache_write_tokens,
-    cacheReadTokens: claude.cache_read_tokens,
-    ...(claude.thinking_tokens === null ? {} : { thinkingTokens: claude.thinking_tokens }),
-    ...(lastRequest > 0 ? { lastRequestTime: timestampFromMs(lastRequest) } : {}),
-    ...(claudeNext === null ? {} : { nextBatchTime: timestampFromMs(claudeNext) }),
-  };
-}
-
-/** GetServiceStatus. */
-async function serviceStatus(ctx: ApiContext): Promise<ServiceStatus> {
-  const { store } = ctx;
-  const settings = readSettings(store);
-  const day = utcDay(ctx.now);
-  const usage = store.usage(day);
-  const auth = authState(store, ctx.env);
-  const lastSync = Number(store.getMeta('last_sync_at') ?? '');
-  const alarm = await ctx.alarmAt();
-  const pending = store.count(`SELECT count(*) AS n FROM pending WHERE not_before <= ?`, ctx.now);
-  const deferred = store.count(`SELECT count(*) AS n FROM pending WHERE not_before > ?`, ctx.now);
-  const month = day.slice(0, 7);
-  const nextBatch = Number(store.getMeta('next_model_at') ?? 0);
-  const claude = claudeMonth(
-    store,
-    month,
-    settings.classificationProvider === 'claude' && recorded(nextBatch) ? nextBatch : null,
-  );
-  const choices = await classificationModels(ctx.env).catch(() => []);
-  const connections = new Set(choices.filter((item) => item.configured).map((item) => item.id));
-  const model = classifierModel(settings);
-  return create(ServiceStatusSchema, {
-    name: 'serviceStatus',
-    prioritiesInitialized: priorityStartedAt(store) > 0,
-    unreadClassification: unreadProgress(store, ctx.now),
-    effectiveMode: MODES[effectiveMode(settings, ctx.ceiling)],
-    authState: AUTH_STATES[auth],
-    writeScope: writeScope(store),
-    ...(recorded(lastSync) ? { lastSyncTime: timestampFromMs(lastSync) } : {}),
-    ...(alarm === null ? {} : { nextAlarmTime: timestampFromMs(alarm) }),
-    pendingCount: pending,
-    deferredCount: deferred,
-    reviewCount: store.count(`SELECT count(*) AS n FROM review WHERE state = 'pending'`),
-    decidedTodayCount: usage.decided,
-    appliedTodayCount: usage.applied,
-    ...(usage.applied >= settings.dailyWriteLimit
-      ? { gmailWriteResumeTime: timestampFromMs(Math.floor(ctx.now / DAY) * DAY + DAY) }
-      : {}),
-    unsureTodayCount: usage.unsure,
-    gmailCallTodayCount: usage.gmail_calls,
-    decisionModel: model,
-    classifier: classifierStatus(store, settings, connections.has(model), nextBatch),
-    claudeBudget: {
-      ...claude,
-      lastErrorCode: store.getMeta('claude_error') ?? (connections.has(CLAUDE_MODEL) ? '' : 'claude_not_configured'),
-      providerLimitReached: store.getMeta('claude_limited_month') === month,
-    },
-    recentErrorCodes: store.errors(),
-    build: ctx.build,
-  });
-}
-
-/**
- * The last 7 UTC days' decisions (today included) per label, in one grouped read of their rows: confident labels, the
- * owner's corrections in Gmail and in the review queue (of a decision's label, or of an uncertain one's most likely),
- * uncertain decisions and the ones shown.
- */
-function labelReport(ctx: ApiContext): ReturnType<typeof create<typeof LabelReportSchema>> {
-  const start = Math.floor(ctx.now / DAY) * DAY - 6 * DAY;
-  type Row = {
-    label: string | null;
-    outcome: string;
-    shown: number;
-    gmail: number;
-    review: number;
-    fallback: number;
-    n: number;
-  };
-  const rows = ctx.store.all<Row>(
-    `SELECT coalesce(selected.target_id, d.label_id, d.top_label) AS label, d.outcome, d.shown,
-       sum(d.verdict_source = 'gmail' AND d.verdict IN ('confirmed', 'corrected') AND coalesce(verdict.target_id, d.verdict_label, '') != coalesce(selected.target_id, d.label_id, d.top_label, '')) AS gmail,
-       sum(d.verdict_source = 'review' AND coalesce(verdict.target_id, d.verdict_label, '') != coalesce(selected.target_id, d.label_id, d.top_label, '')) AS review,
-       sum(d.label_id = 'p1' AND d.unsure_reason IN ('low_confidence', 'views_disagree', 'no_match') AND d.outcome IN ('applied', 'suggested')) AS fallback,
-       count(*) AS n
-     FROM decisions d LEFT JOIN label_aliases selected ON selected.source_id = coalesce(d.label_id, d.top_label)
-       LEFT JOIN label_aliases verdict ON verdict.source_id = d.verdict_label
-     WHERE d.decided_at >= ? AND d.outcome != 'skipped' GROUP BY label, d.outcome, d.shown`,
-    start,
-  );
-  const per = new Map<
-    string,
-    { auto: number; gmail: number; review: number; unsure: number; shown: number; fallback: number }
-  >();
-  const total = { decided: 0, auto: 0, none: 0, unsure: 0, shown: 0, fallback: 0 };
-  for (const row of rows) {
-    const auto = row.outcome === 'applied' || row.outcome === 'suggested';
-    total.decided += row.n;
-    if (auto) total.auto += row.n;
-    total.fallback += row.fallback;
-    if (row.outcome === 'none') total.none += row.n;
-    if (row.outcome === 'unsure') total.unsure += row.n;
-    if (row.outcome === 'unsure' && row.shown === 1) total.shown += row.n;
-    if (row.label === null) continue;
-    const entry = per.get(row.label) ?? { auto: 0, gmail: 0, review: 0, unsure: 0, shown: 0, fallback: 0 };
-    entry.fallback += row.fallback;
-    if (auto) entry.auto += row.n;
-    if (row.outcome === 'unsure') entry.unsure += row.n;
-    if (row.outcome === 'unsure' && row.shown === 1) entry.shown += row.n;
-    entry.gmail += row.gmail;
-    entry.review += row.review;
-    per.set(row.label, entry);
-  }
-  return create(LabelReportSchema, {
-    name: 'labelReport',
-    labels: ctx.store.labels().map((label) => {
-      const entry = per.get(label.id);
-      return create(LabelCountSchema, {
-        label: labelName(label.id),
-        autoCount: entry?.auto ?? 0,
-        gmailCorrectionCount: entry?.gmail ?? 0,
-        reviewCorrectionCount: entry?.review ?? 0,
-        unsureCount: entry?.unsure ?? 0,
-        shownCount: entry?.shown ?? 0,
-        fallbackCount: entry?.fallback ?? 0,
-      });
-    }),
-    decidedCount: total.decided,
-    autoCount: total.auto,
-    noLabelCount: total.none,
-    unsureCount: total.unsure,
-    shownCount: total.shown,
-    fallbackCount: total.fallback,
-  });
 }

@@ -1,7 +1,0 @@
-{
-  "src/api.ts": {
-    "max-lines": {
-      "count": 1
-    }
-  }
-}
