@@ -338,15 +338,13 @@ describe('the views', () => {
   it.each([0, 5, 20])('cloudflare: %i scripts in the Worker table, resources and the quota rows', (count) => {
     const usage = usageWithScripts(count);
     const doc = usageDoc(usage);
-    const view = cloudflareView(
-      base(),
-      NOW,
-      usageView(usage),
-      doc,
-      count === 0 ? null : scripts(usage),
-      GUARD,
-      DRIFT_OK,
-    );
+    const view = cloudflareView(base(), NOW, {
+      usage: usageView(usage),
+      usageDoc: doc,
+      scripts: count === 0 ? null : scripts(usage),
+      guard: GUARD,
+      drift: DRIFT_OK,
+    });
     expect(view.workers).toHaveLength(count);
     expect(view.usage.rows).toHaveLength(14);
     expect(view.resources.map((r) => r.kind)).toEqual(['d1', 'd1', 'do', 'do', 'do', 'r2', 'r2']);
@@ -390,14 +388,25 @@ describe('the views', () => {
             : s,
         ),
       };
-      const cfWithStatus = cloudflareView(base(), NOW, usageView(usage), doc, withStatuses, GUARD, DRIFT_OK);
+      const cfWithStatus = cloudflareView(base(), NOW, {
+        usage: usageView(usage),
+        usageDoc: doc,
+        scripts: withStatuses,
+        guard: GUARD,
+        drift: DRIFT_OK,
+      });
       expect(cfWithStatus.workers.some((w) => w.exceeded_resources === 2 && w.do_client_disconnected === 4)).toBe(true);
     }
   });
 
   it('ops: guard, the canary with its id, the digest and every ops-v1 app in registry order', () => {
     const ev = input();
-    const ops = opsView(base(), GUARD, canaryView(ev), digestView([]), ev.statuses);
+    const ops = opsView(base(), {
+      guard: GUARD,
+      canary: canaryView(ev),
+      digest: digestView([]),
+      statuses: ev.statuses,
+    });
     const apps = [
       'mail-hero',
       'todofy',
@@ -454,10 +463,12 @@ describe('the views', () => {
     const answered = status('watch', { app: 'probe-demo' });
     const cards = opsView(
       base(),
-      GUARD,
-      canaryView(ev),
-      digestView([]),
-      { ...ev.statuses, 'probe-demo': answered },
+      {
+        guard: GUARD,
+        canary: canaryView(ev),
+        digest: digestView([]),
+        statuses: { ...ev.statuses, 'probe-demo': answered },
+      },
       registry,
     ).apps;
     expect(cards.map((card) => card.entry)).toContain('probe-demo');
@@ -491,9 +502,17 @@ describe('the views', () => {
       home: bytes(homeView(day, ev, usageView(REALISTIC_USAGE), DESIRED)),
       flows: bytes(flowsView(day, ev, canaryView(ev))),
       cloudflare: bytes(
-        cloudflareView(day, NOW, usageView(REALISTIC_USAGE), usageDoc(REALISTIC_USAGE), ev.scripts, GUARD, DRIFT_OK),
+        cloudflareView(day, NOW, {
+          usage: usageView(REALISTIC_USAGE),
+          usageDoc: usageDoc(REALISTIC_USAGE),
+          scripts: ev.scripts,
+          guard: GUARD,
+          drift: DRIFT_OK,
+        }),
       ),
-      ops: bytes(opsView(day, GUARD, canaryView(ev), digestView([item]), ev.statuses)),
+      ops: bytes(
+        opsView(day, { guard: GUARD, canary: canaryView(ev), digest: digestView([item]), statuses: ev.statuses }),
+      ),
     };
     for (const view of ['home', 'flows', 'cloudflare', 'ops'] as const)
       expect({ view, bytes: sizes[view] }).toEqual({ view, bytes: Math.min(sizes[view], viewBodyBudget(view)) });
@@ -506,17 +525,22 @@ describe('the views', () => {
       home: bytes(homeView(shellHeavy, ev, usageView(usageWithScripts(20)), DESIRED)),
       flows: bytes(flowsView(shellHeavy, ev, canaryView(ev))),
       cloudflare: bytes(
-        cloudflareView(
-          shellHeavy,
-          NOW,
-          usageView(usageWithScripts(20)),
-          usageDoc(usageWithScripts(20)),
-          ev.scripts,
-          GUARD,
-          DRIFT_HEAVY,
-        ),
+        cloudflareView(shellHeavy, NOW, {
+          usage: usageView(usageWithScripts(20)),
+          usageDoc: usageDoc(usageWithScripts(20)),
+          scripts: ev.scripts,
+          guard: GUARD,
+          drift: DRIFT_HEAVY,
+        }),
       ),
-      ops: bytes(opsView(shellHeavy, GUARD, canaryView(ev), digestView(HEAVY_ITEMS), ev.statuses)),
+      ops: bytes(
+        opsView(shellHeavy, {
+          guard: GUARD,
+          canary: canaryView(ev),
+          digest: digestView(HEAVY_ITEMS),
+          statuses: ev.statuses,
+        }),
+      ),
     };
     for (const view of ['home', 'flows', 'cloudflare', 'ops'] as const)
       expect({ view, bytes: sizes[view] }).toEqual({ view, bytes: Math.min(sizes[view], VIEW_BODY_MAX) });
@@ -560,15 +584,13 @@ describe('the views', () => {
       truncated: true,
       scripts: Array.from({ length: CF_SCRIPTS_MAX }, (_, i) => record(i)),
     };
-    const view = cloudflareView(
-      base({}, HEAVY_ITEMS),
-      NOW,
-      usageView(usageWithScripts(20)),
-      usageDoc(usageWithScripts(20)),
-      doc,
-      GUARD,
-      DRIFT_HEAVY,
-    );
+    const view = cloudflareView(base({}, HEAVY_ITEMS), NOW, {
+      usage: usageView(usageWithScripts(20)),
+      usageDoc: usageDoc(usageWithScripts(20)),
+      scripts: doc,
+      guard: GUARD,
+      drift: DRIFT_HEAVY,
+    });
     expect(view.drift.findings).toHaveLength(DRIFT_VIEW_FINDINGS_MAX);
     expect(view.drift.findings_omitted).toBe(50 + 12 - DRIFT_VIEW_FINDINGS_MAX);
     expect(view.workers).toHaveLength(CF_VIEW_WORKERS_MAX);

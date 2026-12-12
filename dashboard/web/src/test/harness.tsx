@@ -4,17 +4,8 @@ import { Code, RpcError, statusBody } from '@ziyixi/proto/rpc-status';
 import { vi } from 'vitest';
 import { App } from '../App';
 import { resetViewCacheForTests } from '../api/client';
-import {
-  appRecord,
-  backupOverview,
-  backupStatus,
-  NOW,
-  PLATFORM_OPS_KEY,
-  opsInbox,
-  passkeyStatus,
-  usageHistory,
-  type Scenario,
-} from './fixtures';
+import { NOW, PLATFORM_OPS_KEY, type Scenario } from './fixtures';
+import { appRecord, backupOverview, backupStatus, opsInbox, passkeyStatus, usageHistory } from './ops-fixtures';
 
 export interface Call {
   method: string;
@@ -119,6 +110,45 @@ export function freezeClock(at: Date = NOW): void {
   vi.setSystemTime(at);
 }
 
+/** A scenario's answer to a GET of the registry, a view or the synthetic signing key; null for another path. */
+function viewAnswer(current: Scenario, path: string): Response | null {
+  if (path === PATHS.registry) return json(current.registry);
+  if (path === PATHS.home) return json(current.home);
+  if (path === PATHS.flows) return json(current.flows);
+  if (path === PATHS.cloudflare) return json(current.cloudflare);
+  if (path === PATHS.ops) return json(current.ops);
+  if (path === PATHS.platformOpsKey) return json(PLATFORM_OPS_KEY);
+  return null;
+}
+
+/** A scenario's answer to a GET of the inbox, its list of items or one item; null for another path. */
+function inboxAnswer(current: Scenario, path: string): Response | null {
+  if (path === PATHS.inbox) return json(current.inbox ?? opsInbox());
+  if (path === PATHS.items)
+    return json({ ops_items: current.items ?? current.inbox?.needs_owner ?? [], next_page_token: '' });
+  if (path.startsWith(`${PATHS.items}/`) && current.item !== undefined && path === `/api/v1/${current.item.name}`)
+    return json(current.item);
+  return null;
+}
+
+/** A scenario's answer to a GET of the passkeys, 用量's history, an app's record or the backups; null for another path. */
+function recordAnswer(current: Scenario, path: string): Response | null {
+  if (path === PATHS.passkeys) return json(current.passkeys ?? passkeyStatus());
+  if (path === PATHS.usageHistory) return json(current.usageHistory ?? usageHistory());
+  if (path.startsWith(PATHS.appRecords)) {
+    const entry = path.slice(PATHS.appRecords.length);
+    const record = current.records?.[entry];
+    // null: the read fails (a 409, which the client does not retry).
+    return record === null ? apiError(409, 'aborted', '读取失败') : json(record ?? appRecord(entry));
+  }
+  if (path === PATHS.backupStatus) return json(current.backup ?? backupStatus());
+  if (path === PATHS.backupOverview)
+    return current.overview === null
+      ? apiError(409, 'aborted', '读取失败')
+      : json(current.overview ?? backupOverview());
+  return null;
+}
+
 /**
  * Serves a scenario's GETs (registry, the four views and the synthetic signing key); anything else goes to `other` (mutations, the
  * refreshes) or answers NOT_FOUND. Each view may be a function, to change between requests.
@@ -131,30 +161,8 @@ export function serve(
     const current = typeof scenario === 'function' ? scenario(call) : scenario;
     const path = call.path.replace(/\?.*$/, '');
     if (call.method === 'GET') {
-      if (path === PATHS.registry) return json(current.registry);
-      if (path === PATHS.home) return json(current.home);
-      if (path === PATHS.flows) return json(current.flows);
-      if (path === PATHS.cloudflare) return json(current.cloudflare);
-      if (path === PATHS.ops) return json(current.ops);
-      if (path === PATHS.platformOpsKey) return json(PLATFORM_OPS_KEY);
-      if (path === PATHS.inbox) return json(current.inbox ?? opsInbox());
-      if (path === PATHS.items)
-        return json({ ops_items: current.items ?? current.inbox?.needs_owner ?? [], next_page_token: '' });
-      if (path.startsWith(`${PATHS.items}/`) && current.item !== undefined && path === `/api/v1/${current.item.name}`)
-        return json(current.item);
-      if (path === PATHS.passkeys) return json(current.passkeys ?? passkeyStatus());
-      if (path === PATHS.usageHistory) return json(current.usageHistory ?? usageHistory());
-      if (path.startsWith(PATHS.appRecords)) {
-        const entry = path.slice(PATHS.appRecords.length);
-        const record = current.records?.[entry];
-        // null: the read fails (a 409, which the client does not retry).
-        return record === null ? apiError(409, 'aborted', '读取失败') : json(record ?? appRecord(entry));
-      }
-      if (path === PATHS.backupStatus) return json(current.backup ?? backupStatus());
-      if (path === PATHS.backupOverview)
-        return current.overview === null
-          ? apiError(409, 'aborted', '读取失败')
-          : json(current.overview ?? backupOverview());
+      const answer = viewAnswer(current, path) ?? inboxAnswer(current, path) ?? recordAnswer(current, path);
+      if (answer !== null) return answer;
     }
     // The refreshes answer their view (a test that checks the refresh itself serves it through `other`).
     if (call.method === 'POST' && path === PATHS.refreshHome) return json(current.home);

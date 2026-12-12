@@ -337,6 +337,14 @@ button {
   }
 }
 
+/* The cluster (10 layout): before the shapes, so a card's head and a compact card refine it. */
+.cluster {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
 /* ---- 1 card ------------------------------------------------------------------------------------------------ */
 
 .card {
@@ -1524,12 +1532,7 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   min-width: 0;
 }
 
-.cluster {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-}
+/* .cluster is defined before the shapes (above 1 card), whose own rules refine it. */
 
 /* ---- the dialog and the form field ---------------------------------------------------------------------------- */
 

@@ -5,16 +5,15 @@ import {
   GEMINI_ITEM,
   UNREACHABLE_ITEM,
   healthy,
-  itemSummary,
   observedOnly,
   oneWarning,
-  opsInbox,
   shell,
   todofyUnreachable,
   withCodex,
   withLinkOnly,
   type Scenario,
 } from '../test/fixtures';
+import { itemSummary, opsInbox } from '../test/ops-fixtures';
 
 async function showHome(scenario: Scenario) {
   freezeClock();

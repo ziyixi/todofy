@@ -67,25 +67,33 @@ function endOf(object: Record<string, unknown>): { readonly hours: number } | { 
   return at === null ? null : { at };
 }
 
+/** A `switch` command: a switch and one of its values. */
+function switchCommand(value: unknown): OwnerCommand | null {
+  const object = shaped(value, ['kind', 'switch', 'to']);
+  const name = object?.switch;
+  if (name !== 'agent_mode' && name !== 'mcp_command') return null;
+  const to = object?.to;
+  return typeof to === 'string' && (SWITCH_ORDER[name] as readonly string[]).includes(to)
+    ? { kind: 'switch', switch: name, to: to as SwitchValue }
+    : null;
+}
+
+/** A `tighten` command: an app's operation and the tightening's end. */
+function tightenCommand(value: unknown): OwnerCommand | null {
+  const object = shaped(value, ['kind', 'app', 'op'], ['hours', 'until']);
+  if (object === null || !isSource(object.app) || !isCode(object.op)) return null;
+  const end = endOf(object);
+  return end === null ? null : { kind: 'tighten', app: object.app, op: object.op, until: end };
+}
+
 /** A command of the closed shapes, or null. */
 export function parseCommand(value: unknown): OwnerCommand | null {
   const kind = plain(value)?.kind;
   switch (kind) {
-    case 'switch': {
-      const object = shaped(value, ['kind', 'switch', 'to']);
-      const name = object?.switch;
-      if (name !== 'agent_mode' && name !== 'mcp_command') return null;
-      const to = object?.to;
-      return typeof to === 'string' && (SWITCH_ORDER[name] as readonly string[]).includes(to)
-        ? { kind, switch: name, to: to as SwitchValue }
-        : null;
-    }
-    case 'tighten': {
-      const object = shaped(value, ['kind', 'app', 'op'], ['hours', 'until']);
-      if (object === null || !isSource(object.app) || !isCode(object.op)) return null;
-      const end = endOf(object);
-      return end === null ? null : { kind, app: object.app, op: object.op, until: end };
-    }
+    case 'switch':
+      return switchCommand(value);
+    case 'tighten':
+      return tightenCommand(value);
     case 'undo': {
       const object = shaped(value, ['kind', 'change_id']);
       return object !== null && isId(object.change_id) ? { kind, change_id: object.change_id } : null;

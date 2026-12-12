@@ -73,6 +73,9 @@ export function auditEntry(entry: AuditEntry, index = 0): unknown {
 
 const envelope = (result: unknown): Response => Response.json({ success: true, errors: [], messages: [], result });
 
+/** A Worker of the desired state, as the fake API answers for it. */
+type DesiredWorker = DesiredState['workers'][string];
+
 /** The answer of the fake API to one GET, or null when `url` is not one of its paths. */
 export function fakeCloudflare(url: string, tweaks: LiveTweaks, desired: DesiredState): Response | null {
   if (!url.startsWith(`${CF_API}/`)) return null;
@@ -88,66 +91,86 @@ export function fakeCloudflare(url: string, tweaks: LiveTweaks, desired: Desired
     ...(tweaks.extraScripts ?? []),
   ];
   const account = `/accounts/${SYNTHETIC_ACCOUNT}/workers`;
-  if (path === `${account}/scripts`) {
-    return envelope(
-      scripts.map((id, i) => ({
-        id,
-        tag: i.toString(16).padStart(32, 'a'),
-        etag: 'synthetic',
-        handlers: ['fetch'],
-        usage_model: 'standard',
-      })),
-    );
-  }
-  if (path === `${account}/domains`) {
-    const dropDomains = new Set(tweaks.dropDomains ?? []);
-    const domains = Object.entries(desired.workers).flatMap(([service, worker]) =>
-      worker.custom_domains.map((hostname) => ({ hostname, service })),
-    );
-    return envelope(
-      [...domains.filter((d) => !dropDomains.has(d.hostname)), ...(tweaks.extraDomains ?? [])].map((d, i) => ({
-        id: i.toString(16).padStart(32, 'b'),
-        hostname: d.hostname,
-        service: d.service,
-        environment: 'production',
-        zone_id: SYNTHETIC_ZONE,
-        zone_name: desired.zones[0] ?? 'example.com',
-        cert_id: 'c'.repeat(32),
-      })),
-    );
-  }
+  if (path === `${account}/scripts`) return scriptsAnswer(scripts);
+  if (path === `${account}/domains`) return domainsAnswer(tweaks, desired);
   if (path.startsWith(`/accounts/${SYNTHETIC_ACCOUNT}/logs/audit?`)) {
     return envelope((tweaks.audit ?? []).map((entry, i) => auditEntry(entry, i)));
   }
-  if (path === `/zones/${SYNTHETIC_ZONE}/workers/routes`) {
-    return envelope(
-      (tweaks.routes ?? []).map((route, i) => ({
-        id: i.toString(16).padStart(32, 'd'),
-        pattern: route.pattern,
-        ...(route.script === undefined ? {} : { script: route.script }),
-      })),
-    );
-  }
+  if (path === `/zones/${SYNTHETIC_ZONE}/workers/routes`) return routesAnswer(tweaks);
   const match = new RegExp(`^${account}/scripts/([a-z0-9_-]+)/(schedules|settings|subdomain)$`).exec(path);
   const script = match?.[1];
   const worker = script === undefined || !scripts.includes(script) ? undefined : desired.workers[script];
   if (match === null || script === undefined) return null;
-  if (match[2] === 'schedules') {
-    const crons = tweaks.crons?.[script] ?? worker?.crons ?? [];
-    return envelope({
-      schedules: crons.map((cron) => ({
-        cron,
-        created_on: '2026-09-01T00:00:00Z',
-        modified_on: '2026-09-01T00:00:00Z',
-      })),
-    });
-  }
-  if (match[2] === 'subdomain') {
-    return envelope({
-      enabled: tweaks.workersDev?.[script] ?? worker?.workers_dev ?? false,
-      previews_enabled: worker?.preview_urls ?? false,
-    });
-  }
+  if (match[2] === 'schedules') return schedulesAnswer(script, worker, tweaks);
+  if (match[2] === 'subdomain') return subdomainAnswer(script, worker, tweaks);
+  return settingsAnswer(script, worker, tweaks);
+}
+
+/** The account's Worker scripts. */
+function scriptsAnswer(scripts: readonly string[]): Response {
+  return envelope(
+    scripts.map((id, i) => ({
+      id,
+      tag: i.toString(16).padStart(32, 'a'),
+      etag: 'synthetic',
+      handlers: ['fetch'],
+      usage_model: 'standard',
+    })),
+  );
+}
+
+/** The account's Custom Domains: the desired ones, tweaked. */
+function domainsAnswer(tweaks: LiveTweaks, desired: DesiredState): Response {
+  const dropDomains = new Set(tweaks.dropDomains ?? []);
+  const domains = Object.entries(desired.workers).flatMap(([service, worker]) =>
+    worker.custom_domains.map((hostname) => ({ hostname, service })),
+  );
+  return envelope(
+    [...domains.filter((d) => !dropDomains.has(d.hostname)), ...(tweaks.extraDomains ?? [])].map((d, i) => ({
+      id: i.toString(16).padStart(32, 'b'),
+      hostname: d.hostname,
+      service: d.service,
+      environment: 'production',
+      zone_id: SYNTHETIC_ZONE,
+      zone_name: desired.zones[0] ?? 'example.com',
+      cert_id: 'c'.repeat(32),
+    })),
+  );
+}
+
+/** The zone's Worker routes. */
+function routesAnswer(tweaks: LiveTweaks): Response {
+  return envelope(
+    (tweaks.routes ?? []).map((route, i) => ({
+      id: i.toString(16).padStart(32, 'd'),
+      pattern: route.pattern,
+      ...(route.script === undefined ? {} : { script: route.script }),
+    })),
+  );
+}
+
+/** A script's Cron Triggers. */
+function schedulesAnswer(script: string, worker: DesiredWorker | undefined, tweaks: LiveTweaks): Response {
+  const crons = tweaks.crons?.[script] ?? worker?.crons ?? [];
+  return envelope({
+    schedules: crons.map((cron) => ({
+      cron,
+      created_on: '2026-09-01T00:00:00Z',
+      modified_on: '2026-09-01T00:00:00Z',
+    })),
+  });
+}
+
+/** A script's workers.dev and preview URLs. */
+function subdomainAnswer(script: string, worker: DesiredWorker | undefined, tweaks: LiveTweaks): Response {
+  return envelope({
+    enabled: tweaks.workersDev?.[script] ?? worker?.workers_dev ?? false,
+    previews_enabled: worker?.preview_urls ?? false,
+  });
+}
+
+/** A script's settings: its bindings, the desired ones tweaked. */
+function settingsAnswer(script: string, worker: DesiredWorker | undefined, tweaks: LiveTweaks): Response {
   const types = new Map((worker?.bindings ?? []).map((b) => [b.name, b.optional === true ? null : b.type]));
   // A personal value (a wrapper --var of a personal kind) lives as a secret: the wanted end state.
   if (worker !== undefined)

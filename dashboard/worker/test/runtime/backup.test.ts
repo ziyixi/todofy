@@ -112,6 +112,22 @@ async function backupRows(
   return { manifest, rows };
 }
 
+/** Copies every object of `from` to `to` with its metadata, but `skip`. */
+async function copyObjects(from: Bucket, to: Bucket, skip: string): Promise<void> {
+  for (const { key } of (await from.list()).objects) {
+    const object = await from.get(key);
+    if (!object || key === skip) continue;
+    await to.put(key, await object.arrayBuffer(), { customMetadata: object.customMetadata ?? {} });
+  }
+}
+
+/** Copies the object `key` of `from` to `to` with its metadata. */
+async function copyObject(from: Bucket, to: Bucket, key: string): Promise<void> {
+  const object = await from.get(key);
+  if (!object) throw new Error('missing part');
+  await to.put(key, await object.arrayBuffer(), { customMetadata: object.customMetadata ?? {} });
+}
+
 /** The attention sequence's head in a backup's `state` rows ([rowid, key, doc, updated_at]), 0 without one. */
 function sequenceHead(state: unknown[][] | undefined): number {
   return Number(state?.find((row) => row[1] === 'attention_sequence')?.[2] ?? 0);
@@ -260,11 +276,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   // A new, empty Home whose bucket holds the backup's objects, but one part (the restore stops at it).
   const target = await start();
   const missing = manifest.tables.find((table) => table.name === 'state')?.parts[0]?.key ?? '';
-  for (const { key } of (await source.bucket.list()).objects) {
-    const object = await source.bucket.get(key);
-    if (!object || key === missing) continue;
-    await target.bucket.put(key, await object.arrayBuffer(), { customMetadata: object.customMetadata ?? {} });
-  }
+  await copyObjects(source.bucket, target.bucket, missing);
   const started = await target.home.post(RESTORE, { backup: '' });
   expect(started.status).toBe(200);
   const running = JSON.parse(expectWire(BackupStatusSchema, await started.text())) as BackupStatus;
@@ -285,9 +297,7 @@ it('backs HomeState up from its Alarm and restores the newest backup into an emp
   expect(await target.home.called()).toEqual([]);
 
   // The part is back; repeating the call resumes at once.
-  const object = await source.bucket.get(missing);
-  if (!object) throw new Error('missing part');
-  await target.bucket.put(missing, await object.arrayBuffer(), { customMetadata: object.customMetadata ?? {} });
+  await copyObject(source.bucket, target.bucket, missing);
   expect((await target.home.post(RESTORE, { backup: '' })).status).toBe(200);
   const done = await until(target.home, (status) => status.restore?.state === 'succeeded');
   expect(done.restore?.error_code).toBeUndefined();

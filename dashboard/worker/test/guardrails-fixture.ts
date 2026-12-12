@@ -86,21 +86,13 @@ export const TEST_REGISTRY: RegistryDef = {
   ],
 };
 
-const rule = (
-  id: string,
-  app: string,
-  source: string,
-  signals: string[],
-  disposition: JsonObject,
-  extra: JsonObject = {},
-): JsonObject => ({
+const rule = (id: string, app: string, source: string, signals: string[], disposition: JsonObject): JsonObject => ({
   app,
   disposition,
   id,
   security: false,
   signals,
   source,
-  ...extra,
 });
 
 /** The synthetic policy's documents: the fixture's, approved, with the tests' operations, rules and lists. */

@@ -16,7 +16,7 @@ owner-facing meanings of Newsletter evidence, service controls and resource regi
 | Source | Responsibility |
 | --- | --- |
 | `worker/src/index.ts`, `http.ts` | Thin fetch/scheduled handlers, owner authentication, mutation-header checks and shared HTTP transcoding |
-| `worker/src/state.ts` | SQLite HomeState, serialized operations, persisted observations and receipts |
+| `worker/src/state.ts`, `state-store.ts`, `state-views.ts`, `state-tick.ts` | SQLite HomeState (its RPC methods; its tables; its views; its tick and queue steps), serialized operations, persisted observations and receipts |
 | `worker/src/backup.ts`, `restore.ts` | HomeState's daily backup to its own bucket and a restore into an empty store ([backup](backup.md)) |
 | `worker/src/ops-client.ts` | Generated service calls, timeout/error mapping and wire validation |
 | `worker/src/op-catalog-client.ts` | ops.catalog.v1 runs of the operations the registry declares, without a caller yet (§12) |
@@ -895,8 +895,9 @@ matches the policy's next rule or none, and so reaches the owner; an owner's que
 **Bounds.** Each request is one of the Alarm's four calls (§15); a tick makes none. Tests: `platform-ops-key.test.ts`
 (RFC 8032's first vector, known signatures of the daemon's canonical bytes by a synthetic key), `platform-ops-client.test.ts`
 and `op-queue.test.ts` against a fake daemon (`test/platform-daemon.ts`, the daemon's checks), `guardrails.test.ts`
-(both operations through the guardrails, the queue and the fake daemon) and the workerd suite (a run signed by
-workerd's own WebCrypto and checked by the fake daemon). No test reaches a real daemon, Access application or Notion.
+(both operations through the guardrails, the queue and the fake daemon, in `guardrails-owner-cases.ts`) and the
+workerd suite (a run signed by workerd's own WebCrypto and checked by the fake daemon). No test reaches a real daemon,
+Access application or Notion.
 
 ## 18. Passkeys
 
