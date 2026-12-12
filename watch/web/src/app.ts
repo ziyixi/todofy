@@ -12,7 +12,7 @@
  * Mobile first, light and dark from the system (the shared tokens), plain DOM (no framework), and nothing but the page's own API.
  */
 import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
-import { confirmDialog, type ConfirmOptions, el, emptyState } from '@ziyixi/ui-dom';
+import { confirmDialog, type ConfirmOptions, el, emptyState, toastRegion } from '@ziyixi/ui-dom';
 import { renderAdd } from './views/add.ts';
 import { renderDetail } from './views/detail.ts';
 import { renderHealth } from './views/health.ts';
@@ -66,13 +66,12 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
   const main = el('main', { id: 'view' });
   const nav = el('nav', { class: 'pc-tabs tabs', 'aria-label': '页面' });
   const end = el('div', { class: 'pc-appbar-end' });
-  const toastBox = el('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true });
   // The shared app bar: the app switcher in place of the name, the tabs, and 添加 as the page's action (not a tab).
   const brand = el('span', { class: 'pc-switcher' });
   root.replaceChildren(
     el('header', { class: 'pc-appbar top' }, el('div', { class: 'pc-appbar-inner' }, brand, nav, end)),
     main,
-    toastBox,
+    toastRegion(),
   );
   mountAppSwitcher(brand, { current: 'watch' });
 

@@ -142,7 +142,7 @@ async function regenerate(row: TokenRow, revokePrevious: boolean): Promise<void>
     (requestId) => api.regenerateMachineToken({ name: token.name, revokePrevious, requestId }),
     `已生成新的${words.name}`,
     (answer) => {
-      if (answer.token === '') toast(`没有收到新${words.name}：请再生成一次`);
+      if (answer.token === '') toast(`没有收到新${words.name}：请再生成一次`, { tone: 'danger' });
       repaint(answer, answer.token === '' ? null : { name: answer.name, token: answer.token });
     },
   );
@@ -221,7 +221,7 @@ function renameForm(row: TokenRow): { rename: HTMLFormElement; field: HTMLInputE
     event.preventDefault();
     const nextLabel = field.value.trim();
     if (nextLabel === '') {
-      toast('先填写口令名称');
+      toast('先填写口令名称', { tone: 'info' });
       field.focus();
       return;
     }
@@ -323,7 +323,7 @@ function onceBox(token: string, name: string): HTMLElement {
       await navigator.clipboard.writeText(token);
       toast(`已复制${name}`);
     } catch {
-      toast('没能复制：已选中口令，请手动复制');
+      toast('没能复制：已选中口令，请手动复制', { tone: 'danger' });
     }
   };
   return el(
@@ -362,7 +362,7 @@ function addToken(
     event.preventDefault();
     const label = field.value.trim();
     if (label === '') {
-      toast('先填写口令名称');
+      toast('先填写口令名称', { tone: 'info' });
       field.focus();
       return;
     }
@@ -372,7 +372,7 @@ function addToken(
       (requestId) => api.createMachineToken({ machineToken: { label }, requestId }),
       '已添加上传口令',
       (answer) => {
-        if (answer.token === '') toast('没有收到新口令：请停用这条口令后重新添加');
+        if (answer.token === '') toast('没有收到新口令：请停用这条口令后重新添加', { tone: 'danger' });
         repaint([...tokens, answer], answer.token === '' ? null : { name: answer.name, token: answer.token });
       },
     ).finally(() => {

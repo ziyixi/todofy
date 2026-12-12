@@ -84,7 +84,7 @@ function restoreSection(
       start.disabled = true;
       backupApi.restoreBackup({ name: 'backupStatus', backup: input.value.trim() }).then(reload, (error: unknown) => {
         start.disabled = false;
-        toast(errorMessage(error));
+        toast(errorMessage(error), { tone: 'danger' });
       });
     };
     const start = kitButton('从备份恢复', () => {

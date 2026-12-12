@@ -414,16 +414,17 @@ function undoCard(labels: readonly Label[], host: Host): HTMLElement {
       const { undone, failed, remaining } = await undoAll(from, to, only);
       toast(
         `已撤销 ${String(undone)} 条${failed > 0 ? `，${String(failed)} 条失败` : ''}${remaining > 0 ? `，还剩 ${String(remaining)} 条` : ''}`,
+        { tone: failed > 0 ? 'danger' : 'ok' },
       );
     } catch (error) {
-      toast(errorMessage(error));
+      toast(errorMessage(error), { tone: 'danger' });
     }
     clear();
   };
   const preview = async () => {
     const span = bounds();
     if (typeof span === 'string') {
-      toast(span);
+      toast(span, { tone: 'info' });
       return;
     }
     const [from, to] = span;
@@ -443,7 +444,7 @@ function undoCard(labels: readonly Label[], host: Host): HTMLElement {
       );
     } catch (error) {
       clear();
-      toast(errorMessage(error));
+      toast(errorMessage(error), { tone: 'danger' });
     }
   };
   paintRanges();

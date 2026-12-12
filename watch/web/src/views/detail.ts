@@ -70,7 +70,7 @@ function actButton(
           toast(done);
           reload();
         },
-        (error: unknown) => toast(errorMessage(error)),
+        (error: unknown) => toast(errorMessage(error), { tone: 'danger' }),
       );
     },
     { size: 's' },
@@ -114,7 +114,7 @@ function watchActions(
               toast('已删除');
               ctx.go('/watches');
             },
-            (error: unknown) => toast(errorMessage(error)),
+            (error: unknown) => toast(errorMessage(error), { tone: 'danger' }),
           );
         });
       },
@@ -136,7 +136,7 @@ function renderSettings(
       toast('已取消忽略这一行');
       await reload();
     } catch (error) {
-      toast(errorMessage(error));
+      toast(errorMessage(error), { tone: 'danger' });
     }
   };
   const form = settingsForm(draft, () => undefined, { onUnignore: unignore });
@@ -158,7 +158,7 @@ function renderSettings(
           void reload();
         },
         (error: unknown) => {
-          toast(errorMessage(error));
+          toast(errorMessage(error), { tone: 'danger' });
           if (conflictWatch(error) !== null) void reload();
         },
       );

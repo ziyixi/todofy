@@ -22,7 +22,7 @@
   box-sizing: border-box;
 }
 
-/* `hidden` wins over every display rule (the toast is a flex box). `:not(#a#b)` matches every element (none has two ids) and weighs two
+/* `hidden` wins over every display rule. `:not(#a#b)` matches every element (none has two ids) and weighs two
    ids, more than any selector in this stylesheet and the shared ones, so this needs no `!important` (nothing here
    sets display inline). */
 [hidden]:not(#a#b) {
@@ -76,7 +76,7 @@ button {
   color: inherit;
 }
 
-/* Watch's own buttons (a page's blocks, the toast's action); every action is the kit's `.pc-btn` or `.pc-link`. */
+/* Watch's own buttons (a page's blocks); every action is the kit's `.pc-btn` or `.pc-link`. */
 button {
   min-height: 2.75rem;
   padding: 0.5rem 1rem;
@@ -84,14 +84,6 @@ button {
   border-radius: var(--pc-radius-m);
   background: var(--panel);
   cursor: pointer;
-}
-
-button.link {
-  border: 0;
-  background: none;
-  color: var(--accent);
-  min-height: 0;
-  padding: 0.25rem 0.5rem;
 }
 
 button:disabled {
@@ -344,28 +336,6 @@ button:disabled {
   position: sticky;
   bottom: calc(0.75rem + env(safe-area-inset-bottom));
   justify-content: flex-end;
-}
-
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(1rem + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  max-width: calc(100% - 1.5rem);
-  padding: 0.6rem 0.9rem;
-  border-radius: 0.8rem;
-  background: var(--fg);
-  color: var(--bg);
-  z-index: 3;
-}
-
-.toast button.link {
-  color: var(--bg);
-  font-weight: 700;
-  text-decoration: underline;
 }
 
 /* Text for screen readers only (the diff's 新增/删除, the preview's status line). */

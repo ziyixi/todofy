@@ -59,7 +59,7 @@ export function watchRow(ctx: ViewContext, watch: Watch, onChange: () => void): 
               toast(`已安排检查：${relative(checked.health?.nextCheckTime, ctx.host.now())}`);
               onChange();
             },
-            (error: unknown) => toast(errorMessage(error)),
+            (error: unknown) => toast(errorMessage(error), { tone: 'danger' }),
           );
         },
         { size: 's' },

@@ -37,6 +37,7 @@ _SOURCES = [
     ":place.ts",
     ":plain.ts",
     ":testing.ts",
+    ":toast.ts",
     ":toggles.tsx",
     ":words.ts",
 ]

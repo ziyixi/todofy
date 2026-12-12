@@ -18,7 +18,7 @@ import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
 import { api } from './api.ts';
 import { emptyState } from './components.ts';
 import { parseDay } from './day.ts';
-import { confirmMessage, el, typing, type ConfirmOptions } from '@ziyixi/ui-dom';
+import { confirmMessage, el, toastRegion, typing, type ConfirmOptions } from '@ziyixi/ui-dom';
 import { statusParts } from './health.ts';
 import { renderPage } from './views/page.ts';
 import { renderSearch } from './views/search.ts';
@@ -133,14 +133,13 @@ function mountShell(root: HTMLElement) {
   const main = el('main', { id: 'view' });
   const nav = el('nav', { class: 'pc-tabs tabs', 'aria-label': '页面' });
   const line = el('p', { class: 'status-line' });
-  const toastBox = el('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true });
   const brand = el('span', { class: 'pc-switcher' });
   const header = el(
     'header',
     { class: 'pc-appbar top' },
     el('div', { class: 'pc-appbar-inner' }, brand, nav, el('div', { class: 'pc-appbar-end' }, line)),
   );
-  root.replaceChildren(header, main, toastBox);
+  root.replaceChildren(header, main, toastRegion());
   mountAppSwitcher(brand, { current: 'recall' });
   // The sticky header's height, for what sticks under it (a page's find bar).
   if (typeof ResizeObserver === 'function') {

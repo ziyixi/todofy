@@ -3,7 +3,7 @@ import { Mode, ServiceStatus_AuthState, type ServiceStatus } from '@ziyixi/proto
 import { appName, mailSuite, mountAppSwitcher, type SuiteLink } from '@ziyixi/ui-shell';
 import { api } from './api.ts';
 import { chip, emptyState } from './components.ts';
-import { confirmMessage, el, type ConfirmOptions } from '@ziyixi/ui-dom';
+import { confirmMessage, el, toastRegion, type ConfirmOptions } from '@ziyixi/ui-dom';
 import { MODE_NAMES, relative } from './format.ts';
 import { renderLabels } from './views/labels.ts';
 import { renderOverview } from './views/overview.ts';
@@ -74,7 +74,6 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
   const pages = el('div', { class: 'pc-subtabs-inner' });
   const subnav = el('nav', { class: 'pc-subtabs', hidden: true }, pages);
   const line = el('p', { class: 'status-line' });
-  const toastBox = el('div', { id: 'toast', class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true });
   // The shared app bar: the app switcher in place of the name, the tabs, the status line on the right.
   const brand = el('span', { class: 'pc-switcher' });
   root.replaceChildren(
@@ -85,7 +84,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     ),
     subnav,
     main,
-    toastBox,
+    toastRegion(),
   );
   mountAppSwitcher(brand, { current: 'mailsort' });
 

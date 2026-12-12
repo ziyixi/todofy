@@ -153,11 +153,11 @@ async function denySite(ctx: ViewContext, site: string): Promise<void> {
   try {
     settings = await api.getSettings({ name: 'settings' });
   } catch (error) {
-    toast(errorMessage(error));
+    toast(errorMessage(error), { tone: 'danger' });
     return;
   }
   if (settings.denylistPatterns.includes(site)) {
-    toast(`${site} 已在不保存内容的名单里`);
+    toast(`${site} 已在不保存内容的名单里`, { tone: 'info' });
     return;
   }
   await act(

@@ -86,7 +86,7 @@ function submit(root: HTMLElement): void {
 }
 
 const toast = (root: HTMLElement) =>
-  root.parentElement?.querySelector('.toast')?.textContent ?? root.querySelector('.toast')?.textContent ?? '';
+  root.parentElement?.querySelector('#toast')?.textContent ?? root.querySelector('#toast')?.textContent ?? '';
 
 describe('the launcher', () => {
   it('lists every link, filters as you type, and opens the best match with the typed path', async () => {
@@ -137,7 +137,7 @@ describe('the launcher', () => {
       visibility: 'public',
       tags: ['a', 'b'],
     });
-    expect(document.querySelector('.toast')?.textContent).toContain('已创建 s/new');
+    expect(document.querySelector('#toast')?.textContent).toContain('已创建 s/new');
     button(document, '撤销').click();
     await until(() => !keys(root).includes('new'));
     expect(server.links.get('new')?.deleteTime).toBeDefined();
@@ -177,7 +177,7 @@ describe('the launcher', () => {
     // The phone edits the link after this tab's edit, before its undo.
     server.links.set('gh', link('gh', { description: 'phone', etag: 'etag-phone', revisionId: '3' }));
     button(document, '撤销').click();
-    await until(() => document.querySelector('.toast')?.textContent.includes('已在别处修改') === true);
+    await until(() => document.querySelector('#toast')?.textContent.includes('已在别处修改') === true);
     expect(row(root, 'gh').textContent).toContain('phone');
     expect(server.links.get('gh')?.description).toBe('phone');
   });
@@ -272,9 +272,9 @@ describe('import and export', () => {
     const input = root.querySelector<HTMLInputElement>('input[type="file"]') as HTMLInputElement;
     Object.defineProperty(input, 'files', { value: [new File([lines.join('\n')], 'links.jsonl')], configurable: true });
     input.dispatchEvent(new Event('change'));
-    await until(() => (document.querySelector('.toast')?.textContent ?? '').includes('已导入'));
+    await until(() => (document.querySelector('#toast')?.textContent ?? '').includes('已导入'));
     expect(server.mutations(':import')).toHaveLength(2);
-    expect(document.querySelector('.toast')?.textContent).toBe('已导入 149 个，跳过 2 行（第 6、121 行）');
+    expect(document.querySelector('#toast')?.textContent).toBe('已导入 149 个，跳过 2 行（第 6、121 行）');
     expect(keys(root)).toHaveLength(150);
   });
 });
