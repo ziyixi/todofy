@@ -116,39 +116,74 @@ extension SectionHeading where Trailing == EmptyView {
     }
 }
 
-/// The notice line with Undo (useTaskActions' notice and undo offer), shown at the bottom of the window.
+/// The notice with Undo (useTaskActions' notice and undo offer): a frosted-glass toast at the bottom of the window.
 struct NoticeBar: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         if !model.notice.isEmpty {
-            HStack(spacing: 12) {
-                Text(model.notice).font(.system(size: 13)).foregroundStyle(Palette.surface).lineLimit(2)
+            HStack(spacing: 10) {
+                Image(systemName: model.canUndo ? "checkmark.circle.fill" : "info.circle.fill")
+                    .font(.system(size: 13))
+                    .foregroundStyle(model.canUndo ? Palette.okMark : Palette.accent)
+                Text(model.notice).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(2)
                 if model.canUndo {
                     Button("Undo") { Task { await model.undo() } }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(Palette.surface)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.fg2))
+                        .buttonStyle(.kit(.tint, small: true))
                 }
                 Button {
                     model.notice = ""
                 } label: {
-                    Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                    Image(systemName: "xmark")
                 }
-                .buttonStyle(.plain)
-                .foregroundStyle(Palette.surface.opacity(0.7))
+                .buttonStyle(.kitIcon(size: 24))
                 .accessibilityLabel("Dismiss")
             }
-            .padding(.leading, 16)
-            .padding(.trailing, 12)
-            .padding(.vertical, 9)
-            .background(RoundedRectangle(cornerRadius: 10).fill(Palette.fg).shadow(color: .black.opacity(0.18), radius: 12, y: 4))
-            .padding(.bottom, 24)
+            .padding(.leading, 14)
+            .padding(.trailing, 6)
+            .frame(minHeight: 42)
+            .glass(radius: 12)
+            .padding(.bottom, 22)
+            .padding(.horizontal, 20)
             .transition(.move(edge: .bottom).combined(with: .opacity))
         }
+    }
+}
+
+private struct CompactPageKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct PageWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 1000
+}
+
+extension EnvironmentValues {
+    /// The page area's width, for layouts that need a finer cut than `compactPage`.
+    var pageWidth: CGFloat {
+        get { self[PageWidthKey.self] }
+        set { self[PageWidthKey.self] = newValue }
+    }
+
+    /// The page area is narrow (a portrait screen or a small window): pages use tighter margins.
+    var compactPage: Bool {
+        get { self[CompactPageKey.self] }
+        set { self[CompactPageKey.self] = newValue }
+    }
+}
+
+/// A page's content in a centred column at most `width` wide, with margins that shrink in a narrow window.
+private struct PageColumn: ViewModifier {
+    let width: CGFloat
+    @Environment(\.compactPage) private var compact
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: width, alignment: .topLeading)
+            .padding(.horizontal, compact ? 24 : 44)
+            .padding(.top, 34)
+            .padding(.bottom, 34)
+            .frame(maxWidth: .infinity, alignment: .top)
     }
 }
 
@@ -156,11 +191,7 @@ extension View {
     /// A page's content in a centred column at most `width` wide, with the page margins, so a wide window never
     /// leaves everything against the sidebar.
     func pageColumn(_ width: CGFloat = Theme.listWidth) -> some View {
-        frame(maxWidth: width, alignment: .topLeading)
-            .padding(.horizontal, 44)
-            .padding(.top, 22)
-            .padding(.bottom, 34)
-            .frame(maxWidth: .infinity, alignment: .top)
+        modifier(PageColumn(width: width))
     }
 
     /// The card surface of dialogs and boards.
@@ -233,74 +264,5 @@ struct FlowLayout: Layout {
             line = max(line, size.height)
         }
         return (frames, widest, y + line)
-    }
-}
-
-/// A property value in the task details (the web's borderless selects in .task-properties): plain text, a soft fill on
-/// hover, aligned to the leading edge.
-struct ValueButtonStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        ValueButtonBody(configuration: configuration)
-    }
-}
-
-private struct ValueButtonBody: View {
-    let configuration: ButtonStyle.Configuration
-    @Environment(\.isEnabled) private var enabled
-    @State private var hovering = false
-
-    var body: some View {
-        configuration.label
-            .font(.system(size: 13))
-            .foregroundStyle(enabled ? Palette.fg2 : Palette.subtle)
-            .lineLimit(1)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 4)
-            .background(RoundedRectangle(cornerRadius: 5).fill(hovering || configuration.isPressed ? Palette.hover : .clear))
-            .contentShape(Rectangle())
-            .onHover { hovering = $0 }
-    }
-}
-
-/// One property row of the task details: a muted label column and the value, over a hairline.
-struct PropertyRowStyle: LabeledContentStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 8) {
-            configuration.label
-                .font(.system(size: 12))
-                .foregroundStyle(Palette.muted)
-                .frame(width: 88, alignment: .leading)
-            configuration.content
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(minHeight: 32)
-        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
-    }
-}
-
-/// A choice shown as its current value (a borderless select): a menu of the options with a check on the chosen one.
-struct ValueMenu<Value: Hashable>: View {
-    @Binding var selection: Value
-    let options: [(value: Value, title: String)]
-
-    var body: some View {
-        Menu {
-            ForEach(options, id: \.value) { option in
-                Button {
-                    selection = option.value
-                } label: {
-                    if option.value == selection { Label(option.title, systemImage: "checkmark") } else { Text(option.title) }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text(options.first { $0.value == selection }?.title ?? "—")
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold)).foregroundStyle(Palette.subtle)
-            }
-        }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(ValueButtonStyle())
-        .fixedSize()
     }
 }

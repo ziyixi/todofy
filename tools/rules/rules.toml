@@ -153,6 +153,13 @@ ledger = ["tasks/parity/todo_baseline.json"]
 fix = "Add the feature to the missing client (with its `feature: <id>` comment) or say in features.toml why it is one-sided; after finishing a todo: python3 tasks/parity/check_features.py --write-baseline"
 
 [[rule]]
+id = "MAC-CONTROLS"
+rule = "Tasks 的 Mac 端界面只用自绘组件（Sources/TasksApp/Views/Kit），不再新增系统的 Picker、Menu、Toggle、DatePicker、Form、右键菜单、弹窗和 sheet 等控件；旧的用量只减不增。"
+check = ["tasks/mac/scripts/check_native_controls.py"]
+ledger = ["tasks/mac/native_controls_baseline.json"]
+fix = "Use the kit (KitSelect, KitMenuPanel, KitSwitch, KitTextField, Overlays.confirm, ...) instead of the stock control; after removing old ones: python3 tasks/mac/scripts/check_native_controls.py --write-baseline"
+
+[[rule]]
 id = "LEAN-CONTRACT"
 rule = "跨系统的接口规则写在 contracts/<名字>-vN/ 的 Lean 文件里：证明不靠 sorry 或新公理，导出用例前先抓住预设的坏实现，每个实现的测试每次都回放这些用例；改规则开新版本，豁免只减不增。"
 config = ["tools/bazel/lean/defs.bzl"]

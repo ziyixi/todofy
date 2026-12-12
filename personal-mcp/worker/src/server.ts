@@ -10,6 +10,7 @@ import { registerWorkTools } from './work-tools.ts';
 import type { WorkStore } from './work-store.ts';
 import { registerWatchTools, type WatchToolEnv } from './watch.ts';
 import { registerNewsletterTools, type NewsletterNotesStore } from './newsletter-notes.ts';
+import { registerRunReportTools, type RunReportStore } from './run-reports.ts';
 import { registerActionNoticeTools, type ActionNoticeStore } from './private-actions.ts';
 import { registerDayBrief } from './day-brief.ts';
 
@@ -88,6 +89,7 @@ export interface GateApi extends TaskWriteState {
   readonly work: WorkStore;
   readonly actions: ActionNoticeStore;
   readonly newsletter: NewsletterNotesStore;
+  readonly runReports: RunReportStore;
   refreshWorkSources(): Promise<Record<string, unknown>>;
   initializeWorkSources(): Promise<void>;
   subscribe(params: SubscribeParams): Promise<SubscribeResult>;
@@ -237,6 +239,7 @@ export function createServer(
   registerWatchTools(server, env, api.work, () => api.initializeWorkSources());
   registerActionNoticeTools(server, api.actions);
   registerNewsletterTools(server, api.newsletter);
-  registerDayBrief(server, env, api.actions, undefined, api.newsletter);
+  registerRunReportTools(server, api.runReports);
+  registerDayBrief(server, env, api.actions, undefined, { newsletter: api.newsletter, reports: api.runReports });
   return server;
 }

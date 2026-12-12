@@ -5,6 +5,7 @@ import TasksKit
 /// cards drag between lanes) or Week (each commitment's steps, dragged onto the planning week's days).
 struct PlanPage: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.compactPage) private var compact
     @State private var model = PlanningModel.shared
     @AppStorage("plan.tab") private var tab = "review"
     @AppStorage("plan.area") private var area = "all"
@@ -14,44 +15,20 @@ struct PlanPage: View {
     var body: some View {
         let byId = model.byId
         let committed = PlanLogic.committed(model.tasks, laneOrders: laneOrders)
-        let count = { (area: String) in committed.filter { PlanLogic.effectiveArea($0, byId) == area }.count }
+        let counts = Dictionary(grouping: committed) { PlanLogic.effectiveArea($0, byId) }.mapValues(\.count)
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .bottom, spacing: 16) {
-                    PageTitle(title: "Plan", subtitle: model.plan.weekStart.isEmpty ? ""
-                        : "Week of \(TaskDates.longDate(model.plan.weekStart)) · commitments reset on Sunday")
-                    Spacer()
-                    Picker("Planning view", selection: $tab) {
-                        Text("Review").tag("review")
-                        Text("Week").tag("week")
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .fixedSize()
-                    Button {
-                        reviewing.toggle()
-                    } label: { Label("Weekly review", systemImage: "checklist") }
-                    Button {
-                        Task { await model.load(week: model.week) }
-                    } label: { Label("Refresh", systemImage: "arrow.clockwise").labelStyle(.iconOnly) }
-                        .buttonStyle(PageActionStyle())
-                        .help("Refresh")
-                        .disabled(model.loading)
-                }
-                HStack(spacing: 20) {
-                    Spacer()
-                    CommitMeter(title: "Work", count: count("work"), limit: 5, color: Palette.accent)
-                    CommitMeter(title: "Personal", count: count("personal"), limit: 3, color: Palette.ok)
-                }
-                if !model.error.isEmpty { Text(model.error).foregroundStyle(Palette.danger) }
-                if model.loading, model.tasks.isEmpty { ProgressView().controlSize(.small) }
-                WeeklyBets()
+            VStack(alignment: .leading, spacing: 18) {
+                header
+                if !model.error.isEmpty { Text(model.error).font(.system(size: 12.5)).foregroundStyle(Palette.danger) }
+                if model.loading, model.tasks.isEmpty { KitLoading(text: "Loading Plan…") }
+                WeeklyBets(counts: counts)
                 if reviewing {
                     WeeklyReviewPanel(onPlanSteps: { id in
                         tab = "week"
                         selected = id
                     }, onClose: { reviewing = false })
                 }
+                toolbar
                 if tab == "review" { review } else { PlanWeek(selected: $selected, committed: committed) }
             }
             .pageColumn(Theme.boardWidth)
@@ -65,6 +42,59 @@ struct PlanPage: View {
         Dictionary(model.plan.laneOrders.map { ($0.lane, $0.taskIds) }, uniquingKeysWith: { first, _ in first })
     }
 
+    private var header: some View {
+        HStack(alignment: .top, spacing: 12) {
+            PageTitle(title: "Plan", subtitle: model.plan.weekStart.isEmpty ? ""
+                : "Week of \(TaskDates.longDate(model.plan.weekStart)) · commitments reset on Sunday")
+            Spacer(minLength: 8)
+            HStack(spacing: 6) {
+                Button {
+                    reviewing.toggle()
+                } label: {
+                    HStack(spacing: 5) {
+                        Image(systemName: "checklist").font(.system(size: 11.5))
+                        Text("Weekly review")
+                    }
+                }
+                .buttonStyle(.kit(reviewing ? .tint : .secondary, small: true))
+                Button {
+                    Task { await model.load(week: model.week) }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.kitIcon(size: 30))
+                .help("Refresh")
+                .accessibilityLabel("Refresh")
+                .disabled(model.loading)
+            }
+            .fixedSize()
+            .padding(.top, 4)
+        }
+    }
+
+    /// Review or Week, the area filter (Review only) and a hint on dragging.
+    private var toolbar: some View {
+        HStack(spacing: 12) {
+            KitSegmented(selection: $tab, options: [("review", "Review"), ("week", "Week")], small: true)
+                .fixedSize()
+            if tab == "review" {
+                HStack(spacing: 4) {
+                    ForEach([("all", "All"), ("work", "Work"), ("personal", "Personal"), ("unassigned", "Not set")], id: \.0) { value, title in
+                        FilterPill(title: title, selected: area == value, dot: value == "all" || value == "unassigned"
+                            ? nil : AreaChip.color(value)) { area = value }
+                    }
+                }
+                .fixedSize()
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel("Outcome area")
+            }
+            Spacer(minLength: 0)
+            if !compact {
+                Text(tab == "review" ? "Drag a card to another lane, or onto Committed" : "Drag a step onto a day")
+                    .font(.system(size: 12)).foregroundStyle(Palette.subtle).lineLimit(1)
+            }
+        }
+    }
 
     private var review: some View {
         let byId = model.byId
@@ -72,37 +102,32 @@ struct PlanPage: View {
         let shown = { (tasks: [TaskItem]) in
             area == "all" ? tasks : tasks.filter { PlanLogic.effectiveArea($0, byId) == area }
         }
-        return VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 4) {
-                ForEach([("all", "All"), ("work", "Work"), ("personal", "Personal"), ("unassigned", "Not set")], id: \.0) { value, title in
-                    FilterPill(title: title, selected: area == value) { area = value }
-                }
-            }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Outcome area")
-            // The web's review board: the candidate lanes side by side, and Committed in its own row below with its
-            // cards in the same columns.
-            HStack(alignment: .top, spacing: 12) {
+        // The web's review board: the candidate lanes side by side (two by two in a narrow window), and Committed in
+        // its own row below.
+        return VStack(alignment: .leading, spacing: 14) {
+            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12, alignment: .top), count: compact ? 2 : 4),
+                      alignment: .leading, spacing: 12) {
                 ForEach([("parked", "Parked"), ("quarterly", "Quarter"), ("monthly", "Month"), ("weekly", "Week")], id: \.0) { lane in
                     ReviewLane(lane: lane.0, title: lane.1, tasks: shown(lanes[lane.0] ?? []), laneTasks: lanes[lane.0] ?? [])
                 }
             }
-            ReviewLane(lane: "committed", title: "Committed", tasks: shown(lanes["committed"] ?? []),
-                       laneTasks: lanes["committed"] ?? [], columns: 4)
+            ReviewLane(lane: "committed", title: "Committed this week", tasks: shown(lanes["committed"] ?? []),
+                       laneTasks: lanes["committed"] ?? [], wide: true)
         }
     }
 }
 
-/// One Review lane: its cards, and a drop that moves a card here (a stage, or Parked).
+/// One Review lane: a tinted column of cards, and a drop that moves a card here (a stage, or Parked).
 struct ReviewLane: View {
+    @Environment(\.compactPage) private var compact
     @State private var model = PlanningModel.shared
     let lane: String
     let title: String
     let tasks: [TaskItem]
     /// The whole lane, which an area filter never shortens: a reorder writes its order.
     let laneTasks: [TaskItem]
-    /// Card columns: one in a candidate lane, the board's lane count in Committed.
-    var columns = 1
+    /// Committed: a full-width row whose cards flow in columns.
+    var wide = false
     @State private var targeted = false
 
     var body: some View {
@@ -110,51 +135,49 @@ struct ReviewLane: View {
             HStack(alignment: .firstTextBaseline, spacing: 7) {
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
                 Text("\(tasks.count)").font(.system(size: 12)).foregroundStyle(Palette.muted).monospacedDigit()
+                Spacer(minLength: 0)
+                if wide, !compact {
+                    Text("Unfinished commitments return to candidates on Sunday")
+                        .font(.system(size: 11.5)).foregroundStyle(Palette.subtle).lineLimit(1)
+                }
             }
-            .padding(.horizontal, 4)
-            .padding(.top, 1)
-            .padding(.bottom, 9)
-            .overlay(alignment: .bottom) { if targeted { Rectangle().fill(Palette.accent).frame(height: 2) } }
-            .padding(.bottom, 7)
-            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7, alignment: .top), count: columns),
-                      alignment: .leading, spacing: 7) {
-            ForEach(tasks.prefix(100), id: \.id) { task in
-                OutcomeCard(task: task, lane: lane)
-                    // feature: plan.board.lane-order
-                    // A card of this lane dropped on another takes its place; one from another lane moves here.
-                    .dropDestination(for: String.self) { ids, _ in
-                        guard let id = ids.first, id != task.id, let dragged = model.byId[id] else { return false }
-                        if let from = laneTasks.firstIndex(where: { $0.id == id }),
-                            let to = laneTasks.firstIndex(where: { $0.id == task.id })
-                        {
-                            Task { await model.reorderLane(lane, laneTasks: laneTasks, from: from, to: to) }
-                        } else {
-                            Task { await moveHere(dragged) }
-                        }
-                        return true
-                    }
-            }
+            .padding(.horizontal, 6)
+            .padding(.bottom, 10)
+            LazyVGrid(columns: wide ? [GridItem(.adaptive(minimum: 230), spacing: 8, alignment: .top)]
+                : [GridItem(.flexible(), alignment: .top)], alignment: .leading, spacing: 8) {
+                ForEach(tasks.prefix(100), id: \.id) { task in
+                    OutcomeCard(task: task, lane: lane, laneTasks: laneTasks)
+                }
             }
             if tasks.isEmpty {
-                Text(lane == "parked" ? "Drop here to park" : "Drop an outcome here").font(.system(size: 12)).foregroundStyle(Palette.subtle)
-                    .frame(maxWidth: .infinity, minHeight: 50)
+                Text(lane == "parked" ? "Drop here to park" : "Drop an outcome here")
+                    .font(.system(size: 12)).foregroundStyle(Palette.subtle)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.border, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
             }
         }
-        .padding(.top, 9)
-        .padding(.horizontal, 7)
-        .padding(.bottom, 12)
-        .frame(maxWidth: .infinity, minHeight: columns > 1 ? 0 : 170, alignment: .topLeading)
-        .background(RoundedRectangle(cornerRadius: 7).fill(targeted ? Palette.accentBg : Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(targeted ? Palette.accent : Palette.line))
+        .padding(.top, 12)
+        .padding(.horizontal, 8)
+        .padding(.bottom, 10)
+        .frame(maxWidth: .infinity, minHeight: wide ? 0 : 160, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(targeted ? Palette.accentBg.opacity(0.7) : Palette.surface2))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(targeted ? Palette.accent : Color.clear, lineWidth: 1.5))
+        .animation(.easeOut(duration: 0.12), value: targeted)
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first, let task = model.byId[id] else { return false }
             if laneTasks.contains(where: { $0.id == id }) { return false }
-            Task { await moveHere(task) }
+            Task { await OutcomeMoves.move(task, to: lane) }
             return true
         } isTargeted: { targeted = $0 }
     }
+}
 
-    private func moveHere(_ task: TaskItem) async {
+/// Moving an outcome between the Review lanes, from a drop or the card's menu.
+@MainActor
+enum OutcomeMoves {
+    static func move(_ task: TaskItem, to lane: String) async {
+        let model = PlanningModel.shared
         if lane == "parked" {
             await model.updatePlanning(task, stage: "none", flags: ["parked": true, "active": false])
         } else {
@@ -163,106 +186,215 @@ struct ReviewLane: View {
     }
 }
 
-/// A Review card: title, area edge, deadline and readiness, steps planned; its menu moves it between lanes.
+/// A Review card: title, area edge, steps, deadline and readiness; it drags, and its menu moves it between lanes.
 struct OutcomeCard: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
     let task: TaskItem
     let lane: String
+    let laneTasks: [TaskItem]
+    @State private var hover = false
+    @State private var dropAbove = false
+    @State private var anchor = KitAnchorBox()
 
     var body: some View {
-        let byId = model.byId
-        let area = PlanLogic.effectiveArea(task, byId)
-        VStack(alignment: .leading, spacing: 4) {
-            Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 14)).foregroundStyle(Palette.fg).lineLimit(2)
-            FlowLayout(spacing: 7) {
-                AreaChip(area: area)
-                if lane == "parked", PlanLogic.ready(task, today: model.today) {
-                    Text(task.dependencies.isEmpty ? "Start now" : "Prerequisites completed").foregroundStyle(Palette.warn)
-                }
-                if !task.deadline.isEmpty {
-                    Text("Deadline \(TaskDates.label(task.deadline, today: model.today))")
-                        .foregroundStyle(task.deadline < model.today ? Palette.danger : Palette.muted)
-                }
-                if !task.keyResultTitle.isEmpty { Label(task.keyResultTitle, systemImage: "target").lineLimit(1) }
+        let area = PlanLogic.effectiveArea(task, model.byId)
+        HStack(alignment: .top, spacing: 9) {
+            Capsule().fill(AreaChip.color(area)).frame(width: 3).padding(.vertical, 2)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(PlanLogic.displayedTitle(task.title))
+                    .font(.system(size: 13.5, weight: .medium)).foregroundStyle(Palette.fg)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                meta
             }
-            .font(.system(size: 12))
-            .foregroundStyle(Palette.muted)
+            Button {
+                open(at: Overlays.shared.rect(of: anchor.view))
+            } label: {
+                Image(systemName: "ellipsis")
+            }
+            .buttonStyle(.kitIcon(size: 22))
+            .kitAnchor(anchor)
+            .opacity(hover ? 1 : 0)
+            .help("Move or open")
+            .accessibilityLabel("Actions for \(task.title)")
         }
-        .padding(8)
-        .padding(.leading, 2)
+        .padding(.leading, 9)
+        .padding(.trailing, 6)
+        .padding(.vertical, 9)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.bg))
-        .overlay(alignment: .leading) {
-            UnevenRoundedRectangle(topLeadingRadius: 6, bottomLeadingRadius: 6).fill(AreaChip.color(area)).frame(width: 3)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(hover ? Palette.border : Palette.line))
+        .shadow(color: .black.opacity(hover ? 0.07 : 0.03), radius: hover ? 6 : 2, y: hover ? 3 : 1)
+        .overlay(alignment: .top) {
+            if dropAbove { Capsule().fill(Palette.accent).frame(height: 3).offset(y: -6) }
         }
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.line))
         .opacity(model.busy.contains(task.id) ? 0.5 : 1)
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
         .onTapGesture { Task { await app.openTask(task.id) } }
-        .draggable(task.id)
-        .contextMenu {
-            Section("Move to") {
-                ForEach([("quarterly", "Quarter"), ("monthly", "Month"), ("weekly", "Week"), ("committed", "Committed")], id: \.0) { stage in
-                    Button(stage.1) { Task { await model.updatePlanning(task, stage: stage.0, flags: ["parked": false, "waiting": false]) } }
-                }
-                Button("Park") { Task { await model.updatePlanning(task, stage: "none", flags: ["parked": true, "active": false]) } }
-                Button("Not planned") { Task { await model.updatePlanning(task, stage: "none") } }
+        .onRightClick { open(at: Overlays.shared.mouse()) }
+        .draggable(task.id) {
+            Text(PlanLogic.displayedTitle(task.title))
+                .font(.system(size: 13.5, weight: .medium))
+                .lineLimit(2)
+                .frame(width: 220, alignment: .leading)
+                .padding(12)
+                .glass(radius: 10)
+                .rotationEffect(.degrees(-1.5))
+        }
+        // feature: plan.board.lane-order
+        // A card of this lane dropped on another takes its place; one from another lane moves here.
+        .dropDestination(for: String.self) { ids, _ in
+            guard let id = ids.first, id != task.id, let dragged = model.byId[id] else { return false }
+            if let from = laneTasks.firstIndex(where: { $0.id == id }), let to = laneTasks.firstIndex(where: { $0.id == task.id }) {
+                Task { await model.reorderLane(lane, laneTasks: laneTasks, from: from, to: to) }
+            } else {
+                Task { await OutcomeMoves.move(dragged, to: lane) }
             }
-            Section("Context") {
-                Button("Work") { Task { await model.updatePlanning(task, area: "work") } }
-                Button("Personal") { Task { await model.updatePlanning(task, area: "personal") } }
-                Button("Not set") { Task { await model.updatePlanning(task, area: "") } }
+            return true
+        } isTargeted: { dropAbove = $0 }
+    }
+
+    private var meta: some View {
+        let steps = PlanLogic.steps(of: task, in: model.tasks)
+        var parts: [Text] = []
+        if lane == "parked", PlanLogic.ready(task, today: model.today) {
+            parts.append(Text(task.dependencies.isEmpty ? "Start now" : "Prerequisites completed").foregroundColor(Palette.warn))
+        }
+        if !steps.isEmpty {
+            parts.append(Text("\(steps.filter(\.completed).count) of \(steps.count) steps"))
+        }
+        if !task.deadline.isEmpty {
+            parts.append(Text("Deadline \(TaskDates.label(task.deadline, today: model.today))")
+                .foregroundColor(task.deadline < model.today ? Palette.danger : Palette.muted))
+        }
+        if !task.keyResultTitle.isEmpty { parts.append(Text(Image(systemName: "target")) + Text(" \(task.keyResultTitle)")) }
+        return Group {
+            if parts.isEmpty {
+                Text(PlanLogic.effectiveArea(task, model.byId).isEmpty ? "Area not set" : "No steps yet")
+            } else {
+                parts.dropFirst().reduce(parts[0]) { $0 + Text("  ·  ") + $1 }
             }
-            Button("Mark waiting") { Task { await model.updatePlanning(task, flags: ["waiting": true]) } }
-            // feature: plan.dependencies
-            // Plan's cards and steps open the task details, whose Depends on section picks dependencies from every
-            // loaded task (one picker on the Mac; the web has a second copy in Plan's own editor).
-            Button("Depends on…") { Task { await app.openTask(task.id) } }
-            Button("Open details") { Task { await app.openTask(task.id) } }
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Palette.muted)
+        .lineLimit(2)
+    }
+
+    private func open(at rect: CGRect) {
+        let task = task
+        let app = app
+        Overlays.shared.show("outcome-\(task.id)", at: rect) {
+            OutcomeMenu(task: task, lane: lane, app: app)
         }
     }
 }
 
+/// An outcome card's menu: move between lanes, set its area, waiting, dependencies, details.
+private struct OutcomeMenu: View {
+    @State private var model = PlanningModel.shared
+    let task: TaskItem
+    let lane: String
+    let app: AppModel
+
+    var body: some View {
+        let area = task.area
+        KitMenuPanel(width: 230) {
+            KitMenuCaption(title: "Move to")
+            ForEach([("quarterly", "Quarter", "calendar"), ("monthly", "Month", "calendar.badge.clock"),
+                     ("weekly", "Week", "calendar.day.timeline.left"), ("committed", "Committed", "checkmark.seal")], id: \.0) { stage in
+                KitMenuRow(title: stage.1, icon: stage.2, checked: lane == stage.0) { run { await OutcomeMoves.move(task, to: stage.0) } }
+            }
+            KitMenuRow(title: "Park", icon: "parkingsign.circle", checked: lane == "parked") { run { await OutcomeMoves.move(task, to: "parked") } }
+            KitMenuRow(title: "Not planned", icon: "minus.circle") { run { await model.updatePlanning(task, stage: "none") } }
+            KitMenuDivider()
+            KitMenuCaption(title: "Area")
+            KitMenuRow(title: "Work", swatch: "", checked: area == "work") { run { await model.updatePlanning(task, area: "work") } }
+            KitMenuRow(title: "Personal", checked: area == "personal") { run { await model.updatePlanning(task, area: "personal") } }
+            KitMenuRow(title: "Not set", checked: area != "work" && area != "personal") { run { await model.updatePlanning(task, area: "") } }
+            KitMenuDivider()
+            KitMenuRow(title: "Mark waiting", icon: "hourglass") { run { await model.updatePlanning(task, flags: ["waiting": true]) } }
+            // feature: plan.dependencies
+            // Plan's cards and steps open the task details, whose Depends on section picks dependencies from every
+            // loaded task (one picker on the Mac; the web has a second copy in Plan's own editor).
+            KitMenuRow(title: "Depends on…", icon: "arrow.triangle.branch") { run { await app.openTask(task.id) } }
+            KitMenuRow(title: "Open details", icon: "arrow.up.forward.square") { run { await app.openTask(task.id) } }
+        }
+    }
+
+    private func run(_ action: @escaping @MainActor () async -> Void) {
+        Overlays.shared.close()
+        Task { await action() }
+    }
+}
+
 // feature: plan.weekly-bets
-/// This week's bets (WeeklyGoals): one line each for Work and Personal, with an optional key result.
+/// This week's bets (WeeklyGoals): Work and Personal side by side in one card, each a line of text with an optional
+/// key result and, on Plan, how many of the area's commitment slots the week uses.
 struct WeeklyBets: View {
+    @Environment(\.pageWidth) private var pageWidth
     @State private var model = PlanningModel.shared
     @State private var drafts: [String: String] = [:]
     /// The bets' week (a Monday); this week when empty. The weekly review writes next week's on Saturday.
     var week = ""
+    /// Committed outcomes per area, for the slot meters (Plan only).
+    var counts: [String: Int]?
 
     private var shownWeek: String { week.isEmpty ? model.plan.weekStart : week }
 
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            ForEach([("work", "Work bet"), ("personal", "Personal bet")], id: \.0) { area, title in
-                let bet = model.plan.weeklyBets.first { $0.area == area && $0.weekStart == shownWeek }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(title).font(.subheadline.bold())
-                    TextField("What would make this week a win?", text: Binding(
-                        get: { drafts[area] ?? bet?.text ?? "" },
-                        set: { drafts[area] = $0 }
-                    ), axis: .vertical)
-                        .lineLimit(1...3)
-                        .onSubmit { save(area) }
-                    HStack {
-                        GoalField(label: "Goal", keyResultId: Binding(
-                            get: { bet?.keyResultId ?? "" },
-                            set: { value in
-                                Task { await model.setBet(area: area, text: drafts[area] ?? bet?.text ?? "", keyResultId: value, week: shownWeek) }
-                            }
-                        ), title: bet?.keyResultTitle ?? "")
-                        Spacer()
-                        if let draft = drafts[area], draft != (bet?.text ?? "") {
-                            Button("Save") { save(area) }
-                        }
+        // Side by side while each half keeps about 260 pt; stacked in a very narrow page.
+        let compact = pageWidth < 620
+        let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 14))
+            : AnyLayout(HStackLayout(alignment: .top, spacing: 18))
+        layout {
+            half("work", "Work bet", limit: 5)
+            Rectangle().fill(Palette.line).frame(width: compact ? nil : 1, height: compact ? 1 : nil)
+            half("personal", "Personal bet", limit: 3)
+        }
+        // Both halves and the rule between them take the taller half's height.
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line))
+        .shadow(color: .black.opacity(0.04), radius: 8, y: 4)
+    }
+
+    private func half(_ area: String, _ title: String, limit: Int) -> some View {
+        let bet = model.plan.weeklyBets.first { $0.area == area && $0.weekStart == shownWeek }
+        let draft = drafts[area]
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                Circle().fill(AreaChip.color(area)).frame(width: 7, height: 7)
+                Text(title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Palette.muted)
+                Spacer(minLength: 6)
+                if let counts { CommitMeter(title: area == "work" ? "Work" : "Personal", count: counts[area] ?? 0, limit: limit,
+                                            color: AreaChip.color(area)) }
+            }
+            KitTextField(prompt: "What would make this week a win?", text: Binding(
+                get: { draft ?? bet?.text ?? "" },
+                set: { drafts[area] = $0 }
+            ), font: .system(size: 16, weight: .semibold), bare: true, height: 30) { save(area) }
+            HStack(spacing: 8) {
+                GoalField(label: "", keyResultId: Binding(
+                    get: { bet?.keyResultId ?? "" },
+                    set: { value in
+                        Task { await model.setBet(area: area, text: drafts[area] ?? bet?.text ?? "", keyResultId: value, week: shownWeek) }
                     }
+                ), title: bet?.keyResultTitle ?? "", placeholder: "Link a goal")
+                .padding(.leading, -8)
+                Spacer(minLength: 0)
+                if let draft, draft != (bet?.text ?? "") {
+                    Button("Cancel") { drafts[area] = nil }.buttonStyle(.kit(.quiet, small: true))
+                    Button("Save") { save(area) }.buttonStyle(.kit(.primary, small: true))
                 }
-                .padding(12)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .card()
             }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func save(_ area: String) {
@@ -279,6 +411,7 @@ struct WeeklyBets: View {
 /// what is planned on it and takes a step back off.
 struct PlanWeek: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.compactPage) private var compact
     @State private var model = PlanningModel.shared
     @Binding var selected: String
     let committed: [TaskItem]
@@ -288,95 +421,123 @@ struct PlanWeek: View {
     var body: some View {
         let week = model.week.isEmpty ? model.plan.weekStart : model.week
         let outcome = committed.first { $0.id == selected } ?? committed.first
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Committed").font(.headline)
-                    if committed.isEmpty { Text("Nothing committed this week.").foregroundStyle(Palette.muted).font(.callout) }
-                    ForEach(committed, id: \.id) { task in
-                        Button {
-                            selected = task.id
-                        } label: {
-                            Text(PlanLogic.displayedTitle(task.title)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(6)
-                                .background(RoundedRectangle(cornerRadius: 6).fill(task.id == outcome?.id ? Palette.accentBg : Color.clear))
-                        }
-                        .buttonStyle(.plain)
-                    }
-                }
-                .frame(width: 260)
-                .padding(10)
-                .card()
-                if let outcome {
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("Next steps · \(PlanLogic.displayedTitle(outcome.title))").font(.headline).lineLimit(1)
-                            Spacer()
-                            Button("Details") { Task { await app.openTask(outcome.id) } }.buttonStyle(.link)
-                        }
-                        let steps = PlanLogic.steps(of: outcome, in: model.tasks).filter { !$0.completed }
-                        let planned = plannedDays(week)
-                        ForEach(steps, id: \.id) { step in
-                            HStack {
-                                Image(systemName: "line.3.horizontal").foregroundStyle(Palette.muted)
-                                Text(step.title).foregroundStyle(planned[step.id] != nil ? Palette.muted : Palette.fg)
-                                Spacer()
-                                if let day = planned[step.id] {
-                                    Text(TaskDates.shortWeekday(day)).font(.caption).foregroundStyle(Palette.muted)
-                                }
-                                if step.durationMinutes > 0 {
-                                    Text(TaskDates.minutes(step.durationMinutes)).font(.caption).foregroundStyle(Palette.muted)
-                                }
-                            }
-                            .padding(6)
-                            .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface2))
-                            .contentShape(Rectangle())
-                            .onTapGesture { Task { await app.openTask(step.id) } }
-                            .contextMenu {
-                                Button("Depends on…") { Task { await app.openTask(step.id) } }
-                                Button("Open details") { Task { await app.openTask(step.id) } }
-                            }
-                            // Steps already arranged this week are greyed and stay put.
-                            .modifier(DraggableUnlessPlanned(id: step.id, planned: planned[step.id] != nil))
-                        }
-                        if steps.isEmpty { Text("No open steps.").foregroundStyle(Palette.muted).font(.callout) }
-                        HStack {
-                            TextField("Add steps (one per line)", text: $newSteps, axis: .vertical).lineLimit(1...5)
-                            Picker("", selection: $minutes) {
-                                ForEach([15, 30, 60, 90], id: \.self) { Text(TaskDates.minutes($0)).tag($0) }
-                            }
-                            .labelsHidden()
-                            .frame(width: 80)
-                            Button("Add") {
-                                let titles = PastedTasks.titles(newSteps).map { ($0, minutes) }
-                                newSteps = ""
-                                Task { await model.addSteps(to: outcome, titles: titles) }
-                            }
-                            .disabled(newSteps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                        }
-                    }
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .card()
-                }
+        VStack(alignment: .leading, spacing: 16) {
+            let layout = compact ? AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+            layout {
+                commitments(outcome)
+                if let outcome { steps(outcome, week: week) }
             }
             QuickTray(tasks: PlanLogic.quickTray(
                 model.tasks, today: model.today, queued: queued(week),
                 steps: outcome.map { PlanLogic.steps(of: $0, in: model.tasks).filter { !PlanLogic.isParked($0) } } ?? []))
-            HStack {
-                Button { Task { await model.loadWeek(TaskDates.shift(week, days: -7)) } } label: { Image(systemName: "chevron.left") }
-                Text("Week of \(TaskDates.longDate(week))").font(.headline)
-                Button { Task { await model.loadWeek(TaskDates.shift(week, days: 7)) } } label: { Image(systemName: "chevron.right") }
-                if week != model.plan.weekStart { Button("This week") { Task { await model.loadWeek(model.plan.weekStart) } } }
+            HStack(spacing: 4) {
+                Button {
+                    Task { await model.loadWeek(TaskDates.shift(week, days: -7)) }
+                } label: {
+                    Image(systemName: "chevron.left")
+                }
+                .buttonStyle(.kitIcon(size: 28))
+                .help("Previous week")
+                .accessibilityLabel("Previous week")
+                Text("Week of \(TaskDates.longDate(week))").font(.system(size: 14, weight: .semibold)).foregroundStyle(Palette.fg)
+                    .padding(.horizontal, 4)
+                Button {
+                    Task { await model.loadWeek(TaskDates.shift(week, days: 7)) }
+                } label: {
+                    Image(systemName: "chevron.right")
+                }
+                .buttonStyle(.kitIcon(size: 28))
+                .help("Next week")
+                .accessibilityLabel("Next week")
+                if week != model.plan.weekStart {
+                    Button("This week") { Task { await model.loadWeek(model.plan.weekStart) } }
+                        .buttonStyle(.kit(.quiet, small: true))
+                }
             }
-            ScrollView(.horizontal) {
+            let days = (0..<7).map { TaskDates.shift(week, days: $0) }
+            // Seven equal columns when they fit at 116 pt each; otherwise the days scroll sideways.
+            ViewThatFits(in: .horizontal) {
                 HStack(alignment: .top, spacing: 8) {
-                    ForEach((0..<7).map { TaskDates.shift(week, days: $0) }, id: \.self) { day in
-                        PlanDay(day: day)
+                    ForEach(days, id: \.self) { day in PlanDay(day: day).frame(minWidth: 116, idealWidth: 116, maxWidth: .infinity) }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(alignment: .top, spacing: 8) {
+                        ForEach(days, id: \.self) { day in PlanDay(day: day).frame(width: 150) }
                     }
                 }
             }
         }
+    }
+
+    private func commitments(_ outcome: TaskItem?) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("Committed").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+                .padding(.horizontal, 6).padding(.bottom, 6)
+            if committed.isEmpty {
+                Text("Nothing committed this week.").font(.system(size: 12.5)).foregroundStyle(Palette.muted).padding(.horizontal, 6)
+            }
+            ForEach(committed, id: \.id) { task in
+                Button {
+                    selected = task.id
+                } label: {
+                    HStack(alignment: .top, spacing: 8) {
+                        Circle().fill(AreaChip.color(PlanLogic.effectiveArea(task, model.byId))).frame(width: 7, height: 7).padding(.top, 5)
+                        Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13))
+                            .foregroundStyle(task.id == outcome?.id ? Palette.accentFg : Palette.fg)
+                            .lineLimit(2)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 6)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(task.id == outcome?.id ? Palette.accentBg : Color.clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(KitHoverFill())
+            }
+        }
+        .padding(10)
+        .frame(width: compact ? nil : 260, alignment: .leading)
+        .frame(maxWidth: compact ? .infinity : nil, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface2))
+    }
+
+    private func steps(_ outcome: TaskItem, week: String) -> some View {
+        let steps = PlanLogic.steps(of: outcome, in: model.tasks).filter { !$0.completed }
+        let planned = plannedDays(week)
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Next steps").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+                Text(PlanLogic.displayedTitle(outcome.title)).font(.system(size: 12.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                Spacer(minLength: 6)
+                Button("Details") { Task { await app.openTask(outcome.id) } }.buttonStyle(.kitLink)
+            }
+            .padding(.bottom, 2)
+            ForEach(steps, id: \.id) { step in
+                StepCard(step: step, plannedDay: planned[step.id])
+            }
+            if steps.isEmpty { Text("No open steps.").font(.system(size: 12.5)).foregroundStyle(Palette.muted) }
+            // feature: plan.add-steps
+            HStack(alignment: .top, spacing: 8) {
+                KitTextField(prompt: "Add steps (one per line)", text: $newSteps, axis: .vertical, lines: 1...5)
+                KitSelect(selection: $minutes, options: [15, 30, 60, 90].map { KitOption(value: $0, title: TaskDates.minutes($0)) },
+                          width: 120)
+                    .fixedSize()
+                Button("Add") {
+                    let titles = PastedTasks.titles(newSteps).map { ($0, minutes) }
+                    newSteps = ""
+                    Task { await model.addSteps(to: outcome, titles: titles) }
+                }
+                .buttonStyle(.kit(.primary, small: true))
+                .padding(.top, 3)
+                .disabled(newSteps.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+            .padding(.top, 4)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Palette.line))
     }
 
     /// Open steps queued on a day of the shown week.
@@ -397,6 +558,58 @@ struct PlanWeek: View {
     }
 }
 
+/// One open step under Next steps: drag it onto a day; once planned it shows the day and stays put.
+private struct StepCard: View {
+    @Environment(AppModel.self) private var app
+    @State private var model = PlanningModel.shared
+    let step: TaskItem
+    let plannedDay: String?
+    @State private var hover = false
+
+    var body: some View {
+        let planned = plannedDay != nil
+        HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal").font(.system(size: 11)).foregroundStyle(Palette.tick)
+                .opacity(planned ? 0.3 : 1)
+            Text(step.title).font(.system(size: 13)).foregroundStyle(planned ? Palette.muted : Palette.fg).lineLimit(1)
+            Spacer(minLength: 6)
+            if let plannedDay { KitChip(title: TaskDates.shortWeekday(plannedDay), icon: "calendar") }
+            if step.durationMinutes > 0 {
+                Text(TaskDates.minutes(step.durationMinutes)).font(.system(size: 12)).foregroundStyle(Palette.muted)
+            }
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 8).fill(hover ? Palette.hover : Palette.surface2))
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .onTapGesture { Task { await app.openTask(step.id) } }
+        .onRightClick { StepMenu.open(step.id, app: app) }
+        .help(planned ? "Already planned this week" : "Drag onto a day")
+        // Steps already arranged this week are greyed and stay put.
+        .modifier(DraggableUnlessPlanned(id: step.id, title: step.title, planned: planned))
+    }
+}
+
+/// A step's small menu (Plan's Week): its dependencies and details.
+@MainActor
+enum StepMenu {
+    static func open(_ id: String, app: AppModel) {
+        Overlays.shared.show("step-\(id)", at: Overlays.shared.mouse()) {
+            KitMenuPanel(width: 200) {
+                KitMenuRow(title: "Depends on…", icon: "arrow.triangle.branch") {
+                    Overlays.shared.close()
+                    Task { await app.openTask(id) }
+                }
+                KitMenuRow(title: "Open details", icon: "arrow.up.forward.square") {
+                    Overlays.shared.close()
+                    Task { await app.openTask(id) }
+                }
+            }
+        }
+    }
+}
+
 // feature: plan.quick-tray
 /// The week's Quick tasks (QuickTasks), a quiet line under Next steps: one-line cards that drag onto a day as a step
 /// does; "N more" shows the rest. Nothing shows without one.
@@ -409,17 +622,16 @@ struct QuickTray: View {
 
     var body: some View {
         if !tasks.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 6) {
-                    Text("Quick tasks").font(.subheadline.bold())
-                    Text("\(tasks.count)").foregroundStyle(Palette.muted)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("Quick tasks").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.fg)
+                    Text("\(tasks.count)").font(.system(size: 12)).foregroundStyle(Palette.muted)
                     if tasks.count > shownCount {
-                        Text("·").foregroundStyle(Palette.muted)
                         Button(expanded ? "Show fewer" : "\(tasks.count - shownCount) more") { expanded.toggle() }
-                            .buttonStyle(.link)
+                            .buttonStyle(.kitLink)
                     }
                 }
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 8)], alignment: .leading, spacing: 6) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 8)], alignment: .leading, spacing: 8) {
                     ForEach(expanded ? tasks : Array(tasks.prefix(shownCount)), id: \.id) { task in
                         card(task)
                     }
@@ -429,17 +641,15 @@ struct QuickTray: View {
     }
 
     private func card(_ task: TaskItem) -> some View {
-        let byId = model.byId
-        let area = PlanLogic.effectiveArea(task, byId)
+        let area = PlanLogic.effectiveArea(task, model.byId)
         // Its session is running or paused, so it cannot move.
         let timing = model.timer.taskId == task.id && (model.timer.state == .running || model.timer.state == .paused)
-        return HStack(spacing: 6) {
-            Image(systemName: "line.3.horizontal").foregroundStyle(Palette.muted)
-                .help(timing ? "Stop the current session before moving this step" : "Drag onto a day")
-            Button(PlanLogic.displayedTitle(task.title)) { Task { await app.openTask(task.id) } }
-                .buttonStyle(.plain)
-                .lineLimit(1)
+        return HStack(spacing: 8) {
+            Capsule().fill(AreaChip.color(area)).frame(width: 3, height: 18)
+            Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .onTapGesture { Task { await app.openTask(task.id) } }
             CompleteButton(task: task, busy: model.busy.contains(task.id)) {
                 Task {
                     await app.complete(task)
@@ -447,25 +657,37 @@ struct QuickTray: View {
                 }
             }
         }
-        .padding(6)
-        .background(RoundedRectangle(cornerRadius: 6).fill(Palette.surface2))
-        .overlay(alignment: .leading) {
-            RoundedRectangle(cornerRadius: 2).fill(area == "work" ? Palette.accent : (area == "personal" ? Palette.ok : Palette.border))
-                .frame(width: 3)
-        }
-        .modifier(DraggableUnlessPlanned(id: task.id, planned: timing))
+        .padding(.horizontal, 9)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.line))
+        .help(timing ? "Stop the current session before moving this step" : "Drag onto a day")
+        .modifier(DraggableUnlessPlanned(id: task.id, title: task.title, planned: timing))
     }
 }
 
 struct DraggableUnlessPlanned: ViewModifier {
     let id: String
+    var title = ""
     let planned: Bool
     func body(content: Content) -> some View {
-        if planned { content } else { content.draggable(id) }
+        if planned {
+            content
+        } else {
+            content.draggable(id) {
+                Text(title.isEmpty ? "Step" : title)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 8)
+                    .glass(radius: 9)
+            }
+        }
     }
 }
 
-/// One day of the planning week: its queue with estimates; drop a step here; remove one.
+// feature: plan.day-queue
+/// One day of the planning week: a tinted column with its queue and estimates; drop a step here; remove one.
 struct PlanDay: View {
     @Environment(AppModel.self) private var app
     @State private var model = PlanningModel.shared
@@ -476,46 +698,93 @@ struct PlanDay: View {
         let queue = model.day(day)?.taskIds ?? []
         let done = model.day(day)?.doneTaskIds ?? []
         let total = queue.reduce(0) { $0 + model.minutes($1) }
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text(day == model.today ? "Today" : TaskDates.shortWeekday(day)).font(.system(size: 12, weight: .semibold))
-                Text(TaskDates.dayNumber(day)).font(.system(size: 15, weight: .bold))
-                Spacer()
-                if total > 0 { Text(TaskDates.minutes(total)).font(.caption).foregroundStyle(Palette.muted) }
-            }
-            .foregroundStyle(day == model.today ? Palette.accent : Palette.fg)
-            ForEach(queue, id: \.self) { id in
-                HStack {
-                    Text(model.title(id)).font(.system(size: 12)).lineLimit(2)
-                    Spacer()
-                    if day >= model.today {
-                        Button {
-                            Task { await model.move(id, from: day, to: "") }
-                        } label: { Image(systemName: "xmark").font(.system(size: 9)) }
-                            .buttonStyle(.borderless)
-                            .help("Remove from this day")
-                    }
+        let today = day == model.today
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 5) {
+                Text(today ? "Today" : TaskDates.shortWeekday(day)).font(.system(size: 12, weight: .semibold))
+                    .lineLimit(1).fixedSize()
+                Text(TaskDates.dayNumber(day)).font(.system(size: 16, weight: .bold)).monospacedDigit().fixedSize()
+                Spacer(minLength: 2)
+                if total > 0 {
+                    Text(TaskDates.minutes(total)).font(.system(size: 11.5)).foregroundStyle(Palette.muted).lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                .padding(5)
-                .background(RoundedRectangle(cornerRadius: 5).fill(Palette.surface2))
-                .draggable(id)
-                .onTapGesture { Task { await app.openTask(id) } }
+            }
+            .foregroundStyle(today ? Palette.accentFg : Palette.fg)
+            .padding(.horizontal, 2)
+            .padding(.bottom, 2)
+            ForEach(queue, id: \.self) { id in
+                DayItem(id: id, day: day)
             }
             ForEach(done, id: \.self) { id in
-                Label(model.title(id), systemImage: "checkmark").font(.system(size: 11)).foregroundStyle(Palette.muted).lineLimit(1)
+                HStack(spacing: 5) {
+                    Image(systemName: "checkmark").font(.system(size: 9.5, weight: .bold))
+                    Text(model.title(id)).lineLimit(1)
+                }
+                .font(.system(size: 11.5))
+                .foregroundStyle(Palette.subtle)
+                .padding(.horizontal, 4)
+            }
+            if queue.isEmpty, done.isEmpty {
+                Text(day >= model.today ? "Drop a step" : "Nothing planned")
+                    .font(.system(size: 11.5)).foregroundStyle(Palette.subtle)
+                    .frame(maxWidth: .infinity, minHeight: 40)
             }
         }
         .padding(8)
-        .frame(width: 170, alignment: .topLeading)
-        .frame(minHeight: 180, alignment: .top)
-        .background(RoundedRectangle(cornerRadius: 8).fill(targeted ? Palette.accentBg : Palette.surface))
-        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Palette.border))
+        .frame(maxWidth: .infinity, minHeight: 190, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .fill(targeted ? Palette.accentBg : (today ? Palette.accentBg.opacity(0.45) : Palette.surface2)))
+        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous)
+            .strokeBorder(targeted ? Palette.accent : Color.clear, lineWidth: 1.5))
+        .animation(.easeOut(duration: 0.12), value: targeted)
         .dropDestination(for: String.self) { ids, _ in
             guard let id = ids.first, day >= model.today else { return false }
             let source = model.days.first { $0.taskIds.contains(id) }?.day ?? ""
             Task { await model.move(id, from: source, to: day) }
             return true
-        } isTargeted: { targeted = $0 }
+        } isTargeted: { targeted = $0 && day >= model.today }
+    }
+}
+
+/// A step planned on a day: a small white card that drags to another day; × takes it off.
+private struct DayItem: View {
+    @Environment(AppModel.self) private var app
+    @State private var model = PlanningModel.shared
+    let id: String
+    let day: String
+    @State private var hover = false
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 4) {
+            Text(model.title(id)).font(.system(size: 12)).foregroundStyle(Palette.fg).lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            if day >= model.today, hover {
+                Button {
+                    Task { await model.move(id, from: day, to: "") }
+                } label: {
+                    Image(systemName: "xmark")
+                }
+                .buttonStyle(.kitIcon(size: 18))
+                .help("Remove from this day")
+                .accessibilityLabel("Remove from this day")
+            }
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 7).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(Palette.line))
+        .contentShape(Rectangle())
+        .onHover { hover = $0 }
+        .onTapGesture { Task { await app.openTask(id) } }
+        .draggable(id) {
+            Text(model.title(id))
+                .font(.system(size: 12.5, weight: .medium))
+                .lineLimit(1)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 7)
+                .glass(radius: 8)
+        }
     }
 }
 
@@ -551,18 +820,23 @@ struct AreaChip: View {
 struct FilterPill: View {
     let title: String
     let selected: Bool
+    var dot: Color?
     let action: () -> Void
     @State private var hover = false
 
     var body: some View {
         Button(action: action) {
-            Text(title)
-                .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
-                .foregroundStyle(selected ? Palette.accentFg : Palette.fg2)
-                .padding(.horizontal, 12)
-                .frame(height: 28)
-                .background(Capsule().fill(selected ? Palette.accentBg : (hover ? Palette.hover : Color.clear)))
-                .contentShape(Capsule())
+            HStack(spacing: 6) {
+                if let dot { Circle().fill(dot).frame(width: 6, height: 6) }
+                Text(title)
+            }
+            .font(.system(size: 12.5, weight: selected ? .semibold : .regular))
+            .foregroundStyle(selected ? Palette.accentFg : Palette.fg2)
+            .padding(.horizontal, 11)
+            .frame(height: 28)
+            .background(Capsule().fill(selected ? Palette.accentBg : (hover ? Palette.hover : Color.clear)))
+            .overlay(Capsule().strokeBorder(selected ? Color.clear : Palette.line))
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
@@ -570,7 +844,7 @@ struct FilterPill: View {
     }
 }
 
-/// How many of the week's commitment slots an area uses, as a row of small bars ("Work 3 of 5").
+/// How many of the week's commitment slots an area uses, as a row of small bars ("1 of 5").
 struct CommitMeter: View {
     let title: String
     let count: Int
@@ -579,15 +853,18 @@ struct CommitMeter: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Text("\(title) \(count) of \(limit)").font(.system(size: 12)).foregroundStyle(count > limit ? Palette.danger : Palette.muted)
+            Text("\(count) of \(limit)").font(.system(size: 12)).monospacedDigit()
+                .foregroundStyle(count > limit ? Palette.danger : Palette.muted)
+                .lineLimit(1).fixedSize()
             HStack(spacing: 3) {
                 ForEach(0..<max(limit, count), id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 3)
-                        .fill(index < count ? (index >= limit ? Palette.danger : color) : Palette.border)
-                        .frame(width: 14, height: 6)
+                    Capsule()
+                        .fill(index < count ? (index >= limit ? Palette.danger : color) : Palette.track)
+                        .frame(width: 16, height: 5)
                 }
             }
         }
+        .fixedSize()
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(title): \(count) of \(limit) commitments")
     }

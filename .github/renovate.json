@@ -1,9 +1,9 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Dependency upgrades (docs/dependency-upgrades.md). Renovate opens grouped pull requests; green minor and patch updates of the automerge groups merge by themselves. Majors, toolchains and the groups below marked for the upgrade pass wait for the scheduled upgrade runs, which fix, merge or revert them.",
+  "description": "Dependency upgrades (docs/dependency-upgrades.md). Renovate opens grouped pull requests; green minor and patch updates of the automerge groups merge by themselves. Majors, toolchains and the groups below marked for the weekly run wait for the weekly Claude run, which fixes, merges or reverts them.",
   "extends": ["config:recommended", "helpers:pinGitHubActionDigests"],
   "timezone": "America/Los_Angeles",
-  "schedule": ["* 0-5 * * *"],
+  "schedule": ["* 0-5 * * 1"],
   "minimumReleaseAge": "3 days",
   "internalChecksFilter": "strict",
   "prConcurrentLimit": 12,
@@ -26,7 +26,7 @@
   },
   "osvVulnerabilityAlerts": true,
   "vulnerabilityAlerts": {
-    "description": "Security fixes skip the schedule and the release age. They merge by themselves like any update of their kind (minor and patch outside the upgrade-pass groups); the rest is the daily upgrade run's, the same day.",
+    "description": "Security fixes skip the schedule and the release age. They merge by themselves like any update of their kind (minor and patch outside the weekly-run groups); the rest is the weekly run's.",
     "enabled": true,
     "labels": ["dependencies", "security"],
     "minimumReleaseAge": null,
@@ -41,7 +41,7 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Root uv constraint pins: Renovate's pep621 manager does not read [tool.uv] constraint-dependencies, so uv.lock stays stale until the daily upgrade run runs uv lock (test_dependency_workspaces fails until then).",
+      "description": "Root uv constraint pins: Renovate's pep621 manager does not read [tool.uv] constraint-dependencies, so uv.lock stays stale until the weekly run runs uv lock (test_dependency_workspaces fails until then).",
       "managerFilePatterns": ["/^pyproject\\.toml$/"],
       "matchStringsStrategy": "recursive",
       "matchStrings": [
@@ -120,7 +120,7 @@
       "groupSlug": "github-actions"
     },
     {
-      "description": "Formatters and linters in their own pull request: a new version that reformats or flags code is fixed by the daily run without holding the other packages.",
+      "description": "Formatters and linters in their own pull request: a new version that reformats or flags code is fixed by the weekly run without holding the other packages.",
       "matchPackageNames": [
         "prettier",
         "eslint",
@@ -147,13 +147,13 @@
       "groupSlug": "typescript"
     },
     {
-      "description": "Majors never merge by themselves; the upgrade pass reads the changelog and does them.",
+      "description": "Majors never merge by themselves; the weekly run reads the changelog and does them.",
       "matchUpdateTypes": ["major"],
       "automerge": false,
       "addLabels": ["deps:pass"]
     },
     {
-      "description": "Before 1.0 a minor release may break; the upgrade pass does it.",
+      "description": "Before 1.0 a minor release may break; the weekly run does it.",
       "matchCurrentVersion": "/^v?0\\./",
       "matchUpdateTypes": ["minor"],
       "automerge": false,
@@ -161,7 +161,7 @@
       "addLabels": ["deps:pass"]
     },
     {
-      "description": "Wrangler, workerd, Miniflare and the Workers types redeploy every Worker, and esbuild must equal wrangler's own pin: the upgrade pass does them together and watches each release.",
+      "description": "Wrangler, workerd, Miniflare and the Workers types redeploy every Worker, and esbuild must equal wrangler's own pin: the weekly run does them together and watches each release.",
       "matchPackageNames": ["wrangler", "workerd", "miniflare", "@cloudflare/workers-types", "esbuild"],
       "groupName": "Cloudflare toolchain",
       "groupSlug": "cloudflare-toolchain",
@@ -222,7 +222,7 @@
       "enabled": false
     },
     {
-      "description": "Python itself: .python-version, the python-build-standalone release and checksums in MODULE.bazel, the image base and uv move together in the upgrade pass.",
+      "description": "Python itself: .python-version, the python-build-standalone release and checksums in MODULE.bazel, the image base and uv move together in the weekly run.",
       "matchManagers": ["pyenv"],
       "groupName": "Python toolchain",
       "groupSlug": "python-toolchain",
@@ -284,7 +284,7 @@
       "enabled": false
     },
     {
-      "description": "The Python image base is pinned by digest only; it moves with the Python toolchain in the upgrade pass, never to Docker Hub's latest tag.",
+      "description": "The Python image base is pinned by digest only; it moves with the Python toolchain in the weekly run, never to Docker Hub's latest tag.",
       "matchManagers": ["bazel-module"],
       "matchDatasources": ["docker"],
       "enabled": false

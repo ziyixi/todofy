@@ -284,7 +284,10 @@ proto_vitest_test(
     runner = vitest.vitest_test,
     tags = ["unit"],
     tests = [":day-brief.test.ts"],
-    deps = ["//personal-mcp/worker/src:day-brief"],
+    deps = [
+        "//personal-mcp/worker/src:day-brief",
+        "//personal-mcp/worker/src:run-reports",
+    ],
 )
 
 proto_vitest_test(
@@ -363,6 +366,17 @@ proto_vitest_test(
     tags = ["unit"],
     tests = [":newsletter-notes.test.ts"],
     deps = ["//personal-mcp/worker/src:newsletter-notes"],
+)
+
+proto_vitest_test(
+    name = "run-reports_test",
+    config = "//personal-mcp/worker:test_config",
+    data = COMMON_TEST_DATA,
+    project = "personal-mcp/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":run-reports.test.ts"],
+    deps = ["//personal-mcp/worker/src:run-reports"],
 )
 
 proto_vitest_test(

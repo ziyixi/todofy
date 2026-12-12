@@ -5,9 +5,10 @@ import TasksKit
 /// A ListTasks page (TaskWorkspace): Inbox, Today, Upcoming, a project, label, saved filter, Search and Completed.
 struct TaskListPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.compactPage) private var compactPage
     @AppStorage("tasks.upcoming-layout") private var layout = ""
     @State private var historyVisible = false
-    @FocusState private var searchFocused: Bool
+    @State private var displayAnchor = KitAnchorBox()
 
     private var board: Bool {
         model.route.page == .upcoming && layout == "board"
@@ -37,7 +38,7 @@ struct TaskListPage: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         top
                         if model.catalogLoading || (model.loading && model.tasks.isEmpty) {
-                            Label("Loading tasks…", systemImage: "hourglass").foregroundStyle(Palette.muted).padding(.vertical, 12)
+                            KitLoading(text: "Loading tasks…").padding(.vertical, 14)
                         }
                         groups
                         if !model.loading, model.listError.isEmpty, !model.catalogLoading, model.tasks.isEmpty { empty }
@@ -67,20 +68,21 @@ struct TaskListPage: View {
                         }
                         if !model.nextPage.isEmpty {
                             Button(model.loading ? "Loading…" : "Load more tasks") { Task { await model.read(pageToken: model.nextPage) } }
+                                .buttonStyle(.kit(.secondary, small: true))
                                 .disabled(model.loading)
                                 .padding(.vertical, 8)
                         }
                         if model.route.page == .project {
                             ForEach(model.catalog.sections.filter { $0.projectId == model.route.id && !$0.archived }, id: \.id) { section in
                                 Button("Edit section: \(section.title)") { model.editCatalog(.section, id: section.id) }
-                                    .buttonStyle(.link)
+                                    .buttonStyle(.kitLink)
                                     .padding(.vertical, 2)
                             }
                         }
                         if model.route.page == .completed {
                             // feature: view.completed.history
                             Button("\(historyVisible ? "Hide" : "Show") completion history") { historyVisible.toggle() }
-                                .buttonStyle(.link)
+                                .buttonStyle(.kitLink)
                                 .padding(.vertical, 8)
                             if historyVisible { CompletedHistory() }
                         }
@@ -100,26 +102,18 @@ struct TaskListPage: View {
             HStack(alignment: .top, spacing: 12) {
                 PageTitle(title: model.title, subtitle: subtitle)
                 Spacer()
-                if model.route.page == .upcoming { weekSwitcher.padding(.top, 4) }
-                actions.padding(.top, 4)
+                if model.route.page == .upcoming { weekSwitcher.fixedSize().padding(.top, 4) }
+                actions.fixedSize().padding(.top, 4)
             }
             if model.route.page == .search {
-                HStack(spacing: 8) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(Palette.muted)
-                    TextField("Search tasks", text: $model.search).textFieldStyle(.plain).focused($searchFocused)
-                }
-                .font(.system(size: 14))
-                .padding(.horizontal, 12)
-                .frame(height: 36)
-                .background(RoundedRectangle(cornerRadius: 9).fill(Palette.surface2))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(Palette.border))
-                .onAppear { searchFocused = true }
+                KitTextField(prompt: "Search tasks", text: $model.search, icon: "magnifyingglass", font: .system(size: 14), height: 36,
+                             autofocus: true)
             }
             if model.selecting { SelectionBar(visibleIds: visibleIds) }
             if !model.listError.isEmpty {
                 HStack {
                     Text(model.listError).foregroundStyle(Palette.danger)
-                    Button("Retry") { Task { await model.read() } }.buttonStyle(.link)
+                    Button("Retry") { Task { await model.read() } }.buttonStyle(.kitLink)
                 }
             }
         }
@@ -149,93 +143,96 @@ struct TaskListPage: View {
 
     /// The page's controls beside its title: Display (completed tasks, sort), Select, project edits, Refresh.
     private var actions: some View {
-        @Bindable var model = model
         let project = model.catalog.projects.first { $0.id == model.route.id }
         return HStack(spacing: 2) {
-            Menu {
-                if model.route.page != .completed {
-                    // feature: view.include-completed
-                    Toggle("Show completed tasks", isOn: $model.includeCompleted)
-                }
-                // feature: view.sort
-                Picker("Sort by", selection: $model.orderBy) {
-                    Text("Custom order").tag("sort_order")
-                    Text("Name").tag("title")
-                    Text("Priority").tag("priority")
-                    Text("Date").tag("due_date")
-                }
-                .pickerStyle(.inline)
+            Button {
+                openDisplay()
             } label: {
-                Label("Display", systemImage: "slider.horizontal.3").labelStyle(.titleAndIcon)
+                HStack(spacing: 5) {
+                    Image(systemName: "slider.horizontal.3").font(.system(size: 11.5))
+                    if !compactPage { Text("Display") }
+                }
             }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            .buttonStyle(.kit(.quiet, small: true))
+            .kitAnchor(displayAnchor)
             .help("Display options")
             if model.route.page != .completed {
                 Button {
                     if model.selecting { model.stopSelecting() } else { model.selectMode = true }
                 } label: {
-                    Label("Select tasks", systemImage: model.selecting ? "checkmark.square.fill" : "checkmark.square")
+                    Image(systemName: model.selecting ? "checkmark.square.fill" : "checkmark.square")
                 }
+                .buttonStyle(.kitIcon(size: 30, on: model.selecting))
                 .help("Select tasks")
+                .accessibilityLabel("Select tasks")
             }
             if model.route.page == .project {
                 Button {
                     model.editCatalog(.project, id: model.route.id)
                 } label: {
-                    Label("Edit project", systemImage: "pencil")
+                    Image(systemName: "pencil")
                 }
+                .buttonStyle(.kitIcon(size: 30))
                 .help("Edit project")
+                .accessibilityLabel("Edit project")
                 .disabled(project == nil)
                 Button {
                     var request = CatalogEditorRequest(kind: .section)
                     request.projectId = model.route.id
                     model.catalogEditor = request
                 } label: {
-                    Label("Add section", systemImage: "rectangle.stack.badge.plus")
+                    Image(systemName: "rectangle.stack.badge.plus")
                 }
+                .buttonStyle(.kitIcon(size: 30))
                 .help("Add section")
+                .accessibilityLabel("Add section")
             }
             Button {
                 Task { await model.read() }
             } label: {
-                Label("Refresh", systemImage: "arrow.clockwise")
+                Image(systemName: "arrow.clockwise")
             }
+            .buttonStyle(.kitIcon(size: 30))
             .help("Refresh tasks")
+            .accessibilityLabel("Refresh tasks")
             .disabled(model.loading)
         }
-        .buttonStyle(PageActionStyle())
-        .labelStyle(.iconOnly)
+    }
+
+    /// Display options in a glass popup: show completed tasks, and the sort order.
+    private func openDisplay() {
+        let overlays = Overlays.shared
+        let model = model
+        overlays.show("display", at: overlays.rect(of: displayAnchor.view)) {
+            DisplayPanel(model: model)
+        }
     }
 
     private var weekSwitcher: some View {
         @Bindable var model = model
         return HStack(spacing: 4) {
-            Picker("Upcoming layout", selection: Binding(get: { board ? "board" : "list" }, set: { layout = $0 })) {
-                Text("List").tag("list")
-                Text("Board").tag("board")
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .controlSize(.small)
-            .frame(width: 120)
-            .padding(.trailing, 6)
+            KitSegmented(selection: Binding(get: { board ? "board" : "list" }, set: { layout = $0 }),
+                         options: [("list", "List"), ("board", "Board")], small: true)
+                .padding(.trailing, 6)
             Button {
                 model.upcomingDate = TaskDates.shift(model.effectiveUpcomingDate, days: -7)
             } label: {
                 Image(systemName: "chevron.left")
             }
+            .buttonStyle(.kitIcon(size: 28))
             .help("Previous week")
+            .accessibilityLabel("Previous week")
             Button("Today") { model.upcomingDate = model.today }
+                .buttonStyle(.kit(.secondary, small: true))
             Button {
                 model.upcomingDate = TaskDates.shift(model.effectiveUpcomingDate, days: 7)
             } label: {
                 Image(systemName: "chevron.right")
             }
+            .buttonStyle(.kitIcon(size: 28))
             .help("Next week")
+            .accessibilityLabel("Next week")
         }
-        .controlSize(.small)
     }
 
     /// Rows grouped as TaskList does: by date on Upcoming ("Overdue · …", "… · Weekday", No date last), by section in
@@ -584,71 +581,129 @@ struct UpcomingBoard: View {
 }
 
 // feature: task.bulk
-/// The selection bar (TaskSelectionBar): count, Select all, and the batch actions.
+/// The selection bar (TaskSelectionBar): count, Select all, and the batch actions, each list a glass popup.
 struct SelectionBar: View {
     @Environment(AppModel.self) private var model
     let visibleIds: [String]
-    @State private var date = ""
-    @State private var deadline = ""
-    @State private var confirmDelete = false
 
     var body: some View {
         let disabled = model.selected.isEmpty || !model.busyIds.isEmpty
-        HStack(spacing: 10) {
-            Text("\(model.selected.count) selected").font(.callout.bold())
-            Button("Select all") { model.selected = Set(visibleIds) }.buttonStyle(.link)
-            Divider().frame(height: 16)
-            Button("Complete") { Task { await model.batch(.complete) } }.disabled(disabled)
-            Menu("Date") {
-                Button("Today") { Task { await model.batch(.date, value: model.today) } }
-                Button("Tomorrow") { Task { await model.batch(.date, value: TaskDates.shift(model.today, days: 1)) } }
-                Button("Next week") { Task { await model.batch(.date, value: Vocabulary.nextWeek(model.today)) } }
-                Button("No date") { Task { await model.batch(.date, value: "") } }
-            }
-            .disabled(disabled)
-            .fixedSize()
-            Menu("Deadline") {
-                Button("Today") { Task { await model.batch(.deadline, value: model.today) } }
-                Button("Next week") { Task { await model.batch(.deadline, value: Vocabulary.nextWeek(model.today)) } }
-                Button("No deadline") { Task { await model.batch(.deadline, value: "") } }
-            }
-            .disabled(disabled)
-            .fixedSize()
-            Menu("Priority") {
-                ForEach(1...4, id: \.self) { value in
-                    Button("Priority \(value)") { Task { await model.batch(.priority, value: String(value)) } }
+        let today = model.today
+        HStack(alignment: .center, spacing: 10) {
+            Text("\(model.selected.count) selected").font(.system(size: 13, weight: .semibold)).foregroundStyle(Palette.accentFg)
+                .fixedSize()
+            Button("Select all") { model.selected = Set(visibleIds) }.buttonStyle(.kitLink).fixedSize()
+            Rectangle().fill(Palette.border).frame(width: 1, height: 18)
+            FlowLayout(spacing: 2, lineSpacing: 2) {
+                Button { Task { await model.batch(.complete) } } label: { barLabel("Complete", "checkmark.circle") }
+                    .buttonStyle(.kit(.quiet, small: true))
+                BarMenu(title: "Date", icon: "calendar", items: [
+                    BarMenu.Item(title: "Today", icon: "sun.max", color: Palette.tasksGreen) { Task { await model.batch(.date, value: today) } },
+                    BarMenu.Item(title: "Tomorrow", icon: "sunrise", color: Palette.tasksAmber) {
+                        Task { await model.batch(.date, value: TaskDates.shift(today, days: 1)) }
+                    },
+                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksViolet) {
+                        Task { await model.batch(.date, value: Vocabulary.nextWeek(today)) }
+                    },
+                    BarMenu.Item(title: "No date", icon: "nosign", color: Palette.subtle) { Task { await model.batch(.date, value: "") } },
+                ])
+                BarMenu(title: "Deadline", icon: "flag.checkered", items: [
+                    BarMenu.Item(title: "Today", icon: "sun.max", color: Palette.tasksGreen) { Task { await model.batch(.deadline, value: today) } },
+                    BarMenu.Item(title: "Next week", icon: "calendar.badge.plus", color: Palette.tasksViolet) {
+                        Task { await model.batch(.deadline, value: Vocabulary.nextWeek(today)) }
+                    },
+                    BarMenu.Item(title: "No deadline", icon: "nosign", color: Palette.subtle) { Task { await model.batch(.deadline, value: "") } },
+                ])
+                BarMenu(title: "Priority", icon: "flag", items: (1...4).map { value in
+                    BarMenu.Item(title: "Priority \(value)", icon: value == 4 ? "flag" : "flag.fill", color: Theme.priority(value)) {
+                        Task { await model.batch(.priority, value: String(value)) }
+                    }
+                })
+                BarMenu(title: "Label", icon: "tag", items: model.catalog.labels.map { label in
+                    BarMenu.Item(title: label.title, icon: "tag", color: label.color.isEmpty ? nil : Theme.color(hex: label.color)) {
+                        Task { await model.batch(.label, value: label.id) }
+                    }
+                })
+                BarMenu(title: "Move", icon: "folder", items: [BarMenu.Item(title: "Inbox", icon: "tray") { Task { await model.batch(.move, value: "") } }]
+                    + model.catalog.projects.filter { !$0.inbox && !$0.archived }.map { project in
+                        BarMenu.Item(title: project.title, swatch: project.color.isEmpty ? "#a1a697" : project.color) {
+                            Task { await model.batch(.move, value: project.id) }
+                        }
+                    })
+                Button { Task { await model.batch(.duplicate) } } label: { barLabel("Duplicate", "plus.square.on.square") }
+                    .buttonStyle(.kit(.quiet, small: true))
+                Button {
+                    let count = model.selected.count
+                    Overlays.shared.confirm("Delete \(count) tasks?", message: "The selected tasks and their subtasks will be deleted.",
+                                            action: "Delete \(count) tasks") { Task { await model.batch(.delete) } }
+                } label: {
+                    barLabel("Delete", "trash")
                 }
+                .buttonStyle(.kit(.dangerQuiet, small: true))
             }
             .disabled(disabled)
-            .fixedSize()
-            Menu("Add label") {
-                ForEach(model.catalog.labels, id: \.id) { label in
-                    Button(label.title) { Task { await model.batch(.label, value: label.id) } }
-                }
-            }
-            .disabled(disabled)
-            .fixedSize()
-            Menu("Move") {
-                Button("Inbox") { Task { await model.batch(.move, value: "") } }
-                ForEach(model.catalog.projects.filter { !$0.inbox && !$0.archived }, id: \.id) { project in
-                    Button(project.title) { Task { await model.batch(.move, value: project.id) } }
-                }
-            }
-            .disabled(disabled)
-            .fixedSize()
-            Button("Duplicate") { Task { await model.batch(.duplicate) } }.disabled(disabled)
-            Button("Delete", role: .destructive) { confirmDelete = true }.disabled(disabled)
-            Spacer()
-            Button("Done") { model.stopSelecting() }
+            Spacer(minLength: 4)
+            Button("Done") { model.stopSelecting() }.buttonStyle(.kit(.tint, small: true)).fixedSize()
         }
-        .controlSize(.small)
-        .padding(8)
-        .background(RoundedRectangle(cornerRadius: 8).fill(Palette.accentBg.opacity(0.5)))
-        .confirmationDialog("Delete selected tasks", isPresented: $confirmDelete) {
-            Button("Delete \(model.selected.count) tasks", role: .destructive) { Task { await model.batch(.delete) } }
-        } message: {
-            Text("Delete the selected tasks and their subtasks?")
+        .padding(.horizontal, 12)
+        .padding(.vertical, 7)
+        .background(RoundedRectangle(cornerRadius: 12).fill(Palette.accentBg.opacity(0.55)))
+        .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Palette.accent.opacity(0.18)))
+    }
+
+    private func barLabel(_ title: String, _ icon: String) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: icon).font(.system(size: 11))
+            Text(title)
         }
+    }
+}
+
+/// A selection-bar button that opens a glass list of choices.
+private struct BarMenu: View {
+    struct Item: Identifiable {
+        let id = UUID()
+        var title: String
+        var icon = ""
+        var color: Color?
+        var swatch = ""
+        let action: () -> Void
+    }
+
+    let title: String
+    let icon: String
+    let items: [Item]
+    @State private var anchor = KitAnchorBox()
+    @State private var key = UUID().uuidString
+
+    var body: some View {
+        Button {
+            let overlays = Overlays.shared
+            let items = items
+            overlays.show(key, at: overlays.rect(of: anchor.view)) {
+                KitMenuPanel(width: 220) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(items) { item in
+                                KitMenuRow(title: item.title, icon: item.icon, iconColor: item.color, swatch: item.swatch) {
+                                    overlays.close()
+                                    item.action()
+                                }
+                            }
+                        }
+                    }
+                    .frame(height: min(CGFloat(max(items.count, 1)) * 30, 320))
+                }
+            }
+        } label: {
+            HStack(spacing: 5) {
+                Image(systemName: icon).font(.system(size: 11))
+                Text(title)
+                Image(systemName: "chevron.down").font(.system(size: 7.5, weight: .bold)).foregroundStyle(Palette.tick)
+            }
+        }
+        .buttonStyle(.kit(.quiet, small: true))
+        .kitAnchor(anchor)
     }
 }
 
@@ -676,7 +731,7 @@ struct CompletedHistory: View {
             }
             if loading { Text("Loading history…").foregroundStyle(Palette.muted) }
             if !nextPage.isEmpty {
-                Button("Load more history") { Task { await load(nextPage) } }.buttonStyle(.link).disabled(loading)
+                Button("Load more history") { Task { await load(nextPage) } }.buttonStyle(.kitLink).disabled(loading)
             }
         }
         .task { await load("") }
@@ -691,6 +746,38 @@ struct CompletedHistory: View {
             nextPage = value.nextPageToken
         } catch {
             self.error = describeError(error)
+        }
+    }
+}
+
+/// The Display popup of a list page.
+private struct DisplayPanel: View {
+    let model: AppModel
+
+    var body: some View {
+        @Bindable var model = model
+        KitMenuPanel(width: 240) {
+            if model.route.page != .completed {
+                // feature: view.include-completed
+                HStack {
+                    Text("Show completed tasks").font(.system(size: 13)).foregroundStyle(Palette.fg)
+                    Spacer()
+                    KitSwitch(isOn: $model.includeCompleted)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 34)
+                KitMenuDivider()
+            }
+            // feature: view.sort
+            KitMenuCaption(title: "Sort by")
+            ForEach(Vocabulary.orders, id: \.0) { order in
+                KitMenuRow(title: order.1, icon: ["sort_order": "line.3.horizontal", "title": "textformat", "priority": "flag",
+                                                  "due_date": "calendar"][order.0] ?? "",
+                           checked: model.orderBy == order.0) {
+                    model.orderBy = order.0
+                    Overlays.shared.close()
+                }
+            }
         }
     }
 }

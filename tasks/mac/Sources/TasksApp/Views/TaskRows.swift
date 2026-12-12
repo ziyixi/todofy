@@ -82,7 +82,7 @@ struct TaskTreeRow: View {
         if !error.isEmpty {
             HStack {
                 Text(error).foregroundStyle(Palette.danger)
-                Button("Retry") { Task { await load(page: "") } }.buttonStyle(.link)
+                Button("Retry") { Task { await load(page: "") } }.buttonStyle(.kitLink)
             }
             .font(Theme.metaFont)
         }
@@ -92,7 +92,7 @@ struct TaskTreeRow: View {
                 .font(Theme.metaFont).foregroundStyle(Palette.muted).padding(.vertical, 6)
         }
         if !nextPage.isEmpty {
-            Button("Load more subtasks") { Task { await load(page: nextPage) } }.buttonStyle(.link).disabled(pending)
+            Button("Load more subtasks") { Task { await load(page: nextPage) } }.buttonStyle(.kitLink).disabled(pending)
         }
     }
 
@@ -152,7 +152,7 @@ struct TaskRowView: View {
     @State private var size = CGSize.zero
     @State private var dropTarget: DropPosition?
     @State private var quickEdit = false
-    @State private var confirmDelete = false
+    @State private var moreAnchor = KitAnchorBox()
 
     var body: some View {
         if quickEdit {
@@ -164,17 +164,19 @@ struct TaskRowView: View {
     }
 
     private var moreMenu: some View {
-        Menu {
-            TaskMenuItems(task: task, quickEdit: { quickEdit = true }, delete: { confirmDelete = true })
+        Button {
+            TaskMenu.open(task, at: Overlays.shared.rect(of: moreAnchor.view)) { quickEdit = true }
         } label: {
             Image(systemName: "ellipsis")
         }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .opacity(hover ? 1 : 0)
+        .buttonStyle(.kitIcon(size: 26, on: menuOpen))
+        .kitAnchor(moreAnchor)
+        .opacity(hover || menuOpen ? 1 : 0)
         .accessibilityLabel("More actions for \(task.title)")
     }
+
+    /// The row's menu is open (it stays highlighted, as Todoist's rows do).
+    private var menuOpen: Bool { Overlays.shared.isShowing(TaskMenu.key(task)) }
 
     private var row: some View {
         HStack(alignment: .top, spacing: context.board ? 6 : 8) {
@@ -194,12 +196,11 @@ struct TaskRowView: View {
             }
             if model.selecting {
                 // feature: task.select
-                Toggle("", isOn: Binding(
+                KitCheckbox(isOn: Binding(
                     get: { model.selected.contains(task.id) },
                     set: { _ in model.select(task.id, range: NSEvent.modifierFlags.contains(.shift), visible: context.visibleIds) }
                 ))
-                .toggleStyle(.checkbox)
-                .labelsHidden()
+                .padding(.top, 1)
                 .accessibilityLabel("Select \(task.title)")
             }
             CompleteButton(task: task, busy: model.busyIds.contains(task.id), size: context.compact ? 15 : 18) {
@@ -239,16 +240,16 @@ struct TaskRowView: View {
         }
         // A board card is narrow: its menu floats over the corner instead of taking a column.
         .overlay(alignment: .topTrailing) {
-            if context.board { moreMenu.background(Palette.surface, in: RoundedRectangle(cornerRadius: 4)).opacity(hover ? 1 : 0) }
+            if context.board { moreMenu.background(Palette.surface, in: RoundedRectangle(cornerRadius: 7)).opacity(hover || menuOpen ? 1 : 0) }
         }
         .frame(minHeight: context.compact || context.nested || context.dayKnown ? 0 : 35, alignment: .topLeading)
         .padding(.top, context.compact ? 5 : (context.board ? 8 : 10))
         .padding(.bottom, context.compact ? 5 : (context.board ? 7 : 9))
         .padding(.horizontal, context.board ? 2 : 4)
         .background(
-            Rectangle()
+            RoundedRectangle(cornerRadius: context.board ? 6 : 9)
                 .fill(model.selected.contains(task.id) || open ? Palette.accentBg
-                    : (hover ? (context.board ? Palette.surface : Palette.surface2) : Color.clear))
+                    : (hover || menuOpen ? (context.board ? Palette.surface : Palette.surface2) : Color.clear))
         )
         .overlay(alignment: dropTarget == .after ? .bottom : .top) {
             if let dropTarget, dropTarget != .inside {
@@ -273,7 +274,7 @@ struct TaskRowView: View {
                 Task { await model.openTask(task.id) }
             }
         }
-        .contextMenu { TaskMenuItems(task: task, quickEdit: { quickEdit = true }, delete: { confirmDelete = true }) }
+        .onRightClick { TaskMenu.open(task, at: Overlays.shared.mouse()) { quickEdit = true } }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         // feature: task.drag.reorder
         .draggable(task.id)
@@ -293,15 +294,6 @@ struct TaskRowView: View {
         }
         .onContinuousHover { phase in
             if case .ended = phase { dropTarget = nil }
-        }
-        .confirmationDialog("Delete task", isPresented: $confirmDelete) {
-            Button("Delete task", role: .destructive) {
-                Task {
-                    do { try await model.deleteTask(task) } catch { model.notice = describeError(error) }
-                }
-            }
-        } message: {
-            Text("Delete \(task.title) and its subtasks?")
         }
     }
 
