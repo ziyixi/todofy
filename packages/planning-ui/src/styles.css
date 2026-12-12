@@ -83,17 +83,17 @@
   margin: auto;
   line-height: 1.5;
 }
-.plus-root button,
-.plus-root input,
-.plus-root textarea {
-  font: inherit;
-  color: inherit;
-}
 /* The reset ranks as an element rule, so the component library's own buttons (a select's field) keep their look. */
 :where(.plus-root) button {
   cursor: pointer;
   background: none;
   border: 0;
+}
+.plus-root button,
+.plus-root input,
+.plus-root textarea {
+  font: inherit;
+  color: inherit;
 }
 .plus-root h1 {
   margin: 0;

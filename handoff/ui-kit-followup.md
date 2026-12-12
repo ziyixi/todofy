@@ -1,4 +1,4 @@
-# Component library: the site's Access application, and the apps still to move
+# Component library: the site's Access application, and the plain apps' display components
 
 Branch: none
 Status: follow-up
@@ -10,13 +10,11 @@ Updated: 2026-12-12
    on 2026-12-12; its AUD is the `kid` of the site's Access redirect. Read the application's id in the Cloudflare
    Zero Trust dashboard (Access, Applications, the one on `ui.ziyixi.science`), record both in `config/resources.toml`
    (`[access_app_ids]`, `[access_audiences]` "ui"), run `tools/cloud-config/generate.py`,
-   `tools/service-catalog/catalog.py` and `tools/service-catalog/inventory.py --generate`, raise
+   `tools/service-catalog/catalog.py`, `tools/service-catalog/inventory.py --generate` and
+   `.github/scripts/drift_desired.py` (the site's Worker gains its ACCESS_AUDIENCE binding), raise
    `ui/deploy/deploy-vars.mjs`'s guard to 'strict', and open the site through Access. Until then the Worker refuses
    every owner request (the site's README "Before its first real use").
-2. Storage's server-written page still draws the browser's own check box and radio buttons (the ledger
-   `tools/web-controls/web_controls_baseline.json` lists them): it uses the kit's classes directly, then lowers the
-   ledger with `--write-baseline`.
-3. `@ziyixi/ui-dom`'s `card`, `kpi`, `meter`, `segmented` and `emptyState` still draw each app's own classes, and the
+2. `@ziyixi/ui-dom`'s `card`, `kpi`, `meter`, `segmented` and `emptyState` still draw each app's own classes, and the
    apps' text boxes and form rows are their own: move them onto the kit's `.pc-*` markup so the framework-free apps
    read like the React ones.
 
@@ -26,4 +24,5 @@ Updated: 2026-12-12
   Home and Mail Hero on the kit (`docs/history/handoff/2026-12-12-ui-kit-rule.md`), planning-ui on the kit
   (`docs/history/handoff/2026-12-12-ui-kit-planning.md`), Tasks web on the kit
   (`docs/history/handoff/2026-12-12-ui-kit-tasks-web.md`), the plain-DOM builders with Links, Watch, Recall and
-  Mailsort on them (`docs/history/handoff/2026-12-12-ui-kit-dom.md`).
+  Mailsort on them (`docs/history/handoff/2026-12-12-ui-kit-dom.md`), Storage's console on the kit with rule UI-KIT's
+  ledger empty (`docs/history/handoff/2026-12-12-ui-kit-storage.md`).

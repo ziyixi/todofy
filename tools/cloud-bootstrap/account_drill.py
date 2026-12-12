@@ -16,8 +16,8 @@ It changes the checkout as a new owner would (account-drill.yml then runs every 
    and no provider call; the bootstrap gate must pass and every change be a create (step 3, as fresh_drill.py does
    daily against the live account);
 4. that plan "applied" with made-up identifiers, exported as `cloud` exports it (bootstrap.export_inventory: resources,
-   generated configurations, catalogue, account inventory), and the VPS private file `secrets` would write, checked
-   by the installer's own reader (steps 3 and 5);
+   generated configurations, catalogue, account inventory), the dashboard's desired state regenerated as step 3 does,
+   and the VPS private file `secrets` would write, checked by the installer's own reader (steps 3 and 5);
 5. no identity of the old account left outside the reviewed exceptions (as check_regeneration.py), and no tracked
    file deleted.
 
@@ -284,13 +284,26 @@ def applied(plan: dict[str, Any]) -> dict[str, Any]:
 
 
 def export(root: Path, plan: dict[str, Any]) -> dict[str, Any]:
-    """`cloud`'s export of the applied plan (bootstrap.export_inventory), as a new account has it before finalize."""
+    """`cloud`'s export of the applied plan (bootstrap.export_inventory), as a new account has it before finalize, then
+    the dashboard's desired state that docs/rebuild.md step 3 regenerates after it: a Worker added before its first
+    Infra apply gains its ACCESS_AUDIENCE binding only now, so the desired state names one binding more."""
     import bootstrap as command
     from bootstrap_inventory import exported_resources
 
     previous = tomllib.loads((root / "config/resources.toml").read_text())
     inventory: dict[str, Any] = exported_resources(previous, applied(plan), fresh=True)
     command.export_inventory(root / "config/resources.toml", inventory)
+    desired = subprocess.run(
+        [sys.executable, str(root / ".github/scripts/drift_desired.py")],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        timeout=300,
+        check=False,
+    )
+    if desired.returncode:
+        sys.stderr.write(desired.stderr[-2000:])
+        raise DrillError("DESIRED_STATE_FAILED")
     return inventory
 
 

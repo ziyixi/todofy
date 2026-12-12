@@ -15,7 +15,7 @@ worker_artifact(
     name = "storage",
     srcs = [
         ":config", "//storage/worker:application_sources", "//storage/worker:backup_kit_types_link", "//storage/worker:edge_auth_types_link", "//storage/worker:ops_kit_types_link", "//storage/worker:proto_types_link",
-        "//storage/worker:ui_shell_types_link", "//storage/worker:ui_tokens_types_link", "//storage/worker/src:lib",
+        "//storage/worker:ui_kit_types_link", "//storage/worker:ui_shell_types_link", "//storage/worker:ui_tokens_types_link", "//storage/worker/src:lib",
     ],
     tool = "//storage/worker:wrangler",
     bundle_visibility = ["//storage:__subpackages__"],
