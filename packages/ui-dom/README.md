@@ -4,7 +4,11 @@ The plain-DOM helpers and components the framework-free web UIs (Links, Mailsort
 the toast or a meter lands once. No framework, text only ever as text (never HTML).
 
 - `el`, `fill`, `button`: elements from a tag, attributes and children (strings become text nodes; null and false are
-  skipped).
+  skipped). `button` is a bare one, for a control of the app's own (an hour cell, a session's row).
+- `kitButton(label, onClick, { kind?, size? })`, `kitIconButton(icon, name, onClick, { size? })` and
+  `kitLink(label, onClick)`: the kit's button (secondary, primary, tint, quiet, danger, danger-quiet; `size: 's'`),
+  its square icon button named for a screen reader (a `kitIcon` or a glyph), and its text button. Any other attribute
+  (a class of the app's own to find it by, aria-pressed) is kept.
 - `toast(message, action?)`: the page's `#toast` with an optional action (撤销), hidden after `TOAST_MS`.
 - `typing(event)`: whether a key was typed into a field or a kit panel (neither is ever a shortcut).
 - `card`, `kpi`, `meter`, `segmented`, `emptyState`: the kit's card (stacking its parts), number, thin meter,

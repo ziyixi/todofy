@@ -1,6 +1,21 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TOAST_MS, button, card, el, emptyState, fill, kpi, meter, segmented, toast, typing } from '../src/index.ts';
+import {
+  TOAST_MS,
+  button,
+  card,
+  el,
+  emptyState,
+  fill,
+  kitButton,
+  kitIconButton,
+  kitLink,
+  kpi,
+  meter,
+  segmented,
+  toast,
+  typing,
+} from '../src/index.ts';
 
 afterEach(() => {
   vi.useRealTimers();
@@ -22,6 +37,30 @@ describe('elements', () => {
     expect(run).toHaveBeenCalledOnce();
     expect(plain.outerHTML).toBe('<button type="button" class="primary">保存</button>');
     expect(button(el('span', {}, '⋯'), run).innerHTML).toBe('<span>⋯</span>');
+  });
+
+  it('makes kit buttons with a kind, a size and the caller’s own class', () => {
+    const run = vi.fn();
+    const plain = kitButton('取消', run);
+    expect(plain.outerHTML).toBe('<button type="button" class="pc-btn">取消</button>');
+    const primary = kitButton('保存', run, { kind: 'primary', size: 's', class: 'save', title: '保存' });
+    primary.click();
+    expect(run).toHaveBeenCalledOnce();
+    expect(primary.className).toBe('pc-btn save');
+    expect(primary.dataset).toMatchObject({ kind: 'primary', size: 's' });
+    expect(primary.title).toBe('保存');
+    expect(kitButton('删除', run, { kind: 'danger-quiet' }).dataset.kind).toBe('danger-quiet');
+  });
+
+  it('makes kit icon buttons named for a screen reader, and kit text buttons', () => {
+    const run = vi.fn();
+    const icon = kitIconButton('‹', '前一天', run, { size: 's', class: 'prev' });
+    icon.click();
+    expect(run).toHaveBeenCalledOnce();
+    expect(icon.outerHTML).toBe(
+      '<button type="button" class="pc-icon-btn prev" aria-label="前一天" data-size="s">‹</button>',
+    );
+    expect(kitLink('撤销', run).outerHTML).toBe('<button type="button" class="pc-link">撤销</button>');
   });
 
   it('tells typing in a field from a shortcut', () => {

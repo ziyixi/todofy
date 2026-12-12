@@ -33,6 +33,59 @@ export function button(label: string | Node, onClick: () => void, attributes: At
   return node;
 }
 
+/** Puts the kit's class before a caller's own. */
+function withClass(kit: string, own: string | boolean | undefined): string {
+  return typeof own === 'string' && own !== '' ? `${kit} ${own}` : kit;
+}
+
+/** The kit's kinds of button: secondary (the default) is paper with a hairline, primary the one main action. */
+export type KitButtonKind = 'secondary' | 'primary' | 'tint' | 'quiet' | 'danger' | 'danger-quiet';
+
+/** A kit button's look and the attributes it carries besides. */
+export type KitButtonOptions = Attributes & { readonly kind?: KitButtonKind; readonly size?: 'm' | 's' };
+
+/**
+ * The kit's button (`.pc-btn`, the React kit's Button) that runs `onClick`: `kind` and `size` pick its look, any other
+ * attribute (a class of the app's own to find it by, an aria-label) is kept.
+ */
+export function kitButton(
+  label: string | Node,
+  onClick: () => void,
+  options: KitButtonOptions = {},
+): HTMLButtonElement {
+  const { kind = 'secondary', size = 'm', ...attributes } = options;
+  return button(label, onClick, {
+    ...attributes,
+    class: withClass('pc-btn', attributes.class),
+    'data-kind': kind === 'secondary' ? false : kind,
+    'data-size': size === 's' ? 's' : false,
+  });
+}
+
+/**
+ * The kit's square icon button (`.pc-icon-btn`, the React kit's IconButton): an icon or a one-character glyph (‹ ⋯ ✕)
+ * named by `name`, its accessible name. `size: 's'` draws the small one; aria-pressed or aria-expanded tint it.
+ */
+export function kitIconButton(
+  icon: string | Node,
+  name: string,
+  onClick: () => void,
+  options: Attributes & { readonly size?: 'm' | 's' } = {},
+): HTMLButtonElement {
+  const { size = 'm', ...attributes } = options;
+  return button(icon, onClick, {
+    ...attributes,
+    class: withClass('pc-icon-btn', attributes.class),
+    'aria-label': name,
+    'data-size': size === 's' ? 's' : false,
+  });
+}
+
+/** The kit's text button (`.pc-link`, the React kit's LinkButton): a light action in a line (撤销, 重试, 展开全部). */
+export function kitLink(label: string | Node, onClick: () => void, attributes: Attributes = {}): HTMLButtonElement {
+  return button(label, onClick, { ...attributes, class: withClass('pc-link', attributes.class) });
+}
+
 /** How long a toast stays. */
 export const TOAST_MS = 8000;
 

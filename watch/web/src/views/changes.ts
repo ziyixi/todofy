@@ -9,7 +9,7 @@
  */
 import { Change_State, DiffLine_Kind, type Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { button, el, toast } from '@ziyixi/ui-dom';
+import { el, kitButton, kitLink, toast } from '@ziyixi/ui-dom';
 import { changeEvidence } from '../evidence.ts';
 import { CHANGE_STATES, relative, SUPPRESSION, TRIGGERS, values, watchIdOf } from '../format.ts';
 import type { ViewContext } from '../app.ts';
@@ -108,22 +108,22 @@ function lineRow(
   const short = line.text.slice(0, 40);
   if (options.ignorable && (options.ignoredLines ?? []).includes(line.text)) {
     row.append(
-      button(
+      kitLink(
         '取消忽略',
         () => {
           void actions.unignore(line.text);
         },
-        { class: 'link small', 'aria-label': `取消忽略：${short}` },
+        { 'aria-label': `取消忽略：${short}` },
       ),
     );
   } else if (options.ignorable) {
     row.append(
-      button(
+      kitLink(
         '忽略这一行',
         () => {
           void actions.ignore(line.text);
         },
-        { class: 'link small', 'aria-label': `忽略这一行：${short}` },
+        { 'aria-label': `忽略这一行：${short}` },
       ),
     );
   }
@@ -152,7 +152,7 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
         el(
           'li',
           { class: 'more' },
-          button(`展开全部 ${String(change.diffLines.length)} 行`, () => renderLines(true), { class: 'link' }),
+          kitLink(`展开全部 ${String(change.diffLines.length)} 行`, () => renderLines(true)),
         ),
       );
   };
@@ -160,7 +160,7 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
   const actions = el('div', { class: 'actions' });
   if (change.state === Change_State.CONFIRMED) {
     actions.append(
-      button(
+      kitButton(
         '已读',
         () => {
           const requestId = newRequestId();
@@ -169,7 +169,7 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
             (error: unknown) => toast(errorMessage(error)),
           );
         },
-        { class: 'primary small' },
+        { kind: 'primary', size: 's' },
       ),
     );
   }

@@ -15,7 +15,7 @@
 import { FailureReason } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import type { PreviewBlock, PreviewWatchResponse } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { button, el, fill, textField, toast, type Child } from '@ziyixi/ui-dom';
+import { button, el, fill, kitButton, segmented, textField, toast, type Child } from '@ziyixi/ui-dom';
 import { failureText, hostOf, sharedUrl, watchIdOf, when } from '../format.ts';
 import { emptyDraft, settingsForm, watchOf, type Draft } from '../settings.ts';
 import type { ViewContext } from '../app.ts';
@@ -163,23 +163,26 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
   });
   uri.value = draft.uri;
   const warning = el('p', { class: 'warn', hidden: true }, 'http 网址不加密：在设置里勾选“允许 http”后才能保存。');
-  const previewButton = button('预览', () => void runPreview(false), { class: 'primary' });
-  const refreshButton = button('重新抓取', () => void runPreview(true), { class: 'small', hidden: true });
+  const previewButton = kitButton('预览', () => void runPreview(false), { kind: 'primary' });
+  const refreshButton = kitButton('重新抓取', () => void runPreview(true), { size: 's', hidden: true });
   const result = el('section', { class: 'preview', 'aria-label': '预览' });
   const status = el('p', { class: 'visually-hidden', role: 'status', 'aria-live': 'polite' });
   const sharedNote = sharedNoteOf(shared);
-  const save = button('保存', () => void doSave(), { class: 'primary', disabled: true });
+  const save = kitButton('保存', () => void doSave(), { kind: 'primary', disabled: true });
   const form = settingsForm(draft, () => {
     // A change of what is read shows in the next preview; a change of the rest needs none.
     save.disabled = last === null;
   });
-  const pickInclude = button('只看这些', () => setMode('include'), { class: 'small', 'aria-pressed': 'true' });
-  const pickExclude = button('排除这些', () => setMode('exclude'), { class: 'small', 'aria-pressed': 'false' });
-  const setMode = (mode: PickMode) => {
+  const modes: readonly (readonly [PickMode, string])[] = [
+    ['include', '只看这些'],
+    ['exclude', '排除这些'],
+  ];
+  const picks = segmented('点选的块', modes, pickMode, (mode) => {
     pickMode = mode;
-    pickInclude.setAttribute('aria-pressed', String(mode === 'include'));
-    pickExclude.setAttribute('aria-pressed', String(mode === 'exclude'));
-  };
+    picks.querySelectorAll('button').forEach((option, index) => {
+      option.setAttribute('aria-pressed', String(modes[index]?.[0] === mode));
+    });
+  });
 
   uri.addEventListener('input', () => {
     draft.uri = uri.value.trim();
@@ -194,7 +197,7 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
 
   const renderResult = (preview: PreviewResult) => {
     const blocks = preview.blocks.map((block) => blockButton(block, draft, toggleBlock));
-    fill(result, ...previewChildren(preview, draft, [pickInclude, pickExclude], blocks));
+    fill(result, ...previewChildren(preview, draft, [picks], blocks));
     status.textContent = previewStatus(preview, draft);
   };
 

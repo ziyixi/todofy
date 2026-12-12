@@ -156,7 +156,8 @@ a {
   gap: var(--space-3);
 }
 
-/* Controls. A plain button is the ghost button: a hairline on the surface. */
+/* Controls. Actions are the kit's buttons (`.pc-btn`, `.pc-icon-btn`, `.pc-link`); a plain button here is one of
+   recall's own (an hour, a session's row, a filter chip, a capture), starting as a hairline on the surface. */
 input,
 select,
 textarea,
@@ -182,48 +183,6 @@ button {
 
 button:hover {
   background: var(--sunken);
-}
-
-button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-
-button.primary:hover {
-  opacity: 0.92;
-}
-
-/* Text only: a secondary action that should not pull the eye. */
-button.quiet {
-  border-color: transparent;
-  background: none;
-  color: var(--muted);
-}
-
-button.quiet:hover {
-  color: var(--ink);
-  background: var(--sunken);
-}
-
-button.danger {
-  color: var(--danger);
-}
-
-/* A smaller button inside a line (a menu's actions, 重试, 确定). */
-button.small {
-  min-height: 36px;
-  padding: 0 12px;
-  font-size: 13px;
-}
-
-/* An arrow or ⋯ alone. */
-button.icon {
-  min-width: 44px;
-  padding: 0 var(--space-2);
-  font-size: 16px;
-  line-height: 1;
 }
 
 button:disabled {
@@ -540,7 +499,7 @@ button.day-title {
   font-weight: 600;
 }
 
-.day-bar button.small {
+.day-bar > .pc-btn {
   margin-left: auto;
 }
 

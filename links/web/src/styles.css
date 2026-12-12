@@ -74,8 +74,8 @@ button {
   color: inherit;
 }
 
-button,
-.button {
+/* The toast's own button; every action is the kit's `.pc-btn`. */
+button {
   min-height: 2.75rem;
   padding: 0.5rem 0.9rem;
   border: 1px solid var(--line);
@@ -85,12 +85,6 @@ button,
   white-space: nowrap;
   display: inline-flex;
   align-items: center;
-}
-
-button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
 }
 
 button:disabled {
@@ -190,12 +184,6 @@ button:disabled {
 .actions {
   display: flex;
   gap: 0.25rem;
-}
-
-.actions button {
-  min-height: 2.25rem;
-  padding: 0.25rem 0.6rem;
-  font-size: 0.875rem;
 }
 
 .offer {

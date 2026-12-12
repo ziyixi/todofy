@@ -1,7 +1,6 @@
 # The ui Worker, made by tools/new_app.py. Top-level is the sole production source; tools/cloud-config/generate.py
-# writes the account, host and issuer literals. ACCESS_AUDIENCE stays absent until "Infra apply" creates the app's
-# Access application (infra/README.md "Adding an app"): until then every owner request is UNAVAILABLE and the Ops
-# status reports access_not_configured. Owner identities are Worker secrets; never put them here.
+# writes the account, host, issuer and ACCESS_AUDIENCE literals (the AUD of the Access application "Infra apply"
+# created, recorded in config/resources.toml). Owner identities are Worker secrets; never put them here.
 name = "ui"
 account_id = "f57937bd1d93bf59e737b6d8445fb7a3"
 main = "worker/src/index.ts"
@@ -29,3 +28,4 @@ not_found_handling = "single-page-application"
 [vars]
 PUBLIC_HOST = "ui.ziyixi.science"
 ACCESS_ISSUER = "https://ziyixi.cloudflareaccess.com"
+ACCESS_AUDIENCE = "f64787b25cca59daf69d8f6e50a4c8f3c81ab75d15ea6975f438aadb19021d1d"

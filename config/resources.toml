@@ -19,6 +19,7 @@ zone_id = "39163aaaa9eba38eca58f3ea969710bf"
 "storage" = "1ca727574ca3794f6a3fe7d16127223f5045d8ee669f26beb688da91d1fd107e"
 "tasks" = "8c191368e27dd57284cb03fafb1aee15abca24864ee2f5df5335655dfb08ef4b"
 "todofy" = "16e87af7af751dc7205a6995cfe43eee133736ea2a254efdbeb9e4334790eddd"
+"ui" = "f64787b25cca59daf69d8f6e50a4c8f3c81ab75d15ea6975f438aadb19021d1d"
 "watch" = "faa4baa704bba09670265053427cb88ba1047384cbc849b15dc7d3a732e3b576"
 
 [d1_databases]
@@ -55,6 +56,7 @@ zone_id = "39163aaaa9eba38eca58f3ea969710bf"
 "storage" = "9c7f591a-7ff8-4c70-a7d0-1fb63b8ffd63"
 "tasks" = "1cf91393-a308-4b4a-bcb0-962bc2840ea3"
 "todofy" = "d4010b0b-c50e-487b-992e-6e30a392f603"
+"ui" = "88aaff24-bd34-431b-a314-a66af48eea79"
 "watch" = "7d5134ca-1362-4fa3-9c84-d2ee9afb656c"
 
 [access_policy_ids]

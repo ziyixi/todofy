@@ -9,7 +9,7 @@
  * a delete by UndeleteLink.
  */
 import { Link_Visibility, type Link } from '@ziyixi/proto/links/ui/v1/link_pb';
-import { checkbox, dateField, el, selectField, textField, typing } from '@ziyixi/ui-dom';
+import { checkbox, dateField, el, kitButton, selectField, textField, typing, type KitButtonKind } from '@ziyixi/ui-dom';
 import { mountAppSwitcher } from '@ziyixi/ui-shell';
 import { api, ApiError, conflictLink, errorMessage, listAll, newRequestId, withRetry } from './api.ts';
 import {
@@ -179,7 +179,7 @@ class Launcher {
     enterkeyhint: 'go',
     'aria-label': '搜索短链接',
   });
-  private readonly createButton = el('button', { type: 'button', class: 'primary' }, '新建');
+  private readonly createButton = el('button', { type: 'button', class: 'pc-btn', 'data-kind': 'primary' }, '新建');
   private readonly status = el('p', { class: 'status', role: 'status' });
   private readonly formBox = el('section', {
     class: 'form pc-card',
@@ -197,7 +197,7 @@ class Launcher {
       void this.load();
     },
   });
-  private readonly exportButton = el('button', { type: 'button' }, '导出');
+  private readonly exportButton = el('button', { type: 'button', class: 'pc-btn' }, '导出');
   private readonly importInput = el('input', {
     type: 'file',
     accept: '.jsonl,.json,.txt,application/json',
@@ -229,7 +229,7 @@ class Launcher {
         { class: 'footer' },
         this.deletedToggle,
         this.exportButton,
-        el('label', { class: 'button' }, '导入', this.importInput),
+        el('label', { class: 'pc-btn' }, '导入', this.importInput),
       ),
       this.toast,
     );
@@ -278,7 +278,7 @@ class Launcher {
     const query = parseQuery(this.search.value);
     const rows: HTMLElement[] = [];
     if (query.key !== '' && isNewKey(query.key) && !this.links.some((link) => keyOf(link) === query.key)) {
-      const offer = el('button', { type: 'button', class: 'offer' }, `新建 s/${query.key}`);
+      const offer = el('button', { type: 'button', class: 'pc-btn offer' }, `新建 s/${query.key}`);
       offer.addEventListener('click', () => this.openForm('create', null, query.key));
       rows.push(el('li', { class: 'row create' }, offer));
     }
@@ -309,19 +309,23 @@ class Launcher {
       el('span', { class: 'target' }, link.target),
     );
     const actions = el('div', { class: 'actions' });
-    const action = (label: string, run: () => Promise<void> | void) => {
-      const button = el('button', { type: 'button' }, label);
-      button.addEventListener('click', () => {
-        Promise.resolve(run()).catch((error: unknown) => this.showToast(errorMessage(error)));
-      });
-      actions.append(button);
+    const action = (label: string, run: () => Promise<void> | void, kind: KitButtonKind = 'secondary') => {
+      actions.append(
+        kitButton(
+          label,
+          () => {
+            Promise.resolve(run()).catch((error: unknown) => this.showToast(errorMessage(error)));
+          },
+          { kind, size: 's' },
+        ),
+      );
     };
     if (isDeleted(link)) {
       action('恢复', () => this.restore(link));
     } else {
       action('复制', () => this.copy(key));
       action('编辑', () => this.openForm('edit', link));
-      action('删除', () => this.remove(link));
+      action('删除', () => this.remove(link), 'danger-quiet');
     }
     return el('li', { class: isSelected ? 'row selected' : 'row', 'data-key': key }, open, actions);
   }
@@ -394,9 +398,8 @@ class Launcher {
       readonly: mode === 'edit',
     });
     const error = el('p', { class: 'error', role: 'alert' }, note);
-    const save = el('button', { type: 'submit', class: 'primary' }, '保存');
-    const cancel = el('button', { type: 'button' }, '取消');
-    cancel.addEventListener('click', () => this.closeForm());
+    const save = el('button', { type: 'submit', class: 'pc-btn', 'data-kind': 'primary' }, '保存');
+    const cancel = kitButton('取消', () => this.closeForm());
     const node = el(
       'form',
       { novalidate: true },
@@ -481,7 +484,7 @@ class Launcher {
     if (!(thrown instanceof ApiError)) return void error.append(errorMessage(thrown));
     const current = conflictLink(thrown);
     if (thrown.reason === 'LINK_EXISTS' && current !== null && isDeleted(current)) {
-      const restoreButton = el('button', { type: 'button' }, '恢复它');
+      const restoreButton = el('button', { type: 'button', class: 'pc-btn', 'data-size': 's' }, '恢复它');
       restoreButton.addEventListener('click', () => {
         this.restore(current, true)
           .then(() =>

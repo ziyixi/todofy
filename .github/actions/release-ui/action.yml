@@ -57,7 +57,7 @@ runs:
         d1: 'false'
         assets: 'true'
         production: 'true'
-        access-paths: ''
+        access-paths: /
         cf-api-token: ${{ inputs.cf-api-token }}
         host: ${{ steps.config.outputs.host }}
         access-issuer: ${{ steps.config.outputs.access_issuer }}

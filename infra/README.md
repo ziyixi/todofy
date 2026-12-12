@@ -149,7 +149,9 @@ Sensitive outputs are private bootstrap inputs and never part of the public summ
 1. Declare its service, resource identities and owned resources through the catalog and HCL; keep its release disabled
    until required resources exist. Use the bootstrap's explicit extension addresses for an existing environment.
 2. After the change reaches `main`, review the new resources in the reconcile's Infrastructure summary and dispatch
-   Infra apply with the `expect` it prints. Record the resulting identities through the existing exporter and generator.
+   Infra apply with the `expect` it prints. Record the resulting identities through the existing exporter and generator:
+   the apply's summary (and every later reconcile's) prints the new application's id and AUD to record in
+   `config/resources.toml` (`record in config/resources.toml ...`), then `tools/cloud-config/generate.py`.
 3. Deploy the same green source after its service-binding providers. After its first deployment, record any new DO
    namespace and remove the first-deploy exclusion.
 4. Require the matching reconcile, resource-registration and provider-readback checks. An Access redirect alone does

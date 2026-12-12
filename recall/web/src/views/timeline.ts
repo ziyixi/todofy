@@ -19,7 +19,18 @@ import type { ServiceStatus } from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { api, listAll } from '../api.ts';
 import { emptyState, keys, siteBadge } from '../components.ts';
 import { addDays, dayKey, dayStart } from '../day.ts';
-import { button, el, fill, openDatePanel, selectField, typing, type DomOption } from '@ziyixi/ui-dom';
+import {
+  button,
+  el,
+  fill,
+  kitButton,
+  kitIcon,
+  kitIconButton,
+  openDatePanel,
+  selectField,
+  typing,
+  type DomOption,
+} from '@ziyixi/ui-dom';
 import { clock, dayTitle, duration, ms } from '../format.ts';
 import { EMPTY_SEARCH, toUrl } from '../query.ts';
 import {
@@ -190,10 +201,8 @@ function dayBar(
   later: HTMLButtonElement;
 } {
   let min: string | undefined;
-  const earlier = button('‹', () => open(addDays(day, -1)), { class: 'quiet icon', 'aria-label': '前一天' });
-  const later = button('›', () => open(addDays(day, 1)), {
-    class: 'quiet icon',
-    'aria-label': '后一天',
+  const earlier = kitIconButton(kitIcon('chevronLeft'), '前一天', () => open(addDays(day, -1)));
+  const later = kitIconButton(kitIcon('chevronRight'), '后一天', () => open(addDays(day, 1)), {
     ...(day >= today ? { disabled: true } : {}),
   });
   const title = dayTitle(dayStart(day), now);
@@ -227,7 +236,7 @@ function dayBar(
     earlier,
     el('span', { class: 'day-pick' }, date),
     later,
-    day === today ? null : button('今天', () => open(today), { class: 'small' }),
+    day === today ? null : kitButton('今天', () => open(today), { size: 's' }),
   );
   return {
     bar,
@@ -275,7 +284,7 @@ async function emptyDay(
       el(
         'div',
         { class: 'actions center' },
-        button('去设置里连接扩展', () => void ctx.go('/settings')),
+        kitButton('去设置里连接扩展', () => void ctx.go('/settings')),
       ),
     );
   }
@@ -286,8 +295,8 @@ async function emptyDay(
     el(
       'div',
       { class: 'actions center' },
-      near.before === null ? null : button('上一个有记录的日子', () => open(near.before ?? today)),
-      near.after === null ? null : button('下一个有记录的日子', () => open(near.after ?? today)),
+      near.before === null ? null : kitButton('上一个有记录的日子', () => open(near.before ?? today)),
+      near.after === null ? null : kitButton('下一个有记录的日子', () => open(near.after ?? today)),
     ),
   );
 }
@@ -382,14 +391,14 @@ function dayView(ctx: ViewContext, day: string, spans: readonly Span[]): HTMLEle
       ul,
     );
     if (short.length > 0) {
-      const fold = button(
+      const fold = kitButton(
         `还有 ${String(short.length)} 个短暂访问`,
         () => {
           for (const row of ul.querySelectorAll<HTMLElement>('.session[hidden]')) row.hidden = false;
           ul.hidden = false;
           fold.remove();
         },
-        { class: 'quiet small fold' },
+        { kind: 'quiet', size: 's', class: 'fold' },
       );
       block.append(fold);
     }

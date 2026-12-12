@@ -13,8 +13,8 @@
  * - The popover is a full-width panel under the chips on a phone, under its chip on a wide screen.
  * - A page's ⋯ stays beside its title, and its open actions take a line of their own (inline beside the title, they
  *   squeezed it to three characters a line).
- * - The reader: 17 px, line height 1.75, lines of at most 40 em. Touch targets of 44 px (the tabs' come from the shared
- *   app bar, @ziyixi/ui-shell).
+ * - The reader: 17 px, line height 1.75, lines of at most 40 em. recall's own touch targets of 44 px (the tabs' come
+ *   from the shared app bar, @ziyixi/ui-shell; the kit's buttons and text boxes are 40 px on a touch screen).
  * - recall's colours are the shared tokens': its own names point at --pc-*, and it keeps no dark palette of its own.
  */
 import { readFileSync } from 'node:fs';
@@ -196,12 +196,11 @@ describe('reading and touching', () => {
     expect(rule('h2.page-title').get('font-size')).toBe('22px');
   });
 
-  it('gives buttons, chips and rows touch targets of 44 px', () => {
-    // Text boxes are the kit's (`.pc-field`), 40 px tall on a touch screen.
+  it('gives its own buttons, chips and rows touch targets of 44 px', () => {
+    // Text boxes and action buttons are the kit's (`.pc-field`, `.pc-btn`, `.pc-icon-btn`), 40 px on a touch screen.
     for (const selector of ['button', 'button.filter', '.session-pages li', '.visits li', 'details.more > summary']) {
       expect([selector, rule(selector).get('min-height')]).toEqual([selector, '44px']);
     }
-    expect(rule('button.icon').get('min-width')).toBe('44px');
     expect(rule('.filter.set .filter-clear').get('min-width')).toBe('44px');
   });
 });

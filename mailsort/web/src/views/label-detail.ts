@@ -2,7 +2,7 @@
 import type { Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import type { Example } from '@ziyixi/proto/mailsort/ui/v2/review_pb';
 import { api, errorMessage } from '../api.ts';
-import { button, el, fill, toast } from '@ziyixi/ui-dom';
+import { el, fill, kitButton, toast } from '@ziyixi/ui-dom';
 import { when } from '../format.ts';
 
 function examplesPart(label: Label): HTMLElement {
@@ -23,14 +23,14 @@ function examplesPart(label: Label): HTMLElement {
         more,
         answer.nextPageToken === ''
           ? null
-          : button('再看 50 个', () => void load(answer.nextPageToken), { class: 'quiet small' }),
+          : kitButton('再看 50 个', () => void load(answer.nextPageToken), { kind: 'quiet', size: 's' }),
       );
     } catch (error) {
       toast(errorMessage(error));
     }
   };
   let loaded = false;
-  const show = button(
+  const show = kitButton(
     '查看',
     () => {
       list.hidden = !list.hidden;
@@ -42,7 +42,7 @@ function examplesPart(label: Label): HTMLElement {
         void load('');
       }
     },
-    { class: 'quiet small', 'aria-expanded': 'false' },
+    { kind: 'quiet', size: 's', 'aria-expanded': 'false' },
   );
   fill(
     part,

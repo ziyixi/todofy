@@ -12,7 +12,7 @@ import {
 } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { card, segmented } from '../components.ts';
-import { button, dateField, el, selectField, timeField, toast, type DomOption } from '@ziyixi/ui-dom';
+import { dateField, el, kitButton, selectField, timeField, toast, type DomOption } from '@ziyixi/ui-dom';
 import {
   classificationProvider,
   classificationProviderName,
@@ -207,7 +207,7 @@ function providerCard(
     trigger(model).disabled = saving || !models.length;
     trigger(effort).disabled = saving || effortCount < 2;
   };
-  const save = button(
+  const save = kitButton(
     '保存模型',
     () =>
       void (async () => {
@@ -239,7 +239,7 @@ function providerCard(
           refresh();
         }
       })(),
-    { class: 'primary' },
+    { kind: 'primary' },
   );
   paintEfforts(currentEffort);
   refresh();
@@ -438,8 +438,8 @@ function undoCard(labels: readonly Label[], host: Host): HTMLElement {
       const scope = only === '' ? '' : `“${labelText(only, labels)}”的`;
       result.replaceChildren(
         el('span', {}, `将撤销${scope} ${capped ? '至少 ' : ''}${String(count)} 条`),
-        button('确认撤销', () => void undo(from, to, only), { class: 'primary' }),
-        button('取消', clear, { class: 'quiet' }),
+        kitButton('确认撤销', () => void undo(from, to, only), { kind: 'primary' }),
+        kitButton('取消', clear, { kind: 'quiet' }),
       );
     } catch (error) {
       clear();
@@ -457,7 +457,7 @@ function undoCard(labels: readonly Label[], host: Host): HTMLElement {
       'div',
       { class: 'actions' },
       label,
-      button('预览', () => void preview()),
+      kitButton('预览', () => void preview()),
     ),
     result,
   );

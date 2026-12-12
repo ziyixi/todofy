@@ -305,6 +305,6 @@ describe('the shell', () => {
     const { root } = await mount(new FakeServer([link('docs')]));
     expect(root.querySelector('.pc-appbar .pc-switcher-button')?.getAttribute('aria-label')).toBe('短链接，切换应用');
     expect(root.querySelector('.pc-appbar #q')).not.toBeNull();
-    expect(root.querySelector('.pc-appbar-end button.primary')?.textContent).toBe('新建');
+    expect(root.querySelector(".pc-appbar-end .pc-btn[data-kind='primary']")?.textContent).toBe('新建');
   });
 });

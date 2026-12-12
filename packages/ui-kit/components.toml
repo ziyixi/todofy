@@ -18,6 +18,7 @@ name = "按钮"
 group = "操作"
 css = [".pc-btn"]
 react = ["Button"]
+dom = ["kitButton"]
 mac = ["KitButtonStyle"]
 summary = "一个动作。每屏最多一个主按钮（实心），其余用次按钮或无边按钮；删除类用红色。"
 
@@ -27,6 +28,7 @@ name = "图标按钮"
 group = "操作"
 css = [".pc-icon-btn"]
 react = ["IconButton"]
+dom = ["kitIconButton"]
 mac = ["KitIconButtonStyle"]
 summary = "只有图标的方形按钮（关闭、更多、刷新），必须带名字；开关类用按下态。"
 
@@ -36,6 +38,7 @@ name = "文字按钮"
 group = "操作"
 css = [".pc-link"]
 react = ["LinkButton"]
+dom = ["kitLink"]
 mac = ["KitLinkStyle"]
 summary = "行内的轻动作（撤销、重试、添加步骤），强调色文字。"
 

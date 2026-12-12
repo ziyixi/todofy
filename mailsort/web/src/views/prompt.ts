@@ -3,7 +3,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { ClassificationPromptSchema, type ClassificationPrompt } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { card } from '../components.ts';
-import { button, el, textField } from '@ziyixi/ui-dom';
+import { el, kitButton, textField } from '@ziyixi/ui-dom';
 import { when } from '../format.ts';
 
 const MAX_PROMPT_BYTES = 12 * 1024;
@@ -25,8 +25,8 @@ export function promptCard(): HTMLElement {
   const validation = el('p', { class: 'hint warn', role: 'status', hidden: true });
   const feedback = el('p', { class: 'hint', role: 'status', hidden: true });
   const reloadHint = el('p', { class: 'hint', hidden: true }, '重新加载会替换当前未保存的内容。');
-  const save = button('保存', () => void persist(), { class: 'primary' });
-  const reload = button('重新加载', () => void load(), { hidden: true });
+  const save = kitButton('保存', () => void persist(), { kind: 'primary' });
+  const reload = kitButton('重新加载', () => void load(), { hidden: true });
 
   const paint = () => {
     const dirty = saved !== null && (base.value !== saved.baseText || personal.value !== saved.personalRules);
