@@ -172,6 +172,8 @@ message GenerateRequest {
   // (-- api-linter: core::0142::time-field-type=disabled
   //     aip.dev/not-precedent: This numeric field is a bounded relative duration with an explicit unit. --)
   int32 timeout_ms = 9 [(google.api.field_behavior) = OPTIONAL];
+  // Turns the model's thinking off; only a Claude Haiku model takes it (its efforts are high or below).
+  bool thinking_off = 10 [(google.api.field_behavior) = OPTIONAL];
 }
 
 // Counts include cache reads/writes in input and any thinking in output.

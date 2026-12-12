@@ -79,3 +79,20 @@ describe('Output schema admission', () => {
     expect(admit(JSON.parse(json))).not.toThrow();
   });
 });
+
+describe('thinking off', () => {
+  it('is taken only by a Claude Haiku model', () => {
+    expect(() => {
+      validateConfig(create(GenerateRequestSchema, { model: 'claude-haiku-5-5', effort: 'high', thinkingOff: true }));
+    }).not.toThrow();
+    for (const model of ['claude-sonnet-5-5', 'claude-opus-5-5', 'gpt-6.1-sol']) {
+      let reason = '';
+      try {
+        validateConfig(create(GenerateRequestSchema, { model, thinkingOff: true }));
+      } catch (error) {
+        if (error instanceof RpcError) reason = error.reason;
+      }
+      expect(reason).toBe('PARAMETER_UNSUPPORTED');
+    }
+  });
+});

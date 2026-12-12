@@ -346,7 +346,7 @@ interface Setup {
   context: ProviderContext;
   conversation: ClaudeConversation | undefined;
   opus: boolean;
-  parameters: { effort: string; maxOutputTokens: number; allowFallback: boolean };
+  parameters: { effort: string; maxOutputTokens: number; allowFallback: boolean; thinkingOff: boolean };
   schema: Record<string, unknown> | null;
   key: string;
 }
@@ -389,9 +389,11 @@ function setup(
     effort: request.effort || (haiku && !conversation ? 'low' : 'medium'),
     maxOutputTokens: request.maxOutputTokens || (conversation ? 64_000 : haiku ? 4096 : 16_384),
     allowFallback: request.allowFallback,
+    thinkingOff: request.thinkingOff,
   };
   if (
     !context.route.efforts.includes(parameters.effort) ||
+    (parameters.thinkingOff && !haiku) ||
     !Number.isInteger(parameters.maxOutputTokens) ||
     parameters.maxOutputTokens < 1 ||
     parameters.maxOutputTokens > 128_000 ||
@@ -444,7 +446,11 @@ function body(s: Setup, turn: ClaudeTurn): MessageCreateParamsBase {
         : []),
     ],
     messages: turn.messages as MessageCreateParamsBase['messages'],
-    ...(opus ? { thinking: { type: 'adaptive' as const } } : {}),
+    ...(parameters.thinkingOff
+      ? { thinking: { type: 'disabled' as const } }
+      : opus
+        ? { thinking: { type: 'adaptive' as const } }
+        : {}),
     output_config: {
       effort: parameters.effort as 'low' | 'medium' | 'high' | 'xhigh' | 'max',
       ...(schema === null || turn.unconstrained
