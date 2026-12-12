@@ -6,24 +6,27 @@ load(":defs.bzl", "LEAN_COMPATIBLE_WITH")
 # defs.bzl's lean_contract makes targets in the contract's own package that use the check script and the exporter.
 package(default_visibility = ["//tools:__pkg__"])
 
+# Shared by public contracts and the private repository's Lean contracts and rules verification
+# (package_group cannot name another repository).
 exports_files(
     ["check_lean.py"],
-    visibility = ["//contracts:__subpackages__"],
+    visibility = ["//visibility:public"],
 )
 
-# A contract's own checks that build a Lean file before checking it (contracts/backup-retention-v1's gate).
+# A contract's own checks that build a Lean file before checking it (contracts/backup-retention-v1's gate)
+# and the private repository's Lean verification scripts.
 py_library(
     name = "check_lean",
     srcs = ["check_lean.py"],
     imports = ["."],
-    visibility = ["//contracts:__subpackages__"],
+    visibility = ["//visibility:public"],
 )
 
 py_binary(
     name = "export_cases",
     srcs = ["export_cases.py"],
     legacy_create_init = False,
-    visibility = ["//contracts:__subpackages__"],
+    visibility = ["//visibility:public"],
 )
 
 py_test(

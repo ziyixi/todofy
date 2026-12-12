@@ -27,10 +27,10 @@ _CHECK = Label("//tools/bazel/lean:check_lean.py")
 _EXPORT = Label("//tools/bazel/lean:export_cases")
 
 LEAN_COMPATIBLE_WITH = select({
-    "@lean_toolchain//:linux_x86_64": [],
-    "@lean_toolchain//:linux_aarch64": [],
-    "@lean_toolchain//:macos_aarch64": [],
-    "@lean_toolchain//:macos_x86_64": [],
+    Label("@lean_toolchain//:linux_x86_64"): [],
+    Label("@lean_toolchain//:linux_aarch64"): [],
+    Label("@lean_toolchain//:macos_aarch64"): [],
+    Label("@lean_toolchain//:macos_x86_64"): [],
     "//conditions:default": [Label("@platforms//:incompatible")],
 })
 

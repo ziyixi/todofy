@@ -7,7 +7,8 @@ Updated: 2026-12-12
 ## Done
 
 - Added `tools/bazel/lean/toolchain.json` as the single Lean 4.36.0 version/digest manifest (Linux x86-64/arm64, macOS arm64/x86-64) and exposed it through `@lean_toolchain//:toolchain.json`.
-- Extended `tools/bazel/lean/repositories.bzl` and `defs.bzl` (`LEAN_COMPATIBLE_WITH`) to resolve host Lean archives (keeping `.dylib` shared libraries on macOS alongside `.so` on Linux) so Lean proof tests and downstream contract conformance tests execute locally on macOS Apple Silicon as well as Linux CI.
+- Extended `tools/bazel/lean/repositories.bzl` and `defs.bzl` (`LEAN_COMPATIBLE_WITH`, using explicit `Label(...)` for cross-repository callers) to resolve host Lean archives (keeping `.dylib` shared libraries on macOS alongside `.so` on Linux) so Lean proof tests and downstream contract conformance tests execute locally on macOS Apple Silicon as well as Linux CI.
+- Opened `//tools/bazel/lean:check_lean.py`, `:check_lean`, and `:export_cases` to `//visibility:public` (`visibility_baseline.json`: `tools/bazel` 28 -> 31) so the private repository's Lean contracts and rules verification can reuse `lean_contract()` and `check_lean` (`package_group` cannot name another repository).
 - Hardened `tools/bazel/lean/check_lean.py` to reject `partial`, `initialize`, and `@[init]`, handle multi-attribute theorem headers and dotted `namespace`/`end` blocks, and preserve string literals during comment stripping.
 
 ## Remaining
