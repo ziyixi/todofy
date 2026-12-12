@@ -36,12 +36,12 @@ test('details show Execution immediately and keep their controls fixed as childr
   });
   await expect(dialog).toBeVisible();
   // GetTask answered the planning facts: they show with the dialog, not later.
-  const execution = dialog.getByRole('radiogroup', {
+  const execution = dialog.getByRole('group', {
     name: 'Execution',
     exact: true,
   });
   const routine = dialog.getByRole('switch', { name: 'Routine', exact: true });
-  await expect(execution.getByRole('radio', { name: 'Quick', exact: true })).toBeChecked();
+  await expect(execution.getByRole('button', { name: 'Quick', exact: true, pressed: true })).toBeVisible();
   await expect(routine).toBeChecked();
   await expect(dialog.getByRole('combobox', { name: 'Planning stage', exact: true })).toHaveValue('committed');
   const before = await dialog.boundingBox();
@@ -67,8 +67,8 @@ test('details show Execution immediately and keep their controls fixed as childr
   expect(afterChildren?.y).toBe(before?.y);
   expect(await execution.boundingBox()).toEqual(executionBefore);
   expect(await routine.boundingBox()).toEqual(routineBefore);
-  await expect(execution.getByRole('radio')).toHaveCount(3);
-  await expect(execution.getByRole('radio', { checked: true })).toHaveCount(1);
+  await expect(execution.getByRole('button')).toHaveCount(3);
+  await expect(execution.getByRole('button', { pressed: true })).toHaveCount(1);
   for (const name of ['In progress', 'Waiting', 'On hold', 'Parked'])
     await expect(dialog.getByRole('checkbox', { name, exact: true })).toHaveCount(0);
 });
@@ -153,7 +153,7 @@ test('label selection floats above details and quick add without expanding eithe
     name: 'Task details',
     exact: true,
   });
-  await expect(dialog.getByRole('radiogroup', { name: 'Execution', exact: true })).toBeVisible();
+  await expect(dialog.getByRole('group', { name: 'Execution', exact: true })).toBeVisible();
   const before = await dialog.boundingBox();
   const scrollBefore = await dialog.locator('.task-edit-body').evaluate((element) => element.scrollHeight);
   await dialog.getByText('Add labels', { exact: true }).click();
@@ -351,13 +351,13 @@ test('narrow task details keep grouped controls and floating labels within the v
     name: 'Task details',
     exact: true,
   });
-  const execution = dialog.getByRole('radiogroup', {
+  const execution = dialog.getByRole('group', {
     name: 'Execution',
     exact: true,
   });
   const routine = dialog.getByRole('switch', { name: 'Routine', exact: true });
-  await expect(execution.getByRole('radio', { name: 'Quick', exact: true })).toBeChecked();
-  await expect(execution.getByRole('radio', { checked: true })).toHaveCount(1);
+  await expect(execution.getByRole('button', { name: 'Quick', exact: true, pressed: true })).toBeVisible();
+  await expect(execution.getByRole('button', { pressed: true })).toHaveCount(1);
   await expect(routine).toBeChecked();
   const group = (await execution.boundingBox())!;
   const toggle = (await routine.boundingBox())!;
@@ -369,16 +369,17 @@ test('narrow task details keep grouped controls and floating labels within the v
   expect(toggle.height).toBeGreaterThanOrEqual(18);
   let previous: { x: number; y: number; width: number; height: number } | undefined;
   for (const name of ['Steps', 'Standalone', 'Quick']) {
-    const option = execution.getByRole('radio', { name, exact: true });
-    const box = (await option.locator('..').boundingBox())!;
+    const option = execution.getByRole('button', { name, exact: true });
+    const box = (await option.boundingBox())!;
     expect(box.width).toBeGreaterThanOrEqual(40);
-    expect(box.height).toBeGreaterThanOrEqual(32);
+    expect(box.height).toBeGreaterThanOrEqual(24);
     expect(box.x).toBeGreaterThanOrEqual(group.x);
     expect(box.x + box.width).toBeLessThanOrEqual(group.x + group.width + 1);
     if (previous) {
       expect(box.y).toBe(previous.y);
       expect(box.height).toBe(previous.height);
-      expect(Math.abs(box.x - previous.x - previous.width)).toBeLessThanOrEqual(1);
+      // The kit's segmented control keeps 2px between its options.
+      expect(Math.abs(box.x - previous.x - previous.width)).toBeLessThanOrEqual(3);
     }
     previous = box;
   }
@@ -397,7 +398,7 @@ test('narrow task details keep grouped controls and floating labels within the v
   await expect(popup).not.toBeVisible();
   await expect(dialog).toBeVisible();
   await page.setViewportSize({ width: 360, height: 740 });
-  for (const option of await dialog.locator('.task-execution-option > span').all()) {
+  for (const option of await dialog.locator('.task-execution .pc-seg-option').all()) {
     const size = await option.evaluate((element) => ({
       available: element.clientWidth,
       text: element.scrollWidth,

@@ -4,6 +4,7 @@ import { useSortable } from '@dnd-kit/react/sortable';
 import { SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
 import { pointerIntersection } from '@dnd-kit/collision';
 import { ArrowLeft, ChevronLeft, ChevronRight, GripVertical } from 'lucide-react';
+import { Checkbox, KitLanguageScope, Select } from '@ziyixi/ui-kit';
 import { addDays, displayedTitle, effectiveArea, formattedMinutes, taskIndex } from './domain';
 import { unplannedDue, unplannedText } from './deadlines';
 import { dragHandle, dragInstructions, spokenDrags, type SpokenName } from './drag-announcements';
@@ -489,29 +490,30 @@ function FocusSummary({
       {queue.length > 0 && (
         <div className="plus-focus-controls">
           {isToday && (
-            <label className="plus-focus-duration">
-              {language === 'zh' ? '计时' : 'Timer'}
-              <select
-                aria-label={language === 'zh' ? '计时方式' : 'Timer duration'}
-                value={targetSeconds}
-                disabled={busy || Boolean(focus.timer)}
-                onChange={(event) => onTargetSeconds(Number(event.target.value))}
-              >
-                <option value={0}>{language === 'zh' ? '正计时' : 'Count up'}</option>
-                <option value={25 * 60}>{language === 'zh' ? '25 分钟' : '25 min'}</option>
-                <option value={50 * 60}>{language === 'zh' ? '50 分钟' : '50 min'}</option>
-              </select>
-            </label>
+            <span className="plus-focus-duration">
+              <span aria-hidden="true">{language === 'zh' ? '计时' : 'Timer'}</span>
+              <KitLanguageScope language={language}>
+                <Select
+                  label={language === 'zh' ? '计时方式' : 'Timer duration'}
+                  size="s"
+                  value={targetSeconds}
+                  disabled={busy || Boolean(focus.timer)}
+                  options={[
+                    { value: 0, label: language === 'zh' ? '正计时' : 'Count up' },
+                    { value: 25 * 60, label: language === 'zh' ? '25 分钟' : '25 min' },
+                    { value: 50 * 60, label: language === 'zh' ? '50 分钟' : '50 min' },
+                  ]}
+                  onChange={onTargetSeconds}
+                />
+              </KitLanguageScope>
+            </span>
           )}
           {isToday && idlePause && (
-            <label className="plus-completed-toggle" title={text.pauseWhenAwayHint}>
-              <input
-                type="checkbox"
-                checked={idlePause.checked}
-                onChange={(event) => idlePause.onChange(event.target.checked)}
-              />
-              {text.pauseWhenAway}
-            </label>
+            <span className="plus-completed-toggle" title={text.pauseWhenAwayHint}>
+              <Checkbox checked={idlePause.checked} onChange={idlePause.onChange}>
+                {text.pauseWhenAway}
+              </Checkbox>
+            </span>
           )}
           {isToday && idlePause?.refused && <span className="plus-idle-refused">{text.awayRefused}</span>}
           {openPlan}

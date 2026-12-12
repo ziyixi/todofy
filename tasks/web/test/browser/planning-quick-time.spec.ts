@@ -50,7 +50,7 @@ test('Quick keeps its configured clock when dragged to a calendar day and offers
     name: 'Task details',
     exact: true,
   });
-  await expect(native.getByRole('radio', { name: 'Quick', exact: true })).toBeChecked();
+  await expect(native.getByRole('button', { name: 'Quick', exact: true, pressed: true })).toBeVisible();
   await expect(native.getByRole('spinbutton', { name: 'Duration (minutes)', exact: true })).toBeVisible();
   await native.getByRole('button', { name: 'Date', exact: true }).click();
   await native.getByRole('button', { name: 'Time options', exact: true }).click();

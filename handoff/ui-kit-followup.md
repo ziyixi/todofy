@@ -13,11 +13,12 @@ Updated: 2026-12-12
    `tools/service-catalog/catalog.py` and `tools/service-catalog/inventory.py --generate`, raise
    `ui/deploy/deploy-vars.mjs`'s guard to 'strict', and open the site through Access. Until then the Worker refuses
    every owner request (the site's README "Before its first real use").
-2. planning-ui and Tasks web onto the kit (Tasks is English: the kit takes a language), then plain-DOM builders in
+2. Tasks web's own controls onto the kit (it already loads the kit in English), then plain-DOM builders in
    `@ziyixi/ui-dom` (select, date field, check box, choice cards, confirm) for Watch, Recall, Mailsort, Links and
    Storage. Each lowers `tools/web-controls/web_controls_baseline.json` with `--write-baseline`.
 
 ## Done
 
 - The kit and its site (`docs/history/handoff/2026-12-12-ui-kit.md`), rule UI-KIT and Fleet, Todofy, Model Router,
-  Home and Mail Hero on the kit (`docs/history/handoff/2026-12-12-ui-kit-rule.md`).
+  Home and Mail Hero on the kit (`docs/history/handoff/2026-12-12-ui-kit-rule.md`), planning-ui on the kit
+  (`docs/history/handoff/2026-12-12-ui-kit-planning.md`).

@@ -33,6 +33,7 @@ _SOURCES = [
     ":place.ts",
     ":testing.ts",
     ":toggles.tsx",
+    ":words.ts",
 ]
 
 js_library(

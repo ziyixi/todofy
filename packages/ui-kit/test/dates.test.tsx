@@ -2,7 +2,7 @@ import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { Calendar, DateField, TimeField, dayLabel, dayOf, shiftDay } from '../src/index.ts';
+import { Calendar, DateField, KitProvider, TimeField, dayLabel, dayOf, shiftDay } from '../src/index.ts';
 import { chooseDay } from '../src/testing.ts';
 
 const TODAY = dayOf(new Date());
@@ -15,6 +15,32 @@ describe('day helpers', () => {
     expect(dayLabel('2026-12-12', '2026-12-01')).toBe('12月12日 周六');
     expect(dayLabel('2027-01-03', '2026-12-01')).toBe('2027年1月3日 周日');
     expect(dayOf(new Date(2026, 0, 5, 23, 30))).toBe('2026-01-05');
+    expect(dayLabel('2026-12-12', '2026-12-01', 'en')).toBe('Sat, Dec 12');
+    expect(dayLabel('2027-01-03', '2026-12-01', 'en')).toBe('Sun, Jan 3, 2027');
+  });
+});
+
+describe('in English', () => {
+  it('speaks the language KitProvider is given', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(
+      <KitProvider language="en">
+        <DateField label="Due" value="2026-12-12" onChange={onPick} clearable />
+        <TimeField label="Start" value="09:30" onChange={() => {}} />
+      </KitProvider>,
+    );
+    const trigger = screen.getByRole('button', { name: /^Due: (\w{3}, )?Dec 12/ });
+    await chooseDay(user, trigger, '2027-01-04');
+    expect(onPick).toHaveBeenLastCalledWith('2027-01-04');
+    await user.click(trigger);
+    expect(screen.getByRole('grid', { name: 'Due' })).toBeInTheDocument();
+    expect(screen.getByText('December 2026')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Previous month' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Today' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeInTheDocument();
+    expect(screen.getByRole('columnheader', { name: 'Sunday' })).toHaveTextContent('Su');
+    expect(screen.getByRole('textbox', { name: 'Start: hours' })).toHaveValue('09');
   });
 });
 

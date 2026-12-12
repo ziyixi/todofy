@@ -29,6 +29,8 @@ COMMON_TEST_DATA_3 = [
     "//tasks/web:node_modules/@vitejs/plugin-react",
     "//tasks/web:node_modules/jsdom",
     ":planning-ui_link",
+    "//tasks/web:node_modules/@ziyixi/ui-kit",
+    "//tasks/web:node_modules/react-dom",
 ]
 
 exports_files(
@@ -1071,6 +1073,7 @@ js_library(
         ":src__useTaskActions",
         ":src__useTaskView",
         "//proto/tasks/ui/v1:ts",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/lucide-react",
         "//tasks/web:node_modules/react",
     ],
@@ -1081,6 +1084,7 @@ js_library(
     srcs = [":main.tsx"],
     deps = [
         ":src__App",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//tasks/web:node_modules/@ziyixi/ui-shell",
         "//tasks/web:node_modules/@ziyixi/ui-tokens",
         "//tasks/web:node_modules/react",
@@ -1094,6 +1098,8 @@ proto_vitest_test(
     data = [
         ":goals.css",
         ":planning-ui_link",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
+        "//tasks/web:node_modules/react-dom",
         "//tasks/web:node_modules/@vitejs/plugin-react",
         "//tasks/web:node_modules/jsdom",
         "//tasks/web:package_json",
@@ -1138,6 +1144,7 @@ proto_vitest_test(
         ":gtd.css",
         ":gtd/gtd-time.css",
         ":planning-ui_link",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//:node_modules/@dnd-kit/geometry",
         "//:node_modules/@dnd-kit/state",
         "//tasks/web:node_modules/@dnd-kit/abstract",
@@ -1419,6 +1426,8 @@ proto_vitest_test(
         ":components/task-drag.css",
         ":components/task-menus.css",
         ":planning-ui_link",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
+        "//tasks/web:node_modules/react-dom",
         "//tasks/web:node_modules/@vitejs/plugin-react",
         "//tasks/web:node_modules/jsdom",
         "//tasks/web:package_json",
@@ -1469,6 +1478,8 @@ proto_vitest_test(
         ":components/task-drag.css",
         ":components/task-planning.css",
         ":planning-ui_link",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
+        "//tasks/web:node_modules/react-dom",
         "//tasks/web:node_modules/@vitejs/plugin-react",
         "//tasks/web:node_modules/jsdom",
         "//tasks/web:package_json",
@@ -1544,6 +1555,8 @@ proto_vitest_test(
         ":components/task-quick-edit.css",
         ":components/task-tree.css",
         ":planning-ui_link",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
+        "//tasks/web:node_modules/react-dom",
         "//tasks/web:node_modules/@vitejs/plugin-react",
         "//tasks/web:node_modules/jsdom",
         "//tasks/web:package_json",
@@ -1732,6 +1745,7 @@ proto_vitest_test(
     data = [
         ":gtd/gtd-time.css",
         ":planning-ui_link",
+        "//tasks/web:node_modules/@ziyixi/ui-kit",
         "//:node_modules/@dnd-kit/geometry",
         "//:node_modules/@dnd-kit/state",
         "//tasks/web:node_modules/@dnd-kit/abstract",

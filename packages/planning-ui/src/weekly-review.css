@@ -47,13 +47,12 @@
   padding: 7px 0;
   border-bottom: 1px solid var(--plus-line);
 }
-.weekly-review ol > li > input {
-  margin: 3px 0 0;
-  accent-color: var(--plus-accent-fill);
+.weekly-review ol > li > .pc-check {
+  margin-top: 2px;
 }
 .weekly-review ol > li.weekly-review-later {
-  /* Lines up with the ticked lines' text: checkbox width plus gap. */
-  padding-left: 23px;
+  /* Lines up with the ticked lines' text: the kit's check box width plus gap. */
+  padding-left: 27px;
 }
 .weekly-review-line > strong {
   font-weight: 600;
@@ -117,12 +116,9 @@
   font-size: 12px;
   white-space: nowrap;
 }
-/* The start-ahead select, compact in its row like the text actions. */
-.plus-root .weekly-review-items .plus-lead-select {
-  height: 26px;
+/* The start-ahead choice, compact in its row like the text actions. */
+.weekly-review-items .pc-select {
   margin-block: -4px;
-  padding-inline: 6px;
-  font-size: 12px;
 }
 .weekly-review > footer {
   display: flex;

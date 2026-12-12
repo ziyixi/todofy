@@ -8,10 +8,20 @@ import { TaskEditor } from '../src/TaskEditor';
 import { addDays } from '../src/domain';
 import { createPrototype } from './fixture';
 import type { PlanningTask, PlusActions, PlusData, View } from '../src/model';
+import { dayLabel } from '@ziyixi/ui-kit';
+import { choose, optionsOf, pickDay, shown } from './setup';
 
 // The fixture's today is Tuesday 2026-10-13.
 const TODAY = '2026-10-13';
 const on = (days: number) => addDays(TODAY, days);
+/** The editor's Planning options by stage. */
+const STAGE_LABELS: Record<string, string> = {
+  none: 'No plan',
+  quarterly: 'This quarter',
+  monthly: 'This month',
+  weekly: 'If there’s room this week',
+  committed: 'Committed',
+};
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.parse(`${TODAY}T12:00:00Z`), toFake: ['Date'] });
 });
@@ -495,13 +505,16 @@ it('says where a deadline stands in task details without manual progress control
   const { rerender } = render(editor(visa));
   expect(screen.getByText('Start window open · 5 days left')).toBeTruthy();
   // "1 day", not "1 days".
-  expect(
-    [...screen.getByLabelText('Start ahead').querySelectorAll('option')].map((option) => option.textContent),
-  ).toEqual(['Not set', '1 day', '3 days', '7 days', '14 days', '30 days']);
+  expect(optionsOf(screen.getByLabelText('Start ahead'))).toEqual([
+    'Not set',
+    '1 day',
+    '3 days',
+    '7 days',
+    '14 days',
+    '30 days',
+  ]);
   // A date being chosen already says where it stands.
-  fireEvent.change(screen.getByLabelText('Deadline'), {
-    target: { value: on(20) },
-  });
+  await pickDay(screen.getByLabelText('Deadline'), on(20));
   expect(screen.getByText('Start window: Tue, Oct 27')).toBeTruthy();
   expect(screen.queryByRole('button', { name: /in progress/iu })).toBeNull();
   rerender(editor({ ...visa, planningFlags: ['active'] }));
@@ -542,32 +555,26 @@ it('takes a parked task out of Parked when its details save a stage', async () =
   // The planning row's Save, not the deadline's.
   const saveButton = () =>
     within(document.querySelector<HTMLElement>('.plus-editor-planning')!).getByRole('button', { name: 'Save' });
-  const save = (stage: string) => {
-    fireEvent.change(screen.getByLabelText('Planning'), {
-      target: { value: stage },
-    });
+  const save = async (stage: string) => {
+    await choose(screen.getByLabelText('Planning'), STAGE_LABELS[stage]!);
     fireEvent.click(saveButton());
   };
   const { rerender } = render(editor(garden));
-  save('committed');
+  await save('committed');
   await waitFor(() => expect(update).toHaveBeenCalledOnce());
   expect(update.mock.calls[0]![1]).toEqual({
     stage: 'committed',
     parked: false,
   });
   // An area alone leaves it where it is.
-  fireEvent.change(screen.getByLabelText('Planning'), {
-    target: { value: 'none' },
-  });
-  fireEvent.change(screen.getByLabelText('Work / Personal'), {
-    target: { value: 'work' },
-  });
+  await choose(screen.getByLabelText('Planning'), 'No plan');
+  await choose(screen.getByLabelText('Work / Personal'), 'Work');
   fireEvent.click(saveButton());
   await waitFor(() => expect(update).toHaveBeenCalledTimes(2));
   expect(update.mock.calls[1]![1]).toEqual({ area: 'work' });
   // A task not set aside sends no `parked`.
   rerender(editor(visa));
-  save('monthly');
+  await save('monthly');
   await waitFor(() => expect(update).toHaveBeenCalledTimes(3));
   expect(update.mock.calls[2]![1]).toEqual({ stage: 'monthly' });
   // A deadline keeps the same stage behavior without a manual progress control.
@@ -665,10 +672,10 @@ it('refreshes untouched editor fields without creating edits or dropping new-ste
     etag: 'after-refresh',
   };
   refresh(latest);
-  expect(screen.getByLabelText<HTMLSelectElement>('Planning').value).toBe('committed');
-  expect(screen.getByLabelText<HTMLSelectElement>('Work / Personal').value).toBe('personal');
-  expect(screen.getByLabelText<HTMLInputElement>('Deadline').value).toBe(on(20));
-  expect(screen.getByLabelText<HTMLSelectElement>('Start ahead').value).toBe('3');
+  expect(shown(screen.getByLabelText('Planning'))).toBe('Committed');
+  expect(shown(screen.getByLabelText('Work / Personal'))).toBe('Personal');
+  expect(shown(screen.getByLabelText('Deadline'))).toBe(dayLabel(on(20), undefined, 'en'));
+  expect(shown(screen.getByLabelText('Start ahead'))).toBe('3 days');
   expect((draft as HTMLTextAreaElement).value).toBe('A synthetic new step');
   for (const button of screen.getAllByRole('button', { name: 'Save' })) {
     expect((button as HTMLButtonElement).disabled).toBe(true);
@@ -679,12 +686,8 @@ it('refreshes untouched editor fields without creating edits or dropping new-ste
 
 it('keeps local edits on refresh and requires a choice before saving over changed fields', async () => {
   const { task, update, lead, refresh } = await refreshedEditor();
-  fireEvent.change(screen.getByLabelText('Planning'), {
-    target: { value: 'weekly' },
-  });
-  fireEvent.change(screen.getByLabelText('Deadline'), {
-    target: { value: on(20) },
-  });
+  await choose(screen.getByLabelText('Planning'), 'If there’s room this week');
+  await pickDay(screen.getByLabelText('Deadline'), on(20));
   const latest = {
     ...task,
     stage: 'committed' as const,
@@ -695,10 +698,10 @@ it('keeps local edits on refresh and requires a choice before saving over change
     etag: 'after-refresh',
   };
   refresh(latest);
-  expect(screen.getByLabelText<HTMLSelectElement>('Planning').value).toBe('weekly');
-  expect(screen.getByLabelText<HTMLSelectElement>('Work / Personal').value).toBe('personal');
-  expect(screen.getByLabelText<HTMLInputElement>('Deadline').value).toBe(on(20));
-  expect(screen.getByLabelText<HTMLSelectElement>('Start ahead').value).toBe('3');
+  expect(shown(screen.getByLabelText('Planning'))).toBe('If there’s room this week');
+  expect(shown(screen.getByLabelText('Work / Personal'))).toBe('Personal');
+  expect(shown(screen.getByLabelText('Deadline'))).toBe(dayLabel(on(20), undefined, 'en'));
+  expect(shown(screen.getByLabelText('Start ahead'))).toBe('3 days');
   expect(screen.getAllByRole('alert')).toHaveLength(2);
   for (const button of screen.getAllByRole('button', { name: 'Save' })) {
     expect((button as HTMLButtonElement).disabled).toBe(true);
@@ -707,7 +710,7 @@ it('keeps local edits on refresh and requires a choice before saving over change
   expect(update).not.toHaveBeenCalled();
   expect(lead).not.toHaveBeenCalled();
   fireEvent.click(screen.getAllByRole('button', { name: 'Use latest values' })[0]!);
-  expect(screen.getByLabelText<HTMLSelectElement>('Planning').value).toBe('committed');
+  expect(shown(screen.getByLabelText('Planning'))).toBe('Committed');
   fireEvent.click(screen.getByRole('button', { name: 'Keep my changes' }));
   expect(screen.queryByRole('alert')).toBeNull();
   fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[1]!);
@@ -717,9 +720,7 @@ it('keeps local edits on refresh and requires a choice before saving over change
 
 it('saves only edited planning fields after unrelated refreshes and forgets an edit once it is current', async () => {
   const { task, update, refresh } = await refreshedEditor();
-  fireEvent.change(screen.getByLabelText('Planning'), {
-    target: { value: 'weekly' },
-  });
+  await choose(screen.getByLabelText('Planning'), 'If there’s room this week');
   const latest = { ...task, area: 'personal' as const, etag: 'after-refresh' };
   refresh(latest);
   expect(screen.queryByRole('alert')).toBeNull();
@@ -738,21 +739,17 @@ it('saves only edited planning fields after unrelated refreshes and forgets an e
     explicitStage: 'committed',
     etag: 'later-change',
   });
-  expect(screen.getByLabelText<HTMLSelectElement>('Planning').value).toBe('committed');
+  expect(shown(screen.getByLabelText('Planning'))).toBe('Committed');
   expect((screen.getAllByRole('button', { name: 'Save' })[0] as HTMLButtonElement).disabled).toBe(true);
 });
 
 it('starts editing another field from its newly refreshed value', async () => {
   const { task, update, refresh } = await refreshedEditor();
-  fireEvent.change(screen.getByLabelText('Planning'), {
-    target: { value: 'weekly' },
-  });
+  await choose(screen.getByLabelText('Planning'), 'If there’s room this week');
   const latest = { ...task, area: 'personal' as const, etag: 'after-refresh' };
   refresh(latest);
   // Area was not being edited during the refresh; changing it now starts from Personal.
-  fireEvent.change(screen.getByLabelText('Work / Personal'), {
-    target: { value: 'unassigned' },
-  });
+  await choose(screen.getByLabelText('Work / Personal'), 'Unassigned');
   expect(screen.queryByRole('alert')).toBeNull();
   fireEvent.click(screen.getAllByRole('button', { name: 'Save' })[0]!);
   await waitFor(() =>

@@ -138,10 +138,7 @@ test('ordinary task planning, effort and deadline lead are visible and survive s
   await expect(dialog.getByText('More details', { exact: true })).toHaveCount(0);
   await dialog.getByRole('combobox', { name: 'Planning stage', exact: true }).selectOption('committed');
   await dialog.getByRole('combobox', { name: 'Task context', exact: true }).selectOption('work');
-  await dialog
-    .getByRole('radiogroup', { name: 'Execution', exact: true })
-    .getByText('Standalone', { exact: true })
-    .click();
+  await dialog.getByRole('group', { name: 'Execution', exact: true }).getByText('Standalone', { exact: true }).click();
   await dialog.getByRole('combobox', { name: 'Effort', exact: true }).selectOption('deep');
   await dialog.getByRole('spinbutton', { name: 'Start ahead amount', exact: true }).fill('2');
   await dialog.getByRole('combobox', { name: 'Start ahead unit', exact: true }).selectOption('weeks');
@@ -163,7 +160,7 @@ test('ordinary task planning, effort and deadline lead are visible and survive s
   await openTask(page, task.id);
   await expect(dialog.getByRole('combobox', { name: 'Planning stage', exact: true })).toHaveValue('committed');
   await expect(dialog.getByRole('combobox', { name: 'Task context', exact: true })).toHaveValue('work');
-  await expect(dialog.getByRole('radio', { name: 'Standalone', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Standalone', exact: true, pressed: true })).toBeVisible();
   await expect(dialog.getByRole('combobox', { name: 'Effort', exact: true })).toHaveValue('deep');
   await expect(dialog.getByRole('spinbutton', { name: 'Start ahead amount', exact: true })).toHaveValue('2');
   await expect(dialog.getByRole('combobox', { name: 'Start ahead unit', exact: true })).toHaveValue('weeks');
@@ -179,7 +176,7 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
     planning_flags: ['active', 'waiting', 'onhold', 'routine'],
   });
   const dialog = await openTask(page, task.id);
-  const execution = dialog.getByRole('radiogroup', {
+  const execution = dialog.getByRole('group', {
     name: 'Execution',
     exact: true,
   });
@@ -198,9 +195,9 @@ test('Execution changes Quick to Standalone to Steps, preserving Routine and exi
     exact: true,
   });
   const checkedMode = async (name: string) => {
-    await expect(execution.getByRole('radio')).toHaveCount(3);
-    await expect(execution.getByRole('radio', { checked: true })).toHaveCount(1);
-    await expect(execution.getByRole('radio', { name, exact: true })).toBeChecked();
+    await expect(execution.getByRole('button')).toHaveCount(3);
+    await expect(execution.getByRole('button', { pressed: true })).toHaveCount(1);
+    await expect(execution.getByRole('button', { name, exact: true, pressed: true })).toBeVisible();
     await expect(routine).toBeChecked();
   };
   await checkedMode('Steps');
@@ -476,10 +473,7 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
     await expect(dialog.getByRole('button', { name, exact: true })).toBeVisible();
   await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toBeChecked();
   await dialog.getByRole('combobox', { name: 'Task context', exact: true }).selectOption('personal');
-  await dialog
-    .getByRole('radiogroup', { name: 'Execution', exact: true })
-    .getByText('Standalone', { exact: true })
-    .click();
+  await dialog.getByRole('group', { name: 'Execution', exact: true }).getByText('Standalone', { exact: true }).click();
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   expect((await savedTask(request, task.id)).planning_flags).toEqual([
@@ -517,7 +511,7 @@ test('legacy manual flags survive unrelated edits, while choosing a stage leaves
   await expect(stage).toHaveValue('committed');
   await expect(amount).toBeDisabled();
   await expect(amount).toHaveValue('');
-  await expect(dialog.getByRole('radio', { name: 'Standalone', exact: true })).toBeChecked();
+  await expect(dialog.getByRole('button', { name: 'Standalone', exact: true, pressed: true })).toBeVisible();
   await expect(dialog.getByRole('switch', { name: 'Routine', exact: true })).toBeChecked();
 });
 

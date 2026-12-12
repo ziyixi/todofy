@@ -25,7 +25,7 @@ export async function chooseOption(user: Clicker, trigger: Element, option: stri
 
 /**
  * Opens a kit DateField (its trigger) and clicks `day` (YYYY-MM-DD) in its panel, turning the months with the panel's
- * own 上个月/下个月 buttons. Throws when the day is outside the field's min/max.
+ * own month buttons (in any language). Throws when the day is outside the field's min/max.
  */
 export async function chooseDay(user: Clicker, trigger: Element, day: string): Promise<void> {
   await user.click(trigger);
@@ -36,12 +36,10 @@ export async function chooseDay(user: Clicker, trigger: Element, day: string): P
       await user.click(cell);
       return;
     }
-    const title = document.querySelector('.pc-date-panel .pc-calendar-title')?.textContent ?? '';
-    const shown = /^(\d{4})年(\d{1,2})月$/.exec(title);
-    if (!shown) throw new Error('No date panel is open');
-    const month = `${shown[1] ?? ''}-${(shown[2] ?? '').padStart(2, '0')}`;
+    const month = document.querySelector<HTMLElement>('.pc-date-panel .pc-calendar')?.dataset['month'];
+    if (month === undefined) throw new Error('No date panel is open');
     const turn = document.querySelector<HTMLElement>(
-      `.pc-date-panel button[aria-label="${day.slice(0, 7) < month ? '上个月' : '下个月'}"]`,
+      `.pc-date-panel [data-turn="${day.slice(0, 7) < month ? 'previous' : 'next'}"]`,
     );
     if (!turn) throw new Error('The date panel has no month buttons');
     await user.click(turn);

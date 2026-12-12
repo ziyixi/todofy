@@ -61,6 +61,7 @@
     "@dnd-kit/dom": "catalog:",
     "@dnd-kit/react": "catalog:",
     "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-kit": "workspace:*",
     "lucide-react": "catalog:"
   },
   "peerDependencies": {

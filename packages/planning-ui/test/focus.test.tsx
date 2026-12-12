@@ -4,7 +4,7 @@ import { createPrototype } from './fixture';
 import { App } from '../src/App';
 import { FocusView } from '../src/FocusView';
 import { readableDate } from '../src/PlanningCalendar';
-import { settle } from './setup';
+import { choose, optionsOf, settle, shown } from './setup';
 
 afterEach(() => {
   cleanup();
@@ -69,19 +69,17 @@ it("shows cleaned parent context, and a task Plan does not list from Tasks' read
     }),
   ).toBeNull();
   // The only choice is the timer's length, and counting up comes first.
-  expect(screen.getAllByRole('combobox').map((select) => select.getAttribute('aria-label'))).toEqual([
-    'Timer duration',
-  ]);
-  const length = screen.getByRole<HTMLSelectElement>('combobox', {
-    name: 'Timer duration',
-  });
-  expect([...length.options].map((option) => option.text)).toEqual(['Count up', '25 min', '50 min']);
-  expect(length.value).toBe('0');
+  expect(
+    [...document.querySelectorAll('[aria-haspopup="listbox"]')].map((select) => select.getAttribute('aria-label')),
+  ).toEqual(['Timer duration: Count up']);
+  const length = screen.getByRole('button', { name: /^Timer duration/u });
+  expect(optionsOf(length)).toEqual(['Count up', '25 min', '50 min']);
+  expect(shown(length)).toBe('Count up');
   fireEvent.click(screen.getByRole('button', { name: 'Start: Synthetic leaf' }));
   expect(screen.getByRole('button', { name: 'Start: Synthetic leaf' }).textContent).toBe('Start');
   // Counting up unless a pomodoro is chosen, with the area the step takes from its outcome.
   expect(onTimer).toHaveBeenLastCalledWith('start', 'copy', undefined, 'work');
-  fireEvent.change(length, { target: { value: String(25 * 60) } });
+  await choose(length, '25 min');
   fireEvent.click(screen.getByRole('button', { name: 'Start: Synthetic leaf' }));
   expect(onTimer).toHaveBeenLastCalledWith('start', 'copy', 25 * 60, 'work');
   expect(complete).not.toHaveBeenCalled();
@@ -329,7 +327,7 @@ it("shows another day read-only, where a past day's records still change and a f
       name: /^(Start|Complete task|Move step):/u,
     }),
   ).toBeNull();
-  expect(screen.queryByRole('combobox')).toBeNull();
+  expect(screen.queryByRole('button', { name: /^Timer duration/u })).toBeNull();
   expect(screen.getByRole('button', { name: 'Adjust plan' })).toBeTruthy();
   expect(
     screen.getByRole('button', {

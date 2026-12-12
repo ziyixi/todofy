@@ -22,6 +22,7 @@
     "@dnd-kit/react": "catalog:",
     "@ziyixi/planning-ui": "workspace:*",
     "@ziyixi/proto": "workspace:*",
+    "@ziyixi/ui-kit": "workspace:*",
     "@ziyixi/ui-shell": "workspace:*",
     "@ziyixi/ui-tokens": "workspace:*",
     "lucide-react": "catalog:",

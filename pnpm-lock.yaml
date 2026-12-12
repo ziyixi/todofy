@@ -1033,6 +1033,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-kit':
+        specifier: workspace:*
+        version: link:../ui-kit
       lucide-react:
         specifier: 'catalog:'
         version: 1.89.0(@types/react@19.3.3)(react@19.3.1)
@@ -1461,6 +1464,9 @@ importers:
       '@ziyixi/proto':
         specifier: workspace:*
         version: link:../../proto/ts
+      '@ziyixi/ui-kit':
+        specifier: workspace:*
+        version: link:../../packages/ui-kit
       '@ziyixi/ui-shell':
         specifier: workspace:*
         version: link:../../packages/ui-shell

@@ -340,21 +340,13 @@ it('maps each Execution choice atomically while Routine and hidden saved flags s
   const { onClose } = editor(save, task);
   for (const name of ['In progress', 'Waiting', 'On hold', 'Parked'])
     expect(screen.queryByRole('checkbox', { name })).toBeNull();
-  expect(
-    screen.getByRole<HTMLInputElement>('radio', {
-      name: 'Steps',
-    }).checked,
-  ).toBe(true);
+  expect(screen.getByRole('button', { name: 'Steps' }).getAttribute('aria-pressed')).toBe('true');
   expect(screen.queryByRole('spinbutton', { name: 'Duration (minutes)' })).toBeNull();
 
   for (const [index, mode] of ['Quick', 'Standalone', 'Steps'].entries()) {
-    fireEvent.click(screen.getByRole('radio', { name: mode }));
-    expect(
-      screen.getByRole<HTMLInputElement>('switch', {
-        name: 'Routine',
-      }).checked,
-    ).toBe(true);
-    expect(screen.getAllByRole('radio').filter((radio) => (radio as HTMLInputElement).checked)).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: mode }));
+    expect(screen.getByRole('switch', { name: 'Routine' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('group', { name: 'Execution' }).querySelectorAll('[aria-pressed="true"]')).toHaveLength(1);
     expect(Boolean(screen.queryByRole('spinbutton', { name: 'Duration (minutes)' }))).toBe(mode !== 'Steps');
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledTimes(index + 1));
@@ -389,11 +381,7 @@ it("preserves a legacy Quick's no-op mask and only changes Routine when toggled"
     ),
   );
   const { onClose } = editor(save, task);
-  expect(
-    screen.getByRole<HTMLInputElement>('radio', {
-      name: 'Quick',
-    }).checked,
-  ).toBe(true);
+  expect(screen.getByRole('button', { name: 'Quick' }).getAttribute('aria-pressed')).toBe('true');
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(save.mock.calls[0]?.[3]?.paths).toEqual([]);
@@ -477,7 +465,7 @@ it('leaves an actual Step executable without offering an Execution mode', () => 
       parentId: 'synthetic-parent',
     }),
   );
-  expect(screen.queryByRole('radiogroup', { name: 'Execution' })).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Execution' })).toBeNull();
   expect(screen.getByRole('spinbutton', { name: 'Duration (minutes)' })).toBeTruthy();
 });
 

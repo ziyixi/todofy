@@ -11,6 +11,7 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, Check, Pause, PictureInPicture2, Play, RefreshCw, Square } from 'lucide-react';
+import { Checkbox } from '@ziyixi/ui-kit';
 import { displayedTitle, isSchedulable, planningWeekStart } from './domain';
 import { words } from './i18n';
 import { readableDate, weekLabel } from './PlanningCalendar';
@@ -411,14 +412,11 @@ function PageHeader({ props, views, text, data, waiting, weekLoading, reading, r
       </div>
       <div className="plus-header-actions">
         {view === 'focus' && (
-          <label className="plus-completed-toggle">
-            <input
-              type="checkbox"
-              checked={views.showCompleted}
-              onChange={(event) => views.setShowCompleted(event.target.checked)}
-            />
-            {text.completed}
-          </label>
+          <span className="plus-completed-toggle">
+            <Checkbox checked={views.showCompleted} onChange={views.setShowCompleted}>
+              {text.completed}
+            </Checkbox>
+          </span>
         )}
         <button className="plus-icon plus-refresh" aria-label={text.refresh} disabled={waiting > 0} onClick={refresh}>
           <RefreshCw size={17} className={waiting || weekLoading || reading ? 'plus-spin' : ''} />

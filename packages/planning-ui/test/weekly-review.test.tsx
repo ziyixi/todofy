@@ -7,6 +7,7 @@ import { PlanView, type PlanViewProps } from '../src/PlanView';
 import { isoWeek, oldestUntouched, unscheduledCommitments, untouchedDays, WAITING_LABELS } from '../src/weekly-review';
 import { DEFAULT_PLAN_VIEW, mergePlanView, type PlanViewPatch, type PlanViewState } from '../src/plan-view-state';
 import { createPrototype } from './fixture';
+import { choose, optionsOf } from './setup';
 import type { PlanningTask, PlusActions } from '../src/model';
 
 // The fixture's week is 2026-10-12 (ISO 2026-W42); "now" is its Tuesday.
@@ -58,7 +59,7 @@ function renderApp(actions: PlusActions, onPlanView?: (patch: PlanViewPatch) => 
   );
 }
 function line(review: ReturnType<typeof openReview>, name: string) {
-  return review.getByRole('checkbox', { name: `Reviewed: ${name}` }).parentElement!;
+  return review.getByRole('checkbox', { name: `Reviewed: ${name}` }).closest('li')!;
 }
 
 it('names ISO weeks by their Thursday, across year ends', () => {
@@ -172,29 +173,22 @@ it("lists deadlines without a start-ahead choice in one line, with the editor's 
     expect.stringMatching(/^Collect the parking permit2 days past deadline/u),
     expect.stringMatching(/^Renew the car insurance.*Deadline Nov 30/u),
   ]);
-  const select = missing.getByRole('combobox', {
-    name: 'Start ahead: Collect the parking permit',
+  const select = missing.getByRole('button', {
+    name: 'Start ahead: Collect the parking permit: Not set',
   });
-  expect([...select.querySelectorAll('option')].map((option) => option.textContent)).toEqual([
-    'Not set',
-    '1 day',
-    '3 days',
-    '7 days',
-    '14 days',
-    '30 days',
-  ]);
-  fireEvent.change(select, { target: { value: '7' } });
+  expect(optionsOf(select)).toEqual(['Not set', '1 day', '3 days', '7 days', '14 days', '30 days']);
+  await choose(select, '7 days');
   await waitFor(() =>
     expect(review.getByRole('status').textContent).toBe('Start ahead set: Collect the parking permit'),
   );
   expect(lead.mock.calls[0]).toEqual([expect.objectContaining({ id: 'permit' }), '2026-10-11', 7]);
   // The line counts what is left, and focus moves to the next select.
-  const next = within(line(review, '1 deadline has no start-ahead set')).getByRole('combobox', {
-    name: 'Start ahead: Renew the car insurance',
+  const next = within(line(review, '1 deadline has no start-ahead set')).getByRole('button', {
+    name: 'Start ahead: Renew the car insurance: Not set',
   });
   await waitFor(() => expect(document.activeElement).toBe(next));
   // Once every deadline has a lead the line is gone, and focus returns to the heading.
-  fireEvent.change(next, { target: { value: '14' } });
+  await choose(next, '14 days');
   await waitFor(() => expect(review.queryByRole('checkbox', { name: /no start-ahead set$/u })).toBeNull());
   await waitFor(() => expect(document.activeElement).toBe(review.getByRole('heading', { name: 'Weekly review' })));
 });
@@ -408,9 +402,7 @@ it("keeps this week's commitments for next week only on Saturday, when clicked",
   // A commitment saved on Saturday from the board is kept already: no second write is offered.
   fireEvent.click(screen.getByRole('button', { name: /^Try the new charting library,/u }));
   const editor = within(screen.getByRole('region', { name: 'Steps & timing' }));
-  fireEvent.change(editor.getByLabelText('Planning'), {
-    target: { value: 'committed' },
-  });
+  await choose(editor.getByLabelText('Planning'), 'Committed');
   fireEvent.click(
     editor.getAllByRole('button', { name: 'Save' }).find((button) => !(button as HTMLButtonElement).disabled)!,
   );

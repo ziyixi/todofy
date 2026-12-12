@@ -12,6 +12,11 @@ import { quickTasks, waits } from '../src/weekly-review';
 import { TaskEditor } from '../src/TaskEditor';
 import { WeeklyReview } from '../src/WeeklyReview';
 import type { PlanState, PlanningTask, PlusActions, RunOperation } from '../src/model';
+import { shown } from './setup';
+
+/** One of the execution choices: a button of the kit's segmented control. */
+const mode = (name: string) =>
+  within(screen.getByRole('group', { name: 'Execution' })).getByRole<HTMLButtonElement>('button', { name });
 
 afterEach(cleanup);
 const task: PlanningTask = {
@@ -111,12 +116,12 @@ it('edits native flags directly and shows saved stage rather than a date-derived
       onOpenTask={vi.fn()}
     />,
   );
-  const planning = screen.getByRole('combobox', { name: 'Planning' });
-  expect((planning as HTMLSelectElement).value).toBe('none');
+  const planning = screen.getByLabelText('Planning');
+  expect(shown(planning)).toBe('No plan');
   expect(
     within(planning.closest('.plus-editor-planning')!).getByRole('button', { name: 'Save' }).hasAttribute('disabled'),
   ).toBe(true);
-  fireEvent.click(screen.getByRole('radio', { name: 'Quick' }));
+  fireEvent.click(mode('Quick'));
   expect(updateTask).toHaveBeenCalledWith(expect.objectContaining({ id: task.id }), {
     singleAction: true,
     quick: true,
@@ -235,9 +240,9 @@ it('exposes execution and Routine without manual status controls and accepts a c
     />,
   );
   expect(
-    within(screen.getByRole('radiogroup', { name: 'Execution' }))
-      .getAllByRole('radio')
-      .map((input) => input.closest('label')?.textContent),
+    within(screen.getByRole('group', { name: 'Execution' }))
+      .getAllByRole('button')
+      .map((button) => button.textContent),
   ).toEqual(['Steps', 'Standalone', 'Quick']);
   expect(screen.getByRole('switch', { name: 'Routine' })).toBeTruthy();
   expect(screen.queryByRole('checkbox')).toBeNull();
@@ -263,22 +268,20 @@ it('follows saved execution and Routine, honors busy and leaves Step controls un
     onOpenTask: vi.fn(),
   };
   const { rerender } = render(<TaskEditor {...props} />);
-  const quick = screen.getByRole<HTMLInputElement>('radio', {
-    name: 'Quick',
-  });
-  expect(quick.checked).toBe(true);
+  const quick = mode('Quick');
+  expect(quick.getAttribute('aria-pressed')).toBe('true');
   expect(quick.disabled).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('switch').disabled).toBe(true);
+  expect(screen.getByRole<HTMLButtonElement>('switch').disabled).toBe(true);
   rerender(<TaskEditor {...props} busy={false} task={{ ...props.task, planningFlags: ['routine'] }} />);
-  expect(quick.checked).toBe(false);
+  expect(quick.getAttribute('aria-pressed')).toBe('false');
   expect(quick.disabled).toBe(false);
-  expect(screen.getByRole<HTMLInputElement>('switch', { name: 'Routine' }).checked).toBe(true);
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Steps' }).checked).toBe(true);
+  expect(screen.getByRole('switch', { name: 'Routine' }).getAttribute('aria-checked')).toBe('true');
+  expect(mode('Steps').getAttribute('aria-pressed')).toBe('true');
   rerender(<TaskEditor {...props} busy={false} task={{ ...props.task, kind: 'task', planningFlags: ['quick'] }} />);
-  expect(quick.checked).toBe(true);
+  expect(quick.getAttribute('aria-pressed')).toBe('true');
   expect(quick.disabled).toBe(false);
   rerender(<TaskEditor {...props} task={{ ...props.task, kind: 'step' }} />);
-  expect(screen.queryByRole('radiogroup')).toBeNull();
+  expect(screen.queryByRole('group', { name: 'Execution' })).toBeNull();
   expect(screen.queryByRole('switch')).toBeNull();
 });
 
@@ -308,14 +311,14 @@ it('switches Quick to Standalone or Steps atomically while Routine changes indep
       onOpenTask={vi.fn()}
     />,
   );
-  fireEvent.click(screen.getByRole('radio', { name: 'Standalone' }));
+  fireEvent.click(mode('Standalone'));
   expect(updateTask).toHaveBeenLastCalledWith(saved, {
     singleAction: true,
     quick: false,
   });
   // Controls follow the server; an unconfirmed write leaves Quick selected.
-  expect(screen.getByRole<HTMLInputElement>('radio', { name: 'Quick' }).checked).toBe(true);
-  fireEvent.click(screen.getByRole('radio', { name: 'Steps' }));
+  expect(mode('Quick').getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(mode('Steps'));
   expect(updateTask).toHaveBeenLastCalledWith(saved, {
     singleAction: false,
     quick: false,

@@ -1,5 +1,5 @@
-import { useId } from 'react';
 import { Play, Repeat2 } from 'lucide-react';
+import { Segmented, Switch } from '@ziyixi/ui-kit';
 import { words } from './i18n';
 import type { Language } from './model';
 import './execution-fields.css';
@@ -28,7 +28,6 @@ export function ExecutionFields({
   disabled,
   language = 'en',
 }: ExecutionFieldsProps) {
-  const id = useId();
   const text = words(language);
   const modes = [
     ['steps', text.executionSteps, text.executionStepsHint],
@@ -37,49 +36,28 @@ export function ExecutionFields({
   ] as const;
   return (
     <section className="task-execution">
-      <fieldset
-        className="task-execution-mode"
-        role="radiogroup"
-        aria-label={text.execution}
-        aria-describedby={`${id}-hint`}
-        disabled={disabled}
-      >
-        <legend>
+      <div className="task-execution-mode">
+        <div className="task-execution-title" aria-hidden="true">
           <Play size={18} aria-hidden="true" />
           {text.execution}
-        </legend>
-        <div className="task-execution-options">
-          {modes.map(([value, label]) => (
-            <label className="task-execution-option" key={value}>
-              <input
-                type="radio"
-                name={id}
-                value={value}
-                checked={mode === value}
-                disabled={disabled}
-                onChange={() => onModeChange(value)}
-              />
-              <span>{label}</span>
-            </label>
-          ))}
         </div>
-        <p className="task-execution-hint" id={`${id}-hint`}>
-          {modes.find(([value]) => value === mode)?.[2]}
-        </p>
-      </fieldset>
-      <label className="task-execution-routine">
-        <span>
+        <div className="task-execution-options">
+          <Segmented
+            label={text.execution}
+            options={modes.map(([value, label]) => ({ value, label }))}
+            value={mode}
+            disabled={disabled}
+            onChange={onModeChange}
+          />
+        </div>
+        <p className="task-execution-hint">{modes.find(([value]) => value === mode)?.[2]}</p>
+      </div>
+      <div className="task-execution-routine">
+        <Switch checked={routine} disabled={disabled} onChange={onRoutineChange}>
           <Repeat2 size={17} aria-hidden="true" />
           {text.executionRoutine}
-        </span>
-        <input
-          type="checkbox"
-          role="switch"
-          checked={routine}
-          disabled={disabled}
-          onChange={(event) => onRoutineChange(event.target.checked)}
-        />
-      </label>
+        </Switch>
+      </div>
     </section>
   );
 }

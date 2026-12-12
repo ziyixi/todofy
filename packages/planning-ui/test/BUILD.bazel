@@ -19,6 +19,7 @@ exports_files(
 _TEST_DATA = [
     "//packages/planning-ui:node_modules/@testing-library/react",
     "//packages/planning-ui:node_modules/@vitejs/plugin-react",
+    "//packages/planning-ui:node_modules/@ziyixi/ui-kit",
     "//packages/planning-ui:node_modules/jsdom",
     "//packages/planning-ui:node_modules/react",
     "//packages/planning-ui:node_modules/react-dom",

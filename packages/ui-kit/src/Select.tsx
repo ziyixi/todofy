@@ -2,6 +2,7 @@ import { useId, useRef, useState, type KeyboardEvent, type ReactNode, type RefOb
 import { KitIcon } from './icons.tsx';
 import { Dot, RowList, type Row } from './list.tsx';
 import { Popover, type CloseReason } from './Popover.tsx';
+import { useKitWords } from './words.ts';
 
 export interface SelectOption<T> extends Omit<Row, 'checked' | 'danger'> {
   value: T;
@@ -29,7 +30,9 @@ export interface SelectProps<T> {
  * with the chosen option ticked. Arrow keys, Home/End and typed letters move; Enter or a click picks; Escape closes.
  */
 export function Select<T extends string | number>(props: SelectProps<T>) {
-  const { label, showLabel, value, options, placeholder = '未选择', size = 'm', disabled, icon, firstFocus } = props;
+  const words = useKitWords();
+  const { label, showLabel, value, options, size = 'm', disabled, icon, firstFocus } = props;
+  const placeholder = props.placeholder ?? words.unselected;
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<false | 'mouse' | 'keyboard'>(false);
@@ -53,7 +56,7 @@ export function Select<T extends string | number>(props: SelectProps<T>) {
       data-size={size === 's' ? 's' : undefined}
       aria-haspopup="listbox"
       aria-expanded={open !== false}
-      aria-label={showLabel ? undefined : `${label}：${current?.label ?? placeholder}`}
+      aria-label={showLabel ? undefined : `${label}${words.colon}${current?.label ?? placeholder}`}
       aria-labelledby={showLabel ? `${id}-label ${id}` : undefined}
       disabled={disabled}
       data-autofocus={firstFocus ? '' : undefined}

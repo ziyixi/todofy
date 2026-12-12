@@ -1,4 +1,5 @@
-import { act, configure } from '@testing-library/react';
+import { act, configure, fireEvent } from '@testing-library/react';
+import { chooseDay, chooseOption } from '@ziyixi/ui-kit/testing';
 import { vi } from 'vitest';
 
 // A cut title's bubble repeats it for sight only (aria-hidden): text queries find the title once.
@@ -56,6 +57,37 @@ if (typeof HTMLDialogElement !== 'undefined') {
  */
 export async function settle(step: () => unknown): Promise<void> {
   await act(() => Promise.resolve(step()));
+}
+
+/** The component library's selects and date fields are buttons that open their own lists (`@ziyixi/ui-kit`). */
+const clicker = {
+  click: (element: Element) => {
+    fireEvent.click(element);
+    return Promise.resolve();
+  },
+};
+
+/** Picks `option` in a kit Select, as a click on its field and then on the option. */
+export async function choose(trigger: Element, option: string | RegExp): Promise<void> {
+  await settle(() => chooseOption(clicker, trigger, option));
+}
+
+/** Picks `day` (YYYY-MM-DD) in a kit DateField's month panel. */
+export async function pickDay(trigger: Element, day: string): Promise<void> {
+  await settle(() => chooseDay(clicker, trigger, day));
+}
+
+/** What a kit Select or DateField shows: its chosen option, or its placeholder. */
+export function shown(trigger: Element): string {
+  return trigger.querySelector('.pc-select-value')?.textContent ?? '';
+}
+
+/** A kit Select's options in order, read by opening its list and closing it again. */
+export function optionsOf(trigger: Element): string[] {
+  fireEvent.click(trigger);
+  const rows = [...document.querySelectorAll('[role="option"]')].map((row) => row.textContent?.trim() ?? '');
+  fireEvent.click(trigger);
+  return rows;
 }
 
 /**

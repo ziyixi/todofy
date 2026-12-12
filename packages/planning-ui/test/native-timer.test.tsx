@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { elapsed, startDate } from '../src/domain';
 import type { PlusActions, PlusData } from '../src/model';
+import { choose } from './setup';
 
 afterEach(() => {
   cleanup();
@@ -90,9 +91,7 @@ it('starts the selected pomodoro through the existing action and finishes a relo
   } as unknown as PlusActions;
   render(<App {...props(actions)} />);
   await act(async () => {});
-  fireEvent.change(screen.getByRole('combobox', { name: 'Timer duration' }), {
-    target: { value: '1500' },
-  });
+  await choose(screen.getByRole('button', { name: /^Timer duration/u }), '25 min');
   fireEvent.click(screen.getByRole('button', { name: 'Start: Synthetic focused step' }));
   await act(async () => {});
   expect(timer).toHaveBeenCalledWith('start', 'step', expect.anything(), { targetSeconds: 1500, area: 'work' });

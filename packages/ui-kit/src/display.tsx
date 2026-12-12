@@ -1,5 +1,6 @@
 import type { CSSProperties, ReactNode } from 'react';
 import { KitIcon } from './icons.tsx';
+import { useKitWords } from './words.ts';
 
 export type TagTone = 'neutral' | 'accent' | 'ok' | 'warn' | 'danger' | 'info' | 'outline';
 
@@ -16,6 +17,7 @@ export interface TagProps {
 
 /** A small label for a date, a priority, a project or a state. Status is never colour alone: say it in the text. */
 export function Tag({ children, tone = 'neutral', color, icon, onRemove, removeLabel }: TagProps) {
+  const words = useKitWords();
   const style = color === undefined ? undefined : ({ '--pc-tag-color': color } as CSSProperties);
   return (
     <span
@@ -26,7 +28,7 @@ export function Tag({ children, tone = 'neutral', color, icon, onRemove, removeL
       {color === undefined ? icon : <span className="pc-menu-dot" aria-hidden="true" />}
       {children}
       {onRemove ? (
-        <button type="button" className="pc-tag-remove" aria-label={removeLabel ?? '移除'} onClick={onRemove}>
+        <button type="button" className="pc-tag-remove" aria-label={removeLabel ?? words.remove} onClick={onRemove}>
           <KitIcon name="close" strokeWidth={2.6} />
         </button>
       ) : null}

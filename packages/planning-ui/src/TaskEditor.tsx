@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Check, ExternalLink, Plus, X } from 'lucide-react';
+import { DateField, KitLanguageScope, Select } from '@ziyixi/ui-kit';
 import {
   DEFAULT_STEP_MINUTES,
   displayedTitle,
@@ -15,7 +16,26 @@ import { ExecutionFields, executionFlags, type ExecutionMode } from './Execution
 import { words } from './i18n';
 import { PARKED_LABEL } from './planning-outcomes';
 import { PendingMark } from './StatusMarks';
-import type { Language, PlanningTask, PlusActions, RunOperation, StepDraft, TaskDependency } from './model';
+import type {
+  Area,
+  Language,
+  PlanningTask,
+  PlusActions,
+  RunOperation,
+  Stage,
+  StepDraft,
+  TaskDependency,
+} from './model';
+
+/** The planning stages and areas the editor offers, in its order. */
+const STAGES: readonly Stage[] = ['none', 'quarterly', 'monthly', 'weekly', 'committed'];
+const AREAS: readonly Area[] = ['unassigned', 'work', 'personal'];
+
+/** Start ahead in words: "3 days", or no lead. */
+function leadText(days: number, language: Language) {
+  if (!days) return words(language).noLead;
+  return `${days} ${language === 'zh' ? '天' : days === 1 ? 'day' : 'days'}`;
+}
 
 /** Native start-ahead accepts a calendar-day count; legacy hosts retain their saved presets. */
 export function LeadSelect({
@@ -23,19 +43,23 @@ export function LeadSelect({
   language,
   disabled,
   label,
+  showLabel = false,
+  size = 'm',
   onChange,
   customAllowed = false,
 }: {
   value: number;
   language: Language;
   disabled: boolean;
-  /** The accessible name where no visible label wraps it. */
-  label?: string;
+  /** The field's name: shown above it with `showLabel`, otherwise its accessible name. */
+  label: string;
+  showLabel?: boolean;
+  size?: 'm' | 's';
   onChange: (days: number) => void;
   customAllowed?: boolean;
 }) {
-  if (customAllowed)
-    return (
+  if (customAllowed) {
+    const field = (
       <span className="plus-lead-custom">
         <input
           type="number"
@@ -44,7 +68,7 @@ export function LeadSelect({
           step={1}
           value={value || ''}
           placeholder={words(language).noLead}
-          aria-label={label}
+          aria-label={showLabel ? undefined : label}
           disabled={disabled}
           onChange={(event) => {
             const days = Number(event.target.value);
@@ -54,20 +78,29 @@ export function LeadSelect({
         <span>{language === 'zh' ? '天' : 'days'}</span>
       </span>
     );
+    return showLabel ? (
+      <label>
+        {label}
+        {field}
+      </label>
+    ) : (
+      field
+    );
+  }
+  // A legacy count that is no preset stays a choice, so the field shows it.
+  const presets = [...new Set([0, 1, 3, 7, 14, 30, value])].sort((a, b) => a - b);
   return (
-    <select
-      className="plus-lead-select"
-      aria-label={label}
-      value={value}
-      onChange={(event) => onChange(Number(event.target.value))}
-      disabled={disabled}
-    >
-      {[0, 1, 3, 7, 14, 30].map((days) => (
-        <option key={days} value={days}>
-          {days ? `${days} ${language === 'zh' ? '天' : days === 1 ? 'day' : 'days'}` : words(language).noLead}
-        </option>
-      ))}
-    </select>
+    <KitLanguageScope language={language}>
+      <Select
+        label={label}
+        showLabel={showLabel}
+        size={size}
+        value={value}
+        disabled={disabled}
+        options={presets.map((days) => ({ value: days, label: leadText(days, language) }))}
+        onChange={onChange}
+      />
+    </KitLanguageScope>
   );
 }
 
@@ -430,53 +463,38 @@ function PlanningFields({
   ].sort((a, b) => a - b);
   return (
     <div className="plus-editor-planning">
-      <label>
-        {text.mode}
-        <select
+      <KitLanguageScope language={language}>
+        <Select
+          label={text.mode}
+          showLabel
           value={stage}
-          onChange={(event) => planning.change({ stage: event.target.value as typeof stage })}
           disabled={busy}
-        >
-          {(['none', 'quarterly', 'monthly', 'weekly', 'committed'] as const).map((value) => (
-            <option key={value} value={value}>
-              {text[value]}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        {text.work} / {text.personal}
-        <select
+          options={STAGES.map((value) => ({ value, label: text[value] }))}
+          onChange={(value) => planning.change({ stage: value })}
+        />
+        <Select
+          label={`${text.work} / ${text.personal}`}
+          showLabel
           value={area}
-          onChange={(event) => planning.change({ area: event.target.value as typeof area })}
           disabled={busy}
-        >
-          {(['unassigned', 'work', 'personal'] as const).map((value) => (
-            <option key={value} value={value}>
-              {text[value]}
-            </option>
-          ))}
-        </select>
-      </label>
-      {isSchedulable(task) && (
-        <label>
-          {text.estimate}
-          <select
-            aria-label={`${text.estimate}: ${displayedTitle(task.title)}`}
+          options={AREAS.map((value) => ({ value, label: text[value] }))}
+          onChange={(value) => planning.change({ area: value })}
+        />
+        {isSchedulable(task) && (
+          <Select
+            label={text.estimate}
+            showLabel
             value={task.estimatedMinutes ?? 0}
             disabled={busy}
-            // Read now: a queued write runs after the select shows its saved value again.
-            onChange={(event) => onEstimate(Number(event.target.value))}
-          >
-            <option value={0}>{text.unknown}</option>
-            {estimateValues.map((value) => (
-              <option key={value} value={value}>
-                {formattedMinutes(value)}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+            options={[
+              { value: 0, label: text.unknown },
+              ...estimateValues.map((value) => ({ value, label: formattedMinutes(value) })),
+            ]}
+            // Read now: a queued write runs after the field shows its saved value again.
+            onChange={onEstimate}
+          />
+        )}
+      </KitLanguageScope>
       <button className="plus-button" disabled={busy || !planning.changed || planning.conflict} onClick={onSave}>
         {text.save}
       </button>
@@ -635,25 +653,25 @@ function DeadlineFields({
         <h3>{text.deadline}</h3>
       </div>
       <div className="plus-deadline-fields">
-        <label>
-          {text.deadline}
-          <input
-            type="date"
+        <KitLanguageScope language={language}>
+          <DateField
+            label={text.deadline}
+            showLabel
+            clearable
             value={timing.deadline}
             disabled={busy}
-            onChange={(event) => timing.change({ deadline: event.target.value })}
+            onChange={(deadline) => timing.change({ deadline })}
           />
-        </label>
-        <label>
-          {text.lead}
-          <LeadSelect
-            value={timing.lead}
-            customAllowed={Boolean(task.kind)}
-            language={language}
-            disabled={busy}
-            onChange={(leadDays) => timing.change({ leadDays })}
-          />
-        </label>
+        </KitLanguageScope>
+        <LeadSelect
+          label={text.lead}
+          showLabel
+          value={timing.lead}
+          customAllowed={Boolean(task.kind)}
+          language={language}
+          disabled={busy}
+          onChange={(leadDays) => timing.change({ leadDays })}
+        />
         <button className="plus-button" disabled={busy || !timing.changed || timing.conflict} onClick={onSave}>
           {text.save}
         </button>

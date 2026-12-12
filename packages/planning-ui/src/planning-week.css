@@ -293,12 +293,9 @@
   display: flex;
   gap: 6px;
 }
-.plus-root .planning-week select.planning-add-step-minutes {
+.planning-add-step-minutes {
+  display: flex;
   flex: none;
-  width: 76px;
-  height: 32px;
-  padding-inline: 6px;
-  font-size: 13px;
 }
 /* Quick tasks under Next steps: a quiet row of equal-width one-line cards on the step cards'
    surface (six fit on one row at 1440px). The heading, with "N more" after its count, stays level

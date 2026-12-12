@@ -236,7 +236,8 @@ test('a pomodoro is not paused when away', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('tasks.idle-pause', 'on'));
   await page.goto('/#/focus');
   await expect(page.getByRole('checkbox', { name: 'Pause when away' })).toBeChecked();
-  await page.getByRole('combobox', { name: 'Timer duration' }).selectOption({ label: '25 min' });
+  await page.getByRole('button', { name: 'Timer duration' }).click();
+  await page.getByRole('option', { name: '25 min', exact: true }).click();
   await page.getByRole('button', { name: 'Start: Synthetic away step' }).click();
   await expect(bar(page).locator('small')).toHaveText('Focus');
   // Nothing watches a pomodoro, so no detector starts.

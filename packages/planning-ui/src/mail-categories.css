@@ -16,7 +16,7 @@
   grid-column: 1 / -1;
   margin: 0;
 }
-.plus-mail-category-list select {
+.plus-mail-category-list .pc-select {
   width: 100%;
 }
 .plus-root .plus-mail-category-add {

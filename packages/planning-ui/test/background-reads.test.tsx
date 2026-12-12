@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { createPrototype } from './fixture';
 import type { PlusActions, PlusData, PlusSnapshot, View } from '../src/model';
-import { settle } from './setup';
+import { pickDay, settle } from './setup';
 
 afterEach(cleanup);
 
@@ -86,9 +86,7 @@ it('shows confirmed queue, deadline and Bet results without reading the week or 
     }),
   );
   const editor = within(screen.getByRole('region', { name: 'Steps & timing' }));
-  fireEvent.change(editor.getByLabelText('Deadline'), {
-    target: { value: '2026-10-30' },
-  });
+  await pickDay(editor.getByLabelText('Deadline'), '2026-10-30');
   const save = editor
     .getAllByRole('button', { name: 'Save' })
     .find((button) => !(button as HTMLButtonElement).disabled)!;
