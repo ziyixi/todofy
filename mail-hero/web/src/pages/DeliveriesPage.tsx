@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Select } from '@ziyixi/ui-kit';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
 import { ArrowRight, ChevronLeft, ChevronRight, ClipboardList, RefreshCw } from 'lucide-react';
@@ -25,6 +26,16 @@ import {
  * ListDeliveries' filter (mail_hero_ui_service.proto): a stored state, or the dashboard's drill-down (the deliveries with
  * an attempt of an AttemptResult that ended in [from, to)).
  */
+/** The delivery states the list can be narrowed to ('' is every state). */
+const STATES = [
+  { value: '', label: '全部状态' },
+  { value: 'pending', label: '等待交付' },
+  { value: 'retry_wait', label: '等待重试' },
+  { value: 'failed', label: '已停止' },
+  { value: 'delivered', label: '已交付' },
+  { value: 'cancelled', label: '已取消' },
+];
+
 function deliveriesFilter(state: string, result: AttemptResult | null, from: string, to: string): string {
   if (result !== null)
     return `${resultRestriction(result)} AND attempt_finish_time >= ${quoteLiteral(from)} AND attempt_finish_time < ${quoteLiteral(to)}`;
@@ -96,14 +107,7 @@ export default function DeliveriesPage() {
             <span>已交付只表示目标服务持久接管</span>
           </div>
           {!historical && (
-            <select aria-label="筛选投递状态" value={state} onChange={(event) => filter(event.target.value)}>
-              <option value="">全部状态</option>
-              <option value="pending">等待交付</option>
-              <option value="retry_wait">等待重试</option>
-              <option value="failed">已停止</option>
-              <option value="delivered">已交付</option>
-              <option value="cancelled">已取消</option>
-            </select>
+            <Select<string> label="筛选投递状态" size="s" value={state} options={STATES} onChange={filter} />
           )}
         </div>
         {query.isPending ? (

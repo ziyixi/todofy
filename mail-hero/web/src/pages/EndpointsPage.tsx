@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Select } from '@ziyixi/ui-kit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import {
@@ -63,6 +64,11 @@ interface EndpointDraft {
   rate_per_minute: string;
   timeout_seconds: string;
 }
+const AUTH_TYPES: { value: EndpointDraft['auth_type']; label: string }[] = [
+  { value: 'bearer', label: 'Bearer token' },
+  { value: 'basic', label: 'Basic' },
+];
+
 const blank: EndpointDraft = {
   label: '',
   url: '',
@@ -608,16 +614,13 @@ function EndpointFormModal({
           <small>目标域名必须在部署时明确允许；不支持私网 HTTP 地址。</small>
         </label>
         <div className="form-two">
-          <label className="field">
-            <span>认证方式</span>
-            <select
-              value={draft.auth_type}
-              onChange={(event) => setDraft({ ...draft, auth_type: event.target.value as EndpointDraft['auth_type'] })}
-            >
-              <option value="bearer">Bearer token</option>
-              <option value="basic">Basic</option>
-            </select>
-          </label>
+          <Select<EndpointDraft['auth_type']>
+            label="认证方式"
+            showLabel
+            value={draft.auth_type}
+            options={AUTH_TYPES}
+            onChange={(auth_type) => setDraft({ ...draft, auth_type })}
+          />
           <label className="field">
             <span>每分钟最多</span>
             <input

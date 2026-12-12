@@ -622,27 +622,6 @@ a:focus-visible {
   align-items: center;
   gap: 8px;
 }
-.filter-row select,
-.list-caption select {
-  border: 1px solid var(--pc-border);
-  background: var(--pc-surface);
-  border-radius: 8px;
-  padding: 9px 28px 9px 10px;
-  color: var(--pc-fg-2);
-  font-size: 12px;
-  max-width: 155px;
-}
-.check-filter {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  color: var(--pc-fg-2);
-  white-space: nowrap;
-}
-.check-filter input {
-  accent-color: var(--pc-accent);
-}
 .inbox-grid {
   display: grid;
   grid-template-columns: minmax(430px, 1.15fr) minmax(330px, 0.85fr);
@@ -1543,31 +1522,11 @@ a:focus-visible {
   border-color: var(--pc-border-strong);
   background: var(--pc-surface-2);
 }
-.choice-card strong,
-.choice-card small {
-  display: block;
-}
-.choice-card small {
-  font-size: 11px;
-  color: var(--pc-muted);
-  line-height: 1.5;
-  margin-top: 5px;
-}
 .field small {
   color: var(--pc-muted);
   font-size: 11px;
   font-weight: 400;
   line-height: 1.4;
-}
-.switch-line strong,
-.switch-line small {
-  display: block;
-}
-.switch-line small {
-  font-size: 11px;
-  color: var(--pc-muted);
-  margin-top: 3px;
-  line-height: 1.5;
 }
 .check-row small {
   display: block;
@@ -1588,13 +1547,6 @@ a:focus-visible {
   display: block;
   color: var(--pc-muted);
   margin-top: 4px;
-}
-.choice-card strong {
-  font-size: 13px;
-  color: var(--pc-fg-2);
-}
-.switch-line strong {
-  font-size: 12px;
 }
 .retention-summary strong {
   font-size: 13px;
@@ -1665,39 +1617,6 @@ a:focus-visible {
   font-size: 11px;
   margin-top: 13px;
 }
-.choice-stack {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
-}
-.choice-card {
-  display: flex;
-  align-items: flex-start;
-  gap: 11px;
-  border: 1px solid var(--pc-border);
-  border-radius: 11px;
-  padding: 15px;
-  cursor: pointer;
-}
-.choice-card.chosen {
-  border-color: var(--pc-ok);
-  background: var(--pc-surface-2);
-}
-.choice-card > input {
-  position: absolute;
-  opacity: 0;
-  width: 1px;
-  height: 1px;
-}
-.choice-icon {
-  width: 34px;
-  height: 34px;
-  border-radius: 9px;
-  background: var(--pc-hover);
-  color: var(--pc-ok);
-  display: grid;
-  place-items: center;
-}
 .settings-form {
   display: flex;
   flex-direction: column;
@@ -1711,8 +1630,7 @@ a:focus-visible {
   font-size: 12px;
   font-weight: 700;
 }
-.field input,
-.field select {
+.field input {
   background: var(--pc-surface);
   border: 1px solid var(--pc-border);
   border-radius: 8px;
@@ -1723,61 +1641,9 @@ a:focus-visible {
   font-size: 13px;
   font-weight: 400;
 }
-.switch-line input {
-  position: absolute;
-  opacity: 0;
-}
-.dashboard-date-form input {
-  border: 1px solid var(--pc-border);
-  border-radius: 8px;
-  min-height: 39px;
-  padding: 7px 9px;
-  background: var(--pc-surface);
-  color: var(--pc-fg);
-  font-size: 12px;
-}
-.field input:focus,
-.field select:focus {
+.field input:focus {
   border-color: var(--pc-ok);
   box-shadow: 0 0 0 3px var(--pc-accent-bg);
-}
-.switch-line {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  position: relative;
-  color: var(--pc-fg-2);
-}
-.switch-visual {
-  height: 21px;
-  width: 37px;
-  flex: none;
-  border-radius: 20px;
-  background: var(--pc-track);
-  position: relative;
-  transition: background 0.15s;
-}
-.switch-visual:after {
-  content: '';
-  position: absolute;
-  top: 3px;
-  left: 3px;
-  width: 15px;
-  height: 15px;
-  background: var(--pc-surface);
-  border-radius: 50%;
-  transition: transform 0.15s;
-}
-.switch-line input:checked + .switch-visual {
-  background: var(--pc-accent);
-}
-.switch-line input:checked + .switch-visual:after {
-  transform: translateX(16px);
-}
-.switch-line input:focus-visible + .switch-visual,
-.choice-card:focus-within {
-  outline: 3px solid var(--pc-accent);
-  outline-offset: 2px;
 }
 .settings-save {
   border-top: 1px solid var(--pc-line);
@@ -2142,9 +2008,6 @@ a:focus-visible {
   .filter-row {
     overflow: auto;
   }
-  .filter-row select {
-    flex: none;
-  }
   .inbox-grid {
     display: block;
   }
@@ -2161,9 +2024,6 @@ a:focus-visible {
   }
   .endpoint-action-bar .button {
     flex: 1;
-  }
-  .choice-stack {
-    grid-template-columns: 1fr;
   }
   .diagnostic-actions {
     grid-template-columns: 1fr;
@@ -2310,14 +2170,6 @@ a:focus-visible {
   border-radius: 11px;
   padding: 14px;
   margin-bottom: 12px;
-}
-.dashboard-date-form label {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  color: var(--pc-fg-2);
-  font-size: 11px;
-  font-weight: 700;
 }
 .dashboard-date-error {
   color: var(--pc-danger);

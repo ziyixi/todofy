@@ -279,6 +279,7 @@
    <button class="pc-choice-card" role="radio" aria-checked> with an icon, a title and a detail. */
 .pc-choice-cards {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
   gap: 8px;
 }
 
@@ -356,6 +357,11 @@
   color: var(--pc-muted);
   font-size: var(--pc-text-xs);
   line-height: 1.5;
+}
+
+/* The accent-tinted card keeps its detail readable (4.5:1) in both modes. */
+.pc-choice-card[aria-checked='true'] .pc-choice-card-detail {
+  color: var(--pc-fg-2);
 }
 
 /* Underlined tabs over a hairline: a page's sections (buttons with role="tab", or links with aria-current). */
@@ -681,6 +687,8 @@
   color: var(--pc-fg);
   font: inherit;
   font-size: var(--pc-text-s);
+  /* Its own weight, not a bold form label's around it. */
+  font-weight: 400;
   white-space: nowrap;
   cursor: pointer;
 }

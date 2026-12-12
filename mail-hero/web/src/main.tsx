@@ -5,6 +5,7 @@ import { BrowserRouter } from 'react-router';
 import App from './app/App';
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
+import '@ziyixi/ui-kit/kit.css';
 import './styles.css';
 
 const queryClient = new QueryClient({

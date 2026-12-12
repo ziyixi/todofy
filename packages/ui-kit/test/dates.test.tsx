@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { Calendar, DateField, TimeField, dayLabel, dayOf, shiftDay } from '../src/index.ts';
+import { chooseDay } from '../src/testing.ts';
 
 const TODAY = dayOf(new Date());
 
@@ -117,6 +118,20 @@ describe('date field', () => {
     await user.click(screen.getByRole('button', { name: '清除' }));
     expect(onPick).toHaveBeenLastCalledWith('');
     expect(screen.getByRole('button', { name: '截止日期：选择日期' })).toBeInTheDocument();
+  });
+
+  it('lets a test pick any day through the panel, and refuses one outside min/max', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    render(<Due initial="2026-12-12" onPick={onPick} />);
+    await chooseDay(user, screen.getByRole('button', { name: /^截止日期：/ }), '2026-03-07');
+    expect(onPick).toHaveBeenLastCalledWith('2026-03-07');
+    await chooseDay(user, screen.getByRole('button', { name: /^截止日期：/ }), '2027-01-31');
+    expect(onPick).toHaveBeenLastCalledWith('2027-01-31');
+    render(<DateField label="搁置到" value="" min="2026-12-10" max="2026-12-20" onChange={() => {}} />);
+    await expect(chooseDay(user, screen.getByRole('button', { name: /^搁置到：/ }), '2026-12-21')).rejects.toThrow(
+      'cannot be chosen',
+    );
   });
 
   it('closes on Escape and gives the focus back', async () => {

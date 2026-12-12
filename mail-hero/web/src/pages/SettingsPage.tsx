@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { ChoiceCards, Select, Switch } from '@ziyixi/ui-kit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import {
@@ -42,6 +43,21 @@ interface Draft {
 }
 
 /** A retention period as the form shows it: '' for one kept forever. */
+const MODES = [
+  {
+    value: 'archive',
+    icon: <Database />,
+    title: '仅收件',
+    detail: '邮件会保存并显示在收件箱，不自动发往目标。已有队列仍按原计划处理。',
+  },
+  {
+    value: 'forward',
+    icon: <ArrowRight />,
+    title: '自动投递',
+    detail: '之后收到的新邮件会按当前目标创建投递事件；历史归档邮件不会自动补发。',
+  },
+] as const;
+
 function daysText(days: number | undefined): string {
   return days == null ? '' : String(days);
 }
@@ -321,15 +337,6 @@ export default function SettingsPage() {
 }
 
 /** A switch's visible title and detail, which name the checkbox its label wraps. */
-function SwitchText({ title, detail }: { title: string; detail: string }) {
-  return (
-    <span>
-      <strong>{title}</strong>
-      <small>{detail}</small>
-    </span>
-  );
-}
-
 function ReceiveAddress({ address }: { address: string }) {
   return (
     <Card>
@@ -372,69 +379,37 @@ function Processing({
         </div>
       )}
       <form id="settings-form" onSubmit={(event) => void submit(event)} className="settings-form">
-        <div className="choice-stack">
-          <label className={`choice-card ${draft.mode === 'archive' ? 'chosen' : ''}`}>
-            <input
-              type="radio"
-              name="mode"
-              value="archive"
-              checked={draft.mode === 'archive'}
-              onChange={() => setDraft({ ...draft, mode: 'archive' })}
-            />
-            <span className="choice-icon">
-              <Database size={20} />
-            </span>
-            <span>
-              <strong>仅收件</strong>
-              <small>邮件会保存并显示在收件箱，不自动发往目标。已有队列仍按原计划处理。</small>
-            </span>
-          </label>
-          <label className={`choice-card ${draft.mode === 'forward' ? 'chosen' : ''}`}>
-            <input
-              type="radio"
-              name="mode"
-              value="forward"
-              checked={draft.mode === 'forward'}
-              onChange={() => setDraft({ ...draft, mode: 'forward' })}
-            />
-            <span className="choice-icon">
-              <ArrowRight size={20} />
-            </span>
-            <span>
-              <strong>自动投递</strong>
-              <small>之后收到的新邮件会按当前目标创建投递事件；历史归档邮件不会自动补发。</small>
-            </span>
-          </label>
-        </div>
-        <label className="field">
-          <span>当前自动投递目标</span>
-          <select
+        <ChoiceCards<Draft['mode']>
+          label="邮件处理方式"
+          value={draft.mode}
+          options={MODES}
+          onChange={(mode) => setDraft({ ...draft, mode })}
+        />
+        <div className="field">
+          <Select<string>
+            label="当前自动投递目标"
+            showLabel
             value={draft.current_endpoint}
-            onChange={(event) => setDraft({ ...draft, current_endpoint: event.target.value })}
-          >
-            <option value="">未选择目标</option>
-            {endpoints?.map((endpoint) => (
-              <option key={endpoint.name} value={endpoint.name}>
-                {endpoint.displayName}
-              </option>
-            ))}
-          </select>
+            options={[
+              { value: '', label: '未选择目标' },
+              ...(endpoints ?? []).map((endpoint) => ({ value: endpoint.name, label: endpoint.displayName })),
+            ]}
+            onChange={(current_endpoint) => setDraft({ ...draft, current_endpoint })}
+          />
           <small>更改目标只影响之后保存的新邮件，旧事件保持原目标版本。</small>
-        </label>
+        </div>
         {draft.mode === 'forward' && !draft.current_endpoint && (
           <p className="inline-error">
             <CircleAlert size={16} /> 自动投递需要有效目标。<Link to="/endpoints">去配置</Link>
           </p>
         )}
-        <label className="switch-line">
-          <input
-            type="checkbox"
-            checked={draft.send_paused}
-            onChange={(event) => setDraft({ ...draft, send_paused: event.target.checked })}
-          />
-          <span className="switch-visual" />
-          <SwitchText title="暂停所有未开始的投递" detail="继续收信并记录待发送事件；恢复后按限流逐条发送。" />
-        </label>
+        <Switch
+          checked={draft.send_paused}
+          onChange={(send_paused) => setDraft({ ...draft, send_paused })}
+          detail="继续收信并记录待发送事件；恢复后按限流逐条发送。"
+        >
+          暂停所有未开始的投递
+        </Switch>
       </form>
     </Card>
   );
@@ -491,14 +466,13 @@ function RetentionFields({ form }: { form: SettingsForm }) {
           </small>
         </label>
       </div>
-      <label className="switch-line">
-        <input type="checkbox" checked={applyExisting} onChange={(event) => setApplyExisting(event.target.checked)} />
-        <span className="switch-visual" />
-        <SwitchText
-          title="将尚无保留策略的历史邮件纳入"
-          detail="需要预览确认；确认后达到安全终态才开始计时，其中已由你处理的投递异常邮件按已处理异常邮件保留期计时。已有策略的邮件继续使用原策略。"
-        />
-      </label>
+      <Switch
+        checked={applyExisting}
+        onChange={setApplyExisting}
+        detail="需要预览确认；确认后达到安全终态才开始计时，其中已由你处理的投递异常邮件按已处理异常邮件保留期计时。已有策略的邮件继续使用原策略。"
+      >
+        将尚无保留策略的历史邮件纳入
+      </Switch>
     </>
   );
 }
@@ -631,11 +605,9 @@ function ArchiveModal({
       <p>
         仍有 <strong>{pending}</strong> 条既有投递等待处理。切换模式只影响之后的新邮件；已有投递仍会尝试。
       </p>
-      <label className="switch-line">
-        <input type="checkbox" checked={paused} onChange={(event) => setPaused(event.target.checked)} />
-        <span className="switch-visual" />
-        <SwitchText title="同时暂停既有投递" detail="队列会保留，直到你恢复发送。" />
-      </label>
+      <Switch checked={paused} onChange={setPaused} detail="队列会保留，直到你恢复发送。">
+        同时暂停既有投递
+      </Switch>
       {error && <p className="inline-error">{error}</p>}
     </Modal>
   );

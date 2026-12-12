@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { Select } from '@ziyixi/ui-kit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router';
 import {
@@ -629,16 +630,18 @@ function SendModal({
       }
     >
       <p>将这封邮件的主题、正文与附件元信息发送到选定目标。附件文件本身不会发送。</p>
-      <label className="field">
-        <span>目标</span>
-        <select value={endpointId} onChange={(event) => setEndpointId(event.target.value)}>
-          {endpoints.map((endpoint) => (
-            <option key={endpoint.name} value={idOf(endpoint.name)}>
-              {endpoint.displayName} · {endpoint.uri}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Select<string>
+        label="目标"
+        showLabel
+        value={endpointId || null}
+        placeholder="选择目标"
+        options={endpoints.map((endpoint) => ({
+          value: idOf(endpoint.name),
+          label: endpoint.displayName,
+          detail: endpoint.uri,
+        }))}
+        onChange={setEndpointId}
+      />
       {!endpoints.length && <p className="inline-error">尚无可用目标。请先在 Webhook 目标中配置。</p>}
       {active && <p className="muted">接收地址仅保留在 Mail Hero，不会自动包含在 webhook payload 中。</p>}
       {error && <p className="inline-error">{error}</p>}

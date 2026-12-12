@@ -9,10 +9,14 @@ npm_link_all_packages(name = "node_modules")
 
 web_package(
     app = "mail-hero",
-    deps = ["//:node_modules/@types/react"],
+    deps = [
+        "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
+    ],
     npm = [
         "@tanstack/react-query",
         "@vitejs/plugin-react",
+        "@ziyixi/ui-kit",
         "lucide-react",
         "react",
         "react-dom",

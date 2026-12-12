@@ -4,30 +4,6 @@
     "date-input": 1,
     "select": 1
   },
-  "mail-hero/web/src/pages/DashboardPage.tsx": {
-    "date-input": 2
-  },
-  "mail-hero/web/src/pages/DeliveriesPage.tsx": {
-    "select": 1
-  },
-  "mail-hero/web/src/pages/DeliveryPage.tsx": {
-    "select": 1
-  },
-  "mail-hero/web/src/pages/EndpointsPage.tsx": {
-    "select": 1
-  },
-  "mail-hero/web/src/pages/InboxPage.tsx": {
-    "checkbox": 1,
-    "select": 2
-  },
-  "mail-hero/web/src/pages/MessagePage.tsx": {
-    "select": 1
-  },
-  "mail-hero/web/src/pages/SettingsPage.tsx": {
-    "checkbox": 3,
-    "radio": 2,
-    "select": 1
-  },
   "mailsort/web/src/app.ts": {
     "browser-dialog": 1
   },
