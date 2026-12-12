@@ -16,6 +16,48 @@ DEFAULT_MODEL = "gpt-6.2-sol"
 # NEWSLETTER_WRITING_MODEL names another; discovery, selection and review keep
 # DEFAULT_MODEL.
 DEFAULT_WRITING_MODEL = "gpt-6.2-sol"
+# Reasoning effort per editorial job (NEWSLETTER_EFFORTS, comma-separated
+# purpose=effort pairs such as "discovery=medium,writer=high"); a job it does
+# not name keeps the model's own default. The jobs are usage.PURPOSES, the
+# efforts those every Router caller may ask for. Frozen into each run.
+EFFORT_PURPOSES = frozenset(
+    {
+        "discovery",
+        "selection",
+        "writer",
+        "reviewer",
+        "repair_writer",
+        "repair_reviewer",
+    }
+)
+EFFORT_LEVELS = frozenset({"low", "medium", "high"})
+
+
+def efforts_valid(efforts: tuple[tuple[str, str], ...]) -> bool:
+    """Known jobs, each named once, with an effort every caller may use."""
+    jobs = [job for job, _ in efforts]
+    return len(set(jobs)) == len(jobs) and all(
+        job in EFFORT_PURPOSES and effort in EFFORT_LEVELS
+        for job, effort in efforts
+    )
+
+
+def _efforts_env(name: str) -> tuple[tuple[str, str], ...]:
+    pairs = []
+    for item in os.getenv(name, "").split(","):
+        if not item.strip():
+            continue
+        job, separator, effort = item.partition("=")
+        if not separator:
+            raise ValueError(f"Set purpose=effort pairs for {name}")
+        pairs.append((job.strip(), effort.strip()))
+    efforts = tuple(sorted(pairs))
+    if not efforts_valid(efforts):
+        raise ValueError(
+            f"Set {name} as purpose=effort pairs of known jobs, each once, "
+            "with low, medium or high"
+        )
+    return efforts
 
 
 def _number_env[Number: (int, float)](
@@ -76,6 +118,8 @@ class Settings:
     model_router_token: str = dataclasses.field(default="", repr=False)
     model: str = DEFAULT_MODEL
     writing_model: str = DEFAULT_WRITING_MODEL
+    # (purpose, effort) pairs, sorted; empty keeps every model default.
+    efforts: tuple[tuple[str, str], ...] = ()
     # Research turns through the provider's batch API at half the token
     # price (NEWSLETTER_BATCH); a turn still queued after the patience reruns
     # streamed. Frozen into each run like the models.
@@ -145,6 +189,7 @@ class Settings:
             writing_model=os.getenv(
                 "NEWSLETTER_WRITING_MODEL", DEFAULT_WRITING_MODEL
             ),
+            efforts=_efforts_env("NEWSLETTER_EFFORTS"),
             batch=_boolean_env("NEWSLETTER_BATCH"),
             batch_patience_seconds=_number_env(
                 "NEWSLETTER_BATCH_PATIENCE_SECONDS", "2700", float
@@ -215,6 +260,11 @@ class Settings:
         ):
             raise ValueError(
                 "Content configuration requires a dedicated directory"
+            )
+        if not efforts_valid(self.efforts):
+            raise ValueError(
+                "NEWSLETTER_EFFORTS must name known jobs once each with low, "
+                "medium or high"
             )
         if (
             not math.isfinite(self.batch_patience_seconds)

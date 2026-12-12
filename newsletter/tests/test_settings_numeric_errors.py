@@ -6,6 +6,7 @@ import traceback
 import pytest
 
 import newsletter.settings as settings
+import newsletter.usage as usage
 
 FIELDS = (
     ("NEWSLETTER_JOB_TIMEOUT_SECONDS", "job_timeout_seconds", float, 900.0),
@@ -77,3 +78,44 @@ def test_integer_field_still_rejects_fractional_strings():
     settings.os.environ["NEWSLETTER_TODOFY_TOP"] = "1.5"
     with pytest.raises(ValueError, match="NEWSLETTER_TODOFY_TOP"):
         settings.Settings.from_env()
+
+
+def test_efforts_default_to_every_model_default():
+    assert settings.Settings.from_env().efforts == ()
+
+
+def test_efforts_name_the_editorial_jobs():
+    assert settings.EFFORT_PURPOSES == usage.PURPOSES
+
+
+def test_efforts_parse_into_sorted_pairs():
+    settings.os.environ["NEWSLETTER_EFFORTS"] = (
+        " writer=high, discovery = medium ,,reviewer=low"
+    )
+    assert settings.Settings.from_env().efforts == (
+        ("discovery", "medium"),
+        ("reviewer", "low"),
+        ("writer", "high"),
+    )
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "writer",
+        "writer=max",
+        "writer=xhigh",
+        "writer=high,writer=low",
+        "unknown=high",
+        "writer=",
+    ],
+)
+def test_unusable_efforts_fail_startup(value):
+    settings.os.environ["NEWSLETTER_EFFORTS"] = value
+    with pytest.raises(ValueError, match="NEWSLETTER_EFFORTS"):
+        settings.Settings.from_env()
+
+
+def test_programmatic_efforts_are_validated():
+    with pytest.raises(ValueError, match="NEWSLETTER_EFFORTS"):
+        settings.Settings(efforts=(("writer", "max"),)).validate()

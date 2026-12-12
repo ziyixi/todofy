@@ -340,6 +340,49 @@ async def test_without_a_writing_model_every_job_uses_the_model(
     assert fake_router.config.model == "synthetic-research-model"
 
 
+@pytest.mark.parametrize(
+    ("purpose", "expected"),
+    [
+        (None, ""),
+        ("discovery", "medium"),
+        ("selection", "medium"),
+        ("writer", "high"),
+        ("reviewer", "high"),
+        ("repair_writer", "high"),
+        ("repair_reviewer", ""),
+    ],
+)
+async def test_each_job_sends_its_own_effort(
+    tmp_path, fake_router, purpose, expected
+):
+    adapter = editor.live_editor(
+        tmp_path,
+        efforts={
+            "discovery": "medium",
+            "selection": "medium",
+            "writer": "high",
+            "reviewer": "high",
+            "repair_writer": "high",
+        },
+    )
+    if purpose is None:
+        await run(adapter, tmp_path / "job")
+    else:
+        with usage.purpose_scope(purpose):
+            await run(adapter, tmp_path / "job")
+    assert fake_router.config.effort == expected
+
+
+@pytest.mark.parametrize(
+    "efforts",
+    [{"writer": "max"}, {"writer": "xhigh"}, {"unknown": "low"}],
+)
+def test_unusable_effort_is_a_configuration_error(tmp_path, efforts):
+    with pytest.raises(newsletter_errors.EditorError) as raised:
+        editor.live_editor(tmp_path, efforts=efforts)
+    assert raised.value.code == "configuration"
+
+
 def test_blank_writing_model_is_a_configuration_error(tmp_path):
     with pytest.raises(newsletter_errors.EditorError) as raised:
         editor.live_editor(tmp_path, writing_model=" ")
