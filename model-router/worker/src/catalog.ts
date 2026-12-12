@@ -1,3 +1,4 @@
+import { CALLER_MODELS as SHARED_CALLER_MODELS } from '@ziyixi/model-router-client';
 import { create } from '@ziyixi/proto/protobuf';
 import { ModelSchema, type Model } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import type { Env } from './types.ts';
@@ -96,12 +97,12 @@ export const PRIVATE_INFERENCE_APP = 'private-app';
 const PRIVATE_JOBS_APP = 'private-jobs';
 const PRIVATE_CALLERS: Readonly<Record<string, PrivateCaller>> = {
   [PRIVATE_INFERENCE_APP]: {
-    generateModels: new Set(['openai/gpt-6-luna', 'openai/gpt-6.1-terra', 'openai/gpt-6.1-sol', 'claude-haiku-5-5']),
-    embedModels: new Set(),
+    generateModels: new Set(SHARED_CALLER_MODELS[PRIVATE_INFERENCE_APP].generate),
+    embedModels: new Set(SHARED_CALLER_MODELS[PRIVATE_INFERENCE_APP].embed),
   },
   [PRIVATE_JOBS_APP]: {
-    generateModels: new Set(['claude-haiku-5-5']),
-    embedModels: new Set(['@cf/baai/bge-m3']),
+    generateModels: new Set(SHARED_CALLER_MODELS[PRIVATE_JOBS_APP].generate),
+    embedModels: new Set(SHARED_CALLER_MODELS[PRIVATE_JOBS_APP].embed),
   },
 };
 export const PRIVATE_CALLER_APPS: readonly string[] = Object.keys(PRIVATE_CALLERS);
@@ -111,27 +112,15 @@ export function privateCaller(app: string): PrivateCaller | null {
 }
 /** The owner's console: the one caller that may use every model, effort and output cap. */
 export const CONSOLE_APP = 'console';
-/** The text models the two app bindings' settings offer: every text route but the costliest API one. */
-const BINDING_TEXT_MODELS = [
-  'gpt-6.1-sol',
-  'openai/gpt-6.1-sol',
-  'openai/gpt-6.1-terra',
-  'openai/gpt-6-luna',
-  'claude-opus-5-5',
-  'claude-sonnet-5-5',
-  'claude-haiku-5-5',
-  'gemini-3.8-flash',
-  'gemini-3.5-flash-lite',
-];
 /**
- * The models each other caller may name, beside the private callers' own lists: the app bindings their settings'
- * text models, the external Newsletter token the Codex and Claude text models. None lists the embedding model, which
- * none of them uses. A route added to ROUTES reaches one of them only once it is listed here.
+ * The models each other caller may name, beside the private callers' own lists, sourced from
+ * `packages/model-router-client/src/caller-models.json`. None lists the embedding model, which none of them uses.
+ * A route added to ROUTES reaches one of them only once it is listed there.
  */
 const CALLER_MODELS: Readonly<Record<string, ReadonlySet<string>>> = {
-  mailsort: new Set(BINDING_TEXT_MODELS),
-  todofy: new Set(BINDING_TEXT_MODELS),
-  newsletter: new Set(['gpt-6.1-sol', 'claude-opus-5-5', 'claude-sonnet-5-5', 'claude-haiku-5-5']),
+  mailsort: new Set(SHARED_CALLER_MODELS.mailsort.generate),
+  todofy: new Set(SHARED_CALLER_MODELS.todofy.generate),
+  newsletter: new Set(SHARED_CALLER_MODELS.newsletter.generate),
 };
 /** The models `app` may name, or null for the owner's console (every model). An unknown caller may name none. */
 export function callerModels(app: string): ReadonlySet<string> | null {

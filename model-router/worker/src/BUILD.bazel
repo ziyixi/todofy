@@ -98,6 +98,7 @@ ts_source_library(
     deps = [
         ":errors",
         ":ops-catalog",
+        "//packages/model-router-client:lib",
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:protobuf",
     ],
