@@ -7,7 +7,7 @@ Archived: 2026-12-12
 
 ## Done
 
-- Private administration gains `k3s-restart` and a `workload` choice (today only `newsletter`), passed to the
+- Private administration gains `k3s-restart` and a `workload` choice (`newsletter`, `codex-gateway`), passed to the
   private entry point as `PRIVATE_K3S_WORKLOAD`; the private code restarts that Deployment as the administration
   user and waits for its new Pod.
 - docs/ci-cd.md: the workflow row and a task row for a held release whose drain waits on Newsletter state.

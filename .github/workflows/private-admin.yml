@@ -24,6 +24,7 @@ on:
         default: newsletter
         options:
           - newsletter
+          - codex-gateway
 
 permissions: {}
 
