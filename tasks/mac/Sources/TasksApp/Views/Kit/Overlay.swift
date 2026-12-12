@@ -29,9 +29,38 @@ final class Overlays {
 
     private(set) var popups: [Popup] = []
     private(set) var dialog: Dialog?
-    /// The layer's own view: its coordinates are the popups' (top-left origin).
-    @ObservationIgnored weak var root: NSView?
+    /// The window whose layer draws the popups and the dialog: each window (the main one, Settings, the menu bar
+    /// window) has its own layer, and popups open in the window the user works in.
+    private(set) var window: ObjectIdentifier?
+    @ObservationIgnored private var roots: [ObjectIdentifier: WeakView] = [:]
+    @ObservationIgnored private var primary: ObjectIdentifier?
+    /// The window of the last anchor asked for: the next popup opens there.
+    @ObservationIgnored private var anchorWindow: ObjectIdentifier?
     @ObservationIgnored private var keyMonitor: Any?
+
+    private final class WeakView {
+        weak var view: NSView?
+        init(_ view: NSView) { self.view = view }
+    }
+
+    /// The current window's layer view: its coordinates are the popups' (top-left origin).
+    var root: NSView? {
+        guard let current else { return nil }
+        return roots[current]?.view
+    }
+
+    /// The key window when it has a layer, otherwise the main window.
+    private var current: ObjectIdentifier? {
+        if let key = NSApp.keyWindow.map({ ObjectIdentifier($0) }), roots[key]?.view != nil { return key }
+        return primary
+    }
+
+    /// A layer view joins its window (the main window's layer is the fallback when no layer's window is key).
+    func register(_ view: NSView, in window: NSWindow, primary isPrimary: Bool) {
+        let id = ObjectIdentifier(window)
+        roots[id] = WeakView(view)
+        if isPrimary || primary == nil { primary = id }
+    }
 
     var isOpen: Bool { !popups.isEmpty || dialog != nil }
 
@@ -43,6 +72,8 @@ final class Overlays {
             close()
             return
         }
+        window = anchorWindow ?? current
+        anchorWindow = nil
         popups = [Popup(key: key, anchor: anchor, edge: edge, content: AnyView(content()))]
         watchKeys()
     }
@@ -89,6 +120,7 @@ final class Overlays {
                  other: (title: String, action: () -> Void)? = nil, _ action: @escaping () -> Void)
     {
         popups = []
+        window = current
         dialog = Dialog(title: title, message: message, confirm: confirm, destructive: destructive, action: action, other: other)
         watchKeys()
     }
@@ -102,7 +134,8 @@ final class Overlays {
 
     /// A view's frame in the layer's coordinates.
     func rect(of view: NSView?) -> CGRect {
-        guard let view, let root, view.window != nil, view.window === root.window else { return mouse() }
+        guard let view, let window = view.window, let root = roots[ObjectIdentifier(window)]?.view else { return mouse() }
+        anchorWindow = ObjectIdentifier(window)
         return root.convert(view.bounds, from: view)
     }
 
@@ -151,14 +184,18 @@ extension EnvironmentValues {
     }
 }
 
-/// The layer that draws the popups and the confirmation dialog over the whole window.
+/// The layer that draws the popups and the confirmation dialog over the whole window. Each window has one; the main
+/// window's is `primary`.
 struct OverlayLayer: View {
+    var primary = false
     @State private var overlays = Overlays.shared
+    @State private var window: ObjectIdentifier?
 
     var body: some View {
+        let mine = window != nil && overlays.window == window
         ZStack(alignment: .topLeading) {
-            RootSpace(overlays: overlays).allowsHitTesting(false)
-            if !overlays.popups.isEmpty {
+            RootSpace(overlays: overlays, primary: primary) { window = $0 }.allowsHitTesting(false)
+            if mine, !overlays.popups.isEmpty {
                 // A click outside closes every popup, as a menu does.
                 Color.black.opacity(0.001)
                     .contentShape(Rectangle())
@@ -172,7 +209,7 @@ struct OverlayLayer: View {
                     }
                 }
             }
-            if let dialog = overlays.dialog {
+            if mine, let dialog = overlays.dialog {
                 ConfirmDialogView(dialog: dialog)
                     .transition(.opacity)
             }
@@ -225,19 +262,32 @@ private struct PopupPlacement: Layout {
 /// The layer's own AppKit view, flipped, so frames and the mouse convert into the popups' coordinates.
 private struct RootSpace: NSViewRepresentable {
     let overlays: Overlays
+    let primary: Bool
+    let joined: (ObjectIdentifier) -> Void
 
-    func makeNSView(context: Context) -> NSView {
-        let view = FlippedView()
-        overlays.root = view
+    func makeNSView(context: Context) -> LayerView {
+        let view = LayerView()
+        view.joined = { [weak view] window in
+            guard let view else { return }
+            overlays.register(view, in: window, primary: primary)
+            joined(ObjectIdentifier(window))
+        }
         return view
     }
 
-    func updateNSView(_ view: NSView, context: Context) {
-        overlays.root = view
+    func updateNSView(_ view: LayerView, context: Context) {}
+
+    final class LayerView: FlippedView {
+        var joined: (NSWindow) -> Void = { _ in }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { DispatchQueue.main.async { self.joined(window) } }
+        }
     }
 }
 
-final class FlippedView: NSView {
+class FlippedView: NSView {
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
@@ -348,5 +398,26 @@ private struct ConfirmDialogView: View {
             .frame(width: 380)
             .glass(radius: 14)
         }
+    }
+}
+
+/// The app's own sheet: a centred glass panel over a soft scrim, inside the view it is placed in. A click outside or
+/// Escape closes it. Selects inside it open on the window's overlay layer, above it.
+struct KitModal<Content: View>: View {
+    let close: () -> Void
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        ZStack {
+            Color.black.opacity(0.16)
+                .contentShape(Rectangle())
+                .onTapGesture(perform: close)
+            content()
+                .glass(radius: 14)
+                .padding(24)
+                .onExitCommand(perform: close)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .transition(.opacity)
     }
 }

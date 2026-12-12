@@ -31,55 +31,59 @@ struct WeeklyReviewPanel: View {
         let saturday = TaskDates.shift(week, days: 5) == today
         // The automatic rollover happens on Sunday: the week just begun is this one.
         let sunday = TaskDates.shift(week, days: -1) == today
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("Weekly review", systemImage: "checklist").font(.headline)
-                Text("Week of \(TaskDates.longDate(week))").foregroundStyle(Palette.muted)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 9) {
+                Image(systemName: "checklist").font(.system(size: 14, weight: .medium)).foregroundStyle(Palette.accent)
+                Text("Weekly review").font(.system(size: 15, weight: .semibold)).foregroundStyle(Palette.fg)
+                Text("Week of \(TaskDates.longDate(week))").font(.system(size: 12.5)).foregroundStyle(Palette.muted).lineLimit(1)
                 Spacer()
-                Button { onClose() } label: { Image(systemName: "xmark") }.buttonStyle(.borderless).help("Close")
+                Button { onClose() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.kitIcon(size: 26))
+                    .help("Close")
+                    .accessibilityLabel("Close the weekly review")
             }
+            .padding(.bottom, 6)
             line(1, "Mail to clarify") {
-                Text(facts?.mailPendingCount.map(String.init) ?? "—").monospacedDigit()
-                Button("Open") { app.route = Route(page: .mail) }.buttonStyle(.link)
+                count(facts?.mailPendingCount.map(String.init) ?? "—")
+                Button("Open") { app.route = Route(page: .mail) }.buttonStyle(.kitLink)
             }
             if !noLead.isEmpty {
                 line(6, "\(noLead.count) \(noLead.count == 1 ? "deadline has" : "deadlines have") no start-ahead set") {
                     toggle(6, "Show")
                 } items: {
                     ForEach(noLead, id: \.id) { task in
-                        HStack {
+                        HStack(spacing: 10) {
                             title(task)
                             Text("Deadline \(TaskDates.label(task.deadline, today: today))")
+                                .font(.system(size: 12))
                                 .foregroundStyle(task.deadline < today ? Palette.danger : Palette.muted)
-                            Spacer()
-                            Picker("Start ahead", selection: Binding(
+                                .lineLimit(1)
+                            Spacer(minLength: 8)
+                            KitSelect(selection: Binding(
                                 get: { task.leadDays },
                                 set: { days in Task { await model.updateLead(task, deadline: task.deadline, leadDays: days) } }
-                            )) {
-                                ForEach([0, 1, 3, 7, 14, 30], id: \.self) { days in
-                                    Text(days == 0 ? "No lead" : "\(days) \(days == 1 ? "day" : "days")").tag(days)
-                                }
-                            }
-                            .labelsHidden()
-                            .frame(width: 110)
+                            ), options: [0, 1, 3, 7, 14, 30].map { days in
+                                KitOption(value: days, title: days == 0 ? "No lead" : "\(days) \(days == 1 ? "day" : "days") ahead")
+                            }, width: 160)
+                            .frame(width: 130)
                             .disabled(model.busy.contains(task.id))
                         }
                     }
                 }
             }
             line(3, "Commitments not planned") {
-                Text("\(unscheduled.count)").monospacedDigit()
-                if let first = unscheduled.first { Button("Plan steps") { onPlanSteps(first.id) }.buttonStyle(.link) }
+                count("\(unscheduled.count)")
+                if let first = unscheduled.first { Button("Plan steps") { onPlanSteps(first.id) }.buttonStyle(.kitLink) }
             }
             line(4, "Someday") {
-                Text("\(someday.count)").monospacedDigit()
+                count("\(someday.count)")
                 if !someday.isEmpty { toggle(4, "Show") }
             } items: {
                 ForEach(someday.prefix(somedayShown), id: \.id) { task in
-                    HStack {
+                    HStack(spacing: 8) {
                         title(task)
-                        Text(PlanLogic.untouchedText(task)).font(.caption).foregroundStyle(Palette.muted)
-                        Spacer()
+                        Text(PlanLogic.untouchedText(task)).font(.system(size: 12)).foregroundStyle(Palette.muted).lineLimit(1)
+                        Spacer(minLength: 8)
                         Button("Move to this month") {
                             // Into this month takes a parked task out of Parked too.
                             Task {
@@ -87,8 +91,10 @@ struct WeeklyReviewPanel: View {
                                     task, stage: "monthly", flags: PlanLogic.isParked(task) ? ["parked": false] : [:])
                             }
                         }
+                        .buttonStyle(.kit(.secondary, small: true))
+                        .fixedSize()
                         .disabled(model.busy.contains(task.id))
-                        Button("Keep") { save { $0.kept.append(task.id) } }
+                        Button("Keep") { save { $0.kept.append(task.id) } }.buttonStyle(.kit(.quiet, small: true)).fixedSize()
                     }
                 }
             }
@@ -100,16 +106,18 @@ struct WeeklyReviewPanel: View {
                     }
                 } items: {
                     Text("Commitments chosen on Saturday stay for next week; the rest reset on Sunday. Goals are kept per week.")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.system(size: 12)).foregroundStyle(Palette.muted)
                     ForEach(shown.contains(5) ? committed : [], id: \.id) { task in
                         HStack {
-                            Text(PlanLogic.displayedTitle(task.title))
-                            Spacer()
+                            Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(1)
+                            Spacer(minLength: 8)
                             if model.plan.nextWeekTaskIds.contains(task.id) {
-                                Text("Kept for next week").foregroundStyle(Palette.muted)
+                                KitChip(title: "Kept for next week", icon: "checkmark", tone: .ok).fixedSize()
                             } else {
                                 // Sending the commitment again on Saturday keeps it for next week.
                                 Button("Keep for next week") { Task { await model.updatePlanning(task, stage: "committed") } }
+                                    .buttonStyle(.kit(.secondary, small: true))
+                                    .fixedSize()
                                     .disabled(model.busy.contains(task.id))
                             }
                         }
@@ -124,14 +132,15 @@ struct WeeklyReviewPanel: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Next week's commitments and goals").font(.system(size: 13, weight: .semibold))
+                    Text("Next week's commitments and goals").font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Palette.muted)
                     Text("On Saturday, choose commitments to keep and write next week's goals here")
-                        .font(.caption).foregroundStyle(Palette.muted)
+                        .font(.system(size: 12)).foregroundStyle(Palette.subtle)
                 }
-                .padding(.leading, 26)
+                .padding(.leading, 27)
+                .padding(.vertical, 8)
             }
             HStack {
-                Button("GTD overview") { app.route = Route(page: .gtd) }.buttonStyle(.link)
+                Button("GTD overview") { app.route = Route(page: .gtd) }.buttonStyle(.kitLink)
                 Spacer()
                 if let reviewTask = facts.flatMap({ facts in model.byId[facts.reviewTaskId] }), !reviewDone {
                     Button("Finish review") {
@@ -139,15 +148,18 @@ struct WeeklyReviewPanel: View {
                             if await app.complete(reviewTask) == nil { reviewDone = true }
                         }
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.kit(.primary, small: true))
                 } else if !(facts?.reviewTaskId ?? "").isEmpty {
                     // Tasks no longer creates a weekly review task (2026-12-07): without one there is nothing to finish.
-                    Text("Review task completed").foregroundStyle(Palette.muted)
+                    Text("Review task completed").font(.system(size: 12.5)).foregroundStyle(Palette.muted)
                 }
             }
+            .padding(.top, 8)
         }
-        .padding(14)
-        .card()
+        .padding(18)
+        .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(Palette.surface))
+        .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Palette.line))
+        .shadow(color: .black.opacity(0.05), radius: 10, y: 5)
         .task(id: week) {
             progress = ReviewProgress.load(week)
             guard !week.isEmpty else { return }
@@ -174,16 +186,28 @@ struct WeeklyReviewPanel: View {
     }
 
     private func title(_ task: TaskItem) -> some View {
-        Button(PlanLogic.displayedTitle(task.title)) { Task { await app.openTask(task.id) } }
-            .buttonStyle(.plain)
-            .lineLimit(1)
+        Button {
+            Task { await app.openTask(task.id) }
+        } label: {
+            Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(1)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func count(_ value: String) -> some View {
+        Text(value).font(.system(size: 12)).monospacedDigit().foregroundStyle(Palette.muted)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 1)
+            .background(Capsule().fill(Palette.surface2))
     }
 
     private func toggle(_ index: Int, _ label: String) -> some View {
         Button(shown.contains(index) ? "Hide" : label) {
-            if shown.contains(index) { shown.remove(index) } else { shown.insert(index) }
+            withAnimation(.easeOut(duration: 0.16)) {
+                if shown.contains(index) { shown.remove(index) } else { shown.insert(index) }
+            }
         }
-        .buttonStyle(.link)
+        .buttonStyle(.kitLink)
     }
 
     /// One review line: its tick box, title and summary, and its items while shown.
@@ -191,22 +215,25 @@ struct WeeklyReviewPanel: View {
         _ index: Int, _ title: String, @ViewBuilder summary: () -> Summary, @ViewBuilder items: () -> Items
     ) -> some View {
         let ticked = progress.lines.contains(index)
-        return VStack(alignment: .leading, spacing: 6) {
+        return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                Toggle(isOn: Binding(
+                KitCheckbox(isOn: Binding(
                     get: { ticked },
                     set: { value in save { $0.lines = value ? $0.lines + [index] : $0.lines.filter { $0 != index } } }
-                )) { EmptyView() }
-                    .toggleStyle(.checkbox)
-                    .help("Reviewed")
-                Text(title).font(.system(size: 13, weight: .semibold)).strikethrough(ticked).foregroundStyle(ticked ? Palette.muted : Palette.fg)
+                ), round: true)
+                .help("Reviewed")
+                .accessibilityLabel("Reviewed: \(title)")
+                Text(title).font(.system(size: 13.5, weight: .semibold)).strikethrough(ticked, color: Palette.subtle)
+                    .foregroundStyle(ticked ? Palette.muted : Palette.fg)
                 summary()
                 Spacer()
             }
             if shown.contains(index) || index == 5 {
-                VStack(alignment: .leading, spacing: 6) { items() }.padding(.leading, 26)
+                VStack(alignment: .leading, spacing: 8) { items() }.padding(.leading, 27)
             }
         }
+        .padding(.vertical, 8)
+        .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1) }
     }
 
     private func line<Summary: View>(_ index: Int, _ title: String, @ViewBuilder summary: () -> Summary) -> some View {
