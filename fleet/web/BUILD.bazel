@@ -12,6 +12,7 @@ web_package(
     bundle_deps = ["//fleet/deploy:public-navigation"],
     deps = [
         "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
         "//:node_modules/vitest",
         "//contracts:fleet-report-v1/fixtures/healthy.json_data",
         "//fleet/worker/src:newsletter_config_web",
@@ -19,6 +20,7 @@ web_package(
     npm = [
         "@tanstack/react-query",
         "@vitejs/plugin-react",
+        "@ziyixi/ui-kit",
         "react",
         "react-dom",
     ],

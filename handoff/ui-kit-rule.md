@@ -14,6 +14,8 @@ Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.
   website, tests and tooling are exempt); `web_controls_baseline.json` froze 109 uses in 51 files, counts only fall.
   The same check holds every Mac name in `packages/ui-kit/components.toml` to a Swift declaration. Registered in
   `tools/rules/rules.toml`, cited in AGENTS.md, noted in the kit's README.
+- Fleet on the kit: the node choice is `Select`, the time range `Segmented` (the hand-drawn select and radio CSS
+  is gone); Vite dedupes React because the kit is linked with React as a peer (as the site does).
 
 ## Next
 
@@ -26,4 +28,4 @@ Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.
 ## Evidence
 
 - Local Bazel: `//tools/web-controls/...`, `//.github/scripts:audit_test`, `//.github/scripts:docs_test`,
-  `//packages/ui-kit:check`, `//ui:check`.
+  `//packages/ui-kit:check`, `//ui:check`, `//fleet/...` (with `ui_check`).

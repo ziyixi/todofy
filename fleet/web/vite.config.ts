@@ -7,6 +7,8 @@ const navigation = navigationFromConfig();
 
 export default defineConfig({
   plugins: [react()],
+  // @ziyixi/ui-kit is linked from the workspace with React as a peer: one copy of React, the app's own.
+  resolve: { dedupe: ['react', 'react-dom'] },
   // Public navigation (Home, the Newsletter console), declared in ../wrangler.toml, never written in UI source.
   define: {
     'import.meta.env.VITE_HOME_URL': JSON.stringify(navigation.HOME_URL),

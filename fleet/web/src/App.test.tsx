@@ -263,7 +263,7 @@ describe('Fleet owner page', () => {
     show({ ...BASE, freshness: 'fresh', report: fixture, receive_time: '2026-10-03T00:00:00Z' }, [NODE]);
     expect(await screen.findByRole('link', { name: '概览' })).toHaveAttribute('aria-current', 'page');
     await user.click(screen.getByRole('link', { name: '资源' }));
-    expect(await screen.findByRole('radio', { name: '24 小时' })).toBeChecked();
+    expect(await screen.findByRole('button', { name: '24 小时' })).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('link', { name: '资源' })).toHaveAttribute('aria-current', 'page');
     expect(screen.queryByRole('heading', { name: 'Newsletter' })).toBeNull();
   });

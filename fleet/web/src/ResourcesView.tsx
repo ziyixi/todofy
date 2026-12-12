@@ -1,6 +1,7 @@
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toWire } from '@ziyixi/proto/wire-json';
+import { Segmented, Select } from '@ziyixi/ui-kit';
 import type { Node } from '@ziyixi/proto/fleet/ui/v1/node_wire';
 import {
   SummarizeNodeMetricsRequest_Range as Range,
@@ -88,30 +89,24 @@ export function ResourcesView({
     <>
       <div className="filters">
         {nodes.length > 1 ? (
-          <label className="node-select">
-            节点
-            <select value={node.name} onChange={(event) => setChosen(event.target.value)}>
-              {nodes.map((item) => (
-                <option key={item.name} value={item.name}>
-                  {nodeKey(item.name)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <Select<string>
+            label="节点"
+            showLabel
+            value={node.name ?? null}
+            options={nodes.map((item) => ({ value: item.name ?? '', label: nodeKey(item.name) }))}
+            onChange={setChosen}
+          />
         ) : (
           <p className="node-name">
             节点 <strong>{nodeKey(node.name)}</strong>
           </p>
         )}
-        <fieldset className="segmented">
-          <legend className="visually-hidden">时间范围</legend>
-          {RANGES.map((name) => (
-            <label key={name}>
-              <input type="radio" name="range" value={name} checked={range === name} onChange={() => setRange(name)} />
-              <span>{RANGE_LABELS[name]}</span>
-            </label>
-          ))}
-        </fieldset>
+        <Segmented
+          label="时间范围"
+          options={RANGES.map((name) => ({ value: name, label: RANGE_LABELS[name] }))}
+          value={range}
+          onChange={setRange}
+        />
       </div>
       <p className="scope-note">
         {grid

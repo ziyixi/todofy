@@ -10,10 +10,6 @@
     "date-input": 1,
     "radio": 1
   },
-  "fleet/web/src/ResourcesView.tsx": {
-    "radio": 1,
-    "select": 1
-  },
   "links/web/src/view.ts": {
     "checkbox": 1,
     "date-input": 1,

@@ -67,12 +67,12 @@ describe('resources view', () => {
     const user = userEvent.setup();
     const spy = show([NODE]);
     await screen.findByRole('group', { name: /^CPU 使用率/ });
-    const week = screen.getByRole('radio', { name: '7 天' });
+    const week = screen.getByRole('button', { name: '7 天' });
     await user.click(week);
-    expect(week).toBeChecked();
+    expect(week).toHaveAttribute('aria-pressed', 'true');
     expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ range: Range.WEEK }));
-    await user.keyboard('{ArrowRight}');
-    expect(screen.getByRole('radio', { name: '30 天' })).toBeChecked();
+    await user.keyboard('{Tab}{Enter}');
+    expect(screen.getByRole('button', { name: '30 天' })).toHaveAttribute('aria-pressed', 'true');
     expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ range: Range.MONTH }));
   });
   it('says when a range has no workload data and keeps empty charts framed', async () => {
@@ -91,7 +91,8 @@ describe('resources view', () => {
     const user = userEvent.setup();
     const spy = show([NODE, { ...NODE, name: 'nodes/edge' }]);
     await screen.findByRole('group', { name: /^CPU 使用率/ });
-    await user.selectOptions(screen.getByRole('combobox', { name: '节点' }), 'nodes/edge');
+    await user.click(screen.getByRole('button', { name: /^节点/ }));
+    await user.click(screen.getByRole('option', { name: 'edge' }));
     expect(spy).toHaveBeenLastCalledWith(expect.objectContaining({ name: 'nodes/edge' }));
   });
 });
