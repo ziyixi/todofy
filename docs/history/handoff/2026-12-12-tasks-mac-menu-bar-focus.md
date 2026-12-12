@@ -1,7 +1,8 @@
 # Tasks Mac: the menu bar follows Focus, whole rows click
 
 Branch: claude/project-thread-pidcuk
-Status: in-progress
+Status: merged
+Archived: 2026-12-12
 Updated: 2026-12-12
 
 ## Done
@@ -27,7 +28,8 @@ Updated: 2026-12-12
 
 ## Verification
 
-- Mac compile and the 2× snapshots against `preview.py` (menu bar running, on a break, before a session; the icons).
+- Mac compile (SwiftPM) and Xcode build and tests on the macOS runner; 2× snapshots against `preview.py`: menu bar
+  running, with Add step typed, on a break, before a session, the icons; task details with Planning open.
 
 ## Left
 
