@@ -1276,7 +1276,8 @@ export class RouterEngine extends DurableObject<Env> {
         req.effort ||
         req.maxOutputTokens ||
         req.outputSchemaJson ||
-        req.allowFallback)
+        req.allowFallback ||
+        req.thinkingOff)
     )
       invalid('INVALID_MODEL_REQUEST', 'A conversation turn supplies only its context, input and deadline.');
     if (req.conversation && this.turns.has(req.conversation))

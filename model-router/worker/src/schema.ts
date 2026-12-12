@@ -104,6 +104,9 @@ export function validateConfig(config: GenerateRequest): void {
   if (route.provider === 'workers_ai') invalid('MODEL_CAPABILITY_UNSUPPORTED', 'This model does not generate text.');
   if (config.effort && !route.efforts.includes(config.effort))
     invalid('PARAMETER_UNSUPPORTED', 'This model does not support the requested effort.');
+  // Haiku runs without thinking at effort high or below, which are all the efforts its route offers.
+  if (config.thinkingOff && !route.upstreamModel.startsWith('claude-haiku'))
+    invalid('PARAMETER_UNSUPPORTED', 'Only a Claude Haiku model can run without thinking.');
   if (config.maxOutputTokens && route.provider === 'codex')
     invalid('PARAMETER_UNSUPPORTED', 'Codex does not support an output token cap.');
   if (

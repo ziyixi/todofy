@@ -420,6 +420,26 @@ describe('Claude adapter', () => {
     expect(result.error).toBeUndefined();
     expect(result.output).toBe('[{"value":"synthetic"}]');
   });
+
+  it('turns thinking off only for Haiku', async () => {
+    const fetcher = vi
+      .fn<typeof fetch>()
+      .mockResolvedValue(Response.json({ ...claudeMessage(), model: 'claude-haiku-5-5' }));
+    const haiku = { ...context('anthropic', fetcher), route: routeFor('claude-haiku-5-5') };
+    const result = await generateClaude(config({ model: 'claude-haiku-5-5', thinkingOff: true }), 'synthetic', haiku);
+    expect(result.error).toBeUndefined();
+    expect(requestBody(fetcher)['thinking']).toEqual({ type: 'disabled' });
+    expect(requestBody(fetcher)['output_config']).toMatchObject({ effort: 'low' });
+    for (const [request, route] of [
+      [config({ thinkingOff: true }), routeFor('claude-opus-5-5')],
+      [config({ model: 'claude-sonnet-5-5', thinkingOff: true }), routeFor('claude-sonnet-5-5')],
+    ] as const) {
+      const refused = vi.fn<typeof fetch>();
+      const outcome = await generateClaude(request, 'synthetic', { ...context('anthropic', refused), route });
+      expect(outcome.error?.code).toBe(3);
+      expect(refused).not.toHaveBeenCalled();
+    }
+  });
 });
 
 function createInstruction(text: string, cache = false): GenerateRequest['instructions'][number] {
