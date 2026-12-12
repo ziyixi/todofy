@@ -385,3 +385,18 @@ def test_authored_selection_budget_outlasts_slow_model_turns():
     (selection,) = [n for n in definition.nodes if n.type == "selection"]
     assert selection.on_error == "stop"
     assert selection.params == {"max_tasks": 8, "timeout_seconds": 420}
+
+
+def test_authored_story_budgets_outlast_medium_effort_turns():
+    # A brief is up to four Sol turns (write, review and one repair of each),
+    # about a minute each at medium effort; a deep read is longer.
+    source = pathlib.Path(__file__).resolve().parents[1] / "content-config"
+    definition = content_config.config_definition(
+        content_config.build_directory(source, "a" * 40)
+    )
+    budgets = {
+        n.type: n.params["timeout_seconds"]
+        for n in definition.nodes
+        if n.type in {"story_brief", "story_deep"}
+    }
+    assert budgets == {"story_brief": 420, "story_deep": 600}

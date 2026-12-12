@@ -4,15 +4,19 @@ Branch: none
 Status: follow-up
 Updated: 2026-12-12
 
+## Done
+
+- Gateway release (2026-12-12): the Router catalog lists `gpt-6.2-sol` and `gpt-6.1-sol` on the codex provider; a
+  standalone `gpt-6.2-sol` generation and a `gpt-6.2-sol` research context with an output schema (effort `high`, two
+  turns, then close) answered with `billing_kind` subscription, searched and returned schema-valid JSON.
+- First scheduled run (2026-12-12, efforts medium/high): delivered, but only 2 stories after 7 calls were cut by node
+  budgets; the change archived as `docs/history/handoff/2026-12-12-newsletter-codex-effort-budgets.md` lowered the
+  efforts and widened the story budgets.
+
 ## Remaining
 
-- After the gateway release: the Codex gateway's `/healthz` shows the new source SHA; through the owner console a
-  standalone `gpt-6.2-sol` generation and a `gpt-6.2-sol` research context with an output schema answer with
-  `billing_kind` subscription, search, return schema-valid JSON and close.
-- The first scheduled run on `gpt-6.2-sol` (06:00 PT after the release): ready and delivered, no model call lost to
+- The next scheduled run after that change (06:00 PT): ready and delivered, no model call lost to `interrupted`,
   `MODEL_INVALID_ANSWER`, `MODEL_UNSUPPORTED_TOOL`, `MODEL_AUTH`, `MODEL_QUOTA` or `MODEL_TIMEOUT`, published stories
-  near the Codex level of 2026-12-01..04 (5-6 a day with one deep read). Those runs took 17-21 min at the model's
-  default effort; with the per-job efforts (change archived as
-  `docs/history/handoff/2026-12-12-newsletter-codex-efforts.md`) expect longer, well inside the 7200 s budget.
+  near the Codex level of 2026-12-01..04 (5-6 a day with one deep read), run time near the 17-21 min of those days.
 
 Released by the change archived in `docs/history/handoff/2026-12-12-newsletter-codex-sol.md`.
