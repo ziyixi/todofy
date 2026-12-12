@@ -23,8 +23,8 @@ id = "ui"
 name = "组件库"
 description = "统一的设计语言：令牌、组件和用法示例"
 group = "apps"
-icon = "layout-grid"
-accent = "violet"
+icon = "notebook-pen"
+accent = "teal"
 access = true
 url_path = "/"
 # Every code its Ops status reports (worker/src/ops-status.ts).

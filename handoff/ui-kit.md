@@ -16,8 +16,8 @@ Updated: 2026-12-12
   `test/registry.test.ts` keeps it, kit.css and index.ts in step and checks kit.css uses only declared tokens.
 - `packages/ui-tokens`: kit tokens added (control heights with a touch-screen size, glass, pop/raised/lift shadows,
   focus ring, accent-soft, separator, scrim, knob, `--pc-text-2xs`, `--pc-radius-xs`/`-pop`). Additive only.
-- The library's site, a new owner app `ui` (`tools/new_app.py`, host `ui.<zone>`, Home tile 组件库, switcher icon
-  `layout-grid`): `ui/web` is a Primer-style catalogue (overview, nine foundation pages, one page per component with
+- The library's site, a new owner app `ui` (`tools/new_app.py`, host `ui.<zone>`, Home tile 组件库 with the
+  existing `notebook-pen` icon, since adding a value to the registry's closed icon list breaks open tabs): `ui/web` is a Primer-style catalogue (overview, nine foundation pages, one page per component with
   live examples, React and HTML code, props, when to use / not, keyboard and screen reader, the Mac name); the Worker
   serves the built site from static assets behind Access with the strict CSP. `ui_check.json` covers all 33 pages.
 - Release jobs pass only the secrets their unit reads: `ci_jobs.release_secrets` (the deploy token, each input of the
