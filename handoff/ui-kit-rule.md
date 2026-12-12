@@ -16,12 +16,15 @@ Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.
   `tools/rules/rules.toml`, cited in AGENTS.md, noted in the kit's README.
 - Fleet on the kit: the node choice is `Select`, the time range `Segmented` (the hand-drawn select and radio CSS
   is gone); Vite dedupes React because the kit is linked with React as a peer (as the site does).
-- Todofy on the kit: both model choices and the digest's top-N are `Select` (a test helper `choose` drives it);
+- Todofy on the kit: both model choices and the digest's top-N are `Select`;
   the kit's `Select` gained `firstFocus` (a dialog's first focus, through `data-autofocus`).
 - Model Router on the kit: the request filters (time, app, model, state) and the playground's model and effort are
   `Select`/`TextField`, its two check boxes `Checkbox`.
 - Kit: `@ziyixi/ui-kit/testing` `chooseOption` (tests pick an option the way the owner does); its check box, toggle
   and field rules now hold against an app's global `label`/`input` rules (a column label, a 37 px input).
+- Kit dates: `DateField` (a field-like trigger and the kit's own month panel with 今天/清除, min/max), `Calendar`
+  (the month inline), `TimeField` (24-hour hours and minutes in two boxes) and the helpers `dayOf`, `shiftDay`,
+  `dayLabel`; pages 日期 and 时间 on the site. Apps' `<input type="date|datetime-local|time">` move onto them.
 
 ## Next
 
