@@ -8,7 +8,7 @@ import {
 } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import type { ViewContext } from '../app.ts';
-import { button, card, el, fill } from '@ziyixi/ui-dom';
+import { card, el, fill, kitButton } from '@ziyixi/ui-dom';
 import {
   classificationProvider,
   classificationProviderName,
@@ -135,8 +135,8 @@ export function unreadClassificationCard(
   let timer: number | undefined;
   const progress = el('div', { class: 'unread-progress', role: 'status', 'aria-live': 'polite' });
   const feedback = el('p', { class: 'hint warn', role: 'status', hidden: true });
-  const start = button('整理当前未读', () => void begin(), { class: 'primary' });
-  const refresh = button('刷新进度', () => void load());
+  const start = kitButton('整理当前未读', () => void begin(), { kind: 'primary' });
+  const refresh = kitButton('刷新进度', () => void load());
 
   const active = () =>
     batch?.state === UnreadClassification_State.SCANNING || batch?.state === UnreadClassification_State.RUNNING;

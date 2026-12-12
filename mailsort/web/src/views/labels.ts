@@ -1,7 +1,7 @@
 /** The four fixed Gmail priorities, with historical examples available on demand. */
 import { Label_GmailState, type Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { button, card, el, fill } from '@ziyixi/ui-dom';
+import { card, el, fill, kitButton } from '@ziyixi/ui-dom';
 import type { ViewContext } from '../app.ts';
 import { PRIORITIES } from '../priorities.ts';
 import { allLabels, frame } from './common.ts';
@@ -73,7 +73,7 @@ export async function renderLabels(ctx: ViewContext): Promise<void> {
     setup.classList.add('priority-setup');
     setup.setAttribute('aria-label', '启用分级');
     const result = el('p', { class: 'hint', role: 'status', hidden: true });
-    const start = button('启用 P1–P4 分级', () => void initialize(), { class: 'primary' });
+    const start = kitButton('启用 P1–P4 分级', () => void initialize(), { kind: 'primary' });
     const list = el('ul', { class: 'label-list', 'aria-label': '分级' });
     const counts = new Map((report?.labels ?? []).map((row) => [row.label, row.autoCount]));
     const countHint = el(

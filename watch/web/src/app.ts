@@ -92,7 +92,10 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
         link(target, label, target === '/' ? path === '/' : path.startsWith(target), 'pc-tab'),
       ),
     );
-    end.replaceChildren(link('/new', '添加', path === '/new', 'add'));
+    // 添加 is a link drawn as the kit's primary button.
+    const add = link('/new', '添加', path === '/new', 'pc-btn add');
+    add.dataset.kind = 'primary';
+    end.replaceChildren(add);
     document.title = pageTitle(path);
     const route = ROUTES.map(([pattern, view]) => [pattern.exec(path), view] as const).find(
       ([match]) => match !== null,

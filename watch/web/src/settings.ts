@@ -34,7 +34,7 @@ import {
   WatchSourceSchema,
   type Watch,
 } from '@ziyixi/proto/watch/ui/v1/watch_pb';
-import { button, checkbox, el, fill, selectField, textField, type Child } from '@ziyixi/ui-dom';
+import { checkbox, el, fill, kitLink, selectField, textField, type Child } from '@ziyixi/ui-dom';
 import { INTERVALS } from './format.ts';
 
 /** The update_mask of the settings form's save (AIP-134): what it edits, and the etag (AIP-154). */
@@ -514,13 +514,13 @@ function ignoredLines(draft: Draft, options: FormOptions): HTMLElement[] {
       el('span', { class: 'text' }, line),
       options.onUnignore === undefined
         ? null
-        : button(
+        : kitLink(
             '取消忽略',
             () => {
               const take = options.onUnignore;
               if (take !== undefined) void take(line);
             },
-            { class: 'link small', 'aria-label': `取消忽略：${line.slice(0, 40)}` },
+            { 'aria-label': `取消忽略：${line.slice(0, 40)}` },
           ),
     ),
   );

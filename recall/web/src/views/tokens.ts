@@ -4,7 +4,7 @@ import { MachineTokenSchema, type MachineToken } from '@ziyixi/proto/recall/ui/v
 import { api } from '../api.ts';
 import type { ViewContext } from '../app.ts';
 import { disclosure, menu, type MenuAction } from '../components.ts';
-import { button, el, fill, textField, toast } from '@ziyixi/ui-dom';
+import { el, fill, kitButton, textField, toast } from '@ziyixi/ui-dom';
 import { ago, ms, span } from '../format.ts';
 import { act } from './common.ts';
 
@@ -125,7 +125,7 @@ function tokenRow(
           'div',
           {},
           el('p', { class: 'hint' }, words.none),
-          button('生成', () => void regenerate(row, false), { class: 'small' }),
+          kitButton('生成', () => void regenerate(row, false), { size: 's' }),
         )
       : tokenSummary(row),
     until === null ? null : el('p', { class: 'hint' }, `旧口令 ${span(until - ctx.host.now())}内仍可用`),
@@ -201,15 +201,15 @@ function renameForm(row: TokenRow): { rename: HTMLFormElement; field: HTMLInputE
     maxlength: '80',
     autocomplete: 'off',
   });
-  const cancel = button(
+  const cancel = kitButton(
     '取消',
     () => {
       rename.hidden = true;
       field.value = label;
     },
-    { class: 'quiet small' },
+    { kind: 'quiet', size: 's' },
   );
-  const save = el('button', { type: 'submit', class: 'small' }, '保存名称');
+  const save = el('button', { type: 'submit', class: 'pc-btn', 'data-size': 's' }, '保存名称');
   const rename = el(
     'form',
     { class: 'actions token-rename', hidden: true, 'aria-label': `修改 ${label} 的名称` },
@@ -338,7 +338,7 @@ function onceBox(token: string, name: string): HTMLElement {
       'div',
       { class: 'actions' },
       textField(field),
-      button('复制', () => void copy()),
+      kitButton('复制', () => void copy()),
     ),
     el('p', { class: 'hint' }, `扩展里的服务器地址：${window.location.origin}`),
   );
@@ -356,7 +356,7 @@ function addToken(
     maxlength: '80',
     autocomplete: 'off',
   });
-  const make = el('button', { type: 'submit', class: 'small' }, '添加口令');
+  const make = el('button', { type: 'submit', class: 'pc-btn', 'data-size': 's' }, '添加口令');
   const form = el('form', { class: 'actions token-add', 'aria-label': '添加插件口令' }, textField(field), make);
   form.addEventListener('submit', (event) => {
     event.preventDefault();

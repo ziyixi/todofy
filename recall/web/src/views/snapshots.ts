@@ -3,7 +3,7 @@ import type { Document, Page } from '@ziyixi/proto/recall/ui/v1/page_pb';
 import { api, errorMessage } from '../api.ts';
 import type { ViewContext } from '../app.ts';
 import { card, errorLine, keys, skeleton } from '../components.ts';
-import { button, el, fill, typing } from '@ziyixi/ui-dom';
+import { button, el, fill, kitButton, kitIcon, kitIconButton, typing } from '@ziyixi/ui-dom';
 import { clock, dateText, ms } from '../format.ts';
 import { marked } from '../marks.ts';
 
@@ -97,7 +97,7 @@ export async function snapshotsCard(
       fill(more);
       return;
     }
-    const load = button('更多快照', () => {
+    const load = kitButton('更多快照', () => {
       load.disabled = true;
       void api.listDocuments({ parent: page.name, pageSize: DOCUMENTS_PAGE, pageToken: next }).then(
         (answer) => {
@@ -151,8 +151,8 @@ function documentCard(
       'div',
       { class: 'find' },
       where,
-      button('↑', () => show(current - 1, true), { class: 'quiet icon', 'aria-label': '上一处' }),
-      button('↓', () => show(current + 1, true), { class: 'quiet icon', 'aria-label': '下一处' }),
+      kitIconButton(kitIcon('chevronUp'), '上一处', () => show(current - 1, true)),
+      kitIconButton(kitIcon('chevronDown'), '下一处', () => show(current + 1, true)),
       keys([['n'], '下一处'], [['N'], '上一处']),
     );
     const onKey = (event: KeyboardEvent) => {

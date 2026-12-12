@@ -8,7 +8,7 @@
 import { Change_State } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { Watch_State, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, conflictWatch, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { button, el, emptyState, fill, textField, toast } from '@ziyixi/ui-dom';
+import { el, emptyState, fill, kitButton, segmented, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, relative, watchState, when } from '../format.ts';
 import { currentEvidence } from '../evidence.ts';
 import { draftOf, SAVE_MASK, settingsForm, watchOf } from '../settings.ts';
@@ -61,7 +61,7 @@ function actButton(
   run: (requestId: string) => Promise<Watch>,
   { done, reload }: { readonly done: string; readonly reload: () => void },
 ): HTMLButtonElement {
-  return button(
+  return kitButton(
     label,
     () => {
       const requestId = newRequestId();
@@ -73,7 +73,7 @@ function actButton(
         (error: unknown) => toast(errorMessage(error)),
       );
     },
-    { class: 'small' },
+    { size: 's' },
   );
 }
 
@@ -97,7 +97,7 @@ function watchActions(
           done: '已暂停',
           reload,
         }),
-    button(
+    kitButton(
       '删除',
       () => {
         const question = {
@@ -118,7 +118,7 @@ function watchActions(
           );
         });
       },
-      { class: 'small danger' },
+      { kind: 'danger-quiet', size: 's' },
     ),
   );
 }
@@ -146,7 +146,7 @@ function renderSettings(
     draft.uri = uri.value.trim();
   });
   const requestId = newRequestId();
-  const save = button(
+  const save = kitButton(
     '保存设置',
     () => {
       // Only what the form edits (SAVE_MASK): a field it does not show, and the ignored lines, stay as stored.
@@ -163,7 +163,7 @@ function renderSettings(
         },
       );
     },
-    { class: 'primary' },
+    { kind: 'primary' },
   );
   settings.replaceChildren(
     el('summary', {}, '设置'),
@@ -186,16 +186,10 @@ export async function renderDetail(ctx: ViewContext, id = ''): Promise<void> {
   let ignoredLines: readonly string[] = [];
   const loadChanges = async () => {
     tabs.replaceChildren(
-      ...FILTERS.map(([value, label]) =>
-        button(
-          label,
-          () => {
-            filter = value;
-            void loadChanges();
-          },
-          { class: 'small', 'aria-pressed': String(filter === value) },
-        ),
-      ),
+      segmented('显示哪些变化', FILTERS, filter, (value) => {
+        filter = value;
+        void loadChanges();
+      }),
     );
     try {
       const page = await api.listChanges({ parent: name, filter, pageSize: 50 });

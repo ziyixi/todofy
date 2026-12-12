@@ -4,7 +4,7 @@ import type { DeviceStatus, ServiceStatus } from '@ziyixi/proto/recall/ui/v1/sta
 import type { ViewContext } from '../app.ts';
 import { api } from '../api.ts';
 import { card, disclosure } from '../components.ts';
-import { button, el } from '@ziyixi/ui-dom';
+import { el, kitButton } from '@ziyixi/ui-dom';
 import { ago, count, ms, span } from '../format.ts';
 import { act } from './common.ts';
 
@@ -113,25 +113,25 @@ function deviceRow(ctx: ViewContext, device: DeviceStatus, now: number, removed:
   });
   const actions = el('div', { class: 'device-actions' }, visits);
   if (device.hasRecords === false && device.queuedCount === 0) {
-    const clear = button(
+    const clear = kitButton(
       '移除空连接',
       () => {
         clear.hidden = true;
         confirmation.hidden = false;
         confirm.focus();
       },
-      { class: 'quiet small', 'aria-label': `移除空连接 ${device.label} ${device.extensionVersion}` },
+      { kind: 'quiet', size: 's', 'aria-label': `移除空连接 ${device.label} ${device.extensionVersion}` },
     );
-    const cancel = button(
+    const cancel = kitButton(
       '取消',
       () => {
         confirmation.hidden = true;
         clear.hidden = false;
         clear.focus();
       },
-      { class: 'quiet small' },
+      { kind: 'quiet', size: 's' },
     );
-    const confirm = button(
+    const confirm = kitButton(
       '确认移除',
       () => {
         if (confirm.disabled) return;
@@ -144,7 +144,7 @@ function deviceRow(ctx: ViewContext, device: DeviceStatus, now: number, removed:
           confirm.disabled = cancel.disabled = false;
         });
       },
-      { class: 'small danger' },
+      { kind: 'danger-quiet', size: 's' },
     );
     const confirmation = el(
       'div',

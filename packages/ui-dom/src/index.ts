@@ -4,7 +4,21 @@
  * @ziyixi/ui-kit's React components from its React-free part (`@ziyixi/ui-kit/plain`); an app loads
  * `@ziyixi/ui-kit/kit.css` for them. An app keeps its own components where only it uses them.
  */
-export { TOAST_MS, button, el, fill, toast, typing, type Attributes, type Child } from './dom.ts';
+export {
+  TOAST_MS,
+  button,
+  el,
+  fill,
+  kitButton,
+  kitIconButton,
+  kitLink,
+  toast,
+  typing,
+  type Attributes,
+  type Child,
+  type KitButtonKind,
+  type KitButtonOptions,
+} from './dom.ts';
 export { card, emptyState, kpi, meter, segmented } from './components.ts';
 export { checkbox, type CheckboxOptions } from './checkbox.ts';
 export { confirmDialog, confirmMessage, type ConfirmOptions } from './confirm.ts';

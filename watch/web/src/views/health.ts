@@ -14,7 +14,7 @@ import {
 import type { ServiceStatus } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import type { Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, backupApi, errorMessage, listAllWatches } from '../api.ts';
-import { button, el, emptyState, fill, textField, toast } from '@ziyixi/ui-dom';
+import { el, emptyState, fill, kitButton, textField, toast } from '@ziyixi/ui-dom';
 import { HEALTH_GROUPS, healthGroup, relative, when, type HealthGroup } from '../format.ts';
 import type { ViewContext } from '../app.ts';
 import { watchRow } from './watches.ts';
@@ -87,7 +87,7 @@ function restoreSection(
         toast(errorMessage(error));
       });
     };
-    const start = button('从备份恢复', () => {
+    const start = kitButton('从备份恢复', () => {
       void ctx.host
         .confirm({ title: '把备份恢复到这个空的存储？', body: '恢复完成前不能修改。', confirmLabel: '恢复' })
         .then((yes) => {

@@ -4,7 +4,7 @@
  * disclosure, a small ⋯ menu, the keys hint, skeleton rows, the error line with 重试, the site badge and the
  * searchable picker. Plain DOM, text only ever as text.
  */
-import { button, el, meter as sharedMeter, textField, type Child } from '@ziyixi/ui-dom';
+import { el, kitButton, kitIcon, kitIconButton, meter as sharedMeter, textField, type Child } from '@ziyixi/ui-dom';
 
 export { card, emptyState, kpi, segmented } from '@ziyixi/ui-dom';
 
@@ -34,13 +34,14 @@ export function menu(name: string, actions: readonly MenuAction[]): HTMLElement 
   menus += 1;
   const id = `menu-${String(menus)}`;
   const items = el('span', { id, class: 'menu-items', hidden: true });
-  const opener = button(
-    '⋯',
+  const opener = kitIconButton(
+    kitIcon('more'),
+    name,
     () => {
       if (items.hidden) open();
       else close();
     },
-    { class: 'quiet icon', 'aria-label': name, 'aria-expanded': 'false', 'aria-controls': id },
+    { 'aria-expanded': 'false', 'aria-controls': id },
   );
   const box = el('span', { class: 'menu' }, items, opener);
   // Once a click or a key is done, not on a focus change: an open menu widens its line, and closing it as a press
@@ -67,13 +68,13 @@ export function menu(name: string, actions: readonly MenuAction[]): HTMLElement 
   };
   items.append(
     ...actions.map(([text, run, tone]) =>
-      button(
+      kitButton(
         text,
         () => {
           close();
           run();
         },
-        { class: tone === undefined ? 'quiet small' : `quiet small ${tone}` },
+        { kind: tone === undefined ? 'quiet' : 'danger-quiet', size: 's' },
       ),
     ),
   );
@@ -115,7 +116,7 @@ export function errorLine(message: string, retry: () => void): HTMLElement {
     'p',
     { class: 'error-line', role: 'alert' },
     el('span', {}, message),
-    button('重试', retry, { class: 'small' }),
+    kitButton('重试', retry, { size: 's' }),
   );
 }
 

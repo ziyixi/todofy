@@ -151,7 +151,7 @@ a {
   gap: var(--space-3);
 }
 
-/* Controls. A plain button is the ghost button: a hairline on the surface. */
+/* Controls. Actions are the kit's buttons (`.pc-btn`); a plain button here is the toast's own. */
 input,
 textarea,
 button {
@@ -176,40 +176,6 @@ button {
 
 button:hover {
   background: var(--sunken);
-}
-
-button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
-  font-weight: 600;
-}
-
-button.primary:hover {
-  opacity: 0.92;
-}
-
-/* Text only: a secondary action that should not pull the eye (跳过, 取消). */
-button.quiet {
-  border-color: transparent;
-  background: none;
-  color: var(--muted);
-}
-
-button.quiet:hover {
-  color: var(--ink);
-  background: var(--sunken);
-}
-
-button.danger {
-  color: var(--danger);
-}
-
-/* A smaller button inside a line (查看, 删除, 保存). */
-button.small {
-  min-height: 32px;
-  padding: 0 12px;
-  font-size: 13px;
 }
 
 button:disabled {
@@ -410,37 +376,6 @@ button.link {
   font-size: 13px;
   text-overflow: ellipsis;
   white-space: nowrap;
-}
-
-/* A row's answers: the model's options, each with its probability after the name, then 其他… and, at the end of the
-   line (or of the next, on a narrow phone), 跳过. A little tighter than other actions, so a typical row (one label, 都不是,
-   其他…, 跳过) is one line at 375 px. */
-.answers {
-  gap: var(--space-2) 6px;
-  margin-top: 2px;
-}
-
-.answers button {
-  padding: 0 12px;
-}
-
-.answers button.quiet {
-  padding: 0 var(--space-2);
-}
-
-.answers .skip {
-  margin-left: auto;
-}
-
-.answers .odds {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 400;
-}
-
-.answers .primary .odds {
-  color: inherit;
-  opacity: 0.8;
 }
 
 /* The undo's own range: its two ends side by side, stacked on a phone; each end a day and a time. */

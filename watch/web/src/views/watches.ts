@@ -6,7 +6,7 @@
 import { quoteLiteral } from '@ziyixi/proto/filter';
 import { WatchHealth_Outcome, Watch_Fetcher, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, errorMessage, listAllWatches, newRequestId, withRetry } from '../api.ts';
-import { button, el, emptyState, textField, toast } from '@ziyixi/ui-dom';
+import { el, emptyState, kitButton, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, hostOf, relative, watchIdOf, watchState } from '../format.ts';
 import type { ViewContext } from '../app.ts';
 
@@ -50,7 +50,7 @@ export function watchRow(ctx: ViewContext, watch: Watch, onChange: () => void): 
       'div',
       { class: 'actions' },
       watch.newChangeCount > 0 ? el('span', { class: 'chip new' }, `${String(watch.newChangeCount)} 个新变化`) : null,
-      button(
+      kitButton(
         '立即检查',
         () => {
           const requestId = newRequestId();
@@ -62,7 +62,7 @@ export function watchRow(ctx: ViewContext, watch: Watch, onChange: () => void): 
             (error: unknown) => toast(errorMessage(error)),
           );
         },
-        { class: 'small' },
+        { size: 's' },
       ),
     ),
   );

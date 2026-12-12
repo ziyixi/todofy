@@ -15,7 +15,7 @@ import type { Settings } from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { api, errorMessage } from '../api.ts';
 import { card, errorLine, menu, type MenuAction } from '../components.ts';
 import { dayKey } from '../day.ts';
-import { button, el, fill, toast } from '@ziyixi/ui-dom';
+import { el, fill, kitButton, toast } from '@ziyixi/ui-dom';
 import { clock, dateText, duration, ms, shortWhen } from '../format.ts';
 import { highlightWords, marked } from '../marks.ts';
 import type { ViewContext } from '../app.ts';
@@ -106,7 +106,7 @@ function visitsCard(
       more,
       next === ''
         ? null
-        : button('更多', () => {
+        : kitButton('更多', () => {
             void api
               .listVisits({ parent: page.name, orderBy: 'start_time desc', pageSize: VISITS_PAGE, pageToken: next })
               .then(

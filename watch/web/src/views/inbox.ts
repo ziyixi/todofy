@@ -4,7 +4,7 @@
  * "忽略这一行" per line. Changes waiting for their confirmation fetch are counted, not listed.
  */
 import { api, errorMessage } from '../api.ts';
-import { button, el, emptyState } from '@ziyixi/ui-dom';
+import { el, emptyState, kitButton } from '@ziyixi/ui-dom';
 import type { ViewContext } from '../app.ts';
 import { changeCard } from './changes.ts';
 
@@ -29,7 +29,7 @@ export async function renderInbox(ctx: ViewContext): Promise<void> {
           el(
             'p',
             { class: 'more' },
-            button('更多', () => void loadInbox(page.nextPageToken)),
+            kitButton('更多', () => void loadInbox(page.nextPageToken)),
           ),
         );
       if (list.childElementCount === 0) list.append(emptyState('没有新变化'));

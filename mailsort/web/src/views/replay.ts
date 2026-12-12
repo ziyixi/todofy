@@ -3,7 +3,7 @@ import type { Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import { ReplayEvaluation_State, type ReplayEvaluation } from '@ziyixi/proto/mailsort/ui/v2/replay_pb';
 import { ApiError, api, errorMessage } from '../api.ts';
 import { card, kpi, meter } from '../components.ts';
-import { button, el, fill } from '@ziyixi/ui-dom';
+import { el, fill, kitButton } from '@ziyixi/ui-dom';
 import { labelText, when } from '../format.ts';
 
 function results(replay: ReplayEvaluation, labels: readonly Label[]): HTMLElement[] {
@@ -75,7 +75,7 @@ export async function replayCard(labels: readonly Label[]): Promise<HTMLElement>
   );
   const content = el('div', { class: 'replay-results' });
   const feedback = el('p', { class: 'hint warn', role: 'status', hidden: true });
-  const refresh = button('刷新历史记录', () => void load());
+  const refresh = kitButton('刷新历史记录', () => void load());
   let busy = false;
 
   const load = async () => {

@@ -62,19 +62,7 @@ h2 {
   padding-top: env(safe-area-inset-top);
 }
 
-a.add {
-  display: inline-flex;
-  align-items: center;
-  min-height: 2.25rem;
-  padding: 0.3rem 0.9rem;
-  border-radius: var(--pc-radius-m);
-  background: var(--accent);
-  color: var(--accent-fg);
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
+/* 添加 (the kit's primary button) while its page is open. */
 a.add[aria-current='page'] {
   box-shadow:
     0 0 0 2px var(--panel),
@@ -88,6 +76,7 @@ button {
   color: inherit;
 }
 
+/* Watch's own buttons (a page's blocks, the toast's action); every action is the kit's `.pc-btn` or `.pc-link`. */
 button {
   min-height: 2.75rem;
   padding: 0.5rem 1rem;
@@ -97,34 +86,12 @@ button {
   cursor: pointer;
 }
 
-button.small {
-  min-height: 2.25rem;
-  padding: 0.3rem 0.75rem;
-  font-size: 0.9rem;
-}
-
-button.primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-fg);
-  font-weight: 600;
-}
-
-button.danger {
-  color: var(--danger);
-}
-
 button.link {
   border: 0;
   background: none;
   color: var(--accent);
   min-height: 0;
   padding: 0.25rem 0.5rem;
-}
-
-button[aria-pressed='true'] {
-  border-color: var(--accent);
-  box-shadow: inset 0 0 0 1px var(--accent);
 }
 
 button:disabled {
@@ -153,6 +120,11 @@ button:disabled {
 .list {
   display: grid;
   gap: 0.6rem;
+}
+
+/* The watches' filter box stands apart from the list under it. */
+.pc-field + .list {
+  margin-top: 0.75rem;
 }
 
 /* A change's or a watch's card is the kit's; its lines keep their own tight spacing. */

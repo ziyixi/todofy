@@ -1,4 +1,4 @@
-# Component library: the site's Access application, and the plain apps' buttons
+# Component library: the site's Access application, and the plain apps' toast
 
 Branch: none
 Status: follow-up
@@ -14,9 +14,10 @@ Updated: 2026-12-12
    `.github/scripts/drift_desired.py` (the site's Worker gains its ACCESS_AUDIENCE binding), raise
    `ui/deploy/deploy-vars.mjs`'s guard to 'strict', and open the site through Access. Until then the Worker refuses
    every owner request (the site's README "Before its first real use").
-2. The framework-free apps (Links, Watch, Recall, Mailsort) still draw their own buttons (44 px, their own primary,
-   small and quiet kinds): move them onto the kit's `.pc-btn` (`data-kind`, `data-size`), keeping a 44 px target on
-   a touch screen where an app's own check asks for it.
+2. The framework-free apps still draw their own toast (a dark bar at the foot of the page, `.toast`, with its own
+   button): Watch, Recall and Mailsort through `@ziyixi/ui-dom`'s `toast()`, Links through its own copy. Move
+   `toast()` onto the kit's `.pc-toast` in a `.pc-toast-region` with a `kitLink` action, give Links the shared one,
+   and drop the apps' `.toast` rules and the plain `button` rules left only for it.
 
 ## Done
 
@@ -27,4 +28,5 @@ Updated: 2026-12-12
   Mailsort on them (`docs/history/handoff/2026-12-12-ui-kit-dom.md`), Storage's console on the kit with rule UI-KIT's
   ledger empty (`docs/history/handoff/2026-12-12-ui-kit-storage.md`), the plain apps' cards, numbers, meters,
   segmented controls and empty states on the kit (`docs/history/handoff/2026-12-12-ui-kit-display.md`), their text
-  boxes and form rows on the kit (`docs/history/handoff/2026-12-12-ui-kit-fields.md`).
+  boxes and form rows on the kit (`docs/history/handoff/2026-12-12-ui-kit-fields.md`), their buttons on the kit
+  (`docs/history/handoff/2026-12-12-ui-kit-buttons.md`).

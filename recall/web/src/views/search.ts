@@ -21,7 +21,7 @@ import { quoteLiteral } from '@ziyixi/proto/filter';
 import { api, ApiError, errorMessage } from '../api.ts';
 import { emptyState, errorLine, keys, picker, segmented, skeleton, type PickerOption } from '../components.ts';
 import { addDays, dayKey, parseDay } from '../day.ts';
-import { button, dateField, el, fill, textField, typing } from '@ziyixi/ui-dom';
+import { button, dateField, el, fill, kitButton, textField, typing } from '@ziyixi/ui-dom';
 import { duration, monthText, ms, shortWhen } from '../format.ts';
 import { highlightWords, loneCharactersHint, marked } from '../marks.ts';
 import {
@@ -396,7 +396,7 @@ class SearchView {
     custom.append(
       el('div', { class: 'range' }, from, to),
       problem,
-      el('div', { class: 'actions' }, button('确定', apply, { class: 'primary small' })),
+      el('div', { class: 'actions' }, kitButton('确定', apply, { kind: 'primary', size: 's' })),
     );
     const isCustom = preset === undefined && hasRange(state);
     custom.hidden = !isCustom;
@@ -413,7 +413,7 @@ class SearchView {
       el(
         'div',
         { class: 'actions' },
-        button('任何时间', () => this.choose(clearFilter(this.state, 'time')), { class: 'quiet small' }),
+        kitButton('任何时间', () => this.choose(clearFilter(this.state, 'time')), { kind: 'quiet', size: 's' }),
       ),
     ];
   }
@@ -444,7 +444,7 @@ class SearchView {
       apply();
     });
     custom.append(
-      el('div', { class: 'actions' }, textField(field), button('确定', apply, { class: 'primary small' })),
+      el('div', { class: 'actions' }, textField(field), kitButton('确定', apply, { kind: 'primary', size: 's' })),
       problem,
     );
     const options: (readonly [number | 'custom', string])[] = [...DWELL_PRESETS, ['custom', '自定义']];
@@ -502,7 +502,7 @@ class SearchView {
   private paintTail(current: Shown): void {
     fill(
       this.tail,
-      current.next === '' ? null : button('加载更多', () => void this.more(), { class: 'more-results' }),
+      current.next === '' ? null : kitButton('加载更多', () => void this.more(), { class: 'more-results' }),
       current.capped ? el('p', { class: 'hint warn cap' }, capText(current.asked)) : null,
     );
   }
@@ -635,7 +635,7 @@ class SearchView {
             'div',
             { class: 'actions center' },
             ...set.map(([filter, value]) =>
-              button(`去掉 ${FILTER_NAMES[filter]}：${value}`, () =>
+              kitButton(`去掉 ${FILTER_NAMES[filter]}：${value}`, () =>
                 this.choose(clearFilter(this.state, filter), false),
               ),
             ),

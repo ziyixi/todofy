@@ -1,7 +1,7 @@
 /** Owner-only evidence readers. Page text, links and metadata are always literal text. */
 import type { Change } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { api, ApiError, errorMessage } from './api.ts';
-import { button, el } from '@ziyixi/ui-dom';
+import { el, kitButton } from '@ziyixi/ui-dom';
 import { when } from './format.ts';
 
 type Snapshot = Awaited<ReturnType<typeof api.getSnapshot>>;
@@ -21,7 +21,7 @@ function evidenceDrawer(label: string, read: () => Promise<HTMLElement[]>): HTML
       started = false;
       body.replaceChildren(
         el('p', { class: 'status' }, errorMessage(error)),
-        button('重试', () => void load(), { class: 'small' }),
+        kitButton('重试', () => void load(), { size: 's' }),
       );
     }
   };
