@@ -502,6 +502,27 @@ class PrivateCheckout(unittest.TestCase):
             ],
         )
 
+    def test_private_check_fix_gate_cli_stays_backward_compatible_with_base_pin(self):
+        """G6: private-check.yml executes `.private-baseline/ops/fix_gate.py` from main's pinned revision; new optional
+        configuration must be passed via `env:`, never by adding CLI flags that older pinned scripts reject."""
+        workflow = workflow_data(ROOT / ".github/workflows/private-check.yml")
+        step = next(
+            entry
+            for entry in workflow["jobs"]["plan"]["steps"]
+            if entry.get("name") == "Check a fix run's change against the guarded paths and its size bounds"
+        )
+        invocations = [
+            line.strip()
+            for line in step["run"].splitlines()
+            if "ops/fix_gate.py" in line and line.strip().startswith("python3 ")
+        ]
+        self.assertEqual(
+            invocations,
+            ['python3 "$gate/ops/fix_gate.py" --parent . --base "$BASE_SHA" --branch "$BRANCH"'],
+            "private-check.yml must keep the fix_gate.py CLI arguments fixed for older .private-baseline pins; "
+            "pass new optional configuration through the step's `env:` block instead.",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -30,6 +30,15 @@
     {"pattern": "**", "path": "a/b/c.ts", "covered": true},
     {"pattern": "synthetic/*", "path": "synthetic/a/b.ts", "covered": true},
     {"pattern": "synthetic/a*", "path": "synthetic/a\rb", "covered": false},
-    {"pattern": "synthetic/*b", "path": "synthetic/\u2028b", "covered": false}
+    {"pattern": "synthetic/*b", "path": "synthetic/\u2028b", "covered": false},
+    {"pattern": "synthetic/guarded/**", "path": "synthetic/Guarded/a.ts", "covered": false},
+    {"pattern": "**/SYNTH.md", "path": "docs/synth.md", "covered": false},
+    {"pattern": "synthetic/submod/**", "path": "synthetic/submod", "covered": true},
+    {"pattern": "synthetic/submod/**", "path": "synthetic/submod/nested/file.py", "covered": true},
+    {"pattern": "synthetic/submod/**", "path": "synthetic/submod2/file.py", "covered": false},
+    {"pattern": "**/stage/**", "path": "app/stage/vars.mjs", "covered": true},
+    {"pattern": "**/stage/**", "path": "stage/vars.sh", "covered": true},
+    {"pattern": "**/stage/**", "path": "app/restage/vars.sh", "covered": false},
+    {"pattern": ".synthetic/**", "path": ".synthetic/a/b.yml", "covered": true}
   ]
 }

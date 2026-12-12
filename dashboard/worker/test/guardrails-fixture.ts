@@ -12,6 +12,7 @@ import type { OpsSeverity } from '../src/api-types.ts';
 import { ITEMS_MAX, type Item } from '../src/items/schema.ts';
 import { ItemStore } from '../src/items/store.ts';
 import { Guardrails, type LeaseRef } from '../src/guardrails/gate.ts';
+import type { MergedScopeEnv, ScopeFetch } from '../src/guardrails/fix-grant.ts';
 import { SWITCHES_KEY, type DocStore, type SwitchesDoc } from '../src/guardrails/switches.ts';
 import { inboxPolicy, parseOpsPolicy, type PolicyState } from '../src/ops-policy.ts';
 import { hashProof, purposeKey, type PasskeyProofs, type PasskeyPurpose, type ProofCheck } from '../src/passkeys.ts';
@@ -239,10 +240,17 @@ export interface Harness {
   state: PolicyState;
 }
 
+export interface HarnessOptions {
+  readonly fixGrantKey?: string | undefined;
+  readonly mergedScopeEnv?: MergedScopeEnv | undefined;
+  readonly scopeFetch?: ScopeFetch | undefined;
+}
+
 /** A new HomeState store with the inbox and the guardrails under the synthetic policy (`edit`ed). */
 export async function harness(
   edit?: (value: JsonObject) => void,
   registry: RegistryDef = TEST_REGISTRY,
+  options: HarnessOptions = {},
 ): Promise<Harness> {
   const store = homeStore();
   const readRows: ReadRows = <T extends Record<string, SqlStorageValue>>(
@@ -275,7 +283,18 @@ export async function harness(
   };
   const items = new ItemStore(store.storage, readRows, () => inboxPolicy(h.state));
   const guard = observed(
-    new Guardrails({ storage: store.storage, readRows, docs, inbox: items, policy: () => h.state, registry, proofs }),
+    new Guardrails({
+      storage: store.storage,
+      readRows,
+      docs,
+      inbox: items,
+      policy: () => h.state,
+      registry,
+      proofs,
+      fixGrantKey: options.fixGrantKey,
+      mergedScopeEnv: options.mergedScopeEnv,
+      scopeFetch: options.scopeFetch,
+    }),
   );
   return Object.assign(h, { items, guard });
 }

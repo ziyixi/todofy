@@ -92,6 +92,17 @@ class PrivateInput(unittest.TestCase):
             {"github_secrets": {"MAIL_HERO_CREDENTIAL_KEY": "existing"}}, generate=False
         )
         self.assertEqual(adopted, {"MAIL_HERO_CREDENTIAL_KEY": "existing"})
+        # Fresh mode auto-generates the Ed25519 seed for Home's Ops-Fix-Grant signing and derives its public key.
+        self.assertRegex(first["DASHBOARD_OPS_FIX_GRANT_KEY"], r"^[0-9a-f]{64}$")
+        self.assertRegex(
+            private_input.derived_variables(first)["OPS_FIX_GRANT_PUBLIC_KEY"],
+            r"^[A-Za-z0-9_-]{43}$",
+        )
+        # RFC 8032 section 7.1 TEST 1 vector: seed -> exact public key.
+        self.assertEqual(
+            private_input.ed25519_public_key("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60"),
+            "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo",
+        )
 
     def test_existing_vps_keys_and_env_survive(self):
         value = {
@@ -473,6 +484,39 @@ class GitHub(unittest.TestCase):
 
     def test_the_retired_website_schedule_flag_is_never_created(self):
         self.assertNotIn("WEBSITE_SCHEDULED_RECONCILE", github_config.DEFAULT_VARIABLES)
+
+    def test_extra_variables_create_or_update_derived_public_keys(self):
+        calls = []
+
+        def api(path, method="GET", body=None, missing=False):
+            calls.append((path, method, body))
+            if path == "repos/owner/cloud":
+                return {"default_branch": "main"}
+            if "/environments/production/variables?" in path:
+                return {"variables": [{"name": name, "value": "x"} for name in github_config.ENVIRONMENT_VARIABLES]}
+            if "/actions/variables?" in path:
+                return {
+                    "variables": [
+                        *({"name": name, "value": "x"} for name in github_config.DEFAULT_VARIABLES),
+                        {"name": "OPS_FIX_GRANT_PUBLIC_KEY", "value": "old"},
+                    ]
+                }
+            return {}
+
+        result = github_config.initialize(
+            "owner/cloud",
+            extra_variables={"OPS_FIX_GRANT_PUBLIC_KEY": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"},
+            call=api,
+        )
+        self.assertEqual(result, {"environments_created": [], "variables_created": []})
+        self.assertIn(
+            (
+                "repos/owner/cloud/actions/variables/OPS_FIX_GRANT_PUBLIC_KEY",
+                "PATCH",
+                {"name": "OPS_FIX_GRANT_PUBLIC_KEY", "value": "11qYAYKxCrfVS_7TyWQHOg7hcvPapiMlrwIaaPcHURo"},
+            ),
+            calls,
+        )
 
 
 class Cloud(unittest.TestCase):

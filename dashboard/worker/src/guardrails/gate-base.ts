@@ -16,6 +16,7 @@ import type { PasskeyProofs, PasskeyPurpose, ProofRefusal } from '../passkeys.ts
 import { DAY_MS } from '../time.ts';
 import { agentCapHit, type OwnerClass } from './caps.ts';
 import { hoursOf } from './fingerprint.ts';
+import type { MergedScopeEnv, ScopeFetch } from './fix-grant.ts';
 import { Requests } from './idempotency.ts';
 import { Ledger, type LedgerRow } from './ledger.ts';
 import { Leases } from './lease.ts';
@@ -174,6 +175,8 @@ export interface FixAssignment {
   readonly conclusion: FixPlan['conclusion'];
   readonly root_cause: FixPlan['root_cause'];
   readonly lock: { readonly lock_id: string; readonly token: string; readonly expires_at: number };
+  readonly public_grant?: string;
+  readonly private_grant?: string;
 }
 /**
  * One item waiting for the owner that a fix run may only explain (ops_fix_report `explained`): Home may not approve its
@@ -297,6 +300,12 @@ export interface GuardDeps {
   readonly verification?: Verification;
   /** The owner's passkey proofs (../passkeys.ts Passkeys); without them every proof is unknown. */
   readonly proofs?: PasskeyProofs;
+  /** Optional 64-hex Ed25519 seed (OPS_FIX_GRANT_KEY) used to sign Ops-Fix-Grant trailers. */
+  readonly fixGrantKey?: string | undefined;
+  /** Optional public GitHub config used for post-merge commit scope verification. */
+  readonly mergedScopeEnv?: MergedScopeEnv | undefined;
+  /** Optional fetch override for post-merge commit scope verification (tests). */
+  readonly scopeFetch?: ScopeFetch | undefined;
 }
 
 const NO_PROOFS: PasskeyProofs = { consumeProof: () => 'proof_unknown' };
@@ -511,6 +520,12 @@ export abstract class GuardBase {
 
   private readonly proofs: PasskeyProofs;
 
+  protected readonly fixGrantKey?: string | undefined;
+
+  protected readonly mergedScopeEnv?: MergedScopeEnv | undefined;
+
+  protected readonly scopeFetch?: ScopeFetch | undefined;
+
   readonly leases: Leases;
 
   readonly ledger: Ledger;
@@ -530,6 +545,9 @@ export abstract class GuardBase {
     this.registry = deps.registry;
     this.verification = deps.verification ?? NO_VERIFICATION;
     this.proofs = deps.proofs ?? NO_PROOFS;
+    this.fixGrantKey = deps.fixGrantKey;
+    this.mergedScopeEnv = deps.mergedScopeEnv;
+    this.scopeFetch = deps.scopeFetch;
     this.leases = new Leases(deps.storage.sql, deps.readRows);
     this.ledger = new Ledger(deps.storage.sql, deps.readRows);
     this.tokens = new DecisionTokens(deps.storage.sql, deps.readRows);

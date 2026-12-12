@@ -320,6 +320,8 @@ function fixOf(fix: FixAssignment): W.FixAssignment {
     conclusion: fix.conclusion,
     root_cause: fix.root_cause,
     lock: { lock_id: fix.lock.lock_id, token: fix.lock.token, expires_at: iso(fix.lock.expires_at) },
+    ...(fix.public_grant === undefined ? {} : { public_grant: fix.public_grant }),
+    ...(fix.private_grant === undefined ? {} : { private_grant: fix.private_grant }),
   };
 }
 

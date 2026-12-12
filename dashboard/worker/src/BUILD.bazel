@@ -39,6 +39,7 @@ copied_source_files(
         "guardrails/command.ts",
         "guardrails/conditions.ts",
         "guardrails/fingerprint.ts",
+        "guardrails/fix-grant.ts",
         "guardrails/gate.ts",
         "guardrails/gate-base.ts",
         "guardrails/gate-owner.ts",
@@ -521,6 +522,14 @@ ts_source_library(
 )
 
 ts_source_library(
+    name = "guardrails/fix-grant",
+    srcs = [":guardrails/fix-grant.ts"],
+    deps = [
+        ":guardrails/rules",
+    ],
+)
+
+ts_source_library(
     name = "guardrails/rules",
     srcs = [":guardrails/rules.ts"],
     deps = [
@@ -643,6 +652,7 @@ ts_source_library(
         ":guardrails/command",
         ":guardrails/conditions",
         ":guardrails/fingerprint",
+        ":guardrails/fix-grant",
         ":guardrails/idempotency",
         ":guardrails/lease",
         ":guardrails/ledger",
@@ -1003,6 +1013,7 @@ js_library(
         ":guardrails/command",
         ":guardrails/conditions",
         ":guardrails/fingerprint",
+        ":guardrails/fix-grant",
         ":guardrails/gate",
         ":guardrails/idempotency",
         ":guardrails/lease",

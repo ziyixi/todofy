@@ -53,6 +53,8 @@ on:
         required: false
       DASHBOARD_GITHUB_ACTIONS_TOKEN:
         required: false
+      DASHBOARD_OPS_FIX_GRANT_KEY:
+        required: false
       DASHBOARD_WORKER_SECRETS:
         required: false
       FLEET_ACCESS_OWNER:
@@ -283,6 +285,7 @@ jobs:
           dashboard-access-owner-aliases: ${{ secrets.DASHBOARD_ACCESS_OWNER_ALIASES }}
           dashboard-cf-analytics-token: ${{ secrets.DASHBOARD_CF_ANALYTICS_TOKEN }}
           dashboard-github-actions-token: ${{ secrets.DASHBOARD_GITHUB_ACTIONS_TOKEN }}
+          dashboard-ops-fix-grant-key: ${{ secrets.DASHBOARD_OPS_FIX_GRANT_KEY }}
           dashboard-alert-mail-api-key: ${{ secrets.DASHBOARD_ALERT_MAIL_API_KEY }}
           dashboard-alert-mail-from: ${{ secrets.DASHBOARD_ALERT_MAIL_FROM }}
           dashboard-worker-secrets: ${{ secrets.DASHBOARD_WORKER_SECRETS }}

@@ -66,7 +66,13 @@ def variable_names(path: str, call: Callable[..., object] = api) -> set[str]:
     raise BootstrapError("GITHUB_VARIABLES_LIMIT_EXCEEDED")
 
 
-def initialize(repository: str, *, mode: str = "fresh", call: Callable[..., object] = api) -> dict:
+def initialize(
+    repository: str,
+    *,
+    mode: str = "fresh",
+    extra_variables: dict[str, str] | None = None,
+    call: Callable[..., object] = api,
+) -> dict:
     repo = call("repos/" + repository)
     if not isinstance(repo, dict) or repo.get("default_branch") != "main":
         raise BootstrapError("GITHUB_MAIN_BRANCH_REQUIRED")
@@ -77,8 +83,8 @@ def initialize(repository: str, *, mode: str = "fresh", call: Callable[..., obje
         call(path + "/deployment-branch-policies", "POST", {"name": "main", "type": "branch"})
         created.append("production")
     root = "repos/" + repository
-    existing = variable_names(root + "/actions/variables", call)
-    existing |= variable_names(root + "/environments/production/variables", call)
+    repo_existing = variable_names(root + "/actions/variables", call)
+    existing = repo_existing | variable_names(root + "/environments/production/variables", call)
     variables = []
     for name, value in DEFAULT_VARIABLES.items():
         if name not in existing:
@@ -87,5 +93,11 @@ def initialize(repository: str, *, mode: str = "fresh", call: Callable[..., obje
     for name, value in ENVIRONMENT_VARIABLES.items():
         if name not in existing:
             call(root + "/environments/production/variables", "POST", {"name": name, "value": value})
+            variables.append(name)
+    for name, value in sorted((extra_variables or {}).items()):
+        if name in repo_existing:
+            call(root + "/actions/variables/" + name, "PATCH", {"name": name, "value": value})
+        else:
+            call(root + "/actions/variables", "POST", {"name": name, "value": value})
             variables.append(name)
     return {"environments_created": created, "variables_created": variables}

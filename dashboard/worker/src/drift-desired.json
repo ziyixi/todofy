@@ -236,6 +236,12 @@
           "source": "config"
         },
         {
+          "name": "OPS_FIX_GRANT_KEY",
+          "type": "secret_text",
+          "source": "deploy",
+          "optional": true
+        },
+        {
           "name": "OPS_POLICY_00",
           "type": "secret_text",
           "source": "manual",

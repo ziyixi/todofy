@@ -1426,6 +1426,8 @@ class Workflow(unittest.TestCase):
             # The owner's CMS recipient certificate (a public key) and the website's former repository name.
             "VPS_BOOTSTRAP_CERT",
             "WEBSITE_LEGACY_REPOSITORY",
+            # Public Ed25519 verifying key for Ops-Fix-Grant commit trailers (private/ops/fix_gate.py).
+            "OPS_FIX_GRANT_PUBLIC_KEY",
         }
         sources = sorted([*(REPO / ".github/workflows").glob("*.yml"), *(REPO / ".github/actions").rglob("*.yml")])
         self.assertTrue(sources)
