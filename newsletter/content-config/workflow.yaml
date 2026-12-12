@@ -31,13 +31,13 @@ nodes:
     on_error: continue
     needs: [history, candidates, story_plan]
     map: {from: story_plan.brief_tasks, max_items: 12}
-    params: {timeout_seconds: 300}
+    params: {timeout_seconds: 420}
   - id: deep
     type: story_deep
     on_error: continue
     needs: [history, candidates, story_plan, briefs]
     map: {from: story_plan.deep_tasks, max_items: 4}
-    params: {timeout_seconds: 420}
+    params: {timeout_seconds: 600}
   - id: publish
     type: publish
     needs: [story_plan, briefs, deep]
