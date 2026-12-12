@@ -21,8 +21,9 @@ with the code. The code is the truth: the run changes Markdown only.
 
 ## What the run changes
 
-It edits living Markdown in both repositories: AGENTS.md and the index, READMEs, `docs/`, the applications' docs,
-the prose of contract READMEs, runbooks, and `handoff/` files only as the next section allows. It never changes:
+It edits living Markdown in both repositories: AGENTS.md and the index, READMEs (the front page as
+[below](#the-front-page)), `docs/`, the applications' docs, the prose of contract READMEs, runbooks, and `handoff/`
+files only as the next section allows. It never changes:
 
 - code, tests, configuration, `app.toml` or workflow files, and never a generated region (between `BEGIN`/`END`
   markers, such as the README's application table): those follow their generator in a code change;
@@ -36,16 +37,32 @@ the prose of contract READMEs, runbooks, and `handoff/` files only as the next s
 
 When the code looks wrong rather than the document, it leaves both and says so in the pull request description.
 
+## The front page
+
+The repository's front page (`README.md` and its English twin `README.en.md`) is watched like every other document:
+each run checks it against what changed and keeps it current. Antigravity is rewriting it (owner, 2026-12-12), and
+that rewrite sets the standard:
+
+- Until the rewrite lands, the run leaves both files alone and lists what it would change in its pull request
+  description. The rewrite has landed once a pull request from a branch that starts with neither `claude/` nor
+  `renovate/` and changes `README.md` merges into `main` after 2026-12-12; the run records that merge commit as
+  `readme` in its state file (`"waiting"` before).
+- From then on the run keeps both files true to the code in the rewrite's structure, order, tone and length: it
+  corrects and adds lines in the rewrite's own style and does not restructure, reorder or re-word what is still true.
+
 ## Remembering the last check
 
 The run does work only when a commit landed on either `main` since its last check.
 
 - The scheduled task keeps `doc-upkeep/state.json` in the Claude project's shared files, outside both repositories,
-  so a run with nothing to fix commits nothing: `{"public": "<sha>", "private": "<sha>", "checked_at": "<UTC>"}`,
-  the two `main` commits whose code the documents were last checked against.
+  so a run with nothing to fix commits nothing:
+  `{"public": "<sha>", "private": "<sha>", "checked_at": "<UTC>", "readme": "waiting" | "<sha>"}`, the two `main`
+  commits whose code the documents were last checked against and the front page's reference
+  ([above](#the-front-page)).
 - Every upkeep commit on `main` ends with the trailer `Doc-Upkeep: public=<sha> private=<sha>` naming the same two
   commits. Without the state file the run starts from the newest such trailer
-  (`git log -1 --grep='^Doc-Upkeep:' origin/main`), and without either from the last three days.
+  (`git log -1 --grep='^Doc-Upkeep:' origin/main`), and without either from the last three days; a missing
+  `readme` is looked up again by the rule above.
 - The run's own commits (those with the trailer) are not new work for the next run.
 
 ## The daily run
@@ -66,7 +83,8 @@ waits for checks with pull request activity, never a sleep loop.
    Compare each such statement with the code at `origin/main` and fix what the code proves wrong; remove what names
    something deleted; add a short line where a new application, rule, tool, runbook or owner-visible behaviour has
    no mention. Keep each fact in its one home ([documentation guide](README.md#where-facts-belong)) and link to it
-   instead of copying it.
+   instead of copying it. The front page is checked every run and changed only as [its section](#the-front-page)
+   allows.
 5. **The index.** A new, renamed or removed application or AGENTS.md updates the root index and the private table,
    the CLAUDE.md beside it, and the application table of the [documentation guide](README.md).
 6. **Checks.** Run rule DOCS locally on both checkouts (above). The public repository's names private work only
