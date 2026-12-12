@@ -1199,9 +1199,13 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         self.assertEqual(set(workflow["on"]), {"workflow_dispatch"})
         self.assertEqual(
             workflow["on"]["workflow_dispatch"]["inputs"]["operation"]["options"],
-            ["k3s-check", "k3s-plan", "k3s-apply"],
+            ["k3s-check", "k3s-plan", "k3s-apply", "k3s-restart"],
         )
-        self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation"})
+        self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "workload"})
+        # The break-glass restart names a workload from a fixed list; the private code refuses any other.
+        self.assertEqual(
+            workflow["on"]["workflow_dispatch"]["inputs"]["workload"]["options"], ["newsletter", "codex-gateway"]
+        )
         self.assertEqual(workflow["permissions"], {})
         self.assertNotEqual(workflow["concurrency"]["group"], "private-production")
         self.assertEqual(set(workflow["jobs"]), {"administer"})
@@ -1240,6 +1244,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         entry = next(step for step in job["steps"] if step.get("name") == ADMINISTRATION_STEP)
         self.assertEqual(entry["env"]["PRIVATE_K3S_MANIFESTS"], "private/k3s/release-identity")
         self.assertEqual(entry["env"]["PRIVATE_RELEASE_OPERATION"], "${{ inputs.operation }}")
+        self.assertEqual(entry["env"]["PRIVATE_K3S_WORKLOAD"], "${{ inputs.workload }}")
         self.assertEqual(entry["env"]["PRIVATE_PARENT_SHA"], "${{ steps.source.outputs.source }}")
         self.assertEqual(entry["env"]["PRIVATE_REVISION"], "${{ steps.source.outputs.revision }}")
         self.assertIn('GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py', entry["run"])
@@ -1260,7 +1265,7 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         )
         options = {"workflow": "private-admin.yml", "job": "administer", "step": ADMINISTRATION_STEP}
         with tempfile.TemporaryDirectory() as directory:
-            for operation in ("k3s-check", "k3s-plan", "k3s-apply"):
+            for operation in ("k3s-check", "k3s-plan", "k3s-apply", "k3s-restart"):
                 for status in (0, 7):
                     with self.subTest(operation=operation, status=status):
                         result, captured, left = self.operate(directory, operation, status, private_output, **options)
