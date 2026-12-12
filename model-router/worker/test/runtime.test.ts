@@ -183,7 +183,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     for (const override of [
       { maxOutputTokens: 0 },
       { maxOutputTokens: 127 },
-      { maxOutputTokens: 8193 },
+      { maxOutputTokens: 16_001 },
       { conversation },
       { allowFallback: true },
     ]) {
@@ -213,8 +213,8 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     expect(trace.app).toBe(app);
     expect(trace.contentAvailable).toBe(false);
     expect((await harness.bucket.list()).objects).toHaveLength(0);
-    expect((await client.generate({ ...request, maxOutputTokens: 8192 })).error).toBeUndefined();
-    expect(harness.calls.map((call) => call.body.max_output_tokens)).toEqual([128, 8192]);
+    expect((await client.generate({ ...request, maxOutputTokens: 16_000 })).error).toBeUndefined();
+    expect(harness.calls.map((call) => call.body.max_output_tokens)).toEqual([128, 16_000]);
     const haikuMin = await client.generate({
       model: 'claude-haiku-5-5',
       input: 'Synthetic binding input',
@@ -225,7 +225,7 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
     const haikuMax = await client.generate({
       model: 'claude-haiku-5-5',
       input: 'Synthetic binding input',
-      maxOutputTokens: 8192,
+      maxOutputTokens: 16_000,
     });
     expect(haikuMax.error?.reason).toBe('MODEL_NOT_CONFIGURED');
   });
@@ -1694,7 +1694,7 @@ describe('the second private caller', () => {
       }
       for (const override of [
         { maxOutputTokens: 0 },
-        { maxOutputTokens: 8193 },
+        { maxOutputTokens: 16_001 },
         { conversation: `conversations/${crypto.randomUUID()}` },
         { allowFallback: true },
       ]) {
