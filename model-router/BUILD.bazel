@@ -78,6 +78,7 @@ worker_artifact(
         "//model-router/web:bundle",
         "//model-router/worker:application_sources",
         "//model-router/worker:edge_auth_types_link",
+        "//model-router/worker:model_router_client_types_link",
         "//model-router/worker:ops_kit_types_link",
         "//model-router/worker:proto_types_link",
         "//model-router/worker/src:lib",

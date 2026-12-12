@@ -10,6 +10,7 @@ exports_files(
             "*.ts",
             "*.tsx",
             "*.css",
+            "*.json",
         ],
         allow_empty = True,
     ),
@@ -18,8 +19,15 @@ exports_files(
 
 js_library(
     name = "lib",
-    srcs = [":index.ts"],
-    types = [":index.ts"],
+    srcs = [
+        ":caller-models.json",
+        ":caller-models.ts",
+        ":index.ts",
+    ],
+    types = [
+        ":caller-models.ts",
+        ":index.ts",
+    ],
     visibility = ["//visibility:public"],
     deps = [
         "//proto/modelrouter/inference/v1:ts",
@@ -34,5 +42,13 @@ source_audit_files(
 
 copied_source_files(
     name = "typecheck_sources",
-    srcs = ["index.ts"],
+    srcs = [
+        "caller-models.ts",
+        "index.ts",
+    ],
+)
+
+copied_source_files(
+    name = "json_sources",
+    srcs = ["caller-models.json"],
 )

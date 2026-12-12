@@ -820,6 +820,9 @@ importers:
       '@ziyixi/edge-auth':
         specifier: workspace:*
         version: link:../../packages/edge-auth
+      '@ziyixi/model-router-client':
+        specifier: workspace:*
+        version: link:../../packages/model-router-client
       '@ziyixi/ops-kit':
         specifier: workspace:*
         version: link:../../packages/ops-kit

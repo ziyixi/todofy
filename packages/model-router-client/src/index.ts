@@ -15,6 +15,7 @@ export type {
   Observations,
   Model,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
+export { CALLER_MODELS, type CallerApp, type CallerModelPolicy } from './caller-models.ts';
 export interface ModelBinding {
   fetch(request: Request): Promise<Response>;
 }

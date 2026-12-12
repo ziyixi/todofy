@@ -98,10 +98,12 @@ test_suite(
 ts_project(
     name = "types",
     srcs = [
+        "//packages/model-router-client/src:json_sources",
         "//packages/model-router-client/src:typecheck_sources",
         "//packages/model-router-client/test:typecheck_sources",
     ],
     no_emit = True,
+    resolve_json_module = True,
     tsconfig = "//packages/model-router-client:compiler_config",
     deps = [
         "//packages/model-router-client:node_modules/@cloudflare/workers-types",
@@ -120,5 +122,6 @@ package_lint(
         "//packages/model-router-client:node_modules/@cloudflare/workers-types",
         "//packages/model-router-client:node_modules/vitest",
         "//packages/model-router-client:proto_typecheck_link",
+        "//packages/model-router-client/src:json_sources",
     ],
 )

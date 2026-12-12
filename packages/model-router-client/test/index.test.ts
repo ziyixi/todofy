@@ -9,7 +9,7 @@ import {
   GenerationSchema,
   ListModelsResponseSchema,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
-import { createModelClient, instructions, modelRequest, type ModelBinding } from '../src/index.ts';
+import { CALLER_MODELS, createModelClient, instructions, modelRequest, type ModelBinding } from '../src/index.ts';
 const NAME = 'conversations/a16e02ae-4934-45a9-898b-11f48f80bd5c';
 const MODEL = 'gpt-6.1-sol';
 const SCHEMA = { type: 'array', items: { type: 'string' } };
@@ -146,5 +146,17 @@ describe('flat model transport', () => {
       ),
     );
     await expect(rejected.client.listModels({})).rejects.toBeInstanceOf(RpcStatusError);
+  });
+  it('exports the shared caller model allowlist under generic caller names', () => {
+    expect(Object.keys(CALLER_MODELS).sort()).toEqual([
+      'mailsort',
+      'newsletter',
+      'private-app',
+      'private-jobs',
+      'todofy',
+    ]);
+    expect(CALLER_MODELS['private-app'].generate).toContain('claude-haiku-5-5');
+    expect(CALLER_MODELS['private-app'].generate).not.toContain('claude-opus-5-5');
+    expect(CALLER_MODELS['private-jobs'].embed).toContain('@cf/baai/bge-m3');
   });
 });
