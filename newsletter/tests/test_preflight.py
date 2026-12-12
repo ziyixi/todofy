@@ -133,6 +133,9 @@ async def test_router_startup_failures_are_safe(live, router, failure):
     if failure == "missing-model":
         state.models = ["models/missing"]
     if failure == "missing-writing-model":
+        # The defaults name one model for both roles; a separate writer must
+        # be in the catalog too.
+        live = dataclasses.replace(live, writing_model="models/writer")
         state.models = [live.model]
     with pytest.raises(preflight.PreflightError):
         await preflight.preflight(live, model_router=client)
