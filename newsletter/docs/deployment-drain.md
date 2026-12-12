@@ -18,11 +18,13 @@ PATCH、上传、模型等待和本地渲染由外围活动覆盖。冻结回执
 不含邮件正文、提示词、模型输出、供应商响应或登录信息。
 
 正常结束但供应商结果为 unknown 的活动已经停止在本机执行，可以冻结；unknown
-原账本不改写为成功，也不授权重发。远端会话关闭失败/超时或清理被取消时，即使普通模型 timeout 已转成业务失败，
-原活动也持久记为 uncertain，不能被 Worker 的异常处理正常返回抹掉。
+原账本不改写为成功，也不授权重发。远端会话关闭失败或超时（普通错误）时，即使普通模型 timeout 已转成业务失败，
+会话保持 open，活动结束后记为 closing，继续计入在途并阻止 freeze；进程内的重试循环每 60 秒对它的会话重发幂等
+Close（每次至多 30 秒），Router 确认后登记关闭并删除该活动。会话最长活 840 秒，到期后 Router 总能确认，所以无需重启。
+清理被取消时，活动持久记为 uncertain，不能被 Worker 的异常处理正常返回抹掉。
 对 cancelled/SystemExit 等中断，活动同样记为
 uncertain，继续阻止 freeze。只有服务取得原有独占目录锁、确认旧进程已经退出后，
-启动恢复才把残留活动记为 interrupted，并由原恢复逻辑保存供应商 unknown。
+启动恢复才把残留活动记为 interrupted（closing 活动在会话确认关闭后直接删除），并由原恢复逻辑保存供应商 unknown。
 这避免取消 `to_thread` 等操作后误称后台工作已结束。异常情况下须停止旧服务及其子进程（容器退出或受管理的进程组），在
 同一数据库重启并保持 gate，再重新核对冻结；不能删活动记录或另启第二进程绕过锁。
 
@@ -113,6 +115,6 @@ SQLite schema 只增加三个 `deployment_*` 表，不重写采编、发送或 N
 
 ## 远端模型活动
 
-`deployment_model_contexts` 在发送 Create 前保存调用方选择的会话 ID、所属活动和稳定 Close request ID，不保存提示词或结果。正常退出只有在 Router 返回 `closed` 或 `expired` 后才登记关闭。关闭失败会把外层活动保留为 uncertain，freeze 仍拒绝通过。
+`deployment_model_contexts` 在发送 Create 前保存调用方选择的会话 ID、所属活动和稳定 Close request ID，不保存提示词或结果。正常退出只有在 Router 返回 `closed` 或 `expired` 后才登记关闭。关闭失败会把结束后的外层活动保留为 closing（取消则为 uncertain），freeze 仍拒绝通过，直到重试循环或启动恢复取得关闭确认。
 
 独占本地目录只证明旧 Newsletter 进程已停止。启动恢复先对未确认的远端会话执行幂等 Close 并核对清理确认，再把对应的旧本地活动标为 interrupted；没有确认时继续阻止排空完成。不重放模型调用，不重发业务。Router 对未知会话写关闭墓碑，以阻止响应丢失后的晚到 Create。
