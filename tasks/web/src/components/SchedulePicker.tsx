@@ -1,5 +1,6 @@
 import { useId, useRef, useState, type RefObject } from 'react';
 import { Popover } from '@base-ui/react/popover';
+import { TimeField } from '@ziyixi/ui-kit';
 import {
   CalendarDays,
   CalendarRange,
@@ -240,16 +241,7 @@ function TimeOptions({
       </button>
       {expanded && (
         <div className="schedule-time" id={timePanelId}>
-          <label>
-            <span>Time</span>
-            <input
-              aria-label="Time"
-              type="time"
-              value={time}
-              disabled={!value || busy}
-              onChange={(event) => void onTimeChange(event.target.value)}
-            />
-          </label>
+          <TimeField label="Time" value={time} disabled={!value || busy} onChange={(next) => void onTimeChange(next)} />
           {timeZone && <span className="schedule-zone">{timeZone.replaceAll('_', ' ')}</span>}
         </div>
       )}

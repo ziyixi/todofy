@@ -16,7 +16,7 @@ import { api, type Task } from './api';
 import { clearGoalCatalogCache } from './goals-client';
 import GoalsPage from './GoalsPage';
 import { readRoute } from './routes';
-import { settle } from '../test/react';
+import { pick, selectNamed, settle, shown } from '../test/react';
 
 vi.mock('./components/Dialog', () => ({
   Dialog: ({ title, children }: { title: string; children: ReactNode }) => (
@@ -116,7 +116,10 @@ it('opens imported annual definitions with no invented progress and reads only t
   mount();
   await screen.findByRole('heading', { name: 'Result 1.1' });
   expect(screen.getAllByRole('tab')).toHaveLength(4);
+  // The key result list holds the objective's three results.
+  fireEvent.click(selectNamed('Key result'));
   expect(screen.getAllByRole('option')).toHaveLength(3);
+  fireEvent.click(selectNamed('Key result'));
   expect(await screen.findByText(/No progress recorded yet/)).toBeTruthy();
   expect(screen.getByText('No milestones defined.')).toBeTruthy();
   expect(screen.queryByText(/100%/)).toBeNull();
@@ -136,9 +139,7 @@ it('keeps every result reachable through objective tabs and the concise selector
     fireEvent.click(screen.getByRole('tab', { name: `Direction ${direction}` }));
     await screen.findByRole('heading', { name: `Result ${direction}.1` });
     for (let result = 1; result <= 3; result++) {
-      fireEvent.change(screen.getByRole('combobox', { name: 'Key result' }), {
-        target: { value: `result-${direction}-${result}` },
-      });
+      pick('Key result', `Result ${direction}.${result}`);
       await screen.findByRole('heading', {
         name: `Result ${direction}.${result}`,
       });
@@ -195,9 +196,7 @@ it('shows routines and explorations without outcome completion controls', async 
   expect(screen.queryByText('Floor')).toBeNull();
   expect(screen.getByText('Ceiling')).toBeTruthy();
   expect(screen.queryByRole('checkbox', { name: 'Result confirmed complete' })).toBeNull();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Key result' }), {
-    target: { value: 'result-1-3' },
-  });
+  pick('Key result', 'Result 1.3');
   await screen.findByRole('heading', { name: 'Exploration' });
   expect(screen.queryByText('0 milestones confirmed')).toBeNull();
   expect(screen.queryByText('Floor')).toBeNull();
@@ -233,7 +232,7 @@ it('cancels edits without a write and preserves the selected result and draft du
   expect(input.selectionStart).toBe(6);
   fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
   expect(update).not.toHaveBeenCalled();
-  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'Key result' }).value).toBe('result-2-2');
+  expect(shown('Key result')).toBe('Result 2.2');
   fireEvent.click(screen.getByRole('button', { name: 'Edit key result' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Title' }), {
     target: { value: 'Saved annual routine' },

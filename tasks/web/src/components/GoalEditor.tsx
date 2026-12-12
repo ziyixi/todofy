@@ -1,8 +1,36 @@
 import { useState, type FormEvent } from 'react';
 import { Plus, Trash2 } from 'lucide-react';
+import { Checkbox, Select } from '@ziyixi/ui-kit';
 import type { KeyResult, Objective } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { api, describeError } from '../api';
 import { Dialog } from './Dialog';
+
+const RESULT_KINDS = [
+  { value: 'outcome', label: 'Outcome' },
+  { value: 'routine', label: 'Routine' },
+  { value: 'exploration', label: 'Exploration' },
+];
+
+const MONTHS = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** The year's months (YYYY-MM) from `from` on, after a choice of none. */
+function monthOptions(year: number, from: string) {
+  const months = MONTHS.map((label, index) => ({ value: `${year}-${String(index + 1).padStart(2, '0')}`, label }));
+  return [{ value: '', label: 'Not set' }, ...months.filter((month) => !from || month.value >= from)];
+}
 
 type SavedGoal = Objective | KeyResult;
 interface EditorProps {
@@ -181,25 +209,23 @@ function KeyResultFields({
   return (
     <>
       <div className="goal-form-pair">
-        <label>
-          Objective
-          <select required value={draft.objectiveId} onChange={(event) => setField('objectiveId', event.target.value)}>
-            {objectives.map((value) => (
-              <option key={value.id} value={value.id}>
-                {value.title}
-                {value.archived ? ' · Archived' : ''}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Kind
-          <select value={draft.resultKind} onChange={(event) => setField('resultKind', event.target.value)}>
-            <option value="outcome">Outcome</option>
-            <option value="routine">Routine</option>
-            <option value="exploration">Exploration</option>
-          </select>
-        </label>
+        <Select
+          label="Objective"
+          showLabel
+          value={draft.objectiveId || null}
+          options={objectives.map((value) => ({
+            value: value.id,
+            label: `${value.title}${value.archived ? ' · Archived' : ''}`,
+          }))}
+          onChange={(objectiveId) => setField('objectiveId', objectiveId)}
+        />
+        <Select
+          label="Kind"
+          showLabel
+          value={draft.resultKind}
+          options={RESULT_KINDS}
+          onChange={(resultKind) => setField('resultKind', resultKind)}
+        />
       </div>
       <label>
         Floor
@@ -305,14 +331,11 @@ export function GoalEditor(props: EditorProps) {
           />
         </label>
         {item && (
-          <label className="goal-checkbox">
-            <input
-              type="checkbox"
-              checked={draft.archived}
-              onChange={(event) => setField('archived', event.target.checked)}
-            />
-            Archived
-          </label>
+          <div className="goal-checkbox">
+            <Checkbox checked={draft.archived} onChange={(archived) => setField('archived', archived)}>
+              Archived
+            </Checkbox>
+          </div>
         )}
         {error && (
           <p className="error-message" role="alert">
@@ -323,7 +346,10 @@ export function GoalEditor(props: EditorProps) {
           <button className="secondary-button" type="button" onClick={onClose} disabled={busy}>
             Cancel
           </button>
-          <button className="primary-button" disabled={busy || !draft.title.trim()}>
+          <button
+            className="primary-button"
+            disabled={busy || !draft.title.trim() || (kind !== 'objective' && !draft.objectiveId)}
+          >
             {busy ? 'Saving…' : 'Save'}
           </button>
         </footer>
@@ -349,6 +375,11 @@ export function GoalFocusEditor({
   const [requestId] = useState(() => crypto.randomUUID());
   async function save(event: FormEvent) {
     event.preventDefault();
+    // A focus is both months and its text, or nothing (the text box asks for itself).
+    if ((start || end || text) && (!start || !end)) {
+      setError('Choose the first and the last month of the focus, or clear it.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -377,29 +408,24 @@ export function GoalFocusEditor({
     <Dialog title="Adjust current focus" className="goal-editor" onClose={onClose}>
       <form className="goal-form" onSubmit={(event) => void save(event)}>
         <div className="goal-form-pair">
-          <label>
-            From
-            <input
-              data-autofocus
-              type="month"
-              required={Boolean(text || end)}
-              min={`${keyResult.year}-01`}
-              max={`${keyResult.year}-12`}
-              value={start}
-              onChange={(event) => setStart(event.target.value)}
-            />
-          </label>
-          <label>
-            Through
-            <input
-              type="month"
-              required={Boolean(text || start)}
-              min={start || `${keyResult.year}-01`}
-              max={`${keyResult.year}-12`}
-              value={end}
-              onChange={(event) => setEnd(event.target.value)}
-            />
-          </label>
+          <Select
+            label="From"
+            showLabel
+            firstFocus
+            value={start}
+            options={monthOptions(keyResult.year, '')}
+            onChange={(month) => {
+              setStart(month);
+              if (month && end && end < month) setEnd('');
+            }}
+          />
+          <Select
+            label="Through"
+            showLabel
+            value={end}
+            options={monthOptions(keyResult.year, start)}
+            onChange={setEnd}
+          />
         </div>
         <label>
           Current focus

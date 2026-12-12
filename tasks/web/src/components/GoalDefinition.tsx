@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { Check, Circle, ExternalLink } from 'lucide-react';
+import { Checkbox } from '@ziyixi/ui-kit';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
 import { KeyResultSchema, type KeyResult } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import DescriptionMarkdown from './DescriptionMarkdown';
@@ -100,15 +101,15 @@ export function GoalDefinition({
           ) : (
             <p className="goal-muted goal-no-milestones">No milestones defined.</p>
           )}
-          <label className="goal-checkbox goal-result-completion">
-            <input
-              type="checkbox"
+          <div className="goal-checkbox goal-result-completion">
+            <Checkbox
               checked={goal.completed}
               disabled={saving}
-              onChange={(event) => void onUpdate({ completed: event.target.checked }, ['completed'])}
-            />
-            Result confirmed complete
-          </label>
+              onChange={(completed) => void onUpdate({ completed }, ['completed'])}
+            >
+              Result confirmed complete
+            </Checkbox>
+          </div>
         </section>
       ) : (
         <section className="goal-outcomes">

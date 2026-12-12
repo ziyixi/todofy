@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { Popover } from '@base-ui/react/popover';
 import { ChevronDown, Tag } from 'lucide-react';
+import { Checkbox } from '@ziyixi/ui-kit';
 import type { Catalog } from '../api';
 import './label-picker.css';
 
@@ -79,22 +80,16 @@ export function LabelPicker({
               </div>
               <div className="label-picker-options">
                 {matches.map((label) => (
-                  <label key={label.id}>
-                    <input
-                      type="checkbox"
-                      style={{ accentColor: label.color || undefined }}
-                      checked={selectedIds.includes(label.id)}
-                      onChange={(event) =>
-                        onChange(
-                          event.target.checked
-                            ? [...selectedIds, label.id]
-                            : selectedIds.filter((id) => id !== label.id),
-                        )
-                      }
-                    />
+                  <Checkbox
+                    key={label.id}
+                    checked={selectedIds.includes(label.id)}
+                    onChange={(checked) =>
+                      onChange(checked ? [...selectedIds, label.id] : selectedIds.filter((id) => id !== label.id))
+                    }
+                  >
                     <Tag size={13} style={{ color: label.color || undefined }} />
                     {label.title}
-                  </label>
+                  </Checkbox>
                 ))}
                 {matches.length === 0 && (
                   <p className="field-hint">{labels.length ? 'No matching labels' : 'No labels yet'}</p>

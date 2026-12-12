@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
+import { choose, kitSelect } from './kit';
 import { createTask, planReads, reachesTodofy, seedMail, stubPlanning } from './planning-stub';
 
 // How many requests an interaction sends. Each count waits until the page has been idle for 500ms.
@@ -115,16 +116,13 @@ test('a dialog save writes once and reads the list and catalog once without a to
     name: 'Task details',
     exact: true,
   });
-  const stage = dialog.getByRole('combobox', {
-    name: 'Planning stage',
-    exact: true,
-  });
+  const stage = kitSelect(dialog, 'Planning stage');
   await expect(stage).toBeVisible();
   await settled(page);
   // Mutations send the fixed custom header directly, with no token request at load or save.
   expect(sent.filter((line) => line === 'GET /api/tasks/csrf')).toHaveLength(0);
   sent.length = 0;
-  await stage.selectOption('weekly');
+  await choose(page, stage, 'Week');
   await dialog.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   await settled(page);

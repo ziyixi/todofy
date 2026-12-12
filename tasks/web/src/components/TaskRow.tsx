@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactElement, type ReactNode, type Re
 import { ContextMenu } from '@base-ui/react/context-menu';
 import { Menu } from '@base-ui/react/menu';
 import { CalendarDays, Check, ChevronRight, Circle, GripVertical, MoreHorizontal } from 'lucide-react';
+import { Checkbox } from '@ziyixi/ui-kit';
 import { type Catalog, type Task, describeError } from '../api';
 import { TaskMetadata } from './TaskMetadata';
 import { TaskRowDropZones, useTaskDrag } from './TaskDrag';
@@ -127,12 +128,10 @@ function CompleteToggle({
   if (selecting)
     return (
       <span className="task-selection-slot">
-        <input
-          className="task-select"
-          type="checkbox"
-          aria-label={`Select ${task.title}`}
+        <Checkbox
+          label={`Select ${task.title}`}
           checked={selected}
-          onChange={(event) => onSelect(task.id, (event.nativeEvent as MouseEvent).shiftKey)}
+          onChange={(_checked, event) => onSelect(task.id, (event.nativeEvent as MouseEvent).shiftKey)}
         />
       </span>
     );

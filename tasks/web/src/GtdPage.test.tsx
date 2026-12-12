@@ -6,7 +6,7 @@ import type { GtdReport } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
 import { api } from './api';
 import GtdPage from './GtdPage';
 import { dateRangeLabel, reportRange } from './gtd/model';
-import { settle } from '../test/react';
+import { pick, settle, shown } from '../test/react';
 
 const props = {
   selectedTab: 'overview',
@@ -108,9 +108,7 @@ it('uses server-filtered period totals and keeps date and area when switching ta
       area: '',
     }),
   );
-  fireEvent.change(screen.getByRole('combobox', { name: 'GTD area' }), {
-    target: { value: 'personal' },
-  });
+  pick('GTD area', 'Personal');
   await waitFor(() =>
     expect(api.getGtdReport).toHaveBeenLastCalledWith({
       name: 'gtdReport',
@@ -123,7 +121,7 @@ it('uses server-filtered period totals and keeps date and area when switching ta
   const calls = vi.mocked(api.getGtdReport).mock.calls.length;
   view.rerender(<GtdPage {...props} selectedTab="completion" />);
   expect(screen.getByRole('button', { name: 'Month' })?.getAttribute('aria-pressed')).toBe('true');
-  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'GTD area' }).value).toBe('personal');
+  expect(shown('GTD area')).toBe('Personal');
   expect(api.getGtdReport).toHaveBeenCalledTimes(calls);
 });
 
@@ -167,9 +165,7 @@ it("does not show a previous area's totals under a new area's toolbar when the r
   render(<GtdPage {...props} />);
   await screen.findByRole('button', { name: 'Synthetic weekly outcome' });
   vi.mocked(api.getGtdReport).mockRejectedValueOnce(new Error('offline'));
-  fireEvent.change(screen.getByRole('combobox', { name: 'GTD area' }), {
-    target: { value: 'personal' },
-  });
+  pick('GTD area', 'Personal');
   await screen.findByRole('alert');
   expect(screen.queryByRole('button', { name: 'Synthetic weekly outcome' })).toBeNull();
   expect(screen.queryByText('Recorded time')).toBeNull();

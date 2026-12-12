@@ -35,7 +35,7 @@
   overflow-y: auto;
   overscroll-behavior: contain;
 }
-.label-picker-options label {
+.label-picker-options .pc-check {
   display: flex;
   align-items: center;
   gap: 7px;
@@ -46,15 +46,8 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.label-picker-options label:hover {
+.label-picker-options .pc-check:hover {
   background: var(--pc-surface-2);
-}
-.label-picker-options input {
-  width: 13px;
-  height: 13px;
-  flex: 0 0 13px;
-  margin: 0;
-  accent-color: var(--accent);
 }
 .label-picker-options .field-hint {
   padding: 4px 6px;

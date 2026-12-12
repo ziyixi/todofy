@@ -1,8 +1,22 @@
 import { ExecutionFields, type ExecutionMode } from '@ziyixi/planning-ui/ExecutionFields';
-import { ChevronDown, Folder, Target, X } from 'lucide-react';
+import { Folder, Target, X } from 'lucide-react';
+import { Select } from '@ziyixi/ui-kit';
 import type { PlanningDraft } from '../task-planning';
 import type { ReactNode } from 'react';
 import './task-planning.css';
+
+const STAGES = [
+  { value: 'none', label: 'Not planned' },
+  { value: 'quarterly', label: 'Quarter' },
+  { value: 'monthly', label: 'Month' },
+  { value: 'weekly', label: 'Week' },
+  { value: 'committed', label: 'Committed' },
+];
+const AREAS = [
+  { value: 'unassigned', label: 'Not set' },
+  { value: 'work', label: 'Work' },
+  { value: 'personal', label: 'Personal' },
+];
 
 /** Flags that details offer no switch for: a saved one shows as a chip that can only clear it. */
 const CLEARABLE = [
@@ -59,46 +73,36 @@ export function TaskPlanningFields({
   return (
     <section className="task-planning-fields" aria-label="Task planning">
       <div className="task-planning-selects">
-        <label>
-          <span className="task-planning-label">
+        <div className="task-planning-select">
+          <span className="task-planning-label" aria-hidden="true">
             <Target size={16} />
             Planning
           </span>
           <span className="task-planning-select-control">
-            <select
-              aria-label="Planning stage"
+            <Select
+              label="Planning stage"
               value={value.stage}
               disabled={disabled}
-              onChange={(event) => onChange('stage', event.target.value)}
-            >
-              <option value="none">Not planned</option>
-              <option value="quarterly">Quarter</option>
-              <option value="monthly">Month</option>
-              <option value="weekly">Week</option>
-              <option value="committed">Committed</option>
-            </select>
-            <ChevronDown size={13} aria-hidden="true" />
+              options={STAGES}
+              onChange={(stage) => onChange('stage', stage)}
+            />
           </span>
-        </label>
-        <label>
-          <span className="task-planning-label">
+        </div>
+        <div className="task-planning-select">
+          <span className="task-planning-label" aria-hidden="true">
             <Folder size={16} />
             Context
           </span>
           <span className="task-planning-select-control">
-            <select
-              aria-label="Task context"
+            <Select
+              label="Task context"
               value={value.area}
               disabled={disabled}
-              onChange={(event) => onChange('area', event.target.value)}
-            >
-              <option value="unassigned">Not set</option>
-              <option value="work">Work</option>
-              <option value="personal">Personal</option>
-            </select>
-            <ChevronDown size={13} aria-hidden="true" />
+              options={AREAS}
+              onChange={(area) => onChange('area', area)}
+            />
           </span>
-        </label>
+        </div>
       </div>
       <SavedPlanningFlags value={value} onClear={(field) => onChange(field, false)} disabled={disabled} />
       {goal && <div className="task-goal-field">{goal}</div>}

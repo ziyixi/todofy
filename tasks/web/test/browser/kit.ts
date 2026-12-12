@@ -1,14 +1,51 @@
-import type { Locator, Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
- * The component library's Select and DateField are buttons that open their own panels (in the page's top layer, or the
- * open dialog's), so a test picks the way the owner does: open, then click.
+ * The component library's Select, DateField and TimeField are drawn by the kit (never the browser's own pop-ups), so a
+ * test picks the way the owner does: open, then click. Their lists open in the page's top layer, or the open dialog's.
  */
+
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/gu, '\\$&');
+const pageOf = (scope: Locator | Page): Page => ('page' in scope ? scope.page() : scope);
+
+/** A kit Select's trigger by its label: its name is the label, a colon and the value it shows. */
+export function kitSelect(scope: Locator | Page, label: string): Locator {
+  return scope.getByRole('button', { name: new RegExp(`^${escaped(label)}: `, 'u') });
+}
+
+/** The text a kit Select shows for its value. */
+export function selectValue(scope: Locator | Page, label: string): Locator {
+  return kitSelect(scope, label).locator('.pc-select-value');
+}
 
 /** Opens a kit Select and clicks the option named `option`. */
 export async function choose(page: Page, trigger: Locator, option: string): Promise<void> {
   await trigger.click();
   await page.getByRole('option', { name: option, exact: true }).click();
+}
+
+/** Opens the kit Select labelled `label` in `scope` and clicks the option named `option`. */
+export async function pick(scope: Locator | Page, label: string, option: string): Promise<void> {
+  await choose(pageOf(scope), kitSelect(scope, label), option);
+}
+
+/** A kit TimeField (its hours and minutes boxes), by its label. */
+export function timeField(scope: Locator | Page, label = 'Time'): Locator {
+  return scope.getByRole('group', { name: label, exact: true });
+}
+
+/** Types HH:MM into a kit TimeField. */
+export async function fillTime(scope: Locator | Page, time: string, label = 'Time'): Promise<void> {
+  const [hours = '', minutes = ''] = time.split(':');
+  await scope.getByRole('textbox', { name: `${label}: hours`, exact: true }).fill(hours);
+  await scope.getByRole('textbox', { name: `${label}: minutes`, exact: true }).fill(minutes);
+}
+
+/** Expects a kit TimeField to show HH:MM. */
+export async function expectTime(scope: Locator | Page, time: string, label = 'Time'): Promise<void> {
+  const [hours = '', minutes = ''] = time.split(':');
+  await expect(scope.getByRole('textbox', { name: `${label}: hours`, exact: true })).toHaveValue(hours);
+  await expect(scope.getByRole('textbox', { name: `${label}: minutes`, exact: true })).toHaveValue(minutes);
 }
 
 /** Opens a kit DateField and clicks `day` (YYYY-MM-DD), turning the months with the panel's own buttons. */

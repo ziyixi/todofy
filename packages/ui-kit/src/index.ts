@@ -11,6 +11,7 @@ export { Button, IconButton, LinkButton, type ButtonKind, type ButtonProps, type
 export {
   ChoiceCards,
   Pager,
+  Pills,
   Segmented,
   Tabs,
   moveIndex,
@@ -18,6 +19,8 @@ export {
   type ChoiceCard,
   type ChoiceCardsProps,
   type PagerProps,
+  type Pill,
+  type PillsProps,
   type SegmentedProps,
   type TabsProps,
 } from './choice.tsx';

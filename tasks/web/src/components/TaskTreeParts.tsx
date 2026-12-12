@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CalendarDays, Check, Circle, Plus, Timer, Trash2 } from 'lucide-react';
+import { Checkbox, Select } from '@ziyixi/ui-kit';
 import { api, describeError, type Task } from '../api';
 import { dateLabel } from '../dates';
 import { useDeleteConfirmation } from '../useDeleteConfirmation';
@@ -26,12 +27,10 @@ function StepToggle({
   if (selecting)
     return (
       <span className="task-selection-slot">
-        <input
-          className="task-select"
-          type="checkbox"
-          aria-label={`Select ${step.title}`}
+        <Checkbox
+          label={`Select ${step.title}`}
           checked={selected}
-          onChange={(event) => onSelect(step.id, (event.nativeEvent as MouseEvent).shiftKey)}
+          onChange={(_checked, event) => onSelect(step.id, (event.nativeEvent as MouseEvent).shiftKey)}
         />
       </span>
     );
@@ -90,28 +89,26 @@ function ChildKindFields({
 }) {
   return (
     <>
-      <select
-        aria-label="Child type"
+      <Select<ChildKind>
+        label="Child type"
+        size="s"
         value={kind}
         disabled={busy}
-        onChange={(event) => setKind(event.target.value as ChildKind)}
-      >
-        <option value="task">Subtask</option>
-        <option value="step">Step</option>
-      </select>
+        options={[
+          { value: 'task', label: 'Subtask' },
+          { value: 'step', label: 'Step' },
+        ]}
+        onChange={setKind}
+      />
       {kind === 'step' && (
-        <select
-          aria-label="Step estimate"
+        <Select
+          label="Step estimate"
+          size="s"
           value={minutes}
           disabled={busy}
-          onChange={(event) => setMinutes(Number(event.target.value))}
-        >
-          {[15, 30, 45, 60, 90, 120].map((value) => (
-            <option value={value} key={value}>
-              {value}m
-            </option>
-          ))}
-        </select>
+          options={[15, 30, 45, 60, 90, 120].map((value) => ({ value, label: `${value}m` }))}
+          onChange={setMinutes}
+        />
       )}
     </>
   );

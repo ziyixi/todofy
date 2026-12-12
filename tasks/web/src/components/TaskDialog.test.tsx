@@ -5,7 +5,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { api, type Catalog, type Task } from '../api';
 import { TaskDialog } from './TaskDialog';
-import { settle } from '../../test/react';
+import { pick, settle } from '../../test/react';
 
 // jsdom has no native showModal; browser regressions exercise the real Dialog.
 vi.mock('./Dialog', () => ({
@@ -193,9 +193,7 @@ it('Done waits for the save, then shows the saved Markdown and uses its returned
   const input = description().getByRole('textbox', { name: 'Description' });
   const markdown = '## Reading\n\n**Saved text** with [a link](https://example.org/saved).\n\n- Saved item';
   fireEvent.change(input, { target: { value: markdown } });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Planning stage' }), {
-    target: { value: 'weekly' },
-  });
+  pick('Planning stage', 'Week');
   fireEvent.click(description().getByRole('button', { name: 'Done' }));
   expect(save).toHaveBeenCalledOnce();
   expect(save.mock.calls[0]?.[0].description).toBe(markdown);
@@ -411,9 +409,7 @@ it('keeps an imported parked flag on an unrelated edit and clears it only when c
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   expect(save.mock.calls[0]?.[3]?.paths).toEqual([]);
   expect(save.mock.calls[0]?.[3]?.values.planningFlags).toEqual(['parked']);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Planning stage' }), {
-    target: { value: 'committed' },
-  });
+  pick('Planning stage', 'Committed');
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
   expect(save.mock.calls[1]?.[3]?.values.planningFlags).toEqual([]);
@@ -444,9 +440,7 @@ it('shows saved Waiting and On hold as chips that only clear, and a stage choice
     paths: ['planning_flags'],
     values: { stage: 'weekly', planningFlags: ['waiting', 'routine'] },
   });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Planning stage' }), {
-    target: { value: 'committed' },
-  });
+  pick('Planning stage', 'Committed');
   expect(screen.queryByRole('button', { name: 'Clear Waiting' })).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(save).toHaveBeenCalledTimes(2));
@@ -522,9 +516,7 @@ it('keeps the direct goal on description, planning and date edits without loadin
   editor(save, task);
   expect(screen.getByRole('button', { name: 'Associated goal' }).textContent).toContain('Synthetic annual result');
   expect(catalogRead).not.toHaveBeenCalled();
-  fireEvent.change(screen.getByRole('combobox', { name: 'Planning stage' }), {
-    target: { value: 'weekly' },
-  });
+  pick('Planning stage', 'Week');
   fireEvent.click(description().getByRole('button', { name: 'Edit description' }));
   fireEvent.change(description().getByRole('textbox', { name: 'Description' }), {
     target: { value: 'Updated description' },

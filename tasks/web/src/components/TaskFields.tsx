@@ -1,5 +1,6 @@
 import { useState, type ClipboardEvent, type ReactNode } from 'react';
-import { ChartNoAxesColumnIncreasing, Check, ChevronDown, ChevronRight, Clock3 } from 'lucide-react';
+import { ChartNoAxesColumnIncreasing, Check, ChevronRight, Clock3 } from 'lucide-react';
+import { Select } from '@ziyixi/ui-kit';
 import type { Catalog, Task, TaskDraft } from '../api';
 import { LabelPicker } from './LabelPicker';
 import { TaskDescription } from './TaskDescription';
@@ -7,6 +8,12 @@ import { ProjectPicker } from './ProjectPicker';
 import { PriorityPicker } from './PriorityPicker';
 import { SchedulePicker } from './SchedulePicker';
 import { StartAheadPicker } from './StartAheadPicker';
+
+const EFFORTS = [
+  { value: '', label: 'Not set' },
+  { value: 'deep', label: 'Deep work' },
+  { value: 'shallow', label: 'Shallow work' },
+];
 
 /** Focuses a field as it mounts, as autoFocus would, without the attribute. */
 const focusOnMount = (node: HTMLElement | null) => node?.focus();
@@ -213,23 +220,19 @@ function PriorityGroup({ props, openProperty, propertyOpenChange }: GroupProps) 
         open={openProperty === 'labels'}
         onOpenChange={propertyOpenChange('labels')}
       />
-      <label className="task-effort-field">
-        <span className="property-heading">Effort</span>
-        <span className="task-select-control">
-          <ChartNoAxesColumnIncreasing size={16} aria-hidden="true" />
-          <select
-            aria-label="Effort"
-            value={draft.effort}
-            disabled={busy}
-            onChange={(event) => patch('effort', event.target.value)}
-          >
-            <option value="">Not set</option>
-            <option value="deep">Deep work</option>
-            <option value="shallow">Shallow work</option>
-          </select>
-          <ChevronDown size={12} aria-hidden="true" />
+      <div className="task-effort-field">
+        <span className="property-heading" aria-hidden="true">
+          Effort
         </span>
-      </label>
+        <Select
+          label="Effort"
+          icon={<ChartNoAxesColumnIncreasing size={16} aria-hidden="true" />}
+          value={draft.effort}
+          disabled={busy}
+          options={EFFORTS}
+          onChange={(effort) => patch('effort', effort)}
+        />
+      </div>
       {executable && (
         <label className="task-effort-field">
           <span className="property-heading">Estimate</span>

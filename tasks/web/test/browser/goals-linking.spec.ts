@@ -1,4 +1,5 @@
 import { expect, test, type APIRequestContext, type Locator } from '@playwright/test';
+import { pick } from './kit';
 import { createResource, csrfToken, readTask, jsonBody } from './seed';
 
 /** Plan's week as the Tasks API answers it: its start and the week's Bets. */
@@ -128,7 +129,7 @@ test('Task goal assignments survive description, stage and date edits; Steps inh
   await expect(dialog).not.toBeVisible();
   await page.getByText(task.title, { exact: true }).click();
   await expect(trigger).toContainText(goal.title);
-  await dialog.getByRole('combobox', { name: 'Planning stage', exact: true }).selectOption('weekly');
+  await pick(dialog, 'Planning stage', 'Week');
   await dialog.getByRole('button', { name: 'Date', exact: true }).click();
   await page.getByRole('button', { name: /^Tomorrow/u }).click();
   const description = dialog.getByRole('region', {

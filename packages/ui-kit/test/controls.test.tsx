@@ -8,6 +8,7 @@ import {
   ChoiceCards,
   IconButton,
   Pager,
+  Pills,
   Segmented,
   Switch,
   Tabs,
@@ -100,6 +101,30 @@ describe('choices', () => {
     expect(moveIndex('ArrowDown', -1, 0)).toBeNull();
   });
 
+  it('switch pills on and off, any number, keeping the last one on when asked', async () => {
+    const days = [
+      { value: 'MO', short: 'M', label: 'Monday' },
+      { value: 'TU', short: 'T', label: 'Tuesday' },
+      { value: 'WE', short: 'W', label: 'Wednesday' },
+    ] as const;
+    function Host() {
+      const [on, setOn] = useState<string[]>(['WE']);
+      return <Pills label="On" options={days} values={on} onChange={setOn} keepOne />;
+    }
+    render(<Host />);
+    const user = userEvent.setup();
+    const group = screen.getByRole('group', { name: 'On' });
+    expect(group).toHaveClass('pc-pills');
+    // The only day on cannot be switched off.
+    expect(screen.getByRole('button', { name: 'Wednesday' })).toBeDisabled();
+    await user.click(screen.getByRole('button', { name: 'Monday' }));
+    expect(screen.getByRole('button', { name: 'Monday' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Wednesday' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Wednesday' }));
+    expect(screen.getByRole('button', { name: 'Wednesday' })).toHaveAttribute('aria-pressed', 'false');
+    expect(screen.getByRole('button', { name: 'Monday' })).toBeDisabled();
+  });
+
   it('step a pager both ways', async () => {
     const previous = vi.fn();
     const next = vi.fn();
@@ -124,8 +149,20 @@ describe('check boxes and switches', () => {
       </Checkbox>,
     );
     await userEvent.click(screen.getByText('显示已完成'));
-    expect(onChange).toHaveBeenCalledWith(true);
+    expect(onChange).toHaveBeenCalledWith(true, expect.anything());
     expect(screen.getByRole('checkbox', { name: '显示已完成' })).not.toBeChecked();
+  });
+
+  it('hand the click along, so a list can select a range with Shift', async () => {
+    const onChange = vi.fn();
+    render(<Checkbox checked={false} onChange={onChange} label="选择 第一项" />);
+    const user = userEvent.setup();
+    await user.keyboard('{Shift>}');
+    await user.click(screen.getByRole('checkbox', { name: '选择 第一项' }));
+    await user.keyboard('{/Shift}');
+    const [checked, event] = onChange.mock.calls[0] as [boolean, { nativeEvent: MouseEvent }];
+    expect(checked).toBe(true);
+    expect(event.nativeEvent.shiftKey).toBe(true);
   });
 
   it('switch a setting by its label', async () => {

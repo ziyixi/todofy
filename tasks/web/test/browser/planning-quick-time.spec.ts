@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
+import { expectTime } from './kit';
 import { readFocus, stubPlanning, tasksToday } from './planning-stub';
 import { readTask } from './seed';
 
@@ -54,8 +55,8 @@ test('Quick keeps its configured clock when dragged to a calendar day and offers
   await expect(native.getByRole('spinbutton', { name: 'Duration (minutes)', exact: true })).toBeVisible();
   await native.getByRole('button', { name: 'Date', exact: true }).click();
   await native.getByRole('button', { name: 'Time options', exact: true }).click();
-  await expect(native.getByLabel('Time', { exact: true })).toHaveValue('13:25');
-  await expect(native.getByLabel('Time', { exact: true })).toBeEnabled();
+  await expectTime(native, '13:25');
+  await expect(native.getByRole('textbox', { name: 'Time: hours', exact: true })).toBeEnabled();
   await native.locator('.schedule-popup').press('Escape');
   await native.getByRole('button', { name: 'Close dialog', exact: true }).click();
 

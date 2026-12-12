@@ -18,7 +18,7 @@ async function editorGeometry(dialog: Locator) {
   return {
     dialog: await dialog.boundingBox(),
     title: await dialog.getByRole('textbox', { name: 'Title', exact: true }).boundingBox(),
-    kind: await dialog.getByRole('combobox', { name: 'Kind', exact: true }).boundingBox(),
+    kind: await dialog.getByRole('button', { name: /^Kind /u }).boundingBox(),
     footer: await dialog.locator('.goal-form-actions').boundingBox(),
     scroll: await dialog.evaluate((element) => element.scrollTop),
   };

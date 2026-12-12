@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { pick } from './kit';
 import { createResource, type SeededResource, readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'UTC' });
@@ -59,11 +60,11 @@ test('Select mode, Shift-click ranges and Select all drive bulk priority, label,
     }),
   ).not.toBeChecked();
 
-  await bar.getByRole('combobox', { name: 'Set priority of selected tasks' }).selectOption('1');
+  await pick(bar, 'Set priority of selected tasks', 'Priority 1');
   await expect.poll(async () => (await read(tasks[2]!.id)).priority).toBe(1);
   expect((await read(tasks[3]!.id)).priority).toBe(4);
   await expect(bar.getByText('3 selected', { exact: true })).toBeVisible();
-  await bar.getByRole('combobox', { name: 'Add a label to selected tasks' }).selectOption(label.id);
+  await pick(bar, 'Add a label to selected tasks', label.title);
   await expect.poll(async () => (await read(tasks[0]!.id)).label_ids).toEqual([label.id]);
 
   await bar.getByRole('button', { name: 'Date', exact: true }).click();
@@ -82,7 +83,7 @@ test('Select mode, Shift-click ranges and Select all drive bulk priority, label,
       exact: true,
     })
     .click();
-  await bar.getByRole('combobox', { name: 'Move selected tasks' }).selectOption(destination.id);
+  await pick(bar, 'Move selected tasks', destination.title);
   await expect(title(1)).toHaveCount(0);
   for (const task of tasks.slice(0, 3)) expect((await read(task.id)).project_id).toBe(destination.id);
 

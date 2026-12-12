@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Clock3 } from 'lucide-react';
+import { Select } from '@ziyixi/ui-kit';
 
 // feature: task.field.start-ahead
 export function StartAheadPicker({
@@ -16,7 +17,7 @@ export function StartAheadPicker({
   const [unit, setUnit] = useState(() => (days > 0 && days % 7 === 0 ? 'weeks' : 'days'));
   const scale = unit === 'weeks' ? 7 : 1;
   return (
-    <label className="start-ahead-field">
+    <div className="start-ahead-field">
       <span className="property-heading">Start ahead</span>
       <span className="start-ahead-controls">
         <Clock3 size={16} aria-hidden="true" />
@@ -30,24 +31,26 @@ export function StartAheadPicker({
           disabled={disabled}
           onChange={(event) => onChange(Math.min(365, Math.max(0, Number(event.target.value) || 0) * scale))}
         />
-        <select
-          aria-label="Start ahead unit"
+        <Select
+          label="Start ahead unit"
+          size="s"
           value={unit}
           disabled={disabled}
-          onChange={(event) => {
-            const nextScale = event.target.value === 'weeks' ? 7 : 1;
+          options={[
+            { value: 'days', label: 'days' },
+            { value: 'weeks', label: 'weeks' },
+          ]}
+          onChange={(next) => {
+            const nextScale = next === 'weeks' ? 7 : 1;
             const amount = days / scale;
-            setUnit(event.target.value);
+            setUnit(next);
             onChange(Math.min(365, Math.max(0, Math.round(amount * nextScale))));
           }}
-        >
-          <option value="days">days</option>
-          <option value="weeks">weeks</option>
-        </select>
+        />
       </span>
       <small>
         {deadline ? 'Appears in Parked when the start window opens.' : 'Add a deadline to set its start window.'}
       </small>
-    </label>
+    </div>
   );
 }

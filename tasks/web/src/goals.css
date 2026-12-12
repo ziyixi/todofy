@@ -58,17 +58,16 @@
   gap: 8px;
   margin: 13px 0;
 }
-.goal-result-nav > label {
-  flex-shrink: 0;
-  color: var(--muted);
-  font-size: 12px;
+.goal-result-nav > .pc-form-row {
+  display: flex;
+  flex: 0 1 540px;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
 }
-.goal-result-nav > select {
-  width: min(100%, 470px);
-  min-height: 30px;
-  padding: 5px 7px;
-  border-color: var(--line);
-  font-size: 13px;
+.goal-result-nav .pc-select {
+  flex: 1;
+  min-width: 0;
 }
 .goal-current-focus {
   gap: 20px;
@@ -233,8 +232,11 @@
 .goal-form .goal-checkbox {
   display: flex;
 }
-.goal-checkbox input {
-  accent-color: var(--accent-fill);
+.goal-checkbox .pc-check {
+  display: inline-flex;
+  gap: 8px;
+  color: inherit;
+  font-size: inherit;
 }
 .goal-result-completion {
   margin-top: 12px;
@@ -421,13 +423,25 @@
   min-width: 0;
 }
 .goal-form input,
-.goal-form textarea,
-.goal-form select {
+.goal-form textarea {
   width: 100%;
   font-size: 13px;
 }
-.goal-form .goal-checkbox input {
-  width: auto;
+.goal-form .pc-check > input {
+  width: 17px;
+}
+/* The kit's fields take the form's own label look and its full width. */
+.goal-form .pc-form-row {
+  gap: 5px;
+  min-width: 0;
+}
+.goal-form .pc-label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+.goal-form .pc-select {
+  width: 100%;
 }
 .goal-form-pair {
   display: grid;
@@ -506,10 +520,9 @@
   .goal-result-nav {
     flex-wrap: wrap;
   }
-  .goal-result-nav > select {
+  .goal-result-nav > .pc-form-row {
     flex: 1;
-    width: 0;
-    min-width: 120px;
+    min-width: 160px;
   }
   .goal-bounds > :where(div) + div {
     padding-left: 15px;

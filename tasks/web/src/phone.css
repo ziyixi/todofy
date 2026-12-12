@@ -171,9 +171,6 @@
   .view-tools {
     gap: 6px;
   }
-  .sort-select {
-    max-width: none;
-  }
   .icon-button {
     width: 36px;
     height: 36px;

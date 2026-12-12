@@ -1,6 +1,7 @@
 import { dragTask } from './drag';
 import { seedTask, csrfToken, jsonBody, type WireTask, type WireTaskList, type WireCatalogItem } from './seed';
 import { expect, test, type APIRequestContext } from '@playwright/test';
+import { expectTime, fillTime, selectValue, timeField } from './kit';
 
 test('retrying Quick Add after a lost response keeps one persisted task', async ({ page, request }) => {
   const title = 'Synthetic retry keeps one task';
@@ -131,7 +132,7 @@ test('steps remain attached and date preview keeps deadline independent', async 
   await dialog.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(dialog.getByRole('status').filter({ hasText: /^Next:/ })).toHaveText(/Next:/);
   await dialog.getByRole('button', { name: 'Time options', exact: true }).click();
-  await dialog.getByLabel('Time', { exact: true }).fill('14:15');
+  await fillTime(dialog, '14:15');
   await dialog.getByRole('button', { name: 'Deadline', exact: true }).click();
   await dialog.getByLabel('Deadline text', { exact: true }).fill('2026-12-31');
   await dialog
@@ -151,9 +152,9 @@ test('steps remain attached and date preview keeps deadline independent', async 
   await expect(dialog.getByRole('button', { name: 'Deadline', exact: true })).toHaveText('Dec 31');
   await dialog.getByRole('button', { name: 'Date', exact: true }).click();
   await dialog.getByRole('button', { name: 'Time options', exact: true }).click();
-  await expect(dialog.getByLabel('Time', { exact: true })).toHaveValue('14:15');
+  await expectTime(dialog, '14:15');
   await dialog.getByRole('button', { name: 'Repeat options', exact: true }).click();
-  await expect(dialog.getByLabel('Repeat', { exact: true })).toHaveValue('weekly');
+  await expect(selectValue(dialog, 'Repeat')).toHaveText('Weekly');
 });
 
 test('moving a timed date preserves the local clock time across daylight saving', async ({ page, request }) => {
@@ -168,10 +169,10 @@ test('moving a timed date preserves the local clock time across daylight saving'
   await page.goto(`/?task=${task.id}#/inbox`);
   const dialog = page.getByRole('dialog', { name: 'Step details' });
   await dialog.getByRole('button', { name: 'Date', exact: true }).click();
-  await expect(dialog.getByLabel('Time', { exact: true })).toHaveCount(0);
+  await expect(timeField(dialog)).toHaveCount(0);
   await expect(dialog.getByRole('button', { name: 'Time options', exact: true })).toHaveText('Time · 11:00');
   await dialog.getByRole('button', { name: 'Time options', exact: true }).click();
-  await expect(dialog.getByLabel('Time', { exact: true })).toHaveValue('11:00');
+  await expectTime(dialog, '11:00');
   await dialog.getByRole('gridcell', { name: 'Tuesday, November 3, 2026' }).click();
   await expect(dialog.getByRole('button', { name: 'Save changes' })).toBeEnabled();
   await dialog.getByRole('button', { name: 'Save changes' }).click();
