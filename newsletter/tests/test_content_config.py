@@ -1,6 +1,7 @@
 """Test config transactions and run isolation without providers or mail."""
 
 import copy
+import dataclasses
 import json
 import pathlib
 
@@ -196,6 +197,19 @@ def test_frozen_run_keeps_whole_config_a_while_next_run_gets_b(
             snapshot["inputs"]["model"],
             snapshot["inputs"]["writing_model"],
         ) == (settings.model, settings.writing_model)
+        # Without efforts the snapshot names none, like runs frozen before.
+        assert "efforts" not in snapshot["inputs"]
+        _, tuned = pipeline.freeze_workflow(
+            dataclasses.replace(
+                settings, efforts=(("discovery", "medium"), ("writer", "high"))
+            ),
+            state,
+            "2026-09-08",
+        )
+        assert tuned["inputs"]["efforts"] == {
+            "discovery": "medium",
+            "writer": "high",
+        }
         runs = repository.RunRepository(store)
         request = {
             "request_key": "config-isolation",

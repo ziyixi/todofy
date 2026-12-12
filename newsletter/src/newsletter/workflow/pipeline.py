@@ -118,6 +118,7 @@ def freeze_workflow(
             "timeout_seconds": settings.workflow_timeout_seconds,
             "model": settings.model,
             "writing_model": settings.writing_model,
+            **({"efforts": dict(settings.efforts)} if settings.efforts else {}),
             **(
                 {
                     "batch": True,
@@ -324,6 +325,8 @@ class DagPipeline:
                 self.editor.client,
                 model=snapshot["inputs"]["model"],
                 writing_model=snapshot["inputs"].get("writing_model"),
+                # Runs frozen before efforts existed send none.
+                efforts=snapshot["inputs"].get("efforts"),
                 timeout_seconds=900,
                 batch=batch,
                 **(

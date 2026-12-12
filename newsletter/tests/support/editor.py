@@ -222,6 +222,7 @@ def live_editor(
     *,
     model: str = settings.DEFAULT_MODEL,
     writing_model: str | None = None,
+    efforts: dict[str, str] | None = None,
     timeout_seconds: float = 840,
     **batch: float | bool | None,
 ) -> editor.ModelEditor:
@@ -230,6 +231,7 @@ def live_editor(
         model_client.configured_client(settings.Settings()),
         model,
         writing_model=writing_model,
+        efforts=efforts,
         timeout_seconds=timeout_seconds,
         **batch,  # type: ignore[arg-type]
     )

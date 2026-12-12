@@ -1400,6 +1400,7 @@ pytest_test(
     deps = [
         ":package",
         "//newsletter/src/newsletter:settings",
+        "//newsletter/src/newsletter:usage",
         "//newsletter/tests/support:editor",
         "//newsletter/tests/support:story_editor",
         "//newsletter/tests/support:story_pipeline",

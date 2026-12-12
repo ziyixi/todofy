@@ -502,6 +502,7 @@ class ModelEditor:
         model: str = newsletter_settings.DEFAULT_MODEL,
         *,
         writing_model: str | None = None,
+        efforts: Mapping[str, str] | None = None,
         timeout_seconds: float = 840,
         batch: bool = False,
         batch_patience_seconds: float = 2700,
@@ -511,6 +512,9 @@ class ModelEditor:
         if (
             not model.strip()
             or (writing_model is not None and not writing_model.strip())
+            or not newsletter_settings.efforts_valid(
+                tuple(sorted((efforts or {}).items()))
+            )
             or timeout_seconds <= 0
             or not 0 < batch_patience_seconds <= _BATCH_PATIENCE_LIMIT
             or poll_seconds <= 0
@@ -521,6 +525,9 @@ class ModelEditor:
         # Writing and review may use a stronger model than discovery; without
         # one, every job uses ``model``.
         self.writing_model = writing_model or model
+        # Reasoning effort by editorial job; a job not named sends none, so
+        # the model's own default applies.
+        self.efforts = dict(efforts or {})
         self.timeout_seconds = timeout_seconds
         self.batch = batch
         self.batch_patience_seconds = batch_patience_seconds
@@ -544,6 +551,10 @@ class ModelEditor:
             return self.writing_model
         return self.model
 
+    def effort_for_current_job(self) -> str:
+        """The effort of the current editorial job, or "" for the default."""
+        return self.efforts.get(newsletter_usage.current_purpose() or "", "")
+
     async def execute(
         self,
         prompt: str,
@@ -559,6 +570,7 @@ class ModelEditor:
         if len(prompt.encode("utf-8")) > model_io.MAX_JSON_BYTES:
             raise errors.EditorError("invalid_input")
         model = self.model_for_current_job()
+        effort = self.effort_for_current_job()
         with newsletter_usage.model_usage(model) as usage:
             try:
                 patience = self._batch_patience()
@@ -572,6 +584,7 @@ class ModelEditor:
                             usage,
                             sources,
                             model=model,
+                            effort=effort,
                             batch_patience=patience,
                         )
                     except _BatchTooSlowError:
@@ -585,6 +598,7 @@ class ModelEditor:
                     usage,
                     sources,
                     model=model,
+                    effort=effort,
                 )
             except errors.EditorError as exc:
                 # The safe category only; a cancellation records nothing here
@@ -602,6 +616,7 @@ class ModelEditor:
         approval_sources: ApprovalSources | None = None,
         *,
         model: str,
+        effort: str = "",
         batch_patience: float = 0,
     ) -> tuple[str, set[str], bool]:
         name = f"conversations/{uuid.uuid4()}"
@@ -619,6 +634,7 @@ class ModelEditor:
                     models.CreateConversationRequest(
                         name=name,
                         model=model,
+                        effort=effort,
                         instructions=(
                             models.Instruction(text=instructions, cache=True),
                         ),

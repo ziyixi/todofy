@@ -49,6 +49,10 @@ spec:
               value: gpt-6.2-sol
             - name: NEWSLETTER_WRITING_MODEL
               value: gpt-6.2-sol
+            # Owner, 2026-12-12: finding and choosing stories think at medium, writing and review (and their repairs)
+            # at high; the model's own default is low.
+            - name: NEWSLETTER_EFFORTS
+              value: discovery=medium,selection=medium,writer=high,repair_writer=high,reviewer=high,repair_reviewer=high
             - name: NEWSLETTER_BATCH
               value: 'false'
             - name: NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS

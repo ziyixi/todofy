@@ -242,6 +242,7 @@ async def service_lifespan(
                         model_client.configured_client(settings),
                         model=settings.model,
                         writing_model=settings.writing_model,
+                        efforts=dict(settings.efforts),
                         timeout_seconds=settings.collection_timeout_seconds,
                     ),
                     packet_projection=not notion_v2,
