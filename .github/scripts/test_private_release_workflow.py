@@ -1203,7 +1203,9 @@ class PrivateReleaseWorkflow(unittest.TestCase):
         )
         self.assertEqual(set(workflow["on"]["workflow_dispatch"]["inputs"]), {"operation", "workload"})
         # The break-glass restart names a workload from a fixed list; the private code refuses any other.
-        self.assertEqual(workflow["on"]["workflow_dispatch"]["inputs"]["workload"]["options"], ["newsletter", "codex-gateway"])
+        self.assertEqual(
+            workflow["on"]["workflow_dispatch"]["inputs"]["workload"]["options"], ["newsletter", "codex-gateway"]
+        )
         self.assertEqual(workflow["permissions"], {})
         self.assertNotEqual(workflow["concurrency"]["group"], "private-production")
         self.assertEqual(set(workflow["jobs"]), {"administer"})
