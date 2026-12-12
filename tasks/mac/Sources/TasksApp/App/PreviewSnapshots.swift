@@ -163,6 +163,18 @@ enum PreviewSnapshots {
         fit()
         await pause(0.4)
         write(view, name: "menu-bar-idle", in: directory)
+        window.orderOut(nil)
+        // Add step with a title typed: its task and estimate chips.
+        MenuAddStep.snapshotTitle = "Check the numbers with finance"
+        let typed = NSHostingView(rootView: MenuBarView().environment(model).environment(surfaces))
+        window.contentView = typed
+        window.orderFront(nil)
+        await pause(2)
+        window.setContentSize(NSSize(width: 384, height: typed.fittingSize.height))
+        typed.layoutSubtreeIfNeeded()
+        await pause(0.5)
+        write(typed, name: "menu-bar-add-step", in: directory)
+        MenuAddStep.snapshotTitle = ""
         surfaces.timer = running
         window.orderOut(nil)
         icons(in: directory)

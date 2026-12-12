@@ -597,11 +597,13 @@ struct StepCheck: View {
 /// else the first queued step's, else the first commitment of the week); the task chip changes it, or makes it a
 /// quick task of its own, and the estimate chip sets its time (30 min unless chosen). The title is never parsed.
 struct MenuAddStep: View {
+    /// A title typed in before the view shows (PreviewSnapshots pictures Add step with its chips).
+    @MainActor static var snapshotTitle = ""
     @State private var planning = PlanningModel.shared
     let today: String
     /// The step whose task new steps join by default.
     let focusTaskId: String
-    @State private var title = ""
+    @State private var title = MenuAddStep.snapshotTitle
     @State private var minutes = 30
     @State private var chosenParent: String?
     @State private var saving = false
