@@ -14,15 +14,13 @@ from `@ziyixi/ui-tokens` (colours, type, space, shape, glass, motion, night and 
 `@ziyixi/ui-kit` ([components.toml](../packages/ui-kit/components.toml)) with live examples, their React and HTML, when
 to use them, keyboard and screen-reader behaviour, and the Mac counterpart. It holds no data and calls no API.
 
-## Before its first real use
+## Access
 
-1. Merged: CI releases the Worker, and `infra/access.tf` declares its Access application (`[[access]]` in `app.toml`).
-   Until the application exists every owner request is UNAVAILABLE, and Home shows `access_not_configured`.
-2. The steps of [infra/README.md "Adding an app"](../infra/README.md#adding-an-app): Infra apply with the `expect` the
-   reconcile prints, then record the application's id and AUD in `config/resources.toml` and regenerate (`infra/ids.tf`,
-   the committed `ACCESS_AUDIENCE`). That commit also raises `deploy/deploy-vars.mjs`'s guard to `'strict'`, and the
-   release then checks that Access answers on `/`.
-3. Once it holds data, declare its backup, second copy and restore drill in `[platform]`.
+`infra/access.tf` declares its Access application (`[[access]]` in `app.toml`); "Infra apply" created it on 2026-12-12,
+and its id and AUD are recorded in `config/resources.toml` (generated into `infra/ids.tf` and the committed
+`ACCESS_AUDIENCE`). `deploy/deploy-vars.mjs` refuses a deploy without a well-formed AUD, and the release checks that
+Access answers on `/`. Without a verifiable owner the Worker refuses every request and Home shows
+`access_not_configured`. Once it holds data, declare its backup, second copy and restore drill in `[platform]`.
 
 ## Checks
 

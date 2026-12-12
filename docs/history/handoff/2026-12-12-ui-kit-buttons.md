@@ -19,7 +19,7 @@ Archived: 2026-12-12
   action) use them. 删除-like actions are the kit's red text button.
 - The apps' own primary, small, quiet, danger and icon button rules are gone (and Mailsort's dead review-answer
   rules). A plain `button` rule stays only for an app's own controls: Recall's hours, session rows, filter chips and
-  capture list, Watch's page blocks, and the toast in every app (follow-up item 2).
+  capture list, Watch's page blocks, and the toast in every app (follow-up item 1).
 - Recall's touch-target check keeps its own 44 px controls; the kit's buttons are 40 px on a touch screen.
 
 ## Checks
@@ -31,4 +31,4 @@ Archived: 2026-12-12
 
 ## Next
 
-- The toast (`handoff/ui-kit-followup.md` item 2).
+- The toast (`handoff/ui-kit-followup.md` item 1).
