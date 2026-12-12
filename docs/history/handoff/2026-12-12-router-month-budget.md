@@ -1,8 +1,8 @@
 # One-month budget amounts in the Router
 
 Branch: claude/project-thread-dp81qt
-Status: in-progress
-Updated: 2026-12-12
+Status: merged
+Archived: 2026-12-12
 
 The owner raised December 2026's model budget for one month (2026-12-12): `private-jobs` may spend $60 this month
 instead of $40, the total is $120 instead of $100, and January goes back to the base amounts on its own.
@@ -23,9 +23,9 @@ instead of $40, the total is $120 instead of $100, and January goes back to the 
 - Docs: contract README, Router design/deployment, Router AGENTS.
 - The private submodule pin moves with the private application's matching change (its own handoff file has details).
 
-## Still to do
+## After merge
 
-- Merge order: private PR first, re-pin to its merge commit, then this PR.
+- The private change merged into the private main first; this PR pins its merge commit.
 - After release: Router Ops status shows the Anthropic stop at $115 and `private-jobs` cap at $60 in December; from
   2027-01-01 UTC the base amounts again with no change.
 - `months.2026-12` may be deleted any time in 2027 (it no longer applies); the gate keeps proving it until then.
