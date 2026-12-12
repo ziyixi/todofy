@@ -188,7 +188,7 @@ describe('the inbox', () => {
     });
   });
 
-  it("lists the items whose condition recovered after the live ones, each by urgency, and an owner's question and a security item among the live ones", async () => {
+  it("lists the items whose condition recovered after the live ones, each by urgency, a security one too, and an owner's question among the live ones", async () => {
     const { h, home } = await setUp();
     const waits = (
       code: string,
@@ -215,15 +215,15 @@ describe('the inbox', () => {
       false,
       '00000000-0000-4000-8000-000000000003',
     );
-    // Home never closes a security item by itself (a code of the class by its name): recovered, it still waits for the owner.
+    // Home closes a recovered security item (a code of the class by its name) like any other: it awaits that close.
     const security = waits('synthetic_token_rejected', 'warning', ROUND - 4 * HOUR, false);
     const inbox = home.inbox(ROUND + HOUR);
     expect(inbox.needs_owner.map((entry) => [entry.name, entry.active, entry.security])).toEqual([
       [`opsItems/${liveCritical.id}`, true, false],
-      [`opsItems/${security.id}`, false, true],
       [`opsItems/${question.id}`, false, false],
       [`opsItems/${liveWarning.id}`, true, false],
       [`opsItems/${recoveredCritical.id}`, false, false],
+      [`opsItems/${security.id}`, false, true],
       [`opsItems/${recoveredWarning.id}`, false, false],
     ]);
     expect(inbox).toMatchObject({ needs_owner_omitted: 0, states: { needs_owner: 6 } });

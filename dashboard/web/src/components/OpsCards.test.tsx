@@ -90,7 +90,7 @@ describe('首页 inbox', () => {
             active: false,
             conclusion: '合成：回答你的问题。',
           }),
-          // Home never closes a security item by itself: recovered, it stays the owner's, a card like any other.
+          // Home closes a recovered security item by itself too: it waits for that close like any other.
           itemSummary({
             name: 'opsItems/M-20',
             app: 'cloudflare',
@@ -109,22 +109,51 @@ describe('首页 inbox', () => {
     const live = within(needs)
       .getAllByRole('article')
       .filter((card) => !recovered.contains(card));
-    expect(live.map((card) => card.getAttribute('aria-labelledby'))).toEqual(['card-M-17', 'card-M-21', 'card-M-20']);
-    const [, question, security] = live as [HTMLElement, HTMLElement, HTMLElement];
+    expect(live.map((card) => card.getAttribute('aria-labelledby'))).toEqual(['card-M-17', 'card-M-21']);
+    const [, question] = live as [HTMLElement, HTMLElement];
     expect(question).not.toHaveTextContent('条件已恢复');
-    expect(security).toHaveClass('card-tone-critical');
-    expect(security).toHaveTextContent('条件已恢复，但 Home 不会自动关闭它：看过后由你决定。');
-    expect(within(security).getByRole('button', { name: '我已处理' })).toBeInTheDocument();
     const cards = within(recovered).getAllByRole('article');
-    expect(cards.map((card) => card.getAttribute('aria-labelledby'))).toEqual(['card-M-19']);
-    const plain = cards[0] as HTMLElement;
-    expect(plain).toHaveTextContent('Home 会自动关闭。');
-    expect(plain).not.toHaveTextContent('严重');
-    expect(plain).not.toHaveClass('card-tone-critical');
-    // The decisions stay on its page, none on the card.
-    expect(within(plain).queryByRole('button')).toBeNull();
-    expect(within(plain).getByRole('link', { name: '详情 →' })).toHaveAttribute('href', '#/items/M-19');
-    expect(screen.getByRole('link', { name: '事项，3 项需关注' })).toHaveAttribute('href', '#/items');
+    expect(cards.map((card) => card.getAttribute('aria-labelledby'))).toEqual(['card-M-20', 'card-M-19']);
+    for (const plain of cards) {
+      expect(plain).toHaveTextContent('Home 会自动关闭。');
+      expect(plain).not.toHaveTextContent('严重');
+      expect(plain).not.toHaveClass('card-tone-critical');
+      // The decisions stay on its page, none on the card.
+      expect(within(plain).queryByRole('button')).toBeNull();
+    }
+    expect(within(cards[1] as HTMLElement).getByRole('link', { name: '详情 →' })).toHaveAttribute(
+      'href',
+      '#/items/M-19',
+    );
+    expect(screen.getByRole('link', { name: '事项，2 项需关注' })).toHaveAttribute('href', '#/items');
+  });
+
+  it('keeps a recovered item among those waiting while Home has no policy it can use: nothing closes it then', async () => {
+    freezeClock();
+    serve({
+      ...healthy(),
+      inbox: opsInbox({
+        policy: 'missing',
+        needs_owner: [
+          itemSummary({
+            name: 'opsItems/M-20',
+            app: 'cloudflare',
+            severity: 'critical',
+            security: true,
+            active: false,
+            recommendation: planOption({ type: 'owner_only', op: '', params: {}, approvable: false }),
+          }),
+        ],
+      }),
+    });
+    renderApp();
+    const needs = await screen.findByRole('region', { name: '需要你处理' });
+    expect(within(needs).queryByRole('region', { name: '条件已恢复' })).toBeNull();
+    const card = within(needs).getByRole('article');
+    expect(card).toHaveClass('card-tone-critical');
+    expect(card).toHaveTextContent('条件已恢复；Home 读不到运维策略，暂不自动关闭。');
+    expect(card).toHaveTextContent('安全类事项：只能在 Home 上决定，Duet 也能看到全部详情。');
+    expect(within(card).getByRole('button', { name: '我已处理' })).toBeInTheDocument();
   });
 
   it("says so when nothing needs the owner, and shows Duet's last read and the last round", async () => {

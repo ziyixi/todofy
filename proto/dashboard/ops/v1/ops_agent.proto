@@ -153,7 +153,8 @@ service OpsAgentService {
   rpc ReadItems(ReadItemsRequest) returns (ReadItemsResponse);
 
   // ops_item_get (agent and owner): the agent reads an item's evidence, its rule, its runs and the owner's note; the
-  // owner its plan, what may be approved and a decision token, or for a security item only Home's pointer.
+  // owner every item in full, the security class's too: its plan, what may be approved, a decision token where Duet
+  // may decide it, and the agent's view of it.
   rpc ReadItem(ReadItemRequest) returns (ReadItemResponse);
 
   // ops_run (agent): the T1 operation of the item's rule, or the T2 proposal of its rule with a fix plan.
@@ -1182,16 +1183,18 @@ message DecisionToken {
   ];
 }
 
-// The owner's view of an item (`/ops-owner`): a security item only as Home's pointer.
+// The owner's view of an item (`/ops-owner`): every item in full, the security class's too (only Home decides one of
+// those, so it carries no decision token and each of its options is `home_only`).
 message OwnerItemView {
   // The item.
   string id = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "ItemId"
   ];
-  // Whether it is of the security class: then every other field but details is null.
+  // Whether it is of the security class: only Home decides it.
   bool security = 2 [(google.api.field_behavior) = REQUIRED];
-  // `home_only` for a security item: its details only on Home.
+  // Always null now. A Home that predates the full view wrote `home_only` here for a security item and left every
+  // other field null.
   optional string details = 3 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).allowed = "home_only"
@@ -1249,6 +1252,9 @@ message OwnerItemView {
   ];
   // A fresh decision token while the command switch allows an approval and something may be approved.
   optional DecisionToken token = 12 [(google.api.field_behavior) = REQUIRED];
+  // The item as the ops agent reads it: its evidence, times, attempts, the rule that applies and its newest runs
+  // (absent from a Home that predates it).
+  AgentItemView detail = 13;
 }
 
 // Output of ReadItem: the connection's own view.
@@ -1764,16 +1770,21 @@ message NeedsOwnerEntry {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 0
   ];
+  // Whether it is of the security class: listed in full like any other, but only Home decides it (absent from a Home
+  // that predates the full list).
+  optional bool security = 8;
+  // Its signal code (absent from a Home that predates it).
+  optional string code = 9 [(common.wire.v1.field).format = "Code"];
 }
 
-// Security items: only their count.
+// The security items left out of a list: none now (a Home that predates the full lists counted them here).
 message SecurityCount {
   // How many.
   int32 count = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 0
   ];
-  // Always home_only.
+  // Always home_only (the word a Home that predates the full lists meant).
   string details = 2 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).allowed = "home_only"
@@ -1782,7 +1793,7 @@ message SecurityCount {
 
 // What needs the owner.
 message NeedsOwner {
-  // The most urgent first.
+  // The most urgent first, the security class's among them.
   repeated NeedsOwnerEntry items = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 20
@@ -1792,7 +1803,7 @@ message NeedsOwner {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 0
   ];
-  // The security items, counted.
+  // Always a count of 0: security items are in `items`.
   SecurityCount security = 3 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
@@ -1834,11 +1845,13 @@ message CriticalItemEntry {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 0
   ];
+  // Whether it is of the security class (absent from a Home that predates the full list).
+  optional bool security = 6;
 }
 
 // Open critical items that opened or became critical in the window (what triggered `new_critical`).
 message NewCritical {
-  // Non-security items, oldest first.
+  // Oldest first, the security class's among them.
   repeated CriticalItemEntry items = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).max_items = 20
@@ -1848,7 +1861,7 @@ message NewCritical {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 0
   ];
-  // The security items, counted.
+  // Always a count of 0: security items are in `items`.
   SecurityCount security = 3 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).non_null = true
@@ -1910,7 +1923,7 @@ message Activity {
       max_items: 32
     }
   ];
-  // Writes on security items, counted only.
+  // Always 0: writes on security items are in `entries` like any other (a Home that predates that counted them here).
   int32 security = 3 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).minimum = 0
@@ -1972,7 +1985,7 @@ message Changes {
 
 // The agent's last round.
 message RoundResult {
-  // ok; expired (its lease ran out); or failed (the agent ended it with its own failure code, which stays on Home).
+  // ok; expired (its lease ran out); or failed (the agent ended it with its own failure code: `code`).
   string result = 1 [
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field) = {
@@ -1988,6 +2001,8 @@ message RoundResult {
     (google.api.field_behavior) = REQUIRED,
     (common.wire.v1.field).format = "Timestamp"
   ];
+  // The failure code the agent ended a failed round with (absent otherwise, and from a Home that predates it).
+  optional string code = 3 [(common.wire.v1.field).format = "Code"];
 }
 
 // How the ops automation is.

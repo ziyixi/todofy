@@ -17,7 +17,8 @@
  * and spends a one-time token from the owner's item read; Home computes the fingerprint again against the item's
  * condition, waits until the round that wrote the plan is past its lease maximum (writerEnded), and refuses what only
  * Home takes (a Home-only operation, an owner's question's operation, a code change that touches a guarded path, a
- * security item) with Home's path. ops_command takes only tightening (command.ts).
+ * security item) with Home's path. ops_command takes only tightening (command.ts). Its item read shows every item in
+ * full, the security class's too, with the agent's view of it: the owner sees all, only Home decides a security item.
  *
  * Home's pages (`home`, the owner behind Access, CSRF checked by the owner API): every decision on any item, an
  * approval with the owner's passkey proof for exactly it (`approve`, or `home_op` for what only Home takes:

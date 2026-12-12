@@ -192,27 +192,30 @@ export interface ExplainAssignment {
   readonly lock: { readonly lock_id: string; readonly token: string; readonly expires_at: number };
 }
 
-/** The owner's view of an item (`/ops-owner`'s ops_item_get): the plan and what may be approved, or only Home's pointer. */
-export type OwnerItemView =
-  | { readonly id: string; readonly security: true; readonly details: 'home_only' }
-  | {
-      readonly id: string;
-      readonly security: false;
-      readonly etag: string;
-      readonly app: string;
-      readonly code: string;
-      readonly severity: Item['severity'];
-      readonly state: Item['state'];
-      readonly plan: FixPlan | null;
-      readonly owner_note: Item['owner_note'];
-      /** The options the owner may approve; `home_only`: only on Home. */
-      readonly approvable: readonly {
-        readonly plan_id: string;
-        readonly fingerprint: string;
-        readonly home_only: boolean;
-      }[];
-      readonly token: { readonly token: string; readonly expires_at: number } | null;
-    };
+/**
+ * The owner's view of an item (`/ops-owner`'s ops_item_get): every item in full, the security class's too (`security`:
+ * only Home decides it, so each of its options is `home_only` and it takes no token), with the agent's view beside.
+ */
+export interface OwnerItemView {
+  readonly id: string;
+  readonly security: boolean;
+  readonly etag: string;
+  readonly app: string;
+  readonly code: string;
+  readonly severity: Item['severity'];
+  readonly state: Item['state'];
+  readonly plan: FixPlan | null;
+  readonly owner_note: Item['owner_note'];
+  /** The options the owner may approve; `home_only`: only on Home. */
+  readonly approvable: readonly {
+    readonly plan_id: string;
+    readonly fingerprint: string;
+    readonly home_only: boolean;
+  }[];
+  readonly token: { readonly token: string; readonly expires_at: number } | null;
+  /** The item as the agent reads it: its evidence, the rule that applies, the attempts it leaves and its newest runs. */
+  readonly detail: AgentItemView;
+}
 
 /** One of an item's runs as the agent reads it: how the queue (../op-queue.ts) left it, and its verification (verify.ts). */
 export interface AgentRunView {
@@ -397,8 +400,8 @@ interface Expecting {
 
 /**
  * An owner's decision as decide read it before its transaction. In it (decided): `/ops-owner`'s switch, the item
- * unchanged, a security item Home's for every decision (`/ops-owner` never reads its etag, ownerItem, so one that names
- * it brought it from elsewhere), the owner's caps, and a critical condition still present; then a rejection (with the
+ * unchanged, a security item Home's for every decision (`/ops-owner` reads it in full, its etag too, so one that names
+ * it is refused with Home's path and the switch kept), the owner's caps, and a critical condition still present; then a rejection (with the
  * owner's relayed note), shelving, close or "done" (on Home a close or shelving takes the passkey), or an approval.
  */
 export interface Deciding {
@@ -698,12 +701,15 @@ export abstract class GuardBase {
     return end !== null && end > until;
   }
 
-  /** `run`'s verdict on `item` (verify.ts): its rule's verify, on the condition as Home read it after the run ended. */
-  protected verdict(policy: OpsPolicy, run: LedgerRow, item: Item): RunVerdict {
+  /**
+   * `run`'s verdict on `item` (verify.ts): its rule's verify (`cleared` without a valid policy), on the condition as Home
+   * read it after the run ended.
+   */
+  protected verdict(policy: OpsPolicy | null, run: LedgerRow, item: Item): RunVerdict {
     return runVerdict(
       run,
       item,
-      verifyOf(policy, run),
+      policy === null ? CLEARED : verifyOf(policy, run),
       observedAfter(this.docs, this.registry, item.app, item.code, run.finished_at ?? run.at),
     );
   }

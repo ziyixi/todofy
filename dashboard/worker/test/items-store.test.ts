@@ -874,7 +874,7 @@ describe('HomeState', () => {
     expect(policyItem()).toMatchObject({ state: 'new', active: 0 });
   });
 
-  it('closes a recovered item only after a full brief read since it opened, never a security item, a returned one or without a policy', async () => {
+  it('closes a recovered item only after a full brief read since it opened, a security item too, never a returned one or without a policy', async () => {
     const policy = await parseOpsPolicy(POLICY_RAW, REGISTRY);
     const plain = item({ opened_at: NOW, state_at: NOW });
     expect(recoveredClosable(null, NOW + 1, plain)).toBe(false);
@@ -884,11 +884,13 @@ describe('HomeState', () => {
     // A rise to critical after it opened needs a full read after that rise.
     expect(recoveredClosable(policy, NOW + 1, item({ opened_at: NOW, critical_at: NOW + 5 }))).toBe(false);
     expect(recoveredClosable(policy, NOW + 6, item({ opened_at: NOW, critical_at: NOW + 5 }))).toBe(true);
-    // A security item by its rule or by its code's name, and one the owner returned with a note, stay open.
+    // A security item by its rule or by its code's name closes like any other: nobody need close what went away.
     expect(recoveredClosable(policy, NOW + 1, item({ app: 'dashboard', code: 'synthetic_gap', opened_at: NOW }))).toBe(
-      false,
+      true,
     );
-    expect(recoveredClosable(policy, NOW + 1, item({ code: 'oauth_token_expired', opened_at: NOW }))).toBe(false);
+    expect(recoveredClosable(policy, NOW + 1, item({ code: 'oauth_token_expired', opened_at: NOW }))).toBe(true);
+    expect(recoveredClosable(policy, NOW, item({ code: 'oauth_token_expired', opened_at: NOW }))).toBe(false);
+    // One the owner returned with a note stays open for the round.
     const note = { text: 'Synthetic note.', at: NOW + 1, relayed: true as const };
     expect(
       recoveredClosable(

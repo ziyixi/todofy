@@ -103,9 +103,10 @@ function ownerSwitchDenied(command: SwitchValue, before: Item | null): GuardCode
 
 export abstract class GuardOwner extends GuardRound {
   /**
-   * `/ops-owner`'s ops_item_get: a security item only as Home's pointer; any other with its plan, what may be
-   * approved, and while the switch allows it (`read_only` on Home's self-test item) and something may be, a one-time
-   * decision token bound to this version.
+   * `/ops-owner`'s ops_item_get: every item in full, the security class's too, with its plan, what may be approved, the
+   * agent's view of it, and while the switch allows it (`read_only` on Home's self-test item) and something may be
+   * approved through Duet, a one-time decision token bound to this version. Only Home decides a security item: each of
+   * its options is `home_only`, and it takes no token.
    */
   async ownerItem(via: Via, itemId: string, now: number): Promise<Outcome<OwnerItemView>> {
     if (via !== 'ops_owner' && via !== 'home') return refused('connection_not_allowed');
@@ -120,8 +121,7 @@ export abstract class GuardOwner extends GuardRound {
     return this.storage.transactionSync((): Outcome<OwnerItemView> => {
       const item = this.inbox.get(number);
       if (item === null) return refused('item_not_found');
-      if (via === 'ops_owner' && securityClass(policy, item))
-        return { ok: true, id: item.id, security: true, details: 'home_only' };
+      const security = securityClass(policy, item);
       const approvable =
         item.state !== 'needs_owner'
           ? []
@@ -130,18 +130,19 @@ export abstract class GuardOwner extends GuardRound {
               .map((option) => ({
                 plan_id: option.plan_id,
                 fingerprint: option.fingerprint,
-                home_only: approvalHomeOnly(policy, item, option),
+                home_only: security || approvalHomeOnly(policy, item, option),
               }));
       const issue =
         via === 'ops_owner' &&
         policy !== null &&
+        !security &&
         (command === 'allow' || (command === 'read_only' && isSelftest(item))) &&
         approvable.length > 0;
       if (issue) this.tokens.issue(hash, item.number, item.etag, now, policy.policy.decision_token_minutes * MINUTE_MS);
       return {
         ok: true,
         id: item.id,
-        security: false,
+        security,
         etag: item.etag,
         app: item.app,
         code: item.code,
@@ -151,6 +152,7 @@ export abstract class GuardOwner extends GuardRound {
         owner_note: item.owner_note,
         approvable,
         token: issue ? { token, expires_at: now + policy.policy.decision_token_minutes * MINUTE_MS } : null,
+        detail: this.itemView(policy, item, now),
       };
     });
   }
@@ -224,10 +226,9 @@ export abstract class GuardOwner extends GuardRound {
     const item = this.inbox.get(d.number);
     if (item === null) return this.refuse(call, 'item_not_found');
     if (item.etag !== d.etag || before?.etag !== item.etag) return this.refuse(call, 'item_changed');
-    if (via === 'ops_owner' && securityClass(policy, item)) {
-      this.forbidden('mcp_command', now);
-      return this.refuse(call, 'security_home_only', true);
-    }
+    // A security item is Home's for every decision. The owner reads it in full through Duet (ownerItem), its etag too,
+    // so a decision that names it is the owner asking in the wrong place: refused with Home's path, the switch kept.
+    if (via === 'ops_owner' && securityClass(policy, item)) return this.refuse(call, 'security_home_only', true);
     if (via === 'ops_owner' && ownerCapHit(policy, this.requests.counts(capDayStart(policy.policy, now)), d.kind)) {
       this.exhausted('mcp_command', now);
       return this.refuse(call, 'cap_exhausted');
@@ -611,7 +612,7 @@ export abstract class GuardOwner extends GuardRound {
     return { ok: true, applied: OWNER_QUESTION, item: itemRef(item) };
   }
 
-  /** Whether `item` is of the security class, as `/ops-owner` judges it (on Home it is shown and decided in full). */
+  /** Whether `item` is of the security class: only Home decides it (Duet and Home both show it in full). */
   isSecurity(item: Item): boolean {
     return securityClass(this.validPolicy(), item);
   }

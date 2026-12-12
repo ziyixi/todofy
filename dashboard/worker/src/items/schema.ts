@@ -270,14 +270,13 @@ export function conditionRecovered(item: Pick<Item, 'active' | 'object'>): boole
 }
 
 /**
- * Whether `item` only waits for Home to close it: its condition recovered and it is not of the security class
- * (`security`, as the caller's policy judges it: every item without a valid one), which Home never closes by itself
- * (../state-tick.ts recoveredClosable), so a recovered security item stays the owner's. Nothing counts an item that awaits
- * its close as waiting for the owner: GetOpsInbox lists it after the others (../ops-home.ts), and the brief neither lists
- * it nor speaks for it (brief.ts).
+ * Whether `item` only waits for Home to close it: its condition recovered and Home has a valid policy (`policy`), without
+ * which it closes nothing (../state-tick.ts recoveredClosable); of the security class or not, Home closes it by itself.
+ * Nothing counts an item that awaits its close as waiting for the owner: GetOpsInbox lists it after the others
+ * (../ops-home.ts), and the brief neither lists nor speaks for any recovered item (brief.ts).
  */
-export function awaitsClose(item: Pick<Item, 'active' | 'object'>, security: boolean): boolean {
-  return conditionRecovered(item) && !security;
+export function awaitsClose(item: Pick<Item, 'active' | 'object'>, policy: boolean): boolean {
+  return conditionRecovered(item) && policy;
 }
 
 export function itemId(number: number): string {
