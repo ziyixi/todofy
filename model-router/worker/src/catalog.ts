@@ -14,6 +14,12 @@ export interface CatalogRoute {
 }
 export const ROUTES: readonly CatalogRoute[] = [
   {
+    upstreamModel: 'gpt-6.2-sol',
+    displayName: 'Sol 6.2',
+    provider: 'codex',
+    efforts: ['low', 'medium', 'high', 'xhigh', 'max'],
+  },
+  {
     upstreamModel: 'gpt-6.1-sol',
     displayName: 'Sol 6.1',
     provider: 'codex',

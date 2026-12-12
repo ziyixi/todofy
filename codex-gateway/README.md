@@ -1,6 +1,7 @@
 # Codex gateway
 
-The private executor runs only `gpt-6.1-sol` through `openai-codex==0.163.0` and the matching bundled CLI.
+The private executor runs only `gpt-6.2-sol` (the Newsletter's model) and `gpt-6.1-sol` through `openai-codex==0.177.3` and
+the matching bundled CLI.
 It uses the existing subscription login at `CODEX_HOME`; there is no provider API key or model fallback.
 Provider details stay here. Applications call the Router's generated `modelrouter.inference.v1` API.
 
@@ -9,7 +10,7 @@ Provider details stay here. Applications call the Router's generated `modelroute
 The existing Tunnel reaches `/api/codex/v1/model/*`. The equivalent `/api/model/v1/*` paths work locally;
 both decode the same generated request types.
 
-- `GET .../models` returns the one native model and supported efforts without starting the SDK.
+- `GET .../models` returns the two native models and supported efforts without starting the SDK.
 - `POST .../generations:generate` takes flat model, input, instruction blocks, effort and optional JSON Schema.
   It returns one final Generation with a server-generated request name, model, output, usage, actual web
   observations and a safe error when execution fails. Empty effort preserves the SDK model default.

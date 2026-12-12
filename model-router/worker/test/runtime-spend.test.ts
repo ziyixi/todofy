@@ -141,6 +141,7 @@ describe('Monthly spend limits and caller policies on the Router', () => {
     expect(listed.flatMap((model) => model.efforts)).not.toContain('xhigh');
     expect(listed.flatMap((model) => model.efforts)).not.toContain('max');
     expect((await harness.newsletter.listModels({})).models.map((model) => model.id)).toEqual([
+      'gpt-6.2-sol',
       sol,
       'claude-opus-5-5',
       'claude-sonnet-5-5',

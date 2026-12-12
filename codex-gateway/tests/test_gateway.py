@@ -29,9 +29,10 @@ from codex_gateway._launch import runtime_environment
 from codex_gateway.app import MAX_BODY_BYTES, create_app
 from codex_gateway.model_api import result_events
 from codex_gateway.modelrouter import ModelExecutor
-from codex_gateway.runtime import MODEL, runtime_config, runtime_overrides
+from codex_gateway.runtime import MODELS, runtime_config, runtime_overrides
 
 PATH = "/api/codex/v1/model/generations:generate"
+MODEL = next(iter(MODELS))
 BODY = {
     "model": MODEL,
     "input": "Synthetic JSON input",
@@ -87,10 +88,12 @@ class GatewayTests(unittest.IsolatedAsyncioTestCase):
             404,
         )
 
-    async def test_metadata_catalog_has_only_the_actual_native_model(self):
+    async def test_metadata_catalog_has_only_the_actual_native_models(self):
         response = await self.client.get("/api/codex/v1/model/models", headers=access_headers())
         self.assertEqual(response.status_code, 200)
-        self.assertEqual([item["id"] for item in response.json()["models"]], [MODEL])
+        models = response.json()["models"]
+        self.assertEqual([item["id"] for item in models], ["gpt-6.2-sol", "gpt-6.1-sol"])
+        self.assertEqual([item["display_name"] for item in models], ["Sol 6.2", "Sol 6.1"])
         self.assertEqual(self.executor.calls, [])
 
     async def test_invalid_fields_and_json_are_rejected_before_execution(self):

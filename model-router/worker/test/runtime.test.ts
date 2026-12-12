@@ -55,8 +55,9 @@ describe('Router with native D1, private R2 and SQLite Durable Objects', () => {
 
   it('catalog lists actual models/providers and rejects unused request options', async () => {
     const models = (await harness.models.listModels({})).models;
-    expect(models).toHaveLength(11);
+    expect(models).toHaveLength(12);
     expect(models.find((model) => model.id === sol)).toMatchObject({ provider: 'codex', kind: 'text' });
+    expect(models.find((model) => model.id === 'gpt-6.2-sol')).toMatchObject({ provider: 'codex', kind: 'text' });
     expect(models.some((model) => /gemini-(email|report)/.test(model.id))).toBe(false);
     for (const body of [
       { model: gemini, input: 'Synthetic', temperature: 0.4 },

@@ -97,7 +97,7 @@ it('maintenance returns standard UNAVAILABLE before parsing while history, healt
     }
     expect((await harness.owner.listRequests({})).requests).toEqual([]);
     // Newsletter's startup preflight reads this catalog before it can become ready.
-    expect((await harness.models.listModels({})).models).toHaveLength(11);
+    expect((await harness.models.listModels({})).models).toHaveLength(12);
     // Startup recovery must acknowledge names registered before a refused Create.
     const close = await harness.mf.dispatchFetch(`${origin}/api/model/v1/conversations/${crypto.randomUUID()}:close`, {
       method: 'POST',

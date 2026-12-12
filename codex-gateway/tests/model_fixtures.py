@@ -10,7 +10,7 @@ from typing import Any, Self
 from ziyixi_proto.modelrouter.inference.v1.inference_pb import GenerateRequest, Generation, Usage
 
 from codex_gateway.modelrouter import ModelExecutor
-from codex_gateway.runtime import MODEL
+from codex_gateway.runtime import MODELS
 
 
 class FakeTurn:
@@ -164,7 +164,7 @@ class StubExecutor(ModelExecutor):
         self.calls.append((request, home))
         return self.answer or Generation(
             name=f"requests/{uuid.uuid4()}",
-            model=MODEL,
+            model=next(iter(MODELS)),
             output='{"items":[]}',
             usage=Usage(
                 available=True,

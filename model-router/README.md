@@ -14,7 +14,7 @@ bazel build //model-router
 - VPS `codex-gateway/`：固定版本的官方 Codex SDK，保留既有订阅登录。
 
 Todofy、Mailsort 在各自设置页选择模型，无需重新发布。Codex 与 OpenAI API 的同名模型分开：
-`gpt-6.1-sol` 使用订阅，`openai/gpt-6.1-sol` 使用 API。费用趋势也区分 API 估价与订阅参考价值。
+`gpt-6.2-sol`、`gpt-6.1-sol` 使用订阅，`openai/gpt-6.1-sol` 使用 API。费用趋势也区分 API 估价与订阅参考价值。
 模型目录和费率以代码为准，未报告的用量不按零计算。
 
 供应商 key 只在 Router secrets，不进 GitHub、客户端或 VPS。普通调用一次返回最终结果；应用保留自己的

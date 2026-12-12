@@ -43,15 +43,14 @@ spec:
             - secretRef:
                 name: newsletter-settings
           env:
+            # Owner, 2026-12-12: every stage runs on the Codex subscription's Sol 6.2 through the VPS Codex gateway
+            # (the ChatGPT login, never an API key); the 2026-12-10 Claude batch setup is off.
             - name: NEWSLETTER_MODEL
-              value: claude-haiku-5-5
+              value: gpt-6.2-sol
             - name: NEWSLETTER_WRITING_MODEL
-              value: claude-sonnet-5-5
-            # Owner, 2026-12-10: research turns go through the provider's batch API (half the token price, the same
-            # searches and fetches). A turn still queued after its patience, or after the run's batch cut-off, reruns
-            # streamed. The research budget covers the queue; the daily trigger waits 1800 s longer.
+              value: gpt-6.2-sol
             - name: NEWSLETTER_BATCH
-              value: 'true'
+              value: 'false'
             - name: NEWSLETTER_WORKFLOW_TIMEOUT_SECONDS
               value: '7200'
             - name: NEWSLETTER_DATA_DIR

@@ -330,7 +330,12 @@ describe('OpenAI Responses adapter', () => {
 describe('Codex and API model identity', () => {
   it('keeps subscription and API IDs distinct and checks their own connections', () => {
     const catalog = modelCatalog(context().env);
+    expect(catalog.filter((item) => item.provider === 'codex').map((item) => item.id)).toEqual([
+      'gpt-6.2-sol',
+      'gpt-6.1-sol',
+    ]);
     expect(catalog.find((item) => item.id === 'gpt-6.1-sol')).toMatchObject({ provider: 'codex', configured: false });
+    expect(catalog.find((item) => item.id === 'gpt-6.2-sol')).toMatchObject({ provider: 'codex', configured: false });
     expect(catalog.filter((item) => item.provider === 'openai').map((item) => item.id)).toEqual([
       'openai/gpt-6-astra',
       model,
@@ -370,6 +375,9 @@ describe('Codex and API model identity', () => {
         ),
     ).toBe(true);
     expect(routeFor('gpt-6.1-sol').provider).toBe('codex');
+    expect(routeFor('gpt-6.2-sol')).toMatchObject({ provider: 'codex', upstreamModel: 'gpt-6.2-sol' });
+    expect(providerFor('gpt-6.2-sol')).toBe('codex');
+    expect(() => routeFor('openai/gpt-6.2-sol')).toThrow();
     expect(routeFor(model)).toMatchObject({ provider: 'openai', upstreamModel: 'gpt-6.1-sol' });
     expect(providerFor('gpt-6.1-sol')).toBe('codex');
     expect(providerFor(model)).toBe('openai');

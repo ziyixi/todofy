@@ -26,7 +26,7 @@ from ziyixi_proto.rpc_status import RpcError
 
 from codex_gateway.model_events import TurnEvents, UnsupportedToolError
 from codex_gateway.runtime import (
-    MODEL,
+    MODELS,
     _assert_no_skills,
     _interrupt,
     execution_error,
@@ -61,8 +61,8 @@ def timeout_ms(value: int, default: int = DEFAULT_TIMEOUT_MS) -> int:
 
 
 def validate_options(request: GenerateRequest | CreateConversationRequest) -> None:
-    if request.model != MODEL:
-        raise invalid("Only gpt-6.1-sol is configured on this executor")
+    if request.model not in MODELS:
+        raise invalid("Only " + " and ".join(MODELS) + " are configured on this executor")
     if request.effort and request.effort not in EFFORTS:
         raise invalid("Unsupported model effort")
     if isinstance(request, GenerateRequest) and request.max_output_tokens:
@@ -174,15 +174,16 @@ class ModelExecutor:
     @staticmethod
     def catalog() -> ListModelsResponse:
         return ListModelsResponse(
-            models=(
+            models=tuple(
                 Model(
-                    id=MODEL,
-                    display_name="Sol 6.1",
+                    id=model,
+                    display_name=name,
                     provider="openai",
                     kind="text",
                     configured=True,
                     efforts=EFFORTS,
-                ),
+                )
+                for model, name in MODELS.items()
             )
         )
 
@@ -209,7 +210,7 @@ class ModelExecutor:
         await _assert_no_skills(context.client, workspace)
         context.thread = await context.client.thread_start(
             cwd=str(workspace),
-            model=MODEL,
+            model=context.options.model,
             model_provider="openai",
             sandbox=sdk.Sandbox.read_only,
             approval_mode=sdk.ApprovalMode.deny_all,
@@ -405,7 +406,7 @@ class ModelExecutor:
             raise asyncio.CancelledError
         return Generation(
             name=f"requests/{uuid.uuid4()}",
-            model=MODEL,
+            model=options.model,
             output=events.output if error is None else "",
             usage=events.usage(),
             observations=events.observations(),

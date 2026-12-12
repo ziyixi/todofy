@@ -19,9 +19,17 @@ from openai_codex.generated.v2_all import TurnError
 from ziyixi_proto.modelrouter.inference.v1.inference_pb import ModelError
 from ziyixi_proto.rpc_status import RpcError
 
-MODEL = "gpt-6.1-sol"
+# The subscription models this executor runs, newest first, with their catalog names. The Newsletter uses the first
+# (owner, 2026-12-12); the older one stays for callers that still name it.
+MODELS = {
+    "gpt-6.2-sol": "Sol 6.2",
+    "gpt-6.1-sol": "Sol 6.1",
+}
+# The pinned CLI's bundled system skills, each disabled by path (_assert_no_skills refuses any left enabled).
 SYSTEM_SKILLS = (
+    "create-statusline",
     "imagegen",
+    "match-settings-to-the-task",
     "openai-docs",
     "review-agent",
     "skill-creator",
