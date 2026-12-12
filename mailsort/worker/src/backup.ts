@@ -42,8 +42,10 @@
 import {
   backupLog as log,
   backupOps as kitBackupOps,
+  drillRecord,
   nextDaily,
   partKey,
+  provenBackup,
   storePart,
   timestamp,
   type BackupFacts,
@@ -487,7 +489,12 @@ export async function runBackup(deps: BackupDeps, now: number): Promise<{ runnin
   commit(deps, state, end);
   if (result.finished) {
     try {
-      await applyRetention(deps.bucket, job.prefix, job.manual === undefined ? 'scheduled' : 'manual');
+      await applyRetention(
+        deps.bucket,
+        job.prefix,
+        job.manual === undefined ? 'scheduled' : 'manual',
+        provenBackup(drillRecord(deps.kv)),
+      );
     } catch (error) {
       // The backup is complete; the next one retries the cleanup.
       log({ retention_error: error instanceof Error ? error.name : 'unknown' });
@@ -597,12 +604,17 @@ async function finish(deps: BackupDeps, state: BackupState, job: Job, now: numbe
 }
 
 /**
- * Keeps the newest BACKUP_KEEP complete scheduled backups and the newest complete manual one (`current`, complete, counts
- * as what `trigger` says), and every prefix newer than `current` (another object's, never this job's to judge); deletes
- * every other prefix older than `current`, complete or not. A manifest object without the trigger metadata is a
- * scheduled backup's.
+ * Keeps the newest BACKUP_KEEP complete scheduled backups, the newest complete manual one (`current`, complete, counts
+ * as what `trigger` says), the drill-proven backup `pinned` (if any), and every prefix newer than `current` (another
+ * object's, never this job's to judge); deletes every other prefix older than `current`, complete or not. A manifest
+ * object without the trigger metadata is a scheduled backup's.
  */
-export async function applyRetention(bucket: R2Bucket, current: string, trigger: Trigger): Promise<void> {
+export async function applyRetention(
+  bucket: R2Bucket,
+  current: string,
+  trigger: Trigger,
+  pinned?: string,
+): Promise<void> {
   const prefixes: string[] = [];
   let cursor: string | undefined;
   for (let page = 0; page < MAX_LIST_PAGES; page++) {
@@ -623,13 +635,15 @@ export async function applyRetention(bucket: R2Bucket, current: string, trigger:
   let manual = trigger === 'manual';
   const retired: string[] = [];
   for (const prefix of older) {
+    const isPinned = prefix === pinned;
     const head = await bucket.head(prefix + MANIFEST);
-    if (head === null) retired.push(prefix);
-    else if (head.customMetadata?.[TRIGGER] === 'manual') {
-      if (manual) retired.push(prefix);
+    if (head === null) {
+      if (!isPinned) retired.push(prefix);
+    } else if (head.customMetadata?.[TRIGGER] === 'manual') {
+      if (manual && !isPinned) retired.push(prefix);
       manual = true;
     } else if (scheduled < BACKUP_KEEP) scheduled += 1;
-    else retired.push(prefix);
+    else if (!isPinned) retired.push(prefix);
   }
   for (const prefix of retired) {
     await deletePrefix(bucket, prefix);

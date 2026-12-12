@@ -129,7 +129,6 @@ test_suite(
         "//contracts/task-lifecycle-v2:check",
         "//contracts/worker-bindings-v1:check",
     ],
-    visibility = ["//visibility:public"],
 )
 
 scripts_lint()

@@ -43,8 +43,10 @@
 import {
   backupLog as log,
   backupOps as kitBackupOps,
+  drillRecord,
   nextDaily,
   partKey,
+  provenBackup,
   storePart,
   timestamp,
   type BackupPart,
@@ -179,6 +181,8 @@ export interface ManualEnd {
 }
 export interface BackupDeps {
   readonly store: Store;
+  /** The object's KV storage, read for the drill-proven backup to pin during retention. */
+  readonly kv?: Parameters<typeof drillRecord>[0];
   readonly bucket: R2Bucket;
   /** watch-evidence (EVIDENCE_STORE); without it every referenced object is recorded as missing. */
   readonly evidence: R2Bucket | undefined;
@@ -493,7 +497,8 @@ export async function runBackup(deps: BackupDeps, now: number): Promise<{ ran: b
   commit(deps, state, end);
   if (finished) {
     try {
-      await applyRetention(store, deps.bucket, job.prefix);
+      const pinned = deps.kv === undefined ? undefined : provenBackup(drillRecord(deps.kv));
+      await applyRetention(store, deps.bucket, job.prefix, pinned);
     } catch (error) {
       // The backup is complete; the next one retries the cleanup.
       log({ retention_error: failureCode(error) });
@@ -713,18 +718,23 @@ async function deleteBackup(bucket: R2Bucket, prefix: string, manifest: Manifest
   }
 }
 
+function keepManifestEvidence(kept: Set<string>, manifest: Manifest | null): void {
+  for (const object of manifest?.evidence.objects ?? []) kept.add(object.key);
+}
+
 /**
- * Keeps the newest KEEP complete scheduled backups and the newest complete manual one (`current` counts as what it is),
- * every prefix newer than `current` (another object's, never this job's to judge) and the evidence copies they name;
- * deletes every other complete backup older than them, every incomplete prefix older than `current`, and every evidence
- * copy no kept manifest names (the ones this store copied, and the ones the deleted manifests named). The manual one is
- * kept whatever its age: only a newer manual one retires it. A manifest without a trigger is a scheduled backup's. The
- * copies go first, then each deleted backup's manifest and its parts.
+ * Keeps the newest KEEP complete scheduled backups, the newest complete manual one (`current` counts as what it is),
+ * the drill-proven backup `pinned` (if any), every prefix newer than `current` (another object's, never this job's to
+ * judge) and the evidence copies they name; deletes every other complete backup older than them, every incomplete
+ * prefix older than `current`, and every evidence copy no kept manifest names (the ones this store copied, and the ones
+ * the deleted manifests named). The manual one is kept whatever its age: only a newer manual one retires it. A manifest
+ * without a trigger is a scheduled backup's. The copies go first, then each deleted backup's manifest and its parts.
  */
 export async function applyRetention(
   store: Store,
   bucket: R2Bucket,
   current: string,
+  pinned?: string,
 ): Promise<{ deleted: string[]; evidence: number }> {
   const prefixes = (await backupPrefixes(bucket)).sort().reverse();
   const kept = new Set<string>();
@@ -734,16 +744,20 @@ export async function applyRetention(
   for (const prefix of prefixes) {
     const manifest = await readManifest(bucket, prefix);
     const manual = manifest?.trigger === 'manual';
-    if (prefix > current) {
-      for (const object of manifest?.evidence.objects ?? []) kept.add(object.key);
+    if (prefix > current || prefix === pinned) {
+      keepManifestEvidence(kept, manifest);
+      if (prefix <= current && manifest !== null) {
+        if (manual) keptManual = true;
+        else keptCount += 1;
+      }
     } else if (manifest !== null && (manual ? !keptManual : keptCount < KEEP)) {
       if (manual) keptManual = true;
       else keptCount += 1;
-      for (const object of manifest.evidence.objects) kept.add(object.key);
+      keepManifestEvidence(kept, manifest);
     } else if (manifest !== null || prefix < current) retired.push({ prefix, manifest });
   }
   const candidates = new Set(store.all<{ key: string }>(`SELECT key FROM backup_evidence`).map((row) => row.key));
-  for (const { manifest } of retired) for (const object of manifest?.evidence.objects ?? []) candidates.add(object.key);
+  for (const { manifest } of retired) keepManifestEvidence(candidates, manifest);
   const doomed = [...candidates].filter((key) => !kept.has(key)).sort();
   // The records first: a copy deleted while its record stayed would be named by a later manifest (a screenshot's key is
   // its hash, so it may come back) without being in the bucket; a record gone with its copy left is only copied again.

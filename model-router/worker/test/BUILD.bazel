@@ -40,6 +40,7 @@ copied_source_files(
         "providers.test.ts",
         "retention-contract.test.ts",
         "runtime.test.ts",
+        "runtime-budget-contract.test.ts",
         "runtime-callers.test.ts",
         "runtime-entry.ts",
         "runtime-harness.ts",
@@ -263,6 +264,29 @@ proto_vitest_test(
         "//proto/modelrouter/inference/v1:ts",
         "//proto/ts:http-client",
         "//proto/ts:rpc-status",
+    ],
+)
+
+proto_vitest_test(
+    name = "runtime_budget_contract_test",
+    config = "//model-router/worker:test_config",
+    data = [
+        "//contracts/model-budget-v1:cases",
+        "//model-router/migrations:all",
+        "//model-router/worker:node_modules/vitest",
+        "//model-router/worker:package_json",
+        "//model-router/worker:runtime_ops_kit_link",
+    ],
+    project = "model-router/worker",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":runtime-budget-contract.test.ts"],
+    deps = [
+        "//model-router/worker/src:generation",
+        "//model-router/worker/src:module_group_2",
+        "//model-router/worker/src:store",
+        "//proto/modelrouter/inference/v1:ts",
+        "//proto/ts:protobuf",
     ],
 )
 

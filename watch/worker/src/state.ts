@@ -328,6 +328,7 @@ export class WatchState extends DurableObject<Env> {
             ? await runBackup(
                 {
                   store: this.store,
+                  kv: this.ctx.storage.kv,
                   bucket: this.env.BACKUPS,
                   evidence: this.env.EVIDENCE_STORE,
                   transact: this.transact,

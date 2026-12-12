@@ -35,11 +35,13 @@ interface BudgetCase {
 
 const cases = JSON.parse(
   readFileSync(new URL('../../../contracts/model-budget-v1/cases.json', import.meta.url), 'utf8'),
-) as { contract: string; unit: string; cases: BudgetCase[] };
+) as { contract: string; statement: string; unit: string; cases: BudgetCase[]; traces: unknown[] };
 
 it('answers every exported case as the contract does', () => {
   expect(cases).toMatchObject({ contract: 'model-budget-v1', unit: 'microusd' });
+  expect(cases.statement).toMatch(/^[0-9a-f]{64}$/);
   expect(cases.cases.some((item) => item.kind === 'reserved')).toBe(true);
+  expect(cases.traces.length).toBeGreaterThanOrEqual(100);
   const wrong = cases.cases.filter((item) => {
     const verdict = admit(
       item.cap,
