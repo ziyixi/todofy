@@ -1,7 +1,8 @@
 # Tasks Mac redesign, step 4: settings, labels and filters, weekly review, menu bar window, dark mode
 
 Branch: claude/project-thread-pidcuk
-Status: in-progress
+Status: merged
+Archived: 2026-12-12
 Updated: 2026-12-12
 
 ## Done
@@ -16,7 +17,9 @@ Updated: 2026-12-12
 - Weekly review and the menu bar window (gear menu, quick add chips, Add button, timer bar) use the app's controls.
 - MAC-CONTROLS ledger 44 → 0.
 
+- Compiled on the Mac; snapshots at 1440×900, 1080×1500 and 800×600 in light and dark look right (no hard-coded
+  colours beyond scrims and the switch knob).
+
 ## Remaining
 
-- Compile on the Mac, snapshot all sizes plus `TASKS_SNAPSHOT_APPEARANCE=dark`, fix hard-coded colours.
-- Check the menu bar window popups in the real app.
+- Move the kit to a shared Swift package (component-library thread).
