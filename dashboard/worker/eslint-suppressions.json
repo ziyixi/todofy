@@ -1,6 +1,32 @@
 {
+  "src/evaluate.ts": {
+    "complexity": {
+      "count": 4
+    }
+  },
+  "src/items/machine.ts": {
+    "complexity": {
+      "count": 1
+    }
+  },
+  "src/registry-check.ts": {
+    "complexity": {
+      "count": 2
+    },
+    "max-lines-per-function": {
+      "count": 1
+    }
+  },
   "src/registry.ts": {
     "max-lines": {
+      "count": 1
+    }
+  },
+  "src/usage.ts": {
+    "complexity": {
+      "count": 1
+    },
+    "max-lines-per-function": {
       "count": 1
     }
   }

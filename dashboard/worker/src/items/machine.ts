@@ -73,7 +73,7 @@ export const EDGES: readonly Edge[] = [
   // The approved option decides: a runtime operation runs and the agent verifies it, a code change waits for the fix run.
   { event: 'approve', from: 'needs_owner', to: 'in_progress', actor: 'owner' },
   { event: 'approve', from: 'needs_owner', to: 'approved_pending_fix', actor: 'owner' },
-  // Home approves the agent's code change itself when the policy says so (../guardrails/gate.ts autoApprove).
+  // Home approves the agent's code change itself when the policy says so (../guardrails/gate-round.ts autoApprove).
   { event: 'auto_approve', from: 'needs_owner', to: 'approved_pending_fix', actor: 'system' },
   { event: 'fix_merged', from: 'approved_pending_fix', to: 'fixed_pending_verify', actor: 'agent' },
   // A fix run that cannot pass CI writes its new diagnosis back; the old approval is void.
@@ -82,7 +82,7 @@ export const EDGES: readonly Edge[] = [
   // away, or it is intended) sets the item aside until its time; a condition still present then opens it again.
   { event: 'fix_explained', from: 'approved_pending_fix', to: 'harmless', actor: 'agent' },
   // The same for an item that waits for the owner because Home may not approve its change itself (a guarded path, an
-  // owner-only rule): a fix run that only explains it holds an explanation lock (../guardrails/gate.ts fixList).
+  // owner-only rule): a fix run that only explains it holds an explanation lock (../guardrails/gate-round.ts fixList).
   { event: 'fix_explained', from: 'needs_owner', to: 'harmless', actor: 'agent' },
   { event: 'owner_done', from: 'needs_owner', to: 'fixed_pending_verify', actor: 'owner' },
   // The agent tries another plan or drives the item to closed; the owner's note guides it.
