@@ -1,3 +1,4 @@
+import { DateField, Segmented, dayOf, shiftDay } from '@ziyixi/ui-kit';
 import { ChevronLeft, ShieldAlert } from 'lucide-react';
 import { useState } from 'react';
 import type { OpsInbox, OpsItem, OpsPlanOption } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
@@ -322,10 +323,7 @@ function OptionRow({
   );
 }
 
-/** The browser-local calendar day (YYYY-MM-DD) of `date`: what <input type="date"> and `${day}T00:00:00` mean. */
-function localDay(date: Date): string {
-  return `${String(date.getFullYear())}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
+const REASON_OPTIONS = CLOSE_REASONS.map((entry) => ({ value: entry.reason, label: entry.label }));
 
 /**
  * The decisions open to the owner now, each in its own dialog. Closing or shelving an item of the security class, or a
@@ -343,8 +341,8 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
   const open = item.decisions.filter((kind) => kind !== 'approve');
   if (open.length === 0 && item.incidents.length === 0) return null;
   // Local days, as the day chosen becomes its local midnight below: the first is tomorrow's, the last the bound's.
-  const max = item.shelve_until_max === null ? null : localDay(new Date(item.shelve_until_max));
-  const tomorrow = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+  const max = item.shelve_until_max === null ? null : dayOf(new Date(item.shelve_until_max));
+  const tomorrow = shiftDay(dayOf(now), 1);
   return (
     <Card id="decisions" title="你的决定" level={2}>
       <div className="btn-grid">
@@ -402,18 +400,7 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
                   )
             }
             done="已搁置，到期回到「需要你处理」。"
-            fields={
-              <label className="field">
-                搁置到
-                <input
-                  type="date"
-                  value={until}
-                  min={tomorrow}
-                  max={max}
-                  onChange={(event) => setUntil(event.target.value)}
-                />
-              </label>
-            }
+            fields={<DateField label="搁置到" showLabel value={until} min={tomorrow} max={max} onChange={setUntil} />}
           >
             <p>最晚 {max}。到期后回到「需要你处理」。</p>
           </ConfirmAction>
@@ -426,20 +413,10 @@ function Decisions({ item, id, now }: { item: OpsItem; id: string; now: Date }) 
             run={(proof) => decide({ etag: item.etag, kind: 'close', reason }, proof)}
             done="已关闭；条件再变化时会重新打开。"
             fields={
-              <fieldset className="field">
-                <legend>原因</legend>
-                {CLOSE_REASONS.map((entry) => (
-                  <label key={entry.reason}>
-                    <input
-                      type="radio"
-                      name="close-reason"
-                      checked={reason === entry.reason}
-                      onChange={() => setReason(entry.reason)}
-                    />{' '}
-                    {entry.label}
-                  </label>
-                ))}
-              </fieldset>
+              <div className="pc-form-row">
+                <span className="pc-label">原因</span>
+                <Segmented label="原因" options={REASON_OPTIONS} value={reason} onChange={setReason} />
+              </div>
             }
           >
             <p>事项关闭；条件再变化时会重新打开。</p>

@@ -12,7 +12,7 @@
    8 notice      .notice, .empty                            Notice, Empty
    9 section     .section .section-head, .more              Section
    10 layout     .cols, .grid, .cluster, .stack             Columns, Grid
-   and the dialog (.modal, Modal) and the form field (.field).
+   and the dialog (.modal, Modal). Form controls come from @ziyixi/ui-kit.
 
    Mobile first (390 px): one column, a fixed bottom tab bar; from 720 px a tab row under the title; the content width
    from 1264 px. No gradients; light and night both come from the shared tokens. */
@@ -343,6 +343,11 @@ button {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
+}
+
+/* A labelled kit field beside its button: the button lines up with the field, not with its label. */
+.cluster-end {
+  align-items: flex-end;
 }
 
 /* ---- 1 card ------------------------------------------------------------------------------------------------ */
@@ -1534,7 +1539,7 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
 
 /* .cluster is defined before the shapes (above 1 card), whose own rules refine it. */
 
-/* ---- the dialog and the form field ---------------------------------------------------------------------------- */
+/* ---- the dialog ----------------------------------------------------------------------------------------------- */
 
 .modal-backdrop {
   position: fixed;
@@ -1593,26 +1598,4 @@ a.card-link.card-compact:has(+ .app-card-detail) > .chevron {
   justify-content: flex-end;
   gap: var(--space-2);
   padding: var(--space-3) var(--space-4) var(--space-4);
-}
-
-.field {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-2);
-  font-size: var(--text-s);
-  border: 0;
-  margin: 0;
-  padding: 0;
-}
-
-.field input,
-.field select {
-  min-height: 34px;
-  padding: 0 var(--space-2);
-  border: 1px solid var(--border-strong);
-  border-radius: var(--radius-s);
-  background: var(--surface);
-  color: var(--fg);
-  font: inherit;
 }

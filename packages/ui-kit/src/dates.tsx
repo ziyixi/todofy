@@ -58,14 +58,21 @@ export interface CalendarProps {
 export function Calendar({ value, onChange, min, max, today = dayOf(new Date()), label = '选择日期' }: CalendarProps) {
   const [focused, setFocused] = useState(value || today);
   const grid = useRef<HTMLDivElement>(null);
+  // Set by the keyboard: the focus follows `focused` once the (maybe new) month is drawn.
+  const follow = useRef(false);
+  useEffect(() => {
+    if (!follow.current) return;
+    follow.current = false;
+    grid.current?.querySelector<HTMLElement>(`[data-day="${focused}"]`)?.focus();
+  }, [focused]);
   const month = focused.slice(0, 7);
   const first = `${month}-01`;
   const start = shiftDay(first, -noon(first).getDay());
   const days = Array.from({ length: 42 }, (_, index) => shiftDay(start, index));
   const allowed = (day: string) => (min === undefined || day >= min) && (max === undefined || day <= max);
   const move = (next: string) => {
+    follow.current = true;
     setFocused(next);
-    window.requestAnimationFrame(() => grid.current?.querySelector<HTMLElement>(`[data-day="${next}"]`)?.focus());
   };
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, day: string) => {
     const weekday = noon(day).getDay();

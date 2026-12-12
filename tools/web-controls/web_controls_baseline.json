@@ -1,15 +1,4 @@
 {
-  "dashboard/web/src/components/PasskeysPanel.tsx": {
-    "select": 1
-  },
-  "dashboard/web/src/components/UsagePanel.tsx": {
-    "date-input": 2,
-    "select": 2
-  },
-  "dashboard/web/src/views/ItemsView.tsx": {
-    "date-input": 1,
-    "radio": 1
-  },
   "links/web/src/view.ts": {
     "checkbox": 1,
     "date-input": 1,

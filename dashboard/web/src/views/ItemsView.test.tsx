@@ -304,7 +304,7 @@ describe('事项', () => {
     const decisions = await screen.findByRole('region', { name: '你的决定' });
     await user.click(within(decisions).getByRole('button', { name: '关闭' }));
     const dialog = screen.getByRole('dialog', { name: 'M-17：关闭' });
-    await user.click(within(dialog).getByRole('radio', { name: '已在别处修好' }));
+    await user.click(within(dialog).getByRole('button', { name: '已在别处修好' }));
     await user.click(within(dialog).getByRole('button', { name: '确认' }));
     await waitFor(() => expect(decided).toHaveLength(1));
     expect(decided[0]).toMatchObject({ kind: 'close', reason: 'fixed_elsewhere', etag: 'i1-synthetic' });
@@ -312,9 +312,16 @@ describe('事项', () => {
     await user.click(within(decisions).getByRole('button', { name: '搁置' }));
     const shelve = screen.getByRole('dialog', { name: 'M-17：搁置到某天' });
     // The browser's local days: from tomorrow to the bound's day (2026-10-14 01:00 there), never UTC's.
-    const picker = within(shelve).getByLabelText('搁置到');
-    expect(picker).toHaveAttribute('min', '2026-10-01');
-    expect(picker).toHaveAttribute('max', '2026-10-14');
+    await user.click(within(shelve).getByLabelText('搁置到'));
+    const days = screen.getByRole('grid', { name: '搁置到' });
+    const day = (iso: string) => days.querySelector(`[data-day="${iso}"]`);
+    expect(day('2026-09-30')).toHaveAttribute('aria-disabled', 'true');
+    expect(day('2026-10-01')).not.toHaveAttribute('aria-disabled');
+    await user.click(screen.getByRole('button', { name: '下个月' }));
+    expect(day('2026-10-14')).not.toHaveAttribute('aria-disabled');
+    expect(day('2026-10-15')).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard('{Escape}');
+    expect(screen.getByRole('dialog', { name: 'M-17：搁置到某天' })).toBeInTheDocument();
     expect(shelve).toHaveTextContent('最晚 2026-10-14。');
     await user.click(within(shelve).getByRole('button', { name: '确认' }));
     expect(within(shelve).getByRole('alert')).toHaveTextContent('先选一个日期。');

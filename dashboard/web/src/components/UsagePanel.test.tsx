@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { describe, expect, it } from 'vitest';
 import { healthy } from '../test/fixtures';
 import { usageHistory } from '../test/ops-fixtures';
@@ -118,7 +119,7 @@ describe('用量', () => {
     expect(rows[9]).toHaveTextContent('偏高（有窗口）');
     // Another line and range read the history again.
     const user = userEvent.setup();
-    await user.selectOptions(within(history).getByLabelText('额度'), 'workers_cpu_ms');
+    await chooseOption(user, within(history).getByLabelText('额度'), 'Workers CPU 时间');
     await user.click(within(history).getByRole('button', { name: '90 天' }));
     await waitFor(() =>
       expect(calls.some((call) => call.path === '/api/v1/usageHistory?quota=workers_cpu_ms&days=90')).toBe(true),
@@ -180,7 +181,7 @@ describe('用量', () => {
     expect(body).toMatchObject({ quota: 'do_requests', expected_extra: 25000 });
     expect(Date.parse(String(body.ends_at)) - Date.parse(String(body.starts_at))).toBe(24 * 3_600_000);
     // Every line takes no amount; a refusal reads as its sentence.
-    await user.selectOptions(within(form).getByLabelText('额度'), 'all');
+    await chooseOption(user, within(form).getByLabelText('额度'), '全部额度');
     expect(within(form).getByLabelText(/预计多用/)).toBeDisabled();
     await user.click(within(form).getByRole('button', { name: '登记' }));
     expect(
@@ -188,12 +189,16 @@ describe('用量', () => {
     ).toBeInTheDocument();
     expect(JSON.parse(added[1]?.body ?? '{}')).not.toHaveProperty('quota');
     expect(JSON.parse(added[1]?.body ?? '{}')).not.toHaveProperty('expected_extra');
-    // An end before the start is refused before anything is sent.
-    const start = within(form).getByLabelText('开始（本地时间）');
-    await user.clear(start);
-    await user.type(start, '2026-10-05T10:00');
+    // An end no later than the start is refused before anything is sent: the end's day moved back to the start's.
+    await user.click(within(form).getByLabelText('结束日期'));
+    await user.keyboard('{ArrowLeft}{Enter}');
     await user.click(within(form).getByRole('button', { name: '登记' }));
     expect(await within(form).findByText('结束时间要晚于开始时间。')).toBeInTheDocument();
+    // A time cleared is asked for, not guessed.
+    await user.clear(within(form).getByRole('textbox', { name: '结束时间：分' }));
+    await user.clear(within(form).getByRole('textbox', { name: '结束时间：时' }));
+    await user.click(within(form).getByRole('button', { name: '登记' }));
+    expect(await within(form).findByText('开始和结束都要有日期和时间。')).toBeInTheDocument();
     expect(added).toHaveLength(2);
   });
 });

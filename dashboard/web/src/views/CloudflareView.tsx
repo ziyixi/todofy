@@ -1,3 +1,4 @@
+import { Segmented } from '@ziyixi/ui-kit';
 import { RefreshCw } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import {
@@ -719,6 +720,12 @@ function UsageSource({ usage, activePlan }: { usage: CloudflareViewData['usage']
  * 账户额度: the allowances under the plan in effect, or a preview of the other plan's, and the switch that makes the
  * previewed plan the one in effect.
  */
+/** Short enough for a phone's width; the line beside it names the plan in full. */
+const PLAN_OPTIONS: { value: QuotaPlan; label: string }[] = [
+  { value: 'paid', label: 'Paid · 月度含额' },
+  { value: 'free', label: 'Free · 每日限额' },
+];
+
 function QuotaSection({
   registry,
   usage,
@@ -738,30 +745,15 @@ function QuotaSection({
       <h2 id="quota-title">账户额度</h2>
       <div className="quota-plan-bar">
         <div className="quota-plan-controls">
-          <div className="segmented" role="group" aria-label="配额视图">
-            <button
-              type="button"
-              className={`seg-btn${viewingPlan === 'paid' ? ' is-active' : ''}`}
-              aria-pressed={viewingPlan === 'paid'}
-              onClick={() => {
-                setPlanMessage(null);
-                setPreviewPlan('paid');
-              }}
-            >
-              Workers Paid（月度含额）
-            </button>
-            <button
-              type="button"
-              className={`seg-btn${viewingPlan === 'free' ? ' is-active' : ''}`}
-              aria-pressed={viewingPlan === 'free'}
-              onClick={() => {
-                setPlanMessage(null);
-                setPreviewPlan('free');
-              }}
-            >
-              Workers Free（每日限额）
-            </button>
-          </div>
+          <Segmented<QuotaPlan>
+            label="配额视图"
+            options={PLAN_OPTIONS}
+            value={viewingPlan}
+            onChange={(plan) => {
+              setPlanMessage(null);
+              setPreviewPlan(plan);
+            }}
+          />
           <span className="small muted">
             当前生效：
             <strong>{activePlan === 'paid' ? 'Workers Paid（月度含额）' : 'Workers Free（每日限额）'}</strong>
