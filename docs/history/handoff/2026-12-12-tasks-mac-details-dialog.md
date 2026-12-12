@@ -1,7 +1,8 @@
 # Tasks Mac: task details as a centred dialog
 
 Branch: claude/project-thread-pidcuk
-Status: in-progress
+Status: merged
+Archived: 2026-12-12
 Updated: 2026-12-12
 
 ## Done
@@ -13,6 +14,8 @@ Updated: 2026-12-12
   right, each under a small heading. Narrower, one column with property rows.
 - The page keeps its full width while a task is open (WindowLayout no longer reserves room for a panel).
 
+- Compiled on the Mac; snapshots at 1440×900, 1080×1500 and 800×600 look right.
+
 ## Remaining
 
-- Compile on the Mac, snapshot at 1440×900, 1080×1500 and 800×600, merge, release.
+- Nothing.
