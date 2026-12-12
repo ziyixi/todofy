@@ -96,13 +96,13 @@ test('every golden event reads as the contract says, the frozen legacy ones too'
 test('buildPayload refuses what the contract refuses (422 invalid_payload), and what it always refused', () => {
   const base = syntheticTestMail();
   const build = (mail) =>
-    buildPayload(
-      'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e71ffff',
-      'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e72ffff',
-      '2026-09-28T08:00:00.000Z',
-      mail,
-      'inbox@mail.example.org',
-    );
+    buildPayload({
+      eventID: 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e71ffff',
+      messageID: 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e72ffff',
+      receivedAt: '2026-09-28T08:00:00.000Z',
+      parsed: mail,
+      address: 'inbox@mail.example.org',
+    });
   assert.doesNotThrow(() => build(base));
   for (const [name, change] of [
     // Blank by Python's whitespace (the contract's Visible, Todofy's str.strip()) though not by ECMAScript's trim():
@@ -127,15 +127,15 @@ test('buildPayload refuses what the contract refuses (422 invalid_payload), and 
   }
   assert.throws(
     () =>
-      buildPayload(
-        'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e71ffff',
-        'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e72ffff',
-        '2026-09-28T08:00:00.000Z',
-        base,
-        'inbox@mail.example.org',
-        'inbox@mail.example.org',
-        { run_id: 'canary 1' },
-      ),
+      buildPayload({
+        eventID: 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e71ffff',
+        messageID: 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e72ffff',
+        receivedAt: '2026-09-28T08:00:00.000Z',
+        parsed: base,
+        address: 'inbox@mail.example.org',
+        currentAddress: 'inbox@mail.example.org',
+        canary: { run_id: 'canary 1' },
+      }),
     (error) => error.code === 'invalid_payload',
   );
 });

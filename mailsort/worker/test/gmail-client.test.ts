@@ -44,9 +44,9 @@ function clientFor(gmail: FakeGmail, own: Ownership, retired: ReadonlySet<string
   gmail.grants.set('synthetic-refresh', scope);
   const fetcher: typeof fetch = async (input, init) => {
     const request = new Request(input, init);
-    return gmail.handle(request.method, new URL(request.url), request.headers, await request.text(), undefined, [
-      ...retired,
-    ]);
+    return gmail.handle(request.method, new URL(request.url), request.headers, await request.text(), {
+      priorityDeletes: [...retired],
+    });
   };
   return new GmailClient({
     fetch: fetcher,
@@ -198,12 +198,12 @@ describe('replacing an inherited priority on a new message', () => {
       );
       const client = clientFor(gmail, own, new Set());
 
-      await client.classify(MESSAGE, chosen, archive, [previous]);
+      await client.classify(MESSAGE, { labelId: chosen, archived: archive, replaceLabels: [previous] });
       expect([...(gmail.messages.get(MESSAGE)?.labelIds ?? [])].sort()).toEqual(
         [...original.filter((label) => label !== previous && (!archive || label !== 'INBOX')), chosen].sort(),
       );
       row = { ...row, state: 'undo_intended' };
-      await client.undo(MESSAGE, chosen, archive, [previous]);
+      await client.undo(MESSAGE, { labelId: chosen, archived: archive, replaceLabels: [previous] });
       expect([...(gmail.messages.get(MESSAGE)?.labelIds ?? [])].sort()).toEqual([...original].sort());
       for (const call of gmail.calls.filter((call) => call.url.endsWith('/modify'))) {
         const value = JSON.parse(call.body) as { removeLabelIds: string[] };
@@ -232,12 +232,12 @@ describe('replacing an inherited priority on a new message', () => {
     );
     const client = clientFor(gmail, own, new Set());
 
-    await client.classify(MESSAGE, chosen, archive, [previous], false);
+    await client.classify(MESSAGE, { labelId: chosen, archived: archive, replaceLabels: [previous], baseInbox: false });
     expect([...(gmail.messages.get(MESSAGE)?.labelIds ?? [])].sort()).toEqual(
       [...original.filter((label) => label !== previous), chosen, ...(archive ? [] : ['INBOX'])].sort(),
     );
     row = { ...row, state: 'undo_intended' };
-    await client.undo(MESSAGE, chosen, archive, [previous], false);
+    await client.undo(MESSAGE, { labelId: chosen, archived: archive, replaceLabels: [previous], baseInbox: false });
     expect([...(gmail.messages.get(MESSAGE)?.labelIds ?? [])].sort()).toEqual([...original].sort());
     for (const call of gmail.calls.filter((call) => call.url.endsWith('/modify'))) {
       const value = JSON.parse(call.body) as { removeLabelIds: string[] };

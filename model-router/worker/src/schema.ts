@@ -67,6 +67,15 @@ function compiles(pattern: string): boolean {
     return false;
   }
 }
+/** Queues a keyword map's subschemas, or returns the pointer of a `patternProperties` key that does not compile. */
+function queueMapEntries(keyword: string, value: object, at: string, pending: [unknown, string][]): string | undefined {
+  for (const [name, child] of Object.entries(value)) {
+    if (keyword === 'patternProperties' && !compiles(name)) return `${at}/${escapePointer(name)}`;
+    pending.push([child, `${at}/${escapePointer(name)}`]);
+  }
+  return undefined;
+}
+
 /**
  * The validator compiles `pattern` values and `patternProperties` keys with the `u` flag only while checking an
  * answer. Visit each subschema under the validator's own keyword tables once (breadth-first, without recursion)
@@ -85,10 +94,8 @@ function uncompiledPattern(root: unknown): string | undefined {
         if (Object.hasOwn(schemaArrayKeyword, keyword))
           value.forEach((item, index) => pending.push([item, `${at}/${index}`]));
       } else if (Object.hasOwn(schemaMapKeyword, keyword) && value && typeof value === 'object') {
-        for (const [name, child] of Object.entries(value)) {
-          if (keyword === 'patternProperties' && !compiles(name)) return `${at}/${escapePointer(name)}`;
-          pending.push([child, `${at}/${escapePointer(name)}`]);
-        }
+        const bad = queueMapEntries(keyword, value, at, pending);
+        if (bad !== undefined) return bad;
       } else if (Object.hasOwn(schemaKeyword, keyword)) pending.push([value, at]);
     }
   }

@@ -695,15 +695,15 @@ test(
     assert.equal(pending.statements.length, 1, 'canaryDelivery is one statement');
     // The consumer received exactly the bytes Mail Hero's builder makes for this canary.
     assert.equal(calls.length, 1);
-    const expected = buildPayload(
+    const expected = buildPayload({
       eventID,
-      canary.id,
-      canary.received_at,
-      JSON.parse(JSON.stringify(syntheticCanaryMail())),
-      INBOX,
-      INBOX,
-      { run_id: 'canary-2026-09-29' },
-    );
+      messageID: canary.id,
+      receivedAt: canary.received_at,
+      parsed: JSON.parse(JSON.stringify(syntheticCanaryMail())),
+      address: INBOX,
+      currentAddress: INBOX,
+      canary: { run_id: 'canary-2026-09-29' },
+    });
     assert.equal(calls[0].body, expected);
     assert.deepEqual(JSON.parse(calls[0].body).canary, { run_id: 'canary-2026-09-29' });
     assert.equal(calls[0].key, eventID);

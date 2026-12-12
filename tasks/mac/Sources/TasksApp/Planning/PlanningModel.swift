@@ -22,6 +22,10 @@ final class PlanningModel {
     var error = ""
     var busy: Set<String> = []
     private var requests: [String: String] = [:]
+    /// Start's timer kind, shared by Focus and the menu bar and kept on this Mac: a pomodoro's seconds, 0 counts up.
+    var timerTarget: Int = UserDefaults.standard.object(forKey: "focus.timer-target") as? Int ?? 25 * 60 {
+        didSet { UserDefaults.standard.set(timerTarget, forKey: "focus.timer-target") }
+    }
 
     var byId: [String: TaskItem] { Dictionary(tasks.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
 
@@ -74,6 +78,7 @@ final class PlanningModel {
         let read = Set(range.days.map(\.day))
         entries = entries.filter { !read.contains($0.day) } + range.entries
         for task in range.tasks { focusTasks[task.taskId] = task }
+        if !range.today.isEmpty { today = range.today }
     }
 
     /// One day (Focus' day navigation reads it alone when it is outside the loaded week).
@@ -113,8 +118,9 @@ final class PlanningModel {
     // MARK: Day queues (MoveFocusStep)
 
     // feature: plan.day-queue
-    func move(_ taskId: String, from source: String, to destination: String, before: String = "") async {
-        if source == destination, before == taskId { return }
+    @discardableResult
+    func move(_ taskId: String, from source: String, to destination: String, before: String = "") async -> Bool {
+        if source == destination, before == taskId { return true }
         let key = "move:\(taskId):\(source):\(destination):\(before)"
         let requestId = requests[key] ?? TasksConnection.requestId()
         requests[key] = requestId
@@ -142,8 +148,10 @@ final class PlanningModel {
                     $0.durationMinutes = task.durationMinutes
                 }
             }
+            return true
         } catch {
             self.error = describeError(error)
+            return false
         }
     }
 
@@ -211,6 +219,12 @@ final class PlanningModel {
             }
             return nil
         }
+    }
+
+    /// A command another surface sent (the menu bar's pomodoro finish): its timer and record, merged in.
+    func adopt(_ result: TasksApi.CommandFocusTimerResponse) {
+        if let value = result.timer { timer = value }
+        if let entry = result.entry { upsert(entry) }
     }
 
     func refreshTimer() async {
@@ -336,6 +350,36 @@ final class PlanningModel {
             await load(week: week)
         } catch {
             self.error = describeError(error)
+        }
+    }
+
+    // feature: mac.menu-bar
+    /// The menu bar's Add step: a step of `parentId` (a quick task of its own without one) with its estimate, queued
+    /// last on `day`. Answers the error to show, or nil once both writes are confirmed.
+    func addStep(_ title: String, minutes: Int, parentId: String, day: String) async -> String? {
+        let key = "add-step:\(title):\(minutes):\(parentId)"
+        let requestId = requests[key] ?? TasksConnection.requestId()
+        requests[key] = requestId
+        do {
+            let saved = try await api.createTask(.with {
+                $0.requestId = requestId
+                $0.taskId = requestId
+                $0.task = .with {
+                    $0.title = title
+                    $0.durationMinutes = minutes
+                    if parentId.isEmpty {
+                        $0.planningFlags = ["quick"]
+                    } else {
+                        $0.parentId = parentId
+                        $0.kind = "step"
+                    }
+                }
+            })
+            requests[key] = nil
+            tasks.append(saved)
+            return await move(saved.id, from: "", to: day) ? nil : error
+        } catch {
+            return describeError(error)
         }
     }
 

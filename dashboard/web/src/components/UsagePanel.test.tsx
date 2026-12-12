@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { healthy, usageHistory } from '../test/fixtures';
+import { healthy } from '../test/fixtures';
+import { usageHistory } from '../test/ops-fixtures';
 import { dayLabels, plotY, PLOT_HEADROOM, valueLabels } from './UsagePanel';
 import { apiError, freezeClock, json, renderApp, serve, type Call } from '../test/harness';
 

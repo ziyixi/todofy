@@ -15,8 +15,8 @@ export interface Env {
   ACCESS_AUDIENCE: string;
   ACCESS_OWNER: string;
   ACCESS_OWNER_ALIASES?: string;
-  CREDENTIAL_KEY: string;
-  WEBHOOK_ALLOWED_HOSTS: string;
+  CREDENTIAL_KEY?: string;
+  WEBHOOK_ALLOWED_HOSTS?: string;
   FORCE_SEND_PAUSED?: string;
   MAINTENANCE_MODE?: string;
   INGEST_DAILY_MESSAGE_LIMIT?: string;

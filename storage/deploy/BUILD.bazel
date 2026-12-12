@@ -9,8 +9,8 @@ package(default_visibility = ["//storage:__subpackages__"])
 # this wrapper list it as data.
 js_library(name = "source_deploy_vars_mjs", srcs = ["deploy-vars.mjs"], deps = ["//tools/cloud-config/secrets:storage"])
 js_library(name = "source_bundle_size_mjs", srcs = ["bundle-size.mjs"], deps = ["//tools/bundle-size:library"])
-js_test(name = "bundle_budget_test", args = ["$(rootpath //storage:worker_bundle)"], data = [":source_bundle_size_mjs", "//storage:worker_bundle"], entry_point = "bundle-size.mjs", preserve_symlinks_main = False)
-test_suite(name = "check", tests = [":bundle_budget_test"])
+js_test(name = "bundle_size_test", args = ["$(rootpath //storage:worker_bundle)"], data = [":source_bundle_size_mjs", "//storage:worker_bundle"], entry_point = "bundle-size.mjs", preserve_symlinks_main = False)
+test_suite(name = "check", tests = [":bundle_size_test"])
 source_audit_files(patterns = ["*", "test/**"])
 
 scripts_lint()

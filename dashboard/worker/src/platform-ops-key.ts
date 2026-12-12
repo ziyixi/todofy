@@ -19,7 +19,7 @@
 export const PLATFORM_OPS_KEY_TABLE = 'platform_ops_key';
 /** The tables a backup leaves out and a restore does not fill (backup.ts EXCLUDED_TABLES). */
 export const PLATFORM_OPS_KEY_TABLES: readonly string[] = [PLATFORM_OPS_KEY_TABLE];
-/** HomeState's table (state.ts SCHEMA): one row, the private key as unpadded base64url PKCS#8. */
+/** HomeState's table (state-store.ts SCHEMA): one row, the private key as unpadded base64url PKCS#8. */
 export const PLATFORM_OPS_KEY_SCHEMA = `CREATE TABLE IF NOT EXISTS ${PLATFORM_OPS_KEY_TABLE} (
     slot INTEGER PRIMARY KEY CHECK (slot = 1),
     key_id TEXT NOT NULL,

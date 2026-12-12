@@ -13,7 +13,8 @@
 .plus-weekly-goals > header {
   margin-bottom: 4px;
 }
-.plus-weekly-goals > header > span {
+/* The header type adds no weight: the rule ranks with the panel's other text spans. */
+.plus-weekly-goals > :where(header) > span {
   color: var(--plus-muted);
   font-size: 12px;
 }
@@ -24,6 +25,10 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 18px;
+}
+/* Each column holds its goal's hint, placed at the end of the heading's line (.plus-bet-hint below). */
+.plus-weekly-goal-context {
+  position: relative;
 }
 .plus-weekly-goal-context h3 {
   color: var(--plus-muted);
@@ -66,8 +71,9 @@
 .plus-root .plus-bet-empty:focus-visible {
   outline-offset: -1px;
 }
-.plus-root .plus-bet-text:hover:not(:disabled, [aria-disabled='true']),
-.plus-root .plus-bet-empty:hover:not(:disabled, [aria-disabled='true']) {
+/* The exceptions add no weight: the hover ranks with the bet text's other rules, such as the weekly review's sizes. */
+.plus-root .plus-bet-text:hover:where(:not(:disabled, [aria-disabled='true'])),
+.plus-root .plus-bet-empty:hover:where(:not(:disabled, [aria-disabled='true'])) {
   background: var(--plus-hover);
 }
 /* Waiting for another write: dimmed like a disabled button, but it keeps focus (BetText). Keep
@@ -115,9 +121,6 @@
 }
 /* In the Plan's goals, the hint takes the end of the column heading's line, so the panel keeps its
    height and the board below never moves while a goal is edited. */
-.plus-weekly-goal-context {
-  position: relative;
-}
 .plus-weekly-goal-context .plus-bet-hint {
   position: absolute;
   top: 0;

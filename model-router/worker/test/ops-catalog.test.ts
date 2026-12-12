@@ -443,7 +443,8 @@ describe('backup_now', () => {
   it('follows its job as the Alarm steps it: queued, running, then succeeded with the copy counts', async () => {
     const l = ledger();
     const queued = await run(l);
-    const job = l.store.job()!;
+    const job = l.store.job();
+    if (!job) throw new Error('expected a job');
     // The first step failed: running, the same cursor tried again a minute later.
     l.store.retry(RUN_ID, 1, NOW + MINUTE);
     expect(valid(l.store.read(RUN_ID))).toEqual({ ...queued, state: 'running' });
@@ -764,12 +765,9 @@ describe('the ledger', () => {
   /** Rows written straight into the ledger: finished runs, or refused ones. */
   function seed(
     l: Ledger,
-    kind: 'refused' | 'succeeded',
-    count: number,
-    at: number,
-    prefix: string,
-    cleanup = 0,
+    rows: { kind: 'refused' | 'succeeded'; count: number; at: number; prefix: string; cleanup?: number },
   ): void {
+    const { kind, count, at, prefix, cleanup = 0 } = rows;
     const insert = l.db.prepare(
       'INSERT INTO op_runs(run_id,input,op,day,started_at,job,outcome,code,finished_at,cleanup) VALUES(?,?,?,?,?,?,?,?,?,?)',
     );
@@ -793,11 +791,11 @@ describe('the ledger', () => {
 
   it('forgets refused runs after a day and finished ones 30 days after they started; open ones and a pending cleanup stay', async () => {
     const l = ledger();
-    seed(l, 'refused', 3, NOW - REFUSED_RETENTION_MS - 1, 'op-old-refused');
-    seed(l, 'refused', 2, NOW - REFUSED_RETENTION_MS + 1, 'op-new-refused');
-    seed(l, 'succeeded', 4, NOW - RUN_RETENTION_MS - 1, 'op-old-finished');
-    seed(l, 'succeeded', 1, NOW - RUN_RETENTION_MS - 1, 'op-old-cleaning', 1);
-    seed(l, 'succeeded', 1, NOW - RUN_RETENTION_MS + 1, 'op-new-finished');
+    seed(l, { kind: 'refused', count: 3, at: NOW - REFUSED_RETENTION_MS - 1, prefix: 'op-old-refused' });
+    seed(l, { kind: 'refused', count: 2, at: NOW - REFUSED_RETENTION_MS + 1, prefix: 'op-new-refused' });
+    seed(l, { kind: 'succeeded', count: 4, at: NOW - RUN_RETENTION_MS - 1, prefix: 'op-old-finished' });
+    seed(l, { kind: 'succeeded', count: 1, at: NOW - RUN_RETENTION_MS - 1, prefix: 'op-old-cleaning', cleanup: 1 });
+    seed(l, { kind: 'succeeded', count: 1, at: NOW - RUN_RETENTION_MS + 1, prefix: 'op-new-finished' });
     // An open run from long ago is never pruned.
     l.db
       .prepare('INSERT INTO op_runs(run_id,input,op,day,started_at,cursor) VALUES(?,?,?,?,?,?)')
@@ -820,14 +818,14 @@ describe('the ledger', () => {
 
   it('bounds started and refused runs apart, so refusals never block a run that may start', async () => {
     const full = ledger();
-    seed(full, 'refused', MAX_REFUSED, NOW - HOUR, 'op-refused');
+    seed(full, { kind: 'refused', count: MAX_REFUSED, at: NOW - HOUR, prefix: 'op-refused' });
     full.facts = { ...idle, maintenance: true };
     await expect(full.store.run(input(), NOW, full.host)).rejects.toThrow(/^unavailable$/);
     full.facts = idle;
     expect((await run(full)).state, 'a run that may start still starts').toBe('queued');
 
     const busy = ledger();
-    seed(busy, 'succeeded', MAX_RUNS, NOW - HOUR, 'op-started');
+    seed(busy, { kind: 'succeeded', count: MAX_RUNS, at: NOW - HOUR, prefix: 'op-started' });
     await expect(busy.store.run(input(), NOW, busy.host)).rejects.toThrow(/^unavailable$/);
     expect(busy.store.read(RUN_ID)).toBeNull();
     expect(busy.store.job(), 'no job without its run').toBeNull();

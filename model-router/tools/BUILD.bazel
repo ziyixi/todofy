@@ -61,7 +61,7 @@ tsx.tsx_test(
 test_suite(
     name = "check",
     tests = [
-        ":bundle_budget_test",
+        ":bundle_size_test",
         ":deploy-vars_test",
         ":restore_types_typecheck_test",
         ":test_connections",
@@ -69,7 +69,7 @@ test_suite(
 )
 
 js_test(
-    name = "bundle_budget_test",
+    name = "bundle_size_test",
     args = ["$(rootpath //model-router:worker_bundle)"],
     data = [
         ":source_bundle_size_mjs",

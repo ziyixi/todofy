@@ -18,6 +18,13 @@ py_library(
     imports = ["."],
 )
 
+# The Ruff configuration rules (config_problems), which the private checkout's own test applies to its configurations.
+py_library(
+    name = "python_lint",
+    srcs = ["test_python_lint.py"],
+    imports = ["."],
+)
+
 source_manifest(
     name = "repository_sources",
     srcs = "//:repository_audit_files",

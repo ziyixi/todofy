@@ -213,6 +213,22 @@ function checkReplacements(chosen: string, labels: string[], row: LedgerView, ow
   if (actual.length !== expected.length || !actual.every((id) => expected.includes(id))) refuse('replace_labels');
 }
 
+/**
+ * A modify as its ledger row froze it: `back` is the side that puts the mail's original state back (remove for a
+ * classify, add for an undo) and `other` the side of the chosen label. A rescued mail leaves Spam on its classify and
+ * goes back on its undo, and only such a mail: its label alone would leave it unseen in Spam.
+ */
+function checkLedgerShape(label: string, back: string[], other: string[], row: LedgerView, ownership: Ownership): void {
+  const originalInbox = row.baseInbox ?? true;
+  if (
+    back.includes('INBOX') !== (row.archived && originalInbox) ||
+    other.includes('INBOX') !== (!row.archived && !originalInbox)
+  )
+    refuse('archive_mismatch');
+  if (back.includes('SPAM') !== (row.baseSpam === true)) refuse('spam_mismatch');
+  checkReplacements(label, back, row, ownership);
+}
+
 function checkModify(messageId: string, body: string | undefined, ownership: Ownership): void {
   const value = jsonBody(body, ['addLabelIds', 'removeLabelIds']);
   const add = labelList(value['addLabelIds']);
@@ -224,15 +240,7 @@ function checkModify(messageId: string, body: string | undefined, ownership: Own
     const row = ownership.ledger(messageId, label);
     if (row?.state === 'undo_intended') {
       owned(label, ownership);
-      const originalInbox = row.baseInbox ?? true;
-      if (
-        add.includes('INBOX') !== (row.archived && originalInbox) ||
-        remove.includes('INBOX') !== (!row.archived && !originalInbox)
-      )
-        refuse('archive_mismatch');
-      // A rescued mail goes back to Spam on undo; no other undo touches it.
-      if (add.includes('SPAM') !== (row.baseSpam === true)) refuse('spam_mismatch');
-      checkReplacements(label, add, row, ownership);
+      checkLedgerShape(label, add, remove, row, ownership);
       return;
     }
   }
@@ -243,15 +251,7 @@ function checkModify(messageId: string, body: string | undefined, ownership: Own
     owned(label, ownership);
     const row = ownership.ledger(messageId, label);
     if (row !== null && (row.state === 'intended' || row.state === 'applied')) {
-      const originalInbox = row.baseInbox ?? true;
-      if (
-        remove.includes('INBOX') !== (row.archived && originalInbox) ||
-        add.includes('INBOX') !== (!row.archived && !originalInbox)
-      )
-        refuse('archive_mismatch');
-      // Only a mail recorded in Spam leaves it, and it must: its label alone would leave it unseen in Spam.
-      if (remove.includes('SPAM') !== (row.baseSpam === true)) refuse('spam_mismatch');
-      checkReplacements(label, remove, row, ownership);
+      checkLedgerShape(label, remove, add, row, ownership);
       return;
     }
     if (inboxOnly(remove)) refuse('no_intent');
@@ -261,6 +261,163 @@ function checkModify(messageId: string, body: string | undefined, ownership: Own
     refuse('no_undo_intent');
   }
   refuse('modify_shape');
+}
+
+/** One request as a row of the table checks it: the parsed URL, the request, the path after /users/me/, the ledger. */
+interface Call {
+  readonly url: URL;
+  readonly request: GoogleRequest;
+  readonly rest: readonly string[];
+  readonly ownership: Ownership;
+}
+
+/** A GET carries no body. */
+function noBody(call: Call): void {
+  if (call.request.body !== undefined) refuse('body');
+}
+
+/** A page token, when the request has one, as Gmail writes them. */
+function pageToken(token: string | undefined): void {
+  if (token !== undefined && !PAGE_TOKEN.test(token)) refuse('page_token');
+}
+
+/** Whether maxResults is one number from 1 to `max`. */
+function maxResults(params: Map<string, string[]>, max: number): boolean {
+  const value = Number(single(params, 'maxResults') ?? '');
+  return Number.isInteger(value) && value >= 1 && value <= max;
+}
+
+/** Whether `values` are distinct and each one of `allowed`, at least one of them. */
+function distinctOf(values: readonly string[], allowed: readonly string[]): boolean {
+  return values.length > 0 && new Set(values).size === values.length && values.every((item) => allowed.includes(item));
+}
+
+/** The unread batch's and the spam rescue's listings, by their labelIds; any other listing is the Inbox's. */
+const LISTS: Readonly<Record<string, (call: Call) => GmailOp>> = {
+  UNREAD(call) {
+    const params = query(call.url, ['labelIds', 'maxResults', 'pageToken']);
+    const token = single(params, 'pageToken');
+    if (
+      single(params, 'labelIds') !== 'UNREAD' ||
+      single(params, 'maxResults') !== '100' ||
+      call.request.body !== undefined
+    )
+      refuse('unread_list');
+    pageToken(token);
+    return 'unread_list';
+  },
+  SPAM(call) {
+    const params = query(call.url, ['labelIds', 'q', 'maxResults']);
+    const max = maxResults(params, SPAM_RESCUE_MAX);
+    if (
+      single(params, 'labelIds') !== 'SPAM' ||
+      single(params, 'q') !== SPAM_RESCUE_QUERY ||
+      !max ||
+      call.request.body !== undefined
+    )
+      refuse('spam_list');
+    return 'spam_list';
+  },
+};
+
+/**
+ * The Gmail rows of the table by method and path, the path's second segment (an ID) written `*`. Every key holds a
+ * space, so no name of Object.prototype is one.
+ */
+const GMAIL_ROUTES: Readonly<Record<string, (call: Call) => GmailOp>> = {
+  'GET profile'(call) {
+    if (single(query(call.url, ['fields']), 'fields') !== 'historyId') refuse('profile_fields');
+    noBody(call);
+    return 'profile';
+  },
+  'GET history'(call) {
+    const params = query(call.url, ['startHistoryId', 'historyTypes', 'maxResults', 'pageToken', 'labelId']);
+    if (!DIGITS.test(single(params, 'startHistoryId') ?? '')) refuse('history_start');
+    if (!distinctOf(params.get('historyTypes') ?? [], HISTORY_TYPES)) refuse('history_types');
+    if (!maxResults(params, 500)) refuse('history_max');
+    pageToken(single(params, 'pageToken'));
+    const label = single(params, 'labelId');
+    if (label !== undefined && label !== 'INBOX') refuse('history_label');
+    noBody(call);
+    return 'history';
+  },
+  'GET messages'(call) {
+    const list = call.url.searchParams.get('labelIds') ?? '';
+    const other = Object.hasOwn(LISTS, list) ? LISTS[list] : undefined;
+    if (other !== undefined) return other(call);
+    const params = query(call.url, ['labelIds', 'q', 'maxResults', 'pageToken']);
+    const q = single(params, 'q');
+    if (single(params, 'labelIds') !== 'INBOX' || (q !== RESYNC_QUERY && q !== RECENT_CLASSIFICATION_QUERY))
+      refuse('list_query');
+    if (!maxResults(params, 100)) refuse('list_max');
+    pageToken(single(params, 'pageToken'));
+    noBody(call);
+    return 'messages_list';
+  },
+  'GET messages/*'(call) {
+    if (!MESSAGE_ID.test(call.rest[1] ?? '')) refuse('message_id');
+    const params = query(call.url, ['format', 'metadataHeaders', 'fields']);
+    const format = single(params, 'format');
+    const headers = params.get('metadataHeaders') ?? [];
+    if (format !== 'full' && format !== 'metadata') refuse('format');
+    if (format === 'full' ? headers.length > 0 : !distinctOf(headers, METADATA_HEADERS)) refuse('metadata_headers');
+    if (single(params, 'fields') !== MESSAGE_FIELDS) refuse('message_fields');
+    noBody(call);
+    return 'message_get';
+  },
+  'GET labels'(call) {
+    if (call.url.search !== '' || call.request.body !== undefined) refuse('labels_list');
+    return 'labels_list';
+  },
+  'POST labels'(call) {
+    if (call.url.search !== '') refuse('query_param');
+    const value = jsonBody(call.request.body, ['name', 'labelListVisibility', 'messageListVisibility']);
+    const name = value['name'];
+    if (
+      !flatName(name) ||
+      !call.ownership.plannedPaths().has(name) ||
+      value['labelListVisibility'] !== 'labelShow' ||
+      value['messageListVisibility'] !== 'show'
+    )
+      refuse('labels_create');
+    return 'labels_create';
+  },
+  'DELETE labels/*'(call) {
+    const id = call.rest[1] ?? '';
+    if (
+      !isUserLabelId(id) ||
+      call.request.url !== `${GMAIL_BASE}/labels/${id}` ||
+      call.request.body !== undefined ||
+      call.ownership.priorityDelete?.(id) !== true
+    )
+      refuse('priority_delete');
+    return 'labels_delete';
+  },
+  'PATCH labels/*'(call) {
+    if (call.url.search !== '') refuse('query_param');
+    const id = call.rest[1] ?? '';
+    owned(id, call.ownership);
+    const name = jsonBody(call.request.body, ['name'])['name'];
+    if (!flatName(name) || name !== call.ownership.plannedPath(id)) refuse('labels_patch');
+    return 'labels_patch';
+  },
+  'POST messages/*/modify'(call) {
+    const id = call.rest[1] ?? '';
+    if (!MESSAGE_ID.test(id)) refuse('message_id');
+    if (call.url.search !== '') refuse('query_param');
+    checkModify(id, call.request.body, call.ownership);
+    return 'message_modify';
+  },
+};
+
+/** The token row: the refresh_token grant, its four form fields and nothing else. */
+function token(method: string, url: URL, body: string | undefined): GmailOp {
+  if (method !== 'POST' || url.pathname !== '/token' || url.search !== '') refuse('token');
+  const form = new URLSearchParams(body ?? '');
+  const names = [...form.keys()].sort().join(',');
+  if (names !== 'client_id,client_secret,grant_type,refresh_token' || form.get('grant_type') !== 'refresh_token')
+    refuse('token_body');
+  return 'token';
 }
 
 /**
@@ -279,151 +436,13 @@ export function checkRequest(request: GoogleRequest, ownership: Ownership): Gmai
   // A raw URL with dot segments or an encoded slash could mean another path to the server than to this check.
   if (/%2f|%2e|\/\.\.?(\/|$)|\/\//i.test(request.url.slice(url.origin.length).split('?')[0] ?? '')) refuse('url_path');
   const method = request.method.toUpperCase();
-  const path = url.pathname;
-
-  if (url.host === TOKEN_HOST) {
-    if (method !== 'POST' || path !== '/token' || url.search !== '') refuse('token');
-    const form = new URLSearchParams(request.body ?? '');
-    const names = [...form.keys()].sort().join(',');
-    if (names !== 'client_id,client_secret,grant_type,refresh_token' || form.get('grant_type') !== 'refresh_token')
-      refuse('token_body');
-    return 'token';
-  }
+  if (url.host === TOKEN_HOST) return token(method, url, request.body);
   if (url.host !== GMAIL_HOST) refuse('host');
+  const path = url.pathname;
   if (!path.startsWith('/gmail/v1/users/me/')) refuse('path');
   const rest = path.slice('/gmail/v1/users/me/'.length).split('/');
-
-  if (method === 'GET' && rest.length === 1 && rest[0] === 'profile') {
-    const params = query(url, ['fields']);
-    if (single(params, 'fields') !== 'historyId') refuse('profile_fields');
-    if (request.body !== undefined) refuse('body');
-    return 'profile';
-  }
-  if (method === 'GET' && rest.length === 1 && rest[0] === 'history') {
-    const params = query(url, ['startHistoryId', 'historyTypes', 'maxResults', 'pageToken', 'labelId']);
-    if (!DIGITS.test(single(params, 'startHistoryId') ?? '')) refuse('history_start');
-    const types = params.get('historyTypes') ?? [];
-    if (
-      types.length === 0 ||
-      new Set(types).size !== types.length ||
-      !types.every((type) => (HISTORY_TYPES as readonly string[]).includes(type))
-    )
-      refuse('history_types');
-    const max = Number(single(params, 'maxResults') ?? '');
-    if (!Number.isInteger(max) || max < 1 || max > 500) refuse('history_max');
-    const token = single(params, 'pageToken');
-    if (token !== undefined && !PAGE_TOKEN.test(token)) refuse('page_token');
-    const label = single(params, 'labelId');
-    if (label !== undefined && label !== 'INBOX') refuse('history_label');
-    if (request.body !== undefined) refuse('body');
-    return 'history';
-  }
-  if (method === 'GET' && rest.length === 1 && rest[0] === 'messages') {
-    if (url.searchParams.get('labelIds') === 'UNREAD') {
-      const params = query(url, ['labelIds', 'maxResults', 'pageToken']);
-      const token = single(params, 'pageToken');
-      if (
-        single(params, 'labelIds') !== 'UNREAD' ||
-        single(params, 'maxResults') !== '100' ||
-        request.body !== undefined
-      )
-        refuse('unread_list');
-      if (token !== undefined && !PAGE_TOKEN.test(token)) refuse('page_token');
-      return 'unread_list';
-    }
-    if (url.searchParams.get('labelIds') === 'SPAM') {
-      const params = query(url, ['labelIds', 'q', 'maxResults']);
-      const max = Number(single(params, 'maxResults') ?? '');
-      if (
-        single(params, 'labelIds') !== 'SPAM' ||
-        single(params, 'q') !== SPAM_RESCUE_QUERY ||
-        !Number.isInteger(max) ||
-        max < 1 ||
-        max > SPAM_RESCUE_MAX ||
-        request.body !== undefined
-      )
-        refuse('spam_list');
-      return 'spam_list';
-    }
-    const params = query(url, ['labelIds', 'q', 'maxResults', 'pageToken']);
-    const q = single(params, 'q');
-    if (single(params, 'labelIds') !== 'INBOX' || (q !== RESYNC_QUERY && q !== RECENT_CLASSIFICATION_QUERY))
-      refuse('list_query');
-    const max = Number(single(params, 'maxResults') ?? '');
-    if (!Number.isInteger(max) || max < 1 || max > 100) refuse('list_max');
-    const token = single(params, 'pageToken');
-    if (token !== undefined && !PAGE_TOKEN.test(token)) refuse('page_token');
-    if (request.body !== undefined) refuse('body');
-    return 'messages_list';
-  }
-  if (method === 'GET' && rest.length === 2 && rest[0] === 'messages') {
-    if (!MESSAGE_ID.test(rest[1] ?? '')) refuse('message_id');
-    const params = query(url, ['format', 'metadataHeaders', 'fields']);
-    const format = single(params, 'format');
-    const headers = params.get('metadataHeaders') ?? [];
-    if (format === 'full') {
-      if (headers.length > 0) refuse('metadata_headers');
-    } else if (format === 'metadata') {
-      if (
-        headers.length === 0 ||
-        new Set(headers).size !== headers.length ||
-        !headers.every((name) => (METADATA_HEADERS as readonly string[]).includes(name))
-      )
-        refuse('metadata_headers');
-    } else {
-      refuse('format');
-    }
-    if (single(params, 'fields') !== MESSAGE_FIELDS) refuse('message_fields');
-    if (request.body !== undefined) refuse('body');
-    return 'message_get';
-  }
-  if (rest.length === 1 && rest[0] === 'labels') {
-    if (method === 'GET') {
-      if (url.search !== '' || request.body !== undefined) refuse('labels_list');
-      return 'labels_list';
-    }
-    if (method === 'POST') {
-      if (url.search !== '') refuse('query_param');
-      const value = jsonBody(request.body, ['name', 'labelListVisibility', 'messageListVisibility']);
-      const name = value['name'];
-      if (
-        !flatName(name) ||
-        !ownership.plannedPaths().has(name) ||
-        value['labelListVisibility'] !== 'labelShow' ||
-        value['messageListVisibility'] !== 'show'
-      )
-        refuse('labels_create');
-      return 'labels_create';
-    }
-  }
-  if (method === 'DELETE' && rest.length === 2 && rest[0] === 'labels') {
-    const id = rest[1] ?? '';
-    if (
-      !isUserLabelId(id) ||
-      request.url !== `${GMAIL_BASE}/labels/${id}` ||
-      request.body !== undefined ||
-      ownership.priorityDelete?.(id) !== true
-    )
-      refuse('priority_delete');
-    return 'labels_delete';
-  }
-  if (method === 'PATCH' && rest.length === 2 && rest[0] === 'labels') {
-    if (url.search !== '') refuse('query_param');
-    const id = rest[1] ?? '';
-    owned(id, ownership);
-    const value = jsonBody(request.body, ['name']);
-    const name = value['name'];
-    if (!flatName(name) || name !== ownership.plannedPath(id)) refuse('labels_patch');
-    return 'labels_patch';
-  }
-  if (method === 'POST' && rest.length === 3 && rest[0] === 'messages' && rest[2] === 'modify') {
-    const id = rest[1] ?? '';
-    if (!MESSAGE_ID.test(id)) refuse('message_id');
-    if (url.search !== '') refuse('query_param');
-    checkModify(id, request.body, ownership);
-    return 'message_modify';
-  }
-  return refuse('not_in_table');
+  const route = GMAIL_ROUTES[`${method} ${rest.map((part, index) => (index === 1 ? '*' : part)).join('/')}`];
+  return route === undefined ? refuse('not_in_table') : route({ url, request, rest, ownership });
 }
 
 // ---- answers ----------------------------------------------------------------------------------------------------------
@@ -518,6 +537,18 @@ export interface GmailLabel {
   readonly type?: string;
   readonly labelListVisibility?: string;
   readonly messageListVisibility?: string;
+}
+
+/**
+ * One ledger row's modify (classify, or its undo): the label, whether the row archives, the priorities it replaces, and
+ * where the mail was when its decision read it (in the Inbox unless said otherwise, in Spam only when said).
+ */
+export interface LabelWrite {
+  readonly labelId: string;
+  readonly archived: boolean;
+  readonly replaceLabels?: readonly string[];
+  readonly baseInbox?: boolean;
+  readonly baseSpam?: boolean;
 }
 
 /** The access token and what the grant allows. */
@@ -838,14 +869,10 @@ export class GmailClient {
   /** Applies the intended priority and Inbox position; the ledger row must be `intended` or `applied`. */
   async classify(
     messageId: string,
-    labelId: string,
-    archive: boolean,
-    replaceLabels: readonly string[] = [],
-    baseInbox = true,
-    baseSpam = false,
+    { labelId, archived, replaceLabels = [], baseInbox = true, baseSpam = false }: LabelWrite,
   ): Promise<void> {
-    const add = [labelId, ...(!archive && !baseInbox ? ['INBOX'] : [])];
-    const remove = [...replaceLabels, ...(archive && baseInbox ? ['INBOX'] : []), ...(baseSpam ? ['SPAM'] : [])];
+    const add = [labelId, ...(!archived && !baseInbox ? ['INBOX'] : [])];
+    const remove = [...replaceLabels, ...(archived && baseInbox ? ['INBOX'] : []), ...(baseSpam ? ['SPAM'] : [])];
     await this.write('message_modify', 'POST', `${GMAIL_BASE}/messages/${messageId}/modify`, {
       addLabelIds: add,
       ...(remove.length === 0 ? {} : { removeLabelIds: remove }),
@@ -855,11 +882,7 @@ export class GmailClient {
   /** Restores the original priority labels and Inbox position; the ledger row must be `undo_intended`. */
   async undo(
     messageId: string,
-    labelId: string,
-    archived: boolean,
-    replaceLabels: readonly string[] = [],
-    baseInbox = true,
-    baseSpam = false,
+    { labelId, archived, replaceLabels = [], baseInbox = true, baseSpam = false }: LabelWrite,
   ): Promise<void> {
     const add = [...replaceLabels, ...(archived && baseInbox ? ['INBOX'] : []), ...(baseSpam ? ['SPAM'] : [])];
     const remove = [labelId, ...(!archived && !baseInbox ? ['INBOX'] : [])];

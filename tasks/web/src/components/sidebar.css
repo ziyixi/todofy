@@ -62,9 +62,6 @@
   color: var(--pc-on-accent);
   stroke-width: 1.8;
 }
-.sidebar .nav-item.selected svg {
-  color: var(--accent);
-}
 .sidebar .nav-item .category-count {
   flex: none;
   margin-inline-start: auto;
@@ -186,6 +183,10 @@
 }
 .sidebar .sidebar-bottom .nav-item {
   width: 100%;
+}
+/* The selected item's icon, after the less specific rules for the other icons. */
+.sidebar .nav-item.selected svg {
+  color: var(--accent);
 }
 @media (hover: none) {
   .sidebar .add-task-nav kbd,

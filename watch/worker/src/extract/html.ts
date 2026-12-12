@@ -181,181 +181,218 @@ export function supportedSelector(selector: string): boolean {
   }
 }
 
-/** Runs the extraction over a response whose Content-Type names the body's charset (charset.ts relabelled). */
-export async function extractHtml(response: Response, options: HtmlOptions): Promise<HtmlExtraction> {
-  const lines: string[] = [];
-  const blocks: {
-    selector: string;
-    tag: string;
-    text: string;
-    lineCount: number;
-    counted: boolean;
-    landmark: boolean;
-    serial: number;
-  }[] = [];
-  let truncated = false;
-  let includeMatched = options.include.length === 0;
-  let top: Frame | null = null;
-  // The frame of the element whose start tag the handlers are on (null for a void element): the selectors' marks.
-  let current: Frame | null = null;
-  let serial = 0;
-  let skipDepth = 0;
-  let includeDepth = 0;
-  let excludeDepth = 0;
-  let landmarkDepth = 0;
-  let optInDepth = 0;
-  // The line being collected: raw source text, and the block frame it belongs to.
-  let raw = '';
-  let lineFrame: Frame | null = null;
-  let lineCounted = false;
-  let lineLandmark = false;
+interface Block {
+  selector: string;
+  tag: string;
+  text: string;
+  lineCount: number;
+  counted: boolean;
+  landmark: boolean;
+  serial: number;
+}
 
-  const counted = () =>
-    skipDepth === 0 &&
-    (options.include.length === 0 || includeDepth > 0) &&
-    excludeDepth === 0 &&
-    (options.keepLandmarks || landmarkDepth === 0 || optInDepth > 0);
-  /** Pops `frame` (its end tag, or its implicit close). */
-  const close = (frame: Frame) => {
+/**
+ * One extraction pass, fed by HTMLRewriter's handlers. It keeps the open elements (`top`, and `current`: the frame of
+ * the element whose start tag the handlers are on, null for a void element, which the selectors mark), how many open
+ * elements are skipped, included, excluded, landmarks or picked inside one, and the line being collected (its raw
+ * source text, and the block frame it belongs to).
+ */
+class HtmlPass {
+  readonly lines: string[] = [];
+  readonly blocks: Block[] = [];
+  truncated = false;
+  includeMatched: boolean;
+  top: Frame | null = null;
+  current: Frame | null = null;
+  serial = 0;
+  skipDepth = 0;
+  includeDepth = 0;
+  excludeDepth = 0;
+  landmarkDepth = 0;
+  optInDepth = 0;
+  raw = '';
+  lineFrame: Frame | null = null;
+  lineCounted = false;
+  lineLandmark = false;
+  readonly options: HtmlOptions;
+
+  constructor(options: HtmlOptions) {
+    this.options = options;
+    this.includeMatched = options.include.length === 0;
+  }
+
+  counted(): boolean {
+    return (
+      this.skipDepth === 0 &&
+      (this.options.include.length === 0 || this.includeDepth > 0) &&
+      this.excludeDepth === 0 &&
+      (this.options.keepLandmarks || this.landmarkDepth === 0 || this.optInDepth > 0)
+    );
+  }
+
+  close(frame: Frame): void {
+    // Pops `frame` (its end tag, or its implicit close).
     if (frame.closed) return;
     frame.closed = true;
-    if (frame.skip) skipDepth -= 1;
-    if (frame.include) includeDepth -= 1;
-    if (frame.optIn) optInDepth -= 1;
-    if (frame.exclude) excludeDepth -= 1;
-    if (frame.landmark) landmarkDepth -= 1;
-    top = frame.parent;
-  };
-  const blockFrame = (): Frame | null => {
-    let node = top;
+    if (frame.skip) this.skipDepth -= 1;
+    if (frame.include) this.includeDepth -= 1;
+    if (frame.optIn) this.optInDepth -= 1;
+    if (frame.exclude) this.excludeDepth -= 1;
+    if (frame.landmark) this.landmarkDepth -= 1;
+    this.top = frame.parent;
+  }
+
+  blockFrame(): Frame | null {
+    let node = this.top;
     while (node !== null && !node.block) node = node.parent;
     return node;
-  };
+  }
 
-  const endLine = () => {
-    const text = decodeEntities(raw).replace(/\s+/g, ' ').trim();
-    raw = '';
+  endLine(): void {
+    const text = decodeEntities(this.raw).replace(/\s+/g, ' ').trim();
+    this.raw = '';
     if (text === '') return;
     const line = text.length > LINE_MAX ? text.slice(0, LINE_MAX) : text;
-    if (lineCounted) {
-      if (lines.length < LINES_MAX) lines.push(line);
-      else truncated = true;
+    if (this.lineCounted) {
+      if (this.lines.length < LINES_MAX) this.lines.push(line);
+      else this.truncated = true;
     }
-    if (options.blocks && lineFrame !== null) {
-      const last = blocks[blocks.length - 1];
-      if (last?.serial === lineFrame.serial && last.counted === lineCounted) {
-        last.lineCount += 1;
-        if (last.text.length < PREVIEW_TEXT_MAX) last.text = `${last.text} ${line}`.slice(0, PREVIEW_TEXT_MAX);
-      } else if (blocks.length < PREVIEW_BLOCKS_MAX) {
-        lineFrame.selector ??= selectorOf(lineFrame);
-        blocks.push({
-          selector: lineFrame.selector,
-          tag: lineFrame.tag,
-          text: line.slice(0, PREVIEW_TEXT_MAX),
-          lineCount: 1,
-          counted: lineCounted,
-          landmark: lineLandmark,
-          serial: lineFrame.serial,
-        });
-      }
+    const frame = this.lineFrame;
+    if (!this.options.blocks || frame === null) return;
+    const last = this.blocks[this.blocks.length - 1];
+    if (last?.serial === frame.serial && last.counted === this.lineCounted) {
+      last.lineCount += 1;
+      if (last.text.length < PREVIEW_TEXT_MAX) last.text = `${last.text} ${line}`.slice(0, PREVIEW_TEXT_MAX);
+    } else if (this.blocks.length < PREVIEW_BLOCKS_MAX) {
+      frame.selector ??= selectorOf(frame);
+      this.blocks.push({
+        selector: frame.selector,
+        tag: frame.tag,
+        text: line.slice(0, PREVIEW_TEXT_MAX),
+        lineCount: 1,
+        counted: this.lineCounted,
+        landmark: this.lineLandmark,
+        serial: frame.serial,
+      });
     }
-  };
+  }
 
+  element(element: Element): void {
+    const tag = element.tagName.toLowerCase();
+    // An omitted </head>: the first element that cannot be in head closes it.
+    if (this.top?.tag === 'head' && !HEAD_CONTENT.has(tag)) this.close(this.top);
+    if (tag === 'br' || tag === 'hr' || BLOCK.has(tag)) this.endLine();
+    this.current = null;
+    if (VOID.has(tag)) return;
+    const frame = this.frameOf(element, tag);
+    try {
+      element.onEndTag(() => {
+        if (frame.closed) return;
+        if (frame.href !== null && this.counted()) this.raw += ` <${resolveHref(frame.href, this.options.baseUrl)}>`;
+        if (frame.block) this.endLine();
+        this.close(frame);
+      });
+    } catch {
+      // A self-closed foreign element (`<path/>` in SVG): no end tag, so it is not a frame.
+      return;
+    }
+    this.top = frame;
+    this.current = frame;
+    if (frame.skip) this.skipDepth += 1;
+    if (frame.landmark) this.landmarkDepth += 1;
+  }
+
+  frameOf(element: Element, tag: string): Frame {
+    const parent = this.top;
+    const nth = (parent?.typeCounts.get(tag) ?? 0) + 1;
+    parent?.typeCounts.set(tag, nth);
+    const role = (element.getAttribute('role') ?? '').trim().toLowerCase();
+    return {
+      tag,
+      id: (element.getAttribute('id') ?? '').trim(),
+      parent,
+      nthOfType: nth,
+      typeCounts: new Map(),
+      block: BLOCK.has(tag),
+      serial: ++this.serial,
+      skip: SKIP.has(tag),
+      landmark:
+        tag === 'nav' || LANDMARK_ROLES.has(role) || ((tag === 'header' || tag === 'footer') && parent?.tag === 'body'),
+      include: false,
+      optIn: false,
+      exclude: false,
+      closed: false,
+      href: this.options.keepLinks && tag === 'a' ? element.getAttribute('href') : null,
+      selector: null,
+    };
+  }
+
+  text(chunk: Text): void {
+    // The text of a dropped element (a script inside a paragraph) never touches the line.
+    if (chunk.text === '' || this.skipDepth > 0) return;
+    const frame = this.blockFrame();
+    const isCounted = this.counted();
+    if (this.raw !== '' && (frame !== this.lineFrame || isCounted !== this.lineCounted)) this.endLine();
+    if (this.raw === '') {
+      this.lineFrame = frame;
+      this.lineCounted = isCounted;
+      this.lineLandmark = this.landmarkDepth > 0;
+    }
+    this.raw += chunk.text;
+  }
+
+  mark(key: 'include' | 'exclude'): void {
+    // The selectors run after '*' for the same element, so the frame they mark is the one just pushed.
+    const frame = this.current;
+    if (frame === null || frame[key]) return;
+    frame[key] = true;
+    if (key === 'exclude') {
+      this.excludeDepth += 1;
+      return;
+    }
+    this.includeDepth += 1;
+    this.includeMatched = true;
+    // Picked inside a landmark (or the landmark itself): the owner asked for it.
+    if (this.landmarkDepth > 0) {
+      frame.optIn = true;
+      this.optInDepth += 1;
+    }
+  }
+}
+
+/** Runs the extraction over a response whose Content-Type names the body's charset (charset.ts relabelled). */
+export async function extractHtml(response: Response, options: HtmlOptions): Promise<HtmlExtraction> {
+  const pass = new HtmlPass(options);
   const rewriter = new HTMLRewriter()
     .on('*', {
       element(element) {
-        const tag = element.tagName.toLowerCase();
-        // An omitted </head>: the first element that cannot be in head closes it.
-        if (top?.tag === 'head' && !HEAD_CONTENT.has(tag)) close(top);
-        if (tag === 'br' || tag === 'hr' || BLOCK.has(tag)) endLine();
-        current = null;
-        if (VOID.has(tag)) return;
-        const parent = top;
-        const nth = (parent?.typeCounts.get(tag) ?? 0) + 1;
-        parent?.typeCounts.set(tag, nth);
-        const role = (element.getAttribute('role') ?? '').trim().toLowerCase();
-        const frame: Frame = {
-          tag,
-          id: (element.getAttribute('id') ?? '').trim(),
-          parent,
-          nthOfType: nth,
-          typeCounts: new Map(),
-          block: BLOCK.has(tag),
-          serial: ++serial,
-          skip: SKIP.has(tag),
-          landmark:
-            tag === 'nav' ||
-            LANDMARK_ROLES.has(role) ||
-            ((tag === 'header' || tag === 'footer') && parent?.tag === 'body'),
-          include: false,
-          optIn: false,
-          exclude: false,
-          closed: false,
-          href: options.keepLinks && tag === 'a' ? element.getAttribute('href') : null,
-          selector: null,
-        };
-        try {
-          element.onEndTag(() => {
-            if (frame.closed) return;
-            if (frame.block || frame.href !== null) {
-              if (frame.href !== null && counted()) raw += ` <${resolveHref(frame.href, options.baseUrl)}>`;
-              if (frame.block) endLine();
-            }
-            close(frame);
-          });
-        } catch {
-          // A self-closed foreign element (`<path/>` in SVG): no end tag, so it is not a frame.
-          return;
-        }
-        top = frame;
-        current = frame;
-        if (frame.skip) skipDepth += 1;
-        if (frame.landmark) landmarkDepth += 1;
+        pass.element(element);
       },
     })
     .onDocument({
       text(chunk) {
-        // The text of a dropped element (a script inside a paragraph) never touches the line.
-        if (chunk.text === '' || skipDepth > 0) return;
-        const frame = blockFrame();
-        const isCounted = counted();
-        if (raw !== '' && (frame !== lineFrame || isCounted !== lineCounted)) endLine();
-        if (raw === '') {
-          lineFrame = frame;
-          lineCounted = isCounted;
-          lineLandmark = landmarkDepth > 0;
-        }
-        raw += chunk.text;
+        pass.text(chunk);
       },
     });
-  // The selectors run after '*' for the same element, so the frame they mark is the one just pushed.
-  const mark = (key: 'include' | 'exclude') => ({
-    element() {
-      const frame = current;
-      if (frame === null || frame[key]) return;
-      frame[key] = true;
-      if (key === 'include') {
-        includeDepth += 1;
-        includeMatched = true;
-        // Picked inside a landmark (or the landmark itself): the owner asked for it.
-        if (landmarkDepth > 0) {
-          frame.optIn = true;
-          optInDepth += 1;
-        }
-      } else {
-        excludeDepth += 1;
-      }
-    },
-  });
-  for (const selector of options.include) rewriter.on(selector, mark('include'));
-  for (const selector of options.exclude) rewriter.on(selector, mark('exclude'));
+  for (const selector of options.include)
+    rewriter.on(selector, {
+      element() {
+        pass.mark('include');
+      },
+    });
+  for (const selector of options.exclude)
+    rewriter.on(selector, {
+      element() {
+        pass.mark('exclude');
+      },
+    });
   await rewriter.transform(response).arrayBuffer();
-  endLine();
+  pass.endLine();
   return {
-    lines,
-    includeMatched,
-    truncated,
-    blocks: blocks.map((block) => ({
+    lines: pass.lines,
+    includeMatched: pass.includeMatched,
+    truncated: pass.truncated,
+    blocks: pass.blocks.map((block) => ({
       selector: block.selector,
       tag: block.tag,
       text: block.text,

@@ -9,12 +9,19 @@ load("//tools/bazel:paths.bzl", "relative_path", "source_label")
 _PRESET = Label("//tools/config:eslint_preset")
 
 # The root .prettierrc.yaml, .prettierignore and Prettier: every lint also checks its files' formatting.
-_PRETTIER = [Label("//:prettier_config"), Label("//:node_modules/prettier")]
+_PRETTIER = [Label("//tools/config:prettier")]
+
+def _repository_path(file):
+    """A file's path from the root of its own repository (short_path starts with ../<repository>/ outside the main one)."""
+    if file.owner.workspace_name:
+        return file.short_path.removeprefix("../" + file.owner.workspace_name + "/")
+    return file.short_path
 
 def _eslint_inputs_impl(ctx):
-    files = sorted({relative_path(file.short_path, ctx.attr.project): True for file in ctx.files.sources}.keys())
-    args = ["--config", relative_path(ctx.file.config.short_path, ctx.attr.project)] + ctx.attr.args
-    ctx.actions.write(ctx.outputs.out, json.encode({"args": args, "files": files, "format": ctx.attr.format}))
+    files = sorted({relative_path(_repository_path(file), ctx.attr.project): True for file in ctx.files.sources}.keys())
+    args = ["--config", relative_path(_repository_path(ctx.file.config), ctx.attr.project)] + ctx.attr.args
+    manifest = {"args": args, "files": files, "format": ctx.attr.format, "source": ctx.attr.source or None}
+    ctx.actions.write(ctx.outputs.out, json.encode(manifest))
     return [DefaultInfo(files = depset([ctx.outputs.out]))]
 
 _eslint_inputs = rule(
@@ -25,18 +32,21 @@ _eslint_inputs = rule(
         "config": attr.label(mandatory = True, allow_single_file = True),
         "format": attr.bool(default = True),
         "project": attr.string(mandatory = True),
+        "source": attr.string(),
     },
     outputs = {"out": "%{name}.json"},
 )
 
-def eslint_test(name, sources, runner = None, config = "eslint.config.js", data = [], args = [], project = None, format = True, **kwargs):
+def eslint_test(name, sources, runner = None, config = "eslint.config.js", data = [], args = [], project = None, format = True, source_root = None, **kwargs):
     """Expand declared source groups and invoke the original CLI binary.
 
     `runner` is a package's `eslint.eslint_binary`; by default the repository root's, so a package needs no lint
     packages of its own. The package's eslint-suppressions.json, when it has one, freezes old findings
     (run-eslint.mjs says how to write and shrink it). With `format` (the default), the test also fails when Prettier
     with the root .prettierrc.yaml would reformat one of the files (but those .prettierignore names); only the website,
-    which has its own format test, turns it off.
+    which has its own format test, turns it off. A package of another repository mounted in this one's source tree (the
+    private checkout) passes that repository's directory as `source_root`, where `bazel run`'s ESLINT_SUPPRESSIONS and
+    PRETTIER modes write.
     """
     runner = runner or _root_eslint.eslint_binary
     project = native.package_name() if project == None else project
@@ -49,12 +59,14 @@ def eslint_test(name, sources, runner = None, config = "eslint.config.js", data 
         config = config,
         args = args,
         format = format,
+        source = project if not native.repo_name() else (source_root + "/" + project if source_root else ""),
         testonly = True,
     )
     runner(
         name = name + "_cli",
         chdir = project,
-        data = {Label(source_label(item)): True for item in sources + [config] + data}.keys() + [_PRESET] + native.glob(
+        # Resolved in the calling repository, so a package of another repository (the private checkout) lints its own files.
+        data = {native.package_relative_label(item): True for item in sources + [config] + data}.keys() + [_PRESET] + native.glob(
             ["eslint-suppressions.json"],
             allow_empty = True,
         ),
@@ -70,7 +82,7 @@ def eslint_test(name, sources, runner = None, config = "eslint.config.js", data 
     tags = ["lint"] + kwargs.pop("tags", [])
     js_test(
         name = name,
-        entry_point = "//tools/bazel/lint:run_eslint",
+        entry_point = Label("//tools/bazel/lint:run_eslint"),
         args = ["$(rootpath :" + name + "_inputs)", "$(rootpath :" + name + "_cli)"],
         chdir = project,
         data = [":" + name + "_inputs", ":" + name + "_cli"] + (_PRETTIER if format else []),

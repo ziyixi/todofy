@@ -364,14 +364,10 @@ export class OpQueue {
   /** ops.catalog.v1 over the app's Ops binding (op-catalog-client.ts). */
   private readonly catalog: Channel = {
     send: (row, now) =>
-      runOp(
-        this.deps.env,
-        row.app as OpsApp,
-        this.input(row),
-        this.deps.status(row.app as OpsApp),
+      runOp(this.deps.env, row.app as OpsApp, this.input(row), this.deps.status(row.app as OpsApp), {
         now,
-        this.deps.registry,
-      ),
+        registry: this.deps.registry,
+      }),
     read: (row) =>
       getOpRun(this.deps.env, row.app as OpsApp, row.run_id, this.deps.status(row.app as OpsApp), this.deps.registry),
     transient: TRANSIENT,

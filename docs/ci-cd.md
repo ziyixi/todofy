@@ -105,7 +105,7 @@ changes what the other Workers deploy (a var or secret the shared helpers produc
 code or a branch the canary does not run. The canary injects only `BUILD_SHA`, names its owner, uses only the `strict`
 guard, deploys static assets and declares no D1 or Durable Object migrations, so it leaves out, among others: D1
 migrations before the deploy (Links, Mail Hero, Model Router, Tasks), a deploy without static assets (Personal MCP,
-Storage), `production: 'false'` and the private catalog step (Home), no bundle budget or no Access paths (Personal MCP),
+Storage), `production: 'false'` and the private catalog step (Home), no bundle-size check or no Access paths (Personal MCP),
 the owner taken from the app's own secret map (`owner: null`, Tasks), the `zeros` and `required` guards (Links, Tasks,
 Watch; Mailsort, Recall, Personal MCP), `secrets` rows (Fleet), `ownerOnly` secrets (Mailsort, Recall), a toggle var
 (Mailsort), `BUILD_TREE` (Tasks), Durable Object migrations, and the Todofy and Website relay release actions, which use
@@ -620,7 +620,7 @@ owner-connection check), which is what a recipe check runs. Drift repair uses th
 recipe; it can rebuild that fixed source with Bazel without relying on an old Actions artifact still being retained.
 
 Each app's `release-<app>` action writes and removes its own secrets file and runs only the probes that app alone has.
-The steps the apps share (workspace install and config read in `worker-prepare`; dry run and bundle budget, hostname
+The steps the apps share (workspace install and config read in `worker-prepare`; dry run and bundle-size check, hostname
 guard, migrations and deploy, version and Access probes in `worker-deploy`) take the app's differences as literal
 inputs. Todofy's two Workers and the website relay keep their own recipes, and the three VPS images share
 `publish-image`.

@@ -593,7 +593,11 @@ describe('session.ts and writes.ts', () => {
       T0,
       T0,
     );
-    const ledgerId = intend(store, msgId, p2, true, 'auto', T0, ['INBOX', 'UNREAD']);
+    const ledgerId = intend(
+      store,
+      { messageId: msgId, label: p2, archive: true, origin: 'auto', labelIds: ['INBOX', 'UNREAD'] },
+      T0,
+    );
     const row = must(store.ledgerRow(ledgerId));
     expect(mailChanged(row, ['INBOX', 'UNREAD'])).toBe(false);
     expect(mailChanged(row, ['UNREAD'])).toBe(true); // archived before write
@@ -612,15 +616,27 @@ describe('session.ts and writes.ts', () => {
     expect(store.ledgerRow(ledgerId)?.state).toBe('undone');
 
     // abandonInFlight converts intended -> failed and undo_intended -> applied
-    const inFlightId = intend(store, msgId, p2, true, 'auto', T0 + 1, ['INBOX']);
-    const undoInFlightId = intend(store, msgId, must(store.label('p1')), false, 'owner', T0 + 2, ['INBOX']);
+    const inFlightId = intend(
+      store,
+      { messageId: msgId, label: p2, archive: true, origin: 'auto', labelIds: ['INBOX'] },
+      T0 + 1,
+    );
+    const undoInFlightId = intend(
+      store,
+      { messageId: msgId, label: must(store.label('p1')), archive: false, origin: 'owner', labelIds: ['INBOX'] },
+      T0 + 2,
+    );
     store.run(`UPDATE ledger SET state = 'undo_intended' WHERE id = ?`, undoInFlightId);
     expect(abandonInFlight(store, 'restored')).toBe(2);
     expect(store.ledgerRow(inFlightId)).toMatchObject({ state: 'failed', last_code: 'restored' });
     expect(store.ledgerRow(undoInFlightId)).toMatchObject({ state: 'applied', last_code: 'restored' });
 
     // Permanent GmailRefused error and transient GoogleError retry exhaustion
-    const badId = intend(store, msgId, p2, true, 'auto', T0 + 3, ['INBOX']);
+    const badId = intend(
+      store,
+      { messageId: msgId, label: p2, archive: true, origin: 'auto', labelIds: ['INBOX'] },
+      T0 + 3,
+    );
     const refusingCtx: WriteContext = {
       ...ctx,
       gmail: { classify: () => Promise.reject(new GmailRefused('bad')) } as unknown as GmailClient,
@@ -628,7 +644,11 @@ describe('session.ts and writes.ts', () => {
     expect(await executeWrites(refusingCtx, [badId], 10)).toEqual({ applied: 0, undone: 0, failed: 1, stopped: false });
     expect(store.ledgerRow(badId)).toMatchObject({ state: 'failed', last_code: 'guard_refused' });
 
-    const retryId = intend(store, msgId, p2, true, 'auto', T0 + 4, ['INBOX']);
+    const retryId = intend(
+      store,
+      { messageId: msgId, label: p2, archive: true, origin: 'auto', labelIds: ['INBOX'] },
+      T0 + 4,
+    );
     store.run(`UPDATE ledger SET attempts = ? WHERE id = ?`, WRITE_ATTEMPTS_MAX - 1, retryId);
     const rateLimitCtx: WriteContext = {
       ...ctx,

@@ -101,6 +101,7 @@ eslint_test(
         ":package.json",
         ":proto_link",
         ":tsconfig.json",
+        "//contracts:ops-v1/runtime",
         "//tools/backup-contract:types",
     ],
     sources = [

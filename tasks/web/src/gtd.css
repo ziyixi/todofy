@@ -1,4 +1,6 @@
 /* Execution review shares one range read across Overview, Completion and Time. */
+/* A selector part inside :where() only scopes or places its rule and adds no weight: the rule ranks with the others
+   for the same element, and their order decides between them (stylelint no-descending-specificity). */
 .gtd-page {
   width: min(100%, 1200px);
   margin: 0 auto;
@@ -115,7 +117,7 @@
   font-weight: 650;
   font-variant-numeric: tabular-nums;
 }
-.gtd-metric dd > span {
+.gtd-metric :where(dd) > span {
   color: var(--muted);
   font-weight: 500;
 }

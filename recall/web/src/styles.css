@@ -501,7 +501,8 @@ details.more[open] > summary::after {
 }
 
 /* The compact list: one row per item, hairlines between. A row's one column never grows past the list, so a long
-   title is cut with … and its figures stay in sight. */
+   title is cut with … and its figures stay in sight. Its first row and its card and sessions variants are in the list
+   items section near the end. */
 .rows {
   margin: 0;
   padding: 0;
@@ -520,31 +521,10 @@ details.more[open] > summary::after {
   border-top: 1px solid var(--line);
 }
 
-.visits li + li {
-  border-top: 1px solid var(--line);
-}
-
-.rows > li:first-child {
-  border-top: 0;
-}
-
 .card .rows {
   border: 0;
   border-radius: 0;
   background: none;
-}
-
-.card .rows > li {
-  padding: 12px 0;
-}
-
-.rows.sessions > li {
-  gap: 0;
-  padding: 0;
-}
-
-.card .rows > li:first-child {
-  padding-top: 0;
 }
 
 .row-head {
@@ -963,6 +943,13 @@ button.filter {
   background: var(--accent-soft);
 }
 
+/* The page view's list of captures, placed before the more specific .filter.set button (no-descending-specificity). */
+.snapshots button {
+  width: 100%;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
 .filter.set button {
   min-height: 44px;
   border: 0;
@@ -1197,12 +1184,6 @@ h2.page-title {
   margin: 0;
 }
 
-.snapshots button {
-  width: 100%;
-  text-align: left;
-  overflow-wrap: anywhere;
-}
-
 .snapshots button[aria-pressed='true'] {
   border-color: var(--accent);
   color: var(--accent);
@@ -1314,6 +1295,32 @@ h2.page-title {
 
 .build {
   text-align: center;
+}
+
+/* ---- list items: rules more specific than a view's own ----------------------------------------------------------- */
+
+/* The compact list's first row, a card's list and the sessions' list, and the hairlines between a page's visits:
+   after every view's rule for its own list items (.picker li, .session-pages li, .visits li, .patterns li), so that no
+   less specific rule for a list item follows a more specific one (no-descending-specificity). */
+.visits li + li {
+  border-top: 1px solid var(--line);
+}
+
+.rows > li:first-child {
+  border-top: 0;
+}
+
+.card .rows > li {
+  padding: 12px 0;
+}
+
+.rows.sessions > li {
+  gap: 0;
+  padding: 0;
+}
+
+.card .rows > li:first-child {
+  padding-top: 0;
 }
 
 /* ---- motion: only a popover's fade and a session opening ------------------------------------------------------------ */

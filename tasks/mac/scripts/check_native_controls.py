@@ -49,6 +49,8 @@ PATTERNS = {
     "ProgressView": r"\bProgressView\s*\(",
     "inspector": r"\.inspector\(",
     "NavigationSplitView": r"\bNavigationSplitView\b",
+    # Sizes the system's own controls; the kit's take no control size.
+    "controlSize": r"\.controlSize\(",
 }
 COMPILED = {name: re.compile(pattern) for name, pattern in PATTERNS.items()}
 COMMENT = re.compile(r"//.*$")

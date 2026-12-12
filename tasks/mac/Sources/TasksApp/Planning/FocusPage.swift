@@ -10,7 +10,6 @@ struct FocusPage: View {
     @State private var model = PlanningModel.shared
     @State private var idle = IdleWatcher.shared
     @State private var date = ""
-    @State private var target = 0
     @State private var showCompleted = false
     @State private var addingRecord = false
 
@@ -32,9 +31,9 @@ struct FocusPage: View {
                 }
                 if model.loading, model.tasks.isEmpty { KitLoading(text: "Loading Focus…") }
                 if active {
-                    FocusHero(taskId: model.timer.taskId, day: shown, target: target)
+                    FocusHero(taskId: model.timer.taskId, day: shown, target: model.timerTarget)
                 } else if isToday, let first = queue.first {
-                    FocusHero(taskId: first, day: shown, target: target, idleStart: true)
+                    FocusHero(taskId: first, day: shown, target: model.timerTarget, idleStart: true)
                 }
                 if isToday, !queue.isEmpty || active || !done.isEmpty {
                     settings(active: active, done: done.count)
@@ -52,7 +51,7 @@ struct FocusPage: View {
                 if showCompleted, !done.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(done, id: \.self) { id in
-                            FocusRow(id: id, day: shown, isToday: isToday, target: target, done: true, first: false, timerBusy: active)
+                            FocusRow(id: id, day: shown, isToday: isToday, target: model.timerTarget, done: true, first: false, timerBusy: active)
                         }
                     }
                 }
@@ -140,7 +139,7 @@ struct FocusPage: View {
         HStack(spacing: 14) {
             HStack(spacing: 8) {
                 Text("Timer").font(.system(size: 13)).foregroundStyle(Palette.muted)
-                KitSelect(selection: $target, options: [
+                KitSelect(selection: Binding(get: { model.timerTarget }, set: { model.timerTarget = $0 }), options: [
                     KitOption(value: 0, title: "Count up"),
                     KitOption(value: 25 * 60, title: "25 min"),
                     KitOption(value: 50 * 60, title: "50 min"),
@@ -186,7 +185,7 @@ struct FocusPage: View {
                 .padding(.vertical, 16)
             }
             ForEach(Array(ids.enumerated()), id: \.element) { index, id in
-                FocusRow(id: id, day: shown, isToday: isToday, target: target, done: false, first: index == 0, timerBusy: timerBusy)
+                FocusRow(id: id, day: shown, isToday: isToday, target: model.timerTarget, done: false, first: index == 0, timerBusy: timerBusy)
                     .dropDestination(for: String.self) { dropped, _ in
                         guard isToday, let moving = dropped.first, moving != id else { return false }
                         Task { await model.move(moving, from: shown, to: shown, before: id) }
@@ -238,6 +237,7 @@ struct FocusHero: View {
                         tone: idleStart ? .neutral : (model.timer.state == .running ? .accent : .warn))
                 Text(title).font(.system(size: compact ? 18 : 22, weight: .bold)).foregroundStyle(Palette.fg)
                     .lineLimit(2)
+                    .contentShape(Rectangle())
                     .onTapGesture { Task { await app.openTask(taskId) } }
                 if !lineage.isEmpty {
                     HStack(spacing: 6) {
@@ -419,6 +419,8 @@ struct FocusRow: View {
         .padding(.vertical, 10)
         .background(RoundedRectangle(cornerRadius: 9).fill(hover ? Palette.hover : Color.clear))
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 4) }
+        .contentShape(Rectangle())
+        .onTapGesture { Task { await app.openTask(id) } }
         .onHover { hover = $0 }
         .draggable(id) {
             Text(model.title(id))
@@ -556,6 +558,13 @@ private struct RecordRow: View {
         .padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: 9).fill(hover ? Palette.hover : Color.clear))
         .overlay(alignment: .bottom) { Rectangle().fill(Palette.line).frame(height: 1).padding(.horizontal, 4) }
+        // A click anywhere on an editable record changes its time, as its pencil does.
+        .contentShape(Rectangle())
+        .onTapGesture {
+            guard editable, editing != entry.name else { return }
+            editing = entry.name
+            editMinutes = max(1, entry.seconds / 60)
+        }
         .onHover { hover = $0 }
     }
 }

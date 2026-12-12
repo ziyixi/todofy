@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
+import { useEffect, useEffectEvent, useRef, type ButtonHTMLAttributes, type ReactNode } from 'react';
 import { AlertCircle, Check, ChevronRight, Copy, Inbox, LoaderCircle, RefreshCw, X } from 'lucide-react';
 import { ApiError } from '../api/client';
 
@@ -141,13 +141,13 @@ export function Modal({
 }) {
   const closeRef = useRef<HTMLButtonElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  // Escape closes with the latest onClose, without re-adding the listener on every render.
+  const close = useEffectEvent(() => onClose());
   useEffect(() => {
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        onCloseRef.current();
+        close();
         return;
       }
       if (event.key !== 'Tab') return;
@@ -156,9 +156,9 @@ export function Modal({
           'button:not(:disabled), [href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled)',
         ) || []),
       ];
-      if (!focusable.length) return;
       const first = focusable[0],
-        last = focusable[focusable.length - 1];
+        last = focusable.at(-1);
+      if (!first || !last) return;
       if (event.shiftKey && document.activeElement === first) {
         event.preventDefault();
         last.focus();
@@ -173,6 +173,7 @@ export function Modal({
   return (
     <div
       className="modal-backdrop"
+      role="presentation"
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) onClose();
       }}
@@ -194,27 +195,25 @@ export function Modal({
   );
 }
 
+/** Copies `value` and marks the focused copy button as done for a moment. */
+async function copy(value: string) {
+  try {
+    await navigator.clipboard.writeText(value);
+    const button = document.activeElement as HTMLButtonElement;
+    if (button) {
+      button.dataset.copied = 'true';
+      setTimeout(() => {
+        button.dataset.copied = 'false';
+      }, 1600);
+    }
+  } catch {
+    /* Browser may deny clipboard. */
+  }
+}
+
 export function CopyButton({ value, label = '复制' }: { value: string; label?: string }) {
   return (
-    <button
-      className="copy-button"
-      onClick={async () => {
-        try {
-          await navigator.clipboard.writeText(value);
-          const button = document.activeElement as HTMLButtonElement;
-          if (button) {
-            button.dataset.copied = 'true';
-            setTimeout(() => {
-              button.dataset.copied = 'false';
-            }, 1600);
-          }
-        } catch {
-          /* Browser may deny clipboard. */
-        }
-      }}
-      title={label}
-      aria-label={label}
-    >
+    <button className="copy-button" onClick={() => void copy(value)} title={label} aria-label={label}>
       <Copy size={15} className="copy-icon" />
       <Check size={15} className="check-icon" />
       <span>{label}</span>

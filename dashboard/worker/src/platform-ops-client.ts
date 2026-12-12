@@ -240,15 +240,16 @@ async function exchange(
       ? { ok: true, value: operation }
       : { ok: false, code: 'invalid_output' };
   }
-  const reason = parseStatus(response.status, value)?.reason;
+  return { ok: false, code: refusalCode(response.status, value) };
+}
+
+/** Why an answer of `status` (not 200) with body `value` holds no operation: its reason's code, Access's or unavailable. */
+function refusalCode(status: number, value: unknown): PlatformOpsCode {
+  const reason = parseStatus(status, value)?.reason;
   const code = reason === undefined ? undefined : REASONS[reason];
-  if (code !== undefined) return { ok: false, code };
+  if (code !== undefined) return code;
   // Access answers its refusals with a page, not a status.
-  return {
-    ok: false,
-    code:
-      reason === undefined && (response.status === 401 || response.status === 403) ? 'access_denied' : 'unavailable',
-  };
+  return reason === undefined && (status === 401 || status === 403) ? 'access_denied' : 'unavailable';
 }
 
 /** Home's calls of the daemon's operations method, as the operation queue makes them (one request each at most). */

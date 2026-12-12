@@ -1,7 +1,8 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
-import { healthy, passkeyStatus } from '../test/fixtures';
+import { healthy } from '../test/fixtures';
+import { passkeyStatus } from '../test/ops-fixtures';
 import { installAuthenticator, json, passkeyAnswer, renderApp, SECRET, serve, type Call } from '../test/harness';
 
 /**

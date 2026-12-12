@@ -24,7 +24,7 @@
  * caller (etiquette.ts earliestFetch); the gate asks again for every hop, because time passes and lanes run side by
  * side.
  */
-import { browserAllowed, type BrowserRenderer } from './browser.ts';
+import { browserAllowed, type BrowserRenderer, type RenderResult } from './browser.ts';
 import { acceptFor, type WatchConfig } from './config.ts';
 import { backoffMs, hostNextAt, nextUtcMidnight, retryAfterMs, utcDay } from './etiquette.ts';
 import { fetchPage, type FetchFn, type HopGate, type HopRefusal } from './fetcher.ts';
@@ -402,6 +402,20 @@ async function render(
     return { ...blankAnswer(sent), kind: 'deferred', until: rendered.refusal.until };
   }
   budget.bytes += rendered.html.byteLength + (rendered.evidence?.screenshot?.bytes.byteLength ?? 0);
+  return pageAnswer(rendered, sent, config, failed, state.firstAt ?? started);
+}
+
+/**
+ * A rendered page as the check's answer, unless its final URL is refused, it is a challenge or its status is an error
+ * (a 429's Retry-After counts from `requestedAt`).
+ */
+function pageAnswer(
+  rendered: Extract<RenderResult, { kind: 'rendered' }>,
+  sent: Partial<AnswerMeta>,
+  config: WatchConfig,
+  failed: (failure: FailureCode, meta?: Partial<AnswerMeta>, retryAfter?: number | null) => Obtained,
+  requestedAt: number,
+): Obtained {
   const meta = {
     ...sent,
     status: rendered.status,
@@ -417,7 +431,7 @@ async function render(
     return failed(
       failure,
       meta,
-      failure === 'RATE_LIMITED' ? retryAfterMs(headers.get('retry-after'), state.firstAt ?? started) : null,
+      failure === 'RATE_LIMITED' ? retryAfterMs(headers.get('retry-after'), requestedAt) : null,
     );
   return {
     ...blankAnswer(meta),

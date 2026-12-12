@@ -166,15 +166,15 @@ export async function buildFixture(testCase) {
   }
   // createDelivery reads the parsed message back from R2 as JSON.
   const stored = JSON.parse(JSON.stringify(mail));
-  return buildPayload(
-    eventID(testCase.number),
-    messageID(testCase.number),
-    RECEIVED_AT,
-    stored,
-    INBOX,
-    INBOX,
-    testCase.canary,
-  );
+  return buildPayload({
+    eventID: eventID(testCase.number),
+    messageID: messageID(testCase.number),
+    receivedAt: RECEIVED_AT,
+    parsed: stored,
+    address: INBOX,
+    currentAddress: INBOX,
+    canary: testCase.canary,
+  });
 }
 
 export const fixtureFiles = () =>

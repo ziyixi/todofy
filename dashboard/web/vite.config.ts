@@ -11,8 +11,8 @@ export default defineConfig({
     // The Worker's CSP allows only same-origin scripts, so nothing may be inlined as a data: module.
     assetsInlineLimit: 0,
     sourcemap: false,
-    // One chunk of about 510 KiB since the typed client (dashboard.ui.v1); its gzip size is held by
-    // scripts/js-budget.mjs, so Vite's generic 500 kB warning would only repeat that gate in every log.
+    // One chunk of about 510 KiB since the typed client (dashboard.ui.v1); scripts/check-dist.mjs prints its gzip size
+    // and holds it to the guard every UI shares, so Vite's generic 500 kB warning would only add noise to every log.
     chunkSizeWarningLimit: 640,
   },
   server: {

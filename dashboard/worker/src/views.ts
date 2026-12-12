@@ -171,14 +171,19 @@ export function capWorkers(
   return { rows: rows.filter((row) => keep.has(row.script)), omitted: rows.length - keep.size };
 }
 
+/** What the Cloudflare view shows besides the shell: usage, the stored usage and Worker list, the guard and drift. */
+export interface CloudflareInputs {
+  readonly usage: Usage;
+  readonly usageDoc: UsageDoc;
+  readonly scripts: CfScriptsDoc | null;
+  readonly guard: GuardView;
+  readonly drift: Drift;
+}
+
 export function cloudflareResponse(
   base: ShellFields,
   now: number,
-  usage: Usage,
-  usageDoc: UsageDoc,
-  scripts: CfScriptsDoc | null,
-  guard: GuardView,
-  drift: Drift,
+  { usage, usageDoc, scripts, guard, drift }: CloudflareInputs,
   registry: RegistryDef = REGISTRY,
 ): CloudflareView {
   const listed = capWorkers(workerRows(scripts, now, registry));
@@ -204,16 +209,21 @@ export function cloudflareResponse(
   };
 }
 
+/** What the ops view shows besides the shell: the guard, the canary, the digest and the apps' stored statuses. */
+export interface OpsInputs {
+  readonly guard: GuardView;
+  readonly canary: CanaryState;
+  readonly digest: Digest;
+  readonly statuses: Readonly<Record<string, StatusDoc>>;
+}
+
 /**
  * The ops view: the guard, the canary, the digest and one card per app whose status Home reads, an ops_v1 entry's (its
  * Ops entrypoint) and a public_http entry's whose probe answers an OpsStatus (`body: 'ops_v1'`).
  */
 export function opsResponse(
   base: ShellFields,
-  guard: GuardView,
-  canary: CanaryState,
-  digest: Digest,
-  statuses: Readonly<Record<string, StatusDoc>>,
+  { guard, canary, digest, statuses }: OpsInputs,
   registry: RegistryDef = REGISTRY,
 ): OpsView {
   const flow = registry.flows.find((f) => f.canary !== null);

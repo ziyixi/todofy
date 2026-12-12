@@ -10,7 +10,6 @@ import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
 import { HttpTranscoder } from '@ziyixi/proto/http-transcoder';
 import { matchTemplate, splitPath } from '@ziyixi/proto/http-path';
-import { RpcStatusError, HttpResponseError } from '@ziyixi/proto/http-client';
 import {
   ModelService,
   GenerationSchema,
@@ -18,10 +17,7 @@ import {
   ModelErrorSchema,
   EmbeddingSchema,
   UsageSchema,
-  ObservationsSchema,
   ListModelsResponseSchema,
-  BatchSchema,
-  BatchResultSchema,
   type Batch,
   type CreateBatchRequest,
   type GenerateRequest,
@@ -29,29 +25,10 @@ import {
   type CreateConversationRequest,
   type EmbedRequest,
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
-import {
-  ConsoleService,
-  RequestRecordSchema,
-  type RequestRecord,
-} from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
-import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp, type BatchRow } from './store.ts';
-import {
-  admit,
-  callerBudget,
-  callOverBound,
-  PROVIDER_STOP_MICROUSD,
-  SPEND_PROVIDERS,
-  type SpendProvider,
-} from './budget.ts';
-import {
-  validateConfig,
-  outputProblem,
-  providerOutputSchema,
-  callerOutput,
-  budget,
-  lifetime,
-  MAX_INPUT_BYTES,
-} from './schema.ts';
+import { ConsoleService, RequestRecordSchema } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
+import { Store, DAY, CONTENT_DAYS, pendingPrivateCost, timestamp } from './store.ts';
+import { SPEND_PROVIDERS } from './budget.ts';
+import { validateConfig, providerOutputSchema, lifetime } from './schema.ts';
 import {
   callerModels,
   keepsContent,
@@ -59,7 +36,6 @@ import {
   privateCaller,
   providerFor,
   routeFor,
-  CALLER_MAX_OUTPUT_TOKENS,
   CONSOLE_APP,
   CONSOLE_ONLY_EFFORTS,
   PRIVATE_INFERENCE_APP,
@@ -69,21 +45,12 @@ import { executorClient } from './executor.ts';
 import {
   advanceClaudeBatch,
   cancelClaudeBatch,
-  generateClaude,
-  readClaudeEntries,
   submitClaudeBatch,
-  submitClaudeEntries,
-  type ClaudeEntryResult,
-  type ClaudeHistory,
   type ClaudeResult,
   type ClaudeTurn,
 } from './providers/claude.ts';
-import { generateGemini } from './providers/gemini.ts';
-import { generateOpenAI } from './providers/openai.ts';
 import { embedWorkersAI } from './providers/workers-ai.ts';
-import { batchReservationMicrousd, estimateCostMicrousd, reservedCostMicrousd } from './providers/pricing.ts';
-import { addUsage, estimateTokens, unknownUsage, zeroUsage } from './providers/usage.ts';
-import { timedOut } from './providers/common.ts';
+import { unknownUsage } from './providers/usage.ts';
 import type * as catalog from '@ziyixi/proto/ops/catalog/v1/op_catalog_wire';
 import {
   backupStep,
@@ -98,7 +65,26 @@ import {
 } from './backup.ts';
 import { BACKGROUND_CALLERS, manualStep, OpRunStore, type CallerPause, type ManualStepHost } from './ops-catalog.ts';
 import { Code, RpcError, invalid, precondition, resourceId } from './errors.ts';
-import type { Env, ProviderContext, ProviderResult } from './types.ts';
+import type { Env, ProviderContext } from './types.ts';
+import {
+  allowModel,
+  beginGeneration,
+  completeGeneration,
+  errorOf,
+  executeGeneration,
+  historyKey,
+  readHistory,
+  running,
+  serialized,
+  settle,
+  spendProvider,
+  validateStandaloneGenerate,
+  writeHistory,
+  type Begun,
+  type Context,
+  type SpendHooks,
+} from './generation.ts';
+import { BATCH_CALL_MS, batchCallContext, createBatch, ownBatch, readBatch } from './private-batch.ts';
 
 interface ModelEngine {
   readonly environment: Env;
@@ -121,11 +107,6 @@ interface ApiContext {
   app: string;
   owner: boolean;
 }
-interface Context {
-  app: string;
-  request: CreateConversationRequest;
-  expireMs: number;
-}
 export { PRIVATE_INFERENCE_APP };
 /**
  * A batch context's submitted turn, under BATCH_PREFIX and the context's name. Its provider state (the turn's messages
@@ -147,8 +128,6 @@ interface StoredTurn {
 }
 /** AwaitTurn asks the provider about one batch at most this often; a quicker poll gets pending from storage. */
 const BATCH_CHECK_MS = 10_000;
-/** One round of batch calls (check, results, the next submission) ends within this. */
-const BATCH_CALL_MS = 120_000;
 /** The daily prune's progress in the object's storage: the copies still to delete, or null while its plan is due. */
 const DAILY_PRUNE_KEY = 'daily-prune';
 interface DailyPrune {
@@ -160,38 +139,6 @@ const DRILL_KEY = 'restore-drill';
 // 403, so a new one is never left outside the pause. The private callers take the stateless route (handlePrivateInference).
 // Each has a budget.json entry (budget.ts ROUTER_CALLERS, test/budget.test.ts).
 const knownApps = new Set([CONSOLE_APP, ...BACKGROUND_CALLERS]);
-
-const PROVIDER_LABELS: Record<SpendProvider, string> = { openai: 'OpenAI', anthropic: 'Anthropic', gemini: 'Gemini' };
-
-function spendProvider(provider: string): SpendProvider | null {
-  return provider === 'openai' || provider === 'anthropic' || provider === 'gemini' ? provider : null;
-}
-
-/** A provider's monthly stop in microusd (budget.json `providers`). */
-export function spendLimitMicrousd(provider: SpendProvider): number {
-  return PROVIDER_STOP_MICROUSD[provider];
-}
-
-interface SpendHooks {
-  readMonthCost(provider: SpendProvider, started: number, monthSuffix: string): Promise<number>;
-  /** The caller's own recorded estimate for the month over every limited provider (its budget.json cap's spend). */
-  readCallerMonthCost(started: number, monthSuffix: string): Promise<number>;
-  /** The caller's ordinary calls running now (its budget.json in-flight limit's count). */
-  readInflight(started: number): Promise<number>;
-  /**
-   * Runs admission and the registration of the admitted call as one step for the caller, so two of its calls cannot
-   * both pass on the same count; returns a release for an in-flight count kept in memory (the private route's).
-   */
-  admitting<T>(work: () => Promise<T>): Promise<{ value: T; release: () => void }>;
-  recordMonthCost(
-    provider: SpendProvider,
-    monthSuffix: string,
-    cost: number,
-    recordedInD1: boolean,
-  ): Promise<void> | void;
-  /** Moves the month's cached estimates by `delta` (a settled batch's usage minus its reservation), if that month's. */
-  adjustMonthCost?(provider: SpendProvider, monthSuffix: string, delta: number): void;
-}
 
 /** A month estimate the private route keeps per isolate: synced from D1 at most every PRIVATE_CACHE_SYNC_MS. */
 interface SpendCache {
@@ -248,373 +195,6 @@ function addSpend(key: string, monthSuffix: string, cost: number, recordedInD1: 
     costMicrousd: current.costMicrousd + cost,
     unrecorded: current.unrecorded + (recordedInD1 ? 0 : cost),
   });
-}
-
-function validateStandaloneGenerate(req: GenerateRequest, app: string): void {
-  const policy = privateCaller(app);
-  if (policy) {
-    if (
-      req.conversation ||
-      req.allowFallback ||
-      !Number.isInteger(req.maxOutputTokens) ||
-      req.maxOutputTokens < 128 ||
-      req.maxOutputTokens > 8192
-    )
-      invalid('INVALID_PARAMETER', 'Use one independent generation with an output token cap between 128 and 8192.');
-    if (!policy.generateModels.has(req.model))
-      throw new RpcError(
-        Code.PERMISSION_DENIED,
-        'MODEL_NOT_ALLOWED',
-        'This caller may use only its allowlisted models.',
-      );
-  }
-  if (!req.input || new TextEncoder().encode(req.input).length > MAX_INPUT_BYTES)
-    invalid('INVALID_INPUT', 'Input is empty or exceeds 2 MiB.');
-}
-
-/** A registered generation: what settling and finishing it need. */
-interface Begun {
-  effective: GenerateRequest;
-  app: string;
-  route: CatalogRoute;
-  started: number;
-  duration: number;
-  limited: SpendProvider | null;
-  spendMonthSuffix: string | null;
-  value: Generation;
-  trace: RequestRecord;
-  /** Ends the call's in-flight count where admission keeps it in memory; called once its cost is recorded. */
-  release: () => void;
-}
-
-/** A running generation's answer and record, before any provider result. */
-function running(
-  name: string,
-  model: string,
-  app: string,
-  provider: string,
-  started: number,
-  batch: boolean,
-): Pick<Begun, 'value' | 'trace'> {
-  const value = create(GenerationSchema, {
-    name,
-    model,
-    usage: { billingKind: provider === 'codex' ? 'subscription' : 'api' },
-  });
-  const trace = create(RequestRecordSchema, {
-    generation: value,
-    app,
-    provider: providerFor(model),
-    state: 'running',
-    startedAt: timestamp(started),
-    contentExpireTime: timestamp(started + CONTENT_DAYS * DAY),
-    contentAvailable: keepsContent(app),
-    batch,
-  });
-  return { value, trace };
-}
-
-/**
- * The caller's own stops, after the provider limit (contracts/model-budget-v1, budget.json): a caller with a yield level
- * yields once the account's recorded Anthropic estimate for the month reaches it (the other apps keep the rest); every
- * caller stops at its monthly cap, and an ordinary call also waits while the caller's in-flight limit of calls run. A
- * reserved call (`reservation`, a private batch) must fit under the cap whole and takes no in-flight slot. The stops are
- * RESOURCE_EXHAUSTED until the UTC month ends; the in-flight wait is RESOURCE_EXHAUSTED with a short retry-after.
- */
-async function checkCaller(
-  hooks: SpendHooks,
-  call: {
-    app: string;
-    provider: SpendProvider;
-    accountMonthCost: number;
-    started: number;
-    monthSuffix: string;
-    reservation?: number;
-  },
-): Promise<void> {
-  const { app, provider, accountMonthCost, started, monthSuffix, reservation } = call;
-  const own = callerBudget(app);
-  if (
-    own.yieldAnthropicMicrousd !== null &&
-    provider === 'anthropic' &&
-    accountMonthCost + (reservation ?? 0) >= own.yieldAnthropicMicrousd
-  )
-    throw new RpcError(
-      Code.RESOURCE_EXHAUSTED,
-      'CALLER_YIELDED',
-      'This caller yields to the other apps for the rest of the UTC month.',
-    );
-  const spent = await hooks.readCallerMonthCost(started, monthSuffix);
-  const inflight = reservation === undefined ? await hooks.readInflight(started) : 0;
-  const verdict = admit(own.capMicrousd, own.inflight, spent, inflight, reservation);
-  if (verdict === 'CALLER_SPEND_LIMIT')
-    throw new RpcError(
-      Code.RESOURCE_EXHAUSTED,
-      'CALLER_SPEND_LIMIT',
-      'This caller has reached its monthly usage limit.',
-    );
-  if (verdict === 'CALLER_INFLIGHT_LIMIT')
-    throw new RpcError(
-      Code.RESOURCE_EXHAUSTED,
-      'CALLER_INFLIGHT_LIMIT',
-      'This caller already has its limit of model calls running; retry shortly.',
-      { headers: { 'retry-after': String(INFLIGHT_RETRY_SECONDS) } },
-    );
-}
-
-/** How long a caller at its in-flight limit waits before trying again. */
-const INFLIGHT_RETRY_SECONDS = 30;
-
-/**
- * Runs `work` after every earlier admission of the same key has settled: admission reads counts across awaits, so two
- * of a caller's calls admitted at once would otherwise both pass on the same count.
- */
-async function serialized<T>(chains: Map<string, Promise<unknown>>, key: string, work: () => Promise<T>): Promise<T> {
-  const run = (chains.get(key) ?? Promise.resolve()).catch(() => undefined).then(work);
-  const tail = run.catch(() => undefined);
-  chains.set(key, tail);
-  try {
-    return await run;
-  } finally {
-    if (chains.get(key) === tail) chains.delete(key);
-  }
-}
-
-/** Checks the request and the monthly spend, then registers the running request. */
-async function beginGeneration(
-  effective: GenerateRequest,
-  req: GenerateRequest,
-  context: Context | undefined,
-  app: string,
-  env: Env,
-  store: Store,
-  spendHooks: SpendHooks,
-): Promise<Begun> {
-  validateConfig(effective);
-  const route = routeFor(effective.model);
-  allowModel(app, effective.model, effective.effort, effective.maxOutputTokens);
-  const started = Date.now();
-  const timeout = budget(req.timeoutMs);
-  // A batch turn's deadline is its context's; its own timeout covers only the submission.
-  const duration = context?.request.batch
-    ? context.expireMs - started
-    : Math.min(timeout, context ? context.expireMs - started : 840000);
-  const limited = spendProvider(route.provider);
-  const spendMonthSuffix = limited ? new Date(started).toISOString().slice(0, 7) : null;
-  const { value, trace } = running(
-    `requests/${crypto.randomUUID()}`,
-    effective.model,
-    app,
-    route.provider,
-    started,
-    context?.request.batch ?? false,
-  );
-  const register = async (): Promise<void> => {
-    if (limited && spendMonthSuffix !== null) {
-      const monthCost = await spendHooks.readMonthCost(limited, started, spendMonthSuffix);
-      if (monthCost >= spendLimitMicrousd(limited))
-        throw new RpcError(
-          Code.RESOURCE_EXHAUSTED,
-          'MODEL_SPEND_LIMIT',
-          `The Router monthly estimated ${PROVIDER_LABELS[limited]} usage limit has been reached.`,
-        );
-      await checkCaller(spendHooks, {
-        app,
-        provider: limited,
-        accountMonthCost: monthCost,
-        started,
-        monthSuffix: spendMonthSuffix,
-      });
-    }
-    if (privateCaller(app) === null) {
-      try {
-        await store.start(trace, effective);
-      } catch {
-        throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The request could not be registered.');
-      }
-    }
-  };
-  let release = (): void => undefined;
-  if (limited) ({ release } = await spendHooks.admitting(register));
-  else await register();
-  return { effective, app, route, started, duration, limited, spendMonthSuffix, value, trace, release };
-}
-
-/** The provider's result as the caller's answer: its output checked against the requested format. */
-function settle(begun: Begun, result: ProviderResult): void {
-  const { effective, route } = begun;
-  begun.value = create(GenerationSchema, {
-    name: begun.value.name,
-    model: route.provider === 'openai' ? effective.model : result.reportedModel || route.upstreamModel,
-    output: result.error ? result.output : callerOutput(effective.outputSchemaJson, result.output),
-    usage: create(UsageSchema, result.usage),
-    observations: create(ObservationsSchema, result.observations),
-    contributingModels: result.contributingModels ?? [],
-    ...(result.error ? { error: create(ModelErrorSchema, result.error) } : {}),
-  });
-  begun.trace.reportedModel = result.reportedModel;
-  const problem = begun.value.error ? null : outputProblem(effective, begun.value.output);
-  if (problem !== null) {
-    begun.value.error = create(ModelErrorSchema, {
-      code: Code.INTERNAL,
-      reason: 'MODEL_INVALID_ANSWER',
-      message: `The model did not return the requested output format. ${problem}`.slice(0, 1000),
-    });
-  }
-}
-
-/** An exception during a provider call as the caller's model error. */
-function errorOf(error: unknown, signal: AbortSignal): ReturnType<typeof create<typeof ModelErrorSchema>> {
-  let code: Code = Code.INTERNAL;
-  let reason = 'MODEL_INTERNAL';
-  let message = 'The model execution did not complete.';
-  if (signal.aborted && timedOut(signal)) {
-    code = Code.DEADLINE_EXCEEDED;
-    reason = 'MODEL_TIMEOUT';
-    message = 'The model exceeded its time budget.';
-  } else if (signal.aborted) {
-    code = Code.CANCELLED;
-    reason = 'MODEL_CANCELLED';
-    message = 'The context was closed during this turn.';
-  } else if (error instanceof RpcError) {
-    code = error.code;
-    reason = error.reason;
-  } else if (error instanceof RpcStatusError || error instanceof HttpResponseError) {
-    code = error instanceof RpcStatusError ? Code[error.status.status ?? 'UNAVAILABLE'] : Code.UNAVAILABLE;
-    if (error instanceof RpcStatusError && error.status.reason) reason = error.status.reason;
-    else if (code === Code.UNAUTHENTICATED || code === Code.PERMISSION_DENIED) reason = 'MODEL_AUTH';
-    else if (code === Code.RESOURCE_EXHAUSTED) reason = 'MODEL_QUOTA';
-    else reason = 'MODEL_UNAVAILABLE';
-  }
-  return create(ModelErrorSchema, { code, reason, message });
-}
-
-/** Error codes of a call the provider did not charge: it never reached the provider, or was refused before generating. */
-const UNCHARGED_CODES: ReadonlySet<number> = new Set([
-  Code.INVALID_ARGUMENT,
-  Code.FAILED_PRECONDITION,
-  Code.UNAUTHENTICATED,
-  Code.PERMISSION_DENIED,
-  Code.RESOURCE_EXHAUSTED,
-]);
-
-/**
- * What an ended call counts against its month: its estimate; for a call that may have run without one (usage unknown
- * or unpriced), the most it should cost (pricing.ts reservedCostMicrousd) from its text's token estimate and its output
- * cap, which D1 does not hold (`recorded` false); nothing for a call the provider never ran.
- */
-function spentMicrousd(begun: Begun): { cost: number; recorded: boolean } {
-  const { value, effective, route } = begun;
-  const known = value.usage?.estimatedCostMicrousd;
-  if (known !== undefined) return { cost: known, recorded: true };
-  if (value.error && UNCHARGED_CODES.has(value.error.code)) return { cost: 0, recorded: true };
-  const text = [effective.input, effective.outputSchemaJson, ...effective.instructions.map((block) => block.text)].join(
-    '\n',
-  );
-  const cap = effective.maxOutputTokens || (route.provider === 'anthropic' && effective.conversation ? 64_000 : 16_384);
-  return { cost: reservedCostMicrousd(effective.model, estimateTokens(text), cap) ?? 0, recorded: false };
-}
-
-/** Records the ended request and its cost, and answers the caller. */
-async function completeGeneration(begun: Begun, store: Store, spendHooks: SpendHooks): Promise<Generation> {
-  const { value, trace, app, limited, spendMonthSuffix } = begun;
-  if (value.error) {
-    value.output = '';
-    trace.state = value.error.code === Code.CANCELLED ? 'cancelled' : 'failed';
-  } else {
-    trace.state = 'succeeded';
-  }
-  trace.generation = value;
-  trace.completedAt = timestamp(Date.now());
-  trace.durationMs = Date.now() - begun.started;
-  const recordedInD1 = privateCaller(app)
-    ? await store.finishPrivate(trace)
-    : await store.finish(trace, begun.effective);
-  if (limited && spendMonthSuffix !== null) {
-    const { cost, recorded } = spentMicrousd(begun);
-    if (cost > 0) await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1 && recorded);
-    // contracts/model-budget-v1's per-call premise (budget.ts callOverBound), on a known estimate only (a reserved amount
-    // is a most, not a cost): a breach is evidence, never the call's fault.
-    const bound = recorded && cost > 0 ? callOverBound(app, cost) : null;
-    if (bound !== null)
-      await store
-        .recordPremiseBreach({ month: spendMonthSuffix, app, kind: 'call', costMicrousd: cost, boundMicrousd: bound })
-        .catch(() => undefined);
-  }
-  return value;
-}
-
-async function executeGeneration(
-  effective: GenerateRequest,
-  req: GenerateRequest,
-  context: Context | undefined,
-  app: string,
-  env: Env,
-  store: Store,
-  controller: AbortController,
-  spendHooks: SpendHooks,
-): Promise<Generation> {
-  const begun = await beginGeneration(effective, req, context, app, env, store, spendHooks);
-  const { route, started, duration } = begun;
-  const providerRequest = { ...effective, outputSchemaJson: providerOutputSchema(effective.outputSchemaJson) };
-  const timer = setTimeout(
-    () => controller.abort(new DOMException('The model exceeded its time budget.', 'TimeoutError')),
-    duration,
-  );
-  try {
-    let result: ProviderResult;
-    if (route.provider === 'codex') {
-      const answer = await executorClient(env, controller.signal).generate({
-        ...(req.conversation ? req : providerRequest),
-        timeoutMs: duration,
-      });
-      result = {
-        output: answer.output,
-        reportedModel: '',
-        usage: answer.usage ?? create(UsageSchema, { billingKind: 'subscription' }),
-        observations: answer.observations ?? { searched: false, openedUrls: [] },
-        ...(answer.error ? { error: { ...answer.error } } : {}),
-      };
-      result.usage.estimatedCostMicrousd = estimateCostMicrousd(route.upstreamModel, result.usage);
-    } else {
-      const providerContext = {
-        env,
-        caller: app,
-        route,
-        signal: controller.signal,
-        deadlineMs: started + duration,
-        fetcher: (input: RequestInfo | URL, init?: RequestInit) => fetch(input, init),
-      };
-      if (route.provider === 'anthropic' && context && req.conversation) {
-        // A Claude context keeps its earlier turns in the private body bucket; the provider gets them back unchanged.
-        const history = await readHistory(env, req.conversation);
-        const answer = await generateClaude(providerRequest, providerContext, {
-          history,
-          webResearch: context.request.webResearch,
-        });
-        if (answer.history) await writeHistory(env, req.conversation, answer.history);
-        result = answer;
-      } else {
-        const provider =
-          route.provider === 'openai'
-            ? generateOpenAI
-            : route.provider === 'anthropic'
-              ? generateClaude
-              : generateGemini;
-        result = await provider(providerRequest, providerContext);
-      }
-    }
-    settle(begun, result);
-  } catch (error) {
-    begun.value.error = errorOf(error, controller.signal);
-  } finally {
-    clearTimeout(timer);
-  }
-  try {
-    return await completeGeneration(begun, store, spendHooks);
-  } finally {
-    begun.release();
-  }
 }
 
 /** How often each isolate of the private route reads pause_background_callers' pause from the engine object. */
@@ -720,7 +300,10 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
     environment: env,
     generate: async (req, caller) => {
       validateStandaloneGenerate(req, caller);
-      return executeGeneration(req, req, undefined, caller, env, store, new AbortController(), hooks);
+      return executeGeneration(
+        { effective: req, req, context: undefined, app: caller, env, store, spendHooks: hooks },
+        new AbortController(),
+      );
     },
     embed: (req, caller) => embedTexts(req, caller, env, store),
     createConversation: notAllowed,
@@ -736,260 +319,6 @@ export async function handlePrivateInference(request: Request, env: Env, app: st
   };
   const result = await modelApi.handle(request, { engine: target, app, owner: false }, crypto.randomUUID());
   return result?.response ?? new Response(null, { status: 404 });
-}
-
-/** A private batch's most entries: all their results fit one answer, each output capped at 8192 tokens. */
-const MAX_BATCH_ENTRIES = 100;
-/** The provider's custom_id (https://platform.claude.com/docs/en/build-with-claude/batch-processing). */
-const BATCH_ENTRY_ID = /^[A-Za-z0-9_-]{1,64}$/;
-/** Tokens reserved per entry beyond its text's estimate: message framing and the output format's own instructions. */
-const BATCH_ENTRY_OVERHEAD_TOKENS = 500;
-
-/** One provider call of a private batch (submit, read or cancel), bounded like a batch context's. */
-function batchCallContext(
-  env: Env,
-  app: string,
-  route: CatalogRoute,
-  signal = AbortSignal.timeout(BATCH_CALL_MS),
-): ProviderContext {
-  return {
-    env,
-    caller: app,
-    route,
-    signal,
-    deadlineMs: Date.now() + BATCH_CALL_MS,
-    fetcher: (input, init) => fetch(input, init),
-  };
-}
-
-/** The provider's refusal of a private batch call as the call's own status, with the ModelError reason. */
-function batchCallRefused(error: NonNullable<ProviderResult['error']>): RpcError {
-  return new RpcError(
-    error.code as Code,
-    error.reason ?? 'MODEL_UNAVAILABLE',
-    'The model provider did not complete the batch call.',
-    error.retryAfterSeconds ? { headers: { 'retry-after': String(error.retryAfterSeconds) } } : {},
-  );
-}
-
-/**
- * A private batch's entries, each checked as the caller's Generate request (validateStandaloneGenerate, validateConfig)
- * with a unique ID, the batch's one Claude model, no deadline of its own and an object-root output schema; and the
- * batch's reservation: each entry's most cost (pricing.ts batchReservationMicrousd) from its text's token estimate.
- */
-function batchEntries(
-  req: CreateBatchRequest,
-  app: string,
-): { model: string; route: CatalogRoute; reservation: number } {
-  if (req.entries.length < 1 || req.entries.length > MAX_BATCH_ENTRIES)
-    invalid('INVALID_BATCH', `A batch has between 1 and ${String(MAX_BATCH_ENTRIES)} entries.`);
-  const model = req.entries[0]?.request?.model ?? '';
-  const ids = new Set<string>();
-  let reservation = 0;
-  for (const entry of req.entries) {
-    const request = entry.request;
-    if (!request || !BATCH_ENTRY_ID.test(entry.id) || ids.has(entry.id))
-      invalid('INVALID_BATCH', 'Give each entry a request and a unique ID of 1 to 64 letters, digits, _ or -.');
-    ids.add(entry.id);
-    validateStandaloneGenerate(request, app);
-    allowModel(app, request.model, request.effort, request.maxOutputTokens);
-    validateConfig(request);
-    if (request.model !== model) invalid('INVALID_BATCH', 'Every entry of a batch uses the same model.');
-    if (request.timeoutMs) invalid('INVALID_PARAMETER', 'A batch entry has no deadline of its own.');
-    if (routeFor(model).provider !== 'anthropic') invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Batches use Claude models.');
-    if (providerOutputSchema(request.outputSchemaJson) !== request.outputSchemaJson)
-      invalid('INVALID_SCHEMA', "A batch entry's output schema has an object root.");
-    const text = [request.input, request.outputSchemaJson, ...request.instructions.map((block) => block.text)].join(
-      '\n',
-    );
-    const most = batchReservationMicrousd(
-      model,
-      estimateTokens(text) + BATCH_ENTRY_OVERHEAD_TOKENS,
-      request.maxOutputTokens,
-    );
-    if (most === undefined) invalid('MODEL_CAPABILITY_UNSUPPORTED', 'Batches use priced Claude models.');
-    reservation += most;
-  }
-  return { model, route: routeFor(model), reservation };
-}
-
-/**
- * Private batch: checks the entries and that their reservation fits under the provider limit and the caller's own
- * stops (beginGeneration's, with the reservation added), submits them as one provider batch, and registers it: the
- * mapping and a running request row whose estimate is the reservation, so later calls count it until it is settled.
- */
-async function createBatch(
-  req: CreateBatchRequest,
-  app: string,
-  env: Env,
-  store: Store,
-  hooks: SpendHooks,
-): Promise<Batch> {
-  const { model, route, reservation } = batchEntries(req, app);
-  const started = Date.now();
-  const monthSuffix = new Date(started).toISOString().slice(0, 7);
-  // The reservation is checked and recorded as one step, so two batches cannot both fit the same room; a reserved call
-  // takes no in-flight slot, so its count is released at once.
-  const { value: batch, release } = await hooks.admitting(async () => {
-    const monthCost = await hooks.readMonthCost('anthropic', started, monthSuffix);
-    if (monthCost + reservation >= spendLimitMicrousd('anthropic'))
-      throw new RpcError(
-        Code.RESOURCE_EXHAUSTED,
-        'MODEL_SPEND_LIMIT',
-        'The Router monthly estimated Anthropic usage limit leaves no room for this batch.',
-      );
-    await checkCaller(hooks, {
-      app,
-      provider: 'anthropic',
-      accountMonthCost: monthCost,
-      started,
-      monthSuffix,
-      reservation,
-    });
-    const submitted = await submitClaudeEntries(
-      req.entries.map((entry) => ({ id: entry.id, request: entry.request! })),
-      batchCallContext(env, app, route),
-    );
-    if ('error' in submitted) throw batchCallRefused(submitted.error);
-    const id = crypto.randomUUID();
-    const usage = create(UsageSchema, { billingKind: 'api', estimatedCostMicrousd: reservation });
-    const { value, trace } = running(`requests/${id}`, model, app, route.provider, started, true);
-    trace.generation = { ...value, usage };
-    try {
-      await store.startBatch(trace, submitted.batchId, req.entries.length);
-    } catch {
-      // A batch nobody can collect would only cost: stop it.
-      await cancelClaudeBatch(batchCallContext(env, app, route), submitted.batchId);
-      throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be registered.');
-    }
-    await hooks.recordMonthCost('anthropic', monthSuffix, reservation, true);
-    return create(BatchSchema, { name: `batches/${id}`, model, done: false, entryCount: req.entries.length, usage });
-  });
-  release();
-  return batch;
-}
-
-/** The caller's own private batch, or BATCH_NOT_FOUND. */
-async function ownBatch(name: string, app: string, store: Store): Promise<{ id: string; row: BatchRow }> {
-  const id = resourceId(name, 'batches');
-  let row: BatchRow | null;
-  try {
-    row = await store.batch(id);
-  } catch {
-    throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The batch could not be read.');
-  }
-  if (!row || row.app !== app) throw new RpcError(Code.NOT_FOUND, 'BATCH_NOT_FOUND', 'Batch is unavailable.');
-  return { id, row };
-}
-
-/** An entry's result as Generate answers it, under the batch's request record, without the output format check. */
-function entryGeneration(trace: string, route: CatalogRoute, result: ProviderResult): Generation {
-  return create(GenerationSchema, {
-    name: trace,
-    model: result.reportedModel || route.upstreamModel,
-    output: result.error ? '' : result.output,
-    usage: create(UsageSchema, result.usage),
-    observations: create(ObservationsSchema, result.observations),
-    ...(result.error ? { error: create(ModelErrorSchema, result.error) } : {}),
-  });
-}
-
-/**
- * A settled batch's request record: succeeded when every entry did, else failed (cancelled when no entry ran) with the
- * first failure's reason. Its usage is the entries' sum; one entry without a known cost leaves the reserved estimate.
- */
-function settledBatch(
-  id: string,
-  app: string,
-  row: BatchRow,
-  results: ClaudeEntryResult[],
-  usage: ReturnType<typeof zeroUsage>,
-) {
-  const failures = results.filter(({ result }) => result.error);
-  const missing = Math.max(0, row.entryCount - results.length);
-  const failed = failures.length + missing;
-  const first = failures[0]?.result.error;
-  const state =
-    failed === 0
-      ? 'succeeded'
-      : failures.length === results.length &&
-          failures.every(({ result }) => result.error?.code === Code.CANCELLED) &&
-          missing === 0
-        ? 'cancelled'
-        : 'failed';
-  const completed = Date.now();
-  return create(RequestRecordSchema, {
-    generation: {
-      name: `requests/${id}`,
-      model: row.model,
-      usage: create(UsageSchema, usage),
-      ...(failed
-        ? {
-            error: create(ModelErrorSchema, {
-              code: first?.code ?? Code.INTERNAL,
-              reason: first?.reason ?? 'MODEL_INVALID_ANSWER',
-              message: `${String(failed)} of ${String(row.entryCount)} batch entries failed.`,
-            }),
-          }
-        : {}),
-    },
-    app,
-    provider: providerFor(row.model),
-    reportedModel: results.find(({ result }) => result.reportedModel)?.result.reportedModel ?? '',
-    state,
-    startedAt: timestamp(row.startedMs),
-    completedAt: timestamp(completed),
-    durationMs: completed - row.startedMs,
-    contentExpireTime: timestamp(row.startedMs + CONTENT_DAYS * DAY),
-    contentAvailable: false,
-    batch: true,
-  });
-}
-
-/**
- * GetBatch: the caller's private batch from the provider, running or done with every entry's result. The first read
- * after it ended settles its request row (state and usage in place of the reservation) and moves the cached month
- * estimates by the difference; the results can be read again while the provider keeps them.
- */
-async function readBatch(name: string, app: string, env: Env, store: Store, hooks: SpendHooks): Promise<Batch> {
-  const { id, row } = await ownBatch(name, app, store);
-  const route = routeFor(row.model);
-  const read = await readClaudeEntries(batchCallContext(env, app, route), row.providerBatch);
-  if ('error' in read) throw batchCallRefused(read.error);
-  const batch = { name, model: row.model, entryCount: row.entryCount };
-  if ('running' in read)
-    return create(BatchSchema, {
-      ...batch,
-      done: false,
-      usage: { billingKind: 'api', estimatedCostMicrousd: row.costMicrousd },
-    });
-  const total = read.results.map(({ result }) => result.usage).reduce(addUsage, zeroUsage());
-  const usage =
-    total.estimatedCostMicrousd === undefined
-      ? { ...total, available: false, estimatedCostMicrousd: row.costMicrousd }
-      : total;
-  if (row.state === 'running' || row.state === 'interrupted') {
-    const settled = await store.settleBatch(settledBatch(id, app, row, read.results, usage)).catch(() => false);
-    // A failed write leaves the reservation recorded: the next read settles it.
-    if (settled) {
-      const month = new Date(row.startedMs).toISOString().slice(0, 7);
-      const final = usage.estimatedCostMicrousd ?? 0;
-      hooks.adjustMonthCost?.('anthropic', month, final - row.costMicrousd);
-      // The batch premise: until now the row held the reservation, so a larger final estimate breaks it.
-      if (final > row.costMicrousd)
-        await store
-          .recordPremiseBreach({ month, app, kind: 'batch', costMicrousd: final, boundMicrousd: row.costMicrousd })
-          .catch(() => undefined);
-    }
-  }
-  return create(BatchSchema, {
-    ...batch,
-    done: true,
-    results: read.results.map(({ id: entry, result }) =>
-      create(BatchResultSchema, { id: entry, generation: entryGeneration(`requests/${id}`, route, result) }),
-    ),
-    usage: create(UsageSchema, usage),
-  });
 }
 
 /**
@@ -1070,50 +399,6 @@ export function pausedCall(request: Request, app: string, pause: CallerPause | n
   });
 }
 
-/**
- * What a caller may ask for: its own models (catalog.ts callerModels) and, for every caller but the owner's console, no
- * xhigh or max effort and at most CALLER_MAX_OUTPUT_TOKENS output tokens. Refused before anything is registered.
- */
-function allowModel(app: string, model: string, effort = '', maxOutputTokens = 0): void {
-  const models = callerModels(app);
-  if (models === null) return;
-  if (!models.has(model))
-    throw new RpcError(Code.PERMISSION_DENIED, 'MODEL_NOT_ALLOWED', 'This caller may use only its allowlisted models.');
-  if (CONSOLE_ONLY_EFFORTS.has(effort) || maxOutputTokens > CALLER_MAX_OUTPUT_TOKENS)
-    throw new RpcError(
-      Code.PERMISSION_DENIED,
-      'MODEL_NOT_ALLOWED',
-      `This caller may not use xhigh or max effort or more than ${String(CALLER_MAX_OUTPUT_TOKENS)} output tokens.`,
-    );
-}
-
-/** A Claude context's turns, in the private body bucket under the context's own name (its lifecycle expires them too). */
-function historyKey(name: string): string {
-  return `${name}.json`;
-}
-async function readHistory(env: Env, name: string): Promise<ClaudeHistory> {
-  let object: R2ObjectBody | null;
-  try {
-    object = await env.REQUEST_BODIES.get(historyKey(name));
-  } catch {
-    throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The context could not be read.');
-  }
-  if (object === null) return { messages: [] };
-  try {
-    return await object.json<ClaudeHistory>();
-  } catch {
-    throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The context could not be read.');
-  }
-}
-async function writeHistory(env: Env, name: string, history: ClaudeHistory): Promise<void> {
-  try {
-    await env.REQUEST_BODIES.put(historyKey(name), JSON.stringify(history), {
-      httpMetadata: { contentType: 'application/json' },
-    });
-  } catch {
-    throw new RpcError(Code.UNAVAILABLE, 'MODEL_STORAGE_UNAVAILABLE', 'The context could not be saved.');
-  }
-}
 /** A batch turn's provider state, beside its context's history (the same lifecycle backstop). */
 function turnKey(name: string): string {
   return `${name}.turn.json`;
@@ -1292,7 +577,10 @@ export class RouterEngine extends DurableObject<Env> {
       effective = contextRequest(context, req.conversation, req.input, req.timeoutMs);
       if (context.request.batch) return this.submitTurn(req, effective, context, app, controller);
     }
-    return executeGeneration(effective, req, context, app, this.env, this.store, controller, this.spendHooks(app));
+    return executeGeneration(
+      { effective, req, context, app, env: this.env, store: this.store, spendHooks: this.spendHooks(app) },
+      controller,
+    );
   }
   /**
    * The month's estimates are D1's recorded totals plus what D1 does not hold (a failed write, the reserved amount of a
@@ -1341,11 +629,18 @@ export class RouterEngine extends DurableObject<Env> {
     if ((await this.ctx.storage.get<PendingTurn>(BATCH_PREFIX + name))?.batchId)
       precondition('CONVERSATION_BUSY', 'This context already has a running turn.');
     const hooks = this.spendHooks(app);
-    const begun = await beginGeneration(effective, req, context, app, this.env, this.store, hooks);
-    const timer = setTimeout(
-      () => controller.abort(new DOMException('The model exceeded its time budget.', 'TimeoutError')),
-      BATCH_CALL_MS,
-    );
+    const begun = await beginGeneration({
+      effective,
+      req,
+      context,
+      app,
+      env: this.env,
+      store: this.store,
+      spendHooks: hooks,
+    });
+    const timer = setTimeout(() => {
+      controller.abort(new DOMException('The model exceeded its time budget.', 'TimeoutError'));
+    }, BATCH_CALL_MS);
     try {
       const history = await readHistory(this.env, name);
       const providerRequest = { ...effective, outputSchemaJson: providerOutputSchema(effective.outputSchemaJson) };
@@ -1424,10 +719,9 @@ export class RouterEngine extends DurableObject<Env> {
     const effective = contextRequest(context, name, stored.input);
     const route = routeFor(effective.model);
     const controller = new AbortController();
-    const timer = setTimeout(
-      () => controller.abort(new DOMException('The batch check took too long.', 'TimeoutError')),
-      BATCH_CALL_MS,
-    );
+    const timer = setTimeout(() => {
+      controller.abort(new DOMException('The batch check took too long.', 'TimeoutError'));
+    }, BATCH_CALL_MS);
     let step: Awaited<ReturnType<typeof advanceClaudeBatch>>;
     try {
       const history = await readHistory(this.env, name);
@@ -1486,7 +780,14 @@ export class RouterEngine extends DurableObject<Env> {
       duration: context.expireMs - pending.startedMs,
       limited: spendProvider(route.provider),
       spendMonthSuffix: pending.spendMonthSuffix,
-      ...running(pending.generation, effective.model, context.app, route.provider, pending.startedMs, true),
+      ...running({
+        name: pending.generation,
+        model: effective.model,
+        app: context.app,
+        provider: route.provider,
+        started: pending.startedMs,
+        batch: true,
+      }),
       // A submitted turn was admitted in a call before; nothing is counted in memory for it.
       release: () => undefined,
     };

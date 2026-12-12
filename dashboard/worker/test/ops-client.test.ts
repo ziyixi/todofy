@@ -164,7 +164,7 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   {
     app: 'recall',
     method: 'runOp',
-    call: (env) => runOp(env, 'recall', syncInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')),
+    call: (env) => runOp(env, 'recall', syncInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
     valid: syncQueued,
   },
   {
@@ -177,7 +177,7 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   {
     app: 'tasks',
     method: 'runOp',
-    call: (env) => runOp(env, 'tasks', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')),
+    call: (env) => runOp(env, 'tasks', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
     valid: runQueued,
   },
   { app: 'tasks', method: 'getOpRun', call: (env) => getOpRun(env, 'tasks', RUN_ID, catalogStatus), valid: runQueued },
@@ -190,7 +190,7 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   {
     app: 'model-router',
     method: 'runOp',
-    call: (env) => runOp(env, 'model-router', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')),
+    call: (env) => runOp(env, 'model-router', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
     valid: runQueued,
   },
   {
@@ -203,7 +203,7 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   {
     app: 'links',
     method: 'runOp',
-    call: (env) => runOp(env, 'links', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')),
+    call: (env) => runOp(env, 'links', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
     valid: runQueued,
   },
   { app: 'links', method: 'getOpRun', call: (env) => getOpRun(env, 'links', RUN_ID, catalogStatus), valid: runQueued },
@@ -211,7 +211,7 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   {
     app: 'storage',
     method: 'runOp',
-    call: (env) => runOp(env, 'storage', scanInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')),
+    call: (env) => runOp(env, 'storage', scanInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
     valid: scanQueued,
   },
   {
@@ -230,7 +230,7 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   {
     app: 'personal-mcp',
     method: 'runOp',
-    call: (env) => runOp(env, 'personal-mcp', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')),
+    call: (env) => runOp(env, 'personal-mcp', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
     valid: runQueued,
   },
   {
@@ -261,7 +261,7 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   {
     app: 'mail-hero',
     method: 'runOp',
-    call: (env) => runOp(env, 'mail-hero', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')),
+    call: (env) => runOp(env, 'mail-hero', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
     valid: runQueued,
   },
   {
@@ -276,7 +276,7 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   {
     app: 'todofy',
     method: 'runOp',
-    call: (env) => runOp(env, 'todofy', todofyRunInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')),
+    call: (env) => runOp(env, 'todofy', todofyRunInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
     valid: todofyRunQueued,
   },
   {
@@ -290,14 +290,14 @@ const WRAPPERS: readonly { app: OpsApp; method: string; call: Wrapper; valid: un
   {
     app: 'watch',
     method: 'runOp',
-    call: (env) => runOp(env, 'watch', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')),
+    call: (env) => runOp(env, 'watch', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
     valid: runQueued,
   },
   { app: 'watch', method: 'getOpRun', call: (env) => getOpRun(env, 'watch', RUN_ID, catalogStatus), valid: runQueued },
   {
     app: 'mailsort',
     method: 'runOp',
-    call: (env) => runOp(env, 'mailsort', runInput, catalogStatus, Date.parse('2026-09-29T12:00:00Z')),
+    call: (env) => runOp(env, 'mailsort', runInput, catalogStatus, { now: Date.parse('2026-09-29T12:00:00Z') }),
     valid: runQueued,
   },
   {

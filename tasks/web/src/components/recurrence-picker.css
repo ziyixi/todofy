@@ -10,10 +10,6 @@
   gap: 8px;
   font-size: 12px;
 }
-.repeat-controls > label > span:first-child {
-  min-width: 40px;
-  color: var(--muted);
-}
 .repeat-controls select {
   min-width: 0;
   flex: 1;
@@ -76,6 +72,19 @@
   border-radius: 5px;
   font-size: 11px;
 }
+
+.repeat-controls .repeat-days input {
+  width: 26px;
+  height: 26px;
+}
+.repeat-controls > label > span {
+  flex-shrink: 0;
+}
+.repeat-controls > label > span:first-child {
+  min-width: 40px;
+  color: var(--muted);
+}
+/* The days' states, after the label spans' rules, which are less specific. */
 .repeat-days input:checked + span {
   color: var(--accent);
   border-color: var(--accent-fill);
@@ -84,12 +93,4 @@
 .repeat-days input:focus-visible + span {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
-}
-
-.repeat-controls .repeat-days input {
-  width: 26px;
-  height: 26px;
-}
-.repeat-controls > label > span {
-  flex-shrink: 0;
 }

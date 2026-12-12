@@ -38,7 +38,7 @@ function open(fields: MessageInitShape<typeof EndpointSchema>, active: ActiveAle
 }
 /** Answers UnblockEndpoint with this many unblocked revisions (and the next etag). */
 function unblocks(fake: FakeServer, count: number, etag = '5') {
-  fake.answer.unblockEndpoint = async () =>
+  fake.answer.unblockEndpoint = () =>
     create(UnblockEndpointResponseSchema, { endpoint: endpoint({ etag }), affectedRevisionCount: count });
 }
 
@@ -48,7 +48,7 @@ it('sends a connection test after the warning and names the delivery it made', a
   fireEvent.click(await screen.findByRole('button', { name: '确认发送' }));
   await waitFor(() => expect(fake.callsOf('testEndpoint')).toHaveLength(1));
   expect(fake.callsOf('testEndpoint')[0]).toMatchObject({ name: NAME });
-  expect(fake.callsOf('testEndpoint')[0]['requestId']).toMatch(/^[0-9a-f-]{36}$/);
+  expect(fake.firstCallOf('testEndpoint')['requestId']).toMatch(/^[0-9a-f-]{36}$/);
   expect((await screen.findByText(/测试事件已创建/)).textContent).toContain('test-event');
 });
 
@@ -206,9 +206,7 @@ it('reports a rejected unblock and reloads the endpoint so the next try uses the
   await waitFor(() => expect(fake.callsOf('listEndpoints').length).toBeGreaterThan(loads));
   delete fake.fail.unblockEndpoint;
   unblocks(fake, 1, '7');
-  await waitFor(() =>
-    expect((screen.getByRole('button', { name: '解除阻断' }) as HTMLButtonElement).disabled).toBe(false),
-  );
+  await waitFor(() => expect(screen.getByRole<HTMLButtonElement>('button', { name: '解除阻断' }).disabled).toBe(false));
   fireEvent.click(screen.getByRole('button', { name: '解除阻断' }));
   await waitFor(() => expect(fake.callsOf('unblockEndpoint').at(-1)).toMatchObject({ name: NAME, etag: '6' }));
 });
@@ -226,7 +224,7 @@ it('creates with a request ID and edits with the masked fields and the etag', as
     updateMask: { paths: ['display_name', 'uri', 'auth_type', 'rate_per_minute', 'timeout_seconds', 'etag'] },
   });
   // The credential is never echoed back into the form.
-  expect((fake.callsOf('updateEndpoint')[0]['endpoint'] as { credential: string }).credential).toBe('');
+  expect((fake.firstCallOf('updateEndpoint')['endpoint'] as { credential: string }).credential).toBe('');
 });
 
 it('shows no unblock action for a healthy target', async () => {

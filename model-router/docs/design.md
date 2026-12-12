@@ -127,7 +127,7 @@ turn 状态放在 DO storage（`batch-turn:<context>`）与私有 R2（`<context
 
 两个私有调用方可以把彼此独立的 Claude 生成攒成一个供应商 batch（Message Batches，token 半价），走同一条无状态
 路由：不经 Durable Object，不存正文。`CreateBatch` 一次最多 100 条，每条是调用方自己的 `Generate` 请求加一个批内
-唯一的 ID（1 到 64 个字母、数字、`_` 或 `-`），规则与私有单次调用相同（模型白名单、输出上限 128 到 8192、没有
+唯一的 ID（1 到 64 个字母、数字、`_` 或 `-`），规则与私有单次调用相同（模型白名单、输出上限 128 到 16000、没有
 context 和 fallback）；另外全批用同一个 Claude 模型，条目不带自己的截止时间，输出 Schema 的根必须是 object。
 Router 立即提交并答 `batches/{UUID}`（运行中）。调用方用 `GetBatch` 轮询，供应商结束后得到每条的结果（顺序随
 供应商，按 ID 对应），在供应商保留结果的 29 天内可以重复读取。`CancelBatch` 请供应商停止，已经完成的条目保留

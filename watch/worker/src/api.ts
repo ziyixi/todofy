@@ -15,7 +15,6 @@ import { decodePageToken, encodePageToken, PageTokenError, type PageParameters }
 import { create, type DescMessage, type JsonValue, type MessageShape } from '@ziyixi/proto/protobuf';
 import { EmptySchema, timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 import { Code, RpcError } from '@ziyixi/proto/rpc-status';
-import { ChangeSchema } from '@ziyixi/proto/watch/ui/v1/change_pb';
 import { WatchSchema, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import {
   ListChangesResponseSchema,
@@ -25,7 +24,7 @@ import {
   ServiceStatusSchema,
   type PreviewWatchResponse,
   type ServiceStatus,
-  type WatchUiService,
+  WatchUiService,
 } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
 import { backupStatusView, secondCopyView, tableCount, wireTime, type RestoreView } from '@ziyixi/backup-kit';
@@ -163,6 +162,14 @@ function message(ctx: ApiContext, row: WatchRow, counts = newCounts(ctx)): Watch
 
 // ---- AIP-155 -----------------------------------------------------------------------------------------------------------
 
+/** An rpc of WatchUiService as the request log knows it: its name, and the message it answers. */
+interface Rpc<Desc extends DescMessage> {
+  readonly name: string;
+  readonly output: Desc;
+}
+
+const RPC = WatchUiService.method;
+
 /**
  * Runs a mutation once per request_id: the mutation and its log entry are one transaction; a repeat of the ID for the
  * same rpc and resource answers the logged response, for another one it is BAD_REQUEST and changes nothing.
@@ -170,23 +177,22 @@ function message(ctx: ApiContext, row: WatchRow, counts = newCounts(ctx)): Watch
 function once<Desc extends DescMessage>(
   ctx: ApiContext,
   requestId: string,
-  rpc: string,
+  rpc: Rpc<Desc>,
   resource: string,
-  schema: Desc,
   run: () => MessageShape<Desc>,
 ): MessageShape<Desc> {
   return ctx.transact(() => {
     if (requestId !== '') {
       const logged = ctx.store.request(requestId, ctx.now);
       if (logged !== undefined) {
-        if (logged.rpc !== rpc || logged.resource !== resource)
+        if (logged.rpc !== rpc.name || logged.resource !== resource)
           bad('the request_id was used for another request (another method or resource)');
-        return fromWire(schema, JSON.parse(logged.response) as unknown).message;
+        return fromWire(rpc.output, JSON.parse(logged.response) as unknown).message;
       }
     }
     const answer = run();
     if (requestId !== '')
-      ctx.store.putRequest(requestId, rpc, resource, JSON.stringify(toWire(schema, answer)), ctx.now);
+      ctx.store.putRequest(requestId, rpc.name, resource, JSON.stringify(toWire(rpc.output, answer)), ctx.now);
     return answer;
   });
 }
@@ -354,7 +360,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
     const settings = JSON.stringify(settingsWire(watch));
     const hashes = { read_hash: await readHash(config), check_hash: await checkHash(config) };
     const resource = request.watchId === '' ? 'watches' : `watches/${id}`;
-    const answer = once(ctx, request.requestId, 'CreateWatch', resource, WatchSchema, () => {
+    const answer = once(ctx, request.requestId, RPC.createWatch, resource, () => {
       const found = ctx.store.watch(id);
       if (found !== undefined) throw watchError('WATCH_EXISTS', message(ctx, found));
       if (ctx.store.watchCount() >= WATCHES_MAX) throw watchError('WATCHES_FULL');
@@ -420,7 +426,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
     next.uri = config.uri;
     const stored = JSON.stringify(settingsWire(next));
     const hashes = { read_hash: await readHash(config), check_hash: await checkHash(config) };
-    const answer = once(ctx, request.requestId, 'UpdateWatch', `watches/${id}`, WatchSchema, () => {
+    const answer = once(ctx, request.requestId, RPC.updateWatch, `watches/${id}`, () => {
       const current = existing(ctx, id);
       checkEtag(ctx, current, watch.etag);
       // Merged from `row`: if another write landed since, this one is refused rather than undoing it.
@@ -453,7 +459,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
   deleteWatch(request, ctx) {
     const id = watchIdOf(request.name);
     return Promise.resolve(
-      once(ctx, request.requestId, 'DeleteWatch', `watches/${id}`, EmptySchema, () => {
+      once(ctx, request.requestId, RPC.deleteWatch, `watches/${id}`, () => {
         const row = existing(ctx, id);
         checkEtag(ctx, row, request.etag);
         ctx.store.deleteWatch(id);
@@ -465,7 +471,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
   pauseWatch(request, ctx) {
     const id = watchIdOf(request.name);
     return Promise.resolve(
-      once(ctx, request.requestId, 'PauseWatch', `watches/${id}`, WatchSchema, () => {
+      once(ctx, request.requestId, RPC.pauseWatch, `watches/${id}`, () => {
         const row = existing(ctx, id);
         checkEtag(ctx, row, request.etag);
         if (row.state !== 'paused')
@@ -484,7 +490,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
 
   async resumeWatch(request, ctx) {
     const id = watchIdOf(request.name);
-    const answer = once(ctx, request.requestId, 'ResumeWatch', `watches/${id}`, WatchSchema, () => {
+    const answer = once(ctx, request.requestId, RPC.resumeWatch, `watches/${id}`, () => {
       const row = existing(ctx, id);
       checkEtag(ctx, row, request.etag);
       if (row.state === 'paused') {
@@ -507,12 +513,12 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
 
   async checkWatch(request, ctx) {
     const id = watchIdOf(request.name);
-    const answer = once(ctx, request.requestId, 'CheckWatch', `watches/${id}`, WatchSchema, () => {
+    const answer = once(ctx, request.requestId, RPC.checkWatch, `watches/${id}`, () => {
       const row = existing(ctx, id);
       // The host's spacing and backoff, and the URL's 15 minutes since its last fetch (a preview's included).
       const fetchedAt = ctx.store.urlFetchedAt((JSON.parse(row.settings) as { uri?: string }).uri ?? '', ctx.now);
       const at = Math.max(
-        earliestFetch(ctx.now, ctx.store.host(row.host) ?? null, row.last_fetch_at),
+        earliestFetch(ctx.now, ctx.store.host(row.host), row.last_fetch_at),
         fetchedAt === null ? 0 : fetchedAt + URL_MIN_SPACING_MS,
       );
       ctx.store.updateWatch(id, { check_requested: 1, next_check_at: Math.min(row.next_check_at ?? at, at) });
@@ -574,7 +580,7 @@ export const handlers: ServiceHandlers<ShapeOf<typeof WatchUiService>, ApiContex
   acknowledgeChange(request, ctx) {
     const { watch, change } = changeNameOf(request.name);
     return Promise.resolve(
-      once(ctx, request.requestId, 'AcknowledgeChange', request.name, ChangeSchema, () => {
+      once(ctx, request.requestId, RPC.acknowledgeChange, request.name, () => {
         const row = ctx.store.change(watch, change) ?? notFound();
         if (row.state === 'pending' || row.state === 'suppressed') {
           throw new RpcError(Code.FAILED_PRECONDITION, 'BAD_REQUEST', 'only a confirmed change can be acknowledged');

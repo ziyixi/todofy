@@ -7,7 +7,7 @@ import { changeId } from './ids.ts';
 import { SNAPSHOTS_KEPT } from './limits.ts';
 import type { CaptureDocument } from './evidence-extract.ts';
 import { maskLine } from './normalize.ts';
-import type { Store } from './store.ts';
+import type { Store, WatchRow } from './store.ts';
 
 interface EvidenceRow extends Record<string, SqlStorageValue> {
   id: string;
@@ -58,8 +58,7 @@ export function latestEvidence(store: Store, watch: string): string {
 export async function saveEvidence(
   store: Store,
   bucket: R2Bucket,
-  watch: string,
-  readHash: string,
+  { id: watch, read_hash: readHash }: Pick<WatchRow, 'id' | 'read_hash'>,
   now: number,
   document: CaptureDocument,
 ): Promise<EvidencePair | null> {
@@ -172,11 +171,9 @@ async function documentOf(store: Store, bucket: R2Bucket | undefined, name: stri
   }
 }
 
-export async function readEvidence(store: Store, bucket: R2Bucket | undefined, name: string) {
-  const { row, document, error } = await documentOf(store, bucket, name);
-  return create(SnapshotSchema, {
-    name,
-    createTime: row ? timestampFromMs(row.created_at) : undefined,
+/** A snapshot's text fields: the saved document's, or none with the error that kept it away. */
+function textFields(document: SavedDocument | null, error: string) {
+  return {
     uri: document?.finalUrl ?? '',
     title: document?.title ?? '',
     markdown: document?.markdown ?? '',
@@ -186,6 +183,15 @@ export async function readEvidence(store: Store, bucket: R2Bucket | undefined, n
     contentTruncated: document?.truncated ?? false,
     contentError:
       error || document?.errors.filter((e) => !['screenshot_failed', 'too_large'].includes(e)).join(',') || '',
+  };
+}
+
+export async function readEvidence(store: Store, bucket: R2Bucket | undefined, name: string) {
+  const { row, document, error } = await documentOf(store, bucket, name);
+  return create(SnapshotSchema, {
+    name,
+    createTime: row ? timestampFromMs(row.created_at) : undefined,
+    ...textFields(document, error),
     imageAvailable: !!document?.imageHash,
     imageError: document?.imageError ?? error,
     imageWidth: document?.imageWidth ?? 0,

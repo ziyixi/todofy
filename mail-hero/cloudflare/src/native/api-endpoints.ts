@@ -7,6 +7,7 @@ import { HttpError, decryptCredential, encryptCredential, validateTarget } from 
 import { requestDelivery, wake } from './pipeline.ts';
 import {
   action,
+  type ActionRow,
   bad,
   boolean,
   conflict,
@@ -18,6 +19,8 @@ import {
   required,
   rows,
   type Cursor,
+  type EndpointRow,
+  type EndpointView,
   type Page,
   type Row,
 } from './api-common.ts';
@@ -30,26 +33,35 @@ function text(value: unknown, field: string, maximum: number): string {
   return clean;
 }
 function integer(value: unknown, field: string, maximum: number): number {
-  if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > maximum) return bad(`${field} 超出范围`);
-  return value as number;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > maximum)
+    return bad(`${field} 超出范围`);
+  return value;
 }
 export function validateCredential(authType: string, value: unknown): string {
   if (typeof value !== 'string' || !value || new TextEncoder().encode(value).length > 4096 || /[\r\n\0]/.test(value))
-    bad('需要有效认证值，最多 4096 字节', 'invalid_credential');
-  if (authType === 'basic' && !(value as string).includes(':'))
-    bad('Basic 值须为 username:password', 'invalid_credential');
-  if (authType === 'bearer' && /[^\x21-\x7e]/.test(value as string))
+    return bad('需要有效认证值，最多 4096 字节', 'invalid_credential');
+  if (authType === 'basic' && !value.includes(':')) bad('Basic 值须为 username:password', 'invalid_credential');
+  if (authType === 'bearer' && /[^\x21-\x7e]/.test(value))
     bad('Bearer token 必须是可打印的 ASCII 字符且不能包含空格', 'invalid_credential');
-  return value as string;
+  return value;
+}
+/** A target's checked fields, in the order the create action hashes them. */
+interface Target {
+  label: string;
+  url: string;
+  auth_type: 'bearer' | 'basic';
+  rate_per_minute: number;
+  timeout_seconds: number;
+  paused: boolean;
 }
 /** The target an input describes: each field of `input` (the old row's otherwise), checked. */
-function validated(env: Env, input: Row, old?: Row): Row {
+function validated(env: Env, input: Row, old?: EndpointRow): Target {
   const label = 'label' in input ? text(input.label, '名称', 120) : old?.label;
   const target = 'url' in input ? text(input.url, 'URL', 4096) : old?.url;
-  if (!label || !target) bad('名称和 URL 必填', 'invalid_target');
+  if (!label || !target) return bad('名称和 URL 必填', 'invalid_target');
   const url = validateTarget(env, target).href;
   const auth = input.auth_type ?? old?.auth_type ?? 'bearer';
-  if (!['bearer', 'basic'].includes(auth)) bad('公网 webhook 必须配置 Bearer 或 Basic 认证', 'auth_required');
+  if (auth !== 'bearer' && auth !== 'basic') return bad('公网 webhook 必须配置 Bearer 或 Basic 认证', 'auth_required');
   return {
     label,
     url,
@@ -64,12 +76,12 @@ function validated(env: Env, input: Row, old?: Row): Row {
 export async function listEndpoints(env: Env, limit: number, cursor: Cursor | null): Promise<Page> {
   const items =
     cursor === null
-      ? await rows(
+      ? await rows<EndpointRow>(
           env,
           endpointSelect + ' WHERE e.archived_at IS NULL ORDER BY e.created_at DESC,e.id DESC LIMIT ?',
           limit + 1,
         )
-      : await rows(
+      : await rows<EndpointRow>(
           env,
           endpointSelect +
             ' WHERE e.archived_at IS NULL AND (e.created_at,e.id)<(?,?) ORDER BY e.created_at DESC,e.id DESC LIMIT ?',
@@ -80,19 +92,30 @@ export async function listEndpoints(env: Env, limit: number, cursor: Cursor | nu
   return paged(items.map(endpointJSON), limit, 'created_at', 'id');
 }
 
-export async function getEndpoint(env: Env, id: string): Promise<Row> {
-  return endpointJSON(await required(env, endpointSelect + ' WHERE e.id=? AND e.archived_at IS NULL', id));
+/** The live target `id`. */
+function liveEndpoint(env: Env, id: string): Promise<EndpointRow> {
+  return required<EndpointRow>(env, endpointSelect + ' WHERE e.id=? AND e.archived_at IS NULL', id);
+}
+
+export async function getEndpoint(env: Env, id: string): Promise<EndpointView> {
+  return endpointJSON(await required<EndpointRow>(env, endpointSelect + ' WHERE e.id=? AND e.archived_at IS NULL', id));
 }
 
 /**
  * Creates a target with its first revision, once per action ID: `input` has label, url, auth_type, credential and
  * optionally rate_per_minute, timeout_seconds and paused.
  */
-export async function createEndpoint(env: Env, owner: string, input: Row, actionID: string): Promise<Row> {
+export async function createEndpoint(env: Env, owner: string, input: Row, actionID: string): Promise<EndpointView> {
   const value = validated(env, input);
   const credential = validateCredential(value.auth_type, input.credential);
-  const entry = await action(env, owner, actionID, 'create_endpoint', '', [value, credential]);
-  if (entry.result_ref) return endpointJSON(await required(env, endpointSelect + ' WHERE e.id=?', entry.result_ref));
+  const entry = await action(env, owner, {
+    id: actionID,
+    operation: 'create_endpoint',
+    resource: '',
+    input: [value, credential],
+  });
+  if (entry.result_ref)
+    return endpointJSON(await required<EndpointRow>(env, endpointSelect + ' WHERE e.id=?', entry.result_ref));
   const id = crypto.randomUUID(),
     revisionID = crypto.randomUUID(),
     stamp = now();
@@ -124,8 +147,12 @@ export async function createEndpoint(env: Env, owner: string, input: Row, action
       id,
     ),
   ]);
-  const result = await required(env, 'SELECT result_ref FROM ui_actions WHERE id=?', entry.id);
-  return endpointJSON(await required(env, endpointSelect + ' WHERE e.id=?', result.result_ref));
+  const result = await required<Pick<ActionRow, 'result_ref'>>(
+    env,
+    'SELECT result_ref FROM ui_actions WHERE id=?',
+    entry.id,
+  );
+  return endpointJSON(await required<EndpointRow>(env, endpointSelect + ' WHERE e.id=?', result.result_ref));
 }
 
 /**
@@ -133,8 +160,8 @@ export async function createEndpoint(env: Env, owner: string, input: Row, action
  * target is still at `expected` (its version). A change of URL, authentication, timeout or credential makes a new
  * revision; a new origin or authentication type needs the credential again.
  */
-export async function updateEndpoint(env: Env, id: string, input: Row, expected: number): Promise<Row> {
-  const old = await required(env, endpointSelect + ' WHERE e.id=? AND e.archived_at IS NULL', id);
+export async function updateEndpoint(env: Env, id: string, input: Row, expected: number): Promise<EndpointView> {
+  const old = await liveEndpoint(env, id);
   if (old.version !== expected) conflict();
   const value = validated(env, input, old);
   let credential: string;
@@ -142,7 +169,7 @@ export async function updateEndpoint(env: Env, id: string, input: Row, expected:
   else {
     if (value.auth_type !== old.auth_type || new URL(old.url).origin !== new URL(value.url).origin)
       bad('新 origin 或认证方式需要重新输入认证值', 'credential_required');
-    credential = await decryptCredential(env, old.current_revision_id, old.url, old.credential_ciphertext);
+    credential = await decryptCredential(env, old.current_revision_id, old.url, old.credential_ciphertext ?? '');
   }
   const changed =
     value.url !== old.url ||
@@ -181,7 +208,7 @@ export async function updateEndpoint(env: Env, id: string, input: Row, expected:
     );
   }
   const results = await env.DB.batch(statements);
-  if (!results[0].meta.changes) conflict();
+  if (!results[0]?.meta.changes) conflict();
   await wake(env);
   return getEndpoint(env, id);
 }
@@ -192,15 +219,19 @@ export async function rotateCredential(
   id: string,
   credentialInput: string,
   expected: number,
-): Promise<{ endpoint: Row; affected: number }> {
-  const old = await required(env, endpointSelect + ' WHERE e.id=? AND e.archived_at IS NULL', id);
+): Promise<{ endpoint: EndpointView; affected: number }> {
+  const old = await liveEndpoint(env, id);
   if (old.version !== expected) conflict();
   if (old.auth_type === 'none') bad('此目标没有可轮换的认证值', 'no_credential');
   const credential = validateCredential(old.auth_type, credentialInput);
   const origin = new URL(old.url).origin;
-  const revisions = (await rows(env, 'SELECT id,url,auth_type FROM endpoint_revisions WHERE endpoint_id=?', id)).filter(
-    (item) => item.auth_type === old.auth_type && new URL(item.url).origin === origin,
-  );
+  const revisions = (
+    await rows<{ id: string; url: string; auth_type: string }>(
+      env,
+      'SELECT id,url,auth_type FROM endpoint_revisions WHERE endpoint_id=?',
+      id,
+    )
+  ).filter((item) => item.auth_type === old.auth_type && new URL(item.url).origin === origin);
   if (revisions.length > 40) bad('历史认证版本过多，需要分批维护后再轮换', 'too_many_revisions');
   const keyID = crypto.randomUUID(),
     stamp = now();
@@ -242,7 +273,7 @@ export async function rotateCredential(
   }
   statements.push(env.DB.prepare('DELETE FROM maintenance WHERE id=?').bind(marker));
   const results = await env.DB.batch(statements);
-  if (!results[0].meta.changes) conflict();
+  if (!results[0]?.meta.changes) conflict();
   await wake(env);
   return { endpoint: await getEndpoint(env, id), affected: revisions.length };
 }
@@ -257,10 +288,13 @@ export async function unblockEndpoint(
   id: string,
   expected: number,
   actionID: string | null,
-): Promise<{ endpoint: Row; affected: number }> {
-  const entry = actionID === null ? null : await action(env, owner, actionID, 'unblock_endpoint', id, expected);
+): Promise<{ endpoint: EndpointView; affected: number }> {
+  const entry =
+    actionID === null
+      ? null
+      : await action(env, owner, { id: actionID, operation: 'unblock_endpoint', resource: id, input: expected });
   if (entry?.result_ref) return { endpoint: await getEndpoint(env, id), affected: Number(entry.result_ref) };
-  const old = await required(env, endpointSelect + ' WHERE e.id=? AND e.archived_at IS NULL', id);
+  const old = await liveEndpoint(env, id);
   if (old.version !== expected) conflict();
   const stamp = now(),
     marker = `endpoint_unblock:${id}:${crypto.randomUUID()}`;
@@ -290,15 +324,15 @@ export async function unblockEndpoint(
     );
   statements.push(env.DB.prepare('DELETE FROM maintenance WHERE id=?').bind(marker));
   const results = await env.DB.batch(statements);
-  if (!results[0].meta.changes) conflict();
+  if (!results[0]?.meta.changes) conflict();
   await wake(env);
-  return { endpoint: await getEndpoint(env, id), affected: Number(results[3].meta.changes) || 0 };
+  return { endpoint: await getEndpoint(env, id), affected: results[3]?.meta.changes ?? 0 };
 }
 
 /** The static URL policy for the target's URI: whether it passes. Workers has no origin-pinning resolver, so a policy
  * check is deliberately not reported as a completed DNS, TLS or consumer acceptance test. */
 export async function checkEndpoint(env: Env, id: string): Promise<boolean> {
-  const endpoint = await required(env, endpointSelect + ' WHERE e.id=? AND e.archived_at IS NULL', id);
+  const endpoint = await liveEndpoint(env, id);
   try {
     validateTarget(env, endpoint.url);
   } catch (error) {
@@ -310,9 +344,9 @@ export async function checkEndpoint(env: Env, id: string): Promise<boolean> {
 
 /** Sends a synthetic connection-test event to the target's current revision, once per action ID; answers its event ID. */
 export async function testEndpoint(env: Env, owner: string, id: string, actionID: string): Promise<string> {
-  const entry = await action(env, owner, actionID, 'test_endpoint', id, null);
+  const entry = await action(env, owner, { id: actionID, operation: 'test_endpoint', resource: id, input: null });
   if (entry.result_ref) return entry.result_ref;
-  const endpoint = await required(env, endpointSelect + ' WHERE e.id=? AND e.archived_at IS NULL', id);
+  const endpoint = await liveEndpoint(env, id);
   const eventID = await requestDelivery(env, {
     kind: 'connection_test',
     revisionID: endpoint.current_revision_id,

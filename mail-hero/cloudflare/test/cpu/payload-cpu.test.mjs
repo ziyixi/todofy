@@ -50,8 +50,8 @@ const ENTRY = `
   };
   export default { async fetch(request) {
     const mail = mails[new URL(request.url).pathname.slice(1)];
-    const payload = buildPayload('f8c1e9a0-1a98-4fb8-8ca1-4c0a3e71ffff', 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e72ffff', '2026-10-01T08:00:00.000Z',
-      structuredClone(mail), 'inbox@mail.example.org');
+    const payload = buildPayload({ eventID: 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e71ffff', messageID: 'f8c1e9a0-1a98-4fb8-8ca1-4c0a3e72ffff',
+      receivedAt: '2026-10-01T08:00:00.000Z', parsed: structuredClone(mail), address: 'inbox@mail.example.org' });
     return new Response(String(payload.length));
   } };`;
 

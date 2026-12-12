@@ -11,9 +11,7 @@ export async function finalResponse(response: Response): Promise<Response> {
   let buffer = '';
   const decoder = new TextDecoder();
   try {
-    while (true) {
-      const chunk = await reader.read();
-      if (chunk.done) break;
+    for (let chunk = await reader.read(); !chunk.done; chunk = await reader.read()) {
       buffer = (buffer + decoder.decode(chunk.value, { stream: true })).replaceAll('\r\n', '\n');
       if (buffer.length > 16 * 1024 * 1024)
         unavailable('MODEL_EXECUTOR_INVALID_RESPONSE', 'Model executor response exceeded its limit.');

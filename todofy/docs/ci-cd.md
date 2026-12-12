@@ -14,7 +14,7 @@ bazel test //todofy/tests/runtime:test_routing
 ## Checks
 
 Host tests cover the core, model fakes, contracts, migrations, production configuration and deploy values. The gateway
-and UI keep their real typechecks, unit tests, runtime/CPU checks and original bundle budgets. Shared contract fixtures
+and UI keep their real typechecks, unit tests, runtime/CPU checks and bundle-size checks. Shared contract fixtures
 retain their exact wire bytes and legacy validation verdicts.
 
 Each Python workerd scenario file has a separate Bazel target. It starts the original gateway/core/Tasks harness with

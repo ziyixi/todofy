@@ -553,8 +553,7 @@ export class Store {
     watchId: string,
     now: number,
     sha: string,
-    lineCount: number,
-    body: Uint8Array,
+    encoded: { readonly bytes: Uint8Array; readonly lines: number },
     evidenceRef = '',
   ): number {
     this.run(
@@ -562,8 +561,8 @@ export class Store {
       watchId,
       now,
       sha,
-      lineCount,
-      body.slice().buffer,
+      encoded.lines,
+      encoded.bytes.slice().buffer,
       evidenceRef,
     );
     return this.one<{ id: number }>(`SELECT last_insert_rowid() AS id`)?.id ?? 0;

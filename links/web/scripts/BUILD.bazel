@@ -23,10 +23,7 @@ copied_source_files(
 
 js_library(
     name = "build_checks",
-    srcs = [
-        ":finish-dist.mjs",
-        ":js-budget.mjs",
-    ],
+    srcs = [":finish-dist.mjs"],
     deps = [
         "//tools/bundle-size:finish_dist",
         "//tools/bundle-size:library",

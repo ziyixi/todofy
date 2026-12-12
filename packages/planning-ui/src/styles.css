@@ -95,17 +95,6 @@
   background: none;
   border: 0;
 }
-.plus-root button:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-.plus-root button:focus-visible,
-.plus-root input:focus-visible,
-.plus-root select:focus-visible,
-.plus-root textarea:focus-visible {
-  outline: 2px solid var(--plus-accent);
-  outline-offset: 3px;
-}
 .plus-root h1 {
   margin: 0;
   font-size: 26px;
@@ -287,10 +276,6 @@
   line-height: 1.4;
   letter-spacing: -0.2px;
 }
-.plus-editor-header h2 .plus-pending-mark {
-  margin-left: 8px;
-  vertical-align: middle;
-}
 .plus-native-note {
   margin: 12px 0 21px;
   line-height: 1.8;
@@ -348,9 +333,9 @@
   min-width: 0;
 }
 /* One control height, so fields and buttons in a row line up; lists, checkboxes and the
-   compact estimate chips keep their own size. */
-.plus-root input:not([type='checkbox'], .plus-custom-minutes),
-.plus-root select:not([size]) {
+   compact estimate chips keep their own size. The exceptions add no weight: the rule ranks with the one above. */
+.plus-root input:where(:not([type='checkbox'], .plus-custom-minutes)),
+.plus-root select:where(:not([size])) {
   height: var(--td-ui-button-normal-height, 32px);
   padding-block: 0;
 }
@@ -561,9 +546,6 @@
   text-underline-offset: 4px;
   transition: text-decoration-color 160ms ease;
 }
-.plus-root .plus-away-answers button:hover:not(:disabled) {
-  text-decoration-color: currentColor;
-}
 /* Behind another page only the question's timer bar shows: the root itself takes no room. */
 .plus-root.plus-root-background {
   display: contents;
@@ -583,6 +565,10 @@
 .plus-pending-mark {
   flex: none;
   color: var(--plus-muted);
+}
+.plus-editor-header h2 .plus-pending-mark {
+  margin-left: 8px;
+  vertical-align: middle;
 }
 /* The dimmed card still shows that it waits. */
 @media (prefers-reduced-motion: reduce) {
@@ -726,4 +712,19 @@
 }
 .plus-focus-duration select {
   font-size: 12px;
+}
+/* States come last, after every rule above that styles a control: the shared ones, then the away answers' hover. */
+.plus-root button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.plus-root button:focus-visible,
+.plus-root input:focus-visible,
+.plus-root select:focus-visible,
+.plus-root textarea:focus-visible {
+  outline: 2px solid var(--plus-accent);
+  outline-offset: 3px;
+}
+.plus-root .plus-away-answers button:hover:not(:disabled) {
+  text-decoration-color: currentColor;
 }

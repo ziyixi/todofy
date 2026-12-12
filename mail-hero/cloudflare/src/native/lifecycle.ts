@@ -5,7 +5,6 @@ import { recordDeletion } from './backup-artifacts.ts';
 
 const DAY = 86_400_000,
   HOUR = 3_600_000;
-type Row = Record<string, any>;
 export interface LifecyclePolicy {
   lifecycle_policy_version: number;
   raw_retention_days: number | null;
@@ -116,7 +115,16 @@ export async function expireRawContent(
   withMutation: LifecycleHooks['withMutation'],
 ): Promise<boolean> {
   return withMutation(async () => {
-    const message = await env.DB.prepare('SELECT * FROM messages WHERE id=?').bind(messageID).first<Row>();
+    const message = await env.DB.prepare(
+      'SELECT content_deleted_at,raw_purged_at,raw_capacity_pending_key,raw_expired_at FROM messages WHERE id=?',
+    )
+      .bind(messageID)
+      .first<{
+        content_deleted_at: string | null;
+        raw_purged_at: string | null;
+        raw_capacity_pending_key: string | null;
+        raw_expired_at: string | null;
+      }>();
     if (!message || message.content_deleted_at || (message.raw_purged_at && !message.raw_capacity_pending_key))
       return false;
     if (!message.raw_expired_at) {
@@ -136,7 +144,7 @@ export async function expireRawContent(
       'SELECT raw_key,size_bytes FROM messages WHERE id=? AND raw_expired_at IS NOT NULL AND raw_purged_at IS NULL AND content_deleted_at IS NULL',
     )
       .bind(messageID)
-      .first<Row>();
+      .first<{ raw_key: string | null; size_bytes: number }>();
     if (!pending && !message.raw_capacity_pending_key) return false;
     if (pending) await recordDeletion(env, messageID, 'raw', message.raw_expired_at || new Date().toISOString());
     if (pending?.raw_key) await env.MAIL_STORE.delete(pending.raw_key);
@@ -158,7 +166,7 @@ export async function expireRawContent(
       WHERE id=? AND raw_capacity_pending_key IS NOT NULL AND content_deleted_at IS NULL`,
     )
       .bind(messageID)
-      .first<Row>();
+      .first<{ raw_capacity_pending_key: string; raw_capacity_remaining_bytes: number; size_bytes: number }>();
     if (settlement) {
       await settleObjectCapacity(
         env,
@@ -177,6 +185,242 @@ export async function expireRawContent(
 }
 
 const SWEEP_PAGE = 20;
+/** The due row runLifecycle examines, with its precise state evaluated for it alone. */
+type Candidate = {
+  id: string;
+  version: number;
+  retention_started_at: string | null;
+  lifecycle_due_at: string;
+  resolved_at: string | null;
+  safe: number;
+  content_due_at: string | null;
+  raw_due_at: string | null;
+  resolved: number | null;
+  resolved_due: string | null;
+};
+/** A row of the clock sweep's page of unsettled mail. */
+type SweepRow = {
+  id: string;
+  received_at: string;
+  retention_policy_version: number | null;
+  resolved_at: string | null;
+  lifecycle_due_at: string | null;
+  safe: number;
+  resolved: number;
+  resolved_days: number | null;
+};
+/** Moves a due time forward or clears it, if it is still `old`. */
+function postpone(env: Env, id: string, old: string, due: string | null) {
+  return env.DB.prepare('UPDATE messages SET lifecycle_due_at=? WHERE id=? AND lifecycle_due_at=?')
+    .bind(due, id, old)
+    .run();
+}
+/** Runs `remove` under the mutation guard if `check` still finds the row; a 409 from either means nothing was deleted
+ * (after a deletion that already happened, it keeps that answer). */
+async function deleteGuarded(
+  hooks: LifecycleHooks,
+  check: () => Promise<unknown>,
+  remove: () => Promise<void>,
+): Promise<boolean> {
+  let deleted = false;
+  await hooks
+    .withMutation(async () => {
+      if (await check()) {
+        await remove();
+        deleted = true;
+      }
+    })
+    .catch((error: unknown) => {
+      if (!(error instanceof HttpError) || error.status !== 409) throw error;
+    });
+  return deleted;
+}
+/** An unclocked candidate: an owner-resolved exception loses all its content once its period has passed since the
+ * last handling; anything else unclocked is not due. Answers whether content was deleted. */
+async function settleUnclocked(
+  env: Env,
+  hooks: LifecycleHooks,
+  candidate: Candidate,
+  timestamp: string,
+): Promise<boolean> {
+  const old = candidate.lifecycle_due_at;
+  if (!candidate.resolved_at) {
+    await postpone(env, candidate.id, old, null);
+    return false;
+  }
+  // It left the resolved state (a replay or retry, a later failure): its
+  // clock restarts only when the sweep sees it resolved again.
+  if (!candidate.resolved) {
+    await env.DB.prepare('UPDATE messages SET resolved_at=NULL,lifecycle_due_at=NULL WHERE id=? AND lifecycle_due_at=?')
+      .bind(candidate.id, old)
+      .run();
+    return false;
+  }
+  if (candidate.resolved_due === null) {
+    await postpone(env, candidate.id, old, null);
+    return false;
+  } // Disabled, or content kept forever.
+  if (candidate.resolved_due > timestamp) {
+    await postpone(env, candidate.id, old, candidate.resolved_due);
+    return false;
+  }
+  // A replay or a settings change may have happened since selection. The
+  // tombstone CAS re-reads the period and enforces the same predicate
+  // and due time atomically against a later one.
+  const deleted = await deleteGuarded(
+    hooks,
+    () =>
+      env.DB.prepare(
+        `SELECT m.id FROM messages m WHERE m.id=? AND m.version=? AND m.retention_started_at IS NULL
+          AND ${resolvedTerminalSQL()} AND ${resolvedDueSQL('m')}<=?`,
+      )
+        .bind(candidate.id, candidate.version, timestamp)
+        .first(),
+    () => hooks.deleteContent(candidate.id, candidate.version, { dueBy: timestamp }),
+  );
+  if (!deleted) await postpone(env, candidate.id, old, new Date(Date.parse(timestamp) + HOUR).toISOString());
+  return deleted;
+}
+/** A clocked candidate: its content or raw stage if due, else its due time refreshed. Answers whether a stage was
+ * deleted or expired. */
+async function settleClocked(
+  env: Env,
+  hooks: LifecycleHooks,
+  candidate: Candidate,
+  timestamp: string,
+): Promise<boolean> {
+  const old = candidate.lifecycle_due_at,
+    time = Date.parse(timestamp);
+  if (!candidate.safe) {
+    await postpone(env, candidate.id, old, new Date(time + DAY).toISOString());
+    return false;
+  }
+  if (candidate.content_due_at && candidate.content_due_at <= timestamp) {
+    // A send/reparse may have begun since selection. Recheck inside the guard.
+    const deleted = await deleteGuarded(
+      hooks,
+      () =>
+        env.DB.prepare(`SELECT m.id FROM messages m WHERE m.id=? AND m.version=? AND ${safeTerminalSQL()}`)
+          .bind(candidate.id, candidate.version)
+          .first(),
+      () => hooks.deleteContent(candidate.id, candidate.version),
+    );
+    if (!deleted) await postpone(env, candidate.id, old, new Date(time + HOUR).toISOString());
+    return deleted;
+  }
+  if (candidate.raw_due_at && candidate.raw_due_at <= timestamp) {
+    let expired = false;
+    try {
+      expired = await expireRawContent(env, candidate.id, candidate.version, hooks.withMutation);
+    } catch (error) {
+      if (!(error instanceof HttpError) || error.status !== 409) throw error;
+    }
+    // The expiry itself already moved the due time to the content stage.
+    if (!expired) await postpone(env, candidate.id, old, new Date(time + HOUR).toISOString());
+    return expired;
+  }
+  await refreshLifecycleDue(env, candidate.id, old); // The anchor moved later.
+  return false;
+}
+/** The next due row, or null. The index supplies the order, so the precise per-row state is evaluated for the single
+ * selected row only. */
+function dueCandidate(env: Env, timestamp: string): Promise<Candidate | null> {
+  return env.DB.prepare(
+    `SELECT m.id,m.version,m.retention_started_at,m.lifecycle_due_at,m.resolved_at,(${safeTerminalSQL()}) safe,
+      ${contentDueSQL('m', terminalAnchorSQL('m'))} content_due_at,${rawDueSQL('m', terminalAnchorSQL('m'))} raw_due_at,
+      CASE WHEN m.retention_started_at IS NULL AND m.resolved_at IS NOT NULL THEN (${resolvedTerminalSQL()}) END resolved,
+      CASE WHEN m.retention_started_at IS NULL AND m.resolved_at IS NOT NULL THEN ${resolvedDueSQL('m')} END resolved_due
+      FROM messages m INDEXED BY messages_lifecycle_due_idx WHERE m.origin='cloudflare' AND m.content_deleted_at IS NULL
+      AND m.lifecycle_due_at IS NOT NULL AND m.lifecycle_due_at<=? ORDER BY m.lifecycle_due_at,m.id LIMIT 1`,
+  )
+    .bind(timestamp)
+    .first<Candidate>();
+}
+/** The clock sweep's statements for one page: clocks started, resolved exceptions recorded or reopened, the cursor. */
+function sweepStatements(
+  env: Env,
+  page: SweepRow[],
+  saved: string,
+): { statements: D1PreparedStatement[]; more: boolean } {
+  const ready = page.filter((row) => row.safe && row.retention_policy_version !== null).map((row) => row.id);
+  // Newly resolved, or resolved while its period applies but with no due
+  // time (cleared by a rolled-back Worker or a raced settings change).
+  const resolved = page
+    .filter(
+      (row) =>
+        !row.safe &&
+        row.resolved &&
+        (row.resolved_at === null || (row.lifecycle_due_at === null && row.resolved_days !== null)),
+    )
+    .map((row) => row.id);
+  // Left the resolved state since it was recorded: the clock restarts.
+  const reopened = page.filter((row) => !row.safe && !row.resolved && row.resolved_at !== null).map((row) => row.id);
+  const more = page.length === SWEEP_PAGE,
+    last = page.at(-1);
+  const cursor = more && last !== undefined ? `${last.received_at}|${last.id}` : '';
+  const statements: D1PreparedStatement[] = [];
+  const stamp = new Date().toISOString();
+  // Numbered parameters: ?1 is the clock start and also the anchor floor.
+  if (ready.length)
+    statements.push(
+      env.DB.prepare(
+        `UPDATE messages AS m SET retention_started_at=?1,
+        lifecycle_due_at=${lifecycleDueSQL('m', 'max(?1,COALESCE((SELECT max(d.delivered_at) FROM deliveries d WHERE d.message_id=m.id),?1))')}
+        WHERE m.id IN(${ready.map((_, i) => `?${i + 2}`).join(',')}) AND m.retention_started_at IS NULL AND m.retention_policy_version IS NOT NULL AND ${safeTerminalSQL('m')}`,
+      ).bind(stamp, ...ready),
+    );
+  // A resolved exception records when the sweep first saw it resolved. Its
+  // anchor is never earlier, so resolved_at plus the live period is a lower
+  // bound of its due time; none is set while the period is disabled.
+  if (resolved.length)
+    statements.push(
+      env.DB.prepare(
+        `UPDATE messages AS m SET resolved_at=COALESCE(m.resolved_at,?1),
+        lifecycle_due_at=COALESCE(${resolvedFloorSQL('m', 'COALESCE(m.resolved_at,?1)')},m.lifecycle_due_at)
+        WHERE m.id IN(${resolved.map((_, i) => `?${i + 2}`).join(',')}) AND m.retention_started_at IS NULL AND (m.resolved_at IS NULL OR m.lifecycle_due_at IS NULL)
+        AND ${resolvedTerminalSQL('m')}`,
+      ).bind(stamp, ...resolved),
+    );
+  if (reopened.length)
+    statements.push(
+      env.DB.prepare(
+        `UPDATE messages AS m SET resolved_at=NULL,lifecycle_due_at=NULL
+        WHERE m.id IN(${reopened.map(() => '?').join(',')}) AND m.retention_started_at IS NULL AND m.resolved_at IS NOT NULL AND NOT (${resolvedTerminalSQL('m')})`,
+      ).bind(...reopened),
+    );
+  if (cursor !== saved)
+    statements.push(
+      env.DB.prepare(
+        "INSERT INTO maintenance(id,value) VALUES('retention_sweep_cursor',?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
+      ).bind(cursor),
+    );
+  return { statements, more };
+}
+/** Starts clocks through a resumable cursor over unsettled mail only. Answers whether a page follows. */
+async function sweepClocks(env: Env, hooks: LifecycleHooks): Promise<boolean> {
+  return hooks.withMutation(async () => {
+    const saved =
+      (
+        await env.DB.prepare("SELECT value FROM maintenance WHERE id='retention_sweep_cursor'").first<{
+          value: string;
+        }>()
+      )?.value ?? '';
+    const split = saved.indexOf('|');
+    const page = (
+      await env.DB.prepare(
+        `SELECT m.id,m.received_at,m.retention_policy_version,m.resolved_at,m.lifecycle_due_at,(${safeTerminalSQL()}) safe,
+        (${resolvedTerminalSQL()}) resolved,${resolvedDaysSQL()} resolved_days FROM messages m INDEXED BY messages_unsettled_idx
+        WHERE m.origin='cloudflare' AND m.content_deleted_at IS NULL AND m.retention_started_at IS NULL${saved ? ' AND (m.received_at,m.id)>(?,?)' : ''}
+        ORDER BY m.received_at,m.id LIMIT ${SWEEP_PAGE}`,
+      )
+        .bind(...(saved ? [saved.slice(0, split), saved.slice(split + 1)] : []))
+        .all<SweepRow>()
+    ).results;
+    const { statements, more } = sweepStatements(env, page, saved);
+    if (statements.length) await env.DB.batch(statements);
+    return more;
+  });
+}
 /** Every periodic read is bounded by due or unsettled rows, never by history.
  * Due rows come from their precomputed lifecycle_due_at, which is only ever at
  * or before the true due time. The worst case stays below Free D1's 50
@@ -197,194 +441,35 @@ export async function runLifecycle(
   ).run();
   const retry = await env.DB.prepare(
     `SELECT id,version FROM messages WHERE raw_expired_at IS NOT NULL AND (raw_purged_at IS NULL OR raw_capacity_pending_key IS NOT NULL) AND content_deleted_at IS NULL ORDER BY raw_expired_at LIMIT 1`,
-  ).first<Row>();
+  ).first<{ id: string; version: number }>();
   if (retry && (await expireRawContent(env, retry.id, retry.version, hooks.withMutation))) processed++;
   // Every outcome other than a purge moves the due time forward or clears it,
   // so a row cannot be selected twice in one pass.
-  const postpone = (id: string, old: string, due: string | null) =>
-    env.DB.prepare('UPDATE messages SET lifecycle_due_at=? WHERE id=? AND lifecycle_due_at=?').bind(due, id, old).run();
   for (let examined = 0; processed < 2 && examined < 4; examined++) {
-    const timestamp = new Date().toISOString(),
-      time = Date.parse(timestamp);
-    // The index supplies the order, so the precise per-row state below is
-    // evaluated for the single selected row only.
-    const candidate = await env.DB.prepare(
-      `SELECT m.id,m.version,m.retention_started_at,m.lifecycle_due_at,m.resolved_at,(${safeTerminalSQL()}) safe,
-      ${contentDueSQL('m', terminalAnchorSQL('m'))} content_due_at,${rawDueSQL('m', terminalAnchorSQL('m'))} raw_due_at,
-      CASE WHEN m.retention_started_at IS NULL AND m.resolved_at IS NOT NULL THEN (${resolvedTerminalSQL()}) END resolved,
-      CASE WHEN m.retention_started_at IS NULL AND m.resolved_at IS NOT NULL THEN ${resolvedDueSQL('m')} END resolved_due
-      FROM messages m INDEXED BY messages_lifecycle_due_idx WHERE m.origin='cloudflare' AND m.content_deleted_at IS NULL
-      AND m.lifecycle_due_at IS NOT NULL AND m.lifecycle_due_at<=? ORDER BY m.lifecycle_due_at,m.id LIMIT 1`,
-    )
-      .bind(timestamp)
-      .first<Row>();
+    const timestamp = new Date().toISOString();
+    const candidate = await dueCandidate(env, timestamp);
     if (!candidate) break;
-    const old = candidate.lifecycle_due_at;
-    if (!candidate.retention_started_at) {
-      // Owner-resolved exceptions: all content goes once their period has
-      // passed since the last handling. Anything else unclocked is not due.
-      if (!candidate.resolved_at) {
-        await postpone(candidate.id, old, null);
-        continue;
-      }
-      // It left the resolved state (a replay or retry, a later failure): its
-      // clock restarts only when the sweep sees it resolved again.
-      if (!candidate.resolved) {
-        await env.DB.prepare(
-          'UPDATE messages SET resolved_at=NULL,lifecycle_due_at=NULL WHERE id=? AND lifecycle_due_at=?',
-        )
-          .bind(candidate.id, old)
-          .run();
-        continue;
-      }
-      if (candidate.resolved_due === null) {
-        await postpone(candidate.id, old, null);
-        continue;
-      } // Disabled, or content kept forever.
-      if (candidate.resolved_due > timestamp) {
-        await postpone(candidate.id, old, candidate.resolved_due);
-        continue;
-      }
-      let deleted = false;
-      await hooks
-        .withMutation(async () => {
-          // A replay or a settings change may have happened since selection. The
-          // tombstone CAS re-reads the period and enforces the same predicate
-          // and due time atomically against a later one.
-          const resolved = await env.DB.prepare(
-            `SELECT m.id FROM messages m WHERE m.id=? AND m.version=? AND m.retention_started_at IS NULL
-          AND ${resolvedTerminalSQL()} AND ${resolvedDueSQL('m')}<=?`,
-          )
-            .bind(candidate.id, candidate.version, timestamp)
-            .first();
-          if (resolved) {
-            await hooks.deleteContent(candidate.id, candidate.version, { dueBy: timestamp });
-            deleted = true;
-          }
-        })
-        .catch((error) => {
-          if (!(error instanceof HttpError) || error.status !== 409) throw error;
-        });
-      if (deleted) processed++;
-      else await postpone(candidate.id, old, new Date(time + HOUR).toISOString());
-      continue;
-    }
-    if (!candidate.safe) {
-      await postpone(candidate.id, old, new Date(time + DAY).toISOString());
-      continue;
-    }
-    if (candidate.content_due_at && candidate.content_due_at <= timestamp) {
-      let deleted = false;
-      await hooks
-        .withMutation(async () => {
-          // A send/reparse may have begun since selection. Recheck inside the guard.
-          const safe = await env.DB.prepare(
-            `SELECT m.id FROM messages m WHERE m.id=? AND m.version=? AND ${safeTerminalSQL()}`,
-          )
-            .bind(candidate.id, candidate.version)
-            .first();
-          if (safe) {
-            await hooks.deleteContent(candidate.id, candidate.version);
-            deleted = true;
-          }
-        })
-        .catch((error) => {
-          if (!(error instanceof HttpError) || error.status !== 409) throw error;
-        });
-      if (deleted) processed++;
-      else await postpone(candidate.id, old, new Date(time + HOUR).toISOString());
-    } else if (candidate.raw_due_at && candidate.raw_due_at <= timestamp) {
-      let expired = false;
-      try {
-        expired = await expireRawContent(env, candidate.id, candidate.version, hooks.withMutation);
-      } catch (error) {
-        if (!(error instanceof HttpError) || error.status !== 409) throw error;
-      }
-      // The expiry itself already moved the due time to the content stage.
-      if (expired) processed++;
-      else await postpone(candidate.id, old, new Date(time + HOUR).toISOString());
-    } else await refreshLifecycleDue(env, candidate.id, old); // The anchor moved later.
+    const settled = candidate.retention_started_at
+      ? await settleClocked(env, hooks, candidate, timestamp)
+      : await settleUnclocked(env, hooks, candidate, timestamp);
+    if (settled) processed++;
   }
-  if (processed < 2) {
-    await hooks.withMutation(async () => {
-      // Start clocks through a resumable cursor over unsettled mail only.
-      const saved =
-        (await env.DB.prepare("SELECT value FROM maintenance WHERE id='retention_sweep_cursor'").first<Row>())?.value ??
-        '';
-      const split = saved.indexOf('|');
-      const page = (
-        await env.DB.prepare(
-          `SELECT m.id,m.received_at,m.retention_policy_version,m.resolved_at,m.lifecycle_due_at,(${safeTerminalSQL()}) safe,
-        (${resolvedTerminalSQL()}) resolved,${resolvedDaysSQL()} resolved_days FROM messages m INDEXED BY messages_unsettled_idx
-        WHERE m.origin='cloudflare' AND m.content_deleted_at IS NULL AND m.retention_started_at IS NULL${saved ? ' AND (m.received_at,m.id)>(?,?)' : ''}
-        ORDER BY m.received_at,m.id LIMIT ${SWEEP_PAGE}`,
-        )
-          .bind(...(saved ? [saved.slice(0, split), saved.slice(split + 1)] : []))
-          .all<Row>()
-      ).results;
-      const ready = page.filter((row) => row.safe && row.retention_policy_version !== null).map((row) => row.id);
-      // Newly resolved, or resolved while its period applies but with no due
-      // time (cleared by a rolled-back Worker or a raced settings change).
-      const resolved = page
-        .filter(
-          (row) =>
-            !row.safe &&
-            row.resolved &&
-            (row.resolved_at === null || (row.lifecycle_due_at === null && row.resolved_days !== null)),
-        )
-        .map((row) => row.id);
-      // Left the resolved state since it was recorded: the clock restarts.
-      const reopened = page
-        .filter((row) => !row.safe && !row.resolved && row.resolved_at !== null)
-        .map((row) => row.id);
-      more = page.length === SWEEP_PAGE;
-      const cursor = more ? `${page.at(-1)!.received_at}|${page.at(-1)!.id}` : '';
-      const statements: D1PreparedStatement[] = [];
-      const stamp = new Date().toISOString();
-      // Numbered parameters: ?1 is the clock start and also the anchor floor.
-      if (ready.length)
-        statements.push(
-          env.DB.prepare(
-            `UPDATE messages AS m SET retention_started_at=?1,
-        lifecycle_due_at=${lifecycleDueSQL('m', 'max(?1,COALESCE((SELECT max(d.delivered_at) FROM deliveries d WHERE d.message_id=m.id),?1))')}
-        WHERE m.id IN(${ready.map((_, i) => `?${i + 2}`).join(',')}) AND m.retention_started_at IS NULL AND m.retention_policy_version IS NOT NULL AND ${safeTerminalSQL('m')}`,
-          ).bind(stamp, ...ready),
-        );
-      // A resolved exception records when the sweep first saw it resolved. Its
-      // anchor is never earlier, so resolved_at plus the live period is a lower
-      // bound of its due time; none is set while the period is disabled.
-      if (resolved.length)
-        statements.push(
-          env.DB.prepare(
-            `UPDATE messages AS m SET resolved_at=COALESCE(m.resolved_at,?1),
-        lifecycle_due_at=COALESCE(${resolvedFloorSQL('m', 'COALESCE(m.resolved_at,?1)')},m.lifecycle_due_at)
-        WHERE m.id IN(${resolved.map((_, i) => `?${i + 2}`).join(',')}) AND m.retention_started_at IS NULL AND (m.resolved_at IS NULL OR m.lifecycle_due_at IS NULL)
-        AND ${resolvedTerminalSQL('m')}`,
-          ).bind(stamp, ...resolved),
-        );
-      if (reopened.length)
-        statements.push(
-          env.DB.prepare(
-            `UPDATE messages AS m SET resolved_at=NULL,lifecycle_due_at=NULL
-        WHERE m.id IN(${reopened.map(() => '?').join(',')}) AND m.retention_started_at IS NULL AND m.resolved_at IS NOT NULL AND NOT (${resolvedTerminalSQL('m')})`,
-          ).bind(...reopened),
-        );
-      if (cursor !== saved)
-        statements.push(
-          env.DB.prepare(
-            "INSERT INTO maintenance(id,value) VALUES('retention_sweep_cursor',?) ON CONFLICT(id) DO UPDATE SET value=excluded.value",
-          ).bind(cursor),
-        );
-      if (statements.length) await env.DB.batch(statements);
-    });
-  }
+  if (processed < 2) more = await sweepClocks(env, hooks);
   return { continueSoon: more || processed >= 2, processed };
 }
 
-export async function lifecycleStorage(env: Env): Promise<Row> {
+/** The storage the lifecycle accounts for: bytes awaiting physical deletion. Actual bucket usage is not measured. */
+export type LifecycleStorage = {
+  pending_physical_delete_bytes: number;
+  bucket_actual_bytes: null;
+  account_r2_bytes: null;
+  measured_at: null;
+  actual_usage_status: 'not_measured';
+};
+export async function lifecycleStorage(env: Env): Promise<LifecycleStorage> {
   const pending = await env.DB.prepare(
     'SELECT COALESCE(sum(pending_delete_bytes),0) pending_physical_delete_bytes FROM messages INDEXED BY messages_pending_delete_idx WHERE pending_delete_bytes>0',
-  ).first<Row>();
+  ).first<{ pending_physical_delete_bytes: number }>();
   return {
     pending_physical_delete_bytes: pending?.pending_physical_delete_bytes ?? 0,
     bucket_actual_bytes: null,

@@ -4,9 +4,10 @@ import TasksKit
 import UserNotifications
 import WidgetKit
 
-/// What the app shows outside its window: the Dock badge (Today's count), the menu bar's Today list and timer, the
+/// What the app shows outside its window: the Dock badge (Today's count), the menu bar's Focus day and timer, the
 /// widget's snapshot and the reminders (local notifications that follow the account's reminder settings). All of it is
-/// read from the same online data as the window; nothing here writes tasks.
+/// read from the same online data as the window. The one write is the timer's: a pomodoro whose time is up finishes
+/// (as the web's usePomodoroFinish does), says so in a notification and starts a short break that only this Mac keeps.
 @MainActor @Observable
 final class NativeSurfaces {
     static let shared = NativeSurfaces()
@@ -27,6 +28,12 @@ final class NativeSurfaces {
     @ObservationIgnored private var ticker: Timer?
     var timerTitle = ""
     var lastError = ""
+    /// The break after a finished pomodoro, kept on this Mac only: when it ends and how long it is.
+    var breakEnd: Date? { didSet { updateTicker() } }
+    var breakSeconds = 0
+    /// The step the finished pomodoro timed, for the break's caption.
+    var breakAfter = ""
+    @ObservationIgnored private var finishing = ""
     /// The account's reminder settings, the same ones the web's Notifications dialog edits.
     var reminders = ReminderPlan.Values()
     private var soon: [TaskItem] = []
@@ -73,6 +80,8 @@ final class NativeSurfaces {
             todayTasks = page.tasks.filter { !$0.completed }
             await refreshReminders()
             await refreshTimer()
+            // Today's Focus queue, read into the same model the Focus page shows, so both always agree.
+            await PlanningModel.shared.loadDay(TaskDates.today(catalog.timeZone))
             lastError = ""
             publish()
         } catch {
@@ -133,14 +142,85 @@ final class NativeSurfaces {
     }
 
     private func updateTicker() {
-        let running = timer?.state == .running
+        let running = timer?.state == .running || breakEnd != nil
         if running, ticker == nil {
             ticker = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
-                Task { @MainActor in NativeSurfaces.shared.tick = Date() }
+                Task { @MainActor in NativeSurfaces.shared.second() }
             }
         } else if !running {
             ticker?.invalidate()
             ticker = nil
+        }
+    }
+
+    /// Each second while a session runs or a break counts down.
+    private func second() {
+        tick = Date()
+        if let end = breakEnd, tick >= end { endBreak(notify: true) }
+        if let timer, timer.state == .running, let target = timer.targetSeconds, target > 0, elapsed(now: tick) >= target {
+            Task { await finishPomodoro(timer) }
+        }
+    }
+
+    // feature: mac.menu-bar
+    /// Ends a pomodoro whose time is up, once per session (the web may finish it first: then the timer is read
+    /// again), tells the owner, and starts a break of a fifth of its length.
+    private func finishPomodoro(_ current: TasksApi.FocusTimer) async {
+        let key = "\(current.etag):\(current.taskId)"
+        guard finishing != key else { return }
+        finishing = key
+        let planning = PlanningModel.shared
+        let title = planning.byId[current.taskId]?.title ?? planning.focusTasks[current.taskId]?.title ?? timerTitle
+        do {
+            let result = try await TasksConnection.shared.commandFocusTimer(.with {
+                $0.name = "focusTimer"
+                $0.requestId = TasksConnection.requestId()
+                $0.etag = current.etag
+                $0.action = .finish
+                $0.taskId = current.taskId
+            })
+            planning.adopt(result)
+            if let value = result.timer { timer = value }
+            let length = current.targetSeconds ?? 25 * 60
+            startBreak(seconds: max(60, length / 5), after: title)
+            notify(id: "focus-done", title: "\(TaskDates.minutes(length / 60)) of focus done",
+                   body: title.isEmpty ? "Take a short break." : "\(title) · take a short break.")
+        } catch {
+            await refreshTimer()
+            planning.timer = timer ?? planning.timer
+        }
+    }
+
+    func startBreak(seconds: Int, after title: String) {
+        breakSeconds = seconds
+        breakAfter = title
+        breakEnd = Date().addingTimeInterval(TimeInterval(seconds))
+    }
+
+    /// Ends the break early (Skip) or when its time is up, with a notice naming the next step.
+    func endBreak(notify finished: Bool = false) {
+        guard breakEnd != nil else { return }
+        breakEnd = nil
+        guard finished else { return }
+        let planning = PlanningModel.shared
+        let next = planning.day(planning.today)?.taskIds.first.map { planning.title($0) } ?? ""
+        notify(id: "focus-break", title: "Break is over", body: next.isEmpty ? "Ready for the next step." : "Next: \(next)")
+    }
+
+    /// Seconds left of the break.
+    func breakLeft(now: Date = Date()) -> Int {
+        guard let breakEnd else { return 0 }
+        return max(0, Int(breakEnd.timeIntervalSince(now).rounded(.up)))
+    }
+
+    private func notify(id: String, title: String, body: String) {
+        guard notifications, !TasksServer.isDevelopment else { return }
+        let content = UNMutableNotificationContent()
+        content.title = title
+        content.body = body
+        content.sound = .default
+        Task {
+            try? await UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
         }
     }
 

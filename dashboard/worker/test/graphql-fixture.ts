@@ -150,12 +150,10 @@ export function usageWithScripts(count: number): SyntheticUsage {
   };
 }
 
-export function graphqlBody(usage: SyntheticUsage = {}): unknown {
+/** The Workers rows: one per synthetic script, or Mail Hero's and Todofy's sharing `workersRequests`. */
+function workerRowsOf(usage: SyntheticUsage) {
   const workers = usage.workersRequests ?? 1200;
-  const d1Read = usage.d1RowsRead ?? 40_000;
-  const d1Written = usage.d1RowsWritten ?? 900;
-  const factor = usage.monthFactor ?? 1;
-  const workerRows = usage.scripts
+  return usage.scripts
     ? usage.scripts.map((s) => ({
         sum: { requests: s.requests, errors: s.errors, subrequests: s.subrequests },
         dimensions: { scriptName: s.script },
@@ -173,19 +171,11 @@ export function graphqlBody(usage: SyntheticUsage = {}): unknown {
           quantiles: { cpuTimeP50: 700, cpuTimeP99: 2500 },
         },
       ];
-  const d1Rows = (usage.d1Databases ?? [{ id: 'db-synthetic-1', rowsRead: d1Read, rowsWritten: d1Written }]).map(
-    (db) => ({
-      sum: { rowsRead: db.rowsRead, rowsWritten: db.rowsWritten, readQueries: 300, writeQueries: 40 },
-      dimensions: { databaseId: db.id },
-    }),
-  );
-  const doInvRows = (usage.doScripts ?? [{ script: 'mail-hero', requests: usage.doRequests ?? 800, errors: 0 }]).map(
-    (d) => ({
-      sum: { requests: d.requests, errors: d.errors },
-      dimensions: { scriptName: d.script, namespaceId: d.namespaceId ?? 'ns-synthetic-1' },
-    }),
-  );
-  const doPerRows = usage.doNamespaces
+}
+
+/** The Durable Objects period rows: one per synthetic namespace, or one with the usage's totals. */
+function doPeriodRowsOf(usage: SyntheticUsage) {
+  return usage.doNamespaces
     ? usage.doNamespaces.map((ns) => ({
         sum: {
           activeTime: ns.activeTimeUs,
@@ -212,6 +202,26 @@ export function graphqlBody(usage: SyntheticUsage = {}): unknown {
           dimensions: { namespaceId: 'ns-synthetic-1' },
         },
       ];
+}
+
+export function graphqlBody(usage: SyntheticUsage = {}): unknown {
+  const d1Read = usage.d1RowsRead ?? 40_000;
+  const d1Written = usage.d1RowsWritten ?? 900;
+  const factor = usage.monthFactor ?? 1;
+  const workerRows = workerRowsOf(usage);
+  const d1Rows = (usage.d1Databases ?? [{ id: 'db-synthetic-1', rowsRead: d1Read, rowsWritten: d1Written }]).map(
+    (db) => ({
+      sum: { rowsRead: db.rowsRead, rowsWritten: db.rowsWritten, readQueries: 300, writeQueries: 40 },
+      dimensions: { databaseId: db.id },
+    }),
+  );
+  const doInvRows = (usage.doScripts ?? [{ script: 'mail-hero', requests: usage.doRequests ?? 800, errors: 0 }]).map(
+    (d) => ({
+      sum: { requests: d.requests, errors: d.errors },
+      dimensions: { scriptName: d.script, namespaceId: d.namespaceId ?? 'ns-synthetic-1' },
+    }),
+  );
+  const doPerRows = doPeriodRowsOf(usage);
   return {
     data: {
       viewer: {

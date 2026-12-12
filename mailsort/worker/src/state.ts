@@ -403,14 +403,11 @@ export class MailsortState extends DurableObject<Env> {
   /** status(): counts and codes (ops-status.ts). Its one write: an alarm when none is set. */
   async opsStatus(): Promise<opsWire.OpsStatus> {
     await this.ensureAlarm();
-    return sortStatus(
-      this.store,
-      this.env,
-      this.now(),
-      backupFacts(this.env.BACKUPS, this.kv),
-      secondCopyFacts(this.env, this.kv),
-      drillRecord(this.kv),
-    );
+    return sortStatus(this.store, this.env, this.now(), {
+      backup: backupFacts(this.env.BACKUPS, this.kv),
+      copy: secondCopyFacts(this.env, this.kv),
+      drill: drillRecord(this.kv),
+    });
   }
 
   opsSetGuard(input: unknown): GuardOutcome {

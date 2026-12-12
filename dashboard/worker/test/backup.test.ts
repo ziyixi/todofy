@@ -39,13 +39,70 @@ import {
   partLines,
   seed,
   type Manifest,
+  type SqliteStore,
   type Step,
 } from './backup-fixture.ts';
 
 const DAY = 86_400_000;
 const SLOT = Date.parse('2026-11-28T05:47:00Z');
 const PREFIX = 'backups/2026-11-28T054700Z/';
+/** Home's own condition while the last backup job failed. */
+const FAILED_JOB = [{ code: 'backup_failed', severity: 'warning', metrics: {} }];
 afterEach(closeStores);
+
+/** A backup table's rows, read from its parts (each checked against its hash and row count). */
+function tableRows(bucket: MemoryBucket, table: Manifest['tables'][number]): unknown[] {
+  const rows: unknown[] = [];
+  for (const part of table.parts) rows.push(...partLines(bucket, part).map((line) => JSON.parse(line) as unknown));
+  return rows;
+}
+
+/** Each step of a job but the last stored at most STEP_BYTES of rows, plus the row that crossed it. */
+function expectBoundedSteps(bucket: MemoryBucket, steps: readonly Step[]): void {
+  const known = new Set<string>();
+  for (const done of steps.slice(0, -1)) {
+    const parts = (done.state?.job?.tables ?? [])
+      .flatMap((table) => table.parts)
+      .filter((part) => !known.has(part.key));
+    let bytes = 0;
+    let largest = 0;
+    for (const part of parts) {
+      known.add(part.key);
+      for (const line of partLines(bucket, part)) {
+        bytes += line.length + 1;
+        largest = Math.max(largest, line.length + 1);
+      }
+    }
+    expect(bytes).toBeLessThanOrEqual(STEP_BYTES + largest);
+  }
+}
+
+/**
+ * The retry jobs after a failed one on a bucket that refuses every write, up to MAX_FAILED_JOBS failed jobs in a row,
+ * three failed steps each: each job runs and backup_failed stays. The last step, and when the last job started.
+ */
+async function failRetryJobs(
+  store: SqliteStore,
+  bucket: MemoryBucket,
+  failed: Step | undefined,
+): Promise<{ last: Step | undefined; at: number }> {
+  let last = failed;
+  let at = last?.due ?? 0;
+  for (let job = 1; job < MAX_FAILED_JOBS; job++) {
+    if (job > 1) at = last?.due ?? 0;
+    for (let index = 0; index < 3; index++) {
+      last = await step(store, bucket, at + index * ERROR_RETRY_MS);
+      // The retry job runs, and backup_failed stays.
+      if (index === 0)
+        expect(backupStatus(store.storage, bucket.bucket).facts).toMatchObject({
+          status: 'running',
+          failed_jobs: job,
+        });
+      expect(backupConditions(backupStatus(store.storage, bucket.bucket).facts, last.at)).toEqual(FAILED_JOB);
+    }
+  }
+  return { last, at };
+}
 
 describe('values and clock', () => {
   it('runs daily at 05:47 UTC, and not again on the day of an early backup', () => {
@@ -198,23 +255,7 @@ describe('the daily job', () => {
     store.database.prepare("INSERT INTO website_sync_requests (request_id, at, answer) VALUES ('late', 1, '{}')").run();
     const steps = [first, ...(await backupJob(store, bucket, first.due))];
     expect(steps.length).toBeGreaterThan(2);
-    // Each step stored at most STEP_BYTES of rows, plus the row that crossed it.
-    const known = new Set<string>();
-    for (const done of steps.slice(0, -1)) {
-      const parts = (done.state?.job?.tables ?? [])
-        .flatMap((table) => table.parts)
-        .filter((part) => !known.has(part.key));
-      let bytes = 0;
-      let largest = 0;
-      for (const part of parts) {
-        known.add(part.key);
-        for (const line of partLines(bucket, part)) {
-          bytes += line.length + 1;
-          largest = Math.max(largest, line.length + 1);
-        }
-      }
-      expect(bytes).toBeLessThanOrEqual(STEP_BYTES + largest);
-    }
+    expectBoundedSteps(bucket, steps);
     const last = steps.at(-1);
     expect(last?.at).toBe(SLOT + (steps.length - 1) * CONTINUE_MS);
     expect(last?.state).toMatchObject({
@@ -242,8 +283,7 @@ describe('the daily job', () => {
       expect(table.sql).toMatch(new RegExp(`^CREATE TABLE ${table.name} `));
       // The AUTOINCREMENT table's sequence: the item numbers it handed out.
       expect(table.sequence, table.name).toBe(table.name === 'ops_items' ? 5 : null);
-      const rows: unknown[] = [];
-      for (const part of table.parts) rows.push(...partLines(bucket, part).map((line) => JSON.parse(line) as unknown));
+      const rows = tableRows(bucket, table);
       expect(rows, table.name).toEqual(asBackupRows(source[table.name] ?? []));
       expect(table.rows).toBe(rows.length);
       expect(table.bytes).toBe(table.parts.reduce((sum, part) => sum + part.bytes, 0));
@@ -276,11 +316,8 @@ describe('the daily job', () => {
     const steps = await backupJob(store, bucket, SLOT + ERROR_RETRY_MS);
     expect(steps.at(-1)?.state?.status).toBe('ok');
     const manifest = json<Manifest>(bucket, `${PREFIX}${MANIFEST}`);
-    for (const table of manifest.tables) {
-      const rows: unknown[] = [];
-      for (const part of table.parts) rows.push(...partLines(bucket, part).map((line) => JSON.parse(line) as unknown));
-      expect(rows, table.name).toEqual(asBackupRows(source[table.name] ?? []));
-    }
+    for (const table of manifest.tables)
+      expect(tableRows(bucket, table), table.name).toEqual(asBackupRows(source[table.name] ?? []));
 
     const other = homeStore();
     seed(other.database, 10);
@@ -290,29 +327,15 @@ describe('the daily job', () => {
     for (let index = 0; index < 3; index++) last = await step(other, broken, SLOT + index * ERROR_RETRY_MS);
     expect(last?.state).toMatchObject({ status: 'failed', error_code: 'storage_error', failed_jobs: 1, job: null });
     expect(last?.due).toBe(SLOT + 2 * ERROR_RETRY_MS + FAILED_RETRY_MS);
-    const failedJob = [{ code: 'backup_failed', severity: 'warning', metrics: {} }];
-    expect(backupConditions(backupStatus(other.storage, broken.bucket).facts, SLOT + DAY)).toEqual(failedJob);
+    expect(backupConditions(backupStatus(other.storage, broken.bucket).facts, SLOT + DAY)).toEqual(FAILED_JOB);
     // After MAX_FAILED_JOBS failed jobs in a row, the next try is the next daily slot.
-    let at = last?.due ?? 0;
-    for (let job = 1; job < MAX_FAILED_JOBS; job++) {
-      if (job > 1) at = last?.due ?? 0;
-      for (let index = 0; index < 3; index++) {
-        last = await step(other, broken, at + index * ERROR_RETRY_MS);
-        // The retry job runs, and backup_failed stays.
-        if (index === 0)
-          expect(backupStatus(other.storage, broken.bucket).facts).toMatchObject({
-            status: 'running',
-            failed_jobs: job,
-          });
-        expect(backupConditions(backupStatus(other.storage, broken.bucket).facts, last.at)).toEqual(failedJob);
-      }
-    }
-    expect(last?.state).toMatchObject({ status: 'failed', failed_jobs: MAX_FAILED_JOBS });
-    expect(last?.due).toBe(nextRun(at + 2 * ERROR_RETRY_MS));
+    const retried = await failRetryJobs(other, broken, last);
+    expect(retried.last?.state).toMatchObject({ status: 'failed', failed_jobs: MAX_FAILED_JOBS });
+    expect(retried.last?.due).toBe(nextRun(retried.at + 2 * ERROR_RETRY_MS));
     expect(broken.objects.size).toBe(0);
     // A complete job ends it.
     broken.fail('put', 0);
-    const recovered = await backupJob(other, broken, last?.due ?? 0);
+    const recovered = await backupJob(other, broken, retried.last?.due ?? 0);
     expect(recovered.at(-1)?.state).toMatchObject({ status: 'ok', failed_jobs: 0 });
     expect(backupConditions(backupStatus(other.storage, broken.bucket).facts, recovered.at(-1)?.at ?? 0)).toEqual([]);
   });
