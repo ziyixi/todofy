@@ -43,7 +43,7 @@ struct KitTextField: View {
                 } label: {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Palette.tick)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.kitBare)
                 .accessibilityLabel("Clear")
             }
         }
@@ -201,6 +201,7 @@ private struct KitHoverFillBody: View {
             .overlay {
                 if !active, hover { RoundedRectangle(cornerRadius: radius).strokeBorder(Palette.borderStrong) }
             }
+            .contentShape(RoundedRectangle(cornerRadius: radius))
             .opacity(enabled ? 1 : 0.5)
             .onHover { hover = $0 && enabled }
     }

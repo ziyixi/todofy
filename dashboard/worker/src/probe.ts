@@ -70,18 +70,8 @@ export async function probeUrl(
     return { ok: false, http_status: null, latency_ms: null, error: timedOut ? 'timeout' : 'network_error' };
   }
   const latency = Math.max(0, Math.round(clock() - started));
-  let error: ProbeResult['error'] = null;
-  let reason: string | undefined;
-  if (!target.expect.includes(response.status)) {
-    error = 'http_status';
-    const header = response.headers.get('x-probe-reason');
-    if (header !== null && PROBE_REASON_RE.test(header)) reason = header;
-  } else if (
-    target.content_type !== undefined &&
-    mediaType(response.headers.get('content-type')) !== target.content_type
-  ) {
-    error = 'content_type';
-  }
+  const { reason, ...head } = headError(target, response);
+  let { error } = head;
   let status: OpsStatus | null = null;
   if (error === null && target.body === 'ops_v1') {
     status = await readStatus(response, conform);
@@ -101,6 +91,19 @@ export async function probeUrl(
     ...(reason === undefined ? {} : { reason }),
     ...(status === null ? {} : { status }),
   };
+}
+
+/** What is wrong with `response` before its body is read: its status (with the answer's reason) or its type. */
+function headError(target: ProbeTarget, response: Response): Pick<ProbeResult, 'error' | 'reason'> {
+  if (!target.expect.includes(response.status)) {
+    const header = response.headers.get('x-probe-reason');
+    return header !== null && PROBE_REASON_RE.test(header)
+      ? { error: 'http_status', reason: header }
+      : { error: 'http_status' };
+  }
+  if (target.content_type !== undefined && mediaType(response.headers.get('content-type')) !== target.content_type)
+    return { error: 'content_type' };
+  return { error: null };
 }
 
 /** The body as an OpsStatus, read up to PROBE_BODY_MAX_BYTES (a larger, unreadable or other one is null). */

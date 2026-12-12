@@ -6,7 +6,7 @@ import type { Env } from './types.ts';
 import { HttpError, signToken, verifyToken } from './security.ts';
 import { wake } from './pipeline.ts';
 import { lifecycleStorage, resolvedFloorSQL, resolvedTerminalSQL, safeTerminalSQL } from './lifecycle.ts';
-import { alertOverview, parseStatus } from './alerts.ts';
+import { alertOverview, parseStatus, type AlertOverview } from './alerts.ts';
 import {
   bad,
   boolean,
@@ -20,11 +20,39 @@ import {
   type Row,
 } from './api-common.ts';
 
-export async function currentSettings(env: Env): Promise<Row> {
+/** A retention policy's four periods in days (null: kept forever). */
+type RetentionPolicy = {
+  raw_retention_days: number | null;
+  content_retention_days: number | null;
+  ledger_retention_days: number;
+  resolved_retention_days: number | null;
+};
+/** The app_settings columns the owner API reads. */
+type SettingsRow = RetentionPolicy & {
+  version: number;
+  mode: string;
+  current_endpoint_id: string | null;
+  send_paused: number;
+  retention_days: number | null;
+  lifecycle_policy_version: number;
+  logical_bytes: number;
+  logical_limit_bytes: number;
+  last_backup_at: string | null;
+};
+/** The settings as the owner API answers them: the stored row, the holds in force and the database's size. */
+export type SettingsView = Omit<SettingsRow, 'send_paused'> & {
+  send_paused: boolean;
+  effective_send_paused: boolean;
+  receive_address: string;
+  maintenance_mode: boolean;
+  database_bytes: number | null;
+};
+
+export async function currentSettings(env: Env): Promise<SettingsView> {
   const result = await env.DB.prepare(
     `SELECT version,mode,current_endpoint_id,send_paused,retention_days,lifecycle_policy_version,raw_retention_days,content_retention_days,ledger_retention_days,resolved_retention_days,logical_bytes,logical_limit_bytes,last_backup_at FROM app_settings WHERE id=1`,
-  ).all<Row>();
-  const value = result.results[0] || missing();
+  ).all<SettingsRow>();
+  const value = result.results[0] ?? missing();
   const databaseBytes = Number.isFinite(result.meta.size_after) ? result.meta.size_after : null;
   // The hold sending obeys: the owner's pause, the deployment's FORCE_SEND_PAUSED, pause_sending's (the coordinator's,
   // read only when the others leave sending on) and maintenance, the strictest.
@@ -40,44 +68,53 @@ export async function currentSettings(env: Env): Promise<Row> {
   };
 }
 
-export async function schedulerStatus(env: Env): Promise<Row> {
+/** The capacity ledger as the coordinator reports it (capacity.ts). */
+type Capacity = { initialized: boolean; used_bytes: number; reserved_bytes: number; limit_bytes: number };
+/** The coordinator's queue and capacity, or that it could not be read. */
+export type SchedulerStatus =
+  | {
+      available: true;
+      pending: number;
+      failed: number;
+      oldest_at: string | null;
+      next_alarm_at: string | null;
+      capacity: Capacity | null;
+    }
+  | { available: false; pending: null; failed: null; oldest_at: null; next_alarm_at: null; capacity?: undefined };
+const isCount = (value: unknown): value is number =>
+  typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+/** The coordinator's capacity report, if each of its byte counts is a count. */
+function capacityOf(value: unknown): Capacity | null {
+  if (!isObject(value)) return null;
+  const { initialized, used_bytes, reserved_bytes, limit_bytes } = value;
+  return isCount(used_bytes) && isCount(reserved_bytes) && isCount(limit_bytes)
+    ? { initialized: initialized === true, used_bytes, reserved_bytes, limit_bytes }
+    : null;
+}
+function timestamp(number: unknown): string | null {
+  return typeof number === 'number' && Number.isFinite(number) && Math.abs(number) < 8640000000000000
+    ? new Date(number).toISOString()
+    : null;
+}
+
+export async function schedulerStatus(env: Env): Promise<SchedulerStatus> {
   try {
     const response = await env.COORDINATOR.get(env.COORDINATOR.idFromName('inbox-v1')).fetch(
       'https://coordinator/status',
       { method: 'GET', signal: AbortSignal.timeout(3000) },
     );
     if (!response.ok) throw new Error('scheduler_unavailable');
-    const value = (await response.json()) as Row;
-    if (
-      !Number.isSafeInteger(value.pending) ||
-      value.pending < 0 ||
-      !Number.isSafeInteger(value.failed) ||
-      value.failed < 0
-    )
+    const value: unknown = await response.json();
+    if (!isObject(value) || !isCount(value.pending) || !isCount(value.failed))
       throw new Error('scheduler_invalid_status');
-    const timestamp = (number: unknown) =>
-      typeof number === 'number' && Number.isFinite(number) && Math.abs(number) < 8640000000000000
-        ? new Date(number).toISOString()
-        : null;
-    const capacity =
-      value.capacity &&
-      ['used_bytes', 'reserved_bytes', 'limit_bytes'].every(
-        (key) => Number.isSafeInteger(value.capacity[key]) && value.capacity[key] >= 0,
-      )
-        ? {
-            initialized: value.capacity.initialized === true,
-            used_bytes: value.capacity.used_bytes,
-            reserved_bytes: value.capacity.reserved_bytes,
-            limit_bytes: value.capacity.limit_bytes,
-          }
-        : null;
     return {
       available: true,
       pending: value.pending,
       failed: value.failed,
       oldest_at: timestamp(value.oldest),
       next_alarm_at: timestamp(value.next_alarm),
-      capacity,
+      capacity: capacityOf(value.capacity),
     };
   } catch {
     return { available: false, pending: null, failed: null, oldest_at: null, next_alarm_at: null };
@@ -85,9 +122,9 @@ export async function schedulerStatus(env: Env): Promise<Row> {
 }
 /** A retention period's days (1-3650); `rule` names what was broken (errors.proto INVALID_RETENTION_POLICY). */
 function retentionDays(value: unknown): number {
-  if (!Number.isInteger(value) || (value as number) < 1 || (value as number) > 3650)
-    policyError('保留天数无效', 'days_range');
-  return value as number;
+  if (typeof value !== 'number' || !Number.isInteger(value) || value < 1 || value > 3650)
+    return policyError('保留天数无效', 'days_range');
+  return value;
 }
 function policyError(message: string, rule: string): never {
   throw new HttpError(400, `retention_${rule}`, message);
@@ -96,7 +133,7 @@ function policyDays(value: unknown): number | null {
   return value === null ? null : retentionDays(value);
 }
 /** The policy an input describes: each period `input` holds (null: kept forever), the stored one otherwise. */
-function policyInput(input: Row, old: Row): Row {
+function policyInput(input: Row, old: RetentionPolicy): RetentionPolicy {
   const raw = 'raw_retention_days' in input ? policyDays(input.raw_retention_days) : old.raw_retention_days;
   const content =
     'content_retention_days' in input ? policyDays(input.content_retention_days) : old.content_retention_days;
@@ -130,19 +167,36 @@ const resolvedLive = `FROM messages m INDEXED BY messages_unsettled_idx WHERE m.
  * What a whole retention policy would do, and the token (10 minutes, bound to the owner, the settings' version and the
  * exact policy) that confirms it. `input` holds all four periods (null: kept forever) and apply_existing.
  */
-export async function previewRetention(env: Env, owner: string, input: Row): Promise<Row> {
+/** What a retention policy would do (previewRetention) and the token that confirms it. */
+export type RetentionPreview = RetentionPolicy & {
+  version: number;
+  apply_existing: boolean;
+  historical_messages: number;
+  safe_terminal_messages: number;
+  historical_content_bytes: number;
+  resolved_messages: number;
+  candidates: number;
+  expires_at: string;
+  preview_token: string;
+};
+export async function previewRetention(env: Env, owner: string, input: Row): Promise<RetentionPreview> {
   const settings = await currentSettings(env);
   const expiration = Math.floor(Date.now() / 1000) + 600;
   const policy = policyInput(input, settings),
     applyExisting = input.apply_existing === true;
-  const counts = await required(
+  const history = await required<{
+    historical_messages: number;
+    safe_terminal_messages: number;
+    historical_content_bytes: number;
+  }>(
     env,
     `SELECT count(*) historical_messages,
     COALESCE(sum(CASE WHEN ${safeTerminalSQL()} THEN 1 ELSE 0 END),0) safe_terminal_messages,
     COALESCE(sum(m.content_bytes),0) historical_content_bytes
     FROM messages m WHERE m.origin='cloudflare' AND m.retention_policy_version IS NULL AND m.content_deleted_at IS NULL`,
   );
-  counts.resolved_messages = (await required(env, `SELECT count(*) n ${resolvedLive}`)).n;
+  const resolved = await required<{ n: number }>(env, `SELECT count(*) n ${resolvedLive}`);
+  const counts = { ...history, resolved_messages: resolved.n };
   return {
     version: settings.version,
     ...policy,
@@ -161,23 +215,45 @@ export async function previewRetention(env: Env, owner: string, input: Row): Pro
   };
 }
 
-/**
- * Changes the settings `input` holds (mode, current_endpoint_id, send_paused, the four retention periods) if they are
- * still at `expected` (their version). Enabling or shortening a period, or `applyExisting`, needs the token of a
- * preview of exactly the saved policy (`confirmation`). Answers the stored settings.
- */
-export async function patchSettings(
+/** The periods a policy keeps as a snapshot on each new message: a change bumps the policy version. */
+const SNAPSHOT_PERIODS = ['raw_retention_days', 'content_retention_days', 'ledger_retention_days'] as const;
+/** The periods that can be enabled or shortened, deleting sooner. */
+const SHORTENABLE_PERIODS = ['raw_retention_days', 'content_retention_days', 'resolved_retention_days'] as const;
+const POLICY_PERIODS = [
+  'raw_retention_days',
+  'content_retention_days',
+  'ledger_retention_days',
+  'resolved_retention_days',
+] as const;
+/** Whether `policy` enables or shortens any period `old` had. */
+function shortens(policy: RetentionPolicy, old: RetentionPolicy): boolean {
+  return SHORTENABLE_PERIODS.some((key) => {
+    const next = policy[key],
+      before = old[key];
+    return next !== null && (before === null || next < before);
+  });
+}
+/** Refuses a change that needs a preview's confirmation unless `confirmation` is that preview's token for exactly
+ * this owner, version, policy and apply_existing. */
+async function confirm(
   env: Env,
-  owner: string,
-  input: Row,
-  expected: number,
   confirmation: string | null,
-  applyExisting: boolean,
-): Promise<Row> {
-  const old = await currentSettings(env);
-  if (old.version !== expected) conflict();
-  const mode = input.mode ?? old.mode;
-  if (mode !== 'archive' && mode !== 'forward') bad('mode 只能为 archive 或 forward');
+  preview: { owner: string; expected: number; policy: RetentionPolicy; applyExisting: boolean },
+): Promise<void> {
+  const { owner, expected, policy, applyExisting } = preview;
+  const token = confirmation ? await verifyToken(env, confirmation) : null;
+  if (
+    token?.kind !== 'lifecycle' ||
+    token.owner !== owner ||
+    token.version !== expected ||
+    token.apply_existing !== applyExisting ||
+    POLICY_PERIODS.some((key) => token[key] !== policy[key])
+  ) {
+    throw new HttpError(400, 'retention_confirmation_required', '启用、缩短或应用历史保留策略前需要预览并确认');
+  }
+}
+/** The endpoint deliveries go to under `input` (the stored one unless it holds current_endpoint_id), checked. */
+async function currentEndpointOf(env: Env, input: Row, old: SettingsView, mode: string): Promise<string | null> {
   const endpointID =
     'current_endpoint_id' in input
       ? input.current_endpoint_id === null
@@ -192,34 +268,40 @@ export async function patchSettings(
       'SELECT id FROM webhook_endpoints WHERE id=? AND archived_at IS NULL AND current_revision_id IS NOT NULL',
       endpointID,
     );
+  return endpointID;
+}
+
+/** A change of the settings (patchSettings). */
+export interface SettingsChange {
+  /** The fields to change, by column name. */
+  readonly input: Row;
+  /** The settings' version the request carried. */
+  readonly expected: number;
+  /** A retention preview's token, or null. */
+  readonly confirmation: string | null;
+  /** Whether the policy is applied to the messages stored before it. */
+  readonly applyExisting: boolean;
+}
+/**
+ * Changes the settings `input` holds (mode, current_endpoint_id, send_paused, the four retention periods) if they are
+ * still at `expected` (their version). Enabling or shortening a period, or `applyExisting`, needs the token of a
+ * preview of exactly the saved policy (`confirmation`). Answers the stored settings.
+ */
+export async function patchSettings(env: Env, owner: string, change: SettingsChange): Promise<SettingsView> {
+  const { input, expected, confirmation, applyExisting } = change;
+  const old = await currentSettings(env);
+  if (old.version !== expected) conflict();
+  const mode = input.mode ?? old.mode;
+  if (mode !== 'archive' && mode !== 'forward') return bad('mode 只能为 archive 或 forward');
+  const endpointID = await currentEndpointOf(env, input, old, mode);
   const sendPaused = 'send_paused' in input ? boolean(input.send_paused, 'send_paused') : old.send_paused;
   const policy = policyInput(input, old);
   // Only the fields each new message snapshots bump the policy version.
-  const changed = ['raw_retention_days', 'content_retention_days', 'ledger_retention_days'].some(
-    (key) => policy[key] !== old[key],
-  );
+  const changed = SNAPSHOT_PERIODS.some((key) => policy[key] !== old[key]);
   const resolvedChanged = policy.resolved_retention_days !== old.resolved_retention_days;
-  const shortened = ['raw_retention_days', 'content_retention_days', 'resolved_retention_days'].some(
-    (key) => policy[key] !== null && (old[key] === null || policy[key] < old[key]),
-  );
-  const staged = [
-    'raw_retention_days',
-    'content_retention_days',
-    'ledger_retention_days',
-    'resolved_retention_days',
-  ].some((key) => key in input);
-  if (applyExisting || (staged && shortened)) {
-    const token = confirmation ? await verifyToken(env, confirmation) : null;
-    if (
-      token?.kind !== 'lifecycle' ||
-      token.owner !== owner ||
-      token.version !== expected ||
-      token.apply_existing !== applyExisting ||
-      Object.keys(policy).some((key) => token[key] !== policy[key])
-    ) {
-      throw new HttpError(400, 'retention_confirmation_required', '启用、缩短或应用历史保留策略前需要预览并确认');
-    }
-  }
+  const staged = POLICY_PERIODS.some((key) => key in input);
+  if (applyExisting || (staged && shortens(policy, old)))
+    await confirm(env, confirmation, { owner, expected, policy, applyExisting });
   const policyVersion = old.lifecycle_policy_version + (changed || applyExisting ? 1 : 0),
     stamp = now();
   // retention_days, the single period before storage-v1, is retired: it keeps its stored value.
@@ -263,23 +345,31 @@ export async function patchSettings(
       ).bind(stamp, expected + 1, stamp),
     );
   const results = await env.DB.batch(statements);
-  if (!results[0].meta.changes) conflict();
+  if (!results[0]?.meta.changes) conflict();
   await wake(env);
   return currentSettings(env);
 }
 
-export async function overview(env: Env): Promise<Row> {
-  const settings = await currentSettings(env);
-  const scheduler = await schedulerStatus(env);
-  const storage = await lifecycleStorage(env),
-    alerts = await alertOverview(env);
-  // Trigger-maintained counters keep this O(1) however much history is stored.
-  const counts = await required(
-    env,
-    `SELECT messages,deliveries_pending+deliveries_retry_wait+deliveries_sending pending,
-    deliveries_failed failed,deliveries_delivered delivered FROM app_counters WHERE id=1`,
-  );
-  counts.parse_failed = (await parseStatus(env)).failed;
+/** The overview's message and delivery counts. */
+type OverviewCounts = { messages: number; pending: number; failed: number; delivered: number; parse_failed: number };
+/** What the overview answers (mailhero.ui.v2 Overview). */
+export type OverviewValue = {
+  receive_address: string;
+  counts: OverviewCounts;
+  storage: {
+    logical_bytes: number;
+    limit_bytes: number;
+    database_bytes: number | null;
+    pending_physical_delete_bytes: number;
+  };
+  backup: { last_at: string | null };
+  alerts: AlertOverview;
+  send_paused: boolean;
+  scheduler: SchedulerStatus;
+  warnings: string[];
+};
+/** The warnings the overview shows: capacity, the database's size, failures and holds. */
+function overviewWarnings(env: Env, settings: SettingsView, scheduler: SchedulerStatus, counts: OverviewCounts) {
   const warnings: string[] = [];
   if (Math.max(settings.logical_bytes, scheduler.capacity?.used_bytes ?? 0) >= settings.logical_limit_bytes * 0.7)
     warnings.push('邮件内容与预留空间接近配置容量，请检查 R2/D1 用量和保留设置。');
@@ -296,6 +386,22 @@ export async function overview(env: Env): Promise<Row> {
       warnings.push('后台仍有待办但没有已安排的 alarm，请检查调度器。');
   }
   if (!settings.last_backup_at) warnings.push('尚无已登记的独立备份；D1 Time Travel 不包含 R2 邮件对象。');
+  return warnings;
+}
+
+export async function overview(env: Env): Promise<OverviewValue> {
+  const settings = await currentSettings(env);
+  const scheduler = await schedulerStatus(env);
+  const storage = await lifecycleStorage(env),
+    alerts = await alertOverview(env);
+  // Trigger-maintained counters keep this O(1) however much history is stored.
+  const counters = await required<Omit<OverviewCounts, 'parse_failed'>>(
+    env,
+    `SELECT messages,deliveries_pending+deliveries_retry_wait+deliveries_sending pending,
+    deliveries_failed failed,deliveries_delivered delivered FROM app_counters WHERE id=1`,
+  );
+  const counts = { ...counters, parse_failed: (await parseStatus(env)).failed };
+  const warnings = overviewWarnings(env, settings, scheduler, counts);
   return {
     receive_address: env.RECEIVE_ADDRESS,
     counts,
@@ -313,13 +419,21 @@ export async function overview(env: Env): Promise<Row> {
   };
 }
 
-export async function setupStatus(env: Env): Promise<Row> {
-  const recent = await required(
+/** What the setup checks answer (mailhero.ui.v2 SetupStatus). */
+export type SetupStatusValue = {
+  receive_address: string;
+  address_valid: boolean;
+  scheduler: SchedulerStatus;
+  last_received_at: string | null;
+  checks: Array<{ id: string; label: string; status: string; detail: string }>;
+};
+export async function setupStatus(env: Env): Promise<SetupStatusValue> {
+  const recent = await required<{ last_received_at: string | null }>(
     env,
     `SELECT max(received_at) last_received_at FROM messages WHERE origin='cloudflare'`,
   );
   const scheduler = await schedulerStatus(env);
-  const addressValid = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(env.RECEIVE_ADDRESS ?? '');
+  const addressValid = /^[a-z0-9.!#$%&'*+/=?^_`{|}~-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(env.RECEIVE_ADDRESS);
   return {
     receive_address: env.RECEIVE_ADDRESS,
     address_valid: addressValid,

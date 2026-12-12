@@ -40,7 +40,7 @@ it('warns before cancelling that an owner-resolved exception is later cleaned by
   fireEvent.click(screen.getAllByRole('button', { name: '取消交付' }).at(-1)!);
   await waitFor(() => expect(fake.callsOf('cancelDelivery')).toHaveLength(1));
   expect(fake.callsOf('cancelDelivery')[0]).toMatchObject({ name: `deliveries/${EVENT_ID}` });
-  expect(fake.callsOf('cancelDelivery')[0]['requestId']).toMatch(/^[0-9a-f-]{36}$/);
+  expect(fake.firstCallOf('cancelDelivery')['requestId']).toMatch(/^[0-9a-f-]{36}$/);
 });
 
 it('shows the frozen request and its attempts, and resends as a new event with the message etag', async () => {
@@ -53,7 +53,7 @@ it('shows the frozen request and its attempts, and resends as a new event with t
     `deliveries/${EVENT_ID}/payload`,
     create(DeliveryPayloadSchema, { name: `deliveries/${EVENT_ID}/payload`, body: '{"type":"mail.received.v1"}' }),
   );
-  fake.answer.resendDelivery = async (request) =>
+  fake.answer.resendDelivery = (request) =>
     create(ResendDeliveryResponseSchema, {
       delivery: { name: 'deliveries/new-event', endpoint: request.endpoint, sourceDelivery: request.name },
     });

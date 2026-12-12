@@ -30,6 +30,7 @@ import {
   parseRunId,
   parseRunOpInput,
 } from './ops-catalog.ts';
+import type { CallerPause } from './ops-catalog.ts';
 import type { Env } from './types.ts';
 
 /**
@@ -64,12 +65,55 @@ const AUTH_FAILURES = 3;
 /** The shortest machine token that passes without machine_credential_short. */
 const MIN_TOKEN_LENGTH = 32;
 
-interface RouterSignal {
+interface StatusSignal {
   code: string;
   severity: Severity;
   metrics: Record<string, number>;
   since?: string;
 }
+
+/** The status signals for stuck calls, an old backup, the restore drill, a broken budget premise and an active caller
+ * pause. */
+function statusSignals(
+  now: number,
+  facts: {
+    stale: number;
+    backupAge: number;
+    drill: ReturnType<typeof drillReport>;
+    premises: ReturnType<typeof premiseReport> | null;
+    pause: CallerPause | null;
+  },
+): StatusSignal[] {
+  const { stale, backupAge, drill, premises, pause } = facts;
+  const signals: StatusSignal[] = [];
+  if (stale) signals.push({ code: 'model_execution_unknown', severity: Severity.WARNING, metrics: { count: stale } });
+  if (backupAge > 26 * 3600)
+    signals.push({
+      code: 'backup_stale',
+      severity: Severity.WARNING,
+      metrics: { age_hours: Math.floor(backupAge / 3600) },
+    });
+  // The restore drill every six days (docs/backup.md 恢复演练): a fault it found, or no pass for 7 days.
+  if (drill.failed) signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: {} });
+  if (drill.stale) signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: {} });
+  if (premises && (premises.calls > 0 || premises.batches > 0))
+    signals.push({
+      code: 'budget_premise_broken',
+      severity: Severity.WARNING,
+      metrics: { calls_over_bound: premises.calls, batches_over_reservation: premises.batches },
+    });
+  // pause_background_callers (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): seconds left, since it began.
+  if (pause) {
+    signals.push({
+      code: 'op_paused',
+      severity: Severity.INFO,
+      metrics: { seconds_left: Math.ceil((pause.until - now) / 1000) },
+      since: new Date(pause.since).toISOString(),
+    });
+  }
+  return signals;
+}
+
 const usd = (microusd: number): number => Math.round(microusd / 10_000) / 100;
 
 /** The UTC month's recorded estimate of each limited provider; a failed read is left out. */
@@ -98,9 +142,9 @@ async function spendAndKeySignals(
   env: Env,
   store: Store,
   now: number,
-): Promise<{ signals: RouterSignal[]; counters: Record<string, number> }> {
+): Promise<{ signals: StatusSignal[]; counters: Record<string, number> }> {
   const estimates = await monthEstimates(store, now);
-  const signals: RouterSignal[] = [];
+  const signals: StatusSignal[] = [];
   const anthropic = estimates.find(([provider]) => provider === 'anthropic')?.[1];
   const anthropicStop = PROVIDER_STOP_MICROUSD.anthropic;
   if (anthropic !== undefined && anthropic >= SPEND_WARN_SHARE * anthropicStop && anthropic < anthropicStop)
@@ -166,34 +210,10 @@ export class Ops extends WorkerEntrypoint<Env> implements wire.OpsService, catal
       .catch(() => null);
     const pause = await engine(this.env).callerPause();
     const backupAge = Math.floor((now - (backup.completedMs || backup.startedMs)) / 1000);
-    const backupStale = backupAge > 26 * 3600;
-    const signals = [...spend.signals];
-    if (stuck?.stale)
-      signals.push({ code: 'model_execution_unknown', severity: Severity.WARNING, metrics: { count: stuck.stale } });
-    if (backupStale)
-      signals.push({
-        code: 'backup_stale',
-        severity: Severity.WARNING,
-        metrics: { age_hours: Math.floor(backupAge / 3600) },
-      });
-    // The restore drill every six days (docs/backup.md 恢复演练): a fault it found, or no pass for 7 days.
-    if (drill.failed) signals.push({ code: 'restore_drill_failed', severity: Severity.WARNING, metrics: {} });
-    if (drill.stale) signals.push({ code: 'restore_drill_stale', severity: Severity.WARNING, metrics: {} });
-    if (premises && (premises.calls > 0 || premises.batches > 0))
-      signals.push({
-        code: 'budget_premise_broken',
-        severity: Severity.WARNING,
-        metrics: { calls_over_bound: premises.calls, batches_over_reservation: premises.batches },
-      });
-    // pause_background_callers (ops-catalog.ts; contracts/ops-v1 IMPLEMENTATION.md §1): seconds left, since it began.
-    if (pause) {
-      signals.push({
-        code: 'op_paused',
-        severity: Severity.INFO,
-        metrics: { seconds_left: Math.ceil((pause.until - now) / 1000) },
-        since: new Date(pause.since).toISOString(),
-      });
-    }
+    const signals = [
+      ...spend.signals,
+      ...statusSignals(now, { stale: stuck?.stale ?? 0, backupAge, drill, premises, pause }),
+    ];
     const status = toWire(
       OpsStatusSchema,
       create(OpsStatusSchema, {

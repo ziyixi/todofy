@@ -153,6 +153,51 @@ function changeContext(before: Content, after: Content, diff: DiffResult) {
   };
 }
 
+/** Whether `value` crossed a bound since the `before` value, or moved the trigger's percentage from `notified`. */
+function numberMoves(
+  trigger: Extract<TriggerConfig, { kind: 'number' }>,
+  value: number,
+  before: number | null,
+  notified: number | null,
+): { rose: boolean; fell: boolean; moved: boolean } {
+  return {
+    rose: trigger.upper !== null && value >= trigger.upper && (before === null || before < trigger.upper),
+    fell: trigger.lower !== null && value <= trigger.lower && (before === null || before > trigger.lower),
+    moved:
+      trigger.changePercent > 0 &&
+      notified !== null &&
+      notified !== 0 &&
+      (Math.abs(value - notified) * 100) / Math.abs(notified) >= trigger.changePercent,
+  };
+}
+
+/** The number trigger on `current`: its verdict, summary (`unchanged` when nothing moved) and compared values. */
+function numberVerdict(
+  trigger: Extract<TriggerConfig, { kind: 'number' }>,
+  baseline: Content,
+  previous: Content,
+  current: Content,
+  unchanged: string,
+): { fired: boolean; summary: string; values: { previous: string; current: string } } {
+  if (current.number === null)
+    return { fired: false, summary: '没有读到数值', values: { previous: previous.number ?? '', current: '' } };
+  const value = Number(current.number);
+  const before = previous.number === null ? null : Number(previous.number);
+  const notified = baseline.number === null ? null : Number(baseline.number);
+  const { rose, fell, moved } = numberMoves(trigger, value, before, notified);
+  const compared = rose || fell || !moved ? previous.number : baseline.number;
+  const summary = rose
+    ? '数值升到上限以上'
+    : fell
+      ? '数值降到下限以下'
+      : moved
+        ? `数值变动超过 ${String(trigger.changePercent)}%`
+        : before !== value
+          ? '数值有变化，未达条件'
+          : unchanged;
+  return { fired: rose || fell || moved, summary, values: { previous: compared ?? '', current: current.number } };
+}
+
 /** The trigger on `current`, against the notified `baseline` and the `previous` check's text. */
 export function evaluate(trigger: TriggerConfig, baseline: Content, previous: Content, current: Content): Evaluation {
   const diff = diffLines(baseline.lines, current.lines);
@@ -179,13 +224,17 @@ export function evaluate(trigger: TriggerConfig, baseline: Content, previous: Co
       const fired = changed >= trigger.minLines && share >= trigger.minPercent;
       return result(fired, 'BELOW_THRESHOLD', counts(added, removed));
     }
-    case 'text_appears': {
-      const fired = contains(current.lines, trigger.text) && !contains(previous.lines, trigger.text);
-      return result(fired, 'TRIGGER_NOT_MET', fired ? '关注的文字出现了' : counts(added, removed));
-    }
+    case 'text_appears':
     case 'text_disappears': {
-      const fired = !contains(current.lines, trigger.text) && contains(previous.lines, trigger.text);
-      return result(fired, 'TRIGGER_NOT_MET', fired ? '关注的文字消失了' : counts(added, removed));
+      // Appearing: in the text now and not in the previous one; disappearing: the other way round.
+      const appears = trigger.kind === 'text_appears';
+      const fired =
+        contains(current.lines, trigger.text) === appears && contains(previous.lines, trigger.text) !== appears;
+      return result(
+        fired,
+        'TRIGGER_NOT_MET',
+        fired ? (appears ? '关注的文字出现了' : '关注的文字消失了') : counts(added, removed),
+      );
     }
     case 'new_item': {
       const known = new Set(baseline.keys);
@@ -198,32 +247,8 @@ export function evaluate(trigger: TriggerConfig, baseline: Content, previous: Co
       );
     }
     case 'number': {
-      const before = previous.number === null ? null : Number(previous.number);
-      const notified = baseline.number === null ? null : Number(baseline.number);
-      const value = current.number === null ? null : Number(current.number);
-      if (value === null)
-        return result(false, 'TRIGGER_NOT_MET', '没有读到数值', { previous: previous.number ?? '', current: '' });
-      const rose = trigger.upper !== null && value >= trigger.upper && (before === null || before < trigger.upper);
-      const fell = trigger.lower !== null && value <= trigger.lower && (before === null || before > trigger.lower);
-      const moved =
-        trigger.changePercent > 0 &&
-        notified !== null &&
-        notified !== 0 &&
-        (Math.abs(value - notified) * 100) / Math.abs(notified) >= trigger.changePercent;
-      const compared = rose || fell || !moved ? previous.number : baseline.number;
-      const summary = rose
-        ? '数值升到上限以上'
-        : fell
-          ? '数值降到下限以下'
-          : moved
-            ? `数值变动超过 ${String(trigger.changePercent)}%`
-            : before !== value
-              ? '数值有变化，未达条件'
-              : counts(added, removed);
-      return result(rose || fell || moved, 'TRIGGER_NOT_MET', summary, {
-        previous: compared ?? '',
-        current: current.number ?? '',
-      });
+      const verdict = numberVerdict(trigger, baseline, previous, current, counts(added, removed));
+      return result(verdict.fired, 'TRIGGER_NOT_MET', verdict.summary, verdict.values);
     }
     case 'availability': {
       const before = previous.availability ?? '';

@@ -15,6 +15,8 @@ exports_files(
 copied_source_files(
     name = "types_srcs",
     srcs = [
+        "api-settings.ts",
+        "api-status.ts",
         "api.ts",
         "auth.ts",
         "backup.ts",
@@ -32,6 +34,7 @@ copied_source_files(
         "ids.ts",
         "index.ts",
         "label-identity.ts",
+        "label-sync.ts",
         "limits.ts",
         "mask.ts",
         "mime.ts",
@@ -260,6 +263,7 @@ ts_source_library(
         "//proto/common/backup/v1:ts",
         "//proto/common/errors/v1:ts",
         "//proto/mailsort/ui/v2:ts",
+        "//proto/ts:field-mask",
         "//proto/ts:rpc-status",
     ],
 )
@@ -276,10 +280,13 @@ ts_source_library(
 ts_source_library(
     name = "module_group_17",
     srcs = [
+        ":api-settings.ts",
+        ":api-status.ts",
         ":api.ts",
         ":classification-model.ts",
         ":classifier-config.ts",
         ":env.ts",
+        ":label-sync.ts",
         ":model.ts",
         ":ops-status.ts",
         ":pipeline.ts",
@@ -335,6 +342,16 @@ alias(
 )
 
 alias(
+    name = "api-settings",
+    actual = ":module_group_17",
+)
+
+alias(
+    name = "api-status",
+    actual = ":module_group_17",
+)
+
+alias(
     name = "classification-model",
     actual = ":module_group_17",
 )
@@ -346,6 +363,11 @@ alias(
 
 alias(
     name = "env",
+    actual = ":module_group_17",
+)
+
+alias(
+    name = "label-sync",
     actual = ":module_group_17",
 )
 

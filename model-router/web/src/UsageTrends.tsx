@@ -14,6 +14,100 @@ const HEIGHT = 150;
 const PAD = 12;
 const utcLabel = (value: string, hourly: boolean) => (hourly ? value.slice(11, 16) : value.slice(5, 10));
 
+/** A series' value at one point, with the calls its estimate leaves out. */
+function valueText(item: Series, index: number, format: (value: number) => string): string {
+  const value = item.values[index];
+  const unpriced = item.unpriced?.[index] ?? 0;
+  return `${value === null ? '未提供' : format(value ?? 0)}${unpriced ? ` · ${count(unpriced)} 次未计入` : ''}`;
+}
+
+function TrendLegend({ series }: { series: readonly Series[] }) {
+  return (
+    <ul className="chart-legend">
+      {series.map((item, index) => (
+        <li key={item.label}>
+          <span className={`chart-key chart-series-${index}`} />
+          {item.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TrendReading({
+  active,
+  points,
+  series,
+  format,
+}: {
+  active: number | null;
+  points: readonly UsagePoint[];
+  series: readonly Series[];
+  format: (value: number) => string;
+}) {
+  return (
+    <div className="chart-reading small" aria-live="polite">
+      {active === null ? (
+        <span className="muted">移至图表或用方向键查看数值</span>
+      ) : (
+        <>
+          <strong>{points[active]?.time.slice(0, 16).replace('T', ' ')} UTC</strong>
+          {series.map((item) => (
+            <span key={item.label}>
+              {item.label}：{valueText(item, active, format)}
+            </span>
+          ))}
+        </>
+      )}
+    </div>
+  );
+}
+
+function TrendTable({
+  title,
+  points,
+  series,
+  hourly,
+  format,
+}: {
+  title: string;
+  points: readonly UsagePoint[];
+  series: readonly Series[];
+  hourly: boolean;
+  format: (value: number) => string;
+}) {
+  return (
+    <details className="chart-table">
+      <summary>数据表</summary>
+      <div className="table-scroll">
+        <table>
+          <caption className="visually-hidden">{title}数据（UTC）</caption>
+          <thead>
+            <tr>
+              <th scope="col">时间</th>
+              {series.map((item) => (
+                <th scope="col" key={item.label}>
+                  {item.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {points.map((point, index) => (
+              <tr key={point.time}>
+                <th scope="row">{point.time.slice(0, hourly ? 16 : 10).replace('T', ' ')}</th>
+                {series.map((item) => (
+                  <td key={item.label}>{valueText(item, index, format)}</td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
+  );
+}
+
 function Trend({
   title,
   points,
@@ -50,11 +144,6 @@ function Trend({
       })
       .join(' ');
   }
-  function valueText(item: Series, index: number): string {
-    const value = item.values[index];
-    const unpriced = item.unpriced?.[index] ?? 0;
-    return `${value === null ? '未提供' : format(value ?? 0)}${unpriced ? ` · ${count(unpriced)} 次未计入` : ''}`;
-  }
   function hover(event: PointerEvent<SVGSVGElement>) {
     const bounds = event.currentTarget.getBoundingClientRect();
     const position = ((event.clientX - bounds.left) / bounds.width) * WIDTH;
@@ -71,14 +160,7 @@ function Trend({
         <h2 id={id}>{title}</h2>
         <span className="small muted">UTC · {hourly ? '每小时' : '每日'}</span>
       </figcaption>
-      <ul className="chart-legend">
-        {series.map((item, index) => (
-          <li key={item.label}>
-            <span className={`chart-key chart-series-${index}`} />
-            {item.label}
-          </li>
-        ))}
-      </ul>
+      <TrendLegend series={series} />
       <div className="chart-scale small muted">
         <span>{format(peak)}</span>
       </div>
@@ -131,49 +213,9 @@ function Trend({
         <span>{utcLabel(points[0]?.time ?? '', hourly)}</span>
         <span>{utcLabel(points.at(-1)?.time ?? '', hourly)}</span>
       </div>
-      <div className="chart-reading small" aria-live="polite">
-        {active === null ? (
-          <span className="muted">移至图表或用方向键查看数值</span>
-        ) : (
-          <>
-            <strong>{points[active]?.time.slice(0, 16).replace('T', ' ')} UTC</strong>
-            {series.map((item) => (
-              <span key={item.label}>
-                {item.label}：{valueText(item, active)}
-              </span>
-            ))}
-          </>
-        )}
-      </div>
+      <TrendReading active={active} points={points} series={series} format={format} />
       <p className="small muted chart-note">{note}</p>
-      <details className="chart-table">
-        <summary>数据表</summary>
-        <div className="table-scroll">
-          <table>
-            <caption className="visually-hidden">{title}数据（UTC）</caption>
-            <thead>
-              <tr>
-                <th scope="col">时间</th>
-                {series.map((item) => (
-                  <th scope="col" key={item.label}>
-                    {item.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {points.map((point, index) => (
-                <tr key={point.time}>
-                  <th scope="row">{point.time.slice(0, hourly ? 16 : 10).replace('T', ' ')}</th>
-                  {series.map((item) => (
-                    <td key={item.label}>{valueText(item, index)}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
+      <TrendTable title={title} points={points} series={series} hourly={hourly} format={format} />
     </figure>
   );
 }

@@ -41,7 +41,43 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-
 // object's lifetime.
 const REQUEST_WINDOW_MS = 30 * 86_400_000;
 const MAX_REQUESTS = 1000;
-type Row = Record<string, any>;
+type Lease = NonNullable<ReturnType<BackupState['current']>>;
+/** One deletion-journal entry: a message's raw content or whole content deleted at a time. */
+type Deletion = { id: string; scope: string; deleted_at: string };
+/** A copy the previous Worker recorded in native_backup_copies. */
+type CopyRow = {
+  path: string;
+  kind: NativeBackupFile['kind'];
+  bytes: number;
+  sha256: string;
+  object_key: string | null;
+};
+/** The snapshot coordinator's exports (backup-state.ts) as this runner reads them. */
+type SchemaExport = { tables: string[] };
+type TableExport = { next_offset: number | null };
+type ObjectsExport = { objects: NativeBackupObject[]; next_cursor: string | null; complete: boolean };
+/** The message columns validation reads to find the files a message refers to. */
+type MessageRefs = {
+  cursor: number;
+  content_deleted_at: string | null;
+  raw_expired_at: string | null;
+  origin: string;
+  raw_key: string | null;
+  parsed_key: string | null;
+  parse_state: string;
+};
+/** The delivery columns validation reads to find its payload and its message. */
+type DeliveryRefs = {
+  cursor: number;
+  live_message_id: string | null;
+  content_deleted_at: string | null;
+  payload_key: string | null;
+  state: string;
+  last_error: string | null;
+  payload_size_bytes: number;
+  payload_sha256: string;
+};
+type StepResult = { bytes: number; stop?: boolean };
 type Phase =
   | 'idle'
   | 'begin'
@@ -94,7 +130,7 @@ interface Run {
 interface Progress {
   objects: NativeBackupObject[];
   files: NativeBackupFile[];
-  deletions: Row[];
+  deletions: Deletion[];
 }
 /** The end of a manual snapshot, reported once its final phase is saved (in the same synchronous step). */
 export interface ManualBackupEnd {
@@ -105,15 +141,40 @@ export interface ManualBackupEnd {
   bytes: number | null;
 }
 const encode = (value: unknown): Uint8Array => new TextEncoder().encode(canonicalJSON(value));
-const fail = (code: string): never => {
+function fail(code: string): never {
   throw new Error(code);
-};
+}
+/** A value an earlier phase saved. Its absence would be a bug, so the run fails as an unknown error
+ * (native_backup_failed) instead of going on without it. */
+function present<T>(value: T | null | undefined, name: string): T {
+  if (value === undefined || value === null) throw new Error(`missing ${name}`);
+  return value;
+}
+/** An R2 body's stream: R2 yields bytes, which the Workers types leave as any. */
+const r2Bytes = (object: R2ObjectBody): ReadableStream<Uint8Array> => object.body as ReadableStream<Uint8Array>;
+const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null;
+/** A deletion-journal entry whose fields are well formed and match the key it is stored under; null otherwise. */
+function deletionOf(value: unknown, key: string): Deletion | null {
+  if (!isObject(value)) return null;
+  const { id, scope, deleted_at } = value;
+  if (
+    typeof id !== 'string' ||
+    !UUID.test(id) ||
+    (scope !== 'raw' && scope !== 'content') ||
+    typeof deleted_at !== 'string' ||
+    !Number.isFinite(Date.parse(deleted_at)) ||
+    key !== `deletion-journal/${id}/${scope}.json`
+  )
+    return null;
+  return { id, scope, deleted_at };
+}
 
 export function nextNativeBackupAt(now: number, schedule = '04:17'): number {
   if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(schedule)) throw new Error('native_backup_schedule_invalid');
-  const [hour, minute] = schedule.split(':').map(Number),
+  const hour = Number(schedule.slice(0, 2)),
+    minute = Number(schedule.slice(3)),
     next = new Date(now);
-  next.setUTCHours(hour!, minute!, 0, 0);
+  next.setUTCHours(hour, minute, 0, 0);
   if (next.getTime() <= now) next.setUTCDate(next.getUTCDate() + 1);
   return next.getTime();
 }
@@ -129,7 +190,7 @@ export class NativeBackupRunner {
   private spent = { bytes: 0, subrequests: 0, queries: 0 };
   private objects: NativeBackupObject[] = [];
   private copiedFiles = new Map<string, NativeBackupFile>();
-  private deletions: Row[] = [];
+  private deletions: Deletion[] = [];
   private progressDirty = false;
   private readonly manualEnded?: (end: ManualBackupEnd) => void;
   constructor(
@@ -161,7 +222,7 @@ export class NativeBackupRunner {
   private read(): Run {
     return JSON.parse(
       this.storage.sql.exec<{ value: string }>('SELECT value FROM native_backup_control WHERE id=1').one().value,
-    );
+    ) as Run;
   }
   private save(run: Run): void {
     const value = JSON.stringify(run),
@@ -190,7 +251,7 @@ export class NativeBackupRunner {
     if (run.phase === 'failed' && run.manual_required) return null;
     return this.active(run) || this.enabled() ? run.next_at : null;
   }
-  status(): Row {
+  status() {
     const run = this.read();
     return {
       build_sha: this.env.BUILD_SHA ?? null,
@@ -203,7 +264,7 @@ export class NativeBackupRunner {
       verification: run.marker?.proof ?? null,
     };
   }
-  requestRun(id: string): Row {
+  requestRun(id: string) {
     if (!UUID.test(id)) fail('native_backup_request_invalid');
     this.storage.sql.exec('DELETE FROM native_backup_requests WHERE created<?', Date.now() - REQUEST_WINDOW_MS);
     if (this.storage.sql.exec('SELECT id FROM native_backup_requests WHERE id=?', id).toArray().length) {
@@ -259,8 +320,22 @@ export class NativeBackupRunner {
     this.storage.sql.exec('DELETE FROM native_backup_copies');
     this.storage.sql.exec('DELETE FROM native_backup_deletions');
   }
-  private ready(run: Run): void {
+  /** The run's backup ID while its lease is still ready for the native executor. */
+  private ready(run: Run): string {
     if (!run.id || !this.backup.nativeReady(run.id)) fail('native_backup_lease_expired');
+    return run.id;
+  }
+  /** The lease a running snapshot holds; a missing one fails the run as an unknown error. */
+  private lease(): Lease {
+    return present(this.backup.current(), 'backup lease');
+  }
+  /** BACKUP_STORE, checked when the run began; losing it later fails the run as an unknown error. */
+  private store(): R2Bucket {
+    return present(this.env.BACKUP_STORE, 'BACKUP_STORE');
+  }
+  /** Where a snapshot file is written. */
+  private key(run: Run, path: string): string {
+    return `${present(run.prefix, 'snapshot prefix')}/${path}`;
   }
   private limit(run: Run): number {
     const bytes = run.max_bytes ?? Number(this.env.NATIVE_BACKUP_MAX_BYTES ?? MAX_SNAPSHOT_BYTES);
@@ -268,7 +343,7 @@ export class NativeBackupRunner {
     return bytes;
   }
   private adopt(run: Run): void {
-    const lease = this.backup.current()!;
+    const lease = this.lease();
     run.id = lease.id;
     run.date = lease.created_at.slice(0, 10);
     run.prefix = `snapshots-v2/${run.date}/${run.id}`;
@@ -277,8 +352,8 @@ export class NativeBackupRunner {
   private file(path: string): NativeBackupFile | undefined {
     return this.copiedFiles.get(path);
   }
-  private workKey(run: Run, slot: number): string {
-    return `native-work/${run.id}/${slot % 2}.json`;
+  private workKey(id: string, slot: number): string {
+    return `native-work/${id}/${slot % 2}.json`;
   }
   private async loadProgress(run: Run): Promise<void> {
     this.objects = [];
@@ -286,20 +361,29 @@ export class NativeBackupRunner {
     this.deletions = [];
     this.progressDirty = false;
     if (!run.id || ['commit', 'marker', 'prune', 'cleanup'].includes(run.phase)) return;
-    let progress: Progress = { objects: [], files: [], deletions: [] };
-    if (run.work !== undefined) {
-      this.spent.subrequests++;
-      const saved = await this.env.BACKUP_STORE!.get(this.workKey(run, run.work));
-      if (!saved) fail('native_backup_checkpoint_missing');
-      progress = JSON.parse(new TextDecoder().decode(await boundedBytes(saved!.body, SOURCE_LIMIT)));
-    } else if (run.id) {
-      // Finish a snapshot already running on the previous Worker without changing its identity or format.
-      progress.objects = this.storage.sql
-        .exec<{ metadata: string }>('SELECT metadata FROM backup_objects WHERE backup_id=? ORDER BY key', run.id)
+    const progress =
+      run.work !== undefined ? await this.savedProgress(run.id, run.work) : this.legacyProgress(run, run.id);
+    this.objects = progress.objects;
+    this.copiedFiles = new Map(progress.files.map((file) => [file.path, file]));
+    this.deletions = progress.deletions;
+    this.progressDirty =
+      run.work === undefined && !!(progress.objects.length || progress.files.length || progress.deletions.length);
+  }
+  private async savedProgress(id: string, work: number): Promise<Progress> {
+    this.spent.subrequests++;
+    const saved = await this.store().get(this.workKey(id, work));
+    if (!saved) fail('native_backup_checkpoint_missing');
+    return JSON.parse(new TextDecoder().decode(await boundedBytes(saved.body, SOURCE_LIMIT))) as Progress;
+  }
+  /** Finish a snapshot already running on the previous Worker without changing its identity or format. */
+  private legacyProgress(run: Run, id: string): Progress {
+    const progress: Progress = {
+      objects: this.storage.sql
+        .exec<{ metadata: string }>('SELECT metadata FROM backup_objects WHERE backup_id=? ORDER BY key', id)
         .toArray()
-        .map((row) => JSON.parse(row.metadata));
-      progress.files = this.storage.sql
-        .exec<Row>('SELECT * FROM native_backup_copies ORDER BY path')
+        .map((row) => JSON.parse(row.metadata) as NativeBackupObject),
+      files: this.storage.sql
+        .exec<CopyRow>('SELECT * FROM native_backup_copies ORDER BY path')
         .toArray()
         .map((row) => ({
           path: row.path,
@@ -307,30 +391,26 @@ export class NativeBackupRunner {
           bytes: row.bytes,
           sha256: row.sha256,
           ...(row.object_key ? { object_key: row.object_key } : {}),
-        }));
-      progress.deletions = this.storage.sql
-        .exec<Row>('SELECT id,scope,deleted_at FROM native_backup_deletions ORDER BY id,scope')
-        .toArray();
-      if (run.phase === 'journal') {
-        // The old per-item SQL upserts could be ahead of its page cursor; re-read this small ledger once.
-        progress.deletions = [];
-        run.journal_cursor = null;
-        run.journal_done = false;
-        run.journal_count = 0;
-      }
-      if (run.phase === 'inventory' && progress.objects.length) {
-        const lease = this.backup.current()!;
-        run.inventory_count = progress.objects.length;
-        run.inventory_bytes = progress.objects.reduce((sum, object) => sum + object.size, 0);
-        run.inventory_cursor = lease.object_cursor;
-        if (lease.objects_done) run.phase = 'copy';
-      }
+        })),
+      deletions: this.storage.sql
+        .exec<Deletion>('SELECT id,scope,deleted_at FROM native_backup_deletions ORDER BY id,scope')
+        .toArray(),
+    };
+    if (run.phase === 'journal') {
+      // The old per-item SQL upserts could be ahead of its page cursor; re-read this small ledger once.
+      progress.deletions = [];
+      run.journal_cursor = null;
+      run.journal_done = false;
+      run.journal_count = 0;
     }
-    this.objects = progress.objects;
-    this.copiedFiles = new Map(progress.files.map((file) => [file.path, file]));
-    this.deletions = progress.deletions;
-    this.progressDirty =
-      run.work === undefined && !!(progress.objects.length || progress.files.length || progress.deletions.length);
+    if (run.phase === 'inventory' && progress.objects.length) {
+      const lease = this.lease();
+      run.inventory_count = progress.objects.length;
+      run.inventory_bytes = progress.objects.reduce((sum, object) => sum + object.size, 0);
+      run.inventory_cursor = lease.object_cursor;
+      if (lease.objects_done) run.phase = 'copy';
+    }
+    return progress;
   }
   private async checkpoint(run: Run): Promise<void> {
     if (run.id && this.progressDirty) {
@@ -339,7 +419,7 @@ export class NativeBackupRunner {
       if (body.byteLength > SOURCE_LIMIT) fail('native_backup_checkpoint_limit');
       // Two slots keep the current checkpoint intact until its replacement and DO cursor are durable.
       this.spent.subrequests++;
-      await this.env.BACKUP_STORE!.put(this.workKey(run, work), body, {
+      await this.store().put(this.workKey(run.id, work), body, {
         httpMetadata: { contentType: 'application/json' },
       });
       run.work = work;
@@ -357,20 +437,23 @@ export class NativeBackupRunner {
       });
     }
     if (run.id && ['complete', 'failed'].includes(run.phase)) {
-      await this.env.BACKUP_STORE!.delete([this.workKey(run, 0), this.workKey(run, 1)]);
+      // A named bucket, so the backup cleanup audit (test_backup_cleanups.py) still finds this delete.
+      const store = this.store();
+      await store.delete([this.workKey(run.id, 0), this.workKey(run.id, 1)]);
     }
   }
-  private async exported(run: Run, path: string): Promise<{ bytes: Uint8Array; value: Row }> {
-    this.ready(run);
+  /** An export of the snapshot coordinator: its bytes as copied, and its JSON. */
+  private async exported(run: Run, path: string): Promise<{ bytes: Uint8Array; value: unknown }> {
+    const id = this.ready(run);
     const response = await this.backup.fetch(
-      new Request(`https://coordinator/backup/${path}${path.includes('?') ? '&' : '?'}backup_id=${run.id}`),
+      new Request(`https://coordinator/backup/${path}${path.includes('?') ? '&' : '?'}backup_id=${id}`),
       'native',
     );
     // An export makes at most one call: a D1 query for the database, an R2 list for the objects.
     this.spent.subrequests++;
     if (path.startsWith('database')) this.spent.queries++;
     if (!response?.ok) fail('native_backup_export_failed');
-    const bytes = await boundedBytes(response!.body, SOURCE_LIMIT);
+    const bytes = await boundedBytes(response.body, SOURCE_LIMIT);
     this.ready(run);
     try {
       return { bytes, value: JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes)) };
@@ -397,13 +480,13 @@ export class NativeBackupRunner {
     run.bytes = (run.bytes ?? 0) + file.bytes;
   }
   private async readback(key: string, bytes: number, expected: string): Promise<void> {
-    const object = await this.env.BACKUP_STORE!.get(key);
+    const object = await this.store().get(key);
     if (!object || object.size !== bytes) fail('native_backup_readback_failed');
-    const checked = await sha256Stream(object!.body);
+    const checked = await sha256Stream(r2Bytes(object));
     if (checked.bytes !== bytes || checked.sha256 !== expected) fail('native_backup_readback_failed');
   }
   private async copyBytes(run: Run, path: string, kind: NativeBackupFile['kind'], bytes: Uint8Array): Promise<number> {
-    this.ready(run);
+    const id = this.ready(run);
     const checksum = await sha256Bytes(bytes),
       existing = this.file(path);
     if (existing) {
@@ -412,11 +495,11 @@ export class NativeBackupRunner {
       return 0;
     }
     this.checkNewFile(run, bytes.byteLength);
-    const key = `${run.prefix}/${path}`;
+    const key = this.key(run, path);
     this.spent.subrequests += 2;
-    await this.env.BACKUP_STORE!.put(key, bytes, {
+    await this.store().put(key, bytes, {
       httpMetadata: { contentType: 'application/json' },
-      customMetadata: { backup_id: run.id!, sha256: checksum },
+      customMetadata: { backup_id: id, sha256: checksum },
     });
     await this.readback(key, bytes.byteLength, checksum);
     this.register(run, { path, kind, bytes: bytes.byteLength, sha256: checksum });
@@ -451,25 +534,25 @@ export class NativeBackupRunner {
     return queued.bytes;
   }
   private async copyObject(run: Run, source: NativeBackupObject, path: string): Promise<void> {
-    this.ready(run);
+    const id = this.ready(run);
     this.spent.subrequests += 4;
     // The first streaming read obtains a full SHA for metadata. The second uses
     // the same frozen ETag and an exact-length stream. Neither buffers the mail.
     const first = await this.env.MAIL_STORE.get(source.key, { onlyIf: { etagMatches: source.etag } });
     if (!first || !('body' in first) || first.size !== source.size) fail('native_backup_source_changed');
-    const checksum = await sha256Stream((first as R2ObjectBody).body);
+    const checksum = await sha256Stream(r2Bytes(first));
     if (checksum.bytes !== source.size) fail('native_backup_source_changed');
     this.ready(run);
     const second = await this.env.MAIL_STORE.get(source.key, { onlyIf: { etagMatches: source.etag } });
     if (!second || !('body' in second) || second.size !== source.size) fail('native_backup_source_changed');
-    const key = `${run.prefix}/${path}`,
+    const key = this.key(run, path),
       fixed = new FixedLengthStream(source.size);
-    const pipe = (second as R2ObjectBody).body.pipeTo(fixed.writable);
+    const pipe = r2Bytes(second).pipeTo(fixed.writable);
     pipe.catch(() => {});
     try {
-      await this.env.BACKUP_STORE!.put(key, fixed.readable, {
+      await this.store().put(key, fixed.readable, {
         httpMetadata: { contentType: 'application/octet-stream' },
-        customMetadata: { backup_id: run.id!, sha256: checksum.sha256 },
+        customMetadata: { backup_id: id, sha256: checksum.sha256 },
       });
       await pipe;
     } catch (error) {
@@ -490,80 +573,94 @@ export class NativeBackupRunner {
     this.spent.subrequests++;
     this.spent.queries++;
     if (run.validation_table === 'messages') {
-      const rows = (
-        await this.env.DB.prepare(
-          `SELECT rowid AS cursor,id,content_deleted_at,raw_expired_at,origin,raw_key,parsed_key,parse_state
-        FROM messages WHERE rowid>? ORDER BY rowid LIMIT 10`,
-        )
-          .bind(run.validation_cursor ?? 0)
-          .all<Row>()
-      ).results;
-      for (const message of rows) {
-        if (!message.content_deleted_at) {
-          if (!message.raw_expired_at && (message.origin !== 'synthetic_test' || message.raw_key))
-            await this.reference(message.raw_key, 'raw');
-          if (message.parsed_key || message.parse_state === 'ready') {
-            const file = await this.reference(message.parsed_key, 'parsed');
-            // Read back like a copy: one R2 call, and its bytes count toward the tick's.
-            this.spent.subrequests++;
-            this.spent.bytes += file.bytes;
-            const saved = await this.env.BACKUP_STORE!.get(`${run.prefix}/${file.path}`);
-            if (!saved || saved.size !== file.bytes) fail('native_backup_parsed_reference_invalid');
-            const bytes = await boundedBytes(saved!.body, SOURCE_LIMIT);
-            if ((await sha256Bytes(bytes)) !== file.sha256) fail('native_backup_parsed_reference_invalid');
-            let parsed: Row;
-            try {
-              parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
-            } catch {
-              return fail('native_backup_parsed_reference_invalid');
-            }
-            if (!Array.isArray(parsed!.attachments)) fail('native_backup_parsed_reference_invalid');
-            for (const attachment of parsed!.attachments) {
-              if (!attachment || typeof attachment !== 'object') fail('native_backup_attachment_reference_invalid');
-              if (attachment.storage_status !== 'omitted') await this.reference(attachment.r2_key, 'attachment');
-            }
-          }
-        }
-        run.validation_cursor = message.cursor;
-      }
-      if (rows.length < 10) {
-        run.validation_table = 'deliveries';
-        run.validation_cursor = 0;
-      }
+      await this.validateMessages(run);
       return false;
     }
+    return await this.validateDeliveries(run);
+  }
+  private async validateMessages(run: Run): Promise<void> {
+    const rows = (
+      await this.env.DB.prepare(
+        `SELECT rowid AS cursor,id,content_deleted_at,raw_expired_at,origin,raw_key,parsed_key,parse_state
+        FROM messages WHERE rowid>? ORDER BY rowid LIMIT 10`,
+      )
+        .bind(run.validation_cursor ?? 0)
+        .all<MessageRefs>()
+    ).results;
+    for (const message of rows) {
+      if (!message.content_deleted_at) await this.messageReferences(run, message);
+      run.validation_cursor = message.cursor;
+    }
+    if (rows.length < 10) {
+      run.validation_table = 'deliveries';
+      run.validation_cursor = 0;
+    }
+  }
+  /** A message's raw file and parsed file, unless expired or never stored, are in the snapshot. */
+  private async messageReferences(run: Run, message: MessageRefs): Promise<void> {
+    if (!message.raw_expired_at && (message.origin !== 'synthetic_test' || message.raw_key))
+      await this.reference(message.raw_key, 'raw');
+    if (message.parsed_key || message.parse_state === 'ready')
+      await this.parsedReference(run, await this.reference(message.parsed_key, 'parsed'));
+  }
+  /** The copied parsed file reads back whole, and every attachment it stores is in the snapshot too. */
+  private async parsedReference(run: Run, file: NativeBackupFile): Promise<void> {
+    // Read back like a copy: one R2 call, and its bytes count toward the tick's.
+    this.spent.subrequests++;
+    this.spent.bytes += file.bytes;
+    const saved = await this.store().get(this.key(run, file.path));
+    if (!saved || saved.size !== file.bytes) fail('native_backup_parsed_reference_invalid');
+    const bytes = await boundedBytes(saved.body, SOURCE_LIMIT);
+    if ((await sha256Bytes(bytes)) !== file.sha256) fail('native_backup_parsed_reference_invalid');
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+    } catch {
+      return fail('native_backup_parsed_reference_invalid');
+    }
+    const attachments: unknown = isObject(parsed) ? parsed.attachments : undefined;
+    if (!Array.isArray(attachments)) fail('native_backup_parsed_reference_invalid');
+    const list: unknown[] = attachments;
+    for (const attachment of list) {
+      if (!isObject(attachment)) fail('native_backup_attachment_reference_invalid');
+      if (attachment.storage_status !== 'omitted') await this.reference(attachment.r2_key, 'attachment');
+    }
+  }
+  private async validateDeliveries(run: Run): Promise<boolean> {
     const rows = (
       await this.env.DB.prepare(
         `SELECT d.rowid AS cursor,d.*,m.id AS live_message_id,m.content_deleted_at
       FROM deliveries d LEFT JOIN messages m ON m.id=d.message_id WHERE d.rowid>? ORDER BY d.rowid LIMIT 100`,
       )
         .bind(run.validation_cursor ?? 0)
-        .all<Row>()
+        .all<DeliveryRefs>()
     ).results;
     const emptyHash = await sha256Bytes(new Uint8Array());
     for (const delivery of rows) {
       if (!delivery.live_message_id) fail('native_backup_delivery_message_missing');
-      if (!delivery.content_deleted_at) {
-        if (
-          delivery.payload_key === null &&
-          delivery.state === 'failed' &&
-          ['invalid_payload', 'message_needs_review'].includes(delivery.last_error)
-        ) {
-          if (delivery.payload_size_bytes !== 0 || delivery.payload_sha256 !== emptyHash)
-            fail('native_backup_payload_reference_missing');
-        } else {
-          const file = await this.reference(delivery.payload_key, 'payload');
-          if (file.bytes !== delivery.payload_size_bytes || file.sha256 !== delivery.payload_sha256)
-            fail('native_backup_payload_reference_mismatch');
-        }
-      }
+      if (!delivery.content_deleted_at) await this.payloadReference(delivery, emptyHash);
       run.validation_cursor = delivery.cursor;
     }
     return rows.length < 100;
   }
+  /** A delivery's payload is in the snapshot, except a failed one that never stored a payload. */
+  private async payloadReference(delivery: DeliveryRefs, emptyHash: string): Promise<void> {
+    if (
+      delivery.payload_key === null &&
+      delivery.state === 'failed' &&
+      (delivery.last_error === 'invalid_payload' || delivery.last_error === 'message_needs_review')
+    ) {
+      if (delivery.payload_size_bytes !== 0 || delivery.payload_sha256 !== emptyHash)
+        fail('native_backup_payload_reference_missing');
+      return;
+    }
+    const file = await this.reference(delivery.payload_key, 'payload');
+    if (file.bytes !== delivery.payload_size_bytes || file.sha256 !== delivery.payload_sha256)
+      fail('native_backup_payload_reference_mismatch');
+  }
   private async writeManifest(run: Run): Promise<void> {
-    this.ready(run);
-    const lease = this.backup.current()!,
+    const id = this.ready(run);
+    const lease = this.lease(),
       files: NativeBackupFile[] = [];
     let budget = 0;
     for (const file of [...this.copiedFiles.values()].sort((a, b) => a.path.localeCompare(b.path))) {
@@ -577,12 +674,12 @@ export class NativeBackupRunner {
       version: 2,
       format: 'mailhero.native-backup.v2',
       encrypted: false,
-      backup_id: run.id!,
+      backup_id: id,
       created_at: lease.created_at,
-      cut_at: lease.cut_at!,
-      cut_seq: lease.cut_seq!,
+      cut_at: present(lease.cut_at, 'cut time'),
+      cut_seq: present(lease.cut_seq, 'cut sequence'),
       build_sha: this.env.BUILD_SHA ?? null,
-      source_manifest_sha256: run.source_hash!,
+      source_manifest_sha256: present(run.source_hash, 'source manifest hash'),
       credential_key_included: false,
       files,
     };
@@ -590,16 +687,16 @@ export class NativeBackupRunner {
       checksum = await sha256Bytes(bytes);
     if (bytes.byteLength > MANIFEST_LIMIT || (run.bytes ?? 0) + bytes.byteLength > this.limit(run))
       fail('native_backup_manifest_limit');
-    const key = `${run.prefix}/manifest.json`;
-    await this.env.BACKUP_STORE!.put(key, bytes, {
+    const key = this.key(run, 'manifest.json');
+    await this.store().put(key, bytes, {
       httpMetadata: { contentType: 'application/json' },
-      customMetadata: { backup_id: run.id!, sha256: checksum, manifest_sha256: checksum },
+      customMetadata: { backup_id: id, sha256: checksum, manifest_sha256: checksum },
     });
     await this.readback(key, bytes.byteLength, checksum);
     this.ready(run);
     run.marker = {
       version: 2,
-      backup_id: run.id!,
+      backup_id: id,
       key,
       sha256: checksum,
       manifest_sha256: checksum,
@@ -611,161 +708,251 @@ export class NativeBackupRunner {
     };
     run.phase = 'commit';
   }
-  private async step(run: Run): Promise<{ bytes: number; stop?: boolean }> {
-    let bytes = 0;
-    if (run.phase === 'begin') {
-      if (!this.env.BACKUP_STORE) fail('native_backup_store_unconfigured');
-      nextNativeBackupAt(Date.now(), this.env.NATIVE_BACKUP_AT_UTC);
-      run.max_bytes ??= this.limit(run);
-      if (this.backup.paused()) {
-        if (!run.id && this.backup.current()?.executor === 'native') this.adopt(run);
-        else run.next_at = Date.now() + 60_000;
-        return { bytes, stop: true };
-      }
-      await this.backup.beginNative();
-      this.adopt(run);
-    } else if (run.phase === 'waiting') {
-      await this.backup.progress();
-      if (this.backup.nativeReady(run.id!)) {
-        await reserveNativeBackup(this.env, run.id!, run.date!, this.limit(run));
-        run.phase = 'export';
-        run.section = 'control';
-      } else if (!this.backup.paused()) fail('native_backup_lease_expired');
-      return { bytes, stop: true };
-    } else if (run.phase === 'export') {
-      if (run.section === 'control') {
-        const data = await this.exported(run, 'control');
-        bytes = await this.copyBytes(run, 'control.json', 'control', data.bytes);
-        run.section = 'schema';
-      } else if (run.section === 'schema') {
-        const data = await this.exported(run, 'database-schema');
-        bytes = await this.copyBytes(run, 'database-schema.json', 'schema', data.bytes);
-        run.tables = data.value.tables;
-        run.table_index = 0;
-        run.offset = 0;
-        run.section = 'table';
-      } else {
-        const table = run.tables?.[run.table_index ?? 0],
-          offset = run.offset ?? 0;
-        if (!table) run.phase = 'inventory';
-        else {
-          const data = await this.exported(run, `database?table=${encodeURIComponent(table)}&offset=${offset}`);
-          bytes = await this.copyBytes(run, `database/${table}/${offset}.json`, 'database', data.bytes);
-          if (data.value.next_offset === null) {
-            run.table_index = (run.table_index ?? 0) + 1;
-            run.offset = 0;
-          } else run.offset = data.value.next_offset;
-        }
-      }
-    } else if (run.phase === 'inventory') {
-      const data = await this.exported(
-        run,
-        `objects${run.inventory_cursor ? `?cursor=${encodeURIComponent(run.inventory_cursor)}` : ''}`,
-      );
-      this.objects.push(...data.value.objects);
-      this.progressDirty = true;
-      run.inventory_cursor = data.value.next_cursor;
-      run.inventory_count = (run.inventory_count ?? 0) + data.value.objects.length;
-      run.inventory_bytes =
-        (run.inventory_bytes ?? 0) +
-        data.value.objects.reduce((sum: number, object: NativeBackupObject) => sum + object.size, 0);
-      if (
-        run.inventory_count! + (run.files ?? 0) + 3 > MAX_FILES ||
-        run.inventory_bytes! + (run.bytes ?? 0) + 2 * MANIFEST_LIMIT > this.limit(run)
-      )
-        fail('native_backup_snapshot_limit');
-      if (data.value.complete) run.phase = 'copy';
-    } else if (run.phase === 'copy') {
-      const sources = this.objects.filter((object) => object.key > (run.object_cursor ?? '')).slice(0, COPY_GROUP);
-      if (sources.length) bytes = await this.copyGroup(run, sources);
-      else {
-        const source = await this.backup.prepareNativeManifest(this.objects),
-          body = encode(source.manifest);
-        if ((await sha256Bytes(body)) !== source.manifest_sha256) fail('native_backup_manifest_changed');
-        run.source_hash = source.manifest_sha256;
-        bytes = await this.copyBytes(run, 'source-manifest.json', 'source_manifest', body);
-        run.phase = 'journal';
-      }
-    } else if (run.phase === 'journal') {
-      this.ready(run);
-      if (!run.journal_done) {
-        const page = await this.env.BACKUP_STORE!.list({
-          prefix: 'deletion-journal/',
-          limit: 20,
-          cursor: run.journal_cursor ?? undefined,
-        });
-        this.spent.subrequests += 1 + page.objects.length;
-        const items: Row[] = [];
-        for (const object of page.objects) {
-          const value = await this.env.BACKUP_STORE!.get(object.key);
-          if (!value || value.size > 4096) fail('native_backup_deletion_journal_invalid');
-          const item = await value!.json<Row>();
-          if (
-            !UUID.test(item.id) ||
-            !['raw', 'content'].includes(item.scope) ||
-            !Number.isFinite(Date.parse(item.deleted_at)) ||
-            object.key !== `deletion-journal/${item.id}/${item.scope}.json`
-          )
-            fail('native_backup_deletion_journal_invalid');
-          items.push({ id: item.id, scope: item.scope, deleted_at: item.deleted_at });
-        }
-        this.deletions.push(...items);
-        this.progressDirty ||= items.length > 0;
-        run.journal_count = (run.journal_count ?? 0) + page.objects.length;
-        if (run.journal_count > MAX_JOURNAL_ENTRIES) fail('native_backup_deletion_journal_limit');
-        run.journal_cursor = page.truncated ? page.cursor : null;
-        run.journal_done = !page.truncated;
-      } else {
-        const body = encode({
-          version: 1,
-          fetched_at: this.backup.current()!.cut_at,
-          items: [...this.deletions].sort((a, b) => a.id.localeCompare(b.id) || a.scope.localeCompare(b.scope)),
-        });
-        if (body.byteLength > MANIFEST_LIMIT) fail('native_backup_deletion_journal_limit');
-        bytes = await this.copyBytes(run, 'snapshot-deletions.json', 'deletions', body);
-        run.phase = 'validate';
-        run.validation_table = 'messages';
-        run.validation_cursor = 0;
-      }
-    } else if (run.phase === 'validate') {
-      this.ready(run);
-      if (await this.validate(run)) run.phase = 'manifest';
-      this.ready(run);
-    } else if (run.phase === 'manifest') {
-      await this.writeManifest(run);
-      return { bytes, stop: true };
-    } else if (run.phase === 'commit') {
-      await this.backup.commitNativeVerified(run.marker!, run.source_hash!);
-      run.phase = 'marker';
-    } else if (run.phase === 'marker') {
-      await writeNativeVerifiedMarker(this.env, run.marker!, !!run.op_run_id);
-      await this.backup.finalizeNativeMarker(run.id!);
-      run.phase = 'prune';
-    } else if (run.phase === 'prune') {
-      const result = await pruneNativeBackupsStep(this.env, run.id!, run.prune_cursor);
-      run.prune_cursor = result.cursor;
-      if (result.done) {
-        this.clearCopies();
-        run.phase = 'complete';
-        run.error = null;
-        run.next_at = this.nextScheduled(run);
-      }
-      return { bytes, stop: true };
-    } else if (run.phase === 'cleanup') {
-      if (!run.id || (await abandonNativeBackupStep(this.env, run.id, run.date!))) {
-        this.clearCopies();
-        run.phase = 'failed';
-        run.next_at = this.nextScheduled(run);
-      }
-      return { bytes, stop: true };
+  /** One step of the current phase; `stop` ends the tick after it. */
+  private async step(run: Run): Promise<StepResult> {
+    switch (run.phase) {
+      case 'begin':
+        return await this.beginStep(run);
+      case 'waiting':
+        return await this.waitingStep(run);
+      case 'export':
+        return { bytes: await this.exportStep(run) };
+      case 'inventory':
+        await this.inventoryStep(run);
+        return { bytes: 0 };
+      case 'copy':
+        return { bytes: await this.copyStep(run) };
+      case 'journal':
+        return { bytes: await this.journalStep(run) };
+      case 'validate':
+        this.ready(run);
+        if (await this.validate(run)) run.phase = 'manifest';
+        this.ready(run);
+        return { bytes: 0 };
+      case 'manifest':
+        await this.writeManifest(run);
+        return { bytes: 0, stop: true };
+      case 'commit':
+        await this.backup.commitNativeVerified(
+          present(run.marker, 'marker'),
+          present(run.source_hash, 'source manifest hash'),
+        );
+        run.phase = 'marker';
+        return { bytes: 0 };
+      case 'marker':
+        await writeNativeVerifiedMarker(this.env, present(run.marker, 'marker'), !!run.op_run_id);
+        await this.backup.finalizeNativeMarker(present(run.id, 'backup id'));
+        run.phase = 'prune';
+        return { bytes: 0 };
+      case 'prune':
+        await this.pruneStep(run);
+        return { bytes: 0, stop: true };
+      case 'cleanup':
+        await this.cleanupStep(run);
+        return { bytes: 0, stop: true };
+      case 'idle':
+      case 'complete':
+      case 'failed':
+        return { bytes: 0 };
     }
-    return { bytes };
+  }
+  private async beginStep(run: Run): Promise<StepResult> {
+    if (!this.env.BACKUP_STORE) fail('native_backup_store_unconfigured');
+    nextNativeBackupAt(Date.now(), this.env.NATIVE_BACKUP_AT_UTC);
+    run.max_bytes ??= this.limit(run);
+    if (this.backup.paused()) {
+      if (!run.id && this.backup.current()?.executor === 'native') this.adopt(run);
+      else run.next_at = Date.now() + 60_000;
+      return { bytes: 0, stop: true };
+    }
+    await this.backup.beginNative();
+    this.adopt(run);
+    return { bytes: 0 };
+  }
+  private async waitingStep(run: Run): Promise<StepResult> {
+    await this.backup.progress();
+    if (run.id !== undefined && this.backup.nativeReady(run.id)) {
+      await reserveNativeBackup(this.env, run.id, present(run.date, 'snapshot date'), this.limit(run));
+      run.phase = 'export';
+      run.section = 'control';
+    } else if (!this.backup.paused()) fail('native_backup_lease_expired');
+    return { bytes: 0, stop: true };
+  }
+  /** Copies the next export (control, schema, then each table page in turn); returns the bytes copied. */
+  private async exportStep(run: Run): Promise<number> {
+    if (run.section === 'control') {
+      const data = await this.exported(run, 'control');
+      const bytes = await this.copyBytes(run, 'control.json', 'control', data.bytes);
+      run.section = 'schema';
+      return bytes;
+    }
+    if (run.section === 'schema') {
+      const data = await this.exported(run, 'database-schema');
+      const bytes = await this.copyBytes(run, 'database-schema.json', 'schema', data.bytes);
+      run.tables = (data.value as SchemaExport).tables;
+      run.table_index = 0;
+      run.offset = 0;
+      run.section = 'table';
+      return bytes;
+    }
+    const table = run.tables?.[run.table_index ?? 0],
+      offset = run.offset ?? 0;
+    if (!table) {
+      run.phase = 'inventory';
+      return 0;
+    }
+    const data = await this.exported(run, `database?table=${encodeURIComponent(table)}&offset=${offset}`);
+    const bytes = await this.copyBytes(run, `database/${table}/${offset}.json`, 'database', data.bytes);
+    const page = data.value as TableExport;
+    if (page.next_offset === null) {
+      run.table_index = (run.table_index ?? 0) + 1;
+      run.offset = 0;
+    } else run.offset = page.next_offset;
+    return bytes;
+  }
+  private async inventoryStep(run: Run): Promise<void> {
+    const data = await this.exported(
+      run,
+      `objects${run.inventory_cursor ? `?cursor=${encodeURIComponent(run.inventory_cursor)}` : ''}`,
+    );
+    const page = data.value as ObjectsExport,
+      objects = page.objects;
+    this.objects.push(...objects);
+    this.progressDirty = true;
+    run.inventory_cursor = page.next_cursor;
+    const count = (run.inventory_count ?? 0) + objects.length,
+      bytes = (run.inventory_bytes ?? 0) + objects.reduce((sum, object) => sum + object.size, 0);
+    run.inventory_count = count;
+    run.inventory_bytes = bytes;
+    if (count + (run.files ?? 0) + 3 > MAX_FILES || bytes + (run.bytes ?? 0) + 2 * MANIFEST_LIMIT > this.limit(run))
+      fail('native_backup_snapshot_limit');
+    if (page.complete) run.phase = 'copy';
+  }
+  /** Copies the next object group, then the source manifest once every object is copied; returns the bytes copied. */
+  private async copyStep(run: Run): Promise<number> {
+    const sources = this.objects.filter((object) => object.key > (run.object_cursor ?? '')).slice(0, COPY_GROUP);
+    if (sources.length) return await this.copyGroup(run, sources);
+    const source = await this.backup.prepareNativeManifest(this.objects),
+      body = encode(source.manifest);
+    if ((await sha256Bytes(body)) !== source.manifest_sha256) fail('native_backup_manifest_changed');
+    run.source_hash = source.manifest_sha256;
+    const bytes = await this.copyBytes(run, 'source-manifest.json', 'source_manifest', body);
+    run.phase = 'journal';
+    return bytes;
+  }
+  /** Reads the next deletion-journal page, then copies the whole journal once read; returns the bytes copied. */
+  private async journalStep(run: Run): Promise<number> {
+    this.ready(run);
+    if (!run.journal_done) {
+      await this.journalPage(run);
+      return 0;
+    }
+    const body = encode({
+      version: 1,
+      fetched_at: this.lease().cut_at,
+      items: [...this.deletions].sort((a, b) => a.id.localeCompare(b.id) || a.scope.localeCompare(b.scope)),
+    });
+    if (body.byteLength > MANIFEST_LIMIT) fail('native_backup_deletion_journal_limit');
+    const bytes = await this.copyBytes(run, 'snapshot-deletions.json', 'deletions', body);
+    run.phase = 'validate';
+    run.validation_table = 'messages';
+    run.validation_cursor = 0;
+    return bytes;
+  }
+  private async journalPage(run: Run): Promise<void> {
+    const page = await this.store().list({
+      prefix: 'deletion-journal/',
+      limit: 20,
+      cursor: run.journal_cursor ?? undefined,
+    });
+    this.spent.subrequests += 1 + page.objects.length;
+    const items: Deletion[] = [];
+    for (const object of page.objects) {
+      const value = await this.store().get(object.key);
+      if (!value || value.size > 4096) fail('native_backup_deletion_journal_invalid');
+      const item = deletionOf(await value.json(), object.key);
+      if (!item) fail('native_backup_deletion_journal_invalid');
+      items.push(item);
+    }
+    this.deletions.push(...items);
+    this.progressDirty ||= items.length > 0;
+    run.journal_count = (run.journal_count ?? 0) + page.objects.length;
+    if (run.journal_count > MAX_JOURNAL_ENTRIES) fail('native_backup_deletion_journal_limit');
+    run.journal_cursor = page.truncated ? page.cursor : null;
+    run.journal_done = !page.truncated;
+  }
+  private async pruneStep(run: Run): Promise<void> {
+    const result = await pruneNativeBackupsStep(this.env, present(run.id, 'backup id'), run.prune_cursor);
+    run.prune_cursor = result.cursor;
+    if (result.done) {
+      this.clearCopies();
+      run.phase = 'complete';
+      run.error = null;
+      run.next_at = this.nextScheduled(run);
+    }
+  }
+  private async cleanupStep(run: Run): Promise<void> {
+    if (!run.id || (await abandonNativeBackupStep(this.env, run.id, present(run.date, 'snapshot date')))) {
+      this.clearCopies();
+      run.phase = 'failed';
+      run.next_at = this.nextScheduled(run);
+    }
+  }
+  /** Whether a tick has work: a running snapshot, or a scheduled one that is due, outside maintenance. */
+  private due(run: Run, now: number): boolean {
+    if (run.phase === 'failed' && run.manual_required) return false;
+    if (!this.active(run) && !this.enabled()) return false;
+    if (run.next_at > now || this.env.MAINTENANCE_MODE === 'true') return false;
+    return true;
+  }
+  /** Whether another step fits in this tick's time, bytes, subrequests and queries. */
+  private hasBudget(started: number): boolean {
+    return (
+      this.spent.bytes < TICK_BYTES &&
+      this.spent.subrequests + STEP_SUBREQUESTS <= TICK_SUBREQUESTS &&
+      this.spent.queries < TICK_QUERIES &&
+      Date.now() - started < TICK_MS
+    );
+  }
+  private async runSteps(run: Run): Promise<void> {
+    this.spent = { bytes: 0, subrequests: 0, queries: 0 };
+    await this.loadProgress(run);
+    const started = Date.now();
+    while (this.hasBudget(started)) {
+      run.next_at = Date.now() + 1000;
+      const result = await this.step(run);
+      this.spent.bytes += result.bytes;
+      if (result.stop || !this.active(run) || run.next_at > Date.now() + 1000) break;
+    }
+  }
+  /** After a failed step: retry the completion or the stage while the lease allows it; otherwise cancel the lease
+   * and clean up what was written (or fail at once when nothing was reserved). */
+  private async recover(run: Run, error: unknown): Promise<void> {
+    const known = error instanceof Error && /^native_backup_[a-z_]{1,64}$/.test(error.message),
+      code = known ? error.message : 'native_backup_failed';
+    const lease = this.backup.current();
+    if (!run.id && run.phase === 'begin' && lease?.executor === 'native' && this.backup.paused()) this.adopt(run);
+    const ours = lease !== null && lease.id === run.id;
+    if (ours && lease.state === 'remote_verified' && lease.verification === 'native_readback_verified') {
+      run.next_at = Date.now() + 60_000;
+      run.error = 'native_backup_completion_retry';
+    } else if (!known && ours && this.backup.paused() && lease.expires_at > Date.now() + 30_000) {
+      run.next_at = Date.now() + 30_000;
+      run.error = 'native_backup_stage_retry';
+    } else await this.abandon(run, code, known);
+  }
+  /** Cancels the run's lease and moves it to cleanup (or to failed when nothing was reserved); a known failure
+   * other than an expired lease waits for the owner. */
+  private async abandon(run: Run, code: string, known: boolean): Promise<void> {
+    if (run.id) await this.backup.cancelNative(run.id).catch(() => undefined);
+    run.error = code;
+    run.phase = run.id ? 'cleanup' : 'failed';
+    run.manual_required ||= known && code !== 'native_backup_lease_expired';
+    run.next_at = run.id ? Date.now() + 60_000 : this.nextScheduled(run);
   }
   async tick(now = Date.now()): Promise<boolean> {
     let run = this.read();
-    if (run.phase === 'failed' && run.manual_required) return false;
-    if ((!this.active(run) && !this.enabled()) || run.next_at > now || this.env.MAINTENANCE_MODE === 'true')
-      return false;
+    if (!this.due(run, now)) return false;
     try {
       if (!this.active(run)) {
         this.clearCopies();
@@ -773,49 +960,9 @@ export class NativeBackupRunner {
         this.save(run);
       }
       await this.storage.setAlarm(Date.now() + 60_000);
-      this.spent = { bytes: 0, subrequests: 0, queries: 0 };
-      await this.loadProgress(run);
-      const started = Date.now();
-      while (
-        this.spent.bytes < TICK_BYTES &&
-        this.spent.subrequests + STEP_SUBREQUESTS <= TICK_SUBREQUESTS &&
-        this.spent.queries < TICK_QUERIES &&
-        Date.now() - started < TICK_MS
-      ) {
-        run.next_at = Date.now() + 1000;
-        const result = await this.step(run);
-        this.spent.bytes += result.bytes;
-        if (result.stop || !this.active(run) || run.next_at > Date.now() + 1000) break;
-      }
+      await this.runSteps(run);
     } catch (error) {
-      const known = error instanceof Error && /^native_backup_[a-z_]{1,64}$/.test(error.message),
-        code = known ? error.message : 'native_backup_failed';
-      const lease = this.backup.current();
-      if (!run.id && run.phase === 'begin' && lease?.executor === 'native' && this.backup.paused()) this.adopt(run);
-      if (
-        lease &&
-        lease.id === run.id &&
-        lease.state === 'remote_verified' &&
-        lease.verification === 'native_readback_verified'
-      ) {
-        run.next_at = Date.now() + 60_000;
-        run.error = 'native_backup_completion_retry';
-      } else if (
-        !known &&
-        lease &&
-        lease.id === run.id &&
-        this.backup.paused() &&
-        lease.expires_at > Date.now() + 30_000
-      ) {
-        run.next_at = Date.now() + 30_000;
-        run.error = 'native_backup_stage_retry';
-      } else {
-        if (run.id) await this.backup.cancelNative(run.id).catch(() => undefined);
-        run.error = code;
-        run.phase = run.id ? 'cleanup' : 'failed';
-        run.manual_required ||= known && code !== 'native_backup_lease_expired';
-        run.next_at = run.id ? Date.now() + 60_000 : this.nextScheduled(run);
-      }
+      await this.recover(run, error);
     }
     await this.checkpoint(run);
     return true;

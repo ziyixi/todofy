@@ -120,13 +120,16 @@ struct MailPage: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.kitBare)
                 .accessibilityLabel(item.title.isEmpty ? "(No subject)" : item.title)
                 .accessibilityHint(open ? "Close the summary" : "Open the summary")
                 trailing(item, open: open, hover: hover)
             }
             .padding(.horizontal, 14)
             .padding(.vertical, 12)
+            // The header's padding opens and closes the summary too, as the title does.
+            .contentShape(Rectangle())
+            .onTapGesture { Task { await toggle(item) } }
             if open { detail(item) }
         }
         .background {
@@ -138,6 +141,7 @@ struct MailPage: View {
         }
         .shadow(color: .black.opacity(open ? 0.07 : 0), radius: 14, y: 6)
         .padding(.vertical, open ? 6 : 0)
+        // hit-area: the header row above takes the click on all of its padding; an open summary's text is not a button
         .onHover { inside in
             if inside { hovered = item.id } else if hovered == item.id { hovered = "" }
         }

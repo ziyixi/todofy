@@ -5,8 +5,9 @@ import { describe, expect, it } from 'vitest';
 import { validateConfig } from '../src/schema.ts';
 
 function admit(schema: unknown) {
-  return () =>
+  return () => {
     validateConfig(create(GenerateRequestSchema, { model: 'gpt-6.1-sol', outputSchemaJson: JSON.stringify(schema) }));
+  };
 }
 function refusal(schema: unknown): RpcError {
   try {

@@ -180,6 +180,87 @@ function watchCounts(store: Store): WatchCounts {
   return out;
 }
 
+/**
+ * The outbox's task requests: the open ones, those open past INTENT_UNSETTLED_MS (and since when), those that ended
+ * badly in the window, and those created this UTC day.
+ */
+function intentFacts(store: Store, now: number) {
+  // Three indexed reads: the sink's open rows (through intents_state), those that ended badly in the window
+  // (intents_settled) and those created today (intents_recorded).
+  const intents = store.one<{ unsettled: number; stuck: number | null; stuck_since: number | null }>(
+    `SELECT
+       count(*) AS unsettled,
+       sum(created_at <= ?) AS stuck,
+       min(CASE WHEN created_at <= ? THEN created_at END) AS stuck_since
+     FROM intents WHERE state = 'open'`,
+    now - INTENT_UNSETTLED_MS,
+    now - INTENT_UNSETTLED_MS,
+  );
+  const failed =
+    store.one<{ n: number }>(
+      `SELECT count(*) AS n FROM intents WHERE state IN ('refused', 'expired') AND updated_at >= ?`,
+      now - INTENT_FAILED_WINDOW_MS,
+    )?.n ?? 0;
+  const sentToday =
+    store.one<{ n: number }>(`SELECT count(*) AS n FROM intents WHERE recorded_at >= ?`, Math.floor(now / DAY) * DAY)
+      ?.n ?? 0;
+  return {
+    open: intents?.unsettled ?? 0,
+    stuck: intents?.stuck ?? 0,
+    stuckSince: intents?.stuck_since ?? undefined,
+    failed,
+    sentToday,
+  };
+}
+
+/** The signals of the store's own state: broken watches, a stale scheduler, unsettled tasks, a shed guard, a pause. */
+function stateSignals(
+  store: Store,
+  now: number,
+  watches: WatchCounts,
+  intents: ReturnType<typeof intentFacts>,
+  guard: GuardState,
+): Signal[] {
+  const lastAlarm = Number(store.getMeta('last_alarm_at') ?? '');
+  const signals: Signal[] = [];
+  if (watches.broken > 0)
+    signals.push(
+      signal('watches_broken', Severity.WARNING, { count: watches.broken }, watches.brokenSince ?? undefined),
+    );
+  // The scheduler: no pass for twice the idle interval while there is something to check. status() arms a missing
+  // alarm itself (state.ts), so this stays up only while passes fail or never run.
+  const ranAt = Number.isFinite(lastAlarm) && lastAlarm > 0 ? lastAlarm : null;
+  if (watches.active + watches.broken > 0 && (ranAt === null || now - ranAt > SCHEDULER_STALE_MS)) {
+    // `hours` since the last pass; none when no pass ever ran.
+    signals.push(
+      signal(
+        'scheduler_stale',
+        Severity.WARNING,
+        ranAt === null ? {} : { hours: Math.floor((now - ranAt) / HOUR) },
+        ranAt ?? undefined,
+      ),
+    );
+  }
+  if (intents.stuck + intents.failed > 0)
+    signals.push(
+      signal('notify_unsettled', Severity.WARNING, { open: intents.stuck, failed: intents.failed }, intents.stuckSince),
+    );
+  if (guard.level === GuardLevel.SHED && guard.until !== undefined) {
+    signals.push(
+      signal('guard_shed', Severity.INFO, {
+        seconds_left: Math.max(0, Math.round((Date.parse(guard.until) - now) / 1000)),
+      }),
+    );
+  }
+  // pause_checks (op-runs.ts; contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, since when it began.
+  const pause = activePause(store, now);
+  if (pause !== null)
+    signals.push(
+      signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since),
+    );
+  return signals;
+}
+
 export function watchStatus(
   store: Store,
   env: Pick<Env, 'PUBLIC_HOST'> & { readonly TASKS?: unknown; readonly BACKUPS?: unknown },
@@ -205,66 +286,9 @@ export function watchStatus(
       )?.n ?? 0;
     const pending =
       store.one<{ n: number }>(`SELECT count(*) AS n FROM notifications WHERE delivered_at IS NULL`)?.n ?? 0;
-    // Three indexed reads: the sink's open rows (through intents_state), those that ended badly in the window
-    // (intents_settled) and those created today (intents_recorded).
-    const intents = store.one<{ unsettled: number; stuck: number | null; stuck_since: number | null }>(
-      `SELECT
-         count(*) AS unsettled,
-         sum(created_at <= ?) AS stuck,
-         min(CASE WHEN created_at <= ? THEN created_at END) AS stuck_since
-       FROM intents WHERE state = 'open'`,
-      now - INTENT_UNSETTLED_MS,
-      now - INTENT_UNSETTLED_MS,
-    );
-    const ended =
-      store.one<{ n: number }>(
-        `SELECT count(*) AS n FROM intents WHERE state IN ('refused', 'expired') AND updated_at >= ?`,
-        now - INTENT_FAILED_WINDOW_MS,
-      )?.n ?? 0;
-    const sent =
-      store.one<{ n: number }>(`SELECT count(*) AS n FROM intents WHERE recorded_at >= ?`, Math.floor(now / DAY) * DAY)
-        ?.n ?? 0;
+    const intents = intentFacts(store, now);
     const ledger = store.ledger(utcDay(now));
-    const lastAlarm = Number(store.getMeta('last_alarm_at') ?? '');
-
-    const signals: Signal[] = [];
-    if (watches.broken > 0)
-      signals.push(
-        signal('watches_broken', Severity.WARNING, { count: watches.broken }, watches.brokenSince ?? undefined),
-      );
-    // The scheduler: no pass for twice the idle interval while there is something to check. status() arms a missing
-    // alarm itself (state.ts), so this stays up only while passes fail or never run.
-    const ranAt = Number.isFinite(lastAlarm) && lastAlarm > 0 ? lastAlarm : null;
-    if (watches.active + watches.broken > 0 && (ranAt === null || now - ranAt > SCHEDULER_STALE_MS)) {
-      // `hours` since the last pass; none when no pass ever ran.
-      signals.push(
-        signal(
-          'scheduler_stale',
-          Severity.WARNING,
-          ranAt === null ? {} : { hours: Math.floor((now - ranAt) / HOUR) },
-          ranAt ?? undefined,
-        ),
-      );
-    }
-    const stuck = intents?.stuck ?? 0;
-    const failed = ended;
-    if (stuck + failed > 0)
-      signals.push(
-        signal('notify_unsettled', Severity.WARNING, { open: stuck, failed }, intents?.stuck_since ?? undefined),
-      );
-    if (guard.level === GuardLevel.SHED && guard.until !== undefined) {
-      signals.push(
-        signal('guard_shed', Severity.INFO, {
-          seconds_left: Math.max(0, Math.round((Date.parse(guard.until) - now) / 1000)),
-        }),
-      );
-    }
-    // pause_checks (op-runs.ts; contracts/ops-v1 IMPLEMENTATION.md §1): its end as seconds left, since when it began.
-    const pause = activePause(store, now);
-    if (pause !== null)
-      signals.push(
-        signal('op_paused', Severity.INFO, { seconds_left: Math.ceil((pause.until - now) / 1000) }, pause.since),
-      );
+    const signals = stateSignals(store, now, watches, intents, guard);
     // The daily backup (backup.ts): backup_stale (critical) and backup_failed (warning), its age as a counter.
     const backup = backupOps(env.BACKUPS === undefined ? null : backupFacts(store), now);
     for (const item of backup.signals) signals.push(signal(item.code, item.severity, item.metrics));
@@ -286,9 +310,9 @@ export function watchStatus(
       fetches_today: ledger.fetches,
       notifications_pending: pending,
       // Frozen, its task not created yet.
-      intents_open: intents?.unsettled ?? 0,
+      intents_open: intents.open,
       // Created in Tasks this UTC day (INTENTS_PER_DAY's count).
-      intents_sent_today: sent,
+      intents_sent_today: intents.sentToday,
       ...backup.counters,
       ...copies.counters,
       ...drills.counters,

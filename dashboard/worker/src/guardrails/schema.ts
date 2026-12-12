@@ -38,7 +38,7 @@ export const RUN_STATES = ['proposed', 'queued', 'sent', 'running', 'succeeded',
 export type RunState = (typeof RUN_STATES)[number];
 const RUN_STATES_SQL = RUN_STATES.map((state) => `'${state}'`).join(',');
 
-/** The tables (state.ts SCHEMA), created at every start; the backup copies all but ops_tokens (backup.ts EXCLUDED_TABLES). */
+/** The tables (state-store.ts SCHEMA), created at every start; the backup copies all but ops_tokens (backup.ts EXCLUDED_TABLES). */
 export const GUARD_SCHEMA = [
   `CREATE TABLE IF NOT EXISTS ops_rounds (
     lease_id TEXT PRIMARY KEY,

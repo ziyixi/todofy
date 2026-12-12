@@ -166,10 +166,13 @@ function readLate(day: string, at: number): boolean {
 // ---- a day of a line ------------------------------------------------------------------------------------------
 
 /** How a read measures a line: the day's own value, or a period's total (its first day); null when it does not. */
-function measured(
-  doc: UsageDoc,
-  line: QuotaLine,
-): { readonly total: boolean; readonly row: QuotaRow; readonly period: string | null } | null {
+interface Measured {
+  readonly total: boolean;
+  readonly row: QuotaRow;
+  readonly period: string | null;
+}
+
+function measured(doc: UsageDoc, line: QuotaLine): Measured | null {
   const free = doc.rows.find((row) => row.id === line);
   if (free?.period === 'daily') return { total: false, row: free, period: null };
   if (free?.period === 'monthly') return doc.month === null ? null : { total: true, row: free, period: doc.month };
@@ -256,28 +259,35 @@ export function dayRecords(
       continue;
     }
     const all = consumersOf(read.row, registry);
-    const prior = before.get(line);
-    const total = read.row.used;
-    let used: number | null = null;
-    let top: Consumer[] = [];
-    if (whole && total !== null && doc.day === read.period) {
-      used = total;
-      top = all.slice(0, TOP_MAX);
-    } else if (
-      whole &&
-      total !== null &&
-      prior !== undefined &&
-      prior.period === read.period &&
-      prior.cum !== null &&
-      prior.day === dayOffset(doc.day, -1) &&
-      readLate(prior.day, prior.read_at)
-    ) {
-      used = round1(Math.max(0, total - prior.cum));
-      top = growth(all, prior.cum_top ?? []);
-    }
-    out.push({ ...base, used, cum: total, period: read.period, top, cum_top: all });
+    const { used, top } = whole ? totalUse(read, before.get(line), doc.day, all) : UNKNOWN_USE;
+    out.push({ ...base, used, cum: read.row.used, period: read.period, top, cum_top: all });
   }
   return out;
+}
+
+const UNKNOWN_USE = { used: null, top: [] } as const;
+
+/**
+ * A period total's value on `day` and its consumers `all`: the total itself on the period's first day, or its growth
+ * since `prior` (the line's row of the day before, same period, read late that day); unknown otherwise.
+ */
+function totalUse(
+  read: Measured,
+  prior: DayRecord | undefined,
+  day: string,
+  all: Consumer[],
+): Pick<DayRecord, 'used' | 'top'> {
+  const total = read.row.used;
+  if (total === null) return UNKNOWN_USE;
+  if (day === read.period) return { used: total, top: all.slice(0, TOP_MAX) };
+  if (
+    prior?.period === read.period &&
+    prior.cum !== null &&
+    prior.day === dayOffset(day, -1) &&
+    readLate(prior.day, prior.read_at)
+  )
+    return { used: round1(Math.max(0, total - prior.cum)), top: growth(all, prior.cum_top ?? []) };
+  return UNKNOWN_USE;
 }
 
 // ---- judgements -----------------------------------------------------------------------------------------------
@@ -329,6 +339,12 @@ export function expectedIn(windows: readonly WindowRecord[], line: QuotaLine, fr
   return sum;
 }
 
+/** What is left of an allowance, and the rate (a day) it is used at. */
+export interface Burn {
+  readonly remaining: number;
+  readonly rate: number;
+}
+
 /**
  * Days from `now` until `rate` (a day) and the windows' expected extra of `line`, each spread over its window, use
  * `remaining`: walked over the windows' starts and ends before `end`, so an extra counts only as it falls due; Infinity
@@ -337,8 +353,7 @@ export function expectedIn(windows: readonly WindowRecord[], line: QuotaLine, fr
 export function daysUntilOut(
   windows: readonly WindowRecord[],
   line: QuotaLine,
-  remaining: number,
-  rate: number,
+  { remaining, rate }: Burn,
   now: number,
   end: number,
 ): number {
@@ -386,17 +401,21 @@ export function periodOf(plan: QuotaPlan, usage: UsageDoc): { readonly start: nu
   return { start, end: Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) };
 }
 
+/** What a forecast reads: the line's last complete days (newest first, `used` null where unknown) and its windows. */
+export interface ForecastInputs {
+  readonly recent: readonly { readonly day: string; readonly used: number | null }[];
+  readonly windows: readonly WindowRecord[];
+}
+
 /**
- * The forecast of `row` (a monthly row of the active plan, its period `period`) at `now`, from `recent`: the line's
- * last complete days (newest first, `used` null where unknown). Null without RATE_MIN_DAYS known days, a value or an
- * allowance.
+ * The forecast of `row` (a monthly row of the active plan, its period `period`) at `now`, from `recent`. Null without
+ * RATE_MIN_DAYS known days, a value or an allowance.
  */
 export function forecastOf(
   line: QuotaLine,
   row: QuotaRow,
   period: { readonly start: number; readonly end: number },
-  recent: readonly { readonly day: string; readonly used: number | null }[],
-  windows: readonly WindowRecord[],
+  { recent, windows }: ForecastInputs,
   now: number,
 ): Forecast | null {
   if (row.used === null || row.limit <= 0 || now >= period.end) return null;
@@ -413,7 +432,7 @@ export function forecastOf(
   const remaining = row.limit - row.used;
   const extra = expectedIn(windows, line, now, period.end);
   const periodDaysLeft = (period.end - now) / DAY_MS;
-  const daysLeft = daysUntilOut(windows, line, remaining, rate, now, period.end);
+  const daysLeft = daysUntilOut(windows, line, { remaining, rate }, now, period.end);
   const runsOut = daysLeft < periodDaysLeft;
   const last = windows
     .filter((window) => covers(window, line) && window.ends_at > now && window.ends_at <= period.end)
@@ -679,8 +698,7 @@ export class UsageStore {
                     line,
                     row,
                     period,
-                    recentDays.map((day) => ({ day, used: value(line, day) })),
-                    windows,
+                    { recent: recentDays.map((day) => ({ day, used: value(line, day) })), windows },
                     now,
                   );
             return found === null ? [] : [found];

@@ -95,7 +95,7 @@ struct PriorityChips: View {
                     .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Theme.priority(value).opacity(0.12) : Color.clear))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.kitBare)
                 .help("Priority \(value)")
                 .accessibilityLabel("Priority \(value)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
@@ -134,7 +134,7 @@ struct LabelsField: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Palette.border, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(.kitBare)
             .kitAnchor(anchor)
         }
         .padding(.leading, 8)

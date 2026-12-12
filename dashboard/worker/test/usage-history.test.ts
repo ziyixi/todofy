@@ -459,7 +459,7 @@ describe('the exhaustion forecast', () => {
   it('lasts when the rate leaves something at the period end, and says what', () => {
     if (period === null) throw new Error('no period');
     // 600,000 left at 50,000 a day: 12 days, the period ends in 10 with 100,000 left.
-    expect(forecastOf('do_requests', doRow, period, seven, [], now)).toMatchObject({
+    expect(forecastOf('do_requests', doRow, period, { recent: seven, windows: [] }, now)).toMatchObject({
       quota: 'do_requests',
       used: 400_000,
       limit: 1_000_000,
@@ -482,7 +482,7 @@ describe('the exhaustion forecast', () => {
     if (period === null) throw new Error('no period');
     // 210,000 expected over the next seven days: 390,000 left for the rate, 7.8 days.
     const ahead = window({ starts_at: now, ends_at: now + 7 * DAY, extra: 210_000 });
-    expect(forecastOf('do_requests', doRow, period, seven, [ahead], now)).toMatchObject({
+    expect(forecastOf('do_requests', doRow, period, { recent: seven, windows: [ahead] }, now)).toMatchObject({
       rate: 50_000,
       window_extra: 210_000,
       days_left: 7.8,
@@ -502,8 +502,7 @@ describe('the exhaustion forecast', () => {
         'do_requests',
         doRow,
         period,
-        seven,
-        [window({ starts_at: now, ends_at: now + 7 * DAY, extra: 700_000 })],
+        { recent: seven, windows: [window({ starts_at: now, ends_at: now + 7 * DAY, extra: 700_000 })] },
         now,
       ),
     ).toMatchObject({ runs_out: true, days_left: 4 });
@@ -514,37 +513,55 @@ describe('the exhaustion forecast', () => {
     const later = window({ starts_at: now + 10 * DAY, ends_at: now + 12 * DAY, extra: 320_000 });
     const tenThousand = days([10_000, 10_000, 10_000, 10_000, 10_000, 10_000, 10_000]);
     expect(
-      forecastOf('do_requests', row('do_requests', 'monthly', 700_000), month, tenThousand, [later], now),
+      forecastOf(
+        'do_requests',
+        row('do_requests', 'monthly', 700_000),
+        month,
+        { recent: tenThousand, windows: [later] },
+        now,
+      ),
     ).toMatchObject({ rate: 10_000, window_extra: 320_000, runs_out: true, days_left: 11.2 });
-    expect(daysUntilOut([later], 'do_requests', 300_000, 10_000, now, month.end)).toBeCloseTo(
+    expect(daysUntilOut([later], 'do_requests', { remaining: 300_000, rate: 10_000 }, now, month.end)).toBeCloseTo(
       10 + (2 * 200_000) / 340_000,
       9,
     );
     // Nothing left is now; a rate of zero and no window last.
-    expect(daysUntilOut([], 'do_requests', 0, 10_000, now, month.end)).toBe(0);
-    expect(daysUntilOut([], 'do_requests', 300_000, 0, now, month.end)).toBe(Number.POSITIVE_INFINITY);
+    expect(daysUntilOut([], 'do_requests', { remaining: 0, rate: 10_000 }, now, month.end)).toBe(0);
+    expect(daysUntilOut([], 'do_requests', { remaining: 300_000, rate: 0 }, now, month.end)).toBe(
+      Number.POSITIVE_INFINITY,
+    );
   });
 
   it("takes a past window's expected extra out of the days it overlapped, and needs three known days", () => {
     if (period === null) throw new Error('no period');
     const past = window({ starts_at: now - 7 * DAY, ends_at: now, extra: 70_000 });
-    expect(forecastOf('do_requests', doRow, period, seven, [past], now)).toMatchObject({
+    expect(forecastOf('do_requests', doRow, period, { recent: seven, windows: [past] }, now)).toMatchObject({
       rate: 40_000,
       rate_days: 7,
       runs_out: false,
       remaining_at_period_end: 200_000,
     });
     expect(
-      forecastOf('do_requests', doRow, period, days([50_000, null, 50_000, null, null, null, null]), [], now),
+      forecastOf(
+        'do_requests',
+        doRow,
+        period,
+        { recent: days([50_000, null, 50_000, null, null, null, null]), windows: [] },
+        now,
+      ),
     ).toBeNull();
-    expect(forecastOf('do_requests', doRow, period, days([90_000, null, 60_000, 30_000]), [], now)).toMatchObject({
+    expect(
+      forecastOf('do_requests', doRow, period, { recent: days([90_000, null, 60_000, 30_000]), windows: [] }, now),
+    ).toMatchObject({
       rate: 60_000,
       rate_days: 3,
       days_left: null,
       runs_out: false,
       remaining_at_period_end: 0,
     });
-    expect(forecastOf('do_requests', doRow, period, days([90_000, 75_000, 60_000]), [], now)).toMatchObject({
+    expect(
+      forecastOf('do_requests', doRow, period, { recent: days([90_000, 75_000, 60_000]), windows: [] }, now),
+    ).toMatchObject({
       runs_out: true,
       days_left: 8,
     });

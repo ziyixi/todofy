@@ -60,7 +60,7 @@ struct CompleteButton: View {
             .background(task.completed ? Circle().fill(Theme.priority(task.priority)) : nil)
             .opacity(busy ? 0.4 : 1)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.kitBare)
         .onHover { hover = $0 }
         .disabled(busy)
         .help(task.completed ? "Reopen task" : "Complete task")

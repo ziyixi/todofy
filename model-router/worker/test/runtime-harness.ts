@@ -12,7 +12,53 @@ import { workerBundler } from '../../../tools/worker-test/worker-test.mts';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 export const origin = 'http://127.0.0.1';
+/** The value a test expects to be there; a missing one fails the test here. */
+export function present<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) throw new Error('expected a value');
+  return value;
+}
 export const machineToken = 'synthetic-newsletter-model-token';
+
+/** Synthetic model names, an output schema and a cost seeder that the runtime tests share. */
+export const generatePath = '/api/model/v1/generations:generate';
+export const sol = 'gpt-6.1-sol';
+export const api = 'openai/gpt-6.1-sol';
+export const gemini = 'gemini-3.5-flash-lite';
+export const bge = '@cf/baai/bge-m3';
+export const schema = JSON.stringify({
+  type: 'object',
+  properties: { answer: { type: 'string' } },
+  required: ['answer'],
+  additionalProperties: false,
+});
+
+export async function seedCost(
+  h: Awaited<ReturnType<typeof startHarness>>,
+  cost: number,
+  { model = api, state = 'succeeded', started = Date.now(), legacy = false, app = 'console', reason = '' } = {},
+) {
+  const id = crypto.randomUUID();
+  const generation = {
+    usage: { estimated_cost_microusd: cost, billing_kind: 'api' },
+    ...(reason ? { error: { code: 16, reason } } : {}),
+  };
+  await h.db
+    .prepare('INSERT INTO requests VALUES (?,?,?,?,?,?,?,?,?,?)')
+    .bind(
+      id,
+      app,
+      model,
+      state,
+      started,
+      started,
+      `requests/${app}/${id}.json`,
+      started + 86400000,
+      '',
+      JSON.stringify(legacy ? generation : { generation }),
+    )
+    .run();
+}
+
 export interface UpstreamCall {
   path: string;
   body: Record<string, unknown>;
@@ -59,9 +105,8 @@ export async function startHarness({
   let generationFailureReason = '';
   let geminiDelayMs = 0;
   let executorDelayMs = 0;
-  async function outbound(request: Request): Promise<Response> {
-    const url = new URL(request.url);
-    if (url.href === `${issuer}/cdn-cgi/access/certs`) return Response.json((await signingKeys).jwks);
+  /** Parses a synthetic upstream request's JSON object body and records the call. */
+  async function recordCall(request: Request, url: URL): Promise<Record<string, unknown>> {
     const text = request.method === 'POST' ? await request.text() : '';
     const body: unknown = text ? JSON.parse(text) : {};
     if (body === null || typeof body !== 'object' || Array.isArray(body))
@@ -74,180 +119,183 @@ export async function startHarness({
       bearer: request.headers.get('authorization'),
       userAgent: request.headers.get('user-agent'),
     });
-    if (url.hostname === 'api.openai.com') {
-      if (
-        url.pathname !== '/v1/responses' ||
-        !['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'].includes(String(data.model))
-      )
-        return Response.json({ error: { code: 'model_not_found' } }, { status: 404 });
-      if (
-        request.headers.get('authorization') !== 'Bearer synthetic-openai-key' ||
-        data.store !== false ||
-        data.stream !== false
-      )
-        return Response.json({ error: { code: 'invalid_request' } }, { status: 400 });
-      const reply = openaiReplies.shift();
-      if (reply)
-        return Response.json(reply.body, {
-          status: reply.status ?? 200,
-          ...(reply.headers ? { headers: reply.headers } : {}),
-        });
-      return Response.json({
-        model: data.model,
-        status: 'completed',
-        service_tier: 'default',
-        output: [
-          {
-            type: 'message',
-            role: 'assistant',
-            content: [{ type: 'output_text', text: openaiOutputs.shift() ?? '{"answer":"synthetic API result"}' }],
-          },
-        ],
-        usage: {
-          input_tokens: 100,
-          output_tokens: 50,
-          total_tokens: 150,
-          input_tokens_details: { cached_tokens: 20, cache_write_tokens: 0 },
-          output_tokens_details: { reasoning_tokens: 30 },
+    return data;
+  }
+  function openai(url: URL, request: Request, data: Record<string, unknown>): Response {
+    if (
+      url.pathname !== '/v1/responses' ||
+      !['gpt-6-astra', 'gpt-6.1-sol', 'gpt-6.1-terra', 'gpt-6-luna'].includes(String(data.model))
+    )
+      return Response.json({ error: { code: 'model_not_found' } }, { status: 404 });
+    if (
+      request.headers.get('authorization') !== 'Bearer synthetic-openai-key' ||
+      data.store !== false ||
+      data.stream !== false
+    )
+      return Response.json({ error: { code: 'invalid_request' } }, { status: 400 });
+    const reply = openaiReplies.shift();
+    if (reply)
+      return Response.json(reply.body, {
+        status: reply.status ?? 200,
+        ...(reply.headers ? { headers: reply.headers } : {}),
+      });
+    return Response.json({
+      model: data.model,
+      status: 'completed',
+      service_tier: 'default',
+      output: [
+        {
+          type: 'message',
+          role: 'assistant',
+          content: [{ type: 'output_text', text: openaiOutputs.shift() ?? '{"answer":"synthetic API result"}' }],
         },
-      });
+      ],
+      usage: {
+        input_tokens: 100,
+        output_tokens: 50,
+        total_tokens: 150,
+        input_tokens_details: { cached_tokens: 20, cache_write_tokens: 0 },
+        output_tokens_details: { reasoning_tokens: 30 },
+      },
+    });
+  }
+  /** Message Batches calls, or null for a path the batch API does not answer. */
+  function claudeBatches(url: URL, request: Request, data: Record<string, unknown>): Response | null {
+    if (request.headers.get('x-api-key') !== 'synthetic-claude-key')
+      return Response.json(
+        { type: 'error', error: { type: 'authentication_error', message: 'synthetic' } },
+        { status: 401 },
+      );
+    const batch = (id: string, status: string) => ({
+      id,
+      type: 'message_batch',
+      processing_status: status,
+      request_counts: {},
+      created_at: '2026-12-10T00:00:00Z',
+      ended_at: null,
+      expires_at: '2026-12-11T00:00:00Z',
+      archived_at: null,
+      cancel_initiated_at: null,
+      results_url: status === 'ended' ? `https://api.anthropic.com/v1/messages/batches/${id}/results` : null,
+    });
+    const [, id, action] = /^\/v1\/messages\/batches(?:\/([^/]+))?(?:\/(results|cancel))?$/.exec(url.pathname) ?? [];
+    if (!id && request.method === 'POST') {
+      const created = `msgbatch_${String(++claudeBatch.created)}`;
+      batchRequests.set(
+        created,
+        (data.requests as { custom_id: string; params: { model: string } }[]).map((entry) => ({
+          id: entry.custom_id,
+          model: entry.params.model,
+        })),
+      );
+      return Response.json(batch(created, 'in_progress'));
     }
-    if (url.hostname === 'api.anthropic.com' && url.pathname.startsWith('/v1/messages/batches')) {
-      if (request.headers.get('x-api-key') !== 'synthetic-claude-key')
-        return Response.json(
-          { type: 'error', error: { type: 'authentication_error', message: 'synthetic' } },
-          { status: 401 },
-        );
-      const batch = (id: string, status: string) => ({
-        id,
-        type: 'message_batch',
-        processing_status: status,
-        request_counts: {},
-        created_at: '2026-12-10T00:00:00Z',
-        ended_at: null,
-        expires_at: '2026-12-11T00:00:00Z',
-        archived_at: null,
-        cancel_initiated_at: null,
-        results_url: status === 'ended' ? `https://api.anthropic.com/v1/messages/batches/${id}/results` : null,
-      });
-      const [, id, action] = /^\/v1\/messages\/batches(?:\/([^/]+))?(?:\/(results|cancel))?$/.exec(url.pathname) ?? [];
-      if (!id && request.method === 'POST') {
-        const created = `msgbatch_${String(++claudeBatch.created)}`;
-        batchRequests.set(
-          created,
-          (data.requests as { custom_id: string; params: { model: string } }[]).map((entry) => ({
-            id: entry.custom_id,
-            model: entry.params.model,
-          })),
-        );
-        return Response.json(batch(created, 'in_progress'));
-      }
-      if (id && action === 'cancel') {
-        claudeBatch.cancelled.push(id);
-        return Response.json(batch(id, 'canceling'));
-      }
-      if (id && action === 'results') {
-        const lines =
-          batchResults.get(id) ??
-          (batchRequests.get(id) ?? [])
-            .map(
-              (entry) =>
-                `${JSON.stringify({
-                  custom_id: entry.id,
-                  result: claudeBatch.results.shift() ?? {
-                    type: 'succeeded',
-                    message: {
-                      id: 'msg_synthetic',
-                      type: 'message',
-                      role: 'assistant',
-                      model: entry.model,
-                      content: [{ type: 'text', text: '{"answer":"synthetic batch result"}' }],
-                      stop_reason: 'end_turn',
-                      stop_sequence: null,
-                      usage: {
-                        input_tokens: 1000,
-                        output_tokens: 100,
-                        cache_creation_input_tokens: 0,
-                        cache_read_input_tokens: 0,
-                      },
+    if (id && action === 'cancel') {
+      claudeBatch.cancelled.push(id);
+      return Response.json(batch(id, 'canceling'));
+    }
+    if (id && action === 'results') {
+      const lines =
+        batchResults.get(id) ??
+        (batchRequests.get(id) ?? [])
+          .map(
+            (entry) =>
+              `${JSON.stringify({
+                custom_id: entry.id,
+                result: claudeBatch.results.shift() ?? {
+                  type: 'succeeded',
+                  message: {
+                    id: 'msg_synthetic',
+                    type: 'message',
+                    role: 'assistant',
+                    model: entry.model,
+                    content: [{ type: 'text', text: '{"answer":"synthetic batch result"}' }],
+                    stop_reason: 'end_turn',
+                    stop_sequence: null,
+                    usage: {
+                      input_tokens: 1000,
+                      output_tokens: 100,
+                      cache_creation_input_tokens: 0,
+                      cache_read_input_tokens: 0,
                     },
                   },
-                })}\n`,
-            )
-            .join('');
-        batchResults.set(id, lines);
-        return new Response(lines, { headers: { 'content-type': 'application/binary' } });
-      }
-      if (id) {
-        if (claudeBatch.running > 0) {
-          claudeBatch.running -= 1;
-          return Response.json(batch(id, 'in_progress'));
-        }
-        return Response.json(batch(id, 'ended'));
-      }
+                },
+              })}\n`,
+          )
+          .join('');
+      batchResults.set(id, lines);
+      return new Response(lines, { headers: { 'content-type': 'application/binary' } });
     }
-    if (url.hostname === 'api.anthropic.com') {
-      if (url.pathname !== '/v1/messages' || request.headers.get('x-api-key') !== 'synthetic-claude-key')
-        return Response.json(
-          { type: 'error', error: { type: 'invalid_request_error', message: 'synthetic' } },
-          { status: 400 },
-        );
-      const reply = claudeReplies.shift() ?? {
-        content: [{ type: 'text', text: '{"answer":"synthetic Claude result"}' }],
-      };
-      // The private callers' short calls are not streamed: one whole message.
-      if (data.stream !== true)
-        return Response.json({
+    if (id) {
+      if (claudeBatch.running > 0) {
+        claudeBatch.running -= 1;
+        return Response.json(batch(id, 'in_progress'));
+      }
+      return Response.json(batch(id, 'ended'));
+    }
+    return null;
+  }
+  function claude(url: URL, request: Request, data: Record<string, unknown>): Response {
+    if (url.pathname !== '/v1/messages' || request.headers.get('x-api-key') !== 'synthetic-claude-key')
+      return Response.json(
+        { type: 'error', error: { type: 'invalid_request_error', message: 'synthetic' } },
+        { status: 400 },
+      );
+    const reply = claudeReplies.shift() ?? {
+      content: [{ type: 'text', text: '{"answer":"synthetic Claude result"}' }],
+    };
+    // The private callers' short calls are not streamed: one whole message.
+    if (data.stream !== true)
+      return Response.json({
+        id: 'msg_synthetic',
+        type: 'message',
+        role: 'assistant',
+        model: data.model,
+        content: reply.content,
+        stop_reason: reply.stop ?? 'end_turn',
+        stop_sequence: null,
+        usage: { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+      });
+    const sse = (type: string, value: unknown) =>
+      `event: ${type}\ndata: ${JSON.stringify({ type, ...(value as object) })}\n\n`;
+    const chunks = [
+      sse('message_start', {
+        message: {
           id: 'msg_synthetic',
           type: 'message',
           role: 'assistant',
           model: data.model,
-          content: reply.content,
-          stop_reason: reply.stop ?? 'end_turn',
-          stop_sequence: null,
-          usage: { input_tokens: 1000, output_tokens: 100, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
-        });
-      const sse = (type: string, value: unknown) =>
-        `event: ${type}\ndata: ${JSON.stringify({ type, ...(value as object) })}\n\n`;
-      const chunks = [
-        sse('message_start', {
-          message: {
-            id: 'msg_synthetic',
-            type: 'message',
-            role: 'assistant',
-            model: data.model,
-            content: [],
-            stop_reason: null,
-            usage: { input_tokens: 1000, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
-          },
-        }),
-      ];
-      reply.content.forEach((block, index) => {
-        chunks.push(sse('content_block_start', { index, content_block: block }), sse('content_block_stop', { index }));
-      });
-      chunks.push(
-        sse('message_delta', {
-          delta: { stop_reason: reply.stop ?? 'end_turn', stop_sequence: null },
-          usage: { output_tokens: 100 },
-        }),
-        sse('message_stop', {}),
-      );
-      return new Response(chunks.join(''), { headers: { 'content-type': 'text/event-stream' } });
-    }
-    if (url.hostname === 'generativelanguage.googleapis.com') {
-      const delay = geminiDelayMs;
-      geminiDelayMs = 0;
-      if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
-      return Response.json({
-        modelVersion: 'gemini-3.5-flash-lite',
-        candidates: [
-          { finishReason: 'STOP', content: { parts: [{ text: geminiOutputs.shift() ?? '{"answer":"synthetic"}' }] } },
-        ],
-        usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 4, totalTokenCount: 16 },
-      });
-    }
-    if (url.hostname !== 'executor.example.test')
-      return new Response('Synthetic external request denied', { status: 599 });
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 1000, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 },
+        },
+      }),
+    ];
+    reply.content.forEach((block, index) => {
+      chunks.push(sse('content_block_start', { index, content_block: block }), sse('content_block_stop', { index }));
+    });
+    chunks.push(
+      sse('message_delta', {
+        delta: { stop_reason: reply.stop ?? 'end_turn', stop_sequence: null },
+        usage: { output_tokens: 100 },
+      }),
+      sse('message_stop', {}),
+    );
+    return new Response(chunks.join(''), { headers: { 'content-type': 'text/event-stream' } });
+  }
+  async function gemini(): Promise<Response> {
+    const delay = geminiDelayMs;
+    geminiDelayMs = 0;
+    if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+    return Response.json({
+      modelVersion: 'gemini-3.5-flash-lite',
+      candidates: [
+        { finishReason: 'STOP', content: { parts: [{ text: geminiOutputs.shift() ?? '{"answer":"synthetic"}' }] } },
+      ],
+      usageMetadata: { promptTokenCount: 12, candidatesTokenCount: 4, totalTokenCount: 16 },
+    });
+  }
+  async function executor(url: URL, request: Request, data: Record<string, unknown>): Promise<Response> {
     if (url.pathname.endsWith('generations:generate')) {
       const delay = executorDelayMs;
       executorDelayMs = 0;
@@ -304,6 +352,21 @@ export async function startHarness({
     const name = url.pathname.replace('/api/codex/v1/model/', '').replace(/:close$/, '');
     if (url.pathname.endsWith(':close')) conversations.set(name, 'closed');
     return Response.json({});
+  }
+  async function outbound(request: Request): Promise<Response> {
+    const url = new URL(request.url);
+    if (url.href === `${issuer}/cdn-cgi/access/certs`) return Response.json((await signingKeys).jwks);
+    const data = await recordCall(request, url);
+    if (url.hostname === 'api.openai.com') return openai(url, request, data);
+    if (url.hostname === 'api.anthropic.com' && url.pathname.startsWith('/v1/messages/batches')) {
+      const answer = claudeBatches(url, request, data);
+      if (answer !== null) return answer;
+    }
+    if (url.hostname === 'api.anthropic.com') return claude(url, request, data);
+    if (url.hostname === 'generativelanguage.googleapis.com') return await gemini();
+    if (url.hostname !== 'executor.example.test')
+      return new Response('Synthetic external request denied', { status: 599 });
+    return await executor(url, request, data);
   }
   const mf = new Miniflare(
     convertV4MiniflareOptions({

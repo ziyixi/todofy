@@ -99,6 +99,18 @@ body {
   background: color-mix(in srgb, var(--plus-accent) 7%, var(--plus-bg));
   color: var(--plus-accent);
 }
+.mini-answers button {
+  min-height: var(--hit);
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  background: none;
+  color: var(--plus-accent);
+  cursor: pointer;
+}
 .mini-controls button:hover {
   background: color-mix(in srgb, var(--plus-text) 5%, var(--plus-bg));
   color: var(--plus-text);
@@ -174,18 +186,6 @@ body {
   grid-area: controls;
   display: flex;
   gap: 10px;
-}
-.mini-answers button {
-  min-height: var(--hit);
-  padding: 0;
-  border: 0;
-  border-radius: 4px;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 500;
-  background: none;
-  color: var(--plus-accent);
-  cursor: pointer;
 }
 .mini-error {
   grid-area: foot;

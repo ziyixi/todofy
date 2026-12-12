@@ -54,8 +54,10 @@ async function watchAt(
   id: string,
   url: string,
   policy: Watch_NotifyPolicy,
-  checkIntervalMinutes = 60,
-  displayName = `合成：${id}`,
+  {
+    checkIntervalMinutes = 60,
+    displayName = `合成：${id}`,
+  }: { checkIntervalMinutes?: number; displayName?: string } = {},
 ): Promise<void> {
   h.sites.html(url, secret(0));
   await h.clock(at);
@@ -161,7 +163,7 @@ describe('the Tasks sink', () => {
     day = T0 + 12 * DAY;
     const uri = 'https://retained-digest.example.com/page';
     const id = 'retained-digest';
-    await watchAt(day + HOUR, id, uri, Watch_NotifyPolicy.DIGEST, 24 * 60);
+    await watchAt(day + HOUR, id, uri, Watch_NotifyPolicy.DIGEST, { checkIntervalMinutes: 24 * 60 });
     h.sites.html(uri, secret(1));
     await h.clock(day + 3 * HOUR);
     await h.api.checkWatch({ name: `watches/${id}`, requestId: op() });
@@ -217,15 +219,10 @@ describe('the Tasks sink', () => {
     day = T0 + 15 * DAY;
     const byHost = 'https://shop.example.com/item';
     const byUrl = 'https://feeds.example.net/list?key=synthetic-query';
-    await watchAt(day + HOUR, 'by-host', byHost, Watch_NotifyPolicy.URGENT, 60, 'shop.example.com');
-    await watchAt(
-      day + HOUR,
-      'by-url',
-      byUrl,
-      Watch_NotifyPolicy.URGENT,
-      60,
-      'feeds.example.net/list?key=synthetic-query',
-    );
+    await watchAt(day + HOUR, 'by-host', byHost, Watch_NotifyPolicy.URGENT, { displayName: 'shop.example.com' });
+    await watchAt(day + HOUR, 'by-url', byUrl, Watch_NotifyPolicy.URGENT, {
+      displayName: 'feeds.example.net/list?key=synthetic-query',
+    });
     h.sites.html(byHost, secret(1));
     h.sites.html(byUrl, secret(1));
     await h.run(day + 3 * HOUR);
@@ -245,13 +242,9 @@ describe('the Tasks sink', () => {
     day = T0 + 20 * DAY;
     // Daily watches, so only the owner's checks below run before the digest.
     for (let n = 0; n < 10; n++)
-      await watchAt(
-        day + HOUR,
-        `u${String(n)}`,
-        `https://u${String(n)}.example.com/p`,
-        Watch_NotifyPolicy.URGENT,
-        24 * 60,
-      );
+      await watchAt(day + HOUR, `u${String(n)}`, `https://u${String(n)}.example.com/p`, Watch_NotifyPolicy.URGENT, {
+        checkIntervalMinutes: 24 * 60,
+      });
     // One changed page an alarm: ten urgent changes, each confirmed in an alarm of its own.
     for (let n = 0; n < 10; n++) {
       const at = day + (2 + n) * HOUR;
@@ -316,7 +309,8 @@ describe('the Tasks sink', () => {
   it('a day of refusals: the open urgent tasks fold into the digest, and the next day still has room for its own', async () => {
     day = T0 + 60 * DAY;
     const url = (n: number) => `https://p${String(n)}.example.com/p`;
-    for (let n = 0; n < 10; n++) await watchAt(day + HOUR, `p${String(n)}`, url(n), Watch_NotifyPolicy.URGENT, 24 * 60);
+    for (let n = 0; n < 10; n++)
+      await watchAt(day + HOUR, `p${String(n)}`, url(n), Watch_NotifyPolicy.URGENT, { checkIntervalMinutes: 24 * 60 });
     const change = async (n: number, version: number, at: number): Promise<void> => {
       h.sites.html(url(n), secret(version));
       await h.clock(at);
@@ -367,7 +361,9 @@ describe('the Tasks sink', () => {
 
   it('keeps an idle pass to a few rows with the sink on (SQLite rows are a budget, docs/design.md §8)', async () => {
     day = T0 + 35 * DAY;
-    await watchAt(day + HOUR, 'idle', 'https://idle.example.com/p', Watch_NotifyPolicy.URGENT, 24 * 60);
+    await watchAt(day + HOUR, 'idle', 'https://idle.example.com/p', Watch_NotifyPolicy.URGENT, {
+      checkIntervalMinutes: 24 * 60,
+    });
     // The day's digest is done (nothing waited); then a pass with nothing due, no urgent event and no open row.
     await h.step(day + 14 * HOUR);
     await h.rows();
@@ -404,7 +400,7 @@ describe('the Tasks sink', () => {
   it('retries the bytes it froze: a rename after a lost answer reaches no retry, and Tasks keeps one task', async () => {
     day = T0 + 70 * DAY;
     const url = 'https://frozen.example.com/p';
-    await watchAt(day + HOUR, 'frozen', url, Watch_NotifyPolicy.URGENT, 60, '合成：旧名');
+    await watchAt(day + HOUR, 'frozen', url, Watch_NotifyPolicy.URGENT, { displayName: '合成：旧名' });
     // Tasks creates the task, but its answer is lost.
     await h.tasks({ create: 'lose' });
     h.sites.html(url, secret(1));

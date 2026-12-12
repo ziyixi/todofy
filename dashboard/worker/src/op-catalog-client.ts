@@ -88,17 +88,24 @@ function catalogBinding(env: Bindings, app: OpsApp): Partial<catalog.OpCatalogSe
 }
 
 /**
+ * What a run is judged by: `now` judges an until; `registry` declares the operation (HomeState's own, its private
+ * registration included).
+ */
+export interface RunContext {
+  readonly now: number;
+  readonly registry?: RegistryDef;
+}
+
+/**
  * `runOp(input)` on `app`: the recorded run of `input.run_id` (queued, running, succeeded, failed or refused with the
- * app's code). `status` is the app's last successful status; `now` judges an until; `registry` declares the operation
- * (HomeState's own, its private registration included).
+ * app's code). `status` is the app's last successful status.
  */
 export async function runOp(
   env: Bindings,
   app: OpsApp,
   input: catalog.RunOpInput,
   status: CapabilityStatus | null,
-  now: number,
-  registry: RegistryDef = REGISTRY,
+  { now, registry = REGISTRY }: RunContext,
 ): Promise<OpCatalogCall<catalog.OpRun>> {
   const operation = catalogOperation(app, input.op, registry);
   if (operation === undefined) return { ok: false, code: 'not_offered' };

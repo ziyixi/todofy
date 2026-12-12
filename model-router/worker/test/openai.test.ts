@@ -75,7 +75,9 @@ describe('OpenAI Responses adapter', () => {
       context(fetcher),
     );
     expect(fetcher).toHaveBeenCalledTimes(1);
-    const [url, init] = fetcher.mock.calls[0]!;
+    const call = fetcher.mock.calls[0];
+    if (!call) throw new Error('expected one fetch');
+    const [url, init] = call;
     expect(url).toBe('https://api.openai.com/v1/responses');
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer synthetic-openai-key');
     expect(init?.redirect).toBe('manual');
@@ -301,7 +303,9 @@ describe('OpenAI Responses adapter', () => {
       const fetcher = vi.fn<typeof fetch>(
         (_url, init) =>
           new Promise((_resolve, reject) => {
-            init?.signal?.addEventListener('abort', () => reject(new Error('Synthetic abort')));
+            init?.signal?.addEventListener('abort', () => {
+              reject(new Error('Synthetic abort'));
+            });
           }),
       );
       const pending = generateOpenAI(request(), { ...context(fetcher), deadlineMs: Date.now() + 1000 });
@@ -370,11 +374,15 @@ describe('Codex and API model identity', () => {
     expect(providerFor('gpt-6.1-sol')).toBe('codex');
     expect(providerFor(model)).toBe('openai');
     expect(() => routeFor('gpt-6-astra')).toThrow();
-    expect(() =>
-      validateConfig(request({ model: 'openai/gpt-6.1-terra', effort: 'none', maxOutputTokens: 100 })),
-    ).not.toThrow();
-    expect(() => validateConfig(request({ effort: 'none' }))).toThrow();
-    expect(() => validateConfig(request({ model: 'gpt-6.1-sol', maxOutputTokens: 100 }))).toThrow();
+    expect(() => {
+      validateConfig(request({ model: 'openai/gpt-6.1-terra', effort: 'none', maxOutputTokens: 100 }));
+    }).not.toThrow();
+    expect(() => {
+      validateConfig(request({ effort: 'none' }));
+    }).toThrow();
+    expect(() => {
+      validateConfig(request({ model: 'gpt-6.1-sol', maxOutputTokens: 100 }));
+    }).toThrow();
   });
 });
 

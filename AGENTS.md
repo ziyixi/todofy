@@ -74,7 +74,8 @@
   区段带 `// prettier-ignore`（`tools/service-catalog/catalog.py` 的做法）。
 - 颜色是设计令牌：CSS 只用 `@ziyixi/ui-tokens` 的令牌，十六进制、颜色名和颜色函数只在 `packages/ui-tokens/src/tokens.css`；
   不用 `!important` 抢优先级 [规则 CSS]。
-- Python 的 ruff 配置都 `extend` `tools/config/ruff.toml`（Newsletter 保留自己更严的一份），不用 `select`/`ignore`
+- Python 的 ruff 配置都 `extend` `tools/config/ruff.toml`（Newsletter 保留自己更严的一份；私有仓库 extend 它根目录下
+  与之逐字节相同、由测试核对的副本，旧问题记在它自己的台账），不用 `select`/`ignore`
   去掉规则（单条确属有意的写 `# noqa: <code>` 加原因）；带 `requires-python` 的 pyproject 自己写 `target-version`
   （否则 Ruff 按 3.14 排版，旧解释器读不了）[规则 PY-STYLE]。每个函数都写类型标注
   （测试函数除外；Newsletter 保留自己的 mypy_test）[规则 PY-TYPES]。
@@ -82,7 +83,7 @@
   新工作流的权限逐项写注释说明用途（这条由评审把关）。
 - 每个网页界面都有 `ui_check()`：构建产物配合成 API，在 Chromium 里按 1440、390 和 390 深色查无障碍、横向滚动与报错；
   页面要的 API 回答写进该界面的 `ui_check.json`，不连真实服务。新界面和新页面同时加进去 [规则 UI]。
-- Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）[规则 TASKS-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]。
+- Tasks 的网页端与 Mac 端同步（见 `tasks/AGENTS.md`）[规则 TASKS-PARITY]；Mac 端界面只用自绘组件，不新增系统控件 [规则 MAC-CONTROLS]，悬停亮起的地方整块可点 [规则 MAC-HIT-AREA]。
 - 新应用用 `tools/new_app.py` 生成；`app.toml` 的 `[platform]` 写全横切能力（备份、第二副本、恢复演练、监控），
   不适用的写明豁免 [规则 PLATFORM]。
 

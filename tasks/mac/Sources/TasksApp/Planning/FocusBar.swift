@@ -45,7 +45,7 @@ struct FocusBar: View {
                         .background(Circle().fill(Palette.accent))
                         .contentShape(Circle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.kitBare)
                 .disabled(model.busy.contains("timer"))
                 .help(running ? "Pause" : "Resume")
                 .accessibilityLabel(running ? "Pause" : "Resume")
@@ -95,6 +95,8 @@ struct TimerRing: View {
     let progress: Double
     var running = true
     var lineWidth: CGFloat = 9
+    /// The arc's colour instead of the accent (a break's green).
+    var color: Color?
 
     /// Share of the target, or of an hour for a count-up (which then starts over).
     static func progress(elapsed: Int, target: Int) -> Double {
@@ -107,7 +109,7 @@ struct TimerRing: View {
             Circle().stroke(Palette.track, lineWidth: lineWidth)
             Circle()
                 .trim(from: 0, to: max(0.002, progress))
-                .stroke(running ? Palette.accent : Palette.tick, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .stroke(color ?? (running ? Palette.accent : Palette.tick), style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
                 .animation(.linear(duration: 0.3), value: progress)
         }

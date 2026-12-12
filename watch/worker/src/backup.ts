@@ -502,31 +502,41 @@ export async function runBackup(deps: BackupDeps, now: number): Promise<{ ran: b
   return { ran: true, next: now + retry };
 }
 
+/** One part of a table's rows after its cursor: lines of at most `limit` bytes, the last rowid read, and whether it ended. */
+function readPart(
+  store: Store,
+  cursor: Cursor,
+  select: string,
+  limit: number,
+): { lines: string[]; bytes: number; last: number; done: boolean } {
+  const lines: string[] = [];
+  let bytes = 0;
+  let last = cursor.last;
+  let done = false;
+  while (!done && bytes < limit) {
+    const rows = store.all<Record<string, SqlStorageValue>>(select, last, PAGE_ROWS);
+    let read = 0;
+    for (const row of rows) {
+      if (bytes >= limit) break;
+      read += 1;
+      last = row.backup_rowid as number;
+      if (cursor.table === 'meta' && (OWN_META as readonly string[]).includes(row.key as string)) continue;
+      const line = JSON.stringify(cursor.columns.map((column) => encodeCell(row[column] ?? null)));
+      lines.push(line);
+      bytes += line.length + 1;
+    }
+    if (read === rows.length && rows.length < PAGE_ROWS) done = true;
+  }
+  return { lines, bytes, last, done };
+}
+
 /** Pages of the tables still open into parts of at most PART_BYTES, until the step's STEP_BYTES are read. */
 async function tablesStep({ store, bucket }: BackupDeps, job: Job): Promise<void> {
   let budget = STEP_BYTES;
   for (const cursor of job.tables) {
     const select = `SELECT rowid AS backup_rowid, ${cursor.columns.map(quoted).join(', ')} FROM ${quoted(cursor.table)} WHERE rowid > ? ORDER BY rowid LIMIT ?`;
     while (!cursor.done && budget > 0) {
-      const limit = Math.min(PART_BYTES, budget);
-      const lines: string[] = [];
-      let bytes = 0;
-      let last = cursor.last;
-      let done = false;
-      while (!done && bytes < limit) {
-        const rows = store.all<Record<string, SqlStorageValue>>(select, last, PAGE_ROWS);
-        let read = 0;
-        for (const row of rows) {
-          if (bytes >= limit) break;
-          read += 1;
-          last = row.backup_rowid as number;
-          if (cursor.table === 'meta' && (OWN_META as readonly string[]).includes(row.key as string)) continue;
-          const line = JSON.stringify(cursor.columns.map((column) => encodeCell(row[column] ?? null)));
-          lines.push(line);
-          bytes += line.length + 1;
-        }
-        if (read === rows.length && rows.length < PAGE_ROWS) done = true;
-      }
+      const { lines, bytes, last, done } = readPart(store, cursor, select, Math.min(PART_BYTES, budget));
       // The cursor moves only once its part is stored: a failed put repeats this part under the same key.
       if (lines.length)
         cursor.parts.push(await storePart(bucket, partKey(job.prefix, cursor.table, cursor.parts.length + 1), lines));
@@ -683,6 +693,27 @@ async function deleteKeys(bucket: R2Bucket, keys: string[]): Promise<void> {
 }
 
 /**
+ * Deletes one retired backup: a complete one's manifest first (from then on the prefix is incomplete, never a backup
+ * missing parts), then its parts; an incomplete prefix (a failed job's parts) by listing it, its only index.
+ */
+async function deleteBackup(bucket: R2Bucket, prefix: string, manifest: Manifest | null): Promise<void> {
+  if (manifest !== null) {
+    await bucket.delete(prefix + MANIFEST);
+    await deleteKeys(
+      bucket,
+      manifest.tables.flatMap((table) => table.parts.map((part) => part.key)).filter((key) => key.startsWith(prefix)),
+    );
+    return;
+  }
+  for (let page = 0; page < MAX_LIST_PAGES; page++) {
+    const listed = await bucket.list({ prefix, limit: 1000 });
+    const keys = listed.objects.map((object) => object.key);
+    if (keys.length) await bucket.delete(keys);
+    if (!listed.truncated) break;
+  }
+}
+
+/**
  * Keeps the newest KEEP complete scheduled backups and the newest complete manual one (`current` counts as what it is),
  * every prefix newer than `current` (another object's, never this job's to judge) and the evidence copies they name;
  * deletes every other complete backup older than them, every incomplete prefix older than `current`, and every evidence
@@ -722,22 +753,7 @@ export async function applyRetention(
     doomed.map((key) => `${EVIDENCE_ROOT}${key}`),
   );
   for (const { prefix, manifest } of retired) {
-    if (manifest !== null) {
-      // The manifest first: from then on the prefix is incomplete, never a backup missing parts.
-      await bucket.delete(prefix + MANIFEST);
-      await deleteKeys(
-        bucket,
-        manifest.tables.flatMap((table) => table.parts.map((part) => part.key)).filter((key) => key.startsWith(prefix)),
-      );
-    } else {
-      // An incomplete prefix (a failed job's parts): its objects are known only by listing it.
-      for (let page = 0; page < MAX_LIST_PAGES; page++) {
-        const listed = await bucket.list({ prefix, limit: 1000 });
-        const keys = listed.objects.map((object) => object.key);
-        if (keys.length) await bucket.delete(keys);
-        if (!listed.truncated) break;
-      }
-    }
+    await deleteBackup(bucket, prefix, manifest);
     log({ deleted: prefix });
   }
   return { deleted: retired.map((item) => item.prefix), evidence: doomed.length };

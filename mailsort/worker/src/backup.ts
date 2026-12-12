@@ -396,81 +396,98 @@ function commit(deps: BackupDeps, state: BackupState, end: ManualEnd | null): vo
   else deps.transact(write);
 }
 
-/** Runs the backup step due at `now`; answers whether a job still runs and when the next step or job is due. */
-export async function runBackup(deps: BackupDeps, now: number): Promise<{ running: boolean; due: number }> {
-  const { store, bucket } = deps;
-  const state: BackupState = readState(deps.kv) ?? newState();
-  if (state.job === null) {
-    // A manual job waiting goes first; a scheduled one due meanwhile starts once it ends (next_run is left as it is).
-    const manual = state.manual ?? undefined;
-    state.manual = null;
-    if (manual === undefined && state.next_run > now) return { running: false, due: state.next_run };
-    if (storeEmpty(store)) {
-      // Nothing to keep: a manual run fails (its store emptied since it was accepted); the schedule looks again later.
-      if (manual === undefined) state.next_run = now + BACKUP_EMPTY_RECHECK_MS;
-      commit(
-        deps,
-        state,
-        manual === undefined ? null : { runId: manual, succeeded: false, code: 'store_empty', counters: {} },
-      );
-      log({ skipped: 'empty_store', trigger: manual === undefined ? 'scheduled' : 'manual' });
-      return { running: false, due: state.next_run };
-    }
-    state.since ??= now;
-    state.job = {
-      ...(manual === undefined ? {} : { manual }),
-      prefix: `${BACKUP_ROOT}${timestamp(now).replaceAll(':', '')}/`,
-      started_at: now,
-      next_step: now,
-      planned: false,
-      schema_version: 0,
-      errors: 0,
-      cursors: [],
-    };
+/**
+ * With no job running, starts one: a manual job waiting goes first; a scheduled one due meanwhile starts once it ends
+ * (next_run is left as it is). Answers the job, or null when none starts.
+ */
+function startJob(deps: BackupDeps, state: BackupState, now: number): Job | null {
+  const manual = state.manual ?? undefined;
+  state.manual = null;
+  if (manual === undefined && state.next_run > now) return null;
+  if (storeEmpty(deps.store)) {
+    // Nothing to keep: a manual run fails (its store emptied since it was accepted); the schedule looks again later.
+    if (manual === undefined) state.next_run = now + BACKUP_EMPTY_RECHECK_MS;
+    commit(
+      deps,
+      state,
+      manual === undefined ? null : { runId: manual, succeeded: false, code: 'store_empty', counters: {} },
+    );
+    log({ skipped: 'empty_store', trigger: manual === undefined ? 'scheduled' : 'manual' });
+    return null;
   }
-  const job = state.job;
-  if (job.next_step > now) return { running: true, due: job.next_step };
+  state.since ??= now;
+  state.job = {
+    ...(manual === undefined ? {} : { manual }),
+    prefix: `${BACKUP_ROOT}${timestamp(now).replaceAll(':', '')}/`,
+    started_at: now,
+    next_step: now,
+    planned: false,
+    schema_version: 0,
+    errors: 0,
+    cursors: [],
+  };
+  return state.job;
+}
+
+/** What one step came to: the job's failure code ('' when none), whether it finished the job, a manual run's end. */
+interface StepResult {
+  readonly failure: string;
+  readonly finished: boolean;
+  readonly end: ManualEnd | null;
+}
+
+/** Runs the job's next step: plan, export or finish, or a timeout once the job ran too long. */
+async function runStep(deps: BackupDeps, state: BackupState, job: Job, now: number): Promise<StepResult> {
   const step = !job.planned ? 'plan' : job.cursors.some((cursor) => !cursor.done) ? 'export' : 'finish';
-  let failure = '';
-  let finished = false;
-  let end: ManualEnd | null = null;
   try {
-    if (now - job.started_at > BACKUP_MAX_JOB_MS) {
-      failure = 'job_timeout';
-    } else {
-      if (step === 'plan') plan(store, job);
-      else if (step === 'export') await exportStep(store, bucket, job);
-      else {
-        end = await finish(deps, state, job, now);
-        finished = true;
-      }
-      job.errors = 0;
-      job.next_step = now + BACKUP_CONTINUE_MS;
-    }
+    if (now - job.started_at > BACKUP_MAX_JOB_MS) return { failure: 'job_timeout', finished: false, end: null };
+    let end: ManualEnd | null = null;
+    if (step === 'plan') plan(deps.store, job);
+    else if (step === 'export') await exportStep(deps.store, deps.bucket, job);
+    else end = await finish(deps, state, job, now);
+    job.errors = 0;
+    job.next_step = now + BACKUP_CONTINUE_MS;
+    return { failure: '', finished: step === 'finish', end };
   } catch (error) {
     // SQLite or R2 failed (or a bug): the step runs again from the parts stored so far.
     job.errors += 1;
     job.next_step = now + BACKUP_STEP_RETRY_MS;
     log({ error: error instanceof Error ? error.name : 'unknown', step, errors: job.errors });
-    if (job.errors >= BACKUP_MAX_ERRORS)
-      failure =
-        error instanceof Error && error.message === 'unsupported_schema' ? 'unsupported_schema' : 'storage_error';
+    const failure =
+      job.errors < BACKUP_MAX_ERRORS
+        ? ''
+        : error instanceof Error && error.message === 'unsupported_schema'
+          ? 'unsupported_schema'
+          : 'storage_error';
+    return { failure, finished: false, end: null };
   }
-  if (failure !== '') {
-    log({ failed: failure, prefix: job.prefix, trigger: job.manual === undefined ? 'scheduled' : 'manual' });
-    state.job = null;
-    state.status = 'failed';
-    state.error_code = failure;
-    if (job.manual === undefined) {
-      state.failed_jobs += 1;
-      state.next_run = state.failed_jobs < BACKUP_MAX_FAILED_JOBS ? now + BACKUP_FAILED_RETRY_MS : nextRun(now);
-    } else end = { runId: job.manual, succeeded: false, code: failure, counters: {} };
-  }
+}
+
+/** Ends a failed job: a scheduled one is tried again soon, or at its next run after too many; a manual one's end. */
+function failJob(state: BackupState, job: Job, failure: string, now: number): ManualEnd | null {
+  log({ failed: failure, prefix: job.prefix, trigger: job.manual === undefined ? 'scheduled' : 'manual' });
+  state.job = null;
+  state.status = 'failed';
+  state.error_code = failure;
+  if (job.manual !== undefined) return { runId: job.manual, succeeded: false, code: failure, counters: {} };
+  state.failed_jobs += 1;
+  state.next_run = state.failed_jobs < BACKUP_MAX_FAILED_JOBS ? now + BACKUP_FAILED_RETRY_MS : nextRun(now);
+  return null;
+}
+
+/** Runs the backup step due at `now`; answers whether a job still runs and when the next step or job is due. */
+export async function runBackup(deps: BackupDeps, now: number): Promise<{ running: boolean; due: number }> {
+  const state: BackupState = readState(deps.kv) ?? newState();
+  const job = state.job ?? startJob(deps, state, now);
+  if (job === null) return { running: false, due: state.next_run };
+  if (job.next_step > now) return { running: true, due: job.next_step };
+  const result = await runStep(deps, state, job, now);
+  const end = result.failure === '' ? result.end : failJob(state, job, result.failure, now);
   // Stored before retention: the job has ended, so the pipeline goes on and its run reads its end.
   commit(deps, state, end);
-  if (finished) {
+  if (result.finished) {
     try {
-      await applyRetention(bucket, job.prefix, job.manual === undefined ? 'scheduled' : 'manual');
+      await applyRetention(deps.bucket, job.prefix, job.manual === undefined ? 'scheduled' : 'manual');
     } catch (error) {
       // The backup is complete; the next one retries the cleanup.
       log({ retention_error: error instanceof Error ? error.name : 'unknown' });

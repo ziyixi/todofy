@@ -461,18 +461,20 @@ describe('every request the client makes is in the table', () => {
     await expect(client.createLabel('Work')).rejects.toBeInstanceOf(GmailRefused);
     await expect(client.renameLabel(OWNED, '开发/CI通知')).rejects.toBeInstanceOf(GmailRefused);
     rows[`${MESSAGE}:${OWNED}`] = { state: 'intended', archived: true };
-    await client.classify(MESSAGE, OWNED, true);
+    await client.classify(MESSAGE, { labelId: OWNED, archived: true });
     rows[`${MESSAGE}:${OWNED}`] = { state: 'undo_intended', archived: true };
-    await client.undo(MESSAGE, OWNED, true);
+    await client.undo(MESSAGE, { labelId: OWNED, archived: true });
     // Spam rescue: the row recorded in Spam takes the mail out, and its undo puts it back.
     rows[`${MESSAGE}:${OWNED}`] = { state: 'intended', archived: true, baseInbox: false, baseSpam: true };
-    await client.classify(MESSAGE, OWNED, true, [], false, true);
+    await client.classify(MESSAGE, { labelId: OWNED, archived: true, baseInbox: false, baseSpam: true });
     rows[`${MESSAGE}:${OWNED}`] = { state: 'undo_intended', archived: true, baseInbox: false, baseSpam: true };
-    await client.undo(MESSAGE, OWNED, true, [], false, true);
+    await client.undo(MESSAGE, { labelId: OWNED, archived: true, baseInbox: false, baseSpam: true });
     // A modify without its ledger row never reaches fetch.
     rows[`${MESSAGE}:${OWNED}`] = { state: 'undone', archived: true };
-    await expect(client.undo(MESSAGE, OWNED, true)).rejects.toBeInstanceOf(GmailRefused);
-    await expect(client.classify(MESSAGE, 'Label_8', false)).rejects.toBeInstanceOf(GmailRefused);
+    await expect(client.undo(MESSAGE, { labelId: OWNED, archived: true })).rejects.toBeInstanceOf(GmailRefused);
+    await expect(client.classify(MESSAGE, { labelId: 'Label_8', archived: false })).rejects.toBeInstanceOf(
+      GmailRefused,
+    );
     expect(recorded.length).toBe(calls.length);
     const rescue = recorded.filter((call) => call.body.includes('"SPAM"'));
     expect(rescue.map((call) => call.op)).toEqual(['classify', 'undo']);
@@ -511,6 +513,47 @@ describe('fuzz: random operations never pass the guard unless the independent ta
     };
   }
   const pick = <T>(random: () => number, items: readonly T[]): T => items[Math.floor(random() * items.length)] as T;
+
+  /**
+   * A random body: a modify's label lists, a label's name, the token form, or none. Now and then the same body with one
+   * key written twice (a different value first): never accepted.
+   */
+  function randomBody(random: () => number, labels: readonly string[]): string | undefined {
+    const addSize = Math.floor(random() * 3);
+    const removeSize = Math.floor(random() * 3);
+    const bodyKind = pick(random, ['modify', 'label', 'form', 'none']);
+    const plain =
+      bodyKind === 'modify'
+        ? JSON.stringify({
+            ...(addSize > 0 ? { addLabelIds: Array.from({ length: addSize }, () => pick(random, labels)) } : {}),
+            ...(removeSize > 0
+              ? { removeLabelIds: Array.from({ length: removeSize }, () => pick(random, labels)) }
+              : {}),
+          })
+        : bodyKind === 'label'
+          ? JSON.stringify({
+              name: pick(random, [
+                OWNED_PATH,
+                '开发',
+                '开发/CI通知',
+                '出行',
+                'Work',
+                '分拣',
+                '分拣/订阅',
+                'a/b/c/d',
+                '订阅 ',
+                '',
+              ]),
+              labelListVisibility: 'labelShow',
+              messageListVisibility: 'show',
+            })
+          : bodyKind === 'form'
+            ? 'client_id=a&client_secret=b&refresh_token=c&grant_type=refresh_token'
+            : undefined;
+    return plain !== undefined && plain.startsWith('{"') && random() < 0.2
+      ? `{"${pick(random, ['addLabelIds', 'removeLabelIds', 'name'])}":["UNREAD"],${plain.slice(1)}`
+      : plain;
+  }
 
   it('20,000 random requests', () => {
     const random = rng(20261006);
@@ -572,42 +615,7 @@ describe('fuzz: random operations never pass the guard unless the independent ta
         host === 'oauth2.googleapis.com'
           ? `https://${host}/${tail}`
           : `https://${host}/gmail/v1/users/me/${tail}${query}`;
-      const addSize = Math.floor(random() * 3);
-      const removeSize = Math.floor(random() * 3);
-      const bodyKind = pick(random, ['modify', 'label', 'form', 'none']);
-      const plain =
-        bodyKind === 'modify'
-          ? JSON.stringify({
-              ...(addSize > 0 ? { addLabelIds: Array.from({ length: addSize }, () => pick(random, labels)) } : {}),
-              ...(removeSize > 0
-                ? { removeLabelIds: Array.from({ length: removeSize }, () => pick(random, labels)) }
-                : {}),
-            })
-          : bodyKind === 'label'
-            ? JSON.stringify({
-                name: pick(random, [
-                  OWNED_PATH,
-                  '开发',
-                  '开发/CI通知',
-                  '出行',
-                  'Work',
-                  '分拣',
-                  '分拣/订阅',
-                  'a/b/c/d',
-                  '订阅 ',
-                  '',
-                ]),
-                labelListVisibility: 'labelShow',
-                messageListVisibility: 'show',
-              })
-            : bodyKind === 'form'
-              ? 'client_id=a&client_secret=b&refresh_token=c&grant_type=refresh_token'
-              : undefined;
-      // Now and then the same body with one key written twice (a different value first): never accepted.
-      const body =
-        plain !== undefined && plain.startsWith('{"') && random() < 0.2
-          ? `{"${pick(random, ['addLabelIds', 'removeLabelIds', 'name'])}":["UNREAD"],${plain.slice(1)}`
-          : plain;
+      const body = randomBody(random, labels);
       const row =
         random() < 0.7
           ? {

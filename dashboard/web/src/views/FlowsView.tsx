@@ -66,41 +66,20 @@ function freshLine(state: FlowState, now: Date): string {
   return freshnessText(fresh, now) ?? '';
 }
 
-function StageDetail({
-  reg,
-  flow,
+/** Why a stage shows less than its level: no data, a stage the panel does not watch, or a reason no signal names. */
+function StageNotes({
   stage,
+  entry,
   state,
-  now,
+  unseen,
 }: {
-  reg: Reg;
-  flow: string;
   stage: StageDef;
+  entry: ReturnType<typeof entryOf>;
   state: StageState | undefined;
-  now: Date;
+  unseen: boolean;
 }) {
-  const headingId = useId();
-  const entry = entryOf(reg, stage.entry);
-  const scripts = stageScripts(reg, stage);
-  // An entry without pages of its own links the console it is read in (the Newsletter engine's runs and issues).
-  const reader = readIn(reg, entry);
-  const url = httpsUrl(entry?.url) ?? reader?.url ?? null;
-  const urlName = reader?.name ?? entry?.name;
-  const level = state?.level ?? 'unknown';
-  const attention = useAttention();
-  const dismissed = dismissedFor(attention, { flow, stage: stage.id }, level);
-  const unseen = level === 'unmonitored' || level === 'link';
-  const named = (state?.counters ?? []).filter((counter) => isKnownCounter(counter.name));
   return (
-    <section className="stage-detail" aria-labelledby={headingId}>
-      <h4 id={headingId} className="stage-detail-title">
-        {stage.name}
-        <span aria-hidden="true" className="muted">
-          {' '}
-          ·{' '}
-        </span>
-        {dismissed ? <Pill tone="neutral">本批提醒已关闭</Pill> : <LevelMark level={level} />}
-      </h4>
+    <>
       {!state ? <p className="small">无法获取这一阶段的数据，其他内容不受影响。</p> : null}
       {unseen ? (
         <p className="small">{stage.note ?? (entry ? `${entry.name} 未接入监控` : '这一阶段在面板之外')}</p>
@@ -112,34 +91,18 @@ function StageDetail({
       !state.signals.some((signal) => signal.code === state.reason) ? (
         <p className="small">原因：{reasonLabel(state.reason)}</p>
       ) : null}
-      {state && state.signals.length > 0 ? (
-        <ul className="signal-list" aria-label="信号">
-          {state.signals.map((signal) => {
-            const label = signalLabel(signal.code);
-            return (
-              <li key={signal.code} className="signal">
-                <div className="signal-head">
-                  <Pill tone={SEVERITY[signal.severity].tone}>{SEVERITY[signal.severity].label}</Pill>
-                  <span className="signal-label">{label}</span>
-                </div>
-                {signal.since ? (
-                  <p className="small muted">
-                    开始于 <Time iso={signal.since} now={now} />
-                  </p>
-                ) : null}
-                <Metrics metrics={signal.metrics} />
-                {stage.entry ? (
-                  <SignalActions
-                    source={stage.entry}
-                    code={signal.code}
-                    target={{ flow, stage: stage.id, entry: stage.entry }}
-                  />
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      ) : null}
+    </>
+  );
+}
+
+/**
+ * A stage's facts beside its signals: its counters (the named ones in a line, the others raw), today's requests, the
+ * probe and the canary.
+ */
+function StageFacts({ state, now }: { state: StageState | undefined; now: Date }) {
+  const named = (state?.counters ?? []).filter((counter) => isKnownCounter(counter.name));
+  return (
+    <>
       {named.length > 0 ? (
         <p className="small detail-line">
           <span className="muted">计数 </span>
@@ -191,6 +154,74 @@ function StageDetail({
           {CANARY_BADGE[state.canary].label}
         </p>
       ) : null}
+    </>
+  );
+}
+
+function StageDetail({
+  reg,
+  flow,
+  stage,
+  state,
+  now,
+}: {
+  reg: Reg;
+  flow: string;
+  stage: StageDef;
+  state: StageState | undefined;
+  now: Date;
+}) {
+  const headingId = useId();
+  const entry = entryOf(reg, stage.entry);
+  const scripts = stageScripts(reg, stage);
+  // An entry without pages of its own links the console it is read in (the Newsletter engine's runs and issues).
+  const reader = readIn(reg, entry);
+  const url = httpsUrl(entry?.url) ?? reader?.url ?? null;
+  const urlName = reader?.name ?? entry?.name;
+  const level = state?.level ?? 'unknown';
+  const attention = useAttention();
+  const dismissed = dismissedFor(attention, { flow, stage: stage.id }, level);
+  const unseen = level === 'unmonitored' || level === 'link';
+  return (
+    <section className="stage-detail" aria-labelledby={headingId}>
+      <h4 id={headingId} className="stage-detail-title">
+        {stage.name}
+        <span aria-hidden="true" className="muted">
+          {' '}
+          ·{' '}
+        </span>
+        {dismissed ? <Pill tone="neutral">本批提醒已关闭</Pill> : <LevelMark level={level} />}
+      </h4>
+      <StageNotes stage={stage} entry={entry} state={state} unseen={unseen} />
+      {state && state.signals.length > 0 ? (
+        <ul className="signal-list" aria-label="信号">
+          {state.signals.map((signal) => {
+            const label = signalLabel(signal.code);
+            return (
+              <li key={signal.code} className="signal">
+                <div className="signal-head">
+                  <Pill tone={SEVERITY[signal.severity].tone}>{SEVERITY[signal.severity].label}</Pill>
+                  <span className="signal-label">{label}</span>
+                </div>
+                {signal.since ? (
+                  <p className="small muted">
+                    开始于 <Time iso={signal.since} now={now} />
+                  </p>
+                ) : null}
+                <Metrics metrics={signal.metrics} />
+                {stage.entry ? (
+                  <SignalActions
+                    source={stage.entry}
+                    code={signal.code}
+                    target={{ flow, stage: stage.id, entry: stage.entry }}
+                  />
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+      <StageFacts state={state} now={now} />
       {scripts.length > 0 || url ? (
         <p className="detail-links">
           {scripts.length > 0 ? (
@@ -238,6 +269,113 @@ function CanaryBlock({ flow, state, now }: { flow: FlowDef; state: FlowState; no
   );
 }
 
+/**
+ * A flow card's body. Open: the description and freshness, the chain of stages to select one from, the selected stage's
+ * detail and the canary, and the signals no stage claims. Closed: its stages as a chain of pills, and its freshness.
+ */
+function FlowBody({
+  reg,
+  flow,
+  state,
+  open,
+  selected,
+  onSelect,
+  now,
+}: {
+  reg: Reg;
+  flow: FlowDef;
+  state: FlowState | undefined;
+  open: boolean;
+  selected: string | undefined;
+  onSelect: (id: string) => void;
+  now: Date;
+}) {
+  const attention = useAttention();
+  const stageState = (id: string) => state?.stages.find((stage) => stage.id === id);
+  const current = flow.stages.find((stage) => stage.id === selected);
+  const fresh = state ? <p className="small flow-fresh">{freshLine(state, now)}</p> : null;
+  // Open, each stage is a button that selects it; closed, a pill. Either follows an arrow from the stage before.
+  const chain = flow.stages.map((stage, index) => {
+    const item = stageState(stage.id);
+    const level = item?.level ?? 'unknown';
+    const dismissed = dismissedFor(attention, { flow: flow.id, stage: stage.id }, level);
+    const shape = `stage-${level}${dismissed ? ' stage-dismissed' : ''}`;
+    const word = dismissed ? '提醒已关闭' : LEVEL[level].word;
+    const count = stageCount(stage, item, now);
+    const badge = item?.canary ? CANARY_BADGE[item.canary] : null;
+    return (
+      <li key={stage.id} className={open ? 'stage' : undefined}>
+        {index > 0 ? (
+          <span className="stage-arrow" aria-hidden="true">
+            →
+          </span>
+        ) : null}
+        {open ? (
+          <button
+            type="button"
+            className={`stage-node ${shape}`}
+            aria-pressed={selected === stage.id}
+            aria-label={`阶段 ${index + 1} ${stage.name}：${word}，${count}${badge ? `，${canaryWords(badge.label)}` : ''}`}
+            onClick={() => onSelect(stage.id)}
+          >
+            <span className="stage-name">
+              {dismissed ? null : <LevelShape level={level} />}
+              {stage.name}
+            </span>
+            <span className={`level-word level-${dismissed ? 'neutral' : LEVEL[level].tone}`}>{word}</span>
+            <span className="stage-count">{count}</span>
+            {badge ? <span className={`canary-badge canary-${item?.canary}`}>{badge.label}</span> : null}
+          </button>
+        ) : (
+          <span className={`stage-pill ${shape}`}>
+            {dismissed ? null : <LevelShape level={level} size={10} />}
+            {stage.name}
+            <span className="visually-hidden">：{dismissed ? '本批提醒已关闭' : word}</span>
+          </span>
+        )}
+      </li>
+    );
+  });
+  if (!open) {
+    return (
+      <>
+        <ol className="pill-chain" aria-label="阶段">
+          {chain}
+        </ol>
+        {fresh}
+      </>
+    );
+  }
+  return (
+    <>
+      <p className="small muted">{flow.description}</p>
+      {fresh}
+      <ol className="stage-chain" aria-label="阶段">
+        {chain}
+      </ol>
+      <div className="flow-detail">
+        {current ? (
+          <StageDetail reg={reg} flow={flow.id} stage={current} state={stageState(current.id)} now={now} />
+        ) : null}
+        {state ? <CanaryBlock flow={flow} state={state} now={now} /> : null}
+      </div>
+      {state && state.unclassified.length > 0 ? (
+        <section className="unclassified" aria-label="未归类的信号">
+          <h4>未归类的信号</h4>
+          <ul className="small">
+            {state.unclassified.map((item) => (
+              <li key={`${item.entry}:${item.code}`}>
+                <Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill>{' '}
+                {nameOf(reg, item.entry)}：{signalLabel(item.code)}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ) : null}
+    </>
+  );
+}
+
 function FlowCard({
   reg,
   flow,
@@ -282,13 +420,11 @@ function FlowCard({
     if (focused) card.current?.scrollIntoView?.({ block: 'start' });
   }, [focused, routeStage]);
 
-  const stageState = (id: string) => state?.stages.find((stage) => stage.id === id);
   const word = mark.word;
   const coverage =
     state && state.coverage.monitored < state.coverage.total
       ? `已监测 ${state.coverage.monitored}/${state.coverage.total}`
       : null;
-  const current = flow.stages.find((stage) => stage.id === selected);
 
   return (
     <article
@@ -322,92 +458,17 @@ function FlowCard({
       </div>
       {!state ? <p className="small">无法获取这一项的数据，其他内容不受影响。</p> : null}
 
-      {open ? (
-        <div id={bodyId} className="flow-body">
-          <p className="small muted">{flow.description}</p>
-          {state ? <p className="small flow-fresh">{freshLine(state, now)}</p> : null}
-          <ol className="stage-chain" aria-label="阶段">
-            {flow.stages.map((stage, index) => {
-              const item = stageState(stage.id);
-              const stageLevel = item?.level ?? 'unknown';
-              const stageDismissed = dismissedFor(attention, { flow: flow.id, stage: stage.id }, stageLevel);
-              const count = stageCount(stage, item, now);
-              const badge = item?.canary ? CANARY_BADGE[item.canary] : null;
-              return (
-                <li key={stage.id} className="stage">
-                  {index > 0 ? (
-                    <span className="stage-arrow" aria-hidden="true">
-                      →
-                    </span>
-                  ) : null}
-                  <button
-                    type="button"
-                    className={`stage-node stage-${stageLevel}${stageDismissed ? ' stage-dismissed' : ''}`}
-                    aria-pressed={selected === stage.id}
-                    aria-label={`阶段 ${index + 1} ${stage.name}：${stageDismissed ? '提醒已关闭' : LEVEL[stageLevel].word}，${count}${badge ? `，${canaryWords(badge.label)}` : ''}`}
-                    onClick={() => setSelected(stage.id)}
-                  >
-                    <span className="stage-name">
-                      {stageDismissed ? null : <LevelShape level={stageLevel} />}
-                      {stage.name}
-                    </span>
-                    <span className={`level-word level-${stageDismissed ? 'neutral' : LEVEL[stageLevel].tone}`}>
-                      {stageDismissed ? '提醒已关闭' : LEVEL[stageLevel].word}
-                    </span>
-                    <span className="stage-count">{count}</span>
-                    {badge ? <span className={`canary-badge canary-${item?.canary}`}>{badge.label}</span> : null}
-                  </button>
-                </li>
-              );
-            })}
-          </ol>
-          <div className="flow-detail">
-            {current ? (
-              <StageDetail reg={reg} flow={flow.id} stage={current} state={stageState(current.id)} now={now} />
-            ) : null}
-            {state ? <CanaryBlock flow={flow} state={state} now={now} /> : null}
-          </div>
-          {state && state.unclassified.length > 0 ? (
-            <section className="unclassified" aria-label="未归类的信号">
-              <h4>未归类的信号</h4>
-              <ul className="small">
-                {state.unclassified.map((item) => (
-                  <li key={`${item.entry}:${item.code}`}>
-                    <Pill tone={SEVERITY[item.severity].tone}>{SEVERITY[item.severity].label}</Pill>{' '}
-                    {nameOf(reg, item.entry)}：{signalLabel(item.code)}
-                  </li>
-                ))}
-              </ul>
-            </section>
-          ) : null}
-        </div>
-      ) : (
-        <div id={bodyId} className="flow-body flow-body-compact">
-          <ol className="pill-chain" aria-label="阶段">
-            {flow.stages.map((stage, index) => {
-              const stageLevel = stageState(stage.id)?.level ?? 'unknown';
-              const stageDismissed = dismissedFor(attention, { flow: flow.id, stage: stage.id }, stageLevel);
-              return (
-                <li key={stage.id}>
-                  {index > 0 ? (
-                    <span className="stage-arrow" aria-hidden="true">
-                      →
-                    </span>
-                  ) : null}
-                  <span className={`stage-pill stage-${stageLevel}${stageDismissed ? ' stage-dismissed' : ''}`}>
-                    {stageDismissed ? null : <LevelShape level={stageLevel} size={10} />}
-                    {stage.name}
-                    <span className="visually-hidden">
-                      ：{stageDismissed ? '本批提醒已关闭' : LEVEL[stageLevel].word}
-                    </span>
-                  </span>
-                </li>
-              );
-            })}
-          </ol>
-          {state ? <p className="small flow-fresh">{freshLine(state, now)}</p> : null}
-        </div>
-      )}
+      <div id={bodyId} className={open ? 'flow-body' : 'flow-body flow-body-compact'}>
+        <FlowBody
+          reg={reg}
+          flow={flow}
+          state={state}
+          open={open}
+          selected={selected}
+          onSelect={setSelected}
+          now={now}
+        />
+      </div>
     </article>
   );
 }

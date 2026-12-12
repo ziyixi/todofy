@@ -191,7 +191,7 @@ struct WeeklyReviewPanel: View {
         } label: {
             Text(PlanLogic.displayedTitle(task.title)).font(.system(size: 13)).foregroundStyle(Palette.fg).lineLimit(1)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(.kitBare)
     }
 
     private func count(_ value: String) -> some View {

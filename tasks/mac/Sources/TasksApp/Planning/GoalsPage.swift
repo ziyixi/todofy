@@ -179,7 +179,7 @@ struct GoalsPage: View {
                     }
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(.kitBare)
                 .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
@@ -627,6 +627,7 @@ private struct ProgressEntryRow: View {
         }
         .padding(.vertical, 8)
         .contentShape(Rectangle())
+        // hit-area: no fill; the hover only shows the note's Edit and Delete
         .onHover { hover = $0 }
     }
 }

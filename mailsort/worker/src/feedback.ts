@@ -14,8 +14,8 @@
  */
 import { canonicalDecision, effectiveLedgerRow, isMergeFeedback } from './label-identity.ts';
 import { deleteExampleOf } from './examples.ts';
-import { countFlow, stageOf } from './flow.ts';
-import type { DecisionRow, Store } from './store.ts';
+import { countDecision } from './flow.ts';
+import type { DecisionRow, LedgerRow, Store } from './store.ts';
 import { PRIORITY_IDS, priorityStartedAt } from './priority.ts';
 
 export type VerdictSource = 'review' | 'gmail' | 'auto';
@@ -88,8 +88,7 @@ export function setVerdict(
 /** Adds `delta` to the flow's corrections of a decision that had a label (an unsure one has nothing to correct). */
 function countCorrection(store: Store, row: DecisionRow, delta: number): void {
   const original = store.decision(row.message_id) ?? row;
-  if (original.label_id !== null && original.outcome !== 'skipped')
-    countFlow(store, original.decided_at, stageOf(original.decider), 'corrected', original.label_id, delta);
+  if (original.label_id !== null && original.outcome !== 'skipped') countDecision(store, original, 'corrected', delta);
 }
 
 /** Withdraws a verdict (the owner undid their own change in Gmail): no verdict, no historical example. */
@@ -153,14 +152,14 @@ function judge(store: Store, row: DecisionRow, now: number): void {
   const rawLedger =
     applied === null
       ? undefined
-      : store.one<import('./store.ts').LedgerRow>(
+      : store.one<LedgerRow>(
           `SELECT * FROM ledger WHERE message_id = ? AND label_id = ? ORDER BY create_time DESC LIMIT 1`,
           row.message_id,
           original.label_id,
         );
   const ledger = rawLedger === undefined ? undefined : effectiveLedgerRow(store, rawLedger);
-  const standing =
-    applied !== null && ledger !== undefined && (ledger.state === 'applied' || ledger.state === 'intended');
+  // Only an applied decision has a ledger row here.
+  const standing = ledger !== undefined && (ledger.state === 'applied' || ledger.state === 'intended');
   const base = standing ? [applied] : [];
   const same = labels.length === base.length && labels.every((label) => base.includes(label));
   if (same) {
@@ -175,10 +174,10 @@ function judge(store: Store, row: DecisionRow, now: number): void {
     return;
   }
   const chosen = others[0] ?? null;
-  // The owner's review choice, written to Gmail in live mode, comes back from the history as a label change: the same
-  // verdict, which keeps its source and time (the sender history counts it from then).
-  const sameReview = row.verdict_source === 'review' && row.verdict_label === chosen;
-  if (!sameReview && (row.verdict_source !== 'gmail' || row.verdict_label !== chosen))
+  // A new verdict, unless Gmail's is recorded already or it is the owner's review choice: written to Gmail in live mode,
+  // that comes back from the history as a label change, the same verdict, which keeps its source and time (the sender
+  // history counts it from then).
+  if (row.verdict_label !== chosen || (row.verdict_source !== 'gmail' && row.verdict_source !== 'review'))
     setVerdict(store, row, chosen, 'gmail', now);
   if (standing && chosen !== applied) store.run(`UPDATE ledger SET superseded = 1 WHERE id = ?`, ledger.id);
 }

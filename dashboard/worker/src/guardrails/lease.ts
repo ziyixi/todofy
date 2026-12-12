@@ -15,13 +15,13 @@
  *   its own id and token. Its report is taken while the lock is the item's last handout, whatever the window or the
  *   agent mode by then: under the lock, or after it ended while no newer one was taken (a merge on GitHub can land just
  *   before its end, and the run reports after its deploy). CI failures count per approval across runs. An item waiting
- *   for the owner that the run may only explain is locked the same way, with `explain` for its approval (gate.ts).
+ *   for the owner that the run may only explain is locked the same way, with `explain` for its approval (gate-round.ts).
  */
 import type { ReadRows } from '../items/audit.ts';
 import type { PolicySection } from '../ops-policy.ts';
 import { MINUTE_MS } from '../time.ts';
 import { ROUNDS_MAX } from './schema.ts';
-import { slotAt, slotsBetween, type Slot } from './windows.ts';
+import { slotsBetween } from './windows.ts';
 
 /** Check-ins one slot takes at most (a retry after a round that ended). */
 export const ROUNDS_PER_SLOT = 2;
@@ -69,6 +69,12 @@ export interface FixLock {
 }
 
 type FixLockRow = FixLock & Record<string, SqlStorageValue>;
+
+/** A fix run's lock as it is handed out: its id and the hash of its token. */
+interface FixHandout {
+  readonly lock_id: string;
+  readonly hash: string;
+}
 
 /**
  * The slots missed in a row at `now` (null: not judged): those whose `ops_round` window opened after the last normally
@@ -137,11 +143,6 @@ export class Leases {
       "UPDATE ops_rounds SET outcome = 'expired', ended_at = expires_at WHERE outcome = 'running' AND expires_at <= ?",
       now,
     );
-  }
-
-  /** The slot whose `ops_round` window holds `now`, or null (a check-in then is refused). */
-  slot(policy: PolicySection, now: number): Slot | null {
-    return slotAt(policy.windows.ops_round, policy.time_zone, now);
   }
 
   /** Check-ins of slot `slot` so far. */
@@ -222,10 +223,10 @@ export class Leases {
   }
 
   /**
-   * Locks `item` for a fix run of the approval `approval` until `until`; its CI failures carry over while the approval
-   * is the same.
+   * Locks `item` for a fix run of the approval `approval` until `until` with the handout's lock id and token hash; its
+   * CI failures carry over while the approval is the same.
    */
-  takeLock(item: number, lockId: string, tokenHash: string, approval: string, now: number, until: number): void {
+  takeLock(item: number, handout: FixHandout, approval: string, now: number, until: number): void {
     const previous = this.lock(item);
     const failures = previous !== null && previous.approval === approval ? previous.ci_failures : 0;
     this.sql.exec(
@@ -233,8 +234,8 @@ export class Leases {
       ON CONFLICT (item) DO UPDATE SET lock_id = excluded.lock_id, token_hash = excluded.token_hash, taken_at = excluded.taken_at,
       expires_at = excluded.expires_at, approval = excluded.approval, ci_failures = excluded.ci_failures`,
       item,
-      lockId,
-      tokenHash,
+      handout.lock_id,
+      handout.hash,
       now,
       until,
       approval,

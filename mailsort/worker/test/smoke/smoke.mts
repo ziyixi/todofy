@@ -167,7 +167,8 @@ async function stopGroup(child: ChildProcess): Promise<void> {
   send('SIGKILL');
 }
 
-async function run(origin: string, up: FakeUpstream, setClock: (now: number) => void): Promise<void> {
+/** The smoke run's tools: the owner API (with CSRF), the alarm step on the fake clock, and synthetic mail and checks. */
+function harness(origin: string, up: FakeUpstream, setClock: (now: number) => void) {
   let csrf: { token: string; cookie: string } | undefined;
   const send = async (call: HttpCall): Promise<Response> => {
     const headers: Record<string, string> = { accept: 'application/json' };
@@ -242,7 +243,14 @@ async function run(origin: string, up: FakeUpstream, setClock: (now: number) => 
     expected.set(messageId, { ...row, state: 'undo_intended' });
     await api.undoLedgerEntry({ name: entry.name, requestId: id() });
   };
+  return { api, id, now: () => now, step, force, deliver, labelsOf, modifies, checkPriority, undo };
+}
 
+type Smoke = ReturnType<typeof harness>;
+
+/** Up to the priority setup: health, the UI, CSRF, the setup itself and the defaults it keeps. */
+async function checkSetup(origin: string, up: FakeUpstream, smoke: Smoke): Promise<void> {
+  const { api, id, step, modifies } = smoke;
   check((await fetch(`${origin}/health`)).ok, 'the local Worker answers /health');
   const page = await fetch(origin);
   check(page.ok && (await page.text()).includes('/assets/'), 'the local Worker serves the built UI');
@@ -283,6 +291,11 @@ async function run(origin: string, up: FakeUpstream, setClock: (now: number) => 
     initialSettings.classificationProvider === ClassificationProvider.CODEX,
     'a fresh store defaults to Codex, the provider in use',
   );
+}
+
+/** The owner's Claude choice: shadow, each priority live, undo, usage, the monthly cap, and a grant refused. */
+async function checkClaude(origin: string, up: FakeUpstream, smoke: Smoke): Promise<void> {
+  const { api, id, step, force, deliver, labelsOf, modifies, checkPriority, undo } = smoke;
   // The rest exercises the owner's explicit Claude choice, with its usage and monthly cap.
   await api.updateSettings({
     settings: create(SettingsSchema, { name: 'settings', classificationProvider: ClassificationProvider.CLAUDE }),
@@ -353,8 +366,8 @@ async function run(origin: string, up: FakeUpstream, setClock: (now: number) => 
     up.claude.calls.length === calls && labelsOf(deferredId).includes('INBOX'),
     'recorded spend exhaustion stops calls for the rest of the UTC month',
   );
-  const date = new Date(now);
-  await step(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) - now);
+  const date = new Date(smoke.now());
+  await step(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 1) - smoke.now());
   check(checkPriority(deferredId, 'p2'), 'the next UTC month resumes pending classification');
   const old = await fetch(`${origin}/api/v1/labels`);
   check(old.status === 404 && (await old.text()).includes('NOT_FOUND'), 'the retired /api/v1 paths answer NOT_FOUND');
@@ -369,6 +382,12 @@ async function run(origin: string, up: FakeUpstream, setClock: (now: number) => 
     stopped.code === 'stopped' && up.gmail.calls.length === googleCalls && auth.authState === 3,
     'three grant refusals stop further Google requests',
   );
+}
+
+async function run(origin: string, up: FakeUpstream, setClock: (now: number) => void): Promise<void> {
+  const smoke = harness(origin, up, setClock);
+  await checkSetup(origin, up, smoke);
+  await checkClaude(origin, up, smoke);
 }
 
 main().then(

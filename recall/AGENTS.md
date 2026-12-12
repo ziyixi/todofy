@@ -42,7 +42,7 @@
   只在 R2 没有对象时才问对象。每日写入预算（20,000 行，之后 429）、每日读取预算（1,500,000 行，之后搜索拒绝；
   feed 在 1,000,000 行停）、索引预算（500 MiB 正文 / 850 MiB 数据库）与搜索的读取上限（`candidates_capped`）只能有意
   调整并在提交中写明原因；改动摄取、存储、搜索或 API 时运行 `test/runtime/cpu.test.ts` 与 `test/runtime/scale.test.ts`
-  （两年规模下每条路径读取的行数）；预算（`deploy/bundle-size.mjs`、`web/scripts/js-budget.mjs`）只能有意提高。
+  （两年规模下每条路径读取的行数）。打包体积只受全仓共用的上限约束（`tools/bundle-size`），不设本应用预算。
 - **变更 feed 是公开合同**：`contracts/recall-archive-v1` 由 recall 拥有。feed 是记录行自己的 `seq`（压缩：修订移到新
   seq，删除留下一个 `pages/<id>` 墓碑），`feed_id` 标识 feed，seq 从不复用。本次 owner 明确选择在现有 v1 内追加截图字段与 blob role、取消每日采样限制并将热窗口改为 7 天；
   保留旧字段与历史字节可读，不为未使用的外部消费者增加版本迁移。其余格式变更继续遵循合同。改 IDL 后运行 `bazel test //proto:check`、必要时显式 `bazel run //proto:write_schemas`，

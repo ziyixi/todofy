@@ -180,6 +180,34 @@ function limitText(key: string, child: unknown): string | null {
   return null;
 }
 
+/** True when Claude's grammar cannot take this keyword with this value, so its limit moves into the description. */
+function droppedKeyword(key: string, child: unknown): boolean {
+  return (
+    UNSUPPORTED_KEYWORDS.has(key) ||
+    (key === 'minItems' && !(child === 0 || child === 1)) ||
+    (key === 'format' && !(typeof child === 'string' && SUPPORTED_FORMATS.has(child)))
+  );
+}
+
+/** A kept keyword's value, with the schemas nested under it converted too. */
+function keptValue(key: string, child: unknown): unknown {
+  const map = record(child);
+  if (SCHEMA_MAPS.has(key) && map !== null)
+    return Object.fromEntries(Object.entries(map).map(([name, item]) => [name, claudeSchema(item)]));
+  if (SCHEMA_LISTS.has(key) && Array.isArray(child)) return child.map(claudeSchema);
+  if (SCHEMA_VALUES.has(key)) return Array.isArray(child) ? child.map(claudeSchema) : claudeSchema(child);
+  return child;
+}
+
+/** The node's description with the dropped limits added, or null when there are none or nowhere to put them. */
+function describedLimits(value: Record<string, unknown>, limits: readonly string[]): string | null {
+  const description = value['description'];
+  if (limits.length === 0 || '$ref' in value || (description !== undefined && typeof description !== 'string'))
+    return null;
+  const note = `Must also satisfy: ${limits.join(', ')}.`;
+  return typeof description === 'string' && description !== '' ? `${description}\n${note}` : note;
+}
+
 /**
  * A copy of a caller schema in the vocabulary Claude's grammar compiler accepts. Each dropped limit moves into the
  * node's description, as the Anthropic SDKs do, so the model still sees what the Router validates afterward.
@@ -190,37 +218,17 @@ export function claudeSchema(node: unknown): unknown {
   const result: Record<string, unknown> = {};
   const limits: string[] = [];
   for (const [key, child] of Object.entries(value)) {
-    const dropped =
-      UNSUPPORTED_KEYWORDS.has(key) ||
-      (key === 'minItems' && !(child === 0 || child === 1)) ||
-      (key === 'format' && !(typeof child === 'string' && SUPPORTED_FORMATS.has(child)));
-    if (dropped) {
+    if (droppedKeyword(key, child)) {
       const limit = limitText(key, child);
       if (limit !== null) limits.push(limit);
-      continue;
-    }
-    if (key === 'pattern' && typeof child === 'string') {
-      result[key] = claudePattern(child);
-      if (result[key] !== child) limits.push(`pattern ${child}`);
-    } else if (SCHEMA_MAPS.has(key) && record(child) !== null)
-      result[key] = Object.fromEntries(
-        Object.entries(child as Record<string, unknown>).map(([name, item]) => [name, claudeSchema(item)]),
-      );
-    else if (SCHEMA_LISTS.has(key) && Array.isArray(child)) result[key] = child.map(claudeSchema);
-    else if (SCHEMA_VALUES.has(key)) result[key] = Array.isArray(child) ? child.map(claudeSchema) : claudeSchema(child);
-    else result[key] = child;
+    } else if (key === 'pattern' && typeof child === 'string') {
+      const pattern = claudePattern(child);
+      result[key] = pattern;
+      if (pattern !== child) limits.push(`pattern ${child}`);
+    } else result[key] = keptValue(key, child);
   }
-  if (
-    limits.length > 0 &&
-    !('$ref' in value) &&
-    (value['description'] === undefined || typeof value['description'] === 'string')
-  ) {
-    const note = `Must also satisfy: ${limits.join(', ')}.`;
-    result['description'] =
-      typeof value['description'] === 'string' && value['description'] !== ''
-        ? `${value['description']}\n${note}`
-        : note;
-  }
+  const description = describedLimits(value, limits);
+  if (description !== null) result['description'] = description;
   return result;
 }
 
@@ -380,7 +388,7 @@ function setup(
   const parameters = {
     effort: request.effort || (haiku && !conversation ? 'low' : 'medium'),
     maxOutputTokens: request.maxOutputTokens || (conversation ? 64_000 : haiku ? 4096 : 16_384),
-    allowFallback: request.allowFallback ?? false,
+    allowFallback: request.allowFallback,
     thinkingOff: request.thinkingOff,
   };
   if (
@@ -558,7 +566,9 @@ export async function generateClaude(
   const turn = newTurn(s);
   const deadline = deadlineSignal(context);
   const controller = new AbortController();
-  const cancel = (): void => controller.abort();
+  const cancel = (): void => {
+    controller.abort();
+  };
   deadline.signal.addEventListener('abort', cancel, { once: true });
   if (deadline.signal.aborted) cancel();
   let stalled = false;
@@ -586,16 +596,17 @@ export async function generateClaude(
 
   /** One request; failures keep whatever usage the provider reported before them. */
   const send = async (params: MessageCreateParamsBase): Promise<Sent> => {
-    let partialUsage: Record<string, unknown> | null = null;
+    // The stream's callbacks fill this in, so it is held in an object whose field the compiler does not narrow.
+    const observed: { usage: Record<string, unknown> | null } = { usage: null };
     try {
       if (useStream) {
         const stream = client.beta.messages.stream(params, { signal: controller.signal });
         stream.on('streamEvent', (event) => {
           if (event.type === 'message_start') {
             turn.reportedModel = event.message.model;
-            partialUsage = record(event.message.usage);
+            observed.usage = record(event.message.usage);
           } else if (event.type === 'message_delta') {
-            partialUsage = { ...partialUsage, ...record(event.usage) };
+            observed.usage = { ...observed.usage, ...record(event.usage) };
           }
         });
         return { message: await stream.finalMessage() };
@@ -605,13 +616,13 @@ export async function generateClaude(
       };
     } catch (error) {
       // Counts observed before interruption remain useful, but are not complete billing usage.
-      const partial = claudeUsage(partialUsage, context.route.upstreamModel, turn.reportedModel);
+      const partial = claudeUsage(observed.usage, context.route.upstreamModel, turn.reportedModel);
       const usage: TokenUsage = { ...partial, available: false };
       delete usage.estimatedCostMicrousd;
       const base = resultOf(turn);
       const failure = (code: number, message: string, reason?: string): Sent => ({
         failure: { ...base, usage, error: providerStatus(code, message, reason) },
-        partial: partialUsage !== null,
+        partial: observed.usage !== null,
       });
       if (context.signal.aborted)
         return timedOut(context.signal) ? failure(4, 'claude_deadline') : failure(1, 'claude_cancelled');
@@ -619,14 +630,14 @@ export async function generateClaude(
       if (stalled) return failure(4, 'claude_stream_stalled');
       if (error instanceof APIUserAbortError) return failure(1, 'claude_cancelled');
       if (error instanceof APIConnectionTimeoutError) return failure(4, 'claude_headers_timeout');
-      if (isApiError(error) && error.status !== undefined && partialUsage === null) {
+      if (isApiError(error) && error.status !== undefined && observed.usage === null) {
         const refused = refusedBeforeGeneration(error.status) ? zeroUsage() : usage;
         return {
           failure: { ...base, usage: refused, error: apiErrorStatus(error.status, error.error, error.headers) },
           partial: false,
         };
       }
-      if (partialUsage !== null) return failure(14, 'claude_stream_interrupted');
+      if (observed.usage !== null) return failure(14, 'claude_stream_interrupted');
       if (error instanceof APIConnectionError) return failure(14, 'claude_connection');
       return failure(13, 'claude_invalid_response');
     }
@@ -759,6 +770,46 @@ function transient(result: ClaudeResult): boolean {
   return code === 4 || code === 8 || code === 14;
 }
 
+/** The HTTP status an errored batch entry stands for, from its error type; an unknown type counts as 500. */
+function batchErrorStatus(error: unknown): number {
+  const type = record(record(error)?.['error'])?.['type'];
+  return (typeof type === 'string' ? BATCH_ERROR_STATUS[type] : undefined) ?? 500;
+}
+
+/** This turn's entry once the provider has ended the batch (undefined when the batch lacks it), or `running`. */
+async function endedEntry(
+  client: Anthropic,
+  batchId: string,
+  signal: AbortSignal,
+): Promise<{ running: true } | { entry: BetaMessageBatchIndividualResponse | undefined }> {
+  const batch = await client.beta.messages.batches.retrieve(batchId, {}, { signal });
+  if (batch.processing_status !== 'ended') return { running: true };
+  let entry: BetaMessageBatchIndividualResponse | undefined;
+  for await (const item of await client.beta.messages.batches.results(batchId, {}, { signal }))
+    if (item.custom_id === BATCH_REQUEST_ID) entry = item;
+  return { entry };
+}
+
+/** A succeeded entry's message, absorbed into the turn: the turn's result, or null when a paused turn goes on. */
+function messageResult(s: Setup, turn: ClaudeTurn, message: BetaMessage): ClaudeResult | null {
+  if (record(message) === null || !Array.isArray(message.content))
+    return { ...resultOf(turn), error: providerStatus(13, 'claude_invalid_response') };
+  absorb(
+    turn,
+    message,
+    claudeUsage(
+      message.usage,
+      s.context.route.upstreamModel,
+      typeof message.model === 'string' ? message.model : '',
+      completedSearches(message),
+      true,
+    ),
+  );
+  if (message.stop_reason !== 'pause_turn') return conclude(s, turn, message);
+  if (!resumeAgain(s, turn)) return { ...resultOf(turn), error: providerStatus(13, 'claude_incomplete') };
+  return null;
+}
+
 /**
  * Checks a submitted batch turn once: `running` while the provider has not ended its batch, else the turn's next step.
  * A paused turn continues in a new batch, and so does a first turn whose JSON shape the API would not constrain.
@@ -775,10 +826,9 @@ export async function advanceClaudeBatch(
   const client = batchClient(s.key, context);
   let entry: BetaMessageBatchIndividualResponse | undefined;
   try {
-    const batch = await client.beta.messages.batches.retrieve(batchId, {}, { signal: context.signal });
-    if (batch.processing_status !== 'ended') return { running: true };
-    for await (const item of await client.beta.messages.batches.results(batchId, {}, { signal: context.signal }))
-      if (item.custom_id === BATCH_REQUEST_ID) entry = item;
+    const ended = await endedEntry(client, batchId, context.signal);
+    if ('running' in ended) return ended;
+    entry = ended.entry;
   } catch (error) {
     const result = batchFailure(s, turn, error);
     return transient(result) && !context.signal.aborted ? { running: true } : { result };
@@ -791,33 +841,15 @@ export async function advanceClaudeBatch(
   if (outcome.type === 'expired')
     return { result: { ...resultOf(turn), error: providerStatus(4, 'claude_batch_expired') } };
   if (outcome.type === 'errored') {
-    const type = record(record(outcome.error)?.['error'])?.['type'];
-    const status = (typeof type === 'string' ? BATCH_ERROR_STATUS[type] : undefined) ?? 500;
+    const status = batchErrorStatus(outcome.error);
     const failure: ClaudeResult = { ...resultOf(turn), error: apiErrorStatus(status, outcome.error) };
     if (turn.usage === null && refusedBeforeGeneration(status)) failure.usage = zeroUsage();
-    if (mayUnconstrain(s, turn, failure, false)) {
-      turn.unconstrained = true;
-      return submit(s, turn);
-    }
-    return { result: failure };
+    if (!mayUnconstrain(s, turn, failure, false)) return { result: failure };
+    turn.unconstrained = true;
+    return submit(s, turn);
   }
-  const message = outcome.message;
-  if (record(message) === null || !Array.isArray(message.content))
-    return { result: { ...resultOf(turn), error: providerStatus(13, 'claude_invalid_response') } };
-  absorb(
-    turn,
-    message,
-    claudeUsage(
-      message.usage,
-      context.route.upstreamModel,
-      typeof message.model === 'string' ? message.model : '',
-      completedSearches(message),
-      true,
-    ),
-  );
-  if (message.stop_reason !== 'pause_turn') return { result: conclude(s, turn, message) };
-  if (!resumeAgain(s, turn)) return { result: { ...resultOf(turn), error: providerStatus(13, 'claude_incomplete') } };
-  return submit(s, turn);
+  const result = messageResult(s, turn, outcome.message);
+  return result === null ? submit(s, turn) : { result };
 }
 
 /** Asks the provider to stop a submitted batch; one that already ended, or a failed call, is left as it is. */
@@ -884,13 +916,8 @@ function entryResult(outcome: BetaMessageBatchIndividualResponse['result'], mode
   };
   if (outcome.type === 'canceled') return { ...none, error: providerStatus(1, 'claude_cancelled') };
   if (outcome.type === 'expired') return { ...none, error: providerStatus(4, 'claude_batch_expired') };
-  if (outcome.type === 'errored') {
-    const type = record(record(outcome.error)?.['error'])?.['type'];
-    return {
-      ...none,
-      error: apiErrorStatus((typeof type === 'string' ? BATCH_ERROR_STATUS[type] : undefined) ?? 500, outcome.error),
-    };
-  }
+  if (outcome.type === 'errored')
+    return { ...none, error: apiErrorStatus(batchErrorStatus(outcome.error), outcome.error) };
   const message = outcome.message;
   if (record(message) === null || !Array.isArray(message.content))
     return { ...none, usage: unknownUsage(), error: providerStatus(13, 'claude_invalid_response') };

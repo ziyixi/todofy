@@ -10,8 +10,6 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { parse } from 'smol-toml';
-import { OpRunSchema } from '@ziyixi/proto/ops/catalog/v1/op_catalog_pb';
-import { fromWire } from '@ziyixi/proto/wire-json';
 import { OPS_LIMITS } from '../../../contracts/ops-v1/ops-v1.ts';
 import {
   backupNowRefusal,
@@ -37,118 +35,20 @@ import {
 } from '../src/native/ops-core.ts';
 import { parseGuardInput } from '../src/native/ops-guard.ts';
 import { MailCoordinator } from '../src/native/coordinator.ts';
-
-const NOW = Date.parse('2026-11-28T12:00:00.000Z');
-const HOUR = 3600_000,
-  DAY = 24 * HOUR;
-const iso = (offset) => new Date(NOW + offset).toISOString();
-/** `value` after a strict read with the contract's rules (it throws on anything the contract refuses). */
-function valid(value) {
-  fromWire(OpRunSchema, value, { strict: true });
-  return value;
-}
-const input = (fields = {}) => ({
-  run_id: 'op-2026-11-28-3f9c1a2b',
-  op: 'backup_now',
-  target: null,
-  until: null,
-  reason: 'backup_stale',
-  via: 'agent',
-  ...fields,
-});
-async function rejects(promise, code) {
-  await assert.rejects(promise, (error) => error instanceof Error && error.message === code);
-}
-
-/** The Durable Object storage surface OpRunStore uses, on real SQLite. */
-function storage() {
-  const db = new DatabaseSync(':memory:');
-  return {
-    db,
-    sql: {
-      exec(sql, ...args) {
-        const query = db.prepare(sql),
-          rows = query.columns().length ? query.all(...args).map((row) => ({ ...row })) : (query.run(...args), []);
-        return { toArray: () => rows, one: () => rows[0] };
-      },
-    },
-    transactionSync(callback) {
-      db.exec('BEGIN');
-      try {
-        const value = callback();
-        db.exec('COMMIT');
-        return value;
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
-    },
-  };
-}
-const RETRY_FACTS = { maintenance: false, forceSendPaused: false, opPaused: false, backupActive: false };
-const TARGET = { sendPaused: false, forwarding: true, endpointPaused: false, endpointBlocked: false, eligible: true };
-/** The hosts of backup_now and retry_failed_deliveries with settable facts that record what the store asked of them. */
-function host(facts = {}) {
-  const calls = { lastComplete: 0, started: [], target: 0, retry: 0, enqueued: [], ended: 0 };
-  const value = {
-    facts: { maintenance: false, configured: true, enabled: true, active: false, manualRequired: false, ...facts },
-    lastComplete: null,
-    progress: new Map(),
-    calls,
-    retryFacts: { ...RETRY_FACTS },
-    target: { ...TARGET },
-    retried: ['3b8d6a3e-0d47-4c5f-9a3b-8f0e2f1c7d11', '5c2e9b1f-6a8d-4e3c-b7f2-1d4a9e8c3b22'],
-    retry: null,
-    pauseMaintenance: false,
-  };
-  value.hosts = {
-    backupNow: {
-      facts: () => value.facts,
-      lastComplete: async () => {
-        calls.lastComplete++;
-        return value.lastComplete;
-      },
-      start: (runId) => {
-        calls.started.push(runId);
-        value.progress.set(runId, 'queued');
-      },
-      progress: (runId) => value.progress.get(runId) ?? null,
-    },
-    retryFailed: {
-      facts: () => value.retryFacts,
-      target: async (now) => {
-        calls.target++;
-        calls.targetAt = now;
-        return value.target;
-      },
-      retry: async (now) => {
-        calls.retry++;
-        calls.retryAt = now;
-        return value.retry ? value.retry() : value.retried;
-      },
-      enqueue: (ids) => {
-        calls.enqueued.push(...ids);
-      },
-    },
-    pauseSending: {
-      maintenance: () => value.pauseMaintenance,
-      ended: () => {
-        calls.ended++;
-      },
-    },
-  };
-  return value;
-}
-/** The hosts' state (`facts`, `lastComplete`, `progress`, `retryFacts`, `target`, `retried`, `retry`, `calls`), the
- * ledger's SQLite and the store. */
-function ledger(facts) {
-  const s = storage(),
-    h = host(facts);
-  return Object.assign(h, { db: s.db, storage: s, store: new OpRunStore(s, h.hosts) });
-}
-const retryInput = (fields = {}) => input({ op: 'retry_failed_deliveries', reason: 'delivery_failed', ...fields });
-const pauseInput = (fields = {}) =>
-  input({ op: 'pause_sending', reason: 'endpoint_blocked', until: iso(2 * HOUR), ...fields });
+import {
+  DAY,
+  HOUR,
+  NOW,
+  RETRY_FACTS,
+  TARGET,
+  input,
+  iso,
+  ledger,
+  pauseInput,
+  rejects,
+  retryInput,
+  valid,
+} from './ops-catalog-fixtures.mjs';
 
 test('app.toml declares exactly the operations this code runs, with the facts it enforces (capability op_catalog)', async () => {
   const manifest = parse(readFileSync(new URL('../../app.toml', import.meta.url), 'utf8'));
@@ -457,28 +357,28 @@ test('daily_cap: one started run per UTC day, a failed one included', async () =
 
 test('retry_failed_deliveries refusals, in order: the local rules before its one read', () => {
   const cap = OPERATION_TABLE.retry_failed_deliveries.perUtcDay;
-  const refusal = (facts = {}, target = {}, request = {}, started = 0, busy = false, read = true) =>
+  const refusal = (facts = {}, target = {}, request = {}, { started = 0, busy = false, read = true } = {}) =>
     retryRefusal(request, { ...RETRY_FACTS, ...facts }, started, busy, read ? { ...TARGET, ...target } : null);
   const local = { maintenance: true, forceSendPaused: true, opPaused: true, backupActive: true };
   const held = { sendPaused: true, forwarding: false, endpointPaused: true, endpointBlocked: true, eligible: false };
   assert.equal(refusal(), null);
-  assert.equal(refusal({}, held, {}, 0, false, false), null, 'before the read only the local rules apply');
-  assert.equal(refusal(local, held, { target: 'x' }, cap, true), 'invalid_argument');
-  assert.equal(refusal(local, held, { until: iso(HOUR) }, cap, true), 'invalid_argument');
-  assert.equal(refusal(local, held, {}, cap, true), 'maintenance');
+  assert.equal(refusal({}, held, {}, { read: false }), null, 'before the read only the local rules apply');
+  assert.equal(refusal(local, held, { target: 'x' }, { started: cap, busy: true }), 'invalid_argument');
+  assert.equal(refusal(local, held, { until: iso(HOUR) }, { started: cap, busy: true }), 'invalid_argument');
+  assert.equal(refusal(local, held, {}, { started: cap, busy: true }), 'maintenance');
   assert.equal(
-    refusal({ forceSendPaused: true, opPaused: true, backupActive: true }, held, {}, cap, true),
+    refusal({ forceSendPaused: true, opPaused: true, backupActive: true }, held, {}, { started: cap, busy: true }),
     'force_send_paused',
     "the deployment's hold",
   );
   assert.equal(
-    refusal({ opPaused: true, backupActive: true }, held, {}, cap, true),
+    refusal({ opPaused: true, backupActive: true }, held, {}, { started: cap, busy: true }),
     'op_paused',
     "pause_sending's hold",
   );
-  assert.equal(refusal({ backupActive: true }, held, {}, cap, true), 'daily_cap');
-  assert.equal(refusal({ backupActive: true }, held, {}, cap - 1, true), 'backup_active');
-  assert.equal(refusal({}, held, {}, 0, true), 'busy');
+  assert.equal(refusal({ backupActive: true }, held, {}, { started: cap, busy: true }), 'daily_cap');
+  assert.equal(refusal({ backupActive: true }, held, {}, { started: cap - 1, busy: true }), 'backup_active');
+  assert.equal(refusal({}, held, {}, { busy: true }), 'busy');
   assert.equal(refusal({}, held), 'send_paused', "the owner's pause");
   assert.equal(refusal({}, { ...held, sendPaused: false }), 'forwarding_off');
   assert.equal(refusal({}, { ...held, sendPaused: false, forwarding: true }), 'endpoint_paused');
