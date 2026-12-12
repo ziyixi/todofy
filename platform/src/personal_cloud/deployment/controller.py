@@ -1,7 +1,10 @@
-"""Durable, single-operation reconciliation; restart resumes checkpoints, never held work."""
+"""Durable, single-operation reconciliation that converges toward the declared intent (intent.toml): a process restart
+resumes checkpoints, a held or failed release continues by itself after the declared retry time, and a drain that only
+leftover activity holds up restarts the declared Deployments."""
 
 import contextlib
 import threading
+import uuid
 from collections.abc import Callable, Iterable
 from datetime import UTC, datetime
 from enum import Enum
@@ -17,12 +20,16 @@ from ziyixi_proto.wire_json import from_wire, to_wire
 from ..status_daemon.adapters import baked_source_sha
 from ..status_daemon.config import Configuration, Workload
 from .admission import Admission, AdmissionBusy, AdmissionConflict, AdmissionUnavailable
+from .intent import Intent
 from .kubernetes import DependencyUnavailable, Kube
 from .reconcile import Planner
 from .resources import Renderer
 from .store import Record, Store
 
 WAIT_SECONDS = 600
+# The namespace of the continuation identities the controller gives its own resumes: one per release and etag, so a
+# resume repeated after a lost write is the same continuation.
+CONTINUATION = uuid.UUID("0d6f6c2e-55b4-4c8b-9a51-7f4b2c1e9a37")
 
 
 class _Invalidates(Protocol):
@@ -60,6 +67,18 @@ def _error(code: str, reason: Enum, message: str) -> RpcError:
     return RpcError(code, reason.name, message, domain="platform.ziyixi.science")
 
 
+def leftover(value: dict) -> bool:
+    """Whether Newsletter's drain status shows tracked activity and nothing that could still own it: no running edition,
+    workflow attempt, packet, delivery or Notion write, and no collection run. Such activity was left by a process that
+    lost track of it (an activity left uncertain); only a new process settles it."""
+    inflight = value["inflight"]
+    return (
+        inflight["activities"] > 0
+        and not any(count for name, count in inflight.items() if name != "activities")
+        and value["queued"]["collection_runs"] == 0
+    )
+
+
 class Controller:
     def __init__(
         self,
@@ -73,6 +92,7 @@ class Controller:
         source_sha: Callable[[], str | None] = baked_source_sha,
         process_request_id: str = "",
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        intent: Intent | None = None,
     ) -> None:
         self.config, self.store, self.kube, self.admission, self.renderer = (
             config,
@@ -94,6 +114,11 @@ class Controller:
         self.planner = Planner(store, renderer, kube, admission, clock=clock, source_sha=source_sha)
         self.plan_cache: pb.ReconcilePlan | None = None
         self.plan_observed = 0.0
+        # The declared intent; without one (tests of the bare state machine) nothing continues or restarts by itself.
+        self.intent = intent
+        # Per release: when its drain first saw only leftover activity, and when a remedy last restarted Deployments.
+        self.stale_since: dict[str, datetime] = {}
+        self.restarted: dict[str, datetime] = {}
 
     def create(self, request: api.CreateReleaseRequest) -> pb.Release:
         targets = request.release.targets
@@ -274,9 +299,9 @@ class Controller:
             observed=observed,
         )
 
-    def _timed_out(self, record: Record) -> bool:
+    def _timed_out(self, record: Record, seconds: int = WAIT_SECONDS) -> bool:
         at = datetime.fromisoformat(record.updated)
-        return (self.clock() - at).total_seconds() > WAIT_SECONDS
+        return (self.clock() - at).total_seconds() > seconds
 
     def _snapshot(self) -> pb.NodeStatus:
         self.reads.cache.invalidate()
@@ -336,9 +361,11 @@ class Controller:
 
     def step(self) -> bool:
         with self.step_lock:
-            record = self.store.active()
-            if record is None or self.stop.is_set():
+            if self.stop.is_set():
                 return False
+            record = self.store.active()
+            if record is None:
+                return self._continue_stopped()
             try:
                 return self._step(record)
             except AdmissionConflict:
@@ -356,6 +383,20 @@ class Controller:
             except Exception:  # noqa: BLE001 — persist a safe failure; do not log private provider exceptions.
                 self._hold(record, CommonReason.INTERNAL, failed=True)
             return False
+
+    def _continue_stopped(self) -> bool:
+        """Continue the newest release, at the checkpoint it reached, once it has been held or failed for the declared
+        retry time: the same continuation an explicit resume makes, under the controller's own identity."""
+        if self.intent is None:
+            return False
+        record = self.store.latest()
+        if record is None or record.phase not in {"held", "failed"}:
+            return False
+        if not self._timed_out(record, self.intent.retry_seconds):
+            return False
+        continuation = uuid.uuid5(CONTINUATION, record.identity + ":" + record.etag)
+        self.store.resume(record.identity, record.etag, str(continuation))
+        return True
 
     def _step(self, record: Record) -> bool:
         targets = self.release(record).targets
@@ -433,7 +474,13 @@ class Controller:
         return True
 
     def _at_drain(self, step: _Step) -> bool:
-        value = self.admission.call("status", step.gate_key)
+        try:
+            value = self.admission.call("status", step.gate_key)
+        except AdmissionUnavailable:
+            # A Newsletter the remedy restarted answers again once its new Pod is up.
+            if self._restarting(step.record):
+                return False
+            raise
         if value["request_key"] != step.gate_key or value["state"] not in {
             "draining",
             "frozen",
@@ -442,11 +489,39 @@ class Controller:
             return False
         # Historical unknown outcomes stay visible; tracked activity still blocks freezing.
         if value["busy"]:
-            if self._timed_out(step.record):
+            self._remedy_leftover(step.record, value)
+            wait = self.intent.drain_wait_seconds if self.intent else WAIT_SECONDS
+            if self._timed_out(step.record, wait):
                 self._hold(step.record, ErrorReason.RELEASE_HELD)
             return False
+        self.stale_since.pop(step.record.identity, None)
         self._next(step.record, "frozen", "freeze")
         return True
+
+    def _remedy_leftover(self, record: Record, value: dict) -> None:
+        """Restart the declared Deployments once the drain has seen only leftover activity for the declared time, at
+        most once per drain wait. Leftover: tracked activity with no running work behind it (`leftover`)."""
+        if self.intent is None or not leftover(value):
+            self.stale_since.pop(record.identity, None)
+            return
+        now = self.clock()
+        since = self.stale_since.setdefault(record.identity, now)
+        if (now - since).total_seconds() < self.intent.drain_stale_seconds or self._restarting(record):
+            return
+        stamp = now.isoformat().replace("+00:00", "Z")
+        for deployment in self.intent.drain_restart:
+            self.kube.restart(deployment, stamp)
+        self.restarted[record.identity] = now
+        self.stale_since.pop(record.identity, None)
+
+    def _restarting(self, record: Record) -> bool:
+        """Whether a remedy restarted Deployments for this release within the last drain wait."""
+        at = self.restarted.get(record.identity)
+        return (
+            self.intent is not None
+            and at is not None
+            and (self.clock() - at).total_seconds() < self.intent.drain_wait_seconds
+        )
 
     def _at_freeze(self, step: _Step) -> bool:
         self.admission.call("freeze", step.gate_key)

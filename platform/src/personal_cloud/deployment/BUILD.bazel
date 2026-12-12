@@ -27,6 +27,7 @@ py_library(
     imports = ["../.."],
     deps = [
         ":admission",
+        ":intent",
         ":kubernetes",
         ":package",
         ":reconcile",
@@ -39,10 +40,18 @@ py_library(
 )
 
 py_library(
+    name = "intent",
+    srcs = ["intent.py"],
+    imports = ["../.."],
+    deps = [":package"],
+)
+
+py_library(
     name = "kubernetes",
     srcs = ["kubernetes.py"],
     imports = ["../.."],
     deps = [
+        ":intent",
         ":package",
         "@python_deps//kubernetes",
         "@python_deps//urllib3",
@@ -100,6 +109,7 @@ py_library(
     deps = [
         ":admission",
         ":controller",
+        ":intent",
         ":kubernetes",
         ":package",
         ":resources",
@@ -130,6 +140,7 @@ py_library(
     deps = [
         ":admission",
         ":controller",
+        ":intent",
         ":kubernetes",
         ":ops_commands",
         ":package",

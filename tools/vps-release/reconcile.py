@@ -47,12 +47,14 @@ def observe(
     deadline: float,
     evidence_file: Path | None,
 ) -> dict[str, str]:
+    # The daemon continues a held or failed release by itself (platform/intent.toml); its code is the failure only if
+    # it is still stopped when the budget ends.
+    stopped = None
     while True:
         client.validate(release, name, targets)
         if release.source_release != source_name:
             raise ReleaseFailure("RELEASE_ACKNOWLEDGEMENT_INVALID")
-        if release.phase in {"held", "failed"}:
-            raise ReleaseFailure(release.error_code or "RELEASE_HELD")
+        stopped = (release.error_code or "RELEASE_HELD") if release.phase in {"held", "failed"} else None
         if release.phase == "ready":
             node = client.call_as(pb.NodeStatus, "GetNodeStatus", api.GetNodeStatusRequest(name="nodeStatus"), deadline)
             if verified_snapshot(node, targets, name, client.now()):
@@ -66,9 +68,14 @@ def observe(
                     "state": "ready",
                 }
         if client.monotonic() >= deadline:
-            raise ReleaseFailure("RELEASE_OBSERVATION_TIMEOUT")
-        client.wait(deadline)
-        release = client.call_as(pb.Release, "GetRelease", api.GetReleaseRequest(name=name), deadline)
+            raise ReleaseFailure(stopped or "RELEASE_OBSERVATION_TIMEOUT")
+        try:
+            client.wait(deadline)
+            release = client.call_as(pb.Release, "GetRelease", api.GetReleaseRequest(name=name), deadline)
+        except ReleaseFailure as failure:
+            if stopped and str(failure) == "RELEASE_OBSERVATION_TIMEOUT":
+                raise ReleaseFailure(stopped) from None
+            raise
 
 
 def execute(

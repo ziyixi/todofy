@@ -184,28 +184,14 @@ class Deployment:
                 )
                 for key, digest in sorted(digests.items())
             )
-            expected = None
-            if expect_current:
-                # The daemon refuses the release if these workloads deploy another source by the time it arrives.
-                node = self.call_as(
-                    pb.NodeStatus, "GetNodeStatus", service.GetNodeStatusRequest(name="nodeStatus"), deadline
-                )
-                expected = deployed_source(node, {target.workload_key for target in targets})
-            release = self.call_as(
-                pb.Release,
-                "CreateRelease",
-                service.CreateReleaseRequest(
-                    release_id=identity,
-                    request_id=identity,
-                    release=pb.Release(targets=targets),
-                    expected_source_sha=expected,
-                ),
-                deadline,
-            )
+            release = self.create(identity, targets, expect_current, deadline)
+        # The daemon continues a held or failed release by itself after the retry time its intent declares
+        # (platform/intent.toml), so a stopped release is observed on within this operation's budget; the code it
+        # stopped with is the failure only if it is still stopped when the budget ends.
+        stopped = None
         while True:
             self.validate(release, name, targets)
-            if release.phase in {"held", "failed"}:
-                raise ReleaseFailure(release.error_code or "RELEASE_HELD")
+            stopped = (release.error_code or "RELEASE_HELD") if release.phase in {"held", "failed"} else None
             if release.phase == "ready":
                 node = self.call_as(
                     pb.NodeStatus,
@@ -227,10 +213,45 @@ class Deployment:
                         for item in node.workloads
                     }
                     return release
-            if self.monotonic() >= deadline:
-                raise ReleaseFailure("RELEASE_OBSERVATION_TIMEOUT")
+            if deadline - self.monotonic() <= 0:
+                raise ReleaseFailure(stopped or "RELEASE_OBSERVATION_TIMEOUT")
+            try:
+                self.wait(deadline)
+                release = self.call_as(pb.Release, "GetRelease", service.GetReleaseRequest(name=name), deadline)
+            except ReleaseFailure as failure:
+                if stopped and str(failure) == "RELEASE_OBSERVATION_TIMEOUT":
+                    raise ReleaseFailure(stopped) from None
+                raise
+
+    def create(
+        self, identity: str, targets: tuple[pb.ReleaseTarget, ...], expect_current: bool, deadline: float
+    ) -> pb.Release:
+        """Create the release. While an earlier release still holds the daemon's one slot (RELEASE_HELD), the daemon
+        is converging it by itself; the create waits for that within the operation's budget and asks again."""
+        while True:
+            expected = None
+            if expect_current:
+                # The daemon refuses the release if these workloads deploy another source by the time it arrives.
+                node = self.call_as(
+                    pb.NodeStatus, "GetNodeStatus", service.GetNodeStatusRequest(name="nodeStatus"), deadline
+                )
+                expected = deployed_source(node, {target.workload_key for target in targets})
+            try:
+                return self.call_as(
+                    pb.Release,
+                    "CreateRelease",
+                    service.CreateReleaseRequest(
+                        release_id=identity,
+                        request_id=identity,
+                        release=pb.Release(targets=targets),
+                        expected_source_sha=expected,
+                    ),
+                    deadline,
+                )
+            except ReleaseFailure as failure:
+                if str(failure) != "RELEASE_HELD" or deadline - self.monotonic() <= 5:
+                    raise
             self.wait(deadline)
-            release = self.call_as(pb.Release, "GetRelease", service.GetReleaseRequest(name=name), deadline)
 
     def ready_repair(
         self, node: pb.NodeStatus, targets: tuple[pb.ReleaseTarget, ...], original_name: str, deadline: float

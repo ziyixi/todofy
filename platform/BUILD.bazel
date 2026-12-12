@@ -135,9 +135,18 @@ pkg_files(
     tags = ["manual"],
 )
 
+# The runtime's declared desired state, which the release daemon converges toward (src/personal_cloud/deployment/intent.py).
+pkg_files(
+    name = "image_intent_file",
+    srcs = ["intent.toml"],
+    prefix = "opt/personal-cloud/app/personal_cloud",
+    tags = ["manual"],
+)
+
 pkg_tar(
     name = "image_source_layer",
     srcs = [
+        ":image_intent_file",
         ":image_jobkit_files",
         ":image_proto_files",
         ":image_resource_file",
@@ -266,6 +275,7 @@ filegroup(
     srcs = [
         "apparmor/LICENSE",
         "apparmor/personal-cloud-systemd-observer-v1",
+        "intent.toml",
         "pyproject.toml",
         "versions.json",
         ":image_resources",

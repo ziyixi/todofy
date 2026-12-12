@@ -26,15 +26,15 @@ same record; changing its body conflicts. An unfinished operation blocks another
 `expected_source_sha` is compared, under the controller's step lock, with the selected workloads' deployed source
 (`Store.accepted_targets`) before the ledger accepts it; another source, or none yet, is `RELEASE_BASE_CHANGED`.
 Resume
-requires the exact current etag and an independently deduplicated UUID. Held/failed operations never
-restart automatically. [release-ledger-v1](../../../../contracts/release-ledger-v1/README.md) states these rules in
+requires the exact current etag and an independently deduplicated UUID; the controller makes the same resume itself
+after the declared retry time (see "Convergence"). [release-ledger-v1](../../../../contracts/release-ledger-v1/README.md) states these rules in
 Lean, proves at most one release is ever unfinished and the deployed release never moves back, and
 `platform/tests/deployment/test_release_ledger_contract.py` replays its traces on the store.
 
 The durable checkpoints are:
 
 1. Suspend daily triggers, begin `release-<source SHA>` admission drain, wait for tracked work and
-   reject active or uncertain local activity, then freeze without a force option. Historical unknown
+   reject active, closing or uncertain local activity, then freeze without a force option. Historical unknown
    outcomes do not block a quiescent release; their records and degraded business health remain visible.
 2. Record `install_self` before updating the daemon. The new image's baked SHA and actual startup
    UUID determine when the new controller has taken over. The old controller's baked manifests
@@ -49,8 +49,37 @@ The durable checkpoints are:
    accepting runtime receipt.
 
 Active checkpoints recover after process replacement. Each effect is either idempotent or checked
-through its durable upstream identity. Dependency failures are held, unexpected failures are failed,
-and both require explicit continuation. This is not an automatic rollback system.
+through its durable upstream identity. Dependency failures are held and unexpected failures are failed; the controller
+continues both by itself (below). This is not an automatic rollback system.
+
+## Convergence
+
+[platform/intent.toml](../../../intent.toml) declares the state the VPS runtime converges toward; the image bakes it
+beside the package and `intent.py` refuses anything but its exact shape at startup. The controller compares what it
+observes with it on every tick and takes the next step itself, so no release waits for a person:
+
+- **A stopped release continues by itself.** Once the newest release has been held or failed for `release.retry_seconds`,
+  the controller resumes it at the checkpoint it reached, with its own continuation identity (a UUIDv5 of the release
+  and its etag, so a resume repeated after a lost write is the same one). It is the same ledger call an explicit
+  resume makes, so the ledger's rules and proofs are unchanged; an explicit resume still works and goes first.
+- **A drain that only leftover activity holds up is remedied.** Leftover: Newsletter reports tracked activity and no
+  running edition, workflow attempt, packet, delivery or Notion write, and no collection run (`controller.leftover`),
+  such as an activity left uncertain after a cancelled model call. Once a release's drain has seen only that for
+  `drain.stale_seconds`, the controller restarts the Deployments in `drain.restart`, in order, through
+  `Kube.restart`: one Pod template annotation (`personal-cloud.ziyixi.science/restarted-at`) owned by its own apply
+  manager (`personal-cloud-convergence`), as `kubectl rollout restart` does; `intent.RESTARTABLE` limits it to the
+  Codex gateway and Newsletter, never the daemon. The gateway goes first because it keeps execution contexts in
+  memory. Newsletter's startup settles the activity, and while its new Pod starts the drain waits instead of stopping.
+  A remedy runs at most once per `drain.wait_seconds` for a release, and again after it continues.
+- **Running work is waited for.** Busy work that is not leftover is never restarted; the drain stops after
+  `drain.wait_seconds` and continues after the retry time, as often as it takes.
+
+Actions writes the revision to converge to and observes: `tools/vps-release` keeps observing a held release within its
+budget (the daemon continues it), and a create that finds an earlier release still holding the daemon's one slot waits
+for it and asks again. Its failure is the code a release is still stopped with when the budget ends.
+
+`tests/deployment/test_convergence.py` covers the declared file, the continuation, the remedy and its limits with the
+release fixtures; it does not prove a real rollout or Newsletter's startup recovery against a live gateway.
 
 Baked manifests use the `personal-cloud` server-side apply manager without forced ownership takeover.
 They exclude release ConfigMap `data.phase` and only Newsletter daily CronJob `spec.suspend`.

@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import Mock
 
 import yaml
-from personal_cloud.deployment.admission import AdmissionBusy
+from personal_cloud.deployment.admission import AdmissionBusy, AdmissionUnavailable
 from personal_cloud.deployment.controller import Controller
 from personal_cloud.deployment.kubernetes import DependencyUnavailable
 from personal_cloud.deployment.resources import Renderer
@@ -144,6 +144,11 @@ class Fixture(_TestCase):
                 ):
                     raise SystemExit("synthetic-recreate")
 
+            def restart(inner, deployment: str, stamp: str) -> None:
+                if inner.fail:
+                    raise DependencyUnavailable()
+                owner.events.append(("restart", deployment, stamp))
+
             def get(inner, kind: str, name: str, *, timeout: float = 10) -> dict:
                 # Tests that read the cluster replace this; an unreplaced read fails as a missing attribute did.
                 raise AttributeError("get")
@@ -156,9 +161,13 @@ class Fixture(_TestCase):
 
         class Admission:
             state, unknown, busy = "active", False, False
+            # A running edition behind the busy activity (not leftover), and a Newsletter that does not answer.
+            editions, unavailable = 0, False
 
             def call(inner, action: str, key: str, *, timeout: float = 10) -> dict:
                 owner.events.append(("admission", action))
+                if inner.unavailable:
+                    raise AdmissionUnavailable("UNAVAILABLE")
                 if action == "begin":
                     inner.state = "draining"
                 if action == "freeze":
@@ -172,7 +181,8 @@ class Fixture(_TestCase):
                     value = drain(inner.state, key if inner.state != "active" else None)
                 value["unknown"]["packets"] = int(inner.unknown)
                 value["inflight"]["activities"] = int(inner.busy)
-                value["busy"] = inner.busy
+                value["inflight"]["editions"] = inner.editions
+                value["busy"] = inner.busy or bool(inner.editions)
                 return value
 
             def close(inner) -> None:
