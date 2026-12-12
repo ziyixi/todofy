@@ -437,7 +437,9 @@ export class NativeBackupRunner {
       });
     }
     if (run.id && ['complete', 'failed'].includes(run.phase)) {
-      await this.store().delete([this.workKey(run.id, 0), this.workKey(run.id, 1)]);
+      // A named bucket, so the backup cleanup audit (test_backup_cleanups.py) still finds this delete.
+      const store = this.store();
+      await store.delete([this.workKey(run.id, 0), this.workKey(run.id, 1)]);
     }
   }
   /** An export of the snapshot coordinator: its bytes as copied, and its JSON. */
