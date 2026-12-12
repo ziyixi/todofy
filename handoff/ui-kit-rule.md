@@ -22,6 +22,13 @@ Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.
   `Select`/`TextField`, its two check boxes `Checkbox`.
 - Kit: `@ziyixi/ui-kit/testing` `chooseOption` (tests pick an option the way the owner does); its check box, toggle
   and field rules now hold against an app's global `label`/`input` rules (a column label, a 37 px input).
+- Home on the kit: usage line and window quota `Select`, time range and quota plan `Segmented`, passkey device
+  `Select`, shelve day `DateField`, close reason `Segmented`; a usage window's start and end are `DateField` +
+  `TimeField`. Home's own `.field`/`.segmented` CSS is gone.
+- Mail Hero on the kit: every select (filters, endpoint, auth, forwarding target), the inbox's attachment `Checkbox`,
+  the dashboard range `DateField`s, the mode `ChoiceCards`, the three settings switches `Switch` with `detail`.
+- Kit: `ChoiceCards` (radio cards: icon, title, detail; side by side when there is room), `Switch` `detail`,
+  `@ziyixi/ui-kit/testing` `chooseDay`; the select keeps weight 400 inside a bold label.
 - Kit dates: `DateField` (a field-like trigger and the kit's own month panel with 今天/清除, min/max), `Calendar`
   (the month inline), `TimeField` (24-hour hours and minutes in two boxes) and the helpers `dayOf`, `shiftDay`,
   `dayLabel`; pages 日期 and 时间 on the site. Apps' `<input type="date|datetime-local|time">` move onto them.
@@ -32,9 +39,12 @@ Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.
    (`[access_app_ids]`, `[access_audiences]` "ui"), run the generators (`tools/cloud-config/generate.py`,
    `tools/service-catalog/catalog.py`, `tools/service-catalog/inventory.py --generate`), raise
    `ui/deploy/deploy-vars.mjs`'s guard to 'strict', and check the site through Access.
-2. Move the apps onto the kit one by one; each lowers the ledger with `--write-baseline`.
+2. Next PRs: planning-ui and Tasks web onto the kit; then plain-DOM builders in `@ziyixi/ui-dom` (select, date
+   field, check box, choice cards, confirm) for Watch, Recall, Mailsort, Links and Storage. Each lowers the ledger
+   with `--write-baseline`.
 
 ## Evidence
 
 - Local Bazel: `//tools/web-controls/...`, `//.github/scripts:audit_test`, `//.github/scripts:docs_test`,
-  `//packages/ui-kit:check`, `//ui:check`, `//fleet/...`, `//todofy/web/...` and `//model-router/web/...` (with `ui_check`).
+  `//packages/ui-kit:check`, `//ui:check`, `//fleet/...`, `//todofy/web/...`, `//model-router/web/...`,
+  `//dashboard/web/...` and `//mail-hero/web/...` (with `ui_check`), `//tools/css:all`.
