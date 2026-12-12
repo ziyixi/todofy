@@ -166,7 +166,9 @@ sources, so `pnpm run typecheck`, `pnpm run lint`, `pnpm test` or `pnpm run dev`
 changed a `.proto` file materializes current outputs first (`test_proto.py` requires those scripts).
 Generated files import `@bufbuild/protobuf`, which Node, TypeScript, vitest and
 wrangler's esbuild resolve through the runtime package's explicit catalog dependency: one pnpm store version for every app, no `paths`,
-`dedupe` or alias settings. ```ts
+`dedupe` or alias settings.
+
+```ts
 import { create } from '@ziyixi/proto/protobuf';
 import { CanaryResultSchema, CanaryResult_State } from '@ziyixi/proto/ops/v1/ops_pb';
 import { fromWire, toWire } from '@ziyixi/proto/wire-json';
