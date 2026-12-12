@@ -76,6 +76,14 @@ mac = ["KitCheckbox", "KitCheckMark"]
 summary = "独立的是/否选项，或多选里的一项；圆形用于完成任务。"
 
 [[component]]
+id = "choice-cards"
+name = "选项卡片"
+group = "选择"
+css = [".pc-choice-cards", ".pc-choice-card"]
+react = ["ChoiceCards"]
+summary = "几个各需一句说明的选项里选一个（仅收件 / 自动投递）：带图标、标题和说明的卡片。"
+
+[[component]]
 id = "switch"
 name = "开关"
 group = "选择"

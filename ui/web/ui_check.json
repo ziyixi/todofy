@@ -88,6 +88,11 @@
       "heading": "勾选框"
     },
     {
+      "name": "component-choice-cards",
+      "path": "/#/components/choice-cards",
+      "heading": "选项卡片"
+    },
+    {
       "name": "component-switch",
       "path": "/#/components/switch",
       "heading": "开关"

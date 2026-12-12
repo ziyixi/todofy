@@ -1,6 +1,6 @@
 /** 选择: segmented controls, tabs, pagers, check boxes, switches and selects. */
-import { Checkbox, Pager, Segmented, Select, Switch, Tabs } from '@ziyixi/ui-kit';
-import { CalendarDays, Flag } from 'lucide-react';
+import { Checkbox, ChoiceCards, Pager, Segmented, Select, Switch, Tabs } from '@ziyixi/ui-kit';
+import { Archive, CalendarDays, Flag, Send } from 'lucide-react';
 import { useState } from 'react';
 import type { ComponentDoc } from './types.ts';
 
@@ -96,12 +96,29 @@ function Switches() {
       <Switch checked={paused} onChange={setPaused}>
         外出时暂停提醒
       </Switch>
-      <Switch checked={digest} onChange={setDigest}>
+      <Switch checked={digest} onChange={setDigest} detail="7:30 把昨天的邮件和今天的任务整理成一封邮件。">
         每天早上发摘要
       </Switch>
       <Switch checked={false} disabled onChange={() => undefined}>
         需要先连接邮箱
       </Switch>
+    </div>
+  );
+}
+
+function Modes() {
+  const [mode, setMode] = useState<'archive' | 'forward'>('archive');
+  return (
+    <div className="demo-settings">
+      <ChoiceCards
+        label="邮件处理"
+        value={mode}
+        onChange={setMode}
+        options={[
+          { value: 'archive', icon: <Archive />, title: '仅收件', detail: '邮件保存在收件箱，不自动发往目标。' },
+          { value: 'forward', icon: <Send />, title: '自动投递', detail: '新邮件按当前目标创建投递；历史邮件不补发。' },
+        ]}
+      />
     </div>
   );
 }
@@ -282,7 +299,9 @@ export const switchDoc: ComponentDoc = {
       Demo: Switches,
       layout: 'column',
       code: `<Switch checked={paused} onChange={setPaused}>外出时暂停提醒</Switch>
-<Switch checked={digest} onChange={setDigest}>每天早上发摘要</Switch>`,
+<Switch checked={digest} onChange={setDigest} detail="7:30 把昨天的邮件和今天的任务整理成一封邮件。">
+  每天早上发摘要
+</Switch>`,
     },
   ],
   props: [
@@ -291,13 +310,14 @@ export const switchDoc: ComponentDoc = {
       rows: [
         { name: 'checked / onChange', type: 'boolean / (checked: boolean) => void', note: '受控。' },
         { name: 'children', type: 'ReactNode', note: '设置的名字。' },
+        { name: 'detail', type: 'ReactNode', note: '名字下面一行灰字，说明它做什么（读屏念作描述）。' },
         { name: 'disabled', type: 'boolean', note: '' },
       ],
     },
   ],
   use: ['一个立刻生效的开/关设置。'],
   avoid: ['要点“保存”才生效的选项：用 Checkbox。', '开关文字写成问题（“要提醒吗？”）：写成陈述。'],
-  access: ['role="switch"，aria-checked 表示开或关；整行文字都是它的名字，点文字也能拨动。'],
+  access: ['role="switch"，aria-checked 表示开或关；名字是 children，detail 是描述；点文字也能拨动。'],
 };
 
 export const select: ComponentDoc = {
@@ -346,5 +366,41 @@ export const select: ComponentDoc = {
   access: [
     '按钮的读屏名字是“标签：当前值”。',
     '打开后焦点在选中项；上下键、Home、End 和输入首字母移动，Enter 选择，Escape 关闭并回到按钮。',
+  ],
+};
+
+export const choiceCards: ComponentDoc = {
+  examples: [
+    {
+      title: '各带一句说明的几个选项',
+      note: '每张卡片一个图标、一个标题、一句说明；选中的一张描上强调色，图标变实心。',
+      Demo: Modes,
+      layout: 'column',
+      code: `<ChoiceCards
+  label="邮件处理"
+  value={mode}
+  onChange={setMode}
+  options={[
+    { value: 'archive', icon: <Archive />, title: '仅收件', detail: '邮件保存在收件箱，不自动发往目标。' },
+    { value: 'forward', icon: <Send />, title: '自动投递', detail: '新邮件按当前目标创建投递；历史邮件不补发。' },
+  ]}
+/>`,
+    },
+  ],
+  props: [
+    {
+      component: 'ChoiceCards',
+      rows: [
+        { name: 'label', type: 'string', note: '在选什么（单选组的名字）。' },
+        { name: 'options', type: '{ value, title, detail?, icon?, disabled? }[]', note: '两到四个。' },
+        { name: 'value / onChange', type: 'T / (value: T) => void', note: '受控。' },
+      ],
+    },
+  ],
+  use: ['少数几个互斥的选项，每个都要一句话说明后果：工作模式、处理方式。'],
+  avoid: ['原生 <input type="radio">（规则 UI-KIT 会计数）。', '选项一看就懂：用 Segmented。', '五个以上：用 Select。'],
+  access: [
+    'role="radiogroup"，每张卡片 role="radio" 并带 aria-checked；整组只占一个 Tab，方向键移动并选择。',
+    '卡片的名字是标题，说明是它的描述。',
   ],
 };

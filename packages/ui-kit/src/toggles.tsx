@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { KitIcon } from './icons.tsx';
 
 export interface CheckboxProps {
@@ -39,19 +39,32 @@ export interface SwitchProps {
   onChange: (checked: boolean) => void;
   /** The setting's name, shown before the switch. */
   children: ReactNode;
+  /** A line under the name on what the setting does (read as the switch's description). */
+  detail?: ReactNode;
   disabled?: boolean;
 }
 
 /** An on/off setting that applies at once (Pause when I am away). For a choice that is submitted later, use Checkbox. */
-export function Switch({ checked, onChange, children, disabled }: SwitchProps) {
+export function Switch({ checked, onChange, children, detail, disabled }: SwitchProps) {
+  const id = useId();
+  const described = detail !== undefined && detail !== null;
   return (
-    <label className="pc-toggle">
-      <span>{children}</span>
+    <label className="pc-toggle" data-detail={described ? '' : undefined}>
+      <span className="pc-toggle-text">
+        <span id={`${id}-name`}>{children}</span>
+        {described ? (
+          <span className="pc-toggle-detail" id={`${id}-detail`}>
+            {detail}
+          </span>
+        ) : null}
+      </span>
       <button
         type="button"
         role="switch"
         className="pc-switch"
         aria-checked={checked}
+        aria-labelledby={`${id}-name`}
+        aria-describedby={described ? `${id}-detail` : undefined}
         disabled={disabled}
         onClick={() => onChange(!checked)}
       />

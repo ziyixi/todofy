@@ -275,6 +275,89 @@
   font-size: var(--pc-text-xs);
 }
 
+/* Cards for one choice among a few that each need a sentence: <div class="pc-choice-cards" role="radiogroup"> of
+   <button class="pc-choice-card" role="radio" aria-checked> with an icon, a title and a detail. */
+.pc-choice-cards {
+  display: grid;
+  gap: 8px;
+}
+
+.pc-choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-l);
+  background: var(--pc-surface);
+  color: var(--pc-fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    border-color var(--pc-motion-fast),
+    background var(--pc-motion-fast);
+}
+
+.pc-choice-card:hover {
+  border-color: var(--pc-border-strong);
+}
+
+.pc-choice-card:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-choice-card[aria-checked='true'] {
+  border-color: var(--pc-accent);
+  background: var(--pc-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--pc-accent);
+}
+
+.pc-choice-card:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pc-choice-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-surface-2);
+  color: var(--pc-fg-2);
+}
+
+.pc-choice-card-icon > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.pc-choice-card[aria-checked='true'] .pc-choice-card-icon {
+  background: var(--pc-accent);
+  color: var(--pc-on-accent);
+}
+
+.pc-choice-card-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pc-choice-card-title {
+  font-size: var(--pc-text-s);
+  font-weight: 600;
+}
+
+.pc-choice-card-detail {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  line-height: 1.5;
+}
+
 /* Underlined tabs over a hairline: a page's sections (buttons with role="tab", or links with aria-current). */
 .pc-tabbar {
   display: flex;
@@ -427,6 +510,25 @@
   color: var(--pc-fg);
   font-size: var(--pc-text-s);
   cursor: pointer;
+}
+
+.pc-toggle-text {
+  display: grid;
+  gap: 2px;
+}
+
+.pc-toggle-detail {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  line-height: 1.5;
+}
+
+/* With a line of detail the switch sits at the name's height, at the row's end. */
+.pc-toggle[data-detail] {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
 }
 
 .pc-switch {

@@ -1,4 +1,4 @@
-import { useRef, type KeyboardEvent, type ReactNode } from 'react';
+import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { KitIcon } from './icons.tsx';
 
 export interface Choice<T> {
@@ -46,6 +46,85 @@ export function Segmented<T extends string | number>({
           {option.label}
         </button>
       ))}
+    </div>
+  );
+}
+
+export interface ChoiceCard<T> {
+  value: T;
+  title: ReactNode;
+  /** A sentence on what choosing it does. */
+  detail?: ReactNode;
+  icon?: ReactNode;
+  disabled?: boolean;
+}
+
+export interface ChoiceCardsProps<T> {
+  /** What is being chosen (the radio group's name). */
+  label: string;
+  options: readonly ChoiceCard<T>[];
+  value: T;
+  onChange: (value: T) => void;
+}
+
+/**
+ * One choice among a few options that each need a sentence (仅收件 / 自动投递): stacked cards with an icon, a title
+ * and a line of detail (its description), the chosen one outlined in the accent. A radio group: one tab stop, arrows
+ * move and choose.
+ */
+export function ChoiceCards<T extends string | number>({ label, options, value, onChange }: ChoiceCardsProps<T>) {
+  const id = useId();
+  const group = useRef<HTMLDivElement>(null);
+  const enabled = options.filter((option) => option.disabled !== true);
+  const chosen = enabled.find((option) => option.value === value);
+  const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+    const index = chosen === undefined ? 0 : enabled.indexOf(chosen);
+    const next = moveIndex(event.key, index, enabled.length);
+    if (next === null) return;
+    event.preventDefault();
+    const option = enabled[next];
+    if (!option) return;
+    onChange(option.value);
+    group.current?.querySelectorAll<HTMLElement>('[role="radio"]')[options.indexOf(option)]?.focus();
+  };
+  return (
+    <div className="pc-choice-cards" role="radiogroup" aria-label={label} ref={group}>
+      {options.map((option, index) => {
+        const on = option.value === value;
+        const tabbable = chosen === undefined ? option === enabled[0] : option === chosen;
+        const described = option.detail !== undefined;
+        return (
+          <button
+            key={String(option.value)}
+            type="button"
+            role="radio"
+            className="pc-choice-card"
+            aria-checked={on}
+            aria-labelledby={`${id}-${String(index)}`}
+            aria-describedby={described ? `${id}-${String(index)}-detail` : undefined}
+            disabled={option.disabled}
+            tabIndex={tabbable ? 0 : -1}
+            onClick={() => onChange(option.value)}
+            onKeyDown={onKeyDown}
+          >
+            {option.icon === undefined ? null : (
+              <span className="pc-choice-card-icon" aria-hidden="true">
+                {option.icon}
+              </span>
+            )}
+            <span className="pc-choice-card-text">
+              <span className="pc-choice-card-title" id={`${id}-${String(index)}`}>
+                {option.title}
+              </span>
+              {described ? (
+                <span className="pc-choice-card-detail" id={`${id}-${String(index)}-detail`}>
+                  {option.detail}
+                </span>
+              ) : null}
+            </span>
+          </button>
+        );
+      })}
     </div>
   );
 }

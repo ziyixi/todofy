@@ -9,11 +9,14 @@
  */
 export { Button, IconButton, LinkButton, type ButtonKind, type ButtonProps, type IconButtonProps } from './Button.tsx';
 export {
+  ChoiceCards,
   Pager,
   Segmented,
   Tabs,
   moveIndex,
   type Choice,
+  type ChoiceCard,
+  type ChoiceCardsProps,
   type PagerProps,
   type SegmentedProps,
   type TabsProps,
