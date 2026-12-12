@@ -452,7 +452,8 @@ struct TaskEditorSheet: View {
                 .padding(.leading, 8)
         }
         PropertyRow(icon: "arrow.triangle.2.circlepath", label: "Routine") {
-            KitSwitch(isOn: Binding(get: { form.planning.routine }, set: { form.planning.set(\.routine, $0) }))
+            KitSwitch(isOn: Binding(get: { form.planning.routine }, set: { form.planning.set(\.routine, $0) }),
+                      label: "Routine", showLabel: false)
                 .padding(.leading, 8)
         }
     }

@@ -186,6 +186,12 @@ js_library(
 )
 
 js_library(
+    name = "src__undo-plan",
+    srcs = [":undo-plan.ts"],
+    deps = [],
+)
+
+js_library(
     name = "src__useTaskActions",
     srcs = [":useTaskActions.ts"],
     deps = [
@@ -197,6 +203,7 @@ js_library(
         ":src__task-order",
         ":src__task-planning",
         ":src__task-schedule",
+        ":src__undo-plan",
         ":src__useTaskView",
         "//proto/ts:http-client",
         "//tasks/web:node_modules/react",
@@ -1914,6 +1921,7 @@ proto_vitest_test(
         ":src__pasted-tasks",
         "//packages/planning-ui:lib",
         ":src__recurrence-controls",
+        ":src__undo-plan",
         "//tasks/web:node_modules/vitest",
     ],
 )

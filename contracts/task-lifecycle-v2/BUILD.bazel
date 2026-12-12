@@ -9,7 +9,10 @@ lean_contract(
     name = "contract",
     src = "TaskLifecycle.lean",
     cases = "cases",
-    cases_visibility = ["//tasks/worker/test:__pkg__"],
+    cases_visibility = [
+        "//tasks/parity:__pkg__",
+        "//tasks/worker/test:__pkg__",
+    ],
 )
 
 test_suite(

@@ -8,6 +8,10 @@ import ZiyixiProto
 enum BatchAction: String, Sendable {
     case complete, move, date, deadline, priority, label, duplicate, delete
 
+    var planKind: UndoPlan.BatchActionKind {
+        UndoPlan.BatchActionKind(rawValue: rawValue) ?? .complete
+    }
+
     var notice: String {
         switch self {
         case .complete: return "Selected tasks completed"
@@ -298,8 +302,7 @@ final class AppModel {
     /// The write that puts `before`'s values of `paths` back over `after` (restoreWrite). Clearing a deadline also
     /// clears its start-ahead days, so a deadline's undo brings those back too.
     func restoreWrite(_ before: TaskItem, _ after: TaskItem, paths: [String]) -> () async throws -> Void {
-        var all = paths
-        if all.contains("deadline"), !all.contains("lead_days") { all.append("lead_days") }
+        let all = UndoPlan.restoreMaskPaths(paths)
         return { [api] in
             _ = try await api.updateTask(.with {
                 $0.requestId = TasksConnection.requestId()
@@ -320,7 +323,7 @@ final class AppModel {
                 })
             }
         }
-        return restoreWrite(before, after, paths: ["due_date", "due_datetime", "due_timezone", "deadline"])
+        return restoreWrite(before, after, paths: UndoPlan.completionUndoPaths)
     }
 
     /// One write of the task from details: its content and the planning paths details changed.
@@ -475,7 +478,18 @@ final class AppModel {
             let confirmed = reopen ? "Task reopened" : (result.recurrence.isEmpty ? "Task completed" : "Occurrence completed · next date scheduled")
             await refreshAfterWrite()
             if let original, !reopen { offerUndo(confirmed, restoreCompletion(original, result)) } else { notice = confirmed }
-            NativeSurfaces.shared.taskCompleted(task.id)
+            if reopen {
+                NativeSurfaces.shared.taskReopened(result)
+            } else if result.completed {
+                NativeSurfaces.shared.taskCompleted(task.id)
+            } else {
+                let due = TaskDates.due(result)
+                if due.isEmpty || due > today {
+                    NativeSurfaces.shared.taskCompleted(task.id)
+                } else {
+                    NativeSurfaces.shared.taskReopened(result)
+                }
+            }
             return nil
         } catch {
             let message = describeError(error)
@@ -736,7 +750,8 @@ final class AppModel {
         guard !ids.isEmpty else { return }
         busyIds = Set(ids)
         notice = ""
-        let subtree = [.complete, .move, .duplicate, .delete].contains(action)
+        let subtree = UndoPlan.isSubtree(action.planKind)
+        let keepsSelection = UndoPlan.keepsSelection(action.planKind)
         var reversals: [() async throws -> Void] = []
         let undoAll: () async throws -> Void = {
             for reverse in reversals.reversed() { try await reverse() }
@@ -758,21 +773,27 @@ final class AppModel {
                 byId[id] = read
                 return read
             }
-            var covered: [String: [String]] = [:]
-            for task in chosen {
-                var root = task
-                var parent = subtree && chosen.count > 1 ? try await ancestor(task.parentId) : nil
-                var depth = 0
-                while let current = parent, depth < 32 {
-                    if selected.contains(current.id) { root = current }
-                    parent = try await ancestor(current.parentId)
-                    depth += 1
+            if subtree, chosen.count > 1 {
+                for task in chosen {
+                    var parent = try await ancestor(task.parentId)
+                    var depth = 0
+                    while let current = parent, depth < 32 {
+                        parent = try await ancestor(current.parentId)
+                        depth += 1
+                    }
                 }
-                covered[root.id, default: []].append(task.id)
             }
+            let covered = UndoPlan.coveringRoots(
+                selectedIds: chosen.map(\.id),
+                parentOf: { id in
+                    let parent = byId[id]?.parentId ?? ""
+                    return parent.isEmpty ? nil : parent
+                },
+                subtree: subtree
+            ).covered
             for task in chosen where covered[task.id] != nil {
                 if let reverse = try await writeBatch(task, action, value) { reversals.append(reverse) }
-                if [.deadline, .priority, .label].contains(action) { continue }
+                if keepsSelection { continue }
                 selected.subtract(covered[task.id] ?? [task.id])
             }
             offerUndo(action.notice, undoAll)

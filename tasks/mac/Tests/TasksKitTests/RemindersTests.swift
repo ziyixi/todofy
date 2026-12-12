@@ -40,11 +40,20 @@ final class RemindersTests: XCTestCase {
     }
 
     func testSummaryCountsTodayAndOverdue() {
-        let tasks = [task("a", due: "2026-12-09"), task("b", due: "2026-12-11"), task("c", due: "2026-12-12"),
-                     task("d", due: "2026-12-11", done: true)]
+        let step = TaskItem.with {
+            $0.id = "s1"
+            $0.title = "Step s1"
+            $0.kind = "step"
+            $0.dueDate = "2026-12-11"
+        }
+        let tasks = [task("a", due: "2026-12-09"), task("b", due: "2026-12-11"), task("b", due: "2026-12-11"),
+                     task("c", due: "2026-12-12"), task("d", due: "2026-12-11", done: true), step]
         let summary = ReminderPlan.summary(tasks, today: "2026-12-11")
         XCTAssertEqual(summary?.title, "Today · 2 tasks")
         XCTAssertEqual(summary?.body, "1 overdue · Task a · Task b")
+        let tomorrow = ReminderPlan.summary(tasks, today: "2026-12-12")
+        XCTAssertEqual(tomorrow?.title, "Today · 3 tasks")
+        XCTAssertEqual(tomorrow?.body, "2 overdue · Task a · Task b · Task c")
         XCTAssertNil(ReminderPlan.summary([task("c", due: "2026-12-12")], today: "2026-12-11"))
     }
 

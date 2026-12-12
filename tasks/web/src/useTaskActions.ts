@@ -18,9 +18,16 @@ import { todayDate } from './dates';
 import { taskDropOrder } from './task-order';
 import type { useTaskView } from './useTaskView';
 import type { TaskDropTarget, TaskRowDrop } from './task-drag';
+import {
+  batchKeepsSelection,
+  coveringRoots,
+  isSubtreeBatchAction,
+  restoreMaskPaths,
+  type BatchAction,
+} from './undo-plan';
 
 /** What a completion writes: the task, by name, under its etag. */
-export type BatchAction = 'complete' | 'move' | 'date' | 'deadline' | 'priority' | 'label' | 'duplicate' | 'delete';
+export type { BatchAction };
 const BATCH_NOTICES: Record<BatchAction, string> = {
   complete: 'Selected tasks completed',
   move: 'Selected tasks moved',
@@ -51,8 +58,8 @@ type TaskValues = Partial<TaskDraft> & {
  */
 function restoreWrite(before: Task, after: Task, values: TaskValues) {
   const keys = Object.keys(values) as (keyof TaskValues)[];
-  if (keys.includes('deadline') && !keys.includes('leadDays')) keys.push('leadDays');
-  const paths = keys.map((key) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`));
+  const paths = restoreMaskPaths(keys.map((key) => key.replace(/[A-Z]/g, (letter) => `_${letter.toLowerCase()}`)));
+  if (paths.includes('lead_days') && !keys.includes('leadDays')) keys.push('leadDays');
   return () =>
     api
       .updateTask({
@@ -498,7 +505,7 @@ type Reversal = () => Promise<void>;
 async function coveringTasks(
   chosen: readonly Task[],
   known: readonly Task[],
-  options: { selected: ReadonlySet<string>; subtree: boolean },
+  options: { subtree: boolean },
 ): Promise<Map<string, string[]>> {
   const byId = new Map([...known, ...chosen].map((task) => [task.id, task]));
   const ancestor = async (id: string) => {
@@ -509,17 +516,17 @@ async function coveringTasks(
     byId.set(id, read);
     return read;
   };
-  const covered = new Map<string, string[]>();
-  for (const task of chosen) {
-    let root = task;
-    let parent = options.subtree && chosen.length > 1 ? await ancestor(task.parentId) : undefined;
-    for (let depth = 0; parent && depth < 32; depth++) {
-      if (options.selected.has(parent.id)) root = parent;
-      parent = await ancestor(parent.parentId);
+  if (options.subtree && chosen.length > 1) {
+    for (const task of chosen) {
+      let parent = await ancestor(task.parentId);
+      for (let depth = 0; parent && depth < 32; depth++) parent = await ancestor(parent.parentId);
     }
-    covered.set(root.id, [...(covered.get(root.id) ?? []), task.id]);
   }
-  return covered;
+  return coveringRoots(
+    chosen.map((task) => task.id),
+    (id) => byId.get(id)?.parentId || undefined,
+    options.subtree,
+  ).covered;
 }
 
 /** A batch's write of one task's fields; answers the write that reverses it. */
@@ -623,10 +630,10 @@ function useBatch(
     setNotice('');
     // Completing, moving, duplicating or deleting a task changes or copies its descendants too; the other edits are
     // each task's own.
-    const subtree = action === 'complete' || action === 'move' || action === 'duplicate' || action === 'delete';
+    const subtree = isSubtreeBatchAction(action);
     // Rescheduled, completed, moved, duplicated and deleted tasks leave the selection; a deadline, priority or
     // label change keeps it for the next edit.
-    const keepsSelection = action === 'deadline' || action === 'priority' || action === 'label';
+    const keepsSelection = batchKeepsSelection(action);
     // Each confirmed write's reversal, so Undo also covers the part of a batch that ran before a failure.
     const reversals: Reversal[] = [];
     const undoAll = async () => {
@@ -639,7 +646,7 @@ function useBatch(
           Promise.resolve(list.tasks.find((task) => task.id === id) ?? api.getTask({ name: `tasks/${id}` })),
         ),
       );
-      const covered = await coveringTasks(chosen, list.tasks, { selected, subtree });
+      const covered = await coveringTasks(chosen, list.tasks, { subtree });
       for (const task of chosen.filter((item) => covered.has(item.id))) {
         const reverse = await writeBatch(task, { action, value, timeZone }, writeCompletion);
         if (reverse) reversals.push(reverse);

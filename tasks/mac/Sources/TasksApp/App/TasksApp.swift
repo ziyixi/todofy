@@ -28,7 +28,7 @@ struct TasksApp: App {
                 Button("Check for Updates…") { updater.checkForUpdates() }.disabled(!updater.available)
             }
             CommandGroup(replacing: .newItem) {
-                Button("New Task") { model.addTask() }
+                Button("New Task") { model.addTask() }.keyboardShortcut("n", modifiers: .command)
             }
             CommandMenu("Go") {
                 ForEach([Page.inbox, .today, .upcoming, .mail, .goals, .plan, .focus, .gtd], id: \.self) { page in
@@ -63,6 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         CredentialImport.run()
         NSApp.setActivationPolicy(.regular)
         Task { @MainActor in
+            NativeSurfaces.shared.installNotificationDelegate()
             IdleWatcher.shared.start()
             await NativeSurfaces.shared.refreshToday()
             // Today, the badge, the widget and the menu bar stay current while the window is closed.
@@ -85,11 +86,15 @@ enum CredentialImport {
 
     static func run() {
         guard let data = try? Data(contentsOf: url) else { return }
-        defer { try? FileManager.default.removeItem(at: url) }
         struct File: Decodable { var clientId: String; var clientSecret: String }
         guard let file = try? JSONDecoder().decode(File.self, from: data), !file.clientId.isEmpty, !file.clientSecret.isEmpty
         else { return }
-        try? TasksConnection.update(.serviceToken(clientId: file.clientId, clientSecret: file.clientSecret))
+        do {
+            try TasksConnection.update(.serviceToken(clientId: file.clientId, clientSecret: file.clientSecret))
+            try? FileManager.default.removeItem(at: url)
+        } catch {
+            // Keep credential.json if the Keychain write fails so the next launch can retry.
+        }
     }
 }
 

@@ -15,6 +15,15 @@ import type { DayQueue, PlanningTask } from '@ziyixi/planning-ui/model';
 import { quickTasks, quickTray } from '@ziyixi/planning-ui/weekly-review';
 import { pastedTitles, PASTE_MAX } from './pasted-tasks';
 import { readRepeat, repeatLabel, writeRepeat, type RepeatOptions } from './recurrence-controls';
+import {
+  batchKeepsSelection,
+  isSubtreeBatchAction,
+  planBatchUndo,
+  singleUndoCall,
+  type BatchAction,
+  type SingleUndoAction,
+  type UndoCall,
+} from './undo-plan';
 
 // The shared fixtures in tasks/parity/fixtures, which the Mac app's ParityFixtureTests runs too: a behaviour change
 // on one side fails here or there until the other side matches.
@@ -120,4 +129,67 @@ it("lists Plan's Quick tasks as the fixtures say", () => {
   const days = [{ day: file.today, taskIds: file.tray.queued, completedTaskIds: [] }] as unknown as DayQueue[];
   const steps = tasks.filter((task) => file.tray.steps.includes(task.id));
   expect(quickTray(plan, file.today, days, steps).map((task) => task.id)).toEqual(file.tray.expect);
+});
+
+interface UndoPlanFixture {
+  batch_actions: { action: BatchAction; subtree: boolean; keeps_selection: boolean }[];
+  single_cases: {
+    name: string;
+    action: SingleUndoAction;
+    paths: string[];
+    result_completed: boolean;
+    expect: UndoCall | null;
+  }[];
+  batch_cases: {
+    name: string;
+    parents: (number | null)[];
+    selected: number[];
+    action: BatchAction;
+    clear_date: boolean;
+    stop_after: number | null;
+    skipped: number[];
+    recurring: number[];
+    targets: number[];
+    covered: { root: number; ids: number[] }[];
+    keeps_selection: boolean;
+    undo: { call: UndoCall['call']; task: number; paths: string[] }[];
+  }[];
+}
+
+it('targets batches and plans Undo as task-lifecycle-v2 says', () => {
+  const file = fixture<UndoPlanFixture>('undo-plan');
+  for (const row of file.batch_actions) {
+    expect(isSubtreeBatchAction(row.action), row.action).toBe(row.subtree);
+    expect(batchKeepsSelection(row.action), row.action).toBe(row.keeps_selection);
+  }
+  for (const item of file.single_cases) {
+    expect(
+      singleUndoCall(item.action, { paths: item.paths, resultCompleted: item.result_completed }),
+      item.name,
+    ).toEqual(item.expect);
+  }
+  for (const item of file.batch_cases) {
+    const idOf = (index: number) => `t${String(index)}`;
+    const parentById = new Map(
+      item.parents.map((parent, index) => [idOf(index), parent === null ? undefined : idOf(parent)]),
+    );
+    const plan = planBatchUndo({
+      selectedIds: item.selected.map(idOf),
+      parentOf: (id) => parentById.get(id),
+      action: item.action,
+      clearDate: item.clear_date,
+      stopAfter: item.stop_after,
+      skipped: new Set(item.skipped.map(idOf)),
+      recurring: new Set(item.recurring.map(idOf)),
+    });
+    expect(plan.targets, item.name).toEqual(item.targets.map(idOf));
+    expect(plan.keepsSelection, item.name).toBe(item.keeps_selection);
+    expect(
+      plan.targets.map((root) => ({ root, ids: plan.covered.get(root) ?? [] })),
+      item.name,
+    ).toEqual(item.covered.map((entry) => ({ root: idOf(entry.root), ids: entry.ids.map(idOf) })));
+    expect(plan.undo, item.name).toEqual(
+      item.undo.map((step) => ({ call: step.call, task: idOf(step.task), paths: step.paths })),
+    );
+  }
 });

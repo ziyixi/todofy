@@ -33,9 +33,23 @@ js_library(
     srcs = [":fixtures"],
 )
 
+py_test(
+    name = "undo_plan_sync_test",
+    srcs = ["check_undo_plan.py"],
+    data = [
+        "fixtures/undo-plan.json",
+        "//contracts/task-lifecycle-v2:cases",
+    ],
+    legacy_create_init = False,
+    main = "check_undo_plan.py",
+)
+
 test_suite(
     name = "check",
-    tests = [":check_features_test"],
+    tests = [
+        ":check_features_test",
+        ":undo_plan_sync_test",
+    ],
 )
 
 source_audit_files(patterns = ["**"])

@@ -306,17 +306,19 @@ struct KitCheckMark: View {
     }
 }
 
-/// An on/off switch (32 × 19): accent when on.
+/// An on/off switch (32 × 19): accent when on. `label` is always spoken by VoiceOver; set `showLabel: false` when a
+/// surrounding row already draws the visible title.
 struct KitSwitch: View {
     @Binding var isOn: Bool
-    var label = ""
+    let label: String
+    var showLabel = true
 
     var body: some View {
         Button {
             withAnimation(.spring(response: 0.22, dampingFraction: 0.8)) { isOn.toggle() }
         } label: {
             HStack(spacing: 8) {
-                if !label.isEmpty { Text(label).font(.system(size: 13)).foregroundStyle(Palette.fg) }
+                if showLabel, !label.isEmpty { Text(label).font(.system(size: 13)).foregroundStyle(Palette.fg) }
                 ZStack(alignment: isOn ? .trailing : .leading) {
                     Capsule().fill(isOn ? Palette.accent : Palette.borderStrong)
                     Circle().fill(Color.white).shadow(color: .black.opacity(0.2), radius: 1, y: 1).padding(2)

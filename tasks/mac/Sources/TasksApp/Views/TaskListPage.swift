@@ -762,7 +762,7 @@ private struct DisplayPanel: View {
                 HStack {
                     Text("Show completed tasks").font(.system(size: 13)).foregroundStyle(Palette.fg)
                     Spacer()
-                    KitSwitch(isOn: $model.includeCompleted)
+                    KitSwitch(isOn: $model.includeCompleted, label: "Show completed tasks", showLabel: false)
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 34)

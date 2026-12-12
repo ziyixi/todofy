@@ -68,7 +68,7 @@ async function filterWhere(db: D1Database, request: ListTasksRequest, today: str
   where.values.push(...filter.values);
 }
 
-/** The view's own terms: Inbox, a project, Today, Upcoming, a label, a search, a filter, or all and completed. */
+/** The view's own terms: Inbox, a project, Today, Upcoming, a label, a search, a filter, reminders, all or completed. */
 async function viewWhere(
   db: D1Database,
   request: ListTasksRequest,
@@ -106,6 +106,9 @@ async function viewWhere(
     case 'filter':
       await filterWhere(db, request, today, where);
       break;
+    case 'reminders':
+      where.conditions.push("t.due_datetime<>''");
+      break;
     case 'all':
     case 'completed':
       if (view === 'all' && request.query.trim()) {
@@ -119,7 +122,7 @@ async function viewWhere(
   }
 }
 
-/** Ordinary views are outcomes. Explicit IDs, parent reads and all preserve executable Steps. */
+/** Ordinary views are outcomes. Explicit IDs, parent reads, all and reminders preserve executable Steps. */
 async function outcomeWhere(
   db: D1Database,
   request: ListTasksRequest,
@@ -127,8 +130,8 @@ async function outcomeWhere(
   today: string,
   where: Where,
 ): Promise<void> {
-  if (view !== 'all' && !request.taskIds.length) where.conditions.push("t.kind='task'");
-  if (view === 'completed' || !request.includeCompleted)
+  if (view !== 'all' && view !== 'reminders' && !request.taskIds.length) where.conditions.push("t.kind='task'");
+  if (view === 'completed' || view === 'reminders' || !request.includeCompleted)
     where.conditions.push(`t.completed=${view === 'completed' ? '1' : '0'}`);
   if (view !== 'completed' && view !== 'project') where.conditions.push('t.project_archived=0');
   await viewWhere(db, request, view, today, where);

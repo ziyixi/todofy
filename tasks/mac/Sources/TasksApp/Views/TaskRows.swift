@@ -150,7 +150,6 @@ struct TaskRowView: View {
     let toggle: () -> Void
     @State private var hover = false
     @State private var size = CGSize.zero
-    @State private var dropTarget: DropPosition?
     @State private var quickEdit = false
     @State private var moreAnchor = KitAnchorBox()
 
@@ -251,14 +250,6 @@ struct TaskRowView: View {
                 .fill(model.selected.contains(task.id) || open ? Palette.accentBg
                     : (hover || menuOpen ? (context.board ? Palette.surface : Palette.surface2) : Color.clear))
         )
-        .overlay(alignment: dropTarget == .after ? .bottom : .top) {
-            if let dropTarget, dropTarget != .inside {
-                Rectangle().fill(Palette.accent).frame(height: 2)
-            }
-        }
-        .overlay {
-            if dropTarget == .inside { Rectangle().strokeBorder(Palette.accent, lineWidth: 1.5) }
-        }
         .overlay(alignment: .bottom) {
             Rectangle().fill(Palette.line).frame(height: 1).opacity((context.nested && !context.board) || !context.hairline ? 0 : 1)
         }
@@ -280,7 +271,6 @@ struct TaskRowView: View {
         .draggable(task.id)
         .dropDestination(for: String.self) { ids, location in
             let position = position(at: location)
-            dropTarget = nil
             guard let id = ids.first, id != task.id else { return false }
             Task {
                 guard let moving = peers.first(where: { $0.id == id }) ?? model.tasks.first(where: { $0.id == id }) else {
@@ -289,11 +279,6 @@ struct TaskRowView: View {
                 await model.dropInList(moving, target: task, position: position, peers: peers)
             }
             return true
-        } isTargeted: { targeted in
-            if !targeted { dropTarget = nil }
-        }
-        .onContinuousHover { phase in
-            if case .ended = phase { dropTarget = nil }
         }
     }
 
