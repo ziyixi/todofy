@@ -15,13 +15,17 @@ Archived: 2026-12-12
   under an app's page-wide `button:hover` rule.
 - Rule UI-KIT's ledger is empty: no app draws the browser's own selects, date boxes, check boxes, radios or
   confirmation windows any more.
+- The new-account drill went red after the kit's first PRs and is green again: kit.css, planning-ui and Tasks web
+  order their selectors by specificity (`//tools/css:check`), and the drill regenerates the dashboard's desired state
+  after `cloud`'s export as `docs/rebuild.md` step 3 does, so the site's Worker, which gains its ACCESS_AUDIENCE only
+  in a new account's export, no longer leaves `drift-desired.json` out of date.
 
 ## Checks
 
 - `//storage:check`, `//packages/ui-kit:check`, `//ui/web:all` and `//tools/web-controls/...` on the branch.
 - Screenshots of the console's namespaces and its key form at 1440 and 390 dark, from the page and script extracted
   from `src/ui.ts` with a synthetic overview.
-- The full suite on the PR's `CI gate`.
+- The full suite on the PR's `CI gate`, and the new-account drill on the branch.
 
 ## Next
 

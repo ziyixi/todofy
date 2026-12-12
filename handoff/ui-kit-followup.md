@@ -10,7 +10,8 @@ Updated: 2026-12-12
    on 2026-12-12; its AUD is the `kid` of the site's Access redirect. Read the application's id in the Cloudflare
    Zero Trust dashboard (Access, Applications, the one on `ui.ziyixi.science`), record both in `config/resources.toml`
    (`[access_app_ids]`, `[access_audiences]` "ui"), run `tools/cloud-config/generate.py`,
-   `tools/service-catalog/catalog.py` and `tools/service-catalog/inventory.py --generate`, raise
+   `tools/service-catalog/catalog.py`, `tools/service-catalog/inventory.py --generate` and
+   `.github/scripts/drift_desired.py` (the site's Worker gains its ACCESS_AUDIENCE binding), raise
    `ui/deploy/deploy-vars.mjs`'s guard to 'strict', and open the site through Access. Until then the Worker refuses
    every owner request (the site's README "Before its first real use").
 2. `@ziyixi/ui-dom`'s `card`, `kpi`, `meter`, `segmented` and `emptyState` still draw each app's own classes, and the
