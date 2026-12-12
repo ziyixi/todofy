@@ -1,6 +1,24 @@
+load("@rules_python//python:defs.bzl", "py_binary")
 load("//tools/bazel/audit:audit_files.bzl", "SOURCE_AUDIT_EXCLUDES", "source_audit_files")
 
 package(default_visibility = ["//visibility:public"])
+
+exports_files(["format.py"])
+
+py_binary(
+    name = "new_app",
+    srcs = ["new_app.py"],
+    data = [
+        "//:prettier_bin",
+        "@pnpm//:pnpm",
+    ],
+    env = {
+        "PNPM": "$(rootpath @pnpm//:pnpm)",
+        "PRETTIER": "$(rootpath //:prettier_bin)",
+    },
+    legacy_create_init = False,
+    main = "new_app.py",
+)
 
 filegroup(
     name = "release_probes",

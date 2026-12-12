@@ -1,40 +1,114 @@
 # Personal Cloud · 个人云
 
-我日常使用的一组应用，用来规划工作、整理邮件、保存浏览记录和跟进信息。
-应用、接口和基础设施放在同一个仓库中维护。
+一套运行在 **Cloudflare** 与单台 **VPS（k3s）** 上的一体化个人云系统，把日常任务规划、邮件处理、浏览归档、网页监视、每日简报、个人网站、AI 代理入口与自愈运维放在同一个 Bazel Monorepo 中维护。
 
-[English](README.en.md) · [文档](docs/README.md) · [部署与重建](docs/rebuild.md)
+[English](README.en.md) · [系统架构](docs/architecture.md) · [文档导航](docs/README.md) · [协作规则](AGENTS.md) · [部署与重建](docs/rebuild.md)
 
-## 日常使用
+---
 
-| 应用 | 用来做什么 |
-| --- | --- |
-| [Tasks](tasks/README.md) | 把 Goals 关联到任务，用 Plan 安排本周工作、Focus 执行与计时、GTD 回顾完成和耗时。 |
-| 邮件 | [Mail Hero](mail-hero/README.md) 收件，[Mailsort](mailsort/README.md) 按优先级分拣 Gmail，[Todofy](todofy/README.md) 生成摘要。邮件在 Tasks 的 Mail 中查看，由我决定是否收进 Inbox 创建任务。 |
-| [Recall](recall/README.md) | 保存浏览活动、网页文字和截图，按时间线或全文搜索找回；旧内容归档到 Dropbox 后仍可读取。 |
-| [Watch](watch/README.md) | 监视网页变化，保存正文和截图证据，供自己或代理继续判断、跟进。 |
-| [Newsletter](newsletter/README.md) | 搜集和审校公开资料，生成并发送每日简报；在[控制台](newsletter-console/README.md)查看刊期和运行记录。 |
-| 网站与链接 | 从 Notion 发布[个人网站](website/README.md)，用 [Links](links/README.md) 管理短链接。 |
+## 系统架构一览
 
-## 代理与监控
+应用各自拥有独立的数据存储、权限边界与发布节奏，不直接导入其他应用的代码；跨应用通信全部走声明式 Protobuf 接口、冻结事件契约或同账户 Service Binding，统一由 **Model Router** 收口模型调用、**Storage** 收口 Dropbox 对象存储与恢复演练、**Home** 与 **Fleet** 观测真实运行状态。
 
-- [Personal MCP](personal-mcp/README.md) 让 Claude（含每日晨报 Duet）和 ChatGPT 的 Dots 使用 Tasks、Mail、Recall、Watch 和笔记，通过工作记录继续跟进；Duet 还经它的运维连接查看和处理 Home 的运维事项。
-- [Home](dashboard/README.md) 查看服务、用量和异常；[Fleet](fleet/README.md) 查看 VPS、后台服务和实际发布状态。
+```mermaid
+flowchart TB
+  subgraph Entry["入口层"]
+    Web["Web UI / PWA"]
+    Mac["Tasks Mac 原生端"]
+    Ext["Chrome / Orion 扩展"]
+    Agent["Claude / Duet · ChatGPT Dots"]
+  end
 
-## 如何运行
+  subgraph Edge["Cloudflare 业务应用层（Workers / DO / D1 / R2）"]
+    Tasks["Tasks（任务 · 规划 · Focus · GTD）"]
+    Mail["Mail Hero → Todofy / Mailsort"]
+    Knowledge["Recall（浏览记录）· Watch（网页监视）"]
+    Public["Website（静态站）· Links（短链接）· UI 组件站"]
+    NewsUI["Newsletter Console（只读控制台）"]
+  end
 
-日常应用托管在 Cloudflare。VPS 的 k3s 运行 Newsletter、[Codex Gateway](codex-gateway/README.md) 和[部署服务](platform/README.md)。
-[Model Router](model-router/README.md) 为应用提供统一的模型调用、请求记录和用量统计。
-[Storage](storage/README.md) 通过独立的 Dropbox 应用目录保存应用文件，提供按应用隔离的 HTTP 读写接口。
+  subgraph Control["平台与控制面（Cloudflare）"]
+    MCP["Personal MCP（主工具 + 独立运维连接）"]
+    Home["Home（巡检 · 用量 · 金丝雀 · Passkey 审批）"]
+    Fleet["Fleet（只读 VPS / k3s 观测）"]
+    Router["Model Router（模型网关 · 预算上限）"]
+    Storage["Storage（Dropbox 隔离存储 · 第二副本 · 演练）"]
+  end
 
-应用各自管理数据和发布，共享接口与必要的基础代码。[Bazel](docs/bazel.md) 固定工具链并按依赖构建、检查；
-GitHub Actions 发布受影响的服务，Home 和 Fleet 核对实际运行状态。
+  subgraph VPS["VPS k3s 层（无 SSH 类型化发布）"]
+    Platform["Platform Daemon + Observer + Backup"]
+    Newsletter["Newsletter 引擎（每日简报）"]
+    Codex["Codex Gateway（订阅制结构化推理）"]
+  end
 
-服务边界见[架构](docs/architecture.md)，完整开发入口见[服务目录](docs/service-catalog.md)。
+  subgraph External["外部依赖"]
+    LLM["OpenAI / Claude / Gemini / Workers AI"]
+    Cloud["Gmail · Notion · Dropbox"]
+  end
+
+  Web --> Edge
+  Web --> Home
+  Web --> Fleet
+  Mac --> Tasks
+  Ext --> Recall
+  Agent -->|OAuth MCP| MCP
+
+  Mail -->|Mail API| Tasks
+  Watch -->|只建不改 TaskInbox| Tasks
+  MCP --> Tasks
+  MCP --> Mail
+  MCP --> Knowledge
+  MCP --> Home
+
+  Edge --> Router
+  Edge --> Storage
+  Newsletter --> Router
+  Router --> LLM
+  Router --> Codex
+  Mail --> Cloud
+  Knowledge --> Cloud
+  Public --> Cloud
+  Storage --> Cloud
+
+  NewsUI -->|只读隧道| Newsletter
+  Platform --> Newsletter
+  Platform --> Codex
+  Platform -->|HMAC 上报| Fleet
+  Fleet --> Home
+  Home -->|Ops Service Binding| Edge
+  Home -->|签名运维通道| Platform
+```
+
+核心边界与设计原则（完整边界见 [docs/architecture.md](docs/architecture.md)）：
+
+- **严格服务隔离**：应用之间禁止互相导入代码或读写彼此的 D1/R2；共享代码只允许放在 `proto/`、`contracts/`、`packages/`（运行时）与 `tools/`（构建、测试与部署）。
+- **单一模型与存储出口**：供应商 API 密钥只保存在 `model-router`（月度预算由 Lean 契约证明不超支）；各应用备份的第二副本与月度恢复演练统一经 `storage` 隔离落地。
+- **零信任与无 SSH 发布**：所有 owner 页面由 Cloudflare Access + `@ziyixi/edge-auth` 保护；VPS 通过受限类型化守护进程 `platform` 接收固定镜像 digest 发布，GitHub Actions 不持有 SSH 密钥或集群管理员静态凭据。
+- **机器验证优先**：跨服务不变量用 Lean 4 形式化证明并导出测试用例，仓库规范全部登记在 [tools/rules/rules.toml](tools/rules/rules.toml) 由 CI 自动守卫。
+
+---
+
+## 日常怎么用
+
+按真实使用流而非目录顺序来看，这套个人云主要承接四条主线：
+
+1. **规划与执行（[Tasks](tasks/README.md)）**
+   - 在 Web 桌面 PWA 与原生 macOS App（SwiftUI + WidgetKit + Sparkle 自动更新）中同步管理 Goals、周计划 Plan、Focus 专注计时与 GTD 回顾；两边功能、设计令牌与 Undo 逻辑保持机器检查对等。
+2. **邮件与信息流**
+   - **邮件**：[Mail Hero](mail-hero/README.md) 在专用子域收件并归档，经冻结 webhook 投递给 [Todofy](todofy/README.md) 生成摘要与日报；摘要呈现在 Tasks 的 Mail 视图中，由人决定是否收进 Inbox 创建任务。[Mailsort](mailsort/README.md) 独立按阅读时效（P1–P4）分拣 Gmail，不标已读、不删邮件。
+   - **每日简报**：[Newsletter](newsletter/README.md) 在 VPS 上每日采编、审校并投递中文简报，[Newsletter Console](newsletter-console/README.md) 只读查看期刊正文、来源漏斗、模型花费与备份状态。
+   - **阅读与监视**：[Recall](recall/README.md) 通过 Chrome / Orion 扩展记录浏览时间线、全文搜索与截图，确认归档到 Dropbox 后再释放热存储；[Watch](watch/README.md) 确定性监视网页、订阅与 JSON 变化，保留正文与截图证据并按需向 Tasks 发出防注入通知。
+   - **对外展示与导航**：[Website](website/README.md) 从 Notion 事务式构建纯静态个人站；[Links](links/README.md) 提供零写入、防枚举短链接与 owner 启动器。
+3. **AI 代理协作（[Personal MCP](personal-mcp/README.md)）**
+   - 通过托管 OAuth MCP 把 Tasks、Mail、Recall、Watch 与工作记忆接入 Claude（含每日晨报 Duet）及 ChatGPT Dots；另设独立 audience 的运维连接，按策略配合 Home 执行受控巡检与提案。
+4. **控制面、预算与数据安全**
+   - [Home](dashboard/README.md) 每轮巡检所有服务健康、Cloudflare 用量、GitHub Actions 状态、凭证指纹与合成金丝雀，敏感审批由 WebAuthn Passkey 保护；[Fleet](fleet/README.md) 只读展示 VPS 节点、k3s 工作负载与真实发布状态；[Model Router](model-router/README.md) 与 [Storage](storage/README.md) 分别管理模型预算与全云备份/演练。
+
+---
 
 ## 全部应用
 
-每个应用的名称、说明和运行位置由 `tools/service-catalog/catalog.py` 按各自的 `app.toml` 生成（名称和说明即 Home 上的卡片）：
+下表由 `tools/service-catalog/catalog.py` 根据各应用的 `app.toml` 自动生成（名称和说明即 Home 上的卡片）：
 
 <!-- BEGIN service-catalog app-table -->
 | 应用 | 名称 | 说明 | 运行在 |
@@ -59,14 +133,87 @@ GitHub Actions 发布受影响的服务，Home 和 Fleet 核对实际运行状�
 | [website](website/README.md) | 个人网站 | ziyixi.science，内容来自 Notion | Cloudflare |
 <!-- END service-catalog app-table -->
 
-## 开发
+---
 
-先读 [HANDOFF](HANDOFF.md) 与相关的 `handoff/` 文件、[协作规则](AGENTS.md) 和目标应用的 README；工具安装见[开发环境](docs/dependencies.md)。
+## 仓库结构
+
+| 目录 | 职责 | 入口文档 |
+| --- | --- | --- |
+| `<app>/` | 独立应用目录：统一暴露 `//<app>`、`//<app>:check`、`:config`、`:release` 与 `app.toml` | [服务目录](docs/service-catalog.md) |
+| `proto/` | 单一 Buf v2 IDL 与自定义 Wire JSON 规范，由 Bazel 生成 TS / Python / Swift / Schema | [proto/README.md](proto/README.md) |
+| `contracts/` | 跨服务接口契约、冻结兼容性 fixture 与 Lean 4 形式化证明契约 | [contracts/README.md](contracts/README.md) |
+| `packages/` | 共享运行时包（`edge-auth`、`backup-kit`、`ops-kit`、`worker-kit`、`model-router-client`、`ui-tokens`、`ui-kit`、`ui-dom`、`ui-shell` 等） | [组件库](packages/ui-kit/README.md) · [edge-auth](packages/edge-auth/SPEC.md) |
+| `infra/` | OpenTofu 管理的 Cloudflare Access / D1 / R2 / Tunnel 配置，远端状态强制加密 | [infra/README.md](infra/README.md) |
+| `config/` | 公开部署身份（`cloud.toml`）与生成的资源 ID 登记（`resources.toml`），不含秘密 | [config/cloud.toml](config/cloud.toml) |
+| `tools/` | Bazel 规则宏、服务目录与配置生成器、新应用脚手架、机器检查规则与恢复演练工具 | [rules.toml](tools/rules/rules.toml) · [Bazel](docs/bazel.md) |
+| `docs/` | 架构、CI/CD、依赖、文档整理、重建与历史归档文档 | [文档导航](docs/README.md) |
+| `handoff/` | 进行中分支的交接说明与已上线待跟进事项（`HANDOFF.md` 静态说明流程） | [HANDOFF.md](HANDOFF.md) |
+| `private/` | 私有应用子模块（构建时作为 `@private` 挂载，复用父仓工具链与锁文件；公开构建无需初始化） | [private/AGENTS.md](private/AGENTS.md) |
+
+---
+
+## 如何开发
+
+### 1. 环境准备
+
+整个 Monorepo 的外部依赖与工具链版本全部统一锁定在仓库根目录，并由 **Bazel 封闭拉取与执行**（Node、Python、Go、Lean 4、OpenTofu、Prettier、Ruff、Playwright Chromium 等，详见 [docs/dependencies.md](docs/dependencies.md)）。
+
+- **只需安装 Bazelisk**（自动匹配 `.bazelversion`）：所有构建、测试、格式化、代码生成、目录刷新、脚手架与文档检查均通过 `bazel` 运行，不依赖宿主机自行安装的 `node`、`pnpm`、`python3` 或 `ruff`，避免本机版本漂移。
+- 如果本地编辑器需要类型补全的 `node_modules` / `.venv` 或物化后的 proto 源码，可运行 `bazel run //proto:materialize`，其余可选本地环境步骤见 [docs/dependencies.md](docs/dependencies.md)。
+
+### 2. 高频开发命令（全部经 Bazel 运行）
 
 ```sh
+# 构建与检查任意单个应用（所有应用统一入口）
 bazel build //tasks
 bazel test //tasks:check
+
+# 跑网页无障碍与多视口浏览器检查（1440 / 390 / 390 深色）
+bazel test //ui/web:ui_check
+
+# 跑 Lean 4 形式化契约证明与导出用例检查
+bazel test //contracts/mail-events-v1:check
+
+# 跑文档链接、代码块围栏与 AGENTS/CLAUDE 索引检查（规则 DOCS）
+bazel test //.github/scripts:docs_test
+
+# 统一格式化（使用 Bazel 锁定的 Prettier 与 Ruff，不手调排版；支持传入指定路径或 --check）
+bazel run //:format
+bazel run //:format_ts -- tasks/worker/src/
+bazel run //:format_py -- tools/format.py
+
+# 修改了 <app>/app.toml 或 config/*.toml 后重新生成服务目录、配置与重建顺序
+bazel run //tools/cloud-config:generate_cli
+bazel run //tools/service-catalog:generate
+bazel run //tools/service-catalog:rebuild_order_cli -- --write
+bazel test //tools/service-catalog:check
+
+# 修改了 proto/*.proto 后刷新本地生成文件、写回 Schema 并核对兼容性
+bazel run //proto:materialize
+bazel run //proto:write_schemas
+bazel test //proto:check
+
+# 用标准模板新建一个 owner 应用（内部复用 Bazel 锁定的 Python、Prettier 与 pnpm）
+bazel run //tools:new_app -- <app-id> --name 应用名称 --description "一句话说明"
 ```
 
-其他应用同样使用 `//应用名` 和 `//应用名:check` 作为构建、检查入口。
-发布流程见 [CI/CD](docs/ci-cd.md)，其余说明从[文档导航](docs/README.md)查找。
+本地启动单个 Worker 调试时，只使用本地绑定、`--local` D1 与应用自己的 `.dev.vars`（不碰 `--remote`），具体命令与 origin 固定要求见各应用 README 或 [todofy/docs/dev-notes.md](todofy/docs/dev-notes.md)。
+
+### 3. 标准开发、规则与发布流程
+
+1. **先读入口**：从 [AGENTS.md](AGENTS.md) 的总索引找到目标应用的 `AGENTS.md` / `README.md`，再看 [HANDOFF.md](HANDOFF.md) 及相关 `handoff/*.md`。
+   - 多 Agent 协作约定：Codex 与 Antigravity 读取 `AGENTS.md`，Claude Code 读取同目录只含 `@AGENTS.md` 的 `CLAUDE.md`；规则只写在 `AGENTS.md`。
+2. **分支与交接**：切新分支并在首个提交加入 `handoff/<slug>.md`（泛称 slug，记录已完成/待完成/验证证据）；改代码时同步更新相关文档（每日的 [docs/doc-upkeep.md](docs/doc-upkeep.md) 只负责补漏）。
+3. **本地验证与查错**：按影响范围跑对应的 `bazel test`；任何机器规则报错都会给出规则编号（如 `rule SIZE`、`rule DOCS`、`rule UI-KIT`），直接在 [tools/rules/rules.toml](tools/rules/rules.toml) 查对应修法。
+4. **合并与自动发布**：尽早推送分支通过 `CI gate`（分支 CI 不部署）；合并前最后一个提交把 `handoff/<slug>.md` 归档至 `docs/history/handoff/`。合入 `main` 后，GitHub Actions 按 Bazel 依赖图只发布受影响的 Worker / VPS 镜像，最终以同 SHA 的 `Personal cloud reconcile` 通过为准（详见 [docs/ci-cd.md](docs/ci-cd.md)）。
+
+---
+
+## 部署与从零重建
+
+日常迭代只需把通过 `CI gate` 的改动合入 `main`。如果是迁移到全新 Cloudflare 账户或全新 VPS，整个云可以按四步从零重建（完整操作与验证边界见 [docs/rebuild.md](docs/rebuild.md) 与 [infra/README.md](infra/README.md)）：
+
+1. 修改 [config/cloud.toml](config/cloud.toml) 与空的 `config/resources.toml`，在仓库外准备私有 bootstrap JSON。
+2. 运行 `tools/cloud-bootstrap/bootstrap.py` 初始化加密 OpenTofu 状态、创建 Cloudflare 资源并生成配置与 GitHub secrets。
+3. 推送 `main` 运行全量发布，产出各 Worker 与 VPS 镜像及固定安装包（`vps-bootstrap-<SHA>`）。
+4. 在 VPS 上执行一次性安装器并完成首次发布激活，随后用 `Personal cloud reconcile` 检查并消除漂移。

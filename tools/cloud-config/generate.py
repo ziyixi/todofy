@@ -24,7 +24,11 @@ from cloud_profile import (
     worker_secret_specs,
 )
 
-REPO = Path(__file__).resolve().parents[2]
+REPO = (
+    Path(os.environ["BUILD_WORKSPACE_DIRECTORY"])
+    if "BUILD_WORKSPACE_DIRECTORY" in os.environ
+    else Path(__file__).resolve().parents[2]
+)
 IDENTITY_MODULE = "dashboard/worker/src/resource-identities.ts"
 PLATFORM_IDENTITY = "infra/platform-identity.tf"
 # One public secret manifest per Worker that runs a script (worker_secret_manifests); generation owns every *.json here,
