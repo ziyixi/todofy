@@ -21,9 +21,6 @@
 .review-lane[data-lane='committed'] {
   grid-column: 1 / -1;
 }
-.review-lane[data-lane='committed'] .review-lane-cards {
-  grid-template-columns: repeat(var(--review-columns), minmax(0, 1fr));
-}
 .review-lane {
   min-width: 0;
   min-height: 170px;
@@ -83,6 +80,9 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 7px;
 }
+.review-lane[data-lane='committed'] .review-lane-cards {
+  grid-template-columns: repeat(var(--review-columns), minmax(0, 1fr));
+}
 .planning-outcome-card {
   display: flex;
   align-items: flex-start;
@@ -106,10 +106,23 @@
   border-left: 3px solid var(--area-color, var(--plus-area-none));
   background: var(--plus-bg);
 }
-.planning-outcome-card:focus-visible,
-.review-drag-handle:focus-visible {
+.planning-outcome-card:focus-visible {
   outline: 2px solid var(--plus-accent);
   outline-offset: 2px;
+}
+/* In Review and in Week's Committed a card drags with its row (see .review-draggable below): it takes the row's
+   cursor and leaves room for the grip on its left and the complete button on its right. */
+:is(.review-draggable, .planning-commitment) > .planning-outcome-card {
+  cursor: inherit;
+}
+.review-draggable > .planning-outcome-card,
+.planning-commitment > .planning-outcome-card,
+.review-drag-preview > .planning-outcome-card {
+  padding-left: 25px;
+}
+.review-draggable > .planning-outcome-card,
+.planning-commitment > .planning-outcome-card {
+  padding-right: 34px;
 }
 /* A card stays lit while the pointer is on its handle or its Start. */
 .plus-root .planning-outcome-card:hover,
@@ -232,14 +245,6 @@
   min-width: 0;
   cursor: grab;
 }
-:is(.review-draggable, .planning-commitment) > .planning-outcome-card {
-  cursor: inherit;
-}
-.review-draggable > .planning-outcome-card,
-.planning-commitment > .planning-outcome-card,
-.review-drag-preview > .planning-outcome-card {
-  padding-left: 25px;
-}
 :is(.review-draggable, .planning-commitment).is-dragging {
   opacity: 0.3;
 }
@@ -300,6 +305,10 @@
   border: 0;
   cursor: grab;
   touch-action: none;
+}
+.review-drag-handle:focus-visible {
+  outline: 2px solid var(--plus-accent);
+  outline-offset: 2px;
 }
 .plus-root .review-drag-handle {
   color: var(--plus-muted);
@@ -395,10 +404,6 @@
   }
 }
 
-.review-draggable > .planning-outcome-card,
-.planning-commitment > .planning-outcome-card {
-  padding-right: 34px;
-}
 /* The complete button sits by the title; the meta line below it may use that width too. */
 .review-draggable > .planning-outcome-card .planning-outcome-meta,
 .planning-commitment > .planning-outcome-card .planning-outcome-meta {
