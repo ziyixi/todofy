@@ -704,7 +704,81 @@ async def test_remote_timeout_and_failed_cleanup_hold_outer_worker_activity(
         await database.deployment.recover_model_contexts(fake_router)
         database.deployment.recover()
         frozen = database.deployment.freeze("release")
-        assert frozen["unknown"]["interrupted_activities"] == 1
+        # Its local work had ended; the confirmed Close finishes it.
+        assert frozen["unknown"]["interrupted_activities"] == 0
+        assert frozen["inflight"]["activities"] == 0
+
+
+async def test_a_failed_close_is_retried_until_confirmed_without_restart(
+    tmp_path, fake_router
+):
+    with contextlib.closing(
+        storage.Store(tmp_path / "newsletter.sqlite3", "live")
+    ) as database:
+        queued(database)
+        fake_router.turn.hang = True
+        fake_router.close_error = TimeoutError("synthetic cleanup failure")
+        background = worker.Worker(
+            database,
+            ExecutingEditor(
+                editor_support.live_editor(tmp_path, timeout_seconds=0.03)
+            ),
+            adapters.DisabledNotion(),
+            tmp_path / "jobs",
+            30,
+        )
+        assert await background.step()
+        database.deployment.begin("release")
+        # A retry that still fails keeps the release waiting.
+        await database.deployment.confirm_closing(fake_router)
+        with pytest.raises(drain.DrainError, match="deployment_busy"):
+            database.deployment.freeze("release")
+        fake_router.close_error = None
+        await database.deployment.confirm_closing(fake_router)
+        assert fake_router.closed
+        frozen = database.deployment.freeze("release")
+        assert frozen["inflight"]["activities"] == 0
+        assert frozen["unknown"]["interrupted_activities"] == 0
+
+
+async def test_close_retries_leave_running_activities_alone(
+    tmp_path, fake_router
+):
+    with contextlib.closing(
+        storage.Store(tmp_path / "newsletter.sqlite3", "live")
+    ) as database:
+        with database.deployment.activity("model"):
+            drain.register_model_context("conversations/synthetic-running")
+            await database.deployment.confirm_closing(fake_router)
+            assert not fake_router.closed
+            assert database.deployment.status()["inflight"]["activities"] == 1
+        # Ended with its Close unconfirmed, it now waits for the retry.
+        await database.deployment.confirm_closing(fake_router)
+        assert fake_router.closed
+        assert database.deployment.status()["busy"] is False
+
+
+async def test_retry_loop_survives_a_failed_round(tmp_path, fake_router):
+    with contextlib.closing(
+        storage.Store(tmp_path / "newsletter.sqlite3", "live")
+    ) as database:
+        with database.deployment.activity("model"):
+            drain.register_model_context("conversations/synthetic-retried")
+        fake_router.close_error = RuntimeError("synthetic transport failure")
+        loop = asyncio.create_task(
+            database.deployment.retry_closes(fake_router, interval=0.01)
+        )
+        await asyncio.sleep(0.05)
+        assert database.deployment.status()["busy"] is True
+        fake_router.close_error = None
+        for _ in range(100):
+            if not database.deployment.status()["busy"]:
+                break
+            await asyncio.sleep(0.01)
+        loop.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await loop
+        assert database.deployment.status()["busy"] is False
 
 
 async def test_outer_timeout_during_remote_close_cannot_clear_uncertainty(

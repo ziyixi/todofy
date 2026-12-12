@@ -316,6 +316,17 @@ async def service_lifespan(
                 else None
             )
             app.state.notes_archive_task = archive_task
+            # An ended activity whose model context Close went unconfirmed
+            # holds a release until the Router confirms it; keep retrying.
+            close_task = (
+                asyncio.create_task(
+                    store.deployment.retry_closes(
+                        model_client.configured_client(settings)
+                    )
+                )
+                if live and start_worker
+                else None
+            )
             console = (
                 _start_console(
                     settings,
@@ -332,6 +343,10 @@ async def service_lifespan(
                 yield
             finally:
                 await _stop_console(console)
+                if close_task:
+                    close_task.cancel()
+                    with contextlib.suppress(asyncio.CancelledError):
+                        await close_task
                 if archive_task:
                     archive_task.cancel()
                     with contextlib.suppress(asyncio.CancelledError):

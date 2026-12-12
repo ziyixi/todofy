@@ -36,6 +36,8 @@ from codex_gateway.runtime import (
 DEFAULT_TIMEOUT_MS = 110_000
 MAX_TIMEOUT_MS = 840_000
 MAX_GENERATION_OUTPUT_BYTES = 2 * 1024 * 1024
+# How long Close waits for a cancelled turn before cleanup stops the Codex process under it.
+CANCEL_GRACE_SECONDS = 10
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # Model-auth failures in a row, with no success since, after which /healthz reports the login invalid.
 LOGIN_INVALID_AFTER = 3
@@ -294,7 +296,9 @@ class ModelExecutor:
             current = asyncio.current_task()
             if context.task and context.task is not current:
                 context.task.cancel()
-                await asyncio.gather(context.task, return_exceptions=True)
+                # The SDK reads its app server from a worker thread, so a turn stuck there can outlive
+                # cancellation; cleanup then ends it by stopping the Codex process, and Close still returns.
+                await asyncio.wait({context.task}, timeout=CANCEL_GRACE_SECONDS)
             await self._cleanup(context)
             context.closed = True
             self.contexts.pop(context.options.name, None)

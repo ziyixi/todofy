@@ -66,7 +66,7 @@ GATE_QUEUED = (
     ),
 )
 GATE_INFLIGHT = (
-    ("deployment_activities", "state IN ('active','uncertain')"),
+    ("deployment_activities", "state IN ('active','uncertain','closing')"),
     ("editions", "state='running'"),
     ("packets", "projection='submitting'"),
     ("workflow_attempts", "state='running'"),
