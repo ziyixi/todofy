@@ -65,16 +65,23 @@ export interface FakeState {
 
 type Handlers = ServiceHandlers<ShapeOf<typeof MailHeroUiService>, unknown>;
 type Method = keyof Handlers;
+/** One rpc's answer as a test writes it: its request in, its response message (or a promise of one) out. */
+type Answer<K extends Method> = (
+  request: Parameters<Handlers[K]>[0],
+) => Awaited<ReturnType<Handlers[K]>> | ReturnType<Handlers[K]>;
+type Answers = { [K in Method]: Answer<K> };
 
 export interface FakeServer {
   readonly state: FakeState;
   readonly calls: Call[];
   /** Overrides one rpc's answer (its request in, its response message out). */
-  readonly answer: Partial<{ [K in Method]: Handlers[K] }>;
+  readonly answer: Partial<Answers>;
   /** Makes one rpc answer this error. */
   readonly fail: Partial<Record<Method, RpcError>>;
   /** The decoded requests of one rpc. */
   callsOf(method: Method): Record<string, unknown>[];
+  /** The first decoded request of one rpc; a test whose UI never sent it fails here. */
+  firstCallOf(method: Method): Record<string, unknown>;
 }
 
 /** A google.rpc.Status error as the Worker answers it (errors.proto). */
@@ -103,11 +110,11 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
   const calls: Call[] = [];
   const answer: FakeServer['answer'] = {};
   const fail: FakeServer['fail'] = {};
-  const defaults: Handlers = {
-    getOverview: async () => state.overview,
-    getSetupStatus: async () => state.setup,
-    getSettings: async () => state.settings,
-    updateSettings: async (request) => {
+  const defaults: Answers = {
+    getOverview: () => state.overview,
+    getSetupStatus: () => state.setup,
+    getSettings: () => state.settings,
+    updateSettings: (request) => {
       // Only the masked fields change, as in the Worker (the etag is compared, not stored).
       const next: Record<string, unknown> = { ...state.settings };
       for (const path of request.updateMask?.paths ?? []) {
@@ -117,7 +124,7 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
       state.settings = create(SettingsSchema, { ...next, etag: String(Number(state.settings.etag) + 1) });
       return state.settings;
     },
-    previewRetentionPolicy: async (request) =>
+    previewRetentionPolicy: (request) =>
       create(PreviewRetentionPolicyResponseSchema, {
         etag: state.settings.etag,
         rawRetentionDays: request.rawRetentionDays,
@@ -127,12 +134,12 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
         applyExisting: request.applyExisting,
         confirmationToken: 'synthetic-confirmation',
       }),
-    listMessages: async () => create(ListMessagesResponseSchema, { messages: state.messages }),
-    getMessage: async (request) => state.messages.find((item) => item.name === request.name) ?? notFound(),
-    updateMessage: async (request) => state.messages.find((item) => item.name === request.message?.name) ?? notFound(),
-    getMessageContent: async (request) =>
+    listMessages: () => create(ListMessagesResponseSchema, { messages: state.messages }),
+    getMessage: (request) => state.messages.find((item) => item.name === request.name) ?? notFound(),
+    updateMessage: (request) => state.messages.find((item) => item.name === request.message?.name) ?? notFound(),
+    getMessageContent: (request) =>
       state.contents.get(request.name) ?? create(MessageContentSchema, { name: request.name }),
-    sendMessage: async (request) =>
+    sendMessage: (request) =>
       create(SendMessageResponseSchema, {
         delivery: create(DeliverySchema, {
           name: 'deliveries/sent',
@@ -140,36 +147,36 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
           endpoint: request.endpoint,
         }),
       }),
-    reparseMessage: async (request) => state.messages.find((item) => item.name === request.name) ?? notFound(),
-    clearMessageContent: async (request) => state.messages.find((item) => item.name === request.name) ?? notFound(),
-    listDeliveries: async (request) => {
+    reparseMessage: (request) => state.messages.find((item) => item.name === request.name) ?? notFound(),
+    clearMessageContent: (request) => state.messages.find((item) => item.name === request.name) ?? notFound(),
+    listDeliveries: (request) => {
       const message = /^message = "([^"]+)"$/.exec(request.filter)?.[1];
       return create(ListDeliveriesResponseSchema, {
         deliveries: state.deliveries.filter((item) => message === undefined || item.message === message),
       });
     },
-    getDelivery: async (request) => state.deliveries.find((item) => item.name === request.name) ?? notFound(),
-    retryDelivery: async (request) => state.deliveries.find((item) => item.name === request.name) ?? notFound(),
-    cancelDelivery: async (request) => state.deliveries.find((item) => item.name === request.name) ?? notFound(),
-    resendDelivery: async (request) =>
+    getDelivery: (request) => state.deliveries.find((item) => item.name === request.name) ?? notFound(),
+    retryDelivery: (request) => state.deliveries.find((item) => item.name === request.name) ?? notFound(),
+    cancelDelivery: (request) => state.deliveries.find((item) => item.name === request.name) ?? notFound(),
+    resendDelivery: (request) =>
       create(ResendDeliveryResponseSchema, {
         delivery: { name: 'deliveries/resent', endpoint: request.endpoint, sourceDelivery: request.name },
       }),
-    listDeliveryAttempts: async (request) =>
+    listDeliveryAttempts: (request) =>
       create(ListDeliveryAttemptsResponseSchema, { deliveryAttempts: state.attempts.get(request.parent) ?? [] }),
-    getDeliveryAttempt: async () => notFound(),
-    getDeliveryPayload: async (request) =>
+    getDeliveryAttempt: () => notFound(),
+    getDeliveryPayload: (request) =>
       state.payloads.get(request.name) ?? create(DeliveryPayloadSchema, { name: request.name }),
-    summarizeDeliveryAttempts: async (request) =>
+    summarizeDeliveryAttempts: (request) =>
       create(SummarizeDeliveryAttemptsResponseSchema, {
         startTime: request.startTime,
         endTime: request.endTime,
         granularity: request.granularity,
         timeZone: request.timeZone || 'UTC',
       }),
-    listEndpoints: async () => create(ListEndpointsResponseSchema, { endpoints: state.endpoints }),
-    getEndpoint: async (request) => state.endpoints.find((item) => item.name === request.name) ?? notFound(),
-    createEndpoint: async ({ endpoint }) =>
+    listEndpoints: () => create(ListEndpointsResponseSchema, { endpoints: state.endpoints }),
+    getEndpoint: (request) => state.endpoints.find((item) => item.name === request.name) ?? notFound(),
+    createEndpoint: ({ endpoint }) =>
       create(EndpointSchema, {
         displayName: endpoint?.displayName,
         uri: endpoint?.uri,
@@ -180,40 +187,37 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
         credentialConfigured: true,
         etag: '1',
       }),
-    updateEndpoint: async (request) =>
-      state.endpoints.find((item) => item.name === request.endpoint?.name) ?? notFound(),
-    rotateEndpointCredential: async (request) =>
+    updateEndpoint: (request) => state.endpoints.find((item) => item.name === request.endpoint?.name) ?? notFound(),
+    rotateEndpointCredential: (request) =>
       create(RotateEndpointCredentialResponseSchema, {
         endpoint: state.endpoints.find((item) => item.name === request.name) ?? notFound(),
         affectedRevisionCount: 1,
       }),
-    unblockEndpoint: async (request) =>
+    unblockEndpoint: (request) =>
       create(UnblockEndpointResponseSchema, {
         endpoint: state.endpoints.find((item) => item.name === request.name) ?? notFound(),
       }),
-    checkEndpoint: async () =>
+    checkEndpoint: () =>
       create(CheckEndpointResponseSchema, {
         uriAllowed: true,
         dns: CheckEndpointResponse_CheckResult.NOT_CHECKED,
         tls: CheckEndpointResponse_CheckResult.NOT_CHECKED,
         consumer: CheckEndpointResponse_CheckResult.NOT_CHECKED,
       }),
-    testEndpoint: async (request) =>
+    testEndpoint: (request) =>
       create(TestEndpointResponseSchema, { delivery: { name: 'deliveries/test-event', endpoint: request.name } }),
   };
   const handlers = Object.fromEntries(
     (Object.keys(defaults) as Method[]).map((method) => [
       method,
       async (request: ProtoMessage) => {
-        calls.push({ method, request: request as unknown as Record<string, unknown> });
+        calls.push({ method, request });
         const failure = fail[method];
         if (failure !== undefined) throw failure;
-        const override = answer[method] as
-          ((request: ProtoMessage, context: unknown) => Promise<ProtoMessage>) | undefined;
-        return (
-          override ??
-          (defaults[method] as unknown as (request: ProtoMessage, context: unknown) => Promise<ProtoMessage>)
-        )(request, undefined);
+        const run = (answer[method] ?? defaults[method]) as (
+          request: ProtoMessage,
+        ) => ProtoMessage | Promise<ProtoMessage>;
+        return await run(request);
       },
     ]),
   ) as unknown as Handlers;
@@ -237,11 +241,17 @@ export function installFakeServer(initial: Partial<FakeState> = {}): FakeServer 
     const result = await transcoder.handle(new Request(url, init), undefined);
     return result?.response ?? transcoder.errorResponse(rpcError(Code.NOT_FOUND, 'NOT_FOUND'));
   });
+  const callsOf = (method: Method) => calls.filter((call) => call.method === method).map((call) => call.request);
   return {
     state,
     calls,
     answer,
     fail,
-    callsOf: (method) => calls.filter((call) => call.method === method).map((call) => call.request),
+    callsOf,
+    firstCallOf: (method) => {
+      const [request] = callsOf(method);
+      if (request === undefined) throw new Error(`the UI sent no ${method} request`);
+      return request;
+    },
   };
 }

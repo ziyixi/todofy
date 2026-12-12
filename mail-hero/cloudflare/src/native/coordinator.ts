@@ -1,7 +1,7 @@
 import type { Env, Job } from './types.ts';
 import { handleDeliveryRequest, runJob, runMaintenance, markInterruptedJob } from './pipeline.ts';
 import { CapacityLedger, MAX_PARSE_EXTRA_BYTES } from './capacity.ts';
-import { BackupState, readIntakePolicy } from './backup-state.ts';
+import { BackupState, readIntakePolicy, type IntakePolicy } from './backup-state.ts';
 import { OpsGuardStore } from './ops-guard.ts';
 import { OpRunStore } from './ops-catalog.ts';
 import { retryFacts, retryFailedDeliveries, retryTarget } from './ops-retry.ts';
@@ -14,6 +14,7 @@ import {
   readIntakeSender,
   recordRefusal,
   untrustedRefusal,
+  type IntakeSender,
   type Refusal,
 } from './intake.ts';
 import {
@@ -43,6 +44,30 @@ interface StoredJob {
 }
 function jobID(job: Job): string {
   return job.type === 'parse' ? `parse:${job.key}` : `deliver:${job.eventID}`;
+}
+/** A change of the capacity ledger as /capacity/reserve, /capacity/settle and /capacity/release take it. */
+interface CapacityChange {
+  key: string;
+  bytes: number;
+  legacy: number;
+  releaseKey: string | undefined;
+}
+/** The change a request body describes, checked: a key of 1-512 characters, byte counts that are safe non-negative
+ * integers (0 when absent) and an optional release key of at most 512 characters. */
+function capacityChange(input: {
+  key?: unknown;
+  bytes?: unknown;
+  legacy_bytes?: unknown;
+  release_key?: unknown;
+}): CapacityChange | null {
+  const { key, release_key } = input;
+  const bytes = input.bytes ?? 0,
+    legacy = input.legacy_bytes ?? 0;
+  const count = (value: unknown): value is number =>
+    typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+  if (typeof key !== 'string' || key.length < 1 || key.length > 512 || !count(bytes) || !count(legacy)) return null;
+  if (release_key !== undefined && (typeof release_key !== 'string' || release_key.length > 512)) return null;
+  return { key, bytes, legacy, releaseKey: release_key };
 }
 function validJob(value: unknown): value is Job {
   if (!value || typeof value !== 'object') return false;
@@ -84,7 +109,7 @@ export class MailCoordinator {
       ['version', 'INTEGER NOT NULL DEFAULT 1'],
       ['run_started', 'INTEGER'],
       ['crashes', 'INTEGER NOT NULL DEFAULT 0'],
-    ]) {
+    ] as const) {
       if (!columns.has(name)) state.storage.sql.exec(`ALTER TABLE jobs ADD COLUMN ${name} ${definition}`);
     }
     state.storage.sql.exec(
@@ -108,9 +133,9 @@ export class MailCoordinator {
     this.capacity = new CapacityLedger(state.storage, env);
     // A snapshot's cut waits for alarm work and for a retry_failed_deliveries pass writing D1 (ops-catalog.ts).
     this.backup = new BackupState(state.storage, env, () => this.businessRunning || this.opRuns.writing());
-    this.nativeBackup = new NativeBackupRunner(state.storage, env, this.backup, (end) =>
-      this.opRuns.finishBackupNow(end.opRunID, end, Date.now()),
-    );
+    this.nativeBackup = new NativeBackupRunner(state.storage, env, this.backup, (end) => {
+      this.opRuns.finishBackupNow(end.opRunID, end, Date.now());
+    });
     this.ops = new OpsGuardStore(state.storage.sql);
     this.opRuns = new OpRunStore(state.storage, {
       backupNow: {
@@ -125,7 +150,9 @@ export class MailCoordinator {
           };
         },
         lastComplete: () => this.lastCompleteBackupAt(),
-        start: (runID) => this.nativeBackup.startManual(runID),
+        start: (runID) => {
+          this.nativeBackup.startManual(runID);
+        },
         progress: (runID) => this.nativeBackup.manualProgress(runID),
       },
       retryFailed: {
@@ -197,11 +224,13 @@ export class MailCoordinator {
     const nativeDue = this.nativeBackup.nextWake() ?? Number.POSITIVE_INFINITY;
     // pause_sending's end (passed or not): that alarm clears it and makes the held deliveries due again.
     const pauseEnd = this.opRuns.pauseEnd() ?? Number.POSITIVE_INFINITY;
+    // A held snapshot's lease end (nextExpiry: null unless one is active).
+    const expiry = this.env.MAINTENANCE_MODE === 'true' ? null : this.backup.nextExpiry();
     const due =
       this.env.MAINTENANCE_MODE === 'true'
         ? Date.now() + DAY
-        : this.backup.paused()
-          ? Math.min(this.backup.nextExpiry()!, nativeDue)
+        : expiry !== null
+          ? Math.min(expiry, nativeDue)
           : Math.min(
               job.due ?? maintenance,
               maintenance,
@@ -217,309 +246,323 @@ export class MailCoordinator {
     const path = new URL(request.url).pathname;
     // The owner API's heavy reads and attachment downloads, which the Worker forwards after authentication (api.ts).
     if (path.startsWith(DELEGATED_PREFIX + '/')) return handleDelegated(request, this.env);
-    if (path === '/mutation/begin' || path === '/backup/begin') {
-      try {
-        await this.capacity.initialize();
-      } catch {
-        await this.state.storage.setAlarm(Date.now() + 1000);
-        return new Response(null, { status: 503 });
-      }
-    }
-    if (path === '/backup/native/status' && request.method === 'GET')
-      return Response.json({ version: 2, ...this.nativeBackup.status() });
-    if (path === '/backup/native/run' && request.method === 'POST') {
-      const value = (await request.json()) as { version?: unknown; request_id?: unknown };
-      if (value.version !== 2 || typeof value.request_id !== 'string')
-        return Response.json({ error: { code: 'invalid_native_backup_request' } }, { status: 400 });
-      try {
-        const result = this.nativeBackup.requestRun(value.request_id);
+    if ((path === '/mutation/begin' || path === '/backup/begin') && !(await this.capacityReady(1000)))
+      return new Response(null, { status: 503 });
+    const backup = (await this.nativeBackupRoute(request, path)) ?? (await this.backupRoute(request, path));
+    if (backup) return backup;
+    if (path.startsWith('/capacity/')) return this.capacityRoute(request, path);
+    const route = `${request.method} ${path}`;
+    switch (route) {
+      case 'POST /ingest/settle':
+        return this.settleIngest(request);
+      case 'POST /reserve-ingest':
+        return this.reserveIngest(request);
+      case 'POST /enqueue': {
+        if (Number(request.headers.get('Content-Length') || 0) > 1024) return new Response(null, { status: 413 });
+        const input: unknown = await request.json();
+        if (!validJob(input)) return new Response(null, { status: 400 });
+        this.insert(input);
         await this.schedule();
-        return Response.json(result, { status: 202 });
-      } catch {
-        return Response.json({ error: { code: 'invalid_native_backup_request' } }, { status: 400 });
+        return new Response(null, { status: 204 });
       }
-    }
-    const backupResponse = await this.backup.fetch(request);
-    if (backupResponse) {
-      await this.schedule();
-      if (path === '/backup/status' && backupResponse.ok)
-        return Response.json({
-          ...((await backupResponse.json()) as Record<string, unknown>),
-          native: this.nativeBackup.status(),
-        });
-      return backupResponse;
-    }
-    if (path.startsWith('/capacity/')) {
-      try {
-        await this.capacity.initialize();
-        if (path === '/capacity/reconcile' && request.method === 'POST') {
-          if (
-            this.backup.paused() ||
-            this.backup.status().active_writers ||
-            this.state.storage.sql
-              .exec<{ n: number }>('SELECT count(*) n FROM jobs WHERE run_started IS NOT NULL')
-              .one().n
-          )
-            return new Response(null, { status: 409 });
-          return Response.json(await this.capacity.reconcileAbandoned());
-        }
-        if (path === '/capacity/status' && request.method === 'GET') return Response.json(this.capacity.snapshot());
-        if (request.method !== 'POST') return new Response(null, { status: 405 });
-        const input = (await request.json()) as {
-          key?: unknown;
-          bytes?: unknown;
-          legacy_bytes?: unknown;
-          release_key?: unknown;
-        };
-        const bytes = input.bytes ?? 0,
-          legacy = input.legacy_bytes ?? 0;
-        if (
-          typeof input.key !== 'string' ||
-          input.key.length < 1 ||
-          input.key.length > 512 ||
-          !Number.isSafeInteger(bytes) ||
-          Number(bytes) < 0 ||
-          !Number.isSafeInteger(legacy) ||
-          Number(legacy) < 0 ||
-          (input.release_key !== undefined && (typeof input.release_key !== 'string' || input.release_key.length > 512))
-        )
-          return new Response(null, { status: 400 });
-        const accepted = this.state.storage.transactionSync(() => {
-          if (path === '/capacity/reserve') return this.capacity.reserve(input.key as string, Number(bytes));
-          if (path === '/capacity/settle')
-            return this.capacity.settle(
-              input.key as string,
-              Number(bytes),
-              Number(legacy),
-              input.release_key as string | undefined,
-            );
-          if (path === '/capacity/release') {
-            this.capacity.release(input.key as string, Number(legacy));
-            this.state.storage.sql.exec(
-              "UPDATE ingest_uploads SET status='deleted',settled=? WHERE key=? AND status='uploading'",
-              Date.now(),
-              input.key as string,
-            );
-            return true;
-          }
-          return false;
-        });
-        return new Response(null, { status: accepted ? 204 : 429 });
-      } catch {
-        await this.state.storage.setAlarm(Date.now() + 5000);
-        return new Response(null, { status: 503 });
-      }
-    }
-    if (path === '/ingest/settle' && request.method === 'POST') {
-      const input = (await request.json()) as { key?: unknown; saved?: unknown };
-      if (typeof input.key !== 'string' || typeof input.saved !== 'boolean') return new Response(null, { status: 400 });
-      const upload = this.state.storage.sql
-        .exec<{ seq: number; status: string }>('SELECT seq,status FROM ingest_uploads WHERE key=?', input.key)
-        .toArray()[0];
-      if (!upload) return new Response(null, { status: 404 });
-      if (upload.status !== 'uploading') return new Response(null, { status: 204 });
-      const object = await this.env.MAIL_STORE.head(input.key);
-      if (object && object.customMetadata?.ingest_seq !== String(upload.seq))
-        return new Response(null, { status: 409 });
-      if (input.saved && !object) return new Response(null, { status: 503 });
-      this.state.storage.transactionSync(() => {
-        this.state.storage.sql.exec(
-          "UPDATE ingest_uploads SET status=?,settled=? WHERE key=? AND status='uploading'",
-          object ? 'saved' : 'failed',
-          Date.now(),
-          input.key as string,
-        );
-        if (!object) this.capacity.release(input.key as string, 0);
-      });
-      await this.schedule();
-      return new Response(null, { status: 204 });
-    }
-    if (path === '/reserve-ingest' && request.method === 'POST') {
-      const input = (await request.json()) as { key?: unknown; size?: unknown } & Record<string, unknown>;
-      if (
-        typeof input.key !== 'string' ||
-        !validJob({ type: 'parse', key: input.key }) ||
-        !Number.isSafeInteger(input.size) ||
-        (input.size as number) < 1 ||
-        (input.size as number) > 25 * 1024 * 1024
-      )
-        return new Response(null, { status: 400 });
-      const countLimit = Number(this.env.INGEST_DAILY_MESSAGE_LIMIT ?? 300),
-        bytesLimit = Number(this.env.INGEST_DAILY_BYTE_LIMIT ?? 256 * 1024 * 1024);
-      if (!Number.isSafeInteger(countLimit) || countLimit < 1 || !Number.isSafeInteger(bytesLimit) || bytesLimit < 1)
-        return new Response(null, { status: 503 });
-      try {
-        await this.capacity.initialize();
-      } catch {
-        await this.state.storage.setAlarm(Date.now() + 1000);
-        return new Response(null, { status: 503 });
-      }
-      let policy = this.backup.frozenPolicy();
-      if (!policy) {
-        try {
-          policy = await readIntakePolicy(this.env);
-        } catch {
-          policy = {
-            mode: 'archive',
-            revision: '',
-            policy_error: 'policy_unavailable',
-            lifecycle_policy_version: null,
-            raw_retention_days: null,
-            content_retention_days: null,
-            ledger_retention_days: null,
-          };
-        }
-      }
-      // A snapshot may have acquired its cut while this D1 read yielded.
-      policy = this.backup.frozenPolicy() ?? policy;
-      const day = new Date().toISOString().slice(0, 10);
-      const sender = readIntakeSender(input);
-      const refused = this.state.storage.transactionSync((): Refusal | 'conflict' | null => {
-        const old = this.state.storage.sql
-          .exec<{ size: number }>('SELECT size FROM ingress_reservations WHERE id=?', input.key as string)
-          .toArray()[0];
-        if (old)
-          return old.size === input.size &&
-            this.state.storage.sql
-              .exec<{ status: string }>('SELECT status FROM ingest_uploads WHERE key=?', input.key as string)
-              .toArray()[0]?.status !== 'failed'
-            ? null
-            : 'conflict';
-        const usage = this.state.storage.sql
-          .exec<{ count: number; bytes: number }>(
-            'SELECT count(*) count,COALESCE(sum(size),0) bytes FROM ingress_reservations WHERE day=?',
-            day,
-          )
-          .one();
-        if (usage.count >= countLimit || usage.bytes + (input.size as number) > bytesLimit) return 'daily_limit';
-        const held = untrustedRefusal(
-          this.state.storage.sql,
-          this.env,
-          { day, sender, size: input.size as number },
-          this.capacity.snapshot(),
-        );
-        if (held) return held;
-        if (!this.capacity.reserve(input.key as string, (input.size as number) + MAX_PARSE_EXTRA_BYTES))
-          return 'capacity';
-        this.state.storage.sql.exec(
-          'INSERT INTO ingress_reservations(id,day,size,cls,auth,sender) VALUES(?,?,?,?,?,?)',
-          input.key as string,
-          day,
-          input.size as number,
-          sender.senderClass,
-          sender.auth,
-          sender.hash || null,
-        );
-        this.state.storage.sql.exec('UPDATE intake_control SET value=value+1 WHERE id=1');
-        const seq = this.state.storage.sql
-          .exec<{ value: number }>('SELECT value FROM intake_control WHERE id=1')
-          .one().value;
-        this.state.storage.sql.exec(
-          "INSERT INTO ingest_uploads(key,seq,status,policy,created) VALUES(?,?,'uploading',?,?)",
-          input.key as string,
-          seq,
-          JSON.stringify(policy),
-          Date.now(),
-        );
-        this.insert({ type: 'parse', key: input.key as string });
-        return null;
-      });
-      if (refused) {
-        if (refused !== 'conflict') recordRefusal(this.state.storage.sql, day, refused);
-        // 403: untrusted mail's own share is used up (INGEST_SENDER_POLICY enforce); the handler refuses it for good.
-        return new Response(null, { status: refused === 'sender_limit' ? 403 : 429 });
-      }
-      await this.schedule();
-      const upload = this.state.storage.sql
-        .exec<{ seq: number; policy: string }>('SELECT seq,policy FROM ingest_uploads WHERE key=?', input.key as string)
-        .toArray()[0];
-      if (!upload) return new Response(null, { status: 503 });
-      return Response.json({ ingest_seq: upload.seq, ...JSON.parse(upload.policy) });
-    }
-    if (path === '/enqueue' && request.method === 'POST') {
-      if (Number(request.headers.get('Content-Length') || 0) > 1024) return new Response(null, { status: 413 });
-      const input = await request.json();
-      if (!validJob(input)) return new Response(null, { status: 400 });
-      this.insert(input);
-      await this.schedule();
-      return new Response(null, { status: 204 });
-    }
-    if (path === '/wake' && request.method === 'POST') {
-      this.state.storage.sql.exec('UPDATE control SET value=? WHERE id=1', Date.now());
-      await this.schedule();
-      return new Response(null, { status: 204 });
+      case 'POST /wake':
+        this.state.storage.sql.exec('UPDATE control SET value=? WHERE id=1', Date.now());
+        await this.schedule();
+        return new Response(null, { status: 204 });
+      case 'GET /status':
+        return this.statusResponse();
     }
     // An owner's send, resend or connection test, or a canary: the Worker's request waits for the event ID.
     if (path === '/deliveries/create') return handleDeliveryRequest(this.env, request);
-    // contracts/ops-v1: reached only through the Ops entrypoint (ops-core.ts), never from a public route.
-    if (path === '/ops/guard' && request.method === 'POST') {
-      if (Number(request.headers.get('Content-Length') || 0) > 1024) return new Response(null, { status: 413 });
-      let input: unknown;
+    return (await this.opsRoute(request, route)) ?? new Response(null, { status: 404 });
+  }
+  /** Initializes the capacity ledger; when it cannot, an Alarm retries it after `retryMS` and this answers false. */
+  private async capacityReady(retryMS: number): Promise<boolean> {
+    try {
+      await this.capacity.initialize();
+      return true;
+    } catch {
+      await this.state.storage.setAlarm(Date.now() + retryMS);
+      return false;
+    }
+  }
+  private async nativeBackupRoute(request: Request, path: string): Promise<Response | null> {
+    if (path === '/backup/native/status' && request.method === 'GET')
+      return Response.json({ version: 2, ...this.nativeBackup.status() });
+    if (path !== '/backup/native/run' || request.method !== 'POST') return null;
+    const value = await request.json<{ version?: unknown; request_id?: unknown }>();
+    if (value.version !== 2 || typeof value.request_id !== 'string')
+      return Response.json({ error: { code: 'invalid_native_backup_request' } }, { status: 400 });
+    try {
+      const result = this.nativeBackup.requestRun(value.request_id);
+      await this.schedule();
+      return Response.json(result, { status: 202 });
+    } catch {
+      return Response.json({ error: { code: 'invalid_native_backup_request' } }, { status: 400 });
+    }
+  }
+  /** The snapshot coordinator's routes (backup-state.ts); its status carries the native runner's too. */
+  private async backupRoute(request: Request, path: string): Promise<Response | null> {
+    const backupResponse = await this.backup.fetch(request);
+    if (!backupResponse) return null;
+    await this.schedule();
+    if (path === '/backup/status' && backupResponse.ok)
+      return Response.json({
+        ...(await backupResponse.json<Record<string, unknown>>()),
+        native: this.nativeBackup.status(),
+      });
+    return backupResponse;
+  }
+  private async capacityRoute(request: Request, path: string): Promise<Response> {
+    try {
+      await this.capacity.initialize();
+      if (path === '/capacity/reconcile' && request.method === 'POST') {
+        if (
+          this.backup.paused() ||
+          this.backup.status().active_writers ||
+          this.state.storage.sql.exec<{ n: number }>('SELECT count(*) n FROM jobs WHERE run_started IS NOT NULL').one()
+            .n
+        )
+          return new Response(null, { status: 409 });
+        return Response.json(await this.capacity.reconcileAbandoned());
+      }
+      if (path === '/capacity/status' && request.method === 'GET') return Response.json(this.capacity.snapshot());
+      if (request.method !== 'POST') return new Response(null, { status: 405 });
+      const change = capacityChange(
+        await request.json<{ key?: unknown; bytes?: unknown; legacy_bytes?: unknown; release_key?: unknown }>(),
+      );
+      if (!change) return new Response(null, { status: 400 });
+      const accepted = this.state.storage.transactionSync(() => this.changeCapacity(path, change));
+      return new Response(null, { status: accepted ? 204 : 429 });
+    } catch {
+      await this.state.storage.setAlarm(Date.now() + 5000);
+      return new Response(null, { status: 503 });
+    }
+  }
+  /** A reservation, settlement or release of the capacity ledger; answers whether it was accepted. */
+  private changeCapacity(path: string, change: CapacityChange): boolean {
+    const { key, bytes, legacy, releaseKey } = change;
+    if (path === '/capacity/reserve') return this.capacity.reserve(key, bytes);
+    if (path === '/capacity/settle') return this.capacity.settle(key, bytes, legacy, releaseKey);
+    if (path === '/capacity/release') {
+      this.capacity.release(key, legacy);
+      this.state.storage.sql.exec(
+        "UPDATE ingest_uploads SET status='deleted',settled=? WHERE key=? AND status='uploading'",
+        Date.now(),
+        key,
+      );
+      return true;
+    }
+    return false;
+  }
+  private async settleIngest(request: Request): Promise<Response> {
+    const input = await request.json<{ key?: unknown; saved?: unknown }>();
+    const { key, saved } = input;
+    if (typeof key !== 'string' || typeof saved !== 'boolean') return new Response(null, { status: 400 });
+    const upload = this.state.storage.sql
+      .exec<{ seq: number; status: string }>('SELECT seq,status FROM ingest_uploads WHERE key=?', key)
+      .toArray()[0];
+    if (!upload) return new Response(null, { status: 404 });
+    if (upload.status !== 'uploading') return new Response(null, { status: 204 });
+    const object = await this.env.MAIL_STORE.head(key);
+    if (object && object.customMetadata?.ingest_seq !== String(upload.seq)) return new Response(null, { status: 409 });
+    if (saved && !object) return new Response(null, { status: 503 });
+    this.state.storage.transactionSync(() => {
+      this.state.storage.sql.exec(
+        "UPDATE ingest_uploads SET status=?,settled=? WHERE key=? AND status='uploading'",
+        object ? 'saved' : 'failed',
+        Date.now(),
+        key,
+      );
+      if (!object) this.capacity.release(key, 0);
+    });
+    await this.schedule();
+    return new Response(null, { status: 204 });
+  }
+  /** The intake policy new mail records: a snapshot's frozen one, else the settings' (archive if they cannot be read). */
+  private async intakePolicy(): Promise<IntakePolicy> {
+    let policy = this.backup.frozenPolicy();
+    if (!policy) {
       try {
-        input = await request.json();
+        policy = await readIntakePolicy(this.env);
       } catch {
-        return new Response(null, { status: 400 });
-      }
-      try {
-        return Response.json(this.ops.set(input, Date.now()));
-      } catch (error) {
-        return new Response(null, { status: error instanceof Error && error.message === 'invalid_input' ? 400 : 503 });
-      }
-    }
-    if (path === '/ops/status' && request.method === 'GET') return Response.json(this.opsStatus());
-    // pause_sending's hold, for the owner API's and the canary's views of a held delivery (api-common.ts, ops-core.ts).
-    if (path === '/ops/pause' && request.method === 'GET')
-      return Response.json({ until: this.opRuns.pause(Date.now())?.until ?? null });
-    // ops.catalog.v1: the same, through the Ops entrypoint's runOp and getOpRun (ops-catalog.ts).
-    if (path === '/ops/runs' && request.method === 'POST') {
-      if (Number(request.headers.get('Content-Length') || 0) > 1024) return new Response(null, { status: 413 });
-      let input: unknown;
-      try {
-        input = await request.json();
-      } catch {
-        return new Response(null, { status: 400 });
-      }
-      try {
-        const run = await this.opRuns.run(input, Date.now());
-        await this.schedule();
-        return Response.json(run);
-      } catch (error) {
-        return new Response(null, { status: error instanceof Error && error.message === 'invalid_input' ? 400 : 503 });
+        policy = {
+          mode: 'archive',
+          revision: '',
+          policy_error: 'policy_unavailable',
+          lifecycle_policy_version: null,
+          raw_retention_days: null,
+          content_retention_days: null,
+          ledger_retention_days: null,
+        };
       }
     }
-    if (path === '/ops/run' && request.method === 'GET') {
-      const run = this.opRuns.read(new URL(request.url).searchParams.get('run_id') ?? '', Date.now());
-      return run ? Response.json(run) : new Response(null, { status: 404 });
+    // A snapshot may have acquired its cut while this D1 read yielded.
+    return this.backup.frozenPolicy() ?? policy;
+  }
+  /** Reserves today's intake quota and the capacity for one raw object, sequences its upload and queues its parse;
+   * a repeated reservation of the same object answers as the first did. Answers why it refused (a repeat that does
+   * not match the first is a `conflict`), or null when the object is reserved. */
+  private reserveUpload(
+    key: string,
+    size: number,
+    limits: { day: string; count: number; bytes: number; policy: IntakePolicy; sender: IntakeSender },
+  ): Refusal | 'conflict' | null {
+    const { day, sender } = limits;
+    const old = this.state.storage.sql
+      .exec<{ size: number }>('SELECT size FROM ingress_reservations WHERE id=?', key)
+      .toArray()[0];
+    if (old)
+      return old.size === size &&
+        this.state.storage.sql
+          .exec<{ status: string }>('SELECT status FROM ingest_uploads WHERE key=?', key)
+          .toArray()[0]?.status !== 'failed'
+        ? null
+        : 'conflict';
+    const usage = this.state.storage.sql
+      .exec<{ count: number; bytes: number }>(
+        'SELECT count(*) count,COALESCE(sum(size),0) bytes FROM ingress_reservations WHERE day=?',
+        day,
+      )
+      .one();
+    if (usage.count >= limits.count || usage.bytes + size > limits.bytes) return 'daily_limit';
+    const held = untrustedRefusal(this.state.storage.sql, this.env, { day, sender, size }, this.capacity.snapshot());
+    if (held) return held;
+    if (!this.capacity.reserve(key, size + MAX_PARSE_EXTRA_BYTES)) return 'capacity';
+    this.state.storage.sql.exec(
+      'INSERT INTO ingress_reservations(id,day,size,cls,auth,sender) VALUES(?,?,?,?,?,?)',
+      key,
+      day,
+      size,
+      sender.senderClass,
+      sender.auth,
+      sender.hash || null,
+    );
+    this.state.storage.sql.exec('UPDATE intake_control SET value=value+1 WHERE id=1');
+    const seq = this.state.storage.sql
+      .exec<{ value: number }>('SELECT value FROM intake_control WHERE id=1')
+      .one().value;
+    this.state.storage.sql.exec(
+      "INSERT INTO ingest_uploads(key,seq,status,policy,created) VALUES(?,?,'uploading',?,?)",
+      key,
+      seq,
+      JSON.stringify(limits.policy),
+      Date.now(),
+    );
+    this.insert({ type: 'parse', key });
+    return null;
+  }
+  private async reserveIngest(request: Request): Promise<Response> {
+    const input = await request.json<{ key?: unknown; size?: unknown } & Record<string, unknown>>();
+    const { key, size } = input;
+    if (
+      typeof key !== 'string' ||
+      !validJob({ type: 'parse', key }) ||
+      typeof size !== 'number' ||
+      !Number.isSafeInteger(size) ||
+      size < 1 ||
+      size > 25 * 1024 * 1024
+    )
+      return new Response(null, { status: 400 });
+    const count = Number(this.env.INGEST_DAILY_MESSAGE_LIMIT ?? 300),
+      bytes = Number(this.env.INGEST_DAILY_BYTE_LIMIT ?? 256 * 1024 * 1024);
+    if (!Number.isSafeInteger(count) || count < 1 || !Number.isSafeInteger(bytes) || bytes < 1)
+      return new Response(null, { status: 503 });
+    if (!(await this.capacityReady(1000))) return new Response(null, { status: 503 });
+    const policy = await this.intakePolicy();
+    const day = new Date().toISOString().slice(0, 10);
+    const sender = readIntakeSender(input);
+    const refused = this.state.storage.transactionSync(() =>
+      this.reserveUpload(key, size, { day, count, bytes, policy, sender }),
+    );
+    if (refused) {
+      if (refused !== 'conflict') recordRefusal(this.state.storage.sql, day, refused);
+      // 403: untrusted mail's own share is used up (INGEST_SENDER_POLICY enforce); the handler refuses it for good.
+      return new Response(null, { status: refused === 'sender_limit' ? 403 : 429 });
     }
-    if (path === '/status' && request.method === 'GET') {
-      if (!this.capacity.snapshot().initialized) {
+    await this.schedule();
+    const upload = this.state.storage.sql
+      .exec<{ seq: number; policy: string }>('SELECT seq,policy FROM ingest_uploads WHERE key=?', key)
+      .toArray()[0];
+    if (!upload) return new Response(null, { status: 503 });
+    return Response.json({ ingest_seq: upload.seq, ...(JSON.parse(upload.policy) as IntakePolicy) });
+  }
+  /** A request body's JSON, or undefined when it is not JSON. */
+  private async bodyOf(request: Request): Promise<unknown> {
+    try {
+      const value: unknown = await request.json();
+      return value;
+    } catch {
+      return undefined;
+    }
+  }
+  /** contracts/ops-v1 and ops.catalog.v1: reached only through the Ops entrypoint (ops-core.ts), never from a public
+   * route. Null for any other route. */
+  private async opsRoute(request: Request, route: string): Promise<Response | null> {
+    const tooLarge = () => Number(request.headers.get('Content-Length') || 0) > 1024;
+    switch (route) {
+      case 'POST /ops/guard': {
+        if (tooLarge()) return new Response(null, { status: 413 });
+        const input = await this.bodyOf(request);
+        if (input === undefined) return new Response(null, { status: 400 });
         try {
-          await this.capacity.initialize();
-        } catch {
-          await this.state.storage.setAlarm(Date.now() + 5000);
+          return Response.json(this.ops.set(input, Date.now()));
+        } catch (error) {
+          return new Response(null, {
+            status: error instanceof Error && error.message === 'invalid_input' ? 400 : 503,
+          });
         }
       }
-      const stats = this.state.storage.sql
-        .exec<{ pending: number; failed: number; oldest: number | null }>(
-          `SELECT sum(CASE WHEN failed=0 THEN 1 ELSE 0 END) pending,sum(failed) failed,min(created) oldest FROM jobs`,
-        )
-        .one();
-      const { policy: _policy, ...backup } = this.backup.status();
-      let nextAlarm = await this.state.storage.getAlarm();
-      if (((stats.pending ?? 0) > 0 || this.nativeBackup.nextWake() !== null) && nextAlarm === null) {
-        await this.schedule();
-        nextAlarm = await this.state.storage.getAlarm();
+      case 'GET /ops/status':
+        return Response.json(this.opsStatus());
+      // pause_sending's hold, for the owner API's and the canary's views of a held delivery (api-common.ts, ops-core.ts).
+      case 'GET /ops/pause':
+        return Response.json({ until: this.opRuns.pause(Date.now())?.until ?? null });
+      // ops.catalog.v1: the same, through the Ops entrypoint's runOp and getOpRun (ops-catalog.ts).
+      case 'POST /ops/runs': {
+        if (tooLarge()) return new Response(null, { status: 413 });
+        const input = await this.bodyOf(request);
+        if (input === undefined) return new Response(null, { status: 400 });
+        try {
+          const run = await this.opRuns.run(input, Date.now());
+          await this.schedule();
+          return Response.json(run);
+        } catch (error) {
+          return new Response(null, {
+            status: error instanceof Error && error.message === 'invalid_input' ? 400 : 503,
+          });
+        }
       }
-      return Response.json({
-        pending: stats.pending ?? 0,
-        failed: stats.failed ?? 0,
-        oldest: stats.oldest,
-        next_alarm: nextAlarm,
-        backup,
-        capacity: this.capacity.snapshot(),
-      });
+      case 'GET /ops/run': {
+        const run = this.opRuns.read(new URL(request.url).searchParams.get('run_id') ?? '', Date.now());
+        return run ? Response.json(run) : new Response(null, { status: 404 });
+      }
+      default:
+        return null;
     }
-    return new Response(null, { status: 404 });
+  }
+  private async statusResponse(): Promise<Response> {
+    if (!this.capacity.snapshot().initialized) await this.capacityReady(5000);
+    // sum() over no jobs is NULL.
+    const stats = this.state.storage.sql
+      .exec<{ pending: number | null; failed: number | null; oldest: number | null }>(
+        `SELECT sum(CASE WHEN failed=0 THEN 1 ELSE 0 END) pending,sum(failed) failed,min(created) oldest FROM jobs`,
+      )
+      .one();
+    const { policy: _policy, ...backup } = this.backup.status();
+    let nextAlarm = await this.state.storage.getAlarm();
+    if (((stats.pending ?? 0) > 0 || this.nativeBackup.nextWake() !== null) && nextAlarm === null) {
+      await this.schedule();
+      nextAlarm = await this.state.storage.getAlarm();
+    }
+    return Response.json({
+      pending: stats.pending ?? 0,
+      failed: stats.failed ?? 0,
+      oldest: stats.oldest,
+      next_alarm: nextAlarm,
+      backup,
+      capacity: this.capacity.snapshot(),
+    });
   }
   /** DO-only reads, each bounded: two index counts capped at 10,000 rows, O(1) capacity totals,
    * today's intake reservations (at most INGEST_DAILY_MESSAGE_LIMIT rows, twice: intake.ts counts them by class), today's
@@ -559,168 +602,170 @@ export class MailCoordinator {
     }
     this.running = true;
     try {
-      try {
-        await this.capacity.initialize();
-      } catch {
-        await this.state.storage.setAlarm(Date.now() + 5000);
-        return;
-      }
-      await this.backup.syncReceipt();
-      const ticked = await this.nativeBackup.tick();
-      // A snapshot that just completed is the second copy's newest (second-copy.ts), once the copy is bound.
-      if (this.env.BACKUP_COPIES) recordNewest(this.kv, this.nativeBackup.completed());
-      if (ticked) {
-        await this.schedule();
-        return;
-      }
-      if (this.backup.paused()) {
-        await this.schedule();
-        return;
-      }
-      if (this.env.MAINTENANCE_MODE === 'true') {
-        await this.state.storage.setAlarm(Date.now() + DAY);
-        return;
-      }
-      // pause_sending's hold has ended by itself: the repair pass below schedules the deliveries it left without a job.
-      if (this.opRuns.expirePause(Date.now()))
-        this.state.storage.sql.exec('UPDATE control SET value=? WHERE id=1', Date.now());
-      // A step of the newest snapshot's second copy, in an invocation of its own and only when no job and no
-      // maintenance pass is due: it never takes a due job's Alarm, and a job due meanwhile waits at most for this one
-      // step. It reads BACKUP_STORE and calls BackupObjects, no D1.
-      const now = Date.now();
-      if (secondCopyDue(this.env, this.kv, this.copyHeld()) <= now && !this.businessDue(now)) {
-        await this.state.storage.setAlarm(now + 60_000);
-        try {
-          await runSecondCopy(this.env, this.kv, now, false);
-        } catch {
-          /* its state stays; the next step is due again */
-        }
-        await this.schedule();
-        return;
-      }
-      // A step of the copy's rolling retention, likewise, and only once the copy has nothing to do (second-copy.ts).
-      if (retentionDue(this.env, this.kv, this.copyHeld()) <= now && !this.businessDue(now)) {
-        await this.state.storage.setAlarm(now + 60_000);
-        try {
-          await runRetention(this.env, this.kv, now);
-        } catch {
-          /* its state stays; the next step is due again */
-        }
-        await this.schedule();
-        return;
-      }
-      this.businessRunning = true;
-      // This watchdog is durable before any external call. Isolate termination
-      // or an exhausted CPU budget cannot leave an accepted job unscheduled.
-      await this.state.storage.setAlarm(Date.now() + 60_000);
-      const maintenance = this.state.storage.sql
-        .exec<{ value: number }>('SELECT value FROM control WHERE id=1')
-        .one().value;
-      if (maintenance <= Date.now()) {
-        try {
-          const maintenanceResult = await runMaintenance(this.env, this.ops.deferral(Date.now()));
-          for (const job of maintenanceResult.jobs) this.insert(job);
-          const kept = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
-          this.state.storage.sql.exec('DELETE FROM ingress_reservations WHERE day<?', kept);
-          pruneIntake(this.state.storage.sql, kept);
-          this.state.storage.sql.exec(
-            'UPDATE control SET value=? WHERE id=1',
-            Date.now() + (maintenanceResult.nextDelayMS ?? (maintenanceResult.continueSoon ? 10 * 60_000 : DAY)),
-          );
-          // Maintenance and message processing have separate invocations so their
-          // D1/R2 calls stay within the Free plan's per-invocation query budget.
-          await this.schedule();
-          return;
-        } catch {
-          this.state.storage.sql.exec('UPDATE control SET value=? WHERE id=1', Date.now() + 300_000);
-        }
-      }
-      const job = this.state.storage.sql
-        .exec<StoredJob>('SELECT * FROM jobs WHERE failed=0 AND due<=? ORDER BY due,id LIMIT 1', Date.now())
-        .toArray()[0];
-      if (job) {
-        try {
-          const parsed = JSON.parse(job.payload) as Job;
-          if (job.run_started !== null) {
-            job.crashes++;
-            this.state.storage.sql.exec('UPDATE jobs SET crashes=? WHERE id=?', job.crashes, job.id);
-            if (parsed.type === 'parse' && job.crashes >= 3) {
-              await markInterruptedJob(this.env, parsed);
-              this.state.storage.sql.exec(
-                "UPDATE jobs SET failed=1,run_started=NULL,error='processing_interrupted_limit' WHERE id=? AND version=?",
-                job.id,
-                job.version,
-              );
-              await this.schedule();
-              return;
-            }
-          }
-          this.state.storage.sql.exec(
-            'UPDATE jobs SET run_started=?,attempts=attempts+1 WHERE id=?',
-            Date.now(),
-            job.id,
-          );
-          // Sending waits while pause_sending holds it, as for FORCE_SEND_PAUSED (deliverJob).
-          const retry = await runJob(this.env, parsed, job.attempts, this.opRuns.pause(Date.now()) !== null);
-          this.state.storage.sql.exec('UPDATE jobs SET run_started=NULL WHERE id=?', job.id);
-          if (retry === null)
-            this.state.storage.sql.exec('DELETE FROM jobs WHERE id=? AND version=?', job.id, job.version);
-          else if (
-            parsed.type === 'parse' &&
-            Date.now() - job.created > DAY &&
-            !(await this.env.MAIL_STORE.head(parsed.key))
-          ) {
-            // A pre-registered upload which never completed is not an accepted
-            // message. Keep a small diagnostic instead of retrying it forever.
-            this.state.storage.transactionSync(() => {
-              this.state.storage.sql.exec(
-                "UPDATE jobs SET failed=1,error='raw_not_saved' WHERE id=? AND version=?",
-                job.id,
-                job.version,
-              );
-              this.state.storage.sql.exec(
-                "UPDATE ingest_uploads SET status='failed',settled=? WHERE key=? AND status='uploading'",
-                Date.now(),
-                parsed.key,
-              );
-              this.capacity.release(parsed.key, 0);
-            });
-          } else if (
-            parsed.type === 'deliver' &&
-            Date.now() - job.created > DAY &&
-            !(await this.env.DB.prepare('SELECT event_id FROM deliveries WHERE event_id=?')
-              .bind(parsed.eventID)
-              .first())
-          ) {
-            this.state.storage.sql.exec(
-              "UPDATE jobs SET failed=1,error='delivery_not_published' WHERE id=? AND version=?",
-              job.id,
-              job.version,
-            );
-          } else
-            this.state.storage.sql.exec(
-              'UPDATE jobs SET due=?,error=NULL WHERE id=? AND version=?',
-              Math.max(Date.now() + 1000, retry),
-              job.id,
-              job.version,
-            );
-        } catch {
-          // Infrastructure errors are safe retry; do not log mail, URLs, tokens
-          // or exception text supplied by a remote system.
-          const delay = Math.min(6 * 3600_000, WAIT * Math.pow(2, Math.min(job.attempts, 10)));
-          this.state.storage.sql.exec('UPDATE jobs SET run_started=NULL WHERE id=?', job.id);
-          this.state.storage.sql.exec(
-            "UPDATE jobs SET due=?,error='processing_unavailable' WHERE id=? AND version=?",
-            Date.now() + delay,
-            job.id,
-            job.version,
-          );
-        }
-      }
-      await this.schedule();
+      await this.alarmStep();
     } finally {
       this.businessRunning = false;
       this.running = false;
     }
+  }
+  /** One Alarm's work: the ledger and the receipt index, then at most one of a snapshot tick, a second-copy or
+   * retention step, the maintenance pass or one due job. */
+  private async alarmStep(): Promise<void> {
+    if (!(await this.capacityReady(5000))) return;
+    await this.backup.syncReceipt();
+    const ticked = await this.nativeBackup.tick();
+    // A snapshot that just completed is the second copy's newest (second-copy.ts), once the copy is bound.
+    if (this.env.BACKUP_COPIES) recordNewest(this.kv, this.nativeBackup.completed());
+    if (ticked || this.backup.paused()) {
+      await this.schedule();
+      return;
+    }
+    if (this.env.MAINTENANCE_MODE === 'true') {
+      await this.state.storage.setAlarm(Date.now() + DAY);
+      return;
+    }
+    // pause_sending's hold has ended by itself: the repair pass below schedules the deliveries it left without a job.
+    if (this.opRuns.expirePause(Date.now()))
+      this.state.storage.sql.exec('UPDATE control SET value=? WHERE id=1', Date.now());
+    if (await this.copyStep(Date.now())) return;
+    this.businessRunning = true;
+    // This watchdog is durable before any external call. Isolate termination
+    // or an exhausted CPU budget cannot leave an accepted job unscheduled.
+    await this.state.storage.setAlarm(Date.now() + 60_000);
+    if (await this.maintenanceStep()) return;
+    const job = this.state.storage.sql
+      .exec<StoredJob>('SELECT * FROM jobs WHERE failed=0 AND due<=? ORDER BY due,id LIMIT 1', Date.now())
+      .toArray()[0];
+    if (job && (await this.runDueJob(job))) return;
+    await this.schedule();
+  }
+  /** A step of the newest snapshot's second copy, in an invocation of its own and only when no job and no
+   * maintenance pass is due: it never takes a due job's Alarm, and a job due meanwhile waits at most for this one
+   * step. It reads BACKUP_STORE and calls BackupObjects, no D1. Else a step of the copy's rolling retention, likewise,
+   * and only once the copy has nothing to do (second-copy.ts). Answers whether a step ran. */
+  private async copyStep(now: number): Promise<boolean> {
+    let step: (() => Promise<unknown>) | null = null;
+    if (secondCopyDue(this.env, this.kv, this.copyHeld()) <= now && !this.businessDue(now))
+      step = () => runSecondCopy(this.env, this.kv, now, false);
+    else if (retentionDue(this.env, this.kv, this.copyHeld()) <= now && !this.businessDue(now))
+      step = () => runRetention(this.env, this.kv, now);
+    if (step === null) return false;
+    await this.state.storage.setAlarm(now + 60_000);
+    try {
+      await step();
+    } catch {
+      /* its state stays; the next step is due again */
+    }
+    await this.schedule();
+    return true;
+  }
+  /** The maintenance pass, when it is due. Answers true when it ran (and scheduled the next Alarm). */
+  private async maintenanceStep(): Promise<boolean> {
+    const maintenance = this.state.storage.sql
+      .exec<{ value: number }>('SELECT value FROM control WHERE id=1')
+      .one().value;
+    if (maintenance > Date.now()) return false;
+    try {
+      const maintenanceResult = await runMaintenance(this.env, this.ops.deferral(Date.now()));
+      for (const job of maintenanceResult.jobs) this.insert(job);
+      const kept = new Date(Date.now() - 30 * DAY).toISOString().slice(0, 10);
+      this.state.storage.sql.exec('DELETE FROM ingress_reservations WHERE day<?', kept);
+      pruneIntake(this.state.storage.sql, kept);
+      this.state.storage.sql.exec(
+        'UPDATE control SET value=? WHERE id=1',
+        Date.now() + (maintenanceResult.nextDelayMS ?? (maintenanceResult.continueSoon ? 10 * 60_000 : DAY)),
+      );
+      // Maintenance and message processing have separate invocations so their
+      // D1/R2 calls stay within the Free plan's per-invocation query budget.
+      await this.schedule();
+      return true;
+    } catch {
+      this.state.storage.sql.exec('UPDATE control SET value=? WHERE id=1', Date.now() + 300_000);
+      return false;
+    }
+  }
+  /** Counts a run the isolate did not finish. Answers true when it was a parse's third, which fails the job. */
+  private async crashLimited(job: StoredJob, parsed: Job): Promise<boolean> {
+    job.crashes++;
+    this.state.storage.sql.exec('UPDATE jobs SET crashes=? WHERE id=?', job.crashes, job.id);
+    if (parsed.type !== 'parse' || job.crashes < 3) return false;
+    await markInterruptedJob(this.env, parsed);
+    this.state.storage.sql.exec(
+      "UPDATE jobs SET failed=1,run_started=NULL,error='processing_interrupted_limit' WHERE id=? AND version=?",
+      job.id,
+      job.version,
+    );
+    return true;
+  }
+  /** Runs one due job. Answers true when it already scheduled the next Alarm. */
+  private async runDueJob(job: StoredJob): Promise<boolean> {
+    try {
+      const parsed = JSON.parse(job.payload) as Job;
+      if (job.run_started !== null && (await this.crashLimited(job, parsed))) {
+        await this.schedule();
+        return true;
+      }
+      this.state.storage.sql.exec('UPDATE jobs SET run_started=?,attempts=attempts+1 WHERE id=?', Date.now(), job.id);
+      // Sending waits while pause_sending holds it, as for FORCE_SEND_PAUSED (deliverJob).
+      const retry = await runJob(this.env, parsed, job.attempts, this.opRuns.pause(Date.now()) !== null);
+      this.state.storage.sql.exec('UPDATE jobs SET run_started=NULL WHERE id=?', job.id);
+      await this.settleJob(job, parsed, retry);
+    } catch {
+      // Infrastructure errors are safe retry; do not log mail, URLs, tokens
+      // or exception text supplied by a remote system.
+      const delay = Math.min(6 * 3600_000, WAIT * Math.pow(2, Math.min(job.attempts, 10)));
+      this.state.storage.sql.exec('UPDATE jobs SET run_started=NULL WHERE id=?', job.id);
+      this.state.storage.sql.exec(
+        "UPDATE jobs SET due=?,error='processing_unavailable' WHERE id=? AND version=?",
+        Date.now() + delay,
+        job.id,
+        job.version,
+      );
+    }
+    return false;
+  }
+  /** After a run: done, failed for good (an upload never saved, an event never published, both after a day) or due
+   * again at `retry`. */
+  private async settleJob(job: StoredJob, parsed: Job, retry: number | null): Promise<void> {
+    if (retry === null) {
+      this.state.storage.sql.exec('DELETE FROM jobs WHERE id=? AND version=?', job.id, job.version);
+      return;
+    }
+    if (parsed.type === 'parse' && Date.now() - job.created > DAY && !(await this.env.MAIL_STORE.head(parsed.key))) {
+      // A pre-registered upload which never completed is not an accepted
+      // message. Keep a small diagnostic instead of retrying it forever.
+      this.state.storage.transactionSync(() => {
+        this.state.storage.sql.exec(
+          "UPDATE jobs SET failed=1,error='raw_not_saved' WHERE id=? AND version=?",
+          job.id,
+          job.version,
+        );
+        this.state.storage.sql.exec(
+          "UPDATE ingest_uploads SET status='failed',settled=? WHERE key=? AND status='uploading'",
+          Date.now(),
+          parsed.key,
+        );
+        this.capacity.release(parsed.key, 0);
+      });
+      return;
+    }
+    if (
+      parsed.type === 'deliver' &&
+      Date.now() - job.created > DAY &&
+      !(await this.env.DB.prepare('SELECT event_id FROM deliveries WHERE event_id=?').bind(parsed.eventID).first())
+    ) {
+      this.state.storage.sql.exec(
+        "UPDATE jobs SET failed=1,error='delivery_not_published' WHERE id=? AND version=?",
+        job.id,
+        job.version,
+      );
+      return;
+    }
+    this.state.storage.sql.exec(
+      'UPDATE jobs SET due=?,error=NULL WHERE id=? AND version=?',
+      Math.max(Date.now() + 1000, retry),
+      job.id,
+      job.version,
+    );
   }
 }

@@ -60,7 +60,6 @@ function database(real: D1Database): D1Database {
     batch: (statements: D1PreparedStatement[]) =>
       settled('DB', () => real.batch(statements.map((item) => realStatements.get(item) ?? item))),
     exec: (sql: string) => settled('DB', () => real.exec(sql)),
-    dump: () => settled('DB', () => real.dump()),
     withSession: () => {
       throw new TypeError('withSession is not used by the owner API');
     },
@@ -85,7 +84,7 @@ function objectBody<T extends R2ObjectBody | null>(binding: string, object: T): 
 function bucket(binding: string, real: R2Bucket): R2Bucket {
   return {
     get: (key: string, options?: R2GetOptions) =>
-      settled(binding, async () => objectBody(binding, (await real.get(key, options)) as R2ObjectBody | null)),
+      settled(binding, async () => objectBody(binding, await real.get(key, options))),
     head: (key: string) => settled(binding, () => real.head(key)),
     put: (key: string, value: never, options?: R2PutOptions) => settled(binding, () => real.put(key, value, options)),
     delete: (keys: string | string[]) => settled(binding, () => real.delete(keys)),

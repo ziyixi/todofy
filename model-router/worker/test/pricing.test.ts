@@ -250,7 +250,9 @@ describe('pricing after provider usage normalization', () => {
 
   it('backfills only missing metadata estimates in SQL migration 0003, including large cumulative SDK usage and legacy JSON', () => {
     const db = new DatabaseSync(':memory:');
-    onTestFinished(() => db.close());
+    onTestFinished(() => {
+      db.close();
+    });
     db.exec(readFileSync(new URL('../../migrations/0001_router.sql', import.meta.url), 'utf8'));
     const usage = {
       available: true,

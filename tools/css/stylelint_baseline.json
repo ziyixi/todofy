@@ -1,13 +1,1 @@
-{
-  "mail-hero/web/src/styles.css": {
-    "block-no-empty": 1,
-    "declaration-no-important": 6,
-    "declaration-property-value-keyword-no-deprecated": 1,
-    "no-descending-specificity": 65,
-    "no-duplicate-selectors": 2,
-    "property-no-deprecated": 1
-  },
-  "model-router/web/src/style.css": {
-    "no-descending-specificity": 17
-  }
-}
+{}

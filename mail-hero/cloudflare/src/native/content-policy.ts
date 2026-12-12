@@ -21,12 +21,16 @@ export function truncateUTF8(
   const bytes = encoder.encode(text);
   if (bytes.byteLength <= maxBytes) return { text, original_bytes: bytes.byteLength, truncated: false };
   let end = maxBytes;
-  while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--;
+  while (end > 0 && ((bytes[end] ?? 0) & 0xc0) === 0x80) end--;
   return { text: decoder.decode(bytes.subarray(0, end)), original_bytes: bytes.byteLength, truncated: true };
 }
 
+/** A parsed record as R2 keeps it: one written before warnings and needs_review existed has neither. */
+type StoredMail = Omit<ParsedMail, 'warnings' | 'needs_review'> &
+  Partial<Pick<ParsedMail, 'warnings' | 'needs_review'>>;
+
 /** Only call when creating a NEW event. Retries keep the original frozen bytes. */
-export function webhookContent(mail: ParsedMail) {
+export function webhookContent(mail: StoredMail) {
   const body = truncateUTF8(mail.text, WEBHOOK_TEXT_BYTES);
   const truncated = body.truncated || mail.text_truncated === true;
   const originalBytes = Math.max(body.original_bytes, mail.original_text_bytes ?? 0);

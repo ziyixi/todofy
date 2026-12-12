@@ -66,7 +66,7 @@ export function parseGuardInput(input: unknown, now: number): GuardInput {
   if (request.level === GuardLevel.NORMAL) return { level: 'normal', reason: request.reason, until: null };
   const until = parseTimestamp(request.until);
   if (until === null || until <= now || until > now + OPS_LIMITS.guardMaxAheadSeconds * 1000) opsError('invalid_input');
-  return { level: 'shed', reason: request.reason, until: until as number };
+  return { level: 'shed', reason: request.reason, until };
 }
 
 export interface GuardRow {

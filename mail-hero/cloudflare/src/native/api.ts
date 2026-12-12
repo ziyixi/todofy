@@ -105,7 +105,7 @@ function downloadTarget(request: Request, url: URL, match: RegExpExecArray): Dow
   if (request.method !== 'GET') return mhError('METHOD_NOT_ALLOWED', { httpStatus: 405, headers: { allow: 'GET' } });
   let id: string, part: string | undefined;
   try {
-    id = decodeURIComponent(match[1]!).toLowerCase();
+    id = decodeURIComponent(match[1] ?? '').toLowerCase();
     part = match[2] === undefined ? undefined : decodeURIComponent(match[2]);
   } catch {
     return mhError('BAD_REQUEST');
@@ -188,9 +188,8 @@ async function forward(ctx: Context, url: URL): Promise<Routed> {
 export async function handleDelegated(request: Request, env: Env): Promise<Response> {
   const url = new URL(request.url);
   const path = url.pathname.slice(DELEGATED_PREFIX.length);
-  const requestId = /^[0-9a-f]{16}$/.test(request.headers.get(REQUEST_ID_HEADER) ?? '')
-    ? request.headers.get(REQUEST_ID_HEADER)!
-    : newRequestId();
+  const sentId = request.headers.get(REQUEST_ID_HEADER) ?? '';
+  const requestId = /^[0-9a-f]{16}$/.test(sentId) ? sentId : newRequestId();
   const inner = new Request(`https://${API_DOMAIN}${path}${url.search}`, { method: request.method });
   const innerUrl = new URL(inner.url);
   const head = request.method === 'HEAD';

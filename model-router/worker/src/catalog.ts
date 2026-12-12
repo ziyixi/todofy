@@ -83,10 +83,10 @@ export const ROUTES: readonly CatalogRoute[] = [
 /**
  * The binding callers that take the stateless private route (no Durable Object, no stored content, hourly usage
  * rollups): the models each may generate with and embed with. Both may also run their Claude generations as private
- * batches (engine.ts createBatch). `private-app` keeps its allowlist; `private-jobs`, the second private caller, serves
- * unattended batch jobs: Claude Haiku and the embedding model only. Where each stops spending (its monthly cap, and for
- * `private-jobs` the account Anthropic estimate at which it yields to the other apps) is budget.json's, like every
- * caller's.
+ * batches (private-batch.ts createBatch). `private-app` keeps its allowlist; `private-jobs`, the second private caller,
+ * serves unattended batch jobs: Claude Haiku and the embedding model only. Where each stops spending (its monthly cap,
+ * and for `private-jobs` the account Anthropic estimate at which it yields to the other apps) is budget.json's, like
+ * every caller's.
  */
 export interface PrivateCaller {
   generateModels: ReadonlySet<string>;
@@ -107,7 +107,7 @@ const PRIVATE_CALLERS: Readonly<Record<string, PrivateCaller>> = {
 export const PRIVATE_CALLER_APPS: readonly string[] = Object.keys(PRIVATE_CALLERS);
 /** The private caller's policy, or null for every other caller. */
 export function privateCaller(app: string): PrivateCaller | null {
-  return Object.hasOwn(PRIVATE_CALLERS, app) ? PRIVATE_CALLERS[app]! : null;
+  return Object.hasOwn(PRIVATE_CALLERS, app) ? (PRIVATE_CALLERS[app] ?? null) : null;
 }
 /** The owner's console: the one caller that may use every model, effort and output cap. */
 export const CONSOLE_APP = 'console';

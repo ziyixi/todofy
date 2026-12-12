@@ -73,9 +73,7 @@ it('treats a stream ending without its final receipt as an unknown execution', a
 
 it('requires executor configuration and maps network failures to MODEL_EXECUTOR_UNAVAILABLE', async () => {
   type ExecutorEnv = Parameters<typeof executorClient>[0];
-  expect(() => executorClient({} as ExecutorEnv)).toThrowError(
-    expect.objectContaining({ reason: 'MODEL_NOT_CONFIGURED' }),
-  );
+  expect(() => executorClient({} as ExecutorEnv)).toThrow(expect.objectContaining({ reason: 'MODEL_NOT_CONFIGURED' }));
   const client = executorClient(
     {
       CODEX_EXECUTOR_ORIGIN: 'https://executor.example.test',
