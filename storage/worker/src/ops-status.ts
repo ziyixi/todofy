@@ -27,6 +27,8 @@ import { drillOps, type DrillState, type OwnDrill } from './drill.ts';
 import type { ProviderError } from './dropbox.ts';
 import type { QuotaFacts } from './quota.ts';
 import { refusedOps, type RefusedState } from './refusals.ts';
+import { kvOps, type KvBackupState } from './kv-backup.ts';
+import { kvCopyOps, type KvCopyState } from './kv-copy.ts';
 import { vpsOps, type VpsBackupState } from './vps-backup.ts';
 import { copyOps, type VpsCopyState } from './vps-copy.ts';
 
@@ -60,6 +62,10 @@ export interface StatusFacts {
   readonly vps?: VpsBackupState | null;
   /** The second copy of the VPS's backups (vps-copy.ts); absent without the key or the bucket. */
   readonly vpsCopy?: VpsCopyState | null;
+  /** The KV store's backups (kv-backup.ts); absent without its key. */
+  readonly kv?: KvBackupState | null;
+  /** The second copy of the KV store's backups (kv-copy.ts); absent without the key or the bucket. */
+  readonly kvCopy?: KvCopyState | null;
   /** The code backup's runs and drills (code-backup.ts); absent without its key. */
   readonly code?: CodeBackupState | null;
 }
@@ -88,13 +94,15 @@ function providerSignal(facts: StatusFacts, now: number): Item | null {
 
 type OpsPart = { readonly counters: Record<string, number>; readonly signals: readonly Item[] };
 
-/** Refused keys' counters and signals, then the drill's, the VPS's, its copy's and the code backup's when known. */
+/** Refused keys' counters and signals, then the drill's, the VPS's, the KV store's and the code backup's when known. */
 function optionalOps(facts: StatusFacts, now: number): OpsPart[] {
   const parts: OpsPart[] = [];
   if (facts.drill !== undefined) parts.push(drillOps(facts.drill.state, facts.drill.apps, now, facts.drill.own));
   parts.push(refusedOps(facts.refused ?? null, now));
   if (facts.vps !== undefined) parts.push(vpsOps(facts.vps, now));
   if (facts.vpsCopy !== undefined) parts.push(copyOps(facts.vpsCopy, facts.vps?.at ?? null, now));
+  if (facts.kv !== undefined) parts.push(kvOps(facts.kv, now));
+  if (facts.kvCopy !== undefined) parts.push(kvCopyOps(facts.kvCopy, facts.kv?.at ?? null, now));
   if (facts.code !== undefined) parts.push(codeOps(facts.code, now));
   return parts;
 }

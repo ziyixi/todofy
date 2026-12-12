@@ -36,9 +36,11 @@ paths below are routes; a path under one is 404 for a key in force. The three ma
 | `PUT /api/storage/v1/content?key=...` | Binary body and a write precondition | The complete object metadata |
 | `POST /api/storage/v1/content` | Binary concatenation and `X-Storage-Batch` manifest | Complete object metadata in manifest order |
 
-Application keys come from the owner console, except two that the deployment derives, each of which may only create
+Application keys come from the owner console, except three that the deployment derives, each of which may only create
 objects in batches, stat, list and read them in its own namespace: the [VPS backup](docs/vps-backup.md) job's key
-(`vps-copies`) and the [code backup](docs/code-backup.md) workflow's key (`code-copies`).
+(`vps-copies`), the KV store backup's key (`kv-copies`, content-addressed deduplicated second copy in R2 and
+cloud-side Alarm rolling retention into `.storage-trash/`), and the [code backup](docs/code-backup.md) workflow's key
+(`code-copies`).
 
 ### Keys and write access
 
@@ -48,8 +50,8 @@ batches), and replaces revision-matched only a key that matches one of the up to
 gave when creating it (each `*` stands for any run of characters, `/` included), such as a newest-backup pointer; any
 other `If-Match` write is 403 `WRITE_MODE_NOT_ALLOWED` before the body is read. Use an append key for an application
 whose data objects never change once written. A key's access and patterns are fixed: to change them, create a new key
-and revoke the old one. The two derived keys, the VPS backup job's and the code backup workflow's, are append keys
-without patterns.
+and revoke the old one. The three derived keys (VPS backup, KV backup, and code backup) are append keys without
+patterns, so none can overwrite or delete objects.
 
 Control JSON uses the repository wire profile in `storage.objects.v1`; failures use `google.rpc.Status`.
 Keys are relative, at most 1,024 ASCII characters. Segments cannot be empty, `.` or `..`; absolute paths,
@@ -240,6 +242,8 @@ Dropbox:
 | `restore_drill_stale` | warning | An app without a passed restore drill for 35 days (metric `apps`) |
 | `vps_backup_stale` | warning | With the [VPS backup](docs/vps-backup.md) key, no backup committed for 36 hours (metric `has_backup`) |
 | `vps_copy_stale` | warning | A newer VPS backup waited 3 days for its [second copy](docs/vps-backup.md#the-second-copy) in the bucket (metric `has_copy`) |
+| `kv_backup_stale` | warning | With the KV backup key, no `kv-backup-v1` manifest committed for 36 hours (metric `has_backup`) |
+| `kv_copy_stale` | warning | A newer KV backup waited 3 days for its deduplicated R2 second copy in the bucket (metric `has_copy`) |
 | `code_backup_stale` | warning | With the [code backup](docs/code-backup.md) key, no run committed for 36 hours (metric `has_backup`) |
 | `code_drill_stale` | warning | With that key, no run's restore drill passed for 8 days (metric `has_drill`) |
 | `machine_auth_refused` | warning | At least 100 well-formed application keys that are not in force were refused in a UTC day, today or yesterday (metric `refused`) |
@@ -248,7 +252,7 @@ A provider error still occurs while it is newer than the last success, for a ful
 Counters: `total_bytes`, `tier_a_bytes`, `tier_b_bytes`, `namespace_count`, `quota_limit_bytes`,
 `backup_age_seconds` and `machine_refused_today` (refused keys this UTC day, counted by the Worker's isolates and the
 object; a lower bound); with restore drills on, `restore_drill_passed_apps`, `restore_drill_failed_apps` and
-`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`, and with the bucket too, `vps_copy_age_hours`; with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`. `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
+`drill_<app>_age_hours` (hours since that app's last passed drill); with the VPS backup key, `vps_backup_age_hours`, and with the bucket too, `vps_copy_age_hours`; with the KV backup key, `kv_backup_age_hours` and `kv_copy_age_hours`; with the code backup key, `code_backup_age_hours` and `code_drill_age_hours`. `cleanup_by_manifest` and `restore_trash` are described with the manifest cleanup below. The
 operation `scan_sizes` (no target, no until) starts the object scan, or joins a running one, at most once a UTC day;
 it is refused with `not_configured` while Dropbox is disconnected. Its run reads `running` until the scan ends, then
 `succeeded` with the scan's objects, bytes, pages and namespaces, or `failed` with the scan's reason in lower case

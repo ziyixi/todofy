@@ -389,195 +389,47 @@ describe('the op ledger', () => {
 });
 
 describe('the Alarm scheduler', () => {
-  it('runs the job due first, a tie in restore, backup, scan, cleanup, drill, own_drill, copy order, and arms for the earliest next one', () => {
-    expect(
-      dueJob(
-        {
-          restore: Infinity,
-          backup: NOW,
-          scan: Infinity,
-          cleanup: Infinity,
-          drill: NOW - 1,
-          own_drill: Infinity,
-          copy: Infinity,
-        },
-        NOW,
-      ),
-    ).toBe('drill');
-    expect(
-      dueJob(
-        {
-          restore: Infinity,
-          backup: NOW,
-          scan: Infinity,
-          cleanup: Infinity,
-          drill: NOW,
-          own_drill: Infinity,
-          copy: NOW - 1,
-        },
-        NOW,
-      ),
-    ).toBe('copy');
-    expect(
-      dueJob(
-        {
-          restore: Infinity,
-          backup: Infinity,
-          scan: Infinity,
-          cleanup: Infinity,
-          drill: NOW,
-          own_drill: Infinity,
-          copy: NOW,
-        },
-        NOW,
-      ),
-    ).toBe('drill');
-    expect(
-      dueJob(
-        {
-          restore: Infinity,
-          backup: NOW + 5,
-          scan: NOW + 1,
-          cleanup: Infinity,
-          drill: Infinity,
-          own_drill: Infinity,
-          copy: Infinity,
-        },
-        NOW,
-      ),
-    ).toBeNull();
-    expect(
-      dueJob(
-        {
-          restore: Infinity,
-          backup: NOW - 10,
-          scan: NOW - 20,
-          cleanup: Infinity,
-          drill: Infinity,
-          own_drill: Infinity,
-          copy: Infinity,
-        },
-        NOW,
-      ),
-    ).toBe('scan');
-    expect(
-      dueJob(
-        {
-          restore: Infinity,
-          backup: NOW - 20,
-          scan: NOW - 10,
-          cleanup: Infinity,
-          drill: Infinity,
-          own_drill: Infinity,
-          copy: Infinity,
-        },
-        NOW,
-      ),
-    ).toBe('backup');
-    expect(
-      dueJob(
-        {
-          restore: Infinity,
-          backup: NOW,
-          scan: NOW,
-          cleanup: Infinity,
-          drill: Infinity,
-          own_drill: Infinity,
-          copy: Infinity,
-        },
-        NOW,
-      ),
-    ).toBe('backup');
-    expect(
-      dueJob(
-        {
-          restore: NOW,
-          backup: Infinity,
-          scan: Infinity,
-          cleanup: Infinity,
-          drill: Infinity,
-          own_drill: Infinity,
-          copy: Infinity,
-        },
-        NOW,
-      ),
-    ).toBe('restore');
-    expect(
-      dueJob(
-        {
-          restore: Infinity,
-          backup: Infinity,
-          scan: Infinity,
-          cleanup: Infinity,
-          drill: NOW,
-          own_drill: NOW,
-          copy: Infinity,
-        },
-        NOW,
-      ),
-    ).toBe('drill');
-    expect(
-      dueJob(
-        {
-          restore: Infinity,
-          backup: Infinity,
-          scan: Infinity,
-          cleanup: Infinity,
-          drill: NOW,
-          own_drill: NOW - 1,
-          copy: NOW,
-        },
-        NOW,
-      ),
-    ).toBe('own_drill');
-    expect(
-      nextAlarm(
-        {
-          restore: Infinity,
-          backup: NOW + 86_400_000,
-          scan: NOW + 1000,
-          cleanup: Infinity,
-          drill: Infinity,
-          own_drill: Infinity,
-          copy: Infinity,
-        },
-        NOW,
-      ),
-    ).toBe(NOW + 1000);
-    expect(
-      nextAlarm(
-        {
-          restore: Infinity,
-          backup: 0,
-          scan: Infinity,
-          cleanup: Infinity,
-          drill: Infinity,
-          own_drill: Infinity,
-          copy: Infinity,
-        },
-        NOW + 1000,
-      ),
-    ).toBe(NOW + 1000);
-    expect(
-      nextAlarm(
-        {
-          restore: Infinity,
-          backup: Infinity,
-          scan: Infinity,
-          cleanup: Infinity,
-          drill: Infinity,
-          own_drill: Infinity,
-          copy: Infinity,
-        },
-        NOW,
-      ),
-    ).toBeNull();
+  it('runs the job due first, a tie in restore, backup, scan, cleanup, drill, own_drill, copy, kv_copy order, and arms for the earliest next one', () => {
+    const base = {
+      restore: Infinity,
+      backup: Infinity,
+      scan: Infinity,
+      cleanup: Infinity,
+      drill: Infinity,
+      own_drill: Infinity,
+      copy: Infinity,
+      kv_copy: Infinity,
+    };
+    expect(dueJob({ ...base, backup: NOW, drill: NOW - 1 }, NOW)).toBe('drill');
+    expect(dueJob({ ...base, backup: NOW, drill: NOW, copy: NOW - 1 }, NOW)).toBe('copy');
+    expect(dueJob({ ...base, drill: NOW, copy: NOW }, NOW)).toBe('drill');
+    expect(dueJob({ ...base, copy: NOW, kv_copy: NOW - 1 }, NOW)).toBe('kv_copy');
+    expect(dueJob({ ...base, copy: NOW, kv_copy: NOW }, NOW)).toBe('copy');
+    expect(dueJob({ ...base, backup: NOW + 5, scan: NOW + 1 }, NOW)).toBeNull();
+    expect(dueJob({ ...base, backup: NOW - 10, scan: NOW - 20 }, NOW)).toBe('scan');
+    expect(dueJob({ ...base, backup: NOW - 20, scan: NOW - 10 }, NOW)).toBe('backup');
+    expect(dueJob({ ...base, backup: NOW, scan: NOW }, NOW)).toBe('backup');
+    expect(dueJob({ ...base, restore: NOW }, NOW)).toBe('restore');
+    expect(dueJob({ ...base, drill: NOW, own_drill: NOW }, NOW)).toBe('drill');
+    expect(dueJob({ ...base, drill: NOW, own_drill: NOW - 1, copy: NOW }, NOW)).toBe('own_drill');
+    expect(nextAlarm({ ...base, backup: NOW + 86_400_000, scan: NOW + 1000 }, NOW)).toBe(NOW + 1000);
+    expect(nextAlarm({ ...base, backup: 0 }, NOW + 1000)).toBe(NOW + 1000);
+    expect(nextAlarm(base, NOW)).toBeNull();
   });
 
-  it('interleaves a running scan, a backup job, a cleanup, the restore drills and a copy a run at a time, so none starves another', () => {
-    const dues = { restore: Infinity, backup: NOW, scan: NOW, cleanup: NOW, drill: NOW, own_drill: NOW, copy: NOW };
+  it('interleaves a running scan, a backup job, a cleanup, the restore drills and copies a run at a time, so none starves another', () => {
+    const dues = {
+      restore: Infinity,
+      backup: NOW,
+      scan: NOW,
+      cleanup: NOW,
+      drill: NOW,
+      own_drill: NOW,
+      copy: NOW,
+      kv_copy: NOW,
+    };
     const ran: string[] = [];
-    for (let at = NOW; ran.length < 12; at += 1000) {
+    for (let at = NOW; ran.length < 14; at += 1000) {
       const job = dueJob(dues, at);
       if (job === null) continue;
       ran.push(job);
@@ -590,12 +442,14 @@ describe('the Alarm scheduler', () => {
       'drill',
       'own_drill',
       'copy',
+      'kv_copy',
       'backup',
       'scan',
       'cleanup',
       'drill',
       'own_drill',
       'copy',
+      'kv_copy',
     ]);
   });
 });

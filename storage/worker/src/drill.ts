@@ -26,6 +26,7 @@ import { Code, RpcError } from '@ziyixi/proto/rpc-status';
 import { folderNames, isCount, isRecord, newestSnapshot, SNAPSHOT_FORMAT, snapshotFiles } from './drill-snapshot.ts';
 import type { Dropbox } from './dropbox.ts';
 import { providerPath, providerRoot } from './keys.ts';
+import { KV_BASE_MANIFEST, KV_MANIFEST_FORMAT, parseKvManifest } from './kv-backup.ts';
 
 const DAY_MS = 86_400_000;
 /** A passed drill is repeated after this long; a failed one after DRILL_RETRY_MS. */
@@ -280,11 +281,11 @@ function validPart(
   );
 }
 
-/** A manifest's plan: a native snapshot's check-only files (snapshotPlan), or the tables of the shared shape. */
+/** A manifest's plan: a native snapshot's or kv-backup-v1's check-only files, or the tables of the shared shape. */
 export function planOf(manifest: unknown, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
-  return isRecord(manifest) && manifest.format === SNAPSHOT_FORMAT
-    ? snapshotPlan(manifest, backup)
-    : tablesPlan(manifest, backup);
+  if (isRecord(manifest) && manifest.format === SNAPSHOT_FORMAT) return snapshotPlan(manifest, backup);
+  if (isRecord(manifest) && manifest.format === KV_MANIFEST_FORMAT) return kvPlan(manifest, backup);
+  return tablesPlan(manifest, backup);
 }
 
 /**
@@ -325,6 +326,16 @@ function snapshotPlan(manifest: Record<string, unknown>, backup: string): { tabl
   if (files.length > MAX_PARTS || files.some((file) => file.bytes > MAX_PART_BYTES))
     throw new DrillFailure('too_large');
   return { tables: [], parts: files.map((file) => ({ table: CHECK_ONLY, rows: 0, ...file })) };
+}
+
+/** A KV store base backup's plan (kv-backup.ts): no tables, and every content-addressed object a CHECK_ONLY part. */
+function kvPlan(manifest: Record<string, unknown>, backup: string): { tables: PlanTable[]; parts: PlanPart[] } {
+  const parsed = parseKvManifest(manifest);
+  if (parsed === null || parsed.kind !== 'base' || !KV_BASE_MANIFEST.test(backup))
+    throw new DrillFailure('manifest_invalid');
+  if (parsed.objects.length > MAX_PARTS || parsed.objects.some((item) => item.bytes > MAX_PART_BYTES))
+    throw new DrillFailure('too_large');
+  return { tables: [], parts: parsed.objects.map((item) => ({ table: CHECK_ONLY, rows: 0, ...item })) };
 }
 
 /** A manifest's bytes, parsed and planned (planOf); DrillFailure `manifest_invalid` when they are no JSON. */
@@ -619,7 +630,8 @@ async function plannedParts(source: DrillSource, job: DrillJob): Promise<PlanPar
   let body: ReadableStream<Uint8Array> | null;
   let bytes: Uint8Array;
   try {
-    body = await source.open(job.backup + MANIFEST);
+    const key = job.backup.endsWith('.json') ? job.backup : job.backup + MANIFEST;
+    body = await source.open(key);
     if (body === null) throw new DrillFailure('part_missing');
     bytes = await readBounded(body, MAX_MANIFEST_BYTES);
   } catch (error) {
@@ -845,9 +857,18 @@ export function dropboxSource(dropbox: Pick<Dropbox, 'json' | 'download'>, names
     }
     return null;
   };
+  const newestKvBase = async (): Promise<{ backup: string; manifest: Uint8Array } | null> => {
+    const names = (await folderNames(dropbox, providerRoot(namespace) + '/manifests')) ?? [];
+    const bases = names.map((name) => 'manifests/' + name).filter((key) => KV_BASE_MANIFEST.test(key));
+    for (const backup of bases.sort().reverse().slice(0, NEWEST_TRIES)) {
+      const manifest = await read(backup);
+      if (manifest !== null) return { backup, manifest };
+    }
+    return null;
+  };
   return {
     async newest() {
-      return (await newestBackup()) ?? (await newestSnapshot(dropbox, namespace, read));
+      return (await newestBackup()) ?? (await newestSnapshot(dropbox, namespace, read)) ?? (await newestKvBase());
     },
     open,
   };
