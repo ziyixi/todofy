@@ -16,30 +16,6 @@
     "Toggle": 7,
     "sheet": 1
   },
-  "tasks/mac/Sources/TasksApp/Planning/GoalsPage.swift": {
-    "Form": 1,
-    "Menu": 1,
-    "Picker": 3,
-    "TextField": 14,
-    "Toggle": 4,
-    "menuStyle": 1,
-    "pickerStyle": 1,
-    "sheet": 1,
-    "systemButtonStyle": 4,
-    "toggleStyle": 2
-  },
-  "tasks/mac/Sources/TasksApp/Planning/GtdPage.swift": {
-    "Picker": 3,
-    "ProgressView": 4,
-    "pickerStyle": 2,
-    "systemButtonStyle": 1
-  },
-  "tasks/mac/Sources/TasksApp/Planning/MailPage.swift": {
-    "Picker": 2,
-    "confirmationDialog": 1,
-    "sheet": 1,
-    "systemButtonStyle": 5
-  },
   "tasks/mac/Sources/TasksApp/Planning/WeeklyReview.swift": {
     "Picker": 1,
     "Toggle": 1,

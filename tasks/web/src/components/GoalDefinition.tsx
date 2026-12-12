@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Check, Circle, ExternalLink } from 'lucide-react';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
 import { KeyResultSchema, type KeyResult } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
+import DescriptionMarkdown from './DescriptionMarkdown';
 import { goalDate } from './GoalProgress';
 
 // feature: goals.milestones
@@ -50,7 +51,12 @@ export function GoalDefinition({
           )}
         </dl>
       )}
-      {goal.notes && <p className="goal-notes goal-preserve-lines">{goal.notes}</p>}
+      {goal.notes && (
+        // feature: goals.notes.markdown
+        <div className="goal-notes description-preview">
+          <DescriptionMarkdown>{goal.notes}</DescriptionMarkdown>
+        </div>
+      )}
       {goal.kind === 'outcome' ? (
         <section className="goal-outcomes" aria-labelledby="goal-outcomes-heading">
           <div className="goal-section-heading">

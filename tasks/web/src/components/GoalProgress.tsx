@@ -4,6 +4,7 @@ import type { GoalProgress as Progress } from '@ziyixi/proto/tasks/ui/v1/goals_p
 import { api, describeError } from '../api';
 import { dateLabel, todayDate } from '../dates';
 import { Dialog } from './Dialog';
+import DescriptionMarkdown from './DescriptionMarkdown';
 
 export function goalDate(time?: { seconds: bigint }, timeZone?: string) {
   if (!time) return '';
@@ -87,7 +88,9 @@ export function GoalProgress({
                 </button>
               </div>
             </div>
-            <p className="goal-preserve-lines">{entry.note}</p>
+            <div className="goal-progress-note description-preview">
+              <DescriptionMarkdown>{entry.note}</DescriptionMarkdown>
+            </div>
             {entry.evidenceUrl && (
               <a className="goal-evidence" href={entry.evidenceUrl} target="_blank" rel="noopener noreferrer">
                 <ExternalLink size={13} />
