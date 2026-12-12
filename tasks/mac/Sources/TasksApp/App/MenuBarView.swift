@@ -10,34 +10,34 @@ struct MenuBarLabel: View {
     @State private var planning = PlanningModel.shared
 
     var body: some View {
-        let now = surfaces.tick
+        let (icon, title) = content(now: surfaces.tick)
+        // A menu bar item shows a Label's icon alone unless asked for both.
+        Label {
+            Text(title).monospacedDigit()
+        } icon: {
+            Image(nsImage: icon)
+        }
+        .labelStyle(.titleAndIcon)
+    }
+
+    private func content(now: Date) -> (NSImage, String) {
         if let timer = surfaces.timer, timer.state == .running || timer.state == .paused {
             let elapsed = surfaces.elapsed(now: now)
             let target = timer.targetSeconds ?? 0
-            Label {
-                Text(Clock.duration(target > 0 ? max(0, target - elapsed) : elapsed)).monospacedDigit()
-            } icon: {
-                Image(nsImage: MenuBarIcon.image(progress: TimerRing.progress(elapsed: elapsed, target: target),
-                                                 center: timer.state == .running ? .running : .pause))
-            }
-        } else if surfaces.breakEnd != nil {
-            let left = surfaces.breakLeft(now: now)
-            Label {
-                Text(Clock.duration(left)).monospacedDigit()
-            } icon: {
-                Image(nsImage: MenuBarIcon.image(progress: 1 - Double(left) / Double(max(1, surfaces.breakSeconds)), center: .cup))
-            }
-        } else {
-            let day = planning.day(planning.today)
-            let open = day?.taskIds.count ?? 0
-            let done = day?.doneTaskIds.count ?? 0
-            Label {
-                Text(open > 0 ? "\(open)" : "")
-            } icon: {
-                Image(nsImage: MenuBarIcon.image(progress: open + done > 0 ? Double(done) / Double(open + done) : 0,
-                                                 center: open == 0 && done > 0 ? .check : .none))
-            }
+            let icon = MenuBarIcon.image(progress: TimerRing.progress(elapsed: elapsed, target: target),
+                                         center: timer.state == .running ? .running : .pause)
+            return (icon, Clock.duration(target > 0 ? max(0, target - elapsed) : elapsed))
         }
+        if surfaces.breakEnd != nil {
+            let left = surfaces.breakLeft(now: now)
+            return (MenuBarIcon.image(progress: 0, center: .cup), Clock.duration(left))
+        }
+        let day = planning.day(planning.today)
+        let open = day?.taskIds.count ?? 0
+        let done = day?.doneTaskIds.count ?? 0
+        let icon = MenuBarIcon.image(progress: open + done > 0 ? Double(done) / Double(open + done) : 0,
+                                     center: open == 0 && done > 0 ? .check : .none)
+        return (icon, open > 0 ? "\(open)" : "")
     }
 }
 
