@@ -382,8 +382,10 @@ ts_source_library(
         "//proto/todofy/report/v1:ts",
         "//proto/ts:wire-json",
         "//todofy/web:node_modules/@tanstack/react-query",
+        "//todofy/web:node_modules/@ziyixi/ui-kit",
         "//todofy/web:node_modules/lucide-react",
         "//todofy/web:node_modules/react",
+        "//todofy/web:node_modules/react-dom",
     ],
 )
 
@@ -493,7 +495,9 @@ ts_source_library(
         ":src__components__ui",
         "//proto/todofy/ui/v1:ts",
         "//todofy/web:node_modules/@tanstack/react-query",
+        "//todofy/web:node_modules/@ziyixi/ui-kit",
         "//todofy/web:node_modules/react",
+        "//todofy/web:node_modules/react-dom",
     ],
 )
 
@@ -542,6 +546,7 @@ js_library(
         ":src__queryClient",
         ":src__routes",
         "//todofy/web:node_modules/@tanstack/react-query",
+        "//todofy/web:node_modules/@ziyixi/ui-kit",
         "//todofy/web:node_modules/@ziyixi/ui-shell",
         "//todofy/web:node_modules/@ziyixi/ui-tokens",
         "//todofy/web:node_modules/react",

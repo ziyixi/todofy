@@ -199,7 +199,7 @@ export const textField: ComponentDoc = {
   use: ['输入一段文字、一个数字、一条搜索。'],
   avoid: [
     '用 placeholder 代替标签：一输入就看不见了。',
-    '日期用 <input type="date">：浏览器的日历和设计语言不一致，日期面板会加进组件库。',
+    '日期和时间用 <input type="date">：用 DateField 和 TimeField。',
   ],
   access: ['标签用 <label for> 连到框；提示和错误用 aria-describedby 连上，错误时 aria-invalid="true"。'],
 };

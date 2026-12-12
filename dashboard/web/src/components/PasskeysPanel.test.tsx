@@ -1,5 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { describe, expect, it } from 'vitest';
 import { healthy } from '../test/fixtures';
 import { passkeyStatus } from '../test/ops-fixtures';
@@ -46,7 +47,7 @@ describe('通行密钥', () => {
     renderApp('#/apps/home');
     const panel = await screen.findByRole('region', { name: '通行密钥' });
     await within(panel).findByText(/登记窗口开着/);
-    await user.selectOptions(within(panel).getByLabelText('设备'), 'laptop');
+    await chooseOption(user, within(panel).getByLabelText('设备'), '笔记本');
     await user.click(within(panel).getByRole('button', { name: '登记这台设备' }));
     expect(await within(panel).findByText('已登记这台设备的通行密钥。')).toBeInTheDocument();
     expect(JSON.parse(finished[0]?.body ?? '{}')).toMatchObject({

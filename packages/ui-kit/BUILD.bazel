@@ -9,12 +9,20 @@ package(default_visibility = ["//packages/ui-kit:__subpackages__"])
 
 exports_files(
     [
-        "components.toml",
         "package.json",
         "tsconfig.json",
         "vitest.config.ts",
     ],
     visibility = ["//packages/ui-kit:__subpackages__"],
+)
+
+# The registry is also read by rule UI-KIT's check, which holds its Mac names to the Swift sources.
+exports_files(
+    ["components.toml"],
+    visibility = [
+        "//packages/ui-kit:__subpackages__",
+        "//tools/web-controls:__pkg__",
+    ],
 )
 
 npm_link_all_packages(name = "node_modules")

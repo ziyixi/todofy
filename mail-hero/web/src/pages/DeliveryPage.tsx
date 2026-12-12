@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Select } from '@ziyixi/ui-kit';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { AlertCircle, ArrowLeft, ArrowRight, Ban, Clock3, RefreshCw, Repeat2, Send } from 'lucide-react';
@@ -445,16 +446,18 @@ function ReplayModal({
         <strong>这可能再次触发目标服务的业务操作。</strong> 新事件会获得新的
         ID，可选择不同目标；普通网络重试请选择“重试原事件”。
       </p>
-      <label className="field">
-        <span>目标</span>
-        <select value={endpointId} onChange={(event) => setEndpointId(event.target.value)}>
-          {endpoints?.map((endpoint) => (
-            <option key={endpoint.name} value={idOf(endpoint.name)}>
-              {endpoint.displayName} · {endpoint.uri}
-            </option>
-          ))}
-        </select>
-      </label>
+      <Select<string>
+        label="目标"
+        showLabel
+        value={endpointId || null}
+        placeholder="选择目标"
+        options={(endpoints ?? []).map((endpoint) => ({
+          value: idOf(endpoint.name),
+          label: endpoint.displayName,
+          detail: endpoint.uri,
+        }))}
+        onChange={setEndpointId}
+      />
       {error && <p className="inline-error">{error}</p>}
     </Modal>
   );

@@ -1,3 +1,4 @@
+import { DateField, Segmented, Select, TextField, TimeField, dayOf, shiftDay } from '@ziyixi/ui-kit';
 import { useState, type FormEvent } from 'react';
 import {
   ANOMALY_FACTOR,
@@ -27,6 +28,16 @@ import { Button, Grid, More, Notice, Pill } from './ui';
 /** How far back the history goes (GetUsageHistory `days`): a month, a quarter, all Home keeps. */
 const RANGES = [30, 90, 400] as const;
 type Range = (typeof RANGES)[number];
+const RANGE_OPTIONS = RANGES.map((days) => ({
+  value: days,
+  label: days === 400 ? '全部（400 天）' : `${String(days)} 天`,
+}));
+/** The lines the history and a window can be about (a window may also be about every line). */
+const LINE_OPTIONS = HISTORY_LINES.map((id) => ({ value: id, label: QUOTA[id] }));
+const WINDOW_LINE_OPTIONS: { value: QuotaResource | 'all'; label: string }[] = [
+  ...LINE_OPTIONS,
+  { value: 'all', label: '全部额度' },
+];
 const HOUR_MS = 3_600_000;
 
 function amount(line: QuotaResource, value: number): string {
@@ -62,29 +73,8 @@ export function UsagePanel({ reg, now }: { reg: Reg; now: Date }) {
           <AnomalyNotice key={anomaly.quota} anomaly={anomaly} />
         ))}
         <div className="usage-controls">
-          <label className="field">
-            <span className="small muted">额度</span>
-            <select value={line} onChange={(event) => setLine(event.target.value as QuotaResource)}>
-              {HISTORY_LINES.map((id) => (
-                <option key={id} value={id}>
-                  {QUOTA[id]}
-                </option>
-              ))}
-            </select>
-          </label>
-          <div className="segmented" role="group" aria-label="时间范围">
-            {RANGES.map((days) => (
-              <button
-                key={days}
-                type="button"
-                className={`seg-btn${range === days ? ' is-active' : ''}`}
-                aria-pressed={range === days}
-                onClick={() => setRange(days)}
-              >
-                {days === 400 ? '全部（400 天）' : `${String(days)} 天`}
-              </button>
-            ))}
-          </div>
+          <Select<QuotaResource> label="额度" showLabel value={line} options={LINE_OPTIONS} onChange={setLine} />
+          <Segmented<Range> label="时间范围" options={RANGE_OPTIONS} value={range} onChange={setRange} />
         </div>
         {data && data.quota === line ? <DailyHistory reg={reg} history={data} /> : <p className="empty">正在读取…</p>}
         <More>
@@ -290,25 +280,35 @@ function WindowsSection({ windows, now }: { windows: readonly UsageWindow[]; now
   );
 }
 
-/** A `<input type="datetime-local">` value (the browser's zone) of an instant, to the minute. */
-function localInput(at: Date): string {
-  const shifted = new Date(at.getTime() - at.getTimezoneOffset() * 60_000);
-  return shifted.toISOString().slice(0, 16);
+/** The browser-local day (YYYY-MM-DD) and time (HH:MM) of an instant, to the minute. */
+function localMoment(at: Date): { day: string; time: string } {
+  const time = `${String(at.getHours()).padStart(2, '0')}:${String(at.getMinutes()).padStart(2, '0')}`;
+  return { day: dayOf(at), time };
+}
+
+/** The instant of a local day and time, or null while either is missing. */
+function instantOf(moment: { day: string; time: string }): Date | null {
+  return moment.day === '' || moment.time === '' ? null : new Date(`${moment.day}T${moment.time}:00`);
 }
 
 function WindowForm({ now }: { now: Date }) {
   const add = useOpsWrite((ask: UsageWindowAsk) => api.addUsageWindow(ask, newRequestId()));
   const [quota, setQuota] = useState<QuotaResource | 'all'>(FIRST_LINE);
-  const [start, setStart] = useState(() => localInput(now));
-  const [end, setEnd] = useState(() => localInput(new Date(now.getTime() + 24 * HOUR_MS)));
+  const [start, setStart] = useState(() => localMoment(now));
+  const [end, setEnd] = useState(() => localMoment(new Date(now.getTime() + 24 * HOUR_MS)));
+  const today = dayOf(now);
   const [extra, setExtra] = useState('');
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   function submit(event: FormEvent) {
     event.preventDefault();
-    const startsAt = new Date(start);
-    const endsAt = new Date(end);
+    const startsAt = instantOf(start);
+    const endsAt = instantOf(end);
     const expected = quota === 'all' || extra.trim() === '' ? null : Number(extra);
-    if (Number.isNaN(startsAt.getTime()) || Number.isNaN(endsAt.getTime()) || endsAt <= startsAt) {
+    if (startsAt === null || endsAt === null) {
+      setMessage({ ok: false, text: '开始和结束都要有日期和时间。' });
+      return;
+    }
+    if (endsAt <= startsAt) {
       setMessage({ ok: false, text: '结束时间要晚于开始时间。' });
       return;
     }
@@ -335,46 +335,45 @@ function WindowForm({ now }: { now: Date }) {
   return (
     <form className="panel usage-form" onSubmit={submit} aria-label="登记窗口">
       <div className="usage-form-fields">
-        <label className="field">
-          <span className="small muted">额度</span>
-          <select value={quota} onChange={(event) => setQuota(event.target.value as QuotaResource | 'all')}>
-            {HISTORY_LINES.map((id) => (
-              <option key={id} value={id}>
-                {QUOTA[id]}
-              </option>
-            ))}
-            <option value="all">全部额度</option>
-          </select>
-        </label>
-        <label className="field">
-          <span className="small muted">开始（本地时间）</span>
-          <input type="datetime-local" value={start} onChange={(event) => setStart(event.target.value)} required />
-        </label>
-        <label className="field">
-          <span className="small muted">结束（本地时间）</span>
-          <input type="datetime-local" value={end} onChange={(event) => setEnd(event.target.value)} required />
-        </label>
-        <label className="field">
-          <span className="small muted">
-            预计多用（
-            {quota === 'all'
+        <Select<QuotaResource | 'all'>
+          label="额度"
+          showLabel
+          value={quota}
+          options={WINDOW_LINE_OPTIONS}
+          onChange={setQuota}
+        />
+        <DateField
+          label="开始日期"
+          showLabel
+          value={start.day}
+          min={shiftDay(today, -7)}
+          max={shiftDay(today, 30)}
+          onChange={(day) => setStart({ ...start, day })}
+        />
+        <TimeField label="开始时间" value={start.time} onChange={(time) => setStart({ ...start, time })} />
+        <DateField
+          label="结束日期"
+          showLabel
+          value={end.day}
+          min={start.day}
+          onChange={(day) => setEnd({ ...end, day })}
+        />
+        <TimeField label="结束时间" value={end.time} onChange={(time) => setEnd({ ...end, time })} />
+        <TextField
+          label={`预计多用（${
+            quota === 'all'
               ? '全部额度不填'
-              : `单位：${formatQuantity(0, QUOTA_UNIT[quota]).replace(/^0\s*/, '')}，可不填`}
-            ）
-          </span>
-          <input
-            type="number"
-            min="0"
-            step="any"
-            inputMode="decimal"
-            value={extra}
-            disabled={quota === 'all'}
-            onChange={(event) => setExtra(event.target.value)}
-          />
-        </label>
+              : `单位：${formatQuantity(0, QUOTA_UNIT[quota]).replace(/^0\s*/, '')}，可不填`
+          }）`}
+          inputMode="decimal"
+          value={extra}
+          disabled={quota === 'all'}
+          onChange={setExtra}
+        />
       </div>
       <p className="small muted">
-        开始最早可以是 7 天前（解释已经发生的用量），最晚 30 天后；不填预计增量的窗口只用于解释异常，不影响预测。
+        时间都是本地时间。开始最早可以是 7 天前（解释已经发生的用量），最晚 30
+        天后；不填预计增量的窗口只用于解释异常，不影响预测。
       </p>
       <div className="cluster">
         <Button type="submit" variant="primary" disabled={add.isPending}>

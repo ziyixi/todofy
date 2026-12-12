@@ -10,6 +10,7 @@ import { Requests } from './Requests';
 import { Failure, Loading } from './components';
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
+import '@ziyixi/ui-kit/kit.css';
 import './style.css';
 
 function currentRoute() {

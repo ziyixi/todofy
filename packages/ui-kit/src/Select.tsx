@@ -20,6 +20,8 @@ export interface SelectProps<T> {
   disabled?: boolean;
   /** An icon at the trigger's start. */
   icon?: ReactNode;
+  /** Take the focus when a dialog opens (a dialog focuses the first element marked `data-autofocus`). */
+  firstFocus?: boolean;
 }
 
 /**
@@ -27,7 +29,7 @@ export interface SelectProps<T> {
  * with the chosen option ticked. Arrow keys, Home/End and typed letters move; Enter or a click picks; Escape closes.
  */
 export function Select<T extends string | number>(props: SelectProps<T>) {
-  const { label, showLabel, value, options, placeholder = '未选择', size = 'm', disabled, icon } = props;
+  const { label, showLabel, value, options, placeholder = '未选择', size = 'm', disabled, icon, firstFocus } = props;
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState<false | 'mouse' | 'keyboard'>(false);
@@ -54,6 +56,7 @@ export function Select<T extends string | number>(props: SelectProps<T>) {
       aria-label={showLabel ? undefined : `${label}：${current?.label ?? placeholder}`}
       aria-labelledby={showLabel ? `${id}-label ${id}` : undefined}
       disabled={disabled}
+      data-autofocus={firstFocus ? '' : undefined}
       onClick={(event) => setOpen(open ? false : event.detail === 0 ? 'keyboard' : 'mouse')}
       onKeyDown={onKeyDown}
     >

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { chooseDay } from '@ziyixi/ui-kit/testing';
 import { create } from '@ziyixi/proto/protobuf';
 import { Code } from '@ziyixi/proto/rpc-status';
 import {
@@ -12,6 +13,14 @@ import { timeOf, timestamp } from '../api/client';
 import { installFakeServer, rpcError, type FakeServer } from '../test/fakeServer';
 import { overview, renderAt } from '../test/fixtures';
 import DashboardPage from './DashboardPage';
+
+/** The kit's helpers drive a user's clicks; these tests click with fireEvent. */
+const clicker = {
+  click: (element: Element) => {
+    fireEvent.click(element);
+    return Promise.resolve();
+  },
+};
 
 // The browser zone drives the windows and labels: pin it and the clock.
 beforeAll(() => {
@@ -192,11 +201,11 @@ it('turns inclusive local dates into local midnights with an exact exclusive end
   const { container } = open();
   await screen.findByText('投递趋势');
   fireEvent.click(screen.getByRole('button', { name: '自选日期' }));
-  expect(screen.getByLabelText<HTMLInputElement>('开始日期').value).toBe('2026-10-28');
-  expect(screen.getByLabelText<HTMLInputElement>('结束日期（含）').value).toBe('2026-11-03');
+  expect(screen.getByLabelText('开始日期').textContent).toContain('10月28日');
+  expect(screen.getByLabelText('结束日期（含）').textContent).toContain('11月3日');
   const apply = async (from: string, last: string, expected: Record<string, string>) => {
-    fireEvent.change(screen.getByLabelText('开始日期'), { target: { value: from } });
-    fireEvent.change(screen.getByLabelText('结束日期（含）'), { target: { value: last } });
+    await chooseDay(clicker, screen.getByLabelText('开始日期'), from);
+    await chooseDay(clicker, screen.getByLabelText('结束日期（含）'), last);
     fireEvent.click(screen.getByRole('button', { name: '应用日期' }));
     await waitFor(() => expect(lastWindow()).toEqual({ ...expected, bucket: 'day', tz: zone }));
   };
@@ -206,7 +215,7 @@ it('turns inclusive local dates into local midnights with an exact exclusive end
   );
   await apply('2026-03-07', '2026-03-08', { from: '2026-03-07T08:00:00.000Z', to: '2026-03-09T07:00:00.000Z' });
   await apply('2026-09-01', '2026-11-29', { from: '2026-09-01T07:00:00.000Z', to: '2026-11-30T08:00:00.000Z' });
-  fireEvent.change(screen.getByLabelText('结束日期（含）'), { target: { value: '2026-11-30' } });
+  await chooseDay(clicker, screen.getByLabelText('结束日期（含）'), '2026-11-30');
   expect(screen.getByRole('alert').textContent).toContain('一次最多查看 90 天');
   expect(screen.getByRole<HTMLButtonElement>('button', { name: '应用日期' }).disabled).toBe(true);
   expect(container.innerHTML).not.toContain('UTC');

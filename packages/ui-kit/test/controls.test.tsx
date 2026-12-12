@@ -2,7 +2,18 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createRef, useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
-import { Button, Checkbox, IconButton, Pager, Segmented, Switch, Tabs, TextField, moveIndex } from '../src/index.ts';
+import {
+  Button,
+  Checkbox,
+  ChoiceCards,
+  IconButton,
+  Pager,
+  Segmented,
+  Switch,
+  Tabs,
+  TextField,
+  moveIndex,
+} from '../src/index.ts';
 
 describe('buttons', () => {
   it('draw the kit classes and never submit a form by accident', () => {
@@ -133,6 +144,59 @@ describe('check boxes and switches', () => {
     expect(toggle).toHaveAttribute('aria-checked', 'true');
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('name a switch by its title and describe it with its detail', () => {
+    render(
+      <Switch checked={false} onChange={() => {}} detail="恢复后按限流逐条发送。">
+        暂停投递
+      </Switch>,
+    );
+    const toggle = screen.getByRole('switch', { name: '暂停投递' });
+    expect(toggle).toHaveAccessibleDescription('恢复后按限流逐条发送。');
+  });
+});
+
+describe('choice cards', () => {
+  const MODES = [
+    { value: 'archive', title: '仅收件', detail: '只保存。' },
+    { value: 'forward', title: '自动投递', detail: '发往目标。' },
+    { value: 'later', title: '以后再说', disabled: true },
+  ] as const;
+
+  it('choose one card by click or arrows, as a radio group with one tab stop', async () => {
+    const user = userEvent.setup();
+    const onPick = vi.fn();
+    function Host() {
+      const [mode, setMode] = useState<string>('archive');
+      return (
+        <ChoiceCards
+          label="邮件处理"
+          options={MODES}
+          value={mode}
+          onChange={(next) => {
+            setMode(next);
+            onPick(next);
+          }}
+        />
+      );
+    }
+    render(<Host />);
+    expect(screen.getByRole('radiogroup', { name: '邮件处理' })).toBeInTheDocument();
+    const archive = screen.getByRole('radio', { name: '仅收件' });
+    const forward = screen.getByRole('radio', { name: '自动投递' });
+    expect(archive).toHaveAccessibleDescription('只保存。');
+    expect(archive).toHaveAttribute('aria-checked', 'true');
+    expect(archive).toHaveAttribute('tabindex', '0');
+    expect(forward).toHaveAttribute('tabindex', '-1');
+    await user.click(forward);
+    expect(onPick).toHaveBeenLastCalledWith('forward');
+    expect(forward).toHaveAttribute('aria-checked', 'true');
+    // The disabled card is skipped: from the last enabled card the arrow wraps to the first.
+    await user.keyboard('{ArrowDown}');
+    expect(onPick).toHaveBeenLastCalledWith('archive');
+    expect(archive).toHaveFocus();
+    expect(screen.getByRole('radio', { name: '以后再说' })).toBeDisabled();
   });
 });
 

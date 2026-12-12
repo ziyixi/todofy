@@ -2,6 +2,7 @@ import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { setup } from '../test/fixtures';
+import { chooseOption } from '@ziyixi/ui-kit/testing';
 import { apiError, mockApi, renderApp } from '../test/harness';
 
 describe('model settings', () => {
@@ -23,18 +24,18 @@ describe('model settings', () => {
       },
     });
     const view = renderApp('/setup');
-    const mail = await screen.findByLabelText('逐封邮件摘要');
-    expect(screen.getAllByRole('option', { name: /Sol 6.1 · Codex 订阅/ })).toHaveLength(2);
-    expect(screen.getAllByRole('option', { name: /Sol 6.1 · OpenAI API/ })).toHaveLength(2);
-    expect(screen.getAllByRole('option', { name: /gpt-6-astra.*未配置/ })[0]).toBeDisabled();
-    await user.selectOptions(mail, 'openai/gpt-6.1-sol');
-    await user.selectOptions(screen.getByLabelText('日报与推荐'), 'openai/gpt-6.1-sol');
+    await user.click(await screen.findByLabelText('逐封邮件摘要'));
+    expect(screen.getByRole('option', { name: /Sol 6.1 · Codex 订阅/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /Sol 6.1 · OpenAI API/ })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: /gpt-6-astra.*未配置/ })).toHaveAttribute('aria-disabled', 'true');
+    await user.click(screen.getByRole('option', { name: /\(openai\/gpt-6\.1-sol\)/ }));
+    await chooseOption(user, screen.getByLabelText('日报与推荐'), /\(openai\/gpt-6\.1-sol\)/);
     await user.click(screen.getByRole('button', { name: '保存模型' }));
     await waitFor(() => expect(settings.etag).toBe('2'));
     view.unmount();
     renderApp('/setup');
-    expect(await screen.findByLabelText('逐封邮件摘要')).toHaveValue('openai/gpt-6.1-sol');
-    expect(screen.getByLabelText('日报与推荐')).toHaveValue('openai/gpt-6.1-sol');
+    expect(await screen.findByLabelText('逐封邮件摘要')).toHaveTextContent('(openai/gpt-6.1-sol)');
+    expect(screen.getByLabelText('日报与推荐')).toHaveTextContent('(openai/gpt-6.1-sol)');
     expect(calls.filter((call) => call.method !== 'GET')).toHaveLength(1);
   });
 
@@ -50,10 +51,9 @@ describe('model settings', () => {
       },
     });
     renderApp('/setup');
-    const mail = await screen.findByLabelText('逐封邮件摘要');
-    expect(mail).toHaveValue('gemini-3.5-flash-lite');
-    expect(screen.getByLabelText('日报与推荐')).toHaveValue('gemini-3.8-flash');
-    await user.selectOptions(mail, 'gpt-6.1-sol');
+    expect(await screen.findByLabelText('逐封邮件摘要')).toHaveTextContent('gemini-3.5-flash-lite');
+    expect(screen.getByLabelText('日报与推荐')).toHaveTextContent('gemini-3.8-flash');
+    await chooseOption(user, screen.getByLabelText('逐封邮件摘要'), /\(gpt-6\.1-sol\)/);
     await user.click(screen.getByRole('button', { name: '保存模型' }));
     await waitFor(() => expect(calls.some((call) => call.method === 'PATCH')).toBe(true));
     const update = calls.find((call) => call.method === 'PATCH')!;
@@ -68,10 +68,10 @@ describe('model settings', () => {
     const user = userEvent.setup();
     mockApi({ 'GET /api/v1/integration': setup(), 'PATCH /api/v1/modelSettings': apiError(409, 'ETAG_MISMATCH') });
     renderApp('/setup');
-    const mail = await screen.findByLabelText('逐封邮件摘要');
-    await user.selectOptions(mail, 'gpt-6.1-sol');
+    await screen.findByLabelText('逐封邮件摘要');
+    await chooseOption(user, screen.getByLabelText('逐封邮件摘要'), /\(gpt-6\.1-sol\)/);
     await user.click(screen.getByRole('button', { name: '保存模型' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('ETAG_MISMATCH');
-    expect(mail).toHaveValue('gpt-6.1-sol');
+    expect(screen.getByLabelText('逐封邮件摘要')).toHaveTextContent('(gpt-6.1-sol)');
   });
 });

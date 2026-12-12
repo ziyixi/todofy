@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { DateField } from '@ziyixi/ui-kit';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { ArrowRight, CheckCircle2, Clock3, RefreshCw, RotateCcw, TriangleAlert } from 'lucide-react';
@@ -314,12 +315,8 @@ function CustomDates({
 }) {
   return (
     <form className="dashboard-date-form" onSubmit={apply}>
-      <label>
-        开始日期 <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
-      </label>
-      <label>
-        结束日期（含） <input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
-      </label>
+      <DateField label="开始日期" showLabel value={from} onChange={setFrom} />
+      <DateField label="结束日期（含）" showLabel value={to} onChange={setTo} />
       <Button variant="secondary" type="submit" disabled={invalid || (from === chosen.from && to === chosen.to)}>
         应用日期
       </Button>

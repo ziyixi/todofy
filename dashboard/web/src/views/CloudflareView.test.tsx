@@ -707,7 +707,7 @@ describe('Cloudflare 监控', () => {
     );
     const quota = section('账户额度');
     const user = userEvent.setup();
-    await user.click(within(quota).getByRole('button', { name: 'Workers Paid（月度含额）' }));
+    await user.click(within(quota).getByRole('button', { name: 'Paid · 月度含额' }));
     expect(within(quota).getByText('本账期含额（Workers Paid 与 R2）')).toBeInTheDocument();
     expect(
       within(quota).getByText(/账期 9月24日 – 10月23日（UTC，按订阅续费日累计，跨自然月不清零）/),

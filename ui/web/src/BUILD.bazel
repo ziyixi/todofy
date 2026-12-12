@@ -19,6 +19,7 @@ _SOURCES = [
     "Example.tsx",
     "docs/actions.tsx",
     "docs/choice.tsx",
+    "docs/dates.tsx",
     "docs/display.tsx",
     "docs/index.ts",
     "docs/overlays.tsx",

@@ -275,6 +275,95 @@
   font-size: var(--pc-text-xs);
 }
 
+/* Cards for one choice among a few that each need a sentence: <div class="pc-choice-cards" role="radiogroup"> of
+   <button class="pc-choice-card" role="radio" aria-checked> with an icon, a title and a detail. */
+.pc-choice-cards {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 8px;
+}
+
+.pc-choice-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  padding: 12px 14px;
+  border: 1px solid var(--pc-border);
+  border-radius: var(--pc-radius-l);
+  background: var(--pc-surface);
+  color: var(--pc-fg);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+  transition:
+    border-color var(--pc-motion-fast),
+    background var(--pc-motion-fast);
+}
+
+.pc-choice-card:hover {
+  border-color: var(--pc-border-strong);
+}
+
+.pc-choice-card:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
+.pc-choice-card[aria-checked='true'] {
+  border-color: var(--pc-accent);
+  background: var(--pc-accent-soft);
+  box-shadow: inset 0 0 0 1px var(--pc-accent);
+}
+
+.pc-choice-card:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.pc-choice-card-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--pc-radius-m);
+  background: var(--pc-surface-2);
+  color: var(--pc-fg-2);
+}
+
+.pc-choice-card-icon > svg {
+  width: 18px;
+  height: 18px;
+}
+
+.pc-choice-card[aria-checked='true'] .pc-choice-card-icon {
+  background: var(--pc-accent);
+  color: var(--pc-on-accent);
+}
+
+.pc-choice-card-text {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.pc-choice-card-title {
+  font-size: var(--pc-text-s);
+  font-weight: 600;
+}
+
+.pc-choice-card-detail {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  line-height: 1.5;
+}
+
+/* The accent-tinted card keeps its detail readable (4.5:1) in both modes. */
+.pc-choice-card[aria-checked='true'] .pc-choice-card-detail {
+  color: var(--pc-fg-2);
+}
+
 /* Underlined tabs over a hairline: a page's sections (buttons with role="tab", or links with aria-current). */
 .pc-tabbar {
   display: flex;
@@ -358,6 +447,8 @@
 /* A real check box, drawn: <label class="pc-check"><input type="checkbox"><span class="pc-check-box"></span>Text</label> */
 .pc-check {
   display: inline-flex;
+  /* An app may style every <label> as a column; the kit says what it needs. */
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   color: var(--pc-fg);
@@ -419,11 +510,31 @@
 /* An on/off switch: <button class="pc-switch" role="switch" aria-checked="true">, its label beside it. */
 .pc-toggle {
   display: inline-flex;
+  flex-direction: row;
   align-items: center;
   gap: 8px;
   color: var(--pc-fg);
   font-size: var(--pc-text-s);
   cursor: pointer;
+}
+
+.pc-toggle-text {
+  display: grid;
+  gap: 2px;
+}
+
+.pc-toggle-detail {
+  color: var(--pc-muted);
+  font-size: var(--pc-text-xs);
+  line-height: 1.5;
+}
+
+/* With a line of detail the switch sits at the name's height, at the row's end. */
+.pc-toggle[data-detail] {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
 }
 
 .pc-switch {
@@ -516,9 +627,13 @@
 .pc-field > input,
 .pc-field > textarea {
   flex: 1;
+  /* The field draws the box; an app's own input rules (a min-height, a radius, a shadow) must not draw a second. */
   min-width: 0;
+  min-height: 0;
   padding: 0;
   border: 0;
+  border-radius: 0;
+  box-shadow: none;
   outline: 0;
   background: transparent;
   color: inherit;
@@ -572,6 +687,8 @@
   color: var(--pc-fg);
   font: inherit;
   font-size: var(--pc-text-s);
+  /* Its own weight, not a bold form label's around it. */
+  font-weight: 400;
   white-space: nowrap;
   cursor: pointer;
 }
@@ -1230,6 +1347,114 @@
   padding-left: 12px;
   border-left: 3px solid var(--pc-border);
   color: var(--pc-muted);
+}
+
+/* A date panel (DateField's popover): one month, Sunday first, with 今天 and 清除 under it. The chosen day is filled
+   with the accent, today is ringed, days of the next and last month are quieter, days out of range are faint. */
+.pc-date-panel {
+  display: grid;
+  gap: 8px;
+  padding: 4px;
+}
+
+.pc-calendar {
+  display: grid;
+  gap: 6px;
+  width: 252px;
+}
+
+.pc-calendar-head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.pc-calendar-title {
+  flex: 1;
+  padding-left: 6px;
+  font-size: var(--pc-text-s);
+  font-weight: 600;
+}
+
+.pc-calendar-grid {
+  display: grid;
+  gap: 2px;
+}
+
+.pc-calendar-week {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+}
+
+.pc-calendar-weekday {
+  color: var(--pc-fg-2);
+  font-size: var(--pc-text-2xs);
+  line-height: 24px;
+  text-align: center;
+}
+
+.pc-calendar-day {
+  height: 32px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--pc-radius-s);
+  background: transparent;
+  color: var(--pc-fg);
+  font: inherit;
+  font-size: var(--pc-text-s);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.pc-calendar-day:hover {
+  background: var(--pc-accent-soft);
+}
+
+.pc-calendar-day:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 1px;
+}
+
+.pc-calendar-day[data-outside] {
+  color: var(--pc-fg-2);
+}
+
+.pc-calendar-day[aria-current='date'] {
+  box-shadow: inset 0 0 0 1px var(--pc-accent);
+  color: var(--pc-accent);
+  font-weight: 600;
+}
+
+.pc-calendar-day[aria-selected='true'] {
+  background: var(--pc-accent);
+  color: var(--pc-on-accent);
+}
+
+.pc-calendar-day[aria-disabled='true'] {
+  background: transparent;
+  color: var(--pc-subtle);
+  cursor: default;
+}
+
+.pc-date-panel-foot {
+  display: flex;
+  justify-content: space-between;
+  padding: 8px 6px 2px;
+  border-top: 1px solid var(--pc-separator);
+}
+
+/* A time of day: hours and minutes as two small boxes inside one field. */
+.pc-time {
+  width: fit-content;
+  gap: 2px;
+}
+
+.pc-time > .pc-time-part {
+  flex: none;
+  width: 2.2ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
 }
 
 /* Text for assistive technology only. */

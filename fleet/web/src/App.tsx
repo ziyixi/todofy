@@ -9,6 +9,7 @@ import { Overview } from './Overview.tsx';
 import { ResourcesView } from './ResourcesView.tsx';
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
+import '@ziyixi/ui-kit/kit.css';
 import './style.css';
 
 type View = 'overview' | 'resources';

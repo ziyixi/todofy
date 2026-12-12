@@ -17,6 +17,8 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
 - **React components** (`src/*.tsx`, exported from `src/index.ts`) write that markup and add the behaviour: keyboard
   use, focus, names for assistive technology, floating placement. `KitProvider` holds the page's toasts and its
   confirmation dialog (`useKit().toast(...)`, `await useKit().confirm(...)`).
+- **`@ziyixi/ui-kit/testing`** (tests only): `chooseOption(user, trigger, option)` opens a `Select` and picks an
+  option by its text, the way the owner does.
 - **`components.toml`** lists each component once: its class, its React exports, its `@ziyixi/ui-dom` builder and its
   Mac counterpart. The component library site has one page per entry. `test/registry.test.ts` keeps the list, the
   stylesheet and the exports in step, and checks that kit.css uses only declared tokens.
@@ -32,6 +34,9 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
   `--pc-shadow-pop`. Cards are paper with a hairline and never nest.
 - Controls are 30 px high (26 small) and fields 32 px with a pointer; on a touch screen the tokens make them 40 px.
 - Status is said in words; colour only reinforces it.
+- Rule UI-KIT (`tools/web-controls`) counts the browser's own select boxes, date and time inputs, check boxes, radio
+  buttons and `window.confirm`/`alert`/`prompt` in every app's interface: a count only falls (its ledger froze the
+  uses from before the rule), and every Mac name in `components.toml` must be declared in a Swift source.
 
 ## Adding a component
 

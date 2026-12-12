@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from 'react';
+import { Checkbox, Select } from '@ziyixi/ui-kit';
 import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import {
@@ -33,6 +34,22 @@ import {
   Status,
 } from '../components/UI';
 import { messageParseNotice, messageSender, messageSubject } from '../components/messageDisplay';
+
+/** The inbox's filters ('' is every state). */
+const DELIVERY_FILTERS = [
+  { value: '', label: '全部投递状态' },
+  { value: 'unarranged', label: '未安排' },
+  { value: 'pending', label: '等待交付' },
+  { value: 'retry_wait', label: '等待重试' },
+  { value: 'failed', label: '已停止' },
+  { value: 'delivered', label: '已交付' },
+];
+const PARSE_FILTERS = [
+  { value: '', label: '全部解析状态' },
+  { value: 'ready', label: '可阅读' },
+  { value: 'failed', label: '需处理' },
+  { value: 'pending', label: '待解析' },
+];
 
 function MessageRow({ message, active, onSelect }: { message: Message; active: boolean; onSelect: () => void }) {
   const parseNotice = messageParseNotice(message);
@@ -320,32 +337,23 @@ function InboxToolbar({
         </button>
       </form>
       <div className="filter-row">
-        <select aria-label="投递状态" value={status} onChange={(event) => update('status', event.target.value)}>
-          <option value="">全部投递状态</option>
-          <option value="unarranged">未安排</option>
-          <option value="pending">等待交付</option>
-          <option value="retry_wait">等待重试</option>
-          <option value="failed">已停止</option>
-          <option value="delivered">已交付</option>
-        </select>
-        <select
-          aria-label="解析状态"
+        <Select<string>
+          label="投递状态"
+          size="s"
+          value={status}
+          options={DELIVERY_FILTERS}
+          onChange={(value) => update('status', value)}
+        />
+        <Select<string>
+          label="解析状态"
+          size="s"
           value={parseState}
-          onChange={(event) => update('parse_state', event.target.value)}
-        >
-          <option value="">全部解析状态</option>
-          <option value="ready">可阅读</option>
-          <option value="failed">需处理</option>
-          <option value="pending">待解析</option>
-        </select>
-        <label className="check-filter">
-          <input
-            type="checkbox"
-            checked={attachment}
-            onChange={(event) => update('has_attachment', event.target.checked ? 'true' : '')}
-          />{' '}
+          options={PARSE_FILTERS}
+          onChange={(value) => update('parse_state', value)}
+        />
+        <Checkbox checked={attachment} onChange={(checked) => update('has_attachment', checked ? 'true' : '')}>
           有附件
-        </label>
+        </Checkbox>
       </div>
     </div>
   );

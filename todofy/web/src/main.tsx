@@ -6,6 +6,7 @@ import { createQueryClient } from './queryClient';
 import { routes } from './routes';
 import '@ziyixi/ui-tokens/tokens.css';
 import '@ziyixi/ui-shell/shell.css';
+import '@ziyixi/ui-kit/kit.css';
 import './styles/tokens.css';
 import './styles/app.css';
 

@@ -88,6 +88,11 @@
       "heading": "勾选框"
     },
     {
+      "name": "component-choice-cards",
+      "path": "/#/components/choice-cards",
+      "heading": "选项卡片"
+    },
+    {
       "name": "component-switch",
       "path": "/#/components/switch",
       "heading": "开关"
@@ -101,6 +106,16 @@
       "name": "component-text-field",
       "path": "/#/components/text-field",
       "heading": "输入框"
+    },
+    {
+      "name": "component-date-field",
+      "path": "/#/components/date-field",
+      "heading": "日期"
+    },
+    {
+      "name": "component-time-field",
+      "path": "/#/components/time-field",
+      "heading": "时间"
     },
     {
       "name": "component-menu",

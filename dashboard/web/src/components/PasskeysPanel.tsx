@@ -1,3 +1,4 @@
+import { Select } from '@ziyixi/ui-kit';
 import { useState } from 'react';
 import type { Passkey } from '@ziyixi/proto/dashboard/ui/v1/dashboard_ui_service_wire';
 import { api, toApiError } from '../api/client';
@@ -6,6 +7,8 @@ import { usePasskeyStatus, useOpsWrite } from '../api/queries';
 import { passkeyLabel, PASSKEY_LABELS } from '../lib/ops-labels';
 import { ActionMessage, attempt, ConfirmAction } from './OpsActions';
 import { Button, Empty, Notice, Row, Rows, Section, Time } from './ui';
+
+const DEVICES = PASSKEY_LABELS.map((entry) => ({ value: entry.label, label: entry.name }));
 
 /**
  * The owner's passkeys (docs/design.md "Passkeys"), on Home's own page: the registered ones, each removable with a
@@ -59,17 +62,8 @@ export function PasskeysPanel({ now }: { now: Date }) {
                 {full ? `已登记 ${String(data.max_passkeys)} 个，先移除一个再登记。` : ''}
                 {proved && !full ? '登记前先用一个已登记的通行密钥验证。' : ''}
               </p>
-              <div className="cluster">
-                <label className="field">
-                  设备
-                  <select value={label} onChange={(event) => setLabel(event.target.value)}>
-                    {PASSKEY_LABELS.map((entry) => (
-                      <option key={entry.label} value={entry.label}>
-                        {entry.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+              <div className="cluster cluster-end">
+                <Select<string> label="设备" showLabel value={label} options={DEVICES} onChange={setLabel} />
                 <Button
                   variant="primary"
                   disabled={full || register.isPending}

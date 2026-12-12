@@ -1,8 +1,9 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Newspaper, RefreshCw, Sparkles } from 'lucide-react';
-import { useId, useState } from 'react';
+import { useState } from 'react';
 import { RecommendationReportSchema, SummaryReportSchema } from '@ziyixi/proto/todofy/report/v1/report_pb';
 import { toWire } from '@ziyixi/proto/wire-json';
+import { Select } from '@ziyixi/ui-kit';
 import { todofy } from '../api/client';
 import { keys, useReports } from '../api/queries';
 import { ReportKind, reportStatuses, type RecommendationReport, type SummaryReport } from '../api/types';
@@ -95,6 +96,11 @@ type Kind = 'summary' | 'recommendation';
 
 /** The newsletter always asks for ?top=10 (api/recommendation-v1.schema.json). */
 const NEWSLETTER_TOP = 10;
+// '' is REPORT_DEFAULT_TOP; otherwise the top 1 to 10.
+const TOP_CHOICES = [
+  { value: '', label: '默认（REPORT_DEFAULT_TOP）' },
+  ...Array.from({ length: 10 }, (_, index) => ({ value: String(index + 1), label: `前 ${index + 1} 项` })),
+];
 
 /** What a recompute changes for the newsletter, which reads only the `top` it asks for. */
 function newsletterEffect(kind: Kind, top: string): string {
@@ -108,7 +114,6 @@ function newsletterEffect(kind: Kind, top: string): string {
 function RecomputeDialog({ kind, onClose }: { kind: Kind; onClose: () => void }) {
   const client = useQueryClient();
   const { idFor } = useRequestId();
-  const selectId = useId();
   const [top, setTop] = useState('');
   const mutation = useMutation({
     mutationFn: (request: { topN: number; requestId: string }) =>
@@ -151,17 +156,7 @@ function RecomputeDialog({ kind, onClose }: { kind: Kind; onClose: () => void })
           {newsletterEffect(kind, top)}可能需要几十秒。
         </p>
         {kind === 'recommendation' ? (
-          <div className="field">
-            <label htmlFor={selectId}>推荐数量</label>
-            <select id={selectId} value={top} onChange={(e) => setTop(e.target.value)} data-autofocus>
-              <option value="">默认（REPORT_DEFAULT_TOP）</option>
-              {Array.from({ length: 10 }, (_, index) => index + 1).map((n) => (
-                <option key={n} value={n}>
-                  前 {n} 项
-                </option>
-              ))}
-            </select>
-          </div>
+          <Select label="推荐数量" showLabel firstFocus value={top} options={TOP_CHOICES} onChange={setTop} />
         ) : null}
         {mutation.isError ? <ErrorPanel error={mutation.error} /> : null}
       </div>

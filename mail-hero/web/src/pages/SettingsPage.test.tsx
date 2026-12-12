@@ -65,12 +65,14 @@ it('reports logical storage separately and never invents actual R2 usage', async
   expect(screen.getByText('未测量')).toBeTruthy();
   expect(screen.getByText('未测量，需在 Cloudflare 查看')).toBeTruthy();
   expect(screen.getByText(/最小去重账本至少保留 180 天；当前不会自动删除账本/)).toBeTruthy();
-  expect(screen.getByRole<HTMLInputElement>('checkbox', { name: /将尚无保留策略的历史邮件纳入/ }).checked).toBe(false);
+  expect(screen.getByRole('switch', { name: /将尚无保留策略的历史邮件纳入/ }).getAttribute('aria-checked')).toBe(
+    'false',
+  );
 });
 
 it('saves a change outside the policy at once, with only its field and the etag in the mask', async () => {
   const fake = await open();
-  fireEvent.click(screen.getByRole('checkbox', { name: /暂停所有未开始的投递/ }));
+  fireEvent.click(screen.getByRole('switch', { name: /暂停所有未开始的投递/ }));
   save();
   await screen.findByText(/设置已保存。/);
   expect(fake.callsOf('previewRetentionPolicy')).toEqual([]);
@@ -85,7 +87,7 @@ it('saves a change outside the policy at once, with only its field and the etag 
 it('historical enrollment requires reviewing the preview before saving', async () => {
   const fake = await open();
   previews(fake, { historicalMessageCount: 3, safeTerminalMessageCount: 2 });
-  fireEvent.click(screen.getByRole('checkbox', { name: /将尚无保留策略的历史邮件纳入/ }));
+  fireEvent.click(screen.getByRole('switch', { name: /将尚无保留策略的历史邮件纳入/ }));
   save();
   await screen.findByText('确认分阶段保留策略？');
   expect(fake.callsOf('previewRetentionPolicy')).toEqual([
@@ -238,7 +240,7 @@ it('disabling the resolved period says stored resolved mail is no longer cleaned
 it('historical enrollment with the resolved period disabled does not promise resolved cleanup', async () => {
   const fake = await open([], null);
   previews(fake, { historicalMessageCount: 3, safeTerminalMessageCount: 2 });
-  fireEvent.click(screen.getByRole('checkbox', { name: /将尚无保留策略的历史邮件纳入/ }));
+  fireEvent.click(screen.getByRole('switch', { name: /将尚无保留策略的历史邮件纳入/ }));
   save();
   await screen.findByText('确认分阶段保留策略？');
   const history = screen.getByText('0 字节').closest('p')!;

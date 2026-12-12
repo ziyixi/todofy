@@ -333,35 +333,6 @@
   gap: var(--space-3);
 }
 
-.segmented {
-  display: inline-flex;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--card);
-  overflow: hidden;
-}
-
-.seg-btn {
-  appearance: none;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font: inherit;
-  font-size: 13px;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-
-.seg-btn + .seg-btn {
-  border-left: 1px solid var(--border);
-}
-
-.seg-btn.is-active {
-  background: var(--accent);
-  color: var(--on-accent);
-  font-weight: 550;
-}
-
 /* The longest group (每日 on Free) spans the row, its quotas flowing in columns; the other two share the next row. No
    column is left half empty beside a long one. */
 .quota-columns {
@@ -1605,7 +1576,7 @@
 .usage-controls {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: flex-end;
   justify-content: space-between;
   gap: var(--space-2) var(--space-4);
 }
@@ -1763,9 +1734,4 @@
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
   gap: var(--space-3);
-}
-
-.usage-form-fields .field {
-  flex-direction: column;
-  align-items: stretch;
 }

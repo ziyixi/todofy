@@ -4,6 +4,8 @@ import { defineConfig } from 'vite';
 
 export default defineConfig({
   plugins: [react()],
+  // @ziyixi/ui-kit is linked from the workspace with React as a peer: one copy of React, the app's own.
+  resolve: { dedupe: ['react', 'react-dom'] },
   build: {
     outDir: '../uiassets/dist',
     emptyOutDir: true,

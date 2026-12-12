@@ -97,8 +97,10 @@ ts_source_library(
     deps = [
         ":src__api",
         ":src__format",
+        "//model-router/web:node_modules/@ziyixi/ui-kit",
         "//model-router/web:node_modules/lucide-react",
         "//model-router/web:node_modules/react",
+        "//model-router/web:node_modules/react-dom",
         "//proto/modelrouter/inference/v1:ts",
     ],
 )
@@ -173,8 +175,10 @@ ts_source_library(
         ":src__components",
         ":src__format",
         "//model-router/web:node_modules/@tanstack/react-query",
+        "//model-router/web:node_modules/@ziyixi/ui-kit",
         "//model-router/web:node_modules/lucide-react",
         "//model-router/web:node_modules/react",
+        "//model-router/web:node_modules/react-dom",
         "//proto/modelrouter/inference/v1:ts",
     ],
 )
@@ -226,6 +230,7 @@ js_library(
         ":src__api",
         ":src__components",
         "//model-router/web:node_modules/@tanstack/react-query",
+        "//model-router/web:node_modules/@ziyixi/ui-kit",
         "//model-router/web:node_modules/@ziyixi/ui-shell",
         "//model-router/web:node_modules/@ziyixi/ui-tokens",
         "//model-router/web:node_modules/lucide-react",

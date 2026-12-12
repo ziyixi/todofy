@@ -11,6 +11,7 @@ web_package(
     app = "dashboard",
     deps = [
         "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
         "//:node_modules/vitest",
         "//contracts:ops-v1/fixtures/GuardState/normal.json_data",
         "//contracts:ops-v1/fixtures/GuardState/shed-mail-hero.json_data",
@@ -33,6 +34,7 @@ web_package(
     npm = [
         "@tanstack/react-query",
         "@vitejs/plugin-react",
+        "@ziyixi/ui-kit",
         "lucide-react",
         "react",
         "react-dom",

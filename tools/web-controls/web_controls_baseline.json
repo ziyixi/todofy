@@ -1,0 +1,126 @@
+{
+  "links/web/src/view.ts": {
+    "checkbox": 1,
+    "date-input": 1,
+    "select": 1
+  },
+  "mailsort/web/src/app.ts": {
+    "browser-dialog": 1
+  },
+  "mailsort/web/src/views/common.ts": {
+    "select": 1
+  },
+  "mailsort/web/src/views/settings.ts": {
+    "date-input": 2,
+    "select": 2
+  },
+  "packages/planning-ui/src/AddStep.tsx": {
+    "select": 1
+  },
+  "packages/planning-ui/src/App.tsx": {
+    "checkbox": 1
+  },
+  "packages/planning-ui/src/ExecutionFields.tsx": {
+    "checkbox": 1,
+    "radio": 1
+  },
+  "packages/planning-ui/src/FocusView.tsx": {
+    "checkbox": 1,
+    "select": 1
+  },
+  "packages/planning-ui/src/MailCategories.tsx": {
+    "select": 2
+  },
+  "packages/planning-ui/src/TaskEditor.tsx": {
+    "date-input": 1,
+    "select": 4
+  },
+  "packages/planning-ui/src/WeeklyReview.tsx": {
+    "checkbox": 1
+  },
+  "recall/web/src/app.ts": {
+    "browser-dialog": 1
+  },
+  "recall/web/src/views/search.ts": {
+    "date-input": 2
+  },
+  "recall/web/src/views/settings.ts": {
+    "select": 1
+  },
+  "recall/web/src/views/timeline.ts": {
+    "date-input": 1,
+    "select": 1
+  },
+  "storage/worker/src/ui.ts": {
+    "checkbox": 1,
+    "radio": 4
+  },
+  "tasks/web/src/GoalsPage.tsx": {
+    "select": 1
+  },
+  "tasks/web/src/GtdPage.tsx": {
+    "select": 1
+  },
+  "tasks/web/src/components/CatalogEditor.tsx": {
+    "checkbox": 2,
+    "select": 2
+  },
+  "tasks/web/src/components/GoalDefinition.tsx": {
+    "checkbox": 1
+  },
+  "tasks/web/src/components/GoalEditor.tsx": {
+    "checkbox": 1,
+    "date-input": 2,
+    "select": 2
+  },
+  "tasks/web/src/components/LabelPicker.tsx": {
+    "checkbox": 1
+  },
+  "tasks/web/src/components/NotificationsDialog.tsx": {
+    "checkbox": 2,
+    "select": 2
+  },
+  "tasks/web/src/components/RecurrencePicker.tsx": {
+    "checkbox": 2,
+    "select": 3
+  },
+  "tasks/web/src/components/SchedulePicker.tsx": {
+    "date-input": 1
+  },
+  "tasks/web/src/components/StartAheadPicker.tsx": {
+    "select": 1
+  },
+  "tasks/web/src/components/TaskChildren.tsx": {
+    "select": 1
+  },
+  "tasks/web/src/components/TaskFields.tsx": {
+    "select": 1
+  },
+  "tasks/web/src/components/TaskPlanningFields.tsx": {
+    "select": 2
+  },
+  "tasks/web/src/components/TaskRow.tsx": {
+    "checkbox": 1
+  },
+  "tasks/web/src/components/TaskSelectionBar.tsx": {
+    "select": 3
+  },
+  "tasks/web/src/components/TaskTreeParts.tsx": {
+    "checkbox": 1,
+    "select": 2
+  },
+  "tasks/web/src/components/TaskWorkspace.tsx": {
+    "checkbox": 1,
+    "select": 1
+  },
+  "tasks/web/src/gtd/GtdCompletion.tsx": {
+    "select": 1
+  },
+  "watch/web/src/app.ts": {
+    "browser-dialog": 1
+  },
+  "watch/web/src/settings.ts": {
+    "checkbox": 1,
+    "select": 1
+  }
+}

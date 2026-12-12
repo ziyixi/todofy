@@ -1,0 +1,56 @@
+load("@rules_python//python:defs.bzl", "py_test")
+load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
+load("//tools/bazel/audit:sources.bzl", "source_subset")
+
+package(default_visibility = ["//tools:__pkg__"])
+
+# The web interfaces' TypeScript and HTML, and the Swift sources the kit registry's Mac names point at; the scanner
+# leaves out the kit, its site, tests and tooling itself (check_web_controls.py).
+source_subset(
+    name = "sources",
+    srcs = "//:repository_audit_files",
+    exclude_prefixes = [
+        "private/",
+        "website/",
+    ],
+    extensions = [
+        "html",
+        "mts",
+        "swift",
+        "ts",
+        "tsx",
+    ],
+)
+
+# The browser's select boxes, date pickers, check boxes, radio buttons and confirm windows only shrink from the
+# ledger's counts; the kit replaces them (rule UI-KIT in tools/rules/rules.toml).
+py_test(
+    name = "check",
+    size = "small",
+    srcs = ["check_web_controls.py"],
+    args = [
+        "--manifest",
+        "$(rootpath :sources)",
+    ],
+    data = [
+        "web_controls_baseline.json",
+        ":sources",
+        "//packages/ui-kit:components.toml",
+    ],
+    legacy_create_init = False,
+    main = "check_web_controls.py",
+)
+
+py_test(
+    name = "test_check_web_controls",
+    size = "small",
+    srcs = [
+        "check_web_controls.py",
+        "test_check_web_controls.py",
+    ],
+    imports = ["."],
+    legacy_create_init = False,
+    main = "test_check_web_controls.py",
+)
+
+source_audit_files()
