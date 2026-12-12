@@ -7,6 +7,8 @@ import TasksKit
 /// period, definition, milestones, progress notes and the tasks that support it. Task completion never writes goal
 /// progress. Drawn with the app's own controls; editors open as glass panels beside the control that asked.
 struct GoalsPage: View {
+    /// Preview pictures only: open the key result editor once the result loads.
+    @MainActor static var snapshotEdit = false
     @Environment(AppModel.self) private var app
     @Environment(\.pageWidth) private var pageWidth
     @State private var year = Calendar.current.component(.year, from: Date())
@@ -502,6 +504,10 @@ struct GoalsPage: View {
             result = try await app.api.getKeyResult(.with { $0.name = "keyResults/\(id)" })
             progress = try await app.api.listGoalProgress(.with { $0.keyResultId = id; $0.pageSize = 50 }).goalProgress
             related = try await app.api.listTasks(.with { $0.view = "all"; $0.keyResultId = id; $0.pageSize = 30; $0.includeCompleted = true }).tasks
+            if Self.snapshotEdit, let result {
+                try? await Task.sleep(for: .seconds(0.5))
+                edit(GoalEditorRequest(kind: .keyResult, year: year, objective: objective, keyResult: result), anchor: editAnchor)
+            }
         } catch {
             self.error = describeError(error)
         }

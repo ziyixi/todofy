@@ -106,7 +106,23 @@ struct GtdPage: View {
 
     private var label: String {
         if period == "month" { return TaskDates.monthYear(range.0) }
-        return "\(TaskDates.label(range.0, today: "")) – \(TaskDates.label(range.1, today: ""))"
+        return Self.span(range.0, range.1)
+    }
+
+    /// A week as "Dec 6 – 12", "Nov 29 – Dec 5" or "Dec 27, 2026 – Jan 2, 2027".
+    static func span(_ start: String, _ end: String) -> String {
+        func parts(_ day: String) -> (Int, Int, Int)? {
+            let values = day.split(separator: "-").compactMap { Int($0) }
+            return values.count == 3 ? (values[0], values[1], values[2]) : nil
+        }
+        guard let (y1, m1, d1) = parts(start), let (y2, m2, d2) = parts(end) else { return "\(start) – \(end)" }
+        let calendar = Calendar(identifier: .gregorian)
+        func month(_ year: Int, _ month: Int) -> String {
+            calendar.date(from: DateComponents(year: year, month: month, day: 1))?.formatted(.dateTime.month(.abbreviated)) ?? "\(month)"
+        }
+        if y1 != y2 { return "\(month(y1, m1)) \(d1), \(y1) – \(month(y2, m2)) \(d2), \(y2)" }
+        if m1 != m2 { return "\(month(y1, m1)) \(d1) – \(month(y2, m2)) \(d2)" }
+        return "\(month(y1, m1)) \(d1) – \(d2)"
     }
 
     private func move(_ direction: Int) {

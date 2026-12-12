@@ -76,6 +76,22 @@ enum PreviewSnapshots {
                 capture(prefix + "date-panel", in: directory)
                 Overlays.shared.close()
             }
+            // A mail opened into its card, and the key result editor over Goals.
+            MailPage.snapshotOpen = true
+            model.route = Route(page: .today)
+            await pause(0.5)
+            model.route = Route(page: .mail)
+            await pause(2.5)
+            capture(prefix + "mail-open", in: directory)
+            MailPage.snapshotOpen = false
+            GoalsPage.snapshotEdit = true
+            model.route = Route(page: .goals)
+            await pause(3)
+            capture(prefix + "goal-editor", in: directory)
+            GoalsPage.snapshotEdit = false
+            Overlays.shared.close()
+            model.route = Route(page: .today)
+            await pause(1)
             model.addTask()
             await pause(1.5)
             capture(prefix + "new-task", in: directory)

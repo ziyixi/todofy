@@ -6,6 +6,8 @@ import TasksKit
 /// make it a task: Create task, or a category that files it as an Inbox task with that label and priority
 /// (ConvertMailItem). Delete removes the mail and summary after a confirmation. All drawn with the app's own controls.
 struct MailPage: View {
+    /// Preview pictures only: open the second mail once it loads.
+    @MainActor static var snapshotOpen = false
     @Environment(AppModel.self) private var app
     @State private var items: [MailApi.MailItem] = []
     @State private var nextPage = ""
@@ -307,6 +309,7 @@ struct MailPage: View {
             let result = try await mail
             items = page.isEmpty ? result.mailItems : items + result.mailItems.filter { item in !items.contains { $0.id == item.id } }
             nextPage = result.nextPageToken
+            if Self.snapshotOpen, items.count > 1 { await toggle(items[1]) }
         } catch {
             self.error = describeError(error)
         }
