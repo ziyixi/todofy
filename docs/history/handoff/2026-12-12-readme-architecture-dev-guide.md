@@ -1,8 +1,9 @@
 # Redesign repository READMEs for architecture and developer onboarding
 
 Branch: readme-architecture-dev-guide
-Status: ready-to-merge
+Status: merged
 Updated: 2026-12-12
+Archived: 2026-12-12
 
 ## Done
 
@@ -13,7 +14,7 @@ Updated: 2026-12-12
 
 ## Remaining
 
-- Wait for branch `CI gate` to pass, archive this handoff in the final commit before merging, and merge.
+- None.
 
 ## Merge order
 
