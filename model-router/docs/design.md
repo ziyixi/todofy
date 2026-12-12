@@ -42,7 +42,7 @@ Router 复用现有 HTTP、截止时间、Schema 和用量处理，直接调用�
 私有推理绑定可使用 Luna、Terra 6.1、Sol 6.1 与 Claude Haiku 5.5，并读取目录公布的预留费率。
 第二个私有调用方 `private-jobs` 服务无人值守的批处理作业：只能用 Claude Haiku 5.5 生成、用 BGE-M3 向量，同样走无状态路由、
 不存正文。它的额度与其他调用方一样写在 `budget.json`（见下节“月度预算”），另有一道让路线：全账户本月的 Anthropic 记录
-估价到 `yield_anthropic_usd`（$75）即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
+估价到 `yield_anthropic_usd`（$80）即让路（`CALLER_YIELDED`，`RESOURCE_EXHAUSTED`，到月底才恢复），低于供应商停止线，
 把余量留给其他应用。
 两个私有调用方都可以把 Claude 生成攒成私有批处理（见下文），按半价记账。
 API 的实际响应模型记在 `reported_model`，请求索引保留目录 ID，按模型筛选不会因供应商版本名变化而丢失记录。
