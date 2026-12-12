@@ -91,7 +91,7 @@ use `DEV_NOW`. A cron retry within ten minutes of a completed tick is skipped.
 
 ## 4. Tick and source reads
 
-A tick polls due statuses/probes, updates usage, reads one GitHub Actions workflow (§4.1) and the merges of one watched path (§4.2), applies guards, advances
+A tick polls due statuses/probes, updates usage, reads one GitHub Actions workflow in turn and every failing one (§4.1) and the merges of one watched path (§4.2), applies guards, advances
 the canary, updates the digest and prunes bounded history. It never calls R2: only the Alarm backs HomeState up. Each Ops request has a ten-second timeout; GraphQL has fifteen seconds. `outboundPerTick()` derives
 the ceiling from the registry, including bounded drift work; runtime tests enforce it.
 
@@ -119,10 +119,12 @@ not projected. Mapping and configured allowances are in [limits.md](limits.md).
 ### 4.1 GitHub Actions on main
 
 With the optional Worker secret `GITHUB_ACTIONS_TOKEN` (a fine-grained, read-only token: Actions read on this repository
-only; the GitHub secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, [setup](setup.md)) and `GITHUB_REPOSITORY` (wrangler.toml, from `config/cloud.toml`), each tick makes at most one GET
-(`ACTIONS_CALLS_PER_TICK`, in `outboundPerTick()`) of GitHub's REST API: the latest completed runs on `main` of one
-workflow of the allowlist in [`github-actions.ts`](../worker/src/github-actions.ts), the one read least recently, so
-each is read every few ticks. The allowlist holds the workflows that run on `main` by themselves (CI and deploy, the
+only; the GitHub secret `DASHBOARD_GITHUB_ACTIONS_TOKEN`, [setup](setup.md)) and `GITHUB_REPOSITORY` (wrangler.toml, from `config/cloud.toml`), each tick makes one GET
+of GitHub's REST API in turn: the latest completed runs on `main` of one workflow of the allowlist in
+[`github-actions.ts`](../worker/src/github-actions.ts), the one read least recently, so each is read every few ticks.
+Each other workflow whose kept run failed is read on every tick as well, so a failure that a later run fixed recovers
+on the next tick instead of a whole turn (hours) later, while Duet would still report it; at most
+`ACTIONS_CALLS_PER_TICK` (seven) GETs a tick, in `outboundPerTick()`. A failed read ends the tick's reads. The allowlist holds the workflows that run on `main` by themselves (CI and deploy, the
 personal cloud reconcile, the Newsletter content config); a dispatched one is watched by whoever dispatched it, and the
 website's release is the relay's evidence; so only the runs GitHub starts by itself (`push`, `schedule`, `workflow_run`)
 count, and a run of theirs that someone dispatches is neither a failure nor a recovery. Of an answer, read up to 1 MiB
@@ -135,7 +137,7 @@ While a workflow's latest decisive run failed (`failure`, `timed_out`, `startup_
 (`actions_ci_failed`, `actions_reconcile_failed`, `actions_content_config_failed`, `actions_vps_drill_failed`,
 `actions_account_drill_failed`, `actions_code_backup_failed`; warning, source `dashboard`, metrics
 the conclusion as 1, `run_id`, `workflow_id`; `since` the first failure after the last success, which a failed re-run
-keeps), until a later run succeeds. Once every workflow's runs were read, the tick's one read lists the repository's
+keeps), until a later run succeeds. Once every workflow's runs were read, the tick's read in turn lists the repository's
 workflows every six hours instead, keeping only which of CI, the reconcile, the private lane, the private operations,
 the two drills, the content release and the code backup are not `active` (or not listed): while one is, the digest has one
 `actions_workflow_disabled` warning (`workflows_disabled`), until a later listing finds them all enabled. A failed read
