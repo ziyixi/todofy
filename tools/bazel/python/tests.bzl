@@ -48,7 +48,8 @@ def ruff_test(name, command, config, paths, data = [], baseline = None, **kwargs
 
     `check` passes while no file's count of a rule rises above the frozen findings of code that predates a rule:
     `baseline`, by default .github/scripts/python_lint_baseline.json (another repository, such as the private checkout,
-    passes its own, keyed by paths from its root); `format` fails on any file Ruff would change.
+    passes its own, keyed by paths from its root); `format` fails on a file Ruff would change, unless that file's
+    `format` count is frozen there too (the main repository's ledger freezes none).
     """
     baseline = baseline or _RUFF_BASELINE
     py_test(
@@ -56,7 +57,7 @@ def ruff_test(name, command, config, paths, data = [], baseline = None, **kwargs
         srcs = [_RUFF_MAIN],
         args = [_rootpath(_RUFF), _rootpath(config), command] + (["--check"] if command == "format" else []) + paths,
         data = [config, _RUFF, _RUFF_BASE, baseline] + data,
-        env = {"RUFF_BASELINE": _rootpath(baseline)} if command == "check" else {},
+        env = {"RUFF_BASELINE": _rootpath(baseline)},
         legacy_create_init = False,
         main = _RUFF_MAIN,
         **kwargs

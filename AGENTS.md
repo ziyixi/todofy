@@ -74,7 +74,8 @@
   区段带 `// prettier-ignore`（`tools/service-catalog/catalog.py` 的做法）。
 - 颜色是设计令牌：CSS 只用 `@ziyixi/ui-tokens` 的令牌，十六进制、颜色名和颜色函数只在 `packages/ui-tokens/src/tokens.css`；
   不用 `!important` 抢优先级 [规则 CSS]。
-- Python 的 ruff 配置都 `extend` `tools/config/ruff.toml`（Newsletter 保留自己更严的一份），不用 `select`/`ignore`
+- Python 的 ruff 配置都 `extend` `tools/config/ruff.toml`（Newsletter 保留自己更严的一份；私有仓库 extend 它根目录下
+  与之逐字节相同、由测试核对的副本，旧问题记在它自己的台账），不用 `select`/`ignore`
   去掉规则（单条确属有意的写 `# noqa: <code>` 加原因）；带 `requires-python` 的 pyproject 自己写 `target-version`
   （否则 Ruff 按 3.14 排版，旧解释器读不了）[规则 PY-STYLE]。每个函数都写类型标注
   （测试函数除外；Newsletter 保留自己的 mypy_test）[规则 PY-TYPES]。

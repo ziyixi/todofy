@@ -82,15 +82,16 @@ def ruff_configs(root: Path = REPO) -> dict[PurePosixPath, dict]:
     return out
 
 
-def config_problems(configs: dict[PurePosixPath, dict]) -> list[str]:
+def config_problems(configs: dict[PurePosixPath, dict], shared: PurePosixPath = SHARED) -> list[str]:
+    """What breaks the one style; the private checkout passes its copy of the shared configuration as `shared`."""
     problems = []
     for path, config in sorted(configs.items()):
-        if path == SHARED or path in OWN_STYLE:
+        if path == shared or path in OWN_STYLE:
             continue
         extend = config["ruff"].get("extend")
         target = PurePosixPath(os.path.normpath(path.parent / extend)) if isinstance(extend, str) else None
-        if target != SHARED:
-            problems.append(f"{path} does not extend {SHARED}")
+        if target != shared:
+            problems.append(f"{path} does not extend {shared}")
         if config["requires-python"] is not None and "target-version" not in config["ruff"]:
             problems.append(f"{path} has requires-python but no target-version (Ruff would take requires-python)")
         lint = config["ruff"].get("lint", {})
