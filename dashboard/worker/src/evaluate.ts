@@ -332,61 +332,47 @@ function topSignalsOf(
     .map((signal) => ({ code: signal.code, severity: signal.severity, since: signal.since ?? null }));
 }
 
-/** What a tile shows of its checks: when it was last checked, the failures in a row and its top signals. */
-interface EntryChecks {
-  readonly checkedAt: number | null;
-  readonly failures: number;
-  readonly topSignals: EntryState['top_signals'];
-}
-
-const UNCHECKED: EntryChecks = { checkedAt: null, failures: 0, topSignals: [] };
-
-/** An Ops entry's checks: its status read and, when it has one, its probe (whichever failed more in a row). */
-function opsChecks(id: string, probed: boolean, input: EvalInput, registry: RegistryDef): EntryChecks {
-  const doc = input.statuses[id];
-  return {
-    checkedAt: doc?.checked_at ?? null,
-    failures: Math.max(doc?.consecutive_failures ?? 0, probed ? (input.probes[id]?.consecutive_failures ?? 0) : 0),
-    topSignals: topSignalsOf(id, doc, input.now, registry),
-  };
-}
-
-/** A probed entry's checks: its probe, and the signals of the OpsStatus it answers (`body: 'ops_v1'`). */
-function probeChecks(id: string, answersStatus: boolean, input: EvalInput, registry: RegistryDef): EntryChecks {
-  const probe = input.probes[id];
-  return {
-    checkedAt: probe?.checked_at ?? null,
-    failures: probe?.consecutive_failures ?? 0,
-    topSignals: answersStatus ? topSignalsOf(id, input.statuses[id], input.now, registry) : [],
-  };
-}
-
-function entryChecks(entry: EntryDef, input: EvalInput, registry: RegistryDef): EntryChecks {
-  switch (entry.status.type) {
-    case 'ops_v1':
-      return opsChecks(entry.id, entry.status.probe !== undefined, input, registry);
-    case 'public_http':
-      return probeChecks(entry.id, entry.status.body === 'ops_v1', input, registry);
-    case 'analytics':
-      return { ...UNCHECKED, checkedAt: input.scripts?.observed_at ?? null };
-    case 'self':
-      return { ...UNCHECKED, checkedAt: input.lastTickAt };
-    case 'link_only':
-    case 'none':
-      return UNCHECKED;
-  }
-}
-
 export function entryState(entry: EntryDef, input: EvalInput, registry: RegistryDef = REGISTRY): EntryState {
   const verdict = entryVerdict(entry, input, registry);
-  const checks = entryChecks(entry, input, registry);
+  let checkedAt: number | null = null;
+  let failures = 0;
+  let topSignals: EntryState['top_signals'] = [];
+  switch (entry.status.type) {
+    case 'ops_v1': {
+      const doc = input.statuses[entry.id];
+      checkedAt = doc?.checked_at ?? null;
+      failures = Math.max(
+        doc?.consecutive_failures ?? 0,
+        entry.status.probe === undefined ? 0 : (input.probes[entry.id]?.consecutive_failures ?? 0),
+      );
+      topSignals = topSignalsOf(entry.id, doc, input.now, registry);
+      break;
+    }
+    case 'public_http': {
+      const probe = input.probes[entry.id];
+      checkedAt = probe?.checked_at ?? null;
+      failures = probe?.consecutive_failures ?? 0;
+      if (entry.status.body === 'ops_v1')
+        topSignals = topSignalsOf(entry.id, input.statuses[entry.id], input.now, registry);
+      break;
+    }
+    case 'analytics':
+      checkedAt = input.scripts?.observed_at ?? null;
+      break;
+    case 'self':
+      checkedAt = input.lastTickAt;
+      break;
+    case 'link_only':
+    case 'none':
+      break;
+  }
   return {
     id: entry.id,
     level: verdict.level,
     reason: verdict.reason,
-    checked_at: isoOrNull(checks.checkedAt),
-    consecutive_failures: checks.failures,
-    top_signals: checks.topSignals,
+    checked_at: isoOrNull(checkedAt),
+    consecutive_failures: failures,
+    top_signals: topSignals,
     metric: tileMetric(entry, verdict.level, input, registry),
   };
 }
@@ -455,66 +441,6 @@ function unmonitoredStage(stage: StageDef): StageState {
   };
 }
 
-/** An Ops stage's own share of its app's status: reachability worsened by the signals it claims, and its counters. */
-function claimedState(
-  stage: StageDef,
-  doc: StatusDoc | undefined,
-  now: number,
-): Pick<StageState, 'held' | 'signals' | 'counters'> & { readonly verdict: Verdict } {
-  // The app's reachability, not its other stages' signals: each stage shows its own share.
-  let verdict = reachability(doc, now);
-  let held = false;
-  const status = freshStatus(doc, now);
-  const holds = new Set(stage.hold_signals ?? []);
-  const claimed = (status?.signals ?? []).filter((signal) => stage.signals.includes(signal.code));
-  for (const signal of claimed) {
-    const v = signalVerdict(signal, holds);
-    if (v === null) continue;
-    if (v.level === 'held') held = true;
-    verdict = worse(verdict, v);
-  }
-  const signals = claimed.map((signal) => ({
-    code: signal.code,
-    severity: signal.severity,
-    since: signal.since ?? null,
-    metrics: signal.metrics,
-  }));
-  const counters = (stage.counters ?? []).flatMap((name) => {
-    const value = status?.counters[name];
-    return typeof value === 'number' ? [{ name, value }] : [];
-  });
-  return { verdict, held, signals, counters };
-}
-
-/** The stage's Workers' activity over the analytics window. */
-function stageAnalytics(
-  stage: StageDef,
-  input: EvalInput,
-  registry: RegistryDef,
-): NonNullable<StageState['analytics']> {
-  const activity = activityOf(stageScripts(stage, registry), input.scripts, input.now);
-  return {
-    requests: activity.requests,
-    errors: activity.errors,
-    error_percent: errorPercent(activity.requests, activity.errors),
-    last_active_hour: isoOrNull(activity.last_active_hour),
-  };
-}
-
-function probeOf(doc: ProbeDoc | undefined): StageState['probe'] {
-  return {
-    checked_at: isoOrNull(doc?.checked_at),
-    ok: doc?.ok ?? null,
-    http_status: doc?.http_status ?? null,
-    latency_ms: doc?.latency_ms ?? null,
-  };
-}
-
-function stageCheckedAt(entry: EntryDef, input: EvalInput): number | null {
-  if (entry.status.type === 'ops_v1') return input.statuses[entry.id]?.checked_at ?? null;
-  return entry.status.type === 'self' ? input.lastTickAt : null;
-}
-
 function stageState(
   stage: StageDef,
   input: EvalInput,
@@ -527,35 +453,83 @@ function stageState(
   const own = entryVerdict(entry, input, registry);
   if (!isRollup(own.level)) return unmonitoredStage(stage);
 
-  const claimed: ReturnType<typeof claimedState> =
-    entry.status.type === 'ops_v1'
-      ? claimedState(stage, input.statuses[entry.id], now)
-      : { verdict: { level: own.level, reason: own.reason }, held: false, signals: [], counters: [] };
-  let { verdict } = claimed;
+  let verdict: Verdict;
+  let held = false;
+  let signals: StageState['signals'] = [];
+  let counters: StageState['counters'] = [];
+  if (entry.status.type === 'ops_v1') {
+    // The app's reachability, not its other stages' signals: each stage shows its own share.
+    const doc = input.statuses[entry.id];
+    verdict = reachability(doc, now);
+    const status = freshStatus(doc, now);
+    const holds = new Set(stage.hold_signals ?? []);
+    const claimed = (status?.signals ?? []).filter((signal) => stage.signals.includes(signal.code));
+    for (const signal of claimed) {
+      const v = signalVerdict(signal, holds);
+      if (v === null) continue;
+      if (v.level === 'held') held = true;
+      verdict = worse(verdict, v);
+    }
+    signals = claimed.map((signal) => ({
+      code: signal.code,
+      severity: signal.severity,
+      since: signal.since ?? null,
+      metrics: signal.metrics,
+    }));
+    counters = (stage.counters ?? []).flatMap((name) => {
+      const value = status?.counters[name];
+      return typeof value === 'number' ? [{ name, value }] : [];
+    });
+  } else {
+    verdict = { level: own.level, reason: own.reason };
+  }
 
-  const analytics = stage.analytics === true ? stageAnalytics(stage, input, registry) : null;
-  if (analytics !== null) {
-    const errors = errorLevel(analytics.requests, analytics.errors);
+  let analytics: StageState['analytics'] = null;
+  if (stage.analytics === true) {
+    const activity = activityOf(stageScripts(stage, registry), input.scripts, now);
+    analytics = {
+      requests: activity.requests,
+      errors: activity.errors,
+      error_percent: errorPercent(activity.requests, activity.errors),
+      last_active_hour: isoOrNull(activity.last_active_hour),
+    };
+    const errors = errorLevel(activity.requests, activity.errors);
     if (scriptsFresh(input.scripts, now) && errors !== 'ok')
       verdict = worse(verdict, { level: errors, reason: 'error_rate' });
   }
 
-  const probe = entryProbe(entry) === null ? null : probeOf(input.probes[entry.id]);
+  let probe: StageState['probe'] = null;
+  if (entryProbe(entry) !== null) {
+    const doc = input.probes[entry.id];
+    probe = {
+      checked_at: isoOrNull(doc?.checked_at),
+      ok: doc?.ok ?? null,
+      http_status: doc?.http_status ?? null,
+      latency_ms: doc?.latency_ms ?? null,
+    };
+  }
 
   const mark = marks.get(stage.id);
   if (mark?.failed === true) verdict = worse(verdict, { level: 'critical', reason: 'canary_failed' });
+
+  const checkedAt =
+    entry.status.type === 'ops_v1'
+      ? (input.statuses[entry.id]?.checked_at ?? null)
+      : entry.status.type === 'self'
+        ? input.lastTickAt
+        : null;
 
   return {
     id: stage.id,
     level: verdict.level,
     reason: verdict.level === 'ok' ? null : verdict.reason,
-    held: claimed.held && verdict.level === 'held',
-    signals: claimed.signals,
-    counters: claimed.counters,
+    held: held && verdict.level === 'held',
+    signals,
+    counters,
     canary: mark?.badge ?? null,
     analytics,
     probe,
-    checked_at: isoOrNull(stageCheckedAt(entry, input)),
+    checked_at: isoOrNull(checkedAt),
   };
 }
 
@@ -735,30 +709,10 @@ function observedItems(
   registry: RegistryDef,
 ): AttentionItem[] {
   const out: AttentionItem[] = [];
-  observedEntries(existing, evaluation, registry, out);
-  observedStages(existing, evaluation, registry, out);
-  if (scriptsFresh(evaluation.scripts, evaluation.now)) observedWorkers(existing, evaluation, registry, out);
-  return out;
-}
+  const all = (): AttentionItem[] => [...existing, ...out];
+  const explained = (source: string, code: string): boolean =>
+    all().some((item) => item.source === source && sameCode(item.code, code));
 
-/** Whether an item listed already (`existing`, then `out`) is `source`'s with `code`. */
-function explainedIn(
-  existing: readonly AttentionItem[],
-  out: readonly AttentionItem[],
-  source: string,
-  code: string,
-): boolean {
-  const same = (item: AttentionItem): boolean => item.source === source && sameCode(item.code, code);
-  return existing.some(same) || out.some(same);
-}
-
-/** 1. The tiles at an observed level that no digest item explains. */
-function observedEntries(
-  existing: readonly AttentionItem[],
-  evaluation: EvalInput,
-  registry: RegistryDef,
-  out: AttentionItem[],
-): void {
   for (const entry of registry.entries) {
     if (entry.status.type === 'self') continue;
     const state = entryState(entry, evaluation, registry);
@@ -766,24 +720,15 @@ function observedEntries(
     if (existing.some((item) => item.source === entry.id && sameCode(item.code, state.reason as string))) continue;
     out.push(observedItem(entry.id, state.reason, state.level, { view: 'home', entry: entry.id }));
   }
-}
 
-/** 2. The flow stages at an observed level whose cause is not listed yet. */
-function observedStages(
-  existing: readonly AttentionItem[],
-  evaluation: EvalInput,
-  registry: RegistryDef,
-  out: AttentionItem[],
-): void {
   for (const flow of flowStates(evaluation, registry)) {
     const def = registry.flows.find((f) => f.id === flow.id);
     for (const stage of flow.stages) {
       const entryId = def?.stages.find((s) => s.id === stage.id)?.entry ?? null;
       if (entryId === null || !isObservedLevel(stage.level) || stage.reason === null) continue;
       if (registry.entries.find((e) => e.id === entryId)?.status.type === 'self') continue;
-      if (explainedIn(existing, out, entryId, stage.reason)) continue;
-      const target = (item: AttentionItem): boolean => item.target.flow === flow.id && item.target.stage === stage.id;
-      if (existing.some(target) || out.some(target)) continue;
+      if (explained(entryId, stage.reason)) continue;
+      if (all().some((item) => item.target.flow === flow.id && item.target.stage === stage.id)) continue;
       out.push(
         observedItem(entryId, stage.reason, stage.level, {
           view: 'flows',
@@ -794,43 +739,17 @@ function observedStages(
       );
     }
   }
-}
 
-/** 3. The Workers whose error rate is at an observed level, unless their entry already has an error_rate item. */
-function observedWorkers(
-  existing: readonly AttentionItem[],
-  evaluation: EvalInput,
-  registry: RegistryDef,
-  out: AttentionItem[],
-): void {
-  for (const row of workerRows(evaluation.scripts, evaluation.now, registry)) {
-    if (!isObservedLevel(row.level)) continue;
-    if (row.entry !== null && explainedIn(existing, out, row.entry, 'error_rate')) continue;
-    out.push(
-      observedItem(row.entry ?? 'cloudflare', 'error_rate', row.level, { view: 'cloudflare', script: row.script }),
-    );
-  }
-}
-
-/** Adds the holds seen in the current statuses (info-severity ones are not in the digest) and the owner's sheds. */
-function addStatusHolds(
-  input: AttentionInput,
-  registry: RegistryDef,
-  ownerShed: boolean,
-  addHeld: (entry: string, code: string, target: Target) => void,
-): void {
-  for (const entry of registry.entries) {
-    if (entry.status.type !== 'ops_v1') continue;
-    const holds = holdCodes(entry.id, registry);
-    for (const signal of freshStatus(input.statuses[entry.id], input.now)?.signals ?? []) {
-      if (holds.has(signal.code)) addHeld(entry.id, signal.code, targetOf(entry.id, signal.code, registry));
+  if (scriptsFresh(evaluation.scripts, evaluation.now)) {
+    for (const row of workerRows(evaluation.scripts, evaluation.now, registry)) {
+      if (!isObservedLevel(row.level)) continue;
+      if (row.entry !== null && explained(row.entry, 'error_rate')) continue;
+      out.push(
+        observedItem(row.entry ?? 'cloudflare', 'error_rate', row.level, { view: 'cloudflare', script: row.script }),
+      );
     }
   }
-  if (input.ownerShedApps === undefined) {
-    if (ownerShed) addHeld('home', 'owner_shed', { view: 'ops' });
-  } else {
-    for (const app of input.ownerShedApps) addHeld(app, 'owner_shed', { view: 'ops', entry: app });
-  }
+  return out;
 }
 
 /**
@@ -852,8 +771,20 @@ export function attentionView(
     heldKeys.add(key);
     held.push({ entry, code, target });
   };
+  // Holds seen in the current statuses (info-severity ones are not in the digest).
+  for (const entry of registry.entries) {
+    if (entry.status.type !== 'ops_v1') continue;
+    const holds = holdCodes(entry.id, registry);
+    for (const signal of freshStatus(input.statuses[entry.id], input.now)?.signals ?? []) {
+      if (holds.has(signal.code)) addHeld(entry.id, signal.code, targetOf(entry.id, signal.code, registry));
+    }
+  }
   const ownerShed = input.desired.level === 'shed' && input.desired.source === 'owner';
-  addStatusHolds(input, registry, ownerShed, addHeld);
+  if (input.ownerShedApps === undefined) {
+    if (ownerShed) addHeld('home', 'owner_shed', { view: 'ops' });
+  } else {
+    for (const app of input.ownerShedApps) addHeld(app, 'owner_shed', { view: 'ops', entry: app });
+  }
 
   const items: AttentionItem[] = [];
   for (const item of input.items) {
