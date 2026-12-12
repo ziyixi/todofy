@@ -11,6 +11,7 @@ struct WindowLayout: Equatable {
     var sideBySide: Bool
     var detailsWidth: CGFloat
     var compactPage: Bool
+    var pageWidth: CGFloat
 
     init(width: CGFloat, collapsed: Bool, detailsOpen: Bool) {
         rail = collapsed || width < 900
@@ -19,6 +20,7 @@ struct WindowLayout: Equatable {
         sideBySide = width - sidebarWidth - panel - 10 >= 520
         detailsWidth = sideBySide ? panel : min(panel, max(320, width - sidebarWidth - 32))
         let page = width - sidebarWidth - (detailsOpen && sideBySide ? panel + 10 : 0)
+        pageWidth = page
         compactPage = page < 760
     }
 }
@@ -115,13 +117,20 @@ struct RootView: View {
     private func content(_ layout: WindowLayout) -> some View {
         ZStack(alignment: .bottom) {
             page
-            NoticeBar()
+                // Pages scroll clear of the floating focus bar.
+                .safeAreaPadding(.bottom, FocusBar.shown(app: model) ? 64 : 0)
+            VStack(spacing: 0) {
+                NoticeBar()
+                FocusBar()
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Palette.surface)
         .environment(\.compactPage, layout.compactPage)
+        .environment(\.pageWidth, layout.pageWidth)
         .overlay(alignment: .top) { WindowDragArea().frame(height: 28) }
         .animation(.easeOut(duration: 0.18), value: model.notice)
+        .animation(.easeOut(duration: 0.2), value: NativeSurfaces.shared.timer?.state)
     }
 
     // feature: task.details

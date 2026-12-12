@@ -154,7 +154,17 @@ private struct CompactPageKey: EnvironmentKey {
     static let defaultValue = false
 }
 
+private struct PageWidthKey: EnvironmentKey {
+    static let defaultValue: CGFloat = 1000
+}
+
 extension EnvironmentValues {
+    /// The page area's width, for layouts that need a finer cut than `compactPage`.
+    var pageWidth: CGFloat {
+        get { self[PageWidthKey.self] }
+        set { self[PageWidthKey.self] = newValue }
+    }
+
     /// The page area is narrow (a portrait screen or a small window): pages use tighter margins.
     var compactPage: Bool {
         get { self[CompactPageKey.self] }
