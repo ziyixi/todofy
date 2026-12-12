@@ -120,8 +120,8 @@ def stage(app: str, sha: str, directory: Path, source: Path) -> None:
         assets = root / "gateway" / gateway["assets"]["directory"]
         shutil.copytree(destination / "assets", assets, dirs_exist_ok=True)
     else:
-        config = tomllib.loads((source / WORKERS[app][0]).read_text())
-        if assets := config.get("assets"):
+        root_config = tomllib.loads((source / WORKERS[app][0]).read_text())
+        if assets := root_config.get("assets"):
             relative = Path(assets["directory"])
             shutil.copytree(destination / relative, root / relative, dirs_exist_ok=True)
 

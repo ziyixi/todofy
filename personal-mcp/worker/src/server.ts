@@ -98,6 +98,68 @@ export interface GateApi extends TaskWriteState {
   emitTest(requestId: string): Promise<unknown>;
 }
 
+/** The events a subscription can name: the test event, the source events and the work report event. */
+function eventCatalog() {
+  return [
+    {
+      name: TEST_EVENT_NAME,
+      description: 'A synthetic event sent by send_test_event to verify this MCP connection.',
+      delivery: ['webhook'],
+      inputSchema: z.toJSONSchema(noArguments),
+      payloadSchema: {
+        type: 'object',
+        properties: {
+          message: { type: 'string', const: TEST_EVENT_MESSAGE },
+          build_sha: { type: 'string' },
+        },
+        required: ['message', 'build_sha'],
+        additionalProperties: false,
+      },
+    },
+    ...SOURCE_NAMES.map((name) => ({
+      name,
+      delivery: ['webhook'],
+      inputSchema: z.toJSONSchema(noArguments),
+      description: {
+        'task.changed': 'A bounded batch of new task revisions; confirmed MCP writes of the same revision are omitted.',
+        'task.must_start': 'Tasks entering the native Must start window, including date-driven transitions.',
+        'mail.ready': 'A new Mail summary is ready. This event does not create an Inbox task.',
+        'service.attention':
+          'A new undismissed Home issue; MCP’s own issues are omitted to prevent notification loops.',
+      }[name],
+      payloadSchema: z.toJSONSchema(
+        {
+          'task.changed': z.strictObject({
+            changes: z.array(z.strictObject({ id: z.string(), etag: z.string(), deleted: z.boolean() })).max(100),
+          }),
+          'task.must_start': z.strictObject({ task_ids: z.array(z.string()).max(2000) }),
+          'mail.ready': z.strictObject({ event_id: z.string(), ready_time: z.string() }),
+          'service.attention': z.strictObject({
+            occurrence_seq: z.number().int(),
+            source: z.string(),
+            code: z.string(),
+          }),
+        }[name],
+      ),
+    })),
+    {
+      name: WORK_EVENT_NAME,
+      delivery: ['webhook'],
+      inputSchema: z.toJSONSchema(eventArguments),
+      description:
+        'An unhandled report from a linked work source. Optional work_id selects one work; omitted follows all open work. Read work_get, handle the report, then checkpoint the handled sequence. Checkpoints never trigger this event.',
+      payloadSchema: z.toJSONSchema(
+        z.strictObject({
+          work_id: z.uuid(),
+          report_seq: z.number().int(),
+          kind: z.enum(['progress', 'question', 'blocked', 'result']),
+          source: z.strictObject({ type: z.string(), ref: z.string() }),
+        }),
+      ),
+    },
+  ];
+}
+
 export function createServer(
   api: GateApi,
   buildSha: string,
@@ -117,67 +179,7 @@ export function createServer(
   const frozen = env.EVENTS_FROZEN === 'true';
 
   server.server.setRequestHandler('events/list', { params: z.object({ cursor: z.string().optional() }) }, () => ({
-    events: frozen
-      ? []
-      : [
-          {
-            name: TEST_EVENT_NAME,
-            description: 'A synthetic event sent by send_test_event to verify this MCP connection.',
-            delivery: ['webhook'],
-            inputSchema: z.toJSONSchema(noArguments),
-            payloadSchema: {
-              type: 'object',
-              properties: {
-                message: { type: 'string', const: TEST_EVENT_MESSAGE },
-                build_sha: { type: 'string' },
-              },
-              required: ['message', 'build_sha'],
-              additionalProperties: false,
-            },
-          },
-          ...SOURCE_NAMES.map((name) => ({
-            name,
-            delivery: ['webhook'],
-            inputSchema: z.toJSONSchema(noArguments),
-            description: {
-              'task.changed':
-                'A bounded batch of new task revisions; confirmed MCP writes of the same revision are omitted.',
-              'task.must_start': 'Tasks entering the native Must start window, including date-driven transitions.',
-              'mail.ready': 'A new Mail summary is ready. This event does not create an Inbox task.',
-              'service.attention':
-                'A new undismissed Home issue; MCP’s own issues are omitted to prevent notification loops.',
-            }[name],
-            payloadSchema: z.toJSONSchema(
-              {
-                'task.changed': z.strictObject({
-                  changes: z.array(z.strictObject({ id: z.string(), etag: z.string(), deleted: z.boolean() })).max(100),
-                }),
-                'task.must_start': z.strictObject({ task_ids: z.array(z.string()).max(2000) }),
-                'mail.ready': z.strictObject({ event_id: z.string(), ready_time: z.string() }),
-                'service.attention': z.strictObject({
-                  occurrence_seq: z.number().int(),
-                  source: z.string(),
-                  code: z.string(),
-                }),
-              }[name],
-            ),
-          })),
-          {
-            name: WORK_EVENT_NAME,
-            delivery: ['webhook'],
-            inputSchema: z.toJSONSchema(eventArguments),
-            description:
-              'An unhandled report from a linked work source. Optional work_id selects one work; omitted follows all open work. Read work_get, handle the report, then checkpoint the handled sequence. Checkpoints never trigger this event.',
-            payloadSchema: z.toJSONSchema(
-              z.strictObject({
-                work_id: z.uuid(),
-                report_seq: z.number().int(),
-                kind: z.enum(['progress', 'question', 'blocked', 'result']),
-                source: z.strictObject({ type: z.string(), ref: z.string() }),
-              }),
-            ),
-          },
-        ],
+    events: frozen ? [] : eventCatalog(),
   }));
   server.server.setRequestHandler(
     'events/subscribe',

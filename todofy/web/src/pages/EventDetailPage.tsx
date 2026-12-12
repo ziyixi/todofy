@@ -33,9 +33,12 @@ function stateLabel(state: MailEvent['state']): Label {
 
 function BackButton() {
   const navigate = useNavigate();
-  const canGoBack = typeof window.history.state?.idx === 'number' && window.history.state.idx > 0;
+  // React Router keeps the entry's index in history.state; the first entry of a tab has none to go back to.
+  const state: unknown = window.history.state;
+  const idx = typeof state === 'object' && state !== null && 'idx' in state ? state.idx : undefined;
+  const canGoBack = typeof idx === 'number' && idx > 0;
   return (
-    <Button variant="ghost" className="back" onClick={() => (canGoBack ? navigate(-1) : navigate('/events'))}>
+    <Button variant="ghost" className="back" onClick={() => void (canGoBack ? navigate(-1) : navigate('/events'))}>
       <ArrowLeft size={16} aria-hidden="true" />
       返回
     </Button>
@@ -204,7 +207,7 @@ function LegacyTextSection({ name }: { name: string }) {
       ) : text.isPending ? (
         <Loading />
       ) : text.isError ? (
-        <ErrorPanel error={text.error} onRetry={() => text.refetch()} />
+        <ErrorPanel error={text.error} onRetry={() => void text.refetch()} />
       ) : (
         <>
           <p className="muted small">
@@ -254,7 +257,7 @@ export function EventDetailPage() {
     return (
       <>
         <BackButton />
-        <ErrorPanel error={query.error} onRetry={() => query.refetch()} />
+        <ErrorPanel error={query.error} onRetry={() => void query.refetch()} />
       </>
     );
   }

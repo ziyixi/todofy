@@ -112,9 +112,9 @@ class Issuer:
         start: date | None,
         end: date,
         form: str,
+        *,
         public: pd.Timestamp,
         accession: str,
-        *,
         taxonomy: str = "us-gaap",
         unit: str = "USD",
     ) -> None:
@@ -200,16 +200,16 @@ class Issuer:
                     ytd = self.amount(tag, year, (q + 1) / 4)
                     reported[(tag, start, end)] = ytd
                     if annual or q > 0 or twelve or tag in YTD_ONLY:
-                        self.emit(tag, ytd, start, end, form, public, accession)
+                        self.emit(tag, ytd, start, end, form, public=public, accession=accession)
                     three_month = not (annual or twelve or tag in YTD_ONLY)
                     if three_month and (q == 0 or rng.random() < 0.8):
-                        self.emit(tag, ytd / (q + 1), q_start, end, form, public, accession)
+                        self.emit(tag, ytd / (q + 1), q_start, end, form, public=public, accession=accession)
                     # The prior-year comparative, sometimes restated.
                     if prior is not None and rng.random() < 0.7:
                         key = (tag, prior[0], prior[1][q])
                         if key in prior[2]:
                             restated = prior[2][key] * rng.choice((1, 1, 1, 0.95, 1.2))
-                            self.emit(tag, restated, key[1], key[2], form, public, accession)
+                            self.emit(tag, restated, key[1], key[2], form, public=public, accession=accession)
                 for tag in INSTANT:
                     if rng.random() < 0.05:
                         continue
@@ -219,8 +219,8 @@ class Issuer:
                         None,
                         end,
                         form,
-                        public,
-                        accession,
+                        public=public,
+                        accession=accession,
                     )
                 if annual or not twelve:
                     self.emit(
@@ -229,8 +229,8 @@ class Issuer:
                         start if annual else q_start,
                         end,
                         form,
-                        public,
-                        accession,
+                        public=public,
+                        accession=accession,
                         unit="USD/shares",
                     )
                 self.emit(
@@ -239,8 +239,8 @@ class Issuer:
                     start if annual else q_start,
                     end,
                     form,
-                    public,
-                    accession,
+                    public=public,
+                    accession=accession,
                     unit="shares",
                 )
                 if rng.random() < 0.9:  # cover shares as of a few days before filing
@@ -251,8 +251,8 @@ class Issuer:
                         None,
                         as_of - timedelta(days=rng.randint(3, 10)),
                         form,
-                        public,
-                        accession,
+                        public=public,
+                        accession=accession,
                         taxonomy="dei",
                         unit="shares",
                     )
@@ -260,7 +260,7 @@ class Issuer:
                     public_a, accession_a = self.filing(end, lag + rng.choice((20, 90)))
                     tag = rng.choice(list(FLOW))
                     value = reported.get((tag, start, end), 100.0) * 1.07
-                    self.emit(tag, value, start, end, f"{form}/A", public_a, accession_a)
+                    self.emit(tag, value, start, end, f"{form}/A", public=public_a, accession=accession_a)
             prior = (start, ends, reported)
             start = ends[3] + timedelta(days=1)
 

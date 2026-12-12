@@ -46,6 +46,30 @@ export function routerHref(name: string): string | null {
 const turns = (call: ModelCall): string =>
   `模型回合开始 ${String(call.turn_count ?? 0)} 次、完成 ${String(call.completed_turn_count ?? 0)} 次`;
 
+/** The failure line's parts: the node and item, why, its time against the frozen budget, and the call's turns. */
+function failureParts(failure: NonNullable<Run['failure']>, call: ModelCall | undefined, timed: boolean): string[] {
+  return [
+    failure.node_id ? nodeNameById(failure.node_id) + (failure.item_id ? `（${failure.item_id}）` : '') : null,
+    failureKind(failure.kind, failure.error_code),
+    failure.elapsed_seconds !== undefined
+      ? `用时 ${wholeSeconds(failure.elapsed_seconds)}${failure.budget_seconds ? `（预算 ${wholeSeconds(failure.budget_seconds)}${timed ? '，含会话关闭最多约 30 秒' : ''}）` : ''}`
+      : null,
+    call ? turns(call) : failure.model_call ? '模型调用的回合未记录' : null,
+  ].filter((part): part is string => part !== null);
+}
+
+/** Before the failure line: how many feed sources failed, and which with what code. */
+function FeedsPrelude({ feeds }: { feeds: NonNullable<Run['feeds']> }) {
+  return (
+    <p className="failure-prelude">
+      订阅源 部分失败 {feeds.failed_count}/{feeds.source_count}
+      {feeds.failures?.length
+        ? `：${feeds.failures.map((item) => `${item.source_id ?? '?'} ${item.code ?? ''}`.trim()).join('、')}`
+        : ''}
+    </p>
+  );
+}
+
 /**
  * What stopped the run, in plain words from the closed vocabulary: the feed sources first when some failed, then the
  * node, why, its time against the budget the run froze, the model call that was in flight, and the run's stop.
@@ -57,14 +81,7 @@ export function FailurePanel({ run, calls }: { run: Run; calls: readonly ModelCa
   const feeds = run.feeds;
   const call = failure.model_call ? calls?.find((item) => item.name === failure.model_call) : undefined;
   const timed = failure.kind === 'node_budget' || failure.kind === 'run_deadline';
-  const parts = [
-    failure.node_id ? nodeNameById(failure.node_id) + (failure.item_id ? `（${failure.item_id}）` : '') : null,
-    failureKind(failure.kind, failure.error_code),
-    failure.elapsed_seconds !== undefined
-      ? `用时 ${wholeSeconds(failure.elapsed_seconds)}${failure.budget_seconds ? `（预算 ${wholeSeconds(failure.budget_seconds)}${timed ? '，含会话关闭最多约 30 秒' : ''}）` : ''}`
-      : null,
-    call ? turns(call) : failure.model_call ? '模型调用的回合未记录' : null,
-  ].filter((part): part is string => part !== null);
+  const parts = failureParts(failure, call, timed);
   const stop = stopReason(run.stop_reason) ?? run.stop_reason;
   const headline = `${failure.node_id ? nodeNameById(failure.node_id) : ''}${failureKind(failure.kind, failure.error_code)}`;
   return (
@@ -75,14 +92,7 @@ export function FailurePanel({ run, calls }: { run: Run; calls: readonly ModelCa
         </span>
         {stopped ? `未发出：${headline}` : `有降级：${headline}，仍生成了期刊`}
       </h2>
-      {feeds?.failed_count ? (
-        <p className="failure-prelude">
-          订阅源 部分失败 {feeds.failed_count}/{feeds.source_count}
-          {feeds.failures?.length
-            ? `：${feeds.failures.map((item) => `${item.source_id ?? '?'} ${item.code ?? ''}`.trim()).join('、')}`
-            : ''}
-        </p>
-      ) : null}
+      {feeds?.failed_count ? <FeedsPrelude feeds={feeds} /> : null}
       <p className="failure-line">{parts.join(' · ')}</p>
       {stopped && stop ? <p className="failure-stop">→ 运行停止：{stop}</p> : null}
       <p className="muted small">
@@ -106,6 +116,12 @@ export function FailurePanel({ run, calls }: { run: Run; calls: readonly ModelCa
       </p>
     </section>
   );
+}
+
+/** The run's feeds: how many read well of all and the seeds, or 未完成 before the feed node finished. */
+function feedsFact(feeds: Run['feeds']): string {
+  if (!feeds) return '未完成';
+  return `${String(feeds.ok_count ?? 0)}/${String(feeds.source_count ?? 0)} 正常${feeds.seed_count === undefined ? '' : ` · 线索 ${String(feeds.seed_count)}`}`;
 }
 
 function Facts({ run }: { run: Run }) {
@@ -146,11 +162,7 @@ function Facts({ run }: { run: Run }) {
       </div>
       <div>
         <dt>订阅源</dt>
-        <dd>
-          {run.feeds
-            ? `${String(run.feeds.ok_count ?? 0)}/${String(run.feeds.source_count ?? 0)} 正常${run.feeds.seed_count === undefined ? '' : ` · 线索 ${String(run.feeds.seed_count)}`}`
-            : '未完成'}
-        </dd>
+        <dd>{feedsFact(run.feeds)}</dd>
       </div>
       <div>
         <dt>候选 · 入选</dt>
@@ -550,11 +562,34 @@ function MustKnow({ run }: { run: Run }) {
   );
 }
 
+/** A call's tokens in and out, whether its usage is whole, and its estimated cost or the subscription it used. */
+function CallTokens({ call }: { call: ModelCall }) {
+  const cost = microUsd(call.estimated_cost_microusd);
+  return (
+    <td data-label="Tokens 输入 / 输出" className="num">
+      {count(call.input_tokens ?? 0)} / {count(call.output_tokens ?? 0)}
+      <span className="cell-sub">
+        {call.partial ? '用量不完整 · ' : ''}
+        {cost ? `估算 ${cost}` : call.billing_kind === 'subscription' ? '订阅额度' : ''}
+      </span>
+    </td>
+  );
+}
+
+/** When a call started and how long it took, or that it has not ended. */
+function CallTiming({ call }: { call: ModelCall }) {
+  const elapsed = seconds(call.start_time, call.end_time);
+  return (
+    <td data-label="开始 · 用时">
+      {call.start_time ? time(call.start_time, false, true) : NOT_RECORDED}
+      <span className="cell-sub">{call.start_time ? (call.end_time ? duration(elapsed) : '未结束') : ''}</span>
+    </td>
+  );
+}
+
 function CallRow({ call }: { call: ModelCall }) {
   const word = callState(call.state);
-  const elapsed = seconds(call.start_time, call.end_time);
   const what = purpose(call.purpose);
-  const cost = microUsd(call.estimated_cost_microusd);
   // A call recorded before these fields existed has neither a purpose nor a start; a newer one without a Router answer
   // (cut off or failed) simply has none to show.
   const legacy = call.start_time === undefined && what === null;
@@ -583,17 +618,8 @@ function CallRow({ call }: { call: ModelCall }) {
       <td data-label="回合" className="num">
         {call.completed_turn_count ?? 0}/{call.turn_count ?? 0}
       </td>
-      <td data-label="Tokens 输入 / 输出" className="num">
-        {count(call.input_tokens ?? 0)} / {count(call.output_tokens ?? 0)}
-        <span className="cell-sub">
-          {call.partial ? '用量不完整 · ' : ''}
-          {cost ? `估算 ${cost}` : call.billing_kind === 'subscription' ? '订阅额度' : ''}
-        </span>
-      </td>
-      <td data-label="开始 · 用时">
-        {call.start_time ? time(call.start_time, false, true) : NOT_RECORDED}
-        <span className="cell-sub">{call.start_time ? (call.end_time ? duration(elapsed) : '未结束') : ''}</span>
-      </td>
+      <CallTokens call={call} />
+      <CallTiming call={call} />
       <td data-label="请求记录">
         {(call.router_requests ?? []).map((name) => {
           const href = routerHref(name);
@@ -729,7 +755,7 @@ export function RunPage({ id }: { id: string }) {
             竖线是节点预算（这次运行开始时冻结）；超出部分为红色。可展开的节点含多个依次运行的子项，预算按每个子项计。
           </p>
         </header>
-        <Timeline run={data} />
+        <Timeline run={data} now={run.dataUpdatedAt} />
       </section>
       <Funnel rows={data.funnel ?? []} />
       <MustKnow run={data} />

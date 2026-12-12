@@ -72,12 +72,12 @@
   left: auto;
   right: -1px;
 }
+.planning-ui:has(.is-dragging) .planning-full-title-bubble {
+  display: none;
+}
 button:is(:hover, :focus-visible) .planning-full-title[data-cut] > .planning-full-title-bubble {
   display: -webkit-box;
   animation: planning-full-title-wait 350ms step-end both;
-}
-.planning-ui:has(.is-dragging) .planning-full-title-bubble {
-  display: none;
 }
 @keyframes planning-full-title-wait {
   from {

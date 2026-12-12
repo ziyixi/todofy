@@ -133,7 +133,7 @@ def base_action(word: str) -> str:
 
 
 def render(summary: dict[str, Any], show_all: bool = False) -> str:
-    counts = Counter()
+    counts: Counter[str] = Counter()
     for word, _ in summary["rows"]:
         if word.startswith("import"):
             counts["import"] += 1
@@ -157,8 +157,10 @@ def render(summary: dict[str, Any], show_all: bool = False) -> str:
     if summary["drift"]:
         lines += [
             "",
-            "Changed outside OpenTofu (refresh found a difference; computed values such as a D1 file_size also"
-            " count; the planned actions above are the drift signal):",
+            (
+                "Changed outside OpenTofu (refresh found a difference; computed values such as a D1 file_size also"
+                " count; the planned actions above are the drift signal):"
+            ),
             "",
             "| Action | Address |",
             "| --- | --- |",

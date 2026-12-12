@@ -12,7 +12,9 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 load("//tools/bazel/lint:defs.bzl", "eslint_test")
 
 # The web UIs' shared TypeScript flags (tools/config/tsconfig.web.json and tsconfig.web-react.json), which a UI's
-# tsconfig.json may extend: as ts_configs for the type check, as plain files for the lint and the bundle.
+# tsconfig.json may extend: as ts_configs for the type check, as plain files for the lint and the bundle. Vite's
+# transform reads the UI's tsconfig.json and the base it extends, so both are bundle inputs: left out, the build saw
+# them only when another action had already copied them into the output tree.
 _WEB_TSCONFIGS = [
     "//tools/config:web_react_tsconfig",
     "//tools/config:web_tsconfig",
@@ -111,11 +113,12 @@ def web_package(
         out_dir = out_dir,
         postbuild = postbuild,
         tool = ":vite",
-        # Vite's transform reads the UI's tsconfig.json and its base. The bundle runs with Node's own file system
-        # (patch_node_fs off), so without these inputs it finds them, or half of them, wherever another action left
-        # them in the output tree: a race that failed builds with "Tsconfig not found".
-        data = [":tsconfig.json", _WEB_TSCONFIG_FILES],
-        deps = [":application_sources", ":bundle_proto_link"] + common + bundle_deps + build_checks + [lib],
+        deps = [
+            ":application_sources",
+            ":bundle_proto_link",
+            ":tsconfig.json",
+            _WEB_TSCONFIG_FILES,
+        ] + common + bundle_deps + build_checks + [lib],
     )
 
     ts_config(name = "web_config", src = ":tsconfig.json", deps = _WEB_TSCONFIGS)

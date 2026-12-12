@@ -50,7 +50,7 @@ class GatewayRelease(Fixture, unittest.TestCase):
             self.kube,
             self.admission,
             Renderer(CONFIGURATION, asset=asset()),
-            self.reads,
+            reads=self.reads,
             source_sha=lambda: SHA,
             process_request_id=REQUEST,
             clock=lambda: self.at,

@@ -376,11 +376,95 @@ function Rendering({ edition, view }: { edition: Edition; view: 'mail' | 'text' 
   );
 }
 
-/** The record beside the issue: run, configuration, delivery, the Notion copy, model use and the review. */
-function Rail({ edition }: { edition: Edition }) {
-  const delivery = edition.delivery;
-  const backup = edition.backup;
+/** The rail's 运行: a link to the run that made the issue, when it was made and its configuration. */
+function RailRun({ edition }: { edition: Edition }) {
+  return (
+    <div>
+      <dt>运行</dt>
+      <dd>
+        {edition.run ? (
+          <a href={runHref(edition.run)}>
+            查看运行 <code>{idOf(edition.run).slice(0, 8)}</code>
+          </a>
+        ) : (
+          '没有对应的运行'
+        )}
+      </dd>
+      <dd className="rail-note">
+        生成于 {time(edition.create_time, true)} · 配置 <code>{short(edition.config_revision)}</code>
+      </dd>
+    </div>
+  );
+}
+
+/** The rail's 投递: the state, its time, its error, the corrections sent, and what an uncertain state means. */
+function RailDelivery({ delivery }: { delivery: Edition['delivery'] }) {
+  const deliveryNote =
+    delivery?.state === 'unknown'
+      ? '结果未确认：先核对实际邮件，不能换请求键重发。'
+      : delivery?.state === 'provider_accepted'
+        ? '邮件服务已接收不代表进入收件箱。'
+        : null;
+  return (
+    <div>
+      <dt>投递</dt>
+      <dd>
+        <Mark word={deliveryState(delivery?.state, EDITION_DELIVERY)} />
+      </dd>
+      {delivery?.update_time ? <dd className="rail-note">更新于 {time(delivery.update_time, true)}</dd> : null}
+      {delivery?.error_code ? (
+        <dd className="rail-note">
+          <code>{delivery.error_code}</code>
+        </dd>
+      ) : null}
+      {delivery?.verification_count ? (
+        <dd className="rail-note">这一天已发修订 {delivery.verification_count} 次</dd>
+      ) : null}
+      {deliveryNote ? <dd className="rail-note">{deliveryNote}</dd> : null}
+    </div>
+  );
+}
+
+/** The rail's Notion 副本: the state, the last confirmed write, the next retry, the error and the page in Notion. */
+function RailBackup({ backup }: { backup: Edition['backup'] }) {
   const notion = httpsUrl(backup?.notion_url);
+  return (
+    <div>
+      <dt>Notion 副本</dt>
+      <dd>
+        <Mark word={replicaState(backup?.state)} />
+      </dd>
+      <dd className="rail-note">
+        {backup?.last_progress_time
+          ? `最近确认写入 ${time(backup.last_progress_time, true)}`
+          : backup?.state === 'synced' || backup?.state === 'outdated'
+            ? '写入时间上线前未记录'
+            : '尚无确认的写入'}
+      </dd>
+      {backup?.state === 'retrying' && backup.next_retry_time ? (
+        <dd className="rail-note">
+          下次重试 {time(backup.next_retry_time, true)} · 已尝试 {backup.attempt_count ?? 0} 次
+        </dd>
+      ) : null}
+      {backup?.error_code ? (
+        <dd className="rail-note">
+          <code>{backup.error_code}</code>
+        </dd>
+      ) : null}
+      {notion ? (
+        <dd className="rail-note">
+          <a href={notion} target="_blank" rel="noopener noreferrer">
+            在 Notion 中打开
+          </a>
+        </dd>
+      ) : null}
+      <dd className="rail-note">异步副本，以这里的记录为准；在 Notion 中的修改不会回写。</dd>
+    </div>
+  );
+}
+
+/** The rail's 模型用量 and 审校: the calls and tokens behind the mail's footer, and the review with its findings. */
+function RailUsageAndReview({ edition }: { edition: Edition }) {
   const usage = edition.usage;
   // The record keeps a passed review as true and anything else as false: without findings, false may only mean that
   // no review was recorded (a fixture), which is not a failure.
@@ -389,102 +473,46 @@ function Rail({ edition }: { edition: Edition }) {
     : edition.review_findings?.length
       ? { label: '未通过', tone: 'warn' }
       : { label: '无通过记录', tone: 'none' };
-  const deliveryNote =
-    delivery?.state === 'unknown'
-      ? '结果未确认：先核对实际邮件，不能换请求键重发。'
-      : delivery?.state === 'provider_accepted'
-        ? '邮件服务已接收不代表进入收件箱。'
-        : null;
+  return (
+    <>
+      <div>
+        <dt>模型用量</dt>
+        <dd>{usage?.call_count ? `${String(usage.call_count)} 次调用` : '无记录'}</dd>
+        {usage?.call_count ? (
+          <dd className="rail-note">
+            输入 {count(usage.input_tokens ?? 0)} · 输出 {count(usage.output_tokens ?? 0)} tokens
+            {usage.complete ? '' : '（下限）'}；即邮件页脚的数字
+          </dd>
+        ) : null}
+      </div>
+      <div>
+        <dt>审校</dt>
+        <dd>
+          <Mark word={review} />
+        </dd>
+        {edition.review_findings?.length ? (
+          <dd className="rail-note">
+            <ul className="findings">
+              {edition.review_findings.map((finding, index) => (
+                <li key={index}>{finding}</li>
+              ))}
+            </ul>
+          </dd>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+/** The record beside the issue: run, configuration, delivery, the Notion copy, model use and the review. */
+function Rail({ edition }: { edition: Edition }) {
   return (
     <aside className="reader-rail" aria-label="本期记录">
       <dl className="rail">
-        <div>
-          <dt>运行</dt>
-          <dd>
-            {edition.run ? (
-              <a href={runHref(edition.run)}>
-                查看运行 <code>{idOf(edition.run).slice(0, 8)}</code>
-              </a>
-            ) : (
-              '没有对应的运行'
-            )}
-          </dd>
-          <dd className="rail-note">
-            生成于 {time(edition.create_time, true)} · 配置 <code>{short(edition.config_revision)}</code>
-          </dd>
-        </div>
-        <div>
-          <dt>投递</dt>
-          <dd>
-            <Mark word={deliveryState(delivery?.state, EDITION_DELIVERY)} />
-          </dd>
-          {delivery?.update_time ? <dd className="rail-note">更新于 {time(delivery.update_time, true)}</dd> : null}
-          {delivery?.error_code ? (
-            <dd className="rail-note">
-              <code>{delivery.error_code}</code>
-            </dd>
-          ) : null}
-          {delivery?.verification_count ? (
-            <dd className="rail-note">这一天已发修订 {delivery.verification_count} 次</dd>
-          ) : null}
-          {deliveryNote ? <dd className="rail-note">{deliveryNote}</dd> : null}
-        </div>
-        <div>
-          <dt>Notion 副本</dt>
-          <dd>
-            <Mark word={replicaState(backup?.state)} />
-          </dd>
-          <dd className="rail-note">
-            {backup?.last_progress_time
-              ? `最近确认写入 ${time(backup.last_progress_time, true)}`
-              : backup?.state === 'synced' || backup?.state === 'outdated'
-                ? '写入时间上线前未记录'
-                : '尚无确认的写入'}
-          </dd>
-          {backup?.state === 'retrying' && backup.next_retry_time ? (
-            <dd className="rail-note">
-              下次重试 {time(backup.next_retry_time, true)} · 已尝试 {backup.attempt_count ?? 0} 次
-            </dd>
-          ) : null}
-          {backup?.error_code ? (
-            <dd className="rail-note">
-              <code>{backup.error_code}</code>
-            </dd>
-          ) : null}
-          {notion ? (
-            <dd className="rail-note">
-              <a href={notion} target="_blank" rel="noopener noreferrer">
-                在 Notion 中打开
-              </a>
-            </dd>
-          ) : null}
-          <dd className="rail-note">异步副本，以这里的记录为准；在 Notion 中的修改不会回写。</dd>
-        </div>
-        <div>
-          <dt>模型用量</dt>
-          <dd>{usage?.call_count ? `${String(usage.call_count)} 次调用` : '无记录'}</dd>
-          {usage?.call_count ? (
-            <dd className="rail-note">
-              输入 {count(usage.input_tokens ?? 0)} · 输出 {count(usage.output_tokens ?? 0)} tokens
-              {usage.complete ? '' : '（下限）'}；即邮件页脚的数字
-            </dd>
-          ) : null}
-        </div>
-        <div>
-          <dt>审校</dt>
-          <dd>
-            <Mark word={review} />
-          </dd>
-          {edition.review_findings?.length ? (
-            <dd className="rail-note">
-              <ul className="findings">
-                {edition.review_findings.map((finding, index) => (
-                  <li key={index}>{finding}</li>
-                ))}
-              </ul>
-            </dd>
-          ) : null}
-        </div>
+        <RailRun edition={edition} />
+        <RailDelivery delivery={edition.delivery} />
+        <RailBackup backup={edition.backup} />
+        <RailUsageAndReview edition={edition} />
         {edition.corrected_edition ? (
           <div>
             <dt>修订自</dt>

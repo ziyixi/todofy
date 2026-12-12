@@ -292,7 +292,7 @@ it("shows a scheduled Quick's configured clock in its task zone, else its estima
   expect(data).toEqual(before);
 });
 
-it("keeps Quick's Estimate editor and its stored estimate when changing back to Standalone", async () => {
+it("keeps Quick's Estimate editor and its stored estimate when changing back to Standalone", () => {
   const actions = createPrototype();
   const quick = task('quick', {
     kind: 'task',

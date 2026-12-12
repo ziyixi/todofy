@@ -179,7 +179,12 @@ export function DigestPage() {
         title="日报"
         description="newsletter 读取的每日摘要与推荐任务，与 /api/summary、/api/recommendation 返回的内容一致。"
         actions={
-          <Button variant="ghost" onClick={() => reports.refetch()} disabled={reports.isFetching} aria-label="刷新日报">
+          <Button
+            variant="ghost"
+            onClick={() => void reports.refetch()}
+            disabled={reports.isFetching}
+            aria-label="刷新日报"
+          >
             <RefreshCw size={16} aria-hidden="true" className={reports.isFetching ? 'spin' : undefined} />
             <span className="hide-narrow">刷新</span>
           </Button>
@@ -198,7 +203,7 @@ export function DigestPage() {
       {reports.isPending ? (
         <Loading />
       ) : reports.isError ? (
-        <ErrorPanel error={reports.error} onRetry={() => reports.refetch()} />
+        <ErrorPanel error={reports.error} onRetry={() => void reports.refetch()} />
       ) : !reports.data.summary && reports.data.recommendations.length === 0 ? (
         <EmptyState icon={<Newspaper size={28} />} title="还没有日报">
           每天按 REPORT_PRECOMPUTE_UTC 预先计算一次，也可以现在手动生成。

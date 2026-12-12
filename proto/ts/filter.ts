@@ -35,39 +35,51 @@ function tokens(filter: string): Token[] {
       continue;
     }
     if (char === '"' || char === "'") {
-      let text = '';
-      let j = i + 1;
-      for (;;) {
-        if (j >= filter.length) throw new FilterError('an unterminated string');
-        const next = filter[j] ?? '';
-        if (next === char) break;
-        if (next === '\\') {
-          const escaped = filter[j + 1] ?? '';
-          if (escaped !== '"' && escaped !== "'" && escaped !== '\\') throw new FilterError('an unsupported escape');
-          text += escaped;
-          j += 2;
-        } else {
-          text += next;
-          j += 1;
-        }
-      }
-      if (text.trim() === '') throw new FilterError('an empty string');
+      const { text, end } = quoted(filter, i);
       out.push({ kind: 'literal', text });
-      i = j + 1;
-      // A quoted literal ends a token: `"a"b` is not two literals.
-      if (i < filter.length && !SPACE.test(filter[i] ?? '')) throw new FilterError('a string runs into other text');
+      i = end;
       continue;
     }
     let j = i;
     while (j < filter.length && !SPACE.test(filter[j] ?? '')) j += 1;
-    const word = filter.slice(i, j);
-    if (word === 'AND') out.push({ kind: 'and' });
-    else if (KEYWORDS.has(word)) throw new FilterError('only AND is supported');
-    else if (BARE.test(word)) out.push({ kind: 'literal', text: word });
-    else throw new FilterError('only literals are supported');
+    out.push(word(filter.slice(i, j)));
     i = j;
   }
   return out;
+}
+
+/** The quoted literal that starts at `start` (its quote), and the index after its closing quote. */
+function quoted(filter: string, start: number): { text: string; end: number } {
+  const quote = filter[start] ?? '';
+  let text = '';
+  let j = start + 1;
+  for (;;) {
+    if (j >= filter.length) throw new FilterError('an unterminated string');
+    const next = filter[j] ?? '';
+    if (next === quote) break;
+    if (next === '\\') {
+      const escaped = filter[j + 1] ?? '';
+      if (escaped !== '"' && escaped !== "'" && escaped !== '\\') throw new FilterError('an unsupported escape');
+      text += escaped;
+      j += 2;
+    } else {
+      text += next;
+      j += 1;
+    }
+  }
+  if (text.trim() === '') throw new FilterError('an empty string');
+  const end = j + 1;
+  // A quoted literal ends a token: `"a"b` is not two literals.
+  if (end < filter.length && !SPACE.test(filter[end] ?? '')) throw new FilterError('a string runs into other text');
+  return { text, end };
+}
+
+/** An unquoted word: the keyword AND or a bare literal. */
+function word(text: string): Token {
+  if (text === 'AND') return { kind: 'and' };
+  if (KEYWORDS.has(text)) throw new FilterError('only AND is supported');
+  if (BARE.test(text)) return { kind: 'literal', text };
+  throw new FilterError('only literals are supported');
 }
 
 /**

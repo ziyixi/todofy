@@ -97,7 +97,9 @@ class Budget:
     async def compute_report(self, kind: str, top_n: int, now: int) -> tuple[int, Any]:
         """The coordinator's on-demand computation, as reports.serve calls it."""
         try:
-            return 200, await reports.compute(self.env, self, kind, top_n, now, REPORT_ON_DEMAND_BUDGET * 1000)
+            return 200, await reports.compute(
+                self.env, self, kind, top_n, now, budget_ms=REPORT_ON_DEMAND_BUDGET * 1000
+            )
         except reports.ReportError as exc:
             return exc.status, exc.code
 
@@ -140,7 +142,7 @@ class Default(WorkerEntrypoint):
             case "/reports/compute":
                 try:
                     data["report"] = await reports.compute(
-                        env, budget, args["kind"], args["top_n"], args["now"], args["budget_ms"]
+                        env, budget, args["kind"], args["top_n"], args["now"], budget_ms=args["budget_ms"]
                     )
                 except reports.ReportError as exc:
                     data["error"] = [exc.status, exc.code]
@@ -151,6 +153,8 @@ class Default(WorkerEntrypoint):
             case "/ledger/transition":
                 # ledger.transition from a row snapshot whose state and version the test chooses.
                 row = await ledger.get(self.env.DB, args["source_id"], args["event_id"])
+                if row is None:
+                    raise LookupError("the test names an event it stored")
                 snapshot = replace(row, state=EventState(args["from_state"]), version=args["version"])
                 action = ledger.OwnerAction(**args["action"]) if args.get("action") else None
                 moved = await ledger.transition(

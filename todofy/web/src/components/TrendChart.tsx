@@ -107,20 +107,7 @@ export function TrendChart({ title, days, recorded, series, variant, format, axi
         <span id={titleId} className="trend-title">
           {title}
         </span>
-        <ul className="trend-legend">
-          {series.map((item, index) => (
-            <li key={item.label} className={`series-${item.color}`}>
-              {variant === 'line' ? (
-                <svg className="trend-key" viewBox="0 0 20 10" aria-hidden="true">
-                  <line x1={1} x2={19} y1={5} y2={5} strokeDasharray={dashOf(index)} />
-                </svg>
-              ) : (
-                <span className="trend-swatch" aria-hidden="true" />
-              )}
-              {item.label}
-            </li>
-          ))}
-        </ul>
+        <TrendLegend series={series} variant={variant} />
       </figcaption>
       <div className="trend-plot">
         <span className="muted small">{axisFormat(max)}</span>
@@ -176,41 +163,66 @@ export function TrendChart({ title, days, recorded, series, variant, format, axi
           <span>{days.length ? shortDay(days.at(-1) ?? '') : ''}</span>
         </div>
       </div>
-      <details className="trend-table">
-        <summary>数据表</summary>
-        <div className="table-scroll">
-          <table>
-            <caption className="visually-hidden">{title}（UTC 日期）</caption>
-            <thead>
-              <tr>
-                <th scope="col">日期</th>
-                {series.map((item) => (
-                  <th key={item.label} scope="col">
-                    {item.label}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {days.map((day, index) => (
-                <tr key={day}>
-                  <th scope="row">{day}</th>
-                  {recorded[index] ? (
-                    series.map((item) => {
-                      const value = item.values[index];
-                      return <td key={item.label}>{value === null || value === undefined ? '—' : format(value)}</td>;
-                    })
-                  ) : (
-                    <td colSpan={series.length} className="muted">
-                      未记录
-                    </td>
-                  )}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </details>
+      <TrendTable title={title} days={days} recorded={recorded} series={series} format={format} />
     </figure>
+  );
+}
+
+function TrendLegend({ series, variant }: Pick<TrendChartProps, 'series' | 'variant'>) {
+  return (
+    <ul className="trend-legend">
+      {series.map((item, index) => (
+        <li key={item.label} className={`series-${item.color}`}>
+          {variant === 'line' ? (
+            <svg className="trend-key" viewBox="0 0 20 10" aria-hidden="true">
+              <line x1={1} x2={19} y1={5} y2={5} strokeDasharray={dashOf(index)} />
+            </svg>
+          ) : (
+            <span className="trend-swatch" aria-hidden="true" />
+          )}
+          {item.label}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function TrendTable({ title, days, recorded, series, format }: Omit<TrendChartProps, 'variant' | 'axisFormat'>) {
+  return (
+    <details className="trend-table">
+      <summary>数据表</summary>
+      <div className="table-scroll">
+        <table>
+          <caption className="visually-hidden">{title}（UTC 日期）</caption>
+          <thead>
+            <tr>
+              <th scope="col">日期</th>
+              {series.map((item) => (
+                <th key={item.label} scope="col">
+                  {item.label}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {days.map((day, index) => (
+              <tr key={day}>
+                <th scope="row">{day}</th>
+                {recorded[index] ? (
+                  series.map((item) => {
+                    const value = item.values[index];
+                    return <td key={item.label}>{value === null || value === undefined ? '—' : format(value)}</td>;
+                  })
+                ) : (
+                  <td colSpan={series.length} className="muted">
+                    未记录
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </details>
   );
 }

@@ -13,9 +13,9 @@
 name: Personal cloud reconcile
 
 on:
-  schedule:
+  schedule: # zizmor: ignore[concurrency-limits] each job that changes something holds its own production group
     - cron: '41 13 * * *'
-  workflow_run:
+  workflow_run: # zizmor: ignore[dangerous-triggers] main's own runs only; jobs decide which events they follow
     workflows: [CI and deploy, Private lane]
     branches: [main]
     types: [completed]
@@ -76,7 +76,7 @@ jobs:
     # actions: the lane's runs and their jobs, and CI's runs at a lane run's commit; contents: main's head.
     permissions:
       contents: read
-      actions: read
+      actions: read # the lane's runs and their jobs, and CI's runs at a lane run's commit
     outputs:
       enabled: ${{ steps.context.outputs.enabled }}
       source_sha: ${{ steps.context.outputs.source_sha }}
@@ -257,15 +257,15 @@ jobs:
           # END service-catalog reconcile-matrix
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: ${{ matrix.app }}
       repair: true
       check_only: ${{ needs.context.outputs.operation == 'check' }}
       expected_main_sha: ${{ needs.context.outputs.source_sha }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   record-worker:
     name: Verify and complete one Worker receipt
@@ -273,15 +273,15 @@ jobs:
     if: needs.context.outputs.enabled == 'true' && needs.context.outputs.operation == 'record' && github.event_name == 'workflow_dispatch'
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: ${{ inputs.record_app }}
       record_only: true
       deployment_id: ${{ inputs.record_deployment_id }}
       expected_main_sha: ${{ needs.context.outputs.source_sha }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   vps:
     name: Compare, repair or explicitly resume the VPS runtime
@@ -292,7 +292,7 @@ jobs:
     environment: production
     permissions:
       contents: read
-      deployments: write
+      deployments: write # records the VPS repair
     concurrency:
       group: vps-production
       cancel-in-progress: false
@@ -340,8 +340,8 @@ jobs:
     environment: production
     permissions:
       contents: read
-      actions: read
-      deployments: read
+      actions: read # reads the runs the registration is checked against
+      deployments: read # reads the release records the registration is checked against
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

@@ -426,37 +426,8 @@ export class Store {
       }
       for (const statement of SCHEMA_V3) this.sql.exec(statement);
     }
-    if (version < 4) {
-      const columns = new Set(
-        this.sql
-          .exec<{ name: string }>(`PRAGMA table_info(documents)`)
-          .toArray()
-          .map((row) => row.name),
-      );
-      for (const statement of SCHEMA_V4) {
-        const column = /ALTER TABLE documents ADD COLUMN (\w+)/.exec(statement)?.[1];
-        if (column !== undefined && columns.has(column)) continue;
-        if (
-          statement.startsWith('ALTER TABLE pages') &&
-          this.sql
-            .exec<{ name: string }>(`PRAGMA table_info(pages)`)
-            .toArray()
-            .some((row) => row.name === 'latest_text_document')
-        )
-          continue;
-        this.sql.exec(statement);
-      }
-      this.setMeta('text_retention_days', '7');
-      this.setMeta('denylist_etag', crypto.randomUUID());
-    }
-    if (version < 5) {
-      const hasMobile = this.sql
-        .exec<{ name: string }>(`PRAGMA table_info(devices)`)
-        .toArray()
-        .some((row) => row.name === 'mobile');
-      for (const statement of SCHEMA_V5)
-        if (!statement.startsWith('ALTER TABLE') || !hasMobile) this.sql.exec(statement);
-    }
+    if (version < 4) this.migrateV4();
+    if (version < 5) this.migrateV5();
     if (version < 6) for (const statement of SCHEMA_V6) this.sql.exec(statement);
     if (version < 7) for (const statement of SCHEMA_V7) this.sql.exec(statement);
     if (version !== SCHEMA_VERSION) this.setMeta('schema_version', String(SCHEMA_VERSION));
@@ -464,6 +435,40 @@ export class Store {
     this.meter = { read: 0, written: 0 };
     this.unbilled = 0;
     this.unbilledReads = 0;
+  }
+
+  /** Version 4: the documents' text columns and the pages' latest text, each only when missing, and their meta. */
+  private migrateV4(): void {
+    const columns = new Set(
+      this.sql
+        .exec<{ name: string }>(`PRAGMA table_info(documents)`)
+        .toArray()
+        .map((row) => row.name),
+    );
+    for (const statement of SCHEMA_V4) {
+      const column = /ALTER TABLE documents ADD COLUMN (\w+)/.exec(statement)?.[1];
+      if (column !== undefined && columns.has(column)) continue;
+      if (
+        statement.startsWith('ALTER TABLE pages') &&
+        this.sql
+          .exec<{ name: string }>(`PRAGMA table_info(pages)`)
+          .toArray()
+          .some((row) => row.name === 'latest_text_document')
+      )
+        continue;
+      this.sql.exec(statement);
+    }
+    this.setMeta('text_retention_days', '7');
+    this.setMeta('denylist_etag', crypto.randomUUID());
+  }
+
+  /** Version 5: the devices' mobile column, only when missing. */
+  private migrateV5(): void {
+    const hasMobile = this.sql
+      .exec<{ name: string }>(`PRAGMA table_info(devices)`)
+      .toArray()
+      .some((row) => row.name === 'mobile');
+    for (const statement of SCHEMA_V5) if (!statement.startsWith('ALTER TABLE') || !hasMobile) this.sql.exec(statement);
   }
 
   get databaseSize(): number {

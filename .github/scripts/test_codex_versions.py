@@ -1,9 +1,8 @@
 """The executor owns the pinned Codex runtime; Newsletter calls the shared Router client."""
 
-from pathlib import Path
 import tomllib
 import unittest
-
+from pathlib import Path
 
 ROOT = Path(__file__).absolute().parents[2]
 

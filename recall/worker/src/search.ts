@@ -394,17 +394,11 @@ const WORD_CHAR = /[\p{L}\p{N}]/u;
  * cut at word boundaries where there are any, every occurrence in it highlighted, whitespace runs as one space;
  * empty when no word occurs.
  */
-export function snippetOf(text: string, terms: readonly string[]): Segment[] {
-  const words = highlightWords(terms);
-  if (words.length === 0 || text === '') return [];
-  const f = folded(text);
-  let first = -1;
-  for (const word of words) {
-    const at = f.text.indexOf(word);
-    if (at !== -1 && (first === -1 || at < first)) first = at;
-  }
-  if (first === -1) return [];
-  const center = f.origin[first] ?? 0;
+/**
+ * The snippet's window around a match: SNIPPET_CHARS from a third before it, never starting or ending inside a word
+ * when a space is near, and never splitting a surrogate pair.
+ */
+function snippetWindow(text: string, center: number): [number, number] {
   let start = Math.max(0, center - Math.floor(SNIPPET_CHARS / 3));
   let end = Math.min(text.length, start + SNIPPET_CHARS);
   // Word boundaries: never start or end inside a word when a space is near.
@@ -420,17 +414,44 @@ export function snippetOf(text: string, terms: readonly string[]): Segment[] {
   // Never split a surrogate pair.
   if (start > 0 && /[\udc00-\udfff]/.test(text[start] ?? '')) start += 1;
   if (end < text.length && /[\udc00-\udfff]/.test(text[end] ?? '')) end -= 1;
-  // Highlights: every occurrence of a word inside the window, in original offsets, overlaps merged.
+  return [start, end];
+}
+
+/** Every occurrence of a word inside the window, in original offsets, in order. */
+function marksIn(
+  f: ReturnType<typeof folded>,
+  words: readonly string[],
+  length: number,
+  start: number,
+  end: number,
+): [number, number][] {
   const marks: [number, number][] = [];
   for (const word of words) {
     for (let at = f.text.indexOf(word); at !== -1; at = f.text.indexOf(word, at + 1)) {
       const from = f.origin[at] ?? 0;
-      const to = f.origin[at + word.length] ?? text.length;
+      const to = f.origin[at + word.length] ?? length;
       if (from >= end) break;
       if (from >= start && to <= end) marks.push([from, to]);
     }
   }
   marks.sort((a, b) => a[0] - b[0]);
+  return marks;
+}
+
+export function snippetOf(text: string, terms: readonly string[]): Segment[] {
+  const words = highlightWords(terms);
+  if (words.length === 0 || text === '') return [];
+  const f = folded(text);
+  let first = -1;
+  for (const word of words) {
+    const at = f.text.indexOf(word);
+    if (at !== -1 && (first === -1 || at < first)) first = at;
+  }
+  if (first === -1) return [];
+  const center = f.origin[first] ?? 0;
+  const [start, end] = snippetWindow(text, center);
+  // Highlights: every occurrence of a word inside the window, in original offsets, overlaps merged.
+  const marks = marksIn(f, words, text.length, start, end);
   const segments: Segment[] = [];
   const push = (part: string, highlighted: boolean) => {
     const clean = part.replace(/\s+/gu, ' ');

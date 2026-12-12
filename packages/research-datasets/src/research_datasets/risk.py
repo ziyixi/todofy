@@ -79,8 +79,8 @@ def _yang_zhang_block(
     high: np.ndarray,
     low: np.ndarray,
     close: np.ndarray,
-    bar_invalid: np.ndarray,
     *,
+    bar_invalid: np.ndarray,
     window: int,
     min_periods: int,
 ) -> np.ndarray:
@@ -169,7 +169,7 @@ def yang_zhang_volatility(
             _channel64(price_store, "high_raw", sub, t_stop),
             _channel64(price_store, "low_raw", sub, t_stop),
             _channel64(price_store, "close_raw", sub, t_stop),
-            _channel64(price_store, "bar_invalid", sub, t_stop),
+            bar_invalid=_channel64(price_store, "bar_invalid", sub, t_stop),
             window=w,
             min_periods=mp,
         )

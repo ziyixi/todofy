@@ -60,6 +60,7 @@ test_suite(
     name = "unit_tests",
     tags = ["unit"],
     tests = [
+        ":access-config_test",
         ":access_test",
         ":admission-contract_test",
         ":csrf_test",

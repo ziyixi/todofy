@@ -1,12 +1,19 @@
 """Public deployment receipt, written only after independent runtime verification."""
 
+from __future__ import annotations
+
 import json
 import os
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 from transport import ReleaseFailure
 
+if TYPE_CHECKING:
+    from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 
-def write_evidence(path, release):
+
+def write_evidence(path: Path, release: pb.Release) -> None:
     if release.phase != "ready" or not release.targets:
         raise ReleaseFailure("RELEASE_EVIDENCE_INVALID")
     source = next(

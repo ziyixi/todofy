@@ -6,6 +6,7 @@ import ipaddress
 import re
 import tomllib
 from pathlib import Path
+from typing import NoReturn
 
 DAEMON_UNITS = {
     "k3s": "k3s.service",
@@ -48,9 +49,14 @@ class ProfileError(ValueError):
     """Only a field or filename is safe to include in a public diagnostic."""
 
 
+def fail(field: str) -> NoReturn:
+    raise ProfileError(f"Invalid cloud configuration field: {field}")
+
+
 def require(condition: bool, field: str) -> None:
+    """`fail` unless `condition`; where the type checker must learn from the check, `if not ...: fail(...)`."""
     if not condition:
-        raise ProfileError(f"Invalid cloud configuration field: {field}")
+        fail(field)
 
 
 def read_public(path: Path) -> dict:
@@ -64,13 +70,15 @@ def read_public(path: Path) -> dict:
 
 
 def fields(value: object, expected: set[str], field: str, optional: set[str] | None = None) -> dict:
-    require(isinstance(value, dict), field)
+    if not isinstance(value, dict):
+        fail(field)
     require(expected <= set(value) <= expected | (optional or set()), field)
     return value
 
 
 def hostname(value: object, field: str) -> str:
-    require(isinstance(value, str) and len(value) <= 253, field)
+    if not (isinstance(value, str) and len(value) <= 253):
+        fail(field)
     require(
         re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+", value)
         is not None,
@@ -145,7 +153,8 @@ def load_profile(root: Path) -> dict:
 
 
 def identifiers(value: object, field: str, pattern: str) -> dict[str, str]:
-    require(isinstance(value, dict), field)
+    if not isinstance(value, dict):
+        fail(field)
     for name, identifier in value.items():
         require(re.fullmatch(r"[a-z][a-z0-9-]{0,63}", name) is not None, field)
         require(isinstance(identifier, str) and re.fullmatch(pattern, identifier) is not None, f"{field}.{name}")
@@ -187,7 +196,8 @@ def connection_vars(worker: str, key: str) -> tuple[str, str]:
 
 
 def connection_key(worker: str, variable: str) -> str | None:
-    """The access_aud key of the connection whose audience the Worker var `variable` holds, or None for any other var."""
+    """The access_aud key of the connection whose audience the Worker var `variable` holds, or None for any other
+    var."""
     match = CONNECTION_AUDIENCE.fullmatch(variable)
     return None if match is None else worker + "-" + match.group(1).lower().replace("_", "-")
 
@@ -220,7 +230,7 @@ def owner_machine_secrets(root: Path) -> dict[str, list[str]]:
 
 
 def _worker_secret_declarations(root: Path) -> dict[str, dict]:
-    result = {}
+    result: dict[str, dict] = {}
     for manifest in sorted(root.glob("*/app.toml")):
         for worker in read_public(manifest).get("workers", []):
             relative = worker.get("config")
@@ -234,7 +244,8 @@ def _worker_secret_declarations(root: Path) -> dict[str, dict]:
             )
             config = read_public(root / relative)
             name = config.get("name")
-            require(isinstance(name, str) and name not in result, "worker secret name")
+            if not (isinstance(name, str) and name not in result):
+                fail("worker secret name")
             declarations = {}
             for field in SECRET_FIELDS:
                 bindings = worker.get(field, [])
@@ -284,13 +295,13 @@ def _worker_secret_declarations(root: Path) -> dict[str, dict]:
         if source is None:
             continue
         origin = result.get(source)
-        require(
+        if not (
             origin is not None
             and borrowed[source] is None
             and "ACCESS_OWNER" in origin["spec"]["required"]
-            and set(result[name]["spec"]["optional"]) <= set(origin["spec"]["optional"]),
-            "worker.identity_from",
-        )
+            and set(result[name]["spec"]["optional"]) <= set(origin["spec"]["optional"])
+        ):
+            fail("worker.identity_from")
         result[name]["spec"] = {
             **result[name]["spec"],
             "github_secret": origin["spec"]["github_secret"],

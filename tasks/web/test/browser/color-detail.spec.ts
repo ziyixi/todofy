@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createResource } from './seed';
+import { createResource, jsonBody, type WireCatalog, type WireTask } from './seed';
 
 test('named colors persist on projects, labels and filters and keep their visual identity', async ({
   page,
@@ -56,8 +56,9 @@ test('named colors persist on projects, labels and filters and keep their visual
     }
   }
   const catalogResponse = await request.get('/api/tasks/v1/catalog');
-  const catalog = await catalogResponse.json();
-  const label = catalog.labels.find((item: { title: string }) => item.title === 'SyntheticRedLabel');
+  const catalog = await jsonBody<WireCatalog>(catalogResponse);
+  const label = catalog.labels?.find((item) => item.title === 'SyntheticRedLabel');
+  if (!label) throw new Error('The synthetic label is not in the catalog.');
   const task = await createResource(request, 'tasks', {
     title: 'Synthetic colored task',
     label_ids: [label.id],
@@ -111,8 +112,8 @@ test('an existing custom color stays available without opening the operating sys
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog).not.toBeVisible();
   const response = await request.get('/api/tasks/v1/catalog');
-  const catalog = await response.json();
-  expect(catalog.labels.find((item: { id: string }) => item.id === label.id).color).toBe('#123456');
+  const catalog = await jsonBody<WireCatalog>(response);
+  expect(catalog.labels?.find((item) => item.id === label.id)?.color).toBe('#123456');
 });
 
 test('subtasks complete and reopen inside their parent editor, with dates and a named parent breadcrumb', async ({
@@ -169,7 +170,7 @@ test('subtasks complete and reopen inside their parent editor, with dates and a 
     'Synthetic parent for inline work',
   );
   const response = await request.get(`/api/tasks/v1/tasks/${child.id}`);
-  expect((await response.json()).completed ?? false).toBe(false);
+  expect((await jsonBody<WireTask>(response)).completed ?? false).toBe(false);
 });
 
 test('the color menu uses its full native height when the viewport has room', async ({ page }) => {

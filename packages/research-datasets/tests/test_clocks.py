@@ -86,7 +86,7 @@ class ClockTest(unittest.TestCase):
         ]
         frame = pd.DataFrame([filing(uid, accepted, date) for uid, accepted, date, _ in cases])
         public, invalid = clocks.public_clocks(frame, {})
-        for row, (uid, _, _, expected) in zip(frame.to_dict("records"), cases):
+        for row, (uid, _, _, expected) in zip(frame.to_dict("records"), cases, strict=True):
             with self.subTest(case=uid):
                 self.assertEqual(clocks.public_clock(row, {}), pd.Timestamp(expected))
         self.assertEqual(public.tolist(), [utc(case[3]) for case in cases])
@@ -122,7 +122,7 @@ class ClockTest(unittest.TestCase):
         self.assertEqual(public[:2].tolist(), [utc(value) for value in expected])
         self.assertEqual(public[2:].tolist(), [clocks.NAT, clocks.NAT])
         self.assertEqual(invalid.tolist(), [False, False, False, True])
-        for row, value in zip(frame.to_dict("records"), public):
+        for row, value in zip(frame.to_dict("records"), public, strict=True):
             scalar = clocks.public_clock(row, zones)
             self.assertEqual(clocks.NAT if scalar is None else scalar.value, value)
 

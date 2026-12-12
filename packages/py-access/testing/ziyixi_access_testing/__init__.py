@@ -87,7 +87,7 @@ def verifier(*, caller: Caller = "identity", down: bool = False, client_digest: 
         AUDIENCE,
         caller=caller,
         client_digest=client_digest,
-        jwks_client=LocalKeys(down=down),  # type: ignore[arg-type]
+        jwks_client=LocalKeys(down=down),
     )
 
 

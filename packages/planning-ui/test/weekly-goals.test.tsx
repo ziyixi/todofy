@@ -1,10 +1,21 @@
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+  within,
+  type BoundFunctions,
+  type queries,
+} from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPrototype } from './fixture';
 import { App } from '../src/App';
 import { BetNotSaved } from '../src/bets';
 import { WeeklyGoals } from '../src/WeeklyGoals';
 import type { Language, PlusActions } from '../src/model';
+import { settle } from './setup';
 
 // The fixture's week starts 2026-10-12: its Work Bet is saved (etag 2), its Personal Bet is empty,
 // and last week's Personal Bet was "A quiet, unhurried weekend".
@@ -25,9 +36,9 @@ async function renderPlan(actions: PlusActions = createPrototype(), language: La
   });
   return { view, goals: within(region) };
 }
-async function edit(goals: ReturnType<typeof within>, name: string | RegExp) {
+function edit(goals: BoundFunctions<typeof queries>, name: string | RegExp) {
   fireEvent.click(goals.getByRole('button', { name }));
-  return goals.getByRole('textbox');
+  return Promise.resolve(goals.getByRole('textbox'));
 }
 
 it("shows each area's line of text in place, and an empty one last week's with Keep", async () => {
@@ -291,7 +302,7 @@ it('counts the characters left near the limit and stays read-only while saving',
   // Esc waits for the answer; the write is not abandoned.
   fireEvent.keyDown(input, { key: 'Escape' });
   expect(goals.getByRole('textbox')).toBe(input);
-  await act(async () => finish());
+  await settle(() => finish());
   await goals.findByRole('button', {
     name: `Edit work goal: ${'a'.repeat(159)}`,
   });
@@ -313,7 +324,7 @@ it('waits for other writes before an edit or Keep starts, without taking focus a
   const actions = createPrototype();
   const save = vi.spyOn(actions, 'setWeeklyBet');
   const { plan } = await actions.load();
-  render(<WeeklyGoals plan={plan} language="en" busy run={async () => true} actions={actions} />);
+  render(<WeeklyGoals plan={plan} language="en" busy run={() => Promise.resolve(true)} actions={actions} />);
   const text = screen.getByRole('button', { name: `Edit work goal: ${WORK}` });
   const keep = screen.getByRole('button', {
     name: /^Keep last week's personal goal/u,

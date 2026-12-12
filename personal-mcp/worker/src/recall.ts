@@ -37,9 +37,8 @@ function textDocument(document: Document) {
   };
 }
 
-export function registerRecallTools(server: McpServer, env: RecallToolEnv): void {
-  const recall = createRecallClient(env);
-
+/** Recall search and reading one page in full. */
+function registerRecallFinds(server: McpServer, recall: ReturnType<typeof createRecallClient>): void {
   server.registerTool(
     'recall_search',
     {
@@ -120,7 +119,10 @@ export function registerRecallTools(server: McpServer, env: RecallToolEnv): void
         };
       }),
   );
+}
 
+/** Recall activity and the view of a day. */
+function registerRecallViews(server: McpServer, recall: ReturnType<typeof createRecallClient>): void {
   server.registerTool(
     'recall_activity',
     {
@@ -200,4 +202,10 @@ export function registerRecallTools(server: McpServer, env: RecallToolEnv): void
         : reply;
     },
   );
+}
+
+export function registerRecallTools(server: McpServer, env: RecallToolEnv): void {
+  const recall = createRecallClient(env);
+  registerRecallFinds(server, recall);
+  registerRecallViews(server, recall);
 }

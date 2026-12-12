@@ -3,13 +3,13 @@ import hashlib
 import hmac
 import io
 import json
-from pathlib import Path
 import shutil
 import sqlite3
 import subprocess
 import tarfile
 import tempfile
 import unittest
+from pathlib import Path
 
 import mailhero_backup as backup
 
@@ -51,7 +51,8 @@ class SyntheticSnapshot:
         self.database.execute(
             """INSERT INTO messages(id,received_at,last_received_at,envelope_from,envelope_recipient,
             raw_key,size_bytes,receive_mode,parse_state,parsed_key,subject,content_bytes)
-            VALUES(?,?,?,'sender@example.test','hero@example.test',?,42,'archive','ready',?,'Synthetic backup fixture',1000)""",
+            VALUES(?,?,?,'sender@example.test','hero@example.test',?,42,'archive','ready',?,
+            'Synthetic backup fixture',1000)""",
             (MESSAGE, NOW, NOW, f"raw/{MESSAGE}.eml", parsed_key),
         )
         self.database.execute(
@@ -116,7 +117,8 @@ class SyntheticSnapshot:
             schema = [
                 dict(row)
                 for row in self.database.execute(
-                    "SELECT type,name,tbl_name,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' AND sql IS NOT NULL ORDER BY type,name"
+                    "SELECT type,name,tbl_name,sql FROM sqlite_schema"
+                    " WHERE name NOT LIKE 'sqlite_%' AND sql IS NOT NULL ORDER BY type,name"
                 )
             ]
             name, value = (
@@ -146,7 +148,7 @@ class SyntheticSnapshot:
         self.blocks[name] = {"name": name, "sha256": backup.digest(raw), "bytes": len(raw)}
         return value, raw
 
-    def download(self, action, query, target, expected_size, expected_hash=None, expected_etag=None):
+    def download(self, action, query, target, expected_size, *, expected_hash=None, expected_etag=None):
         value = self.content[query["key"]]
         backup.require(len(value) == expected_size, "object_size_mismatch")
         backup.require(expected_etag == backup.digest(value)[:32], "object_etag_mismatch")
@@ -265,7 +267,8 @@ class BackupTests(unittest.TestCase):
 
     def test_event_construction_failure_is_not_a_missing_payload(self):
         self.client.database.execute(
-            "UPDATE deliveries SET state='failed',last_error='invalid_payload',payload_key=NULL,payload_size_bytes=0,payload_sha256=?",
+            "UPDATE deliveries SET state='failed',last_error='invalid_payload',payload_key=NULL,payload_size_bytes=0,"
+            "payload_sha256=?",
             (backup.digest(b""),),
         )
         self.client.content.pop(f"payload/{EVENT}.json")
@@ -484,7 +487,7 @@ class RetentionTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             root = Path(temp)
             for number in range(40):
-                date = dt.datetime(2026, 9, 26, tzinfo=dt.timezone.utc) - dt.timedelta(days=number)
+                date = dt.datetime(2026, 9, 26, tzinfo=dt.UTC) - dt.timedelta(days=number)
                 name = f"{date.date()}-synthetic-{number}.tar.gz.gpg"
                 (root / name).write_bytes(b"synthetic ciphertext")
                 (root / (name + ".receipt.json")).write_bytes(backup.canonical({"verified_at": date.isoformat()}))
@@ -530,11 +533,11 @@ class ArtifactVerificationTests(unittest.TestCase):
                 self.parts.append(data)
                 return io.BytesIO(backup.canonical({"partNumber": query["part_number"], "etag": "synthetic-part"}))
 
-            def download(self, action, query, target, size, checksum):
+            def download(self, action, query, target, size, *, expected_hash):
                 assert action == "/artifacts/object" and target is None
                 self.downloaded = True
                 value = self.remote + b"corrupt" if self.corrupt else self.remote
-                backup.require(len(value) == size and backup.digest(value) == checksum, "object_sha256_mismatch")
+                backup.require(len(value) == size and backup.digest(value) == expected_hash, "object_sha256_mismatch")
 
         with tempfile.TemporaryDirectory() as temporary:
             encrypted = Path(temporary) / "synthetic.gpg"

@@ -194,6 +194,75 @@ function Brand() {
   return <div ref={slot} />;
 }
 
+/** The app bar: the app switcher, the page tabs, the time of the data and 刷新. */
+function AppBar({
+  current,
+  generated,
+  fetching,
+  refresh,
+}: {
+  readonly current: Tab;
+  readonly generated: string | undefined;
+  readonly fetching: boolean;
+  readonly refresh: () => void;
+}) {
+  return (
+    <header className="pc-appbar">
+      <div className="pc-appbar-inner">
+        <Brand />
+        <nav className="pc-tabs" aria-label="页面">
+          {TABS.map((tab) => (
+            <a
+              key={tab.page}
+              className="pc-tab"
+              href={tab.href}
+              aria-current={tab.page === current ? 'page' : undefined}
+            >
+              {tab.name}
+            </a>
+          ))}
+        </nav>
+        <div className="pc-appbar-end">
+          {generated ? (
+            <p className="muted data-time">
+              数据时间 <time dateTime={generated}>{time(generated)}</time>
+            </p>
+          ) : null}
+          <button type="button" disabled={fetching} onClick={refresh}>
+            {fetching ? '正在刷新' : '刷新'}
+          </button>
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/** Which run page tab is current: 备份, 运行记录 for the runs and one run, or none outside them. */
+function runPageOf(route: Route): 'backup' | 'runs' | null {
+  if (route.page === 'backup') return 'backup';
+  return route.page === 'runs' || route.page === 'run' ? 'runs' : null;
+}
+
+/** The run pages' tabs under the app bar. */
+function RunTabs({ runPage }: { readonly runPage: 'backup' | 'runs' }) {
+  return (
+    <nav className="pc-subtabs" aria-label="运行的页面">
+      <div className="pc-subtabs-inner">
+        {RUN_PAGES.map((page) => (
+          <a
+            key={page.page}
+            className="pc-subtab"
+            href={page.href}
+            aria-current={page.page === runPage ? 'page' : undefined}
+          >
+            {page.name}
+          </a>
+        ))}
+      </div>
+    </nav>
+  );
+}
+
 export function App() {
   const route = useRoute();
   const queryClient = useQueryClient();
@@ -210,7 +279,7 @@ export function App() {
     overview.data && overview.isRefetchError ? (FAILED_REFRESH[linkOf(false, overview.error)] ?? '无法读取') : null;
   const generated = overview.data?.generate_time;
   const current = tabOf(route);
-  const runPage = route.page === 'backup' ? 'backup' : route.page === 'runs' || route.page === 'run' ? 'runs' : null;
+  const runPage = runPageOf(route);
   const pageName = route.page === 'backup' ? '备份' : (TABS.find((tab) => tab.page === current)?.name ?? '');
   useEffect(() => {
     document.title = `${pageName} · ${appName('newsletter-console')}`;
@@ -221,53 +290,13 @@ export function App() {
       <a className="skip" href="#main" onClick={skipToMain}>
         跳到正文
       </a>
-      <header className="pc-appbar">
-        <div className="pc-appbar-inner">
-          <Brand />
-          <nav className="pc-tabs" aria-label="页面">
-            {TABS.map((tab) => (
-              <a
-                key={tab.page}
-                className="pc-tab"
-                href={tab.href}
-                aria-current={tab.page === current ? 'page' : undefined}
-              >
-                {tab.name}
-              </a>
-            ))}
-          </nav>
-          <div className="pc-appbar-end">
-            {generated ? (
-              <p className="muted data-time">
-                数据时间 <time dateTime={generated}>{time(generated)}</time>
-              </p>
-            ) : null}
-            <button
-              type="button"
-              disabled={fetching}
-              onClick={() => void queryClient.refetchQueries({ type: 'active' })}
-            >
-              {fetching ? '正在刷新' : '刷新'}
-            </button>
-          </div>
-        </div>
-      </header>
-      {runPage === null ? null : (
-        <nav className="pc-subtabs" aria-label="运行的页面">
-          <div className="pc-subtabs-inner">
-            {RUN_PAGES.map((page) => (
-              <a
-                key={page.page}
-                className="pc-subtab"
-                href={page.href}
-                aria-current={page.page === runPage ? 'page' : undefined}
-              >
-                {page.name}
-              </a>
-            ))}
-          </div>
-        </nav>
-      )}
+      <AppBar
+        current={current}
+        generated={generated}
+        fetching={fetching}
+        refresh={() => void queryClient.refetchQueries({ type: 'active' })}
+      />
+      {runPage === null ? null : <RunTabs runPage={runPage} />}
       <div className="frame">
         <h1 className="visually-hidden">每日简报</h1>
         <p className="muted lede">记录以 Newsletter 的 SQLite 为准；Notion 是异步备份。</p>

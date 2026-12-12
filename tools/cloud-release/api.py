@@ -4,6 +4,8 @@ import json
 import re
 import urllib.error
 import urllib.request
+from http.client import HTTPMessage
+from typing import IO, Protocol
 
 MAX_BYTES = 1_000_000
 # A comparison's second page of one commit: GitHub lists the changed files (with their patches) only on the first
@@ -16,29 +18,52 @@ class ReleaseError(ValueError):
     """A fixed diagnostic safe for public Actions logs."""
 
 
-def http_status(error):
+def http_status(error: Exception) -> int | None:
     match = re.fullmatch(r"PROVIDER_HTTP_([1-5][0-9]{2})", str(error))
     return int(match[1]) if match else None
 
 
+class Reader(Protocol):
+    """What a read-only caller needs: a provider path's decoded JSON answer (an Api, or another bounded reader)."""
+
+    def call(self, path: str) -> object: ...
+
+
 class NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, request, file, code, message, headers, new_url):
+    # The signature is urllib's: the override must accept what HTTPRedirectHandler passes positionally.
+    def redirect_request(  # noqa: PLR0917
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> urllib.request.Request | None:
         return None
 
 
 class Api:
-    def __init__(self, provider, token, opener=None):
+    def __init__(self, provider: str, token: str, opener: urllib.request.OpenerDirector | None = None) -> None:
         if provider not in {"cloudflare", "github"} or not token:
             raise ReleaseError("PROVIDER_CREDENTIAL_MISSING")
         self.provider, self.token = provider, token
         self.base = "https://api.cloudflare.com/client/v4" if provider == "cloudflare" else "https://api.github.com"
         self.opener = opener or urllib.request.build_opener(NoRedirect())
 
-    def call(self, path, *, method="GET", body=None, include_metadata=False):
+    def call(self, path: str, *, method: str = "GET", body: object = None, include_metadata: bool = False) -> object:
         data = None if body is None else json.dumps(body).encode()
         return self.send(path, method=method, data=data, include_metadata=include_metadata)
 
-    def send(self, path, *, method="GET", data=None, content_type="application/json", include_metadata=False):
+    def send(
+        self,
+        path: str,
+        *,
+        method: str = "GET",
+        data: bytes | None = None,
+        content_type: str = "application/json",
+        include_metadata: bool = False,
+    ) -> object:
         """The same bounded request with a raw body (a Worker script upload's multipart form)."""
         comparison = self.provider == "github" and re.fullmatch(
             r"/repos/[A-Za-z0-9_][A-Za-z0-9_.-]*/[A-Za-z0-9_][A-Za-z0-9_.-]*/compare/[0-9a-f]{40}\.\.\.[0-9a-f]{40}"

@@ -12,6 +12,8 @@ from unittest import mock
 
 SCRIPT = Path(__file__).absolute().parents[1] / "scripts" / "local_tfvars.py"
 spec = importlib.util.spec_from_file_location("local_tfvars", SCRIPT)
+if spec is None or spec.loader is None:
+    raise ImportError(f"cannot load {SCRIPT}")
 local_tfvars = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(local_tfvars)
 
@@ -58,9 +60,11 @@ class LocalTfvars(unittest.TestCase):
         original = ORIGINAL_IDENTITY_SOURCE
         with mock.patch.object(local_tfvars, "load_resources", return_value=resources):
             self.assertEqual(original(), IDS)
-        with mock.patch.object(local_tfvars, "load_resources", return_value={}):
-            with self.assertRaises(local_tfvars.Refused) as caught:
-                original()
+        with (
+            mock.patch.object(local_tfvars, "load_resources", return_value={}),
+            self.assertRaises(local_tfvars.Refused) as caught,
+        ):
+            original()
         self.assertNotIn(ACCOUNT, str(caught.exception))
 
     def test_values_match_the_variables(self):

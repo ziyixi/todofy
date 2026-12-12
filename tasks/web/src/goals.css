@@ -227,9 +227,13 @@
   border-radius: 50%;
 }
 .goal-checkbox {
-  display: flex !important;
+  display: flex;
   align-items: center;
   gap: 8px;
+}
+/* Above .goal-form label's grid. */
+.goal-form .goal-checkbox {
+  display: flex;
 }
 .goal-checkbox input {
   accent-color: var(--accent-fill);

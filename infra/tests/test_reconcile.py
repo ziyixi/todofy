@@ -112,8 +112,8 @@ class Classification(unittest.TestCase):
                 self.assertFalse(reconcile_policy._loopback_ingress(changed, app, "synthetic", apps))
 
     def path_rules(self):
-        """The runtime host's rules as infra/platform.tf declares them: Codex, Newsletter, the daemon, 404. A plan writes
-        every attribute, an unset path as null."""
+        """The runtime host's rules as infra/platform.tf declares them: Codex, Newsletter, the daemon, 404. A plan
+        writes every attribute, an unset path as null."""
         app = {"domain": "runtime.example.invalid", "aud": "a" * 64}
         gateway_app = {"domain": app["domain"] + "/api/codex/v1/*", "aud": "b" * 64}
         console_app = {

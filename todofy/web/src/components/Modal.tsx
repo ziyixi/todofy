@@ -1,5 +1,5 @@
 import { X } from 'lucide-react';
-import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Button } from './ui';
 
@@ -20,9 +20,12 @@ export function Modal({ title, onClose, children, footer, busy = false }: ModalP
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
-  close.current = onClose;
   const blocked = useRef(busy);
-  blocked.current = busy;
+  // The key handler below reads the latest props through these refs, updated after each render.
+  useLayoutEffect(() => {
+    close.current = onClose;
+    blocked.current = busy;
+  });
 
   useEffect(() => {
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -62,7 +65,12 @@ export function Modal({ title, onClose, children, footer, busy = false }: ModalP
   }, []);
 
   return createPortal(
-    <div className="modal-backdrop" onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}>
+    // A click on the backdrop is a pointer shortcut for the close button and Escape, so it has no role of its own.
+    <div
+      className="modal-backdrop"
+      role="presentation"
+      onMouseDown={(event) => event.target === event.currentTarget && !busy && onClose()}
+    >
       <div className="modal" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={panel}>
         <div className="modal-head">
           <h2 id={titleId}>{title}</h2>

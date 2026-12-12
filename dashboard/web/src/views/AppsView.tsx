@@ -88,10 +88,17 @@ function AppsIndex({ reg, home, now }: { reg: Reg; home: HomeView | undefined; n
  */
 function headline(
   entry: RegistryEntry,
-  home: HomeView | undefined,
-  ops: OpsView | undefined,
-  cloudflare: CloudflareView | undefined,
-  record: AppRecord | undefined,
+  {
+    home,
+    ops,
+    cloudflare,
+    record,
+  }: {
+    home: HomeView | undefined;
+    ops: OpsView | undefined;
+    cloudflare: CloudflareView | undefined;
+    record: AppRecord | undefined;
+  },
   backup: BackupState,
   now: Date,
 ): StatItem[] {
@@ -173,7 +180,7 @@ function AppPage({
   const checked = state?.checked_at ?? card?.checked_at ?? null;
   const url = httpsUrl(entry.url);
   const reader = readIn(reg, entry);
-  const stats = headline(entry, home, ops, cloudflare, record.data, backup, now);
+  const stats = headline(entry, { home, ops, cloudflare, record: record.data }, backup, now);
   return (
     <article className="view" aria-labelledby="app-title">
       <a className="back" href={routeHash({ view: 'apps' })}>

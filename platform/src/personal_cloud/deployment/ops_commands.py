@@ -14,8 +14,11 @@ import json
 import os
 import re
 import threading
+from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
+from enum import Enum
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qsl, urlsplit
 
 import httpx
@@ -42,7 +45,7 @@ OPERATIONS = {
 }
 
 
-def _error(code, reason, message):
+def _error(code: str, reason: Enum, message: str) -> RpcError:
     return RpcError(code, reason.name, message, domain="platform.ziyixi.science")
 
 
@@ -63,7 +66,7 @@ def canonical(request: api.RunOperationRequest) -> bytes:
     ).encode("utf-8")
 
 
-def public_keys(text: str) -> dict:
+def public_keys(text: str) -> dict[str, Ed25519PublicKey]:
     """Parse {key_id: unpadded base64url raw Ed25519 public key}; anything else fails startup."""
     try:
         value = decode_json_body(text.encode("utf-8"), max_bytes=4096)
@@ -104,7 +107,7 @@ class NewsletterOps:
         "remaining",
     )
 
-    def __init__(self, token: str, *, client: httpx.Client | None = None):
+    def __init__(self, token: str, *, client: httpx.Client | None = None) -> None:
         self.token = token
         # Newsletter answers at the latest 150 s after a call arrives, its wait for its own Notion
         # consumer included (OPS_DEADLINE_SECONDS in newsletter/src/newsletter/notion_sync.py). This
@@ -112,7 +115,7 @@ class NewsletterOps:
         # newsletter_unavailable; change the two together.
         self.http = client or httpx.Client(trust_env=False, follow_redirects=False, timeout=180)
 
-    def close(self):
+    def close(self) -> None:
         self.http.close()
 
     def call(self, path: str) -> dict:
@@ -149,12 +152,11 @@ class NewsletterOps:
             raise OperationFailed("newsletter_unavailable") from None
         if status != 200:
             error = value.get("error") if set(value) == {"error"} else None
-            raise OperationFailed(
-                {
-                    (409, "notion_disabled"): "notion_disabled",
-                    (503, "deployment_draining"): "newsletter_draining",
-                }.get((status, error), "newsletter_unavailable")
-            )
+            reasons: dict[tuple[int, object], str] = {
+                (409, "notion_disabled"): "notion_disabled",
+                (503, "deployment_draining"): "newsletter_draining",
+            }
+            raise OperationFailed(reasons.get((status, error), "newsletter_unavailable"))
         if (
             set(value) != {"version", *self.COUNTERS}
             or type(value["version"]) is not int
@@ -168,7 +170,7 @@ class NewsletterOps:
 class Ledger:
     """ops_nonces and ops_receipts in the daemon's existing SQLite ledger, pruned by age on each write."""
 
-    def __init__(self, store: Store, *, clock=lambda: datetime.now(UTC)):
+    def __init__(self, store: Store, *, clock: Callable[[], datetime] = lambda: datetime.now(UTC)) -> None:
         self.store, self.clock = store, clock
         with store.transaction() as database:
             database.execute("""
@@ -192,7 +194,7 @@ class Ledger:
                 )
             """)
 
-    def recover(self):
+    def recover(self) -> None:
         """A restart never starts an accepted operation again; its outcome stays visible."""
         at = _time(self.clock())
         with self.store.transaction() as database:
@@ -205,7 +207,7 @@ class Ledger:
                 (at,),
             )
 
-    def accept(self, nonce, op_id, key_id, digest, expires):
+    def accept(self, nonce: str, op_id: str, key_id: str, digest: str, expires: datetime) -> dict[str, Any]:
         """Spend the nonce and record the operation in one transaction; a same-input retry reads it."""
         now = self.clock()
         with self.store.transaction() as database:
@@ -248,7 +250,7 @@ class Ledger:
             )
             return dict(database.execute("SELECT * FROM ops_receipts WHERE operation_id=?", (nonce,)).fetchone())
 
-    def claim(self):
+    def claim(self) -> dict[str, Any] | None:
         with self.store.transaction() as database:
             row = database.execute(
                 "SELECT * FROM ops_receipts WHERE state='queued' ORDER BY started_epoch, rowid LIMIT 1"
@@ -261,7 +263,7 @@ class Ledger:
             )
             return {**dict(row), "state": "running"}
 
-    def finish(self, operation_id, state, code, counters):
+    def finish(self, operation_id: str, state: str, code: str, counters: Mapping[str, int]) -> None:
         with self.store.transaction() as database:
             database.execute(
                 "UPDATE ops_receipts SET state=?, code=?, counters=?, finished_at=? "
@@ -275,7 +277,7 @@ class Ledger:
                 ),
             )
 
-    def get(self, operation_id):
+    def get(self, operation_id: str) -> dict[str, Any]:
         with self.store.transaction() as database:
             row = database.execute("SELECT * FROM ops_receipts WHERE operation_id=?", (operation_id,)).fetchone()
         if row is None:
@@ -290,21 +292,29 @@ class Ledger:
 class OpsCommands:
     """Authorize, verify and record operation requests; one worker runs them in order."""
 
-    def __init__(self, ledger, keys, token, newsletter, *, clock=lambda: datetime.now(UTC)):
+    def __init__(
+        self,
+        ledger: Ledger,
+        keys: Mapping[str, Ed25519PublicKey],
+        token: str,
+        newsletter: NewsletterOps,
+        *,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
         self.ledger, self.keys, self.token = ledger, keys, token
         self.newsletter, self.clock = newsletter, clock
         self.stop = threading.Event()
         self.wake = threading.Event()
-        self.thread = None
-        self.worker_error = None
+        self.thread: threading.Thread | None = None
+        self.worker_error: str | None = None
         # (operation_id, state, code, counters) of an outcome whose receipt is not written yet.
-        self.unfinished = None
+        self.unfinished: tuple[str, str, str, dict[str, int]] | None = None
 
     @staticmethod
     def handles(target: str) -> bool:
         return urlsplit(target).path.startswith(PREFIX)
 
-    def authorize(self, headers):
+    def authorize(self, headers: Mapping[str, str]) -> None:
         value = headers.get("Authorization", "")
         duplicates = hasattr(headers, "getlist") and len(headers.getlist("Authorization")) != 1
         if (
@@ -319,7 +329,9 @@ class OpsCommands:
                 "Operations machine authentication is required.",
             )
 
-    def handle(self, method, target, headers, read_body):
+    def handle(
+        self, method: str, target: str, headers: Mapping[str, str], read_body: Callable[[], object]
+    ) -> tuple[int, dict]:
         self.authorize(headers)
         parsed = urlsplit(target)
         if parsed.fragment or len(parsed.query) > 2048:
@@ -366,7 +378,7 @@ class OpsCommands:
             "The requested operations resource was not found.",
         )
 
-    def run(self, request):
+    def run(self, request: api.RunOperationRequest) -> api.Operation:
         payload = canonical(request)
         key = self.keys.get(request.key_id)
         try:
@@ -403,11 +415,11 @@ class OpsCommands:
         self.wake.set()
         return self.operation(row)
 
-    def get(self, request):
+    def get(self, request: api.GetOperationRequest) -> api.Operation:
         return self.operation(self.ledger.get(request.name.split("/", 1)[1]))
 
     @staticmethod
-    def operation(row) -> api.Operation:
+    def operation(row: Mapping[str, Any]) -> api.Operation:
         result = api.Operation(
             name="operations/" + row["operation_id"],
             operation_id=row["operation_id"],
@@ -434,7 +446,7 @@ class OpsCommands:
         self.unfinished = None
         return True
 
-    def outcome(self, op_id):
+    def outcome(self, op_id: str) -> tuple[str, str, dict[str, int]]:
         """(state, code, counters) of one application call."""
         try:
             counters = self.newsletter.call(OPERATIONS[op_id])
@@ -446,21 +458,21 @@ class OpsCommands:
             return "failed", "notion_unavailable", counters
         return "succeeded", "", counters
 
-    def start(self):
+    def start(self) -> None:
         if self.thread is not None:
             raise RuntimeError("already_started")
         self.ledger.recover()
         self.thread = threading.Thread(target=self._run, name="ops-commands", daemon=True)
         self.thread.start()
 
-    def close(self):
+    def close(self) -> None:
         self.stop.set()
         self.wake.set()
         if self.thread is not None:
             self.thread.join(timeout=30)
         self.newsletter.close()
 
-    def _run(self):
+    def _run(self) -> None:
         while not self.stop.is_set():
             try:
                 progressed = self.step()
@@ -473,7 +485,7 @@ class OpsCommands:
             self.wake.clear()
 
 
-def create_ops(environ=os.environ):
+def create_ops(environ: Mapping[str, str] = os.environ) -> OpsCommands | None:
     """Enabled only when PLATFORM_OPS_TOKEN is set; then every operations setting must be valid."""
     token = environ.get("PLATFORM_OPS_TOKEN", "")
     if not token:

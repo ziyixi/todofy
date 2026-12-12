@@ -1,12 +1,13 @@
 """Render the baked Kustomize List; requests contain identities, never Kubernetes objects."""
 
 import json
+from collections.abc import Iterable
 from copy import deepcopy
 from importlib.resources import files
 
 from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
 
-from ..status_daemon.config import Configuration
+from ..status_daemon.config import Configuration, Workload
 
 DISCOVERY_LABEL = "fleet.ziyixi.science/workload"
 
@@ -114,7 +115,7 @@ class Renderer:
             return "codex-gateway"
         return "personal-cloud" if name.startswith("platform-") else "newsletter"
 
-    def sources(self, targets):
+    def sources(self, targets: Iterable[pb.ReleaseTarget]) -> tuple[dict, ...]:
         selected = {target.workload_key for target in targets}
         return tuple(
             source
@@ -138,130 +139,152 @@ class Renderer:
             workload = self.workloads[adapter]
             target = selected[workload.key]
             item["metadata"]["namespace"] = self.config.namespace
-            replacements = {
-                "newsletter": self.workloads["newsletter"].deployment,
-                "newsletter-release": self.workloads["newsletter"].release_configmap,
-                "platform-runtime": self.workloads["personal-cloud"].deployment,
-                "platform-release": self.workloads["personal-cloud"].release_configmap,
-            }
-            if "codex-gateway" in self.workloads:
-                gateway = self.workloads["codex-gateway"]
-                replacements.update(
-                    {
-                        "codex-gateway": gateway.deployment,
-                        "codex-gateway-release": gateway.release_configmap,
-                    }
-                )
-            item["metadata"]["name"] = replacements.get(name, name)
+            item["metadata"]["name"] = self._replacements().get(name, name)
             if kind == "ConfigMap":
-                if name == "platform-runtime-config":
-                    item["data"] = {
-                        "runtime.json": json.dumps(
-                            configuration_wire(self.config),
-                            sort_keys=True,
-                            separators=(",", ":"),
-                        )
-                    }
-                else:
-                    item["data"] = {
-                        "source_sha": target.source_sha,
-                        "image": image(self.config, adapter, target.image_digest),
-                        "request_id": target.request_id,
-                    }
+                self._render_configmap(item, name, adapter, target)
             elif kind == "Service":
                 item["spec"]["selector"] = {"app": workload.deployment}
             elif kind == "CronJob":
-                if name == "newsletter-daily":
-                    item["spec"].pop("suspend", None)
-                else:
-                    item["spec"]["suspend"] = False
-                pod = item["spec"]["jobTemplate"]["spec"]["template"]["spec"]
-                for container in (*pod.get("initContainers", []), *pod["containers"]):
-                    container["image"] = image(self.config, adapter, target.image_digest)
-                if name == "platform-observer":
-                    for container in (
-                        *pod.get("initContainers", []),
-                        *pod["containers"],
-                    ):
-                        variables = container.setdefault("env", [])
-                        variables[:] = [value for value in variables if value["name"] != "FLEET_EXPECTED_DAEMONS"]
-                        variables.append(
-                            {
-                                "name": "FLEET_EXPECTED_DAEMONS",
-                                "value": json.dumps(
-                                    list(self.config.expected_daemons),
-                                    separators=(",", ":"),
-                                ),
-                            }
-                        )
-                    for container in pod["containers"]:
-                        runtime_url = (
-                            "http://" + self.workloads["personal-cloud"].deployment + ":8080/api/v1/nodeStatus"
-                        )
-                        runtime_configured = False
-                        for env in container.get("env", []):
-                            if env["name"] == "FLEET_HOST_KEY":
-                                env.pop("valueFrom", None)
-                                env["value"] = self.config.node_key
-                            elif env["name"] == "FLEET_KUBE_NAMESPACE":
-                                env.pop("value", None)
-                                env["valueFrom"] = {"fieldRef": {"fieldPath": "metadata.namespace"}}
-                            elif env["name"] == "FLEET_RUNTIME_URL":
-                                env.pop("valueFrom", None)
-                                env["value"] = runtime_url
-                                runtime_configured = True
-                        if not runtime_configured:
-                            container.setdefault("env", []).append({"name": "FLEET_RUNTIME_URL", "value": runtime_url})
+                self._render_cronjob(item, name, adapter, target)
             elif kind == "Deployment":
-                item["spec"]["strategy"] = {"type": "Recreate"}
-                item["spec"]["replicas"] = 1
-                pod = item["spec"]["template"]
-                if name != "newsletter-config-sync":
-                    item["spec"]["selector"]["matchLabels"] = {"app": workload.deployment}
-                    pod["metadata"]["labels"] = {"app": workload.deployment}
-                for container in (
-                    *pod["spec"].get("initContainers", []),
-                    *pod["spec"]["containers"],
-                ):
-                    container["image"] = image(self.config, adapter, target.image_digest)
-                    if name == "newsletter-config-sync":
-                        for env in container.get("env", []):
-                            if env["name"] == "NEWSLETTER_CONFIG_REPOSITORY":
-                                env["value"] = self.config.repository
-                    else:
-                        container["name"] = workload.container
-                        values = (
-                            {
-                                "NEWSLETTER_BOOTSTRAP_DRAIN_KEY": gate_key or "release-" + target.source_sha,
-                                "NEWSLETTER_RELEASE_REQUEST_ID": target.request_id,
-                            }
-                            if adapter == "newsletter"
-                            else {
-                                "CODEX_GATEWAY_RELEASE_REQUEST_ID"
-                                if adapter == "codex-gateway"
-                                else "PLATFORM_RELEASE_REQUEST_ID": target.request_id
-                            }
-                        )
-                        for env in container.get("env", []):
-                            if env["name"] in values:
-                                env.pop("valueFrom", None)
-                                env["value"] = values.pop(env["name"])
-                        container.setdefault("env", []).extend(
-                            {"name": key, "value": value} for key, value in values.items()
-                        )
-            if kind in {"Deployment", "CronJob"}:
-                template = item["spec"]
-                if kind == "CronJob":
-                    template = template["jobTemplate"]["spec"]
-                alias = workload.key if kind == "Deployment" and name != "newsletter-config-sync" else name
-                item["metadata"].setdefault("labels", {})[DISCOVERY_LABEL] = alias
-                template["template"].setdefault("metadata", {}).setdefault("labels", {})[DISCOVERY_LABEL] = alias
-                template["template"].setdefault("metadata", {}).setdefault("annotations", {}).update(
-                    {
-                        "personal-cloud/source-sha": target.source_sha,
-                        "personal-cloud/image-digest": target.image_digest,
-                        "personal-cloud/request-id": target.request_id,
-                    }
+                self._render_deployment(
+                    item, name, adapter=adapter, workload=workload, target=target, gate_key=gate_key
                 )
+            if kind in {"Deployment", "CronJob"}:
+                self._label(item, kind, name, workload=workload, target=target)
             output.append(item)
         return tuple(output)
+
+    def _replacements(self) -> dict[str, str]:
+        """The asset's object names mapped to this configuration's names."""
+        replacements = {
+            "newsletter": self.workloads["newsletter"].deployment,
+            "newsletter-release": self.workloads["newsletter"].release_configmap,
+            "platform-runtime": self.workloads["personal-cloud"].deployment,
+            "platform-release": self.workloads["personal-cloud"].release_configmap,
+        }
+        if "codex-gateway" in self.workloads:
+            gateway = self.workloads["codex-gateway"]
+            replacements.update(
+                {
+                    "codex-gateway": gateway.deployment,
+                    "codex-gateway-release": gateway.release_configmap,
+                }
+            )
+        return replacements
+
+    def _render_configmap(self, item: dict, name: str, adapter: str, target: pb.ReleaseTarget) -> None:
+        if name == "platform-runtime-config":
+            item["data"] = {
+                "runtime.json": json.dumps(
+                    configuration_wire(self.config),
+                    sort_keys=True,
+                    separators=(",", ":"),
+                )
+            }
+        else:
+            item["data"] = {
+                "source_sha": target.source_sha,
+                "image": image(self.config, adapter, target.image_digest),
+                "request_id": target.request_id,
+            }
+
+    def _render_cronjob(self, item: dict, name: str, adapter: str, target: pb.ReleaseTarget) -> None:
+        if name == "newsletter-daily":
+            item["spec"].pop("suspend", None)
+        else:
+            item["spec"]["suspend"] = False
+        pod = item["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        for container in (*pod.get("initContainers", []), *pod["containers"]):
+            container["image"] = image(self.config, adapter, target.image_digest)
+        if name == "platform-observer":
+            self._observer_env(pod)
+
+    def _observer_env(self, pod: dict) -> None:
+        """The fleet observer's expected daemons, host key, namespace and runtime URL."""
+        for container in (
+            *pod.get("initContainers", []),
+            *pod["containers"],
+        ):
+            variables = container.setdefault("env", [])
+            variables[:] = [value for value in variables if value["name"] != "FLEET_EXPECTED_DAEMONS"]
+            variables.append(
+                {
+                    "name": "FLEET_EXPECTED_DAEMONS",
+                    "value": json.dumps(
+                        list(self.config.expected_daemons),
+                        separators=(",", ":"),
+                    ),
+                }
+            )
+        for container in pod["containers"]:
+            runtime_url = "http://" + self.workloads["personal-cloud"].deployment + ":8080/api/v1/nodeStatus"
+            runtime_configured = False
+            for env in container.get("env", []):
+                if env["name"] == "FLEET_HOST_KEY":
+                    env.pop("valueFrom", None)
+                    env["value"] = self.config.node_key
+                elif env["name"] == "FLEET_KUBE_NAMESPACE":
+                    env.pop("value", None)
+                    env["valueFrom"] = {"fieldRef": {"fieldPath": "metadata.namespace"}}
+                elif env["name"] == "FLEET_RUNTIME_URL":
+                    env.pop("valueFrom", None)
+                    env["value"] = runtime_url
+                    runtime_configured = True
+            if not runtime_configured:
+                container.setdefault("env", []).append({"name": "FLEET_RUNTIME_URL", "value": runtime_url})
+
+    def _render_deployment(
+        self, item: dict, name: str, *, adapter: str, workload: Workload, target: pb.ReleaseTarget, gate_key: str | None
+    ) -> None:
+        item["spec"]["strategy"] = {"type": "Recreate"}
+        item["spec"]["replicas"] = 1
+        pod = item["spec"]["template"]
+        if name != "newsletter-config-sync":
+            item["spec"]["selector"]["matchLabels"] = {"app": workload.deployment}
+            pod["metadata"]["labels"] = {"app": workload.deployment}
+        for container in (
+            *pod["spec"].get("initContainers", []),
+            *pod["spec"]["containers"],
+        ):
+            container["image"] = image(self.config, adapter, target.image_digest)
+            if name == "newsletter-config-sync":
+                for env in container.get("env", []):
+                    if env["name"] == "NEWSLETTER_CONFIG_REPOSITORY":
+                        env["value"] = self.config.repository
+                continue
+            container["name"] = workload.container
+            values = (
+                {
+                    "NEWSLETTER_BOOTSTRAP_DRAIN_KEY": gate_key or "release-" + target.source_sha,
+                    "NEWSLETTER_RELEASE_REQUEST_ID": target.request_id,
+                }
+                if adapter == "newsletter"
+                else {
+                    "CODEX_GATEWAY_RELEASE_REQUEST_ID"
+                    if adapter == "codex-gateway"
+                    else "PLATFORM_RELEASE_REQUEST_ID": target.request_id
+                }
+            )
+            for env in container.get("env", []):
+                if env["name"] in values:
+                    env.pop("valueFrom", None)
+                    env["value"] = values.pop(env["name"])
+            container.setdefault("env", []).extend({"name": key, "value": value} for key, value in values.items())
+
+    @staticmethod
+    def _label(item: dict, kind: str, name: str, *, workload: Workload, target: pb.ReleaseTarget) -> None:
+        """The discovery label and release annotations of a Deployment's or CronJob's pods."""
+        template = item["spec"]
+        if kind == "CronJob":
+            template = template["jobTemplate"]["spec"]
+        alias = workload.key if kind == "Deployment" and name != "newsletter-config-sync" else name
+        item["metadata"].setdefault("labels", {})[DISCOVERY_LABEL] = alias
+        template["template"].setdefault("metadata", {}).setdefault("labels", {})[DISCOVERY_LABEL] = alias
+        template["template"].setdefault("metadata", {}).setdefault("annotations", {}).update(
+            {
+                "personal-cloud/source-sha": target.source_sha,
+                "personal-cloud/image-digest": target.image_digest,
+                "personal-cloud/request-id": target.request_id,
+            }
+        )

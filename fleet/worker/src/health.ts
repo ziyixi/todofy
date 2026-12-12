@@ -160,118 +160,145 @@ function workloadSignals(
   return signals;
 }
 
-/**
- * `since(code)` is when the current run of a report code began (the newest `changes` row adding it), or null when that
- * is no longer known, which counts as long-standing.
- */
+type Add = (code: string, severity?: ops.Severity, metrics?: Record<string, number>) => void;
+
+/** How a status is served: the Worker's public host, and when each report code's current run began. */
+export interface StatusView {
+  readonly publicHost: string;
+  /**
+   * When the current run of a report code began (the newest `changes` row adding it), or null when that is no longer
+   * known, which counts as long-standing.
+   */
+  readonly since?: ((code: string) => number | null) | undefined;
+}
+
 export function statusSnapshot(
   app: string,
   report: Report | null,
   receivedAt: number | null,
   now: number,
-  publicHost: string,
-  since: (code: string) => number | null = () => null,
+  view: StatusView,
 ): ops.OpsStatus {
   const age = freshness(receivedAt, now);
+  const fresh = age === 'fresh' ? report : null;
   const signals: ops.Signal[] = [];
-  const add = (code: string, severity: ops.Severity = 'warning', metrics: Record<string, number> = {}): void => {
+  const add: Add = (code, severity = 'warning', metrics = {}) => {
     signals.push({ code, severity, metrics });
   };
   if (age !== 'fresh') {
     const code = age === 'never_seen' ? 'host_never_seen' : age === 'stale' ? 'host_stale' : 'host_missing';
     add(code, age === 'missing' ? 'critical' : 'warning');
   }
-  if (age === 'fresh' && report) {
-    if (app === 'codex-gateway') {
-      const runtime = workload(report, app);
-      const running = runtime?.process_state === 'running';
-      // degraded: the gateway serves, but its own calls saw repeated model-auth failures (its /healthz login_state).
-      if (running && runtime.health_state === 'degraded') add('codex_login_invalid');
-      else if (!running || runtime.health_state !== 'healthy') add('codex_gateway_unavailable', 'critical');
-      if (!runtime || !releaseReady(runtime)) add('deployment_pending');
-    } else if (app === 'newsletter') {
-      const runtime = workload(report, 'newsletter');
-      const healthy =
-        runtime?.process_state === 'running' &&
-        runtime.health_state !== 'unsupported' &&
-        runtimeHealthReady(runtime) &&
-        report.cluster.state === 'ready' &&
-        report.cluster.ready_count === 1 &&
-        report.newsletter.state === 'healthy' &&
-        report.newsletter.worker_healthy === true;
-      if (!healthy) add('newsletter_unavailable', 'critical');
-      if (!runtime || !releaseReady(runtime)) add('deployment_pending');
-      if (['draining', 'frozen'].includes(report.newsletter.drain_state)) add('newsletter_paused', 'info');
-      signals.push(...newsletterOutcomes(report.newsletter, now));
-      const config = configState(report.newsletter.config_sync, now);
-      add(`newsletter_config_${config}`, config === 'failed' || config === 'stale' ? 'warning' : 'info');
-    } else if (app === 'fleet') {
-      for (const code of reportCodes(report)) {
-        if (code.startsWith('newsletter_')) continue;
-        if (WORKLOAD_CODES.has(code)) continue;
-        const unobserved =
-          /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
-        const critical =
-          (code.startsWith('daemon_') && !unobserved) ||
-          ['cluster_unavailable', 'release_failed', 'release_held'].includes(code);
-        const quiet = code === 'release_in_progress' || code === 'workload_inventory_incomplete';
-        add(code, critical ? 'critical' : quiet ? 'info' : 'warning');
-      }
-    }
-    signals.push(...workloadSignals(report, app, now, since));
-  }
-  const counters: Record<string, number> = {};
-  if (receivedAt !== null) counters.heartbeat_age_seconds = Math.floor(Math.max(0, now - receivedAt) / 1000);
-  if (age === 'fresh' && report) {
-    if (app === 'newsletter') {
-      Object.assign(counters, configCounters(report.newsletter.config_sync, now));
-      for (const [key, count] of Object.entries(report.newsletter.unknown_by_kind ?? {}))
-        counters[`unknown_${key}`] = count;
-      for (const key of ['queued_count', 'inflight_count', 'unknown_count', 'unknown_revision'] as const) {
-        const value = report.newsletter[key];
-        if (typeof value === 'number') counters[key] = value;
-      }
-    } else if (app === 'fleet') {
-      if (typeof report.disk_used_percent === 'number') counters.disk_used_percent = report.disk_used_percent;
-      if (typeof report.memory_used_percent === 'number') counters.memory_used_percent = report.memory_used_percent;
-    }
-    // Fleet counts every workload on the server; an app, its own.
-    if (report.workload_inventory) {
-      const own = (item: WorkloadObservation) => app === 'fleet' || item.app === app;
-      const deployments = (report.workload_inventory.workloads ?? []).filter(own);
-      const jobs = (report.workload_inventory.jobs ?? []).filter(own);
-      counters.workloads = deployments.length + jobs.length;
-      counters.workloads_unready = deployments.filter(unready).length;
-      counters.jobs_failed = jobs.filter(failedJob).length;
-    }
-  }
+  const since = view.since ?? (() => null);
+  if (fresh && app === 'codex-gateway') gatewaySignals(fresh, add);
+  else if (fresh && app === 'newsletter') signals.push(...newsletterSignals(fresh, now, add));
+  else if (fresh && app === 'fleet') fleetSignals(fresh, { now, since }, add);
+  if (fresh) signals.push(...workloadSignals(fresh, app, now, since));
   const rank = (severity: ops.Severity): number => (severity === 'critical' ? 0 : severity === 'warning' ? 1 : 2);
   signals.sort((a, b) => rank(a.severity) - rank(b.severity) || a.code.localeCompare(b.code));
   const modes: { maintenance: boolean } & Record<string, boolean> = { maintenance: false };
   if (app === 'newsletter')
-    modes.deployment_paused =
-      age === 'fresh' && report !== null && ['draining', 'frozen'].includes(report.newsletter.drain_state);
+    modes.deployment_paused = fresh !== null && ['draining', 'frozen'].includes(fresh.newsletter.drain_state);
   return {
     version: 'ops-v1',
     app,
     generated_at: new Date(now).toISOString(),
-    // Historical outcomes and configuration checks do not change process availability.
-    health: signals.some(
-      (item) =>
-        item.severity !== 'info' &&
-        item.code !== 'newsletter_side_effect_unknown' &&
-        !item.code.startsWith('newsletter_config_'),
-    )
-      ? 'degraded'
-      : 'ok',
+    health: degraded(signals) ? 'degraded' : 'ok',
     modes,
     guard: { level: 'normal', reason: null, until: null, set_at: null, deferred: [] },
     signals,
-    counters,
+    counters: countersOf(app, fresh, receivedAt, now),
     // The signed report carries no backup observation, so the time stays null rather than a guess
     // (contracts/ops-v1/IMPLEMENTATION.md, "Fleet, Newsletter and Codex gateway").
     last_backup_at: null,
-    ui_url: `https://${publicHost}/`,
+    ui_url: `https://${view.publicHost}/`,
     capabilities: [],
+  };
+}
+
+/** Historical outcomes and configuration checks do not change process availability. */
+function degraded(signals: readonly ops.Signal[]): boolean {
+  return signals.some(
+    (item) =>
+      item.severity !== 'info' &&
+      item.code !== 'newsletter_side_effect_unknown' &&
+      !item.code.startsWith('newsletter_config_'),
+  );
+}
+
+function gatewaySignals(report: Report, add: Add): void {
+  const runtime = workload(report, 'codex-gateway');
+  const running = runtime?.process_state === 'running';
+  // degraded: the gateway serves, but its own calls saw repeated model-auth failures (its /healthz login_state).
+  if (running && runtime.health_state === 'degraded') add('codex_login_invalid');
+  else if (!running || runtime.health_state !== 'healthy') add('codex_gateway_unavailable', 'critical');
+  if (!runtime || !releaseReady(runtime)) add('deployment_pending');
+}
+
+/** Adds the newsletter's own signals and returns its outcome signals. */
+function newsletterSignals(report: Report, now: number, add: Add): ops.Signal[] {
+  const runtime = workload(report, 'newsletter');
+  const healthy =
+    runtime?.process_state === 'running' &&
+    runtime.health_state !== 'unsupported' &&
+    runtimeHealthReady(runtime) &&
+    report.cluster.state === 'ready' &&
+    report.cluster.ready_count === 1 &&
+    report.newsletter.state === 'healthy' &&
+    report.newsletter.worker_healthy === true;
+  if (!healthy) add('newsletter_unavailable', 'critical');
+  if (!runtime || !releaseReady(runtime)) add('deployment_pending');
+  if (['draining', 'frozen'].includes(report.newsletter.drain_state)) add('newsletter_paused', 'info');
+  const outcomes = newsletterOutcomes(report.newsletter, now);
+  const config = configState(report.newsletter.config_sync, now);
+  add(`newsletter_config_${config}`, config === 'failed' || config === 'stale' ? 'warning' : 'info');
+  return outcomes;
+}
+
+function fleetSignals(
+  report: Report,
+  { now, since }: { readonly now: number; readonly since: (code: string) => number | null },
+  add: Add,
+): void {
+  for (const code of reportCodes(report)) {
+    if (code.startsWith('newsletter_')) continue;
+    if (WORKLOAD_CODES.has(code)) continue;
+    const unobserved = /^daemon_.+_unknown$/.test(code) && (since(code) ?? -Infinity) > now - DAEMON_UNKNOWN_GRACE_MS;
+    const critical =
+      (code.startsWith('daemon_') && !unobserved) ||
+      ['cluster_unavailable', 'release_failed', 'release_held'].includes(code);
+    const quiet = code === 'release_in_progress' || code === 'workload_inventory_incomplete';
+    add(code, critical ? 'critical' : quiet ? 'info' : 'warning');
+  }
+}
+
+function countersOf(app: string, fresh: Report | null, receivedAt: number | null, now: number): Record<string, number> {
+  const counters: Record<string, number> = {};
+  if (receivedAt !== null) counters.heartbeat_age_seconds = Math.floor(Math.max(0, now - receivedAt) / 1000);
+  if (fresh && app === 'newsletter') {
+    Object.assign(counters, configCounters(fresh.newsletter.config_sync, now));
+    for (const [key, count] of Object.entries(fresh.newsletter.unknown_by_kind ?? {}))
+      counters[`unknown_${key}`] = count;
+    for (const key of ['queued_count', 'inflight_count', 'unknown_count', 'unknown_revision'] as const) {
+      const value = fresh.newsletter[key];
+      if (typeof value === 'number') counters[key] = value;
+    }
+  } else if (fresh && app === 'fleet') {
+    if (typeof fresh.disk_used_percent === 'number') counters.disk_used_percent = fresh.disk_used_percent;
+    if (typeof fresh.memory_used_percent === 'number') counters.memory_used_percent = fresh.memory_used_percent;
+  }
+  if (fresh?.workload_inventory) Object.assign(counters, workloadCounters(fresh.workload_inventory, app));
+  return counters;
+}
+
+/** Fleet counts every workload on the server; an app, its own. */
+function workloadCounters(inventory: NonNullable<Report['workload_inventory']>, app: string): Record<string, number> {
+  const own = (item: WorkloadObservation) => app === 'fleet' || item.app === app;
+  const deployments = (inventory.workloads ?? []).filter(own);
+  const jobs = (inventory.jobs ?? []).filter(own);
+  return {
+    workloads: deployments.length + jobs.length,
+    workloads_unready: deployments.filter(unready).length,
+    jobs_failed: jobs.filter(failedJob).length,
   };
 }

@@ -3,12 +3,12 @@
 import asyncio
 import contextlib
 import json
-from collections.abc import Awaitable
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from typing import Any
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, StreamingResponse
-from ziyixi_proto.http_routes import decode_request
+from fastapi.responses import JSONResponse, Response, StreamingResponse
+from ziyixi_proto.http_routes import HttpBinding, decode_request
 from ziyixi_proto.modelrouter.inference.v1.inference_pb import (
     HTTP_BINDINGS,
     CloseConversationRequest,
@@ -28,7 +28,7 @@ def payload(value: Any) -> dict:
     return {} if value is None else to_wire(value)
 
 
-async def result_events(operation: Awaitable[Any]):
+async def result_events(operation: Coroutine[Any, Any, object]) -> AsyncIterator[str]:
     """Private keepalives and one final result; no token stream is exposed to apps."""
     task = asyncio.create_task(operation)
     try:
@@ -53,7 +53,7 @@ async def result_events(operation: Awaitable[Any]):
 def install_model_routes(app: FastAPI, executor: ModelExecutor) -> None:
     from codex_gateway.app import PRIVATE_HEADERS, _json, authorized_home, request_bytes
 
-    async def invoke(request: Request):
+    async def invoke(request: Request) -> Response:
         home = await authorized_home(request)
         try:
             body = None if request.method == "GET" else _json(await request_bytes(request))
@@ -69,7 +69,7 @@ def install_model_routes(app: FastAPI, executor: ModelExecutor) -> None:
             return JSONResponse(to_wire(executor.catalog()), headers=PRIVATE_HEADERS)
         if isinstance(message, GenerateRequest):
             executor.validate_generate(message)
-            operation = executor.generate(message, home)
+            operation: Coroutine[Any, Any, object] = executor.generate(message, home)
         elif isinstance(message, CreateConversationRequest):
             executor.validate_create(message)
             operation = executor.create(message, home)
@@ -87,8 +87,8 @@ def install_model_routes(app: FastAPI, executor: ModelExecutor) -> None:
             )
         return JSONResponse(payload(await operation), headers=PRIVATE_HEADERS)
 
-    def bind_route(binding):
-        async def route(request: Request):
+    def bind_route(binding: HttpBinding) -> Callable[[Request], Awaitable[Response]]:
+        async def route(request: Request) -> Response:
             request.scope["model_binding"] = binding
             return await invoke(request)
 

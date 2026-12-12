@@ -9,8 +9,9 @@ from __future__ import annotations
 import json
 import re
 import sys
+from collections.abc import Iterable
 from itertools import islice
-from typing import Iterable, NamedTuple
+from typing import NamedTuple
 from urllib.parse import unquote
 
 from .wire_json import WireJsonError, from_wire
@@ -32,7 +33,7 @@ def match_path(binding: HttpBinding, path: str) -> dict[str, str] | None:
     """Match a bounded absolute path; reject encoded separators and unsupported templates."""
     if len(path) > 2048 or not path.startswith("/") or "?" in path or "#" in path:
         return None
-    if re.search(r"%(?:2f|5c|00)", path, re.I) or "\\" in path:
+    if re.search(r"%(?:2f|5c|00)", path, re.IGNORECASE) or "\\" in path:
         return None
     try:
         decoded = unquote(path, errors="strict")
@@ -52,7 +53,7 @@ def match_path(binding: HttpBinding, path: str) -> dict[str, str] | None:
         cursor = token.end()
     parts.append(re.escape(binding.path_template[cursor:]))
     found = re.fullmatch("".join(parts), decoded)
-    return dict(zip(names, found.groups())) if found else None
+    return dict(zip(names, found.groups(), strict=True)) if found else None
 
 
 def decode_json_body(raw: bytes, *, max_bytes: int = 16384) -> dict:
@@ -91,9 +92,10 @@ def decode_request(
     """
     if binding.method not in {"GET", "POST", "PUT", "PATCH", "DELETE"}:
         raise ValueError("unsupported HTTP method")
-    values = match_path(binding, path)
-    if values is None:
+    matched = match_path(binding, path)
+    if matched is None:
         raise WireJsonError("unmatched resource path")
+    values: dict[str, object] = dict(matched)
     module = sys.modules[binding.request.__module__]
     fields = {field.name: field for field in module.FIELDS[binding.request]}
     if binding.body:

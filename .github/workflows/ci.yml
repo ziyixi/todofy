@@ -39,8 +39,8 @@ jobs:
     # deployments: the private release records the pinned and released private sources are compared with.
     permissions:
       contents: read
-      actions: read
-      deployments: read
+      actions: read # finds the run whose checked artifacts this commit reuses
+      deployments: read # the private release records the pinned and released private sources are compared with
     outputs:
       matrix: ${{ steps.plan.outputs.matrix }}
       has_checks: ${{ steps.plan.outputs.has_work }}
@@ -379,7 +379,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      actions: read
+      actions: read # reads the earlier runs the verification baseline comes from (releases.py baseline)
     outputs:
       private_sha: ${{ steps.private.outputs.sha }}
       base: ${{ steps.baseline.outputs.base }}
@@ -417,7 +417,7 @@ jobs:
       private_ssh_key: ${{ secrets.TODOFY_PRIVATE_SSH_KEY }}
     permissions:
       contents: read
-      packages: read
+      packages: read # the storage rollback drill pulls a pinned private image
 
   gate:
     name: CI gate
@@ -467,8 +467,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
-      packages: write
+      actions: read # downloads the checked image artifact
+      packages: write # publishes the image to GHCR
       attestations: write # publish-image records the pushed digest's provenance attestation
       id-token: write # the attestation is signed with this job's OIDC token
     environment: production
@@ -500,8 +500,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
-      packages: write
+      actions: read # downloads the checked image artifact
+      packages: write # publishes the image to GHCR
       attestations: write # publish-image records the pushed digest's provenance attestation
       id-token: write # the attestation is signed with this job's OIDC token
     environment: production
@@ -535,8 +535,8 @@ jobs:
     timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
-      packages: write
+      actions: read # downloads the checked image artifact
+      packages: write # publishes the image to GHCR
       attestations: write # publish-image records the pushed digest's provenance attestation
       id-token: write # the attestation is signed with this job's OIDC token
     environment: production
@@ -594,10 +594,10 @@ jobs:
       && vars.VPS_DEPLOY_ENABLED == 'true' }}
     permissions:
       contents: read
-      checks: read
-      packages: write
-      deployments: write
-      id-token: write
+      checks: read # the private release reads the commit's checks
+      packages: write # publishes the private images
+      deployments: write # records the private release
+      id-token: write # the cluster identity of the protected private publisher
     uses: ./.github/workflows/private-release.yml
     with:
       revision: ${{ needs.changes.outputs.private_sha }}
@@ -636,7 +636,7 @@ jobs:
     environment: production
     permissions:
       contents: read
-      deployments: write
+      deployments: write # records the VPS deployment
     concurrency:
       group: vps-production
       cancel-in-progress: false
@@ -675,7 +675,7 @@ jobs:
     environment: production
     permissions:
       contents: read
-      deployments: write
+      deployments: write # records the VPS deployment
     concurrency:
       group: vps-production
       cancel-in-progress: false
@@ -713,15 +713,15 @@ jobs:
       matrix: ${{ fromJSON(needs.changes.outputs.recipe_check_matrix) }}
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # downloads the checked Worker artifact
+      deployments: write # the release recipe's deployment records (the preflight writes none)
     uses: ./.github/workflows/worker-release.yml
     with:
       app: ${{ matrix.app }}
       check_only: true
       source_sha: ${{ github.sha }}
       artifact_run_id: ${{ needs.changes.outputs.artifact_run_id || github.run_id }}
-    secrets: inherit
+    secrets: inherit # zizmor: ignore[secrets-inherit] the shared release recipe reads each app's own secrets by name
 
   # The plain Worker releases, one per release unit, each after the units its Workers bind (tools/service-catalog/
   # ci_jobs.py; ci_jobs.HAND_KEPT names the jobs written by hand and why). Generated: run catalog.py.
@@ -1124,8 +1124,8 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      contents: write
-      actions: read
+      contents: write # creates the extension's tag and release
+      actions: read # downloads the built extension artifact
       id-token: write # the Sigstore identity that signs the zips' build provenance
       attestations: write # stores that provenance, which install-extension --release verifies
     steps:
@@ -1234,9 +1234,9 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.model_router_deploy == 'true' }}
     permissions:
-      contents: read # check out the released source
-      actions: read # download the Worker archive CI built
-      deployments: write # the production environment records the release
+      contents: read
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: model-router
@@ -1258,9 +1258,9 @@ jobs:
       && github.ref == 'refs/heads/main'
       && needs.changes.outputs.newsletter_console_deploy == 'true' }}
     permissions:
-      contents: read # check out the released source
-      actions: read # download the Worker archive CI built
-      deployments: write # the production environment records the release
+      contents: read
+      actions: read # downloads the checked Worker artifact
+      deployments: write # records the production deployment
     uses: ./.github/workflows/worker-release.yml
     with:
       app: newsletter-console
@@ -1285,7 +1285,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
-      actions: write
+      actions: write # dispatches the website release workflow
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

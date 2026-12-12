@@ -44,9 +44,19 @@ _INTEGER = re.compile(r"[+-]?[0-9]+")
 # the codec checks on every write.
 _CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
 
+
 # todofy.report.v1.ReportStatus by its wire names (OK is "ok"), as D1's status column stores them.
-ReportStatus = StrEnum("ReportStatus", [(member.name, wire_name(member)) for member in pb.ReportStatus if member != 0])
-ReportStatus.__doc__ = "What a report is (todofy.report.v1.ReportStatus), by its wire names."
+def _report_status() -> Any:
+    """todofy.report.v1.ReportStatus by its wire names. Its members come from the generated enum at import time,
+    which the type checker does not see, so it is typed like the generated module."""
+    status = StrEnum(  # type: ignore[misc]  # computed members, read from the generated enum
+        "ReportStatus", [(member.name, wire_name(member)) for member in pb.ReportStatus if member != 0]
+    )
+    status.__doc__ = "What a report is (todofy.report.v1.ReportStatus), by its wire names."
+    return status
+
+
+ReportStatus = _report_status()
 
 
 @dataclass(frozen=True, slots=True)
@@ -149,6 +159,7 @@ def recommendation_report(
     status: str,
     model: str,
     top_n: int,
+    *,
     stamps: Mapping[str, str],
     counts: Mapping[str, int] | None = None,
 ) -> dict:
@@ -176,6 +187,7 @@ def recommendation_from_answer(
     task_count: int,
     model: str,
     top_n: int,
+    *,
     stamps: Mapping[str, str],
     counts: Mapping[str, int],
     max_bytes: int = MAX_RESPONSE_BYTES,
@@ -185,10 +197,14 @@ def recommendation_from_answer(
     as "nothing important today")."""
     recommendations = parse_recommendations(text, top_n)
     if recommendations is not None:
-        report = recommendation_report(recommendations, task_count, ReportStatus.OK, model, top_n, stamps, counts)
+        report = recommendation_report(
+            recommendations, task_count, ReportStatus.OK, model, top_n, stamps=stamps, counts=counts
+        )
         if len(json.dumps(report, ensure_ascii=False).encode()) <= max_bytes:
             return report
-    return recommendation_report([], task_count, ReportStatus.MODEL_OUTPUT_INVALID, model, top_n, stamps, counts)
+    return recommendation_report(
+        [], task_count, ReportStatus.MODEL_OUTPUT_INVALID, model, top_n, stamps=stamps, counts=counts
+    )
 
 
 def _status(status: str) -> pb.ReportStatus:

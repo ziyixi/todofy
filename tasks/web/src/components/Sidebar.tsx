@@ -54,27 +54,14 @@ const navigationGroups = [
   },
 ] as const;
 
-// feature: task.drag.sidebar
-export function Sidebar({
-  route,
-  catalog,
-  onAddTask,
-  onAddProject,
-  onEditCatalog,
-  onCatalogSaved,
-  onError,
-  onNotifications,
-}: {
-  route: Route;
-  catalog: Catalog;
-  onAddTask: () => void;
-  onAddProject: () => void;
-  onEditCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
-  onCatalogSaved: () => Promise<void>;
-  onError: (message: string) => void;
-  /** Opens the Notifications dialog. */
-  onNotifications?: () => void;
-}) {
+type Project = Catalog['projects'][number];
+
+function isActive(route: Route, page: Route['page'], id = '') {
+  return route.page === page && (['goals', 'gtd', 'focus'].includes(page) || route.id === id);
+}
+
+/** Whether My projects is open and which project branches are expanded, remembered in browser storage. */
+function useProjectsOpen(catalog: Catalog) {
   const [projectsOpen, setProjectsOpen] = useState(() => {
     try {
       return localStorage.getItem('tasks.projects-open') !== 'false';
@@ -112,75 +99,22 @@ export function Sidebar({
       // Project branches still work when browser storage is disabled.
     }
   }
-  function categoryCount(view: string, id = '') {
-    const count = catalog.taskCounts?.find((item) => item.view === view && item.id === id)?.count;
-    return count === undefined || count === 0 ? null : (
-      <span className="category-count" aria-hidden="true" title={`${count} open tasks`}>
-        {count}
-      </span>
-    );
-  }
-  const [showArchived, setShowArchived] = useState(false);
-  const active = (page: Route['page'], id = '') =>
-    route.page === page && (['goals', 'gtd', 'focus'].includes(page) || route.id === id);
-  const projects = catalog.projects.filter((project) => project.archived === showArchived && !project.inbox);
-  const projectChildren = new Map<string, Catalog['projects']>();
-  for (const project of projects) {
-    const siblings = projectChildren.get(project.parentId) ?? [];
-    siblings.push(project);
-    projectChildren.set(project.parentId, siblings);
-  }
-  function projectRows(parentId = '', depth = 0): React.ReactNode {
-    return (showArchived ? projects : (projectChildren.get(parentId) ?? [])).map((project) => {
-      const hasChildren = !showArchived && depth < 8 && projectChildren.has(project.id);
-      const expanded = expandedProjects?.has(project.id) ?? true;
-      const Icon = depth === 0 ? Folder : Hash;
-      return (
-        <div key={project.id}>
-          <CatalogMenu
-            kind="project"
-            item={project}
-            onEdit={() => onEditCatalog('project', project)}
-            onSaved={onCatalogSaved}
-            onError={onError}
-          >
-            <div className={`sidebar-context-row${hasChildren ? ' has-project-children' : ''}`}>
-              <TaskCategoryLink
-                className={`nav-item ${active('project', project.id) ? 'selected' : ''}`}
-                style={{ paddingInlineStart: `${12 + depth * 14}px` }}
-                href={routeHref({ page: 'project', id: project.id })}
-                aria-current={active('project', project.id) ? 'page' : undefined}
-                target={project.archived ? undefined : { page: 'project', id: project.id }}
-              >
-                <Icon size={20} style={{ color: project.color || undefined }} />
-                <span>{project.title}</span>
-                {categoryCount('project', project.id)}
-              </TaskCategoryLink>
-              <CatalogMenu
-                kind="project"
-                item={project}
-                onEdit={() => onEditCatalog('project', project)}
-                onSaved={onCatalogSaved}
-                onError={onError}
-              />
-              {hasChildren && (
-                <button
-                  className="icon-button sidebar-project-toggle"
-                  aria-label={`${expanded ? 'Collapse' : 'Expand'} ${project.title}`}
-                  aria-expanded={expanded}
-                  onClick={() => toggleProject(project.id)}
-                >
-                  <ChevronRight size={16} />
-                </button>
-              )}
-            </div>
-          </CatalogMenu>
-          {hasChildren && expanded && projectRows(project.id, depth + 1)}
-        </div>
-      );
-    });
-  }
-  const favorites = [
+  return { projectsOpen, toggleProjects, expandedProjects, toggleProject };
+}
+
+/** A category's open task count, when it has any. */
+function CategoryCount({ catalog, view, id = '' }: { catalog: Catalog; view: string; id?: string }) {
+  const count = catalog.taskCounts?.find((item) => item.view === view && item.id === id)?.count;
+  return count === undefined || count === 0 ? null : (
+    <span className="category-count" aria-hidden="true" title={`${count} open tasks`}>
+      {count}
+    </span>
+  );
+}
+
+/** Favourite projects, filters and labels, in that order. */
+function favoriteItems(catalog: Catalog) {
+  return [
     ...catalog.projects
       .filter((project) => project.favorite && !project.archived && !project.inbox)
       .map((project) => ({
@@ -212,13 +146,284 @@ export function Sidebar({
         icon: Tag,
       })),
   ];
+}
+
+interface CatalogHandlers {
+  onEditCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
+  onCatalogSaved: () => Promise<void>;
+  onError: (message: string) => void;
+}
+
+interface ProjectTree {
+  projects: Project[];
+  children: Map<string, Project[]>;
+  showArchived: boolean;
+  expandedProjects: Set<string> | null;
+  toggleProject: (id: string) => void;
+}
+
+/** One project row: its link, its menu and, for a branch, its expand toggle. */
+function ProjectRow({
+  project,
+  depth,
+  hasChildren,
+  expanded,
+  route,
+  catalog,
+  handlers,
+  onToggle,
+}: {
+  project: Project;
+  depth: number;
+  hasChildren: boolean;
+  expanded: boolean;
+  route: Route;
+  catalog: Catalog;
+  handlers: CatalogHandlers;
+  onToggle: () => void;
+}) {
+  const { onEditCatalog, onCatalogSaved, onError } = handlers;
+  const Icon = depth === 0 ? Folder : Hash;
+  const selected = isActive(route, 'project', project.id);
+  return (
+    <CatalogMenu
+      kind="project"
+      item={project}
+      onEdit={() => onEditCatalog('project', project)}
+      onSaved={onCatalogSaved}
+      onError={onError}
+    >
+      <div className={`sidebar-context-row${hasChildren ? ' has-project-children' : ''}`}>
+        <TaskCategoryLink
+          className={`nav-item ${selected ? 'selected' : ''}`}
+          style={{ paddingInlineStart: `${12 + depth * 14}px` }}
+          href={routeHref({ page: 'project', id: project.id })}
+          aria-current={selected ? 'page' : undefined}
+          target={project.archived ? undefined : { page: 'project', id: project.id }}
+        >
+          <Icon size={20} style={{ color: project.color || undefined }} />
+          <span>{project.title}</span>
+          <CategoryCount catalog={catalog} view="project" id={project.id} />
+        </TaskCategoryLink>
+        <CatalogMenu
+          kind="project"
+          item={project}
+          onEdit={() => onEditCatalog('project', project)}
+          onSaved={onCatalogSaved}
+          onError={onError}
+        />
+        {hasChildren && (
+          <button
+            className="icon-button sidebar-project-toggle"
+            aria-label={`${expanded ? 'Collapse' : 'Expand'} ${project.title}`}
+            aria-expanded={expanded}
+            onClick={onToggle}
+          >
+            <ChevronRight size={16} />
+          </button>
+        )}
+      </div>
+    </CatalogMenu>
+  );
+}
+
+/** The project tree under a parent (all archived projects, flat), each expanded branch with its children. */
+function ProjectRows({
+  tree,
+  parentId = '',
+  depth = 0,
+  route,
+  catalog,
+  handlers,
+}: {
+  tree: ProjectTree;
+  parentId?: string;
+  depth?: number;
+  route: Route;
+  catalog: Catalog;
+  handlers: CatalogHandlers;
+}) {
+  const { projects, children, showArchived, expandedProjects, toggleProject } = tree;
+  return (showArchived ? projects : (children.get(parentId) ?? [])).map((project) => {
+    const hasChildren = !showArchived && depth < 8 && children.has(project.id);
+    const expanded = expandedProjects?.has(project.id) ?? true;
+    return (
+      <div key={project.id}>
+        <ProjectRow
+          project={project}
+          depth={depth}
+          hasChildren={hasChildren}
+          expanded={expanded}
+          route={route}
+          catalog={catalog}
+          handlers={handlers}
+          onToggle={() => toggleProject(project.id)}
+        />
+        {hasChildren && expanded && (
+          <ProjectRows
+            tree={tree}
+            parentId={project.id}
+            depth={depth + 1}
+            route={route}
+            catalog={catalog}
+            handlers={handlers}
+          />
+        )}
+      </div>
+    );
+  });
+}
+
+/** Tasks and Planning; Inbox and Today take dropped tasks and show their counts. */
+function MainNavigation({ route, catalog }: { route: Route; catalog: Catalog }) {
+  return (
+    <nav aria-label="Main navigation">
+      {navigationGroups.map((group) => (
+        <section className="sidebar-section" key={group.title}>
+          <h2>{group.title}</h2>
+          {group.items.map(({ page, title, icon: Icon }) => (
+            <TaskCategoryLink
+              key={page}
+              href={routeHref({ page, id: '' })}
+              className={`nav-item ${isActive(route, page) ? 'selected' : ''}`}
+              aria-current={isActive(route, page) ? 'page' : undefined}
+              target={page === 'inbox' || page === 'today' ? { page } : undefined}
+            >
+              <Icon size={21} />
+              <span>{title}</span>
+              {(page === 'inbox' || page === 'today') && <CategoryCount catalog={catalog} view={page} />}
+            </TaskCategoryLink>
+          ))}
+        </section>
+      ))}
+    </nav>
+  );
+}
+
+function Favorites({ route, catalog, handlers }: { route: Route; catalog: Catalog; handlers: CatalogHandlers }) {
+  const { onEditCatalog, onCatalogSaved, onError } = handlers;
+  const favorites = favoriteItems(catalog);
+  if (!favorites.length) return null;
+  return (
+    <section className="sidebar-section">
+      <h2>Favorites</h2>
+      {favorites.map(({ page, id, title, color, item, icon: Icon }) => (
+        <CatalogMenu
+          key={`${page}-${id}`}
+          kind={page}
+          item={item}
+          onEdit={() => onEditCatalog(page, item)}
+          onSaved={onCatalogSaved}
+          onError={onError}
+        >
+          <div className="sidebar-context-row">
+            <TaskCategoryLink
+              className={`nav-item ${isActive(route, page, id) ? 'selected' : ''}`}
+              href={routeHref({ page, id })}
+              aria-current={isActive(route, page, id) ? 'page' : undefined}
+              target={page === 'project' || page === 'label' ? { page, id } : undefined}
+            >
+              <Icon size={20} style={{ color: color || undefined }} />
+              <span>{title}</span>
+              <CategoryCount catalog={catalog} view={page} id={id} />
+            </TaskCategoryLink>
+            <CatalogMenu
+              kind={page}
+              item={item}
+              onEdit={() => onEditCatalog(page, item)}
+              onSaved={onCatalogSaved}
+              onError={onError}
+            />
+          </div>
+        </CatalogMenu>
+      ))}
+    </section>
+  );
+}
+
+/** Labels and filters, Completed tasks, the archived projects switch and Notifications. */
+function SidebarBottom({
+  route,
+  showArchived,
+  onArchived,
+  onNotifications,
+}: {
+  route: Route;
+  showArchived: boolean;
+  onArchived: () => void;
+  onNotifications?: () => void;
+}) {
+  return (
+    <div className="sidebar-bottom">
+      <a
+        className={`nav-item ${route.page === 'catalog' ? 'selected' : ''}`}
+        href="#/catalog"
+        aria-current={route.page === 'catalog' ? 'page' : undefined}
+      >
+        <LayoutGrid size={20} />
+        <span>Labels & filters</span>
+      </a>
+      <a
+        className={`nav-item ${route.page === 'completed' ? 'selected' : ''}`}
+        href="#/completed"
+        aria-current={route.page === 'completed' ? 'page' : undefined}
+      >
+        <Archive size={20} />
+        <span>Completed tasks</span>
+      </a>
+      <button className={`nav-item ${showArchived ? 'selected' : ''}`} aria-pressed={showArchived} onClick={onArchived}>
+        <Archive size={20} />
+        <span>{showArchived ? 'Show active projects' : 'Archived projects'}</span>
+      </button>
+      {onNotifications && (
+        <button className="nav-item" onClick={onNotifications}>
+          <Bell size={20} />
+          <span>Notifications</span>
+        </button>
+      )}
+    </div>
+  );
+}
+
+// feature: task.drag.sidebar
+export function Sidebar({
+  route,
+  catalog,
+  onAddTask,
+  onAddProject,
+  onEditCatalog,
+  onCatalogSaved,
+  onError,
+  onNotifications,
+}: {
+  route: Route;
+  catalog: Catalog;
+  onAddTask: () => void;
+  onAddProject: () => void;
+  onEditCatalog: (kind: CatalogKind, item?: CatalogItem) => void;
+  onCatalogSaved: () => Promise<void>;
+  onError: (message: string) => void;
+  /** Opens the Notifications dialog. */
+  onNotifications?: () => void;
+}) {
+  const { projectsOpen, toggleProjects, expandedProjects, toggleProject } = useProjectsOpen(catalog);
+  const [showArchived, setShowArchived] = useState(false);
+  const handlers = { onEditCatalog, onCatalogSaved, onError };
+  const projects = catalog.projects.filter((project) => project.archived === showArchived && !project.inbox);
+  const children = new Map<string, Project[]>();
+  for (const project of projects) {
+    const siblings = children.get(project.parentId) ?? [];
+    siblings.push(project);
+    children.set(project.parentId, siblings);
+  }
+  const tree = { projects, children, showArchived, expandedProjects, toggleProject };
   return (
     <aside className="sidebar">
       <Brand />
       <TaskCategoryLink
         href="#/search"
-        className={`nav-item sidebar-search ${active('search') ? 'selected' : ''}`}
-        aria-current={active('search') ? 'page' : undefined}
+        className={`nav-item sidebar-search ${isActive(route, 'search') ? 'selected' : ''}`}
+        aria-current={isActive(route, 'search') ? 'page' : undefined}
       >
         <Search size={21} />
         <span>Search</span>
@@ -228,61 +433,8 @@ export function Sidebar({
         <span>Add task</span>
         <kbd>Q</kbd>
       </button>
-      <nav aria-label="Main navigation">
-        {navigationGroups.map((group) => (
-          <section className="sidebar-section" key={group.title}>
-            <h2>{group.title}</h2>
-            {group.items.map(({ page, title, icon: Icon }) => (
-              <TaskCategoryLink
-                key={page}
-                href={routeHref({ page, id: '' })}
-                className={`nav-item ${active(page) ? 'selected' : ''}`}
-                aria-current={active(page) ? 'page' : undefined}
-                target={page === 'inbox' || page === 'today' ? { page } : undefined}
-              >
-                <Icon size={21} />
-                <span>{title}</span>
-                {(page === 'inbox' || page === 'today') && categoryCount(page)}
-              </TaskCategoryLink>
-            ))}
-          </section>
-        ))}
-      </nav>
-      {favorites.length > 0 && (
-        <section className="sidebar-section">
-          <h2>Favorites</h2>
-          {favorites.map(({ page, id, title, color, item, icon: Icon }) => (
-            <CatalogMenu
-              key={`${page}-${id}`}
-              kind={page}
-              item={item}
-              onEdit={() => onEditCatalog(page, item)}
-              onSaved={onCatalogSaved}
-              onError={onError}
-            >
-              <div className="sidebar-context-row">
-                <TaskCategoryLink
-                  className={`nav-item ${active(page, id) ? 'selected' : ''}`}
-                  href={routeHref({ page, id })}
-                  aria-current={active(page, id) ? 'page' : undefined}
-                  target={page === 'project' || page === 'label' ? { page, id } : undefined}
-                >
-                  <Icon size={20} style={{ color: color || undefined }} />
-                  <span>{title}</span>
-                  {categoryCount(page, id)}
-                </TaskCategoryLink>
-                <CatalogMenu
-                  kind={page}
-                  item={item}
-                  onEdit={() => onEditCatalog(page, item)}
-                  onSaved={onCatalogSaved}
-                  onError={onError}
-                />
-              </div>
-            </CatalogMenu>
-          ))}
-        </section>
-      )}
+      <MainNavigation route={route} catalog={catalog} />
+      <Favorites route={route} catalog={catalog} handlers={handlers} />
       <section className="sidebar-section sidebar-projects">
         <header>
           <h2>
@@ -295,43 +447,17 @@ export function Sidebar({
             <Plus size={17} />
           </button>
         </header>
-        {projectsOpen && projectRows()}
+        {projectsOpen && <ProjectRows tree={tree} route={route} catalog={catalog} handlers={handlers} />}
       </section>
-      <div className="sidebar-bottom">
-        <a
-          className={`nav-item ${route.page === 'catalog' ? 'selected' : ''}`}
-          href="#/catalog"
-          aria-current={route.page === 'catalog' ? 'page' : undefined}
-        >
-          <LayoutGrid size={20} />
-          <span>Labels & filters</span>
-        </a>
-        <a
-          className={`nav-item ${route.page === 'completed' ? 'selected' : ''}`}
-          href="#/completed"
-          aria-current={route.page === 'completed' ? 'page' : undefined}
-        >
-          <Archive size={20} />
-          <span>Completed tasks</span>
-        </a>
-        <button
-          className={`nav-item ${showArchived ? 'selected' : ''}`}
-          aria-pressed={showArchived}
-          onClick={() => {
-            setShowArchived((current) => !current);
-            if (!projectsOpen) toggleProjects();
-          }}
-        >
-          <Archive size={20} />
-          <span>{showArchived ? 'Show active projects' : 'Archived projects'}</span>
-        </button>
-        {onNotifications && (
-          <button className="nav-item" onClick={onNotifications}>
-            <Bell size={20} />
-            <span>Notifications</span>
-          </button>
-        )}
-      </div>
+      <SidebarBottom
+        route={route}
+        showArchived={showArchived}
+        onArchived={() => {
+          setShowArchived((current) => !current);
+          if (!projectsOpen) toggleProjects();
+        }}
+        onNotifications={onNotifications}
+      />
     </aside>
   );
 }

@@ -1,16 +1,16 @@
 """Read only deployed secret names before releasing Model Router's callers."""
 
 import os
-from pathlib import Path
 import sys
 import tomllib
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(Path(__file__).absolute().parents[2] / "tools/cloud-release"))
 from api import Api, ReleaseError  # noqa: E402
 
 
-def missing_connections(api, root=ROOT):
+def missing_connections(api: Api, root: Path = ROOT) -> list[str]:
     config = tomllib.loads((root / "model-router/wrangler.toml").read_text())
     manifest = tomllib.loads((root / "model-router/app.toml").read_text())
     # A _PREVIOUS slot holds a credential's old value only while the owner changes it; it is not required.
@@ -23,7 +23,7 @@ def missing_connections(api, root=ROOT):
     return sorted(required - {row["name"] for row in listed})
 
 
-def main(api=None, root=ROOT):
+def main(api: Api | None = None, root: Path = ROOT) -> int:
     try:
         missing = missing_connections(api or Api("cloudflare", os.environ.get("CLOUDFLARE_API_TOKEN", "")), root)
     except (ReleaseError, OSError, KeyError, TypeError, ValueError):

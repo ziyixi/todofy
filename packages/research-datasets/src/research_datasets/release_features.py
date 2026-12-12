@@ -486,7 +486,7 @@ def release_features(
                 if "recorded_at" in res.columns
                 else pd.Series(pd.Timestamp("1970-01-01", tz="UTC"), index=res.index)
             )
-            for doc_id, ts in zip(res["document_id"].astype(str), rec_ts):
+            for doc_id, ts in zip(res["document_id"].astype(str), rec_ts, strict=True):
                 ns = 0 if policy == "public_reconstructed" or pd.isna(ts) else int(ts.value)
                 prev = done_result_ns.get(doc_id)
                 if prev is None or ns < prev:
@@ -546,7 +546,7 @@ def release_features(
         dec_ns = int(decision_ns_arr[i])
         if not cik or dec_ns <= 0:
             continue
-        rels = releases_by_cik.get(cik)
+        rels = releases_by_cik.get(cik, [])
         if not rels:
             continue
         sig_sess = signal_sessions[i]
@@ -653,7 +653,8 @@ def release_features(
                 for act in GUIDANCE_ACTIONS:
                     num_cols[f"guidance_{m_prefix}_{act}"][i] = 0.0
 
-        # Guidance from the latest available release within 120 sessions carrying next_quarter / current_fiscal_year guidance.
+        # Guidance from the latest available release within 120 sessions carrying next_quarter / current_fiscal_year
+        # guidance.
         recent_rels = []
         for r in reversed(avail_rels):
             if not r["captured"] or not r["document_id"]:

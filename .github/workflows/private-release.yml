@@ -56,10 +56,10 @@ on:
 
 permissions:
   contents: read
-  checks: read
-  packages: write
-  deployments: write
-  id-token: write
+  checks: read # the private entry point reads the commit's checks
+  packages: write # publishes the private images # zizmor: ignore[excessive-permissions] the workflow's one job needs it
+  deployments: write # records the private release # zizmor: ignore[excessive-permissions] the workflow's one job needs it
+  id-token: write # the cluster identity of the protected private publisher # zizmor: ignore[excessive-permissions] the workflow's one job needs it
 
 concurrency:
   group: private-production

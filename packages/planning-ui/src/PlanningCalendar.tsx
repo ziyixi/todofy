@@ -298,7 +298,6 @@ function CalendarStep({
   onRemove: (id: string) => void;
 }) {
   const task = taskIndex(plan.tasks).get(id);
-  const outcome = task ? outcomeForTask(task, plan.tasks) : undefined;
   const timing = timer?.taskId === id && timer.day === day.date;
   const title = taskTitle(task?.title ?? focusTask?.title, language);
   const { ref, handleRef, isDragSource } = useDraggable({
@@ -314,50 +313,37 @@ function CalendarStep({
     collisionPriority: 2,
     data: { date: day.date, beforeId: id },
   });
-  const minutes = task?.estimatedMinutes ?? focusTask?.estimatedMinutes;
-  const time = task?.dueDatetime ? clockTime(task.dueDatetime, task.dueTimezone || plan.timezone, language) : '';
-  const quick = task && hasPlanningFlag(task, 'quick');
-  // A task Plan does not list names its parent as Tasks' Focus read does.
-  const parent = outcome
-    ? outcome.id === id
-      ? outcomeArea(outcome, plan.tasks, language)
-      : displayedTitle(outcome.title)
-    : displayedTitle(focusTask?.parentTitle ?? '');
+  const { parent, amount } = stepMeta({ id, task, focusTask, plan, language });
+  const insert = isDropTarget && !isDragSource;
   return (
     <article
       ref={(element) => {
         ref(element);
         dropRef(element);
       }}
-      className={`planning-calendar-step ${isDragSource ? 'is-dragging' : ''} ${isDropTarget && !isDragSource ? 'is-insert' : ''} ${pending ? 'is-pending' : ''}`}
+      className={[
+        'planning-calendar-step',
+        isDragSource && 'is-dragging',
+        insert && 'is-insert',
+        pending && 'is-pending',
+      ]
+        .filter(Boolean)
+        .join(' ')}
       data-task-id={id}
       aria-busy={pending || undefined}
-      style={
-        {
-          // A task Plan does not list shows no colour.
-          '--area-color': task ? areaColor(task, plan.tasks) : 'var(--plus-area-none)',
-        } as CSSProperties
-      }
+      // A task Plan does not list shows no colour.
+      style={{ '--area-color': task ? areaColor(task, plan.tasks) : 'var(--plus-area-none)' } as CSSProperties}
     >
       <div className="planning-calendar-step-top">
-        <button
-          ref={handleRef}
-          className="planning-drag-handle"
-          {...dragHandle(language, dragHint)}
-          // A waiting handle stays focusable, so a keyboard reorder keeps focus on the card.
-          disabled={busy || timing}
-          aria-disabled={pending || undefined}
-          title={
-            timing
-              ? language === 'zh'
-                ? '先结束当前计时再移动'
-                : 'Stop the current session before moving this step'
-              : undefined
-          }
-          aria-label={`${language === 'zh' ? '拖动已安排步骤' : 'Drag scheduled step'}: ${title}${pending ? `, ${words(language).updating}` : ''}`}
-        >
-          <GripVertical size={14} />
-        </button>
+        <StepHandle
+          handleRef={handleRef}
+          title={title}
+          language={language}
+          dragHint={dragHint}
+          busy={busy}
+          timing={timing}
+          pending={pending}
+        />
         {/* Three lines at most; a day column clips, so the full title is the native tooltip. */}
         <button className="planning-step-title" title={title} disabled={!task} onClick={() => task && editTask(task)}>
           {title}
@@ -382,11 +368,77 @@ function CalendarStep({
       </div>
       <div className="planning-calendar-step-meta">
         <span title={parent}>{parent}</span>
-        <strong>
-          {time || (minutes !== undefined ? formattedMinutes(minutes) : quick ? words(language).executionQuick : '?')}
-        </strong>
+        <strong>{amount}</strong>
       </div>
     </article>
+  );
+}
+
+/**
+ * What a step card says under its title: its outcome (its area when it is its own outcome; for a
+ * task Plan does not list, the parent Tasks' Focus read names), and its time or estimate.
+ */
+function stepMeta({
+  id,
+  task,
+  focusTask,
+  plan,
+  language,
+}: {
+  id: string;
+  task: PlanningTask | undefined;
+  focusTask: FocusState['tasks'][string] | undefined;
+  plan: PlanState;
+  language: Language;
+}) {
+  let parent = displayedTitle(focusTask?.parentTitle ?? '');
+  if (task) {
+    const outcome = outcomeForTask(task, plan.tasks);
+    parent = outcome.id === id ? outcomeArea(outcome, plan.tasks, language) : displayedTitle(outcome.title);
+  }
+  const minutes = task?.estimatedMinutes ?? focusTask?.estimatedMinutes;
+  const time = task?.dueDatetime ? clockTime(task.dueDatetime, task.dueTimezone || plan.timezone, language) : '';
+  let amount = '?';
+  if (time) amount = time;
+  else if (minutes !== undefined) amount = formattedMinutes(minutes);
+  else if (task && hasPlanningFlag(task, 'quick')) amount = words(language).executionQuick;
+  return { parent, amount };
+}
+
+/** A scheduled step's drag handle; a step with the running session stays where it is. */
+function StepHandle({
+  handleRef,
+  title,
+  language,
+  dragHint,
+  busy,
+  timing,
+  pending,
+}: {
+  handleRef: (element: Element | null) => void;
+  title: string;
+  language: Language;
+  dragHint: string;
+  busy: boolean;
+  timing: boolean;
+  pending: boolean;
+}) {
+  const zh = language === 'zh';
+  let hold: string | undefined;
+  if (timing) hold = zh ? '先结束当前计时再移动' : 'Stop the current session before moving this step';
+  return (
+    <button
+      ref={handleRef}
+      className="planning-drag-handle"
+      {...dragHandle(language, dragHint)}
+      // A waiting handle stays focusable, so a keyboard reorder keeps focus on the card.
+      disabled={busy || timing}
+      aria-disabled={pending || undefined}
+      title={hold}
+      aria-label={`${zh ? '拖动已安排步骤' : 'Drag scheduled step'}: ${title}${pending ? `, ${words(language).updating}` : ''}`}
+    >
+      <GripVertical size={14} />
+    </button>
   );
 }
 /**

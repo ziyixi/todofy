@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Menu } from '@base-ui/react/menu';
 import { ChevronLeft, ChevronRight, MoreHorizontal, Pencil, Plus, RefreshCw, Target } from 'lucide-react';
 import type { GoalProgress as Progress, KeyResult, Objective } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
@@ -6,6 +6,7 @@ import type { Plan } from '@ziyixi/proto/tasks/ui/v1/plan_pb';
 import type { MessageInitShape } from '@ziyixi/proto/protobuf';
 import { KeyResultSchema } from '@ziyixi/proto/tasks/ui/v1/goals_pb';
 import { api, describeError, type Task } from './api';
+import { useLatestRead } from './useLatestRead';
 import { clearGoalCatalogCache, loadGoalCatalog, type GoalCatalog } from './goals-client';
 import { GoalEditor, GoalFocusEditor } from './components/GoalEditor';
 import { GoalProgress } from './components/GoalProgress';
@@ -22,78 +23,72 @@ function focusPeriod(goal: KeyResult) {
   return `${format(goal.focusStartMonth)}${goal.focusEndMonth !== goal.focusStartMonth ? ` – ${format(goal.focusEndMonth)}` : ''} focus`;
 }
 
-// feature: goals.view
-export default function GoalsPage({
-  selectedId,
-  refreshRevision,
-  onOpenTask,
-  onCreateTask,
-  onCompleteTask,
-}: {
-  selectedId: string;
-  refreshRevision: number;
-  onOpenTask: (id: string) => void;
-  onCreateTask: (keyResultId: string, keyResultTitle: string) => void;
-  onCompleteTask: (task: Task) => Promise<string | undefined>;
-}) {
-  const [year, setYear] = useState(0);
+/** Shows a key result, or the Goals page with none chosen. */
+function showGoal(id?: string) {
+  window.location.hash = id ? `/goals/${encodeURIComponent(id)}` : '/goals';
+}
+
+type EditorState = { kind: 'objective' | 'keyResult'; objective?: Objective; keyResult?: KeyResult };
+
+/** The year's goal catalog and the Plan (for this week's bets), each with its loading flag and error. */
+function useGoalReads(year: number) {
   const [catalog, setCatalog] = useState<GoalCatalog>();
-  const [catalogLoading, setCatalogLoading] = useState(true);
-  const [catalogError, setCatalogError] = useState('');
-  const [objectiveId, setObjectiveId] = useState('');
-  const [showArchived, setShowArchived] = useState(false);
+  const catalogRead = useLatestRead({ deps: [year], read: () => loadGoalCatalog(year), settle: setCatalog });
   const [plan, setPlan] = useState<Plan>();
-  const [planError, setPlanError] = useState('');
+  const planRead = useLatestRead({ deps: [], read: () => api.getPlan({ name: 'plan' }), settle: setPlan });
+  return { catalog, catalogRead, plan, planRead };
+}
+
+/** The chosen key result and its progress entries, read again whenever another result is chosen. */
+function useResultReads(chosenId: string) {
   const [goal, setGoal] = useState<KeyResult>();
-  const [goalError, setGoalError] = useState('');
   const [progress, setProgress] = useState<Progress[]>([]);
   const [progressPage, setProgressPage] = useState('');
-  const [progressLoading, setProgressLoading] = useState(false);
-  const [progressError, setProgressError] = useState('');
-  const [editor, setEditor] = useState<{
-    kind: 'objective' | 'keyResult';
-    objective?: Objective;
-    keyResult?: KeyResult;
-  }>();
-  const [focusEditor, setFocusEditor] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [relatedRefreshRevision, setRelatedRefreshRevision] = useState(0);
-  const catalogGeneration = useRef(0);
-  const goalGeneration = useRef(0);
-  const progressGeneration = useRef(0);
-  const resultRequest = useRef<{ proof: string; requestId: string } | undefined>(undefined);
-  const readCatalog = useCallback(async () => {
-    const request = ++catalogGeneration.current;
-    setCatalogLoading(true);
-    setCatalogError('');
-    try {
-      const loaded = await loadGoalCatalog(year);
-      if (request === catalogGeneration.current) setCatalog(loaded);
-    } catch (reason) {
-      if (request === catalogGeneration.current) setCatalogError(describeError(reason));
-    } finally {
-      if (request === catalogGeneration.current) setCatalogLoading(false);
-    }
-  }, [year]);
-  useEffect(() => {
-    void readCatalog();
-    return () => {
-      catalogGeneration.current++;
-    };
-  }, [readCatalog]);
-  const readPlan = useCallback(async () => {
-    setPlanError('');
-    try {
-      setPlan(await api.getPlan({ name: 'plan' }));
-    } catch (reason) {
-      setPlanError(describeError(reason));
-    }
-  }, []);
-  useEffect(() => {
-    void readPlan();
-  }, [readPlan]);
+  const [shownId, setShownId] = useState(chosenId);
+  if (chosenId !== shownId) {
+    setShownId(chosenId);
+    setGoal(undefined);
+    setProgress([]);
+    setProgressPage('');
+  }
+  const goalRead = useLatestRead({
+    deps: [chosenId],
+    enabled: Boolean(chosenId),
+    read: () => api.getKeyResult({ name: `keyResults/${chosenId}` }),
+    settle: setGoal,
+  });
+  const progressRead = useLatestRead({
+    deps: [chosenId],
+    enabled: Boolean(chosenId),
+    read: (pageToken) => api.listGoalProgress({ keyResultId: chosenId, pageSize: 20, pageToken }),
+    settle: (listed, pageToken) => {
+      setProgress((current) =>
+        pageToken
+          ? [...current, ...listed.goalProgress.filter((item) => !current.some((value) => value.id === item.id))]
+          : listed.goalProgress,
+      );
+      setProgressPage(listed.nextPageToken);
+    },
+  });
+  return {
+    goal,
+    setGoal,
+    progress,
+    progressPage,
+    goalRead,
+    progressRead,
+    readGoal: () => (chosenId ? goalRead.run() : Promise.resolve()),
+    readProgress: (pageToken = '') => (chosenId ? progressRead.run(pageToken) : Promise.resolve()),
+  };
+}
 
-  const visibleCatalog = catalog && (!year || catalog.year === year) ? catalog : undefined;
+/** The objectives and results the page shows for the catalog, the link and the archive toggle. */
+function visibleGoals(
+  catalog: GoalCatalog | undefined,
+  options: { year: number; selectedId: string; objectiveId: string; showArchived: boolean },
+) {
+  const { selectedId, showArchived } = options;
+  const visibleCatalog = catalog && (!options.year || catalog.year === options.year) ? catalog : undefined;
   const linkedSummary = visibleCatalog?.keyResults.find((item) => item.id === selectedId);
   const objectives =
     visibleCatalog?.objectives.filter(
@@ -101,7 +96,7 @@ export default function GoalsPage({
     ) ?? [];
   const objective =
     objectives.find((item) => item.id === linkedSummary?.objectiveId) ??
-    objectives.find((item) => item.id === objectiveId) ??
+    objectives.find((item) => item.id === options.objectiveId) ??
     objectives[0];
   const results =
     visibleCatalog?.keyResults.filter(
@@ -109,78 +104,290 @@ export default function GoalsPage({
         item.objectiveId === objective?.id &&
         (showArchived || (!item.archived && !item.objectiveArchived) || item.id === selectedId),
     ) ?? [];
-  const chosenId = selectedId || results[0]?.id || '';
-  const selectedGoal = goal?.id === chosenId ? goal : undefined;
-  const readGoal = useCallback(async () => {
-    if (!chosenId) return;
-    const request = ++goalGeneration.current;
-    setGoalError('');
-    try {
-      const loaded = await api.getKeyResult({ name: `keyResults/${chosenId}` });
-      if (request !== goalGeneration.current) return;
-      setGoal(loaded);
-    } catch (reason) {
-      if (request === goalGeneration.current) setGoalError(describeError(reason));
-    }
-  }, [chosenId]);
-  useEffect(() => {
-    // A task link may open a result from another year.
+  return { visibleCatalog, objectives, objective, results, chosenId: selectedId || results[0]?.id || '' };
+}
+
+/** A task link may open a result from another year: the page follows it to that year. */
+function useFollowYear(options: {
+  selectedId: string;
+  goal: KeyResult | undefined;
+  catalog: GoalCatalog | undefined;
+  setYear: (year: number) => void;
+}) {
+  const { selectedId, goal, catalog, setYear } = options;
+  const [seen, setSeen] = useState({ selectedId, goal, catalog });
+  if (seen.selectedId !== selectedId || seen.goal !== goal || seen.catalog !== catalog) {
+    setSeen({ selectedId, goal, catalog });
     if (selectedId && goal?.id === selectedId && catalog && goal.year !== catalog.year) setYear(goal.year);
-  }, [selectedId, goal, catalog]);
-  const readProgress = useCallback(
-    async (pageToken = '') => {
-      if (!chosenId) return;
-      const request = ++progressGeneration.current;
-      setProgressLoading(true);
-      setProgressError('');
-      try {
-        const listed = await api.listGoalProgress({
-          keyResultId: chosenId,
-          pageSize: 20,
-          pageToken,
-        });
-        if (request !== progressGeneration.current) return;
-        setProgress((current) =>
-          pageToken
-            ? [...current, ...listed.goalProgress.filter((item) => !current.some((value) => value.id === item.id))]
-            : listed.goalProgress,
-        );
-        setProgressPage(listed.nextPageToken);
-      } catch (reason) {
-        if (request === progressGeneration.current) setProgressError(describeError(reason));
-      } finally {
-        if (request === progressGeneration.current) setProgressLoading(false);
-      }
-    },
-    [chosenId],
+  }
+}
+
+/** An error line with Retry. */
+function RetryError({ error, retry }: { error: string; retry: () => void }) {
+  if (!error) return null;
+  return (
+    <p className="error-message" role="alert">
+      {error}
+      <button className="text-button" onClick={retry}>
+        Retry
+      </button>
+    </p>
   );
-  useEffect(() => {
-    setGoal(undefined);
-    setProgress([]);
-    setProgressPage('');
-    void readGoal();
-    void readProgress();
-    return () => {
-      goalGeneration.current++;
-      progressGeneration.current++;
-    };
-  }, [chosenId, readGoal, readProgress]);
+}
+
+/** The heading with the year's Previous and Next, Refresh, and the menu that adds and edits goals. */
+function GoalsHeader({
+  displayedYear,
+  changeYear,
+  refreshing,
+  refresh,
+  objective,
+  showArchived,
+  toggleArchived,
+  edit,
+}: {
+  displayedYear: number | undefined;
+  changeYear: (year: number) => void;
+  refreshing: boolean;
+  refresh: () => void;
+  objective: Objective | undefined;
+  showArchived: boolean;
+  toggleArchived: () => void;
+  edit: (editor: EditorState) => void;
+}) {
+  return (
+    <header className="view-header">
+      <div>
+        <h1>Goals</h1>
+        <div className="goal-year">
+          <button
+            className="icon-button"
+            aria-label="Previous year"
+            disabled={!displayedYear || displayedYear <= 2000}
+            onClick={() => changeYear((displayedYear ?? 2001) - 1)}
+          >
+            <ChevronLeft size={15} />
+          </button>
+          <span>{displayedYear ?? '…'} · Annual goals</span>
+          <button
+            className="icon-button"
+            aria-label="Next year"
+            disabled={!displayedYear || displayedYear >= 2199}
+            onClick={() => changeYear((displayedYear ?? 2198) + 1)}
+          >
+            <ChevronRight size={15} />
+          </button>
+        </div>
+      </div>
+      <div className="view-tools">
+        <button className="icon-button" aria-label="Refresh Goals" disabled={refreshing} onClick={refresh}>
+          <RefreshCw size={16} />
+        </button>
+        <Menu.Root>
+          <Menu.Trigger className="icon-button" aria-label="Manage goals">
+            <MoreHorizontal size={19} />
+          </Menu.Trigger>
+          <Menu.Portal>
+            <Menu.Positioner side="bottom" align="end" sideOffset={4}>
+              <Menu.Popup className="task-menu">
+                <Menu.Item className="task-menu-item" onClick={() => edit({ kind: 'objective' })}>
+                  <Plus size={15} />
+                  Add objective
+                </Menu.Item>
+                {objective && (
+                  <>
+                    <Menu.Item className="task-menu-item" onClick={() => edit({ kind: 'keyResult', objective })}>
+                      <Plus size={15} />
+                      Add key result
+                    </Menu.Item>
+                    <Menu.Item className="task-menu-item" onClick={() => edit({ kind: 'objective', objective })}>
+                      <Pencil size={15} />
+                      Edit objective
+                    </Menu.Item>
+                  </>
+                )}
+                <Menu.Item className="task-menu-item" onClick={toggleArchived}>
+                  {showArchived ? 'Hide archived goals' : 'Show archived goals'}
+                </Menu.Item>
+              </Menu.Popup>
+            </Menu.Positioner>
+          </Menu.Portal>
+        </Menu.Root>
+      </div>
+    </header>
+  );
+}
+
+/** The year's objectives as tabs, the objective's results to choose from, and the empty states. */
+function GoalChooser({
+  view,
+  selectedGoal,
+  goalError,
+  chooseObjective,
+  edit,
+}: {
+  view: ReturnType<typeof visibleGoals>;
+  selectedGoal: KeyResult | undefined;
+  goalError: string;
+  chooseObjective: (objective: Objective) => void;
+  edit: (editor: EditorState) => void;
+}) {
+  const { objectives, objective, results, chosenId } = view;
+  return (
+    <>
+      {objectives.length > 0 && (
+        <div className="goal-objective-tabs" role="tablist" aria-label="Annual objectives">
+          {objectives.map((item) => (
+            <button
+              role="tab"
+              aria-selected={objective?.id === item.id}
+              key={item.id}
+              className={objective?.id === item.id ? 'is-active' : ''}
+              onClick={() => chooseObjective(item)}
+            >
+              {item.title}
+              {item.archived && <span className="goal-archived">Archived</span>}
+            </button>
+          ))}
+        </div>
+      )}
+      {objective && (
+        <div className="goal-result-nav">
+          <label htmlFor="goal-result">Key result</label>
+          <select id="goal-result" value={chosenId} onChange={(event) => showGoal(event.target.value)}>
+            {results.map((result) => (
+              <option key={result.id} value={result.id}>
+                {result.title}
+                {result.archived || result.objectiveArchived ? ' · Archived' : ''}
+              </option>
+            ))}
+          </select>
+          {selectedGoal && (
+            <button
+              className="icon-button"
+              aria-label="Edit key result"
+              onClick={() => edit({ kind: 'keyResult', objective, keyResult: selectedGoal })}
+            >
+              <Pencil size={15} />
+            </button>
+          )}
+        </div>
+      )}
+      {(!objectives.length || (!chosenId && !results.length)) && (
+        <div className="empty-state">
+          <Target size={30} />
+          <h2>{!objectives.length ? 'No goals for this year' : 'No key results yet'}</h2>
+          <p>
+            {!objectives.length
+              ? 'Add an annual objective, then the results you want to work toward.'
+              : 'Add a result, routine or exploration under this objective.'}
+          </p>
+          <button
+            className="primary-button"
+            onClick={() => edit({ kind: objective ? 'keyResult' : 'objective', objective })}
+          >
+            <Plus size={15} />
+            {objective ? 'Add key result' : 'Add objective'}
+          </button>
+        </div>
+      )}
+      {chosenId && !selectedGoal && !goalError && (
+        <p className="loading-state" role="status">
+          Loading key result…
+        </p>
+      )}
+    </>
+  );
+}
+
+/** The chosen result's focus line, then its definition and progress beside the tasks moving it this week. */
+function GoalDetail({
+  goal,
+  objectiveTitle,
+  timeZone,
+  saving,
+  onUpdate,
+  editFocus,
+  progress,
+  related,
+}: {
+  goal: KeyResult;
+  objectiveTitle: string | undefined;
+  timeZone: string;
+  saving: boolean;
+  onUpdate: (values: MessageInitShape<typeof KeyResultSchema>, paths: string[]) => Promise<void>;
+  editFocus: () => void;
+  progress: ReactNode;
+  related: ReactNode;
+}) {
+  return (
+    <>
+      <div className={`goal-current-focus ${goal.focusText ? 'has-focus' : ''}`}>
+        <span className="goal-focus-period">{goal.focusStartMonth ? focusPeriod(goal) : 'Current focus'}</span>
+        <strong>{goal.focusText || 'No focus period set'}</strong>
+        <button className="secondary-button" onClick={editFocus}>
+          <Pencil size={14} />
+          {goal.focusText ? 'Adjust focus' : 'Set focus'}
+        </button>
+      </div>
+      <div className="goal-columns">
+        <GoalDefinition
+          goal={goal}
+          objectiveTitle={objectiveTitle}
+          timeZone={timeZone}
+          saving={saving}
+          onUpdate={onUpdate}
+        >
+          {progress}
+        </GoalDefinition>
+        <div>{related}</div>
+      </div>
+    </>
+  );
+}
+
+interface GoalsPageProps {
+  selectedId: string;
+  refreshRevision: number;
+  onOpenTask: (id: string) => void;
+  onCreateTask: (keyResultId: string, keyResultTitle: string) => void;
+  onCompleteTask: (task: Task) => Promise<string | undefined>;
+}
+
+/** The page's state, reads and writes: the year, objective and archive toggle, the editors and the result's saves. */
+function useGoalsPage(selectedId: string) {
+  const [year, setYear] = useState(0);
+  const [objectiveId, setObjectiveId] = useState('');
+  const [showArchived, setShowArchived] = useState(false);
+  const [editor, setEditor] = useState<EditorState>();
+  const [focusEditor, setFocusEditor] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [relatedRefreshRevision, setRelatedRefreshRevision] = useState(0);
+  const resultRequest = useRef<{ proof: string; requestId: string } | undefined>(undefined);
+  const { catalog, catalogRead, plan, planRead } = useGoalReads(year);
+  const view = visibleGoals(catalog, { year, selectedId, objectiveId, showArchived });
+  const { visibleCatalog, objective, chosenId } = view;
+  const result = useResultReads(chosenId);
+  const { goal, readGoal, readProgress } = result;
+  const selectedGoal = goal?.id === chosenId ? goal : undefined;
+  const goalError = result.goalRead.error;
+  useFollowYear({ selectedId, goal, catalog, setYear });
   async function goalSaved(saved: Objective | KeyResult) {
     clearGoalCatalogCache();
     if ('objectiveId' in saved) {
-      goalGeneration.current++;
-      setGoal(saved);
-      window.location.hash = `/goals/${encodeURIComponent(saved.id)}`;
+      result.goalRead.drop();
+      result.setGoal(saved);
+      showGoal(saved.id);
     } else {
       setObjectiveId(saved.id);
-      if (saved.id !== objective?.id) window.location.hash = '/goals';
+      if (saved.id !== objective?.id) showGoal();
     }
-    await readCatalog();
+    await catalogRead.run();
   }
   async function updateResult(values: MessageInitShape<typeof KeyResultSchema>, paths: string[]) {
     if (!selectedGoal) return;
     setSaving(true);
-    setGoalError('');
+    result.goalRead.setError('');
     try {
       const proof = JSON.stringify([selectedGoal.name, selectedGoal.etag, paths, values], (_, value: unknown) =>
         typeof value === 'bigint' ? value.toString() : value,
@@ -194,7 +401,7 @@ export default function GoalsPage({
       });
       await goalSaved(saved);
     } catch (reason) {
-      setGoalError(describeError(reason));
+      result.goalRead.setError(describeError(reason));
     } finally {
       setSaving(false);
     }
@@ -204,222 +411,104 @@ export default function GoalsPage({
     const first = visibleCatalog?.keyResults.find(
       (item) => item.objectiveId === next.id && (showArchived || !item.archived),
     );
-    window.location.hash = first ? `/goals/${encodeURIComponent(first.id)}` : '/goals';
+    showGoal(first?.id);
   }
   function changeYear(next: number) {
     setYear(next);
     setObjectiveId('');
-    window.location.hash = '/goals';
+    showGoal();
   }
   async function refresh() {
     clearGoalCatalogCache();
     setRelatedRefreshRevision((revision) => revision + 1);
-    await Promise.all([readCatalog(), readGoal(), readProgress(), readPlan()]);
+    await Promise.all([catalogRead.run(), readGoal(), readProgress(), planRead.run()]);
   }
+  return {
+    year,
+    showArchived,
+    setShowArchived,
+    editor,
+    setEditor,
+    focusEditor,
+    setFocusEditor,
+    saving,
+    relatedRefreshRevision,
+    catalog,
+    catalogRead,
+    plan,
+    planRead,
+    view,
+    result,
+    selectedGoal,
+    goalError,
+    goalSaved,
+    updateResult,
+    chooseObjective,
+    changeYear,
+    refresh,
+  };
+}
+
+// feature: goals.view
+export default function GoalsPage({
+  selectedId,
+  refreshRevision,
+  onOpenTask,
+  onCreateTask,
+  onCompleteTask,
+}: GoalsPageProps) {
+  const page = useGoalsPage(selectedId);
+  const { year, showArchived, editor, setEditor, focusEditor, setFocusEditor, catalog, catalogRead, plan, planRead } =
+    page;
+  const { view, result, selectedGoal, goalError, goalSaved } = page;
+  const { visibleCatalog, objective } = view;
+  const { progress, progressPage, progressRead, readGoal, readProgress } = result;
   const displayedYear = year || catalog?.year;
   return (
     <section className="goals-page">
-      <header className="view-header">
-        <div>
-          <h1>Goals</h1>
-          <div className="goal-year">
-            <button
-              className="icon-button"
-              aria-label="Previous year"
-              disabled={!displayedYear || displayedYear <= 2000}
-              onClick={() => changeYear((displayedYear ?? 2001) - 1)}
-            >
-              <ChevronLeft size={15} />
-            </button>
-            <span>{displayedYear ?? '…'} · Annual goals</span>
-            <button
-              className="icon-button"
-              aria-label="Next year"
-              disabled={!displayedYear || displayedYear >= 2199}
-              onClick={() => changeYear((displayedYear ?? 2198) + 1)}
-            >
-              <ChevronRight size={15} />
-            </button>
-          </div>
-        </div>
-        <div className="view-tools">
-          <button
-            className="icon-button"
-            aria-label="Refresh Goals"
-            disabled={catalogLoading}
-            onClick={() => void refresh()}
-          >
-            <RefreshCw size={16} />
-          </button>
-          <Menu.Root>
-            <Menu.Trigger className="icon-button" aria-label="Manage goals">
-              <MoreHorizontal size={19} />
-            </Menu.Trigger>
-            <Menu.Portal>
-              <Menu.Positioner side="bottom" align="end" sideOffset={4}>
-                <Menu.Popup className="task-menu">
-                  <Menu.Item className="task-menu-item" onClick={() => setEditor({ kind: 'objective' })}>
-                    <Plus size={15} />
-                    Add objective
-                  </Menu.Item>
-                  {objective && (
-                    <>
-                      <Menu.Item className="task-menu-item" onClick={() => setEditor({ kind: 'keyResult', objective })}>
-                        <Plus size={15} />
-                        Add key result
-                      </Menu.Item>
-                      <Menu.Item className="task-menu-item" onClick={() => setEditor({ kind: 'objective', objective })}>
-                        <Pencil size={15} />
-                        Edit objective
-                      </Menu.Item>
-                    </>
-                  )}
-                  <Menu.Item className="task-menu-item" onClick={() => setShowArchived((current) => !current)}>
-                    {showArchived ? 'Hide archived goals' : 'Show archived goals'}
-                  </Menu.Item>
-                </Menu.Popup>
-              </Menu.Positioner>
-            </Menu.Portal>
-          </Menu.Root>
-        </div>
-      </header>
-      {catalogError && (
-        <p className="error-message" role="alert">
-          {catalogError}
-          <button className="text-button" onClick={() => void readCatalog()}>
-            Retry
-          </button>
-        </p>
-      )}
-      {!visibleCatalog && catalogLoading && (
+      <GoalsHeader
+        displayedYear={displayedYear}
+        changeYear={page.changeYear}
+        refreshing={catalogRead.loading}
+        refresh={() => void page.refresh()}
+        objective={objective}
+        showArchived={showArchived}
+        toggleArchived={() => page.setShowArchived((current) => !current)}
+        edit={setEditor}
+      />
+      <RetryError error={catalogRead.error} retry={() => void catalogRead.run()} />
+      {!visibleCatalog && catalogRead.loading && (
         <p className="loading-state" role="status">
           Loading Goals…
         </p>
       )}
       {visibleCatalog && (
-        <>
-          {objectives.length > 0 && (
-            <div className="goal-objective-tabs" role="tablist" aria-label="Annual objectives">
-              {objectives.map((item) => (
-                <button
-                  role="tab"
-                  aria-selected={objective?.id === item.id}
-                  key={item.id}
-                  className={objective?.id === item.id ? 'is-active' : ''}
-                  onClick={() => chooseObjective(item)}
-                >
-                  {item.title}
-                  {item.archived && <span className="goal-archived">Archived</span>}
-                </button>
-              ))}
-            </div>
-          )}
-          {objective && (
-            <div className="goal-result-nav">
-              <label htmlFor="goal-result">Key result</label>
-              <select
-                id="goal-result"
-                value={chosenId}
-                onChange={(event) => {
-                  window.location.hash = `/goals/${encodeURIComponent(event.target.value)}`;
-                }}
-              >
-                {results.map((result) => (
-                  <option key={result.id} value={result.id}>
-                    {result.title}
-                    {result.archived || result.objectiveArchived ? ' · Archived' : ''}
-                  </option>
-                ))}
-              </select>
-              {selectedGoal && (
-                <button
-                  className="icon-button"
-                  aria-label="Edit key result"
-                  onClick={() =>
-                    setEditor({
-                      kind: 'keyResult',
-                      objective,
-                      keyResult: selectedGoal,
-                    })
-                  }
-                >
-                  <Pencil size={15} />
-                </button>
-              )}
-            </div>
-          )}
-          {(!objectives.length || (!chosenId && !results.length)) && (
-            <div className="empty-state">
-              <Target size={30} />
-              <h2>{!objectives.length ? 'No goals for this year' : 'No key results yet'}</h2>
-              <p>
-                {!objectives.length
-                  ? 'Add an annual objective, then the results you want to work toward.'
-                  : 'Add a result, routine or exploration under this objective.'}
-              </p>
-              <button
-                className="primary-button"
-                onClick={() =>
-                  setEditor({
-                    kind: objective ? 'keyResult' : 'objective',
-                    objective,
-                  })
-                }
-              >
-                <Plus size={15} />
-                {objective ? 'Add key result' : 'Add objective'}
-              </button>
-            </div>
-          )}
-          {chosenId && !selectedGoal && !goalError && (
-            <p className="loading-state" role="status">
-              Loading key result…
-            </p>
-          )}
-        </>
+        <GoalChooser
+          view={view}
+          selectedGoal={selectedGoal}
+          goalError={goalError}
+          chooseObjective={page.chooseObjective}
+          edit={setEditor}
+        />
       )}
-      {goalError && (
-        <p className="error-message" role="alert">
-          {goalError}
-          <button className="text-button" onClick={() => void readGoal()}>
-            Retry
-          </button>
-        </p>
-      )}
+      <RetryError error={goalError} retry={() => void readGoal()} />
       {selectedGoal && visibleCatalog && (
-        <>
-          <div className={`goal-current-focus ${selectedGoal.focusText ? 'has-focus' : ''}`}>
-            <span className="goal-focus-period">
-              {selectedGoal.focusStartMonth ? focusPeriod(selectedGoal) : 'Current focus'}
-            </span>
-            <strong>{selectedGoal.focusText || 'No focus period set'}</strong>
-            <button className="secondary-button" onClick={() => setFocusEditor(true)}>
-              <Pencil size={14} />
-              {selectedGoal.focusText ? 'Adjust focus' : 'Set focus'}
-            </button>
-          </div>
-          <div className="goal-columns">
-            <GoalDefinition
-              goal={selectedGoal}
-              objectiveTitle={objective?.title}
-              timeZone={visibleCatalog.timeZone}
-              saving={saving}
-              onUpdate={updateResult}
-            >
-              {progressError && (
-                <p className="error-message" role="alert">
-                  {progressError}
-                  <button className="text-button" onClick={() => void readProgress()}>
-                    Retry
-                  </button>
-                </p>
-              )}
+        <GoalDetail
+          goal={selectedGoal}
+          objectiveTitle={objective?.title}
+          timeZone={visibleCatalog.timeZone}
+          saving={page.saving}
+          onUpdate={page.updateResult}
+          editFocus={() => setFocusEditor(true)}
+          progress={
+            <>
+              <RetryError error={progressRead.error} retry={() => void readProgress()} />
               <GoalProgress
                 key={selectedGoal.id}
                 keyResultId={selectedGoal.id}
                 entries={progress}
                 nextPage={progressPage}
-                loading={progressLoading}
+                loading={progressRead.loading}
                 timeZone={visibleCatalog.timeZone}
                 onMore={() => void readProgress(progressPage)}
                 onChanged={async () => {
@@ -427,29 +516,24 @@ export default function GoalsPage({
                   await readProgress();
                 }}
               />
-            </GoalDefinition>
-            <div>
-              {planError && (
-                <p className="error-message" role="alert">
-                  {planError}
-                  <button className="text-button" onClick={() => void readPlan()}>
-                    Retry
-                  </button>
-                </p>
-              )}
+            </>
+          }
+          related={
+            <>
+              <RetryError error={planRead.error} retry={() => void planRead.run()} />
               <GoalRelatedTasks
                 key={selectedGoal.id}
                 keyResultId={selectedGoal.id}
                 keyResultTitle={selectedGoal.title}
                 plan={plan}
-                refreshRevision={refreshRevision + relatedRefreshRevision}
+                refreshRevision={refreshRevision + page.relatedRefreshRevision}
                 onOpenTask={onOpenTask}
                 onCreateTask={onCreateTask}
                 onCompleteTask={onCompleteTask}
               />
-            </div>
-          </div>
-        </>
+            </>
+          }
+        />
       )}
       {editor && (
         <GoalEditor

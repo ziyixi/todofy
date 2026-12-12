@@ -5,7 +5,6 @@ import tomllib
 import unittest
 from pathlib import Path
 
-
 ROOT = Path(__file__).absolute().parents[2]
 
 
@@ -42,7 +41,8 @@ class PersonalMcpIntegration(unittest.TestCase):
                 {"binding": "TODOFY_MAIL", "service": "todofy", "entrypoint": "Mail", "props": {"access": "triage"}},
                 {"binding": "RECALL", "service": "recall", "entrypoint": "RecallApi"},
                 {"binding": "HOME", "service": "home", "entrypoint": "HomeApi"},
-                # The notes gateway's NotesApi, its source only in the props (the gateway's notebook rule decides what answers).
+                # The notes gateway's NotesApi, its source only in the props (the gateway's notebook rule decides what
+                # answers).
                 {"binding": "NOTES", "service": "notes", "entrypoint": "NotesApi", "props": {"source": "personal-mcp"}},
                 # The link graph's read-only GraphQueryApi, its source only in the props (the gateway's policy decides).
                 {
@@ -59,7 +59,8 @@ class PersonalMcpIntegration(unittest.TestCase):
                     "props": {"source": "personal-mcp"},
                 },
                 {"binding": "WATCH", "service": "watch", "entrypoint": "WatchApi", "props": {"access": "read-write"}},
-                # Home's ops entrypoint once per operations connection, its role only in the props (worker/src/ops-*-tools.ts).
+                # Home's ops entrypoint once per operations connection, its role only in the props
+                # (worker/src/ops-*-tools.ts).
                 {
                     "binding": "HOME_OPS_AGENT",
                     "service": "home",
@@ -90,7 +91,7 @@ class PersonalMcpIntegration(unittest.TestCase):
         """Tasks' "mcp" access (tasks/worker/src/binding-access.ts) admits exactly the TasksUiService methods that
         personal-mcp's Tasks clients call: a new call fails here until Tasks admits it, and an unused method leaves."""
         allowed = (ROOT / "tasks/worker/src/binding-access.ts").read_text()
-        block = re.search(r"MCP_METHODS: ReadonlySet<string> = new Set\(\[(.*?)\]\);", allowed, re.S).group(1)
+        block = re.search(r"MCP_METHODS: ReadonlySet<string> = new Set\(\[(.*?)\]\);", allowed, re.DOTALL).group(1)
         methods = set(re.findall(r"'([A-Za-z]+)'", block))
         calls: set[str] = set()
         fetches = 0
@@ -107,7 +108,9 @@ class PersonalMcpIntegration(unittest.TestCase):
         self.assertEqual(fetches, 1)
         self.assertIn("GetCatalog", calls)
         self.assertEqual(calls, methods)
-        rpcs = re.findall(r"^  rpc (\w+)\(", (ROOT / "proto/tasks/ui/v1/tasks_ui_service.proto").read_text(), re.M)
+        rpcs = re.findall(
+            r"^  rpc (\w+)\(", (ROOT / "proto/tasks/ui/v1/tasks_ui_service.proto").read_text(), re.MULTILINE
+        )
         self.assertLessEqual(methods, set(rpcs))
 
     def test_managed_oauth_applies_only_to_the_private_mcp_and_exact_callback(self):
@@ -132,9 +135,9 @@ class PersonalMcpIntegration(unittest.TestCase):
         (and audience) with the shared GitHub owner policy, Managed OAuth with the same grant as the private MCP, and
         only Claude's hosted callback (no ChatGPT redirect, no localhost or loopback client)."""
         source = (ROOT / "infra/access.tf").read_text()
-        apps = re.search(r"^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n", source, re.S | re.M).group(1)
+        apps = re.search(r"^  personal_mcp_ops_apps = \{\n(.*?)^  \}\n", source, re.DOTALL | re.MULTILINE).group(1)
         rows = re.findall(
-            r'^    "([^"]+)"\s*= \{ name = "[^"]+", domain = "([^"]+)", session = "([^"]+)" \}$', apps, re.M
+            r'^    "([^"]+)"\s*= \{ name = "[^"]+", domain = "([^"]+)", session = "([^"]+)" \}$', apps, re.MULTILINE
         )
         # The service catalog's region, from personal-mcp/app.toml's two [[access]] rules of kind "connection".
         self.assertIn("    # BEGIN service-catalog connections\n", apps)
@@ -147,7 +150,9 @@ class PersonalMcpIntegration(unittest.TestCase):
             ],
         )
         # The private MCP's zone, and each host is a Custom Domain of the Worker that the connection's vars name.
-        zone = re.search(r'^\s*platform_zone\s*= "([^"]+)"$', (ROOT / "infra/platform-identity.tf").read_text(), re.M)
+        zone = re.search(
+            r'^\s*platform_zone\s*= "([^"]+)"$', (ROOT / "infra/platform-identity.tf").read_text(), re.MULTILINE
+        )
         self.assertEqual(own, zone.group(1))
         config = tomllib.loads((ROOT / "personal-mcp/wrangler.toml").read_text())
         self.assertEqual(
@@ -157,7 +162,9 @@ class PersonalMcpIntegration(unittest.TestCase):
             (config["vars"]["OPS_HOST"], config["vars"]["OPS_OWNER_HOST"]), (f"mcp-ops.{own}", f"mcp-owner.{own}")
         )
         application = re.search(
-            r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}', source, re.S | re.M
+            r'resource "cloudflare_zero_trust_access_application" "personal_mcp_ops" \{(.*?)^\}',
+            source,
+            re.DOTALL | re.MULTILINE,
         ).group(1)
         self.assertIn("for_each = local.personal_mcp_ops_apps", application)
         self.assertIn('destinations               = [{ type = "public", uri = each.value.domain }]', application)
@@ -172,7 +179,9 @@ class PersonalMcpIntegration(unittest.TestCase):
         # A year: the owner's scheduled reads and rounds run in claude.ai, which cannot sign in again unattended. The
         # private MCP's grant is the same.
         self.assertIn('session_duration = "8760h"', block)
-        private = re.search(r'oauth_configuration = each\.key == "personal-mcp" \? \{(.*?)\n  \} : null', source, re.S)
+        private = re.search(
+            r'oauth_configuration = each\.key == "personal-mcp" \? \{(.*?)\n  \} : null', source, re.DOTALL
+        )
         self.assertIn('session_duration = "8760h"', private.group(1))
         self.assertEqual(re.findall(r"policy\.(\w+)\.id", application), ["github_owner"])
         self.assertIn("allowed_idps               = [local.github_idp]", application)

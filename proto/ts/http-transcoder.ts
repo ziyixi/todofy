@@ -353,14 +353,19 @@ function checkMasked(resource: DescMessage, json: JsonValue | undefined, paths: 
       }
       // A masked message is replaced whole, so its own REQUIRED fields bind (the first read skipped them).
       if (value !== undefined && field.fieldKind === 'message' && textMessageKind(field.message) === undefined) {
-        try {
-          fromWire(field.message, value, { strict: true });
-        } catch (error) {
-          if (error instanceof WireJsonError) throw badRequest(`the request is not a valid ${resource.typeName}`);
-          throw error;
-        }
+        checkReplaced(resource, field.message, value);
       }
     }
+  }
+}
+
+/** A message the mask replaces whole reads strictly, so its REQUIRED fields bind; a failure is the request's. */
+function checkReplaced(resource: DescMessage, desc: DescMessage, value: JsonValue): void {
+  try {
+    fromWire(desc, value, { strict: true });
+  } catch (error) {
+    if (error instanceof WireJsonError) throw badRequest(`the request is not a valid ${resource.typeName}`);
+    throw error;
   }
 }
 
@@ -373,8 +378,13 @@ async function readLimited(request: Request, limit: number): Promise<Uint8Array 
   const chunks: Uint8Array[] = [];
   let size = 0;
   for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
+    // The Workers types read a body as `any` chunks; a request body's chunks are bytes. The Workers runtime types have
+    // no ReadableStreamReadResult name, so the shape is spelled out.
+    const read: { readonly done: boolean; readonly value?: unknown } = await reader.read();
+    if (read.done) break;
+    // A view of any realm (a test's DOM environment has its own Uint8Array), read as its bytes.
+    if (!ArrayBuffer.isView(read.value)) throw new TypeError('a request body chunk is not bytes');
+    const value = new Uint8Array(read.value.buffer, read.value.byteOffset, read.value.byteLength);
     size += value.byteLength;
     if (size > limit) {
       await reader.cancel();
@@ -437,7 +447,7 @@ export class HttpTranscoder<S extends GenServiceMethods, C> {
    */
   routes(): readonly HttpBinding[] {
     if (this.#routes === undefined) {
-      const routes = httpBindings(this.#service as never).sort((a, b) => compareSpecificity(a.template, b.template));
+      const routes = httpBindings(this.#service).sort((a, b) => compareSpecificity(a.template, b.template));
       for (const [i, a] of routes.entries()) {
         if (typeof (this.#handlers as Record<string, unknown>)[a.method.localName] !== 'function')
           throw new TypeError(`no handler for ${a.method.name}`);

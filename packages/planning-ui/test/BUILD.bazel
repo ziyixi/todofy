@@ -75,6 +75,23 @@ proto_vitest_test(
 )
 
 proto_vitest_test(
+    name = "api-writes_test",
+    config = "//packages/planning-ui:vitest_config",
+    data = _TEST_DATA + [":transport.ts"],
+    project = "packages/planning-ui",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":api-writes.test.ts"],
+    deps = [
+        "//packages/planning-ui/src:api",
+        "//packages/planning-ui/src:model",
+        "//proto/tasks/ui/v1:ts",
+        "//proto/ts:http-client",
+        "//proto/ts:protobuf",
+    ],
+)
+
+proto_vitest_test(
     name = "background-reads_test",
     config = "//packages/planning-ui:vitest_config",
     data = _TEST_DATA + [":fixture.ts"],
@@ -665,6 +682,7 @@ test_suite(
     tests = [
         ":add-step_test",
         ":announce_test",
+        ":api-writes_test",
         ":api_test",
         ":background-reads_test",
         ":bets_test",
@@ -726,6 +744,7 @@ copied_source_files(
         ":add-step.test.tsx",
         ":announce.test.tsx",
         ":api.test.ts",
+        ":api-writes.test.ts",
         ":background-reads.test.tsx",
         ":bets.test.ts",
         ":components.test.tsx",

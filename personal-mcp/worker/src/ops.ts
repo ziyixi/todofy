@@ -22,28 +22,33 @@ type ConnectionStatus = Awaited<ReturnType<SubscriptionStore['status']>>;
 /** Signals come critical first, then by code (ops-v1). */
 const rank = (severity: Severity) => (severity === Severity.CRITICAL ? 0 : severity === Severity.WARNING ? 1 : 2);
 
-export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wire.OpsStatus {
-  const failed = status?.deliveries.failed ?? 0;
-  const counters: Record<string, number> = status
-    ? {
-        active_subscriptions: status.subscriptions,
-        pending_deliveries: status.deliveries.pending ?? 0,
-        accepted_deliveries: status.deliveries.accepted ?? 0,
-        failed_deliveries: failed,
-        open_work: status.work.open,
-        waiting_work: status.work.waiting,
-        unhandled_work_reports: status.work.pending_reports,
-      }
-    : {};
-  if (status?.last_tool_at) counters.last_tool_at_ms = status.last_tool_at;
-  if (status?.last_subscription_at) counters.last_subscription_at_ms = status.last_subscription_at;
-  const checked = status?.sources.flatMap((source) => (source.checked_at === null ? [] : [source.checked_at])) ?? [];
+type Item = { code: string; severity: Severity; metrics?: Record<string, number> };
+
+/** The connection's counters: subscriptions, deliveries, work, and when a tool, a subscription, a source and a delivery last ran. */
+function connectionCounters(status: ConnectionStatus, failed: number): Record<string, number> {
+  const counters: Record<string, number> = {
+    active_subscriptions: status.subscriptions,
+    pending_deliveries: status.deliveries.pending ?? 0,
+    accepted_deliveries: status.deliveries.accepted ?? 0,
+    failed_deliveries: failed,
+    open_work: status.work.open,
+    waiting_work: status.work.waiting,
+    unhandled_work_reports: status.work.pending_reports,
+  };
+  if (status.last_tool_at) counters.last_tool_at_ms = status.last_tool_at;
+  if (status.last_subscription_at) counters.last_subscription_at_ms = status.last_subscription_at;
+  const checked = status.sources.flatMap((source) => (source.checked_at === null ? [] : [source.checked_at]));
   if (checked.length) counters.last_source_check_at_ms = Math.max(...checked);
-  if (status?.last_delivery) {
+  if (status.last_delivery) {
     counters.last_event_at_ms = Date.parse(status.last_delivery.event_at);
     if (status.last_delivery.accepted_at) counters.last_delivery_at_ms = status.last_delivery.accepted_at;
   }
-  const signals: { code: string; severity: Severity; metrics?: Record<string, number> }[] = !status
+  return counters;
+}
+
+/** The connection's own signals: no status, failed deliveries, a rejected subscription and unavailable sources. */
+function connectionSignals(status: ConnectionStatus | undefined, failed: number): Item[] {
+  const signals: Item[] = !status
     ? [{ code: 'status_unavailable', severity: Severity.CRITICAL }]
     : failed > 0
       ? [{ code: 'delivery_failed', severity: Severity.WARNING, metrics: { count: failed } }]
@@ -57,22 +62,40 @@ export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wir
   const sourceErrors = status?.sources.filter((source) => source.error_code !== null).length ?? 0;
   if (sourceErrors)
     signals.push({ code: 'source_unavailable', severity: Severity.WARNING, metrics: { count: sourceErrors } });
+  return signals;
+}
+
+/** The stored jobs' parts, in order: the backup, its verification, the second copy and the restore drill. */
+function jobOps(status: ConnectionStatus | undefined, now: number) {
   const backup = backupOps(status?.backup ?? null, now);
-  Object.assign(counters, backup.counters);
-  signals.push(...backup.signals);
-  const verify = verifyOps(status?.verify ?? null);
-  Object.assign(counters, verify.counters);
-  signals.push(...verify.signals);
-  const copy = secondCopyOps(status?.second_copy ?? null, now);
-  Object.assign(counters, copy.counters);
-  signals.push(...copy.signals);
-  const drill = restoreDrillOps(status?.drill ?? null, now);
-  Object.assign(counters, drill.counters);
-  signals.push(...drill.signals);
+  return {
+    lastBackupAt: backup.lastBackupAt,
+    parts: [
+      backup,
+      verifyOps(status?.verify ?? null),
+      secondCopyOps(status?.second_copy ?? null, now),
+      restoreDrillOps(status?.drill ?? null, now),
+    ],
+  };
+}
+
+/** A restore that has not finished refuses every request: the app is in maintenance until it is done. */
+function inMaintenance(status: ConnectionStatus | undefined): boolean {
+  return status?.restore !== undefined && status.restore !== null && status.restore.phase !== 'done';
+}
+
+export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wire.OpsStatus {
+  const failed = status?.deliveries.failed ?? 0;
+  const counters: Record<string, number> = status ? connectionCounters(status, failed) : {};
+  const signals = connectionSignals(status, failed);
+  const jobs = jobOps(status, now);
+  for (const part of jobs.parts) {
+    Object.assign(counters, part.counters);
+    signals.push(...part.signals);
+  }
   const guard = guardOps(status?.guard ?? null, now);
   signals.push(...guard.signals);
-  // A restore that has not finished refuses every request: the app is in maintenance until it is done.
-  const maintenance = status?.restore !== undefined && status.restore !== null && status.restore.phase !== 'done';
+  const maintenance = inMaintenance(status);
   if (maintenance) signals.push({ code: 'maintenance_mode', severity: Severity.CRITICAL });
   signals.sort((a, b) => rank(a.severity) - rank(b.severity) || (a.code < b.code ? -1 : a.code > b.code ? 1 : 0));
   // An info signal (the guard's shed) leaves the app ok.
@@ -89,7 +112,7 @@ export function buildOpsStatus(status?: ConnectionStatus, now = Date.now()): wir
       capabilities: status ? [...PERSONAL_MCP_CAPABILITIES] : [],
       counters,
       signals,
-      ...(backup.lastBackupAt ? { lastBackupAt: backup.lastBackupAt } : {}),
+      ...(jobs.lastBackupAt ? { lastBackupAt: jobs.lastBackupAt } : {}),
     }),
   );
 }

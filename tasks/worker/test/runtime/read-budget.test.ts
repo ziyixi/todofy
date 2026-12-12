@@ -173,8 +173,7 @@ async function renameSection(db: D1Database, id: string) {
       updateMask: { paths: ['title'] },
       request,
     },
-    false,
-    NOW,
+    { createNew: false, now: NOW },
   );
 }
 
@@ -211,8 +210,7 @@ test('renaming a section or recolouring a project leaves its tasks alone', async
         updateMask: { paths: ['color', 'favorite'] },
         request,
       },
-      false,
-      NOW,
+      { createNew: false, now: NOW },
     ),
   );
   stdout.write(JSON.stringify({ event: 'tasks_catalog_edit_cost', empty, rename, recolour }) + '\n');

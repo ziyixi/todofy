@@ -26,7 +26,7 @@ DOCUMENT = BASE + "machine-api-v1.openapi.yaml"
 SPEC: dict[str, Any] = yaml.safe_load((ROOT / "api" / "machine-api-v1.openapi.yaml").read_text())
 SCHEMAS: dict[str, Any] = SPEC["components"]["schemas"]
 
-MACHINE_SECURITY = {
+MACHINE_SECURITY: dict[str, list[dict[str, list[str]]]] = {
     "/hooks/mail": [{"mailWebhook": []}],
     "/api/summary": [{"reportBasic": []}],
     "/api/recommendation": [{"reportBasic": []}],

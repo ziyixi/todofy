@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Write the live values infra/ needs into a tfvars file OUTSIDE the repository, without printing them.
 
-    CLOUDFLARE_API_TOKEN=... python3 infra/scripts/local_tfvars.py --account-id <id> --out ~/.config/todofy-infra/local.tfvars
+    CLOUDFLARE_API_TOKEN=... python3 infra/scripts/local_tfvars.py \\
+        --account-id <id> --out ~/.config/todofy-infra/local.tfvars
 
 Reads (GET only) the two reusable Access policies and the Mail Hero application with a read-capable token
 from the environment, and writes account_id, the policies' include emails and the identity provider ids
@@ -19,6 +20,7 @@ import re
 import sys
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -68,7 +70,7 @@ def identity_source() -> dict:
         ) from None
 
 
-def values(account_id: str, fetch) -> dict:
+def values(account_id: str, fetch: Callable[[str], dict]) -> dict:
     source = identity_source()
     if account_id != source["account_id"]:
         raise Refused("--account-id must match config/resources.toml before any policy GET")

@@ -280,7 +280,7 @@ async def handle(core: Any, method: str, text: str) -> dict[str, Any]:
     except JsException:
         # D1 or object storage failed; the platform logs carry the details.
         reason = "UNAVAILABLE"
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # a bug answers INTERNAL instead of throwing
         # A bug, never mail content: the rpc's name (only a known one) and the exception's type.
         rpc = method if method in METHODS else None
         print(json.dumps({"mail": "internal", "rpc": rpc, "error": type(error).__name__}))

@@ -9,6 +9,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import ClassVar
 
 import private_lane
 import private_source
@@ -1150,7 +1151,7 @@ def settlement(**changes):
 
 
 class Settle(unittest.TestCase):
-    NOTHING = {
+    NOTHING: ClassVar[dict[str, str]] = {
         "release_required": "false",
         "release_result": "skipped",
         "home_used": A3,

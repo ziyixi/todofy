@@ -152,12 +152,14 @@ test(
             rmSync(lockDir, { recursive: true, force: true });
           } catch (error) {
             child.kill();
-            reject(error);
+            reject(error instanceof Error ? error : new Error(String(error)));
           }
         }
       });
       child.once('error', reject);
-      child.once('close', (code) => resolve({ code, stderr, waited }));
+      child.once('close', (code) => {
+        resolve({ code, stderr, waited });
+      });
     });
     expect(contended.code, contended.stderr).toBe(0);
     expect(contended.waited, contended.stderr).toBe(true);

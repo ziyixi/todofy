@@ -12,14 +12,12 @@ import json
 import os
 import re
 import sys
+import tomllib
 import unicodedata
-from dataclasses import dataclass, field as dataclass_field
+from dataclasses import dataclass
+from dataclasses import field as dataclass_field
 from pathlib import Path, PurePosixPath
-
-try:
-    import tomllib
-except ModuleNotFoundError:
-    tomllib = None
+from typing import NoReturn
 
 REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "cloud-config"))
@@ -43,19 +41,26 @@ class CatalogError(ValueError):
     """A safe diagnostic names a field or file, never its invalid value."""
 
 
+def fail(field: str) -> NoReturn:
+    raise CatalogError(f"Invalid service catalog field: {field}")
+
+
 def require(condition: bool, field: str) -> None:
+    """`fail` unless `condition`; where the type checker must learn from the check, `if not ...: fail(...)`."""
     if not condition:
-        raise CatalogError(f"Invalid service catalog field: {field}")
+        fail(field)
 
 
 def fields(value: object, allowed: set[str], required: set[str], field: str) -> dict:
-    require(isinstance(value, dict), field)
+    if not isinstance(value, dict):
+        fail(field)
     require(set(value) <= allowed and required <= set(value), field)
     return value
 
 
 def text(value: object, field: str) -> str:
-    require(isinstance(value, str) and 0 < len(value) <= 2048, field)
+    if not (isinstance(value, str) and 0 < len(value) <= 2048):
+        fail(field)
     require(not any(ord(c) < 32 or ord(c) == 127 for c in value), field)
     require("@" not in value, field)
     require("${" not in value and "%{" not in value, field)
@@ -64,12 +69,14 @@ def text(value: object, field: str) -> str:
 
 
 def identifier(value: object, field: str) -> str:
-    require(isinstance(value, str) and bool(ID.fullmatch(value)), field)
+    if not (isinstance(value, str) and ID.fullmatch(value)):
+        fail(field)
     return value
 
 
 def route_path(value: object, field: str, *, wildcard: bool = False) -> str:
-    require(isinstance(value, str) and len(value) <= 2048, field)
+    if not (isinstance(value, str) and len(value) <= 2048):
+        fail(field)
     require(value == "" or value.startswith("/"), field)
     require(re.fullmatch(r"[A-Za-z0-9/_.~*-]*", value) is not None, field)
     require("//" not in value and all(p not in {".", ".."} for p in value.split("/")), field)
@@ -92,8 +99,6 @@ def file_path(root: Path, value: object, app: str, field: str) -> Path:
 
 
 def read_toml(path: Path) -> dict:
-    if tomllib is None:
-        raise CatalogError("The service catalog requires Python 3.11+")
     try:
         return tomllib.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, tomllib.TOMLDecodeError) as error:
@@ -119,9 +124,9 @@ def production_configs(root: Path) -> set[str]:
 
 PROBE_FIELDS = {"path", "expect", "content_type", "outside_access", "error_rate"}
 
-# An application's runtime operations (docs/service-catalog.md "Operations"): what Home may ask its Ops entrypoint to do,
-# with the facts the operations automation decides by. Each is the app's own code acting on its own state; the catalog
-# declares it, the app implements it and its own test (`operations_test`) compares the two.
+# An application's runtime operations (docs/service-catalog.md "Operations"): what Home may ask its Ops entrypoint to
+# do, with the facts the operations automation decides by. Each is the app's own code acting on its own state; the
+# catalog declares it, the app implements it and its own test (`operations_test`) compares the two.
 OPERATION_FIELDS = {
     "id",
     "title",
@@ -138,16 +143,17 @@ OPERATION_FIELDS = {
 }
 OPERATION_REQUIRED = {"id", "title", "description", "method", "tier", "undo"}
 OPERATIONS_MAX = 32
-# ops.catalog.v1's `Code` (proto/ops/catalog/v1/op_catalog.proto): an operation id, a target kind. ops-v1's signal `Code`
-# and `Source` (proto/ops/v1/ops.proto) name an expected signal. Home's registry check reads the same formats from the
-# IDL.
+# ops.catalog.v1's `Code` (proto/ops/catalog/v1/op_catalog.proto): an operation id, a target kind. ops-v1's signal
+# `Code` and `Source` (proto/ops/v1/ops.proto) name an expected signal. Home's registry check reads the same formats
+# from the IDL.
 CODE = re.compile(r"[a-z][a-z0-9_]{0,47}")
 SOURCE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 # Who asks Home for a run: RunOpInput.via of ops.catalog.v1.
 VIA = ("home", "agent", "owner_mcp", "owner_home")
 # How Home reaches the operation: ops.catalog.v1 runOp, ops-v1 setGuard (the guard's `shed`), Home's own code (`home`,
 # only on Home's own entry, whose status is `self`), or the deployment daemon's signed platform.ops.v1 method
-# (`platform_op`, only on a VPS app's entry, whose status Fleet provides; Home's registry check holds its id to the IDL).
+# (`platform_op`, only on a VPS app's entry, whose status Fleet provides; Home's registry check holds its id to the
+# IDL).
 METHODS = {"run_op", "set_guard", "home", "platform_op"}
 # T3 (security settings, permanent deletion, spending beyond a cap, outside messages, credentials) never enters the
 # catalog: it stays in the owner's own session.
@@ -172,7 +178,8 @@ UNMONITORED_NOTE_MAX = 40
 
 
 def probe(status: dict, host: str | None, field: str) -> dict:
-    """A same-origin probe path becomes its URL on the entry's host (a public_http status, or an ops_v1 status's probe)."""
+    """A same-origin probe path becomes its URL on the entry's host (a public_http status, or an ops_v1 status's
+    probe)."""
     require(host is not None, f"{field} host")
     require(
         isinstance(status["expect"], list)
@@ -213,7 +220,8 @@ def chinese(value: object, limit: int, field: str) -> str:
 
 
 def bounded(value: object, low: int, high: int, field: str) -> int:
-    require(type(value) is int and low <= value <= high, field)
+    if not (type(value) is int and low <= value <= high):
+        fail(field)
     return value
 
 
@@ -292,7 +300,8 @@ def operation(raw: object, app: str, entry: dict, field: str) -> dict:
         # Home's own operations: its own code on its own state, reached through no binding.
         require(status["type"] == "self", f"{field} Home entry")
     elif op["method"] == "platform_op":
-        # A VPS app's: the deployment daemon calls the app's own route, and takes no target, until, daily limit or caller.
+        # A VPS app's: the deployment daemon calls the app's own route, and takes no target, until, daily limit or
+        # caller.
         require(status["type"] == "ops_v1" and status.get("provider") == "fleet", f"{field} VPS entry")
         require(target is None and until is None and per_day is None and via is None, f"{field} daemon parameters")
     else:
@@ -356,8 +365,8 @@ def operations(data: dict, app: str, entries: list[dict]) -> list[dict]:
 PROFILES = {"owner-app", "service", "site", "vps-service"}
 STATES = {"stateful", "stateless"}
 CAPABILITIES = ("backup", "second_copy", "restore_drill", "switcher")
-# Why a capability is not there. `pending` names the open handoff/<slug>.md that tracks the gap (the check turns red once
-# that handoff is archived with the capability still pending); `covered_by` names the app that provides it instead.
+# Why a capability is not there. `pending` names the open handoff/<slug>.md that tracks the gap (the check turns red
+# once that handoff is archived with the capability still pending); `covered_by` names the app that provides it instead.
 OPT_OUTS = {
     "pending": set(CAPABILITIES),
     "covered_by": set(CAPABILITIES),
@@ -403,7 +412,8 @@ def opt_out(raw: dict, capability: str, app: str, field: str) -> dict:
 def capability(raw: object, name: str, app: str) -> dict:
     """One `[platform.<capability>]` table, normalized: `opt_out` is null when the capability is declared."""
     field = f"{app}.platform.{name}"
-    require(isinstance(raw, dict), field)
+    if not isinstance(raw, dict):
+        fail(field)
     if "opt_out" in raw:
         return opt_out(raw, name, app, field)
     if name == "backup":
@@ -421,8 +431,8 @@ def capability(raw: object, name: str, app: str) -> dict:
             bounded(every, 1, 24 * 7, f"{field} every_hours")
         return {"opt_out": None, "form": form, "name": value, "every_hours": every}
     if name == "second_copy":
-        # namespace: the app's Storage BackupObjects binding writes it into Dropbox. by = "storage": Storage copies the VPS
-        # backup job's backups from `vps-copies` (Dropbox) into its own R2 bucket (storage/docs/vps-backup.md).
+        # namespace: the app's Storage BackupObjects binding writes it into Dropbox. by = "storage": Storage copies the
+        # VPS backup job's backups from `vps-copies` (Dropbox) into its own R2 bucket (storage/docs/vps-backup.md).
         fields(raw, {"namespace", "by"}, set(), field)
         require(("namespace" in raw) != ("by" in raw), f"{field} form")
         if "by" in raw:
@@ -450,7 +460,8 @@ def capability(raw: object, name: str, app: str) -> dict:
 
 
 def platform_block(data: dict, app: str) -> dict | None:
-    """The manifest's `[platform]`, normalized, or None while the app has not declared one (completeness.py refuses that)."""
+    """The manifest's `[platform]`, normalized, or None while the app has not declared one (completeness.py refuses
+    that)."""
     raw = data.get("platform")
     if raw is None:
         return None
@@ -484,7 +495,7 @@ def platform_block(data: dict, app: str) -> dict | None:
         vps = {"namespace": namespace, "volumes": sorted(volumes)}
     held = raw.get("held_credentials", [])
     require(isinstance(held, list), f"{field}.held_credentials")
-    credentials = []
+    credentials: list[dict] = []
     for item in held:
         item = fields(
             item, {"name", "held_in", "vault", "note"}, {"name", "held_in", "vault"}, f"{field}.held_credentials"
@@ -537,471 +548,490 @@ class Catalog:
         return {worker["script"]: worker["config"] for worker in self.workers}
 
 
+MANIFEST_FIELDS = {
+    "version",
+    "id",
+    "target",
+    "image",
+    "workers",
+    "entries",
+    "access",
+    "operations",
+    "operations_test",
+    "platform",
+}
+WORKER_FIELDS = {
+    "config",
+    "hosts",
+    "entry",
+    "role",
+    "position",
+    "personal_secrets",
+    "manual_secrets",
+    "optional_secrets",
+    "owner_machine_secrets",
+    "release_secrets",
+    "derived_secrets",
+    "identity_from",
+    "release",
+}
+ENTRY_FIELDS = {
+    "id",
+    "name",
+    "description",
+    "group",
+    "icon",
+    "accent",
+    "worker",
+    "url_path",
+    "access",
+    "status",
+    "tile_metric",
+    "app_only_signals",
+    "order",
+    "position",
+}
+ENTRY_REQUIRED = ENTRY_FIELDS - {"worker", "url_path", "tile_metric"}
+STATUS_FIELDS = {"type", "provider", "binding", "guard", "probe", "enabled", "max_idle_hours", "reason", "note"}
+# Each status type's (allowed, required) fields.
+STATUS_SHAPES = {
+    "ops_v1": ({"type", "provider", "binding", "guard", "probe"}, {"type", "binding", "guard"}),
+    "public_http": ({"type", "enabled", *PROBE_FIELDS}, {"type", "path", "expect", "enabled"}),
+    "analytics": ({"type", "max_idle_hours"}, {"type", "max_idle_hours"}),
+    "self": ({"type"}, {"type"}),
+    "none": ({"type", "reason", "note"}, {"type", "reason", "note"}),
+}
+
+
+@dataclass
+class _Loading:
+    """What load_catalog has read so far, in manifest order: each check sees only the manifests before it."""
+
+    root: Path
+    profile: dict
+    bootstrap: bool
+    apps: dict[str, dict] = dataclass_field(default_factory=dict)
+    configs: dict[str, dict] = dataclass_field(default_factory=dict)
+    workers: list[dict] = dataclass_field(default_factory=list)
+    entries: list[dict] = dataclass_field(default_factory=list)
+    access: list[dict] = dataclass_field(default_factory=list)
+    ops: list[dict] = dataclass_field(default_factory=list)
+    platform: dict[str, dict | None] = dataclass_field(default_factory=dict)
+    paths: set[str] = dataclass_field(default_factory=set)
+    positions: set[int] = dataclass_field(default_factory=set)
+    entry_positions: set[int] = dataclass_field(default_factory=set)
+    ops_bindings: dict[str, dict] = dataclass_field(default_factory=dict)
+
+    @property
+    def zone(self) -> str:
+        return self.profile["zone"]
+
+
 def load_catalog(root: Path = REPO, *, bootstrap: bool = False) -> Catalog:
     root = Path(root).resolve()
     try:
         profile = load_profile(root)
     except ProfileError as error:
         raise CatalogError(str(error)) from error
-    zone = profile["zone"]
     images = image_repositories(profile)
     manifests = sorted(root.glob("*/app.toml"))
     require(bool(manifests), "manifests")
-    apps, configs, workers, entries, access, ops, platform = {}, {}, [], [], [], [], {}
-    paths, positions, entry_positions = set(), set(), set()
-    ops_bindings: dict[str, dict] = {}
+    state = _Loading(root, profile, bootstrap)
     for manifest in manifests:
-        require(not manifest.is_symlink() and not manifest.parent.is_symlink(), "manifest path")
-        app = manifest.parent.name
-        identifier(app, "manifest directory")
-        data = fields(
-            read_toml(manifest),
-            {
-                "version",
-                "id",
-                "target",
-                "image",
-                "workers",
-                "entries",
-                "access",
-                "operations",
-                "operations_test",
-                "platform",
-            },
-            {"version", "id", "target", "entries"},
-            f"{app}.manifest",
-        )
-        require(type(data["version"]) is int and data["version"] == 1, f"{app}.version")
-        require(identifier(data["id"], f"{app}.id") == app, f"{app}.id")
-        require(isinstance(data["target"], str) and data["target"] in {"cloudflare", "vps"}, f"{app}.target")
-        for collection in ("workers", "access"):
-            require(isinstance(data.get(collection, []), list), f"{app}.{collection}")
-        if data["target"] == "vps":
-            require(not data.get("workers") and not data.get("access"), f"{app}.vps resources")
-            if bootstrap:
-                data = {**data, "image": images.get(app)}
-            else:
-                require(data.get("image") == images.get(app), f"{app}.image")
-        else:
-            require("image" not in data and bool(data.get("workers")), f"{app}.workers")
-        require(isinstance(data["entries"], list) and bool(data["entries"]), f"{app}.entries")
-        apps[app] = data
-        platform[app] = platform_block(data, app)
-        own = []
+        app, data = _manifest(manifest, images, bootstrap=bootstrap)
+        state.apps[app] = data
+        state.platform[app] = platform_block(data, app)
         for raw in data.get("workers", []):
-            worker = fields(
-                raw,
-                {
-                    "config",
-                    "hosts",
-                    "entry",
-                    "role",
-                    "position",
-                    "personal_secrets",
-                    "manual_secrets",
-                    "optional_secrets",
-                    "owner_machine_secrets",
-                    "release_secrets",
-                    "derived_secrets",
-                    "identity_from",
-                    "release",
-                },
-                {"config", "hosts", "entry", "role", "position"},
-                f"{app}.worker",
-            )
-            # Secrets every release writes again from its own inputs (Home's private registration and ops policy): still
-            # manual to the secrets map, but a rebuild makes them again, so the vault checklist leaves them out.
-            written = worker.get("release_secrets", [])
-            require(
-                isinstance(written, list)
-                and len(written) == len(set(written))
-                and set(written) <= set(worker.get("manual_secrets", [])),
-                f"{app}.worker release_secrets",
-            )
-            # Secrets the owner's machine derives from the offline copy itself (Home's copy of the copy's fingerprints):
-            # a rebuild writes them again from it, so the vault checklist leaves them out too.
-            derived = worker.get("derived_secrets", [])
-            require(
-                isinstance(derived, list)
-                and len(derived) == len(set(derived))
-                and set(derived) <= set(worker.get("owner_machine_secrets", [])),
-                f"{app}.worker derived_secrets",
-            )
-            # A Worker releases with its application unless it names its own release unit (the website's relay).
-            release = identifier(worker.get("release", app), f"{app}.worker release")
-            require(release == app or not (root / release / "app.toml").exists(), f"{app}.worker release")
-            config_path = file_path(root, worker["config"], app, f"{app}.config")
-            require(config_path.name == "wrangler.toml" and worker["config"] not in paths, f"{app}.config")
-            config = read_toml(config_path)
-            script = identifier(config.get("name"), f"{app}.worker name")
-            require(script not in configs, f"{app}.worker name")
-            position = worker["position"]
-            require(type(position) is int and position > 0 and position not in positions, f"{app}.worker position")
-            labels = worker["hosts"]
-            require(
-                isinstance(labels, list)
-                and all(
-                    isinstance(label, str)
-                    and (label == "" or re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label))
-                    for label in labels
-                )
-                and len(labels) == len(set(labels)),
-                f"{app}.host labels",
-            )
-            hosts = [label + "." + zone if label else zone for label in labels]
-            if bootstrap:
-                # This in-memory catalog renders bootstrap HCL only; it cannot deploy a Worker.
-                variables = {**config.get("vars", {})}
-                if "PUBLIC_HOST" in variables:
-                    require(bool(hosts), f"{app}.public host")
-                    variables["PUBLIC_HOST"] = hosts[0]
-                if "ACCESS_AUDIENCE" in variables:
-                    variables["ACCESS_AUDIENCE"] = "0" * 64
-                if "ACCESS_ISSUER" in variables:
-                    variables["ACCESS_ISSUER"] = profile["access_issuer"]
-                if "ACCOUNT_ID" in variables:
-                    variables["ACCOUNT_ID"] = "0" * 32
-                config = {
-                    **config,
-                    "account_id": "0" * 32,
-                    "vars": variables,
-                    "routes": [{"pattern": host, "custom_domain": True} for host in hosts],
-                    "d1_databases": [
-                        {**database, "database_id": "00000000-0000-0000-0000-000000000000"}
-                        for database in config.get("d1_databases", [])
-                    ],
-                }
-            primary_host(config, f"{app}.host", zone)
-            routes = config.get("routes", [])
-            require(
-                all(route.get("custom_domain") is True for route in routes)
-                and [route.get("pattern") for route in routes] == hosts,
-                f"{app}.generated routes",
-            )
-            paths.add(worker["config"])
-            positions.add(position)
-            configs[script] = config
-            workers.append(
-                {
-                    "script": script,
-                    "config": worker["config"],
-                    "entry": identifier(worker["entry"], f"{app}.worker entry"),
-                    "role": text(worker["role"], f"{app}.worker role"),
-                    "position": position,
-                    "app": app,
-                    "release": release,
-                    "hosts": hosts,
-                }
-            )
-        for raw in data["entries"]:
-            entry = fields(
-                raw,
-                {
-                    "id",
-                    "name",
-                    "description",
-                    "group",
-                    "icon",
-                    "accent",
-                    "worker",
-                    "url_path",
-                    "access",
-                    "status",
-                    "tile_metric",
-                    "app_only_signals",
-                    "order",
-                    "position",
-                },
-                {
-                    "id",
-                    "name",
-                    "description",
-                    "group",
-                    "icon",
-                    "accent",
-                    "access",
-                    "status",
-                    "app_only_signals",
-                    "order",
-                    "position",
-                },
-                f"{app}.entry",
-            )
-            entry = dict(entry)
-            if isinstance(entry.get("description"), str):
-                entry["description"] = entry["description"].replace("{zone}", zone)
-            entry_id = identifier(entry["id"], f"{app}.entry id")
-            require(not any(old["id"] == entry_id for old in entries), f"{app}.entry id")
-            for field in ("name", "description", "icon", "accent"):
-                text(entry[field], f"{app}.{field}")
-            require(
-                isinstance(entry["group"], str) and entry["group"] in {"apps", "sites", "services", "hidden"},
-                f"{app}.group",
-            )
-            require(type(entry["access"]) is bool, f"{app}.access")
-            require(type(entry["order"]) is int and entry["order"] > 0, f"{app}.order")
-            require(
-                type(entry["position"]) is int and entry["position"] > 0 and entry["position"] not in entry_positions,
-                f"{app}.entry position",
-            )
-            entry_positions.add(entry["position"])
-            require(
-                isinstance(entry["app_only_signals"], list)
-                and all(
-                    isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]*", code)
-                    for code in entry["app_only_signals"]
-                ),
-                f"{app}.signals",
-            )
-            worker = entry.get("worker")
-            if worker is not None:
-                identifier(worker, f"{app}.entry worker")
-                require(any(w["script"] == worker and w["app"] == app for w in workers), f"{app}.entry worker")
-            host = primary_host(configs[worker], f"{app}.entry host", zone) if worker is not None else None
-            require("url_path" not in entry or host is not None, f"{app}.entry link")
-            entry["url"] = (
-                f"https://{host}{route_path(entry['url_path'], f'{app}.url_path')}" if "url_path" in entry else None
-            )
-            status = fields(
-                entry["status"],
-                {
-                    "type",
-                    "provider",
-                    "binding",
-                    "guard",
-                    "probe",
-                    "enabled",
-                    "max_idle_hours",
-                    "reason",
-                    "note",
-                    *PROBE_FIELDS,
-                },
-                {"type"},
-                f"{app}.status",
-            )
-            status = dict(status)
-            kind = status["type"]
-            require(
-                isinstance(kind, str) and kind in {"ops_v1", "public_http", "analytics", "self", "none"},
-                f"{app}.status type",
-            )
-            shapes = {
-                "ops_v1": ({"type", "provider", "binding", "guard", "probe"}, {"type", "binding", "guard"}),
-                "public_http": ({"type", "enabled", *PROBE_FIELDS}, {"type", "path", "expect", "enabled"}),
-                "analytics": ({"type", "max_idle_hours"}, {"type", "max_idle_hours"}),
-                "self": ({"type"}, {"type"}),
-                "none": ({"type", "reason", "note"}, {"type", "reason", "note"}),
-            }
-            fields(status, *shapes[kind], f"{app}.status fields")
-            if kind == "none":
-                # Not monitored is declared, never a silent default (docs/service-catalog.md).
-                require(
-                    isinstance(status["reason"], str) and status["reason"] in UNMONITORED_REASONS,
-                    f"{app}.status reason",
-                )
-                require(status["reason"] != "via_fleet" or data["target"] == "vps", f"{app}.status reason")
-                note = chinese(status["note"], UNMONITORED_NOTE_MAX, f"{app}.status note")
-                # As Home's registry check (registry-check.ts): UTF-16 units, no control or format characters.
-                require(
-                    len(note.encode("utf-16-le")) // 2 <= UNMONITORED_NOTE_MAX
-                    and not any(unicodedata.category(c) in {"Cc", "Cf"} for c in note),
-                    f"{app}.status note",
-                )
-            if kind == "public_http":
-                probe(status, host, f"{app}.probe")
-            if kind == "ops_v1" and "probe" in status:
-                # A public probe beside the Ops answer: what only an anonymous request sees (the host and route).
-                nested = probe(
-                    dict(fields(status["probe"], PROBE_FIELDS, {"path", "expect"}, f"{app}.probe")),
-                    host,
-                    f"{app}.probe",
-                )
-                status["probe"] = {"url": nested.pop("url"), **nested}
-            if kind == "ops_v1":
-                require(
-                    isinstance(status["binding"], str)
-                    and re.fullmatch(r"[A-Z][A-Z0-9_]*", status["binding"]) is not None,
-                    f"{app}.ops binding",
-                )
-                require(type(status["guard"]) is bool, f"{app}.guard")
-                provider = status.get("provider")
-                if data["target"] == "vps":
-                    # Fleet answers for any VPS app from its host reports: one VpsOps entrypoint, told the app by the
-                    # binding's props (the entry is the app's own, so its workloads' part-of label names it too).
-                    require(
-                        provider == "fleet" and entry_id == app and status["guard"] is False, f"{app}.VPS Ops provider"
-                    )
-                    binding = {
-                        "binding": status["binding"],
-                        "service": "fleet",
-                        "entrypoint": "VpsOps",
-                        "props": {"app": app},
-                    }
-                else:
-                    require(provider is None, f"{app}.Ops provider")
-                    binding = {"binding": status["binding"], "service": worker, "entrypoint": "Ops"}
-                # Home's binding to it is generated (dashboard/wrangler.toml region `ops-bindings`).
-                ops_bindings[entry_id] = binding
-            if kind == "analytics":
-                require(type(status["max_idle_hours"]) is int and 1 <= status["max_idle_hours"] <= 168, f"{app}.idle")
-            if data["target"] == "vps":
-                require(
-                    kind in {"none", "ops_v1"} and worker is None and entry["url"] is None and not entry["access"],
-                    f"{app}.vps status",
-                )
-            metric = entry.get("tile_metric")
-            if metric is not None:
-                fields(metric, {"kind", "name"}, {"kind"}, f"{app}.metric")
-                require(
-                    isinstance(metric["kind"], str) and metric["kind"] in {"counter", "latency", "last_active"},
-                    f"{app}.metric kind",
-                )
-                require((metric["kind"] == "counter") == ("name" in metric), f"{app}.metric fields")
-                if "name" in metric:
-                    require(
-                        isinstance(metric["name"], str)
-                        and re.fullmatch(r"[a-z][a-z0-9_]*", metric["name"]) is not None,
-                        f"{app}.metric name",
-                    )
-            entry["tile_metric"] = metric
-            entry["status"] = status
-            entries.append(entry)
-            own.append(entry)
-        ops.extend(operations(data, app, own))
+            _load_worker(state, app, raw)
+        own = [_load_entry(state, app, data, raw) for raw in data["entries"]]
+        state.ops.extend(operations(data, app, own))
         for raw in data.get("access", []):
-            rule = fields(
-                raw,
-                {"key", "kind", "worker", "name", "paths", "session", "runtime_paths", "host"},
-                {"key", "kind", "worker", "name", "session"},
-                f"{app}.access rule",
-            )
-            rule = dict(rule)
-            identifier(rule["key"], f"{app}.access key")
-            require(not any(old["key"] == rule["key"] for old in access), f"{app}.access key")
-            require(isinstance(rule["kind"], str) and rule["kind"] in {"owner", "connection"}, f"{app}.access kind")
-            identifier(rule["worker"], f"{app}.access worker")
-            require(any(w["script"] == rule["worker"] and w["app"] == app for w in workers), f"{app}.access worker")
-            text(rule["name"], f"{app}.access name")
-            require(
-                isinstance(rule["session"], str) and rule["session"] in {"6h", "24h", "168h"}, f"{app}.access session"
-            )
-            if rule["kind"] == "connection":
-                access.append(
-                    connection(
-                        rule,
-                        next(w for w in workers if w["script"] == rule["worker"]),
-                        configs[rule["worker"]],
-                        zone,
-                        bootstrap,
-                        app,
-                    )
-                )
-                continue
-            require("paths" in rule and "host" not in rule, f"{app}.access fields")
-            require(
-                isinstance(rule["paths"], list)
-                and bool(rule["paths"])
-                and all(isinstance(p, str) for p in rule["paths"])
-                and len(set(rule["paths"])) == len(rule["paths"]),
-                f"{app}.access paths",
-            )
-            host = primary_host(configs[rule["worker"]], f"{app}.access host", zone)
-            require(host is not None, f"{app}.access host")
-            rule["destinations"] = [host + route_path(p, f"{app}.access path", wildcard=True) for p in rule["paths"]]
-            # Paths on the platform runtime host (config/cloud.toml) that the same owner application also gates: an
-            # app's read path into its VPS service, which the platform tunnel routes (infra/platform.tf). Only under
-            # /api/, never the whole host, which the platform's machine application owns.
-            runtime = rule.pop("runtime_paths", [])
-            require(
-                isinstance(runtime, list)
-                and all(isinstance(p, str) for p in runtime)
-                and len(set(runtime)) == len(runtime),
-                f"{app}.access runtime paths",
-            )
-            for path in runtime:
-                require(
-                    route_path(path, f"{app}.access runtime path", wildcard=True).startswith("/api/"),
-                    f"{app}.access runtime path",
-                )
-                rule["destinations"].append(profile["vps"]["platform_runtime_host"] + path)
-            access.append(rule)
-    require(paths == production_configs(root), "production config coverage")
+            state.access.append(_access_rule(state, app, raw))
+    require(state.paths == production_configs(root), "production config coverage")
+    _check_coverage(state)
+    try:
+        worker_secret_specs(root)
+    except ProfileError as error:
+        raise CatalogError(str(error)) from error
+    position = {entry["id"]: entry["position"] for entry in state.entries}
+    ops_bindings = state.ops_bindings
+    require(len({b["binding"] for b in ops_bindings.values()}) == len(ops_bindings), "ops binding")
+    return Catalog(
+        root,
+        state.apps,
+        state.configs,
+        sorted(state.workers, key=lambda w: w["position"]),
+        sorted(state.entries, key=lambda e: e["position"]),
+        state.access,
+        sorted(state.ops, key=lambda op: position[op["entry"]]),
+        state.platform,
+        {entry: ops_bindings[entry] for entry in sorted(ops_bindings, key=lambda e: position[e])},
+    )
+
+
+def _manifest(manifest: Path, images: dict, *, bootstrap: bool) -> tuple[str, dict]:
+    """One app.toml's own fields: its id is its directory, and its target decides its image or Workers."""
+    require(not manifest.is_symlink() and not manifest.parent.is_symlink(), "manifest path")
+    app = manifest.parent.name
+    identifier(app, "manifest directory")
+    data = fields(read_toml(manifest), MANIFEST_FIELDS, {"version", "id", "target", "entries"}, f"{app}.manifest")
+    require(type(data["version"]) is int and data["version"] == 1, f"{app}.version")
+    require(identifier(data["id"], f"{app}.id") == app, f"{app}.id")
+    require(isinstance(data["target"], str) and data["target"] in {"cloudflare", "vps"}, f"{app}.target")
+    for collection in ("workers", "access"):
+        require(isinstance(data.get(collection, []), list), f"{app}.{collection}")
+    if data["target"] == "vps":
+        require(not data.get("workers") and not data.get("access"), f"{app}.vps resources")
+        if bootstrap:
+            data = {**data, "image": images.get(app)}
+        else:
+            require(data.get("image") == images.get(app), f"{app}.image")
+    else:
+        require("image" not in data and bool(data.get("workers")), f"{app}.workers")
+    require(isinstance(data["entries"], list) and bool(data["entries"]), f"{app}.entries")
+    return app, data
+
+
+def _load_worker(state: _Loading, app: str, raw: object) -> None:
+    """One `[[workers]]` row: its config, release unit, position and hosts, recorded in `state`."""
+    worker = fields(raw, WORKER_FIELDS, {"config", "hosts", "entry", "role", "position"}, f"{app}.worker")
+    _worker_secret_lists(worker, app)
+    # A Worker releases with its application unless it names its own release unit (the website's relay).
+    release = identifier(worker.get("release", app), f"{app}.worker release")
+    require(release == app or not (state.root / release / "app.toml").exists(), f"{app}.worker release")
+    config_path = file_path(state.root, worker["config"], app, f"{app}.config")
+    require(config_path.name == "wrangler.toml" and worker["config"] not in state.paths, f"{app}.config")
+    config = read_toml(config_path)
+    script = identifier(config.get("name"), f"{app}.worker name")
+    require(script not in state.configs, f"{app}.worker name")
+    position = worker["position"]
+    require(type(position) is int and position > 0 and position not in state.positions, f"{app}.worker position")
+    labels = worker["hosts"]
+    require(
+        isinstance(labels, list)
+        and all(
+            isinstance(label, str) and (label == "" or re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", label))
+            for label in labels
+        )
+        and len(labels) == len(set(labels)),
+        f"{app}.host labels",
+    )
+    zone = state.zone
+    hosts = [label + "." + zone if label else zone for label in labels]
+    if state.bootstrap:
+        config = _bootstrap_config(config, hosts, state.profile, app)
+    primary_host(config, f"{app}.host", zone)
+    routes = config.get("routes", [])
+    require(
+        all(route.get("custom_domain") is True for route in routes)
+        and [route.get("pattern") for route in routes] == hosts,
+        f"{app}.generated routes",
+    )
+    state.paths.add(worker["config"])
+    state.positions.add(position)
+    state.configs[script] = config
+    state.workers.append(
+        {
+            "script": script,
+            "config": worker["config"],
+            "entry": identifier(worker["entry"], f"{app}.worker entry"),
+            "role": text(worker["role"], f"{app}.worker role"),
+            "position": position,
+            "app": app,
+            "release": release,
+            "hosts": hosts,
+        }
+    )
+
+
+def _worker_secret_lists(worker: dict, app: str) -> None:
+    # Secrets every release writes again from its own inputs (Home's private registration and ops policy): still
+    # manual to the secrets map, but a rebuild makes them again, so the vault checklist leaves them out.
+    written = worker.get("release_secrets", [])
+    require(
+        isinstance(written, list)
+        and len(written) == len(set(written))
+        and set(written) <= set(worker.get("manual_secrets", [])),
+        f"{app}.worker release_secrets",
+    )
+    # Secrets the owner's machine derives from the offline copy itself (Home's copy of the copy's fingerprints):
+    # a rebuild writes them again from it, so the vault checklist leaves them out too.
+    derived = worker.get("derived_secrets", [])
+    require(
+        isinstance(derived, list)
+        and len(derived) == len(set(derived))
+        and set(derived) <= set(worker.get("owner_machine_secrets", [])),
+        f"{app}.worker derived_secrets",
+    )
+
+
+def _bootstrap_config(config: dict, hosts: list[str], profile: dict, app: str) -> dict:
+    """The in-memory config the bootstrap catalog renders HCL from; it cannot deploy a Worker."""
+    variables = {**config.get("vars", {})}
+    if "PUBLIC_HOST" in variables:
+        require(bool(hosts), f"{app}.public host")
+        variables["PUBLIC_HOST"] = hosts[0]
+    if "ACCESS_AUDIENCE" in variables:
+        variables["ACCESS_AUDIENCE"] = "0" * 64
+    if "ACCESS_ISSUER" in variables:
+        variables["ACCESS_ISSUER"] = profile["access_issuer"]
+    if "ACCOUNT_ID" in variables:
+        variables["ACCOUNT_ID"] = "0" * 32
+    return {
+        **config,
+        "account_id": "0" * 32,
+        "vars": variables,
+        "routes": [{"pattern": host, "custom_domain": True} for host in hosts],
+        "d1_databases": [
+            {**database, "database_id": "00000000-0000-0000-0000-000000000000"}
+            for database in config.get("d1_databases", [])
+        ],
+    }
+
+
+def _load_entry(state: _Loading, app: str, data: dict, raw: object) -> dict:
+    """One `[[entries]]` row, normalized with its URL, status and tile metric, and recorded in `state`."""
+    entry = dict(fields(raw, ENTRY_FIELDS, ENTRY_REQUIRED, f"{app}.entry"))
+    zone = state.zone
+    if isinstance(entry.get("description"), str):
+        entry["description"] = entry["description"].replace("{zone}", zone)
+    entry_id = identifier(entry["id"], f"{app}.entry id")
+    require(not any(old["id"] == entry_id for old in state.entries), f"{app}.entry id")
+    for field in ("name", "description", "icon", "accent"):
+        text(entry[field], f"{app}.{field}")
+    require(
+        isinstance(entry["group"], str) and entry["group"] in {"apps", "sites", "services", "hidden"}, f"{app}.group"
+    )
+    require(type(entry["access"]) is bool, f"{app}.access")
+    require(type(entry["order"]) is int and entry["order"] > 0, f"{app}.order")
+    require(
+        type(entry["position"]) is int and entry["position"] > 0 and entry["position"] not in state.entry_positions,
+        f"{app}.entry position",
+    )
+    state.entry_positions.add(entry["position"])
+    require(
+        isinstance(entry["app_only_signals"], list)
+        and all(isinstance(code, str) and re.fullmatch(r"[a-z][a-z0-9_]*", code) for code in entry["app_only_signals"]),
+        f"{app}.signals",
+    )
+    worker = entry.get("worker")
+    if worker is not None:
+        identifier(worker, f"{app}.entry worker")
+        require(any(w["script"] == worker and w["app"] == app for w in state.workers), f"{app}.entry worker")
+    host = primary_host(state.configs[worker], f"{app}.entry host", zone) if worker is not None else None
+    require("url_path" not in entry or host is not None, f"{app}.entry link")
+    entry["url"] = f"https://{host}{route_path(entry['url_path'], f'{app}.url_path')}" if "url_path" in entry else None
+    status = _entry_status(state, app, data, entry["status"], entry_id=entry_id, worker=worker, host=host)
+    if data["target"] == "vps":
+        require(
+            status["type"] in {"none", "ops_v1"} and worker is None and entry["url"] is None and not entry["access"],
+            f"{app}.vps status",
+        )
+    entry["tile_metric"] = _tile_metric(entry.get("tile_metric"), app)
+    entry["status"] = status
+    state.entries.append(entry)
+    return entry
+
+
+def _entry_status(
+    state: _Loading, app: str, data: dict, raw: object, *, entry_id: str, worker: str | None, host: str | None
+) -> dict:
+    """An entry's status, normalized; an ops_v1 status also registers Home's binding to its Ops entrypoint."""
+    status = dict(fields(raw, {*STATUS_FIELDS, *PROBE_FIELDS}, {"type"}, f"{app}.status"))
+    kind = status["type"]
+    require(isinstance(kind, str) and kind in STATUS_SHAPES, f"{app}.status type")
+    fields(status, *STATUS_SHAPES[kind], f"{app}.status fields")
+    if kind == "none":
+        _unmonitored(status, app, data)
+    if kind == "public_http":
+        probe(status, host, f"{app}.probe")
+    if kind == "ops_v1" and "probe" in status:
+        # A public probe beside the Ops answer: what only an anonymous request sees (the host and route).
+        nested = probe(
+            dict(fields(status["probe"], PROBE_FIELDS, {"path", "expect"}, f"{app}.probe")),
+            host,
+            f"{app}.probe",
+        )
+        status["probe"] = {"url": nested.pop("url"), **nested}
+    if kind == "ops_v1":
+        # Home's binding to it is generated (dashboard/wrangler.toml region `ops-bindings`).
+        state.ops_bindings[entry_id] = _ops_binding(status, app, data, worker, entry_id=entry_id)
+    if kind == "analytics":
+        require(type(status["max_idle_hours"]) is int and 1 <= status["max_idle_hours"] <= 168, f"{app}.idle")
+    return status
+
+
+def _unmonitored(status: dict, app: str, data: dict) -> None:
+    # Not monitored is declared, never a silent default (docs/service-catalog.md).
+    require(isinstance(status["reason"], str) and status["reason"] in UNMONITORED_REASONS, f"{app}.status reason")
+    require(status["reason"] != "via_fleet" or data["target"] == "vps", f"{app}.status reason")
+    note = chinese(status["note"], UNMONITORED_NOTE_MAX, f"{app}.status note")
+    # As Home's registry check (registry-check.ts): UTF-16 units, no control or format characters.
+    require(
+        len(note.encode("utf-16-le")) // 2 <= UNMONITORED_NOTE_MAX
+        and not any(unicodedata.category(c) in {"Cc", "Cf"} for c in note),
+        f"{app}.status note",
+    )
+
+
+def _ops_binding(status: dict, app: str, data: dict, worker: str | None, *, entry_id: str) -> dict:
+    """Home's binding to an ops_v1 entry's Ops entrypoint: the entry's own Worker, or Fleet for a VPS app."""
+    require(
+        isinstance(status["binding"], str) and re.fullmatch(r"[A-Z][A-Z0-9_]*", status["binding"]) is not None,
+        f"{app}.ops binding",
+    )
+    require(type(status["guard"]) is bool, f"{app}.guard")
+    provider = status.get("provider")
+    if data["target"] == "vps":
+        # Fleet answers for any VPS app from its host reports: one VpsOps entrypoint, told the app by the binding's
+        # props (the entry is the app's own, so its workloads' part-of label names it too).
+        require(provider == "fleet" and entry_id == app and status["guard"] is False, f"{app}.VPS Ops provider")
+        return {"binding": status["binding"], "service": "fleet", "entrypoint": "VpsOps", "props": {"app": app}}
+    require(provider is None, f"{app}.Ops provider")
+    return {"binding": status["binding"], "service": worker, "entrypoint": "Ops"}
+
+
+def _tile_metric(metric: object, app: str) -> dict | None:
+    if metric is None:
+        return None
+    metric = fields(metric, {"kind", "name"}, {"kind"}, f"{app}.metric")
+    require(
+        isinstance(metric["kind"], str) and metric["kind"] in {"counter", "latency", "last_active"},
+        f"{app}.metric kind",
+    )
+    require((metric["kind"] == "counter") == ("name" in metric), f"{app}.metric fields")
+    if "name" in metric:
+        require(
+            isinstance(metric["name"], str) and re.fullmatch(r"[a-z][a-z0-9_]*", metric["name"]) is not None,
+            f"{app}.metric name",
+        )
+    return metric
+
+
+def _access_rule(state: _Loading, app: str, raw: object) -> dict:
+    """One `[[access]]` rule, normalized with its destinations: an owner application's paths, or a connection."""
+    rule = dict(
+        fields(
+            raw,
+            {"key", "kind", "worker", "name", "paths", "session", "runtime_paths", "host"},
+            {"key", "kind", "worker", "name", "session"},
+            f"{app}.access rule",
+        )
+    )
+    identifier(rule["key"], f"{app}.access key")
+    require(not any(old["key"] == rule["key"] for old in state.access), f"{app}.access key")
+    require(isinstance(rule["kind"], str) and rule["kind"] in {"owner", "connection"}, f"{app}.access kind")
+    identifier(rule["worker"], f"{app}.access worker")
+    require(any(w["script"] == rule["worker"] and w["app"] == app for w in state.workers), f"{app}.access worker")
+    text(rule["name"], f"{app}.access name")
+    require(isinstance(rule["session"], str) and rule["session"] in {"6h", "24h", "168h"}, f"{app}.access session")
+    if rule["kind"] == "connection":
+        return connection(
+            rule,
+            next(w for w in state.workers if w["script"] == rule["worker"]),
+            state.configs[rule["worker"]],
+            state.zone,
+            bootstrap=state.bootstrap,
+            app=app,
+        )
+    require("paths" in rule and "host" not in rule, f"{app}.access fields")
+    require(
+        isinstance(rule["paths"], list)
+        and bool(rule["paths"])
+        and all(isinstance(p, str) for p in rule["paths"])
+        and len(set(rule["paths"])) == len(rule["paths"]),
+        f"{app}.access paths",
+    )
+    host = primary_host(state.configs[rule["worker"]], f"{app}.access host", state.zone)
+    if host is None:
+        fail(f"{app}.access host")
+    rule["destinations"] = [host + route_path(p, f"{app}.access path", wildcard=True) for p in rule["paths"]]
+    # Paths on the platform runtime host (config/cloud.toml) that the same owner application also gates: an
+    # app's read path into its VPS service, which the platform tunnel routes (infra/platform.tf). Only under
+    # /api/, never the whole host, which the platform's machine application owns.
+    runtime = rule.pop("runtime_paths", [])
+    require(
+        isinstance(runtime, list) and all(isinstance(p, str) for p in runtime) and len(set(runtime)) == len(runtime),
+        f"{app}.access runtime paths",
+    )
+    for path in runtime:
+        require(
+            route_path(path, f"{app}.access runtime path", wildcard=True).startswith("/api/"),
+            f"{app}.access runtime path",
+        )
+        rule["destinations"].append(state.profile["vps"]["platform_runtime_host"] + path)
+    return rule
+
+
+def _check_coverage(state: _Loading) -> None:
+    """The checks across every manifest: switcher places, entries, Access applications, guards and release units."""
     places = [
         (item["group"], item["order"])
-        for block in platform.values()
+        for block in state.platform.values()
         if block is not None
         for item in [block["capabilities"].get("switcher")]
         if item is not None and item["opt_out"] is None
     ]
     require(len(places) == len(set(places)), "switcher order")
-    entry_ids = {entry["id"] for entry in entries}
-    require(all(worker["entry"] in entry_ids for worker in workers), "worker entry coverage")
-    for worker in workers:
-        require(any(e["id"] == worker["entry"] for e in apps[worker["app"]]["entries"]), "worker app entry coverage")
-        config = configs[worker["script"]]
-        if config.get("vars", {}).get("ACCESS_AUDIENCE"):
-            require(
-                any(rule["worker"] == worker["script"] and rule["key"] == worker["script"] for rule in access),
-                "Access application coverage",
-            )
-        # Every further audience the Worker checks is one of its declared connections (connection() checks the other
-        # direction), and a Worker with connections has its own owner application too.
-        for variable in config.get("vars", {}):
-            key = connection_key(worker["script"], variable)
-            if key is not None:
-                require(
-                    any(rule["kind"] == "connection" and rule["key"] == key for rule in access),
-                    "Access connection coverage",
-                )
-        if any(rule["kind"] == "connection" and rule["worker"] == worker["script"] for rule in access):
-            require(
-                any(rule["kind"] == "owner" and rule["worker"] == worker["script"] for rule in access),
-                "Access connection owner",
-            )
-        host = primary_host(config, "worker host", zone)
-        if host is not None:
-            entry = next(e for e in entries if e["id"] == worker["entry"])
-            linked = entry["group"] in {"apps", "sites", "hidden"} and entry["url"] is not None
-            monitored_service = (
-                entry["group"] == "services" and entry["url"] is None and entry["status"]["type"] == "ops_v1"
-            )
-            require(worker["script"] == "home" or linked or monitored_service, "visible entry coverage")
+    entry_ids = {entry["id"] for entry in state.entries}
+    require(all(worker["entry"] in entry_ids for worker in state.workers), "worker entry coverage")
+    for worker in state.workers:
+        _check_worker_coverage(state, worker)
+    access, entries = state.access, state.entries
     for rule in access:
         require(rule["kind"] != "owner" or rule["key"] == rule["worker"], "owner Access identity")
     connection_hosts = [rule["destinations"][0] for rule in access if rule["kind"] == "connection"]
     require(len(connection_hosts) == len(set(connection_hosts)), "Access connection host")
     # The guard is an operation too: every entry Home guards declares `shed`, and only those (operation() checks the
     # other direction).
-    shed = {op["entry"] for op in ops if op["method"] == "set_guard"}
+    shed = {op["entry"] for op in state.ops if op["method"] == "set_guard"}
     require(
         shed == {e["id"] for e in entries if e["status"]["type"] == "ops_v1" and e["status"]["guard"] is True},
         "guard operation coverage",
     )
-    units = {}
-    for worker in workers:
+    units: dict[str, str] = {}
+    for worker in state.workers:
         require(units.setdefault(worker["release"], worker["app"]) == worker["app"], "release unit ownership")
-    try:
-        worker_secret_specs(root)
-    except ProfileError as error:
-        raise CatalogError(str(error)) from error
-    position = {entry["id"]: entry["position"] for entry in entries}
-    require(len({b["binding"] for b in ops_bindings.values()}) == len(ops_bindings), "ops binding")
-    return Catalog(
-        root,
-        apps,
-        configs,
-        sorted(workers, key=lambda w: w["position"]),
-        sorted(entries, key=lambda e: e["position"]),
-        access,
-        sorted(ops, key=lambda op: position[op["entry"]]),
-        platform,
-        {entry: ops_bindings[entry] for entry in sorted(ops_bindings, key=lambda e: position[e])},
-    )
 
 
-def connection(rule: dict, worker: dict, config: dict, zone: str, bootstrap: bool, app: str) -> dict:
+def _check_worker_coverage(state: _Loading, worker: dict) -> None:
+    """A Worker's entry, its Access applications and connections, and the visible entry its host needs."""
+    access = state.access
+    require(any(e["id"] == worker["entry"] for e in state.apps[worker["app"]]["entries"]), "worker app entry coverage")
+    config = state.configs[worker["script"]]
+    if config.get("vars", {}).get("ACCESS_AUDIENCE"):
+        require(
+            any(rule["worker"] == worker["script"] and rule["key"] == worker["script"] for rule in access),
+            "Access application coverage",
+        )
+    # Every further audience the Worker checks is one of its declared connections (connection() checks the other
+    # direction), and a Worker with connections has its own owner application too.
+    for variable in config.get("vars", {}):
+        key = connection_key(worker["script"], variable)
+        if key is not None:
+            require(
+                any(rule["kind"] == "connection" and rule["key"] == key for rule in access),
+                "Access connection coverage",
+            )
+    if any(rule["kind"] == "connection" and rule["worker"] == worker["script"] for rule in access):
+        require(
+            any(rule["kind"] == "owner" and rule["worker"] == worker["script"] for rule in access),
+            "Access connection owner",
+        )
+    host = primary_host(config, "worker host", state.zone)
+    if host is not None:
+        entry = next(e for e in state.entries if e["id"] == worker["entry"])
+        linked = entry["group"] in {"apps", "sites", "hidden"} and entry["url"] is not None
+        monitored_service = (
+            entry["group"] == "services" and entry["url"] is None and entry["status"]["type"] == "ops_v1"
+        )
+        require(worker["script"] == "home" or linked or monitored_service, "visible entry coverage")
+
+
+def connection(rule: dict, worker: dict, config: dict, zone: str, *, bootstrap: bool, app: str) -> dict:
     """A further whole-host Access application of an owner Worker with an audience of its own: one of the Worker's other
-    hosts, which the Worker's [vars] name (cloud_profile.connection_vars). No paths: a connection gates its whole host."""
+    hosts, which the Worker's [vars] name (cloud_profile.connection_vars). No paths: a connection gates its whole
+    host."""
     require("host" in rule and "paths" not in rule and "runtime_paths" not in rule, f"{app}.access connection fields")
     require(rule["worker"] in CONNECTION_WORKERS, f"{app}.access connection worker")
     label = rule.pop("host")
@@ -1097,13 +1127,15 @@ def owner_region(catalog: Catalog) -> str:
         destinations = rule["destinations"]
         key = json.dumps(rule["key"]).ljust(width)
         rows.append(
-            f"    {key} = {{ name = {json.dumps(rule['name'])}, domain = {json.dumps(destinations[0])}, more = {json.dumps(destinations[1:])}, session = {json.dumps(rule['session'])} }}"
+            f"    {key} = {{ name = {json.dumps(rule['name'])}, domain = {json.dumps(destinations[0])}, "
+            f"more = {json.dumps(destinations[1:])}, session = {json.dumps(rule['session'])} }}"
         )
     return "\n".join(rows)
 
 
 def connections_region(catalog: Catalog) -> str:
-    """The further connections' applications (infra/access.tf `personal_mcp_ops_apps`), keyed like the access_aud output."""
+    """The further connections' applications (infra/access.tf `personal_mcp_ops_apps`), keyed like the access_aud
+    output."""
     rules = [rule for rule in catalog.access if rule["kind"] == "connection"]
     width = max((len(json.dumps(rule["key"])) for rule in rules), default=0)
     return "\n".join(
@@ -1114,9 +1146,9 @@ def connections_region(catalog: Catalog) -> str:
 
 
 # An app's ops.catalog.v1 operations (`run_op`) are also its run ledger's OPERATION_TABLE (packages/ops-kit
-# OperationFacts): the rows between these markers, in the one TypeScript source of the app that holds them, are generated
-# here, so the code that refuses a run reads the facts app.toml declares. An app whose ledger is not TypeScript (Todofy's
-# core) keeps its own table and the test that compares it.
+# OperationFacts): the rows between these markers, in the one TypeScript source of the app that holds them, are
+# generated here, so the code that refuses a run reads the facts app.toml declares. An app whose ledger is not
+# TypeScript (Todofy's core) keeps its own table and the test that compares it.
 OPERATION_TABLE_REGION = "operation-table"
 
 
@@ -1350,8 +1382,8 @@ def replace_region(original: str, name: str, body: str, prefix: str) -> str:
 
 
 def copy_callers(catalog: Catalog) -> dict[str, str]:
-    """Each declared second copy's BackupObjects binding props, caller -> namespace (the caller is the name Storage keeps
-    the copy and its drill under)."""
+    """Each declared second copy's BackupObjects binding props, caller -> namespace (the caller is the name Storage
+    keeps the copy and its drill under)."""
     pairs = {}
     for app, block in sorted(catalog.platform.items()):
         copy = (block or {}).get("capabilities", {}).get("second_copy")
@@ -1426,8 +1458,8 @@ def switcher_region(catalog: Catalog) -> str:
 # The counters that show a declared capability runs, which Home reads from the statuses it keeps
 # (dashboard/worker/src/capability-report.ts `capability_unreported`). An app's own: `last_backup_at` (a binding or a
 # process backup), its second copy's `second_copy_at_ms`, its own drill's `restore_drill_age_hours`. Storage's: the VPS
-# backup job's `vps_backup_age_hours` and its copy's `vps_copy_age_hours`, and `drill_<caller>_age_hours` of each drill it
-# runs (storage/worker/src/drill.ts drillOps; `vps` for the VPS backup's). An archive reports nothing Home reads.
+# backup job's `vps_backup_age_hours` and its copy's `vps_copy_age_hours`, and `drill_<caller>_age_hours` of each drill
+# it runs (storage/worker/src/drill.ts drillOps; `vps` for the VPS backup's). An archive reports nothing Home reads.
 CAPABILITY_REPORT_REGION = "capability-reports"
 STORAGE_APP = "storage"
 VPS_DRILL_CALLER = "vps"
@@ -1451,48 +1483,58 @@ def capability_reports(catalog: Catalog) -> list[dict]:
     callers = {namespace: caller for caller, namespace in copy_callers(catalog).items()}
     rows = []
     for app, block in sorted(catalog.platform.items()):
-        if block is None:
-            continue
-        own = {entry["id"] for entry in catalog.apps[app]["entries"]}
-        statuses = [e for e in catalog.entries if e["id"] in own and e["status"]["type"] in {"ops_v1", "self"}]
-        require(len(statuses) <= 1, f"{app}.platform status entry")
-        home = bool(statuses) and statuses[0]["status"]["type"] == "self"
-        reporter = None if not statuses or home else statuses[0]["id"]
-        source = HOME_SOURCE if home else reporter or next(e["id"] for e in catalog.entries if e["id"] in own)
-
-        def expect(capability: str, origin: str | None, counter: str | None) -> None:
-            require(origin is not None, f"{app}.platform {capability} report")
-            rows.append({"source": source, "capability": capability, "from": origin, "counter": counter})
-
-        capabilities = {name: item for name, item in block["capabilities"].items() if item["opt_out"] is None}
-        backup, copy, drill = (capabilities.get(name) for name in ("backup", "second_copy", "restore_drill"))
-        if backup is not None and not home:
-            if backup["form"] == "job":
-                expect("backup", storage[0] if storage else None, "vps_backup_age_hours")
-            elif backup["form"] in {"binding", "process"}:
-                expect("backup", reporter, None)
-        if copy is not None and not home:
-            if copy["by"] == STORAGE_APP:
-                expect("second_copy", storage[0] if storage else None, "vps_copy_age_hours")
-            else:
-                expect("second_copy", reporter, "second_copy_at_ms")
-        if drill is not None:
-            if drill["by"] == STORAGE_APP:
-                caller = (
-                    VPS_DRILL_CALLER
-                    if copy is not None and copy["by"] == STORAGE_APP
-                    else callers.get(copy["namespace"])
-                    if copy
-                    else None
-                )
-                require(caller is not None, f"{app}.restore_drill caller")
-                expect("restore_drill", storage[0] if storage else None, drill_counter(caller))
-            elif not home:
-                expect("restore_drill", reporter, SELF_DRILL_COUNTERS.get(app, "restore_drill_age_hours"))
+        if block is not None:
+            rows += app_capability_reports(catalog, app, block, storage[0] if storage else None, callers)
     return rows
 
 
-# A private app's status counters (dashboard private-catalog.ts `capabilities`): the same evidence as a public app's own.
+def app_capability_reports(
+    catalog: Catalog, app: str, block: dict, storage: str | None, callers: dict[str, str]
+) -> list[dict]:
+    """capability_reports' rows of one app with a `[platform]`; `storage` is Storage's status entry, if any."""
+    own = {entry["id"] for entry in catalog.apps[app]["entries"]}
+    statuses = [e for e in catalog.entries if e["id"] in own and e["status"]["type"] in {"ops_v1", "self"}]
+    require(len(statuses) <= 1, f"{app}.platform status entry")
+    home = bool(statuses) and statuses[0]["status"]["type"] == "self"
+    reporter = None if not statuses or home else statuses[0]["id"]
+    source = HOME_SOURCE if home else reporter or next(e["id"] for e in catalog.entries if e["id"] in own)
+    rows = []
+
+    def expect(capability: str, origin: str | None, counter: str | None) -> None:
+        require(origin is not None, f"{app}.platform {capability} report")
+        rows.append({"source": source, "capability": capability, "from": origin, "counter": counter})
+
+    capabilities = {name: item for name, item in block["capabilities"].items() if item["opt_out"] is None}
+    backup, copy, drill = (capabilities.get(name) for name in ("backup", "second_copy", "restore_drill"))
+    if backup is not None and not home:
+        if backup["form"] == "job":
+            expect("backup", storage, "vps_backup_age_hours")
+        elif backup["form"] in {"binding", "process"}:
+            expect("backup", reporter, None)
+    if copy is not None and not home:
+        if copy["by"] == STORAGE_APP:
+            expect("second_copy", storage, "vps_copy_age_hours")
+        else:
+            expect("second_copy", reporter, "second_copy_at_ms")
+    if drill is not None:
+        if drill["by"] == STORAGE_APP:
+            caller = (
+                VPS_DRILL_CALLER
+                if copy is not None and copy["by"] == STORAGE_APP
+                else callers.get(copy["namespace"])
+                if copy
+                else None
+            )
+            if caller is None:
+                fail(f"{app}.restore_drill caller")
+            expect("restore_drill", storage, drill_counter(caller))
+        elif not home:
+            expect("restore_drill", reporter, SELF_DRILL_COUNTERS.get(app, "restore_drill_age_hours"))
+    return rows
+
+
+# A private app's status counters (dashboard private-catalog.ts `capabilities`): the same evidence as a public app's
+# own.
 PRIVATE_COPY_COUNTER = "second_copy_at_ms"
 PRIVATE_DRILL_COUNTER = "restore_drill_age_hours"
 
@@ -1765,8 +1807,8 @@ def main(argv: list[str] | None = None) -> int:
                 (catalog.root / path).parent.mkdir(parents=True, exist_ok=True)
                 (catalog.root / path).write_text(outputs[path])
         print(
-            f"Service catalog: {len(catalog.apps)} apps, {len(catalog.workers)} Workers, {len(catalog.operations)} operations; "
-            "generated regions current."
+            f"Service catalog: {len(catalog.apps)} apps, {len(catalog.workers)} Workers, "
+            f"{len(catalog.operations)} operations; generated regions current."
         )
         return 0
     except CatalogError as error:

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { CheckCheck } from 'lucide-react';
-import { api, describeError } from '../api';
+import { api } from '../api';
+import { useLatestRead } from '../useLatestRead';
 import { displayedTitle } from '@ziyixi/planning-ui/domain';
 import type { Completion } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 
@@ -8,24 +9,18 @@ import type { Completion } from '@ziyixi/proto/tasks/ui/v1/tasks_ui_service_pb';
 export function CompletedHistory({ onOpen }: { onOpen: (id: string) => void }) {
   const [items, setItems] = useState<Completion[]>([]);
   const [nextPage, setNextPage] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
-  async function read(pageToken = '') {
-    setBusy(true);
-    setError('');
-    try {
-      const result = await api.listCompletions({ pageSize: 100, pageToken });
+  const {
+    loading: busy,
+    error,
+    run: read,
+  } = useLatestRead({
+    deps: [],
+    read: (pageToken) => api.listCompletions({ pageSize: 100, pageToken }),
+    settle: (result, pageToken) => {
       setItems((current) => (pageToken ? [...current, ...result.completions] : result.completions));
       setNextPage(result.nextPageToken);
-    } catch (reason) {
-      setError(describeError(reason));
-    } finally {
-      setBusy(false);
-    }
-  }
-  useEffect(() => {
-    void read();
-  }, []);
+    },
+  });
   return (
     <section className="completion-history">
       <h2>Completion history</h2>

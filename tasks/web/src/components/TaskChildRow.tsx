@@ -23,16 +23,16 @@ export function TaskChildRow({
   onDelete: () => void;
   confirmation: ReactNode;
 }) {
-  const drag = useTaskDrag(child, busy);
+  const { ref: dragRef, handleRef: dragHandle, isDragSource } = useTaskDrag(child, busy);
   return (
     <div
-      ref={drag.ref}
+      ref={dragRef}
       data-task-id={child.id}
-      className={`task-child-row ${child.completed ? 'is-completed' : ''} ${drag.isDragSource ? 'is-dragging' : ''}`}
+      className={`task-child-row ${child.completed ? 'is-completed' : ''} ${isDragSource ? 'is-dragging' : ''}`}
     >
       <TaskRowDropZones task={child} peers={peers} inside={false} busy={busy} />
       <button
-        ref={drag.handleRef}
+        ref={dragHandle}
         type="button"
         className="child-drag"
         disabled={busy}

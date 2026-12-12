@@ -414,6 +414,36 @@ export async function planVisit(item: VisitItem, { envelope, patterns, ownHosts,
     : INVALID;
 }
 
+/**
+ * A capture's screenshot: its bytes (null for none), type and size; undefined when the item is invalid (both formats,
+ * an image that does not read, a size without an image, or neither an image nor text).
+ */
+function captureImage(
+  item: DocumentItem,
+  text: string,
+):
+  | {
+      readonly bytes: Uint8Array | null;
+      readonly mediaType: 'image/webp' | 'image/jpeg';
+      readonly width: number;
+      readonly height: number;
+    }
+  | undefined {
+  if (item.screenshotWebpBase64 !== '' && item.screenshotJpegBase64 !== '') return undefined;
+  const mediaType = item.screenshotJpegBase64 === '' ? 'image/webp' : 'image/jpeg';
+  const image = item.screenshotWebpBase64 || item.screenshotJpegBase64;
+  const width = item.screenshotWidth;
+  const height = item.screenshotHeight;
+  const bytes = image === '' ? null : screenshotBytes(image, width, height, mediaType);
+  if (
+    (image !== '' && bytes === null) ||
+    (image === '' && (width !== 0 || height !== 0)) ||
+    (image === '' && text.trim() === '')
+  )
+    return undefined;
+  return { bytes, mediaType, width, height };
+}
+
 export async function planDocument(
   item: DocumentItem,
   { envelope, patterns, ownHosts, skewMs }: Planning,
@@ -426,18 +456,9 @@ export async function planDocument(
   if (denyLevel(parsed.host, parsed.paths, patterns, ownHosts) !== 'record') return SKIP;
   const url = cutUrl(scrubUrl(item.url));
   const text = cutUtf8(scrubText(item.text), DOCUMENT_MAX_BYTES);
-  if (item.screenshotWebpBase64 !== '' && item.screenshotJpegBase64 !== '') return INVALID;
-  const mediaType = item.screenshotJpegBase64 === '' ? 'image/webp' : 'image/jpeg';
-  const image = item.screenshotWebpBase64 || item.screenshotJpegBase64;
-  const width = item.screenshotWidth;
-  const height = item.screenshotHeight;
-  const bytes = image === '' ? null : screenshotBytes(image, width, height, mediaType);
-  if (
-    (image !== '' && bytes === null) ||
-    (image === '' && (width !== 0 || height !== 0)) ||
-    (image === '' && text.text.trim() === '')
-  )
-    return INVALID;
+  const image = captureImage(item, text.text);
+  if (image === undefined) return INVALID;
+  const { bytes, mediaType, width, height } = image;
   const blobPath = textBlobPath(captureMs, item.id);
   const plan: DocumentPlan = {
     kind: 'document',
@@ -552,7 +573,7 @@ function createPage(store: Store, totals: CounterDeltas, seed: PageSeed): PageRo
     visit?.focusSeconds ?? 0,
   );
   if (row === undefined) throw new Error('page_insert_failed');
-  writeIndexRow(store, row.rowid, seed.title, seed.url, '', false);
+  writeIndexRow(store, row.rowid, seed, '', false);
   addDelta(totals, 'page_count', 1);
   return row;
 }
@@ -560,11 +581,9 @@ function createPage(store: Store, totals: CounterDeltas, seed: PageSeed): PageRo
 /** Adds a visit (or a revision's growth) to its site's totals, creating the site's row with its first page. */
 function addToSite(
   store: Store,
-  site: string,
+  { site, startMs, endMs }: { readonly site: string; readonly startMs: number; readonly endMs: number },
   visits: number,
   focusDelta: number,
-  startMs: number,
-  endMs: number,
 ): void {
   store.run(
     `INSERT INTO sites (host, host_key, first_visit_ms, last_visit_ms, visit_count, focus_seconds) VALUES (?, ?, ?, ?, ?, ?)
@@ -589,14 +608,38 @@ interface Applied {
   readonly captured?: boolean;
 }
 
-function applyVisit(
-  store: Store,
-  totals: CounterDeltas,
+/**
+ * A visit's changes to its live page, only what changes: the newest visit gives the page its URL and title (its index
+ * row is not rewritten for a title alone, fts.ts) and its latest time (indexed twice).
+ */
+function pageChanges(
+  found: PageRow,
   plan: VisitPlan,
-  nextSeq: () => number,
-  now: number,
-  device: Device,
-): Applied {
+  urlTruncated: number,
+  added: number,
+  focusDelta: number,
+): Record<string, string | number> {
+  const changes: Record<string, string | number> = {
+    visit_count: found.visit_count + added,
+    focus_seconds: found.focus_seconds + focusDelta,
+  };
+  if (found.first_visit_ms === null || plan.startMs < found.first_visit_ms) changes['first_visit_ms'] = plan.startMs;
+  if (found.last_visit_ms === null || plan.endMs > found.last_visit_ms) changes['last_visit_ms'] = plan.endMs;
+  if (found.last_visit_ms === null || plan.endMs >= found.last_visit_ms)
+    Object.assign(changes, { url: plan.url, url_truncated: urlTruncated, title: plan.title });
+  return changes;
+}
+
+/** What applying a plan writes with: the store, the batch's counter deltas, its next seq, the time and the device. */
+interface Apply {
+  readonly store: Store;
+  readonly totals: CounterDeltas;
+  readonly nextSeq: () => number;
+  readonly now: number;
+  readonly device: Device;
+}
+
+function applyVisit({ store, totals, nextSeq, now, device }: Apply, plan: VisitPlan): Applied {
   const deleted = deletedAt(store, plan.pageId);
   if (deleted !== null && plan.serverStartMs < deleted) return { outcome: 'skip' };
   const existing = store.one<{ revision: number; page_rowid: number; focus_seconds: number; start_ms: number }>(
@@ -634,20 +677,9 @@ function applyVisit(
   }
   const added = existing === undefined ? 1 : 0;
   const focusDelta = plan.focusSeconds - (existing?.focus_seconds ?? 0);
-  if (found !== undefined) {
-    // Only what changes: the newest visit gives the page its URL and title (its index row is not rewritten for a title
-    // alone, fts.ts) and its latest time (indexed twice).
-    const changes: Record<string, string | number> = {
-      visit_count: found.visit_count + added,
-      focus_seconds: found.focus_seconds + focusDelta,
-    };
-    if (found.first_visit_ms === null || plan.startMs < found.first_visit_ms) changes['first_visit_ms'] = plan.startMs;
-    if (found.last_visit_ms === null || plan.endMs > found.last_visit_ms) changes['last_visit_ms'] = plan.endMs;
-    if (found.last_visit_ms === null || plan.endMs >= found.last_visit_ms)
-      Object.assign(changes, { url: plan.url, url_truncated: row.url_truncated, title: plan.title });
-    store.update('pages', 'rowid', found.rowid, changes);
-  }
-  addToSite(store, plan.site, added, focusDelta, plan.startMs, plan.endMs);
+  if (found !== undefined)
+    store.update('pages', 'rowid', found.rowid, pageChanges(found, plan, row.url_truncated, added, focusDelta));
+  addToSite(store, plan, added, focusDelta);
   addDelta(totals, 'visit_count', added);
   const reachedTenSeconds = plan.level === 'record' && (existing?.focus_seconds ?? 0) < 10 && plan.focusSeconds >= 10;
   return { outcome: 'stored', newVisit: added === 1, reachedTenSeconds };
@@ -682,14 +714,7 @@ export function documentSkip(store: Store, plan: DocumentPlan, compareLatest = t
     : null;
 }
 
-function applyDocument(
-  store: Store,
-  totals: CounterDeltas,
-  plan: DocumentPlan,
-  nextSeq: () => number,
-  now: number,
-  device: Device,
-): Applied {
+function applyDocument({ store, totals, nextSeq, now, device }: Apply, plan: DocumentPlan): Applied {
   const skip = documentSkip(store, plan);
   if (skip !== null) return skip;
   let page = livePage(store, plan.pageId);
@@ -717,7 +742,7 @@ function applyDocument(
   if (plan.text.trim() !== '' && (latestText === undefined || plan.captureMs >= latestText.capture_ms)) {
     const indexed = indexedPart(plan.text);
     if (page.latest_text_sha256 !== plan.stored.textSha256 || page.text_indexed === 0) {
-      writeIndexRow(store, page.rowid, page.title, page.url, indexed.text, true);
+      writeIndexRow(store, page.rowid, page, indexed.text, true);
       addDelta(totals, 'indexed_text_bytes', indexed.bytes - page.text_indexed);
     }
     Object.assign(changes, {
@@ -773,6 +798,64 @@ export function skipKnownTexts(store: Store, entries: readonly { outcome: Outcom
 }
 
 /** The answer to one upload (the body as the Worker read it: gzip, at most 1 MiB). */
+/** Each planned capture's text and screenshot, put to R2 before the transaction names them. */
+async function putCaptures(bucket: R2Bucket, entries: readonly { readonly outcome: Outcome }[]): Promise<void> {
+  for (const { outcome } of entries) {
+    if (outcome.kind === 'plan' && outcome.plan.kind === 'document') {
+      await putText(bucket, outcome.plan.blobPath, outcome.plan.stored);
+      const image = outcome.plan.screenshot;
+      if (image !== null)
+        await bucket.put(blobKey(image.path), image.bytes, {
+          sha256: image.sha256,
+          httpMetadata: { contentType: image.mediaType },
+        });
+    }
+  }
+}
+
+/** The sending device's row: its label, version, outbox, last error, clock skew (when large) and form factor. */
+function saveDevice(store: Store, envelope: Envelope, now: number): void {
+  const skew = envelope.sentMs - now;
+  store.run(
+    `INSERT INTO devices (id, label, extension_version, first_seen_ms, last_seen_ms, queued_count, last_error_code, clock_skew_s, mobile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (id) DO UPDATE SET label = excluded.label, extension_version = excluded.extension_version, last_seen_ms = excluded.last_seen_ms,
+       queued_count = excluded.queued_count, last_error_code = excluded.last_error_code, clock_skew_s = excluded.clock_skew_s, mobile = excluded.mobile`,
+    envelope.device.id,
+    envelope.device.label,
+    envelope.device.version,
+    now,
+    now,
+    envelope.device.queued,
+    envelope.device.lastError,
+    Math.abs(skew) > CLOCK_SKEW_RECORDED_MS ? Math.round(skew / 1000) : 0,
+    envelope.device.mobile ? 1 : 0,
+  );
+}
+
+/** pause_capture: a well-formed batch is taken and dropped, no row and no object written (counts only in the log). */
+function pausedAnswer(
+  ctx: IngestContext,
+  envelope: Envelope,
+  denylist: ReturnType<typeof readDenylist>,
+): MachineAnswer {
+  console.log(
+    JSON.stringify({
+      event: 'upload',
+      batch_id: envelope.batchId,
+      request_id: ctx.requestId,
+      dropped: envelope.items.length,
+      code: 'capture_paused',
+    }),
+  );
+  const result = create(IngestResultSchema, {
+    acceptedCount: envelope.items.length,
+    denylistPatterns: [...denylist.patterns],
+    denylistEtag: denylist.etag,
+    siteOnlyPatterns: [...denylist.siteOnly],
+  });
+  return machineJson(JSON.stringify(toWire(IngestResultSchema, result)));
+}
+
 export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promise<MachineAnswer> {
   const { store, now } = ctx;
   const day = utcDay(now);
@@ -786,25 +869,7 @@ export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promis
     throw error;
   }
   const denylist = readDenylist(store);
-  if (ctx.paused === true) {
-    // pause_capture: a well-formed batch is taken and dropped, no row and no object written (counts only in the log).
-    console.log(
-      JSON.stringify({
-        event: 'upload',
-        batch_id: envelope.batchId,
-        request_id: ctx.requestId,
-        dropped: envelope.items.length,
-        code: 'capture_paused',
-      }),
-    );
-    const result = create(IngestResultSchema, {
-      acceptedCount: envelope.items.length,
-      denylistPatterns: [...denylist.patterns],
-      denylistEtag: denylist.etag,
-      siteOnlyPatterns: [...denylist.siteOnly],
-    });
-    return machineJson(JSON.stringify(toWire(IngestResultSchema, result)));
-  }
+  if (ctx.paused === true) return pausedAnswer(ctx, envelope, denylist);
   const planning: Planning = {
     envelope,
     patterns: ownerPatterns(denylist),
@@ -815,17 +880,7 @@ export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promis
   for (const raw of envelope.items) entries.push({ id: rawItemId(raw), outcome: await planItem(raw, planning) });
   skipKnownTexts(store, entries);
   try {
-    for (const { outcome } of entries) {
-      if (outcome.kind === 'plan' && outcome.plan.kind === 'document') {
-        await putText(ctx.bucket, outcome.plan.blobPath, outcome.plan.stored);
-        const image = outcome.plan.screenshot;
-        if (image !== null)
-          await ctx.bucket.put(blobKey(image.path), image.bytes, {
-            sha256: image.sha256,
-            httpMetadata: { contentType: image.mediaType },
-          });
-      }
-    }
+    await putCaptures(ctx.bucket, entries);
   } catch {
     ctx.transact(() => {
       store.pushError('r2_unavailable');
@@ -854,21 +909,8 @@ export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promis
   ctx.transact(() => {
     const seqs = store.seqs();
     const totals: CounterDeltas = {};
-    const skew = envelope.sentMs - now;
-    store.run(
-      `INSERT INTO devices (id, label, extension_version, first_seen_ms, last_seen_ms, queued_count, last_error_code, clock_skew_s, mobile) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-       ON CONFLICT (id) DO UPDATE SET label = excluded.label, extension_version = excluded.extension_version, last_seen_ms = excluded.last_seen_ms,
-         queued_count = excluded.queued_count, last_error_code = excluded.last_error_code, clock_skew_s = excluded.clock_skew_s, mobile = excluded.mobile`,
-      envelope.device.id,
-      envelope.device.label,
-      envelope.device.version,
-      now,
-      now,
-      envelope.device.queued,
-      envelope.device.lastError,
-      Math.abs(skew) > CLOCK_SKEW_RECORDED_MS ? Math.round(skew / 1000) : 0,
-      envelope.device.mobile ? 1 : 0,
-    );
+    saveDevice(store, envelope, now);
+    const apply: Apply = { store, totals, nextSeq: seqs.next, now, device: envelope.device };
     if (envelope.diagnostic !== undefined) saveCaptureDiagnostic(store, envelope.device.id, envelope.diagnostic, now);
     let visits = 0;
     let longVisits = 0;
@@ -878,9 +920,8 @@ export async function ingestBatch(ctx: IngestContext, body: ArrayBuffer): Promis
       let applied: Applied;
       if (outcome.kind === 'skip') applied = { outcome: 'skip', captured: outcome.captured === true };
       else if (outcome.kind === 'reject') applied = { outcome: outcome.reason };
-      else if (outcome.plan.kind === 'visit')
-        applied = applyVisit(store, totals, outcome.plan, seqs.next, now, envelope.device);
-      else applied = applyDocument(store, totals, outcome.plan, seqs.next, now, envelope.device);
+      else if (outcome.plan.kind === 'visit') applied = applyVisit(apply, outcome.plan);
+      else applied = applyDocument(apply, outcome.plan);
       if (applied.outcome === 'stored' || applied.outcome === 'skip') accepted += 1;
       else rejected.push({ id, reason: applied.outcome });
       if (applied.newVisit === true) visits += 1;

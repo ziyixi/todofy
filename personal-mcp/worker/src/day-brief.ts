@@ -138,6 +138,190 @@ function newsletterEdition(notes: Pick<NewsletterNotesStore, 'today'> | undefine
   }
 }
 
+/** What the brief reads its sources with. */
+interface DaySources {
+  readonly env: ContentToolEnv & TaskToolEnv & Partial<GraphReviewToolEnv>;
+  readonly mail: ReturnType<typeof createMailClient>;
+  readonly tasks: ReturnType<typeof createTasksClient>;
+  readonly actions: Pick<ActionNoticeStore, 'readNotices'>;
+}
+
+/** The action notices' read: whether one is due, the notices and the private apps' weekly cycles. */
+type ReadNotices = { due?: boolean; notices?: StoredActionNotice[]; weekly_cycles?: WeeklyCycle[] };
+
+/** Every source at once, each on its own: a failed one is undefined and named in `unavailable`. */
+async function readSources({ env, mail, tasks, actions }: DaySources, mode: 'full' | 'light', unavailable: string[]) {
+  const review = env.GRAPH_REVIEW;
+  const [focus, catalog, dueToday, late, inbox, acting, home, notices, plan, packs] = await Promise.all([
+    part('focus', unavailable, () => tasks.listFocusDays({})),
+    part('tasks', unavailable, () => tasks.getCatalog({ name: 'catalog', includeTaskCounts: true })),
+    part('tasks', unavailable, () => tasks.listTasks({ view: 'filter', query: 'today', pageSize: MAX_TODAY })),
+    part('tasks', unavailable, () =>
+      tasks.listTasks({ view: 'filter', query: 'overdue', orderBy: 'due_date', pageSize: MAX_TODAY }),
+    ),
+    part('mail', unavailable, () => mail.getMailInbox({ name: 'mailInbox' })),
+    part('mail', unavailable, () => mail.listMailItems({ needsActionOnly: true, pageSize: MAX_MAIL })),
+    part('home', unavailable, () => readHomeSnapshot(env)),
+    part('action_notices', unavailable, () => Promise.resolve(actions.readNotices({ include_confirmations: true }))),
+    mode === 'full' ? part('tasks', unavailable, () => tasks.getPlan({ name: 'plan' })) : Promise.resolve(undefined),
+    mode === 'full' && review
+      ? part(
+          'graph_review',
+          unavailable,
+          async () =>
+            response(
+              ListReviewPacksResponseSchema,
+              await review.listReviewPacks(request(ListReviewPacksRequestSchema, {})),
+            ) as unknown as ReviewPacks,
+        )
+      : Promise.resolve(undefined),
+  ]);
+  return {
+    focus,
+    catalog,
+    dueToday,
+    late,
+    inbox,
+    acting,
+    home,
+    notices: notices as ReadNotices | undefined,
+    plan,
+    packs,
+  };
+}
+
+type DayRead = Awaited<ReturnType<typeof readSources>>;
+
+/** A task as the brief lists it. */
+function brief(task: Task) {
+  return {
+    id: task.id,
+    title: short(task.title),
+    priority: task.priority,
+    due_date: task.dueDate,
+    deadline: task.deadline,
+    must_start: task.mustStart,
+  };
+}
+
+/** The tasks block: today's counts, due today, overdue and the Focus queue; absent when Tasks answered nothing. */
+function taskBlock({ focus, catalog, dueToday, late }: DayRead) {
+  if (!(focus || catalog || dueToday || late)) return {};
+  const day = focus?.today ?? '';
+  const queue = focus?.days.find((entry) => entry.day === day);
+  const names = new Map(focus?.tasks.map((task) => [task.taskId, task]) ?? []);
+  const count = (view: string) => catalog?.taskCounts.find((entry) => entry.view === view && !entry.id)?.count ?? 0;
+  return {
+    tasks: {
+      today: day,
+      today_count: count('today'),
+      inbox_count: count('inbox'),
+      due_today: (dueToday?.tasks ?? []).map(brief),
+      due_today_more: Boolean(dueToday?.nextPageToken),
+      overdue: (late?.tasks ?? []).map(brief),
+      overdue_more: Boolean(late?.nextPageToken),
+      focus_queue: (queue?.taskIds ?? []).slice(0, MAX_QUEUE).map((id) => ({
+        id,
+        title: short(names.get(id)?.title ?? ''),
+        parent_title: short(names.get(id)?.parentTitle ?? ''),
+        duration_minutes: names.get(id)?.durationMinutes ?? 0,
+      })),
+      focus_done_count: queue?.doneTaskIds.length ?? 0,
+    },
+  };
+}
+
+/** The mail that needs action, each with its title, brief and receive time. */
+function mailItemsOf(acting: DayRead['acting']) {
+  return (
+    acting?.mailItems.map((item) => ({
+      id: item.id,
+      etag: item.etag,
+      title: short(item.title),
+      brief: item.brief,
+      receive_time: item.receiveTime ? new Date(Number(item.receiveTime.seconds) * 1000).toISOString() : '',
+    })) ?? []
+  );
+}
+
+/** The mail block: the counts, the mail that needs action and how much of it is new; absent without a mail read. */
+function mailBlock({ inbox, acting }: DayRead, mailItems: ReturnType<typeof mailItemsOf>, freshCount: number) {
+  if (!(inbox || acting)) return {};
+  return {
+    mail: {
+      pending_count: inbox?.pendingCount ?? 0,
+      needs_action_count: inbox?.needsActionCount ?? 0,
+      no_action_count: inbox ? inbox.pendingCount - inbox.needsActionCount : 0,
+      needs_action: mailItems,
+      new_needs_action_count: freshCount,
+    },
+  };
+}
+
+/** Home's attention counts and Watch's unreviewed changes; absent without Home's snapshot. */
+function homeBlock(home: DayRead['home']) {
+  if (!home) return {};
+  const attention = home.attention;
+  return {
+    home: {
+      generated_at: home.generated_at,
+      attention_count: attention.length,
+      critical_count: attention.filter((entry) => entry.item.severity === 'critical').length,
+      watch_changes_new: watchChanges(home.entries),
+    },
+  };
+}
+
+/** The action notices, and the weekly cycles that are late or held for a reason; absent without the read. */
+function noticeBlock(readNotices: ReadNotices | undefined) {
+  if (!readNotices) return {};
+  // A private app's week is named only when it is late or held for a reason: the app fixes quality blockers itself.
+  const stuck = (readNotices.weekly_cycles ?? []).filter((cycle) => cycle.late || cycle.reason !== null);
+  return {
+    action_notices: {
+      due: Boolean(readNotices.due),
+      notices: (readNotices.notices ?? []).map(notice),
+      ...(stuck.length ? { weekly_cycles: stuck } : {}),
+    },
+  };
+}
+
+/** On a Sunday's full read, the new week and the areas whose Bet it has. */
+function weekOf(plan: DayRead['plan']) {
+  if (!plan || !isSunday(plan.today)) return undefined;
+  return {
+    week_start: plan.weekStart,
+    bets_set: AREAS.filter((area) =>
+      plan.weeklyBets.some((bet) => bet.weekStart === plan.weekStart && bet.area === area && bet.text.trim() !== ''),
+    ),
+  };
+}
+
+/** The newest graph review report left since `since` (packs come newest first); absent when there is none. */
+function reviewBlock(packs: DayRead['packs'], since: string) {
+  const reported = packs?.packs.find(
+    (pack) => pack.report && Date.parse(pack.report.reported_time) >= Date.parse(since),
+  );
+  if (!reported?.report) return {};
+  return {
+    graph_review: {
+      day: reported.day,
+      summary: reported.report.summary,
+      reported_time: reported.report.reported_time,
+    },
+  };
+}
+
+/** Whether and how to speak: the morning read reports; a light check speaks only of what is new. */
+function speakOf(mode: 'full' | 'light', read: DayRead, freshCount: number) {
+  const reasons: DaySpeakReason[] = [];
+  if (read.notices?.due) reasons.push('action_notice_due');
+  if (freshCount > 0) reasons.push('new_mail_needs_action');
+  if (mode === 'full' && (read.late?.tasks ?? []).length > 0) reasons.push('tasks_overdue');
+  const level: DaySpeakLevel = mode === 'full' ? 'report' : reasons.length > 0 ? 'light' : 'none';
+  return { level, reasons };
+}
+
 /** The brief's reads of this Durable Object's own tables. */
 export interface DayBriefStores {
   newsletter?: Pick<NewsletterNotesStore, 'today'> | undefined;
@@ -152,8 +336,7 @@ export function registerDayBrief(
   local: DayBriefStores = {},
 ): void {
   const { newsletter, reports } = local;
-  const mail = createMailClient(env);
-  const tasks = createTasksClient(env);
+  const sources: DaySources = { env, mail: createMailClient(env), tasks: createTasksClient(env), actions };
 
   server.registerTool(
     'day_brief',
@@ -169,144 +352,22 @@ export function registerDayBrief(
         const at = now();
         const since = input.since ?? new Date(at.getTime() - WINDOW_HOURS[input.mode] * 3_600_000).toISOString();
         const unavailable: string[] = [];
-        const review = env.GRAPH_REVIEW;
-        const [focus, catalog, dueToday, late, inbox, acting, home, notices, plan, packs] = await Promise.all([
-          part('focus', unavailable, () => tasks.listFocusDays({})),
-          part('tasks', unavailable, () => tasks.getCatalog({ name: 'catalog', includeTaskCounts: true })),
-          part('tasks', unavailable, () => tasks.listTasks({ view: 'filter', query: 'today', pageSize: MAX_TODAY })),
-          part('tasks', unavailable, () =>
-            tasks.listTasks({ view: 'filter', query: 'overdue', orderBy: 'due_date', pageSize: MAX_TODAY }),
-          ),
-          part('mail', unavailable, () => mail.getMailInbox({ name: 'mailInbox' })),
-          part('mail', unavailable, () => mail.listMailItems({ needsActionOnly: true, pageSize: MAX_MAIL })),
-          part('home', unavailable, () => readHomeSnapshot(env)),
-          part('action_notices', unavailable, () =>
-            Promise.resolve(actions.readNotices({ include_confirmations: true })),
-          ),
-          input.mode === 'full'
-            ? part('tasks', unavailable, () => tasks.getPlan({ name: 'plan' }))
-            : Promise.resolve(undefined),
-          input.mode === 'full' && review
-            ? part(
-                'graph_review',
-                unavailable,
-                async () =>
-                  response(
-                    ListReviewPacksResponseSchema,
-                    await review.listReviewPacks(request(ListReviewPacksRequestSchema, {})),
-                  ) as unknown as ReviewPacks,
-              )
-            : Promise.resolve(undefined),
-        ]);
-
-        const day = focus?.today ?? '';
-        const queue = focus?.days.find((entry) => entry.day === day);
-        const names = new Map(focus?.tasks.map((task) => [task.taskId, task]) ?? []);
-        const count = (view: string) =>
-          catalog?.taskCounts.find((entry) => entry.view === view && !entry.id)?.count ?? 0;
-        const overdue = late?.tasks ?? [];
-        const brief = (task: Task) => ({
-          id: task.id,
-          title: short(task.title),
-          priority: task.priority,
-          due_date: task.dueDate,
-          deadline: task.deadline,
-          must_start: task.mustStart,
-        });
-        const mailItems =
-          acting?.mailItems.map((item) => ({
-            id: item.id,
-            etag: item.etag,
-            title: short(item.title),
-            brief: item.brief,
-            receive_time: item.receiveTime ? new Date(Number(item.receiveTime.seconds) * 1000).toISOString() : '',
-          })) ?? [];
+        const read = await readSources(sources, input.mode, unavailable);
+        const mailItems = mailItemsOf(read.acting);
         const fresh = mailItems.filter((item) => item.receive_time >= since);
-        const attention = home?.attention ?? [];
-        const readNotices = notices as
-          { due?: boolean; notices?: StoredActionNotice[]; weekly_cycles?: WeeklyCycle[] } | undefined;
-        // A private app's week is named only when it is late or held for a reason: the app fixes quality blockers itself.
-        const stuck = (readNotices?.weekly_cycles ?? []).filter((cycle) => cycle.late || cycle.reason !== null);
-        const week =
-          plan && isSunday(plan.today)
-            ? {
-                week_start: plan.weekStart,
-                bets_set: AREAS.filter((area) =>
-                  plan.weeklyBets.some(
-                    (bet) => bet.weekStart === plan.weekStart && bet.area === area && bet.text.trim() !== '',
-                  ),
-                ),
-              }
-            : undefined;
-
-        const reasons: DaySpeakReason[] = [];
-        if (readNotices?.due) reasons.push('action_notice_due');
-        if (fresh.length > 0) reasons.push('new_mail_needs_action');
-        if (input.mode === 'full' && overdue.length > 0) reasons.push('tasks_overdue');
-        const level: DaySpeakLevel = input.mode === 'full' ? 'report' : reasons.length > 0 ? 'light' : 'none';
+        const week = weekOf(read.plan);
         const edition = input.mode === 'full' ? newsletterEdition(newsletter) : null;
         const runs = input.mode === 'full' ? runReports(reports, since) : [];
-        // The newest report left since `since` (packs come newest first).
-        const reported = packs?.packs.find(
-          (pack) => pack.report && Date.parse(pack.report.reported_time) >= Date.parse(since),
-        );
-
         return {
           generated_at: at.toISOString(),
           mode: input.mode,
           since,
-          speak: { level, reasons },
+          speak: speakOf(input.mode, read, fresh.length),
           instructions: DAY_BRIEF_INSTRUCTIONS,
-          ...(focus || catalog || dueToday || late
-            ? {
-                tasks: {
-                  today: day,
-                  today_count: count('today'),
-                  inbox_count: count('inbox'),
-                  due_today: (dueToday?.tasks ?? []).map(brief),
-                  due_today_more: Boolean(dueToday?.nextPageToken),
-                  overdue: overdue.map(brief),
-                  overdue_more: Boolean(late?.nextPageToken),
-                  focus_queue: (queue?.taskIds ?? []).slice(0, MAX_QUEUE).map((id) => ({
-                    id,
-                    title: short(names.get(id)?.title ?? ''),
-                    parent_title: short(names.get(id)?.parentTitle ?? ''),
-                    duration_minutes: names.get(id)?.durationMinutes ?? 0,
-                  })),
-                  focus_done_count: queue?.doneTaskIds.length ?? 0,
-                },
-              }
-            : {}),
-          ...(inbox || acting
-            ? {
-                mail: {
-                  pending_count: inbox?.pendingCount ?? 0,
-                  needs_action_count: inbox?.needsActionCount ?? 0,
-                  no_action_count: inbox ? inbox.pendingCount - inbox.needsActionCount : 0,
-                  needs_action: mailItems,
-                  new_needs_action_count: fresh.length,
-                },
-              }
-            : {}),
-          ...(home
-            ? {
-                home: {
-                  generated_at: home.generated_at,
-                  attention_count: attention.length,
-                  critical_count: attention.filter((entry) => entry.item.severity === 'critical').length,
-                  watch_changes_new: watchChanges(home.entries),
-                },
-              }
-            : {}),
-          ...(readNotices
-            ? {
-                action_notices: {
-                  due: Boolean(readNotices.due),
-                  notices: (readNotices.notices ?? []).map(notice),
-                  ...(stuck.length ? { weekly_cycles: stuck } : {}),
-                },
-              }
-            : {}),
+          ...taskBlock(read),
+          ...mailBlock(read, mailItems, fresh.length),
+          ...homeBlock(read.home),
+          ...noticeBlock(read.notices),
           ...(edition
             ? {
                 newsletter: {
@@ -317,15 +378,7 @@ export function registerDayBrief(
               }
             : {}),
           ...(week ? { week } : {}),
-          ...(reported?.report
-            ? {
-                graph_review: {
-                  day: reported.day,
-                  summary: reported.report.summary,
-                  reported_time: reported.report.reported_time,
-                },
-              }
-            : {}),
+          ...reviewBlock(read.packs, since),
           ...(runs.length ? { run_reports: runs } : {}),
           unavailable: SOURCES.filter((source) => unavailable.includes(source)),
         };

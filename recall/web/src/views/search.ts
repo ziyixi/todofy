@@ -71,305 +71,11 @@ function capText(asked: SearchState): string {
   return '结果可能不全：只看了最近访问的 5000 个页面，加个时间范围或换个条件试试';
 }
 
-export async function renderSearch(ctx: ViewContext): Promise<void> {
-  const now = ctx.host.now();
-  const today = dayKey(now);
-  let state = fromUrl(new URLSearchParams(window.location.search));
-
-  const box = el('input', {
-    id: 'q',
-    type: 'search',
-    placeholder: '搜索读过的内容、标题或网址',
-    'aria-label': '搜索',
-    autocomplete: 'off',
-    enterkeyhint: 'search',
-    spellcheck: 'false',
-  });
-  box.value = state.q;
-  const form = el('form', { class: 'search-form', role: 'search' }, box);
-  const hint = el('p', { class: 'hint op-hint', 'aria-live': 'polite', hidden: true });
-  const termsHint = el('p', { class: 'hint terms-hint', 'aria-live': 'polite', hidden: true });
-  const chips = el('div', { class: 'filters', role: 'group', 'aria-label': '条件' });
-  const popover = el('div', { class: 'popover', role: 'dialog', hidden: true });
-  // The line above the results stays while a search runs, so its sort keeps the focus.
-  const count = el('span', { class: 'meta' });
-  const sort = segmented(
-    '排序',
-    [
-      [false, '相关'],
-      [true, '最新'],
-    ],
-    state.recent,
-    (recent) => {
-      if (recent === state.recent) return;
-      state = { ...state, recent };
-      markSort();
-      void search();
-    },
-  );
-  const line = el('div', { class: 'results-line', hidden: true }, count, sort);
-  const results = el('div', { class: 'stack results-area' });
-  ctx.main.replaceChildren(
-    el('h1', { class: 'visually-hidden' }, '搜索'),
-    el(
-      'div',
-      { class: 'body' },
-      form,
-      hint,
-      el('div', { class: 'filters-wrap' }, chips, popover),
-      termsHint,
-      line,
-      results,
-      keys([['↓', '↑'], '选择'], [['Enter'], '打开'], [['Esc'], '清空']),
-    ),
-  );
-
-  const showHint = (text: string) => {
-    hint.textContent = text;
-    hint.hidden = text === '';
-  };
-  const markSort = () => {
-    sort
-      .querySelectorAll('button')
-      .forEach((node, index) => node.setAttribute('aria-pressed', (index === 1) === state.recent ? 'true' : 'false'));
-  };
-
-  // ---- the chips and their popovers ----------------------------------------------------------------------------
-
-  let openFilter: Filter | null = null;
-  const chipButton = (filter: Filter) => chips.querySelector<HTMLButtonElement>(`[data-filter="${filter}"]`);
-
-  const paintChips = () => {
-    fill(
-      chips,
-      ...FILTERS.map((filter) => {
-        const value = filterValue(state, filter, today, now);
-        const expanded = openFilter === filter ? 'true' : 'false';
-        if (value === null) {
-          return button(
-            el('span', {}, FILTER_NAMES[filter], el('span', { 'aria-hidden': 'true' }, ' ▾')),
-            () => toggle(filter),
-            { class: 'filter', 'data-filter': filter, 'aria-expanded': expanded, 'aria-haspopup': 'dialog' },
-          );
-        }
-        const text = filter === 'dwell' ? `${FILTER_NAMES[filter]} ${value}` : value;
-        return el(
-          'span',
-          { class: 'filter set' },
-          button(text, () => toggle(filter), {
-            class: 'filter-value',
-            'data-filter': filter,
-            'aria-label': `${FILTER_NAMES[filter]}：${value}`,
-            'aria-expanded': expanded,
-            'aria-haspopup': 'dialog',
-          }),
-          // The focus stays on the chip, idle now.
-          button('✕', () => choose(clearFilter(state, filter), false, filter), {
-            class: 'filter-clear',
-            'aria-label': `去掉 ${FILTER_NAMES[filter]}`,
-          }),
-        );
-      }),
-    );
-  };
-
-  const outside = (event: Event) => {
-    const target = event.target;
-    if (target instanceof Node && (popover.contains(target) || chips.contains(target))) return;
-    closePopover();
-  };
-  const onPopoverKey = (event: KeyboardEvent) => {
-    if (event.key !== 'Escape') return;
-    event.preventDefault();
-    event.stopPropagation();
-    closePopover();
-  };
-  popover.addEventListener('keydown', onPopoverKey);
-
-  /** Closes the open popover; the focus goes back to its chip unless the owner put it somewhere else. */
-  const closePopover = () => {
-    const filter = openFilter;
-    if (filter === null) return;
-    openFilter = null;
-    const active = document.activeElement;
-    const inside = active === null || active === document.body || popover.contains(active) || chips.contains(active);
-    popover.hidden = true;
-    popover.replaceChildren();
-    document.removeEventListener('click', outside);
-    paintChips();
-    if (inside) chipButton(filter)?.focus();
-  };
-  ctx.onLeave(() => {
-    document.removeEventListener('click', outside);
-  });
-
-  /** Applies a new state from a chip: it closes the popover (or puts the focus on `focusChip`) and searches. */
-  const choose = (next: SearchState, fromPopover = true, focusChip?: Filter) => {
-    state = next;
-    if (fromPopover && openFilter !== null) closePopover();
-    else {
-      paintChips();
-      if (focusChip !== undefined) chipButton(focusChip)?.focus();
-    }
-    void search();
-  };
-
-  const toggle = (filter: Filter) => {
-    if (openFilter === filter) {
-      closePopover();
-      return;
-    }
-    if (openFilter !== null) closePopover();
-    openFilter = filter;
-    popover.setAttribute('aria-label', FILTER_NAMES[filter]);
-    popover.replaceChildren(...popoverBody(filter));
-    popover.hidden = false;
-    paintChips();
-    place(filter);
-    // After this click is done, so that the click that opened it does not close it.
-    setTimeout(() => {
-      if (openFilter === filter) document.addEventListener('click', outside);
-    }, 0);
-    // The chosen option first, so that a reflex Enter changes nothing.
-    const first =
-      popover.querySelector<HTMLElement>('button[aria-pressed="true"]') ??
-      popover.querySelector<HTMLElement>('input, button');
-    first?.focus();
-  };
-
-  /** On a wide screen the popover sits under its chip (a phone's is a full-width panel, styles.css). */
-  const place = (filter: Filter) => {
-    popover.style.left = '';
-    const chip = chipButton(filter);
-    if (chip === null || getComputedStyle(popover).position !== 'absolute') return;
-    const left = (chip.closest<HTMLElement>('.filter') ?? chip).offsetLeft;
-    popover.style.left = `${String(Math.max(0, Math.min(left, (chips.parentElement?.clientWidth ?? 0) - popover.offsetWidth)))}px`;
-  };
-
-  const popoverBody = (filter: Filter): HTMLElement[] => {
-    switch (filter) {
-      case 'time':
-        return timePopover();
-      case 'site':
-        return [sitePicker()];
-      case 'type':
-        return [
-          segmented(
-            '类型',
-            [
-              [false, '全部'],
-              [true, '读过'],
-            ],
-            state.read,
-            (read) => choose({ ...state, read }),
-          ),
-        ];
-      case 'dwell':
-        return dwellPopover();
-    }
-  };
-
-  const timePopover = (): HTMLElement[] => {
-    const preset =
-      state.before === '' ? TIME_PRESETS.find(([days]) => presetStart(today, days) === state.after)?.[0] : undefined;
-    const custom = el('div', { class: 'custom', hidden: true });
-    const from = el('input', { type: 'date', 'aria-label': '从', max: today, value: state.after });
-    const to = el('input', {
-      type: 'date',
-      'aria-label': '到',
-      max: today,
-      value: state.before === '' ? '' : addDays(state.before, -1),
-    });
-    // One picked day is that day; picking 到 as well makes a range.
-    from.addEventListener('change', () => {
-      if (to.value === '' || to.value < from.value) to.value = from.value;
-    });
-    const problem = el('p', { class: 'hint warn', hidden: true });
-    const apply = () => {
-      const after = parseDay(from.value) ?? '';
-      const last = parseDay(to.value) ?? after;
-      if (after !== '' && last !== '' && last < after) {
-        problem.textContent = '结束日期不能早于开始日期';
-        problem.hidden = false;
-        return;
-      }
-      choose({ ...state, after, before: last === '' ? '' : addDays(last, 1) });
-    };
-    custom.append(
-      el(
-        'div',
-        { class: 'range' },
-        el('label', {}, el('span', { class: 'meta' }, '从'), from),
-        el('label', {}, el('span', { class: 'meta' }, '到'), to),
-      ),
-      problem,
-      el('div', { class: 'actions' }, button('确定', apply, { class: 'primary small' })),
-    );
-    const isCustom = preset === undefined && hasRange(state);
-    custom.hidden = !isCustom;
-    const options: (readonly [number | 'custom', string])[] = [...TIME_PRESETS, ['custom', '自定义']];
-    return [
-      segmented<number | 'custom'>('时间', options, isCustom ? 'custom' : (preset ?? null), (value) => {
-        if (value === 'custom') {
-          custom.hidden = false;
-          for (const node of popover.querySelectorAll('.segmented button'))
-            node.setAttribute('aria-pressed', node.textContent === '自定义' ? 'true' : 'false');
-          from.focus();
-        } else choose({ ...state, after: presetStart(today, value), before: '' });
-      }),
-      custom,
-      el(
-        'div',
-        { class: 'actions' },
-        button('任何时间', () => choose(clearFilter(state, 'time')), { class: 'quiet small' }),
-      ),
-    ];
-  };
-
-  const dwellPopover = (): HTMLElement[] => {
-    const preset = DWELL_PRESETS.find(([seconds]) => seconds === state.dwell)?.[0];
-    const custom = el('div', { class: 'custom', hidden: preset !== undefined });
-    const field = el('input', {
-      type: 'text',
-      'aria-label': '至少停留',
-      placeholder: '如 5m、90s、1h',
-      autocomplete: 'off',
-      value: preset === undefined ? `${String(state.dwell)}s` : '',
-    });
-    const problem = el('p', { class: 'hint warn', hidden: true });
-    const apply = () => {
-      const seconds = parseDwell(field.value);
-      if (seconds === null) {
-        problem.textContent = '需要时长，如 5m、90s、1h';
-        problem.hidden = false;
-        return;
-      }
-      choose({ ...state, dwell: seconds });
-    };
-    field.addEventListener('keydown', (event) => {
-      if (event.key !== 'Enter') return;
-      event.preventDefault();
-      apply();
-    });
-    custom.append(el('div', { class: 'actions' }, field, button('确定', apply, { class: 'primary small' })), problem);
-    const options: (readonly [number | 'custom', string])[] = [...DWELL_PRESETS, ['custom', '自定义']];
-    return [
-      segmented<number | 'custom'>('停留', options, preset ?? 'custom', (value) => {
-        if (value === 'custom') {
-          custom.hidden = false;
-          for (const node of popover.querySelectorAll('.segmented button'))
-            node.setAttribute('aria-pressed', node.textContent === '自定义' ? 'true' : 'false');
-          field.focus();
-        } else choose({ ...state, dwell: value });
-      }),
-      custom,
-    ];
-  };
-
-  // The top sites are loaded once per visit of 搜索; past them, the server's prefix filter answers what was typed.
+/** Asks for the 网站 picker's options: the top sites, loaded once per visit of 搜索, and past them the server's. */
+function siteLister(): (typed: string) => Promise<readonly PickerOption[]> {
   let topSites: Promise<{ readonly sites: readonly string[]; readonly more: boolean }> | null = null;
   let siteAsk = 0;
-  const siteOptions = async (typed: string): Promise<readonly PickerOption[]> => {
+  return async (typed) => {
     topSites ??= api.listSites({ pageSize: SITES_LOADED }).then((page) => ({
       sites: page.sites.map((site) => site.name.replace(/^sites\//, '')),
       more: page.nextPageToken !== '',
@@ -398,156 +104,473 @@ export async function renderSearch(ctx: ViewContext): Promise<void> {
     const own = host !== null && host.includes('.') ? [{ value: host, text: `${host}（含子域名）` }] : [];
     return [...own, ...found.filter((site) => site !== host).map((site) => ({ value: site, text: site }))];
   };
-  const sitePicker = () =>
-    picker(
-      '网站',
-      '输入网站，如 github.com',
-      (typed) => siteOptions(typed).catch(() => []),
-      (site) => choose({ ...state, site }),
-      closePopover,
-      normalizeSite,
+}
+
+/** Marks 自定义 pressed among a popover's presets (its panel opens under them). */
+function pressCustom(popover: HTMLElement): void {
+  for (const node of popover.querySelectorAll('.segmented button'))
+    node.setAttribute('aria-pressed', node.textContent === '自定义' ? 'true' : 'false');
+}
+
+/** The target of ↓ ↑ or j k among the results (↓ from the box goes to the first), or null when the key is not one. */
+function resultTarget(event: KeyboardEvent, box: HTMLElement, index: number): number | null {
+  if (event.target === box) return event.key === 'ArrowDown' ? 0 : null;
+  const arrow = event.key === 'ArrowDown' || event.key === 'ArrowUp';
+  // A result has the focus for ↑ ↓ and k; j from anywhere else starts at the first.
+  if (typing(event) || (!arrow && event.key !== 'j' && event.key !== 'k') || (index === -1 && event.key !== 'j'))
+    return null;
+  return index + (event.key === 'ArrowDown' || event.key === 'j' ? 1 : -1);
+}
+
+/** 搜索's state, elements and steps; each part of the page is a method. */
+class SearchView {
+  private readonly ctx: ViewContext;
+  private readonly now: number;
+  private readonly today: string;
+  private state: SearchState;
+  private openFilter: Filter | null = null;
+  private searches = 0;
+  private shown: Shown | null = null;
+  private readonly siteOptions = siteLister();
+
+  readonly box = el('input', {
+    id: 'q',
+    type: 'search',
+    placeholder: '搜索读过的内容、标题或网址',
+    'aria-label': '搜索',
+    autocomplete: 'off',
+    enterkeyhint: 'search',
+    spellcheck: 'false',
+  });
+  private readonly form = el('form', { class: 'search-form', role: 'search' }, this.box);
+  private readonly hint = el('p', { class: 'hint op-hint', 'aria-live': 'polite', hidden: true });
+  private readonly termsHint = el('p', { class: 'hint terms-hint', 'aria-live': 'polite', hidden: true });
+  private readonly chips = el('div', { class: 'filters', role: 'group', 'aria-label': '条件' });
+  private readonly popover = el('div', { class: 'popover', role: 'dialog', hidden: true });
+  // The line above the results stays while a search runs, so its sort keeps the focus.
+  private readonly count = el('span', { class: 'meta' });
+  private readonly sort: HTMLElement;
+  private readonly line: HTMLElement;
+  private readonly results = el('div', { class: 'stack results-area' });
+  private list = el('ul', { class: 'results', 'aria-label': '结果' });
+  private readonly tail = el('div', { class: 'stack' });
+
+  constructor(ctx: ViewContext) {
+    this.ctx = ctx;
+    this.now = ctx.host.now();
+    this.today = dayKey(this.now);
+    this.state = fromUrl(new URLSearchParams(window.location.search));
+    this.box.value = this.state.q;
+    this.sort = segmented(
+      '排序',
+      [
+        [false, '相关'],
+        [true, '最新'],
+      ],
+      this.state.recent,
+      (recent) => {
+        if (recent === this.state.recent) return;
+        this.state = { ...this.state, recent };
+        this.markSort();
+        void this.search();
+      },
     );
+    this.line = el('div', { class: 'results-line', hidden: true }, this.count, this.sort);
+    ctx.main.replaceChildren(
+      el('h1', { class: 'visually-hidden' }, '搜索'),
+      el(
+        'div',
+        { class: 'body' },
+        this.form,
+        this.hint,
+        el('div', { class: 'filters-wrap' }, this.chips, this.popover),
+        this.termsHint,
+        this.line,
+        this.results,
+        keys([['↓', '↑'], '选择'], [['Enter'], '打开'], [['Esc'], '清空']),
+      ),
+    );
+  }
+
+  private showHint(text: string): void {
+    this.hint.textContent = text;
+    this.hint.hidden = text === '';
+  }
+
+  private markSort(): void {
+    this.sort
+      .querySelectorAll('button')
+      .forEach((node, index) =>
+        node.setAttribute('aria-pressed', (index === 1) === this.state.recent ? 'true' : 'false'),
+      );
+  }
+
+  // ---- the chips and their popovers ----------------------------------------------------------------------------
+
+  private chipButton(filter: Filter): HTMLButtonElement | null {
+    return this.chips.querySelector<HTMLButtonElement>(`[data-filter="${filter}"]`);
+  }
+
+  private chip(filter: Filter): HTMLElement {
+    const value = filterValue(this.state, filter, this.today, this.now);
+    const expanded = this.openFilter === filter ? 'true' : 'false';
+    if (value === null) {
+      return button(
+        el('span', {}, FILTER_NAMES[filter], el('span', { 'aria-hidden': 'true' }, ' ▾')),
+        () => this.toggle(filter),
+        { class: 'filter', 'data-filter': filter, 'aria-expanded': expanded, 'aria-haspopup': 'dialog' },
+      );
+    }
+    const text = filter === 'dwell' ? `${FILTER_NAMES[filter]} ${value}` : value;
+    return el(
+      'span',
+      { class: 'filter set' },
+      button(text, () => this.toggle(filter), {
+        class: 'filter-value',
+        'data-filter': filter,
+        'aria-label': `${FILTER_NAMES[filter]}：${value}`,
+        'aria-expanded': expanded,
+        'aria-haspopup': 'dialog',
+      }),
+      // The focus stays on the chip, idle now.
+      button('✕', () => this.choose(clearFilter(this.state, filter), false, filter), {
+        class: 'filter-clear',
+        'aria-label': `去掉 ${FILTER_NAMES[filter]}`,
+      }),
+    );
+  }
+
+  private paintChips(): void {
+    fill(this.chips, ...FILTERS.map((filter) => this.chip(filter)));
+  }
+
+  private readonly outside = (event: Event): void => {
+    const target = event.target;
+    if (target instanceof Node && (this.popover.contains(target) || this.chips.contains(target))) return;
+    this.closePopover();
+  };
+
+  /** Closes the open popover; the focus goes back to its chip unless the owner put it somewhere else. */
+  private closePopover(): void {
+    const filter = this.openFilter;
+    if (filter === null) return;
+    this.openFilter = null;
+    const active = document.activeElement;
+    const inside =
+      active === null || active === document.body || this.popover.contains(active) || this.chips.contains(active);
+    this.popover.hidden = true;
+    this.popover.replaceChildren();
+    document.removeEventListener('click', this.outside);
+    this.paintChips();
+    if (inside) this.chipButton(filter)?.focus();
+  }
+
+  /** Applies a new state from a chip: it closes the popover (or puts the focus on `focusChip`) and searches. */
+  private choose(next: SearchState, fromPopover = true, focusChip?: Filter): void {
+    this.state = next;
+    if (fromPopover && this.openFilter !== null) this.closePopover();
+    else {
+      this.paintChips();
+      if (focusChip !== undefined) this.chipButton(focusChip)?.focus();
+    }
+    void this.search();
+  }
+
+  private toggle(filter: Filter): void {
+    if (this.openFilter === filter) {
+      this.closePopover();
+      return;
+    }
+    if (this.openFilter !== null) this.closePopover();
+    this.openFilter = filter;
+    this.popover.setAttribute('aria-label', FILTER_NAMES[filter]);
+    this.popover.replaceChildren(...this.popoverBody(filter));
+    this.popover.hidden = false;
+    this.paintChips();
+    this.place(filter);
+    // After this click is done, so that the click that opened it does not close it.
+    setTimeout(() => {
+      if (this.openFilter === filter) document.addEventListener('click', this.outside);
+    }, 0);
+    // The chosen option first, so that a reflex Enter changes nothing.
+    const first =
+      this.popover.querySelector<HTMLElement>('button[aria-pressed="true"]') ??
+      this.popover.querySelector<HTMLElement>('input, button');
+    first?.focus();
+  }
+
+  /** On a wide screen the popover sits under its chip (a phone's is a full-width panel, styles.css). */
+  private place(filter: Filter): void {
+    const popover = this.popover;
+    popover.style.left = '';
+    const chip = this.chipButton(filter);
+    if (chip === null || getComputedStyle(popover).position !== 'absolute') return;
+    const left = (chip.closest<HTMLElement>('.filter') ?? chip).offsetLeft;
+    popover.style.left = `${String(Math.max(0, Math.min(left, (this.chips.parentElement?.clientWidth ?? 0) - popover.offsetWidth)))}px`;
+  }
+
+  private popoverBody(filter: Filter): HTMLElement[] {
+    switch (filter) {
+      case 'time':
+        return this.timePopover();
+      case 'site':
+        return [
+          picker('网站', '输入网站，如 github.com', {
+            options: (typed) => this.siteOptions(typed).catch(() => []),
+            pick: (site) => this.choose({ ...this.state, site }),
+            cancel: () => this.closePopover(),
+            typed: normalizeSite,
+          }),
+        ];
+      case 'type':
+        return [
+          segmented(
+            '类型',
+            [
+              [false, '全部'],
+              [true, '读过'],
+            ],
+            this.state.read,
+            (read) => this.choose({ ...this.state, read }),
+          ),
+        ];
+      case 'dwell':
+        return this.dwellPopover();
+    }
+  }
+
+  private timePopover(): HTMLElement[] {
+    const { today, state } = this;
+    const preset =
+      state.before === '' ? TIME_PRESETS.find(([days]) => presetStart(today, days) === state.after)?.[0] : undefined;
+    const custom = el('div', { class: 'custom', hidden: true });
+    const from = el('input', { type: 'date', 'aria-label': '从', max: today, value: state.after });
+    const to = el('input', {
+      type: 'date',
+      'aria-label': '到',
+      max: today,
+      value: state.before === '' ? '' : addDays(state.before, -1),
+    });
+    // One picked day is that day; picking 到 as well makes a range.
+    from.addEventListener('change', () => {
+      if (to.value === '' || to.value < from.value) to.value = from.value;
+    });
+    const problem = el('p', { class: 'hint warn', hidden: true });
+    const apply = () => {
+      const after = parseDay(from.value) ?? '';
+      const last = parseDay(to.value) ?? after;
+      if (after !== '' && last !== '' && last < after) {
+        problem.textContent = '结束日期不能早于开始日期';
+        problem.hidden = false;
+        return;
+      }
+      this.choose({ ...this.state, after, before: last === '' ? '' : addDays(last, 1) });
+    };
+    custom.append(
+      el(
+        'div',
+        { class: 'range' },
+        el('label', {}, el('span', { class: 'meta' }, '从'), from),
+        el('label', {}, el('span', { class: 'meta' }, '到'), to),
+      ),
+      problem,
+      el('div', { class: 'actions' }, button('确定', apply, { class: 'primary small' })),
+    );
+    const isCustom = preset === undefined && hasRange(state);
+    custom.hidden = !isCustom;
+    const options: (readonly [number | 'custom', string])[] = [...TIME_PRESETS, ['custom', '自定义']];
+    return [
+      segmented<number | 'custom'>('时间', options, isCustom ? 'custom' : (preset ?? null), (value) => {
+        if (value === 'custom') {
+          custom.hidden = false;
+          pressCustom(this.popover);
+          from.focus();
+        } else this.choose({ ...this.state, after: presetStart(today, value), before: '' });
+      }),
+      custom,
+      el(
+        'div',
+        { class: 'actions' },
+        button('任何时间', () => this.choose(clearFilter(this.state, 'time')), { class: 'quiet small' }),
+      ),
+    ];
+  }
+
+  private dwellPopover(): HTMLElement[] {
+    const preset = DWELL_PRESETS.find(([seconds]) => seconds === this.state.dwell)?.[0];
+    const custom = el('div', { class: 'custom', hidden: preset !== undefined });
+    const field = el('input', {
+      type: 'text',
+      'aria-label': '至少停留',
+      placeholder: '如 5m、90s、1h',
+      autocomplete: 'off',
+      value: preset === undefined ? `${String(this.state.dwell)}s` : '',
+    });
+    const problem = el('p', { class: 'hint warn', hidden: true });
+    const apply = () => {
+      const seconds = parseDwell(field.value);
+      if (seconds === null) {
+        problem.textContent = '需要时长，如 5m、90s、1h';
+        problem.hidden = false;
+        return;
+      }
+      this.choose({ ...this.state, dwell: seconds });
+    };
+    field.addEventListener('keydown', (event) => {
+      if (event.key !== 'Enter') return;
+      event.preventDefault();
+      apply();
+    });
+    custom.append(el('div', { class: 'actions' }, field, button('确定', apply, { class: 'primary small' })), problem);
+    const options: (readonly [number | 'custom', string])[] = [...DWELL_PRESETS, ['custom', '自定义']];
+    return [
+      segmented<number | 'custom'>('停留', options, preset ?? 'custom', (value) => {
+        if (value === 'custom') {
+          custom.hidden = false;
+          pressCustom(this.popover);
+          field.focus();
+        } else this.choose({ ...this.state, dwell: value });
+      }),
+      custom,
+    ];
+  }
 
   // ---- the box -------------------------------------------------------------------------------------------------
 
   /** Moves the operators typed so far into chips (`final` on Enter, when the last one is complete too); true when one moved. */
-  const takeTyped = (final: boolean): boolean => {
-    const taken = takeOperators(box.value, state, final, today);
-    const changed = taken.state !== state;
-    showHint(taken.hint);
-    if (taken.text !== box.value) box.value = taken.text;
-    state = taken.state;
-    if (changed) paintChips();
+  private takeTyped(final: boolean): boolean {
+    const taken = takeOperators(this.box.value, this.state, final, this.today);
+    const changed = taken.state !== this.state;
+    this.showHint(taken.hint);
+    if (taken.text !== this.box.value) this.box.value = taken.text;
+    this.state = taken.state;
+    if (changed) this.paintChips();
     return changed;
-  };
-  box.addEventListener('input', () => {
-    if (takeTyped(false)) void search();
-    // Emptied (the box's own ✕, or every character deleted): the search without words, as Escape.
-    else if (box.value === '' && state.q !== '') void search();
-  });
-  form.addEventListener('submit', (event) => {
-    event.preventDefault();
-    takeTyped(true);
-    void search();
-  });
-  box.addEventListener('keydown', (event) => {
-    if (event.key === 'Backspace' && box.value === '') {
-      const last = [...FILTERS].reverse().find((filter) => filterValue(state, filter, today, now) !== null);
+  }
+
+  private onBoxKey(event: KeyboardEvent): void {
+    if (event.key === 'Backspace' && this.box.value === '') {
+      const last = [...FILTERS]
+        .reverse()
+        .find((filter) => filterValue(this.state, filter, this.today, this.now) !== null);
       if (last === undefined) return;
       event.preventDefault();
-      choose(clearFilter(state, last), false);
-    } else if (event.key === 'Escape' && box.value !== '') {
+      this.choose(clearFilter(this.state, last), false);
+    } else if (event.key === 'Escape' && this.box.value !== '') {
       event.preventDefault();
-      box.value = '';
-      showHint('');
-      void search();
+      this.box.value = '';
+      this.showHint('');
+      void this.search();
     }
-  });
+  }
 
   // ---- the results ---------------------------------------------------------------------------------------------
 
-  let searches = 0;
-  let shown: Shown | null = null;
-  let list = el('ul', { class: 'results', 'aria-label': '结果' });
-  const tail = el('div', { class: 'stack' });
-  ctx.keep(() => shown);
-  const paintLine = (asked: SearchState, total: number, more: boolean) => {
-    const plain = !hasWords(asked) && FILTERS.every((filter) => filterValue(asked, filter, today, now) === null);
-    count.textContent = plain ? '最近读过' : `${String(total)}${more ? '+' : ''} 个结果`;
-    sort.hidden = !hasWords(asked);
-    line.hidden = false;
-  };
+  private paintLine(asked: SearchState, total: number, more: boolean): void {
+    const plain =
+      !hasWords(asked) && FILTERS.every((filter) => filterValue(asked, filter, this.today, this.now) === null);
+    this.count.textContent = plain ? '最近读过' : `${String(total)}${more ? '+' : ''} 个结果`;
+    this.sort.hidden = !hasWords(asked);
+    this.line.hidden = false;
+  }
 
-  const paintTail = (current: Shown) => {
+  private paintTail(current: Shown): void {
     fill(
-      tail,
-      current.next === '' ? null : button('加载更多', () => void more(), { class: 'more-results' }),
+      this.tail,
+      current.next === '' ? null : button('加载更多', () => void this.more(), { class: 'more-results' }),
       current.capped ? el('p', { class: 'hint warn cap' }, capText(current.asked)) : null,
     );
-  };
+  }
+
+  private row(result: SearchResult, asked: SearchState): HTMLLIElement {
+    return resultRow(this.ctx, result, asked, highlightWords(asked.q), this.now);
+  }
 
   /** The results of `current`, drawn whole (a search's first page, or the kept results of back). */
-  const paintResults = (current: Shown) => {
-    shown = current;
-    list = el(
+  private paintResults(current: Shown): void {
+    this.shown = current;
+    this.list = el(
       'ul',
       { class: 'results', 'aria-label': '结果' },
-      ...current.results.map((result) => resultRow(ctx, result, current.asked, highlightWords(current.asked.q), now)),
+      ...current.results.map((result) => this.row(result, current.asked)),
     );
-    paintLine(current.asked, current.results.length, current.next !== '');
-    paintTail(current);
-    fill(results, list, tail);
-  };
+    this.paintLine(current.asked, current.results.length, current.next !== '');
+    this.paintTail(current);
+    fill(this.results, this.list, this.tail);
+  }
 
   /** 加载更多: the next ten, added under the others; the focus goes to the first of them. */
-  const more = async () => {
-    const current = shown;
+  private async more(): Promise<void> {
+    const current = this.shown;
     if (current === null || current.next === '') return;
-    const mine = searches;
+    const mine = this.searches;
     let answer;
     try {
       answer = await api.searchPages(searchRequest(current.asked, current.next));
     } catch (error) {
-      if (mine === searches)
+      if (mine === this.searches)
         fill(
-          tail,
-          errorLine(errorMessage(error), () => void more()),
+          this.tail,
+          errorLine(errorMessage(error), () => void this.more()),
         );
       return;
     }
-    if (mine !== searches) return;
-    const added = answer.results.map((result) =>
-      resultRow(ctx, result, current.asked, highlightWords(current.asked.q), now),
-    );
-    shown = {
+    if (mine !== this.searches) return;
+    const added = answer.results.map((result) => this.row(result, current.asked));
+    const shown: Shown = {
       ...current,
       results: [...current.results, ...answer.results],
       next: answer.nextPageToken,
       capped: current.capped || answer.candidatesCapped,
     };
-    list.append(...added);
-    paintLine(shown.asked, shown.results.length, shown.next !== '');
-    paintTail(shown);
+    this.shown = shown;
+    this.list.append(...added);
+    this.paintLine(shown.asked, shown.results.length, shown.next !== '');
+    this.paintTail(shown);
     added[0]?.querySelector<HTMLElement>('a')?.focus();
-  };
+  }
+
+  private showTerms(asked: SearchState): void {
+    this.termsHint.textContent = loneCharactersHint(asked.q);
+    this.termsHint.hidden = this.termsHint.textContent === '';
+  }
+
+  /** A failed search: a query of single Chinese characters, or a day's read budget spent, is not a failure to retry. */
+  private searchFailed(error: unknown): void {
+    this.shown = null;
+    this.line.hidden = true;
+    if (error instanceof ApiError && (error.reason === 'QUERY_NOT_SEARCHABLE' || error.reason === 'SEARCH_OVER_BUDGET'))
+      fill(this.results, el('p', { class: 'hint warn' }, error.message));
+    else
+      fill(
+        this.results,
+        errorLine(errorMessage(error), () => void this.search()),
+      );
+  }
 
   /** Runs the search of the box's words and the chips into `results` (its URL replacing the entry's). */
-  const search = async (): Promise<void> => {
+  async search(): Promise<void> {
     // An operator that does not parse stays in the box with its hint: nothing is searched until it is fixed.
-    const pending = takeOperators(box.value, state, true, today);
+    const pending = takeOperators(this.box.value, this.state, true, this.today);
     if (pending.hint !== '') {
-      showHint(pending.hint);
+      this.showHint(pending.hint);
       return;
     }
-    searches += 1;
-    const mine = searches;
-    state = { ...state, q: box.value.trim() };
-    ctx.replace(toUrl(state));
-    const asked = state;
-    termsHint.textContent = loneCharactersHint(asked.q);
-    termsHint.hidden = termsHint.textContent === '';
-    fill(results, skeleton(4));
+    this.searches += 1;
+    const mine = this.searches;
+    this.state = { ...this.state, q: this.box.value.trim() };
+    this.ctx.replace(toUrl(this.state));
+    const asked = this.state;
+    this.showTerms(asked);
+    fill(this.results, skeleton(4));
     let answer;
     try {
       answer = await api.searchPages(searchRequest(asked, ''));
     } catch (error) {
-      if (mine !== searches) return;
-      shown = null;
-      line.hidden = true;
-      // A query of single Chinese characters only, or a day's read budget spent, is not a failure to retry.
-      if (
-        error instanceof ApiError &&
-        (error.reason === 'QUERY_NOT_SEARCHABLE' || error.reason === 'SEARCH_OVER_BUDGET')
-      )
-        fill(results, el('p', { class: 'hint warn' }, error.message));
-      else
-        fill(
-          results,
-          errorLine(errorMessage(error), () => void search()),
-        );
+      if (mine === this.searches) this.searchFailed(error);
       return;
     }
-    if (mine !== searches) return;
+    if (mine !== this.searches) return;
     const current: Shown = {
       asked,
       results: answer.results,
@@ -555,25 +578,25 @@ export async function renderSearch(ctx: ViewContext): Promise<void> {
       capped: answer.candidatesCapped,
     };
     if (current.results.length === 0) {
-      shown = current;
-      line.hidden = true;
-      fill(results, await noResults(asked, current.capped));
+      this.shown = current;
+      this.line.hidden = true;
+      fill(this.results, await this.noResults(asked, current.capped));
       return;
     }
-    paintResults(current);
-  };
+    this.paintResults(current);
+  }
 
   /** No results: a button per set chip to drop it, what the index covers, and the bound when one was reached. */
-  const noResults = async (asked: SearchState, capped: boolean): Promise<HTMLElement> => {
+  private async noResults(asked: SearchState, capped: boolean): Promise<HTMLElement> {
     const set = FILTERS.flatMap((filter) => {
-      const value = filterValue(asked, filter, today, now);
+      const value = filterValue(asked, filter, this.today, this.now);
       return value === null ? [] : [[filter, value] as const];
     });
     if (!hasWords(asked) && set.length === 0 && !capped)
       return emptyState('还没有读过的页面', '扩展会尝试保存停留 10 秒以上页面的内容，保存后可在这里搜索。');
     let oldest: number | null = null;
     try {
-      const status = await ctx.status();
+      const status = await this.ctx.status();
       oldest = ms(status.oldestIndexedTextTime);
     } catch {
       // The status is the header's to report.
@@ -587,7 +610,9 @@ export async function renderSearch(ctx: ViewContext): Promise<void> {
             'div',
             { class: 'actions center' },
             ...set.map(([filter, value]) =>
-              button(`去掉 ${FILTER_NAMES[filter]}：${value}`, () => choose(clearFilter(state, filter), false)),
+              button(`去掉 ${FILTER_NAMES[filter]}：${value}`, () =>
+                this.choose(clearFilter(this.state, filter), false),
+              ),
             ),
           ),
       capped ? el('p', { class: 'hint warn cap' }, capText(asked)) : null,
@@ -600,50 +625,69 @@ export async function renderSearch(ctx: ViewContext): Promise<void> {
             `正文搜索覆盖 ${monthText(oldest)} 起，更早的页面只按标题和网址搜索（全文仍在页面详情和 Dropbox 归档里）`,
           ),
     );
-  };
+  }
 
   // ↓ ↑ or j k between results, ↓ from the box to the first; Enter opens the focused one (it is a link).
-  const onKey = (event: KeyboardEvent) => {
+  private readonly onKey = (event: KeyboardEvent): void => {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
-    const links = [...results.querySelectorAll<HTMLElement>('.result-link')];
+    const links = [...this.results.querySelectorAll<HTMLElement>('.result-link')];
     const index = links.findIndex((link) => link === document.activeElement);
-    const arrow = event.key === 'ArrowDown' || event.key === 'ArrowUp';
-    let to: number;
-    if (event.target === box) {
-      if (event.key !== 'ArrowDown') return;
-      to = 0;
-    } else if (
-      typing(event) ||
-      (!arrow && event.key !== 'j' && event.key !== 'k') ||
-      (index === -1 && event.key !== 'j')
-    ) {
-      // A result has the focus for ↑ ↓ and k; j from anywhere else starts at the first.
-      return;
-    } else {
-      to = index + (event.key === 'ArrowDown' || event.key === 'j' ? 1 : -1);
-    }
-    if (links.length === 0) return;
+    const to = resultTarget(event, this.box, index);
+    if (to === null || links.length === 0) return;
     event.preventDefault();
-    if (to < 0) box.focus();
+    if (to < 0) this.box.focus();
     else links[Math.min(links.length - 1, to)]?.focus();
   };
-  document.addEventListener('keydown', onKey);
-  ctx.onLeave(() => {
-    document.removeEventListener('keydown', onKey);
-  });
 
-  paintChips();
-  markSort();
-  // Back from a page's detail: the results as they were, without a search.
-  const kept = restoredResults(ctx, state);
-  if (kept !== null && kept.results.length > 0) {
-    termsHint.textContent = loneCharactersHint(kept.asked.q);
-    termsHint.hidden = termsHint.textContent === '';
-    paintResults(kept);
-    return;
+  /** Wires the popover, the box, the form and the keys, and their cleanup when the view is left. */
+  listen(): void {
+    const { ctx, box } = this;
+    this.popover.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.closePopover();
+    });
+    ctx.onLeave(() => {
+      document.removeEventListener('click', this.outside);
+    });
+    box.addEventListener('input', () => {
+      if (this.takeTyped(false)) void this.search();
+      // Emptied (the box's own ✕, or every character deleted): the search without words, as Escape.
+      else if (box.value === '' && this.state.q !== '') void this.search();
+    });
+    this.form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.takeTyped(true);
+      void this.search();
+    });
+    box.addEventListener('keydown', (event) => this.onBoxKey(event));
+    ctx.keep(() => this.shown);
+    document.addEventListener('keydown', this.onKey);
+    ctx.onLeave(() => {
+      document.removeEventListener('keydown', this.onKey);
+    });
   }
-  if (ctx.host.desktop()) box.focus();
-  await search();
+
+  /** The first paint: back from a page's detail shows the results as they were, without a search. */
+  async start(): Promise<void> {
+    this.paintChips();
+    this.markSort();
+    const kept = restoredResults(this.ctx, this.state);
+    if (kept !== null && kept.results.length > 0) {
+      this.showTerms(kept.asked);
+      this.paintResults(kept);
+      return;
+    }
+    if (this.ctx.host.desktop()) this.box.focus();
+    await this.search();
+  }
+}
+
+export async function renderSearch(ctx: ViewContext): Promise<void> {
+  const view = new SearchView(ctx);
+  view.listen();
+  await view.start();
 }
 
 /** One result: title and snippet with the query's words marked; site, date, focus and visits. */

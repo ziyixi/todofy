@@ -1,97 +1,10 @@
-import { createHash, createHmac } from 'node:crypto';
-import { DatabaseSync } from 'node:sqlite';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import type { NewsletterConfigSync } from '@ziyixi/proto/fleet/telemetry/v1/host_report_wire';
 import fixture from '../../../contracts/fleet-report-v1/fixtures/healthy.json';
 import appsFixture from '../../../contracts/fleet-report-v1/fixtures/workload_apps.json';
 import inventoryFixture from '../../../contracts/fleet-report-v1/fixtures/workload_inventory.json';
-import type { Env } from '../src/env.ts';
 import { DAEMON_UNKNOWN_GRACE_MS, dueDeliveryDate, statusSnapshot, WORKLOAD_UNREADY_GRACE_MS } from '../src/health.ts';
-import { handleRequest } from '../src/http.ts';
-import { Ops, VpsOps } from '../src/ops.ts';
-import { handleReceipt } from '../src/receipt.ts';
-import {
-  freshness,
-  MAX_REPORT_BYTES,
-  parseReport,
-  REPORT_KEY_ID,
-  REPORT_PATH,
-  ReceiptError,
-  reportCodes,
-} from '../src/report.ts';
-import { FleetState } from '../src/state.ts';
-
-function createFleetState(overrides: Partial<Env> = {}): { db: DatabaseSync; state: FleetState; env: Env } {
-  const db = new DatabaseSync(':memory:');
-  let depth = 0;
-  const sql = {
-    exec<T extends Record<string, SqlStorageValue>>(query: string, ...bindings: unknown[]) {
-      const trimmed = query.trim();
-      const stmt = db.prepare(trimmed);
-      const params = bindings as (string | number | bigint | Uint8Array | null)[];
-      if (/^(SELECT|PRAGMA|WITH)\b/i.test(trimmed)) {
-        const rows = stmt.all(...params) as unknown as T[];
-        return {
-          toArray: () => rows,
-          one: () => {
-            const first = rows[0];
-            if (rows.length !== 1 || !first) throw new Error(`Expected 1 row, got ${String(rows.length)}`);
-            return first;
-          },
-          [Symbol.iterator]: () => rows[Symbol.iterator](),
-        };
-      }
-      stmt.run(...params);
-      const empty: T[] = [];
-      return {
-        toArray: () => empty,
-        one: () => {
-          throw new Error('Expected 1 row');
-        },
-        [Symbol.iterator]: () => empty[Symbol.iterator](),
-      };
-    },
-  } as unknown as SqlStorage;
-  const ctx = {
-    storage: {
-      sql,
-      transactionSync<T>(fn: () => T): T {
-        const sp = `sp_${String(++depth)}`;
-        db.exec(`SAVEPOINT ${sp}`);
-        try {
-          const result = fn();
-          db.exec(`RELEASE SAVEPOINT ${sp}`);
-          return result;
-        } catch (err) {
-          db.exec(`ROLLBACK TO SAVEPOINT ${sp}`);
-          db.exec(`RELEASE SAVEPOINT ${sp}`);
-          throw err;
-        } finally {
-          depth -= 1;
-        }
-      },
-    },
-  } as unknown as DurableObjectState;
-  const holder: { state?: FleetState } = {};
-  const env: Env = {
-    FLEET: {
-      idFromName: (name: string) => name as unknown as DurableObjectId,
-      get: () => holder.state as unknown as DurableObjectStub<FleetState>,
-    } as unknown as DurableObjectNamespace<FleetState>,
-    ASSETS: { fetch: () => Promise.resolve(new Response('ok')) } as unknown as Fetcher,
-    PUBLIC_HOST: 'fleet.example.test',
-    ACCESS_ISSUER: 'https://issuer.example.test',
-    ACCESS_AUDIENCE: 'b'.repeat(64),
-    HOST_KEY: 'vps',
-    HOST_EPOCH: '1',
-    REPORT_HMAC_KEY: 'a'.repeat(64),
-    BUILD_SHA: '1'.repeat(40),
-    ...overrides,
-  };
-  const state = new FleetState(ctx, env);
-  holder.state = state;
-  return { db, state, env };
-}
+import { freshness, parseReport, reportCodes } from '../src/report.ts';
 
 const NOW = Date.parse('2026-10-03T00:00:00Z');
 const read = (value: unknown = fixture) => parseReport(JSON.stringify(value), 'vps', '1', NOW);
@@ -130,10 +43,12 @@ const delivered = (state: string, time: string) => {
   return { ...report, newsletter: { ...report.newsletter, latest_delivery_state: state, latest_delivery_time: time } };
 };
 const codes = (report: unknown, now = NOW) =>
-  statusSnapshot('newsletter', read(report), now, now, 'fleet.example.test').signals.map((item) => item.code);
+  statusSnapshot('newsletter', read(report), now, now, { publicHost: 'fleet.example.test' }).signals.map(
+    (item) => item.code,
+  );
 
 const newsletterStatus = (report: unknown) =>
-  statusSnapshot('newsletter', read(report), NOW, NOW, 'fleet.example.test');
+  statusSnapshot('newsletter', read(report), NOW, NOW, { publicHost: 'fleet.example.test' });
 const classifiedReport = () => ({
   ...fixture,
   newsletter: {
@@ -203,7 +118,7 @@ describe('metadata report boundary', () => {
       configured_daemons: configured,
     });
     const severity = (since?: (code: string) => number | null) =>
-      statusSnapshot('fleet', report, NOW, NOW, 'fleet.example.test', since).signals.find(
+      statusSnapshot('fleet', report, NOW, NOW, { publicHost: 'fleet.example.test', since }).signals.find(
         (item) => item.code === 'daemon_ssh_unknown',
       )?.severity;
     expect(severity(() => NOW - 60_000)).toBe('warning');
@@ -216,8 +131,7 @@ describe('metadata report boundary', () => {
         read({ ...fixture, daemons: { ...failed, cloudflared: { state: 'active' } }, configured_daemons: failed }),
         NOW,
         NOW,
-        'fleet.example.test',
-        () => NOW,
+        { publicHost: 'fleet.example.test', since: () => NOW },
       ).signals,
     ).toContainEqual({ code: 'daemon_ssh_failed', severity: 'critical', metrics: {} });
   });
@@ -400,7 +314,7 @@ describe('independent workload inventory', () => {
   it('waits out a rollout before warning about an unready workload, and counts workloads for Home', () => {
     const report = read(inventoryFixture);
     const status = (since?: (code: string) => number | null) =>
-      statusSnapshot('fleet', report, NOW, NOW, 'fleet.example.test', since);
+      statusSnapshot('fleet', report, NOW, NOW, { publicHost: 'fleet.example.test', since });
     const unready = (since?: (code: string) => number | null) =>
       status(since).signals.find((item) => item.code === 'workload_unready');
     expect(unready(() => NOW - 60_000)).toBeUndefined();
@@ -411,12 +325,15 @@ describe('independent workload inventory', () => {
     });
     expect(unready()).toMatchObject({ severity: 'warning' });
     expect(status().counters).toMatchObject({ workloads: 2, workloads_unready: 1, jobs_failed: 0 });
-    const apps = statusSnapshot('fleet', read(appsFixture), NOW, NOW, 'fleet.example.test', () => NOW);
+    const apps = statusSnapshot('fleet', read(appsFixture), NOW, NOW, {
+      publicHost: 'fleet.example.test',
+      since: () => NOW,
+    });
     expect(apps.signals).toContainEqual({ code: 'workload_job_failed', severity: 'warning', metrics: { count: 1 } });
     expect(apps.counters).toMatchObject({ workloads: 4, workloads_unready: 0, jobs_failed: 1 });
     const partial = read({ ...appsFixture, workload_inventory: { state: 'truncated', workloads: [] } });
     expect(
-      statusSnapshot('fleet', partial, NOW, NOW, 'fleet.example.test').signals.find(
+      statusSnapshot('fleet', partial, NOW, NOW, { publicHost: 'fleet.example.test' }).signals.find(
         (item) => item.code === 'workload_inventory_incomplete',
       ),
     ).toEqual({ code: 'workload_inventory_incomplete', severity: 'info', metrics: {} });
@@ -439,7 +356,10 @@ describe('independent workload inventory', () => {
     const report = read({ ...appsFixture, workload_inventory: inventory });
     const workload = (app: string) =>
       Object.fromEntries(
-        statusSnapshot(app, report, NOW, NOW, 'fleet.example.test', () => NOW - WORKLOAD_UNREADY_GRACE_MS)
+        statusSnapshot(app, report, NOW, NOW, {
+          publicHost: 'fleet.example.test',
+          since: () => NOW - WORKLOAD_UNREADY_GRACE_MS,
+        })
           .signals.filter((item) => item.code.startsWith('workload_'))
           .map((item) => [item.code, item.metrics.count]),
       );
@@ -448,7 +368,8 @@ describe('independent workload inventory', () => {
     // Newsletter: its other Deployment and its job; its own process is judged by its process evidence.
     expect(workload('newsletter')).toEqual({ workload_unready: 1, workload_job_failed: 1 });
     expect(workload('codex-gateway')).toEqual({});
-    const counters = (app: string) => statusSnapshot(app, report, NOW, NOW, 'fleet.example.test').counters;
+    const counters = (app: string) =>
+      statusSnapshot(app, report, NOW, NOW, { publicHost: 'fleet.example.test' }).counters;
     expect(counters('fleet')).toMatchObject({ workloads: 7, workloads_unready: 4, jobs_failed: 3 });
     expect(counters('newsletter')).toMatchObject({ workloads: 3, workloads_unready: 2, jobs_failed: 1 });
   });
@@ -479,7 +400,7 @@ describe('independent workload inventory', () => {
     expect(report.workload_inventory?.workloads?.[1]?.image_pull_failed).toBe(true);
     expect(reportCodes(report)).toEqual(['workload_image_pull_failed', 'workload_unready']);
     const pull = (app: string, since: number) =>
-      statusSnapshot(app, report, NOW, NOW, 'fleet.example.test', () => since).signals.find(
+      statusSnapshot(app, report, NOW, NOW, { publicHost: 'fleet.example.test', since: () => since }).signals.find(
         (item) => item.code === 'workload_image_pull_failed',
       );
     expect(pull('fleet', NOW - 60_000)).toBeUndefined();
@@ -502,11 +423,13 @@ describe('independent workload inventory', () => {
       workloads: [{ workload_key: 'sample-api', state: 'ready', readiness_probe: true, app: 'sample' }],
       jobs: [{ workload_key: 'sample-backup', state: 'degraded', readiness_probe: false, app: 'sample' }],
     };
-    const status = statusSnapshot('sample', read({ ...appsFixture, workload_inventory: inventory }), NOW, NOW, 'h');
+    const status = statusSnapshot('sample', read({ ...appsFixture, workload_inventory: inventory }), NOW, NOW, {
+      publicHost: 'h',
+    });
     expect(status).toMatchObject({ app: 'sample', health: 'degraded' });
     expect(status.signals).toEqual([{ code: 'workload_job_failed', severity: 'warning', metrics: { count: 1 } }]);
     expect(status.counters).toMatchObject({ workloads: 2, workloads_unready: 0, jobs_failed: 1 });
-    expect(statusSnapshot('sample', null, null, NOW, 'h').signals).toEqual([
+    expect(statusSnapshot('sample', null, null, NOW, { publicHost: 'h' }).signals).toEqual([
       { code: 'host_never_seen', severity: 'warning', metrics: {} },
     ]);
   });
@@ -574,7 +497,7 @@ describe('Newsletter process and release projection', () => {
       'newsletter_side_effect_unknown',
     );
     expect(reportCodes(read(report))).toEqual(['newsletter_unknown']);
-    expect(statusSnapshot('fleet', read(report), NOW, NOW, 'fleet.example.test')).toMatchObject({
+    expect(statusSnapshot('fleet', read(report), NOW, NOW, { publicHost: 'fleet.example.test' })).toMatchObject({
       health: 'ok',
       signals: [],
     });
@@ -615,7 +538,7 @@ describe('Newsletter process and release projection', () => {
   it('keeps the side-effect batch stable as the heartbeat ages and names a new batch by revision', () => {
     const { report, item } = historicalUnknown({ delivery: 1, workflow_attempts: 31 });
     const before = newsletterStatus(report);
-    const later = statusSnapshot('newsletter', read(report), NOW, NOW + 60_000, 'fleet.example.test');
+    const later = statusSnapshot('newsletter', read(report), NOW, NOW + 60_000, { publicHost: 'fleet.example.test' });
     expect(later.signals).toEqual(before.signals);
     expect(later.counters.heartbeat_age_seconds).not.toBe(before.counters.heartbeat_age_seconds);
     report.newsletter.unknown_by_kind.delivery = 2;
@@ -854,7 +777,9 @@ describe('the deployment daemon operations channel', () => {
   it('warns on Fleet when the daemon refused its operations settings, and is quiet otherwise', () => {
     expect(reportCodes(read(fixture))).not.toContain('ops_channel_invalid');
     expect(reportCodes(read(channel('invalid')))).toContain('ops_channel_invalid');
-    const signals = statusSnapshot('fleet', read(channel('invalid')), NOW, NOW, 'fleet.example.test').signals;
+    const signals = statusSnapshot('fleet', read(channel('invalid')), NOW, NOW, {
+      publicHost: 'fleet.example.test',
+    }).signals;
     expect(signals).toContainEqual({ code: 'ops_channel_invalid', severity: 'warning', metrics: {} });
     expect(() => read(channel('on'))).toThrow('invalid_report');
   });
@@ -874,9 +799,11 @@ describe('pinned host components', () => {
       { component: 'cloudflared', state: 'outdated' },
     ]);
     expect(reportCodes(read(outdated))).toContain('host_component_outdated');
-    const signals = statusSnapshot('fleet', read(outdated), NOW, NOW, 'fleet.example.test').signals;
+    const signals = statusSnapshot('fleet', read(outdated), NOW, NOW, { publicHost: 'fleet.example.test' }).signals;
     expect(signals).toContainEqual({ code: 'host_component_outdated', severity: 'warning', metrics: {} });
-    const newsletter = statusSnapshot('newsletter', read(outdated), NOW, NOW, 'fleet.example.test').signals;
+    const newsletter = statusSnapshot('newsletter', read(outdated), NOW, NOW, {
+      publicHost: 'fleet.example.test',
+    }).signals;
     expect(newsletter.map((item) => item.code)).not.toContain('host_component_outdated');
   });
   it('refuses a component or state outside the contract', () => {
@@ -915,7 +842,9 @@ describe('Codex gateway process projection', () => {
   }
 
   it('reports its verified process while Newsletter is paused', () => {
-    expect(statusSnapshot('codex-gateway', gatewayReport(), NOW, NOW, 'fleet.example.test')).toMatchObject({
+    expect(
+      statusSnapshot('codex-gateway', gatewayReport(), NOW, NOW, { publicHost: 'fleet.example.test' }),
+    ).toMatchObject({
       app: 'codex-gateway',
       health: 'ok',
       signals: [],
@@ -924,16 +853,18 @@ describe('Codex gateway process projection', () => {
     });
   });
   it('keeps failed gateway process evidence visible without calling inference', () => {
-    const status = statusSnapshot('codex-gateway', gatewayReport('unknown'), NOW, NOW, 'fleet.example.test');
+    const status = statusSnapshot('codex-gateway', gatewayReport('unknown'), NOW, NOW, {
+      publicHost: 'fleet.example.test',
+    });
     expect(status.health).toBe('degraded');
     expect(status.signals.map((item) => item.code)).toEqual(['codex_gateway_unavailable', 'deployment_pending']);
   });
   it('shows a degraded gateway as its login, not as an outage or a pending release', () => {
     const report = gatewayReport('degraded');
-    const status = statusSnapshot('codex-gateway', report, NOW, NOW, 'fleet.example.test');
+    const status = statusSnapshot('codex-gateway', report, NOW, NOW, { publicHost: 'fleet.example.test' });
     expect(status.signals).toEqual([{ code: 'codex_login_invalid', severity: 'warning', metrics: {} }]);
     const fleetCodes = (value: ReturnType<typeof gatewayReport>) =>
-      statusSnapshot('fleet', value, NOW, NOW, 'fleet.example.test').signals.map((item) => item.code);
+      statusSnapshot('fleet', value, NOW, NOW, { publicHost: 'fleet.example.test' }).signals.map((item) => item.code);
     expect(fleetCodes(report)).toEqual(fleetCodes(gatewayReport()));
   });
 });
@@ -964,7 +895,7 @@ describe('Newsletter configuration observation', () => {
       NOW,
     );
   const configStatus = (config: unknown = CONFIG) =>
-    statusSnapshot('newsletter', configReport(config), NOW, NOW, 'fleet.example.test');
+    statusSnapshot('newsletter', configReport(config), NOW, NOW, { publicHost: 'fleet.example.test' });
   const signal = (state: string, severity = 'info') => ({ code: `newsletter_config_${state}`, severity, metrics: {} });
 
   it('compares the observed identity pair and projects only numeric clocks to Home', () => {
@@ -1030,12 +961,12 @@ describe('Newsletter configuration observation', () => {
   );
   it('keeps an older producer without the optional config child unobserved', () => {
     const legacy = parseReport(JSON.stringify(fixture), 'vps', '1', NOW);
-    expect(statusSnapshot('newsletter', legacy, NOW, NOW, 'fleet.example.test').signals).toContainEqual(
+    expect(statusSnapshot('newsletter', legacy, NOW, NOW, { publicHost: 'fleet.example.test' }).signals).toContainEqual(
       signal('unobserved'),
     );
   });
   it('does not reuse config signals or clocks after the host observation becomes stale', () => {
-    const view = statusSnapshot('newsletter', configReport(), NOW, NOW + 600_001, 'fleet.example.test');
+    const view = statusSnapshot('newsletter', configReport(), NOW, NOW + 600_001, { publicHost: 'fleet.example.test' });
     expect(view.signals).toEqual([{ code: 'host_stale', severity: 'warning', metrics: {} }]);
     expect(view.counters).toEqual({ heartbeat_age_seconds: 600 });
   });
@@ -1063,254 +994,5 @@ describe('Newsletter configuration observation', () => {
     { url: 'https://private.invalid' },
   ])('rejects unsafe configuration metadata %j', (patch) => {
     expect(() => configReport({ ...CONFIG, ...patch })).toThrow('invalid_report');
-  });
-});
-
-describe('FleetState change tracking, retention cap, and ops entrypoints', () => {
-  const hashText = (text: string) => createHash('sha256').update(text).digest('hex');
-
-  it('records state transitions (first_receipt, added, resolved) and caps change history at 256 rows', () => {
-    const { db, state } = createFleetState();
-    const firstText = JSON.stringify({ ...fixture, sequence: 1, receipt_id: '11111111-2222-4333-8444-555555555501' });
-    const firstHash = hashText(firstText);
-    expect(state.accept(firstText, firstHash, NOW)).toEqual({ accepted: true, sequence: 1 });
-    // Duplicate retry with identical hash is idempotent and adds no change row.
-    expect(state.accept(firstText, firstHash, NOW)).toEqual({ accepted: false, sequence: 1 });
-    expect(() => state.accept(firstText, '0'.repeat(64), NOW)).toThrow(ReceiptError);
-
-    // Alternate ssh failed / active across 135 sequences (> 256 state transitions) to verify the 256-entry cap.
-    for (let seq = 2; seq <= 270; seq += 1) {
-      const sshState = seq % 2 === 0 ? 'failed' : 'active';
-      const payload = JSON.stringify({
-        ...fixture,
-        sequence: seq,
-        receipt_id: `11111111-2222-4333-8444-${String(seq).padStart(12, '0')}`,
-        daemons: { ...fixture.daemons, ssh: { state: sshState } },
-      });
-      expect(state.accept(payload, hashText(payload), NOW)).toEqual({ accepted: true, sequence: seq });
-    }
-
-    const totalChanges = (db.prepare('SELECT COUNT(*) AS n FROM changes').get() as { n: number }).n;
-    expect(totalChanges).toBe(256);
-
-    const view = JSON.parse(state.view(NOW)) as { changes: { code: string }[] };
-    expect(view.changes).toHaveLength(32);
-    expect(view.changes[0]?.code).toBe('daemon_ssh_failed');
-    expect(view.changes[1]?.code).toBe('resolved_daemon_ssh_failed');
-  });
-
-  it('delegates Ops and VpsOps (by its props) status() and rejects setGuard()', async () => {
-    const { env } = createFleetState();
-    const ctx = (props?: unknown) => ({ props }) as unknown as ExecutionContext;
-    const fleetOps = new Ops(ctx(), env);
-    expect((await fleetOps.status()).app).toBe('fleet');
-    for (const app of ['newsletter', 'codex-gateway']) {
-      const vps = new VpsOps(ctx({ app }), env);
-      expect((await vps.status()).app).toBe(app);
-      expect(() => vps.setGuard()).toThrow('invalid_input');
-    }
-    // Only an app Fleet reports for (STATUS_APPS, generated from app.toml), named by the binding.
-    for (const props of [undefined, {}, { app: 'fleet' }, { app: 'mail-hero' }, { app: 1 }]) {
-      await expect(new VpsOps(ctx(props), env).status()).rejects.toThrow('invalid_input');
-    }
-    expect(() => fleetOps.setGuard()).toThrow('invalid_input');
-  });
-});
-
-describe('HTTP and receipt error surfaces (http.ts & receipt.ts)', () => {
-  const signBytes = (secret: string, bytes: Uint8Array) => {
-    const key = Uint8Array.from(secret.match(/../g)?.map((h) => Number.parseInt(h, 16)) ?? []);
-    return createHmac('sha256', key).update(bytes).digest('hex');
-  };
-
-  it('rejects malformed receipt methods, headers, unconfigured HMAC key, empty/invalid UTF-8/oversized bodies, and DO exceptions', async () => {
-    const { env } = createFleetState();
-    const url = `https://fleet.example.test${REPORT_PATH}`;
-
-    // 405 Method Not Allowed
-    const getRes = await handleReceipt(new Request(url, { method: 'GET' }), env, NOW);
-    expect(getRes.status).toBe(405);
-    expect(getRes.headers.get('allow')).toBe('POST');
-
-    // 415 Unsupported Media Type
-    const textRes = await handleReceipt(
-      new Request(url, { method: 'POST', headers: { 'content-type': 'text/plain' }, body: '{}' }),
-      env,
-      NOW,
-    );
-    expect(textRes.status).toBe(415);
-
-    // 401 Missing x-fleet-key-id or malformed signature
-    const noKeyRes = await handleReceipt(
-      new Request(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-fleet-signature': 'a'.repeat(64) },
-        body: '{}',
-      }),
-      env,
-      NOW,
-    );
-    expect(noKeyRes.status).toBe(401);
-
-    // 503 Unconfigured REPORT_HMAC_KEY
-    const unconfiguredRes = await handleReceipt(
-      new Request(url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-fleet-key-id': REPORT_KEY_ID,
-          'x-fleet-signature': 'a'.repeat(64),
-        },
-        body: '{}',
-      }),
-      { ...env, REPORT_HMAC_KEY: '' },
-      NOW,
-    );
-    expect(unconfiguredRes.status).toBe(503);
-
-    // 400 Empty (null) body
-    const emptyBodyRes = await handleReceipt(
-      new Request(url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-fleet-key-id': REPORT_KEY_ID,
-          'x-fleet-signature': 'a'.repeat(64),
-        },
-      }),
-      env,
-      NOW,
-    );
-    expect(emptyBodyRes.status).toBe(400);
-
-    // 400 Invalid UTF-8 bytes with valid HMAC signature
-    const badUtf8 = new Uint8Array([0xff, 0xfe]);
-    const badUtf8Res = await handleReceipt(
-      new Request(url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-fleet-key-id': REPORT_KEY_ID,
-          'x-fleet-signature': signBytes(env.REPORT_HMAC_KEY ?? '', badUtf8),
-        },
-        body: badUtf8,
-      }),
-      env,
-      NOW,
-    );
-    expect(badUtf8Res.status).toBe(400);
-
-    // 413 Oversized body
-    const huge = new Uint8Array(MAX_REPORT_BYTES + 1);
-    const hugeRes = await handleReceipt(
-      new Request(url, {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'x-fleet-key-id': REPORT_KEY_ID,
-          'x-fleet-signature': 'a'.repeat(64),
-        },
-        body: huge,
-      }),
-      env,
-      NOW,
-    );
-    expect(hugeRes.status).toBe(413);
-
-    // 503 Unexpected DO exception
-    const validBytes = new TextEncoder().encode(JSON.stringify(fixture));
-    const validSig = signBytes(env.REPORT_HMAC_KEY ?? '', validBytes);
-    const brokenEnv: Env = {
-      ...env,
-      FLEET: {
-        idFromName: (name: string) => name as unknown as DurableObjectId,
-        get: () =>
-          ({ accept: () => Promise.reject(new Error('sqlite_io_error')) }) as unknown as DurableObjectStub<FleetState>,
-      } as unknown as DurableObjectNamespace<FleetState>,
-    };
-    const doErrRes = await handleReceipt(
-      new Request(url, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', 'x-fleet-key-id': REPORT_KEY_ID, 'x-fleet-signature': validSig },
-        body: validBytes,
-      }),
-      brokenEnv,
-      NOW,
-    );
-    expect(doErrRes.status).toBe(503);
-    expect(await doErrRes.json()).toEqual({ error: 'unavailable' });
-  });
-
-  it('handles owner HTTP surface: wrong host 404, auth 503, non-GET 405, non-empty pageToken 400, DO exception 503, unknown /api/* 404, and asset fallback', async () => {
-    const { env } = createFleetState({
-      DEV_AUTH_BYPASS: 'true',
-      DEV_NOW: '2026-10-03T00:00:00Z',
-      ACCESS_OWNER: 'owner@example.test',
-    });
-
-    // Wrong host / non-local HTTP -> 404
-    const wrongHost = await handleRequest(new Request('https://wrong.example.test/api/v1/status'), env);
-    expect(wrongHost.status).toBe(404);
-
-    // Auth not_configured / keys_unavailable -> 503
-    const noBypassEnv: Env = { ...env, DEV_AUTH_BYPASS: 'false' };
-    const unconfiguredAuth = await handleRequest(new Request('https://fleet.example.test/api/v1/status'), {
-      ...noBypassEnv,
-      ACCESS_AUDIENCE: '',
-    });
-    expect(unconfiguredAuth.status).toBe(503);
-
-    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('network_down')));
-    const keysUnavailableAuth = await handleRequest(
-      new Request('https://fleet.example.test/api/v1/status', {
-        headers: { 'cf-access-jwt-assertion': 'eyJhbGciOiJSUzI1NiIsImtpZCI6ImxIn0.e30.sig' },
-      }),
-      {
-        ...noBypassEnv,
-        ACCESS_ISSUER: 'https://issuer.example.test',
-        ACCESS_AUDIENCE: 'b'.repeat(64),
-        ACCESS_OWNER: 'owner@example.test',
-      },
-    );
-    expect(keysUnavailableAuth.status).toBe(503);
-    vi.unstubAllGlobals();
-
-    // Non-GET/HEAD on owner surface -> 405
-    const postOwner = await handleRequest(new Request('http://127.0.0.1/api/v1/status', { method: 'POST' }), env);
-    expect(postOwner.status).toBe(405);
-    expect(postOwner.headers.get('allow')).toBe('GET, HEAD');
-
-    // listNodes with non-empty page_token -> 400
-    const badPageToken = await handleRequest(new Request('http://127.0.0.1/api/v1/nodes?page_token=next'), env);
-    expect(badPageToken.status).toBe(400);
-
-    // Unknown /api/* route -> 404
-    const unknownApi = await handleRequest(new Request('http://127.0.0.1/api/v1/unknown'), env);
-    expect(unknownApi.status).toBe(404);
-
-    // A subpath of the receipt (which Access's bypass also covers) is no receipt: the owner surface answers it.
-    const receiptSubpath = await handleRequest(new Request(`http://127.0.0.1${REPORT_PATH}/extra`), env);
-    expect(receiptSubpath.status).toBe(404);
-    const postSubpath = await handleRequest(
-      new Request(`http://127.0.0.1${REPORT_PATH}/extra`, { method: 'POST', body: '{}' }),
-      env,
-    );
-    expect(postSubpath.status).toBe(405);
-
-    // DO exception in fromState -> 503
-    const brokenDoEnv: Env = {
-      ...env,
-      FLEET: {
-        idFromName: (name: string) => name as unknown as DurableObjectId,
-        get: () => ({ view: () => Promise.reject(new Error('do_down')) }) as unknown as DurableObjectStub<FleetState>,
-      } as unknown as DurableObjectNamespace<FleetState>,
-    };
-    const doFailure = await handleRequest(new Request('http://127.0.0.1/api/v1/fleetStatus'), brokenDoEnv);
-    expect(doFailure.status).toBe(503);
-
-    // Asset fallback with STRICT_CSP
-    const assetRes = await handleRequest(new Request('http://127.0.0.1/'), env);
-    expect(assetRes.status).toBe(200);
-    expect(assetRes.headers.get('content-security-policy')).toContain("default-src 'self'");
   });
 });

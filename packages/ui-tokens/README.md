@@ -20,7 +20,9 @@ import { SERIES, HUES, contrast, parseTokens, resolveToken } from '@ziyixi/ui-to
   `--pc-gain`/`--pc-loss`, type (`--pc-font-sans`, `--pc-font-mono`, `--pc-font-read`, `--pc-text-xs..num`), space
   (`--pc-space-1..7`, 4 to 48 px), shape and size (`--pc-radius-s/m/l` 6/8/12 px, `--pc-control-h`, `--pc-touch`,
   `--pc-content-narrow` 768 px, `--pc-content` 1232 px), `--pc-shadow-overlay` (overlays only), `--pc-backdrop` and
-  `--pc-motion-fast`/`--pc-motion` (0 under reduced motion).
+  `--pc-motion-fast`/`--pc-motion` (0 under reduced motion). Two app-specific colour groups keep older palettes out of
+  app stylesheets: `--pc-light-content` (a white ground in both schemes, for content drawn for a white page) and
+  `--pc-recall-options-*` (the recall extension's options page).
 - **Component kit** (used by [`@ziyixi/ui-kit`](../ui-kit/README.md) and, generated, by the Mac app): control
   heights `--pc-button-h`/`-s` (30/26 px), `--pc-field-h` (32), `--pc-row-h` (menu rows, 30), `--pc-tag-h` (22), larger
   on a touch screen (`pointer: coarse`); `--pc-radius-xs` and `--pc-radius-pop` (13, floating layers); frosted glass

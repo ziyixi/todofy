@@ -1,4 +1,4 @@
-import { useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { MAX_LANE_TASKS } from './planning-outcomes';
 import { moved, pendingTask, predictLaneOrder } from './plan-updates';
 import type { LaneId, PlanningTask, PlusActions, RunOperation } from './model';
@@ -47,4 +47,39 @@ export function useLaneReorder(actions: PlusActions, run: RunOperation) {
     );
     return true;
   };
+}
+
+/**
+ * A card reordered keeps keyboard focus on its grip, though React moves its node. `cards` selects
+ * the cards in the container, each naming its outcome in `data-outcome-id`; the grip is the
+ * `.review-drag-handle` beside the card. Focus moves only where it was lost or is still in the
+ * container; it is never pulled back from elsewhere. Returns the container's ref and the call that
+ * names the moved card.
+ */
+export function useGripRefocus<T extends HTMLElement>(cards: string) {
+  const container = useRef<T>(null);
+  const [moved, setMoved] = useState<{ id: string }>();
+  const handled = useRef<object>(undefined);
+  useEffect(() => {
+    const root = container.current;
+    if (!moved || handled.current === moved || !root) return;
+    handled.current = moved;
+    const active = (root.getRootNode() as Document | ShadowRoot).activeElement;
+    if (active && active !== document.body && !root.contains(active)) return;
+    [...root.querySelectorAll<HTMLElement>(cards)]
+      .find((card) => card.dataset.outcomeId === moved.id)
+      ?.parentElement?.querySelector<HTMLElement>('.review-drag-handle')
+      ?.focus();
+  }, [moved, cards]);
+  return { container, refocus: (id: string) => setMoved({ id }) };
+}
+
+/**
+ * Where a card dragged over a sortable one lands: before it when moving earlier, after it when
+ * moving later. None unless `over` (the drag is over this card from another one) and the drag's
+ * own position `from` is known.
+ */
+export function insertSide(position: number, from: number | undefined, over: boolean): 'before' | 'after' | undefined {
+  if (!over || from === undefined) return undefined;
+  return position < from ? 'before' : 'after';
 }

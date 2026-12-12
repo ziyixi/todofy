@@ -137,13 +137,17 @@ let pickers = 0;
  * was typed, at once or when the server's prefix filter answers); ↑ ↓ move, Enter or a click chooses (Enter with
  * nothing to choose takes what was typed, when `typed` accepts it), Escape cancels.
  */
+export interface PickerHandlers {
+  readonly options: (typed: string) => Promise<readonly PickerOption[]>;
+  readonly pick: (value: string) => void;
+  readonly cancel: () => void;
+  readonly typed: (text: string) => string | null;
+}
+
 export function picker(
   name: string,
   placeholder: string,
-  options: (typed: string) => Promise<readonly PickerOption[]>,
-  pick: (value: string) => void,
-  cancel: () => void,
-  typed: (text: string) => string | null,
+  { options, pick, cancel, typed }: PickerHandlers,
 ): HTMLElement {
   pickers += 1;
   const id = `picker-${String(pickers)}`;

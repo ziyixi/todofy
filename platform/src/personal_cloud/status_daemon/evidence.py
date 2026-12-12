@@ -51,7 +51,7 @@ def physical(config: Workload, deployment: dict | None, pods: dict | None) -> Ph
     desired_replicas = spec.get("replicas")
     containers = _object(_object(spec.get("template")).get("spec")).get("containers")
     values = pods.get("items")
-    complete = (
+    if not (
         generation is not None
         and observed is not None
         and _count(desired_replicas)
@@ -63,8 +63,7 @@ def physical(config: Workload, deployment: dict | None, pods: dict | None) -> Ph
         and isinstance(containers[0].get("image"), str)
         and isinstance(values, list)
         and not _object(pods.get("metadata")).get("continue")
-    )
-    if not complete:
+    ):
         return Physical("unknown", False, False, generation, observed)
     if desired_replicas == 0:
         return Physical("stopped", True, False, generation, observed)
@@ -164,8 +163,8 @@ def workload(
     deployment: dict | None,
     pods: dict | None,
     business: Business,
-    at: datetime,
     *,
+    at: datetime,
     unavailable: bool = False,
 ) -> pb.WorkloadStatus:
     observed = physical(config, deployment, pods) if not unavailable else Physical("unknown", False, False)

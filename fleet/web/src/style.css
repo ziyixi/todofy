@@ -89,6 +89,23 @@ a {
 td.details span + span {
   margin-left: 12px;
 }
+button {
+  font: inherit;
+  font-size: 0.9rem;
+  color: var(--fg);
+  border: 1px solid var(--border);
+  border-radius: var(--pc-radius-m);
+  padding: 8px 14px;
+  background: var(--surface);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.meter.warn > span {
+  background: var(--warn-bar);
+}
+.meter.bad > span {
+  background: var(--bad-bar);
+}
 a:focus-visible,
 button:focus-visible,
 [tabindex]:focus-visible,
@@ -114,17 +131,6 @@ select:focus-visible,
 /* The page's one line under the app bar. */
 .lede {
   margin-bottom: 18px;
-}
-button {
-  font: inherit;
-  font-size: 0.9rem;
-  color: var(--fg);
-  border: 1px solid var(--border);
-  border-radius: var(--pc-radius-m);
-  padding: 8px 14px;
-  background: var(--surface);
-  white-space: nowrap;
-  cursor: pointer;
 }
 button:hover {
   background: var(--surface-2);
@@ -191,9 +197,6 @@ article h3 {
   padding: 7px 0;
   border-bottom: 1px solid var(--line);
 }
-.states li:last-child {
-  border-bottom: 0;
-}
 .states + .muted {
   margin-top: 12px;
 }
@@ -212,16 +215,16 @@ article h3 {
 .status-head p {
   color: var(--fg-2);
 }
-.status > .muted,
-.status > .notice {
-  margin-top: 6px;
-}
 .notice {
   display: inline-block;
   background: var(--notice-bg);
   color: var(--warn);
   border-radius: var(--pc-radius-s);
   padding: 2px 10px;
+}
+.status > .muted,
+.status > .notice {
+  margin-top: 6px;
 }
 .node header {
   display: flex;
@@ -286,6 +289,11 @@ article h3 {
   column-gap: 10px;
   padding: 6px 0;
 }
+.segmented input:checked + span {
+  background: var(--accent-bg);
+  color: var(--accent);
+  font-weight: 650;
+}
 .tiles dd.disk > span:last-child {
   text-align: right;
   font-variant-numeric: tabular-nums;
@@ -309,12 +317,6 @@ article h3 {
   border-radius: 3px;
   background: var(--accent);
 }
-.meter.warn > span {
-  background: var(--warn-bar);
-}
-.meter.bad > span {
-  background: var(--bad-bar);
-}
 
 /* Detail lists */
 .counts {
@@ -330,9 +332,6 @@ article h3 {
 .counts dd {
   font-size: 1.3rem;
   font-weight: 600;
-}
-.counts.small dd {
-  font-size: 1rem;
 }
 .compare {
   margin: 10px 0 8px;
@@ -355,14 +354,17 @@ article h3 {
   gap: 8px;
   min-width: 0;
 }
-.newsletter-config .side {
-  width: 7em;
+.counts.small dd {
+  font-size: 1rem;
 }
 .side {
   flex: none;
   width: 3em;
   color: var(--muted);
   font-size: 0.8rem;
+}
+.newsletter-config .side {
+  width: 7em;
 }
 .changes li {
   display: flex;
@@ -429,11 +431,6 @@ footer {
   color: var(--muted);
   white-space: nowrap;
 }
-.segmented input:checked + span {
-  background: var(--accent-bg);
-  color: var(--accent);
-  font-weight: 650;
-}
 .scope-note {
   color: var(--muted);
   font-size: 0.82rem;
@@ -487,6 +484,9 @@ footer {
   display: flex;
   align-items: center;
   gap: 6px;
+}
+.states li:last-child {
+  border-bottom: 0;
 }
 .legend strong {
   color: var(--fg);
@@ -608,6 +608,12 @@ td {
   border-top: 1px solid var(--line);
   white-space: nowrap;
 }
+thead th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-2);
+  font-weight: 600;
+}
 th[scope='row'],
 thead th:first-child {
   text-align: left;
@@ -618,12 +624,6 @@ th[scope='rowgroup'] {
   text-align: left;
   font-weight: 600;
   padding-top: 10px;
-}
-thead th {
-  position: sticky;
-  top: 0;
-  background: var(--surface-2);
-  font-weight: 600;
 }
 .workloads > .scope-note {
   margin-top: -8px;

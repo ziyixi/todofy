@@ -155,7 +155,7 @@ RETRYABLE = frozenset({0, 429, 500, 502, 503, 504})
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """A redirect is the answer: a request carrying a key never follows one to another place."""
 
-    def redirect_request(self, *_args, **_kwargs):
+    def redirect_request(self, *_args: object, **_kwargs: object) -> None:
         return None
 
 

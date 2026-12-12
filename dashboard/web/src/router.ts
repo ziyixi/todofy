@@ -59,6 +59,22 @@ export const LEGACY_ANCHORS: Readonly<Record<string, string>> = {
   '#digest': '#/apps',
 };
 
+/** #/flows/<flow>[/<stage>]: an attention item opens its flow with that stage selected. */
+function flowsRoute(rest: string[]): Route {
+  const flow = (rest.length === 1 || rest.length === 2) && FLOW_ID.test(rest[0] as string) ? rest[0] : undefined;
+  if (flow === undefined) return { view: 'flows' };
+  const stage = rest.length === 2 && FLOW_ID.test(rest[1] as string) ? rest[1] : undefined;
+  return stage === undefined ? { view: 'flows', flow } : { view: 'flows', flow, stage };
+}
+
+/** #/items/M-17: one item; #/items/state/<state>: the list narrowed to one state. */
+function itemsRoute(rest: string[]): Route {
+  if (rest.length === 1 && ITEM_ID.test(rest[0] as string)) return { view: 'items', item: rest[0] as string };
+  if (rest.length === 2 && rest[0] === 'state' && ITEM_STATES.includes(rest[1] as string))
+    return { view: 'items', state: rest[1] as string };
+  return { view: 'items' };
+}
+
 /** A location hash → its route; anything unknown is 首页. */
 export function parseHash(hash: string): Route {
   const legacy = Object.hasOwn(LEGACY_ANCHORS, hash) ? (LEGACY_ANCHORS[hash] as string) : hash;
@@ -67,13 +83,7 @@ export function parseHash(hash: string): Route {
     .split('/')
     .filter((part) => part !== '');
   const [view, ...rest] = parts;
-  if (view === 'flows') {
-    // #/flows/<flow>[/<stage>]: an attention item opens its flow with that stage selected.
-    const flow = (rest.length === 1 || rest.length === 2) && FLOW_ID.test(rest[0] as string) ? rest[0] : undefined;
-    if (flow === undefined) return { view: 'flows' };
-    const stage = rest.length === 2 && FLOW_ID.test(rest[1] as string) ? rest[1] : undefined;
-    return stage === undefined ? { view: 'flows', flow } : { view: 'flows', flow, stage };
-  }
+  if (view === 'flows') return flowsRoute(rest);
   if (view === 'usage' || view === 'cloudflare') {
     const script = rest.length === 2 && rest[0] === 'worker' && SCRIPT.test(rest[1] as string) ? rest[1] : undefined;
     return script === undefined ? { view: 'usage' } : { view: 'usage', script };
@@ -84,13 +94,7 @@ export function parseHash(hash: string): Route {
     return app === undefined ? { view: 'apps' } : { view: 'apps', app };
   }
   if (view === 'backups') return { view: 'backups' };
-  if (view === 'items') {
-    // #/items/M-17: one item; #/items/state/<state>: the list narrowed to one state.
-    if (rest.length === 1 && ITEM_ID.test(rest[0] as string)) return { view: 'items', item: rest[0] as string };
-    if (rest.length === 2 && rest[0] === 'state' && ITEM_STATES.includes(rest[1] as string))
-      return { view: 'items', state: rest[1] as string };
-    return { view: 'items' };
-  }
+  if (view === 'items') return itemsRoute(rest);
   return { view: 'home' };
 }
 

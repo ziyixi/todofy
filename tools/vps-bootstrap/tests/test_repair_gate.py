@@ -7,11 +7,14 @@ import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path.insert(0, str(ROOT / "tools/vps-bootstrap"))
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/vps-bootstrap"))
 import repair_gate
 
+ROOT = Path(__file__).absolute().parents[3]
+
 SPEC = importlib.util.spec_from_file_location("repair_test_drain", ROOT / "newsletter/src/newsletter/drain.py")
+if SPEC is None or SPEC.loader is None:
+    raise ImportError("drain.py has no module loader")
 DRAIN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(DRAIN)
 

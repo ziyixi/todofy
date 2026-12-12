@@ -89,87 +89,106 @@ export async function getFocusTimer(db: D1Database, input: GetFocusTimerRequest)
 function commandResult(text: string) {
   return fromWire(CommandFocusTimerResponseSchema, JSON.parse(text)).message;
 }
-export async function commandFocusTimer(db: D1Database, input: CommandFocusTimerRequest, now: number, zone: string) {
-  const hash = await fingerprint('commandFocusTimer', input);
-  const previous = await replay(db, input.requestId, hash);
-  if (previous !== null) return commandResult(previous);
-  if (input.name !== NAME) invalid('The timer is focusTimer');
-  if (!input.etag) invalid('An etag is required');
-  const old = await readTimer(db);
+/** A command's effect: the timer row it leaves, the time record it saves, and the conditions its commit checks. */
+interface Transition {
+  next: TimerRow;
+  entry: EntryRow | undefined;
+  checks: Check[];
+}
+interface CommandContext {
+  input: CommandFocusTimerRequest;
+  old: TimerRow;
+  /** The old row with its revision advanced. */
+  next: TimerRow;
+  now: number;
+  zone: string;
+}
+
+/** The checks every command passes against the stored timer before its action. */
+function checkCommand(input: CommandFocusTimerRequest, old: TimerRow): void {
   if (String(old.revision) !== input.etag) conflict();
   if (input.action !== Action.START && input.taskId && input.taskId !== old.task_id)
     precondition('The timer is timing another step.');
   if (input.effectiveTime && input.action !== Action.PAUSE && input.action !== Action.RESUME)
     invalid('Only PAUSE and RESUME take an effective_time');
-  // When a PAUSE or RESUME takes effect, moved into the range it may: never before what it follows, never after now.
-  const at = (earliest: number) =>
-    Math.min(Math.max(input.effectiveTime ? timestampMs(input.effectiveTime) : now, earliest), now);
-  let next: TimerRow = { ...old, revision: old.revision + 1 };
-  let entry: EntryRow | undefined;
-  const checks: Check[] = [];
-  switch (input.action) {
-    case Action.START: {
-      if (old.state !== 'idle') precondition('The timer is already running.');
-      const target = input.targetSeconds;
-      if (target !== undefined && (!Number.isInteger(target) || target < 60 || target > COUNT_UP_SECONDS))
-        invalid('A pomodoro lasts 60 to 14400 seconds');
-      const taskId = checkedId(input.taskId);
-      const day = localDate(now, zone);
-      next = {
-        ...next,
-        state: 'running',
-        task_id: taskId,
-        day,
-        area: checkedArea(input.area),
-        target_seconds: target ?? null,
-        started_at: now,
-        segment_start: now,
-        saved_seconds: 0,
-        finished_task_id: '',
-        finished_seconds: 0,
-        paused_at: null,
-      };
-      // The session holds a place on its day, so its record always fits when it ends.
-      checks.push(
-        {
-          sql: `(SELECT count(*) FROM focus_entries WHERE day=? AND deleted_at IS NULL)<${String(DAY_ENTRIES)}`,
-          values: [day],
-          message: `Today already has ${String(DAY_ENTRIES)} time records.`,
-        },
-        {
-          sql: 'EXISTS(SELECT 1 FROM tasks WHERE id=? AND completed=0 AND deleted_at IS NULL)',
-          values: [taskId],
-          message: 'Only an open step can be timed.',
-        },
-      );
-      break;
-    }
-    case Action.PAUSE: {
-      if (old.state !== 'running') precondition('The timer is not running.');
-      const pausedAt = at(old.segment_start ?? now);
-      next = {
-        ...next,
-        state: 'paused',
-        saved_seconds: elapsed(old, pausedAt),
-        segment_start: null,
-        paused_at: pausedAt,
-      };
-      break;
-    }
-    case Action.RESUME:
-      if (old.state !== 'paused') precondition('The timer is not paused.');
-      // A pause made before 0007_timer_pause.sql has no paused_at, so it resumes now.
-      next = { ...next, state: 'running', segment_start: at(old.paused_at ?? now), paused_at: null };
-      break;
-    case Action.STOP:
-    case Action.FINISH: {
-      if (old.state === 'idle') precondition('The timer is not running.');
-      if (input.action === Action.FINISH && old.target_seconds === null) precondition('Only a pomodoro finishes.');
-      const seconds = Math.floor(elapsed(old, now) / 60) * 60;
-      next = { ...next, ...IDLE };
-      if (input.action === Action.FINISH) next = { ...next, finished_task_id: old.task_id, finished_seconds: seconds };
-      if (seconds >= 60)
-        entry = {
+}
+
+/** When a PAUSE or RESUME takes effect, moved into the range it may: never before what it follows, never after now. */
+function effectiveAt({ input, now }: CommandContext, earliest: number): number {
+  return Math.min(Math.max(input.effectiveTime ? timestampMs(input.effectiveTime) : now, earliest), now);
+}
+
+function startTimer({ input, old, next, now, zone }: CommandContext): Transition {
+  if (old.state !== 'idle') precondition('The timer is already running.');
+  const target = input.targetSeconds;
+  if (target !== undefined && (!Number.isInteger(target) || target < 60 || target > COUNT_UP_SECONDS))
+    invalid('A pomodoro lasts 60 to 14400 seconds');
+  const taskId = checkedId(input.taskId);
+  const day = localDate(now, zone);
+  return {
+    next: {
+      ...next,
+      state: 'running',
+      task_id: taskId,
+      day,
+      area: checkedArea(input.area),
+      target_seconds: target ?? null,
+      started_at: now,
+      segment_start: now,
+      saved_seconds: 0,
+      finished_task_id: '',
+      finished_seconds: 0,
+      paused_at: null,
+    },
+    entry: undefined,
+    // The session holds a place on its day, so its record always fits when it ends.
+    checks: [
+      {
+        sql: `(SELECT count(*) FROM focus_entries WHERE day=? AND deleted_at IS NULL)<${String(DAY_ENTRIES)}`,
+        values: [day],
+        message: `Today already has ${String(DAY_ENTRIES)} time records.`,
+      },
+      {
+        sql: 'EXISTS(SELECT 1 FROM tasks WHERE id=? AND completed=0 AND deleted_at IS NULL)',
+        values: [taskId],
+        message: 'Only an open step can be timed.',
+      },
+    ],
+  };
+}
+
+function pauseTimer(context: CommandContext): Transition {
+  const { old, next, now } = context;
+  if (old.state !== 'running') precondition('The timer is not running.');
+  const pausedAt = effectiveAt(context, old.segment_start ?? now);
+  return {
+    next: { ...next, state: 'paused', saved_seconds: elapsed(old, pausedAt), segment_start: null, paused_at: pausedAt },
+    entry: undefined,
+    checks: [],
+  };
+}
+
+function resumeTimer(context: CommandContext): Transition {
+  const { old, next, now } = context;
+  if (old.state !== 'paused') precondition('The timer is not paused.');
+  // A pause made before 0007_timer_pause.sql has no paused_at, so it resumes now.
+  return {
+    next: { ...next, state: 'running', segment_start: effectiveAt(context, old.paused_at ?? now), paused_at: null },
+    entry: undefined,
+    checks: [],
+  };
+}
+
+/** STOP or FINISH: the timer goes idle and a session of at least a minute is saved as whole minutes. */
+function endTimer({ input, old, next, now }: CommandContext): Transition {
+  if (old.state === 'idle') precondition('The timer is not running.');
+  const finish = input.action === Action.FINISH;
+  if (finish && old.target_seconds === null) precondition('Only a pomodoro finishes.');
+  const seconds = Math.floor(elapsed(old, now) / 60) * 60;
+  const idle: TimerRow = { ...next, ...IDLE };
+  const entry: EntryRow | undefined =
+    seconds >= 60
+      ? {
           id: crypto.randomUUID(),
           task_id: old.task_id,
           day: old.day,
@@ -178,12 +197,32 @@ export async function commandFocusTimer(db: D1Database, input: CommandFocusTimer
           source: 'timer',
           area: old.area,
           revision: 1,
-        };
-      break;
-    }
+        }
+      : undefined;
+  return {
+    next: finish ? { ...idle, finished_task_id: old.task_id, finished_seconds: seconds } : idle,
+    entry,
+    checks: [],
+  };
+}
+
+function transition(context: CommandContext): Transition {
+  switch (context.input.action) {
+    case Action.START:
+      return startTimer(context);
+    case Action.PAUSE:
+      return pauseTimer(context);
+    case Action.RESUME:
+      return resumeTimer(context);
+    case Action.STOP:
+    case Action.FINISH:
+      return endTimer(context);
     default:
-      invalid('Unknown timer action');
+      return invalid('Unknown timer action');
   }
+}
+
+function timerWrites(db: D1Database, { next, entry }: Transition, now: number): D1PreparedStatement[] {
   const writes = [
     db
       .prepare(
@@ -215,9 +254,21 @@ export async function commandFocusTimer(db: D1Database, input: CommandFocusTimer
         )
         .bind(entry.id, entry.task_id, entry.day, entry.seconds, entry.started_at, entry.area, now, now),
     );
+  return writes;
+}
+
+export async function commandFocusTimer(db: D1Database, input: CommandFocusTimerRequest, now: number, zone: string) {
+  const hash = await fingerprint('commandFocusTimer', input);
+  const previous = await replay(db, input.requestId, hash);
+  if (previous !== null) return commandResult(previous);
+  if (input.name !== NAME) invalid('The timer is focusTimer');
+  if (!input.etag) invalid('An etag is required');
+  const old = await readTimer(db);
+  checkCommand(input, old);
+  const result = transition({ input, old, next: { ...old, revision: old.revision + 1 }, now, zone });
   const response = create(CommandFocusTimerResponseSchema, {
-    timer: timerMessage(next),
-    ...(entry ? { entry: entryMessage(entry) } : {}),
+    timer: timerMessage(result.next),
+    ...(result.entry ? { entry: entryMessage(result.entry) } : {}),
   });
   return commandResult(
     await commitChecked(
@@ -231,8 +282,8 @@ export async function commandFocusTimer(db: D1Database, input: CommandFocusTimer
         response: JSON.stringify(toWire(CommandFocusTimerResponseSchema, response)),
         now,
       },
-      writes,
-      checks,
+      timerWrites(db, result, now),
+      result.checks,
     ),
   );
 }

@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """Make a new owner app from tools/new-app/template, then regenerate everything that follows from its files.
 
-    python3 tools/new_app.py <id> --name 名称 --description "一句话说明" [--group daily|ops] [--icon NAME] [--accent HUE]
+    python3 tools/new_app.py <id> --name 名称 --description "一句话说明"
+        [--group daily|ops] [--icon NAME] [--accent HUE]
 
 It writes `<id>/` (a Worker on `<id>.<zone>` that answers the owner's page behind Access and an `Ops` entrypoint Home
 reads; README.md there says what comes next), then runs the generators, which write every file outside that directory:
-tools/cloud-config/generate.py (the Worker's literals and its secrets manifest), tools/service-catalog/catalog.py (Home's
-entry, status binding and type, the app switcher, CI's release job, the release recipe and the standard release action,
-the reconcile's list, the pnpm workspace, audit roots and test data), inventory.py, rebuild_order.py, drift_desired.py
-and `pnpm install --lockfile-only` (left out with --no-lock). Nothing outside `<id>/` is edited by hand: the
-acceptance test (tools/new-app/test_new_app.py) checks that every other changed file is one of these outputs.
+tools/cloud-config/generate.py (the Worker's literals and its secrets manifest), tools/service-catalog/catalog.py
+(Home's entry, status binding and type, the app switcher, CI's release job, the release recipe and the standard release
+action, the reconcile's list, the pnpm workspace, audit roots and test data), inventory.py, rebuild_order.py,
+drift_desired.py and `pnpm install --lockfile-only` (left out with --no-lock). Nothing outside `<id>/` is edited by
+hand: the acceptance test (tools/new-app/test_new_app.py) checks that every other changed file is one of these outputs.
 
 It refuses an id that names an existing directory, Worker, host or Home binding, and a name or description that would
 need escaping in TOML, TypeScript or HTML. Its Access application is the next step (README.md there), because "Infra
@@ -63,23 +64,23 @@ def icon_names(root: Path) -> set[str]:
         .split("const ENTRY_ICONS", 1)[1]
         .split("\n}", 1)[0]
     )
-    return set(re.findall(r"^  '?([a-z][a-z-]*)'?:(?: |$)", switcher, re.M)) & set(
-        re.findall(r"^  '?([a-z][a-z-]*)'?: [A-Z]", tiles, re.M)
+    return set(re.findall(r"^  '?([a-z][a-z-]*)'?:(?: |$)", switcher, re.MULTILINE)) & set(
+        re.findall(r"^  '?([a-z][a-z-]*)'?: [A-Z]", tiles, re.MULTILINE)
     )
 
 
 def hue_names(root: Path) -> set[str]:
     """The accents an entry already uses that are also the switcher's hues (packages/ui-tokens HUES)."""
     tokens = "".join(path.read_text() for path in sorted((root / "packages/ui-tokens/src").glob("*.ts")))
-    block = re.search(r"export const HUES = \{\n(.*?)\n\}", tokens, re.S)
+    block = re.search(r"export const HUES = \{\n(.*?)\n\}", tokens, re.DOTALL)
     if block is None:
         raise NewAppError("packages/ui-tokens has no HUES")
     used = {entry["accent"] for manifest in manifests(root) for entry in manifest.get("entries", [])}
-    return set(re.findall(r"^  ([a-z]+): ", block.group(1), re.M)) & used
+    return set(re.findall(r"^  ([a-z]+): ", block.group(1), re.MULTILINE)) & used
 
 
 def fields(
-    root: Path, app: str, name: str, description: str, role: str, group: str, icon: str, accent: str
+    root: Path, app: str, *, name: str, description: str, role: str, group: str, icon: str, accent: str
 ) -> dict[str, str]:
     """Every value the template names, from the arguments and the next free places in the existing manifests."""
     if not APP_ID.fullmatch(app):
@@ -165,7 +166,7 @@ def write_app(root: Path, values: dict[str, str]) -> list[Path]:
 
 def regenerate(root: Path, lock: bool) -> None:
     for command in GENERATORS:
-        result = subprocess.run([sys.executable, *command], cwd=root, capture_output=True, text=True)
+        result = subprocess.run([sys.executable, *command], cwd=root, capture_output=True, text=True, check=False)
         if result.returncode != 0:
             raise NewAppError(f"{command[0]} failed:\n{result.stdout}{result.stderr}")
     if lock:
@@ -198,7 +199,14 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     args = parser.parse_args(argv)
     try:
         values = fields(
-            root, args.app, args.name, args.description, args.role or args.name, args.group, args.icon, args.accent
+            root,
+            args.app,
+            name=args.name,
+            description=args.description,
+            role=args.role or args.name,
+            group=args.group,
+            icon=args.icon,
+            accent=args.accent,
         )
         format_app(root, write_app(root, values))
         try:

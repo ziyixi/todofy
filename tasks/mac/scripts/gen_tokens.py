@@ -20,7 +20,7 @@ from pathlib import Path
 
 PRIMITIVE = re.compile(r"^pc-(paper|ink|blue|green|amber|red|slate)-\d+$")
 DECLARATION = re.compile(r"--([a-z0-9-]+)\s*:\s*([^;]+);")
-COMMENT = re.compile(r"/\*.*?\*/", re.S)
+COMMENT = re.compile(r"/\*.*?\*/", re.DOTALL)
 HEX = re.compile(r"^#([0-9a-fA-F]{6})$")
 REFERENCE = re.compile(r"^var\(--([a-z0-9-]+)\)$")
 LENGTH = re.compile(r"^(\d+(?:\.\d+)?)(px|rem|ms)$")
@@ -80,7 +80,7 @@ def render(tokens_css: str, tasks_css: str, colors_ts: str) -> str:
     colours: list[tuple[str, str, str]] = []
     metrics: list[tuple[str, str]] = []
     for name in light:
-        if not (name.startswith("pc-") or name.startswith("tasks-")) or PRIMITIVE.match(name):
+        if not name.startswith(("pc-", "tasks-")) or PRIMITIVE.match(name):
             continue
         day = resolve(name, light)
         if HEX.match(day):

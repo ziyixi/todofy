@@ -56,7 +56,8 @@ export async function reorderTasks(db: D1Database, input: ReorderTasksRequest, n
   if (new Set(positions.map((position) => position.id)).size !== positions.length) invalid('Task names must be unique');
   const laneIds = lane ? lane.taskIds.map(checkedId) : [];
   const encoded = JSON.stringify(positions);
-  if (previous === null) await write(db, input, hash, positions, lane && { lane: lane.lane, ids: laneIds }, now);
+  if (previous === null)
+    await write(db, input, hash, { positions, lane: lane && { lane: lane.lane, ids: laneIds } }, now);
   const [tasks, board] = await storage(() =>
     db.batch<Record<string, unknown>>([
       db
@@ -87,12 +88,17 @@ export async function reorderTasks(db: D1Database, input: ReorderTasksRequest, n
   });
 }
 
+/** What a reorder writes: the tasks' new positions, and a Review lane's new order when it names one. */
+interface Reorder {
+  positions: Position[];
+  lane: { lane: string; ids: string[] } | undefined;
+}
+
 async function write(
   db: D1Database,
   input: ReorderTasksRequest,
   hash: Awaited<ReturnType<typeof fingerprint>>,
-  positions: Position[],
-  lane: { lane: string; ids: string[] } | undefined,
+  { positions, lane }: Reorder,
   now: number,
 ): Promise<void> {
   const encoded = JSON.stringify(positions);

@@ -2,16 +2,15 @@
 unit, after the units its Workers bind.
 
 Python 3.11+. catalog.py writes the output into `.github/workflows/ci.yml` (regions `worker-deploy-outputs`, the Changes
-job's outputs, `worker-deploys`, the jobs, and `home-deploy`, Home's job) and the list of Workers the reconcile compares into
-`.github/workflows/personal-cloud-reconcile.yml` (regions `reconcile-matrix` and `reconcile-record-options`), and Home's
-secrets into the Private lane's redeploy of it (`.github/workflows/private-deploy.yml`, region `home-deploy-secrets`).
-A release unit's job waits for the release of every other unit whose
-Worker one of its Workers binds (a service binding or a Durable Object another script hosts: rebuild_order.edges), so a
-callee's new entrypoint is live before its caller deploys. A binding that closes a cycle does not order (the members
-rebuild_order would deploy as placeholders on a fresh account), and Home binds every app, so it releases last in its own
-job (home_region). The jobs in HAND_KEPT are written in ci.yml outside the regions, for the reason each names. A job
-passes the recipe only the secrets its unit's release reads (release_secrets), never `secrets: inherit`, and says what
-each permission is for.
+job's outputs, `worker-deploys`, the jobs, and `home-deploy`, Home's job) and the list of Workers the reconcile compares
+into `.github/workflows/personal-cloud-reconcile.yml` (regions `reconcile-matrix` and `reconcile-record-options`), and
+Home's secrets into the Private lane's redeploy of it (`.github/workflows/private-deploy.yml`, region
+`home-deploy-secrets`). A release unit's job waits for the release of every other unit whose Worker one of its Workers
+binds (a service binding or a Durable Object another script hosts: rebuild_order.edges), so a callee's new entrypoint is
+live before its caller deploys. A binding that closes a cycle does not order (the members rebuild_order would deploy as
+placeholders on a fresh account), and Home binds every app, so it releases last in its own job (home_region). The jobs
+in HAND_KEPT are written in ci.yml outside the regions, for the reason each names. A job passes the recipe only the
+secrets its unit's release reads (release_secrets), never `secrets: inherit`, and says what each permission is for.
 
 It also writes the shared release recipe's call of each unit's own action, `.github/actions/release-<unit>`, into
 `.github/workflows/worker-release.yml` (regions `release-url`, the deployment's URL, and `release-steps`, one step per
@@ -19,10 +18,10 @@ unit). Each input the action declares gets the GitHub secret of the same name in
 RELEASE_INPUTS and an input `<name>-file`, which names the file `<name>.json` the recipe writes for it. The recipe
 declares every secret a unit's release reads (region `release-secrets`), so a caller can name them one by one.
 
-A unit with no action file, or one whose action starts with GENERATED_ACTION, gets the standard action (standard_action):
-prepare the release workspace, write the secrets file from the owner's identity and the Worker's secrets map, deploy and
-verify through worker-deploy, remove the file. Every value comes from the app's own files, so a new app needs no action
-of its own; an action written by hand (no such first line) stays as it is.
+A unit with no action file, or one whose action starts with GENERATED_ACTION, gets the standard action
+(standard_action): prepare the release workspace, write the secrets file from the owner's identity and the Worker's
+secrets map, deploy and verify through worker-deploy, remove the file. Every value comes from the app's own files, so a
+new app needs no action of its own; an action written by hand (no such first line) stays as it is.
 """
 
 from __future__ import annotations
@@ -266,11 +265,11 @@ def release_action(root: Path, unit: str, text: str | None = None) -> tuple[list
         if not path.is_file():
             raise CatalogError(f"release unit {unit} has no action {action_path(unit)}")
         text = path.read_text()
-    sections = dict(re.findall(r"^([a-z]+):\n((?:(?: .*)?\n)*)", text, re.M))
-    inputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("inputs", ""), re.M)
+    sections = dict(re.findall(r"^([a-z]+):\n((?:(?: .*)?\n)*)", text, re.MULTILINE))
+    inputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("inputs", ""), re.MULTILINE)
     if "required" not in inputs or any(not INPUT.fullmatch(name) for name in inputs):
         raise CatalogError(f"release-{unit} inputs: lowercase names, one of them `required`")
-    outputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("outputs", ""), re.M)
+    outputs = re.findall(r"^  ([^ \n][^:\n]*):$", sections.get("outputs", ""), re.MULTILINE)
     return inputs, "url" in outputs
 
 

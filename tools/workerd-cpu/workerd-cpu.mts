@@ -263,6 +263,19 @@ export function within<T>(ms: number, what: string, promise: Promise<T>): Promis
   });
 }
 
+/** The WebSocket URL of the inspector target of the Worker named `worker`. */
+async function debuggerUrl(inspector: Inspector, worker: string, timeoutMs: number): Promise<string> {
+  const { host } = await inspector.getInspectorURL();
+  const targets = (await fetch(`http://${host}/json`, { signal: AbortSignal.timeout(timeoutMs) })
+    .then((listing) => listing.json())
+    .catch((error: unknown) => {
+      throw new Error(`the inspector's targets at ${host}: ${error instanceof Error ? error.message : String(error)}`);
+    })) as { id: string; webSocketDebuggerUrl: string }[];
+  const target = targets.find((candidate) => candidate.id === `core:user:${worker}`);
+  if (target === undefined) throw new Error(`no inspector target for the Worker ${worker}`);
+  return target.webSocketDebuggerUrl;
+}
+
 /**
  * Connects to the isolate of the Worker named `worker` (Miniflare's `name`) through `inspector`, and starts the
  * profiler at SAMPLE_US. Connecting, every inspector call and every measured run fail after `timeoutMs`, and every
@@ -274,15 +287,7 @@ export async function connectCpuMeter(
   worker: string,
   timeoutMs = INSPECTOR_TIMEOUT_MS,
 ): Promise<CpuMeter> {
-  const { host } = await inspector.getInspectorURL();
-  const targets = (await fetch(`http://${host}/json`, { signal: AbortSignal.timeout(timeoutMs) })
-    .then((listing) => listing.json())
-    .catch((error: unknown) => {
-      throw new Error(`the inspector's targets at ${host}: ${error instanceof Error ? error.message : String(error)}`);
-    })) as { id: string; webSocketDebuggerUrl: string }[];
-  const target = targets.find((candidate) => candidate.id === `core:user:${worker}`);
-  if (target === undefined) throw new Error(`no inspector target for the Worker ${worker}`);
-  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  const socket = new WebSocket(await debuggerUrl(inspector, worker, timeoutMs));
   /** Set once the connection closed: the reason every pending and later call fails with. */
   let closed: Error | undefined;
   const pending = new Map<number, { resolve: (reply: Reply) => void; reject: (error: Error) => void }>();

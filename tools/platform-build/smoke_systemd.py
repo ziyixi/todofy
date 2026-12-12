@@ -6,7 +6,7 @@ import stat
 from personal_cloud.observer import systemd_snapshot
 
 
-def main():
+def main() -> None:
     assert os.geteuid() == 65534 and os.getegid() == 10001
     assert systemd_snapshot.main() == 0
     metadata = systemd_snapshot.SNAPSHOT_PATH.stat()

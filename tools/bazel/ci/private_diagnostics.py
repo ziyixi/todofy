@@ -2,7 +2,9 @@
 
 import json
 import sys
+from collections.abc import Collection
 from pathlib import Path
+from typing import TypeGuard
 
 try:
     from jobkit import FAILURE_CODES
@@ -99,9 +101,9 @@ RETRY_REASONS = frozenset(
 )
 
 # The private cluster session's scope and its failed commands, in fixed words only. They carry no phase: they are
-# evidence about the release's own cluster access. While cluster-admin remains, a rehearsal run shows K3S,SCOPE,REHEARSAL
-# and any command outside the release scope as K3S,FAILURE,<OPERATION>_PERMISSION. The administration workflow's own
-# user shows K3S,SCOPE,ADMINISTRATION.
+# evidence about the release's own cluster access. While cluster-admin remains, a rehearsal run shows
+# K3S,SCOPE,REHEARSAL and any command outside the release scope as K3S,FAILURE,<OPERATION>_PERMISSION. The
+# administration workflow's own user shows K3S,SCOPE,ADMINISTRATION.
 K3S_SCOPES = frozenset({"administrator", "administration", "rehearsal", "release"})
 K3S_OPERATIONS = frozenset(
     {
@@ -239,17 +241,19 @@ STEPS = frozenset(
     }
 )
 STEP_OUTCOMES = frozenset({"ok", "failed"})
+# One public diagnostic line: its area, its kind and its code.
+Observation = tuple[str, str, str]
 
 
-def count(value, maximum):
+def count(value: object, maximum: int) -> TypeGuard[int]:
     return type(value) is int and 0 <= value <= maximum
 
 
-def allowed(value, values):
+def allowed(value: object, values: Collection[str]) -> TypeGuard[str]:
     return isinstance(value, str) and value in values
 
 
-def release_retry(event):
+def release_retry(event: dict) -> set[Observation]:
     dependency, operation, reason = event.get("dependency"), event.get("operation"), event.get("reason")
     attempt = event.get("attempt")
     if not (
@@ -263,7 +267,7 @@ def release_retry(event):
     return {("RELEASE", "RETRY", f"{dependency}_{operation}_{reason}".upper())}
 
 
-def cluster_access(event):
+def cluster_access(event: dict) -> set[Observation]:
     if event.get("event") == "k3s_identity":
         scope = event.get("scope")
         return {("K3S", "SCOPE", scope.upper())} if allowed(scope, K3S_SCOPES) else set()
@@ -273,7 +277,7 @@ def cluster_access(event):
     return {("K3S", "FAILURE", f"{operation}_{reason}".upper())}
 
 
-def claim_metadata(event):
+def claim_metadata(event: dict) -> set[Observation]:
     matches, claims = event.get("matches"), event.get("claim_matches")
     if type(matches) is not bool or not isinstance(claims, dict):
         return set()
@@ -291,14 +295,14 @@ def claim_metadata(event):
     return result
 
 
-def operation_step(event):
+def operation_step(event: dict) -> set[Observation]:
     name, outcome = event.get("step"), event.get("outcome")
     if not (allowed(name, STEPS) and allowed(outcome, STEP_OUTCOMES)):
         return set()
     return {("STEP", name.upper(), outcome.upper())}
 
 
-def observations(event):
+def observations(event: object) -> set[Observation]:
     if not isinstance(event, dict):
         return set()
     if event.get("event") == "k3s_actions_claim_metadata":
@@ -321,7 +325,7 @@ def observations(event):
         return {(phase, "AUTH_PROBE", code) for code in codes if code in AUTH_PROBE_CODES}
     if name != "private_ingress_collector_logs_probe" or event.get("available") is not True:
         return set()
-    result = set()
+    result: set[Observation] = set()
     for field, tail in (("current", "ACTIVE_LOG"), ("previous", "PRIOR_LOG")):
         summary = event.get(field)
         if not isinstance(summary, dict) or summary.get("available") is not True:
@@ -348,8 +352,8 @@ def observations(event):
     return result
 
 
-def project(path):
-    result = set()
+def project(path: str) -> set[Observation]:
+    result: set[Observation] = set()
     try:
         with open(path, "rb") as source:
             while line := source.readline(65537):

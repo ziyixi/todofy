@@ -30,7 +30,10 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
+from email.message import Message
 from pathlib import Path
+from typing import Any
 
 import private_catalog
 import private_lane
@@ -68,13 +71,18 @@ LANE_MISSING = "PRIVATE_REVISION_LANE_MISSING"
 # Codes that leave the comparison open without failing it: the private lane has yet to settle the pin.
 WARNINGS = (RELEASE_DEFERRED, RELEASE_IN_FLIGHT)
 TRANSPORT = (OSError, http.client.HTTPException)
+# A GitHub API read: the decoded JSON answer, read by indexing. A malformed answer raises KeyError, TypeError or
+# AttributeError, which the readers turn into RECORD_INVALID.
+type Api = Callable[[str], Any]
+# One probe of a `/healthz` address: the source identities it reports.
+type Probe = Callable[[str], set[str]]
 
 
 class Refused(Exception):
     """A fixed public code; the only detail a failure carries."""
 
 
-def probe_urls(catalogue):
+def probe_urls(catalogue: Any) -> list[str]:
     """The catalogue's enabled anonymous `/healthz` checks, each on one of its own Worker domains."""
     try:
         domains = {
@@ -105,12 +113,12 @@ def probe_urls(catalogue):
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, *args, **kwargs):
+    def redirect_request(self, *args: Any, **kwargs: Any) -> None:
         # An Access login redirect is not an identity answer.
         return None
 
 
-def _document(headers, read):
+def _document(headers: Message | None, read: Callable[[int], bytes]) -> object:
     body = read(MAX_BODY_BYTES + 1)
     if headers is None or headers.get_content_type() != "application/json" or len(body) > MAX_BODY_BYTES:
         raise Refused(UNAVAILABLE)
@@ -120,17 +128,20 @@ def _document(headers, read):
         raise Refused(UNAVAILABLE) from None
 
 
-def _identities(document):
+def _identities(document: object) -> set[str] | None:
     """Both identities, an empty set for an answer that names neither (another service's), or None."""
     if isinstance(document, dict) and not any(name in document for name in IDENTITIES):
         return set()
     values = [document.get(name) if isinstance(document, dict) else None for name in IDENTITIES]
-    if all(isinstance(value, str) and SHA.fullmatch(value) for value in values):
-        return set(values)
+    shas = [value for value in values if isinstance(value, str) and SHA.fullmatch(value)]
+    if len(shas) == len(values):
+        return set(shas)
     return None
 
 
-def live_sources(url, opener=None, sleep=time.sleep):
+def live_sources(
+    url: str, opener: urllib.request.OpenerDirector | None = None, sleep: Callable[[float], object] = time.sleep
+) -> set[str]:
     """Both source identities from one anonymous probe, or none from a service that does not report them.
 
     A degraded 503 JSON answer still reports them; one without both (a briefly unreachable collector, for example)
@@ -174,7 +185,7 @@ def live_sources(url, opener=None, sleep=time.sleep):
     raise Refused(UNAVAILABLE)
 
 
-def github(path):
+def github(path: str) -> Any:
     """One GitHub API answer; a redirect is refused so that the token never reaches another host."""
     request = urllib.request.Request(
         os.environ.get("GITHUB_API_URL", "https://api.github.com") + path,
@@ -188,20 +199,20 @@ def github(path):
         return json.load(response)
 
 
-def _on_history(api, base, older, newer):
+def _on_history(api: Api, base: str, older: str, newer: str) -> bool:
     """Whether `older` is `newer` or one of its ancestors."""
     status = api(f"{base}/compare/{older}...{newer}?per_page=1")["status"]
     return status in ("ahead", "identical")
 
 
-def _gitlink(api, base, ref):
+def _gitlink(api: Api, base: str, ref: str) -> str:
     pinned = api(f"{base}/contents/private?ref={ref}")
     if pinned["type"] != "submodule" or not SHA.fullmatch(pinned["sha"]):
         raise Refused(RECORD_INVALID)
     return pinned["sha"]
 
 
-def released_source(api, repository, source_sha):
+def released_source(api: Api, repository: str, source_sha: str) -> tuple[str, str]:
     """The newest private deployment record: verified, on this main and its parent's gitlink.
 
     Returns its private source and its parent commit."""
@@ -235,7 +246,7 @@ def released_source(api, repository, source_sha):
     return private_sha, parent_sha
 
 
-def _ci_runs(api, base):
+def _ci_runs(api: Api, base: str) -> list[dict[str, Any]]:
     """The newest successful main push runs of CI, newest first, each naming when its latest attempt started
     (`run_started_at`)."""
     query = urllib.parse.urlencode({"branch": "main", "event": "push", "status": "success", "per_page": SETTLING_RUNS})
@@ -253,14 +264,16 @@ def _ci_runs(api, base):
     return runs
 
 
-def _created(run):
+def _created(run: dict[str, Any]) -> datetime.datetime:
     created = private_lane._timestamp(run["created_at"])
     if created is None:
         raise Refused(RECORD_INVALID)
     return created
 
 
-def lane_settled(api, repository, source_sha, pinned, release_parent, now):
+def lane_settled(
+    api: Api, repository: str, source_sha: str, pinned: str, release_parent: str | None, *, now: datetime.datetime
+) -> bool:
     """Whether the private lane settled the pin; otherwise a fixed code says why not.
 
     The newest lane run on this main's history whose `Private lane settled` job succeeded must have worked on a source
@@ -299,19 +312,20 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
             # GitHub moves `updated_at` after a run completed (deleting its logs, for one), so it only starts the
             # grace; the lane run a CI completion creates always comes after that CI run started.
             updated = private_lane._timestamp(ci[0]["updated_at"])
-            if updated is None:
-                raise Refused(RECORD_INVALID)
             started = private_lane._timestamp(ci[0]["run_started_at"])
+            if updated is None or started is None:
+                raise Refused(RECORD_INVALID)
             if now - updated > LANE_GRACE and not any(_created(run) >= started - LANE_ALLOWANCE for run in runs):
                 raise Refused(LANE_MISSING)
         gitlinks = {}
 
-        def gitlink(head):
+        def gitlink(head: str) -> str:
             if head not in gitlinks:
                 gitlinks[head] = _gitlink(api, base, head)
             return gitlinks[head]
 
-        deferrals, failed = [], False
+        deferrals: list[datetime.datetime] = []
+        failed = False
         for run in runs:
             # A run that did not succeed never settled; one for a main newer than this source does not describe it.
             conclusion = run.get("conclusion")
@@ -356,7 +370,15 @@ def lane_settled(api, repository, source_sha, pinned, release_parent, now):
     raise Refused(RELEASE_PENDING)
 
 
-def check(source_root, catalogue_file, *, repository, api=github, probe=live_sources, now=None):
+def check(
+    source_root: str | Path,
+    catalogue_file: str | Path,
+    *,
+    repository: str,
+    api: Api = github,
+    probe: Probe = live_sources,
+    now: datetime.datetime | None = None,
+) -> str:
     try:
         pinned = private_catalog.revision(source_root)
         source_sha = private_catalog.git(source_root, "rev-parse", "HEAD")
@@ -377,17 +399,17 @@ def check(source_root, catalogue_file, *, repository, api=github, probe=live_sou
     now = now or datetime.datetime.now(datetime.UTC)
     if live == {pinned}:
         # The lane must also have settled the pin.
-        lane_settled(api, repository, source_sha, pinned, None, now)
+        lane_settled(api, repository, source_sha, pinned, None, now=now)
         return MATCHES_PIN
     released, release_parent = released_source(api, repository, source_sha)
     if live != {released}:
         raise Refused(MISMATCH)
     # A pin that advanced past the release counts only once a lane run on the release's history has settled it.
-    lane_settled(api, repository, source_sha, pinned, release_parent, now)
+    lane_settled(api, repository, source_sha, pinned, release_parent, now=now)
     return MATCHES_RELEASE
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--source-root", required=True)
     parser.add_argument("--catalog-file", required=True)

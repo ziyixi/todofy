@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { GtdReportSchema, GtdTaskProgressSchema } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
@@ -6,6 +6,7 @@ import type { GtdReport } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
 import { api } from './api';
 import GtdPage from './GtdPage';
 import { dateRangeLabel, reportRange } from './gtd/model';
+import { settle } from '../test/react';
 
 const props = {
   selectedTab: 'overview',
@@ -65,7 +66,9 @@ function report(startDay = '2026-10-25', endDay = '2026-10-31', area = ''): GtdR
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date('2026-10-25T19:00:00Z'));
-  vi.spyOn(api, 'getGtdReport').mockImplementation(async (input) => report(input.startDay, input.endDay, input.area));
+  vi.spyOn(api, 'getGtdReport').mockImplementation((input) =>
+    Promise.resolve(report(input.startDay, input.endDay, input.area)),
+  );
 });
 afterEach(() => {
   cleanup();
@@ -120,7 +123,7 @@ it('uses server-filtered period totals and keeps date and area when switching ta
   const calls = vi.mocked(api.getGtdReport).mock.calls.length;
   view.rerender(<GtdPage {...props} selectedTab="completion" />);
   expect(screen.getByRole('button', { name: 'Month' })?.getAttribute('aria-pressed')).toBe('true');
-  expect((screen.getByRole('combobox', { name: 'GTD area' }) as HTMLSelectElement).value).toBe('personal');
+  expect(screen.getByRole<HTMLSelectElement>('combobox', { name: 'GTD area' }).value).toBe('personal');
   expect(api.getGtdReport).toHaveBeenCalledTimes(calls);
 });
 
@@ -140,7 +143,7 @@ it('keeps the rendered task node during refresh and never replaces a newer range
   expect(screen.getByRole('button', { name: 'Synthetic weekly outcome' })).toBe(task);
   fireEvent.click(screen.getByRole('button', { name: 'Previous week' }));
   await waitFor(() => expect(view.container.querySelector('.gtd-panel')?.getAttribute('aria-busy')).toBe('false'));
-  await act(async () => finish(report()));
+  await settle(() => finish(report()));
   expect(screen.getByRole('navigation', { name: 'GTD date range' }).textContent).toContain('Oct 18 – 24, 2026');
   expect(screen.getByRole('button', { name: 'Synthetic weekly outcome' })).toBe(task);
 });

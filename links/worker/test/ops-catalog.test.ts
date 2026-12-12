@@ -172,10 +172,16 @@ describe('the operations app.toml declares', () => {
     // whoever asks.
     const { perUtcDay } = OPERATION_TABLE.backup_now;
     const idle = { busy: false, lastComplete: null };
-    expect(backupNowRefusal({ target: 'namespace-1' }, true, 0, false, idle, NOW)).toBe('invalid_argument');
-    expect(backupNowRefusal({ until: iso(HOUR) }, true, 0, false, idle, NOW)).toBe('invalid_argument');
-    expect(backupNowRefusal({}, true, perUtcDay - 1, false, idle, NOW)).toBeNull();
-    expect(backupNowRefusal({}, true, perUtcDay, false, idle, NOW)).toBe('daily_cap');
+    expect(
+      backupNowRefusal({ target: 'namespace-1' }, { configured: true, startedToday: 0, open: false }, idle, NOW),
+    ).toBe('invalid_argument');
+    expect(backupNowRefusal({ until: iso(HOUR) }, { configured: true, startedToday: 0, open: false }, idle, NOW)).toBe(
+      'invalid_argument',
+    );
+    expect(backupNowRefusal({}, { configured: true, startedToday: perUtcDay - 1, open: false }, idle, NOW)).toBeNull();
+    expect(backupNowRefusal({}, { configured: true, startedToday: perUtcDay, open: false }, idle, NOW)).toBe(
+      'daily_cap',
+    );
     for (const via of ['home', 'agent', 'owner_mcp', 'owner_home'])
       expect((await run(ledger(), { via })).state, via).toBe('queued');
   });
@@ -236,7 +242,7 @@ describe('backup_now', () => {
       started = 0,
       open = false,
       backup: BackupNowState | null = idle,
-    ) => backupNowRefusal(request, configured, started, open, backup, NOW);
+    ) => backupNowRefusal(request, { configured, startedToday: started, open }, backup, NOW);
     expect(refusal()).toBeNull();
     expect(refusal({ target: 'x' }, false, 1, true, { busy: true, lastComplete: NOW })).toBe('invalid_argument');
     expect(refusal({}, false, 1, true, { busy: true, lastComplete: NOW })).toBe('backup_unconfigured');

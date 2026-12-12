@@ -52,7 +52,7 @@ except ModuleNotFoundError:
 
 REPO = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
-from catalog import load_catalog
+from catalog import load_catalog  # noqa: E402  # importable once the line above extends sys.path
 
 BASELINE = Path(__file__).with_name("shared_code_baseline.json")
 APPS = frozenset(load_catalog(REPO).apps)
@@ -382,7 +382,8 @@ class SharedCodeTest(unittest.TestCase):
                 (Path(tmp) / name).parent.mkdir(parents=True, exist_ok=True)
                 (Path(tmp) / name).write_text(text)
             counts, pairs, by_file = measure([PurePosixPath(name) for name in files], Path(tmp))
-        # One window in SAMPLE is sampled, so a stretch's first or last few tokens may fall outside every sampled window.
+        # One window in SAMPLE is sampled, so a stretch's first or last few tokens may fall outside every sampled
+        # window.
         self.assertIn(counts["source"]["mailsort"], range(body.count("\n") - 1, body.count("\n") + 2))
         self.assertGreater(counts["source"]["watch"], 0)
         self.assertGreater(counts["test"]["watch"], 0)

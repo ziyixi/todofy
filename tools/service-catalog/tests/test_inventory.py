@@ -1,19 +1,19 @@
 """Exact inventory fails on new objects and on missing registered resources."""
 
-import sys
-import json
-import copy
 import contextlib
+import copy
 import io
-import unittest
+import json
+import sys
 import tempfile
+import unittest
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[1]))
-from catalog import CatalogError
 import inventory
+from catalog import CatalogError
 from inventory import (
     compare,
     configuration_changes,
@@ -225,7 +225,7 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(compare(wanted, wanted, allowed), [])
         self.assertEqual({item["identity"] for item in compare(wanted, before)}, {"recall", "recall-store"})
         for kind in wanted:
-            actual = {**before, kind: before[kind][1:] + ["synthetic-extra"]}
+            actual = {**before, kind: [*before[kind][1:], "synthetic-extra"]}
             changes = compare(wanted, actual, allowed)
             with self.subTest(kind=kind):
                 self.assertEqual([item["change"] for item in changes], ["missing", "unregistered"])

@@ -1,5 +1,7 @@
 """Read fixed systemd unit properties through the non-root system D-Bus."""
 
+from typing import TYPE_CHECKING
+
 from jeepney import (
     AuthenticationError,
     DBusAddress,
@@ -12,6 +14,10 @@ from jeepney.io.common import RouterClosed
 from jeepney.io.threading import open_dbus_router
 
 from .transport import ObserverError
+
+if TYPE_CHECKING:
+    from jeepney import Message
+    from jeepney.io.threading import DBusRouter
 
 UNITS = {
     "k3s": "k3s.service",
@@ -62,7 +68,7 @@ ERROR_NAMES = {
 APPARMOR_PREFIX = "An AppArmor policy prevents this sender from sending this message to this recipient;"
 
 
-def error_code(error):
+def error_code(error: DBusErrorResponse) -> str:
     if (
         error.name == "org.freedesktop.DBus.Error.AccessDenied"
         and isinstance(error.data, tuple)
@@ -74,12 +80,12 @@ def error_code(error):
     return ERROR_NAMES.get(error.name, "ERROR")
 
 
-def check_error(reply):
+def check_error(reply: "Message") -> None:
     if reply.header.message_type == MessageType.error:
         raise DBusErrorResponse(reply)
 
 
-def readonly_authority(connection):
+def readonly_authority(connection: "DBusRouter") -> bool:
     """Query authorization with interaction disabled; never attempt a mutation."""
     authority = DBusAddress(
         "/org/freedesktop/PolicyKit1/Authority",
@@ -114,7 +120,7 @@ def readonly_authority(connection):
     return True
 
 
-def property_value(connection, path, name):
+def property_value(connection: "DBusRouter", path: str, name: str) -> str | None:
     address = DBusAddress(
         path,
         bus_name=BUS_NAME,
@@ -130,11 +136,11 @@ def property_value(connection, path, name):
     return variant[1] if isinstance(variant[1], str) and len(variant[1]) <= 64 else None
 
 
-def daemon(name, *, diagnostic=None):
+def daemon(name: str, *, diagnostic: dict[str, str] | None = None) -> dict[str, str]:
     """Only GetUnit and Properties.Get. Management is denied by host polkit."""
     stage = "BUS"
 
-    def result(state, code):
+    def result(state: str, code: str) -> dict[str, str]:
         if diagnostic is not None:
             diagnostic.update(unit=name, state=state, stage=stage, code=code)
         return {"state": state}

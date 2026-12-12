@@ -186,6 +186,41 @@ function validKey(value: unknown): value is string {
 const validRevision = (value: unknown): value is string =>
   typeof value === 'string' && formatMatches(ObjectMetadataSchema.file, 'Revision', value);
 
+/** The manifest's own fields: its format, the run's manifest id and namespace, and a real creation time. */
+function validHeader(value: Record<string, unknown>, namespace: string, manifestId: string): boolean {
+  return (
+    value.format === MANIFEST_FORMAT &&
+    value.manifest_id === manifestId &&
+    value.namespace === namespace &&
+    typeof value.created_at === 'string' &&
+    TIMESTAMP.test(value.created_at) &&
+    !Number.isNaN(Date.parse(value.created_at))
+  );
+}
+/** A considered root: exactly a namespace, a key and a revision, each valid. */
+function validRoot(root: unknown): boolean {
+  return (
+    exact(root, ['namespace', 'key', 'revision']) &&
+    typeof root.namespace === 'string' &&
+    formatMatches(ClientSchema.file, 'Namespace', root.namespace) &&
+    validKey(root.key) &&
+    validRevision(root.revision)
+  );
+}
+/** An entry: exactly a key, a revision, a size and a content hash, each valid. */
+function validEntry(entry: unknown): entry is Record<string, unknown> & { key: string; size_bytes: number } {
+  return (
+    exact(entry, ['key', 'revision', 'size_bytes', 'content_hash']) &&
+    validKey(entry.key) &&
+    validRevision(entry.revision) &&
+    typeof entry.size_bytes === 'number' &&
+    Number.isSafeInteger(entry.size_bytes) &&
+    entry.size_bytes >= 0 &&
+    typeof entry.content_hash === 'string' &&
+    formatMatches(ObjectMetadataSchema.file, 'ContentHash', entry.content_hash)
+  );
+}
+
 /**
  * A manifest read strictly, for the namespace and manifest id the run names: the closed schema, the bounds, every entry
  * outside the reserved prefixes and none a considered root. Answers the manifest or the run's failure code.
@@ -193,43 +228,16 @@ const validRevision = (value: unknown): value is string =>
 export function parseManifest(value: unknown, namespace: string, manifestId: string): Manifest | string {
   if (!exact(value, ['format', 'manifest_id', 'namespace', 'created_at', 'roots', 'entries']))
     return 'manifest_invalid';
-  if (
-    value.format !== MANIFEST_FORMAT ||
-    value.manifest_id !== manifestId ||
-    value.namespace !== namespace ||
-    typeof value.created_at !== 'string' ||
-    !TIMESTAMP.test(value.created_at) ||
-    Number.isNaN(Date.parse(value.created_at))
-  )
-    return 'manifest_invalid';
+  if (!validHeader(value, namespace, manifestId)) return 'manifest_invalid';
   const { roots, entries } = value;
   if (!Array.isArray(roots) || !Array.isArray(entries) || roots.length === 0 || entries.length === 0)
     return 'manifest_invalid';
   if (roots.length > MAX_ROOTS || entries.length > MAX_ENTRIES) return 'manifest_too_large';
-  for (const root of roots as unknown[]) {
-    if (
-      !exact(root, ['namespace', 'key', 'revision']) ||
-      typeof root.namespace !== 'string' ||
-      !formatMatches(ClientSchema.file, 'Namespace', root.namespace) ||
-      !validKey(root.key) ||
-      !validRevision(root.revision)
-    )
-      return 'manifest_invalid';
-  }
+  if (!(roots as unknown[]).every(validRoot)) return 'manifest_invalid';
   const keys = new Set<string>();
   let bytes = 0;
   for (const entry of entries as unknown[]) {
-    if (
-      !exact(entry, ['key', 'revision', 'size_bytes', 'content_hash']) ||
-      !validKey(entry.key) ||
-      !validRevision(entry.revision) ||
-      typeof entry.size_bytes !== 'number' ||
-      !Number.isSafeInteger(entry.size_bytes) ||
-      entry.size_bytes < 0 ||
-      typeof entry.content_hash !== 'string' ||
-      !formatMatches(ObjectMetadataSchema.file, 'ContentHash', entry.content_hash)
-    )
-      return 'manifest_invalid';
+    if (!validEntry(entry)) return 'manifest_invalid';
     const lower = entry.key.toLowerCase();
     if (keys.has(lower) || reserved(entry.key)) return 'manifest_invalid';
     keys.add(lower);
@@ -435,37 +443,42 @@ export class Cleanup {
           return;
       }
     } catch (error) {
-      if (error instanceof Changed) {
-        this.changed(batch, error.code, now);
-        return;
-      }
-      const reason = error instanceof RpcError ? error.reason.toLowerCase() : 'internal';
-      const errors = batch.errors + 1;
-      log({ error: reason, phase: batch.phase, errors });
-      const delay = error instanceof RpcError ? Number(error.headers['retry-after'] ?? 0) * 1000 : 0;
-      if (errors < MAX_ERRORS) {
-        this.update(batch, { errors, next_at: now + Math.max(RETRY_MS, Math.min(delay, 5 * 60_000)) });
-        return;
-      }
-      if (batch.phase === 'reading' || batch.phase === 'checking') {
-        this.update(batch, { phase: 'failed', code: reason, errors, finished_at: now });
-        return;
-      }
-      if (batch.phase === 'moving') {
-        this.update(batch, { phase: 'undoing', code: reason, errors: 0, next_at: now + STEP_MS });
-        return;
-      }
-      if (batch.phase === 'undoing') {
-        this.update(batch, { phase: 'held', code: 'undo_incomplete', errors, finished_at: now });
-        return;
-      }
-      if (batch.phase === 'restoring') {
-        this.update(batch, { phase: 'held', restore_code: 'restore_incomplete', errors, finished_at: now });
-        return;
-      }
-      // A purge that keeps failing waits a day in the trash; nothing is deleted meanwhile.
-      this.update(batch, { phase: 'trashed', errors: 0, purge_after: now + PURGE_RETRY_MS });
+      this.stepFailed(batch, error, now);
     }
+  }
+
+  /** A failed step: a changed object ends its phase, others retry, and repeated failures move the batch on. */
+  private stepFailed(batch: BatchRow, error: unknown, now: number): void {
+    if (error instanceof Changed) {
+      this.changed(batch, error.code, now);
+      return;
+    }
+    const reason = error instanceof RpcError ? error.reason.toLowerCase() : 'internal';
+    const errors = batch.errors + 1;
+    log({ error: reason, phase: batch.phase, errors });
+    const delay = error instanceof RpcError ? Number(error.headers['retry-after'] ?? 0) * 1000 : 0;
+    if (errors < MAX_ERRORS) {
+      this.update(batch, { errors, next_at: now + Math.max(RETRY_MS, Math.min(delay, 5 * 60_000)) });
+      return;
+    }
+    if (batch.phase === 'reading' || batch.phase === 'checking') {
+      this.update(batch, { phase: 'failed', code: reason, errors, finished_at: now });
+      return;
+    }
+    if (batch.phase === 'moving') {
+      this.update(batch, { phase: 'undoing', code: reason, errors: 0, next_at: now + STEP_MS });
+      return;
+    }
+    if (batch.phase === 'undoing') {
+      this.update(batch, { phase: 'held', code: 'undo_incomplete', errors, finished_at: now });
+      return;
+    }
+    if (batch.phase === 'restoring') {
+      this.update(batch, { phase: 'held', restore_code: 'restore_incomplete', errors, finished_at: now });
+      return;
+    }
+    // A purge that keeps failing waits a day in the trash; nothing is deleted meanwhile.
+    this.update(batch, { phase: 'trashed', errors: 0, purge_after: now + PURGE_RETRY_MS });
   }
 
   /** A root or an entry that changed: fails a run that moved nothing, and undoes the moves of one that did (one that holds

@@ -14,6 +14,64 @@ export interface GoalPickerProps {
   label?: string;
 }
 
+/** No goal, then the open key results whose title or objective matches the search, or why there are none. */
+function GoalOptions({
+  value,
+  loading,
+  error,
+  catalog,
+  search,
+  choose,
+}: {
+  value: string;
+  loading: boolean;
+  error: string;
+  catalog: GoalCatalog | undefined;
+  search: string;
+  choose: (id: string, title: string) => void;
+}) {
+  const query = search.trim().toLocaleLowerCase();
+  const objectives = new Map(catalog?.objectives.map((objective) => [objective.id, objective]) ?? []);
+  const matches =
+    catalog?.keyResults.filter(
+      (result) =>
+        !result.archived &&
+        !result.objectiveArchived &&
+        `${result.title} ${objectives.get(result.objectiveId)?.title ?? ''}`.toLocaleLowerCase().includes(query),
+    ) ?? [];
+  return (
+    <div className="goal-picker-options" aria-busy={loading}>
+      <button type="button" className="goal-picker-option" onClick={() => choose('', '')}>
+        <span>No goal</span>
+        {!value && <Check size={14} />}
+      </button>
+      {loading ? (
+        <p className="goal-picker-message">Loading goals…</p>
+      ) : error ? (
+        <p className="goal-picker-message" role="alert">
+          {error}
+        </p>
+      ) : (
+        matches.map((result) => (
+          <button
+            type="button"
+            className="goal-picker-option"
+            key={result.id}
+            onClick={() => choose(result.id, result.title)}
+          >
+            <span>
+              {result.title}
+              <small>{objectives.get(result.objectiveId)?.title}</small>
+            </span>
+            {value === result.id && <Check size={14} />}
+          </button>
+        ))
+      )}
+      {!loading && !error && !matches.length && <p className="goal-picker-message">No matching goals</p>}
+    </div>
+  );
+}
+
 // feature: task.field.goal
 export function GoalPicker({
   value,
@@ -46,15 +104,6 @@ export function GoalPicker({
       if (current === requestId.current) setLoading(false);
     }
   }
-  const query = search.trim().toLocaleLowerCase();
-  const objectives = new Map(catalog?.objectives.map((objective) => [objective.id, objective]) ?? []);
-  const matches =
-    catalog?.keyResults.filter(
-      (result) =>
-        !result.archived &&
-        !result.objectiveArchived &&
-        `${result.title} ${objectives.get(result.objectiveId)?.title ?? ''}`.toLocaleLowerCase().includes(query),
-    ) ?? [];
   function choose(id: string, selectedTitle: string) {
     onChange(id, selectedTitle);
     setOpen(false);
@@ -102,35 +151,14 @@ export function GoalPicker({
                   <RefreshCw size={13} />
                 </button>
               </div>
-              <div className="goal-picker-options" aria-busy={loading}>
-                <button type="button" className="goal-picker-option" onClick={() => choose('', '')}>
-                  <span>No goal</span>
-                  {!value && <Check size={14} />}
-                </button>
-                {loading ? (
-                  <p className="goal-picker-message">Loading goals…</p>
-                ) : error ? (
-                  <p className="goal-picker-message" role="alert">
-                    {error}
-                  </p>
-                ) : (
-                  matches.map((result) => (
-                    <button
-                      type="button"
-                      className="goal-picker-option"
-                      key={result.id}
-                      onClick={() => choose(result.id, result.title)}
-                    >
-                      <span>
-                        {result.title}
-                        <small>{objectives.get(result.objectiveId)?.title}</small>
-                      </span>
-                      {value === result.id && <Check size={14} />}
-                    </button>
-                  ))
-                )}
-                {!loading && !error && !matches.length && <p className="goal-picker-message">No matching goals</p>}
-              </div>
+              <GoalOptions
+                value={value}
+                loading={loading}
+                error={error}
+                catalog={catalog}
+                search={search}
+                choose={choose}
+              />
             </Popover.Popup>
           </Popover.Positioner>
         </Popover.Portal>

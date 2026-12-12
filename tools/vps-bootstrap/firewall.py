@@ -13,7 +13,7 @@ CHAIN = "PCLOUD-K3S"
 COMMENT = "personal-cloud-bootstrap"
 
 
-def rules(ipv6=False, include_jump=False):
+def rules(ipv6: bool = False, include_jump: bool = False) -> bytes:
     commands = ["*filter", ":" + CHAIN + " - [0:0]", "-F " + CHAIN]
     for protocol, ports in (
         ("tcp", "-m multiport --dports 6443,10250"),
@@ -37,7 +37,7 @@ def rules(ipv6=False, include_jump=False):
     return "\n".join(commands).encode()
 
 
-def install():
+def install() -> None:
     for binary, ipv6 in (("iptables", False), ("ip6tables", True)):
         existing = command([binary, "-w", "5", "-S", CHAIN], check=False)
         if existing.returncode == 0:

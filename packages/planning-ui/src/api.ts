@@ -21,6 +21,7 @@ import type {
   Area,
   BetArea,
   DayPlan,
+  DependencyResult,
   DayQueue,
   FocusEntry,
   FocusRange,
@@ -34,6 +35,7 @@ import type {
   TaskDependency,
   TimerSnapshot,
   WeeklyBet,
+  WeeklyBetField,
 } from './model';
 
 /** Tasks did not add a dependency; the message says why. */
@@ -229,6 +231,28 @@ export function siblingPositions(tasks: readonly PlanningTask[], movedId: string
     return sortOrder === (task.sortOrder ?? 0) ? [] : [{ name: `tasks/${task.id}`, etag: task.etag, sortOrder }];
   });
 }
+/** The Tasks UI service client the actions write through. */
+function tasksClient(send: HttpSend) {
+  return createHttpClient(TasksUiService, send);
+}
+type TasksClient = ReturnType<typeof tasksClient>;
+
+/** What every group of actions shares: the client, and the request IDs kept for retries. */
+interface ActionContext {
+  tasks: TasksClient;
+  /**
+   * One request ID per identical write until it is confirmed, so a retry after a lost answer
+   * replays it instead of writing again.
+   */
+  once: <T>(key: string, write: (requestId: string) => Promise<T>) => Promise<T>;
+  /**
+   * A write a caller retries under its own request ID is resent as it was first built, so Tasks
+   * replays it even when the tasks it was built from have changed since. `forget` drops it.
+   */
+  sameAs: <T>(requestId: string, build: () => T) => T;
+  forget: (requestId: string) => void;
+}
+
 /**
  * Adapts Tasks' planning, Focus and weekly review API. The host supplies authentication and URL
  * routing, `updateEstimate` (an estimate is the task's duration in Tasks) and `completeTask`, which
@@ -239,105 +263,96 @@ export function siblingPositions(tasks: readonly PlanningTask[], movedId: string
 export function createPlanningActions(transports: {
   tasks: HttpSend;
 }): Omit<PlusActions, 'updateEstimate' | 'completeTask'> {
-  const tasks = createHttpClient(TasksUiService, transports.tasks);
-  // One request ID per identical write until it is confirmed, so a retry after a lost answer
-  // replays it instead of writing again.
   const requests = new Map<string, string>();
-  async function once<T>(key: string, write: (requestId: string) => Promise<T>): Promise<T> {
-    const requestId = requests.get(key) ?? crypto.randomUUID();
-    requests.set(key, requestId);
-    const result = await write(requestId);
-    requests.delete(key);
-    return result;
-  }
-  // A write a caller retries under its own request ID is resent as it was first built, so Tasks
-  // replays it even when the tasks it was built from have changed since.
   const built = new Map<string, unknown>();
-  function sameAs<T>(requestId: string, build: () => T): T {
-    if (!built.has(requestId)) built.set(requestId, build());
-    return built.get(requestId) as T;
-  }
-  async function loadTasks(): Promise<Task[]> {
-    const listed: Task[] = [];
-    let pageToken = '';
-    for (let page = 0; page < MAX_PAGES; page++) {
-      const result = await tasks.listTasks({
-        view: 'all',
-        pageSize: 100,
-        pageToken,
-      });
-      listed.push(...result.tasks);
-      pageToken = result.nextPageToken;
-      if (!pageToken) return listed;
-    }
-    throw new Error('Task list is incomplete. Counts have not been shown.');
-  }
-  /** At most 7 days, which one ListFocusDays reads; no range reads Tasks' today's week. */
-  async function readDays(start = '', end = ''): Promise<FocusRange> {
-    const result = await tasks.listFocusDays({ startDay: start, endDay: end });
-    const days = result.days.map((day): DayPlan => ({
-      ...dayQueue(day),
-      entries: [],
-    }));
-    for (const entry of result.entries) days.find((day) => day.date === entry.day)?.entries.push(focusEntry(entry));
-    const named: FocusRange['tasks'] = {};
-    for (const task of result.tasks)
-      named[task.taskId] = {
-        title: task.title,
-        parentId: task.parentId,
-        parentTitle: task.parentTitle,
-        ...(task.durationMinutes ? { estimatedMinutes: task.durationMinutes } : {}),
-        completed: task.completed,
-      };
-    return { days, tasks: named, today: result.today };
-  }
-  async function moveStep(
-    taskId: string,
-    sourceDay: string,
-    destinationDay: string,
-    beforeTaskId = '',
-  ): Promise<DayQueue[]> {
-    const result = await once(`move:${taskId}:${sourceDay}:${destinationDay}:${beforeTaskId}`, (requestId) =>
-      tasks.moveFocusStep({
-        requestId,
-        taskId,
-        sourceDay,
-        destinationDay,
-        beforeTaskId,
-      }),
-    );
-    return result.days.map(dayQueue);
-  }
-  async function loadDays(weekStart: string): Promise<FocusRange> {
-    return readDays(weekStart, addDays(weekStart, 6));
-  }
-  /** One UpdateTask of planning paths; the answer keeps the estimate Plan shows. */
-  async function save(
-    task: PlanningTask,
-    paths: string[],
-    values: Pick<MessageInitShape<typeof TaskSchema>, 'stage' | 'area' | 'planningFlags' | 'deadline' | 'leadDays'>,
-  ): Promise<PlanningTask> {
-    const saved = await tasks.updateTask({
-      requestId: crypto.randomUUID(),
-      etag: task.etag,
-      task: { name: `tasks/${task.id}`, ...values },
-      updateMask: { paths },
+  const context: ActionContext = {
+    tasks: tasksClient(transports.tasks),
+    async once(key, write) {
+      const requestId = requests.get(key) ?? crypto.randomUUID();
+      requests.set(key, requestId);
+      const result = await write(requestId);
+      requests.delete(key);
+      return result;
+    },
+    sameAs<T>(requestId: string, build: () => T): T {
+      if (!built.has(requestId)) built.set(requestId, build());
+      return built.get(requestId) as T;
+    },
+    forget: (requestId) => built.delete(requestId),
+  };
+  return { ...planReads(context), ...taskWrites(context), ...focusActions(context) };
+}
+
+/** Every open task, in pages of 100; more than MAX_PAGES of them is refused as incomplete. */
+async function loadTasks(tasks: TasksClient): Promise<Task[]> {
+  const listed: Task[] = [];
+  let pageToken = '';
+  for (let page = 0; page < MAX_PAGES; page++) {
+    const result = await tasks.listTasks({
+      view: 'all',
+      pageSize: 100,
+      pageToken,
     });
-    return { ...planningTask(saved), estimatedMinutes: task.estimatedMinutes };
+    listed.push(...result.tasks);
+    pageToken = result.nextPageToken;
+    if (!pageToken) return listed;
   }
+  throw new Error('Task list is incomplete. Counts have not been shown.');
+}
+
+/** At most 7 days, which one ListFocusDays reads; no range reads Tasks' today's week. */
+async function readDays(tasks: TasksClient, start = '', end = ''): Promise<FocusRange> {
+  const result = await tasks.listFocusDays({ startDay: start, endDay: end });
+  const days = result.days.map((day): DayPlan => ({
+    ...dayQueue(day),
+    entries: [],
+  }));
+  for (const entry of result.entries) days.find((day) => day.date === entry.day)?.entries.push(focusEntry(entry));
+  const named: FocusRange['tasks'] = {};
+  for (const task of result.tasks)
+    named[task.taskId] = {
+      title: task.title,
+      parentId: task.parentId,
+      parentTitle: task.parentTitle,
+      ...(task.durationMinutes ? { estimatedMinutes: task.durationMinutes } : {}),
+      completed: task.completed,
+    };
+  return { days, tasks: named, today: result.today };
+}
+
+/** One UpdateTask of planning paths; the answer keeps the estimate Plan shows. */
+async function saveTask(
+  tasks: TasksClient,
+  task: PlanningTask,
+  paths: string[],
+  values: Pick<MessageInitShape<typeof TaskSchema>, 'stage' | 'area' | 'planningFlags' | 'deadline' | 'leadDays'>,
+): Promise<PlanningTask> {
+  const saved = await tasks.updateTask({
+    requestId: crypto.randomUUID(),
+    etag: task.etag,
+    task: { name: `tasks/${task.id}`, ...values },
+    updateMask: { paths },
+  });
+  return { ...planningTask(saved), estimatedMinutes: task.estimatedMinutes };
+}
+
+/** The plan, the week's days and Focus, and the weekly review's facts. */
+function planReads({ tasks }: ActionContext): Pick<PlusActions, 'loadDays' | 'load' | 'readPlan' | 'readWeeklyReview'> {
   return {
-    loadDays,
+    async loadDays(weekStart) {
+      return readDays(tasks, weekStart, addDays(weekStart, 6));
+    },
     async load(weekStart) {
       const [plan, listed, timer, shown] = await Promise.all([
         tasks.getPlan({ name: 'plan' }),
-        loadTasks(),
+        loadTasks(tasks),
         tasks.getFocusTimer({ name: 'focusTimer' }),
-        weekStart ? readDays(weekStart, addDays(weekStart, 6)) : readDays(),
+        weekStart ? readDays(tasks, weekStart, addDays(weekStart, 6)) : readDays(tasks),
       ]);
       // Focus is on Tasks' today, which the displayed week may not include.
       const current = shown.days.some((day) => day.date === shown.today)
         ? shown
-        : await readDays(shown.today, shown.today);
+        : await readDays(tasks, shown.today, shown.today);
       const today = current.days.find((day) => day.date === shown.today);
       if (!today) throw new Error("Today's planning day is missing.");
       const planned = listed.map(planningTask);
@@ -372,46 +387,108 @@ export function createPlanningActions(transports: {
         mailboxPendingCount: result.mailPendingCount,
       };
     },
-    async updateTask(task, update) {
-      const flags = new Set(task.planningFlags ?? []);
-      for (const [field, flag] of Object.entries(FLAGS)) {
-        const value = update[field as keyof PlanUpdate];
-        if (value === true) flags.add(flag);
-        if (value === false) flags.delete(flag);
-      }
-      const paths: string[] = [];
-      if (update.stage !== undefined) paths.push('stage');
-      if (update.area !== undefined) paths.push('area');
-      if (Object.keys(FLAGS).some((field) => field in update)) paths.push('planning_flags');
-      return save(task, paths, {
-        stage: update.stage ?? '',
-        area: update.area ?? '',
-        planningFlags: [...flags],
-      });
-    },
-    async setWeeklyBet(bet, fields = ['text']) {
-      let result;
-      try {
-        result = await tasks.updateWeeklyBet({
-          weeklyBet: {
-            name: `weeklyBets/${bet.weekStart}-${bet.area}`,
-            text: bet.text,
-            keyResultId: bet.keyResultId ?? '',
-          },
-          updateMask: { paths: fields },
-          etag: bet.etag,
-        });
-      } catch (error) {
-        const reason = error instanceof RpcStatusError ? error.status.reason : undefined;
-        if (reason === 'ETAG_MISMATCH') throw new BetNotSaved('changed');
-        // A text-only write can fail this precondition only when its week ended.
-        if (reason === 'PRECONDITION_FAILED' && !fields.includes('key_result_id')) throw new BetNotSaved('ended');
-        throw error;
-      }
-      const saved = weeklyBet(result);
-      if (!saved) throw new Error('The saved goal could not be read.');
-      return saved;
-    },
+  };
+}
+
+/** Saves a task's planning state: its stage, area and planning flags, each only when the update names it. */
+async function savePlanning(tasks: TasksClient, task: PlanningTask, update: PlanUpdate): Promise<PlanningTask> {
+  const flags = new Set(task.planningFlags ?? []);
+  for (const [field, flag] of Object.entries(FLAGS)) {
+    const value = update[field as keyof PlanUpdate];
+    if (value === true) flags.add(flag);
+    if (value === false) flags.delete(flag);
+  }
+  const paths: string[] = [];
+  if (update.stage !== undefined) paths.push('stage');
+  if (update.area !== undefined) paths.push('area');
+  if (Object.keys(FLAGS).some((field) => field in update)) paths.push('planning_flags');
+  return saveTask(tasks, task, paths, {
+    stage: update.stage ?? '',
+    area: update.area ?? '',
+    planningFlags: [...flags],
+  });
+}
+
+/** Saves a Bet over the one with its etag; Tasks' refusal says whether it changed elsewhere or its week ended. */
+async function writeWeeklyBet(
+  tasks: TasksClient,
+  bet: WeeklyBet,
+  fields: WeeklyBetField[] = ['text'],
+): Promise<WeeklyBet> {
+  let result;
+  try {
+    result = await tasks.updateWeeklyBet({
+      weeklyBet: {
+        name: `weeklyBets/${bet.weekStart}-${bet.area}`,
+        text: bet.text,
+        keyResultId: bet.keyResultId ?? '',
+      },
+      updateMask: { paths: fields },
+      etag: bet.etag,
+    });
+  } catch (error) {
+    const reason = error instanceof RpcStatusError ? error.status.reason : undefined;
+    if (reason === 'ETAG_MISMATCH') throw new BetNotSaved('changed');
+    // A text-only write can fail this precondition only when its week ended.
+    if (reason === 'PRECONDITION_FAILED' && !fields.includes('key_result_id')) throw new BetNotSaved('ended');
+    throw error;
+  }
+  const saved = weeklyBet(result);
+  if (!saved) throw new Error('The saved goal could not be read.');
+  return saved;
+}
+
+/** Saves the tasks `task` waits for; a done dependency added again is removed first, a second write. */
+async function writeDependencies(
+  tasks: TasksClient,
+  task: PlanningTask,
+  prerequisiteIds: readonly string[],
+  added: { id: string; restart: boolean } | undefined,
+): Promise<DependencyResult> {
+  const write = (etag: string, ids: readonly string[]) =>
+    tasks.updateTask({
+      requestId: crypto.randomUUID(),
+      etag,
+      task: {
+        name: `tasks/${task.id}`,
+        dependencies: ids.map((id) => ({ prerequisiteId: id })),
+      },
+      updateMask: { paths: ['dependencies'] },
+    });
+  try {
+    let etag = task.etag;
+    // Tasks keeps a dependency the set already has, done or not: a done one starts over once
+    // removed and added again, with the prerequisite's count then as its new baseline.
+    if (added?.restart)
+      etag = (
+        await write(
+          etag,
+          prerequisiteIds.filter((id) => id !== added.id),
+        )
+      ).etag;
+    const saved = await write(etag, prerequisiteIds);
+    return {
+      forTask: task.id,
+      dependencies: taskDependencies(saved),
+      task: planningTask(saved),
+    };
+  } catch (error) {
+    throw added ? dependencyError(error) : error;
+  }
+}
+
+/** Task, Bet and order writes. */
+function taskWrites({
+  tasks,
+  sameAs,
+  forget,
+}: ActionContext): Pick<
+  PlusActions,
+  'updateTask' | 'setWeeklyBet' | 'createSteps' | 'updateLead' | 'deleteTask' | 'setDependencies' | 'reorderTasks'
+> {
+  return {
+    updateTask: (task, update) => savePlanning(tasks, task, update),
+    setWeeklyBet: (bet, fields) => writeWeeklyBet(tasks, bet, fields),
     async createSteps(task, steps, requestId) {
       // Each step's task and request IDs are fixed once per add, so a retry creates none twice.
       const ids = sameAs(requestId, () =>
@@ -435,11 +512,11 @@ export function createPlanningActions(transports: {
         });
         created.push(saved.id);
       }
-      built.delete(requestId);
+      forget(requestId);
       return created;
     },
     async updateLead(task, deadline, leadDays) {
-      return save(task, ['deadline', 'lead_days'], { deadline, leadDays });
+      return saveTask(tasks, task, ['deadline', 'lead_days'], { deadline, leadDays });
     },
     async deleteTask(task, requestId) {
       await tasks.deleteTask({
@@ -448,38 +525,65 @@ export function createPlanningActions(transports: {
         requestId,
       });
     },
-    async setDependencies(task, prerequisiteIds, added) {
-      const write = (etag: string, ids: readonly string[]) =>
-        tasks.updateTask({
-          requestId: crypto.randomUUID(),
-          etag,
-          task: {
-            name: `tasks/${task.id}`,
-            dependencies: ids.map((id) => ({ prerequisiteId: id })),
-          },
-          updateMask: { paths: ['dependencies'] },
-        });
+    setDependencies: (task, prerequisiteIds, added) => writeDependencies(tasks, task, prerequisiteIds, added),
+    async reorderTasks(ordered, movedId, lane, requestId) {
+      // Built once per request ID from the tasks as Plan holds them, then resent as built.
+      const request = sameAs(requestId, () => ({
+        requestId,
+        positions: UNTOUCHED_LANES.includes(lane) ? [] : siblingPositions(ordered, movedId),
+        ...(lane ? { laneOrder: { lane, taskIds: ordered.map((task) => task.id) } } : {}),
+      }));
+      let result;
       try {
-        let etag = task.etag;
-        // Tasks keeps a dependency the set already has, done or not: a done one starts over once
-        // removed and added again, with the prerequisite's count then as its new baseline.
-        if (added?.restart)
-          etag = (
-            await write(
-              etag,
-              prerequisiteIds.filter((id) => id !== added.id),
-            )
-          ).etag;
-        const saved = await write(etag, prerequisiteIds);
-        return {
-          forTask: task.id,
-          dependencies: taskDependencies(saved),
-          task: planningTask(saved),
-        };
+        if (request.positions.length || request.laneOrder) result = await tasks.reorderTasks(request);
       } catch (error) {
-        throw added ? dependencyError(error) : error;
+        // Tasks refused it and wrote nothing: the next try is built from the tasks as they are then.
+        if (error instanceof RpcStatusError) forget(requestId);
+        throw error;
       }
+      forget(requestId);
+      return {
+        reordered: (result?.tasks ?? []).map(planningTask),
+        lane: result?.laneOrder && laneOrder(result.laneOrder),
+      };
     },
+  };
+}
+
+/** Focus: the days' queues, the timer and the time records. */
+function focusActions({
+  tasks,
+  once,
+}: ActionContext): Pick<
+  PlusActions,
+  | 'addToDay'
+  | 'removeFromDay'
+  | 'moveTaskToDay'
+  | 'readTimer'
+  | 'timer'
+  | 'readFocus'
+  | 'addEntry'
+  | 'updateEntry'
+  | 'deleteEntry'
+> {
+  async function moveStep(
+    taskId: string,
+    sourceDay: string,
+    destinationDay: string,
+    beforeTaskId = '',
+  ): Promise<DayQueue[]> {
+    const result = await once(`move:${taskId}:${sourceDay}:${destinationDay}:${beforeTaskId}`, (requestId) =>
+      tasks.moveFocusStep({
+        requestId,
+        taskId,
+        sourceDay,
+        destinationDay,
+        beforeTaskId,
+      }),
+    );
+    return result.days.map(dayQueue);
+  }
+  return {
     async addToDay(taskId, date) {
       return moveStep(taskId, '', date);
     },
@@ -493,7 +597,7 @@ export function createPlanningActions(transports: {
     async readTimer() {
       return timerSnapshot(await tasks.getFocusTimer({ name: 'focusTimer' }));
     },
-    async timer(action, taskId, state, targetSeconds, taskArea, at) {
+    async timer(action, taskId, state, { targetSeconds, area: taskArea, at } = {}) {
       const actions = {
         start: CommandFocusTimerRequest_Action.START,
         pause: CommandFocusTimerRequest_Action.PAUSE,
@@ -524,7 +628,7 @@ export function createPlanningActions(transports: {
       return timerSnapshot(confirmed.timer, confirmed.entry);
     },
     async readFocus(day) {
-      return readDays(day, day);
+      return readDays(tasks, day, day);
     },
     async addEntry(entry) {
       const saved = await once(`add:${entry.taskId}:${entry.date}:${entry.seconds}:${entry.area}`, (requestId) =>
@@ -560,27 +664,6 @@ export function createPlanningActions(transports: {
         }),
       );
       return { deletedEntry: { id: entry.id, date: entry.date } };
-    },
-    async reorderTasks(ordered, movedId, lane, requestId) {
-      // Built once per request ID from the tasks as Plan holds them, then resent as built.
-      const request = sameAs(requestId, () => ({
-        requestId,
-        positions: UNTOUCHED_LANES.includes(lane) ? [] : siblingPositions(ordered, movedId),
-        ...(lane ? { laneOrder: { lane, taskIds: ordered.map((task) => task.id) } } : {}),
-      }));
-      let result;
-      try {
-        if (request.positions.length || request.laneOrder) result = await tasks.reorderTasks(request);
-      } catch (error) {
-        // Tasks refused it and wrote nothing: the next try is built from the tasks as they are then.
-        if (error instanceof RpcStatusError) built.delete(requestId);
-        throw error;
-      }
-      built.delete(requestId);
-      return {
-        reordered: (result?.tasks ?? []).map(planningTask),
-        lane: result?.laneOrder && laneOrder(result.laneOrder),
-      };
     },
   };
 }

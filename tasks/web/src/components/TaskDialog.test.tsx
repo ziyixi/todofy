@@ -1,10 +1,11 @@
 import { type ComponentProps, type ReactNode } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { create } from '@ziyixi/proto/protobuf';
 import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import { api, type Catalog, type Task } from '../api';
 import { TaskDialog } from './TaskDialog';
+import { settle } from '../../test/react';
 
 // jsdom has no native showModal; browser regressions exercise the real Dialog.
 vi.mock('./Dialog', () => ({
@@ -53,7 +54,7 @@ function editor(
         onSave={onSave}
         onClose={onClose}
         onDelete={onDelete}
-        onComplete={async () => undefined}
+        onComplete={() => Promise.resolve(undefined)}
         onOpen={() => {}}
         onChildAdded={() => {}}
       />,
@@ -64,7 +65,7 @@ function editor(
 const description = () => within(screen.getByRole('region', { name: 'Task description' }));
 
 it('renders saved Markdown on the first render without a raw-source fallback', () => {
-  editor(async () => original);
+  editor(() => Promise.resolve(original));
   expect(description().getByRole('link', { name: 'the guide' }).getAttribute('href')).toBe('https://example.org/guide');
   expect(screen.queryByText(/\[the guide\]/)).toBeNull();
 });
@@ -109,7 +110,7 @@ it('ignores held and composing Enter in deletion and sends one pending delete wi
   expect(remove).toHaveBeenCalledOnce();
   expect(save).not.toHaveBeenCalled();
   expect((confirm as HTMLButtonElement).disabled).toBe(true);
-  await act(async () => finishDelete());
+  await settle(() => finishDelete());
   expect(onClose).toHaveBeenCalledOnce();
 });
 
@@ -132,7 +133,7 @@ it('closes an existing task only after explicit Save succeeds', async () => {
   expect((button as HTMLButtonElement).disabled).toBe(true);
   fireEvent.click(button);
   expect(save).toHaveBeenCalledOnce();
-  await act(async () =>
+  await settle(() =>
     confirmSave(
       create(TaskSchema, {
         ...original,
@@ -152,9 +153,7 @@ it('keeps an existing draft open when explicit Save fails', async () => {
   });
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not confirm'));
-  expect((screen.getByRole('textbox', { name: 'Task name' }) as HTMLTextAreaElement).value).toBe(
-    'Synthetic unsaved task',
-  );
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Task name' }).value).toBe('Synthetic unsaved task');
   expect(onClose).not.toHaveBeenCalled();
 });
 
@@ -180,12 +179,14 @@ it('Done waits for the save, then shows the saved Markdown and uses its returned
           confirmSave = resolve;
         }),
     )
-    .mockImplementation(async (draft, task) =>
-      create(TaskSchema, {
-        ...(task ?? original),
-        ...draft,
-        etag: '3',
-      }),
+    .mockImplementation((draft, task) =>
+      Promise.resolve(
+        create(TaskSchema, {
+          ...(task ?? original),
+          ...draft,
+          etag: '3',
+        }),
+      ),
     );
   const { onClose, unmount } = editor(save);
   fireEvent.click(description().getByRole('button', { name: 'Edit description' }));
@@ -200,8 +201,8 @@ it('Done waits for the save, then shows the saved Markdown and uses its returned
   expect(save.mock.calls[0]?.[0].description).toBe(markdown);
   expect(save.mock.calls[0]?.[3]?.paths).toContain('stage');
   expect((input as HTMLTextAreaElement).disabled).toBe(true);
-  expect((screen.getByRole('textbox', { name: 'Task name' }) as HTMLTextAreaElement).disabled).toBe(true);
-  expect((description().getByRole('button', { name: 'Done' }) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Task name' }).disabled).toBe(true);
+  expect(description().getByRole<HTMLButtonElement>('button', { name: 'Done' }).disabled).toBe(true);
   expect(screen.queryByText('Saved', { exact: true })).toBeNull();
   const saved = create(TaskSchema, {
     ...original,
@@ -209,14 +210,14 @@ it('Done waits for the save, then shows the saved Markdown and uses its returned
     etag: '2',
     stage: 'weekly',
   });
-  await act(async () => confirmSave(saved));
+  await settle(() => confirmSave(saved));
   expect(description().queryByRole('textbox')).toBeNull();
   expect(description().getByRole('heading', { name: 'Reading' })).toBeTruthy();
   expect(description().getByRole('link', { name: 'a link' }).getAttribute('href')).toBe('https://example.org/saved');
   expect(description().getByRole('listitem').textContent).toBe('Saved item');
   expect(screen.getByRole('status').textContent).toBe('Saved');
   expect(onClose).not.toHaveBeenCalled();
-  expect((screen.getByRole('textbox', { name: 'Task name' }) as HTMLTextAreaElement).disabled).toBe(false);
+  expect(screen.getByRole<HTMLTextAreaElement>('textbox', { name: 'Task name' }).disabled).toBe(false);
   fireEvent.change(screen.getByRole('textbox', { name: 'Task name' }), {
     target: { value: 'Synthetic second edit' },
   });
@@ -225,7 +226,7 @@ it('Done waits for the save, then shows the saved Markdown and uses its returned
   expect(save.mock.calls[1]?.[1]?.etag).toBe('2');
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
   unmount();
-  editor(async () => saved, saved);
+  editor(() => Promise.resolve(saved), saved);
   expect(description().getByRole('heading', { name: 'Reading' })).toBeTruthy();
   expect(description().queryByRole('textbox')).toBeNull();
 });
@@ -239,9 +240,9 @@ it('keeps the description draft editable on a failed Done and reports no success
   });
   fireEvent.click(description().getByRole('button', { name: 'Done' }));
   await waitFor(() => expect(screen.getByRole('alert').textContent).toContain('Could not confirm'));
-  const input = description().getByRole('textbox', {
+  const input = description().getByRole<HTMLTextAreaElement>('textbox', {
     name: 'Description',
-  }) as HTMLTextAreaElement;
+  });
   expect(input.value).toBe('**Draft to keep**');
   expect(input.disabled).toBe(false);
   expect(screen.getByRole('status').textContent).toBe('');
@@ -282,17 +283,17 @@ it('disables both new-task text fields until its pending create is confirmed', a
       onSave={save}
       onClose={onClose}
       onDelete={async () => {}}
-      onComplete={async () => undefined}
+      onComplete={() => Promise.resolve(undefined)}
       onOpen={() => {}}
       onChildAdded={() => {}}
     />,
   );
-  const title = screen.getByRole('textbox', {
+  const title = screen.getByRole<HTMLTextAreaElement>('textbox', {
     name: 'Task name',
-  }) as HTMLTextAreaElement;
-  const input = screen.getByRole('textbox', {
+  });
+  const input = screen.getByRole<HTMLTextAreaElement>('textbox', {
     name: 'Description',
-  }) as HTMLTextAreaElement;
+  });
   fireEvent.change(title, { target: { value: 'Synthetic pending create' } });
   fireEvent.change(input, {
     target: { value: 'Description sent with the create.' },
@@ -308,7 +309,7 @@ it('disables both new-task text fields until its pending create is confirmed', a
   expect(input.disabled).toBe(true);
   expect(screen.getByRole('dialog', { name: 'Add task' })).toBeTruthy();
   expect(onClose).not.toHaveBeenCalled();
-  await act(async () =>
+  await settle(() =>
     confirmSave(
       create(TaskSchema, {
         ...original,
@@ -326,34 +327,32 @@ it('maps each Execution choice atomically while Routine and hidden saved flags s
     stage: 'committed',
     planningFlags: ['active', 'waiting', 'onhold', 'routine'],
   });
-  const save = vi.fn<SaveTask>().mockImplementation(async (draft, current, _id, planning) =>
-    create(TaskSchema, {
-      ...(current || original),
-      ...draft,
-      ...planning?.values,
-      etag: String(Number(current?.etag || 0) + 1),
-    }),
+  const save = vi.fn<SaveTask>().mockImplementation((draft, current, _id, planning) =>
+    Promise.resolve(
+      create(TaskSchema, {
+        ...(current || original),
+        ...draft,
+        ...planning?.values,
+        etag: String(Number(current?.etag || 0) + 1),
+      }),
+    ),
   );
   const { onClose } = editor(save, task);
   for (const name of ['In progress', 'Waiting', 'On hold', 'Parked'])
     expect(screen.queryByRole('checkbox', { name })).toBeNull();
   expect(
-    (
-      screen.getByRole('radio', {
-        name: 'Steps',
-      }) as HTMLInputElement
-    ).checked,
+    screen.getByRole<HTMLInputElement>('radio', {
+      name: 'Steps',
+    }).checked,
   ).toBe(true);
   expect(screen.queryByRole('spinbutton', { name: 'Duration (minutes)' })).toBeNull();
 
   for (const [index, mode] of ['Quick', 'Standalone', 'Steps'].entries()) {
     fireEvent.click(screen.getByRole('radio', { name: mode }));
     expect(
-      (
-        screen.getByRole('switch', {
-          name: 'Routine',
-        }) as HTMLInputElement
-      ).checked,
+      screen.getByRole<HTMLInputElement>('switch', {
+        name: 'Routine',
+      }).checked,
     ).toBe(true);
     expect(screen.getAllByRole('radio').filter((radio) => (radio as HTMLInputElement).checked)).toHaveLength(1);
     expect(Boolean(screen.queryByRole('spinbutton', { name: 'Duration (minutes)' }))).toBe(mode !== 'Steps');
@@ -379,21 +378,21 @@ it("preserves a legacy Quick's no-op mask and only changes Routine when toggled"
     ...original,
     planningFlags: ['quick', 'waiting'],
   });
-  const save = vi.fn<SaveTask>().mockImplementation(async (draft, current, _id, planning) =>
-    create(TaskSchema, {
-      ...(current || original),
-      ...draft,
-      ...planning?.values,
-      etag: '2',
-    }),
+  const save = vi.fn<SaveTask>().mockImplementation((draft, current, _id, planning) =>
+    Promise.resolve(
+      create(TaskSchema, {
+        ...(current || original),
+        ...draft,
+        ...planning?.values,
+        etag: '2',
+      }),
+    ),
   );
   const { onClose } = editor(save, task);
   expect(
-    (
-      screen.getByRole('radio', {
-        name: 'Quick',
-      }) as HTMLInputElement
-    ).checked,
+    screen.getByRole<HTMLInputElement>('radio', {
+      name: 'Quick',
+    }).checked,
   ).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
   await waitFor(() => expect(onClose).toHaveBeenCalledOnce());
@@ -406,13 +405,15 @@ it("preserves a legacy Quick's no-op mask and only changes Routine when toggled"
 
 it('keeps an imported parked flag on an unrelated edit and clears it only when choosing a stage', async () => {
   const task = create(TaskSchema, { ...original, planningFlags: ['parked'] });
-  const save = vi.fn<SaveTask>().mockImplementation(async (draft, current, _id, planning) =>
-    create(TaskSchema, {
-      ...(current || original),
-      ...draft,
-      ...planning?.values,
-      etag: String(Number(current?.etag || 0) + 1),
-    }),
+  const save = vi.fn<SaveTask>().mockImplementation((draft, current, _id, planning) =>
+    Promise.resolve(
+      create(TaskSchema, {
+        ...(current || original),
+        ...draft,
+        ...planning?.values,
+        etag: String(Number(current?.etag || 0) + 1),
+      }),
+    ),
   );
   const { onClose } = editor(save, task);
   fireEvent.change(screen.getByRole('textbox', { name: 'Task name' }), {
@@ -436,13 +437,15 @@ it('shows saved Waiting and On hold as chips that only clear, and a stage choice
     stage: 'weekly',
     planningFlags: ['waiting', 'onhold', 'routine'],
   });
-  const save = vi.fn<SaveTask>().mockImplementation(async (draft, current, _id, planning) =>
-    create(TaskSchema, {
-      ...(current || original),
-      ...draft,
-      ...planning?.values,
-      etag: String(Number(current?.etag || 0) + 1),
-    }),
+  const save = vi.fn<SaveTask>().mockImplementation((draft, current, _id, planning) =>
+    Promise.resolve(
+      create(TaskSchema, {
+        ...(current || original),
+        ...draft,
+        ...planning?.values,
+        etag: String(Number(current?.etag || 0) + 1),
+      }),
+    ),
   );
   const { onClose } = editor(save, task);
   fireEvent.click(screen.getByRole('button', { name: 'Clear On hold' }));
@@ -467,7 +470,7 @@ it('shows saved Waiting and On hold as chips that only clear, and a stage choice
 
 it('leaves an actual Step executable without offering an Execution mode', () => {
   editor(
-    async () => original,
+    () => Promise.resolve(original),
     create(TaskSchema, {
       ...original,
       kind: 'step',
@@ -491,7 +494,9 @@ it.each(['step', 'standalone', 'quick'] as const)(
     });
     const save = vi
       .fn<SaveTask>()
-      .mockImplementation(async (draft, current) => create(TaskSchema, { ...current!, ...draft, etag: '2' }));
+      .mockImplementation((draft, current) =>
+        Promise.resolve(create(TaskSchema, { ...current!, ...draft, etag: '2' })),
+      );
     const view = editor(save, task);
     const duration = screen.getByRole<HTMLInputElement>('spinbutton', {
       name: 'Duration (minutes)',
@@ -501,18 +506,16 @@ it.each(['step', 'standalone', 'quick'] as const)(
     fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     await waitFor(() => expect(save).toHaveBeenCalledOnce());
     expect(save.mock.calls[0]?.[3]?.paths).toEqual([]);
-    const saved = await save.mock.results[0]!.value;
+    const saved: Task = await (save.mock.results[0]!.value as ReturnType<SaveTask>);
     expect(saved.durationMinutes).toBe(47);
     for (const field of ['kind', 'parentId', 'planningFlags', 'dueDate', 'dueDatetime', 'dueTimezone'] as const)
       expect(saved[field]).toEqual(task[field]);
     view.unmount();
     editor(save, saved);
     expect(
-      (
-        screen.getByRole('spinbutton', {
-          name: 'Duration (minutes)',
-        }) as HTMLInputElement
-      ).value,
+      screen.getByRole<HTMLInputElement>('spinbutton', {
+        name: 'Duration (minutes)',
+      }).value,
     ).toBe('47');
   },
 );
@@ -527,7 +530,7 @@ it('keeps the direct goal on description, planning and date edits without loadin
   });
   const save = vi
     .fn<SaveTask>()
-    .mockImplementation(async (draft, current) => create(TaskSchema, { ...current!, ...draft, etag: '2' }));
+    .mockImplementation((draft, current) => Promise.resolve(create(TaskSchema, { ...current!, ...draft, etag: '2' })));
   editor(save, task);
   expect(screen.getByRole('button', { name: 'Associated goal' }).textContent).toContain('Synthetic annual result');
   expect(catalogRead).not.toHaveBeenCalled();
@@ -551,10 +554,10 @@ it('names the goal a new task from Goals starts with', () => {
       catalog={catalog}
       defaults={{ keyResultId: 'synthetic-result' }}
       goalTitle="Synthetic annual result"
-      onSave={async () => original}
+      onSave={() => Promise.resolve(original)}
       onClose={() => {}}
       onDelete={async () => {}}
-      onComplete={async () => undefined}
+      onComplete={() => Promise.resolve(undefined)}
       onOpen={() => {}}
       onChildAdded={() => {}}
     />,

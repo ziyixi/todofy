@@ -34,8 +34,10 @@ function captureLabel(document: Document, now: number): string {
 export async function snapshotsCard(
   ctx: ViewContext,
   page: Page,
-  first: readonly Document[],
-  firstToken: string,
+  {
+    documents: first,
+    nextPageToken: firstToken,
+  }: { readonly documents: readonly Document[]; readonly nextPageToken: string },
   words: readonly string[],
   now: number,
 ): Promise<HTMLElement> {

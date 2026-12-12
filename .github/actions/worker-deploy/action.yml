@@ -51,6 +51,7 @@ runs:
       if: inputs.bundle-size == 'true'
       working-directory: .release-source/${{ inputs.app }}/${{ inputs.worker-directory }}
       shell: bash -e {0}
+      # zizmor: ignore[template-injection] literal per-app inputs (see the header)
       run: |
         node ../${{ inputs.tools-directory }}/deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --dry-run --config ../wrangler.toml \
           --secrets-file "$RUNNER_TEMP/${{ inputs.worker }}-secrets.json" --outdir "$RUNNER_TEMP/${{ inputs.worker }}-bundle"
@@ -59,6 +60,7 @@ runs:
       if: inputs.bundle-size != 'true'
       working-directory: .release-source/${{ inputs.app }}/${{ inputs.worker-directory }}
       shell: bash -e {0}
+      # zizmor: ignore[template-injection] literal per-app inputs (see the header)
       run: |
         node ../${{ inputs.tools-directory }}/deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --dry-run --config ../wrangler.toml \
           --secrets-file "$RUNNER_TEMP/${{ inputs.worker }}-secrets.json" --outdir "$RUNNER_TEMP/${{ inputs.worker }}-bundle"
@@ -73,6 +75,7 @@ runs:
         CF_GUARD_ALLOW_REMOVE: ''
         CF_GUARD_ALLOW_CONFLICT: ''
       shell: bash -e {0}
+      # zizmor: ignore[template-injection] literal per-app inputs (see the header)
       run: node tools/cf-guard/cf-guard.mjs --config ${{ inputs.app }}/wrangler.toml
     # Every app with D1 also ships static assets, so its deploy repeats an unopened asset upload session too
     # (test_worker_release_workflow.py checks the helper against each config's [assets]).
@@ -82,6 +85,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cf-api-token }}
       shell: bash -e {0}
+      # zizmor: ignore[template-injection] literal per-app inputs (see the header)
       run: |
         test -n "$CLOUDFLARE_API_TOKEN"
         npx --no-install wrangler d1 migrations apply DB --remote --config ../wrangler.toml
@@ -94,6 +98,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cf-api-token }}
       shell: bash -e {0}
+      # zizmor: ignore[template-injection] literal per-app inputs (see the header)
       run: |
         test -n "$CLOUDFLARE_API_TOKEN"
         bash "$GITHUB_WORKSPACE/tools/cloud-release/assets-session-retry.sh" \
@@ -105,6 +110,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cf-api-token }}
       shell: bash -e {0}
+      # zizmor: ignore[template-injection] literal per-app inputs (see the header)
       run: |
         test -n "$CLOUDFLARE_API_TOKEN"
         node ../${{ inputs.tools-directory }}/deploy-vars.mjs exec -- npx --no-install wrangler deploy "$PWD/../.compiled/worker/index.js" --no-bundle --config ../wrangler.toml \
@@ -119,6 +125,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cf-api-token }}
       shell: bash -e {0}
+      # zizmor: ignore[template-injection] literal per-app inputs (see the header)
       run: |
         bash "$GITHUB_WORKSPACE/.release-source/tools/deploy-probes/production.sh" ${{ inputs.worker }} ../wrangler.toml DB
     - name: Check that production runs this commit
@@ -127,6 +134,7 @@ runs:
       env:
         CLOUDFLARE_API_TOKEN: ${{ inputs.cf-api-token }}
       shell: bash -e {0}
+      # zizmor: ignore[template-injection] literal per-app inputs (see the header)
       run: |
         bash "$GITHUB_WORKSPACE/.release-source/tools/deploy-probes/production.sh" ${{ inputs.worker }} ../wrangler.toml
     # Cloudflare Access must answer every unauthenticated request for these paths with a 302 to its login page for
@@ -142,5 +150,6 @@ runs:
         PUBLIC_HOST: ${{ inputs.host }}
       working-directory: .release-source/${{ inputs.app }}
       shell: bash -e {0}
+      # zizmor: ignore[template-injection] literal per-app inputs (see the header)
       run: |
         bash "$GITHUB_WORKSPACE/.release-source/tools/deploy-probes/access.sh" ${{ inputs.access-paths }}

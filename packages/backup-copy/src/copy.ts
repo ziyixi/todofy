@@ -484,6 +484,18 @@ async function copyStep(
   }
   const copiedBefore = (entry: SourceObject, at: number): boolean =>
     listing !== null ? hasBit(listing, at) : before?.has(entry.target ?? entry.key) === true;
+  return copyPlanned({ job, plan, copiedBefore, bucket, copies: deps.copies });
+}
+
+/** Copies the plan's objects from the job's offset, up to one step's calls and bytes: 'more', 'done' or a failure code. */
+async function copyPlanned(step: {
+  readonly job: CopyJob;
+  readonly plan: readonly SourceObject[];
+  readonly copiedBefore: (entry: SourceObject, at: number) => boolean;
+  readonly bucket: R2Bucket;
+  readonly copies: BackupObjects;
+}): Promise<string> {
+  const { job, plan, copiedBefore, bucket, copies } = step;
   let calls = 0;
   let bytes = 0;
   for (let entry = plan[job.offset]; entry !== undefined; entry = plan[job.offset]) {
@@ -495,7 +507,7 @@ async function copyStep(
     if (calls >= OBJECTS_PER_STEP || (calls > 0 && bytes + entry.bytes > STEP_BYTES)) return 'more';
     calls += 1;
     bytes += entry.bytes;
-    const outcome = await copyObject(bucket, deps.copies, entry, job.stat_first);
+    const outcome = await copyObject(bucket, copies, entry, job.stat_first);
     if (outcome === 'created') job.created += 1;
     else if (outcome === 'existing') job.existing += 1;
     else return outcome;
@@ -546,6 +558,21 @@ function end(state: CopyState, job: CopyJob, code: string, newest: Newest | null
  * ends. `held` takes no step and starts none. `runCopy` (pull.ts) runs the pull-back's step first.
  */
 /**
+ * Counts a failed step and schedules its retry; true when the job ended for too many errors (the caller then clears
+ * `state.job`, so the type checker sees the slot change).
+ */
+function stepFailed(state: CopyState, job: CopyJob, error: unknown, newest: Newest | null, now: number): boolean {
+  job.errors += 1;
+  // A failed listing created nothing; any other failed step may have created the object it stopped at.
+  if (!(error instanceof ListingFailed)) job.stat_first = true;
+  job.next_at = now + RETRY_MS;
+  log({ error: error instanceof Error ? error.name : 'unknown', prefix: job.prefix, errors: job.errors });
+  if (job.errors < MAX_ERRORS) return false;
+  end(state, job, 'storage_error', newest, now);
+  return true;
+}
+
+/**
  * The copy's state, stored the first time an invocation finds the binding and the bucket (its `since`, which
  * second_copy_stale counts from while there is no copy); null without them.
  */
@@ -585,15 +612,7 @@ export async function runCopyOnly(deps: CopyDeps, now: number, held = false): Pr
   } catch (error) {
     // R2, Storage or the network failed (or a bug): the step runs again from this object, its metadata read first
     // (a listing step: from the page it stopped at).
-    job.errors += 1;
-    // A failed listing created nothing; any other failed step may have created the object it stopped at.
-    if (!(error instanceof ListingFailed)) job.stat_first = true;
-    job.next_at = now + RETRY_MS;
-    log({ error: error instanceof Error ? error.name : 'unknown', prefix: job.prefix, errors: job.errors });
-    if (job.errors >= MAX_ERRORS) {
-      end(state, job, 'storage_error', newest, now);
-      state.job = null;
-    }
+    if (stepFailed(state, job, error, newest, now)) state.job = null;
   }
   // A newer backup waiting (one completed meanwhile, or this one was left for it) starts its job at once.
   if (!state.job && newest !== null && startAt(state, newest) === 0) state.job = newJob(state, newest, now);

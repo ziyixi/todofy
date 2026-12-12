@@ -169,7 +169,12 @@ export function CopyButton({ value, label }: { value: string; label: string }) {
     }
   }
   return (
-    <Button variant="ghost" className="btn-icon" onClick={copy} aria-label={copied ? `已复制${label}` : `复制${label}`}>
+    <Button
+      variant="ghost"
+      className="btn-icon"
+      onClick={() => void copy()}
+      aria-label={copied ? `已复制${label}` : `复制${label}`}
+    >
       {copied ? <Check size={16} aria-hidden="true" /> : <Copy size={16} aria-hidden="true" />}
     </Button>
   );

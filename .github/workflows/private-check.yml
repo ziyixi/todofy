@@ -49,7 +49,7 @@ jobs:
     # packages: the storage v4 rollback drill pulls a pinned private image.
     permissions:
       contents: read
-      packages: read
+      packages: read # the storage rollback drill pulls a pinned private image
     outputs:
       release_required: ${{ steps.plan.outputs.release_required }}
       build_required: ${{ steps.plan.outputs.build_required }}
@@ -252,6 +252,7 @@ jobs:
         id: plan
         env:
           BASE_SHA: ${{ inputs.base }}
+          VERIFIED: ${{ inputs.verified }}
         run: |
           python3 private/ci/plan.py --base "$BASE_SHA" --github-output "$GITHUB_OUTPUT" --plan-checks --targets-output "$RUNNER_TEMP/private-targets.txt"
           printf 'PRIVATE_PLAN_SUMMARY mode=%s count=%s total=%s release=%s verified=%s\n' \
@@ -259,7 +260,7 @@ jobs:
             "$(awk -F= '$1=="test_count"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
             "$(awk -F= '$1=="total_test_count"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
             "$(awk -F= '$1=="release_required"{v=$2} END{print v}' "$GITHUB_OUTPUT")" \
-            "${{ inputs.verified }}"
+            "$VERIFIED"
       # The pull request gate of OPS_POLICY: the pinned private revision's compiled policy, checked with Home's own parser
       # and registry (its private registration included) as the release step checks it; nothing is printed or kept.
       - name: Check the compiled ops policy with Home's parser and registry
@@ -469,7 +470,7 @@ jobs:
     timeout-minutes: 35
     permissions:
       contents: read
-      packages: read
+      packages: read # the storage rollback drill pulls a pinned private image
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.shard_matrix) }}

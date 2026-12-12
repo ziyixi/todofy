@@ -392,6 +392,7 @@ def _stream_parquet_prices(
     version: Any,
     kind: str,
     asset_list: Sequence[str],
+    *,
     asset_pos: Mapping[str, int],
     day_pos: Mapping[str, int],
     fields: Mapping[str, int],
@@ -473,6 +474,7 @@ def _stream_parquet_daily_returns(
     disputed_mat: np.ndarray,
     version: Any,
     asset_list: Sequence[str],
+    *,
     asset_pos: Mapping[str, int],
     day_pos: Mapping[str, int],
     wanted_cols: Sequence[str],
@@ -536,12 +538,16 @@ def build_price_store(
         "vwap": 5,
         "trade_count": 6,
     }
-    if not _stream_parquet_prices(tensor, version, "raw", asset_list, asset_pos, day_pos, raw_fields):
+    if not _stream_parquet_prices(
+        tensor, version, "raw", asset_list, asset_pos=asset_pos, day_pos=day_pos, fields=raw_fields
+    ):
         raw_df = _project_prices(version, asset_list, adjusted=False, fields=tuple(raw_fields))
         _fill_price_channels(tensor, raw_df, asset_pos, day_pos, fields=raw_fields)
         del raw_df
 
-    if not _stream_parquet_prices(tensor, version, "all", asset_list, asset_pos, day_pos, {"close": 7}):
+    if not _stream_parquet_prices(
+        tensor, version, "all", asset_list, asset_pos=asset_pos, day_pos=day_pos, fields={"close": 7}
+    ):
         adj_df = _project_prices(version, asset_list, adjusted=True, fields=("close",))
         _fill_price_channels(tensor, adj_df, asset_pos, day_pos, fields={"close": 7})
         del adj_df
@@ -557,7 +563,9 @@ def build_price_store(
             "flags",
             "tr_status",
         ]
-        if not _stream_parquet_daily_returns(tensor, disputed_mat, version, asset_list, asset_pos, day_pos, wanted_dr):
+        if not _stream_parquet_daily_returns(
+            tensor, disputed_mat, version, asset_list, asset_pos=asset_pos, day_pos=day_pos, wanted_cols=wanted_dr
+        ):
             if hasattr(version, "_read_family"):
                 dr_df = version._read_family(
                     "daily_returns",
@@ -1016,10 +1024,7 @@ def build_fund_store(
                 if not _evs or d_from is None or d_to is None:
                     return 1.0
                 cap_day = _day_box[0]
-                if cap_day is not None:
-                    causal_evs = [(ex_d, r) for ex_d, r in _evs if ex_d <= cap_day]
-                else:
-                    causal_evs = list(_evs)
+                causal_evs = [(ex_d, r) for ex_d, r in _evs if ex_d <= cap_day] if cap_day is not None else list(_evs)
                 return _fund._split_ratio_between(causal_evs, d_from, d_to)
 
             split_fn = _causal_split_fn if raw_splits else None
@@ -1101,29 +1106,29 @@ def build_fund_store(
                     i_row = inst_by_pe.get(pe, {})
                     pe_pub = -1
                     for ch_name, _ in _FUND_DURATION_CONCEPT_MAP:
-                        pv = d_row.get(ch_name)
-                        if pv is None or pv.decimal_value is None:
+                        snapshot_value = d_row.get(ch_name)
+                        if snapshot_value is None or snapshot_value.decimal_value is None:
                             continue
                         if ch_name == "diluted_eps" and _split_fn is not None and snap_day is not None:
-                            val = float(_fund._scale_decimal_to_ref(pv, "per_share", snap_day, _split_fn))
+                            val = float(_fund._scale_decimal_to_ref(snapshot_value, "per_share", snap_day, _split_fn))
                         else:
-                            val = pv.float_value
+                            val = snapshot_value.float_value
                         if math.isfinite(val):
                             mat[row_i, _FUND_INDEX[ch_name]] = np.float32(val)
-                            if pv.available_ns > pe_pub:
-                                pe_pub = int(pv.available_ns)
+                            if snapshot_value.available_ns > pe_pub:
+                                pe_pub = int(snapshot_value.available_ns)
                     for ch_name, _ in _FUND_INSTANT_CONCEPT_MAP:
-                        pv = i_row.get(ch_name)
-                        if pv is None or pv.decimal_value is None:
+                        snapshot_value = i_row.get(ch_name)
+                        if snapshot_value is None or snapshot_value.decimal_value is None:
                             continue
                         if ch_name == "shares_outstanding" and _split_fn is not None and snap_day is not None:
-                            val = float(_fund._scale_decimal_to_ref(pv, "shares", snap_day, _split_fn))
+                            val = float(_fund._scale_decimal_to_ref(snapshot_value, "shares", snap_day, _split_fn))
                         else:
-                            val = pv.float_value
+                            val = snapshot_value.float_value
                         if math.isfinite(val):
                             mat[row_i, _FUND_INDEX[ch_name]] = np.float32(val)
-                            if pv.available_ns > pe_pub:
-                                pe_pub = int(pv.available_ns)
+                            if snapshot_value.available_ns > pe_pub:
+                                pe_pub = int(snapshot_value.available_ns)
                     q_pe_ords.append(pe.toordinal())
                     q_pub_ns.append(pe_pub if pe_pub >= 0 else int(epoch_ns))
 
@@ -1863,6 +1868,87 @@ def _build_crypto_macro_columns(
     return cols
 
 
+def _raw_macro_columns(
+    raw_ref_df: pd.DataFrame,
+    *,
+    time_policy: str,
+    sess_list: list[date],
+    eff_dec_ns: np.ndarray,
+) -> dict[str, np.ndarray]:
+    """The raw FRED level columns and the crypto macro columns of the macro store, one row per session."""
+    n_sess = len(sess_list)
+    prepared = _prepare_reference_series(raw_ref_df, _RAW_MACRO_SERIES, time_policy)
+    ny_dates = pd.DatetimeIndex(eff_dec_ns, tz="UTC").tz_convert(clocks.NEW_YORK).date
+    raw_cols: dict[str, np.ndarray] = {}
+    for sid in _RAW_MACRO_SERIES:
+        prep = prepared.get(sid)
+        arr = np.full(n_sess, np.nan, dtype=np.float32)
+        if prep is not None:
+            for t_i in range(n_sess):
+                val, _, _ = _series_snapshot_at(
+                    prep,
+                    int(eff_dec_ns[t_i]),
+                    ny_dates[t_i],
+                    max_age_days=10,
+                )
+                if math.isfinite(val):
+                    arr[t_i] = np.float32(val)
+        raw_cols[f"raw_{sid.lower()}"] = arr
+    raw_cols.update(_build_crypto_macro_columns(prepared, sess_list, eff_dec_ns, ny_dates))
+    return raw_cols
+
+
+def _macro_etf_columns(
+    price_store: PriceStore, uni_records: list[Mapping[str, Any]], *, n_sess: int
+) -> dict[str, np.ndarray]:
+    """The ETF return, volatility and spread columns of the macro store, read from the price store."""
+    sym_to_idx: dict[str, int] = {}
+    asset_pos = {aid: idx for idx, aid in enumerate(price_store.assets)}
+    for rec in uni_records:
+        sym = str(rec.get("symbol") or "").strip().upper()
+        aid = str(rec.get("asset_id") or "")
+        if sym and aid in asset_pos and sym not in sym_to_idx:
+            sym_to_idx[sym] = asset_pos[aid]
+    ret_mat = price_store.channel("ret_1d")
+    inv_mat = price_store.channel("bar_invalid")
+    tr_mat = price_store.channel("tr_index")
+    adj_mat = price_store.channel("close_adj")
+    etf_cols: dict[str, np.ndarray] = {}
+    for sym in _MACRO_ETF_SYMBOLS:
+        a_i = sym_to_idx.get(sym)
+        arr = np.full(n_sess, np.nan, dtype=np.float32)
+        if a_i is not None:
+            r = ret_mat[a_i, :n_sess].astype(np.float64)
+            bad = np.isfinite(inv_mat[a_i, :n_sess]) & (inv_mat[a_i, :n_sess] > 0.5)
+            r[bad] = np.nan
+            arr = r.astype(np.float32)
+        etf_cols[f"etf_ret_1d_{sym.lower()}"] = arr
+
+    # SPY 21d realized volatility & QQQ-SPY 21d/63d spreads (strictly causal)
+    spy_r = etf_cols["etf_ret_1d_spy"].astype(np.float64)
+    spy_rvol = pd.Series(spy_r).rolling(21, min_periods=15).std(ddof=1).to_numpy(dtype=np.float32)
+    etf_cols["etf_rvol_21d_spy"] = spy_rvol
+
+    def _cum_ret(sym_name: str, win: int) -> np.ndarray:
+        out = np.full(n_sess, np.nan, dtype=np.float64)
+        a_i = sym_to_idx.get(sym_name)
+        if a_i is None or n_sess <= win:
+            return out
+        tr_s = tr_mat[a_i, :n_sess].astype(np.float64)
+        adj_s = adj_mat[a_i, :n_sess].astype(np.float64)
+        lvl = tr_s if np.any(np.isfinite(tr_s) & (tr_s > 0)) else adj_s
+        bad = np.isfinite(inv_mat[a_i, :n_sess]) & (inv_mat[a_i, :n_sess] > 0.5)
+        lvl = np.where(bad | ~(np.isfinite(lvl) & (lvl > 0)), np.nan, lvl)
+        p1, p0 = lvl[win:], lvl[:-win]
+        ok = np.isfinite(p1) & np.isfinite(p0) & (p0 > 0)
+        out[win:][ok] = p1[ok] / p0[ok] - 1.0
+        return out
+
+    for w in (21, 63):
+        etf_cols[f"etf_qqq_spy_{w}d"] = (_cum_ret("QQQ", w) - _cum_ret("SPY", w)).astype(np.float32)
+    return etf_cols
+
+
 def build_macro_store(
     version: Any,
     sessions: Sequence[date],
@@ -1925,24 +2011,9 @@ def build_macro_store(
             else None
         )
         if raw_ref_df is not None and not raw_ref_df.empty:
-            prepared = _prepare_reference_series(raw_ref_df, _RAW_MACRO_SERIES, time_policy)
-            ny_dates = pd.DatetimeIndex(eff_dec_ns, tz="UTC").tz_convert(clocks.NEW_YORK).date
-            raw_cols: dict[str, np.ndarray] = {}
-            for sid in _RAW_MACRO_SERIES:
-                prep = prepared.get(sid)
-                arr = np.full(n_sess, np.nan, dtype=np.float32)
-                if prep is not None:
-                    for t_i in range(n_sess):
-                        val, _, _ = _series_snapshot_at(
-                            prep,
-                            int(eff_dec_ns[t_i]),
-                            ny_dates[t_i],
-                            max_age_days=10,
-                        )
-                        if math.isfinite(val):
-                            arr[t_i] = np.float32(val)
-                raw_cols[f"raw_{sid.lower()}"] = arr
-            raw_cols.update(_build_crypto_macro_columns(prepared, sess_list, eff_dec_ns, ny_dates))
+            raw_cols = _raw_macro_columns(
+                raw_ref_df, time_policy=time_policy, sess_list=sess_list, eff_dec_ns=eff_dec_ns
+            )
             frames.append(pd.DataFrame(raw_cols))
 
     present_syms = {str(r.get("symbol", "")).upper() for r in uni_records}
@@ -1950,50 +2021,7 @@ def build_macro_store(
         frames.append(_market_etf_features(version, rep_samples, time_policy=time_policy))
 
     if price_store is not None and price_store.data.shape[1] >= n_sess:
-        sym_to_idx: dict[str, int] = {}
-        asset_pos = {aid: idx for idx, aid in enumerate(price_store.assets)}
-        for rec in uni_records:
-            sym = str(rec.get("symbol") or "").strip().upper()
-            aid = str(rec.get("asset_id") or "")
-            if sym and aid in asset_pos and sym not in sym_to_idx:
-                sym_to_idx[sym] = asset_pos[aid]
-        ret_mat = price_store.channel("ret_1d")
-        inv_mat = price_store.channel("bar_invalid")
-        tr_mat = price_store.channel("tr_index")
-        adj_mat = price_store.channel("close_adj")
-        etf_cols: dict[str, np.ndarray] = {}
-        for sym in _MACRO_ETF_SYMBOLS:
-            a_i = sym_to_idx.get(sym)
-            arr = np.full(n_sess, np.nan, dtype=np.float32)
-            if a_i is not None:
-                r = ret_mat[a_i, :n_sess].astype(np.float64)
-                bad = np.isfinite(inv_mat[a_i, :n_sess]) & (inv_mat[a_i, :n_sess] > 0.5)
-                r[bad] = np.nan
-                arr = r.astype(np.float32)
-            etf_cols[f"etf_ret_1d_{sym.lower()}"] = arr
-
-        # SPY 21d realized volatility & QQQ-SPY 21d/63d spreads (strictly causal)
-        spy_r = etf_cols["etf_ret_1d_spy"].astype(np.float64)
-        spy_rvol = pd.Series(spy_r).rolling(21, min_periods=15).std(ddof=1).to_numpy(dtype=np.float32)
-        etf_cols["etf_rvol_21d_spy"] = spy_rvol
-
-        def _cum_ret(sym_name: str, win: int) -> np.ndarray:
-            out = np.full(n_sess, np.nan, dtype=np.float64)
-            a_i = sym_to_idx.get(sym_name)
-            if a_i is None or n_sess <= win:
-                return out
-            tr_s = tr_mat[a_i, :n_sess].astype(np.float64)
-            adj_s = adj_mat[a_i, :n_sess].astype(np.float64)
-            lvl = tr_s if np.any(np.isfinite(tr_s) & (tr_s > 0)) else adj_s
-            bad = np.isfinite(inv_mat[a_i, :n_sess]) & (inv_mat[a_i, :n_sess] > 0.5)
-            lvl = np.where(bad | ~(np.isfinite(lvl) & (lvl > 0)), np.nan, lvl)
-            p1, p0 = lvl[win:], lvl[:-win]
-            ok = np.isfinite(p1) & np.isfinite(p0) & (p0 > 0)
-            out[win:][ok] = p1[ok] / p0[ok] - 1.0
-            return out
-
-        for w in (21, 63):
-            etf_cols[f"etf_qqq_spy_{w}d"] = (_cum_ret("QQQ", w) - _cum_ret("SPY", w)).astype(np.float32)
+        etf_cols = _macro_etf_columns(price_store, uni_records, n_sess=n_sess)
         frames.append(pd.DataFrame(etf_cols))
 
     if not frames:

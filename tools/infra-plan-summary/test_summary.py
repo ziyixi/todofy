@@ -18,7 +18,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
-import summary  # noqa: E402
+import summary
 
 SCRIPT = Path(__file__).with_name("summary.py")
 SENTINELS = (
