@@ -77,6 +77,7 @@ enum PreviewSnapshots {
                 Overlays.shared.close()
             }
             // A mail opened into its card, and the key result editor over Goals.
+            model.editor = nil
             MailPage.snapshotOpen = true
             model.route = Route(page: .today)
             await pause(0.5)
