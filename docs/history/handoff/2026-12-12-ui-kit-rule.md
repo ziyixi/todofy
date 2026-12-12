@@ -1,8 +1,8 @@
-# Rule UI-KIT, and the component library site behind Access
+# Rule UI-KIT, and five apps onto the component library
 
 Branch: claude/project-thread-wdu6nt
-Status: in progress
-Updated: 2026-12-12
+Status: merged
+Archived: 2026-12-12
 
 Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.md`).
 
@@ -35,13 +35,9 @@ Follows the component kit and its site (`docs/history/handoff/2026-12-12-ui-kit.
 
 ## Next
 
-1. After Infra apply creates the site's Access application: record its id and AUD in `config/resources.toml`
-   (`[access_app_ids]`, `[access_audiences]` "ui"), run the generators (`tools/cloud-config/generate.py`,
-   `tools/service-catalog/catalog.py`, `tools/service-catalog/inventory.py --generate`), raise
-   `ui/deploy/deploy-vars.mjs`'s guard to 'strict', and check the site through Access.
-2. Next PRs: planning-ui and Tasks web onto the kit; then plain-DOM builders in `@ziyixi/ui-dom` (select, date
-   field, check box, choice cards, confirm) for Watch, Recall, Mailsort, Links and Storage. Each lowers the ledger
-   with `--write-baseline`.
+Carried by `handoff/ui-kit-followup.md`: record the site's Access application (Infra apply created it on
+2026-12-12), then the remaining apps (planning-ui and Tasks web; Watch, Recall, Mailsort, Links and Storage through
+`@ziyixi/ui-dom` builders).
 
 ## Evidence
 
