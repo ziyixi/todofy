@@ -627,9 +627,10 @@ h1 {
   font-weight: 500;
   color: var(--muted);
 }
-/* The kit's own boxes (the time field's hours and minutes) draw themselves. */
+/* The kit's own boxes (the time field's hours and minutes) draw themselves; the exception adds no weight, so the
+   other forms' input rules below still win in their own places. */
 .task-properties select,
-.task-properties input:not(.pc-time-part) {
+.task-properties input:not(:where(.pc-time-part)) {
   font-size: 13px;
   font-weight: 400;
   padding: 5px 6px;

@@ -25,12 +25,12 @@
 .repeat-controls .repeat-anchor .pc-check {
   font-size: 11px;
 }
-.repeat-controls > label > span,
-.repeat-row > span {
+.repeat-row > span,
+.repeat-controls > label > span {
   flex-shrink: 0;
 }
-.repeat-controls > label > span:first-child,
-.repeat-row > span:first-child {
+.repeat-row > span:first-child,
+.repeat-controls > label > span:first-child {
   min-width: 40px;
   color: var(--muted);
 }

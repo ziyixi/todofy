@@ -275,15 +275,15 @@
   box-shadow: var(--pc-shadow-raised);
 }
 
+.pc-seg-option:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .pc-seg[data-size='s'] .pc-seg-option {
   min-height: 22px;
   padding: 0 10px;
   font-size: var(--pc-text-xs);
-}
-
-.pc-seg-option:disabled {
-  opacity: 0.5;
-  cursor: default;
 }
 
 /* Several short on/off choices, any number on (a weekly repeat's days): <div class="pc-pills" role="group"> of
