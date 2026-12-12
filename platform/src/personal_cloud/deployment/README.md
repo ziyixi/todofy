@@ -34,7 +34,7 @@ Lean, proves at most one release is ever unfinished and the deployed release nev
 The durable checkpoints are:
 
 1. Suspend daily triggers, begin `release-<source SHA>` admission drain, wait for tracked work and
-   reject active, closing or uncertain local activity, then freeze without a force option. Historical unknown
+   reject active or uncertain local activity, then freeze without a force option. Historical unknown
    outcomes do not block a quiescent release; their records and degraded business health remain visible.
 2. Record `install_self` before updating the daemon. The new image's baked SHA and actual startup
    UUID determine when the new controller has taken over. The old controller's baked manifests

@@ -266,7 +266,6 @@ py_library(
     ],
     deps = [
         ":contracts",
-        ":diagnostics",
         ":package",
         ":types",
         "//packages/model-router-client/python/src/model_router_client:package",

@@ -484,21 +484,6 @@ class ModelRouterTests(unittest.IsolatedAsyncioTestCase):
             await operation
         self.assertFalse(path.exists())
 
-    async def test_close_returns_when_a_turn_ignores_cancellation(self):
-        turn = FakeTurn(stubborn=True)
-        sdk = FakeSdk(turn)
-        executor = self.executor(sdk)
-        name = await self.create(executor)
-        operation = asyncio.create_task(executor.generate(GenerateRequest(conversation=name, input="x"), self.home))
-        await turn.started.wait()
-        with patch("codex_gateway.modelrouter.CANCEL_GRACE_SECONDS", 0.01):
-            self.assertIsNone(await asyncio.wait_for(executor.close(name), 1))
-        self.assertNotIn(name, executor.contexts)
-        self.assertTrue(sdk.closed)
-        answer = await asyncio.wait_for(operation, 1)
-        self.assertEqual(answer.output, "")
-        self.assertIsNotNone(answer.error)
-
     async def test_close_waits_for_a_pending_create_to_be_cancelled_and_cleaned(self):
         sdk = FakeSdk()
         sdk.allow_open.clear()

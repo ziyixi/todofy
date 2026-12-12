@@ -7,33 +7,17 @@ provider outcomes succeeded, and queued DAG continuations remain intact.
 
 from __future__ import annotations
 
-import asyncio
 from collections.abc import Iterator
 import contextlib
 import contextvars
 import json
-import logging
 from typing import TYPE_CHECKING
 import uuid
 
 import model_router_client as models
 
-import newsletter.diagnostics as diagnostics
-
 if TYPE_CHECKING:
     import newsletter.store as storage
-
-logger = logging.getLogger(__name__)
-
-# How often an ended activity's unconfirmed Close is retried, and how long one
-# attempt may wait. A context always ends at its own lifetime (at most 840 s),
-# after which the Router confirms Close.
-CLOSE_RETRY_SECONDS = 60
-CLOSE_TIMEOUT_SECONDS = 30
-_OPEN_CONTEXTS = (
-    "SELECT 1 FROM deployment_model_contexts c WHERE "
-    "c.activity_id=deployment_activities.id AND c.state='open'"
-)
 
 _CURRENT: contextvars.ContextVar[tuple[DeploymentDrain, str] | None] = (
     contextvars.ContextVar("newsletter_deployment_activity", default=None)
@@ -126,13 +110,9 @@ class DeploymentDrain:
         with self.store.transaction():
             self.store.db.execute(
                 "UPDATE deployment_activities SET state='interrupted' "
-                "WHERE state IN ('active','uncertain') "
-                f"AND NOT EXISTS ({_OPEN_CONTEXTS})"
-            )
-            # Their local work had ended; only remote cleanup was pending.
-            self.store.db.execute(
-                "DELETE FROM deployment_activities WHERE state='closing' "
-                f"AND NOT EXISTS ({_OPEN_CONTEXTS})"
+                "WHERE state IN ('active','uncertain') AND NOT EXISTS ("
+                "SELECT 1 FROM deployment_model_contexts c WHERE "
+                "c.activity_id=deployment_activities.id AND c.state='open')"
             )
 
     async def recover_model_contexts(self, client: models.ModelClient) -> None:
@@ -173,7 +153,11 @@ class DeploymentDrain:
         except BaseException as error:
             with self.store.transaction():
                 if isinstance(error, Exception):
-                    self._finish(lease)
+                    self.store.db.execute(
+                        "DELETE FROM deployment_activities "
+                        "WHERE id=? AND state='active'",
+                        (lease,),
+                    )
                 else:
                     self.store.db.execute(
                         "UPDATE deployment_activities SET state='uncertain' "
@@ -183,74 +167,13 @@ class DeploymentDrain:
             raise
         else:
             with self.store.transaction():
-                self._finish(lease)
+                self.store.db.execute(
+                    "DELETE FROM deployment_activities "
+                    "WHERE id=? AND state='active'",
+                    (lease,),
+                )
         finally:
             _CURRENT.reset(token)
-
-    def _finish(self, lease: str) -> None:
-        """End a lease; one with an unconfirmed Close waits as closing."""
-        self.store.db.execute(
-            "DELETE FROM deployment_activities WHERE id=? AND state='active' "
-            f"AND NOT EXISTS ({_OPEN_CONTEXTS})",
-            (lease,),
-        )
-        self.store.db.execute(
-            "UPDATE deployment_activities SET state='closing' "
-            "WHERE id=? AND state='active'",
-            (lease,),
-        )
-
-    async def confirm_closing(self, client: models.ModelClient) -> None:
-        """Retry Close for ended activities and finish the confirmed ones.
-
-        Their local work is over; a release still waits for them, because
-        only the Router's Close confirms that the remote context stopped.
-        """
-        rows = self.store.db.execute(
-            "SELECT c.name FROM deployment_model_contexts c "
-            "JOIN deployment_activities a ON a.id=c.activity_id "
-            "WHERE c.state='open' AND a.state='closing'"
-        ).fetchall()
-        for (name,) in rows:
-            try:
-                async with asyncio.timeout(CLOSE_TIMEOUT_SECONDS):
-                    await client.close_conversation(
-                        models.CloseConversationRequest(name=name)
-                    )
-            except (models.ModelRouterError, TimeoutError) as error:
-                diagnostics.record_failure(
-                    logger, phase="model_cleanup_retry", error=error
-                )
-                continue
-            with self.store.transaction():
-                self.store.db.execute(
-                    "UPDATE deployment_model_contexts SET state='closed' "
-                    "WHERE name=?",
-                    (name,),
-                )
-        with self.store.transaction():
-            self.store.db.execute(
-                "DELETE FROM deployment_activities WHERE state='closing' "
-                f"AND NOT EXISTS ({_OPEN_CONTEXTS})"
-            )
-
-    async def retry_closes(
-        self,
-        client: models.ModelClient,
-        interval: float = CLOSE_RETRY_SECONDS,
-    ) -> None:
-        """Keep confirming unconfirmed Closes until cancelled."""
-        while True:
-            try:
-                await self.confirm_closing(client)
-            except asyncio.CancelledError:
-                raise
-            # A failed round only waits for the next one.
-            except Exception as exc:  # noqa: BLE001
-                diagnostics.record_failure(
-                    logger, phase="model_cleanup_retry", error=exc
-                )
-            await asyncio.sleep(interval)
 
     def begin(self, key: str) -> dict[str, object]:
         """Close admission durably, returning the same operation on retries."""
@@ -367,8 +290,7 @@ class DeploymentDrain:
             )
         inflight = {
             "activities": self._count(
-                "deployment_activities",
-                "state IN ('active','uncertain','closing')",
+                "deployment_activities", "state IN ('active','uncertain')"
             ),
             "editions": self._count("editions", "state='running'"),
             "packets": self._count("packets", "projection='submitting'"),

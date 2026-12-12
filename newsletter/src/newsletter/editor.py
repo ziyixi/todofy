@@ -722,9 +722,8 @@ class ModelEditor:
             except asyncio.CancelledError:
                 drain.mark_uncertain()
                 raise
-            # The context stays open: its activity ends as closing and the
-            # drain's retry loop repeats Close until the Router confirms it.
             except Exception as error:  # noqa: BLE001
+                drain.mark_uncertain()
                 diagnostics.record_failure(
                     logging.getLogger(__name__),
                     phase="model_cleanup",

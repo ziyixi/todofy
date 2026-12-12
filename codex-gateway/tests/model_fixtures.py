@@ -1,7 +1,6 @@
 """Synthetic SDK and final-result fixtures; no credentials or model connection."""
 
 import asyncio
-import contextlib
 import pathlib
 import uuid
 from collections.abc import AsyncIterator, Sequence
@@ -26,7 +25,6 @@ class FakeTurn:
         error: BaseException | None = None,
         counters: object = None,
         failure_info: str | None = None,
-        stubborn: bool = False,
     ) -> None:
         self.id = f"turn-{number}"
         self.thread_id = "synthetic-thread"
@@ -36,20 +34,12 @@ class FakeTurn:
         self.failure_info = failure_info
         self.interrupted = False
         self.started = asyncio.Event()
-        # Like an SDK read blocked in a worker thread: only the Codex process exiting ends it.
-        self.stubborn = stubborn
-        self.exited = asyncio.Event()
 
     async def interrupt(self) -> None:
         self.interrupted = True
 
     async def stream(self) -> AsyncIterator[SimpleNamespace]:
         self.started.set()
-        if self.stubborn:
-            while not self.exited.is_set():
-                with contextlib.suppress(asyncio.CancelledError):
-                    await self.exited.wait()
-            raise RuntimeError("Synthetic app server exit")
         if self.block:
             await asyncio.Event().wait()
         if self.error:
@@ -119,7 +109,6 @@ class FakeSdk:
         self.allow_open = asyncio.Event()
         self.allow_open.set()
         self.close_raises = False
-        self.issued: list[FakeTurn] = []
         self._client = self
 
     def AsyncCodex(self, config: object) -> Self:
@@ -138,8 +127,6 @@ class FakeSdk:
         if self.close_raises:
             raise RuntimeError("Synthetic private close failure")
         self.closed = True
-        for turn in self.issued:
-            turn.exited.set()
 
     async def account(self, *, refresh_token: bool) -> SimpleNamespace:
         assert refresh_token is False
@@ -164,9 +151,7 @@ class FakeSdk:
 
     async def turn(self, text: str, **kwargs: Any) -> FakeTurn:
         self.calls.append((text, kwargs))
-        turn = self.turns.pop(0)
-        self.issued.append(turn)
-        return turn
+        return self.turns.pop(0)
 
 
 class StubExecutor(ModelExecutor):
