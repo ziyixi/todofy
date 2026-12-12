@@ -1,6 +1,6 @@
 /**
- * The UI's components (styles.css draws them): the shared ones (@ziyixi/ui-dom: a card, a KPI number, a meter, a
- * segmented control, an empty state), and its own chip. Plain DOM, text only ever as text.
+ * The UI's components: the kit's (@ziyixi/ui-dom, kit.css draws them: a card, a KPI number, a meter, a segmented
+ * control, an empty state), and its own chip (styles.css). Plain DOM, text only ever as text.
  */
 import { el } from '@ziyixi/ui-dom';
 

@@ -3,7 +3,7 @@ import { create } from '@ziyixi/proto/protobuf';
 import { ClassificationPromptSchema, type ClassificationPrompt } from '@ziyixi/proto/mailsort/ui/v2/prompt_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
 import { card } from '../components.ts';
-import { button, el } from '@ziyixi/ui-dom';
+import { button, el, textField } from '@ziyixi/ui-dom';
 import { when } from '../format.ts';
 
 const MAX_PROMPT_BYTES = 12 * 1024;
@@ -14,7 +14,12 @@ export function promptCard(): HTMLElement {
   let busy = false;
   let reloadAvailable = false;
   const personal = el('textarea', { id: 'classification-personal-rules', rows: '8', spellcheck: 'false' });
-  const base = el('textarea', { id: 'classification-base-text', rows: '14', spellcheck: 'false' });
+  const base = el('textarea', {
+    id: 'classification-base-text',
+    rows: '14',
+    spellcheck: 'false',
+    'aria-label': '基础提示词',
+  });
   const state = el('p', { class: 'hint', role: 'status' });
   const size = el('p', { class: 'meta' });
   const validation = el('p', { class: 'hint warn', role: 'status', hidden: true });
@@ -115,13 +120,8 @@ export function promptCard(): HTMLElement {
     el(
       'div',
       { class: 'prompt-editor' },
-      el('label', { for: personal.id }, el('span', {}, '个人规则'), personal),
-      el(
-        'details',
-        { class: 'prompt-core' },
-        el('summary', {}, '基础提示词'),
-        el('label', { for: base.id }, el('span', { class: 'visually-hidden' }, '基础提示词'), base),
-      ),
+      textField(personal, { label: '个人规则' }),
+      el('details', { class: 'prompt-core' }, el('summary', {}, '基础提示词'), textField(base)),
       size,
       validation,
       state,

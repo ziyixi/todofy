@@ -27,7 +27,7 @@ async function settled(): Promise<void> {
   for (let i = 0; i < 8; i++) await tick();
 }
 
-const cards = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.card')];
+const cards = (root: HTMLElement) => [...root.querySelectorAll<HTMLElement>('.pc-card')];
 const card = (root: HTMLElement, title: string) =>
   cards(root).find((node) => node.querySelector('h2')?.textContent === title) ??
   (() => {
@@ -432,7 +432,7 @@ describe('存储', () => {
   it('counts what is kept and meters the database, R2 and the day’s rows; the index’s reach', async () => {
     const root = await open(new FakeServer(), '/settings');
     const storage = card(root, '存储');
-    expect([...storage.querySelectorAll('.kpi')].map((node) => node.textContent)).toEqual([
+    expect([...storage.querySelectorAll('.pc-stat')].map((node) => node.textContent)).toEqual([
       '页面1,234',
       '访问5,678',
       '快照345',
@@ -447,13 +447,13 @@ describe('存储', () => {
       [...storage.querySelectorAll('[role="meter"]')].map((node) => [
         node.getAttribute('aria-valuenow'),
         node.getAttribute('aria-valuemax'),
-        node.className,
+        node.getAttribute('data-tone'),
       ]),
     ).toEqual([
-      ['120', '900', 'meter'],
-      ['40', '10240', 'meter'],
-      ['4210', '20000', 'meter'],
-      ['52000', '1500000', 'meter'],
+      ['120', '900', null],
+      ['40', '10240', null],
+      ['4210', '20000', null],
+      ['52000', '1500000', null],
     ]);
     expect(storage.querySelector(':scope > p.hint')?.textContent).toBe('正文搜索覆盖全部');
   });
@@ -471,18 +471,18 @@ describe('存储', () => {
     };
     const root = await open(fake, '/settings');
     const storage = card(root, '存储');
-    expect([...storage.querySelectorAll('[role="meter"]')].map((node) => node.className)).toEqual([
-      'meter warn',
-      'meter',
-      'meter warn',
-      'meter warn',
+    expect([...storage.querySelectorAll('[role="meter"]')].map((node) => node.getAttribute('data-tone'))).toEqual([
+      'warn',
+      null,
+      'warn',
+      'warn',
     ]);
     expect([...storage.querySelectorAll('.gauge .hint.warn')].map((node) => node.textContent)).toEqual([
       '接近上限：最早页面的正文会移出搜索索引（标题和网址仍能搜到，全文仍可从云端或 Dropbox 归档读取）',
       '今天的写入额度用完了，上传会等到明天（UTC）再继续，扩展里的记录不会丢',
       '今天的读取额度用完了，搜索要等到明天（UTC）；时间线和页面照常能看',
     ]);
-    expect([...storage.querySelectorAll('.kpi-value')].map((node) => node.textContent)).toEqual([
+    expect([...storage.querySelectorAll('.pc-stat-value')].map((node) => node.textContent)).toEqual([
       '1.2 万',
       '22.0 万',
       '123 万',
@@ -617,7 +617,7 @@ describe('网站名单', () => {
     const fake = new FakeServer();
     const root = await open(fake, '/settings');
     const list = card(root, '网站名单');
-    expect(list.querySelector('.card-head .meta')?.textContent).toBe('1 条');
+    expect(list.querySelector('.pc-card-meta')?.textContent).toBe('1 条');
     const field = list.querySelector<HTMLInputElement>('input');
     if (field === null) throw new Error('no field');
     type(field, 'https://Portal.Bank.Example/#/accounts');
@@ -641,7 +641,7 @@ describe('网站名单', () => {
       ['portal.bank.example', '只记网站'],
       ['bank.example', '不存正文'],
     ]);
-    expect(list.querySelector('.card-head .meta')?.textContent).toBe('2 条');
+    expect(list.querySelector('.pc-card-meta')?.textContent).toBe('2 条');
     expect(toastText(root)).toBe('已添加 portal.bank.example（只记网站）');
     expect(document.activeElement).toBe(list.querySelector('input'));
   });

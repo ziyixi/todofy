@@ -165,16 +165,6 @@ button {
   color: inherit;
 }
 
-input,
-select {
-  width: 100%;
-  min-height: 44px;
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
 button {
   display: inline-flex;
   align-items: center;
@@ -241,59 +231,8 @@ button:disabled {
   cursor: default;
 }
 
-/* The segmented control: one choice of a few. */
-.segmented {
-  display: inline-flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  padding: 2px;
-  border-radius: var(--radius);
-  background: var(--sunken);
-}
-
-.segmented button {
-  min-height: 40px;
-  padding: 0 14px;
-  border: 0;
-  border-radius: 8px;
-  background: none;
-  color: var(--muted);
-}
-
-.segmented button[aria-pressed='true'] {
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 0 0 1px var(--line);
-}
-
-/* A card: one section of a page. */
-.card {
-  padding: var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-}
-
-.card-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--space-1) var(--space-2);
-  margin-bottom: 12px;
-}
-
-.card > * + * {
-  margin-top: 12px;
-}
-
 details.more > * + * {
   margin-top: var(--space-2);
-}
-
-.card > .card-head + * {
-  margin-top: 0;
 }
 
 .hint,
@@ -336,8 +275,8 @@ details.more > * + * {
   box-shadow: inset 0 0 0 1px var(--line);
 }
 
-.actions input {
-  width: auto;
+/* A text box in a row of actions takes the room left beside its buttons. */
+.actions .pc-field {
   min-width: 0;
   flex: 1 1 12rem;
 }
@@ -382,30 +321,6 @@ details.more[open] > summary::after {
   gap: var(--space-1);
 }
 
-/* The empty state. */
-.empty {
-  grid-template-columns: minmax(0, 1fr);
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-6) var(--space-3);
-  color: var(--muted);
-  text-align: center;
-}
-
-.empty strong {
-  display: block;
-  color: var(--ink);
-  font-weight: 600;
-}
-
-.card .empty {
-  padding: var(--space-3) 0;
-}
-
-.empty .actions {
-  margin-top: var(--space-2);
-}
-
 /* Loading: grey rows in the list's shape, never a spinner, never moving. */
 .skeleton {
   display: grid;
@@ -429,13 +344,6 @@ details.more[open] > summary::after {
   height: 12px;
   border-radius: 6px;
   background: var(--sunken);
-}
-
-.meter > span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--accent);
 }
 
 .skeleton span + span {
@@ -466,40 +374,6 @@ details.more[open] > summary::after {
   gap: var(--space-2);
 }
 
-.kpi {
-  display: grid;
-  gap: 2px;
-}
-
-.kpi-label {
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.kpi-value {
-  font-size: 28px;
-  font-weight: 600;
-  line-height: 1.2;
-  white-space: nowrap;
-}
-
-/* The meter (storage, the day's rows). The unfilled track is the sunken surface. */
-.meter {
-  display: block;
-  height: 6px;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--sunken);
-}
-
-.meter.warn > span {
-  background: var(--warn);
-}
-
-.meter.danger > span {
-  background: var(--danger);
-}
-
 /* The compact list: one row per item, hairlines between. A row's one column never grows past the list, so a long
    title is cut with … and its figures stay in sight. Its first row and its card and sessions variants are in the list
    items section near the end. */
@@ -521,7 +395,7 @@ details.more[open] > summary::after {
   border-top: 1px solid var(--line);
 }
 
-.card .rows {
+.pc-card .rows {
   border: 0;
   border-radius: 0;
   background: none;
@@ -913,11 +787,6 @@ button.fold {
 
 /* ---- 搜索 (views/search.ts) ---------------------------------------------------------------------------------------- */
 
-/* 16 px, so a phone does not zoom into the box. */
-.search-form input {
-  font-size: 16px;
-}
-
 /* The filter chips, and the popover under them: under its chip on a wide screen, a full-width panel on a phone. */
 .filters-wrap {
   position: relative;
@@ -992,7 +861,7 @@ button.filter {
 }
 
 /* A popover's choices keep their own width (the grid would stretch the well across the panel). */
-.popover > .segmented {
+.popover > .pc-seg {
   justify-self: start;
 }
 
@@ -1304,7 +1173,7 @@ h2.page-title {
   border-top: 0;
 }
 
-.card .rows > li {
+.pc-card .rows > li {
   padding: 12px 0;
 }
 
@@ -1313,7 +1182,7 @@ h2.page-title {
   padding: 0;
 }
 
-.card .rows > li:first-child {
+.pc-card .rows > li:first-child {
   padding-top: 0;
 }
 
@@ -1376,7 +1245,7 @@ h2.page-title {
   margin-top: var(--space-2);
 }
 
-.token-rename input {
+.token-rename .pc-field {
   flex: 1 1 10rem;
   min-width: 0;
 }

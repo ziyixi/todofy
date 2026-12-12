@@ -9,7 +9,7 @@
  * a delete by UndeleteLink.
  */
 import { Link_Visibility, type Link } from '@ziyixi/proto/links/ui/v1/link_pb';
-import { checkbox, dateField, el, selectField, typing } from '@ziyixi/ui-dom';
+import { checkbox, dateField, el, selectField, textField, typing } from '@ziyixi/ui-dom';
 import { mountAppSwitcher } from '@ziyixi/ui-shell';
 import { api, ApiError, conflictLink, errorMessage, listAll, newRequestId, withRetry } from './api.ts';
 import {
@@ -73,8 +73,19 @@ interface FormState {
   readonly note: string;
 }
 
-function field(label: string, input: HTMLElement, hint = ''): HTMLElement {
-  return el('label', { class: 'field' }, el('span', {}, label), input, hint === '' ? null : el('small', {}, hint));
+/**
+ * A labelled row of the form (the kit's `.pc-form-row`): a text box in the kit's box with its label and hint; a select
+ * or a date field, which name themselves, under a caption.
+ */
+function field(label: string, control: HTMLElement, hint = ''): HTMLElement {
+  if (control instanceof HTMLInputElement) return textField(control, hint === '' ? { label } : { label, hint });
+  return el(
+    'div',
+    { class: 'pc-form-row' },
+    el('span', { class: 'pc-label' }, label),
+    control,
+    hint === '' ? null : el('span', { class: 'pc-hint' }, hint),
+  );
 }
 
 /** The kit's select for a form field: a hidden input named `name` carries the value. */
@@ -170,7 +181,12 @@ class Launcher {
   });
   private readonly createButton = el('button', { type: 'button', class: 'primary' }, '新建');
   private readonly status = el('p', { class: 'status', role: 'status' });
-  private readonly formBox = el('section', { class: 'form', hidden: true, 'aria-label': '编辑短链接' });
+  private readonly formBox = el('section', {
+    class: 'form pc-card',
+    'data-pad': true,
+    hidden: true,
+    'aria-label': '编辑短链接',
+  });
   private readonly list = el('ul', { class: 'list', 'aria-label': '短链接' });
   private readonly more = el('p', { class: 'more' });
   private readonly deletedToggle = checkbox({
@@ -203,7 +219,7 @@ class Launcher {
           'div',
           { class: 'pc-appbar-inner' },
           brand,
-          el('div', { class: 'search' }, this.search),
+          el('div', { class: 'search' }, textField(this.search, { icon: 'search' })),
           el('div', { class: 'pc-appbar-end' }, this.createButton),
         ),
       ),

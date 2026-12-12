@@ -1,10 +1,10 @@
 /**
- * The UI's components (styles.css draws them, ../../docs/design.md §8.2): the shared ones (@ziyixi/ui-dom: a card, a
- * KPI number, a segmented control, an empty state) and the meter announcing a rounded value, then its own: a
+ * The UI's components (../../docs/design.md §8.2): the kit's (@ziyixi/ui-dom, kit.css draws them: a card, a KPI
+ * number, a segmented control, an empty state) and its meter announcing a rounded value, then its own (styles.css): a
  * disclosure, a small ⋯ menu, the keys hint, skeleton rows, the error line with 重试, the site badge and the
  * searchable picker. Plain DOM, text only ever as text.
  */
-import { button, el, meter as sharedMeter, type Child } from '@ziyixi/ui-dom';
+import { button, el, meter as sharedMeter, textField, type Child } from '@ziyixi/ui-dom';
 
 export { card, emptyState, kpi, segmented } from '@ziyixi/ui-dom';
 
@@ -230,5 +230,5 @@ export function picker(
     }
   });
   void refresh();
-  return el('div', { class: 'picker' }, input, list);
+  return el('div', { class: 'picker' }, textField(input, { icon: 'search' }), list);
 }

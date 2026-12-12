@@ -659,6 +659,8 @@
 /* A labelled field: its label, the control, then a hint or an error under it. */
 .pc-form-row {
   display: grid;
+  /* One column no wider than its box: a long choice in a select is cut with … instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
@@ -724,6 +726,14 @@
   color: var(--pc-subtle);
 }
 
+/* A phone zooms into a text box whose text is under 16 px: on a touch screen the box's text is 16 px. */
+@media (pointer: coarse) {
+  .pc-field > input,
+  .pc-field > textarea {
+    font-size: 16px;
+  }
+}
+
 .pc-field:focus-within {
   border-color: var(--pc-accent);
   box-shadow: var(--pc-ring);
@@ -772,6 +782,7 @@
 }
 
 .pc-select-value {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
@@ -1173,10 +1184,16 @@
   padding: var(--pc-space-4) var(--pc-space-5);
 }
 
+/* A card that stacks its parts (each plain page's card, ui-dom's `card`): one gap between them. */
+.pc-card[data-stack] > * + * {
+  margin-top: var(--pc-space-3);
+}
+
 .pc-card-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
-  gap: 8px;
+  gap: 4px 8px;
   margin-bottom: var(--pc-space-3);
 }
 
@@ -1299,6 +1316,8 @@
 /* The empty state: one line, a hint under it, then its actions. */
 .pc-empty {
   display: grid;
+  /* One column no wider than its box: a long hint wraps instead of widening the page. */
+  grid-template-columns: minmax(0, 1fr);
   justify-items: center;
   gap: 6px;
   padding: var(--pc-space-6) var(--pc-space-4);

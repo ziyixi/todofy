@@ -1,7 +1,7 @@
 /** The four fixed Gmail priorities, with historical examples available on demand. */
 import { Label_GmailState, type Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import { api, errorMessage, newRequestId, withRetry } from '../api.ts';
-import { button, el, fill } from '@ziyixi/ui-dom';
+import { button, card, el, fill } from '@ziyixi/ui-dom';
 import type { ViewContext } from '../app.ts';
 import { PRIORITIES } from '../priorities.ts';
 import { allLabels, frame } from './common.ts';
@@ -69,7 +69,9 @@ export async function renderLabels(ctx: ViewContext): Promise<void> {
     let labels = initial;
     let ready = status?.prioritiesInitialized === true && prioritiesReady(labels);
     let continuing = false;
-    const setup = el('section', { class: 'card priority-setup', 'aria-label': '启用分级' });
+    const setup = card('启用 P1–P4 分级', '');
+    setup.classList.add('priority-setup');
+    setup.setAttribute('aria-label', '启用分级');
     const result = el('p', { class: 'hint', role: 'status', hidden: true });
     const start = button('启用 P1–P4 分级', () => void initialize(), { class: 'primary' });
     const list = el('ul', { class: 'label-list', 'aria-label': '分级' });
@@ -135,9 +137,7 @@ export async function renderLabels(ctx: ViewContext): Promise<void> {
       result.hidden = false;
       paint();
     };
-    fill(
-      setup,
-      el('h2', {}, '启用 P1–P4 分级'),
+    setup.append(
       el(
         'p',
         { class: 'hint' },

@@ -6,7 +6,7 @@
 import { quoteLiteral } from '@ziyixi/proto/filter';
 import { WatchHealth_Outcome, Watch_Fetcher, type Watch } from '@ziyixi/proto/watch/ui/v1/watch_pb';
 import { api, errorMessage, listAllWatches, newRequestId, withRetry } from '../api.ts';
-import { button, el, toast } from '@ziyixi/ui-dom';
+import { button, el, emptyState, textField, toast } from '@ziyixi/ui-dom';
 import { failureText, hostOf, relative, watchIdOf, watchState } from '../format.ts';
 import type { ViewContext } from '../app.ts';
 
@@ -36,8 +36,13 @@ export function watchRow(ctx: ViewContext, watch: Watch, onChange: () => void): 
   });
   return el(
     'article',
-    { class: 'card watch', 'data-watch': id },
-    el('div', { class: 'card-head' }, name, el('span', { class: `chip ${state.tone}` }, state.label)),
+    { class: 'pc-card watch', 'data-pad': true, 'data-watch': id },
+    el(
+      'div',
+      { class: 'pc-card-head' },
+      name,
+      el('span', { class: 'pc-card-meta' }, el('span', { class: `chip ${state.tone}` }, state.label)),
+    ),
     el('p', { class: 'muted' }, hostOf(watch.uri)),
     el('p', { class: 'health' }, lastCheck(watch, ctx.host.now())),
     watch.health?.pendingConfirmation === true ? el('p', { class: 'hint' }, '有变化等待确认') : null,
@@ -72,16 +77,14 @@ export async function renderWatches(ctx: ViewContext): Promise<void> {
   });
   const list = el('section', { class: 'list', 'aria-label': '监视' });
   // 添加 is the app bar's action (app.ts), on every page.
-  ctx.main.replaceChildren(el('h1', {}, '监视'), search, list);
+  ctx.main.replaceChildren(el('h1', {}, '监视'), textField(search, { icon: 'search' }), list);
   const load = async () => {
     try {
       const text = search.value.trim();
       const watches = await listAllWatches(text === '' ? '' : quoteLiteral(text));
       list.replaceChildren(...watches.map((watch) => watchRow(ctx, watch, () => void load())));
       if (watches.length === 0)
-        list.append(
-          el('p', { class: 'empty' }, text === '' ? '还没有监视。点右上角的“添加”开始。' : '没有匹配的监视。'),
-        );
+        list.append(text === '' ? emptyState('还没有监视', '点右上角的“添加”开始。') : emptyState('没有匹配的监视'));
     } catch (error) {
       list.replaceChildren(el('p', { class: 'status' }, errorMessage(error)));
     }

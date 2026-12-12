@@ -43,13 +43,15 @@ export interface CardProps {
   children: ReactNode;
   /** Pad the card's inside (default); off for a card that holds a full-bleed table or list. */
   padded?: boolean;
+  /** One gap between its parts (paragraphs, rows, a bar), as the plain pages' cards have. */
+  stack?: boolean;
   as?: 'section' | 'article' | 'div';
 }
 
 /** One section of a page on paper: a white surface, a hairline and 12 px corners. Cards never nest. */
-export function Card({ title, meta, children, padded = true, as: Element = 'section' }: CardProps) {
+export function Card({ title, meta, children, padded = true, stack = false, as: Element = 'section' }: CardProps) {
   return (
-    <Element className="pc-card" data-pad={padded ? '' : undefined}>
+    <Element className="pc-card" data-pad={padded ? '' : undefined} data-stack={stack ? '' : undefined}>
       {title === undefined && meta === undefined ? null : (
         <div className="pc-card-head">
           {title === undefined ? null : <h2 className="pc-card-title">{title}</h2>}

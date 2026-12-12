@@ -33,7 +33,7 @@ async function open(
 }
 
 function card(root: HTMLElement, title = '分类引擎'): HTMLElement {
-  const section = [...root.querySelectorAll<HTMLElement>('section.card')].find(
+  const section = [...root.querySelectorAll<HTMLElement>('section.pc-card')].find(
     (node) => node.querySelector('h2')?.textContent === title,
   );
   if (section === undefined) throw new Error(`missing card: ${title}`);
@@ -323,7 +323,7 @@ describe('classification provider', () => {
     expect(history.textContent).not.toContain('下批判断最早在');
     expect(history.textContent).not.toContain('剩余邮件等待额度恢复');
     expect(history.textContent).not.toContain('4 封暂缓');
-    expect(history.querySelector('[role="meter"]')?.classList.contains('danger')).toBe(false);
+    expect(history.querySelector('[role="meter"]')?.getAttribute('data-tone')).toBeNull();
     expect(history.querySelector('.warn')).toBeNull();
   });
 
@@ -386,7 +386,7 @@ describe('historical replay evaluation', () => {
     });
     const replay = await openReplay(server);
     expect(replay.textContent).toContain('旧检查未完成，已停止：10 / 12 封');
-    expect([...replay.querySelectorAll('.kpi')].map((node) => node.textContent)).toEqual([
+    expect([...replay.querySelectorAll('.pc-stat')].map((node) => node.textContent)).toEqual([
       '样本12',
       '已判断9',
       '与回答一致5',

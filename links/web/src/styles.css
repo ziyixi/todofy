@@ -74,21 +74,6 @@ button {
   color: inherit;
 }
 
-input,
-select {
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: var(--pc-radius-m);
-  background: var(--panel);
-  width: 100%;
-}
-
-#q {
-  flex: 1;
-  font-size: 1.0625rem;
-}
-
 button,
 .button {
   min-height: 2.75rem;
@@ -219,35 +204,23 @@ button:disabled {
   border-style: dashed;
 }
 
+/* The form is the kit's card; its rows stand one under another. */
 .form {
   margin: 0.5rem 0 1rem;
-  padding: 1rem;
-  border: 1px solid var(--line);
-  border-radius: var(--pc-radius-l);
-  background: var(--panel);
+}
+
+.form form {
+  display: grid;
+  gap: 0.75rem;
 }
 
 .form h2 {
-  margin: 0 0 0.75rem;
+  margin: 0;
   font-size: 1.125rem;
 }
 
-.field {
-  display: grid;
-  gap: 0.25rem;
-  margin-bottom: 0.75rem;
-}
-
-.field small {
-  color: var(--muted);
-}
-
-/* The kit's select and date field stand as tall as the form's own boxes. */
-.field .pc-select {
-  min-height: 2.75rem;
-}
-
 .error {
+  margin: 0;
   color: var(--warn);
   min-height: 1.2em;
 }

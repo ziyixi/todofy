@@ -12,7 +12,7 @@
  * Mobile first, light and dark from the system (the shared tokens), plain DOM (no framework), and nothing but the page's own API.
  */
 import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
-import { confirmDialog, el, type ConfirmOptions } from '@ziyixi/ui-dom';
+import { confirmDialog, type ConfirmOptions, el, emptyState } from '@ziyixi/ui-dom';
 import { renderAdd } from './views/add.ts';
 import { renderDetail } from './views/detail.ts';
 import { renderHealth } from './views/health.ts';
@@ -99,7 +99,7 @@ export function mountApp(root: HTMLElement, host: Host = browserHost): Promise<v
     );
     main.replaceChildren();
     if (route === undefined) {
-      main.append(el('p', { class: 'empty' }, '找不到这个页面。'));
+      main.append(emptyState('找不到这个页面'));
       return;
     }
     const [match, view] = route;

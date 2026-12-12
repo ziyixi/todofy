@@ -24,7 +24,7 @@
 import type { ArchiveConsumer, DropboxBackup, ServiceStatus, Settings } from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { api } from '../api.ts';
 import { card, disclosure, kpi, meter, segmented } from '../components.ts';
-import { button, el, fill, selectField, toast } from '@ziyixi/ui-dom';
+import { button, el, fill, selectField, textField, toast } from '@ziyixi/ui-dom';
 import { ago, compact, count, monthText, ms } from '../format.ts';
 import type { ViewContext } from '../app.ts';
 import { backupLate, behindText, consumerName, late, STORAGE_HIGH_MIB } from '../health.ts';
@@ -197,7 +197,7 @@ function connectBackup(ctx: ViewContext, backup: DropboxBackup | undefined): HTM
     el(
       'div',
       { class: 'actions' },
-      field,
+      textField(field),
       button('连接', () => void connect()),
     ),
   ].filter((node): node is HTMLElement => node !== null);
@@ -485,7 +485,7 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
       '只记网站：只记录访问时间和网站，不记标题和路径（自己的银行、私人网站）。不存正文：记录访问时间、网址和标题，不保存正文和截图。',
     ),
     rows.length === 0 ? null : el('ul', { class: 'patterns' }, ...rows),
-    el('div', { class: 'actions' }, field, choice, button('添加', add)),
+    el('div', { class: 'actions' }, textField(field), choice, button('添加', add)),
     builtinLists(settings),
   );
   if (focusField) field.focus();
@@ -526,8 +526,8 @@ async function saveLists(
   shared.current = shown;
   paintDenylist(box, shared, keepFocus, view.list);
   box
-    .closest('.card')
-    ?.querySelector('.card-head .meta')
+    .closest('.pc-card')
+    ?.querySelector('.pc-card-meta')
     ?.replaceChildren(`${String(shown.siteOnlyPatterns.length + shown.denylistPatterns.length)} 条`);
 }
 

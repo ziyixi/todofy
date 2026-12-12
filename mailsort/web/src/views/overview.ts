@@ -242,13 +242,17 @@ export async function renderOverview(ctx: ViewContext): Promise<void> {
       body,
       statusLine(status, ctx.host.now()),
       card('分类引擎', '', classifierDetails(status, ctx.host.now())),
-      el(
-        'div',
-        { class: 'kpis' },
-        kpi('处理', today.decided, sevenDays(week.decidedCount)),
-        kpi('已分级', today.confident, sevenDays(week.autoCount)),
-        kpi('P1', todayRank(true), sevenDays(weekRank(true))),
-        kpi('P2、P3、P4', todayRank(false), sevenDays(weekRank(false))),
+      card(
+        '',
+        '',
+        el(
+          'div',
+          { class: 'kpis' },
+          kpi('处理', today.decided, sevenDays(week.decidedCount)),
+          kpi('已分级', today.confident, sevenDays(week.autoCount)),
+          kpi('P1', todayRank(true), sevenDays(weekRank(true))),
+          kpi('P2、P3、P4', todayRank(false), sevenDays(weekRank(false))),
+        ),
       ),
       el(
         'p',

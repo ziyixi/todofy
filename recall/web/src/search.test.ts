@@ -79,7 +79,7 @@ describe('before anything is typed', () => {
     const root = await open(fake, '/search');
     expect(lastSearch(fake).get('page_type')).toBe('read');
     expect(root.querySelector('.results-line .meta')?.textContent).toBe('最近读过');
-    expect(root.querySelector<HTMLElement>('.results-line .segmented')?.hidden).toBe(true);
+    expect(root.querySelector<HTMLElement>('.results-line .pc-seg')?.hidden).toBe(true);
     expect(titles(root)).toEqual(['Durable alarm retries', '持久对象指南']);
     expect(chips(root)).toEqual(['时间 ▾', '网站 ▾', '类型 ▾', '停留 ▾']);
   });
@@ -202,7 +202,7 @@ describe('the chips', () => {
     buttonNamed(root, '时间 ▾').click();
     const popover = root.querySelector<HTMLElement>('.popover');
     expect(popover?.hidden).toBe(false);
-    expect([...(popover?.querySelectorAll('.segmented button') ?? [])].map((node) => node.textContent)).toEqual([
+    expect([...(popover?.querySelectorAll('.pc-seg button') ?? [])].map((node) => node.textContent)).toEqual([
       '今天',
       '7 天',
       '30 天',
@@ -439,7 +439,7 @@ describe('results', () => {
   it('offers 相关 · 最新 with words only', async () => {
     const fake = server();
     const root = await open(fake, '/search?q=durable');
-    const sort = root.querySelector('.results-line .segmented');
+    const sort = root.querySelector('.results-line .pc-seg');
     expect(
       [...(sort?.querySelectorAll('button') ?? [])].map((node) => [
         node.textContent,
@@ -520,12 +520,12 @@ describe('results', () => {
     const fake = server();
     fake.status = { oldestIndexedTextTime: timestampFromMs(at('2025-03-04 10:00')) };
     const root = await open(fake, '/search?q=durable&site=docs.example&type=read');
-    expect(root.querySelector('.empty strong')?.textContent).toBe('没有找到');
-    expect([...root.querySelectorAll('.empty button')].map((node) => node.textContent)).toEqual([
+    expect(root.querySelector('.pc-empty-title')?.textContent).toBe('没有找到');
+    expect([...root.querySelectorAll('.pc-empty button')].map((node) => node.textContent)).toEqual([
       '去掉 网站：docs.example',
       '去掉 类型：读过',
     ]);
-    expect([...root.querySelectorAll('.empty p.hint')].map((node) => node.textContent)).toEqual([
+    expect([...root.querySelectorAll('.pc-empty p.hint')].map((node) => node.textContent)).toEqual([
       '正文只搜每页前 32 KB',
       '正文搜索覆盖 2025年3月 起，更早的页面只按标题和网址搜索（全文仍在页面详情和 Dropbox 归档里）',
     ]);

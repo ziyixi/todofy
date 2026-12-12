@@ -4,7 +4,7 @@
  * "忽略这一行" per line. Changes waiting for their confirmation fetch are counted, not listed.
  */
 import { api, errorMessage } from '../api.ts';
-import { button, el } from '@ziyixi/ui-dom';
+import { button, el, emptyState } from '@ziyixi/ui-dom';
 import type { ViewContext } from '../app.ts';
 import { changeCard } from './changes.ts';
 
@@ -32,7 +32,7 @@ export async function renderInbox(ctx: ViewContext): Promise<void> {
             button('更多', () => void loadInbox(page.nextPageToken)),
           ),
         );
-      if (list.childElementCount === 0) list.append(el('p', { class: 'empty' }, '没有新变化。'));
+      if (list.childElementCount === 0) list.append(emptyState('没有新变化'));
       const service = await api.getServiceStatus({ name: 'serviceStatus' });
       const notes = [
         service.pendingChangeCount > 0 ? `${String(service.pendingChangeCount)} 个变化等待确认` : '',
@@ -55,7 +55,7 @@ export async function renderInbox(ctx: ViewContext): Promise<void> {
           changeCard(ctx, change, { showWatch: true, ignorable: true, onChange: () => void loadDrawer() }),
         ),
       );
-      if (page.changes.length === 0) drawerList.append(el('p', { class: 'empty' }, '没有被过滤的变化。'));
+      if (page.changes.length === 0) drawerList.append(emptyState('没有被过滤的变化'));
     } catch (error) {
       drawerList.replaceChildren(el('p', { class: 'status' }, errorMessage(error)));
     }

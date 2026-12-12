@@ -88,16 +88,6 @@ button {
   color: inherit;
 }
 
-input,
-select {
-  min-height: 2.75rem;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--line);
-  border-radius: var(--pc-radius-m);
-  background: var(--panel);
-  width: 100%;
-}
-
 button {
   min-height: 2.75rem;
   padding: 0.5rem 1rem;
@@ -154,7 +144,9 @@ button:disabled {
   flex-wrap: wrap;
 }
 
-.row > input {
+/* A text box in a row takes the room left beside its buttons. */
+.row > .pc-field {
+  min-width: 0;
   flex: 1 1 12rem;
 }
 
@@ -163,22 +155,9 @@ button:disabled {
   gap: 0.6rem;
 }
 
-.card {
-  background: var(--panel);
-  border: 1px solid var(--line);
-  border-radius: var(--pc-radius-l);
-  padding: 0.75rem;
-}
-
-.card p {
+/* A change's or a watch's card is the kit's; its lines keep their own tight spacing. */
+.pc-card p {
   margin: 0.25rem 0;
-}
-
-.card-head {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  align-items: baseline;
 }
 
 .watch-name {
@@ -188,11 +167,9 @@ button:disabled {
   overflow-wrap: anywhere;
 }
 
-.time,
 .muted,
 .hint,
-.status,
-.empty {
+.status {
   color: var(--muted);
   font-size: 0.9rem;
 }
@@ -321,16 +298,6 @@ button:disabled {
   gap: 0.6rem;
 }
 
-.field {
-  display: grid;
-  gap: 0.25rem;
-}
-
-.field .label {
-  font-size: 0.9rem;
-  color: var(--muted);
-}
-
 .check {
   display: flex;
   flex-wrap: wrap;
@@ -341,11 +308,6 @@ button:disabled {
 .check .hint {
   flex-basis: 100%;
   margin-left: 1.6rem;
-}
-
-/* The kit's select stands as tall as the form's own boxes. */
-.field .pc-select {
-  min-height: 2.75rem;
 }
 
 .blocks {

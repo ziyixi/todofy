@@ -4,7 +4,7 @@ import { MachineTokenSchema, type MachineToken } from '@ziyixi/proto/recall/ui/v
 import { api } from '../api.ts';
 import type { ViewContext } from '../app.ts';
 import { disclosure, menu, type MenuAction } from '../components.ts';
-import { button, el, fill, toast } from '@ziyixi/ui-dom';
+import { button, el, fill, textField, toast } from '@ziyixi/ui-dom';
 import { ago, ms, span } from '../format.ts';
 import { act } from './common.ts';
 
@@ -213,7 +213,7 @@ function renameForm(row: TokenRow): { rename: HTMLFormElement; field: HTMLInputE
   const rename = el(
     'form',
     { class: 'actions token-rename', hidden: true, 'aria-label': `修改 ${label} 的名称` },
-    field,
+    textField(field),
     save,
     cancel,
   );
@@ -337,7 +337,7 @@ function onceBox(token: string, name: string): HTMLElement {
     el(
       'div',
       { class: 'actions' },
-      field,
+      textField(field),
       button('复制', () => void copy()),
     ),
     el('p', { class: 'hint' }, `扩展里的服务器地址：${window.location.origin}`),
@@ -357,7 +357,7 @@ function addToken(
     autocomplete: 'off',
   });
   const make = el('button', { type: 'submit', class: 'small' }, '添加口令');
-  const form = el('form', { class: 'actions token-add', 'aria-label': '添加插件口令' }, field, make);
+  const form = el('form', { class: 'actions token-add', 'aria-label': '添加插件口令' }, textField(field), make);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const label = field.value.trim();

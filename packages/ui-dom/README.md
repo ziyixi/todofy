@@ -7,9 +7,12 @@ the toast or a meter lands once. No framework, text only ever as text (never HTM
   skipped).
 - `toast(message, action?)`: the page's `#toast` with an optional action (撤销), hidden after `TOAST_MS`.
 - `typing(event)`: whether a key was typed into a field or a kit panel (neither is ever a shortcut).
-- `card`, `kpi`, `meter`, `segmented`, `emptyState`: the components each app's `styles.css` draws.
+- `card`, `kpi`, `meter`, `segmented`, `emptyState`: the kit's card (stacking its parts), number, thin meter,
+  segmented control and empty state, drawn by `@ziyixi/ui-kit/kit.css`.
 - The component kit's controls, the markup and keys of `@ziyixi/ui-kit`'s React components (rule UI-KIT keeps the
   browser's own out of the apps), built from the kit's React-free part `@ziyixi/ui-kit/plain`:
+  - `textField(control, { label?, hint?, icon?, suffix? })`: the app's own input or textarea in the kit's box, with
+    the labelled row around it given a label or a hint; `markInvalid(control, invalid)` marks the box for an error.
   - `selectField({ label, options, value, onChange, name? })`: a select; with `name`, a hidden input inside the
     trigger carries the value, so `FormData` and `form.elements` read it.
   - `checkbox({ checked, onChange, text })`: the kit's box over a real input.
