@@ -80,13 +80,19 @@ function restoreSection(
       'aria-label': '备份名称',
       placeholder: '留空恢复最新备份，或 backups/2026-10-28T112300Z/',
     });
-    const start = button('从备份恢复', () => {
-      if (!ctx.host.confirm('把备份恢复到这个空的存储？恢复完成前不能修改。')) return;
+    const restore = () => {
       start.disabled = true;
       backupApi.restoreBackup({ name: 'backupStatus', backup: input.value.trim() }).then(reload, (error: unknown) => {
         start.disabled = false;
         toast(errorMessage(error));
       });
+    };
+    const start = button('从备份恢复', () => {
+      void ctx.host
+        .confirm({ title: '把备份恢复到这个空的存储？', body: '恢复完成前不能修改。', confirmLabel: '恢复' })
+        .then((yes) => {
+          if (yes) restore();
+        });
     });
     lines.push(el('div', { class: 'field' }, input, start));
   }

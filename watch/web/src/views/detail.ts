@@ -100,15 +100,23 @@ function watchActions(
     button(
       '删除',
       () => {
-        if (!ctx.host.confirm(`删除“${watch.displayName}”和它的全部变化记录？`)) return;
-        const requestId = newRequestId();
-        void withRetry(() => api.deleteWatch({ name, etag: watch.etag, requestId })).then(
-          () => {
-            toast('已删除');
-            ctx.go('/watches');
-          },
-          (error: unknown) => toast(errorMessage(error)),
-        );
+        const question = {
+          title: `删除“${watch.displayName}”？`,
+          body: '它的全部变化记录也会删除。',
+          confirmLabel: '删除',
+          danger: true,
+        };
+        void ctx.host.confirm(question).then((yes) => {
+          if (!yes) return;
+          const requestId = newRequestId();
+          void withRetry(() => api.deleteWatch({ name, etag: watch.etag, requestId })).then(
+            () => {
+              toast('已删除');
+              ctx.go('/watches');
+            },
+            (error: unknown) => toast(errorMessage(error)),
+          );
+        });
       },
       { class: 'small danger' },
     ),

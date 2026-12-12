@@ -6,6 +6,7 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_E
 package(default_visibility = ["//recall:__subpackages__"])
 
 COMMON_TEST_DATA = [
+    "//recall/web:node_modules/@ziyixi/ui-kit",
     "//recall/web:package_json",
     "//recall/web/src/test:source_fakeServer_ts",
     "//recall/web/src/test:source_helpers_ts",
@@ -42,6 +43,7 @@ COMMON_TEST_DEPS = [
 ]
 
 COMMON_TEST_DATA_2 = [
+    "//recall/web:node_modules/@ziyixi/ui-kit",
     "//recall/web:package_json",
     "//recall/web/src/test:source_fakeServer_ts",
     "//recall/web/src/test:source_setup_ts",
@@ -259,6 +261,7 @@ js_library(
     types = [":main.ts"],
     deps = [
         ":src__app",
+        "//recall/web:node_modules/@ziyixi/ui-kit",
         "//recall/web:node_modules/@ziyixi/ui-shell",
         "//recall/web:node_modules/@ziyixi/ui-tokens",
     ],
@@ -299,6 +302,7 @@ proto_vitest_test(
     config = "//recall/web:test_config",
     data = [
         "//recall/web:application_sources",
+        "//recall/web:node_modules/@ziyixi/ui-kit",
         "//recall/web:node_modules/jsdom",
         "//recall/web:node_modules/vite",
         "//recall/web:package_json",

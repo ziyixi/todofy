@@ -3,7 +3,7 @@ import { Mode, ServiceStatus_AuthState, type ServiceStatus } from '@ziyixi/proto
 import { appName, mailSuite, mountAppSwitcher, type SuiteLink } from '@ziyixi/ui-shell';
 import { api } from './api.ts';
 import { chip, emptyState } from './components.ts';
-import { el } from '@ziyixi/ui-dom';
+import { confirmMessage, el, type ConfirmOptions } from '@ziyixi/ui-dom';
 import { MODE_NAMES, relative } from './format.ts';
 import { renderLabels } from './views/labels.ts';
 import { renderOverview } from './views/overview.ts';
@@ -13,12 +13,13 @@ import { renderSettings } from './views/settings.ts';
 /** What the views need from the browser, replaceable in tests. */
 export interface Host {
   readonly now: () => number;
-  readonly confirm: (message: string) => boolean;
+  /** Asks before an action: the question up to its first ？ is the dialog's title, the rest its body. */
+  readonly confirm: (message: string, choice?: Pick<ConfirmOptions, 'confirmLabel' | 'danger'>) => Promise<boolean>;
 }
 
 const browserHost: Host = {
   now: () => Date.now(),
-  confirm: (message) => window.confirm(message),
+  confirm: (message, choice) => confirmMessage(message, choice),
 };
 
 export interface ViewContext {

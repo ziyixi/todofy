@@ -147,7 +147,8 @@ function visitRow(ctx: ViewContext, visit: Visit, now: number): HTMLLIElement {
 
 /** Adds the page's site to the owner's denylist (asks first): only `denylist_patterns`, with the settings' etag. */
 async function denySite(ctx: ViewContext, site: string): Promise<void> {
-  if (!ctx.host.confirm(`以后不保存 ${site} 的正文和截图？之后只记录访问时间、网址和标题，已保存的内容不变。`)) return;
+  const question = `以后不保存 ${site} 的正文和截图？之后只记录访问时间、网址和标题，已保存的内容不变。`;
+  if (!(await ctx.host.confirm(question, { confirmLabel: '不再保存' }))) return;
   let settings: Settings;
   try {
     settings = await api.getSettings({ name: 'settings' });
@@ -173,12 +174,11 @@ async function denySite(ctx: ViewContext, site: string): Promise<void> {
 
 /** Deletes the page's record (asks first), then leaves for where it was opened from. */
 async function deletePage(ctx: ViewContext, page: Page): Promise<void> {
-  if (
-    !ctx.host.confirm(
-      '删除这个页面的记录？访问、正文和截图会从 recall 删除，不能恢复；Dropbox 备份只增不删，会多一条删除记录，原来的文件要在 Dropbox 里自己删。',
-    )
-  )
-    return;
+  const yes = await ctx.host.confirm(
+    '删除这个页面的记录？访问、正文和截图会从 recall 删除，不能恢复；Dropbox 备份只增不删，会多一条删除记录，原来的文件要在 Dropbox 里自己删。',
+    { confirmLabel: '删除', danger: true },
+  );
+  if (!yes) return;
   await act(
     (requestId) => api.deletePage({ name: page.name, requestId }),
     '已删除这个页面的记录',

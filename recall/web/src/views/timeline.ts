@@ -1,7 +1,7 @@
 /**
  * 时间线 (`/`, `/day/<date>`, ../../docs/design.md §8.4): what the owner did on one local day.
  *
- * - The day bar: ‹ · the date as a button opening the browser's date picker (from the first recorded day to today)
+ * - The day bar: ‹ · the date as a button opening the kit's date panel (from the first recorded day to today)
  *   · ›, and 今天 when another day is shown. ← and → move a day, `t` returns to today.
  * - The summary (sites, the union of the day's focus, pages) and 在这天里搜索, which opens 搜索 with that day.
  * - The hour grid: 24 cells shaded in five steps by the hour's focus, labeled for assistive technology; a cell scrolls
@@ -19,7 +19,7 @@ import type { ServiceStatus } from '@ziyixi/proto/recall/ui/v1/status_pb';
 import { api, listAll } from '../api.ts';
 import { emptyState, keys, siteBadge } from '../components.ts';
 import { addDays, dayKey, dayStart } from '../day.ts';
-import { button, el, fill, typing } from '@ziyixi/ui-dom';
+import { button, el, fill, openDatePanel, selectField, typing, type DomOption } from '@ziyixi/ui-dom';
 import { clock, dayTitle, duration, ms } from '../format.ts';
 import { EMPTY_SEARCH, toUrl } from '../query.ts';
 import {
@@ -100,21 +100,26 @@ export async function renderTimeline(ctx: ViewContext, key: string | null): Prom
     `${target === today ? '/' : `/day/${target}`}${device === '' ? '' : `?device=${encodeURIComponent(device)}`}`;
   const open = (target: string) => void ctx.go(path(target, deviceId));
 
-  const { bar, picker, earlier, later } = dayBar(day, today, now, open);
-  const devices = el(
-    'select',
-    { id: 'timeline-device', 'aria-label': '时间线设备' },
-    el('option', { value: '' }, '全部设备'),
-  );
-  devices.addEventListener('change', () => void ctx.go(path(day, devices.value)));
-  const deviceFilter = el('div', { class: 'device-filter' }, el('label', { for: 'timeline-device' }, '设备'), devices);
+  const { bar, setFirst, earlier, later } = dayBar(day, today, now, open);
+  // The devices come with the status; until then the filter offers 全部设备 alone.
+  const deviceChoice = (options: DomOption<string>[]) =>
+    selectField({
+      label: '设备',
+      value: deviceId,
+      placeholder: '载入中…',
+      options: [{ value: '', label: '全部设备' }, ...options],
+      onChange: (value) => void ctx.go(path(day, value)),
+    });
+  let devices = deviceChoice([]);
+  const deviceFilter = el('div', { class: 'device-filter' }, el('span', { 'aria-hidden': 'true' }, '设备'), devices);
   void ctx.status().then(
     (status) => {
-      devices.append(...deviceOptions(status, deviceId));
-      devices.value = deviceId;
+      const next = deviceChoice(deviceOptions(status, deviceId));
+      devices.replaceWith(next);
+      devices = next;
       const first = ms(status.firstVisitTime);
       if (first === null) return;
-      picker.min = dayKey(first);
+      setFirst(dayKey(first));
       earlier.disabled = day <= dayKey(first);
     },
     () => undefined,
@@ -171,24 +176,20 @@ export async function renderTimeline(ctx: ViewContext, key: string | null): Prom
   });
 }
 
-/** The day bar: ‹, the date as a button over the hidden date picker, › and 今天 when another day is shown. */
+/** The day bar: ‹, the date as a button that opens the kit's date panel, › and 今天 when another day is shown. */
 function dayBar(
   day: string,
   today: string,
   now: number,
   open: (target: string) => void,
-): { bar: HTMLElement; picker: HTMLInputElement; earlier: HTMLButtonElement; later: HTMLButtonElement } {
-  const picker = el('input', {
-    type: 'date',
-    class: 'visually-hidden',
-    tabindex: '-1',
-    'aria-hidden': 'true',
-    value: day,
-    max: today,
-  });
-  picker.addEventListener('change', () => {
-    if (/^\d{4}-\d{2}-\d{2}$/.test(picker.value) && picker.value !== day) open(picker.value);
-  });
+): {
+  bar: HTMLElement;
+  /** The first recorded day: none before it can be picked. */
+  setFirst: (first: string) => void;
+  earlier: HTMLButtonElement;
+  later: HTMLButtonElement;
+} {
+  let min: string | undefined;
   const earlier = button('‹', () => open(addDays(day, -1)), { class: 'quiet icon', 'aria-label': '前一天' });
   const later = button('›', () => open(addDays(day, 1)), {
     class: 'quiet icon',
@@ -196,34 +197,53 @@ function dayBar(
     ...(day >= today ? { disabled: true } : {}),
   });
   const title = dayTitle(dayStart(day), now);
+  let shown = false;
   const date = button(
     title,
     () => {
-      try {
-        picker.showPicker();
-      } catch {
-        // No picker from script here (an older browser): the field takes the focus instead.
-        picker.focus();
-      }
+      if (shown) return;
+      shown = true;
+      date.setAttribute('aria-expanded', 'true');
+      openDatePanel(date, {
+        label: '选择日期',
+        value: day,
+        min,
+        max: today,
+        onPick: (picked) => {
+          if (picked !== day) open(picked);
+        },
+        onClose: (reason) => {
+          shown = false;
+          date.setAttribute('aria-expanded', 'false');
+          if (reason === 'escape') date.focus({ preventScroll: true });
+        },
+      });
     },
-    { class: 'day-title', 'aria-label': `${title}，选择日期` },
+    { class: 'day-title', 'aria-label': `${title}，选择日期`, 'aria-haspopup': 'dialog', 'aria-expanded': 'false' },
   );
   const bar = el(
     'div',
     { class: 'day-bar' },
     earlier,
-    el('span', { class: 'day-pick' }, date, picker),
+    el('span', { class: 'day-pick' }, date),
     later,
     day === today ? null : button('今天', () => open(today), { class: 'small' }),
   );
-  return { bar, picker, earlier, later };
+  return {
+    bar,
+    setFirst: (first) => {
+      min = first;
+    },
+    earlier,
+    later,
+  };
 }
 
 /**
  * The device filter's options: each device by its label, with its version or the end of its id where labels repeat,
  * and 已移除的设备 for a device in the address that the status no longer lists.
  */
-function deviceOptions(status: ServiceStatus, deviceId: string): HTMLOptionElement[] {
+function deviceOptions(status: ServiceStatus, deviceId: string): DomOption<string>[] {
   const names = status.devices.map((device) => device.label);
   const options = status.devices.map((device) => {
     const repeated = names.filter((name) => name === device.label).length > 1;
@@ -232,10 +252,10 @@ function deviceOptions(status: ServiceStatus, deviceId: string): HTMLOptionEleme
         .length > 1;
     let label = repeated ? `${device.label} · ${device.extensionVersion || device.deviceId.slice(-6)}` : device.label;
     if (sameVersion && device.extensionVersion !== '') label += ` · ${device.deviceId.slice(-6)}`;
-    return el('option', { value: device.deviceId, title: device.deviceId }, label);
+    return { value: device.deviceId, label };
   });
   if (deviceId !== '' && !status.devices.some((device) => device.deviceId === deviceId))
-    options.push(el('option', { value: deviceId }, '已移除的设备'));
+    options.push({ value: deviceId, label: '已移除的设备' });
   return options;
 }
 

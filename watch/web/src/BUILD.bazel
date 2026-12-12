@@ -6,6 +6,7 @@ load("//tools/bazel/audit:audit_files.bzl", "source_audit_files", SOURCE_AUDIT_E
 package(default_visibility = ["//watch:__subpackages__"])
 
 COMMON_TEST_DATA = [
+    "//watch/web:node_modules/@ziyixi/ui-kit",
     "//watch/web:package_json",
     "//watch/web/src/test:source_fakeServer_ts",
     "//watch/web/src/test:source_setup_ts",
@@ -164,6 +165,7 @@ js_library(
     types = [":main.ts"],
     deps = [
         ":src__app",
+        "//watch/web:node_modules/@ziyixi/ui-kit",
         "//watch/web:node_modules/@ziyixi/ui-shell",
         "//watch/web:node_modules/@ziyixi/ui-tokens",
     ],

@@ -18,7 +18,7 @@ export function testHost(yes = true, desktop = false): TestHost {
     now: () => NOW,
     confirm: (message) => {
       asked.push(message);
-      return yes;
+      return Promise.resolve(yes);
     },
     open: (url) => {
       opened.push(url);

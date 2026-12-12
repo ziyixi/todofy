@@ -21,6 +21,11 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
   name) are Chinese unless the page says otherwise: `<KitProvider language="en">` for an English app such as Tasks.
   A package another app embeds (planning-ui) wraps its controls in `<KitLanguageScope language="en">` so it speaks
   its own language whichever provider sits above it.
+- **`@ziyixi/ui-kit/plain`** is the kit without React: where a panel floats (`place`), the kit's words in each
+  language (`KIT_WORDS`), calendar days (`dayOf`, `monthDays`, `stepDay`, `dayWords`), list keys (`moveIndex`,
+  `typeahead`) and the icon strokes. The React components and `@ziyixi/ui-dom`'s builders both draw from it, so a
+  select or a date panel behaves and reads alike in the React and the framework-free interfaces. React is an optional
+  peer, so a plain-DOM app installs the kit without it.
 - **`@ziyixi/ui-kit/testing`** (tests only): `chooseOption(user, trigger, option)` opens a `Select` and picks an
   option by its text, and `chooseDay(user, trigger, 'YYYY-MM-DD')` picks a day in a `DateField`, the way the owner
   does.
@@ -46,6 +51,11 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
 ## Adding a component
 
 Add its classes to `kit.css`, its React component to `src/` and `index.ts`, an entry to `components.toml` (with the
-Mac type if the Mac app has one) and its tests. The registry test fails until all of them agree.
+Mac type if the Mac app has one) and its tests. The registry test fails until all of them agree. A plain-DOM builder
+goes in `@ziyixi/ui-dom` and its name in the entry's `dom`; ui-dom's tests check the name is exported. Logic both
+sides need (placement, keys, days, words) lives in a React-free file exported from `src/plain.ts`.
+
+A kit part that has a fixed size or layout sets it fully (its `display`, `min-height`, `padding`): the framework-free
+apps keep page-wide `button` and `input` rules, and those must not stretch a calendar day or a check box.
 
 Run `bazel test //packages/ui-kit:check` for the type check, lint and tests.

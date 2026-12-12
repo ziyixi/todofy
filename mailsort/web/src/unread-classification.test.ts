@@ -14,7 +14,7 @@ import { api } from './api.ts';
 import { FakeServer, NOW, settle } from './test/fakeServer.ts';
 import { unreadClassificationCard } from './views/unread-classification.ts';
 
-const host: Host = { now: () => NOW, confirm: () => true };
+const host: Host = { now: () => NOW, confirm: () => Promise.resolve(true) };
 
 function liveServer(): FakeServer {
   const server = new FakeServer();

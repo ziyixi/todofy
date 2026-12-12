@@ -10,7 +10,7 @@ import {
 import { mountApp, type Host } from './app.ts';
 import { example, FakeServer, label, NOW, settle } from './test/fakeServer.ts';
 
-const asked = vi.fn(() => true);
+const asked = vi.fn(() => Promise.resolve(true));
 const host: Host = { now: () => NOW, confirm: asked };
 
 async function open(server: FakeServer, settleUi = true): Promise<HTMLElement> {

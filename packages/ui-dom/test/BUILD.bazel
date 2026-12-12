@@ -15,6 +15,7 @@ exports_files(
 vitest_test(
     name = "ui-dom_test",
     data = [
+        "//packages/ui-dom:node_modules/@ziyixi/ui-kit",
         "//packages/ui-dom:node_modules/jsdom",
         "//packages/ui-dom:package_metadata",
         "//packages/ui-dom/src:lib",
@@ -25,10 +26,27 @@ vitest_test(
     tests = [":ui-dom.test.ts"],
 )
 
+vitest_test(
+    name = "kit_test",
+    data = [
+        "//packages/ui-dom:node_modules/@ziyixi/ui-kit",
+        "//packages/ui-dom:node_modules/jsdom",
+        "//packages/ui-dom:package_metadata",
+        "//packages/ui-dom/src:lib",
+    ],
+    project = "packages/ui-dom",
+    runner = vitest.vitest_test,
+    tags = ["unit"],
+    tests = [":kit.test.ts"],
+)
+
 test_suite(
     name = "unit_tests",
     tags = ["unit"],
-    tests = [":ui-dom_test"],
+    tests = [
+        ":kit_test",
+        ":ui-dom_test",
+    ],
 )
 
 test_suite(
@@ -50,5 +68,8 @@ source_audit_files(
 
 copied_source_files(
     name = "typecheck_sources",
-    srcs = [":ui-dom.test.ts"],
+    srcs = [
+        ":kit.test.ts",
+        ":ui-dom.test.ts",
+    ],
 )

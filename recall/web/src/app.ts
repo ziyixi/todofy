@@ -18,7 +18,7 @@ import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
 import { api } from './api.ts';
 import { emptyState } from './components.ts';
 import { parseDay } from './day.ts';
-import { el, typing } from '@ziyixi/ui-dom';
+import { confirmMessage, el, typing, type ConfirmOptions } from '@ziyixi/ui-dom';
 import { statusParts } from './health.ts';
 import { renderPage } from './views/page.ts';
 import { renderSearch } from './views/search.ts';
@@ -28,7 +28,11 @@ import { renderTimeline } from './views/timeline.ts';
 /** What the views need from the browser, replaceable in tests. */
 export interface Host {
   readonly now: () => number;
-  readonly confirm: (message: string) => boolean;
+  /**
+   * Asks before a step that cannot be taken back, in the kit's dialog: the message's question is its title, the rest
+   * its body; `choice` names and colours the confirming button.
+   */
+  readonly confirm: (message: string, choice?: Pick<ConfirmOptions, 'confirmLabel' | 'danger'>) => Promise<boolean>;
   /** Opens a page's own URL in a new tab, without a referrer. */
   readonly open: (url: string) => void;
   /** Leaves the UI for `url` in this tab (Dropbox's authorization page, which comes back to /settings). */
@@ -39,7 +43,7 @@ export interface Host {
 
 const browserHost: Host = {
   now: () => Date.now(),
-  confirm: (message) => window.confirm(message),
+  confirm: confirmMessage,
   open: (url) => {
     window.open(url, '_blank', 'noopener,noreferrer');
   },

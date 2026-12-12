@@ -15,16 +15,29 @@ exports_files(
 js_library(
     name = "lib",
     srcs = [
+        ":checkbox.ts",
         ":components.ts",
+        ":confirm.ts",
+        ":dates.ts",
         ":dom.ts",
         ":index.ts",
+        ":popover.ts",
+        ":select.ts",
+        ":testing.ts",
     ],
     types = [
+        ":checkbox.ts",
         ":components.ts",
+        ":confirm.ts",
+        ":dates.ts",
         ":dom.ts",
         ":index.ts",
+        ":popover.ts",
+        ":select.ts",
+        ":testing.ts",
     ],
     visibility = ["//visibility:public"],
+    deps = ["//packages/ui-dom:node_modules/@ziyixi/ui-kit"],
 )
 
 source_audit_files(
@@ -34,8 +47,14 @@ source_audit_files(
 copied_source_files(
     name = "typecheck_sources",
     srcs = [
+        "checkbox.ts",
         "components.ts",
+        "confirm.ts",
+        "dates.ts",
         "dom.ts",
         "index.ts",
+        "popover.ts",
+        "select.ts",
+        "testing.ts",
     ],
 )

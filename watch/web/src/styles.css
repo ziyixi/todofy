@@ -98,12 +98,6 @@ select {
   width: 100%;
 }
 
-input[type='checkbox'] {
-  width: 1.25rem;
-  min-height: 1.25rem;
-  flex: none;
-}
-
 button {
   min-height: 2.75rem;
   padding: 0.5rem 1rem;
@@ -346,7 +340,12 @@ button:disabled {
 
 .check .hint {
   flex-basis: 100%;
-  margin-left: 1.75rem;
+  margin-left: 1.6rem;
+}
+
+/* The kit's select stands as tall as the form's own boxes. */
+.field .pc-select {
+  min-height: 2.75rem;
 }
 
 .blocks {

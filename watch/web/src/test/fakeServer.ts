@@ -343,7 +343,7 @@ export async function mount(server: FakeServer, path: string): Promise<HTMLEleme
   window.history.replaceState(null, '', path);
   const root = document.createElement('div');
   document.body.append(root);
-  await mountApp(root, { now: () => NOW, confirm: () => true });
+  await mountApp(root, { now: () => NOW, confirm: () => Promise.resolve(true) });
   return root;
 }
 

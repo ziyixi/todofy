@@ -1,8 +1,8 @@
-/** Shared priority loading, selects, view frames and mutation feedback. */
+/** Shared priority loading, the priority select, view frames and mutation feedback. */
 import type { Label } from '@ziyixi/proto/mailsort/ui/v2/label_pb';
 import { api, errorMessage, listAll, newRequestId, withRetry } from '../api.ts';
 import { emptyState } from '../components.ts';
-import { el, toast } from '@ziyixi/ui-dom';
+import { el, selectField, toast } from '@ziyixi/ui-dom';
 import { PRIORITIES } from '../priorities.ts';
 
 export async function allLabels(): Promise<Label[]> {
@@ -13,23 +13,22 @@ export async function allLabels(): Promise<Label[]> {
   return PRIORITIES.flatMap((priority) => labels.filter((label) => label.name === `labels/${priority.id}`));
 }
 
-/** A select of fixed priorities, with an optional first option for the whole range. */
+/** The kit's select of fixed priorities (named 分级), with an optional first option for the whole range. */
 export function labelSelect(
   labels: readonly Label[],
   selected: string,
   first: string | null,
-  attributes: Readonly<Record<string, string>> = {},
-): HTMLSelectElement {
-  const select = el(
-    'select',
-    attributes,
-    ...(first === null ? [] : [el('option', { value: '' }, first)]),
-    ...labels.map((label) =>
-      el('option', { value: label.name, ...(label.name === selected ? { selected: true } : {}) }, label.displayName),
-    ),
-  );
-  if (selected === '' && first !== null) select.value = '';
-  return select;
+  onChange: (name: string) => void,
+): HTMLElement {
+  return selectField({
+    label: '分级',
+    value: selected,
+    options: [
+      ...(first === null ? [] : [{ value: '', label: first }]),
+      ...labels.map((label) => ({ value: label.name, label: label.displayName })),
+    ],
+    onChange,
+  });
 }
 
 /**

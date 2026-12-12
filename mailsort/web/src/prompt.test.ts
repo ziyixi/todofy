@@ -5,7 +5,7 @@ import { ClassificationPromptSchema } from '@ziyixi/proto/mailsort/ui/v2/prompt_
 import { mountApp } from './app.ts';
 import { FakeServer, NOW, settle } from './test/fakeServer.ts';
 
-const confirm = vi.fn(() => true);
+const confirm = vi.fn(() => Promise.resolve(true));
 
 async function open(server: FakeServer): Promise<HTMLElement> {
   server.install();

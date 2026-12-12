@@ -1,4 +1,5 @@
 /** The shell, read-only model history, mode settings and range undo, through the shared API. */
+import { chooseDay, chooseOption, kitTrigger, openOptions, shownValue } from '@ziyixi/ui-dom/testing';
 import { mountApp, type Host } from './app.ts';
 import { relative } from './format.ts';
 import { FakeServer, flowCount, label, ledgerEntry, NOW, reviewItem, settle } from './test/fakeServer.ts';
@@ -8,7 +9,7 @@ import { Mode, ServiceStatus_AuthState } from '@ziyixi/proto/mailsort/ui/v2/stat
 import { create } from '@ziyixi/proto/protobuf';
 import { timestampFromMs } from '@ziyixi/proto/protobuf/wkt';
 
-const host: Host = { now: () => NOW, confirm: () => true };
+const host: Host = { now: () => NOW, confirm: () => Promise.resolve(true) };
 
 async function open(server: FakeServer, path: string, with_: Host = host): Promise<HTMLElement> {
   server.install();
@@ -54,13 +55,9 @@ describe('the shell', () => {
     expect(root.querySelector('.flow-legend')?.textContent).toContain('P2');
     expect(root.querySelector('.report')?.textContent).toContain('P3');
     await navigate('/settings');
-    expect([...root.querySelectorAll('select[aria-label="分级"] option')].map((node) => node.textContent)).toEqual([
-      '全部分级',
-      'P1',
-      'P2',
-      'P3',
-      'P4',
-    ]);
+    kitTrigger(root, '分级').click();
+    expect(openOptions()).toEqual(['全部分级', 'P1', 'P2', 'P3', 'P4']);
+    kitTrigger(root, '分级').click();
     expect(root.querySelector('.replay-mismatches')?.textContent).toContain('P2 → 你的回答：P3');
     // 分级 sits under 分拣, beside 概览: back to that tab first.
     await navigate('/overview');
@@ -220,7 +217,10 @@ describe('设置', () => {
   it('changes the mode with only mode and the etag in the mask, after asking for 正式', async () => {
     const server = new FakeServer();
     const asked: string[] = [];
-    const root = await open(server, '/settings', { now: () => NOW, confirm: (message) => (asked.push(message), true) });
+    const root = await open(server, '/settings', {
+      now: () => NOW,
+      confirm: (message) => (asked.push(message), Promise.resolve(true)),
+    });
     buttonNamed(root, '正式').click();
     await settle();
     expect(asked).toEqual([
@@ -296,11 +296,8 @@ describe('设置', () => {
       ledgerEntry('t2', { label: 'labels/p4' }),
     ];
     const root = await open(server, '/settings');
-    const select = root.querySelector<HTMLSelectElement>('select[aria-label="分级"]');
-    if (select === null) throw new Error('no select');
-    expect(select.options[0]?.textContent).toBe('全部分级');
-    select.value = 'labels/p4';
-    select.dispatchEvent(new Event('change'));
+    expect(shownValue(kitTrigger(root, '分级'))).toBe('全部分级');
+    chooseOption(root, '分级', 'P4');
     buttonNamed(root, '预览').click();
     await settle(10);
     expect(root.textContent).toContain('将撤销“P4”的 2 条');
@@ -326,17 +323,15 @@ describe('设置', () => {
     expect([...root.querySelectorAll('button')].some((node) => node.textContent === '确认撤销')).toBe(false);
 
     buttonNamed(root, '自定义').click();
-    const [start, end] = [...root.querySelectorAll<HTMLInputElement>('input[type="datetime-local"]')];
-    if (start === undefined || end === undefined) throw new Error('no range inputs');
-    expect(start.closest('[hidden]')).toBeNull();
+    expect(kitTrigger(root, '开始日期').closest('[hidden]')).toBeNull();
     buttonNamed(root, '预览').click();
     expect(toastText(root)).toBe('请选择开始和结束时间');
-    start.value = '2026-08-01T00:00';
-    end.value = '2026-09-15T00:00';
+    chooseDay(root, '开始日期', '2026-08-01');
+    chooseDay(root, '结束日期', '2026-09-15');
     buttonNamed(root, '预览').click();
     expect(toastText(root)).toBe('最多 31 天');
-    start.value = '2026-09-29T00:00';
-    end.value = '2026-09-30T00:00';
+    chooseDay(root, '开始日期', '2026-09-29');
+    chooseDay(root, '结束日期', '2026-09-30');
     buttonNamed(root, '预览').click();
     await settle(10);
     expect(root.textContent).toContain('将撤销 1 条');

@@ -62,7 +62,10 @@ export function toast(message: string, action?: { readonly label: string; readon
   }, TOAST_MS);
 }
 
-/** Whether a key event was typed into a field (typing is never a shortcut). */
+/**
+ * Whether a key event was typed into a field or pressed inside one of the kit's panels (a select's list, a date panel,
+ * whose arrows and letters are their own): neither is ever a page's shortcut.
+ */
 export function typing(event: KeyboardEvent): boolean {
-  return event.target instanceof Element && event.target.closest('input, textarea, select') !== null;
+  return event.target instanceof Element && event.target.closest('input, textarea, select, .pc-pop') !== null;
 }

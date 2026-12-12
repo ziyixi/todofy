@@ -9,6 +9,7 @@
  * a delete by UndeleteLink.
  */
 import { Link_Visibility, type Link } from '@ziyixi/proto/links/ui/v1/link_pb';
+import { checkbox, dateField, el, selectField, typing } from '@ziyixi/ui-dom';
 import { mountAppSwitcher } from '@ziyixi/ui-shell';
 import { api, ApiError, conflictLink, errorMessage, listAll, newRequestId, withRetry } from './api.ts';
 import {
@@ -65,23 +66,6 @@ function readText(file: Blob): Promise<string> {
   });
 }
 
-type Attributes = Readonly<Record<string, string | boolean>>;
-
-/** An element with attributes and children; strings become text nodes. */
-function el<K extends keyof HTMLElementTagNameMap>(
-  tag: K,
-  attributes: Attributes = {},
-  ...children: (Node | string | null)[]
-): HTMLElementTagNameMap[K] {
-  const node = document.createElement(tag);
-  for (const [name, value] of Object.entries(attributes)) {
-    if (value === false) continue;
-    node.setAttribute(name, value === true ? '' : value);
-  }
-  for (const child of children) if (child !== null) node.append(child);
-  return node;
-}
-
 interface FormState {
   readonly mode: 'create' | 'edit';
   readonly link: Link | null;
@@ -93,16 +77,18 @@ function field(label: string, input: HTMLElement, hint = ''): HTMLElement {
   return el('label', { class: 'field' }, el('span', {}, label), input, hint === '' ? null : el('small', {}, hint));
 }
 
-function select(name: string, value: string, options: readonly [string, string][]): HTMLSelectElement {
-  const node = el('select', { name });
-  for (const [optionValue, label] of options)
-    node.append(el('option', { value: optionValue, selected: optionValue === value }, label));
-  return node;
+/** The kit's select for a form field: a hidden input named `name` carries the value. */
+function select(label: string, name: string, value: string, options: readonly [string, string][]): HTMLElement {
+  return selectField({
+    label,
+    name,
+    value,
+    options: options.map(([optionValue, optionLabel]) => ({ value: optionValue, label: optionLabel })),
+  });
 }
 
 function readForm(node: HTMLFormElement): FormValues {
-  const value = (name: string) =>
-    (node.elements.namedItem(name) as HTMLInputElement | HTMLSelectElement | null)?.value ?? '';
+  const value = (name: string) => (node.elements.namedItem(name) as HTMLInputElement | null)?.value ?? '';
   return {
     key: asciiLower(value('key').trim()),
     target: value('target'),
@@ -131,7 +117,7 @@ function formFields(values: FormValues): HTMLElement[] {
     ),
     field(
       '路径',
-      select('mode', values.mode, [
+      select('路径', 'mode', values.mode, [
         ['exact', '精确：不带路径'],
         ['append', '追加：s/名字/路径 接在目标后'],
         ['template', '模板：替换目标中的 {path}'],
@@ -139,7 +125,7 @@ function formFields(values: FormValues): HTMLElement[] {
     ),
     field(
       '可见性',
-      select('visibility', values.visibility, [
+      select('可见性', 'visibility', values.visibility, [
         ['private', '私有：仅自己可用'],
         ['public', '公开：任何人可用'],
       ]),
@@ -150,7 +136,17 @@ function formFields(values: FormValues): HTMLElement[] {
       el('input', { name: 'tags', value: values.tags, autocapitalize: 'none', spellcheck: 'false' }),
       '用逗号或空格分隔',
     ),
-    field('最后有效日期', el('input', { name: 'expire', type: 'date', value: values.expire }), '留空则永不过期'),
+    field(
+      '最后有效日期',
+      dateField({
+        label: '最后有效日期',
+        name: 'expire',
+        value: values.expire,
+        placeholder: '永不过期',
+        clearable: true,
+      }),
+      '留空则永不过期',
+    ),
   ];
 }
 
@@ -177,7 +173,14 @@ class Launcher {
   private readonly formBox = el('section', { class: 'form', hidden: true, 'aria-label': '编辑短链接' });
   private readonly list = el('ul', { class: 'list', 'aria-label': '短链接' });
   private readonly more = el('p', { class: 'more' });
-  private readonly deletedToggle = el('input', { type: 'checkbox' });
+  private readonly deletedToggle = checkbox({
+    checked: false,
+    text: '显示已删除',
+    onChange: (checked) => {
+      this.showDeleted = checked;
+      void this.load();
+    },
+  });
   private readonly exportButton = el('button', { type: 'button' }, '导出');
   private readonly importInput = el('input', {
     type: 'file',
@@ -208,7 +211,7 @@ class Launcher {
       el(
         'footer',
         { class: 'footer' },
-        el('label', {}, this.deletedToggle, ' 显示已删除'),
+        this.deletedToggle,
         this.exportButton,
         el('label', { class: 'button' }, '导入', this.importInput),
       ),
@@ -549,11 +552,7 @@ class Launcher {
   }
 
   private onPageKey(event: KeyboardEvent): void {
-    const typing =
-      event.target instanceof HTMLInputElement ||
-      event.target instanceof HTMLSelectElement ||
-      event.target instanceof HTMLTextAreaElement;
-    if (event.key === '/' && !typing) {
+    if (event.key === '/' && !typing(event)) {
       event.preventDefault();
       this.search.focus();
     } else if (event.key === 'Escape' && this.form !== null) {
@@ -571,10 +570,6 @@ class Launcher {
     this.createButton.addEventListener('click', () => {
       const query = parseQuery(this.search.value);
       this.openForm('create', null, isNewKey(query.key) ? query.key : '');
-    });
-    this.deletedToggle.addEventListener('change', () => {
-      this.showDeleted = this.deletedToggle.checked;
-      void this.load();
     });
     this.exportButton.addEventListener('click', () => {
       this.exportAll().catch((error: unknown) => this.showToast(errorMessage(error)));

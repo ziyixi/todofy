@@ -34,7 +34,7 @@ import {
   WatchSourceSchema,
   type Watch,
 } from '@ziyixi/proto/watch/ui/v1/watch_pb';
-import { button, el, fill, type Child } from '@ziyixi/ui-dom';
+import { button, checkbox, el, fill, selectField, type Child } from '@ziyixi/ui-dom';
 import { INTERVALS } from './format.ts';
 
 /** The update_mask of the settings form's save (AIP-134): what it edits, and the etag (AIP-154). */
@@ -326,32 +326,33 @@ export function watchOf(draft: Draft): Watch {
 type Field = keyof Draft;
 
 /** A labelled control bound to `draft[field]`; `onInput` runs after every edit. */
-function bind(
-  draft: Draft,
-  field: Field,
-  control: HTMLInputElement | HTMLSelectElement,
-  onInput: () => void,
-): HTMLInputElement | HTMLSelectElement {
+/** A text box bound to a draft field: numbers back as numbers. */
+function bind(draft: Draft, field: Field, control: HTMLInputElement, onInput: () => void): HTMLInputElement {
   const record = draft as unknown as Record<Field, unknown>;
   const current = record[field];
-  if (control instanceof HTMLInputElement && control.type === 'checkbox') control.checked = current === true;
-  else control.value = String(current);
-  control.addEventListener(
-    control instanceof HTMLSelectElement || (control instanceof HTMLInputElement && control.type === 'checkbox')
-      ? 'change'
-      : 'input',
-    () => {
-      if (control instanceof HTMLInputElement && control.type === 'checkbox') record[field] = control.checked;
-      else if (typeof current === 'number') record[field] = Number(control.value);
-      else record[field] = control.value;
-      onInput();
-    },
-  );
+  control.value = String(current);
+  control.addEventListener('input', () => {
+    record[field] = typeof current === 'number' ? Number(control.value) : control.value;
+    onInput();
+  });
   return control;
 }
 
-function select(options: readonly (readonly [string | number, string])[]): HTMLSelectElement {
-  return el('select', {}, ...options.map(([value, label]) => el('option', { value: String(value) }, label)));
+type Options = readonly (readonly [string | number, string])[];
+
+/** The kit's select bound to a draft field (named `label`): numbers back as numbers. */
+function select(draft: Draft, field: Field, label: string, options: Options, onChange: () => void): HTMLElement {
+  const record = draft as unknown as Record<Field, unknown>;
+  const current = record[field];
+  return selectField({
+    label,
+    value: String(current),
+    options: options.map(([value, text]) => ({ value: String(value), label: text })),
+    onChange: (value) => {
+      record[field] = typeof current === 'number' ? Number(value) : value;
+      onChange();
+    },
+  });
 }
 
 function labelled(text: string, control: Child, hint?: string): HTMLElement {
@@ -364,14 +365,9 @@ function labelled(text: string, control: Child, hint?: string): HTMLElement {
   );
 }
 
-function check(text: string, control: HTMLInputElement | HTMLSelectElement, hint?: string): HTMLElement {
-  return el(
-    'label',
-    { class: 'check' },
-    control,
-    el('span', {}, text),
-    hint === undefined ? null : el('span', { class: 'hint' }, hint),
-  );
+/** A check box with its hint under it. */
+function check(box: HTMLElement, hint?: string): HTMLElement {
+  return el('div', { class: 'check' }, box, hint === undefined ? null : el('span', { class: 'hint' }, hint));
 }
 
 /** A settings form: its element, and `sync` to show the draft again after code changed it. */
@@ -385,51 +381,55 @@ export interface FormOptions {
   readonly onUnignore?: (line: string) => Promise<void>;
 }
 
-/** What a render's controls bind to: the draft, an input or a checkbox for a field, and the two change hooks. */
+/** What a render's controls bind to: the draft, a text box or a check box for a field, and the two change hooks. */
 interface Controls {
   readonly draft: Draft;
   /** Re-renders after the edit (a control whose value changes which fields show). */
   readonly changed: () => void;
   readonly onInput: () => void;
-  readonly input: (field: Field, attributes?: Record<string, string>) => HTMLInputElement | HTMLSelectElement;
-  readonly box: (field: Field) => HTMLInputElement | HTMLSelectElement;
+  readonly input: (field: Field, attributes?: Record<string, string>) => HTMLInputElement;
+  /** A check box named `text` for a boolean field. */
+  readonly box: (field: Field, text: string) => HTMLElement;
 }
 
 function kindSelects({ draft, changed }: Controls) {
-  const fetcher = bind(
+  const fetcher = select(
     draft,
     'fetcher',
-    select([
+    '抓取方式',
+    [
       ['http', 'HTTP（文字）'],
       ['browser', '浏览器（文字和截图）'],
-    ]),
+    ],
     () => {
       if (draft.fetcher === 'browser' && draft.interval < 360) draft.interval = 360;
       changed();
     },
   );
-  const source = bind(
+  const source = select(
     draft,
     'source',
-    select([
+    '数据来源',
+    [
       ['html', '网页文字'],
       ['feed', '订阅源（RSS / Atom / JSON Feed）'],
       ['json', 'JSON 接口'],
       ['embedded', '网页内嵌数据（JSON-LD / Next.js）'],
-    ]),
+    ],
     changed,
   );
-  const trigger = bind(
+  const trigger = select(
     draft,
     'trigger',
-    select([
+    '提醒条件',
+    [
       ['any_change', '任何变化'],
       ['text_appears', '出现某段文字'],
       ['text_disappears', '某段文字消失'],
       ['new_item', '出现新条目'],
       ['number', '数值越过阈值或变动'],
       ['availability', '供货状态变化'],
-    ]),
+    ],
     changed,
   );
   return { fetcher, source, trigger };
@@ -463,7 +463,7 @@ function triggerFields({ draft, input, box }: Controls): HTMLElement[] {
       ),
     );
   }
-  if (draft.trigger === 'availability') fields.push(check('只在变为可购买时提醒', box('onlyWhenAvailable')));
+  if (draft.trigger === 'availability') fields.push(check(box('onlyWhenAvailable', '只在变为可购买时提醒')));
   return fields;
 }
 
@@ -481,21 +481,22 @@ function sourceFields({ draft, input, box, changed }: Controls): HTMLElement[] {
     fields.push(
       labelled(
         '内嵌数据',
-        bind(
+        select(
           draft,
           'embedded',
-          select([
+          '内嵌数据',
+          [
             ['json_ld', 'JSON-LD（schema.org）'],
             ['next_data', 'Next.js 页面数据'],
-          ]),
+          ],
           changed,
         ),
       ),
     );
   if (draft.source === 'html') {
     fields.push(
-      check('链接地址变化也算变化', box('keepLinks')),
-      check('导航、页眉和页脚也算', box('keepLandmarks'), '默认不计入这些区域；在区块里点选的会计入'),
+      check(box('keepLinks', '链接地址变化也算变化')),
+      check(box('keepLandmarks', '导航、页眉和页脚也算'), '默认不计入这些区域；在区块里点选的会计入'),
     );
   }
   return fields;
@@ -527,23 +528,24 @@ function policyFields({ draft, box, onInput }: Controls): Child[] {
   return [
     labelled(
       '检查频率',
-      bind(
+      select(
         draft,
         'interval',
-        select(draft.fetcher === 'browser' ? INTERVALS.filter(([minutes]) => minutes >= 360) : INTERVALS),
+        '检查频率',
+        draft.fetcher === 'browser' ? INTERVALS.filter(([minutes]) => minutes >= 360) : INTERVALS,
         onInput,
       ),
     ),
     draft.source === 'html'
-      ? check('不等待二次确认', box('skipConfirmation'), '默认约 15 分钟后再抓一次，确认变化不是一闪而过')
+      ? check(box('skipConfirmation', '不等待二次确认'), '默认约 15 分钟后再抓一次，确认变化不是一闪而过')
       : null,
-    check('紧急提醒', box('urgent'), '每次确认的变化立即建一个 Tasks 任务'),
-    draft.urgent ? null : check('每日摘要进 Tasks', box('digest'), '不勾时变化只在这里的变化列表和 Duet 晨报里出现'),
-    check('影子模式（7 天）', box('shadow'), '把会被过滤的变化也显示出来，方便调整规则'),
-    check('数字也遮盖', box('maskNumbers'), '计数器、浏览量等数字只是噪声时'),
-    check('关闭默认遮盖', box('disableDefaultMasks'), '相对时间、时间戳、随机串也算变化'),
-    check('允许 http（不加密）', box('allowHttp'), draft.allowHttp ? '页面内容将以明文传输' : undefined),
-    check('忽略 robots.txt', box('ignoreRobots'), draft.ignoreRobots ? '只用于你有权抓取的页面' : undefined),
+    check(box('urgent', '紧急提醒'), '每次确认的变化立即建一个 Tasks 任务'),
+    draft.urgent ? null : check(box('digest', '每日摘要进 Tasks'), '不勾时变化只在这里的变化列表和 Duet 晨报里出现'),
+    check(box('shadow', '影子模式（7 天）'), '把会被过滤的变化也显示出来，方便调整规则'),
+    check(box('maskNumbers', '数字也遮盖'), '计数器、浏览量等数字只是噪声时'),
+    check(box('disableDefaultMasks', '关闭默认遮盖'), '相对时间、时间戳、随机串也算变化'),
+    check(box('allowHttp', '允许 http（不加密）'), draft.allowHttp ? '页面内容将以明文传输' : undefined),
+    check(box('ignoreRobots', '忽略 robots.txt'), draft.ignoreRobots ? '只用于你有权抓取的页面' : undefined),
   ];
 }
 
@@ -560,7 +562,17 @@ export function settingsForm(draft: Draft, onInput: () => void, options: FormOpt
       changed,
       onInput,
       input: (field, attributes = {}) => bind(draft, field, el('input', attributes), onInput),
-      box: (field) => bind(draft, field, el('input', { type: 'checkbox' }), changed),
+      box: (field, text) => {
+        const record = draft as unknown as Record<Field, unknown>;
+        return checkbox({
+          checked: record[field] === true,
+          text,
+          onChange: (checked) => {
+            record[field] = checked;
+            changed();
+          },
+        });
+      },
     };
     const selects = kindSelects(controls);
     const ignored = ignoredLines(draft, options);

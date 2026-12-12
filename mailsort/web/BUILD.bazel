@@ -11,6 +11,7 @@ web_package(
     app = "mailsort",
     npm = [
         "@ziyixi/ui-dom",
+        "@ziyixi/ui-kit",
         "d3-sankey",
     ],
     postbuild = "//mailsort/web/scripts:finish-dist.mjs",

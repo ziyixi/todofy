@@ -12,7 +12,7 @@
  * Mobile first, light and dark from the system (the shared tokens), plain DOM (no framework), and nothing but the page's own API.
  */
 import { appName, mountAppSwitcher } from '@ziyixi/ui-shell';
-import { el } from '@ziyixi/ui-dom';
+import { confirmDialog, el, type ConfirmOptions } from '@ziyixi/ui-dom';
 import { renderAdd } from './views/add.ts';
 import { renderDetail } from './views/detail.ts';
 import { renderHealth } from './views/health.ts';
@@ -22,12 +22,13 @@ import { renderWatches } from './views/watches.ts';
 /** What the views need from the browser, replaceable in tests. */
 export interface Host {
   readonly now: () => number;
-  readonly confirm: (message: string) => boolean;
+  /** Asks before an action that cannot be taken back (the kit's confirmation dialog). */
+  readonly confirm: (question: ConfirmOptions) => Promise<boolean>;
 }
 
 const browserHost: Host = {
   now: () => Date.now(),
-  confirm: (message) => window.confirm(message),
+  confirm: confirmDialog,
 };
 
 export interface ViewContext {

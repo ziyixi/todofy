@@ -34,6 +34,10 @@ describe('elements', () => {
     };
     expect(typing(event(input))).toBe(true);
     expect(typing(event(document.body))).toBe(false);
+    // A key inside a kit panel (a select's typed letter, a date panel's arrows) is the panel's own.
+    const day = el('button', { class: 'pc-calendar-day' });
+    document.body.append(el('div', { class: 'pc-pop' }, day));
+    expect(typing(event(day))).toBe(true);
   });
 });
 

@@ -1,43 +1,8 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from 'react';
 import { KitIcon } from './icons.tsx';
 import { Popover, type CloseReason } from './Popover.tsx';
-import { KIT_WORDS, useKitWords, type KitLanguage, type KitWords } from './words.ts';
-
-/** A calendar day as YYYY-MM-DD in the browser's zone (what the kit's date controls read and write). */
-export function dayOf(date: Date): string {
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  return `${String(date.getFullYear())}-${month}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-/** Noon of a day, so adding days never trips over a daylight-saving change. */
-function noon(day: string): Date {
-  return new Date(`${day}T12:00:00`);
-}
-
-/** `day` moved by `days` calendar days. */
-export function shiftDay(day: string, days: number): string {
-  const date = noon(day);
-  date.setDate(date.getDate() + days);
-  return dayOf(date);
-}
-
-/** `day` moved by `months`, kept inside the target month (31 March − 1 month = 28/29 February). */
-function shiftMonth(day: string, months: number): string {
-  const date = noon(`${day.slice(0, 7)}-01`);
-  date.setMonth(date.getMonth() + months);
-  const last = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
-  date.setDate(Math.min(Number(day.slice(8)), last));
-  return dayOf(date);
-}
-
-function wordsOf(words: KitWords, day: string, today: string): string {
-  return words.day(noon(day), day.slice(0, 4) !== today.slice(0, 4));
-}
-
-/** 12月12日 周六 (Sat, Dec 12 in English), with the year when it is not this year's. */
-export function dayLabel(day: string, today = dayOf(new Date()), language: KitLanguage = 'zh'): string {
-  return wordsOf(KIT_WORDS[language], day, today);
-}
+import { dayOf, dayWords, monthDays, shiftMonth, stepDay } from './days.ts';
+import { useKitWords } from './words.ts';
 
 export interface CalendarProps {
   /** The chosen day (YYYY-MM-DD), or '' for none. */
@@ -68,30 +33,17 @@ export function Calendar({ value, onChange, min, max, today = dayOf(new Date()),
     grid.current?.querySelector<HTMLElement>(`[data-day="${focused}"]`)?.focus();
   }, [focused]);
   const month = focused.slice(0, 7);
-  const first = `${month}-01`;
-  const start = shiftDay(first, -noon(first).getDay());
-  const days = Array.from({ length: 42 }, (_, index) => shiftDay(start, index));
+  const days = monthDays(month);
   const allowed = (day: string) => (min === undefined || day >= min) && (max === undefined || day <= max);
   const move = (next: string) => {
     follow.current = true;
     setFocused(next);
   };
   const onKeyDown = (event: KeyboardEvent<HTMLButtonElement>, day: string) => {
-    const weekday = noon(day).getDay();
-    const steps: Record<string, () => string> = {
-      ArrowLeft: () => shiftDay(day, -1),
-      ArrowRight: () => shiftDay(day, 1),
-      ArrowUp: () => shiftDay(day, -7),
-      ArrowDown: () => shiftDay(day, 7),
-      Home: () => shiftDay(day, -weekday),
-      End: () => shiftDay(day, 6 - weekday),
-      PageUp: () => shiftMonth(day, -1),
-      PageDown: () => shiftMonth(day, 1),
-    };
-    const step = steps[event.key];
-    if (!step) return;
+    const next = stepDay(event.key, day);
+    if (next === null) return;
     event.preventDefault();
-    move(step());
+    move(next);
   };
   return (
     <div className="pc-calendar" data-month={month}>
@@ -143,7 +95,7 @@ export function Calendar({ value, onChange, min, max, today = dayOf(new Date()),
                 className="pc-calendar-day"
                 data-day={day}
                 data-outside={day.slice(0, 7) === month ? undefined : ''}
-                aria-label={wordsOf(words, day, '')}
+                aria-label={dayWords(words, day, '')}
                 aria-selected={day === value}
                 aria-current={day === today ? 'date' : undefined}
                 aria-disabled={allowed(day) ? undefined : true}
@@ -202,7 +154,7 @@ export function DateField(props: DateFieldProps) {
     if (day !== value) onChange(day);
   };
   const todayAllowed = (min === undefined || today >= min) && (max === undefined || today <= max);
-  const text = value ? wordsOf(words, value, today) : (placeholder ?? words.chooseDate);
+  const text = value ? dayWords(words, value, today) : (placeholder ?? words.chooseDate);
   const button = (
     <button
       ref={trigger}

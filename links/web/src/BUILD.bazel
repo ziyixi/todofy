@@ -90,6 +90,7 @@ ts_source_library(
     deps = [
         ":src__api",
         ":src__launcher",
+        "//links/web:node_modules/@ziyixi/ui-dom",
         "//links/web:node_modules/@ziyixi/ui-shell",
         "//proto/links/ui/v1:ts",
     ],
@@ -104,6 +105,7 @@ js_library(
     types = [":main.ts"],
     deps = [
         ":src__view",
+        "//links/web:node_modules/@ziyixi/ui-kit",
         "//links/web:node_modules/@ziyixi/ui-shell",
         "//links/web:node_modules/@ziyixi/ui-tokens",
     ],
@@ -156,6 +158,8 @@ proto_vitest_test(
     name = "src__view_test",
     config = "//links/web:test_config",
     data = [
+        "//links/web:node_modules/@ziyixi/ui-dom",
+        "//links/web:node_modules/@ziyixi/ui-kit",
         "//links/web:node_modules/jsdom",
         "//links/web:node_modules/vite",
         "//links/web:package_json",

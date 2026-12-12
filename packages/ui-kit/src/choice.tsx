@@ -1,20 +1,11 @@
 import { useId, useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { KitIcon } from './icons.tsx';
+import { moveIndex } from './keys.ts';
 import { useKitWords } from './words.ts';
 
 export interface Choice<T> {
   value: T;
   label: ReactNode;
-}
-
-/** The next index for an arrow, Home or End key over `count` items, or null for any other key. */
-export function moveIndex(key: string, index: number, count: number): number | null {
-  if (count === 0) return null;
-  if (key === 'ArrowRight' || key === 'ArrowDown') return (index + 1) % count;
-  if (key === 'ArrowLeft' || key === 'ArrowUp') return (index - 1 + count) % count;
-  if (key === 'Home') return 0;
-  if (key === 'End') return count - 1;
-  return null;
 }
 
 export interface SegmentedProps<T> {

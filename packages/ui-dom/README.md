@@ -1,20 +1,43 @@
 # @ziyixi/ui-dom
 
-The plain-DOM helpers and components the framework-free web UIs (Mailsort, Recall, Watch) share, so a fix to the
-toast or a meter lands once. No framework, no dependencies, text only ever as text (never HTML).
+The plain-DOM helpers and components the framework-free web UIs (Links, Mailsort, Recall, Watch) share, so a fix to
+the toast or a meter lands once. No framework, text only ever as text (never HTML).
 
 - `el`, `fill`, `button`: elements from a tag, attributes and children (strings become text nodes; null and false are
   skipped).
 - `toast(message, action?)`: the page's `#toast` with an optional action (撤销), hidden after `TOAST_MS`.
-- `typing(event)`: whether a key was typed into a field (typing is never a shortcut).
+- `typing(event)`: whether a key was typed into a field or a kit panel (neither is ever a shortcut).
 - `card`, `kpi`, `meter`, `segmented`, `emptyState`: the components each app's `styles.css` draws.
+- The component kit's controls, the markup and keys of `@ziyixi/ui-kit`'s React components (rule UI-KIT keeps the
+  browser's own out of the apps), built from the kit's React-free part `@ziyixi/ui-kit/plain`:
+  - `selectField({ label, options, value, onChange, name? })`: a select; with `name`, a hidden input inside the
+    trigger carries the value, so `FormData` and `form.elements` read it.
+  - `checkbox({ checked, onChange, text })`: the kit's box over a real input.
+  - `dateField({ label, value, onChange, name?, min?, max?, clearable? })` and `timeField({ label, value, onChange })`:
+    a day from the kit's calendar panel (YYYY-MM-DD), a time as HH and MM boxes. `openDatePanel(anchor, options)`
+    opens the same panel from a button of the app's own (Recall's day title).
+  - `confirmDialog({ title, body?, confirmLabel?, danger? })`: the kit's question on a modal `<dialog>`, a promise of
+    the answer; `confirmMessage(message, options)` takes one sentence and splits it at its first ？ into the title
+    and the body. An app's `Host.confirm` is one of them, so tests answer it themselves.
+  - `openPopover(anchor, content, { onClose })` and `kitIcon(name)`: the glass panel and the icons the others use.
+
+  The kit's own words are Chinese; `language: 'en'` switches a control to English. An app that uses them imports
+  `@ziyixi/ui-kit/kit.css` after the shell's stylesheet. A panel lives in `<body>`, outside the app's own popovers:
+  an app that closes its popover on an outside click checks `event.composedPath()` for `.pc-pop` (the panel may be
+  gone by the time the click reaches the document).
 
 Components only one app uses (Mailsort's chip and label picker, Recall's menu, keys hint and site picker) stay in that
 app's `components.ts`.
 
 ## Use
 
-Add `"@ziyixi/ui-dom": "workspace:*"` to the app's `web/package.json`, `npm = ["@ziyixi/ui-dom"]` to its
-`web_package`, and `//<app>/web:node_modules/@ziyixi/ui-dom` to the deps of each source library that imports it.
+Add `"@ziyixi/ui-dom": "workspace:*"` and `"@ziyixi/ui-kit": "workspace:*"` to the app's `web/package.json`, both to
+its `web_package`'s `npm`, `//<app>/web:node_modules/@ziyixi/ui-dom` to the deps of each source library that imports
+it, and `//<app>/web:node_modules/@ziyixi/ui-kit` to the entry's deps (for kit.css) and to the data of every vitest
+target: vitest resolves ui-dom's import of `@ziyixi/ui-kit/plain` from the app's own `node_modules`.
+
+Tests choose in the kit's controls as the owner does, with `@ziyixi/ui-dom/testing` (never in production code):
+`kitTrigger(scope, label)`, `shownValue`, `openOptions`, `chooseOption(scope, label, option)`, `chooseDay(scope,
+label, 'YYYY-MM-DD')` and `pickDay`.
 
 `bazel test //packages/ui-dom:check` runs its type check and tests.

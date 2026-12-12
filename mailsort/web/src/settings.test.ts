@@ -11,6 +11,7 @@ import {
   ClaudeBudgetSchema,
   Mode,
 } from '@ziyixi/proto/mailsort/ui/v2/status_pb';
+import { chooseOption, kitTrigger } from '@ziyixi/ui-dom/testing';
 import { mountApp, type Host } from './app.ts';
 import { classifierErrorMessage } from './format.ts';
 import { FakeServer, ledgerEntry, NOW, settle } from './test/fakeServer.ts';
@@ -19,7 +20,7 @@ import { replayCard } from './views/replay.ts';
 async function open(
   server: FakeServer,
   path = '/settings',
-  confirm: (message: string) => boolean = vi.fn(() => true),
+  confirm: (message: string) => Promise<boolean> = vi.fn(() => Promise.resolve(true)),
 ): Promise<HTMLElement> {
   server.install();
   window.history.replaceState(null, '', path);
@@ -51,15 +52,48 @@ function choice(root: HTMLElement, minutes: number): HTMLButtonElement {
   return found;
 }
 
-function model(root: HTMLElement): HTMLSelectElement {
-  return card(root).querySelector<HTMLSelectElement>('select[aria-label="分类模型"]')!;
+/** The model's kit select: its trigger, and the route it holds (its form value). */
+function model(root: HTMLElement): HTMLButtonElement {
+  return kitTrigger(card(root), '分类模型');
 }
 
-function saveModel(root: HTMLElement, value: string): void {
-  const select = model(root);
-  select.value = value;
-  select.dispatchEvent(new Event('change'));
-  card(root).querySelector<HTMLButtonElement>('button')!.click();
+function chosen(root: HTMLElement, name: 'classification_model' | 'classification_effort'): string {
+  return card(root).querySelector<HTMLInputElement>(`input[name="${name}"]`)?.value ?? '';
+}
+
+/** The open list's options, by the route each names in brackets, and whether it can be picked. */
+function modelOptions(): Map<string, { text: string; disabled: boolean }> {
+  return new Map(
+    [...document.querySelectorAll('.pc-pop [role="option"]')].map((row) => [
+      /\(([^)]+)\)/.exec(row.textContent)?.[1] ?? row.textContent,
+      { text: row.textContent, disabled: row.getAttribute('aria-disabled') === 'true' },
+    ]),
+  );
+}
+
+function pickModel(root: HTMLElement, route: string): void {
+  model(root).click();
+  const row = [...document.querySelectorAll<HTMLElement>('.pc-pop [role="option"]')].find((node) =>
+    node.textContent.includes(`(${route})`),
+  );
+  if (row === undefined) throw new Error(`no model ${route}`);
+  row.click();
+}
+
+function press(key: string): void {
+  const target = document.activeElement ?? document.body;
+  target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+}
+
+function saveButton(root: HTMLElement): HTMLButtonElement {
+  const found = [...card(root).querySelectorAll('button')].find((node) => node.textContent === '保存模型');
+  if (found === undefined) throw new Error('no save button');
+  return found;
+}
+
+function saveModel(root: HTMLElement, route: string): void {
+  pickModel(root, route);
+  saveButton(root).click();
 }
 
 async function openReplay(server: FakeServer): Promise<HTMLElement> {
@@ -165,32 +199,29 @@ describe('classification provider', () => {
   it('keeps the saved default and distinguishes Codex from the same OpenAI API model without writing', async () => {
     const server = new FakeServer();
     const root = await open(server);
-    expect(model(root).value).toBe('claude-opus-5-5');
-    const options = [...model(root).options];
-    expect(options.find((option) => option.value === 'gpt-6.1-sol')?.textContent).toContain('VPS Codex · Sol 6.1');
-    expect(options.find((option) => option.value === 'openai/gpt-6.1-sol')?.textContent).toContain(
-      'OpenAI API · Sol 6.1',
-    );
-    expect(options.find((option) => option.value === 'openai/gpt-6-astra')?.disabled).toBe(true);
+    expect(chosen(root, 'classification_model')).toBe('claude-opus-5-5');
+    model(root).click();
+    const options = modelOptions();
+    expect(options.get('gpt-6.1-sol')?.text).toContain('VPS Codex · Sol 6.1');
+    expect(options.get('openai/gpt-6.1-sol')?.text).toContain('OpenAI API · Sol 6.1');
+    expect(options.get('openai/gpt-6-astra')?.disabled).toBe(true);
+    press('Escape');
+    expect(document.querySelector('.pc-pop')).toBeNull();
     expect(card(root).textContent).toContain('切换从下一批生效；已分类邮件不重判。');
     expect(card(root).textContent).toContain('配置状态未提供');
-    expect(card(root).querySelector<HTMLButtonElement>('button')?.disabled).toBe(true);
+    expect(saveButton(root).disabled).toBe(true);
     expect(server.calls.some((call) => call.method === 'PATCH')).toBe(false);
   });
 
   it('saves an OpenAI route and effort with an etag and request ID, retains mode and prompts, and survives reload', async () => {
     const server = new FakeServer();
     Object.assign(server.settings, { mode: Mode.LIVE, effectiveMode: Mode.LIVE });
-    const confirm = vi.fn(() => true);
+    const confirm = vi.fn(() => Promise.resolve(true));
     const root = await open(server, '/settings', confirm);
     const prompt = server.classificationPrompt;
-    const select = model(root);
-    select.value = 'openai/gpt-6.1-sol';
-    select.dispatchEvent(new Event('change'));
-    const effort = card(root).querySelector<HTMLSelectElement>('select[aria-label="推理强度"]')!;
-    effort.value = 'high';
-    effort.dispatchEvent(new Event('change'));
-    card(root).querySelector<HTMLButtonElement>('button')!.click();
+    pickModel(root, 'openai/gpt-6.1-sol');
+    chooseOption(card(root), '推理强度', 'high');
+    saveButton(root).click();
     expect(model(root).disabled).toBe(true);
     await settle();
     const patch = server.calls.find((call) => call.method === 'PATCH');
@@ -207,16 +238,16 @@ describe('classification provider', () => {
     expect(server.settings).toMatchObject({ classificationProvider: ClassificationProvider.OPENAI, mode: Mode.LIVE });
     expect(server.classificationPrompt).toBe(prompt);
     expect(confirm).not.toHaveBeenCalled();
-    expect(model(root).value).toBe('openai/gpt-6.1-sol');
+    expect(chosen(root, 'classification_model')).toBe('openai/gpt-6.1-sol');
     expect(server.calls.filter((call) => call.method !== 'GET')).toHaveLength(1);
     const again = await open(server);
-    expect(model(again).value).toBe('openai/gpt-6.1-sol');
-    expect(card(again).querySelector<HTMLSelectElement>('select[aria-label="推理强度"]')?.value).toBe('high');
+    expect(chosen(again, 'classification_model')).toBe('openai/gpt-6.1-sol');
+    expect(chosen(again, 'classification_effort')).toBe('high');
     saveModel(again, 'gpt-6.1-sol');
     await settle();
     expect(server.settings.classificationProvider).toBe(ClassificationProvider.CODEX);
     expect(server.settings.mode).toBe(Mode.LIVE);
-    expect(model(again).value).toBe('gpt-6.1-sol');
+    expect(chosen(again, 'classification_model')).toBe('gpt-6.1-sol');
   });
 
   it('keeps the saved provider selected and shows a save error without claiming a switch', async () => {
@@ -225,7 +256,7 @@ describe('classification provider', () => {
     const root = await open(server);
     saveModel(root, 'openai/gpt-6.1-sol');
     await settle();
-    expect(model(root).value).toBe('openai/gpt-6.1-sol');
+    expect(chosen(root, 'classification_model')).toBe('openai/gpt-6.1-sol');
     expect(model(root).disabled).toBe(false);
     expect(card(root).querySelector('[role="status"]')?.textContent).toBe('请求失败（BAD_REQUEST）');
     expect(root.querySelector('#toast')?.textContent).not.toContain('已切到');
@@ -394,9 +425,7 @@ describe('range undo preview truncation and error recovery', () => {
     expect(undo.textContent).toContain('将撤销 至少 1000 条');
 
     // Scoped to a specific label shows the label name in the capped notice and clears on cancel.
-    const select = undo.querySelector<HTMLSelectElement>('select[aria-label="分级"]')!;
-    select.value = 'labels/p2';
-    select.dispatchEvent(new Event('change'));
+    chooseOption(undo, '分级', 'P2');
     previewBtn.click();
     await settle(25);
     expect(undo.textContent).toContain('将撤销“P2”的 至少 1000 条');
