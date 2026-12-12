@@ -553,6 +553,9 @@
   font-size: 13px;
 }
 
+/* The cells of the tables on 用量 (.workers, .res-table) and of the canary's runs (.runs), from the broadest selector
+   to the narrowest, so that no rule comes after one that outranks it: each row's and column's rules, then the head's,
+   body's and foot's, then the first, last and nth cell's. */
 .workers th,
 .workers td {
   text-align: left;
@@ -564,6 +567,32 @@
 .row-focus th,
 .row-focus td {
   background: var(--accent-bg);
+}
+
+.res-table th,
+.res-table td {
+  text-align: left;
+  padding: 7px 6px;
+  border-top: 1px solid var(--line);
+}
+
+.row-muted td,
+.row-muted th {
+  color: var(--muted);
+}
+
+.runs th,
+.runs td {
+  text-align: left;
+  padding: 6px var(--space-3);
+  border-bottom: 1px solid var(--line);
+  white-space: nowrap;
+}
+
+.runs th {
+  font-weight: 600;
+  color: var(--fg-2);
+  background: var(--surface-2);
 }
 
 .workers thead th {
@@ -587,14 +616,51 @@
   font-weight: 650;
 }
 
+.res-table thead th {
+  background: var(--surface-2);
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--fg-2);
+  white-space: nowrap;
+}
+
+.res-table tbody th {
+  font-weight: 600;
+}
+
 .workers th:first-child,
 .workers td:first-child {
   padding-left: 14px;
 }
 
+.res-table th:first-child,
+.res-table td:first-child {
+  padding-left: 12px;
+}
+
+.res-table th:last-child,
+.res-table td:last-child {
+  padding-right: 12px;
+}
+
+.runs td:nth-child(4) {
+  white-space: normal;
+  min-width: 10em;
+}
+
+.runs tr:last-child td {
+  border-bottom: none;
+}
+
 .num {
-  text-align: right !important;
+  text-align: right;
   white-space: nowrap;
+}
+
+/* In the tables that align their cells left, one class more than the cells' rule. */
+.workers .num,
+.res-table .num {
+  text-align: right;
 }
 
 .worker-app {
@@ -755,9 +821,7 @@
   .workers th,
   .workers td {
     display: block;
-    padding: 0 !important;
     border: 0;
-    text-align: left !important;
   }
 
   .workers tbody th,
@@ -811,7 +875,7 @@
   .workers tbody td[data-label='所属应用'] {
     grid-column: 3;
     grid-row: 1;
-    text-align: right !important;
+    text-align: right;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
@@ -889,6 +953,14 @@
   .workers tbody .worker-more {
     grid-column: 1 / -1;
   }
+
+  /* Every cell without padding and aligned left: :nth-child(n) matches each one, and lifts the rule over the desktop's
+     first-column padding (.workers th:first-child) and number alignment (.workers .num). 所属应用 keeps its own. */
+  .workers th:nth-child(n),
+  .workers td:nth-child(n) {
+    padding: 0;
+    text-align: left;
+  }
 }
 
 .res-grid {
@@ -919,44 +991,12 @@
   font-size: 12.5px;
 }
 
-.res-table th,
-.res-table td {
-  text-align: left;
-  padding: 7px 6px;
-  border-top: 1px solid var(--line);
-}
-
-.res-table th:first-child,
-.res-table td:first-child {
-  padding-left: 12px;
-}
-
-.res-table th:last-child,
-.res-table td:last-child {
-  padding-right: 12px;
-}
-
-.res-table thead th {
-  background: var(--surface-2);
-  font-size: 11.5px;
-  font-weight: 650;
-  color: var(--fg-2);
-  white-space: nowrap;
-}
-
-.res-table tbody th {
-  font-weight: 600;
-}
+/* Its cells and .row-muted's are with the other tables' cells (Cloudflare view). */
 
 .res-script {
   display: block;
   font-size: 11px;
   font-weight: 400;
-  color: var(--muted);
-}
-
-.row-muted td,
-.row-muted th {
   color: var(--muted);
 }
 
@@ -1524,28 +1564,7 @@
   font-size: var(--text-s);
 }
 
-.runs th,
-.runs td {
-  text-align: left;
-  padding: 6px var(--space-3);
-  border-bottom: 1px solid var(--line);
-  white-space: nowrap;
-}
-
-.runs td:nth-child(4) {
-  white-space: normal;
-  min-width: 10em;
-}
-
-.runs th {
-  font-weight: 600;
-  color: var(--fg-2);
-  background: var(--surface-2);
-}
-
-.runs tr:last-child td {
-  border-bottom: none;
-}
+/* Its cells are with the other tables' cells (Cloudflare view). */
 
 /* Wide screens: the run's steps read left to right inside the canary block, like the mockup. */
 @media (min-width: 960px) {

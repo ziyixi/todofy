@@ -337,6 +337,12 @@ export class OpRunStore {
   private row(runId: string): Row | null {
     return this.storage.sql.exec<Row>(`SELECT ${COLUMNS} FROM ops_runs WHERE run_id=?`, runId).toArray()[0] ?? null;
   }
+  /** A run this call has just written: its row is there. */
+  private written(runId: string): Row {
+    const row = this.row(runId);
+    if (!row) throw new Error('ops_run_missing');
+    return row;
+  }
   /** The recorded run of this run_id: its state for the same input, `run_id_reused` for another; null when new. */
   private known(request: RunOpInput, key: string, now: number): OpRun | null {
     const row = this.row(request.runId);
@@ -417,15 +423,15 @@ export class OpRunStore {
           request.runId,
           'succeeded',
           null,
-          this.applyPause(request.runId, Date.parse(request.until!), now),
+          this.applyPause(request.runId, Date.parse(request.until ?? ''), now),
           now,
         );
-        return this.view(this.row(request.runId)!, now);
+        return this.view(this.written(request.runId), now);
       }
       // null: a retry pass starts once the row is committed.
       if (!code && request.op === 'retry_failed_deliveries') return null;
       if (!code) this.hosts.backupNow.start(request.runId);
-      return this.view(this.row(request.runId)!, now);
+      return this.view(this.written(request.runId), now);
     });
     if (answered) return answered;
     // Nothing awaits between the commit and here: no other call, nor a snapshot's cut, comes in before the flag is set.
@@ -441,13 +447,13 @@ export class OpRunStore {
         retried = await this.hosts.retryFailed.retry(now);
       } catch {
         this.finish(runId, 'failed', 'retry_unavailable', null, now);
-        return this.view(this.row(runId)!, now);
+        return this.view(this.written(runId), now);
       }
       this.storage.transactionSync(() => {
         this.hosts.retryFailed.enqueue(retried);
         this.finish(runId, 'succeeded', null, { retried: retried.length }, now);
       });
-      return this.view(this.row(runId)!, now);
+      return this.view(this.written(runId), now);
     } finally {
       this.retrying = null;
     }
@@ -489,7 +495,8 @@ export class OpRunStore {
         code: row.code,
         finishedAt: row.finished_at,
         effectUntil: effectOf(row),
-        counters: row.counters ? JSON.parse(row.counters) : {},
+        // Written by finish() from a Record<string, number>.
+        counters: row.counters ? (JSON.parse(row.counters) as Record<string, number>) : {},
       });
     }
     const progress =

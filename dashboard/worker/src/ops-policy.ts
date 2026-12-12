@@ -190,7 +190,7 @@ export interface PolicySection {
     readonly merges_per_day: number;
     readonly ci_failures_max: number;
     /**
-     * Whether Home approves an agent's code change itself (guardrails/gate.ts autoApprove): a plan whose recommendation
+     * Whether Home approves an agent's code change itself (guardrails/gate-round.ts autoApprove): a plan whose recommendation
      * is a code change, on an item not of the security class, goes straight to the fix runs, at most the attempts' count
      * per item within their window. Absent: false, every approval is the owner's.
      */

@@ -82,7 +82,7 @@ fix = "pnpm format (or CSS_CHECK=format bazel run //tools/css:check); use a toke
 
 [[rule]]
 id = "PY-STYLE"
-rule = "Python 风格只在 tools/config/ruff.toml（Ruff 默认规则加上它选的）：子配置只 extend 不去掉规则，每个 .py 都 ruff format 过，ruff check 的计数不升。"
+rule = "Python 风格只在 tools/config/ruff.toml（Ruff 默认规则加上它选的）：子配置只 extend 不去掉规则，每个 .py 都 ruff format 过，ruff check 的计数不升（私有仓库用逐字节相同的副本与自己的台账，台账也冻结它暂不能改的代码的排版）。"
 config = ["tools/config/ruff.toml"]
 check = [".github/scripts/test_python_lint.py", "tools/bazel/python/check_ruff.py"]
 ledger = [".github/scripts/python_lint_baseline.json"]

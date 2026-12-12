@@ -69,26 +69,10 @@ tsx.tsx_test(
     ],
 )
 
-tsx.tsx_test(
-    name = "bundle-size_test",
-    args = [
-        "--test",
-        "test/bundle-size.test.mjs",
-    ],
-    chdir = "mailsort/deploy",
-    data = [
-        "test/bundle-size.test.mjs",
-        ":source_bundle_size_mjs",
-        "//mailsort/worker:package_metadata",
-        "//tools/bundle-size:library",
-    ],
-)
-
 test_suite(
     name = "check",
     tests = [
-        ":bundle-size_test",
-        ":bundle_budget_test",
+        ":bundle_size_test",
         ":deploy-vars_test",
         ":mint-token_test",
         ":secrets-kept_test",
@@ -97,7 +81,7 @@ test_suite(
 )
 
 js_test(
-    name = "bundle_budget_test",
+    name = "bundle_size_test",
     args = ["$(rootpath //mailsort:worker_bundle)"],
     data = [
         ":source_bundle_size_mjs",

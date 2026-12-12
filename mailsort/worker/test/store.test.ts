@@ -88,7 +88,7 @@ function version4(): SqlStorage {
   sql.exec(`INSERT INTO labels (id, seq, display_name, description, enabled, live, trust, threshold, gmail_id, gmail_state, create_time, update_time, etag, keep_in_inbox)
     VALUES ('bank', 1, '金融/银行', '银行的交易通知', 1, 1, 1, 0.9, 'Label_7', 'linked', 1, 2, 'e1', 1),
            ('newsletter', 2, '订阅', '周报和简报', 1, 0, 0, 0, NULL, 'pending', 1, 2, 'e2', 0)`);
-  const rule = (id: string, kind: string, value: string, label: string, state = 'active', requireDmarc = 0) =>
+  const rule = (id: string, kind: string, value: string, label: string, { state = 'active', requireDmarc = 0 } = {}) =>
     sql.exec(
       `INSERT INTO rules (id, kind, value, label_id, state, create_time, update_time, require_dmarc) VALUES (?, ?, ?, ?, ?, 5, 5, ?)`,
       id,
@@ -102,9 +102,9 @@ function version4(): SqlStorage {
   rule('r2', 'sender_domain', 'alerts.bank.example.com', 'bank');
   rule('r3', 'list_id', 'news.bank.example.com', 'bank');
   rule('r4', 'delivered_to', 'owner@example.com', 'bank');
-  rule('r5', 'sender_address', 'offers@promo.example.com', 'bank', 'proposed');
-  rule('r6', 'sender_domain', 'old.example.org', 'bank', 'disabled');
-  rule('r7', 'sender_domain', 'news.example.com', 'newsletter', 'active', 1);
+  rule('r5', 'sender_address', 'offers@promo.example.com', 'bank', { state: 'proposed' });
+  rule('r6', 'sender_domain', 'old.example.org', 'bank', { state: 'disabled' });
+  rule('r7', 'sender_domain', 'news.example.com', 'newsletter', { requireDmarc: 1 });
   rule('r8', 'sender_address', 'digest@weekly.example.net', 'newsletter');
   // An address under a domain rule's domain: the domain keeps covering its subdomains.
   rule('r9', 'sender_address', 'notices@alerts.bank.example.com', 'bank');
@@ -584,11 +584,11 @@ describe('the store', () => {
 
   it('counts the flow per UTC day, never below zero, and reads a range of days', () => {
     const s = store();
-    countFlow(s, T0, 'clef', 'archived', 'travel');
-    countFlow(s, T0, 'clef', 'archived', 'travel');
-    countFlow(s, T0 - DAY, 'clef', 'unsure', null);
-    countFlow(s, T0 - 10 * DAY, 'clef', 'suggested', 'travel');
-    countFlow(s, T0, 'clef', 'kept_in_inbox', 'travel', -1);
+    countFlow(s, T0, { stage: 'clef', outcome: 'archived', label: 'travel' });
+    countFlow(s, T0, { stage: 'clef', outcome: 'archived', label: 'travel' });
+    countFlow(s, T0 - DAY, { stage: 'clef', outcome: 'unsure' });
+    countFlow(s, T0 - 10 * DAY, { stage: 'clef', outcome: 'suggested', label: 'travel' });
+    countFlow(s, T0, { stage: 'clef', outcome: 'kept_in_inbox', label: 'travel' }, -1);
     expect(readFlow(s, 1, T0).counts).toEqual(
       [
         { stage: 'clef', outcome: 'archived', label: 'travel', n: 2 },

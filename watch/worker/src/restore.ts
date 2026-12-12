@@ -145,6 +145,38 @@ export function restoreBlocking(store: Store): boolean {
   return state !== null && (state.state !== 'succeeded' || state.drill === true);
 }
 
+/** Whether every table of the manifest is one of this schema's, once, with its columns and parts that add up. */
+function tablesFit(store: Store, manifest: Manifest, name: string): boolean {
+  const tables = new Map(backupTables(store).map((table) => [table.name, new Set(table.columns)]));
+  tables.set('sqlite_sequence', new Set(['name', 'seq']));
+  const seen = new Set<string>();
+  for (const table of manifest.tables) {
+    const columns = tables.get(table.name);
+    if (columns === undefined || seen.has(table.name) || Object.hasOwn(EXCLUDED_TABLES, table.name)) return false;
+    seen.add(table.name);
+    if (
+      !Array.isArray(table.columns) ||
+      table.columns.length === 0 ||
+      !table.columns.every((column) => columns.has(column))
+    )
+      return false;
+    let rows = 0;
+    for (const part of table.parts) {
+      if (
+        !part.key.startsWith(`${name}${table.name}/`) ||
+        part.key.includes('..') ||
+        !/^[0-9a-f]{64}$/.test(part.sha256) ||
+        !Number.isInteger(part.rows) ||
+        part.rows < 0
+      )
+        return false;
+      rows += part.rows;
+    }
+    if (rows !== table.rows) return false;
+  }
+  return true;
+}
+
 /** The manifest's own rules and this schema's tables and columns; throws BACKUP_UNSUPPORTED. */
 function checkManifest(store: Store, manifest: Manifest, name: string): void {
   const unsupported = () => new RestoreRefusal('BACKUP_UNSUPPORTED');
@@ -155,34 +187,7 @@ function checkManifest(store: Store, manifest: Manifest, name: string): void {
     manifest.schema_version > SCHEMA_VERSION
   )
     throw unsupported();
-  const tables = new Map(backupTables(store).map((table) => [table.name, new Set(table.columns)]));
-  tables.set('sqlite_sequence', new Set(['name', 'seq']));
-  const seen = new Set<string>();
-  for (const table of manifest.tables) {
-    const columns = tables.get(table.name);
-    if (columns === undefined || seen.has(table.name) || Object.hasOwn(EXCLUDED_TABLES, table.name))
-      throw unsupported();
-    seen.add(table.name);
-    if (
-      !Array.isArray(table.columns) ||
-      table.columns.length === 0 ||
-      !table.columns.every((column) => columns.has(column))
-    )
-      throw unsupported();
-    let rows = 0;
-    for (const part of table.parts) {
-      if (
-        !part.key.startsWith(`${name}${table.name}/`) ||
-        part.key.includes('..') ||
-        !/^[0-9a-f]{64}$/.test(part.sha256) ||
-        !Number.isInteger(part.rows) ||
-        part.rows < 0
-      )
-        throw unsupported();
-      rows += part.rows;
-    }
-    if (rows !== table.rows) throw unsupported();
-  }
+  if (!tablesFit(store, manifest, name)) throw unsupported();
   for (const object of manifest.evidence.objects) {
     if (
       object.key === '' ||
@@ -369,35 +374,40 @@ async function evidenceStep(
   let copies = 0;
   let bytes = 0;
   let looks = 0;
-  while (
+  // The index moves on only after an object's look ends (a throw leaves it, so the next step looks again).
+  for (
+    ;
     state.evidence_index < objects.length &&
     copies < RESTORE_EVIDENCE &&
     bytes < RESTORE_EVIDENCE_BYTES &&
-    looks < RESTORE_EVIDENCE_LOOKS
+    looks < RESTORE_EVIDENCE_LOOKS;
+    state.evidence_index += 1
   ) {
     const entry = objects[state.evidence_index];
     if (entry === undefined) break;
     looks += 1;
     const head = evidence === null ? null : await evidence.head(entry.key);
-    if (head !== null && head.size === entry.bytes) state.evidence.present += 1;
-    else {
-      const copy = await backups.get(`${EVIDENCE_ROOT}${entry.key}`);
-      if (copy === null) state.evidence.missing += 1;
-      else {
-        const data = new Uint8Array(await copy.arrayBuffer());
-        if (data.byteLength !== entry.bytes || (await sha256Hex(data)) !== entry.sha256) state.evidence.mismatched += 1;
-        else {
-          if (evidence !== null)
-            await evidence.put(entry.key, data, {
-              httpMetadata: { contentType: copy.httpMetadata?.contentType ?? 'application/octet-stream' },
-            });
-          state.evidence.restored += 1;
-          copies += 1;
-          bytes += data.byteLength;
-        }
-      }
+    if (head !== null && head.size === entry.bytes) {
+      state.evidence.present += 1;
+      continue;
     }
-    state.evidence_index += 1;
+    const copy = await backups.get(`${EVIDENCE_ROOT}${entry.key}`);
+    if (copy === null) {
+      state.evidence.missing += 1;
+      continue;
+    }
+    const data = new Uint8Array(await copy.arrayBuffer());
+    if (data.byteLength !== entry.bytes || (await sha256Hex(data)) !== entry.sha256) {
+      state.evidence.mismatched += 1;
+      continue;
+    }
+    if (evidence !== null)
+      await evidence.put(entry.key, data, {
+        httpMetadata: { contentType: copy.httpMetadata?.contentType ?? 'application/octet-stream' },
+      });
+    state.evidence.restored += 1;
+    copies += 1;
+    bytes += data.byteLength;
   }
   if (state.evidence_index >= objects.length) {
     // What the backup itself could not copy: their snapshots say unavailable, as before.

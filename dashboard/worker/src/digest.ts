@@ -152,9 +152,81 @@ export function configurationDrift(doc: DriftDoc): Candidate | null {
 
 /** Every warning or critical condition of this tick (§5.5 table). */
 export function candidates(input: DigestInput): Candidate[] {
-  const { now, usage } = input;
+  const { now } = input;
   const out: Candidate[] = [];
+  usageCandidates(input, out);
 
+  const stale = tickStale(input.lastTickAt, now);
+  if (stale !== null) out.push(stale);
+
+  // Configuration differences persist until the live account or committed state changes.
+  if (input.drift?.configured === true) driftCandidates(input.drift.doc, out);
+
+  homeCandidates(input, out);
+
+  const canary = canaryCandidate(input.latestFinished);
+  if (canary !== null) out.push(canary);
+
+  appCandidates(input, out);
+  credentialCandidates(input, out);
+  return out;
+}
+
+/** Home's own conditions: its backup, second copy and restore drill, the workflows on main, and a shed guard. */
+function homeCandidates(input: DigestInput, out: Candidate[]): void {
+  const { now } = input;
+  // Home's own backup, like an app's: stale (critical) or the last job failed (warning); its second copy failed or
+  // stale (warnings).
+  for (const condition of backupConditions(input.backup ?? null, now)) out.push({ source: 'dashboard', ...condition });
+  for (const condition of secondCopyConditions(input.secondCopy ?? null, now))
+    out.push({ source: 'dashboard', ...condition });
+  // Its monthly restore drill (restore.ts): the newest drill failed, or none passed for 35 days (warnings).
+  for (const condition of drillConditions(input.drill ?? null, now)) out.push({ source: 'dashboard', ...condition });
+
+  // A workflow on main whose latest decisive run failed, and reads of them that keep failing (warnings).
+  if (input.actions !== undefined) out.push(...actionsConditions(input.actions));
+
+  if (input.desired.level === 'shed') {
+    out.push({
+      source: 'dashboard',
+      code: 'guard_shed',
+      severity: 'warning',
+      metrics: { hours_left: hoursLeft(input.desired.until, now), manual: input.desired.source === 'owner' ? 1 : 0 },
+    });
+  }
+}
+
+/** The offline copy's and the declared capabilities' conditions. */
+function credentialCandidates(input: DigestInput, out: Candidate[]): void {
+  const { now } = input;
+  // The offline copy against the credentials Home and each app with a fresh status hold (warnings).
+  if (input.vault !== undefined) {
+    const reports: CredentialReport[] = [{ source: 'dashboard', credentials: input.vault.home }];
+    for (const app of OPS_APPS) {
+      const health = input.apps[app];
+      if (health.status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS)
+        continue;
+      reports.push({ source: app, credentials: health.status.credentials ?? [] });
+    }
+    out.push(...vaultCopyConditions(input.vault.copy, reports));
+  }
+  // A declared capability that a fresh status has not reported past its deadline (warning, one per source).
+  if (input.capabilityWatch !== undefined) {
+    out.push(
+      ...capabilityConditions(
+        input.capabilityWatch,
+        { ...input.probed, ...input.apps },
+        now,
+        STATUS_SIGNAL_MAX_AGE_MS,
+        input.capabilityReports ?? CAPABILITY_REPORTS,
+      ),
+    );
+  }
+}
+
+/** The usage conditions: the read itself, each quota row, and the usage history's anomalies and forecasts. */
+function usageCandidates(input: DigestInput, out: Candidate[]): void {
+  const { now, usage } = input;
   if (!usage.configured) {
     out.push({ source: 'dashboard', code: 'usage_not_configured', severity: 'warning', metrics: {} });
   } else if (
@@ -175,61 +247,7 @@ export function candidates(input: DigestInput): Candidate[] {
     (usage.fresh ? (input.usageHistory?.forecasts ?? []) : []).map((forecast) => forecast.quota),
   );
   if (usage.fresh) {
-    for (const row of usage.rows) {
-      if (activePlan === 'free' && row.id === 'do_duration' && row.breakdown.length > 0 && row.limit > 0) {
-        const threshold = (row.limit * DO_NAMESPACE_WARN_PERCENT) / 100;
-        const above = row.breakdown.filter((b) => b.value > threshold);
-        const top = above[0];
-        if (top !== undefined) {
-          out.push({
-            source: 'cloudflare',
-            code: 'do_namespace_duration_high',
-            severity: 'warning',
-            metrics: {
-              used: top.value,
-              percent: Math.round((top.value / row.limit) * 1000) / 10,
-              limit: threshold,
-              namespaces: above.length,
-            },
-          });
-        }
-      }
-      if (row.percent !== null && row.used !== null && reachesPercent(row, GUARD_SHED_PERCENT)) {
-        const metrics: Record<string, number> = { percent: row.percent, used: row.used, limit: row.limit };
-        if (row.projected_percent !== null) metrics.projected_percent = row.projected_percent;
-        out.push({
-          source: 'cloudflare',
-          code: `${row.id}_high`,
-          severity: reachesPercent(row, QUOTA_CRITICAL_PERCENT) ? 'critical' : 'warning',
-          metrics,
-        });
-        continue;
-      }
-      if (
-        activePlan === 'paid' &&
-        !forecastLines.has(row.id) &&
-        row.period === 'monthly' &&
-        row.used !== null &&
-        row.percent !== null &&
-        row.projected !== null &&
-        row.projected_percent !== null &&
-        row.limit > 0 &&
-        row.projected >= row.limit
-      ) {
-        out.push({
-          source: 'cloudflare',
-          code: `${row.id}_projected_high`,
-          severity: 'warning',
-          metrics: {
-            percent: row.percent,
-            used: row.used,
-            limit: row.limit,
-            projected: row.projected,
-            projected_percent: row.projected_percent,
-          },
-        });
-      }
-    }
+    for (const row of usage.rows) rowCandidates(row, activePlan, forecastLines, out);
   }
 
   // The usage history (docs/design.md §20): yesterday's high day of a line that no window explains, and a line that
@@ -244,93 +262,140 @@ export function candidates(input: DigestInput): Candidate[] {
   }
   if (usage.fresh) {
     for (const forecast of input.usageHistory?.forecasts ?? []) {
-      if (!forecast.runs_out) continue;
+      if (forecast.runs_out) out.push(exhaustionCandidate(forecast));
+    }
+  }
+}
+
+/** A quota row's conditions: a Durable Object namespace's high duration on Free, the row high, or projected high on Paid. */
+function rowCandidates(
+  row: QuotaRow,
+  activePlan: QuotaPlan,
+  forecastLines: ReadonlySet<string>,
+  out: Candidate[],
+): void {
+  if (activePlan === 'free' && row.id === 'do_duration' && row.breakdown.length > 0 && row.limit > 0) {
+    const threshold = (row.limit * DO_NAMESPACE_WARN_PERCENT) / 100;
+    const above = row.breakdown.filter((b) => b.value > threshold);
+    const top = above[0];
+    if (top !== undefined) {
       out.push({
         source: 'cloudflare',
-        code: `${forecast.quota}_exhaustion`,
+        code: 'do_namespace_duration_high',
         severity: 'warning',
         metrics: {
-          days_left: forecast.days_left ?? 0,
-          period_days_left: forecast.period_days_left,
-          used: forecast.used,
-          limit: forecast.limit,
-          rate: forecast.rate,
-          rate_days: forecast.rate_days,
-          remaining_at_period_end: forecast.remaining_at_period_end,
-          window_extra: forecast.window_extra,
-          windows: forecast.windows,
-          ...(forecast.remaining_after_window === null
-            ? {}
-            : { remaining_after_window: forecast.remaining_after_window }),
+          used: top.value,
+          percent: Math.round((top.value / row.limit) * 1000) / 10,
+          limit: threshold,
+          namespaces: above.length,
         },
       });
     }
   }
-
-  const stale = tickStale(input.lastTickAt, now);
-  if (stale !== null) out.push(stale);
-
-  // Configuration differences persist until the live account or committed state changes.
-  if (input.drift?.configured === true) {
-    const doc = input.drift.doc;
-    const drift = configurationDrift(doc);
-    if (drift !== null) out.push(drift);
-    if (doc.consecutive_failed_days >= DRIFT_UNAVAILABLE_AFTER_DAYS) {
-      out.push({
-        source: 'dashboard',
-        code: 'drift_unavailable',
-        severity: 'warning',
-        metrics: { consecutive_failed_days: doc.consecutive_failed_days },
-      });
-    }
-  }
-
-  // Home's own backup, like an app's: stale (critical) or the last job failed (warning); its second copy failed or
-  // stale (warnings).
-  for (const condition of backupConditions(input.backup ?? null, now)) out.push({ source: 'dashboard', ...condition });
-  for (const condition of secondCopyConditions(input.secondCopy ?? null, now))
-    out.push({ source: 'dashboard', ...condition });
-  // Its monthly restore drill (restore.ts): the newest drill failed, or none passed for 35 days (warnings).
-  for (const condition of drillConditions(input.drill ?? null, now)) out.push({ source: 'dashboard', ...condition });
-
-  // A workflow on main whose latest decisive run failed, and reads of them that keep failing (warnings).
-  if (input.actions !== undefined) out.push(...actionsConditions(input.actions));
-
-  if (input.desired.level === 'shed') {
+  if (row.percent !== null && row.used !== null && reachesPercent(row, GUARD_SHED_PERCENT)) {
+    const metrics: Record<string, number> = { percent: row.percent, used: row.used, limit: row.limit };
+    if (row.projected_percent !== null) metrics.projected_percent = row.projected_percent;
     out.push({
-      source: 'dashboard',
-      code: 'guard_shed',
+      source: 'cloudflare',
+      code: `${row.id}_high`,
+      severity: reachesPercent(row, QUOTA_CRITICAL_PERCENT) ? 'critical' : 'warning',
+      metrics,
+    });
+    return;
+  }
+  if (
+    activePlan === 'paid' &&
+    !forecastLines.has(row.id) &&
+    row.period === 'monthly' &&
+    row.used !== null &&
+    row.percent !== null &&
+    row.projected !== null &&
+    row.projected_percent !== null &&
+    row.limit > 0 &&
+    row.projected >= row.limit
+  ) {
+    out.push({
+      source: 'cloudflare',
+      code: `${row.id}_projected_high`,
       severity: 'warning',
-      metrics: { hours_left: hoursLeft(input.desired.until, now), manual: input.desired.source === 'owner' ? 1 : 0 },
+      metrics: {
+        percent: row.percent,
+        used: row.used,
+        limit: row.limit,
+        projected: row.projected,
+        projected_percent: row.projected_percent,
+      },
     });
   }
+}
 
-  const run = input.latestFinished;
-  if (run !== null && run.finished_at !== null) {
-    const since = iso(run.finished_at);
-    if (run.outcome === 'failed' && run.stage !== null) {
-      const metrics: Record<string, number> = {
-        attempts: run.delivery.attempts,
-        timed_out: run.code === 'timeout' ? 1 : 0,
-      };
-      if (run.delivery.last_http_status !== null) metrics.last_http_status = run.delivery.last_http_status;
-      out.push({ source: 'dashboard', code: CANARY_CODES[run.stage], severity: 'critical', since, metrics });
-    } else if (run.outcome === 'skipped' && run.code !== CANARY_DISABLED_CODE) {
-      // (A run ended by switching the canary off is the owner's doing, not a condition to report: the
-      // page shows the switch as an info item instead.)
-      // contracts/ops-v1 README "Daily canary": a skip (paused, unavailable, a missing capability, a held
-      // run) is reported with its reason, never as a pipeline failure. The reason is a metric key
-      // (numbers only), e.g. {"no_endpoint": 1}.
-      out.push({
-        source: 'dashboard',
-        code: 'canary_skipped',
-        severity: 'warning',
-        since,
-        metrics: run.code !== null && isOpsCode(run.code) ? { [run.code]: 1 } : {},
-      });
-    }
+/** A line that runs out before its period ends at its recent rate. */
+function exhaustionCandidate(forecast: ForecastDoc['forecasts'][number]): Candidate {
+  return {
+    source: 'cloudflare',
+    code: `${forecast.quota}_exhaustion`,
+    severity: 'warning',
+    metrics: {
+      days_left: forecast.days_left ?? 0,
+      period_days_left: forecast.period_days_left,
+      used: forecast.used,
+      limit: forecast.limit,
+      rate: forecast.rate,
+      rate_days: forecast.rate_days,
+      remaining_at_period_end: forecast.remaining_at_period_end,
+      window_extra: forecast.window_extra,
+      windows: forecast.windows,
+      ...(forecast.remaining_after_window === null ? {} : { remaining_after_window: forecast.remaining_after_window }),
+    },
+  };
+}
+
+/** The drift conditions: configuration differences, and drift checks that keep failing. */
+function driftCandidates(doc: DriftDoc, out: Candidate[]): void {
+  const drift = configurationDrift(doc);
+  if (drift !== null) out.push(drift);
+  if (doc.consecutive_failed_days >= DRIFT_UNAVAILABLE_AFTER_DAYS) {
+    out.push({
+      source: 'dashboard',
+      code: 'drift_unavailable',
+      severity: 'warning',
+      metrics: { consecutive_failed_days: doc.consecutive_failed_days },
+    });
   }
+}
 
+/** The latest finished canary run's condition: the stage it failed at, or why it was skipped; null when neither. */
+function canaryCandidate(run: CanaryRecord | null): Candidate | null {
+  if (run === null || run.finished_at === null) return null;
+  const since = iso(run.finished_at);
+  if (run.outcome === 'failed' && run.stage !== null) {
+    const metrics: Record<string, number> = {
+      attempts: run.delivery.attempts,
+      timed_out: run.code === 'timeout' ? 1 : 0,
+    };
+    if (run.delivery.last_http_status !== null) metrics.last_http_status = run.delivery.last_http_status;
+    return { source: 'dashboard', code: CANARY_CODES[run.stage], severity: 'critical', since, metrics };
+  }
+  if (run.outcome === 'skipped' && run.code !== CANARY_DISABLED_CODE) {
+    // (A run ended by switching the canary off is the owner's doing, not a condition to report: the
+    // page shows the switch as an info item instead.)
+    // contracts/ops-v1 README "Daily canary": a skip (paused, unavailable, a missing capability, a held
+    // run) is reported with its reason, never as a pipeline failure. The reason is a metric key
+    // (numbers only), e.g. {"no_endpoint": 1}.
+    return {
+      source: 'dashboard',
+      code: 'canary_skipped',
+      severity: 'warning',
+      since,
+      metrics: run.code !== null && isOpsCode(run.code) ? { [run.code]: 1 } : {},
+    };
+  }
+  return null;
+}
+
+/** The apps' conditions: guard writes and status reads that keep failing, and a fresh status's down and signals. */
+function appCandidates(input: DigestInput, out: Candidate[]): void {
+  const { now } = input;
   for (const app of OPS_APPS) {
     const health = input.apps[app];
     if (input.guardFailures[app] >= 2) {
@@ -366,30 +431,6 @@ export function candidates(input: DigestInput): Candidate[] {
     if (status.health === 'down') out.push({ source: entry, code: 'app_down', severity: 'critical', metrics: {} });
     out.push(...signalItems(entry, status));
   }
-  // The offline copy against the credentials Home and each app with a fresh status hold (warnings).
-  if (input.vault !== undefined) {
-    const reports: CredentialReport[] = [{ source: 'dashboard', credentials: input.vault.home }];
-    for (const app of OPS_APPS) {
-      const health = input.apps[app];
-      if (health.status === null || health.status_at === null || now - health.status_at > STATUS_SIGNAL_MAX_AGE_MS)
-        continue;
-      reports.push({ source: app, credentials: health.status.credentials ?? [] });
-    }
-    out.push(...vaultCopyConditions(input.vault.copy, reports));
-  }
-  // A declared capability that a fresh status has not reported past its deadline (warning, one per source).
-  if (input.capabilityWatch !== undefined) {
-    out.push(
-      ...capabilityConditions(
-        input.capabilityWatch,
-        { ...input.probed, ...input.apps },
-        now,
-        STATUS_SIGNAL_MAX_AGE_MS,
-        input.capabilityReports ?? CAPABILITY_REPORTS,
-      ),
-    );
-  }
-  return out;
 }
 
 /** An app status's warning and critical signals as items of `source`. */

@@ -82,7 +82,7 @@ const call = (
   fields: Record<string, unknown> = {},
   status: { capabilities: string[] } | null = STATUS,
   app: OpsApp = 'mail-hero',
-) => runOp(env as never, app, input(fields), status, NOW);
+) => runOp(env as never, app, input(fields), status, { now: NOW });
 
 /** A synthetic declaration for the rules fitsDeclaration holds. */
 const declared = (fields: Partial<OperationDef> = {}): OperationDef => ({

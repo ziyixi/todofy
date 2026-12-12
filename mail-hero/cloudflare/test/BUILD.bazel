@@ -303,6 +303,7 @@ js_test(
     chdir = "mail-hero/cloudflare",
     data = [
         ":migrations.mjs",
+        ":native-backup-runner-harness.mjs",
         ":native-backup-runner-runtime.test.mjs",
         ":runtime-harness.mjs",
         "//mail-hero/cloudflare:backup_copy_link",
@@ -658,6 +659,7 @@ js_test(
     name = "ops-catalog_test",
     chdir = "mail-hero/cloudflare",
     data = [
+        ":ops-catalog-fixtures.mjs",
         ":ops-catalog.test.mjs",
         "//mail-hero:config",
         "//mail-hero/cloudflare:backup_copy_link",

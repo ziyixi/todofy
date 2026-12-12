@@ -77,6 +77,13 @@ export const settings = (fields: MessageInitShape<typeof SettingsSchema> = {}) =
 export const overview = (fields: MessageInitShape<typeof OverviewSchema> = {}) =>
   create(OverviewSchema, { name: 'overview', logicalLimitBytes: 5 * 1024 ** 3, ...fields });
 
+/** The first of a list a test expects to be there; an empty list fails the test here. */
+export function first<T>(items: ArrayLike<T>): T {
+  const item = items[0];
+  if (item === undefined) throw new Error('expected at least one item');
+  return item;
+}
+
 /**
  * Renders `page` at `route` (matched by `path` when the page reads route parameters), with a fresh query client;
  * `renderAgain` renders the same tree anew (the page re-reads what it reads while rendering, such as the clock's zone).

@@ -3,7 +3,7 @@
 在 `watch/` 内工作时，除根目录 [`AGENTS.md`](../AGENTS.md) 外还适用以下规则。设计见 [`docs/design.md`](docs/design.md)。
 
 - **Workers Free，$0**：不开启任何付费产品，不添加 cron、D1、KV、Queues 或 Workflows。`WatchState`（实例 `watch-v1`）的 SQLite 保存配置、变化和证据索引；有界页面证据与截图只保存在私有 `EVIDENCE_STORE` R2 中，调度只用 `setAlarm()`；alarm 出错要捕获并重新设定，每次 API 调用在没有 alarm 时补设。
-- **CPU 与预算**：fetch handler 只做 Access、CSRF 和一次对象调用（每请求 10 ms）；其余工作都在对象中（每次调用 30 s）。每次 alarm 至多 40 个外部请求、24 MiB 正文、8 分钟。页面文字不可信：掩码与解析的每个重复都要有上界并锚定（对任何字符类的长串都是线性的）。修改抓取、解析或流水线时运行 `test/runtime/cpu.test.ts`，预算只能有意提高并在提交中写明原因（`deploy/bundle-size.mjs`、`web/scripts/js-budget.mjs`）。
+- **CPU 与预算**：fetch handler 只做 Access、CSRF 和一次对象调用（每请求 10 ms）；其余工作都在对象中（每次调用 30 s）。每次 alarm 至多 40 个外部请求、24 MiB 正文、8 分钟。页面文字不可信：掩码与解析的每个重复都要有上界并锚定（对任何字符类的长串都是线性的）。修改抓取、解析或流水线时运行 `test/runtime/cpu.test.ts`，CPU 预算只能有意提高并在提交中写明原因。打包体积只受全仓共用的上限约束（`tools/bundle-size`）。
 - **SQLite 行数也是预算**：Workers Free 下整个账户的 SQLite Durable Object 每天 500 万行读、10 万行写（与 Mail Hero 共享）。按 watch 的查询必须走能限定范围的索引（`changes (watch_id, state, id)`），alarm 只清理本次产生变化的 watch，全局表每小时、所有 watch 每天一次；修改存储或流水线时运行 `test/runtime/rows.test.ts`，并更新 `docs/design.md` §8 的估算。
 - **抓取礼节不可放宽**，且每个跳转目标同样适用（同一个 hop gate）：robots.txt 默认遵守（5xx、无应答或被策略拒绝的跳转视为不允许）；每主机同时一个请求（对象内的主机锁，alarm 与预览共用）、请求间隔约 30 秒；遵守 Retry-After 与 429/503 退避，忙碌或退避中的主机只推迟检查、不算失败；同一网址 15 分钟内不再抓（检查与预览都算）；默认只 https；拒绝 IP 字面量、本地后缀、`ziyixi.science` 及其所有子域和本账户的 workers.dev 子域（`url-policy.ts` 的 `OWN_SUFFIXES`）；逐跳检查跳转；2 MB、每个请求 15 秒（计时器必须清除）。从不绕过人机验证页面。分享链接 `/new#u=` 只填入网址，owner 点“预览”前不抓取。
 - **浏览器层**（Browser Run）：owner 可用既有 `fetcher = BROWSER` 选择渲染页面并保存截图，HTTP 保持默认；浏览器检查间隔至少 6 小时，保持每日 480 秒的自有账本。保留逐跳政策、主机节流和页面预算，不使用 keep_alive、不绕过人机验证；配额用尽显示为“今日 JS 配额已用完”，从不显示为“无变化”。截图失败与正文失败分别记录，不能伪装成完整证据。

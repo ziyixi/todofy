@@ -26,8 +26,9 @@ test(
           batch(statements) { return env.DB.batch(statements); },
         };
         try {
-          return Response.json(await action({ ...env, DB }, input.owner, input.request_id,
-            input.operation, input.resource, input.value));
+          return Response.json(await action({ ...env, DB }, input.owner, {
+            id: input.request_id, operation: input.operation, resource: input.resource, input: input.value,
+          }));
         } catch (error) {
           return Response.json({ code: error instanceof HttpError ? error.code : 'dependency_failed' },
             { status: error instanceof HttpError ? error.status : 503 });

@@ -34,8 +34,8 @@ export class Requests {
     return row.digest === digest ? { kind: 'replay', result: JSON.parse(row.result) as unknown } : { kind: 'conflict' };
   }
 
-  /** Keeps the answer of request `requestId`: its class and whether it was taken count towards the owner's caps. */
-  remember(requestId: string, digest: string, kind: OwnerClass, ok: boolean, result: unknown, now: number): void {
+  /** Keeps the answer of request `requestId`: its class and whether it was taken (`ok`) count towards the owner's caps. */
+  remember(requestId: string, digest: string, kind: OwnerClass, result: { readonly ok: boolean }, now: number): void {
     const text = JSON.stringify(result);
     if (text.length > RESULT_MAX) throw new Error('result_too_large');
     const kept = this.readRows<{ n: number }>('SELECT count(*) AS n FROM ops_requests')[0]?.n ?? 0;
@@ -52,7 +52,7 @@ export class Requests {
       now,
       digest,
       kind,
-      ok ? 1 : 0,
+      result.ok ? 1 : 0,
       text,
     );
   }

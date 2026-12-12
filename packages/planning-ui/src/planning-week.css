@@ -1,3 +1,5 @@
+/* A selector part inside :where() only scopes or places its rule and adds no weight: the rule ranks with the others
+   for the same element, and their order decides between them (stylelint no-descending-specificity). */
 .planning-week {
   container: planning-week / inline-size;
   width: 100%;
@@ -10,10 +12,6 @@
   border: 0;
   cursor: pointer;
 }
-.planning-week button:focus-visible {
-  outline: 2px solid var(--plus-accent);
-  outline-offset: 3px;
-}
 .planning-commitment-heading {
   display: flex;
   align-items: center;
@@ -21,7 +19,7 @@
   gap: 12px;
   margin: 0 0 8px;
 }
-.planning-commitment-heading > div:first-child {
+.planning-commitment-heading > div:where(:first-child) {
   display: flex;
   gap: 12px;
   align-items: baseline;
@@ -50,14 +48,6 @@
 .planning-committed-toggle svg {
   flex: 0 0 auto;
   color: var(--plus-muted);
-}
-/* Like Todoist's section toggle: expanded, the chevron shows only on hover or focus. */
-.planning-committed-toggle[aria-expanded='true'] svg {
-  opacity: 0;
-}
-.planning-commitment-heading > div:first-child:hover .planning-committed-toggle svg,
-.planning-committed-toggle:focus-visible svg {
-  opacity: 1;
 }
 /* Folded, the grid takes no space and the unseen filter keeps the heading line where it was. */
 .planning-commitment-grid[hidden] {
@@ -105,7 +95,7 @@
   gap: 12px;
   margin-bottom: 6px;
 }
-.planning-step-tray > header > div {
+.planning-step-tray > :where(header) > div {
   display: flex;
   align-items: baseline;
   flex-wrap: wrap;
@@ -113,19 +103,13 @@
   border-left: 3px solid var(--area-color, var(--plus-area-none));
   padding-left: 8px;
 }
-.planning-step-tray header span {
+.planning-step-tray :where(header) span {
   font-size: 12px;
   color: var(--plus-muted);
 }
-.planning-step-tray header strong {
+.planning-step-tray :where(header) strong {
   font-size: 14px;
   font-weight: 600;
-}
-.planning-step-tray header button {
-  flex: 0 0 auto;
-  font-size: 12px;
-  color: var(--plus-accent);
-  padding: 3px;
 }
 .planning-tray-steps {
   display: grid;
@@ -191,7 +175,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.planning-tray-step .planning-step-title > small {
+:where(.planning-tray-step) .planning-step-title > small {
   font-size: 12px;
   line-height: 16px;
   font-weight: 400;
@@ -339,7 +323,7 @@
   font-size: 12px;
   font-weight: 400;
 }
-.planning-quick-heading h3 span {
+.planning-quick-heading :where(h3) span {
   margin-left: 6px;
   font-variant-numeric: tabular-nums;
 }
@@ -404,16 +388,13 @@
   gap: 5px;
   flex-wrap: wrap;
 }
-.planning-calendar-heading nav button {
+.planning-calendar-heading :where(nav) button {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 28px;
   height: 28px;
   border-radius: 5px;
-}
-.planning-calendar-heading nav button:hover {
-  background: var(--plus-hover);
 }
 .planning-calendar-heading strong {
   font-size: 14px;
@@ -477,10 +458,7 @@
   font-size: 12px;
   color: var(--plus-muted);
 }
-/* Today's number and the selected heading use the text Todoist pairs with the selected fill. */
-.planning-calendar-day.is-today .planning-day-heading > strong {
-  color: var(--plus-selected-text);
-}
+/* The selected heading uses the text Todoist pairs with the selected fill (today's number does too, below). */
 .planning-calendar-day.is-selected .planning-day-heading {
   background: var(--plus-selected);
   --plus-muted: var(--plus-selected-text);
@@ -647,6 +625,34 @@
 .planning-compact-days strong {
   font-size: 14px;
   font-weight: 600;
+}
+/* The step tray's header buttons. The header type keeps the rule above planning-ui's shared button rule, which loads
+   after this file, so it follows the compact days' lighter button rules. */
+.planning-step-tray header button {
+  flex: 0 0 auto;
+  font-size: 12px;
+  color: var(--plus-accent);
+  padding: 3px;
+}
+/* States, after the rules they change, which are less specific. */
+.planning-week button:focus-visible {
+  outline: 2px solid var(--plus-accent);
+  outline-offset: 3px;
+}
+/* Like Todoist's section toggle: expanded, the chevron shows only on hover or focus. */
+.planning-committed-toggle[aria-expanded='true'] svg {
+  opacity: 0;
+}
+.planning-committed-toggle:focus-visible svg,
+.planning-commitment-heading > div:first-child:hover .planning-committed-toggle svg {
+  opacity: 1;
+}
+.planning-calendar-heading nav button:hover {
+  background: var(--plus-hover);
+}
+/* Today's number uses the text Todoist pairs with the selected fill. */
+.planning-calendar-day.is-today .planning-day-heading > strong {
+  color: var(--plus-selected-text);
 }
 @container planning-week (max-width:680px) {
   .planning-tray-steps {

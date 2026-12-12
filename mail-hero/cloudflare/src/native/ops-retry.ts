@@ -91,10 +91,22 @@ export function retryFacts(
   const forceSendPaused = env.FORCE_SEND_PAUSED === 'true' || env.FORCE_SEND_PAUSED === '1';
   return { maintenance: env.MAINTENANCE_MODE === 'true', forceSendPaused, opPaused, backupActive };
 }
+/** RETRY_TARGET_SQL's row: the settings, the current endpoint and its revision (null without one), and ELIGIBLE. */
+interface RetryTargetRow {
+  mode: string;
+  send_paused: number;
+  current_endpoint_id: string | null;
+  paused: number | null;
+  archived_at: string | null;
+  blocked_reason: string | null;
+  blocked_until: string | null;
+  blocked_rechecks: number | null;
+  eligible: number;
+}
 /** runOp's one D1 read (RETRY_TARGET_SQL) at the time `now`. The revision is blocked for a run while its block holds
  * (no recheck due) and when the recheck due is its last one, as ELIGIBLE excludes it. */
 export async function retryTarget(env: Pick<Env, 'DB'>, now: number): Promise<RetryTarget> {
-  const row = await env.DB.prepare(RETRY_TARGET_SQL).bind(iso(now), windowStart(now)).first<Record<string, any>>();
+  const row = await env.DB.prepare(RETRY_TARGET_SQL).bind(iso(now), windowStart(now)).first<RetryTargetRow>();
   if (!row) throw new Error('settings_unavailable');
   return {
     sendPaused: !!row.send_paused,
@@ -113,5 +125,5 @@ export async function retryFailedDeliveries(env: Pick<Env, 'DB'>, now: number): 
   const result = await env.DB.prepare(RETRY_SQL)
     .bind(iso(now), iso(now), windowStart(now), MAX_RETRIES_PER_RUN)
     .all<{ event_id: string }>();
-  return (result.results ?? []).map((row) => row.event_id);
+  return result.results.map((row) => row.event_id);
 }

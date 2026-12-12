@@ -48,6 +48,8 @@ export type ItemOutcome =
   | { readonly ok: false; readonly code: Refusal | 'item_not_found' | 'item_changed' };
 /** The fields a write may set: all but the identity and the first sighting. */
 export type ItemUpdate = Partial<Omit<Item, 'number' | 'id' | 'app' | 'code' | 'object' | 'first_seen'>>;
+/** The item a step acts on: its number and the etag the caller read. */
+export type ItemTarget = Pick<Item, 'number' | 'etag'>;
 
 /** The `state` document holding the brief's last read times (the only thing a brief read writes). */
 export const BRIEF_READS_KEY = 'brief_reads';
@@ -371,41 +373,38 @@ export class ItemStore {
   transition(number: number, etag: string, event: ItemEvent, ref: AuditRef, now: number): ItemOutcome {
     if (!refValid(ref) || !Number.isSafeInteger(number) || !EVENT_KINDS.includes(event.kind))
       return { ok: false, code: 'invalid_input' };
-    return this.storage.transactionSync((): ItemOutcome => this.step(number, etag, event, ref, now));
+    return this.storage.transactionSync((): ItemOutcome => this.step({ number, etag }, event, ref, now));
   }
 
   /**
    * transition's body, for a caller that runs it inside its own transaction with more writes (the guardrails:
    * ../guardrails/gate.ts), with what that caller judged besides (`context`: the runtime operations the item's rule
-   * names). The caller checked the reference and the event kind.
+   * names). The caller checked the reference and the event kind; `target` is the item's number and the etag it read.
    */
   step(
-    number: number,
-    etag: string,
+    target: ItemTarget,
     event: ItemEvent,
     ref: AuditRef,
     now: number,
     context: Pick<DecideContext, 'runtime_ops'> = {},
   ): ItemOutcome {
-    return this.stepAs(actorOf(ref.via), number, etag, event, ref, now, context);
+    return this.stepAs(target, event, ref, now, { actor: actorOf(ref.via), ...context });
   }
 
   /**
    * step for an event Home takes itself (actor `system`) inside a guardrail's transaction, audited under `ref` (Home's own
-   * connection): its approval of an agent's code change by the policy (../guardrails/gate.ts autoApprove).
+   * connection): its approval of an agent's code change by the policy (../guardrails/gate-round.ts autoApprove).
    */
-  systemStep(number: number, etag: string, event: ItemEvent, ref: AuditRef, now: number): ItemOutcome {
-    return this.stepAs('system', number, etag, event, ref, now);
+  systemStep(target: ItemTarget, event: ItemEvent, ref: AuditRef, now: number): ItemOutcome {
+    return this.stepAs(target, event, ref, now, { actor: 'system' });
   }
 
   private stepAs(
-    actor: Actor,
-    number: number,
-    etag: string,
+    { number, etag }: ItemTarget,
     event: ItemEvent,
     ref: AuditRef,
     now: number,
-    context: Pick<DecideContext, 'runtime_ops'> = {},
+    { actor, ...context }: Pick<DecideContext, 'runtime_ops'> & { readonly actor: Actor },
   ): ItemOutcome {
     const item = this.get(number);
     let outcome: ItemOutcome;

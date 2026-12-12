@@ -350,26 +350,32 @@ function isNewCritical(item: Item, since: number, now: number): boolean {
 }
 
 function reasons(input: BriefInput, since: number): SpeakReason[] {
-  const { now, items, health, headline } = input;
+  const { now, items, headline } = input;
   const found = new Set<SpeakReason>();
   if (items.some((item) => ownerAction(item))) found.add('owner_action_open');
   // New in the window: opened (or reopened) there, or risen to critical there.
   if (items.some((item) => isNewCritical(item, since, now))) found.add('new_critical');
   if ((input.activity_counts.fix_merged ?? 0) > 0) found.add('fix_merged');
   if ((input.activity_counts.fix_failed ?? 0) > 0) found.add('fix_failed');
+  healthReasons(input, since, found);
+  if ((headline.backups_overdue ?? 0) > 0) found.add('backup_overdue');
+  if (headline.usage !== null && headline.usage.days_left <= EXHAUSTION_SOON_DAYS) found.add('exhaustion_soon');
+  if (input.changes.some((change) => change.until === null)) found.add('change_until_restored');
+  return SPEAK_REASONS.filter((reason) => found.has(reason));
+}
+
+/** Adds to `found` the reasons the agent's and Home's health give: rounds, ticks, connection renewals, unread briefs. */
+function healthReasons(input: BriefInput, since: number, found: Set<SpeakReason>): void {
+  const { now, health } = input;
   if (health.last_round !== null && health.last_round.result !== 'ok' && health.last_round.at >= since)
     found.add('agent_round_failed');
   if (health.agent_missing) found.add('agent_missing');
   if (health.last_tick_at === null || now - health.last_tick_at > input.policy.home_tick_stale_ms)
     found.add('home_tick_stale');
   if (health.renewal_due.length > 0) found.add('connection_renewal_due');
-  if ((headline.backups_overdue ?? 0) > 0) found.add('backup_overdue');
-  if (headline.usage !== null && headline.usage.days_left <= EXHAUSTION_SOON_DAYS) found.add('exhaustion_soon');
   const unread = input.policy.brief_unread_ms;
   if (unread !== null && health.last_read_at !== null && now - health.last_read_at > unread)
     found.add('brief_unread_long');
-  if (input.changes.some((change) => change.until === null)) found.add('change_until_restored');
-  return SPEAK_REASONS.filter((reason) => found.has(reason));
 }
 
 /**

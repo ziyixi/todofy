@@ -52,6 +52,16 @@ js_library(
     ],
 )
 
+# The root .prettierrc.yaml, .prettierignore and Prettier: every lint test checks its files' formatting with them
+# (tools/bazel/lint/defs.bzl), the private checkout's included, so they are reached here with the lint presets.
+js_library(
+    name = "prettier",
+    deps = [
+        "//:node_modules/prettier",
+        "//:prettier_config",
+    ],
+)
+
 # Both web bases as plain files, for the lint.
 js_library(
     name = "web_tsconfig_files",

@@ -45,6 +45,12 @@ const GEMINI_INDEX = readFileSync(new URL('../../migrations/0008_gemini_started_
 const NOW = Date.parse('2026-10-28T04:47:00Z');
 const DAY = 86_400_000;
 
+/** The value a test expects to be there; a missing one fails the test here. */
+function present<T>(value: T | null | undefined): T {
+  assert.ok(value !== null && value !== undefined, 'expected a value');
+  return value;
+}
+
 class Database {
   readonly sql = new DatabaseSync(':memory:');
   readonly queries: string[] = [];
@@ -75,7 +81,7 @@ class Database {
     const columns = Object.keys(row);
     this.sql
       .prepare(`INSERT INTO requests (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`)
-      .run(...columns.map((column) => row[column]!));
+      .run(...columns.map((column) => row[column] ?? null));
   }
 }
 
@@ -204,7 +210,9 @@ async function finish(env: BackupEnv, initial = newBackup(NOW)) {
 }
 
 function marker(bucket: Bucket, prefix = newBackup(NOW).prefix): BackupComplete {
-  return JSON.parse(new TextDecoder().decode(bucket.objects.get(`${prefix}complete.json`)!.bytes)) as BackupComplete;
+  return JSON.parse(
+    new TextDecoder().decode(present(bucket.objects.get(`${prefix}complete.json`)).bytes),
+  ) as BackupComplete;
 }
 
 function localCopy(bucket: Bucket, prefix: string) {
@@ -222,7 +230,9 @@ function localCopy(bucket: Bucket, prefix: string) {
 
 test('pages all completed log columns, fixes the initial row range, and copies at most ten bodies per tick', async () => {
   const { db, source, backups, env } = environment();
-  onTestFinished(() => db.sql.close());
+  onTestFinished(() => {
+    db.sql.close();
+  });
   for (let index = 0; index < 205; index += 1) {
     const saved = row(index, { content_expire_ms: index < 25 ? NOW + DAY : NOW - DAY });
     db.insert(saved);
@@ -230,7 +240,7 @@ test('pages all completed log columns, fixes the initial row range, and copies a
       source.seed(saved.body_key, JSON.stringify({ input: `Synthetic input ${index}`, output: '合成输出' }));
   }
   db.insert(row(999, { state: 'running', completed_ms: null }));
-  let cursor = (await backupStep(env, newBackup(NOW), NOW)).next!;
+  let cursor = present((await backupStep(env, newBackup(NOW), NOW)).next);
   db.insert(row(1000)); // Started after the snapshot's max rowid was fixed.
   let done = false;
   for (let step = 0; step < 30; step += 1) {
@@ -243,7 +253,7 @@ test('pages all completed log columns, fixes the initial row range, and copies a
       done = true;
       break;
     }
-    cursor = result.next!;
+    cursor = present(result.next);
   }
   assert.ok(done);
   assert.deepEqual(marker(backups), {
@@ -256,7 +266,7 @@ test('pages all completed log columns, fixes the initial row range, and copies a
   });
   const restored = [0, 1, 2].flatMap((page) =>
     new TextDecoder()
-      .decode(gunzipSync(backups.objects.get(pageKey(cursor.prefix, page))!.bytes))
+      .decode(gunzipSync(present(backups.objects.get(pageKey(cursor.prefix, page))).bytes))
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line) as RequestRow),
@@ -272,7 +282,9 @@ test('pages all completed log columns, fixes the initial row range, and copies a
 
 test('skips expired/unavailable bodies and never exports conversations or environment secrets', async () => {
   const { db, source, backups, env } = environment();
-  onTestFinished(() => db.sql.close());
+  onTestFinished(() => {
+    db.sql.close();
+  });
   const kept = row(1);
   db.insert(kept);
   db.insert(row(2, { content_expire_ms: NOW }));
@@ -291,25 +303,29 @@ test('skips expired/unavailable bodies and never exports conversations or enviro
     [...backups.objects.keys()].some((key) => key.includes('conversations')),
     false,
   );
-  const metadata = new TextDecoder().decode(gunzipSync(backups.objects.get(pageKey(newBackup(NOW).prefix, 0))!.bytes));
+  const metadata = new TextDecoder().decode(
+    gunzipSync(present(backups.objects.get(pageKey(newBackup(NOW).prefix, 0))).bytes),
+  );
   assert.equal(metadata.includes('synthetic-secret'), false);
   assert.equal(metadata.includes('_backup_rowid'), false);
   assert.deepEqual(
-    backups.objects.get(bodyKey(newBackup(NOW).prefix, kept.body_key))!.bytes,
-    source.objects.get(kept.body_key)!.bytes,
+    present(backups.objects.get(bodyKey(newBackup(NOW).prefix, kept.body_key))).bytes,
+    present(source.objects.get(kept.body_key)).bytes,
   );
 });
 
 test('a failed body batch leaves no completion marker and repeats safely from the unchanged cursor', async () => {
   const { db, source, backups, env } = environment();
-  onTestFinished(() => db.sql.close());
+  onTestFinished(() => {
+    db.sql.close();
+  });
   for (let index = 0; index < 12; index += 1) {
     const saved = row(index);
     db.insert(saved);
     source.seed(saved.body_key, JSON.stringify({ output: index }));
   }
-  const planned = (await backupStep(env, newBackup(NOW))).next!;
-  const cursor = (await backupStep(env, planned)).next!;
+  const planned = present((await backupStep(env, newBackup(NOW))).next);
+  const cursor = present((await backupStep(env, planned)).next);
   const before = structuredClone(cursor);
   backups.failPut = bodyKey(cursor.prefix, row(5).body_key);
   await assert.rejects(backupStep(env, cursor), /synthetic_storage_failure/);
@@ -323,7 +339,9 @@ test('a failed body batch leaves no completion marker and repeats safely from th
 
 test('a missing retained body fails the copy instead of publishing a complete backup', async () => {
   const { db, backups, env } = environment();
-  onTestFinished(() => db.sql.close());
+  onTestFinished(() => {
+    db.sql.close();
+  });
   db.insert(row(1));
   await assert.rejects(finish(env), /backup_retained_body_missing/);
   assert.equal(backups.objects.has(`${newBackup(NOW).prefix}complete.json`), false);
@@ -331,7 +349,9 @@ test('a missing retained body fails the copy instead of publishing a complete ba
 
 test('an empty backup completes and a completed UTC day is never overwritten', async () => {
   const { db, backups, env } = environment();
-  onTestFinished(() => db.sql.close());
+  onTestFinished(() => {
+    db.sql.close();
+  });
   const result = await finish(env);
   assert.deepEqual(result.counts, { requests: 0, bodies: 0, body_bytes: 0 });
   const saved = structuredClone([...backups.objects]);
@@ -361,33 +381,41 @@ test('restores gzip pages and exact body files into empty resources without chan
   }
   await finish(env);
   const directory = localCopy(backups, newBackup(NOW).prefix);
-  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+  onTestFinished(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
   const backup = readMetadata(directory);
   verifyFiles(backup, directory);
   target.sql.exec(restoreSql(backup));
   for (const key of backup.bodyKeys) await targetBodies.put(key, readFileSync(join(directory, 'bodies', key)));
-  assert.equal(target.sql.prepare('SELECT count(*) AS n FROM requests').get()!.n, 103);
+  assert.equal(present(target.sql.prepare('SELECT count(*) AS n FROM requests').get()).n, 103);
   assert.equal(targetBodies.objects.size, 3);
   assert.deepEqual(
     target.sql.prepare('SELECT * FROM requests ORDER BY rowid').all(),
     db.sql.prepare('SELECT * FROM requests ORDER BY rowid').all(),
   );
-  for (const [key, original] of source.objects) assert.deepEqual(targetBodies.objects.get(key)!.bytes, original.bytes);
+  for (const [key, original] of source.objects)
+    assert.deepEqual(present(targetBodies.objects.get(key)).bytes, original.bytes);
   assert.equal(
-    target.sql.prepare('SELECT content_expire_ms FROM requests WHERE id = ?').get('synthetic-0')!.content_expire_ms,
+    present(target.sql.prepare('SELECT content_expire_ms FROM requests WHERE id = ?').get('synthetic-0'))
+      .content_expire_ms,
     NOW + DAY,
   );
 });
 
 test('restore refuses missing pages and mismatched completion counts or body bytes', async () => {
   const { db, source, backups, env } = environment();
-  onTestFinished(() => db.sql.close());
+  onTestFinished(() => {
+    db.sql.close();
+  });
   const saved = row(1);
   db.insert(saved);
   source.seed(saved.body_key, '{"output":"Synthetic"}');
   await finish(env);
   const directory = localCopy(backups, newBackup(NOW).prefix);
-  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+  onTestFinished(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
   const complete = marker(backups);
   writeFileSync(join(directory, 'complete.json'), JSON.stringify({ ...complete, requests: 2 }));
   assert.throws(() => readMetadata(directory), /backup_request_count_mismatch/);
@@ -396,14 +424,18 @@ test('restore refuses missing pages and mismatched completion counts or body byt
   writeFileSync(join(directory, 'complete.json'), JSON.stringify(complete));
   const backup = readMetadata(directory);
   writeFileSync(join(directory, 'bodies', saved.body_key), 'truncated');
-  assert.throws(() => verifyFiles(backup, directory), /backup_body_bytes_mismatch/);
+  assert.throws(() => {
+    verifyFiles(backup, directory);
+  }, /backup_body_bytes_mismatch/);
   rmSync(join(directory, pageKey('', 0)));
   assert.throws(() => readMetadata(directory));
 });
 
 test('a manual copy takes the same steps under manual/<start>/, never a daily prefix, and restores the same way', async () => {
   const { db, source, backups, env } = environment();
-  onTestFinished(() => db.sql.close());
+  onTestFinished(() => {
+    db.sql.close();
+  });
   const saved = row(1);
   db.insert(saved);
   source.seed(saved.body_key, '{"input":"Synthetic manual input"}');
@@ -426,7 +458,7 @@ test('a manual copy takes the same steps under manual/<start>/, never a daily pr
   assert.deepEqual(result.counts, {
     requests: 1,
     bodies: 1,
-    body_bytes: source.objects.get(saved.body_key)!.bytes.length,
+    body_bytes: present(source.objects.get(saved.body_key)).bytes.length,
   });
   assert.deepEqual(marker(backups, manual.prefix), {
     ...result.counts,
@@ -436,7 +468,9 @@ test('a manual copy takes the same steps under manual/<start>/, never a daily pr
   });
   for (const [key, value] of daily) assert.deepEqual(backups.objects.get(key), value, `${key} is unchanged`);
   const directory = localCopy(backups, manual.prefix);
-  onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+  onTestFinished(() => {
+    rmSync(directory, { recursive: true, force: true });
+  });
   const backup = readMetadata(directory);
   verifyFiles(backup, directory);
   assert.deepEqual(backup.bodyKeys, [saved.body_key]);
@@ -707,19 +741,35 @@ test('a drill restores the newest complete daily copy into a scratch table made 
 
 test('each fault of a copy ends the drill with its finding, and only those raise restore_drill_failed', async () => {
   const cases: [string, (fixture: Awaited<ReturnType<typeof drilledBackup>>) => void, DrillOutcome][] = [
-    ['no copy', ({ backups }) => backups.objects.clear(), 'no_backup'],
+    [
+      'no copy',
+      ({ backups }) => {
+        backups.objects.clear();
+      },
+      'no_backup',
+    ],
     [
       'a marker without its counts',
-      ({ backups, prefix }) => backups.seed(`${prefix}complete.json`, '{"requests":1}'),
+      ({ backups, prefix }) => {
+        backups.seed(`${prefix}complete.json`, '{"requests":1}');
+      },
       'manifest_invalid',
     ],
     [
       'a marker that is not JSON',
-      ({ backups, prefix }) => backups.seed(`${prefix}complete.json`, 'not json'),
+      ({ backups, prefix }) => {
+        backups.seed(`${prefix}complete.json`, 'not json');
+      },
       'manifest_invalid',
     ],
     ['a missing page', ({ backups, prefix }) => backups.objects.delete(pageKey(prefix, 1)), 'part_missing'],
-    ['a page that is not gzip', ({ backups, prefix }) => backups.seed(pageKey(prefix, 2), 'plain'), 'gzip_invalid'],
+    [
+      'a page that is not gzip',
+      ({ backups, prefix }) => {
+        backups.seed(pageKey(prefix, 2), 'plain');
+      },
+      'gzip_invalid',
+    ],
     [
       'a missing body',
       ({ backups, prefix }) => backups.objects.delete(bodyKey(prefix, row(3).body_key)),
@@ -727,13 +777,16 @@ test('each fault of a copy ends the drill with its finding, and only those raise
     ],
     [
       'a truncated body',
-      ({ backups, prefix }) => backups.seed(bodyKey(prefix, row(4).body_key), '{}'),
+      ({ backups, prefix }) => {
+        backups.seed(bodyKey(prefix, row(4).body_key), '{}');
+      },
       'size_mismatch',
     ],
     [
       'a marker with another count',
-      ({ backups, prefix }) =>
-        backups.seed(`${prefix}complete.json`, JSON.stringify({ ...marker(backups), requests: 204 })),
+      ({ backups, prefix }) => {
+        backups.seed(`${prefix}complete.json`, JSON.stringify({ ...marker(backups), requests: 204 }));
+      },
       'count_mismatch',
     ],
   ];
@@ -761,10 +814,12 @@ test('a line the restore would refuse or the live schema rejects is row_invalid,
   ];
   for (const [name, line, outcome] of lines) {
     const fixture = await drilledBackup(3, 0);
-    const page = fixture.backups.objects.get(pageKey(fixture.prefix, 0))!;
+    const page = present(fixture.backups.objects.get(pageKey(fixture.prefix, 0)));
     const text = new TextDecoder().decode(gunzipSync(page.bytes));
     fixture.backups.seed(pageKey(fixture.prefix, 0), '');
-    fixture.backups.objects.get(pageKey(fixture.prefix, 0))!.bytes = new Uint8Array(gzipSync(`${text}${line}\n`));
+    present(fixture.backups.objects.get(pageKey(fixture.prefix, 0))).bytes = new Uint8Array(
+      gzipSync(`${text}${line}\n`),
+    );
     if (outcome === 'count_mismatch')
       fixture.backups.seed(
         `${fixture.prefix}complete.json`,
@@ -780,23 +835,23 @@ test('a provider failure is tried again a minute later, and three in a row end t
   backups.failList = true;
   let state = newDrillState(NOW);
   for (let attempt = 1; attempt < DRILL_ATTEMPTS; attempt += 1) {
-    const turn = (await drillTurn(env, scratch as unknown as SqlStorage, state, NOW + attempt))!;
+    const turn = present(await drillTurn(env, scratch as unknown as SqlStorage, state, NOW + attempt));
     assert.equal(turn.wake, NOW + attempt + DRILL_RETRY_DELAY_MS);
     assert.equal(turn.state.run?.failures, attempt);
     state = turn.state;
   }
-  const last = (await drillTurn(env, scratch as unknown as SqlStorage, state, NOW + DRILL_ATTEMPTS))!;
+  const last = present(await drillTurn(env, scratch as unknown as SqlStorage, state, NOW + DRILL_ATTEMPTS));
   assert.equal(last.state.last?.outcome, 'provider_error');
   assert.deepEqual(drillReport(last.state, NOW + DAY), { failed: false, stale: false, passedAgeHours: null });
   // A recovered provider resets the count: the drill goes on from the same turn.
   backups.failList = false;
-  const resumed = await drill(env, scratch, { ...newDrillState(NOW), run: { ...state.run!, failures: 2 } });
+  const resumed = await drill(env, scratch, { ...newDrillState(NOW), run: { ...present(state.run), failures: 2 } });
   assert.equal(resumed.state.last?.outcome, 'ok');
 });
 
 test('a copy pruned while the drill reads it is planned again, not reported', async () => {
   const { env, backups, scratch, prefix } = await drilledBackup(205, 0);
-  const planned = (await drillTurn(env, scratch as unknown as SqlStorage, newDrillState(NOW), NOW))!.state;
+  const planned = present(await drillTurn(env, scratch as unknown as SqlStorage, newDrillState(NOW), NOW)).state;
   assert.equal(planned.run?.prefix, prefix);
   // Seven newer daily copies completed meanwhile and the prune took this one, a newer one is there.
   const newer = 'daily/2026-11-05/';
@@ -805,7 +860,7 @@ test('a copy pruned while the drill reads it is planned again, not reported', as
   for (const key of [...backups.objects.keys()]) if (key.startsWith(prefix)) backups.objects.delete(key);
   const { state } = await drill(env, scratch, planned);
   assert.equal(state.last?.outcome, 'ok');
-  assert.equal(state.last?.requests, 205);
+  assert.equal(state.last.requests, 205);
 });
 
 test('drills are due six days after a pass, daily after anything else, and go stale 7 days without a pass', () => {
@@ -820,7 +875,7 @@ test('drills are due six days after a pass, daily after anything else, and go st
   };
   assert.equal(drillDue(passed, NOW + DRILL_PASS_INTERVAL_MS - 1), false);
   assert.equal(drillDue(passed, NOW + DRILL_PASS_INTERVAL_MS), true);
-  const failed: DrillState = { ...passed, last: { ...passed.last!, outcome: 'part_missing' } };
+  const failed: DrillState = { ...passed, last: { ...present(passed.last), outcome: 'part_missing' } };
   assert.equal(drillDue(failed, NOW + DRILL_RETRY_INTERVAL_MS - 1), false);
   assert.equal(drillDue(failed, NOW + DRILL_RETRY_INTERVAL_MS), true);
   assert.equal(
@@ -846,15 +901,21 @@ test('drills are due six days after a pass, daily after anything else, and go st
   assert.equal(drillReport(armed, NOW + DRILL_STALE_MS).stale, false);
   assert.equal(drillReport(armed, NOW + DRILL_STALE_MS + 1).stale, true);
   assert.equal(drillReport(passed, NOW + DRILL_STALE_MS + 1).stale, true);
-  assert.equal(drillReport({ ...passed, last: { ...passed.last!, outcome: 'scratch_error' } }, NOW).failed, false);
+  assert.equal(
+    drillReport({ ...passed, last: { ...present(passed.last), outcome: 'scratch_error' } }, NOW).failed,
+    false,
+  );
   assert.equal(drillReport(failed, NOW).failed, true);
 });
 
 test('the scratch table takes the live CREATE statement under its own name, and refuses another statement', () => {
   const live = new Database();
-  onTestFinished(() => live.sql.close());
-  const statement = live.sql.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'requests'").get()!
-    .sql as string;
+  onTestFinished(() => {
+    live.sql.close();
+  });
+  const statement = present(
+    live.sql.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'requests'").get(),
+  ).sql as string;
   assert.match(scratchTableSql(statement), new RegExp(`^CREATE TABLE ${DRILL_TABLE} \\(`));
   assert.equal(scratchTableSql('CREATE TABLE "requests"(id TEXT)'), `CREATE TABLE ${DRILL_TABLE} (id TEXT)`);
   assert.throws(() => scratchTableSql('CREATE TABLE other (id TEXT)'));

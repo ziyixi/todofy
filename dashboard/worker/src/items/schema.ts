@@ -66,7 +66,7 @@ const VIAS_SQL = VIAS.map((via) => `'${via}'`).join(',');
 /** The audit rows of Home's passkeys (../passkeys.ts PASSKEY_EVENTS), as SQL: a partial index's condition. */
 export const PASSKEY_AUDIT_OPS = "op IN ('passkey_registered', 'passkey_removed', 'passkey_proof')";
 
-/** HomeState's inbox tables (state.ts SCHEMA), created at every start; the backup copies them (backup.ts). */
+/** HomeState's inbox tables (state-store.ts SCHEMA), created at every start; the backup copies them (backup.ts). */
 export const ITEM_SCHEMA = [
   // `number` is the item's M-<number>: AUTOINCREMENT never hands one out twice (a restore moves past the backup's too).
   `CREATE TABLE IF NOT EXISTS ${ITEMS_TABLE} (
@@ -271,7 +271,7 @@ export function conditionRecovered(item: Pick<Item, 'active' | 'object'>): boole
 
 /**
  * Whether `item` only waits for Home to close it: its condition recovered and Home has a valid policy (`policy`), without
- * which it closes nothing (../state.ts recoveredClosable); of the security class or not, Home closes it by itself.
+ * which it closes nothing (../state-tick.ts recoveredClosable); of the security class or not, Home closes it by itself.
  * Nothing counts an item that awaits its close as waiting for the owner: GetOpsInbox lists it after the others
  * (../ops-home.ts), and the brief neither lists nor speaks for any recovered item (brief.ts).
  */

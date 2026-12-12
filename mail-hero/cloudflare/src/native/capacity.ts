@@ -37,10 +37,12 @@ export async function releaseObjectCapacity(env: Env, key: string, legacyBytes =
   const response = await coordinatorRequest(env, '/capacity/release', { key, legacy_bytes: legacyBytes });
   if (!response.ok) throw new Error('capacity_release_unavailable');
 }
-export async function capacitySnapshot(env: Env): Promise<Record<string, unknown>> {
+/** The ledger's totals as the coordinator answers /capacity/status (CapacityLedger.snapshot). */
+export type CapacityStatus = ReturnType<CapacityLedger['snapshot']>;
+export async function capacitySnapshot(env: Env): Promise<CapacityStatus> {
   const response = await coordinatorRequest(env, '/capacity/status');
   if (!response.ok) throw new Error('capacity_unavailable');
-  return response.json();
+  return response.json<CapacityStatus>();
 }
 
 export async function reconcileCapacity(env: Env): Promise<{ checked: number; released: number }> {
@@ -51,6 +53,14 @@ export async function reconcileCapacity(env: Env): Promise<{ checked: number; re
 }
 
 type Allocation = { [key: string]: SqlStorageValue; key: string; bytes: number; released: number; created: number };
+/** The physical baseline's progress (capacity_bootstrap): the listing cursor and the bytes counted so far. */
+type BootstrapProgress = {
+  [key: string]: SqlStorageValue;
+  cursor: string | null;
+  bytes: number;
+  logical_bytes: number;
+  limit_bytes: number;
+};
 export class CapacityLedger {
   private readonly storage: DurableObjectStorage;
   private readonly env: Env;
@@ -100,11 +110,7 @@ export class CapacityLedger {
     await this.initialization;
   }
   private async initializePage(): Promise<void> {
-    let progress = this.storage.sql
-      .exec<{ cursor: string | null; bytes: number; logical_bytes: number; limit_bytes: number }>(
-        'SELECT * FROM capacity_bootstrap WHERE id=1',
-      )
-      .toArray()[0];
+    let progress = this.storage.sql.exec<BootstrapProgress>('SELECT * FROM capacity_bootstrap WHERE id=1').toArray()[0];
     if (!progress) {
       const settings = await this.env.DB.prepare(
         'SELECT logical_bytes,logical_limit_bytes FROM app_settings WHERE id=1',
@@ -122,7 +128,7 @@ export class CapacityLedger {
         settings.logical_bytes,
         settings.logical_limit_bytes,
       );
-      progress = this.storage.sql.exec<typeof progress>('SELECT * FROM capacity_bootstrap WHERE id=1').one();
+      progress = this.storage.sql.exec<BootstrapProgress>('SELECT * FROM capacity_bootstrap WHERE id=1').one();
     }
     // All normal writers are gated by initialize(). This is a physical baseline
     // for existing objects, including unindexed raw and orphans, not R2 billing.
@@ -234,12 +240,7 @@ export class CapacityLedger {
       .exec<Allocation>('SELECT * FROM capacity_allocations WHERE key=?', key)
       .toArray()[0];
     if (previous?.released) return bytes === 0;
-    const transferred =
-      releaseKey && releaseKey !== key
-        ? this.storage.sql
-            .exec<Allocation>('SELECT * FROM capacity_allocations WHERE key=? AND released=0', releaseKey)
-            .toArray()[0]
-        : null;
+    const transferred = this.transferable(key, releaseKey);
     if (previous && bytes > previous.bytes + (transferred?.bytes ?? 0)) return false;
     if (!previous && legacyBytes === 0) return false;
     const usage = this.snapshot();
@@ -256,6 +257,13 @@ export class CapacityLedger {
     this.adjust(bytes - (previous?.bytes ?? 0));
     if (transferred) this.release(transferred.key, 0);
     return true;
+  }
+  /** The live allocation of `releaseKey` that settling `key` takes over: none for no other key. */
+  private transferable(key: string, releaseKey: string | undefined): Allocation | undefined {
+    if (!releaseKey || releaseKey === key) return undefined;
+    return this.storage.sql
+      .exec<Allocation>('SELECT * FROM capacity_allocations WHERE key=? AND released=0', releaseKey)
+      .toArray()[0];
   }
   release(key: string, legacyBytes: number): void {
     const previous = this.storage.sql

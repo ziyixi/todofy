@@ -1,0 +1,243 @@
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { startHarness, machineToken, origin, sol, api, gemini, bge, seedCost } from './runtime-harness.ts';
+import { callerBudget, PROVIDER_STOP_MICROUSD } from '../src/budget.ts';
+
+describe('Monthly spend limits and caller policies on the Router', () => {
+  let harness: Awaited<ReturnType<typeof startHarness>>;
+  beforeAll(async () => {
+    harness = await startHarness();
+  });
+  afterAll(async () => {
+    await harness.dispose();
+  });
+  beforeEach(async () => {
+    await harness.db.prepare('DELETE FROM requests').run();
+    const objects = await harness.bucket.list();
+    if (objects.objects.length) await harness.bucket.delete(objects.objects.map((object) => object.key));
+    harness.calls.length = 0;
+    harness.geminiOutputs.length = 0;
+    harness.executorOutputs.length = 0;
+    harness.openaiOutputs.length = 0;
+    harness.openaiReplies.length = 0;
+  });
+
+  it('stops new API calls at the monthly estimated limit before registering or calling a provider', async () => {
+    await seedCost(harness, 5_000_000);
+    await seedCost(harness, 5_000_000, { model: 'openai/gpt-6-luna', state: 'failed', legacy: true });
+    const bodiesBefore = (await harness.bucket.list()).objects.length;
+    await expect(
+      harness.models.generate({ model: api, input: 'Synthetic monthly limit refusal' }),
+    ).rejects.toMatchObject({
+      status: { status: 'RESOURCE_EXHAUSTED', reason: 'MODEL_SPEND_LIMIT' },
+    });
+    expect(harness.calls).toHaveLength(0);
+    expect(await harness.db.prepare('SELECT count(*) AS n FROM requests').first('n')).toBe(2);
+    expect((await harness.bucket.list()).objects).toHaveLength(bodiesBefore);
+  });
+
+  it('allows a call just below the estimated limit and stops the next call after its cost is recorded', async () => {
+    // Earlier failed calls in the shared harness counted their reserved amounts, so this one starts from an empty month;
+    // another caller's spend keeps the console's own cap (budget.json) out of the way.
+    const isolated = await startHarness();
+    try {
+      await seedCost(isolated, PROVIDER_STOP_MICROUSD.openai - 1, { app: 'newsletter' });
+      expect(
+        (await isolated.models.generate({ model: api, input: 'Synthetic below-limit request' })).error,
+      ).toBeUndefined();
+      await expect(
+        isolated.models.generate({ model: api, input: 'Synthetic after-limit request' }),
+      ).rejects.toMatchObject({ status: { reason: 'MODEL_SPEND_LIMIT' } });
+      expect(isolated.calls).toHaveLength(1);
+      expect(await isolated.db.prepare('SELECT count(*) AS n FROM requests').first('n')).toBe(2);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it('counts a call without an estimate at its reserved amount', async () => {
+    const isolated = await startHarness();
+    try {
+      await seedCost(isolated, PROVIDER_STOP_MICROUSD.openai - 200_000, { app: 'newsletter' });
+      // A snapshot without a price leaves the estimate unknown.
+      isolated.openaiReplies.push({
+        body: {
+          model: 'gpt-6.1-sol-synthetic-snapshot',
+          status: 'completed',
+          output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Synthetic' }] }],
+          usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+        },
+      });
+      const unpriced = await isolated.models.generate({ model: api, input: 'Synthetic unpriced request' });
+      expect(unpriced.usage?.estimatedCostMicrousd).toBeUndefined();
+      // Its default 16384 output tokens at the reservation rate pass the remaining $0.20.
+      await expect(
+        isolated.models.generate({ model: api, input: 'Synthetic request after the unpriced one' }),
+      ).rejects.toMatchObject({ status: { reason: 'MODEL_SPEND_LIMIT' } });
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it("counts a call without an estimate at its reserved amount against its caller's cap", async () => {
+    const isolated = await startHarness();
+    try {
+      // The console's budget.json cap is $2; the provider's stop is far away.
+      await seedCost(isolated, callerBudget('console').capMicrousd - 200_000);
+      isolated.openaiReplies.push({
+        body: {
+          model: 'gpt-6.1-sol-synthetic-snapshot',
+          status: 'completed',
+          output: [{ type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'Synthetic' }] }],
+          usage: { input_tokens: 10, output_tokens: 5, total_tokens: 15 },
+        },
+      });
+      const unpriced = await isolated.models.generate({ model: api, input: 'Synthetic unpriced console request' });
+      expect(unpriced.usage?.estimatedCostMicrousd).toBeUndefined();
+      await expect(
+        isolated.models.generate({ model: api, input: 'Synthetic console request after the unpriced one' }),
+      ).rejects.toMatchObject({ status: { reason: 'CALLER_SPEND_LIMIT' } });
+      expect(isolated.calls).toHaveLength(1);
+    } finally {
+      await isolated.dispose();
+    }
+  });
+
+  it('counts only the current UTC month and the OpenAI API model prefix', async () => {
+    const now = new Date();
+    const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
+    const next = Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 1);
+    const stop = PROVIDER_STOP_MICROUSD.openai;
+    await seedCost(harness, stop, { started: start - 1 });
+    await seedCost(harness, stop, { started: next });
+    await seedCost(harness, stop, { model: sol, started: start });
+    await seedCost(harness, stop - 1_000_000, { started: start, app: 'newsletter' });
+    expect(
+      (await harness.models.generate({ model: api, input: 'Synthetic current-month request' })).error,
+    ).toBeUndefined();
+    expect(harness.calls).toHaveLength(1);
+  });
+
+  it('leaves Codex and Claude on their existing paths when the OpenAI API estimate is at the limit', async () => {
+    await seedCost(harness, PROVIDER_STOP_MICROUSD.openai, { app: 'newsletter' });
+    expect(
+      (await harness.models.generate({ model: sol, input: 'Synthetic Codex request at API limit' })).error,
+    ).toBeUndefined();
+    const claude = await harness.models.generate({
+      model: 'claude-opus-5-5',
+      input: 'Synthetic Claude request at API limit',
+    });
+    // This harness has no Claude key; its usual configuration error still registers the invocation.
+    expect(claude.error?.reason).toBe('MODEL_NOT_CONFIGURED');
+    expect((await harness.owner.getRequest({ name: claude.name })).provider).toBe('anthropic');
+    expect(await harness.db.prepare('SELECT count(*) AS n FROM requests').first('n')).toBe(3);
+    expect(harness.calls.map((call) => call.path)).toEqual(['/api/codex/v1/model/generations:generate']);
+  });
+
+  it('limits each caller to its own models and keeps the slowest efforts and largest outputs for the console', async () => {
+    const todofy = harness.forCaller('todofy');
+    const listed = (await todofy.listModels({})).models;
+    expect(listed.map((model) => model.id)).not.toContain('openai/gpt-6-astra');
+    expect(listed.map((model) => model.id)).not.toContain(bge);
+    expect(listed.flatMap((model) => model.efforts)).not.toContain('xhigh');
+    expect(listed.flatMap((model) => model.efforts)).not.toContain('max');
+    expect((await harness.newsletter.listModels({})).models.map((model) => model.id)).toEqual([
+      sol,
+      'claude-opus-5-5',
+      'claude-sonnet-5-5',
+      'claude-haiku-5-5',
+    ]);
+    expect((await harness.models.listModels({})).models.find((model) => model.id === sol)?.efforts).toContain('max');
+    for (const refused of [
+      () => todofy.generate({ model: 'openai/gpt-6-astra', input: 'Synthetic' }),
+      () => todofy.generate({ model: sol, input: 'Synthetic', effort: 'xhigh' }),
+      () => harness.forCaller('mailsort').generate({ model: gemini, input: 'Synthetic', maxOutputTokens: 32_001 }),
+      () => harness.newsletter.generate({ model: sol, input: 'Synthetic', effort: 'max' }),
+      () =>
+        harness.newsletter.createConversation({
+          name: `conversations/${crypto.randomUUID()}`,
+          model: 'claude-sonnet-5-5',
+          effort: 'max',
+        }),
+    ])
+      await expect(refused()).rejects.toMatchObject({
+        status: { status: 'PERMISSION_DENIED', reason: 'MODEL_NOT_ALLOWED' },
+      });
+    expect(harness.calls).toHaveLength(0);
+    expect(await harness.db.prepare('SELECT count(*) AS n FROM requests').first('n')).toBe(0);
+    expect(
+      (await harness.forCaller('mailsort').generate({ model: gemini, input: 'Synthetic', maxOutputTokens: 32_000 }))
+        .error,
+    ).toBeUndefined();
+    expect((await harness.models.generate({ model: sol, input: 'Synthetic', effort: 'max' })).error).toBeUndefined();
+  });
+
+  it('keeps no request or answer body for Mailsort and keeps them for Todofy', async () => {
+    const mail = await harness.forCaller('mailsort').generate({ model: gemini, input: 'Synthetic masked mail' });
+    expect(await harness.owner.getRequest({ name: mail.name })).toMatchObject({
+      app: 'mailsort',
+      contentAvailable: false,
+    });
+    expect((await harness.bucket.list()).objects).toHaveLength(0);
+    const task = await harness.forCaller('todofy').generate({ model: gemini, input: 'Synthetic task text' });
+    expect(await harness.owner.getRequest({ name: task.name })).toMatchObject({
+      app: 'todofy',
+      contentAvailable: true,
+    });
+    expect((await harness.bucket.list()).objects).toHaveLength(1);
+  });
+
+  it('raises the spend and key signals from the request ledger', async () => {
+    const haiku = 'claude-haiku-5-5';
+    const started = Date.now() - 10_000;
+    // budget.json: Anthropic stops at $95 (80% is $76), OpenAI at $10; Newsletter's cap is $35, the private jobs' $40
+    // and the console's $2, so all three of these callers are at their caps.
+    await seedCost(harness, 40_000_000, { model: 'claude-sonnet-5-5', app: 'newsletter', started });
+    await seedCost(harness, 40_000_000, { model: haiku, app: 'private-jobs', started });
+    await seedCost(harness, 10_000_000, { started });
+    // A Gemini key refused once before a success is no longer refused; the Claude key's three refusals stand.
+    await seedCost(harness, 0, { model: gemini, state: 'failed', reason: 'MODEL_AUTH', started: started + 1 });
+    await seedCost(harness, 0, { model: gemini, started: started + 2 });
+    for (const offset of [3, 4, 5])
+      await seedCost(harness, 0, { model: haiku, state: 'failed', reason: 'MODEL_AUTH', started: started + offset });
+    const ops = await harness.mf.getWorker('router-ops-probe');
+    type Status = {
+      counters: Record<string, number>;
+      signals: { code: string; severity: string; metrics: Record<string, number> }[];
+    };
+    const status = (await (await ops.fetch(origin)).json()) as Status;
+    expect(status.counters).toMatchObject({
+      anthropic_estimated_month_usd: 80,
+      openai_estimated_month_usd: 10,
+      gemini_estimated_month_usd: 0,
+    });
+    expect(status.signals).toEqual(
+      expect.arrayContaining([
+        { code: 'anthropic_spend_80', severity: 'warning', metrics: { percent: 84 } },
+        { code: 'api_spend_limit', severity: 'warning', metrics: { openai_estimated_month_usd: 10 } },
+        { code: 'caller_spend_limit', severity: 'warning', metrics: { count: 3 } },
+        { code: 'provider_auth_failed', severity: 'critical', metrics: { anthropic_auth_failures: 3 } },
+      ]),
+    );
+    expect(status.signals.map((signal) => signal.code)).not.toContain('machine_credential_short');
+    await seedCost(harness, 0, { model: haiku, started: started + 6 });
+    const cleared = (await (await ops.fetch(origin)).json()) as Status;
+    expect(cleared.signals.map((signal) => signal.code)).not.toContain('provider_auth_failed');
+  });
+});
+
+it('accepts the optional previous Newsletter token and flags a short one', async () => {
+  const previous = 'synthetic-short-previous';
+  const harness = await startHarness({ previousToken: previous });
+  try {
+    const list = (token: string) =>
+      harness.mf.dispatchFetch(origin + '/api/model/v1/models', { headers: { authorization: `Bearer ${token}` } });
+    expect((await list(machineToken)).status).toBe(200);
+    expect((await list(previous)).status).toBe(200);
+    expect((await list('synthetic-other-token')).status).toBe(401);
+    const ops = await harness.mf.getWorker('router-ops-probe');
+    const status = (await (await ops.fetch(origin)).json()) as { signals: { code: string }[] };
+    expect(status.signals).toContainEqual({ code: 'machine_credential_short', severity: 'warning', metrics: {} });
+  } finally {
+    await harness.dispose();
+  }
+});

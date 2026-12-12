@@ -1,3 +1,5 @@
+/* A selector part inside :where() only scopes or places its rule and adds no weight: the rule ranks with the others
+   for the same element, and their order decides between them (stylelint no-descending-specificity). */
 .task-children {
   margin-top: 16px;
 }
@@ -11,7 +13,7 @@
   margin: 0 0 8px;
   font-size: 13px;
 }
-.task-child-group h3 > span {
+.task-child-group :where(h3) > span {
   font-size: 11px;
   font-weight: 400;
   color: var(--subtle);
@@ -51,8 +53,8 @@
 .child-drag:active {
   cursor: grabbing;
 }
-.task-child-row:hover .child-drag,
-.child-drag:focus-visible {
+.child-drag:focus-visible,
+.task-child-row:hover .child-drag {
   opacity: 1;
 }
 @media (hover: none) {
@@ -80,8 +82,8 @@
 .child-delete {
   opacity: 0.6;
 }
-.task-child-row:hover .child-delete,
-.child-delete:focus-visible {
+.child-delete:focus-visible,
+.task-child-row:hover .child-delete {
   opacity: 1;
 }
 .child-delete-confirm {

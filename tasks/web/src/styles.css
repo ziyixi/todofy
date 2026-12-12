@@ -5,6 +5,8 @@
  * The page opts in to the shared night scheme (data-color-scheme="auto" in index.html): the tokens turn dark, and
  * the one night block at the end lifts the Todoist colours (--tasks-*) to the same contrast on the night paper.
  */
+/* A selector part inside :where() only scopes or places its rule and adds no weight: the rule ranks with the others
+   for the same element, and their order decides between them (stylelint no-descending-specificity). */
 :root {
   font-family: var(--pc-font-sans);
   color: var(--pc-fg);
@@ -378,8 +380,12 @@ h1 {
   color: var(--faint);
   cursor: grab;
 }
-.task-row:hover .drag-handle,
-.drag-handle:focus-visible {
+.drag-handle,
+.child-drag {
+  touch-action: none;
+}
+.drag-handle:focus-visible,
+.task-row:hover .drag-handle {
   opacity: 1;
 }
 .task-select {
@@ -475,9 +481,6 @@ h1 {
   flex: 1;
   border: 0;
   padding: 8px 0;
-  outline: none;
-}
-.search-box input:focus-visible {
   outline: none;
 }
 .week-switcher {
@@ -636,15 +639,6 @@ h1 {
   width: 100%;
   border-color: transparent;
 }
-.task-properties select:hover,
-.task-properties input:hover {
-  background: var(--pc-hover);
-}
-.task-properties select:focus,
-.task-properties input:focus {
-  background: var(--pc-surface);
-  border-color: var(--pc-focus);
-}
 .selected-labels {
   display: flex;
   flex-wrap: wrap;
@@ -678,7 +672,7 @@ h1 {
   font-size: 12px;
   color: var(--muted);
 }
-.subtasks h3 span {
+.subtasks :where(h3) span {
   color: var(--faint);
   font-weight: 400;
   padding-left: 6px;
@@ -782,7 +776,7 @@ h1 {
   color: var(--muted);
   font-variant-numeric: tabular-nums;
 }
-.catalog-row > a > span {
+.catalog-row > :where(a) > span {
   flex: 1;
   min-width: 0;
 }
@@ -946,8 +940,10 @@ h1 {
   *,
   *::before,
   *::after {
+    /* stylelint-disable declaration-no-important -- reduced motion outranks every animating rule and inline style. */
     animation-duration: 0.001ms !important;
     transition-duration: 0.001ms !important;
+    /* stylelint-enable declaration-no-important */
   }
 }
 
@@ -1306,10 +1302,6 @@ h1 {
 .task-swipe-hint.is-schedule.is-ready {
   background: var(--accent);
 }
-.drag-handle,
-.child-drag {
-  touch-action: none;
-}
 @media (hover: none) {
   .drag-handle {
     opacity: 1;
@@ -1318,6 +1310,16 @@ h1 {
     top: 11px;
     height: 28px;
   }
+}
+/* The task fields' states, after every rule above that styles a field. */
+.task-properties select:hover,
+.task-properties input:hover {
+  background: var(--pc-hover);
+}
+.task-properties select:focus,
+.task-properties input:focus {
+  background: var(--pc-surface);
+  border-color: var(--pc-focus);
 }
 
 /* Night (the shared scheme the page opts in to): Todoist's colours lifted to the same contrast on the night paper,

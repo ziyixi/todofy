@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
 import { ArrowRight, CheckCircle2, Clock3, RefreshCw, RotateCcw, TriangleAlert } from 'lucide-react';
 import { AttemptResult } from '@ziyixi/proto/mailhero/ui/v2/delivery_pb';
+import type { Overview } from '@ziyixi/proto/mailhero/ui/v2/settings_pb';
 import {
   SummarizeDeliveryAttemptsRequest_Granularity,
   type SummarizeDeliveryAttemptsResponse,
@@ -177,14 +178,11 @@ export default function DashboardPage() {
   });
   // A zone the Worker's Intl lacks: recompute the window in UTC instead of failing.
   const zoneError = stats.isError && zoneRefusal(stats.error) && activeWindow.tz !== 'UTC';
-  useEffect(() => {
-    if (zoneError) setZoneRefused(true);
-  }, [zoneError]);
+  // Adjusted while rendering, so the refused window never reaches the screen.
+  if (zoneError && !zoneRefused) setZoneRefused(true);
   const shownZone = stats.data ? stats.data.timeZone : activeWindow.tz,
     local = shownZone === browser;
   const zoneWords = local ? '浏览器时区' : ' UTC ';
-  const total = stats.data ? countAll(stats.data.totals) : 0;
-  const maxBucket = Math.max(1, ...(stats.data?.buckets.map((item) => countAll(item.counts)) || []));
   // The range the Worker counted: the drill-downs ask for exactly it. A DST day lasts 23 or 25 hours, so a bucket's
   // end is the API's, never its start + 24 h.
   const from = timeOf(stats.data?.startTime) ?? activeWindow.from,
@@ -216,47 +214,18 @@ export default function DashboardPage() {
           </Button>
         }
       />
-      <div className="dashboard-toolbar" aria-label="统计时段">
-        <div className="dashboard-periods">
-          {periodOptions.map((option) => (
-            <button
-              type="button"
-              key={option.value}
-              className={`dashboard-period ${period === option.value ? 'active' : ''}`}
-              aria-pressed={period === option.value}
-              onClick={() => choosePeriod(option.value)}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        <span className="dashboard-timezone">
-          {local
-            ? `时间按浏览器时区 ${shownZone}（${zoneAbbreviation(new Date(asOf), shownZone)}）`
-            : '浏览器时区无法用于统计，时间按 UTC 显示'}
-        </span>
-      </div>
+      <PeriodToolbar period={period} choose={choosePeriod} zone={local ? shownZone : null} asOf={asOf} />
       {period === 'custom' && (
-        <form className="dashboard-date-form" onSubmit={applyCustom}>
-          <label>
-            开始日期 <input type="date" value={draftFrom} onChange={(event) => setDraftFrom(event.target.value)} />
-          </label>
-          <label>
-            结束日期（含） <input type="date" value={draftTo} onChange={(event) => setDraftTo(event.target.value)} />
-          </label>
-          <Button
-            variant="secondary"
-            type="submit"
-            disabled={!validation.value || (draftFrom === chosenCustom.from && draftTo === chosenCustom.to)}
-          >
-            应用日期
-          </Button>
-          {validation.error && (
-            <span className="dashboard-date-error" role="alert">
-              {validation.error}
-            </span>
-          )}
-        </form>
+        <CustomDates
+          from={draftFrom}
+          to={draftTo}
+          setFrom={setDraftFrom}
+          setTo={setDraftTo}
+          chosen={chosenCustom}
+          invalid={!validation.value}
+          error={validation.error}
+          apply={applyCustom}
+        />
       )}
       <div className="dashboard-range">
         <Clock3 size={15} />
@@ -274,175 +243,310 @@ export default function DashboardPage() {
           <ErrorState error={stats.error} retry={() => void stats.refetch()} />
         </Card>
       ) : (
-        <>
-          <div className="dashboard-metrics">
-            {/* Each tile is named by what it shows (the result, its count, what it means, 查看相关事件), not by a separate
-                label: a label must hold the visible text (WCAG 2.5.3). */}
-            {metrics.map(({ result, detail, icon: Icon }) => (
-              <Link
-                to={drilldown(result, from, to)}
-                className={`dashboard-metric dashboard-metric-${resultName(result)}`}
-                key={result}
-              >
-                <span className="dashboard-metric-top">
-                  <span>{resultLabel(result)}的尝试</span>
-                  <Icon size={19} />
-                </span>
-                <strong>{countOf(stats.data.totals, result).toLocaleString('zh-CN')}</strong>
-                <small>{detail}</small>
-                <span className="dashboard-metric-action">
-                  查看相关事件 <ArrowRight size={14} />
-                </span>
-              </Link>
-            ))}
-          </div>
-          {countOf(stats.data.totals, AttemptResult.UNKNOWN) > 0 && (
-            <div className="dashboard-unknown" role="status">
-              <TriangleAlert size={17} />
-              <span>
-                另有 <strong>{countOf(stats.data.totals, AttemptResult.UNKNOWN)}</strong>{' '}
-                次尝试结果不明（可能在请求中断时发生），需要逐条核对。
-              </span>
-              <Link to={drilldown(AttemptResult.UNKNOWN, from, to)}>
-                查看事件 <ArrowRight size={14} />
-              </Link>
-            </div>
-          )}
-          {overview.data && (
-            <div className="dashboard-current-status">
-              <span>
-                当前已停止的事件：<strong>{overview.data.failedDeliveryCount}</strong>{' '}
-                条。这里按事件当前状态计数，也包括未发出 HTTP 请求就停止的事件。
-              </span>
-              <Link to="/deliveries?status=failed">
-                查看当前失败事件 <ArrowRight size={14} />
-              </Link>
-            </div>
-          )}
-          {total === 0 ? (
-            <Card>
-              <Empty
-                title="这段时间没有投递尝试"
-                detail="新邮件进入转发流程后，这里会显示 webhook 尝试。仅归档的邮件不会计入。"
-                action={
-                  <Link className="button button-secondary" to="/deliveries">
-                    查看投递记录
-                  </Link>
-                }
-              />
-            </Card>
-          ) : (
-            <Card className="dashboard-chart-card">
-              <div className="dashboard-chart-heading">
-                <div>
-                  <h2>投递趋势</h2>
-                  <p>每一段显示按{zoneWords}划分的小时或日期内完成的尝试；一次事件可能发生多次尝试。</p>
-                </div>
-                <Link className="text-link" to="/deliveries">
-                  全部记录 <ArrowRight size={15} />
-                </Link>
-              </div>
-              <div className="dashboard-legend" aria-hidden="true">
-                {ATTEMPT_RESULTS.filter(
-                  (result) => result !== AttemptResult.UNKNOWN || countOf(stats.data.totals, result) > 0,
-                ).map((result) => (
-                  <span key={result} className={resultName(result)}>
-                    {resultLabel(result)}
-                  </span>
-                ))}
-              </div>
-              <div className="dashboard-chart-scroll" role="region" aria-label="投递尝试图" tabIndex={0}>
-                <div
-                  className="dashboard-chart"
-                  role="img"
-                  aria-label={`此区间共 ${total} 次投递尝试：${ATTEMPT_RESULTS.map((result) => `${resultLabel(result)} ${countOf(stats.data.totals, result)} 次`).join('，')}。每个时段的精确值见下方明细表。`}
-                >
-                  {stats.data.buckets.map((item, index) => {
-                    const start = timeOf(item.startTime) ?? '';
-                    return (
-                      <div className="dashboard-chart-column" key={start}>
-                        <div className="dashboard-bar-stack">
-                          {ATTEMPT_RESULTS.map(
-                            (result) =>
-                              countOf(item.counts, result) > 0 && (
-                                <span
-                                  key={result}
-                                  className={`dashboard-bar-${resultName(result)}`}
-                                  style={{ height: `${(countOf(item.counts, result) / maxBucket) * 100}%` }}
-                                />
-                              ),
-                          )}
-                        </div>
-                        <span className="dashboard-chart-label">
-                          {index % Math.max(1, Math.ceil(stats.data.buckets.length / 8)) === 0 ||
-                          index === stats.data.buckets.length - 1
-                            ? bucketLabel(start, granularity, shownZone)
-                            : '\u00a0'}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-              <details className="dashboard-details">
-                <summary>查看每个时段的准确数量</summary>
-                <div className="table-wrap">
-                  <table className="data-table dashboard-table">
-                    <caption>按{zoneWords}时段统计的投递尝试；数字可打开对应投递事件</caption>
-                    <thead>
-                      <tr>
-                        <th scope="col">时段（{shownZone}）</th>
-                        {ATTEMPT_RESULTS.map((result) => (
-                          <th scope="col" key={result}>
-                            {resultLabel(result)}
-                          </th>
-                        ))}
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {stats.data.buckets.map((item) => {
-                        const start = timeOf(item.startTime) ?? '',
-                          end = timeOf(item.endTime) ?? to,
-                          label = bucketLabel(start, granularity, shownZone, true);
-                        return (
-                          <tr key={start}>
-                            <th scope="row">{label}</th>
-                            {ATTEMPT_RESULTS.map((result) => {
-                              const count = countOf(item.counts, result);
-                              return (
-                                <td key={result}>
-                                  {count ? (
-                                    <Link
-                                      to={drilldown(
-                                        result,
-                                        new Date(Math.max(Date.parse(start), Date.parse(from))).toISOString(),
-                                        end,
-                                      )}
-                                      aria-label={`${label} ${resultLabel(result)} ${count} 次，查看相关事件`}
-                                    >
-                                      {count}
-                                    </Link>
-                                  ) : (
-                                    '0'
-                                  )}
-                                </td>
-                              );
-                            })}
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </details>
-            </Card>
-          )}
-          <p className="dashboard-scope">
-            只统计真实邮件的 webhook 请求；连接测试和未发出的任务不计入。成功指目标服务返回 2xx
-            并接管请求，不表示下游业务已经完成。图表按尝试计数，点击数字打开相关事件；同一事件重试多次时，事件列表条数可能小于这里的次数。旧版记录中，部分显示为“进入重试”的尝试可能当时已耗尽重试额度；历史结果无法可靠补算。
-          </p>
-        </>
+        <AttemptStats
+          data={stats.data}
+          overview={overview.data}
+          range={{ from, to }}
+          granularity={granularity}
+          shownZone={shownZone}
+          zoneWords={zoneWords}
+        />
       )}
     </>
+  );
+}
+
+/** The period buttons and the zone the dashboard counts in (null: UTC, because the browser's cannot be used). */
+function PeriodToolbar({
+  period,
+  choose,
+  zone,
+  asOf,
+}: {
+  period: Period;
+  choose: (next: Period) => void;
+  zone: string | null;
+  asOf: number;
+}) {
+  return (
+    <div className="dashboard-toolbar" aria-label="统计时段">
+      <div className="dashboard-periods">
+        {periodOptions.map((option) => (
+          <button
+            type="button"
+            key={option.value}
+            className={`dashboard-period ${period === option.value ? 'active' : ''}`}
+            aria-pressed={period === option.value}
+            onClick={() => choose(option.value)}
+          >
+            {option.label}
+          </button>
+        ))}
+      </div>
+      <span className="dashboard-timezone">
+        {zone
+          ? `时间按浏览器时区 ${zone}（${zoneAbbreviation(new Date(asOf), zone)}）`
+          : '浏览器时区无法用于统计，时间按 UTC 显示'}
+      </span>
+    </div>
+  );
+}
+
+/** The inclusive local dates of a custom window, applied together. */
+function CustomDates({
+  from,
+  to,
+  setFrom,
+  setTo,
+  chosen,
+  invalid,
+  error,
+  apply,
+}: {
+  from: string;
+  to: string;
+  setFrom: (value: string) => void;
+  setTo: (value: string) => void;
+  chosen: { from: string; to: string };
+  invalid: boolean;
+  error: string | null;
+  apply: (event: FormEvent) => void;
+}) {
+  return (
+    <form className="dashboard-date-form" onSubmit={apply}>
+      <label>
+        开始日期 <input type="date" value={from} onChange={(event) => setFrom(event.target.value)} />
+      </label>
+      <label>
+        结束日期（含） <input type="date" value={to} onChange={(event) => setTo(event.target.value)} />
+      </label>
+      <Button variant="secondary" type="submit" disabled={invalid || (from === chosen.from && to === chosen.to)}>
+        应用日期
+      </Button>
+      {error && (
+        <span className="dashboard-date-error" role="alert">
+          {error}
+        </span>
+      )}
+    </form>
+  );
+}
+
+/** What the Worker counted, and how the page labels it. */
+interface CountedRange {
+  data: SummarizeDeliveryAttemptsResponse;
+  range: { from: string; to: string };
+  granularity: Window['bucket'];
+  shownZone: string;
+  zoneWords: string;
+}
+
+/** The counted attempts: metrics, notices, the chart and its exact table. */
+function AttemptStats({ overview, ...counted }: CountedRange & { overview: Overview | undefined }) {
+  const {
+    data,
+    range: { from, to },
+  } = counted;
+  const total = countAll(data.totals);
+  return (
+    <>
+      <div className="dashboard-metrics">
+        {/* Each tile is named by what it shows (the result, its count, what it means, 查看相关事件), not by a separate
+            label: a label must hold the visible text (WCAG 2.5.3). */}
+        {metrics.map(({ result, detail, icon: Icon }) => (
+          <Link
+            to={drilldown(result, from, to)}
+            className={`dashboard-metric dashboard-metric-${resultName(result)}`}
+            key={result}
+          >
+            <span className="dashboard-metric-top">
+              <span>{resultLabel(result)}的尝试</span>
+              <Icon size={19} />
+            </span>
+            <strong>{countOf(data.totals, result).toLocaleString('zh-CN')}</strong>
+            <small>{detail}</small>
+            <span className="dashboard-metric-action">
+              查看相关事件 <ArrowRight size={14} />
+            </span>
+          </Link>
+        ))}
+      </div>
+      {countOf(data.totals, AttemptResult.UNKNOWN) > 0 && (
+        <div className="dashboard-unknown" role="status">
+          <TriangleAlert size={17} />
+          <span>
+            另有 <strong>{countOf(data.totals, AttemptResult.UNKNOWN)}</strong>{' '}
+            次尝试结果不明（可能在请求中断时发生），需要逐条核对。
+          </span>
+          <Link to={drilldown(AttemptResult.UNKNOWN, from, to)}>
+            查看事件 <ArrowRight size={14} />
+          </Link>
+        </div>
+      )}
+      {overview && (
+        <div className="dashboard-current-status">
+          <span>
+            当前已停止的事件：<strong>{overview.failedDeliveryCount}</strong> 条。这里按事件当前状态计数，也包括未发出
+            HTTP 请求就停止的事件。
+          </span>
+          <Link to="/deliveries?status=failed">
+            查看当前失败事件 <ArrowRight size={14} />
+          </Link>
+        </div>
+      )}
+      {total === 0 ? (
+        <Card>
+          <Empty
+            title="这段时间没有投递尝试"
+            detail="新邮件进入转发流程后，这里会显示 webhook 尝试。仅归档的邮件不会计入。"
+            action={
+              <Link className="button button-secondary" to="/deliveries">
+                查看投递记录
+              </Link>
+            }
+          />
+        </Card>
+      ) : (
+        <AttemptChartCard {...counted} total={total} />
+      )}
+      <p className="dashboard-scope">
+        只统计真实邮件的 webhook 请求；连接测试和未发出的任务不计入。成功指目标服务返回 2xx
+        并接管请求，不表示下游业务已经完成。图表按尝试计数，点击数字打开相关事件；同一事件重试多次时，事件列表条数可能小于这里的次数。旧版记录中，部分显示为“进入重试”的尝试可能当时已耗尽重试额度；历史结果无法可靠补算。
+      </p>
+    </>
+  );
+}
+
+/** The attempts by period as stacked bars, with the exact counts in a table below. */
+function AttemptChartCard({ total, ...counted }: CountedRange & { total: number }) {
+  const { data, zoneWords } = counted;
+  return (
+    <Card className="dashboard-chart-card">
+      <div className="dashboard-chart-heading">
+        <div>
+          <h2>投递趋势</h2>
+          <p>每一段显示按{zoneWords}划分的小时或日期内完成的尝试；一次事件可能发生多次尝试。</p>
+        </div>
+        <Link className="text-link" to="/deliveries">
+          全部记录 <ArrowRight size={15} />
+        </Link>
+      </div>
+      <div className="dashboard-legend" aria-hidden="true">
+        {ATTEMPT_RESULTS.filter((result) => result !== AttemptResult.UNKNOWN || countOf(data.totals, result) > 0).map(
+          (result) => (
+            <span key={result} className={resultName(result)}>
+              {resultLabel(result)}
+            </span>
+          ),
+        )}
+      </div>
+      <AttemptChart data={data} total={total} granularity={counted.granularity} shownZone={counted.shownZone} />
+      <AttemptTable {...counted} />
+    </Card>
+  );
+}
+
+function AttemptChart({
+  data,
+  total,
+  granularity,
+  shownZone,
+}: {
+  data: SummarizeDeliveryAttemptsResponse;
+  total: number;
+  granularity: Window['bucket'];
+  shownZone: string;
+}) {
+  const maxBucket = Math.max(1, ...data.buckets.map((item) => countAll(item.counts)));
+  return (
+    <div className="dashboard-chart-scroll" role="region" aria-label="投递尝试图" tabIndex={0}>
+      <div
+        className="dashboard-chart"
+        role="img"
+        aria-label={`此区间共 ${total} 次投递尝试：${ATTEMPT_RESULTS.map((result) => `${resultLabel(result)} ${countOf(data.totals, result)} 次`).join('，')}。每个时段的精确值见下方明细表。`}
+      >
+        {data.buckets.map((item, index) => {
+          const start = timeOf(item.startTime) ?? '';
+          return (
+            <div className="dashboard-chart-column" key={start}>
+              <div className="dashboard-bar-stack">
+                {ATTEMPT_RESULTS.map(
+                  (result) =>
+                    countOf(item.counts, result) > 0 && (
+                      <span
+                        key={result}
+                        className={`dashboard-bar-${resultName(result)}`}
+                        style={{ height: `${(countOf(item.counts, result) / maxBucket) * 100}%` }}
+                      />
+                    ),
+                )}
+              </div>
+              <span className="dashboard-chart-label">
+                {index % Math.max(1, Math.ceil(data.buckets.length / 8)) === 0 || index === data.buckets.length - 1
+                  ? bucketLabel(start, granularity, shownZone)
+                  : '\u00a0'}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+/** Each period's counts, each linking to the deliveries with such an attempt in it. */
+function AttemptTable({ data, range: { from, to }, granularity, shownZone, zoneWords }: CountedRange) {
+  return (
+    <details className="dashboard-details">
+      <summary>查看每个时段的准确数量</summary>
+      <div className="table-wrap">
+        <table className="data-table dashboard-table">
+          <caption>按{zoneWords}时段统计的投递尝试；数字可打开对应投递事件</caption>
+          <thead>
+            <tr>
+              <th scope="col">时段（{shownZone}）</th>
+              {ATTEMPT_RESULTS.map((result) => (
+                <th scope="col" key={result}>
+                  {resultLabel(result)}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {data.buckets.map((item) => {
+              const start = timeOf(item.startTime) ?? '',
+                end = timeOf(item.endTime) ?? to,
+                label = bucketLabel(start, granularity, shownZone, true);
+              return (
+                <tr key={start}>
+                  <th scope="row">{label}</th>
+                  {ATTEMPT_RESULTS.map((result) => {
+                    const count = countOf(item.counts, result);
+                    return (
+                      <td key={result}>
+                        {count ? (
+                          <Link
+                            to={drilldown(
+                              result,
+                              new Date(Math.max(Date.parse(start), Date.parse(from))).toISOString(),
+                              end,
+                            )}
+                            aria-label={`${label} ${resultLabel(result)} ${count} 次，查看相关事件`}
+                          >
+                            {count}
+                          </Link>
+                        ) : (
+                          '0'
+                        )}
+                      </td>
+                    );
+                  })}
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </details>
   );
 }

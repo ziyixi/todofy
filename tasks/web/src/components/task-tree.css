@@ -19,9 +19,6 @@
 .task-expand svg {
   transition: transform 120ms;
 }
-.task-expand[aria-expanded='true'] svg {
-  transform: rotate(90deg);
-}
 /* An expanded branch: children indented under the parent's circle, compact rows, no box. */
 .task-child-list {
   list-style: none;
@@ -90,8 +87,8 @@
   opacity: 0;
   color: var(--muted);
 }
-.task-step-row:hover .task-step-delete,
-.task-step-delete:focus-visible {
+.task-step-delete:focus-visible,
+.task-step-row:hover .task-step-delete {
   opacity: 1;
 }
 .task-step-confirm {
@@ -190,4 +187,8 @@
 .nav-item[data-task-drop='true'] {
   background: var(--selected);
   box-shadow: inset 0 0 0 2px var(--accent);
+}
+/* The expanded branch's chevron, after the less specific rules for the other icons. */
+.task-expand[aria-expanded='true'] svg {
+  transform: rotate(90deg);
 }

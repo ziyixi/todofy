@@ -3,21 +3,18 @@ import { useEffect, useState } from 'react';
 import {
   CPU_HINT_US,
   CPU_LIMIT_US,
-  DRIFT_UTC_HOUR,
   ERROR_RATE_CRITICAL_PERCENT,
   ERROR_RATE_MIN_REQUESTS,
   ERROR_RATE_WARN_PERCENT,
   WORKERS_QUERY_LIMIT,
   type CloudflareView as CloudflareViewData,
-  type Drift,
   type QuotaPlan,
   type ResourceRow,
   type WorkerRow,
 } from '../../../worker/src/api-types.ts';
-import { DriftCategory, DriftCategorySchema } from '@ziyixi/proto/dashboard/ui/v1/cloudflare_view_pb';
-import { wireEnum } from '@ziyixi/proto/wire-json';
 import { ApiError } from '../api/client';
 import { useRefreshCloudflare, useSwitchQuotaPlan } from '../api/queries';
+import { DriftPanel } from '../components/DriftPanel';
 import { QuotaGroups } from '../components/QuotaBars';
 import { UsagePanel } from '../components/UsagePanel';
 import { LevelMark } from '../components/status';
@@ -33,16 +30,7 @@ import {
   formatPercent,
   formatUtcDay,
 } from '../lib/format';
-import {
-  DRIFT_CATEGORY,
-  DRIFT_STATUS,
-  QUOTA,
-  USAGE_STATUS,
-  driftErrorLabel,
-  driftFindingText,
-  guardReasonLabel,
-  usageErrorLabel,
-} from '../lib/labels';
+import { QUOTA, USAGE_STATUS, guardReasonLabel, usageErrorLabel } from '../lib/labels';
 import {
   appHash,
   flowOf,
@@ -54,11 +42,6 @@ import {
   workerOf,
   type Reg,
 } from '../lib/registry';
-
-/** Configuration categories in the IDL's order; account history is displayed separately. */
-const DRIFT_CATEGORIES = wireEnum(DriftCategorySchema, DriftCategory).names.filter(
-  (category) => category !== 'account_changes',
-);
 
 function errorText(error: unknown): string {
   if (error instanceof ApiError) return error.requestId ? `${error.message}（请求 ${error.requestId}）` : error.message;
@@ -264,6 +247,210 @@ function SortHeader({
   );
 }
 
+/** A Worker's app (or 未登记) and its flows, in its row. */
+function WorkerApps({ reg, row, flows }: { reg: Reg; row: WorkerRow; flows: readonly string[] }) {
+  return (
+    <>
+      {row.entry ? (
+        <span className="worker-app">{nameOf(reg, row.entry)}</span>
+      ) : (
+        <span className="tag tag-unregistered" title="在注册表中登记后可归入应用">
+          未登记
+        </span>
+      )}
+      {flows.length > 0 ? (
+        <span className="flow-tags">
+          {flows.map((name) => (
+            <span key={name} className="flow-tag">
+              {name}
+            </span>
+          ))}
+        </span>
+      ) : null}
+    </>
+  );
+}
+
+/** Why a Worker's Durable Object requests failed, if they did: the statuses, else the count of errors. */
+function DoRequestsNote({ row }: { row: WorkerRow }) {
+  const doStatuses = statusParts(row.do_exceeded_resources, row.do_client_disconnected, row.do_script_exception);
+  if (doStatuses.length > 0) return <span className="small muted cell-note">{doStatuses.join(' · ')}</span>;
+  return row.do_errors ? <span className="small muted cell-note">错误 {formatNumber(row.do_errors)}</span> : null;
+}
+
+/** Phone: the card's second line is 请求 · 错误 · p99; the rest is behind this disclosure. */
+function WorkerMore({
+  row,
+  flows,
+  errors,
+  now,
+}: {
+  row: WorkerRow;
+  flows: readonly string[];
+  errors: { text: string; note: string | null };
+  now: Date;
+}) {
+  return (
+    <details className="more">
+      <summary>
+        更多<span className="visually-hidden">：{row.script}</span>
+      </summary>
+      <dl className="worker-more-list">
+        {flows.length > 0 ? (
+          <>
+            <dt>流程</dt>
+            <dd>{flows.join('、')}</dd>
+          </>
+        ) : null}
+        <dt>子请求</dt>
+        <dd>{formatNumber(row.subrequests)}</dd>
+        <dt>DO 请求</dt>
+        <dd>{row.do_requests === null ? '—' : formatNumber(row.do_requests)}</dd>
+        <dt>最近有请求</dt>
+        <dd>{lastActive(row, now)}</dd>
+        {errors.note ? (
+          <>
+            <dt>错误说明</dt>
+            <dd>{errors.note}</dd>
+          </>
+        ) : null}
+      </dl>
+    </details>
+  );
+}
+
+/** What the table of Workers shows: its rows in their order, the sort, the Worker in focus, the plan and the time. */
+interface WorkersGridProps {
+  reg: Reg;
+  rows: readonly WorkerRow[];
+  sort: { key: SortKey; descending: boolean };
+  onSort: (key: SortKey) => void;
+  focus?: string;
+  now: Date;
+  plan: QuotaPlan;
+}
+
+/** The Workers in a table with their totals; on a phone each row is a card. */
+function WorkersGrid({ reg, rows, sort, onSort, focus, now, plan }: WorkersGridProps) {
+  const total = rows.reduce(
+    (sum, row) => ({
+      requests: sum.requests + row.requests,
+      errors: sum.errors + row.errors,
+      subrequests: sum.subrequests + row.subrequests,
+      doRequests: sum.doRequests + (row.do_requests ?? 0),
+    }),
+    { requests: 0, errors: 0, subrequests: 0, doRequests: 0 },
+  );
+  /* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role -- The phone
+     layout sets `display` on the table's elements, which drops their table semantics in browsers; the explicit table
+     roles keep them. */
+  return (
+    <table className="workers" role="table">
+      <thead role="rowgroup">
+        <tr role="row">
+          <th role="columnheader" scope="col">
+            Worker
+          </th>
+          <th role="columnheader" scope="col">
+            所属应用 / 流程
+          </th>
+          <SortHeader label="今日请求" column="requests" sort={sort} onSort={onSort} className="num" />
+          <SortHeader label="错误" column="errors" sort={sort} onSort={onSort} />
+          <SortHeader
+            label={plan === 'paid' ? 'CPU p50 / p99' : 'CPU p50 / p99（上限 10 ms）'}
+            column="cpu"
+            sort={sort}
+            onSort={onSort}
+          />
+          <SortHeader label="子请求" column="subrequests" sort={sort} onSort={onSort} className="num" />
+          <th role="columnheader" scope="col" className="num">
+            DO 请求
+          </th>
+          <th role="columnheader" scope="col">
+            最近有请求
+          </th>
+          <th role="columnheader" scope="col" className="phone-only">
+            更多
+          </th>
+        </tr>
+      </thead>
+      <tbody role="rowgroup">
+        {rows.map((row) => {
+          const worker = workerOf(reg, row.script);
+          const flows = (worker?.flows ?? []).map((id) => flowOf(reg, id)?.name ?? id);
+          const errors = errorCell(row);
+          const alarm = row.level === 'warning' || row.level === 'critical';
+          return (
+            <tr
+              key={row.script}
+              id={`worker-${row.script}`}
+              role="row"
+              className={focus === row.script ? 'row-focus' : undefined}
+              aria-current={focus === row.script ? 'true' : undefined}
+            >
+              <th role="rowheader" scope="row" data-label="Worker">
+                <code>{row.script}</code>
+              </th>
+              <td role="cell" data-label="所属应用">
+                <WorkerApps reg={reg} row={row} flows={flows} />
+              </td>
+              <td role="cell" data-label="今日请求" className="num strong">
+                {formatNumber(row.requests)}
+              </td>
+              <td role="cell" data-label="错误">
+                <span className={row.errors > 0 ? 'strong' : undefined}>{errors.text}</span>
+                {alarm ? <LevelMark level={row.level} size={10} className="worker-level" /> : null}
+                {errors.note ? <span className="small muted cell-note">{errors.note}</span> : null}
+              </td>
+              <td role="cell" data-label="CPU">
+                <CpuCell row={row} plan={plan} />
+              </td>
+              <td role="cell" data-label="子请求" className="num">
+                {formatNumber(row.subrequests)}
+              </td>
+              <td role="cell" data-label="DO 请求" className="num">
+                {row.do_requests === null ? '—' : formatNumber(row.do_requests)}
+                <DoRequestsNote row={row} />
+              </td>
+              <td role="cell" data-label="最近有请求">
+                {lastActive(row, now)}
+              </td>
+              {/* Phone: the card's second line is 请求 · 错误 · p99; the rest is behind this disclosure. */}
+              <td role="cell" className="phone-only worker-more">
+                <WorkerMore row={row} flows={flows} errors={errors} now={now} />
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+      <tfoot role="rowgroup">
+        <tr role="row">
+          <th role="rowheader" scope="row">
+            合计
+          </th>
+          <td role="cell" className="cell-empty" />
+          <td role="cell" data-label="今日请求" className="num">
+            {formatNumber(total.requests)}
+          </td>
+          <td role="cell" data-label="错误">
+            {formatNumber(total.errors)}
+          </td>
+          <td role="cell" className="cell-empty" />
+          <td role="cell" data-label="子请求" className="num">
+            {formatNumber(total.subrequests)}
+          </td>
+          <td role="cell" data-label="DO 请求" className="num">
+            {formatNumber(total.doRequests)}
+          </td>
+          <td role="cell" className="cell-empty" />
+          <td role="cell" className="cell-empty phone-only" />
+        </tr>
+      </tfoot>
+    </table>
+  );
+  /* eslint-enable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */
+}
+
 function WorkersTable({
   reg,
   data,
@@ -282,16 +469,6 @@ function WorkersTable({
     setSort((current) => (current.key === key ? { key, descending: !current.descending } : { key, descending: true }));
   const rows = sortWorkers(data.workers, sort.key, sort.descending);
   const unavailable = data.usage.status === 'unavailable' || data.usage.status === 'not_configured';
-  const total = rows.reduce(
-    (sum, row) => ({
-      requests: sum.requests + row.requests,
-      errors: sum.errors + row.errors,
-      subrequests: sum.subrequests + row.subrequests,
-      doRequests: sum.doRequests + (row.do_requests ?? 0),
-    }),
-    { requests: 0, errors: 0, subrequests: 0, doRequests: 0 },
-  );
-
   useEffect(() => {
     if (!focus) return;
     document.getElementById(`worker-${focus}`)?.scrollIntoView?.({ block: 'center' });
@@ -322,162 +499,7 @@ function WorkersTable({
         </p>
       ) : (
         <div className="panel table-wrap">
-          {/* eslint-disable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role -- The
-              phone layout sets `display` on the table's elements, which drops their table semantics in browsers; the
-              explicit table roles keep them. */}
-          <table className="workers" role="table">
-            <thead role="rowgroup">
-              <tr role="row">
-                <th role="columnheader" scope="col">
-                  Worker
-                </th>
-                <th role="columnheader" scope="col">
-                  所属应用 / 流程
-                </th>
-                <SortHeader label="今日请求" column="requests" sort={sort} onSort={onSort} className="num" />
-                <SortHeader label="错误" column="errors" sort={sort} onSort={onSort} />
-                <SortHeader
-                  label={plan === 'paid' ? 'CPU p50 / p99' : 'CPU p50 / p99（上限 10 ms）'}
-                  column="cpu"
-                  sort={sort}
-                  onSort={onSort}
-                />
-                <SortHeader label="子请求" column="subrequests" sort={sort} onSort={onSort} className="num" />
-                <th role="columnheader" scope="col" className="num">
-                  DO 请求
-                </th>
-                <th role="columnheader" scope="col">
-                  最近有请求
-                </th>
-                <th role="columnheader" scope="col" className="phone-only">
-                  更多
-                </th>
-              </tr>
-            </thead>
-            <tbody role="rowgroup">
-              {rows.map((row) => {
-                const worker = workerOf(reg, row.script);
-                const flows = (worker?.flows ?? []).map((id) => flowOf(reg, id)?.name ?? id);
-                const errors = errorCell(row);
-                const alarm = row.level === 'warning' || row.level === 'critical';
-                return (
-                  <tr
-                    key={row.script}
-                    id={`worker-${row.script}`}
-                    role="row"
-                    className={focus === row.script ? 'row-focus' : undefined}
-                    aria-current={focus === row.script ? 'true' : undefined}
-                  >
-                    <th role="rowheader" scope="row" data-label="Worker">
-                      <code>{row.script}</code>
-                    </th>
-                    <td role="cell" data-label="所属应用">
-                      {row.entry ? (
-                        <span className="worker-app">{nameOf(reg, row.entry)}</span>
-                      ) : (
-                        <span className="tag tag-unregistered" title="在注册表中登记后可归入应用">
-                          未登记
-                        </span>
-                      )}
-                      {flows.length > 0 ? (
-                        <span className="flow-tags">
-                          {flows.map((name) => (
-                            <span key={name} className="flow-tag">
-                              {name}
-                            </span>
-                          ))}
-                        </span>
-                      ) : null}
-                    </td>
-                    <td role="cell" data-label="今日请求" className="num strong">
-                      {formatNumber(row.requests)}
-                    </td>
-                    <td role="cell" data-label="错误">
-                      <span className={row.errors > 0 ? 'strong' : undefined}>{errors.text}</span>
-                      {alarm ? <LevelMark level={row.level} size={10} className="worker-level" /> : null}
-                      {errors.note ? <span className="small muted cell-note">{errors.note}</span> : null}
-                    </td>
-                    <td role="cell" data-label="CPU">
-                      <CpuCell row={row} plan={plan} />
-                    </td>
-                    <td role="cell" data-label="子请求" className="num">
-                      {formatNumber(row.subrequests)}
-                    </td>
-                    <td role="cell" data-label="DO 请求" className="num">
-                      {row.do_requests === null ? '—' : formatNumber(row.do_requests)}
-                      {(() => {
-                        const doStatuses = statusParts(
-                          row.do_exceeded_resources,
-                          row.do_client_disconnected,
-                          row.do_script_exception,
-                        );
-                        if (doStatuses.length > 0)
-                          return <span className="small muted cell-note">{doStatuses.join(' · ')}</span>;
-                        return row.do_errors ? (
-                          <span className="small muted cell-note">错误 {formatNumber(row.do_errors)}</span>
-                        ) : null;
-                      })()}
-                    </td>
-                    <td role="cell" data-label="最近有请求">
-                      {lastActive(row, now)}
-                    </td>
-                    {/* Phone: the card's second line is 请求 · 错误 · p99; the rest is behind this disclosure. */}
-                    <td role="cell" className="phone-only worker-more">
-                      <details className="more">
-                        <summary>
-                          更多<span className="visually-hidden">：{row.script}</span>
-                        </summary>
-                        <dl className="worker-more-list">
-                          {flows.length > 0 ? (
-                            <>
-                              <dt>流程</dt>
-                              <dd>{flows.join('、')}</dd>
-                            </>
-                          ) : null}
-                          <dt>子请求</dt>
-                          <dd>{formatNumber(row.subrequests)}</dd>
-                          <dt>DO 请求</dt>
-                          <dd>{row.do_requests === null ? '—' : formatNumber(row.do_requests)}</dd>
-                          <dt>最近有请求</dt>
-                          <dd>{lastActive(row, now)}</dd>
-                          {errors.note ? (
-                            <>
-                              <dt>错误说明</dt>
-                              <dd>{errors.note}</dd>
-                            </>
-                          ) : null}
-                        </dl>
-                      </details>
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-            <tfoot role="rowgroup">
-              <tr role="row">
-                <th role="rowheader" scope="row">
-                  合计
-                </th>
-                <td role="cell" className="cell-empty" />
-                <td role="cell" data-label="今日请求" className="num">
-                  {formatNumber(total.requests)}
-                </td>
-                <td role="cell" data-label="错误">
-                  {formatNumber(total.errors)}
-                </td>
-                <td role="cell" className="cell-empty" />
-                <td role="cell" data-label="子请求" className="num">
-                  {formatNumber(total.subrequests)}
-                </td>
-                <td role="cell" data-label="DO 请求" className="num">
-                  {formatNumber(total.doRequests)}
-                </td>
-                <td role="cell" className="cell-empty" />
-                <td role="cell" className="cell-empty phone-only" />
-              </tr>
-            </tfoot>
-          </table>
-          {/* eslint-enable jsx-a11y/no-redundant-roles, jsx-a11y/no-interactive-element-to-noninteractive-role */}
+          <WorkersGrid reg={reg} rows={rows} sort={sort} onSort={onSort} focus={focus} now={now} plan={plan} />
         </div>
       )}
       <More>
@@ -488,154 +510,6 @@ function WorkersTable({
             ? 'CPU 条满格为 Free 的 10 ms，刻度线为 8 ms。'
             : '当前为 Workers Paid，默认单次 CPU 上限为 30 s（不按 Free 10 ms 标注）。'}
           实际资源清单包含没有请求的 Worker；未写进注册表的当前资源标为“未登记”。
-        </p>
-      </More>
-    </section>
-  );
-}
-
-/**
- * 配置漂移 (design-v2.md §10): the live account against the state generated from the committed
- * configs, once a day. Names, types and flags only; the Worker never sends a value.
- */
-function DriftPanel({ drift, now }: { drift: Drift; now: Date }) {
-  const count = (category: (typeof DRIFT_CATEGORIES)[number]): number => drift.counts[category] ?? 0;
-  const total = DRIFT_CATEGORIES.reduce((sum, category) => sum + count(category), 0);
-  // Older completed snapshots used `drift` for account history alone.
-  const state = drift.status === 'ok' || drift.status === 'drift' ? (total > 0 ? 'drift' : 'ok') : drift.status;
-  const status = DRIFT_STATUS[state];
-  const findings = drift.findings.filter((finding) => finding.category !== 'account_changes');
-  const accountChanges = drift.findings.filter((finding) => finding.category === 'account_changes');
-  const configOmitted = total - findings.length;
-  const accountOmitted = (drift.counts.account_changes ?? 0) - accountChanges.length;
-  return (
-    <section className="cf-section" aria-labelledby="drift-title">
-      <h2 id="drift-title">配置漂移</h2>
-      <div className="panel drift">
-        <p className="drift-status">
-          <LevelMark level={status.level} word={state === 'drift' ? `${status.label}：${total} 处` : status.label} />
-          {drift.checked_at ? (
-            <span className="small muted">
-              {' '}
-              · 上次完成检查 <Time iso={drift.checked_at} now={now} />
-            </span>
-          ) : null}
-          {drift.in_progress ? (
-            <span className="small muted"> · 配置核验进行中{drift.checked_at ? '，下方为上次完成的结果' : ''}</span>
-          ) : null}
-        </p>
-        {drift.status === 'not_configured' ? (
-          <Notice tone="warn">未配置 Cloudflare API 令牌（CF_ANALYTICS_TOKEN），无法检查配置漂移。</Notice>
-        ) : null}
-        {drift.last_error ? (
-          <Notice tone={drift.consecutive_failed_days > 0 ? 'danger' : 'info'}>
-            {drift.consecutive_failed_days > 0 ? '检查失败：' : '今天的检查遇到错误，会在之后的定时任务中重试：'}
-            {driftErrorLabel(drift.last_error)}
-            {drift.consecutive_failed_days > 0 ? `（连续 ${drift.consecutive_failed_days} 天）` : null}
-            {drift.last_error_at ? (
-              <>
-                ，<Time iso={drift.last_error_at} now={now} />
-              </>
-            ) : null}
-            。{drift.checked_at ? '下方为上次完成的检查结果。' : ''}
-          </Notice>
-        ) : null}
-        {drift.zones_unchecked > 0 ? (
-          <Notice tone="info">
-            有 {drift.zones_unchecked} 个区域的路由无法读取（该区域没有任何自定义域名可确定它）。
-          </Notice>
-        ) : null}
-        {drift.truncated ? <Notice tone="info">线上列表超过检查上限，结果只覆盖了一部分。</Notice> : null}
-        {drift.checked_at ? (
-          <ul className="drift-counts" aria-label="各类差异">
-            {DRIFT_CATEGORIES.map((category) => (
-              <li key={category} className={count(category) > 0 ? 'strong' : 'muted'}>
-                {DRIFT_CATEGORY[category]} {count(category)}
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {findings.length > 0 ? (
-          <div className="table-wrap">
-            <table className="res-table drift-findings" aria-label="配置差异">
-              <thead>
-                <tr>
-                  <th scope="col">类别</th>
-                  <th scope="col">Worker</th>
-                  <th scope="col">名称</th>
-                  <th scope="col">差异</th>
-                </tr>
-              </thead>
-              <tbody>
-                {findings.map((finding) => (
-                  <tr key={`${finding.category}:${finding.script}:${finding.name}:${finding.kind}`}>
-                    <td>{DRIFT_CATEGORY[finding.category]}</td>
-                    <td>{finding.category === 'scripts' ? '—' : <code>{finding.script}</code>}</td>
-                    <th scope="row">
-                      <code>{finding.name}</code>
-                    </th>
-                    <td>{driftFindingText(finding)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        ) : null}
-        {configOmitted > 0 ? <p className="small muted">另有 {configOmitted} 处配置差异未列出。</p> : null}
-        <section className="subsection" aria-labelledby="account-changes-title">
-          <h3 id="account-changes-title">最近账户操作</h3>
-          <p className="small muted">
-            已完成检查读取的历史账户操作，不表示当前配置差异。
-            {drift.checked_at ? (
-              <>
-                {' '}
-                读取于 <Time iso={drift.checked_at} now={now} />。
-              </>
-            ) : null}
-          </p>
-          {drift.audit_unchecked ? (
-            <Notice tone="warn">
-              令牌读不了账号审计日志（需要 Account Settings Read），这次没有读取账户操作历史。
-            </Notice>
-          ) : null}
-          {accountChanges.length > 0 ? (
-            <div className="table-wrap">
-              <table className="res-table drift-findings" aria-label="账户操作历史">
-                <thead>
-                  <tr>
-                    <th scope="col">资源</th>
-                    <th scope="col">操作</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {accountChanges.map((finding) => (
-                    <tr key={`${finding.script}:${finding.name}`}>
-                      <th scope="row">
-                        <code>{finding.name}</code>
-                      </th>
-                      <td>{driftFindingText(finding)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : null}
-          {accountChanges.length === 0 && !drift.audit_unchecked ? (
-            <p className="small muted">
-              {drift.checked_at ? '此历史窗口内没有账户操作记录。' : '完成检查后显示账户操作历史。'}
-            </p>
-          ) : null}
-          {accountOmitted > 0 ? <p className="small muted">另有 {accountOmitted} 组账户操作未列出。</p> : null}
-        </section>
-      </div>
-      <More>
-        <p className="small muted">
-          每天 {String(DRIFT_UTC_HOUR).padStart(2, '0')}:00 UTC 起检查一次 {drift.desired_workers} 个 Worker：Worker
-          列表、自定义域名、区域路由、定时触发、绑定与密钥名称、workers.dev
-          与预览开关，以及个人值是否都是密钥。期望状态由各应用提交的 wrangler.toml
-          与部署脚本生成；只比较名称、类型与开关，不读取、不显示任何值。账户操作历史来自审计日志，包含通过控制台、wrangler
-          登录等方式进行的写操作，按来源和资源汇总，不含查询操作。具体操作者和地址请到 Cloudflare
-          的审计日志里查看。「刷新用量与配置」也会推进配置核验，完整检查可能需要多次刷新。
         </p>
       </More>
     </section>
@@ -810,6 +684,178 @@ function GuardLine({ reg, data, plan }: { reg: Reg; data: CloudflareViewData; pl
   );
 }
 
+/** Where the usage comes from and when it was read, the paid plan's billing period, and the usage's state. */
+function UsageSource({ usage, activePlan }: { usage: CloudflareViewData['usage']; activePlan: QuotaPlan }) {
+  const status = USAGE_STATUS[usage.status];
+  const statusLevel =
+    usage.status === 'ok'
+      ? 'ok'
+      : usage.status === 'stale' || usage.status === 'not_configured'
+        ? 'warning'
+        : 'critical';
+  return (
+    <p className="cf-source">
+      数据来自 Cloudflare GraphQL ·{' '}
+      {usage.fetched_at ? (
+        <>
+          获取于 <time dateTime={usage.fetched_at}>{formatClock(usage.fetched_at)}</time>
+          {usage.day ? <span className="muted nowrap">（统计日 {formatUtcDay(usage.day)}，UTC）</span> : null}
+        </>
+      ) : (
+        '还没有成功获取过用量数据'
+      )}{' '}
+      {activePlan === 'paid' && usage.billing_period_start && usage.billing_period_end ? (
+        <span className="muted">
+          · 当前账期 {formatUtcDay(usage.billing_period_start)} – {formatUtcDay(usage.billing_period_end)}
+          （UTC）{' '}
+        </span>
+      ) : null}
+      · <LevelMark level={statusLevel} word={status.label} size={10} />
+    </p>
+  );
+}
+
+/**
+ * 账户额度: the allowances under the plan in effect, or a preview of the other plan's, and the switch that makes the
+ * previewed plan the one in effect.
+ */
+function QuotaSection({
+  registry,
+  usage,
+  activePlan,
+}: {
+  registry: Reg;
+  usage: CloudflareViewData['usage'];
+  activePlan: QuotaPlan;
+}) {
+  const [previewPlan, setPreviewPlan] = useState<QuotaPlan | null>(null);
+  const [planMessage, setPlanMessage] = useState<string | null>(null);
+  const switchPlan = useSwitchQuotaPlan();
+  const viewingPlan: QuotaPlan = previewPlan ?? activePlan;
+  const displayedRows = viewingPlan === activePlan ? usage.rows : (usage.alternate_rows ?? usage.rows);
+  return (
+    <section className="cf-section" aria-labelledby="quota-title">
+      <h2 id="quota-title">账户额度</h2>
+      <div className="quota-plan-bar">
+        <div className="quota-plan-controls">
+          <div className="segmented" role="group" aria-label="配额视图">
+            <button
+              type="button"
+              className={`seg-btn${viewingPlan === 'paid' ? ' is-active' : ''}`}
+              aria-pressed={viewingPlan === 'paid'}
+              onClick={() => {
+                setPlanMessage(null);
+                setPreviewPlan('paid');
+              }}
+            >
+              Workers Paid（月度含额）
+            </button>
+            <button
+              type="button"
+              className={`seg-btn${viewingPlan === 'free' ? ' is-active' : ''}`}
+              aria-pressed={viewingPlan === 'free'}
+              onClick={() => {
+                setPlanMessage(null);
+                setPreviewPlan('free');
+              }}
+            >
+              Workers Free（每日限额）
+            </button>
+          </div>
+          <span className="small muted">
+            当前生效：
+            <strong>{activePlan === 'paid' ? 'Workers Paid（月度含额）' : 'Workers Free（每日限额）'}</strong>
+            {viewingPlan !== activePlan ? '（正在预览另一视图，告警与规则仍按生效套餐计算）' : null}
+          </span>
+        </div>
+        {viewingPlan !== activePlan ? (
+          <Button
+            onClick={() => {
+              setPlanMessage(null);
+              switchPlan.mutate(viewingPlan, {
+                onSuccess: (fresh) => {
+                  setPreviewPlan(null);
+                  const next = fresh.usage.plan ?? viewingPlan;
+                  setPlanMessage(
+                    `已将生效套餐切换为 ${next === 'paid' ? 'Workers Paid（月度含额）' : 'Workers Free（每日限额）'}，告警与降载状态已重新计算。`,
+                  );
+                },
+                onError: (error) => setPlanMessage(`切换套餐失败：${errorText(error)}`),
+              });
+            }}
+            disabled={switchPlan.isPending}
+            className="btn-outline-accent"
+          >
+            {switchPlan.isPending ? '正在切换…' : '设为生效套餐'}
+          </Button>
+        ) : null}
+      </div>
+      {planMessage ? (
+        <p className="small refresh-message" role="status" aria-live="polite">
+          {planMessage}
+        </p>
+      ) : null}
+      <More>
+        <p className="small muted">
+          {viewingPlan === 'paid'
+            ? `告警按生效套餐计算；账期月度含额只提醒、不自动降载日常服务。Workers Paid 按订阅账期累计（${usage.billing_period_start && usage.billing_period_end ? `${formatUtcDay(usage.billing_period_start)} – ${formatUtcDay(usage.billing_period_end)}（UTC），` : ''}跨自然月不清零）。月度包含量已用 ≥ 80% 或线性估算 ≥ 100% 时出提醒，不让日常应用降载；超出套餐包含量后，Workers / Durable Objects 会被账户消费上限全部拦截到账期结束。Workers AI 每天 1 万 neurons 以内免费，超出按量计费。`
+            : '告警与自动降载按生效套餐计算。Workers Free 达到 80% 的每日项目或每月 R2 配额会让应用自动降载；Workers AI neurons 除外：超出每日免费额度只会让 AI 调用失败到 00:00 UTC，降载也减少不了它，所以只提醒并显示剩余量。“按当前速度线性估算”只是把已用量按已过时间等比放大，不是预测：每日项目与 Paid 账期前 3 小时内不估算，自然月项目在第 1 个 UTC 日内不估算。'}
+        </p>
+      </More>
+      {displayedRows.length > 0 ? (
+        <QuotaGroups
+          rows={displayedRows}
+          reg={registry}
+          plan={viewingPlan}
+          billingStart={usage.billing_period_start}
+          billingEnd={usage.billing_period_end}
+        />
+      ) : (
+        <p className="empty">还没有用量数据。</p>
+      )}
+    </section>
+  );
+}
+
+/** The usage of Workers the account no longer has: kept as history, not counted among the current Workers. */
+function HistoricalWorkers({ workers }: { workers: CloudflareViewData['historical_workers'] }) {
+  if (!workers?.length) return null;
+  return (
+    <section className="cf-section" aria-label="历史 Worker 用量">
+      <h2>历史 Worker 用量</h2>
+      <p className="small muted">以下统计名称没有对应的当前账户资源；保留历史用量，不计入当前 Worker 数量。</p>
+      <ul>
+        {workers.map((worker) => (
+          <li key={worker.script}>
+            <code>{worker.script}</code> · 当前无对应资源 · 今日请求 {worker.requests}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+/** 存储与资源: the D1 databases, the Durable Object namespaces and the R2 buckets, each in its table. */
+function ResourcesSection({ registry, cloudflare }: { registry: Reg; cloudflare: CloudflareViewData }) {
+  return (
+    <section className="cf-section" aria-labelledby="res-title">
+      <h2 id="res-title">存储与资源</h2>
+      <div className="res-grid">
+        {(['d1', 'do', 'r2'] as const).map((kind) => (
+          <ResourceTable
+            key={kind}
+            reg={registry}
+            kind={kind}
+            rows={cloudflare.resources}
+            doStorage={cloudflare.do_storage_bytes}
+          />
+        ))}
+      </div>
+      <p className="small muted">名称来自注册表；找不到对应登记的资源显示“未登记”和 ID 前 8 位。</p>
+    </section>
+  );
+}
+
 /**
  * 用量 `#/usage[/worker/<script>]` (formerly Cloudflare 监控, `#/cloudflare`): allowances, then the usage history's forecasts, daily
  * history and windows (UsagePanel), Workers, drift, resources, the guard.
@@ -825,164 +871,29 @@ export function CloudflareView({
   focus?: string;
   now: Date;
 }) {
-  const usage = cloudflare.usage;
-  const activePlan: QuotaPlan = usage.plan ?? 'free';
-  const [previewPlan, setPreviewPlan] = useState<QuotaPlan | null>(null);
-  const [planMessage, setPlanMessage] = useState<string | null>(null);
-  const switchPlan = useSwitchQuotaPlan();
-  const viewingPlan: QuotaPlan = previewPlan ?? activePlan;
-  const displayedRows = viewingPlan === activePlan ? usage.rows : (usage.alternate_rows ?? usage.rows);
-  const status = USAGE_STATUS[usage.status];
-  const statusLevel =
-    usage.status === 'ok'
-      ? 'ok'
-      : usage.status === 'stale' || usage.status === 'not_configured'
-        ? 'warning'
-        : 'critical';
+  const activePlan: QuotaPlan = cloudflare.usage.plan ?? 'free';
   return (
     <div className="view view-cloudflare">
       <h1 className="visually-hidden">用量</h1>
       <div className="cf-status">
         <div>
-          <p className="cf-source">
-            数据来自 Cloudflare GraphQL ·{' '}
-            {usage.fetched_at ? (
-              <>
-                获取于 <time dateTime={usage.fetched_at}>{formatClock(usage.fetched_at)}</time>
-                {usage.day ? <span className="muted nowrap">（统计日 {formatUtcDay(usage.day)}，UTC）</span> : null}
-              </>
-            ) : (
-              '还没有成功获取过用量数据'
-            )}{' '}
-            {activePlan === 'paid' && usage.billing_period_start && usage.billing_period_end ? (
-              <span className="muted">
-                · 当前账期 {formatUtcDay(usage.billing_period_start)} – {formatUtcDay(usage.billing_period_end)}
-                （UTC）{' '}
-              </span>
-            ) : null}
-            · <LevelMark level={statusLevel} word={status.label} size={10} />
-          </p>
+          <UsageSource usage={cloudflare.usage} activePlan={activePlan} />
         </div>
         <RefreshUsage data={cloudflare} now={now} />
       </div>
       <UsageNotices data={cloudflare} now={now} />
 
-      <section className="cf-section" aria-labelledby="quota-title">
-        <h2 id="quota-title">账户额度</h2>
-        <div className="quota-plan-bar">
-          <div className="quota-plan-controls">
-            <div className="segmented" role="group" aria-label="配额视图">
-              <button
-                type="button"
-                className={`seg-btn${viewingPlan === 'paid' ? ' is-active' : ''}`}
-                aria-pressed={viewingPlan === 'paid'}
-                onClick={() => {
-                  setPlanMessage(null);
-                  setPreviewPlan('paid');
-                }}
-              >
-                Workers Paid（月度含额）
-              </button>
-              <button
-                type="button"
-                className={`seg-btn${viewingPlan === 'free' ? ' is-active' : ''}`}
-                aria-pressed={viewingPlan === 'free'}
-                onClick={() => {
-                  setPlanMessage(null);
-                  setPreviewPlan('free');
-                }}
-              >
-                Workers Free（每日限额）
-              </button>
-            </div>
-            <span className="small muted">
-              当前生效：
-              <strong>{activePlan === 'paid' ? 'Workers Paid（月度含额）' : 'Workers Free（每日限额）'}</strong>
-              {viewingPlan !== activePlan ? '（正在预览另一视图，告警与规则仍按生效套餐计算）' : null}
-            </span>
-          </div>
-          {viewingPlan !== activePlan ? (
-            <Button
-              onClick={() => {
-                setPlanMessage(null);
-                switchPlan.mutate(viewingPlan, {
-                  onSuccess: (fresh) => {
-                    setPreviewPlan(null);
-                    const next = fresh.usage.plan ?? viewingPlan;
-                    setPlanMessage(
-                      `已将生效套餐切换为 ${next === 'paid' ? 'Workers Paid（月度含额）' : 'Workers Free（每日限额）'}，告警与降载状态已重新计算。`,
-                    );
-                  },
-                  onError: (error) => setPlanMessage(`切换套餐失败：${errorText(error)}`),
-                });
-              }}
-              disabled={switchPlan.isPending}
-              className="btn-outline-accent"
-            >
-              {switchPlan.isPending ? '正在切换…' : '设为生效套餐'}
-            </Button>
-          ) : null}
-        </div>
-        {planMessage ? (
-          <p className="small refresh-message" role="status" aria-live="polite">
-            {planMessage}
-          </p>
-        ) : null}
-        <More>
-          <p className="small muted">
-            {viewingPlan === 'paid'
-              ? `告警按生效套餐计算；账期月度含额只提醒、不自动降载日常服务。Workers Paid 按订阅账期累计（${usage.billing_period_start && usage.billing_period_end ? `${formatUtcDay(usage.billing_period_start)} – ${formatUtcDay(usage.billing_period_end)}（UTC），` : ''}跨自然月不清零）。月度包含量已用 ≥ 80% 或线性估算 ≥ 100% 时出提醒，不让日常应用降载；超出套餐包含量后，Workers / Durable Objects 会被账户消费上限全部拦截到账期结束。Workers AI 每天 1 万 neurons 以内免费，超出按量计费。`
-              : '告警与自动降载按生效套餐计算。Workers Free 达到 80% 的每日项目或每月 R2 配额会让应用自动降载；Workers AI neurons 除外：超出每日免费额度只会让 AI 调用失败到 00:00 UTC，降载也减少不了它，所以只提醒并显示剩余量。“按当前速度线性估算”只是把已用量按已过时间等比放大，不是预测：每日项目与 Paid 账期前 3 小时内不估算，自然月项目在第 1 个 UTC 日内不估算。'}
-          </p>
-        </More>
-        {displayedRows.length > 0 ? (
-          <QuotaGroups
-            rows={displayedRows}
-            reg={registry}
-            plan={viewingPlan}
-            billingStart={usage.billing_period_start}
-            billingEnd={usage.billing_period_end}
-          />
-        ) : (
-          <p className="empty">还没有用量数据。</p>
-        )}
-      </section>
+      <QuotaSection registry={registry} usage={cloudflare.usage} activePlan={activePlan} />
 
       <UsagePanel reg={registry} now={now} />
 
       <WorkersTable reg={registry} data={cloudflare} focus={focus} now={now} plan={activePlan} />
 
-      {cloudflare.historical_workers?.length ? (
-        <section className="cf-section" aria-label="历史 Worker 用量">
-          <h2>历史 Worker 用量</h2>
-          <p className="small muted">以下统计名称没有对应的当前账户资源；保留历史用量，不计入当前 Worker 数量。</p>
-          <ul>
-            {cloudflare.historical_workers.map((worker) => (
-              <li key={worker.script}>
-                <code>{worker.script}</code> · 当前无对应资源 · 今日请求 {worker.requests}
-              </li>
-            ))}
-          </ul>
-        </section>
-      ) : null}
+      <HistoricalWorkers workers={cloudflare.historical_workers} />
 
       <DriftPanel drift={cloudflare.drift} now={now} />
 
-      <section className="cf-section" aria-labelledby="res-title">
-        <h2 id="res-title">存储与资源</h2>
-        <div className="res-grid">
-          {(['d1', 'do', 'r2'] as const).map((kind) => (
-            <ResourceTable
-              key={kind}
-              reg={registry}
-              kind={kind}
-              rows={cloudflare.resources}
-              doStorage={cloudflare.do_storage_bytes}
-            />
-          ))}
-        </div>
-        <p className="small muted">名称来自注册表；找不到对应登记的资源显示“未登记”和 ID 前 8 位。</p>
-      </section>
+      <ResourcesSection registry={registry} cloudflare={cloudflare} />
 
       <GuardLine reg={registry} data={cloudflare} plan={activePlan} />
     </div>

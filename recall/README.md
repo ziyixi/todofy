@@ -17,7 +17,7 @@ NAS. Every owner step is a click. Chinese UI, mobile first. Design:
 | `shared/` | The code the extension and the Worker both run: URL normalization and the page ID, the scrubber, the denylist, the bigram segmenter |
 | `worker/` | The Worker `recall`: the fetch handler (the three machine routes with their own tokens, then Access and CSRF, the Dropbox callback) and `RecallState` (ingest, storage, search, the change feed, the machine tokens, the archive's writer to Dropbox, the owner API, ops-v1, the alarm) |
 | `web/` | The UI (时间线 · 搜索 · 设置), built by `//recall/web:bundle` and served by the Worker |
-| `deploy/` | The deploy wrapper `deploy-vars.mjs` and the bundle budget |
+| `deploy/` | The deploy wrapper `deploy-vars.mjs` and the bundle-size check |
 | `wrangler.toml` | The production config (top level = production); `wrangler.test.toml` is for local development and the smoke run |
 | `../proto/recall/` | The owner API `recall.ui.v1`, the upload `recall.ingest.v1` and the feed `recall.archive.v1` |
 

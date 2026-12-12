@@ -12,7 +12,7 @@ import {
 } from '@ziyixi/proto/mailhero/ui/v2/message_pb';
 import { timestamp } from '../api/client';
 import { installFakeServer, type FakeServer } from '../test/fakeServer';
-import { endpoint, ENDPOINT_ID, MESSAGE_ID, message, renderAt, settings } from '../test/fixtures';
+import { endpoint, ENDPOINT_ID, first, MESSAGE_ID, message, renderAt, settings } from '../test/fixtures';
 import MessagePage from './MessagePage';
 
 afterEach(() => {
@@ -141,14 +141,14 @@ it('shows needs-review warnings as plain text, and marks read, sends and deletes
     message: { name: `messages/${MESSAGE_ID}`, read: true, etag: '5' },
     updateMask: { paths: ['read', 'etag'] },
   });
-  fireEvent.click(screen.getAllByRole('button', { name: /发送到/ })[0]);
+  fireEvent.click(first(screen.getAllByRole('button', { name: /发送到/ })));
   fireEvent.click(await screen.findByRole('button', { name: '确认发送' }));
   await waitFor(() => expect(fake.callsOf('sendMessage')).toHaveLength(1));
   expect(fake.callsOf('sendMessage')[0]).toMatchObject({
     name: `messages/${MESSAGE_ID}`,
     endpoint: `endpoints/${ENDPOINT_ID}`,
   });
-  expect(fake.callsOf('sendMessage')[0]['requestId']).toMatch(/^[0-9a-f-]{36}$/);
+  expect(fake.firstCallOf('sendMessage')['requestId']).toMatch(/^[0-9a-f-]{36}$/);
   fireEvent.click(screen.getByRole('button', { name: /删除邮件内容/ }));
   fireEvent.click(await screen.findByRole('button', { name: '永久删除内容' }));
   await waitFor(() => expect(fake.callsOf('clearMessageContent')).toHaveLength(1));

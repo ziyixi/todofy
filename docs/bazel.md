@@ -68,7 +68,9 @@ suppressions, counted per file and rule): a count that rises fails, one that fal
 every current finding, only when a rule or a package is first turned on. Every lint runs the root's ESLint: an app's
 `package.json` lists no ESLint package, `worker_package` and `web_package` take no `eslint`, and a config imports only
 `tools/config/eslint.mjs` (which re-exports `tseslint` and `globals`); `test_lint_coverage.py` fails otherwise. Only
-the website keeps its own ESLint, for Next.js's configuration.
+the website keeps its own ESLint, for Next.js's configuration. The private checkout's packages call the same
+`eslint_test` with the same presets and Prettier options; they pass `source_root` (the checkout's directory here), so
+`bazel run`'s `ESLINT_SUPPRESSIONS` and `PRETTIER` modes write into it.
 
 Every lint test also checks its files' formatting: Prettier with the root `.prettierrc.yaml` (120 columns, single
 quotes, trailing commas, tagged templates left alone) must leave each file unchanged, except what the root
@@ -95,7 +97,9 @@ sets `target-version` itself, because Ruff would otherwise format for 3.14 (`exc
 the locked Ruff) checks every tracked Python file: `ruff format` must leave it unchanged, and `ruff check` counts per
 file and rule must not rise above `python_lint_baseline.json`, where findings that predate the shared rules are frozen.
 An app's `ruff_test` (`tools/bazel/python/tests.bzl`) judges its own files against the same counts (the private
-checkout passes its own `baseline`, keyed by paths from its root).
+checkout passes its own `baseline`, keyed by paths from its root). Its `format` test fails on a file Ruff would
+reformat unless that baseline freezes the file's `format` count: only the private checkout's does, for code it may not
+change yet.
 `python3 .github/scripts/test_python_lint.py --write-baseline` records lower counts after a fix.
 Python is type-checked too: `.github/scripts/test_python_types.py` (in the same audit, with the pinned mypy) runs mypy
 with `tools/config/mypy.ini` over every tracked Python file outside Newsletter (whose own `mypy_test` is stricter).

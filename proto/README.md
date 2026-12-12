@@ -513,9 +513,8 @@ validation and authentication path. Current budgets and acceptance tests belong 
    with a "reload" error in the old envelope; remove that after one release. Check what the deployed old client
    does with that answer: a client that shows any code's message gets `reload_required`; the dashboard's showed the message only for its known codes, so it sent `not_found`
    (its unit test ran that client's error handling on the answer until the window closed on 2026-12-11).
-5. Budget what the runtime costs ([Cost](#http-apis)): the Worker's and the UI's bundles against
-   budgets with `tools/bundle-size` (a ratchet of about 1.2 times the measured size, raised only on purpose), and
-   the heaviest requests' CPU, the isolate's first API request included, with `tools/workerd-cpu` (bounds in
+5. Budget what the runtime costs ([Cost](#http-apis)): the Worker's and the UI's bundles are only held to the guards
+   every app shares (`tools/bundle-size`), so the build logs show their size; and the heaviest requests' CPU, the isolate's first API request included, with `tools/workerd-cpu` (bounds in
    milliseconds of its reference machine, scaled by the calibration). Lists of hundreds of items need page sizes
    from that test and the startup warm-up (Large lists, above).
 

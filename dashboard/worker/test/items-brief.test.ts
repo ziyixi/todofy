@@ -153,7 +153,7 @@ describe('when Duet speaks', () => {
       [],
       [],
     ],
-    // A security item as any other (state.ts recoveredClosable): recovered, Home closes it, nothing to say.
+    // A security item as any other (state-tick.ts recoveredClosable): recovered, Home closes it, nothing to say.
     [
       'a security item needs the owner, its condition recovered: Home closes it, nothing to say',
       { items: [waiting({ app: 'dashboard', code: 'synthetic_drift', active: false })] },
