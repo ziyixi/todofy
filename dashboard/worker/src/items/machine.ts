@@ -185,106 +185,58 @@ function runtimeRefusal(
   return null;
 }
 
+/** The edge `actor`'s event of `kind` takes from the item's state, or why there is none. */
+function edgeOf(item: Item, kind: EventKind, actor: Actor): Edge | Refusal {
+  if (!EVENT_KINDS.includes(kind)) return 'invalid_input';
+  const edges = EDGES.filter((edge) => edge.event === kind);
+  if (!edges.some((edge) => edge.actor === actor)) return 'actor_not_allowed';
+  return edges.find((entry) => entry.from === item.state) ?? 'invalid_transition';
+}
+
+/** The state an edge moves the item to, and when. */
+interface Moved {
+  readonly state: ItemState;
+  readonly state_at: number;
+}
+
+/** The events about the item's plan and its fix. */
+type PlanEvent = Extract<
+  ItemEvent,
+  { readonly kind: 'escalate' | 'fix_failed' | 'auto_approve' | 'approve' | 'reject' | 'fix_merged' | 'fix_explained' }
+>;
+
+function invalidPullRequest(pullRequest: number | undefined): boolean {
+  return pullRequest !== undefined && !(Number.isSafeInteger(pullRequest) && pullRequest > 0);
+}
+
+/** An end the policy allows: after `now` and at most its shelving maximum later. */
+function validUntil(until: number, now: number, policy: InboxPolicy): boolean {
+  return Number.isSafeInteger(until) && until > now && until <= now + policy.shelve_max_ms;
+}
+
 /** The changes `event` by `actor` makes to `item` at `now` under `context`, or why it makes none. */
 export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, context: DecideContext): Decision {
-  if (!EVENT_KINDS.includes(event.kind)) return refuse('invalid_input');
-  const edges = EDGES.filter((edge) => edge.event === event.kind);
-  if (!edges.some((edge) => edge.actor === actor)) return refuse('actor_not_allowed');
-  const edge = edges.find((entry) => entry.from === item.state);
-  if (edge === undefined) return refuse('invalid_transition');
-  const base = { state: edge.to, state_at: now };
+  const edge = edgeOf(item, event.kind, actor);
+  if (typeof edge === 'string') return refuse(edge);
+  const base: Moved = { state: edge.to, state_at: now };
   switch (event.kind) {
     case 'start':
     case 'fixed':
     case 'owner_done':
-      return { ok: true, changes: base };
-    case 'fix_merged':
-      if (event.pull_request !== undefined && !(Number.isSafeInteger(event.pull_request) && event.pull_request > 0))
-        return refuse('invalid_input');
       return { ok: true, changes: base };
     case 'verified':
       // A closed item whose condition persists would stay closed until its signature changed (project.ts).
       return item.active ? refuse('condition_present') : { ok: true, changes: base };
     case 'verify_failed':
       return { ok: true, changes: { ...base, approved: null } };
-    case 'harmless': {
-      if (!isCode(event.reason)) return refuse('invalid_input');
-      if (context.policy === null) return refuse('policy_unavailable');
-      // The verdict holds as long as the cited rule says, and only the harmless rule that applies to the item can give one.
-      const validity = context.policy.harmlessMs(context.rule_id, item, context.open_codes ?? NO_CODES);
-      if (validity === null) return refuse('rule_mismatch');
-      return { ok: true, changes: { ...base, reason: event.reason, harmless_until: now + validity } };
-    }
+    case 'harmless':
+      return harmless(item, event.reason, base, context);
     case 'close':
       if (!isCode(event.reason)) return refuse('invalid_input');
       return { ok: true, changes: { ...base, reason: event.reason } };
-    case 'escalate':
-    case 'fix_failed': {
-      const plan = checkPlan(event.plan);
-      if (plan === null) return refuse('plan_incomplete');
-      // A runtime operation acts on the item's own app, or on the app the item's rule names for it; never on one the agent names.
-      const refusal = runtimeRefusal([plan.recommendation, ...plan.alternatives], item.app, context.runtime_ops);
-      if (refusal !== null) return refuse(refusal);
-      return { ok: true, changes: { ...base, plan, approved: null } };
-    }
-    case 'auto_approve': {
-      if (context.policy === null) return refuse('policy_unavailable');
-      if (context.policy.status === 'draft') return refuse('policy_draft');
-      // Only the recommendation, and only a code change: Home never picks an alternative or runs an operation by itself.
-      const option = item.plan?.recommendation;
-      if (option === undefined) return refuse('plan_not_found');
-      if (option.type !== 'code_change') return refuse('not_approvable');
-      const approved: Approval = {
-        plan_id: option.plan_id,
-        version: option.version,
-        fingerprint: option.fingerprint,
-        type: option.type,
-        at: now,
-        by: 'policy',
-      };
-      return { ok: true, changes: { ...base, approved } };
-    }
-    case 'fix_explained': {
-      if (context.policy === null) return refuse('policy_unavailable');
-      if (!(EXPLAINED_REASONS as readonly string[]).includes(event.reason)) return refuse('invalid_input');
-      if (!Number.isSafeInteger(event.until) || event.until <= now || event.until > now + context.policy.shelve_max_ms)
-        return refuse('invalid_input');
-      if (event.pull_request !== undefined && !(Number.isSafeInteger(event.pull_request) && event.pull_request > 0))
-        return refuse('invalid_input');
-      return { ok: true, changes: { ...base, reason: event.reason, harmless_until: event.until } };
-    }
-    case 'approve': {
-      if (context.policy === null) return refuse('policy_unavailable');
-      // A draft policy is for trying the flow end to end: only Home's synthetic self-test items take an approval.
-      if (context.policy.status === 'draft' && !isSelftest(item)) return refuse('policy_draft');
-      const option =
-        item.plan === null
-          ? undefined
-          : [item.plan.recommendation, ...item.plan.alternatives].find((entry) => entry.plan_id === event.plan_id);
-      if (option === undefined) return refuse('plan_not_found');
-      if (option.fingerprint !== event.fingerprint) return refuse('plan_changed');
-      if (option.type === 'owner_only') return refuse('not_approvable');
-      const to: ItemState = option.type === 'runtime_op' ? 'in_progress' : 'approved_pending_fix';
-      const approved: Approval = {
-        plan_id: option.plan_id,
-        version: option.version,
-        fingerprint: option.fingerprint,
-        type: option.type,
-        at: now,
-      };
-      return { ok: true, changes: { state: to, state_at: now, approved } };
-    }
-    case 'reject': {
-      if (event.note === undefined) return { ok: true, changes: { ...base, approved: null } };
-      const note = checkNote(event.note, now);
-      return note === null
-        ? refuse('invalid_input')
-        : { ok: true, changes: { ...base, approved: null, owner_note: note } };
-    }
     case 'shelve':
       if (context.policy === null) return refuse('policy_unavailable');
-      if (!Number.isSafeInteger(event.until) || event.until <= now || event.until > now + context.policy.shelve_max_ms)
-        return refuse('invalid_input');
+      if (!validUntil(event.until, now, context.policy)) return refuse('invalid_input');
       return { ok: true, changes: { ...base, shelved_until: event.until } };
     case 'unshelve':
       if (item.shelved_until !== null && item.shelved_until > now) return refuse('invalid_transition');
@@ -297,5 +249,96 @@ export function decide(item: Item, event: ItemEvent, actor: Actor, now: number, 
     case 'recovered':
       // The plan and any approval stay on the closed item as a record, as after `verified`.
       return item.active ? refuse('condition_present') : { ok: true, changes: { ...base, reason: RECOVERED_REASON } };
+    default:
+      return planChanges(item, event, base, context);
   }
+}
+
+/** A harmless verdict: it holds as long as the cited rule says, and only the harmless rule that applies gives one. */
+function harmless(item: Item, reason: string, base: Moved, context: DecideContext): Decision {
+  if (!isCode(reason)) return refuse('invalid_input');
+  if (context.policy === null) return refuse('policy_unavailable');
+  const validity = context.policy.harmlessMs(context.rule_id, item, context.open_codes ?? NO_CODES);
+  if (validity === null) return refuse('rule_mismatch');
+  return { ok: true, changes: { ...base, reason, harmless_until: base.state_at + validity } };
+}
+
+/** The changes of an event about the item's plan or its fix (`base.state_at` is now). */
+function planChanges(item: Item, event: PlanEvent, base: Moved, context: DecideContext): Decision {
+  switch (event.kind) {
+    case 'escalate':
+    case 'fix_failed': {
+      const plan = checkPlan(event.plan);
+      if (plan === null) return refuse('plan_incomplete');
+      // A runtime operation acts on the item's own app, or on the app the item's rule names for it; never on one the agent names.
+      const refusal = runtimeRefusal([plan.recommendation, ...plan.alternatives], item.app, context.runtime_ops);
+      if (refusal !== null) return refuse(refusal);
+      return { ok: true, changes: { ...base, plan, approved: null } };
+    }
+    case 'auto_approve':
+      return autoApprove(item, base, context);
+    case 'approve':
+      return approve(item, event, base.state_at, context);
+    case 'reject': {
+      if (event.note === undefined) return { ok: true, changes: { ...base, approved: null } };
+      const note = checkNote(event.note, base.state_at);
+      return note === null
+        ? refuse('invalid_input')
+        : { ok: true, changes: { ...base, approved: null, owner_note: note } };
+    }
+    case 'fix_merged':
+      return invalidPullRequest(event.pull_request) ? refuse('invalid_input') : { ok: true, changes: base };
+    case 'fix_explained':
+      if (context.policy === null) return refuse('policy_unavailable');
+      if (!(EXPLAINED_REASONS as readonly string[]).includes(event.reason)) return refuse('invalid_input');
+      if (!validUntil(event.until, base.state_at, context.policy) || invalidPullRequest(event.pull_request))
+        return refuse('invalid_input');
+      return { ok: true, changes: { ...base, reason: event.reason, harmless_until: event.until } };
+  }
+}
+
+/** Home's approval by the policy: only the recommendation, and only a code change (it never picks or runs anything else). */
+function autoApprove(item: Item, base: Moved, context: DecideContext): Decision {
+  if (context.policy === null) return refuse('policy_unavailable');
+  if (context.policy.status === 'draft') return refuse('policy_draft');
+  const option = item.plan?.recommendation;
+  if (option === undefined) return refuse('plan_not_found');
+  if (option.type !== 'code_change') return refuse('not_approvable');
+  const approved: Approval = {
+    plan_id: option.plan_id,
+    version: option.version,
+    fingerprint: option.fingerprint,
+    type: option.type,
+    at: base.state_at,
+    by: 'policy',
+  };
+  return { ok: true, changes: { ...base, approved } };
+}
+
+/** The owner's approval of one of the plan's options, as it stands (its fingerprint). */
+function approve(
+  item: Item,
+  event: Extract<ItemEvent, { readonly kind: 'approve' }>,
+  now: number,
+  context: DecideContext,
+): Decision {
+  if (context.policy === null) return refuse('policy_unavailable');
+  // A draft policy is for trying the flow end to end: only Home's synthetic self-test items take an approval.
+  if (context.policy.status === 'draft' && !isSelftest(item)) return refuse('policy_draft');
+  const option =
+    item.plan === null
+      ? undefined
+      : [item.plan.recommendation, ...item.plan.alternatives].find((entry) => entry.plan_id === event.plan_id);
+  if (option === undefined) return refuse('plan_not_found');
+  if (option.fingerprint !== event.fingerprint) return refuse('plan_changed');
+  if (option.type === 'owner_only') return refuse('not_approvable');
+  const to: ItemState = option.type === 'runtime_op' ? 'in_progress' : 'approved_pending_fix';
+  const approved: Approval = {
+    plan_id: option.plan_id,
+    version: option.version,
+    fingerprint: option.fingerprint,
+    type: option.type,
+    at: now,
+  };
+  return { ok: true, changes: { state: to, state_at: now, approved } };
 }

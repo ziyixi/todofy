@@ -241,20 +241,9 @@ export async function fetchUsage(
     await response.body?.cancel();
     return { ok: false, code: `http_${String(response.status)}`, http_status: response.status };
   }
-  const declared = Number(response.headers.get('content-length') ?? '0');
-  if (Number.isFinite(declared) && declared > GRAPHQL_MAX_BYTES) {
-    await response.body?.cancel();
-    return { ok: false, code: 'invalid_response', http_status: 200 };
-  }
-  let body: unknown;
-  try {
-    const text = await response.text();
-    if (text.length > GRAPHQL_MAX_BYTES) return { ok: false, code: 'invalid_response', http_status: 200 };
-    body = JSON.parse(text);
-  } catch (error) {
-    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
-    return { ok: false, code: timedOut ? 'timeout' : 'invalid_response', http_status: 200 };
-  }
+  const read = await answerBody(response);
+  if (!read.ok) return read;
+  let body = read.body;
   if (isObject(body) && Array.isArray(body.errors) && body.errors.length > 0) {
     const partial = withoutFailedOptionalDatasets(body, body.errors);
     if (partial === null) return { ok: false, code: 'graphql_error', http_status: 200 };
@@ -262,6 +251,25 @@ export async function fetchUsage(
   }
   const data = parseUsage(body, now, options);
   return data === null ? { ok: false, code: 'invalid_response', http_status: 200 } : { ok: true, data };
+}
+
+/** A 200 answer's body as JSON, at most GRAPHQL_MAX_BYTES; never throws. */
+async function answerBody(
+  response: Response,
+): Promise<{ readonly ok: true; readonly body: unknown } | Extract<UsageFetchResult, { ok: false }>> {
+  const declared = Number(response.headers.get('content-length') ?? '0');
+  if (Number.isFinite(declared) && declared > GRAPHQL_MAX_BYTES) {
+    await response.body?.cancel();
+    return { ok: false, code: 'invalid_response', http_status: 200 };
+  }
+  try {
+    const text = await response.text();
+    if (text.length > GRAPHQL_MAX_BYTES) return { ok: false, code: 'invalid_response', http_status: 200 };
+    return { ok: true, body: JSON.parse(text) as unknown };
+  } catch (error) {
+    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
+    return { ok: false, code: timedOut ? 'timeout' : 'invalid_response', http_status: 200 };
+  }
 }
 
 type JsonObject = Record<string, unknown>;
@@ -476,8 +484,14 @@ function classifyR2Ops(
   };
 }
 
-/** The quota rows of a GraphQL response body (design.md §7.3); null when its shape is wrong. */
-export function parseUsage(body: unknown, now: number, options: ParseUsageOptions = {}): UsageData | null {
+interface Datasets {
+  readonly sets: Record<Dataset, unknown[]>;
+  /** The optional datasets the answer left out (their rows read "无数据"). */
+  readonly missing: ReadonlySet<Dataset>;
+}
+
+/** The account's datasets of a GraphQL response body; null when its shape is wrong or a required one is missing. */
+function datasetsOf(body: unknown): Datasets | null {
   if (!isObject(body) || !isObject(body.data) || !isObject(body.data.viewer)) return null;
   const accounts = body.data.viewer.accounts;
   if (!Array.isArray(accounts) || !isObject(accounts[0])) return null;
@@ -494,14 +508,23 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
     }
     sets[name] = value as unknown[];
   }
+  return { sets, missing };
+}
 
-  const period = billingPeriod(now, options.anchorDay ?? PAID_BILLING_ANCHOR_DAY);
+const script = (row: unknown): string => dimension(row, 'scriptName');
+const database = (row: unknown): string => dimension(row, 'databaseId');
+const namespace = (row: unknown): string => dimension(row, 'namespaceId');
+const bucket = (row: unknown): string => dimension(row, 'bucketName');
+const missingMeasured = (): Measured => ({ used: null, truncated: false, breakdown: new Map() });
+const storageEmpty = (m: Measured, rows: readonly unknown[]): Measured =>
+  rows.length === 0 ? { ...m, used: null } : m;
+
+/** Free's measurements: the day's datasets and the month's R2 (`ownDoInv`: the day's invocations of Home's own DOs). */
+function freeMeasures(
+  { sets, missing }: Datasets,
+  ownDoInv: readonly unknown[],
+): { readonly measured: Map<QuotaResource, Measured>; readonly unclassified: number } {
   const measured = new Map<QuotaResource, Measured>();
-  const script = (row: unknown): string => dimension(row, 'scriptName');
-  const database = (row: unknown): string => dimension(row, 'databaseId');
-  const namespace = (row: unknown): string => dimension(row, 'namespaceId');
-  const bucket = (row: unknown): string => dimension(row, 'bucketName');
-
   measured.set(
     'workers_requests',
     sumBy(sets.workers, 'workers', (r) => field(r, 'sum', 'requests'), script),
@@ -515,14 +538,11 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
     sumBy(sets.d1, 'd1', (r) => field(r, 'sum', 'rowsWritten'), database),
   );
   const d1Storage = sumBy(sets.d1s, 'd1s', (r) => field(r, 'max', 'databaseSizeBytes'), database);
-  const storageEmpty = (m: Measured, rows: readonly unknown[]): Measured =>
-    rows.length === 0 ? { ...m, used: null } : m;
   measured.set('d1_storage', storageEmpty(d1Storage, sets.d1s));
   measured.set('d1_database_max', {
     ...d1Storage,
     used: sets.d1s.length === 0 ? null : Math.max(...d1Storage.breakdown.values()),
   });
-  const ownDoInv = sets.doInv.filter((r) => isOwnDoInvocation(r, options.ownedDoNamespaces));
   measured.set('do_requests', {
     ...sumBy(ownDoInv, 'doInv', (r) => field(r, 'sum', 'requests'), script),
     truncated: sets.doInv.length >= DATASET_LIMITS.doInv,
@@ -564,12 +584,15 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
     bucket,
   );
   measured.set('r2_storage', storageEmpty(r2Storage, sets.r2sto));
+  return { measured, unclassified: r2Free.unclassified };
+}
 
-  const missingMeasured = (): Measured => ({ used: null, truncated: false, breakdown: new Map() });
-  const rows = FREE_QUOTA_RESOURCES.map((id) =>
-    quotaRow(id, measured.get(id) ?? missingMeasured(), now, ALLOWANCES[id]),
-  );
-
+/** Paid's measurements: Free's, with the billing period's datasets for its monthly lines (`owned`: Home's DOs). */
+function paidMeasures(
+  measured: ReadonlyMap<QuotaResource, Measured>,
+  { sets, missing }: Datasets,
+  owned: ParseUsageOptions['ownedDoNamespaces'],
+): Map<QuotaResource, Measured> {
   const paidMeasured = new Map<QuotaResource, Measured>(measured);
   if (missing.has('workersMonth')) {
     paidMeasured.set('workers_requests', missingMeasured());
@@ -597,7 +620,7 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
       sumBy(sets.d1Month, 'd1Month', (r) => field(r, 'sum', 'rowsWritten'), database),
     );
   }
-  const ownDoInvMonth = sets.doInvMonth.filter((r) => isOwnDoInvocation(r, options.ownedDoNamespaces));
+  const ownDoInvMonth = sets.doInvMonth.filter((r) => isOwnDoInvocation(r, owned));
   paidMeasured.set(
     'do_requests',
     missing.has('doInvMonth')
@@ -633,6 +656,21 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
     paidMeasured.set('r2_class_a', r2Paid.classA);
     paidMeasured.set('r2_class_b', r2Paid.classB);
   }
+  return paidMeasured;
+}
+
+/** The quota rows of a GraphQL response body (design.md §7.3); null when its shape is wrong. */
+export function parseUsage(body: unknown, now: number, options: ParseUsageOptions = {}): UsageData | null {
+  const datasets = datasetsOf(body);
+  if (datasets === null) return null;
+  const { sets } = datasets;
+  const period = billingPeriod(now, options.anchorDay ?? PAID_BILLING_ANCHOR_DAY);
+  const ownDoInv = sets.doInv.filter((r) => isOwnDoInvocation(r, options.ownedDoNamespaces));
+  const { measured, unclassified } = freeMeasures(datasets, ownDoInv);
+  const rows = FREE_QUOTA_RESOURCES.map((id) =>
+    quotaRow(id, measured.get(id) ?? missingMeasured(), now, ALLOWANCES[id]),
+  );
+  const paidMeasured = paidMeasures(measured, datasets, options.ownedDoNamespaces);
   const billingWindow: ProjectionWindow = { startMs: period.startMs, endExclusiveMs: period.endExclusiveMs };
   const paid_rows = PAID_QUOTA_RESOURCES.map((id) =>
     quotaRow(id, paidMeasured.get(id) ?? missingMeasured(), now, PAID_ALLOWANCES[id], billingWindow),
@@ -642,7 +680,7 @@ export function parseUsage(body: unknown, now: number, options: ParseUsageOption
     paid_rows,
     billing_period_start: period.startDay,
     billing_period_end: period.endDay,
-    unclassified_r2_operations: round1(r2Free.unclassified),
+    unclassified_r2_operations: round1(unclassified),
     scripts: parseScripts(sets.workers, ownDoInv),
     workers_truncated: sets.workers.length >= DATASET_LIMITS.workers,
     resources: parseResources(sets),
