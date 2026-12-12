@@ -12,6 +12,7 @@ import {
   type SetStateAction,
 } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { KitProvider } from '@ziyixi/ui-kit';
 import { FocusTimer_State } from '@ziyixi/proto/tasks/ui/v1/focus_pb';
 import {
   api,
@@ -863,77 +864,79 @@ export function App() {
   useKeyboard(addTask, searchRef);
   const editCatalog = (kind: CatalogKind, item?: CatalogItem) => setCatalogEditor({ kind, item });
   return (
-    <TaskDragProvider
-      onError={actions.setNotice}
-      carried={(task) => (actions.selected.has(task.id) && actions.selected.size > 1 ? actions.selected.size : 1)}
-      onDrop={(task, target) => dropTask(actions, catalog.timeZone, task, target)}
-    >
-      <div className={`app-shell ${showSidebar ? 'sidebar-open' : ''}`}>
-        {titlebar && (
-          <TitleBar
-            search={workspace.search}
-            searching={route.page === 'search'}
-            onSearch={(text) => {
-              workspace.setSearch(text);
-              if (route.page !== 'search') window.location.hash = '/search';
-            }}
-            searchRef={searchRef}
-          />
-        )}
-        <Sidebar
-          route={route}
-          catalog={catalog}
-          onAddTask={() => void addTask()}
-          onAddProject={() => editCatalog('project')}
-          onEditCatalog={editCatalog}
-          onCatalogSaved={catalogState.refreshCatalog}
-          onError={actions.setNotice}
-          onNotifications={() => {
-            setShowSidebar(false);
-            setNotifications(true);
-          }}
-        />
-        <SidebarResize />
-        {showSidebar && (
-          <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setShowSidebar(false)} />
-        )}
-        <MainContent
-          phone={phone}
-          pull={pull}
-          outdated={outdated}
-          session={session}
-          reviewRequest={reviewRequest}
-          page={{
-            route,
-            catalog: catalogState,
-            list,
-            actions,
-            opening,
-            pulls,
-            mailLaunches,
-            editCatalog,
-            workspace: { ...workspace, searchRef, titlebarSearch: titlebar },
-          }}
-        />
-        {phone && (
-          <PhoneTabBar
+    <KitProvider language="en">
+      <TaskDragProvider
+        onError={actions.setNotice}
+        carried={(task) => (actions.selected.has(task.id) && actions.selected.size > 1 ? actions.selected.size : 1)}
+        onDrop={(task, target) => dropTask(actions, catalog.timeZone, task, target)}
+      >
+        <div className={`app-shell ${showSidebar ? 'sidebar-open' : ''}`}>
+          {titlebar && (
+            <TitleBar
+              search={workspace.search}
+              searching={route.page === 'search'}
+              onSearch={(text) => {
+                workspace.setSearch(text);
+                if (route.page !== 'search') window.location.hash = '/search';
+              }}
+              searchRef={searchRef}
+            />
+          )}
+          <Sidebar
             route={route}
-            moreOpen={showSidebar}
-            onMore={() => setShowSidebar((current) => !current)}
-            onAdd={() => void addTask()}
-            showAdd={isListView(route.page) && route.page !== 'completed'}
+            catalog={catalog}
+            onAddTask={() => void addTask()}
+            onAddProject={() => editCatalog('project')}
+            onEditCatalog={editCatalog}
+            onCatalogSaved={catalogState.refreshCatalog}
+            onError={actions.setNotice}
+            onNotifications={() => {
+              setShowSidebar(false);
+              setNotifications(true);
+            }}
           />
-        )}
-        <AppDialogs
-          route={route}
-          catalog={catalogState}
-          list={list}
-          actions={actions}
-          opening={opening}
-          notifications={{ open: notifications, close: () => setNotifications(false) }}
-          catalogEditor={{ state: catalogEditor, close: () => setCatalogEditor(undefined) }}
-        />
-      </div>
-    </TaskDragProvider>
+          <SidebarResize />
+          {showSidebar && (
+            <button className="sidebar-backdrop" aria-label="Close navigation" onClick={() => setShowSidebar(false)} />
+          )}
+          <MainContent
+            phone={phone}
+            pull={pull}
+            outdated={outdated}
+            session={session}
+            reviewRequest={reviewRequest}
+            page={{
+              route,
+              catalog: catalogState,
+              list,
+              actions,
+              opening,
+              pulls,
+              mailLaunches,
+              editCatalog,
+              workspace: { ...workspace, searchRef, titlebarSearch: titlebar },
+            }}
+          />
+          {phone && (
+            <PhoneTabBar
+              route={route}
+              moreOpen={showSidebar}
+              onMore={() => setShowSidebar((current) => !current)}
+              onAdd={() => void addTask()}
+              showAdd={isListView(route.page) && route.page !== 'completed'}
+            />
+          )}
+          <AppDialogs
+            route={route}
+            catalog={catalogState}
+            list={list}
+            actions={actions}
+            opening={opening}
+            notifications={{ open: notifications, close: () => setNotifications(false) }}
+            catalogEditor={{ state: catalogEditor, close: () => setCatalogEditor(undefined) }}
+          />
+        </div>
+      </TaskDragProvider>
+    </KitProvider>
   );
 }

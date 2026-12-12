@@ -27,8 +27,8 @@ const tokensCss = readFileSync(createRequire(import.meta.url).resolve('@ziyixi/u
 const GROUPS = ['操作', '选择', '输入', '浮层', '反馈', '展示'];
 /** Classes every component shares rather than owns: a field's label line, and text for readers only. */
 const SHARED = ['.pc-label', '.pc-hint', '.pc-error', '.pc-visually-hidden'];
-/** Exports that are not components: the kit's own icon and pure helpers. */
-const HELPERS = ['KitIcon'];
+/** Exports that are not components: the kit's own icon, the language scope for shared packages, pure helpers. */
+const HELPERS = ['KitIcon', 'KitLanguageScope'];
 /** Custom properties a component sets on an element for its own rule (a dot's colour). */
 const LOCAL = ['pc-dot', 'pc-tag-color', 'pc-icon', 'pc-icon-color'];
 

@@ -17,8 +17,13 @@ import { Button, KitProvider, Select, useKit } from '@ziyixi/ui-kit';
 - **React components** (`src/*.tsx`, exported from `src/index.ts`) write that markup and add the behaviour: keyboard
   use, focus, names for assistive technology, floating placement. `KitProvider` holds the page's toasts and its
   confirmation dialog (`useKit().toast(...)`, `await useKit().confirm(...)`).
+- **Language.** The kit's own words (撤销, 确定, the calendar's month and weekday names, the colon in a select's
+  name) are Chinese unless the page says otherwise: `<KitProvider language="en">` for an English app such as Tasks.
+  A package another app embeds (planning-ui) wraps its controls in `<KitLanguageScope language="en">` so it speaks
+  its own language whichever provider sits above it.
 - **`@ziyixi/ui-kit/testing`** (tests only): `chooseOption(user, trigger, option)` opens a `Select` and picks an
-  option by its text, the way the owner does.
+  option by its text, and `chooseDay(user, trigger, 'YYYY-MM-DD')` picks a day in a `DateField`, the way the owner
+  does.
 - **`components.toml`** lists each component once: its class, its React exports, its `@ziyixi/ui-dom` builder and its
   Mac counterpart. The component library site has one page per entry. `test/registry.test.ts` keeps the list, the
   stylesheet and the exports in step, and checks that kit.css uses only declared tokens.

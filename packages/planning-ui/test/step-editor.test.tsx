@@ -68,7 +68,7 @@ it("shows a step's heading, parents, time choices and direct deletion", async ()
   expect(within(group).getByRole('spinbutton', { name: 'Estimate' })).toBeTruthy();
   expect(pressed(dialog)).toEqual(['30 min']);
   // Stage, area, options, subtasks, new steps, dates and dependencies are in Open task.
-  expect(panel.queryAllByRole('combobox')).toEqual([]);
+  expect(dialog.querySelectorAll('[aria-haspopup="listbox"]')).toHaveLength(0);
   expect(panel.queryAllByRole('checkbox')).toEqual([]);
   expect(dialog.querySelector('input[type="date"], textarea')).toBeNull();
   expect(panel.queryByText('Over 2 hours', { exact: false })).toBeNull();
@@ -104,7 +104,7 @@ it.each(['step', 'standalone', 'quick'] as const)(
     const dialog = await screen.findByRole('dialog', {
       name: 'Write the introduction',
     });
-    expect(within(dialog).queryAllByRole('combobox')).toEqual([]);
+    expect(dialog.querySelectorAll('[aria-haspopup="listbox"]')).toHaveLength(0);
     expect(dialog.querySelector('.plus-task-breadcrumb')?.textContent).toBe('Ship the small website refresh');
     fireEvent.click(preset(dialog, 60));
     await waitFor(() => expect(update).toHaveBeenCalledOnce());
@@ -152,14 +152,13 @@ it('keeps an open planning editor and its draft when execution changes, then reo
     name: 'Add steps',
   });
   fireEvent.change(field, { target: { value: 'Synthetic unsaved step' } });
-  const quick = within(dialog).getByRole<HTMLInputElement>('radio', {
-    name: 'Quick',
-  });
+  const execution = () => within(within(dialog).getByRole('group', { name: 'Execution' }));
+  const quick = execution().getByRole<HTMLButtonElement>('button', { name: 'Quick' });
   quick.focus();
   fireEvent.click(quick);
-  await waitFor(() => expect(quick.checked).toBe(true));
+  await waitFor(() => expect(quick.getAttribute('aria-pressed')).toBe('true'));
   await waitFor(() => expect(quick.disabled).toBe(false));
-  expect(within(dialog).getByRole('radio', { name: 'Quick' })).toBe(quick);
+  expect(execution().getByRole('button', { name: 'Quick' })).toBe(quick);
   expect(within(dialog).getByRole('textbox', { name: 'Add steps' })).toBe(field);
   expect(field.value).toBe('Synthetic unsaved step');
   expect(document.activeElement).toBe(quick);
@@ -168,7 +167,7 @@ it('keeps an open planning editor and its draft when execution changes, then reo
   const reopened = await screen.findByRole('dialog', {
     name: 'Ship the small website refresh',
   });
-  expect(within(reopened).queryByRole('radiogroup', { name: 'Execution' })).toBeNull();
+  expect(within(reopened).queryByRole('group', { name: 'Execution' })).toBeNull();
   expect(within(reopened).getByRole('spinbutton', { name: 'Estimate' })).toBeTruthy();
 });
 
@@ -370,7 +369,7 @@ it('names the time choices in Chinese', async () => {
 it("still opens a task's full planning panel", async () => {
   const dialog = await open(native(), 'release');
   expect(within(dialog).getByRole('region', { name: 'Steps & timing' })).toBeTruthy();
-  expect(within(dialog).getByRole('combobox', { name: 'Planning' })).toBeTruthy();
+  expect(within(dialog).getByLabelText('Planning')).toBeTruthy();
   expect(screen.getByRole('dialog', { name: 'Ship the small website refresh' })).toBe(dialog);
 });
 

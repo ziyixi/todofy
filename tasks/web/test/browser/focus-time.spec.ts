@@ -74,7 +74,7 @@ test('counting up and completing a step saves its session as one record, which C
   await page.getByRole('link', { name: 'Focus', exact: true }).click();
   const step = card(page, counted);
   // Counting up is the default.
-  await expect(page.getByRole('combobox', { name: 'Timer duration' })).toHaveValue('0');
+  await expect(page.getByRole('button', { name: 'Timer duration' })).toHaveAccessibleName('Timer duration: Count up');
   await step.getByRole('button', { name: 'Start: Synthetic counted step' }).click();
   // The card's one time number ticks as a clock; there is no second one.
   const logged = step.locator('.plus-focus-logged');

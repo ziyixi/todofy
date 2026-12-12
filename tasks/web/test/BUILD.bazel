@@ -44,6 +44,7 @@ copied_source_files(
 )
 
 _BROWSER_RUNTIME_DATA = [
+    ":browser/kit.ts",
     ":browser/seed.ts",
     "//tasks/web:bundle",
     "//tasks:migrations",

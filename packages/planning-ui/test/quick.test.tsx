@@ -6,6 +6,7 @@ import { FocusView } from '../src/FocusView';
 import { addDays } from '../src/domain';
 import { quickTasks, quickTray } from '../src/weekly-review';
 import { createPrototype } from './fixture';
+import { shown } from './setup';
 import type { PlanningTask } from '../src/model';
 
 afterEach(cleanup);
@@ -313,10 +314,10 @@ it("keeps Quick's Estimate editor and its stored estimate when changing back to 
     onOpenTask: vi.fn(),
   };
   const { rerender } = render(<TaskEditor {...props} />);
-  expect(screen.getByRole('combobox', { name: 'Estimate: Synthetic quick' })).toHaveProperty('value', '25');
+  expect(shown(screen.getByRole('button', { name: /^Estimate/u }))).toBe('25m');
   const standalone = { ...quick, planningFlags: ['task'] };
   rerender(<TaskEditor {...props} task={standalone} tasks={[standalone]} />);
-  expect(screen.getByRole('combobox', { name: 'Estimate: Synthetic quick' })).toHaveProperty('value', '25');
+  expect(shown(screen.getByRole('button', { name: /^Estimate/u }))).toBe('25m');
   expect(quick.estimatedMinutes).toBe(25);
 });
 

@@ -13,6 +13,7 @@ import {
   type PlanningState,
   type SeedTask,
 } from './planning-stub';
+import { choose, pickDay } from './kit';
 import { readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'America/Los_Angeles' });
@@ -177,7 +178,7 @@ test("Plan's task writes read nothing first: a planning save and a dependency us
   const before = state.tasksRequests.length;
   const area = dialog.getByLabel('Work / Personal');
   await expect(area).toBeEnabled();
-  await area.selectOption('personal');
+  await choose(page, area, 'Personal');
   await dialog.locator('.plus-editor-planning').getByRole('button', { name: 'Save', exact: true }).click();
   await expect.poll(() => answers).toEqual([200]);
   const section = dialog.locator('.plus-dependencies');
@@ -205,7 +206,7 @@ test('a deadline and its start-ahead days are saved in one UpdateTask', async ({
   const deadline = addDays(state.today, 10);
   await openPlan(page, state);
   const dialog = await details(page, 'Synthetic report');
-  await dialog.getByLabel('Deadline', { exact: true }).fill(deadline);
+  await pickDay(page, dialog.getByRole('button', { name: /^Deadline/u }), deadline);
   await dialog.getByRole('spinbutton', { name: /^Start ahead/u }).fill('3');
   await dialog.locator('.plus-deadline-fields').getByRole('button', { name: 'Save', exact: true }).click();
   await expect
@@ -433,16 +434,16 @@ test('Add steps sends each new step with the time chosen beside it', async ({ pa
   });
   await tray.getByRole('button', { name: 'Add steps to “Synthetic website refresh”' }).click();
   const input = tray.getByRole('textbox', { name: 'New step' });
-  const time = tray.getByRole('combobox', { name: 'Estimate' });
+  const time = tray.getByRole('button', { name: /^Estimate/u });
   await expect(input).toBeFocused();
-  await expect(time).toHaveValue('30');
-  // One 32px row: the input, then the 76px time.
+  await expect(time).toHaveAccessibleName('Estimate: 30 min');
+  // One 32px row: the input, then the time.
   const [field, select] = [(await input.boundingBox())!, (await time.boundingBox())!];
-  expect([Math.round(select.width), Math.round(select.height)]).toEqual([76, 32]);
+  expect(Math.round(select.height)).toBe(32);
   expect(Math.round(select.y)).toBe(Math.round(field.y));
   expect(select.x).toBeGreaterThan(field.x + field.width);
   // Chosen before typing: the cell stays open.
-  await time.selectOption('60');
+  await choose(page, time, '60 min');
   await expect(input).toBeVisible();
   await input.fill('Synthetic outline');
   await input.press('Enter');
@@ -460,7 +461,7 @@ test('Add steps sends each new step with the time chosen beside it', async ({ pa
   // The read lists it as a step card with its time; the choice stays for the next.
   await expect(tray.getByRole('button', { name: /^Synthetic outline/u })).toContainText('1h');
   await expect(input).toBeFocused();
-  await expect(time).toHaveValue('60');
+  await expect(time).toHaveAccessibleName('Estimate: 60 min');
   // Escape on the time closes the cell and goes back to the Add steps row; it opens again at 30.
   await time.press('Escape');
   const addSteps = tray.getByRole('button', {
@@ -469,7 +470,7 @@ test('Add steps sends each new step with the time chosen beside it', async ({ pa
   await expect(input).toHaveCount(0);
   await expect(addSteps).toBeFocused();
   await addSteps.click();
-  await expect(time).toHaveValue('30');
+  await expect(time).toHaveAccessibleName('Estimate: 30 min');
 });
 
 test('Plan deletes a Step inline, removes its queue row and preserves its recorded time', async ({

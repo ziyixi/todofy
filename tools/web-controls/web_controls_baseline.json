@@ -14,30 +14,6 @@
     "date-input": 2,
     "select": 2
   },
-  "packages/planning-ui/src/AddStep.tsx": {
-    "select": 1
-  },
-  "packages/planning-ui/src/App.tsx": {
-    "checkbox": 1
-  },
-  "packages/planning-ui/src/ExecutionFields.tsx": {
-    "checkbox": 1,
-    "radio": 1
-  },
-  "packages/planning-ui/src/FocusView.tsx": {
-    "checkbox": 1,
-    "select": 1
-  },
-  "packages/planning-ui/src/MailCategories.tsx": {
-    "select": 2
-  },
-  "packages/planning-ui/src/TaskEditor.tsx": {
-    "date-input": 1,
-    "select": 4
-  },
-  "packages/planning-ui/src/WeeklyReview.tsx": {
-    "checkbox": 1
-  },
   "recall/web/src/app.ts": {
     "browser-dialog": 1
   },

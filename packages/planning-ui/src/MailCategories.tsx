@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Plus, X } from 'lucide-react';
+import { KitLanguageScope, Select } from '@ziyixi/ui-kit';
 import { mailWords, words } from './i18n';
 import { categoryName, MAX_CATEGORIES } from './mail';
 import type { Language, MailCategories, MailCategory } from './model';
@@ -199,33 +200,23 @@ function CategoryRow({
   const name = categoryName(draft, labels) ?? `${mail.chooseLabel} · P${draft.priority}`;
   return (
     <li>
-      <select
-        aria-label={`${mail.label} ${index + 1}`}
-        value={gone ? '' : draft.labelId}
-        disabled={saving}
-        onChange={(event) => onChange({ labelId: event.target.value })}
-      >
-        <option value="" disabled>
-          {mail.chooseLabel}
-        </option>
-        {labels.map((label) => (
-          <option key={label.id} value={label.id}>
-            {label.name}
-          </option>
-        ))}
-      </select>
-      <select
-        aria-label={`${mail.priority} ${index + 1}`}
-        value={draft.priority}
-        disabled={saving}
-        onChange={(event) => onChange({ priority: Number(event.target.value) })}
-      >
-        {PRIORITIES.map((priority) => (
-          <option key={priority} value={priority}>
-            P{priority}
-          </option>
-        ))}
-      </select>
+      <KitLanguageScope language={language}>
+        <Select
+          label={`${mail.label} ${index + 1}`}
+          value={gone || !draft.labelId ? null : draft.labelId}
+          placeholder={mail.chooseLabel}
+          disabled={saving}
+          options={labels.map((label) => ({ value: label.id, label: label.name }))}
+          onChange={(labelId) => onChange({ labelId })}
+        />
+        <Select
+          label={`${mail.priority} ${index + 1}`}
+          value={draft.priority}
+          disabled={saving}
+          options={PRIORITIES.map((priority) => ({ value: priority, label: `P${priority}` }))}
+          onChange={(priority) => onChange({ priority })}
+        />
+      </KitLanguageScope>
       <button type="button" className="plus-icon" aria-label={mail.remove(name)} disabled={saving} onClick={onRemove}>
         <X size={16} />
       </button>

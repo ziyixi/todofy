@@ -24,6 +24,8 @@ export interface SegmentedProps<T> {
   value: T;
   onChange: (value: T) => void;
   size?: 'm' | 's';
+  /** Every option at once, while a save runs. */
+  disabled?: boolean;
 }
 
 /** One choice of two to four short options (Review / Week, List / Board): a sunken track and a raised pill. */
@@ -33,6 +35,7 @@ export function Segmented<T extends string | number>({
   value,
   onChange,
   size = 'm',
+  disabled,
 }: SegmentedProps<T>) {
   return (
     <div className="pc-seg" role="group" aria-label={label} data-size={size === 's' ? 's' : undefined}>
@@ -42,6 +45,7 @@ export function Segmented<T extends string | number>({
           type="button"
           className="pc-seg-option"
           aria-pressed={option.value === value}
+          disabled={disabled}
           onClick={() => onChange(option.value)}
         >
           {option.label}

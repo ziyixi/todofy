@@ -24,7 +24,7 @@ async function seedGoal(request: APIRequestContext) {
 async function geometry(dialog: Locator) {
   return {
     dialog: await dialog.boundingBox(),
-    execution: await dialog.getByRole('radiogroup', { name: 'Execution', exact: true }).boundingBox(),
+    execution: await dialog.getByRole('group', { name: 'Execution', exact: true }).boundingBox(),
     footer: await dialog.locator('.dialog-footer').boundingBox(),
     body: await dialog
       .locator('.task-edit-body')

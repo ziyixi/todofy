@@ -134,8 +134,10 @@ test('a definite mail conflict permits a fresh request after refresh, with the s
     exact: true,
   });
   await settings.getByRole('button', { name: 'Add a category', exact: true }).click();
-  await settings.getByRole('combobox', { name: 'Label 1', exact: true }).selectOption(label.id);
-  await settings.getByRole('combobox', { name: 'Priority 1', exact: true }).selectOption('2');
+  await settings.getByRole('button', { name: 'Label 1:' }).click();
+  await page.getByRole('option', { name: labelTitle, exact: true }).click();
+  await settings.getByRole('button', { name: 'Priority 1:' }).click();
+  await page.getByRole('option', { name: 'P2', exact: true }).click();
   await settings.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(settings).not.toBeVisible();
   const shortcut = page.getByRole('button', {
@@ -145,8 +147,8 @@ test('a definite mail conflict permits a fresh request after refresh, with the s
   await expect(shortcut).toBeVisible();
   // Reopened, the dialog reads the saved set from Tasks.
   await page.getByRole('button', { name: 'Mail categories', exact: true }).click();
-  await expect(settings.getByRole('combobox', { name: 'Label 1', exact: true })).toHaveValue(label.id);
-  await expect(settings.getByRole('combobox', { name: 'Priority 1', exact: true })).toHaveValue('2');
+  await expect(settings.getByRole('button', { name: 'Label 1:' })).toHaveAccessibleName(`Label 1: ${labelTitle}`);
+  await expect(settings.getByRole('button', { name: 'Priority 1:' })).toHaveAccessibleName('Priority 1: P2');
   await page.keyboard.press('Escape');
   await expect(settings).not.toBeVisible();
   // The mail changes in Todofy after the page read it.

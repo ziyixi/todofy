@@ -47,7 +47,15 @@ export {
 } from './Menu.tsx';
 export { typeahead, type Row } from './list.tsx';
 export { Dialog, type DialogProps } from './Dialog.tsx';
-export { KitProvider, TOAST_ACTION_MS, TOAST_MS, useKit, type ConfirmOptions, type ToastOptions } from './feedback.tsx';
+export {
+  KitLanguageScope,
+  KitProvider,
+  TOAST_ACTION_MS,
+  TOAST_MS,
+  useKit,
+  type ConfirmOptions,
+  type ToastOptions,
+} from './feedback.tsx';
 export { KIT_WORDS, type KitLanguage, type KitWords } from './words.ts';
 export {
   Card,

@@ -56,7 +56,7 @@ export function Select<T extends string | number>(props: SelectProps<T>) {
       data-size={size === 's' ? 's' : undefined}
       aria-haspopup="listbox"
       aria-expanded={open !== false}
-      aria-label={showLabel ? undefined : `${label}：${current?.label ?? placeholder}`}
+      aria-label={showLabel ? undefined : `${label}${words.colon}${current?.label ?? placeholder}`}
       aria-labelledby={showLabel ? `${id}-label ${id}` : undefined}
       disabled={disabled}
       data-autofocus={firstFocus ? '' : undefined}

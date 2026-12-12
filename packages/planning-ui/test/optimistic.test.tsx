@@ -5,7 +5,7 @@ import { App } from '../src/App';
 import { createPrototype } from './fixture';
 import { predictMove, predictStage } from '../src/plan-updates';
 import type { DayPlan, PlanningTask, PlusActions, PlusData } from '../src/model';
-import { settle } from './setup';
+import { settle, shown } from './setup';
 
 // jsdom has no layout for real pointer drags (covered by the packaged browser tests), so this
 // stand-in hands each drop straight to the board's own onDragEnd.
@@ -328,7 +328,7 @@ it("keeps a pending card's details read-only until its drag settles, and the Bet
     }),
   );
   const editor = () => within(screen.getByRole('region', { name: 'Steps & timing' }));
-  const planning = () => editor().getByRole<HTMLSelectElement>('combobox', { name: 'Planning' });
+  const planning = () => editor().getByLabelText<HTMLButtonElement>('Planning');
   const saves = () =>
     editor()
       .getAllByRole('button', { name: 'Save' })
@@ -339,7 +339,7 @@ it("keeps a pending card's details read-only until its drag settles, and the Bet
   await settle(() => writes[0]!.fail());
   // The drag was not saved: the details show the stage the server kept, with nothing to save.
   await waitFor(() => expect(planning().disabled).toBe(false));
-  expect(planning().value).toBe('committed');
+  expect(shown(planning())).toBe('Committed');
   expect(editor().queryByRole('img', { name: 'Updating…' })).toBeNull();
   expect(saves()).toEqual([true, true]);
   expect(screen.getByRole('alert').textContent).toContain('Change not saved; restored. Synthetic write failed');

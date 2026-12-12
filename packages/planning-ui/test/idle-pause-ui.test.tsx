@@ -192,7 +192,7 @@ it("asks for the permission only from the toggle's click; refused, it stays off 
   const page = mount(data(), { idlePause: false, onIdlePause });
   await settled();
   expect(toggle().checked).toBe(false);
-  expect(toggle().closest('label')?.title).toBe(
+  expect(toggle().closest<HTMLElement>('[title]')?.title).toBe(
     'Count-up pauses when the screen locks or after 10 min without input, and asks when you’re back whether to count that time.',
   );
   expect(FakeDetector.requestPermission).not.toHaveBeenCalled();

@@ -166,13 +166,13 @@ test('native Plan, Focus timer and Mail use the owner transport without an exten
   await expect.poll(() => taskWrites(state, outcomeId)[0]).toEqual(['stage', { stage: 'monthly' }]);
   await moved.click();
   const details = page.getByRole('dialog');
-  const execution = details.getByRole('radiogroup', {
+  const execution = details.getByRole('group', {
     name: 'Execution',
     exact: true,
   });
   await execution.getByText('Quick', { exact: true }).click();
-  await expect(execution.getByRole('radio', { name: 'Quick', exact: true })).toBeChecked();
-  await expect(execution.getByRole('radio', { checked: true })).toHaveCount(1);
+  await expect(execution.getByRole('button', { name: 'Quick', exact: true, pressed: true })).toBeVisible();
+  await expect(execution.getByRole('button', { pressed: true })).toHaveCount(1);
   await expect
     .poll(() => taskWrites(state, outcomeId)[1])
     .toEqual(['planning_flags', { planning_flags: ['quick', 'task'] }]);

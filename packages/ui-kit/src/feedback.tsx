@@ -79,6 +79,14 @@ function ToastView({ toast, onDone }: { toast: ShownToast; onDone: (id: number) 
 }
 
 /**
+ * The kit's own words in `language` for the controls inside: for a shared package that follows its host's `language`
+ * prop. KitProvider sets the language for a whole app.
+ */
+export function KitLanguageScope({ language, children }: { language: KitLanguage; children: ReactNode }) {
+  return <KitLanguageContext.Provider value={language}>{children}</KitLanguageContext.Provider>;
+}
+
+/**
  * Wrap an app once: it holds the page's toasts (a polite live region at the bottom) and its one confirmation dialog.
  * Components below call `useKit()` for `toast(...)` and `await confirm(...)`.
  */

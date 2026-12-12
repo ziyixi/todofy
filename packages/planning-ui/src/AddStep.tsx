@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Plus } from 'lucide-react';
+import { KitLanguageScope, Select } from '@ziyixi/ui-kit';
 import { useAnnouncement } from './announce';
 import { DEFAULT_STEP_MINUTES, displayedTitle, STEP_MINUTES } from './domain';
 import { words } from './i18n';
@@ -100,9 +101,12 @@ export function AddStep({ outcome, open, onOpenChange, busy, run, actions, tasks
       <WaitingSteps steps={writes.steps} tasks={tasks} language={language} />
       <div
         className={`planning-add-step-cell ${open ? 'is-open' : ''}`}
-        // Only focus leaving the whole cell counts: choosing a time first keeps it open.
+        // Only focus leaving the whole cell counts: choosing a time first keeps it open (its list is a popover
+        // outside the cell).
         onBlur={(event) => {
-          if (open && !event.currentTarget.contains(event.relatedTarget) && !draft.trim()) close(false);
+          const next = event.relatedTarget;
+          const stays = event.currentTarget.contains(next) || Boolean(next?.closest('.pc-pop'));
+          if (open && !stays && !draft.trim()) close(false);
         }}
       >
         {open ? (
@@ -137,19 +141,22 @@ export function AddStep({ outcome, open, onOpenChange, busy, run, actions, tasks
           </button>
         )}
         {open && (
-          <select
+          // Escape on the closed time choice closes the cell (an open list closes first, and keeps the key).
+          <span
             className="planning-add-step-minutes"
-            aria-label={text.estimate}
-            value={minutes}
-            onChange={(event) => setMinutes(Number(event.target.value))}
+            role="presentation"
             onKeyDown={(event) => closeOnEscape(event, close)}
           >
-            {STEP_MINUTES.map((value) => (
-              <option key={value} value={value}>
-                {`${value} ${text.minutes}`}
-              </option>
-            ))}
-          </select>
+            <KitLanguageScope language={language}>
+              <Select
+                label={text.estimate}
+                size="s"
+                value={minutes}
+                options={STEP_MINUTES.map((value) => ({ value, label: `${value} ${text.minutes}` }))}
+                onChange={setMinutes}
+              />
+            </KitLanguageScope>
+          </span>
         )}
         <span id={hintId} className="plus-sr-only">
           {text.addStepHint}

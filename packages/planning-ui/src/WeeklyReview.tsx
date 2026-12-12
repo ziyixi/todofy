@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ListChecks, X } from 'lucide-react';
+import { Checkbox } from '@ziyixi/ui-kit';
 import { useAnnouncement } from './announce';
 import { BET_AREAS, saveBet, weeklyBet } from './bets';
 import { BetText } from './BetText';
@@ -271,11 +272,8 @@ function useReviewFocus(busy: boolean, plan: PlanState, progress: ReviewProgress
       return;
     }
     const row = review.querySelector(`[data-review-line="${focusAt.line}"]`);
-    // An item's own action, or its start-ahead select.
-    const items = [
-      ...(row?.querySelectorAll<HTMLButtonElement | HTMLSelectElement>('[data-review-action], .plus-lead-select') ??
-        []),
-    ];
+    // An item's own action, or its start-ahead choice (the component library's select field).
+    const items = [...(row?.querySelectorAll<HTMLButtonElement>('[data-review-action], .pc-select') ?? [])];
     const target =
       items[Math.min(focusAt.index, items.length - 1)] ??
       row?.querySelector<HTMLElement>('.weekly-review-jump') ??
@@ -283,7 +281,7 @@ function useReviewFocus(busy: boolean, plan: PlanState, progress: ReviewProgress
       // A line with nothing left to do is gone.
       heading.current;
     // A running write disables the actions: focus moves once it settles.
-    if ((target instanceof HTMLButtonElement || target instanceof HTMLSelectElement) && target.disabled) return;
+    if (target instanceof HTMLButtonElement && target.disabled) return;
     target?.focus();
     setFocusAt(undefined);
   }, [focusAt, busy, plan, progress]);
@@ -316,10 +314,9 @@ function ReviewLine({
   const ticked = progress.lines.includes(index);
   return (
     <li className={ticked ? 'is-ticked' : ''} data-review-line={index}>
-      <input
-        type="checkbox"
+      <Checkbox
         checked={ticked}
-        aria-label={`${language === 'zh' ? '已看完' : 'Reviewed'}: ${title}`}
+        label={`${language === 'zh' ? '已看完' : 'Reviewed'}: ${title}`}
         onChange={() =>
           onProgress({
             ...progress,
@@ -440,6 +437,7 @@ function NoLeadItems({
               language={language}
               disabled={waits(task)}
               label={`${text.lead}: ${title}`}
+              size="s"
               onChange={(days) => void setLead(task, index, days)}
             />
           </li>

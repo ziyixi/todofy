@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createPrototype } from './fixture';
+import { choose, optionsOf, shown } from './setup';
 import { App } from '../src/App';
 import type { Language, PlusActions } from '../src/model';
 
@@ -150,21 +151,16 @@ it('adds each step with the time beside it: 30 min, or the last one chosen while
   const createSteps = vi.spyOn(actions, 'createSteps');
   await week(actions);
   let input = openAddStep();
-  const time = () => tray().getByRole<HTMLSelectElement>('combobox', { name: 'Estimate' });
-  expect([...time().options].map((option) => [option.value, option.text])).toEqual([
-    ['15', '15 min'],
-    ['30', '30 min'],
-    ['60', '60 min'],
-    ['90', '90 min'],
-  ]);
-  expect(time().value).toBe('30');
+  const time = () => tray().getByRole('button', { name: /^Estimate/u });
+  expect(optionsOf(time())).toEqual(['15 min', '30 min', '60 min', '90 min']);
+  expect(shown(time())).toBe('30 min');
   type(input, 'Draft the release note');
   fireEvent.keyDown(input, { key: 'Enter' });
   await waitFor(() => expect(createSteps).toHaveBeenCalledOnce());
   await waitFor(() => expect(input.getAttribute('aria-disabled')).toBeNull());
   // A time chosen before typing; focus moving to it keeps the cell open.
   fireEvent.blur(input, { relatedTarget: time() });
-  fireEvent.change(time(), { target: { value: '90' } });
+  await choose(time(), '90 min');
   expect(tray().getByRole('textbox', { name: 'New step' })).toBe(input);
   type(input, 'Check the links');
   fireEvent.keyDown(input, { key: 'Enter' });
@@ -183,9 +179,9 @@ it('adds each step with the time beside it: 30 min, or the last one chosen while
   fireEvent.blur(input, { relatedTarget: time() });
   fireEvent.blur(time());
   expect(tray().queryByRole('textbox')).toBeNull();
-  expect(tray().queryByRole('combobox', { name: 'Estimate' })).toBeNull();
+  expect(tray().queryByRole('button', { name: /^Estimate/u })).toBeNull();
   input = openAddStep();
-  expect(time().value).toBe('30');
+  expect(shown(time())).toBe('30 min');
   // Escape on the time closes the cell too, back to the Add steps row.
   fireEvent.keyDown(time(), { key: 'Escape' });
   expect(document.activeElement).toBe(tray().getByRole('button', { name: `Add steps to “${RELEASE}”` }));
@@ -196,18 +192,16 @@ it("asks under a new request when a failed step's time is changed", async () => 
   const createSteps = vi.spyOn(actions, 'createSteps').mockRejectedValueOnce(new Error('Synthetic steps unavailable'));
   await week(actions);
   const input = openAddStep();
-  const time = tray().getByRole<HTMLSelectElement>('combobox', {
-    name: 'Estimate',
-  });
-  fireEvent.change(time, { target: { value: '60' } });
+  const time = tray().getByRole('button', { name: /^Estimate/u });
+  await choose(time, '60 min');
   type(input, 'Book the room');
   fireEvent.keyDown(input, { key: 'Enter' });
   await screen.findByText(/Synthetic steps unavailable/u);
   // The title comes back with its time.
   expect(input.value).toBe('Book the room');
-  expect(time.value).toBe('60');
+  expect(shown(time)).toBe('60 min');
   await waitFor(() => expect(input.getAttribute('aria-disabled')).toBeNull());
-  fireEvent.change(time, { target: { value: '15' } });
+  await choose(time, '15 min');
   fireEvent.keyDown(input, { key: 'Enter' });
   await waitFor(() => expect(createSteps).toHaveBeenCalledTimes(2));
   expect(createSteps.mock.calls[1]![1]).toEqual([{ title: 'Book the room', estimatedMinutes: 15 }]);

@@ -153,6 +153,7 @@ ts_project(
     tsconfig = "//packages/planning-ui:compiler_config",
     deps = [
         "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
         "//packages/planning-ui:node_modules/@dnd-kit/collision",
         "//packages/planning-ui:node_modules/@dnd-kit/dom",
         "//packages/planning-ui:node_modules/@dnd-kit/react",
@@ -161,6 +162,7 @@ ts_project(
         "//packages/planning-ui:node_modules/@types/react",
         "//packages/planning-ui:node_modules/@types/react-dom",
         "//packages/planning-ui:node_modules/@vitejs/plugin-react",
+        "//packages/planning-ui:node_modules/@ziyixi/ui-kit",
         "//packages/planning-ui:node_modules/jsdom",
         "//packages/planning-ui:node_modules/lucide-react",
         "//packages/planning-ui:node_modules/react",
@@ -179,6 +181,7 @@ alias(
 package_lint(
     deps = [
         "//:node_modules/@types/react",
+        "//:node_modules/@types/react-dom",
         "//packages/planning-ui:node_modules/@dnd-kit/collision",
         "//packages/planning-ui:node_modules/@dnd-kit/dom",
         "//packages/planning-ui:node_modules/@dnd-kit/react",
@@ -187,6 +190,7 @@ package_lint(
         "//packages/planning-ui:node_modules/@types/react",
         "//packages/planning-ui:node_modules/@types/react-dom",
         "//packages/planning-ui:node_modules/@vitejs/plugin-react",
+        "//packages/planning-ui:node_modules/@ziyixi/ui-kit",
         "//packages/planning-ui:node_modules/jsdom",
         "//packages/planning-ui:node_modules/lucide-react",
         "//packages/planning-ui:node_modules/react",

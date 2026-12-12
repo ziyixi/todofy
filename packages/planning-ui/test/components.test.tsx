@@ -4,7 +4,7 @@ import { App } from '../src/App';
 import { PlanView } from '../src/PlanView';
 import { createPrototype } from './fixture';
 import type { EstimateResult, FocusRange, PlusActions, PlusData } from '../src/model';
-import { settle } from './setup';
+import { choose, settle, shown } from './setup';
 afterEach(cleanup);
 it('commits a candidate in one action and moves it into the committed group', async () => {
   const actions = createPrototype();
@@ -16,9 +16,7 @@ it('commits a candidate in one action and moves it into the committed group', as
       name: /^Clear out the old development branch,/,
     }),
   );
-  fireEvent.change(screen.getByRole('combobox', { name: 'Planning' }), {
-    target: { value: 'committed' },
-  });
+  await choose(screen.getByRole('button', { name: /^Planning/u }), 'Committed');
   fireEvent.click(
     screen.getAllByRole('button', { name: 'Save' }).find((button) => !(button as HTMLButtonElement).disabled)!,
   );
@@ -327,12 +325,12 @@ it("persists and clears an existing step's estimate through the task editor, eac
       name: 'Write the introduction',
     }),
   );
-  const estimate = screen.getByLabelText<HTMLSelectElement>('Estimate: Write the introduction');
-  fireEvent.change(estimate, { target: { value: '45' } });
-  await waitFor(() => expect(estimate.value).toBe('45'));
+  const estimate = screen.getByRole('button', { name: /^Estimate/u });
+  await choose(estimate, '45m');
+  await waitFor(() => expect(shown(estimate)).toBe('45m'));
   expect((await actions.load()).plan.tasks.find((task) => task.id === 'copy')?.estimatedMinutes).toBe(45);
-  fireEvent.change(estimate, { target: { value: '0' } });
-  await waitFor(() => expect(estimate.value).toBe('0'));
+  await choose(estimate, 'Not estimated');
+  await waitFor(() => expect(shown(estimate)).toBe('Not estimated'));
   expect((await actions.load()).plan.tasks.find((task) => task.id === 'copy')?.estimatedMinutes).toBeUndefined();
   // An estimate is a write of the task, which answers its new etag: the next write goes under it.
   const first = await (update.mock.results[0]!.value as Promise<EstimateResult>);
@@ -399,16 +397,16 @@ it('keeps the panel open, and its controls still, through the rest of the double
   const dialog = screen.getByRole('dialog', {
     name: 'Write the introduction',
   });
-  const planning = within(dialog).getByRole('combobox', { name: 'Planning' });
+  const planning = within(dialog).getByRole('button', { name: /^Planning/u });
   expect(fireEvent.mouseDown(planning, { detail: 2 })).toBe(false);
   expect(fireEvent.mouseDown(dialog, { detail: 2 })).toBe(false);
   fireEvent.click(dialog, { detail: 2 });
-  const routine = within(dialog).getByRole<HTMLInputElement>('switch', {
+  const routine = within(dialog).getByRole('switch', {
     name: 'Routine',
   });
   fireEvent.click(routine, { detail: 2 });
   expect(dialog.hasAttribute('open')).toBe(true);
-  expect(routine.checked).toBe(false);
+  expect(routine.getAttribute('aria-checked')).toBe('false');
   expect(write).not.toHaveBeenCalled();
   // A single press is left alone, and a click on the backdrop still closes it.
   expect(fireEvent.mouseDown(planning, { detail: 1 })).toBe(true);

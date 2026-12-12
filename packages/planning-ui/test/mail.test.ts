@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { MailCategoriesDialog, type MailCategoryActions } from '../src/MailCategories';
 import { categoryName, localDate } from '../src/mail';
 import type { MailCategories } from '../src/model';
+import { choose } from './setup';
 
 afterEach(cleanup);
 
@@ -115,12 +116,8 @@ it('validates missing, deleted, and duplicate categories, enforces the 4-categor
   expect(screen.getByRole('alert').textContent).toBe('Choose a label for each category.');
 
   // Set second row to same label + priority as first row -> duplicate error.
-  fireEvent.change(screen.getByRole('combobox', { name: 'Label 2' }), {
-    target: { value: 'l-office' },
-  });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Priority 2' }), {
-    target: { value: '2' },
-  });
+  await choose(screen.getByRole('button', { name: /^Label 2: /u }), 'Work');
+  await choose(screen.getByRole('button', { name: /^Priority 2: /u }), 'P2');
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));
   expect(screen.getByRole('alert').textContent).toBe('That category already exists.');
 
@@ -139,15 +136,9 @@ it('validates missing, deleted, and duplicate categories, enforces the 4-categor
   });
   fireEvent.click(removeButtons[3]!);
   fireEvent.click(removeButtons[2]!);
-  fireEvent.change(screen.getByRole('combobox', { name: 'Priority 1' }), {
-    target: { value: '1' },
-  });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Label 2' }), {
-    target: { value: 'l-quick' },
-  });
-  fireEvent.change(screen.getByRole('combobox', { name: 'Priority 2' }), {
-    target: { value: '4' },
-  });
+  await choose(screen.getByRole('button', { name: /^Priority 1: /u }), 'P1');
+  await choose(screen.getByRole('button', { name: /^Label 2: /u }), 'Quick');
+  await choose(screen.getByRole('button', { name: /^Priority 2: /u }), 'P4');
 
   // First save fails with error alert.
   fireEvent.click(screen.getByRole('button', { name: 'Save' }));

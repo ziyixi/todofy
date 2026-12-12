@@ -275,6 +275,11 @@
   font-size: var(--pc-text-xs);
 }
 
+.pc-seg-option:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 /* Cards for one choice among a few that each need a sentence: <div class="pc-choice-cards" role="radiogroup"> of
    <button class="pc-choice-card" role="radio" aria-checked> with an icon, a title and a detail. */
 .pc-choice-cards {
@@ -446,6 +451,7 @@
 
 /* A real check box, drawn: <label class="pc-check"><input type="checkbox"><span class="pc-check-box"></span>Text</label> */
 .pc-check {
+  position: relative;
   display: inline-flex;
   /* An app may style every <label> as a column; the kit says what it needs. */
   flex-direction: row;
@@ -456,13 +462,17 @@
   cursor: pointer;
 }
 
+/* The real check box lies, unseen, exactly over the drawn one: a click or a tap on the box lands on it. */
 .pc-check > input {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  top: 50%;
+  left: 0;
+  width: 17px;
+  height: 17px;
   margin: 0;
   opacity: 0;
-  pointer-events: none;
+  cursor: inherit;
+  transform: translateY(-50%);
 }
 
 .pc-check-box {
