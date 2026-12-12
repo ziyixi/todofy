@@ -20,6 +20,7 @@ apply" creates it after the change reaches main.
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import shutil
 import subprocess
@@ -152,9 +153,10 @@ def render(text: str, values: dict[str, str], where: str) -> str:
 
 def write_app(root: Path, values: dict[str, str]) -> list[Path]:
     """The app's directory from the template; every template file ends in .tmpl, which the copy drops."""
+    template = root / "tools/new-app/template"
     written = []
-    for source in sorted(TEMPLATE.rglob("*.tmpl")):
-        relative = source.relative_to(TEMPLATE).as_posix().removesuffix(".tmpl")
+    for source in sorted(template.rglob("*.tmpl")):
+        relative = source.relative_to(template).as_posix().removesuffix(".tmpl")
         target = root / values["app"] / relative
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(render(source.read_text(), values, relative))
@@ -165,28 +167,38 @@ def write_app(root: Path, values: dict[str, str]) -> list[Path]:
 
 
 def regenerate(root: Path, lock: bool) -> None:
+    env = {**os.environ, "BUILD_WORKSPACE_DIRECTORY": str(root)}
     for command in GENERATORS:
-        result = subprocess.run([sys.executable, *command], cwd=root, capture_output=True, text=True, check=False)
+        result = subprocess.run(
+            [sys.executable, *command], cwd=root, env=env, capture_output=True, text=True, check=False
+        )
         if result.returncode != 0:
             raise NewAppError(f"{command[0]} failed:\n{result.stdout}{result.stderr}")
     if lock:
-        if shutil.which("pnpm") is None:
+        pnpm_env = os.environ.get("PNPM")
+        pnpm = str(Path(pnpm_env).resolve()) if pnpm_env else shutil.which("pnpm")
+        if pnpm is None:
             raise NewAppError(
-                "pnpm is not installed: run `pnpm install --lockfile-only` to add the app's lock importer"
+                "pnpm is not installed: run `bazel run //tools:new_app` or `pnpm install --lockfile-only`"
             )
-        subprocess.run(LOCK, cwd=root, check=True)
+        subprocess.run([pnpm, *LOCK[1:]], cwd=root, check=True)
 
 
 def format_app(root: Path, written: list[Path]) -> None:
     """Prettier over the app's TypeScript and JavaScript, so a long app name cannot leave a line its lint refuses.
-    Without the root's installed Prettier the lint says which files to format (`pnpm format`)."""
-    prettier = root / "node_modules" / ".bin" / "prettier"
+    Uses Bazel's Prettier when invoked via `bazel run //tools:new_app`, or the root's installed Prettier."""
+    prettier_env = os.environ.get("PRETTIER")
+    prettier = Path(prettier_env).resolve() if prettier_env else (root / "node_modules" / ".bin" / "prettier")
     files = [str(path) for path in written if path.suffix in FORMATTED]
     if prettier.is_file() and files:
-        subprocess.run([str(prettier), "--write", "--log-level", "warn", *files], cwd=root, check=True)
+        env = {**os.environ, "BAZEL_BINDIR": ".", "JS_BINARY__NO_CD_BINDIR": "1"}
+        subprocess.run([str(prettier), "--write", "--log-level", "warn", *files], cwd=root, env=env, check=True)
 
 
-def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
+def main(argv: list[str] | None = None, root: Path | None = None) -> int:
+    if root is None:
+        workspace = os.environ.get("BUILD_WORKSPACE_DIRECTORY")
+        root = Path(workspace) if workspace else ROOT
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n", 1)[0])
     parser.add_argument("app", help="the app's id: its directory, Worker, host label and Home entry")
     parser.add_argument("--name", required=True, help="its display name (Home's tile and the switcher)")
@@ -195,7 +207,7 @@ def main(argv: list[str] | None = None, root: Path = ROOT) -> int:
     parser.add_argument("--group", default="daily", help="its switcher group: daily or ops")
     parser.add_argument("--icon", default="globe", help="an icon both the switcher and Home draw")
     parser.add_argument("--accent", default="slate", help="an accent another entry uses (a ui-tokens hue)")
-    parser.add_argument("--no-lock", action="store_true", help="leave pnpm-lock.yaml to a later `pnpm install`")
+    parser.add_argument("--no-lock", action="store_true", help="leave pnpm-lock.yaml to a later lock update")
     args = parser.parse_args(argv)
     try:
         values = fields(

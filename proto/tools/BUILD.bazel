@@ -308,6 +308,18 @@ py_binary(
     deps = ["//proto/tools:schema_generator"],
 )
 
+py_binary(
+    name = "materialize_workspace",
+    srcs = ["materialize_workspace.py"],
+    args = [
+        "--tree",
+        "$(location //proto:materialized)",
+    ],
+    data = ["//proto:materialized"],
+    legacy_create_init = False,
+    main = "materialize_workspace.py",
+)
+
 py_test(
     name = "determinism_test",
     srcs = [

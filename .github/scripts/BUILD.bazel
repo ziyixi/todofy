@@ -1,4 +1,4 @@
-load("@rules_python//python:defs.bzl", "py_library", "py_test")
+load("@rules_python//python:defs.bzl", "py_binary", "py_library", "py_test")
 load("//tools/bazel/audit:sources.bzl", "source_manifest")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
 
@@ -16,6 +16,17 @@ py_library(
     name = "audit_workspace",
     srcs = ["audit_workspace.py"],
     imports = ["."],
+)
+
+py_binary(
+    name = "doc_links",
+    srcs = [
+        "doc_links.py",
+        "private_name_scan.py",
+    ],
+    imports = ["."],
+    legacy_create_init = False,
+    main = "doc_links.py",
 )
 
 # The Ruff configuration rules (config_problems), which the private checkout's own test applies to its configurations.
