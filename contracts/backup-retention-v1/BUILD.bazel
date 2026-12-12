@@ -1,7 +1,7 @@
 load("@aspect_rules_js//js:defs.bzl", "js_library")
 load("@rules_python//python:defs.bzl", "py_library", "py_test")
 load("//tools/bazel/audit:audit_files.bzl", "source_audit_files")
-load("//tools/bazel/lean:defs.bzl", "lean_contract")
+load("//tools/bazel/lean:defs.bzl", "LEAN_COMPATIBLE_WITH", "lean_contract")
 
 package(default_visibility = ["//contracts:__pkg__"])
 
@@ -61,10 +61,7 @@ py_test(
     ],
     legacy_create_init = False,
     main = "gate.py",
-    target_compatible_with = [
-        "@platforms//cpu:x86_64",
-        "@platforms//os:linux",
-    ],
+    target_compatible_with = LEAN_COMPATIBLE_WITH,
     deps = [
         ":facts",
         "//tools/bazel/lean:check_lean",

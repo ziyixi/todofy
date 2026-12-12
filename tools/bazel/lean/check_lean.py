@@ -4,9 +4,9 @@ usage: check_lean.py <lean> <source.lean> [--axiom NAME ...]
 
 Lean's kernel checks every proof, so a file that compiles is proved, except where it was told to trust something:
 `sorry` (a warning, made an error here), a declared `axiom`, `native_decide` (the axiom `Lean.ofReduceBool`), or
-code that runs differently from what was proved (`implemented_by`, `extern`, `unsafe`). The check refuses those
-declarations in the source, then appends `#print axioms` for every theorem and fails on any axiom outside the allowed
-list (by default Lean's three standard ones). Standard library only.
+code that runs differently from or outside what was proved (`implemented_by`, `extern`, `unsafe`, `partial`,
+`initialize`, `@[init]`). The check refuses those declarations in the source, then appends `#print axioms` for every
+theorem and fails on any axiom outside the allowed list (by default Lean's three standard ones). Standard library only.
 
 This is rule LEAN-CONTRACT of tools/rules/rules.toml (what it means, its waivers, how to fix a failure).
 """
@@ -22,24 +22,79 @@ import tempfile
 from pathlib import Path
 
 DEFAULT_AXIOMS = ("propext", "Quot.sound", "Classical.choice")
+_ATTRS = r"(?:@\[[^\]]*\]\s*)*"
+_VIS = r"(?:private\s+|protected\s+)?"
 
 # Declarations that make Lean trust something it did not check, or run code other than what was proved.
 FORBIDDEN = {
-    "axiom": re.compile(r"^\s*(?:@\[[^\]]*\]\s*)?(?:private\s+|protected\s+)?axiom\b", re.MULTILINE),
+    "axiom": re.compile(rf"^\s*{_ATTRS}{_VIS}axiom\b", re.MULTILINE),
     "implemented_by": re.compile(r"\bimplemented_by\b"),
     "extern": re.compile(r"@\[\s*extern\b"),
-    "unsafe": re.compile(r"^\s*(?:@\[[^\]]*\]\s*)?(?:private\s+|protected\s+)?unsafe\b", re.MULTILINE),
+    "unsafe": re.compile(rf"^\s*{_ATTRS}{_VIS}unsafe\b", re.MULTILINE),
+    "partial": re.compile(rf"^\s*{_ATTRS}{_VIS}partial\b", re.MULTILINE),
+    "initialize": re.compile(rf"^\s*{_ATTRS}{_VIS}(?:builtin_)?initialize\b", re.MULTILINE),
+    "init attr": re.compile(r"@\[\s*(?:builtin_)?init\b"),
     "debug option": re.compile(r"\bset_option\s+debug\."),
 }
-COMMENT = re.compile(r"/-.*?-/|--[^\n]*", re.DOTALL)
 SCOPE = re.compile(r"^\s*(namespace|section|end)\b[ \t]*([A-Za-z_][\w.]*)?", re.MULTILINE)
-THEOREM = re.compile(r"^\s*(?:@\[[^\]]*\]\s*)?(?:private\s+|protected\s+)?(?:theorem|lemma)\s+([A-Za-z_][\w.']*)")
+THEOREM = re.compile(rf"^\s*{_ATTRS}{_VIS}(?:theorem|lemma)\s+([A-Za-z_][\w.']*)")
 AXIOMS = re.compile(r"^'([^']+)' (?:depends on axioms: \[([^\]]*)\]|does not depend on any axioms)$")
 
 
+def _skip_string(text: str, i: int, out: list[str]) -> int:
+    """Copy a double-quoted string literal starting at `i` verbatim; returns index after closing quote."""
+    out.append(text[i])
+    i += 1
+    n = len(text)
+    while i < n:
+        ch = text[i]
+        out.append(ch)
+        if ch == "\\" and i + 1 < n:
+            out.append(text[i + 1])
+            i += 2
+            continue
+        i += 1
+        if ch == '"':
+            break
+    return i
+
+
+def _skip_block_comment(text: str, i: int, out: list[str]) -> int:
+    """Skip a possibly nested `/- ... -/` block comment starting at `i`, preserving newlines."""
+    depth = 1
+    i += 2
+    n = len(text)
+    while i < n and depth > 0:
+        if text[i : i + 2] == "/-":
+            depth += 1
+            i += 2
+        elif text[i : i + 2] == "-/":
+            depth -= 1
+            i += 2
+        else:
+            if text[i] == "\n":
+                out.append("\n")
+            i += 1
+    return i
+
+
 def strip_comments(text: str) -> str:
-    """The source without comments (doc comments included), so prose cannot trip the scans."""
-    return COMMENT.sub(lambda match: "\n" * match.group(0).count("\n"), text)
+    """The source without comments (doc and nested block comments included), leaving string literals intact."""
+    out: list[str] = []
+    i, n = 0, len(text)
+    while i < n:
+        two = text[i : i + 2]
+        if text[i] == '"':
+            i = _skip_string(text, i, out)
+        elif two == "--":
+            end = text.find("\n", i)
+            i = n if end == -1 else end
+        elif two == "/-":
+            i = _skip_block_comment(text, i, out)
+        else:
+            out.append(text[i])
+            i += 1
+    return "".join(out)
 
 
 def forbidden(text: str) -> list[str]:
@@ -48,25 +103,33 @@ def forbidden(text: str) -> list[str]:
     return [kind for kind, pattern in FORBIDDEN.items() if pattern.search(code)]
 
 
-def theorem_names(text: str) -> list[str]:
-    """Fully qualified names of the source's theorems, following `namespace`, `section` and `end`."""
+def declared(text: str, pattern: re.Pattern[str]) -> list[tuple[str, ...]]:
+    """Fully qualified names matching `pattern` (plus extra groups), following `namespace`/`section`/`end`."""
     scopes: list[tuple[str, str]] = []
-    names: list[str] = []
+    found: list[tuple[str, ...]] = []
     for line in strip_comments(text).splitlines():
         scope = SCOPE.match(line)
         if scope:
             keyword, name = scope.group(1), scope.group(2) or ""
             if keyword == "end":
-                if scopes:
-                    scopes.pop()
+                count = len(name.split(".")) if name else 1
+                del scopes[max(0, len(scopes) - count) :]
+            elif keyword == "namespace" and name:
+                scopes.extend(("namespace", part) for part in name.split("."))
             else:
                 scopes.append((keyword, name))
             continue
-        theorem = THEOREM.match(line)
-        if theorem:
-            prefix = [name for keyword, name in scopes if keyword == "namespace" and name]
-            names.append(".".join([*prefix, theorem.group(1)]))
-    return names
+        match = pattern.match(line)
+        if match:
+            prefix = [part for kind, part in scopes if kind == "namespace" and part]
+            fqn = ".".join([*prefix, match.group(1)])
+            found.append((fqn, *match.groups()[1:]))
+    return found
+
+
+def theorem_names(text: str) -> list[str]:
+    """Fully qualified names of the source's theorems, following `namespace`, `section` and `end`."""
+    return [entry[0] for entry in declared(text, THEOREM)]
 
 
 def parse_axioms(output: str) -> dict[str, list[str]]:
