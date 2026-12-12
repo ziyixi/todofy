@@ -74,24 +74,6 @@ button {
   color: inherit;
 }
 
-/* The toast's own button; every action is the kit's `.pc-btn`. */
-button {
-  min-height: 2.75rem;
-  padding: 0.5rem 0.9rem;
-  border: 1px solid var(--line);
-  border-radius: var(--pc-radius-m);
-  background: var(--panel);
-  cursor: pointer;
-  white-space: nowrap;
-  display: inline-flex;
-  align-items: center;
-}
-
-button:disabled {
-  opacity: 0.6;
-  cursor: progress;
-}
-
 :focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
@@ -243,29 +225,6 @@ button:disabled {
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
-}
-
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(1rem + env(safe-area-inset-bottom));
-  transform: translateX(-50%);
-  max-width: calc(100% - 1.5rem);
-  display: flex;
-  gap: 0.75rem;
-  align-items: center;
-  padding: 0.6rem 0.9rem;
-  border-radius: 0.8rem;
-  background: var(--fg);
-  color: var(--bg);
-  box-shadow: var(--pc-shadow-overlay);
-}
-
-.toast button {
-  min-height: 2.25rem;
-  background: transparent;
-  color: inherit;
-  border-color: currentColor;
 }
 
 /* `hidden` wins over every display rule. `:not(#a#b)` matches every element (none has two ids) and weighs two

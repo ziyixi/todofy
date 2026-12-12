@@ -203,7 +203,7 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
 
   const runPreview = async (refresh: boolean) => {
     if (draft.uri === '') {
-      toast('先输入网址');
+      toast('先输入网址', { tone: 'info' });
       return;
     }
     previewButton.disabled = true;
@@ -235,7 +235,7 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
   const requestId = newRequestId();
   const doSave = async () => {
     if (draft.displayName.trim() === '') {
-      toast('先填写名称（会出现在 Tasks 任务里，不要填网址）');
+      toast('先填写名称（会出现在 Tasks 任务里，不要填网址）', { tone: 'info' });
       form.element.querySelector<HTMLInputElement>('input[name="displayName"]')?.focus();
       return;
     }
@@ -245,7 +245,7 @@ export function renderAdd(ctx: ViewContext): Promise<void> {
       toast('已添加（同一网址 15 分钟内不会重复抓取）');
       ctx.go(`/watches/${watchIdOf(created.name)}`);
     } catch (error) {
-      toast(errorMessage(error));
+      toast(errorMessage(error), { tone: 'danger' });
       save.disabled = false;
     }
   };

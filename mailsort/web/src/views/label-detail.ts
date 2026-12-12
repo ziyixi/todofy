@@ -26,7 +26,7 @@ function examplesPart(label: Label): HTMLElement {
           : kitButton('再看 50 个', () => void load(answer.nextPageToken), { kind: 'quiet', size: 's' }),
       );
     } catch (error) {
-      toast(errorMessage(error));
+      toast(errorMessage(error), { tone: 'danger' });
     }
   };
   let loaded = false;

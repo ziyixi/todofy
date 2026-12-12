@@ -5,14 +5,12 @@
  * `@ziyixi/ui-kit/kit.css` for them. An app keeps its own components where only it uses them.
  */
 export {
-  TOAST_MS,
   button,
   el,
   fill,
   kitButton,
   kitIconButton,
   kitLink,
-  toast,
   typing,
   type Attributes,
   type Child,
@@ -33,3 +31,4 @@ export {
 export { markInvalid, textField, type TextFieldOptions } from './fields.ts';
 export { kitIcon, openPopover, type CloseReason, type Popover, type PopoverOptions } from './popover.ts';
 export { selectField, type DomOption, type SelectFieldOptions } from './select.ts';
+export { TOAST_ACTION_MS, TOAST_MS, toast, toastRegion, type ToastOptions, type ToastTone } from './toast.ts';

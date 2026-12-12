@@ -25,6 +25,7 @@ js_library(
         ":popover.ts",
         ":select.ts",
         ":testing.ts",
+        ":toast.ts",
     ],
     types = [
         ":checkbox.ts",
@@ -37,6 +38,7 @@ js_library(
         ":popover.ts",
         ":select.ts",
         ":testing.ts",
+        ":toast.ts",
     ],
     visibility = ["//visibility:public"],
     deps = ["//packages/ui-dom:node_modules/@ziyixi/ui-kit"],
@@ -59,5 +61,6 @@ copied_source_files(
         "popover.ts",
         "select.ts",
         "testing.ts",
+        "toast.ts",
     ],
 )

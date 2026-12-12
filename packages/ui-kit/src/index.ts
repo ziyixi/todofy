@@ -48,15 +48,8 @@ export {
 export { type Row } from './list.tsx';
 export { moveIndex, typeahead } from './keys.ts';
 export { Dialog, type DialogProps } from './Dialog.tsx';
-export {
-  KitLanguageScope,
-  KitProvider,
-  TOAST_ACTION_MS,
-  TOAST_MS,
-  useKit,
-  type ConfirmOptions,
-  type ToastOptions,
-} from './feedback.tsx';
+export { KitLanguageScope, KitProvider, useKit, type ConfirmOptions, type ToastOptions } from './feedback.tsx';
+export { TOAST_ACTION_MS, TOAST_MS } from './toast.ts';
 export { KIT_WORDS, type KitLanguage, type KitWords } from './words.ts';
 export {
   Card,

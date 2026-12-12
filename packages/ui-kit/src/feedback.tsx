@@ -12,11 +12,8 @@ import {
 import { Button, LinkButton } from './Button.tsx';
 import { Dialog } from './Dialog.tsx';
 import { KitIcon } from './icons.tsx';
+import { TOAST_ACTION_MS, TOAST_MS } from './toast.ts';
 import { KIT_WORDS, KitLanguageContext, type KitLanguage } from './words.ts';
-
-/** How long a toast stays: long enough to read a line and reach its 撤销. */
-export const TOAST_MS = 5000;
-export const TOAST_ACTION_MS = 7000;
 
 export interface ToastOptions {
   message: string;

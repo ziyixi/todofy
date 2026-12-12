@@ -1,6 +1,6 @@
 /**
  * Plain DOM helpers: elements built from tags, attributes and children (text is only ever set as text, never HTML),
- * the toast with its optional action (撤销), and whether a key was typed into a field.
+ * the kit's buttons, and whether a key was typed into a field.
  */
 
 export type Attributes = Readonly<Record<string, string | boolean>>;
@@ -84,35 +84,6 @@ export function kitIconButton(
 /** The kit's text button (`.pc-link`, the React kit's LinkButton): a light action in a line (撤销, 重试, 展开全部). */
 export function kitLink(label: string | Node, onClick: () => void, attributes: Attributes = {}): HTMLButtonElement {
   return button(label, onClick, { ...attributes, class: withClass('pc-link', attributes.class) });
-}
-
-/** How long a toast stays. */
-export const TOAST_MS = 8000;
-
-let toastTimer: ReturnType<typeof setTimeout> | undefined;
-
-/** Shows `message` in the page's toast (#toast), with an action button when given (撤销). */
-export function toast(message: string, action?: { readonly label: string; readonly run: () => void }): void {
-  const box = document.getElementById('toast');
-  if (box === null) return;
-  clearTimeout(toastTimer);
-  box.replaceChildren(el('span', {}, message));
-  if (action !== undefined) {
-    box.append(
-      button(
-        action.label,
-        () => {
-          box.hidden = true;
-          action.run();
-        },
-        { class: 'link' },
-      ),
-    );
-  }
-  box.hidden = false;
-  toastTimer = setTimeout(() => {
-    box.hidden = true;
-  }, TOAST_MS);
 }
 
 /**

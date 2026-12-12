@@ -151,47 +151,13 @@ a {
   gap: var(--space-3);
 }
 
-/* Controls. Actions are the kit's buttons (`.pc-btn`); a plain button here is the toast's own. */
+/* Controls are the kit's (`.pc-btn`, `.pc-link`, its fields and selects), drawn by kit.css; this only hands them the
+   page's font and colour. */
 input,
 textarea,
 button {
   font: inherit;
   color: inherit;
-}
-
-button {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 40px;
-  padding: 0 var(--space-3);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--surface);
-  font-size: 14px;
-  white-space: nowrap;
-  cursor: pointer;
-}
-
-button:hover {
-  background: var(--sunken);
-}
-
-button:disabled {
-  opacity: 0.5;
-  cursor: default;
-}
-
-/* The toast's action. */
-button.link {
-  min-height: 0;
-  padding: 0 var(--space-1);
-  border: 0;
-  background: none;
-  color: inherit;
-  font-weight: 600;
-  text-decoration: underline;
 }
 
 /* Chips: a label, a kind, a mode. */
@@ -390,23 +356,6 @@ button.link {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--space-2);
-}
-
-.toast {
-  position: fixed;
-  left: 50%;
-  bottom: calc(var(--space-3) + env(safe-area-inset-bottom));
-  z-index: 3;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  max-width: calc(100% - var(--space-5));
-  padding: 10px var(--space-3);
-  border-radius: var(--radius);
-  background: var(--ink);
-  color: var(--bg);
-  font-size: 14px;
-  transform: translateX(-50%);
 }
 
 /* Shown only where there is a keyboard and a pointer to hover with. */

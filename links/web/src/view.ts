@@ -9,7 +9,19 @@
  * a delete by UndeleteLink.
  */
 import { Link_Visibility, type Link } from '@ziyixi/proto/links/ui/v1/link_pb';
-import { checkbox, dateField, el, kitButton, selectField, textField, typing, type KitButtonKind } from '@ziyixi/ui-dom';
+import {
+  checkbox,
+  dateField,
+  el,
+  kitButton,
+  selectField,
+  textField,
+  toast,
+  toastRegion,
+  typing,
+  type KitButtonKind,
+  type ToastTone,
+} from '@ziyixi/ui-dom';
 import { mountAppSwitcher } from '@ziyixi/ui-shell';
 import { api, ApiError, conflictLink, errorMessage, listAll, newRequestId, withRetry } from './api.ts';
 import {
@@ -31,8 +43,6 @@ import {
 
 /** The most rows the list renders at once; the search box narrows the rest. */
 export const ROWS_SHOWN = 200;
-/** How long a toast stays. */
-export const TOAST_MS = 8000;
 
 /** What the page needs from the browser, replaceable in tests. */
 export interface Host {
@@ -166,7 +176,6 @@ class Launcher {
   private links: Link[] = [];
   private showDeleted = false;
   private selected = 0;
-  private toastTimer: ReturnType<typeof setTimeout> | undefined;
   private form: FormState | null = null;
 
   readonly search = el('input', {
@@ -203,8 +212,6 @@ class Launcher {
     accept: '.jsonl,.json,.txt,application/json',
     class: 'visually-hidden',
   });
-  private readonly toast = el('div', { class: 'toast', role: 'status', 'aria-live': 'polite', hidden: true });
-
   private readonly host: Host;
 
   constructor(root: HTMLElement, host: Host) {
@@ -231,7 +238,7 @@ class Launcher {
         this.exportButton,
         el('label', { class: 'pc-btn' }, '导入', this.importInput),
       ),
-      this.toast,
+      toastRegion(),
     );
     mountAppSwitcher(brand, { current: 'links' });
   }
@@ -244,26 +251,20 @@ class Launcher {
     this.links = isDeleted(link) && !this.showDeleted ? others : [...others, link];
   }
 
-  private showToast(message: string, undo?: () => Promise<void>): void {
-    clearTimeout(this.toastTimer);
-    const children: (Node | string)[] = [el('span', {}, message)];
-    if (undo !== undefined) {
-      const button = el('button', { type: 'button' }, '撤销');
-      button.addEventListener('click', () => {
-        this.hideToast();
-        undo().catch((error: unknown) => this.showToast(errorMessage(error)));
-      });
-      children.push(button);
+  /** The kit's toast; with `undo`, its 撤销 runs it and reports a failure in turn. */
+  private showToast(message: string, undo?: () => Promise<void>, tone: ToastTone = 'ok'): void {
+    if (undo === undefined) {
+      toast(message, { tone });
+      return;
     }
-    this.toast.replaceChildren(...children);
-    this.toast.hidden = false;
-    this.toastTimer = setTimeout(() => this.hideToast(), TOAST_MS);
+    toast(message, {
+      tone,
+      action: { label: '撤销', run: () => void undo().catch((error: unknown) => this.showError(error)) },
+    });
   }
 
-  private hideToast(): void {
-    clearTimeout(this.toastTimer);
-    this.toast.hidden = true;
-    this.toast.replaceChildren();
+  private showError(error: unknown): void {
+    this.showToast(errorMessage(error), undefined, 'danger');
   }
 
   // ---- the list ------------------------------------------------------------------------------------------------------
@@ -314,7 +315,7 @@ class Launcher {
         kitButton(
           label,
           () => {
-            Promise.resolve(run()).catch((error: unknown) => this.showToast(errorMessage(error)));
+            Promise.resolve(run()).catch((error: unknown) => this.showError(error));
           },
           { kind, size: 's' },
         ),
@@ -349,7 +350,7 @@ class Launcher {
       await this.host.copy(url);
       this.showToast(`已复制 ${url}`);
     } catch {
-      this.showToast(url);
+      this.showToast(url, undefined, 'info');
     }
   }
 
@@ -458,7 +459,7 @@ class Launcher {
     this.upsert(updated);
     this.closeForm();
     this.render();
-    if (updated.revisionId === link.revisionId) return this.showToast('没有改动');
+    if (updated.revisionId === link.revisionId) return this.showToast('没有改动', undefined, 'info');
     this.showToast(`已保存 s/${keyOf(link)}`, () => this.rollback(link, updated));
   }
 
@@ -591,12 +592,12 @@ class Launcher {
       this.openForm('create', null, isNewKey(query.key) ? query.key : '');
     });
     this.exportButton.addEventListener('click', () => {
-      this.exportAll().catch((error: unknown) => this.showToast(errorMessage(error)));
+      this.exportAll().catch((error: unknown) => this.showError(error));
     });
     this.importInput.addEventListener('change', () => {
       const file = this.importInput.files?.[0];
       this.importInput.value = '';
-      if (file !== undefined) this.importFile(file).catch((error: unknown) => this.showToast(errorMessage(error)));
+      if (file !== undefined) this.importFile(file).catch((error: unknown) => this.showError(error));
     });
   }
 

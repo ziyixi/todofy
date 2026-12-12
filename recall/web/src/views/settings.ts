@@ -94,7 +94,9 @@ export async function renderSettings(ctx: ViewContext): Promise<void> {
   if (outcome !== null) {
     // Once: the outcome leaves the address, so a reload says nothing again.
     ctx.replace('/settings');
-    toast(CONNECT_OUTCOMES[outcome] ?? CONNECT_OUTCOMES['failed'] ?? '');
+    toast(CONNECT_OUTCOMES[outcome] ?? CONNECT_OUTCOMES['failed'] ?? '', {
+      tone: outcome === 'connected' ? 'ok' : 'danger',
+    });
   }
   await frame(ctx.main, '设置', async (body) => {
     const [status, settings] = await Promise.all([ctx.status(), api.getSettings({ name: 'settings' })]);
@@ -152,7 +154,7 @@ function connectBackup(ctx: ViewContext, backup: DropboxBackup | undefined): HTM
   const connect = async () => {
     const appKey = field.value.trim();
     if (appKey === '') {
-      toast('先粘贴 Dropbox 应用的 App key');
+      toast('先粘贴 Dropbox 应用的 App key', { tone: 'info' });
       return;
     }
     await act(
@@ -460,7 +462,7 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
     if (value === '') return;
     const list = view.list;
     if (lists[list].includes(value)) {
-      toast(`${value} 已在名单里`);
+      toast(`${value} 已在名单里`, { tone: 'info' });
       return;
     }
     // A pattern lives in one list: adding it to one takes it out of the other.

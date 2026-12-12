@@ -9,7 +9,11 @@ the toast or a meter lands once. No framework, text only ever as text (never HTM
   `kitLink(label, onClick)`: the kit's button (secondary, primary, tint, quiet, danger, danger-quiet; `size: 's'`),
   its square icon button named for a screen reader (a `kitIcon` or a glyph), and its text button. Any other attribute
   (a class of the app's own to find it by, aria-pressed) is kept.
-- `toast(message, action?)`: the page's `#toast` with an optional action (撤销), hidden after `TOAST_MS`.
+- `toastRegion()` and `toast(message, { action?, tone? })`: the kit's toast. The app places the region (`#toast`, a
+  polite live region) once at the end of its page; `toast` shows one frosted toast there with an icon by its tone
+  (ok, the default; `info` for a hint such as what to fill in first; `danger` for a failure), the message and at most
+  one action drawn as the kit's text button (撤销, 重试). It goes after `TOAST_MS`, or `TOAST_ACTION_MS` with an
+  action, the React kit's timings.
 - `typing(event)`: whether a key was typed into a field or a kit panel (neither is ever a shortcut).
 - `card`, `kpi`, `meter`, `segmented`, `emptyState`: the kit's card (stacking its parts), number, thin meter,
   segmented control and empty state, drawn by `@ziyixi/ui-kit/kit.css`.

@@ -54,7 +54,7 @@ export async function act<T>(
     await after(answer);
     return answer;
   } catch (error) {
-    toast(errorMessage(error));
+    toast(errorMessage(error), { tone: 'danger' });
     return null;
   }
 }

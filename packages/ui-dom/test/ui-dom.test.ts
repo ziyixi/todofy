@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
+import { KIT_ICON_PATHS, type KitIconName } from '@ziyixi/ui-kit/plain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  TOAST_ACTION_MS,
   TOAST_MS,
   button,
   card,
@@ -14,6 +16,7 @@ import {
   meter,
   segmented,
   toast,
+  toastRegion,
   typing,
 } from '../src/index.ts';
 
@@ -21,6 +24,8 @@ afterEach(() => {
   vi.useRealTimers();
   document.body.replaceChildren();
 });
+
+const kitPath = (name: KitIconName) => KIT_ICON_PATHS[name];
 
 describe('elements', () => {
   it('sets attributes and appends children as text, skipping null and false', () => {
@@ -81,21 +86,41 @@ describe('elements', () => {
 });
 
 describe('the toast', () => {
-  it('shows a message with an optional action and hides after TOAST_MS', () => {
+  it('draws the kit toast in the live region: an icon by its tone, the message and one text action', () => {
     vi.useFakeTimers();
-    const box = el('div', { id: 'toast', hidden: true });
-    document.body.append(box);
+    const region = toastRegion();
+    document.body.append(region);
+    expect(region.outerHTML).toBe('<div id="toast" class="pc-toast-region" role="status" aria-live="polite"></div>');
     const undo = vi.fn();
-    toast('已删除', { label: '撤销', run: undo });
-    expect(box.hidden).toBe(false);
-    expect(box.textContent).toBe('已删除撤销');
-    box.querySelector('button')?.click();
+    toast('已删除', { action: { label: '撤销', run: undo } });
+    const shown = region.querySelector('.pc-toast');
+    expect(shown?.hasAttribute('data-tone')).toBe(false);
+    expect(shown?.querySelector('svg path')?.getAttribute('d')).toBe(kitPath('done'));
+    expect(region.textContent).toBe('已删除撤销');
+    const action = region.querySelector('button.pc-link');
+    if (!(action instanceof HTMLButtonElement)) throw new Error('no action');
+    action.click();
     expect(undo).toHaveBeenCalledOnce();
-    expect(box.hidden).toBe(true);
-    toast('已保存');
-    expect(box.querySelector('button')).toBeNull();
+    expect(region.childElementCount).toBe(0);
+  });
+
+  it('marks a failure and a hint, and goes after TOAST_MS, or TOAST_ACTION_MS with an action', () => {
+    vi.useFakeTimers();
+    const region = toastRegion();
+    document.body.append(region);
+    toast('请求失败', { tone: 'danger' });
+    expect(region.querySelector('.pc-toast')?.getAttribute('data-tone')).toBe('danger');
+    expect(region.querySelector('svg path')?.getAttribute('d')).toBe(kitPath('alert'));
+    toast('先输入网址', { tone: 'info' });
+    expect(region.querySelectorAll('.pc-toast')).toHaveLength(1);
+    expect(region.querySelector('svg path')?.getAttribute('d')).toBe(kitPath('info'));
     vi.advanceTimersByTime(TOAST_MS);
-    expect(box.hidden).toBe(true);
+    expect(region.textContent).toBe('');
+    toast('已保存', { action: { label: '撤销', run: vi.fn() } });
+    vi.advanceTimersByTime(TOAST_MS);
+    expect(region.textContent).toBe('已保存撤销');
+    vi.advanceTimersByTime(TOAST_ACTION_MS - TOAST_MS);
+    expect(region.textContent).toBe('');
   });
 
   it('does nothing on a page without #toast', () => {

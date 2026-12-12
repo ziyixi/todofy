@@ -66,17 +66,19 @@ function lineActions(watchName: string, options: CardOptions) {
     try {
       await setIgnored(watchName, line, true);
       toast('已忽略这一行（比较时两边都不再计入；可在监视的设置里取消）', {
-        label: '撤销',
-        run: () => {
-          void setIgnored(watchName, line, false).then(
-            () => toast('已撤销'),
-            (error: unknown) => toast(errorMessage(error)),
-          );
+        action: {
+          label: '撤销',
+          run: () => {
+            void setIgnored(watchName, line, false).then(
+              () => toast('已撤销'),
+              (error: unknown) => toast(errorMessage(error), { tone: 'danger' }),
+            );
+          },
         },
       });
       options.onChange();
     } catch (error) {
-      toast(errorMessage(error));
+      toast(errorMessage(error), { tone: 'danger' });
     }
   };
   const unignore = async (line: string) => {
@@ -85,7 +87,7 @@ function lineActions(watchName: string, options: CardOptions) {
       toast('已取消忽略这一行');
       options.onChange();
     } catch (error) {
-      toast(errorMessage(error));
+      toast(errorMessage(error), { tone: 'danger' });
     }
   };
   return { ignore, unignore };
@@ -166,7 +168,7 @@ export function changeCard(ctx: ViewContext, change: Change, options: CardOption
           const requestId = newRequestId();
           void withRetry(() => api.acknowledgeChange({ name: change.name, requestId })).then(
             () => options.onChange(),
-            (error: unknown) => toast(errorMessage(error)),
+            (error: unknown) => toast(errorMessage(error), { tone: 'danger' }),
           );
         },
         { kind: 'primary', size: 's' },
