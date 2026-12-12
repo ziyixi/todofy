@@ -23,8 +23,9 @@ content-free Ops API. Owner mutations validate Access, Origin, CSRF header and J
 Backups contain no connection credentials or SDK state.
 
 The monthly budget is code, not a deploy variable: `worker/src/budget.json` holds each provider's stop and each
-caller's cap, in-flight limit and per-call bound, and `//model-router:budget_gate_test` proves the callers' bounds fit
-the total. A budget change is a reviewed PR and ships with the Worker. A call without reported usage counts its
+caller's cap, in-flight limit and per-call bound (plus, under `months`, any UTC month's own amounts, which lapse when
+that month ends), and `//model-router:budget_gate_test` proves the callers' bounds fit the total of the base budget and
+of each such month. A budget change is a reviewed PR and ships with the Worker. A call without reported usage counts its
 reserved amount; in-flight calls can still differ from the estimate, and the Console's monthly spend limit stays the
 real invoice cap. See [design](design.md#月度预算).
 

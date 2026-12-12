@@ -4,7 +4,9 @@
 
 Reads model-router's `budget.json` (the one place a cap changes): the total, each provider's monthly stop and each
 caller's cap, in-flight limit, per-call bound and optional Anthropic yield level, in dollars; writes them as
-micro-dollars. Data only; every rule is in Gate.lean. Nothing it writes is committed, so it cannot go stale.
+micro-dollars. A UTC month under `months` (YYYY-MM) replaces, for that month alone, the total and any provider stop,
+caller cap or yield level it lists; it is written as a budget of its own, which the gate holds to its own total. Data
+only; every rule is in Gate.lean. Nothing it writes is committed, so it cannot go stale.
 """
 
 import json
@@ -19,6 +21,10 @@ CALLER_KEYS = {"cap_usd", "inflight", "per_call_usd", "yield_anthropic_usd", "co
 # counted_from (an RFC 3339 UTC instant) only moves where the caller's spend starts counting in that month, so the
 # bound the gate proves holds for the spend counted from it; it adds no Lean fact.
 COUNTED_FROM = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+MONTH = re.compile(r"\d{4}-(0[1-9]|1[0-2])")
+# What one month may set again: the total, provider stops, and callers' caps and yield levels.
+MONTH_KEYS = {"total_usd", "providers", "callers"}
+MONTH_CALLER_KEYS = {"cap_usd", "yield_anthropic_usd"}
 
 
 class FactsError(Exception):
@@ -60,17 +66,51 @@ def caller_fact(name: str, caller: dict) -> str:
     )
 
 
+def month_budget(budget: dict, month: str, own: object) -> dict:
+    """The base budget with what `month` sets again: a whole budget for that month."""
+    if not isinstance(own, dict) or not MONTH.fullmatch(month):
+        raise FactsError(f"months.{month}: a YYYY-MM month holding total_usd and what it sets again")
+    unknown = sorted(set(own) - MONTH_KEYS)
+    if unknown or "total_usd" not in own:
+        raise FactsError(f"months.{month}: total_usd, and only providers and callers besides ({unknown})")
+    providers = dict(budget["providers"])
+    for name, amount in (own.get("providers") or {}).items():
+        if name not in PROVIDERS:
+            raise FactsError(f"months.{month}.providers: unknown provider {name}")
+        providers[name] = amount
+    callers = {name: dict(caller) for name, caller in budget["callers"].items()}
+    for name, caller in (own.get("callers") or {}).items():
+        if name not in callers or not isinstance(caller, dict) or set(caller) - MONTH_CALLER_KEYS:
+            raise FactsError(f"months.{month}.callers.{name}: a declared caller's cap_usd or yield_anthropic_usd")
+        callers[name].update(caller)
+    return {"total_usd": own["total_usd"], "providers": providers, "callers": callers}
+
+
+def config_fact(label: str, budget: dict) -> str:
+    total = micro(budget["total_usd"], f"{label}.total_usd")
+    stops = [f'{{ provider := "{name}", amount := {micro(budget["providers"][name], name)} }}' for name in PROVIDERS]
+    callers = [caller_fact(name, caller) for name, caller in budget["callers"].items()]
+    return (
+        f"{{ label := {lean_string(label)}, total := {total},\n    stops := [\n      "
+        + ",\n      ".join(stops)
+        + "\n    ],\n    callers := [\n      "
+        + ",\n      ".join(callers)
+        + "\n    ] }"
+    )
+
+
 def facts_source(path: Path) -> str:
     budget = json.loads(path.read_text())
-    if set(budget) != {"total_usd", "providers", "callers"}:
-        raise FactsError("budget.json holds exactly total_usd, providers and callers")
+    if not {"total_usd", "providers", "callers"} <= set(budget) <= {"total_usd", "providers", "callers", "months"}:
+        raise FactsError("budget.json holds exactly total_usd, providers and callers, and optionally months")
     if sorted(budget["providers"]) != sorted(PROVIDERS):
         raise FactsError(f"providers must be exactly {PROVIDERS}")
     if not budget["callers"]:
         raise FactsError("budget.json names no caller")
-    total = micro(budget["total_usd"], "total_usd")
-    stops = [f'{{ provider := "{name}", amount := {micro(budget["providers"][name], name)} }}' for name in PROVIDERS]
-    callers = [caller_fact(name, caller) for name, caller in budget["callers"].items()]
+    months = budget.get("months") or {}
+    configs = [config_fact("base", budget)] + [
+        config_fact(month, month_budget(budget, month, own)) for month, own in sorted(months.items())
+    ]
     return "\n".join(
         [
             "",
@@ -78,11 +118,7 @@ def facts_source(path: Path) -> str:
             "namespace Contracts.BudgetFacts",
             "open Contracts.BudgetGate",
             "",
-            f"def total : Nat := {total}",
-            "",
-            "def stops : List Stop := [\n  " + ",\n  ".join(stops) + "\n]",
-            "",
-            "def callers : List Caller := [\n  " + ",\n  ".join(callers) + "\n]",
+            "def configs : List Config := [\n  " + ",\n  ".join(configs) + "\n]",
             "",
             "end Contracts.BudgetFacts",
             "",

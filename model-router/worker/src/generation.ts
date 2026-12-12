@@ -15,7 +15,7 @@ import {
 } from '@ziyixi/proto/modelrouter/inference/v1/inference_pb';
 import { RequestRecordSchema, type RequestRecord } from '@ziyixi/proto/modelrouter/inference/v1/console_pb';
 import { DAY, CONTENT_DAYS, timestamp, type Store } from './store.ts';
-import { admit, callerBudget, callOverBound, PROVIDER_STOP_MICROUSD, type SpendProvider } from './budget.ts';
+import { admit, callerBudget, callOverBound, providerStop, type SpendProvider } from './budget.ts';
 import {
   validateConfig,
   outputProblem,
@@ -57,9 +57,9 @@ export function spendProvider(provider: string): SpendProvider | null {
   return provider === 'openai' || provider === 'anthropic' || provider === 'gemini' ? provider : null;
 }
 
-/** A provider's monthly stop in microusd (budget.json `providers`). */
-export function spendLimitMicrousd(provider: SpendProvider): number {
-  return PROVIDER_STOP_MICROUSD[provider];
+/** A provider's stop in microusd for the UTC month of `now` (budget.json `providers`, or that month's own). */
+export function spendLimitMicrousd(provider: SpendProvider, now: number): number {
+  return providerStop(provider, now);
 }
 
 export interface SpendHooks {
@@ -182,7 +182,7 @@ const INFLIGHT_RETRY_SECONDS = 30;
  */
 export async function checkCaller(hooks: SpendHooks, call: CallerCheck): Promise<void> {
   const { app, provider, accountMonthCost, started, monthSuffix, reservation } = call;
-  const own = callerBudget(app);
+  const own = callerBudget(app, started);
   if (
     own.yieldAnthropicMicrousd !== null &&
     provider === 'anthropic' &&
@@ -291,7 +291,7 @@ async function admitAndRegister(admission: Admission): Promise<void> {
   const { app, limited, started, spendMonthSuffix, effective, trace, store, spendHooks } = admission;
   if (limited && spendMonthSuffix !== null) {
     const monthCost = await spendHooks.readMonthCost(limited, started, spendMonthSuffix);
-    if (monthCost >= spendLimitMicrousd(limited))
+    if (monthCost >= spendLimitMicrousd(limited, started))
       throw new RpcError(
         Code.RESOURCE_EXHAUSTED,
         'MODEL_SPEND_LIMIT',
@@ -409,7 +409,7 @@ export async function completeGeneration(begun: Begun, store: Store, spendHooks:
     if (cost > 0) await spendHooks.recordMonthCost(limited, spendMonthSuffix, cost, recordedInD1 && recorded);
     // contracts/model-budget-v1's per-call premise (budget.ts callOverBound), on a known estimate only (a reserved amount
     // is a most, not a cost): a breach is evidence, never the call's fault.
-    const bound = recorded && cost > 0 ? callOverBound(app, cost) : null;
+    const bound = recorded && cost > 0 ? callOverBound(app, cost, begun.started) : null;
     if (bound !== null)
       await store
         .recordPremiseBreach({ month: spendMonthSuffix, app, kind: 'call', costMicrousd: cost, boundMicrousd: bound })

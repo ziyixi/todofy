@@ -13,12 +13,14 @@ import {
   admit,
   BATCH_BREACH_MS,
   BUDGET_CALLERS,
+  budgetMonth,
   callerBudget,
   callOverBound,
   capWindowStart,
   premiseReport,
-  PROVIDER_STOP_MICROUSD,
+  providerStop,
   ROUTER_CALLERS,
+  SPEND_PROVIDERS,
   type PremiseBreach,
 } from '../src/budget.ts';
 import { PREMISE_BREACH_UPSERT, PREMISE_BREACHES_SELECT } from '../src/store.ts';
@@ -61,21 +63,61 @@ it('tells a spent caller apart from a busy one', () => {
   expect(admit(10, 1, 9, 5, 2)).toBe('CALLER_SPEND_LIMIT');
 });
 
+const declared = JSON.parse(readFileSync(new URL('../src/budget.json', import.meta.url), 'utf8')) as {
+  providers: Record<string, number>;
+  callers: Record<string, { cap_usd: number; yield_anthropic_usd?: number; counted_from?: string }>;
+  months?: Record<
+    string,
+    { providers?: Record<string, number>; callers?: Record<string, { cap_usd?: number; yield_anthropic_usd?: number }> }
+  >;
+};
+
 it('has a budget for exactly the callers the Router admits', () => {
+  const now = Date.UTC(2026, 11, 20);
   expect([...BUDGET_CALLERS].sort()).toEqual([...ROUTER_CALLERS].sort());
   for (const app of BUDGET_CALLERS) {
-    const own = callerBudget(app);
+    const own = callerBudget(app, now);
     expect(own.capMicrousd, app).toBeGreaterThan(0);
     expect(own.inflight, app).toBeGreaterThan(0);
   }
-  expect(callerBudget('not-a-caller')).toMatchObject({ capMicrousd: 0, inflight: 0 });
-  expect(Object.values(PROVIDER_STOP_MICROUSD).every((stop) => stop > 0)).toBe(true);
+  expect(callerBudget('not-a-caller', now)).toMatchObject({ capMicrousd: 0, inflight: 0 });
+  expect(SPEND_PROVIDERS.every((provider) => providerStop(provider, now) > 0)).toBe(true);
+});
+
+it("takes a month's own amounts in that UTC month only, and the base ones in every other", () => {
+  for (const [month, own] of Object.entries(declared.months ?? {})) {
+    expect(month).toMatch(/^\d{4}-\d{2}$/);
+    const [year, index] = month.split('-').map(Number) as [number, number];
+    const first = Date.UTC(year, index - 1, 1);
+    const last = Date.UTC(year, index, 1) - 1;
+    expect([budgetMonth(first), budgetMonth(last)]).toEqual([month, month]);
+    for (const [at, inMonth] of [
+      [first - 1, false],
+      [first, true],
+      [last, true],
+      [last + 1, false],
+    ] as const) {
+      for (const provider of SPEND_PROVIDERS) {
+        const usd = (inMonth ? own.providers?.[provider] : undefined) ?? declared.providers[provider];
+        expect(providerStop(provider, at), `${month} ${provider} at ${at}`).toBe(Math.round((usd ?? 0) * 1_000_000));
+      }
+      for (const app of BUDGET_CALLERS) {
+        const base = declared.callers[app];
+        const mine = inMonth ? own.callers?.[app] : undefined;
+        const budget = callerBudget(app, at);
+        expect(budget.capMicrousd, `${month} ${app}`).toBe(
+          Math.round((mine?.cap_usd ?? base?.cap_usd ?? 0) * 1_000_000),
+        );
+        const level = mine?.yield_anthropic_usd ?? base?.yield_anthropic_usd;
+        expect(budget.yieldAnthropicMicrousd, `${month} ${app}`).toBe(
+          level === undefined ? null : Math.round(level * 1_000_000),
+        );
+      }
+    }
+  }
 });
 
 it("counts a caller's spend from its counted_from in that month and from each later month's start", () => {
-  const declared = JSON.parse(readFileSync(new URL('../src/budget.json', import.meta.url), 'utf8')) as {
-    callers: Record<string, { counted_from?: string }>;
-  };
   for (const app of BUDGET_CALLERS) {
     const from = declared.callers[app]?.counted_from;
     if (from === undefined) {
@@ -96,12 +138,13 @@ it("counts a caller's spend from its counted_from in that month and from each la
 });
 
 it("records a settled call above its caller's per_call_usd, and only that", () => {
-  const bound = callerBudget('mailsort').perCallMicrousd;
+  const now = Date.UTC(2026, 11, 20);
+  const bound = callerBudget('mailsort', now).perCallMicrousd;
   expect(bound).toBe(50_000);
-  expect(callOverBound('mailsort', bound)).toBeNull();
-  expect(callOverBound('mailsort', bound + 1)).toBe(bound);
+  expect(callOverBound('mailsort', bound, now)).toBeNull();
+  expect(callOverBound('mailsort', bound + 1, now)).toBe(bound);
   // A caller budget.json does not name never starts a call; if one settled anyway, any cost breaks its zero bound.
-  expect(callOverBound('not-a-caller', 1)).toBe(0);
+  expect(callOverBound('not-a-caller', 1, now)).toBe(0);
 });
 
 it('reports a call breach while the bound is still below it, a batch breach for a week', () => {
