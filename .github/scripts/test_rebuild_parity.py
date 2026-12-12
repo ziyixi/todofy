@@ -202,7 +202,8 @@ class RebuildParityTest(unittest.TestCase):
             missing_vars,
             [],
             f"rule REBUILD-PARITY: workflow variables not configured by tools/cloud-bootstrap --mode fresh: "
-            f"{missing_vars}. Wire them into tools/cloud-bootstrap/github_config.py or private_input.derived_variables.",
+            f"{missing_vars}. Wire them into tools/cloud-bootstrap (github_config.py or "
+            "private_input.derived_variables).",
         )
         self.assertEqual(
             stale_vars,

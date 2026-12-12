@@ -1,8 +1,9 @@
 # Ops fix-run cryptographic grants, rebuild parity, and private cache isolation
 
 Branch: feat/ops-fix-grant-and-parity
-Status: in-progress
+Status: merged
 Updated: 2026-12-12
+Archived: 2026-12-12
 
 ## Completed
 
@@ -14,7 +15,5 @@ Updated: 2026-12-12
   - `rule REBUILD-PARITY` (`.github/scripts/test_rebuild_parity.py`, `tools/cloud-bootstrap/bootstrap_manual_gaps.toml`, `tools/rules/rules.toml`, `AGENTS.md`).
   - `.github/scripts/test_private_checkout.py` lock on `fix_gate.py` CLI arguments.
 - Expanded `dashboard/worker/test/fixtures/guarded-path-cases.json` with case-sensitivity, submodule boundary, and stage/dotfile cases.
-
-## Remaining
-
-- Merge the pinned private branch to the private `main` first, re-pin `private/`, initialize `DASHBOARD_OPS_FIX_GRANT_KEY` and `OPS_FIX_GRANT_PUBLIC_KEY` on GitHub, archive this handoff, and pass full Linux `CI gate`, `Private lane`, and same-SHA `Personal cloud reconcile`.
+- Initialized `DASHBOARD_OPS_FIX_GRANT_KEY` (`production` environment secret) and matching `OPS_FIX_GRANT_PUBLIC_KEY` (repository variable) via stdin-only zero-echo setup.
+- Verified locally with `//tools/cloud-bootstrap/...`, offline `account_drill`, `//dashboard:check`, `//personal-mcp:check`, `//proto:check`, `//.github/scripts:check`, and `@private//ops/...`.
