@@ -5,7 +5,8 @@
 // - capture.js: src/capture-script.ts as a script whose last statement is its result, which is what
 //   scripting.executeScript answers;
 // - options.html, options.css, the icons, shared/NOTICE and manifest.json with the version of the build time (UTC) and
-//   the short commit as its version name.
+//   the short commit as its version name;
+// - tokens.css: the shared design tokens (packages/ui-tokens), which options.html links before options.css.
 //
 // The build is not minified (an unpacked extension is read from disk; its code stays readable in DevTools) and holds
 // nothing personal: recall's host is a public constant and the token is pasted in the options later. BUILD is not part
@@ -92,6 +93,7 @@ export async function buildExtension({ dist = DIST, time = new Date(), commit = 
 
   for (const name of ['options.html', 'options.css']) copyFileSync(join(ROOT, 'src', name), join(out, name));
   copyFileSync(join(ROOT, '..', 'shared', 'NOTICE'), join(out, 'NOTICE'));
+  copyFileSync(join(ROOT, '..', '..', 'packages', 'ui-tokens', 'src', 'tokens.css'), join(out, 'tokens.css'));
   for (const size of ICON_SIZES) writeFileSync(join(out, 'icons', `${String(size)}.png`), iconPng(size));
   writeFileSync(
     join(out, 'manifest.json'),

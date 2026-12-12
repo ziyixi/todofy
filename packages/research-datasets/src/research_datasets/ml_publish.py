@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import hashlib
 import io
 import json
@@ -176,8 +177,6 @@ def publish_ml_run(
             return json.loads(raw_resp.decode("utf-8")) if raw_resp else {"ok": True}
     except urllib.error.HTTPError as err:
         detail = ""
-        try:
+        with contextlib.suppress(OSError):
             detail = err.read().decode("utf-8", errors="replace")[:300]
-        except OSError:
-            pass
         raise DatasetError("HTTP", f"HTTP {err.code}: {detail}", err.code) from None

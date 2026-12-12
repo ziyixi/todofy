@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useId, useMemo, useRef, type CSSProperties, type ReactNode } from 'react';
 import { DragDropProvider, DragOverlay, useDragOperation } from '@dnd-kit/react';
 import { useSortable } from '@dnd-kit/react/sortable';
 import { SortableKeyboardPlugin } from '@dnd-kit/dom/sortable';
@@ -24,7 +24,7 @@ import { PendingMark } from './StatusMarks';
 import { FullTitle, markCut } from './FullTitle';
 import { QuickTasks } from './QuickTasks';
 import { planningSensors } from './row-drag';
-import { useLaneReorder } from './lane-reorder';
+import { insertSide, useGripRefocus, useLaneReorder } from './lane-reorder';
 import { quickTray, unscheduledCommitments } from './weekly-review';
 import { words } from './i18n';
 import type { Area, DayPlan, FocusState, Language, PlanState, PlanningTask, PlusActions, RunOperation } from './model';
@@ -83,164 +83,32 @@ export function weekDragName(language: Language): SpokenName {
 
 // feature: plan.week
 export function PlanningWeek(props: Props) {
-  const {
-    plan,
-    days,
-    focusTasks,
-    timer,
-    currentDate,
-    language,
-    busy,
-    pending,
-    actions,
-    run,
-    editTask,
-    completeTask,
-    onOpenTask,
-    onWeekChange,
-    selectedId,
-    onSelect,
-    area,
-    onArea,
-    folded,
-    onFold,
-    addingStep,
-    onAddingStep,
-  } = props;
+  const { plan, days, focusTasks, timer, currentDate, language, busy, pending, actions, run } = props;
+  const { editTask, completeTask, onOpenTask, onWeekChange, selectedId, area, folded } = props;
   const gridId = useId();
   // The drag instructions every handle names, in Week's own shadow root.
   const hintId = useId();
-  const week = useRef<HTMLElement>(null);
-  // A reorder's request ID, reused when the same reorder is tried again.
-  const reorderRequests = useRef(new Map<string, string>());
-  // Committed is Review's Committed lane: the same order, written the same way.
-  const reorderLane = useLaneReorder(actions, run);
-  // A commitment reordered keeps keyboard focus on its grip, though React moves its node.
-  const [focusMoved, setFocusMoved] = useState<string>();
+  // A commitment reordered keeps keyboard focus on its grip.
+  const { container: week, refocus } = useGripRefocus<HTMLElement>('.planning-commitment > .planning-outcome-card');
   // A drag speaks of titles, places and days.
   const plugins = useMemo(() => spokenDrags(language, weekDragName(language)), [language]);
-  useEffect(() => {
-    if (!focusMoved || !week.current) return;
-    setFocusMoved(undefined);
-    // Only where focus was lost or is still in Week; never pulled back from elsewhere.
-    const active = (week.current.getRootNode() as Document | ShadowRoot).activeElement;
-    if (active && active !== document.body && !week.current.contains(active)) return;
-    [...week.current.querySelectorAll<HTMLElement>('.planning-commitment > .planning-outcome-card')]
-      .find((card) => card.dataset.outcomeId === focusMoved)
-      ?.parentElement?.querySelector<HTMLElement>('.review-drag-handle')
-      ?.focus();
-  }, [focusMoved]);
   const committed = committedOutcomes(plan);
   // Each commitment's place in the whole lane, which a reorder writes; a filter shows fewer.
   const positions = new Map(committed.map((task, index) => [task.id, index]));
-  // One quiet line, not a mark per card: commitments with nothing in these seven days.
-  const unplanned = unscheduledCommitments(plan, days);
   // A remembered commitment that is no longer committed falls back to the first one.
   const selected = selectedId === '' ? undefined : (committed.find((task) => task.id === selectedId) ?? committed[0]);
   const shown = committed.filter((task) => area === 'all' || effectiveArea(task, plan.tasks) === area);
   // A step set aside is in Review's Parked lane, not among the next steps.
   const steps = selected ? outcomeSteps(selected, plan.tasks).filter((task) => !isParked(task)) : [];
   const scheduledIds = new Set(days.flatMap((day) => day.taskIds.filter((id) => !day.completedTaskIds.includes(id))));
-  function selectNextUnplanned() {
-    const index = unplanned.findIndex((task) => task.id === selected?.id);
-    const next = unplanned[(index + 1) % unplanned.length]!;
-    if (area !== 'all' && effectiveArea(next, plan.tasks) !== area) onArea('all');
-    onSelect(next.id);
-  }
-  function selectArea(next: Area | 'all') {
-    onArea(next);
-    if (next !== 'all' && selected && effectiveArea(selected, plan.tasks) !== next)
-      onSelect(committed.find((task) => effectiveArea(task, plan.tasks) === next)?.id ?? '');
-  }
-  /**
-   * Moves a step from `from` to `to` among its siblings, in Tasks' order: one ReorderTasks with
-   * the parent's children, which take their positions in the new order.
-   */
-  function reorderStep(id: string, from: number, to: number) {
-    const task = taskIndex(plan.tasks).get(id);
-    if (!task) return;
-    const siblings = stepSiblings(task, plan.tasks);
-    const ordered = moved(siblings, from, to);
-    if (ordered.every((item, index) => item === siblings[index])) return;
-    const next = ordered.map((item) => item.id);
-    // Without every position, or with more children than one request takes, Todoist keeps its
-    // order, so nothing is written.
-    const predict = predictChildOrder(plan.tasks, next);
-    if (!predict || next.length > MAX_LANE_TASKS) return;
-    const key = [id, next.join(','), siblings.map((item) => item.etag).join(',')].join('|');
-    const requestId = reorderRequests.current.get(key) ?? crypto.randomUUID();
-    reorderRequests.current.set(key, requestId);
-    void run(
-      async () => {
-        const result = await actions.reorderTasks(ordered, id, '', requestId);
-        reorderRequests.current.delete(key);
-        return result;
-      },
-      // A reorder changes the siblings' revisions too; their next writes need the returned etags.
-      { pending: next.map(pendingTask), predict },
-    );
-  }
+  const onDragEnd = useWeekDrop(props, committed, scheduledIds, refocus);
   return (
     <DragDropProvider
       key={language}
       plugins={plugins}
       sensors={planningSensors}
       onDragEnd={({ canceled, operation }) => {
-        if (canceled) return;
-        // A commitment dropped on another takes its place in Committed; nothing else takes one.
-        const moving = operation.source?.data as { task?: PlanningTask; lane?: string; position?: number } | undefined;
-        if (moving?.lane === 'committed') {
-          const over = operation.target?.data as { lane?: string; position?: number } | undefined;
-          if (
-            moving.task &&
-            moving.position !== undefined &&
-            over?.lane === 'committed' &&
-            over.position !== undefined &&
-            reorderLane(moving.task, 'committed', committed, moving.position, over.position)
-          )
-            setFocusMoved(moving.task.id);
-          return;
-        }
-        const source = operation.source?.data as
-          | {
-              taskId?: string;
-              sourceDate?: string;
-              siblings?: string;
-              position?: number;
-            }
-          | undefined;
-        const target = operation.target?.data as
-          | {
-              date?: string;
-              beforeId?: string;
-              taskId?: string;
-              siblings?: string;
-              position?: number;
-            }
-          | undefined;
-        // A step dropped on a sibling takes its place; its sortable accepts no other step.
-        if (target?.siblings) {
-          if (
-            source?.taskId &&
-            source.position !== undefined &&
-            target.position !== undefined &&
-            source.taskId !== target.taskId &&
-            source.siblings === target.siblings
-          )
-            reorderStep(source.taskId, source.position, target.position);
-          return;
-        }
-        const day = days.find((day) => day.date === target?.date);
-        if (!source?.taskId || !day || source.taskId === target?.beforeId) return;
-        const id = source.taskId;
-        const from = days.find((day) => day.date === source.sourceDate);
-        // A step already queued this week moves only from its calendar card, never again from the tray.
-        if (!from && scheduledIds.has(id)) return;
-        // The card shows in its new place at once and waits there until Tasks confirms.
-        void run(() => actions.moveTaskToDay(id, from, day, target?.beforeId), {
-          pending: [pendingStep(day.date, id)],
-          predict: predictMove(id, from?.date, day.date, target?.beforeId),
-        });
+        if (!canceled) onDragEnd(operation.source?.data, operation.target?.data);
       }}
     >
       <section ref={week} className="planning-week" aria-label={language === 'zh' ? '一周安排' : 'Weekly planning'}>
@@ -248,69 +116,14 @@ export function PlanningWeek(props: Props) {
         <span id={hintId} hidden>
           {dragInstructions(language)}
         </span>
-        <header className="planning-commitment-heading">
-          <div>
-            <h2>
-              <button
-                className="planning-committed-toggle"
-                aria-expanded={!folded}
-                aria-controls={gridId}
-                onClick={() => onFold(!folded)}
-              >
-                {folded ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
-                {words(language).committed}
-              </button>
-            </h2>
-            <span>
-              {committed.length} {language === 'zh' ? '项' : committed.length === 1 ? 'outcome' : 'outcomes'}
-            </span>
-            {unplanned.length > 0 && (
-              <button
-                className="planning-runway"
-                title={language === 'zh' ? '选中下一个' : 'Select the next one'}
-                onClick={selectNextUnplanned}
-              >
-                {language === 'zh'
-                  ? `${unplanned.length} 项承诺这 7 天还没有安排`
-                  : `${unplanned.length} ${unplanned.length === 1 ? 'commitment has' : 'commitments have'} nothing planned in these 7 days`}
-              </button>
-            )}
-          </div>
-          {/* Folded, the filter and the grid stay mounted, so aria-controls always resolves. */}
-          <div
-            className="planning-area-filter"
-            role="tablist"
-            aria-label={language === 'zh' ? '承诺范围' : 'Commitment area'}
-            hidden={folded}
-          >
-            {(
-              [
-                'all',
-                'work',
-                'personal',
-                ...(committed.some((task) => effectiveArea(task, plan.tasks) === 'unassigned') ? ['unassigned'] : []),
-              ] as (Area | 'all')[]
-            ).map((value) => (
-              <button
-                key={value}
-                role="tab"
-                aria-selected={area === value}
-                // Work and Personal carry the cards' edge colour as a dot: the legend.
-                data-area={value === 'work' || value === 'personal' ? value : undefined}
-                onClick={() => selectArea(value)}
-              >
-                {value === 'all' ? (language === 'zh' ? '全部' : 'All') : words(language)[value]}
-              </button>
-            ))}
-          </div>
-        </header>
+        <CommitmentHeading {...props} committed={committed} selected={selected} gridId={gridId} />
         <div id={gridId} className="planning-commitment-grid" hidden={folded}>
           {shown.map((task, index) => (
             <Commitment
               key={task.id}
               task={task}
               index={index}
-              position={positions.get(task.id)!}
+              position={positions.get(task.id) ?? index}
               plan={plan}
               scheduledIds={scheduledIds}
               language={language}
@@ -321,7 +134,7 @@ export function PlanningWeek(props: Props) {
               // A click (or Enter) selects, and on the selected card changes nothing, its open
               // Add steps input included; a double-click opens it.
               onSelect={() => {
-                if (selected?.id !== task.id) onSelect(task.id);
+                if (selected?.id !== task.id) props.onSelect(task.id);
               }}
               editTask={editTask}
               completeTask={completeTask}
@@ -329,61 +142,7 @@ export function PlanningWeek(props: Props) {
           ))}
         </div>
         {selected ? (
-          <section
-            className="planning-step-tray"
-            aria-label={`${words(language).steps}: ${displayedTitle(selected.title)}`}
-            style={
-              {
-                '--area-color': areaColor(selected, plan.tasks),
-              } as CSSProperties
-            }
-          >
-            <header>
-              <div>
-                <span>{words(language).steps}</span>
-                <strong>{displayedTitle(selected.title)}</strong>
-              </div>
-              <button
-                aria-label={`${words(language).details}${language === 'zh' ? '：' : ': '}${displayedTitle(selected.title)}`}
-                onClick={() => editTask(selected)}
-              >
-                {words(language).details}
-              </button>
-            </header>
-            {/* Every child has a stage of its own: none is a step here yet. */}
-            {steps.length === 0 && <p className="planning-step-tray-empty">{words(language).noChildren}</p>}
-            <div className="planning-tray-steps">
-              {steps.map((task, index) => (
-                <TrayStep
-                  key={task.id}
-                  task={task}
-                  tasks={plan.tasks}
-                  index={index}
-                  position={stepSiblings(task, plan.tasks).indexOf(task)}
-                  days={days}
-                  timer={timer}
-                  language={language}
-                  busy={busy}
-                  pending={pending?.has(pendingTask(task.id)) ?? false}
-                  dragHint={hintId}
-                  editTask={editTask}
-                  completeTask={completeTask}
-                />
-              ))}
-              {/* Keyed by the commitment: another one's selection closes it and drops the draft. */}
-              <AddStep
-                key={selected.id}
-                outcome={selected}
-                open={addingStep === selected.id}
-                onOpenChange={(open) => onAddingStep(open ? selected.id : undefined)}
-                busy={busy}
-                run={run}
-                actions={actions}
-                tasks={plan.tasks}
-                language={language}
-              />
-            </div>
-          </section>
+          <StepTray {...props} selected={selected} steps={steps} hintId={hintId} />
         ) : (
           <p className="planning-step-tray-empty">
             {folded
@@ -427,48 +186,348 @@ export function PlanningWeek(props: Props) {
       </section>
       {/* Finish preview cleanup immediately, retaining dnd-kit's keyboard focus restoration. */}
       <DragOverlay style={{ pointerEvents: 'none' }} dropAnimation={() => undefined}>
-        {(source) => {
-          const commitment = source.data?.task as PlanningTask | undefined;
-          if (source.data?.lane === 'committed' && commitment)
-            // The commitment as it is in the grid, with its grip: dnd-kit sizes the overlay to it.
-            return (
-              <div className="review-drag-preview" aria-hidden="true" inert>
-                <span className="review-drag-handle">
-                  <GripVertical size={14} />
-                </span>
-                <OutcomeCard
-                  task={commitment}
-                  tasks={plan.tasks}
-                  scheduledIds={scheduledIds}
-                  language={language}
-                  selected={selected?.id === commitment.id}
-                  onClick={() => {}}
-                />
-              </div>
-            );
-          const id = String(source.data?.taskId ?? '');
-          const task = taskIndex(plan.tasks).get(id);
-          const outcome = task ? outcomeForTask(task, plan.tasks) : undefined;
-          return (
-            <div
-              className="planning-step-overlay"
-              aria-hidden="true"
-              inert
-              style={
-                {
-                  '--area-color': task ? areaColor(task, plan.tasks) : 'var(--plus-area-none)',
-                } as CSSProperties
-              }
-            >
-              <strong>{taskTitle(task?.title ?? focusTasks[id]?.title, language)}</strong>
-              {/* A quick task or a lone commitment is its own outcome: no second line. */}
-              {outcome && outcome.id !== id && <small>{displayedTitle(outcome.title)}</small>}
-            </div>
-          );
-        }}
+        {(source) => (
+          <WeekDragPreview
+            data={source.data}
+            plan={plan}
+            focusTasks={focusTasks}
+            scheduledIds={scheduledIds}
+            language={language}
+            selectedId={selected?.id}
+          />
+        )}
       </DragOverlay>
     </DragDropProvider>
   );
+}
+
+/** What a dragged commitment carries. */
+type CommitmentDrag = { task?: PlanningTask; lane?: string; position?: number } | undefined;
+/** What a dragged step carries: its calendar day, or its siblings and place among them. */
+type StepDrag = { taskId?: string; sourceDate?: string; siblings?: string; position?: number } | undefined;
+/** What a drag is over: a day (before a card, or at its end), a commitment, or a sibling step. */
+type WeekTarget =
+  | { date?: string; beforeId?: string; taskId?: string; lane?: string; siblings?: string; position?: number }
+  | undefined;
+/** A dnd-kit drag's data, which Week's sources and targets fill in. */
+type DragData = Record<string, unknown> | undefined;
+
+/**
+ * What a drop in Week writes. A commitment dropped on another takes its place in Committed; a step
+ * dropped on a sibling takes its place among them; a step dropped on a day is planned there.
+ */
+function useWeekDrop(
+  props: Props,
+  committed: readonly PlanningTask[],
+  scheduledIds: ReadonlySet<string>,
+  refocus: (id: string) => void,
+) {
+  const { days, actions, run } = props;
+  // Committed is Review's Committed lane: the same order, written the same way.
+  const reorderLane = useLaneReorder(actions, run);
+  const reorderStep = useStepReorder(props);
+  // Nothing else takes a commitment's place.
+  function dropCommitment(moving: CommitmentDrag, over: CommitmentDrag) {
+    if (
+      moving?.task &&
+      moving.position !== undefined &&
+      over?.lane === 'committed' &&
+      over.position !== undefined &&
+      reorderLane(moving.task, 'committed', committed, moving.position, over.position)
+    )
+      refocus(moving.task.id);
+  }
+  // A step dropped on a sibling takes its place; its sortable accepts no other step.
+  function dropOnSibling(source: StepDrag, target: WeekTarget) {
+    if (
+      source?.taskId &&
+      source.position !== undefined &&
+      target?.position !== undefined &&
+      source.taskId !== target.taskId &&
+      source.siblings === target.siblings
+    )
+      reorderStep(source.taskId, source.position, target.position);
+  }
+  function dropOnDay(source: StepDrag, target: WeekTarget) {
+    const day = days.find((day) => day.date === target?.date);
+    if (!source?.taskId || !day || source.taskId === target?.beforeId) return;
+    const id = source.taskId;
+    const from = days.find((day) => day.date === source.sourceDate);
+    // A step already queued this week moves only from its calendar card, never again from the tray.
+    if (!from && scheduledIds.has(id)) return;
+    // The card shows in its new place at once and waits there until Tasks confirms.
+    void run(() => actions.moveTaskToDay(id, from, day, target?.beforeId), {
+      pending: [pendingStep(day.date, id)],
+      predict: predictMove(id, from?.date, day.date, target?.beforeId),
+    });
+  }
+  return (sourceData: DragData, targetData: DragData) => {
+    const moving = sourceData as CommitmentDrag;
+    const target = targetData as WeekTarget;
+    if (moving?.lane === 'committed') dropCommitment(moving, targetData);
+    else if (target?.siblings) dropOnSibling(sourceData, target);
+    else dropOnDay(sourceData, target);
+  };
+}
+
+/**
+ * Moves a step from `from` to `to` among its siblings, in Tasks' order: one ReorderTasks with the
+ * parent's children, which take their positions in the new order.
+ */
+function useStepReorder({ plan, actions, run }: Props) {
+  // A reorder's request ID, reused when the same reorder is tried again.
+  const reorderRequests = useRef(new Map<string, string>());
+  return (id: string, from: number, to: number) => {
+    const task = taskIndex(plan.tasks).get(id);
+    if (!task) return;
+    const siblings = stepSiblings(task, plan.tasks);
+    const ordered = moved(siblings, from, to);
+    if (ordered.every((item, index) => item === siblings[index])) return;
+    const next = ordered.map((item) => item.id);
+    // Without every position, or with more children than one request takes, Todoist keeps its
+    // order, so nothing is written.
+    const predict = predictChildOrder(plan.tasks, next);
+    if (!predict || next.length > MAX_LANE_TASKS) return;
+    const key = [id, next.join(','), siblings.map((item) => item.etag).join(',')].join('|');
+    const requestId = reorderRequests.current.get(key) ?? crypto.randomUUID();
+    reorderRequests.current.set(key, requestId);
+    void run(
+      async () => {
+        const result = await actions.reorderTasks(ordered, id, '', requestId);
+        reorderRequests.current.delete(key);
+        return result;
+      },
+      // A reorder changes the siblings' revisions too; their next writes need the returned etags.
+      { pending: next.map(pendingTask), predict },
+    );
+  };
+}
+
+/**
+ * Committed's heading: its fold toggle and count, the quiet line of commitments with nothing in
+ * these seven days, and the area filter.
+ */
+function CommitmentHeading({
+  plan,
+  days,
+  language,
+  area,
+  onArea,
+  onSelect,
+  folded,
+  onFold,
+  committed,
+  selected,
+  gridId,
+}: Props & { committed: readonly PlanningTask[]; selected: PlanningTask | undefined; gridId: string }) {
+  const zh = language === 'zh';
+  // One quiet line, not a mark per card: commitments with nothing in these seven days.
+  const unplanned = unscheduledCommitments(plan, days);
+  function selectNextUnplanned() {
+    const index = unplanned.findIndex((task) => task.id === selected?.id);
+    const next = unplanned[(index + 1) % unplanned.length];
+    if (!next) return;
+    if (area !== 'all' && effectiveArea(next, plan.tasks) !== area) onArea('all');
+    onSelect(next.id);
+  }
+  function selectArea(next: Area | 'all') {
+    onArea(next);
+    if (next !== 'all' && selected && effectiveArea(selected, plan.tasks) !== next)
+      onSelect(committed.find((task) => effectiveArea(task, plan.tasks) === next)?.id ?? '');
+  }
+  const areas: (Area | 'all')[] = [
+    'all',
+    'work',
+    'personal',
+    ...(committed.some((task) => effectiveArea(task, plan.tasks) === 'unassigned') ? (['unassigned'] as const) : []),
+  ];
+  let count = `${committed.length} ${committed.length === 1 ? 'outcome' : 'outcomes'}`;
+  if (zh) count = `${committed.length} 项`;
+  return (
+    <header className="planning-commitment-heading">
+      <div>
+        <h2>
+          <button
+            className="planning-committed-toggle"
+            aria-expanded={!folded}
+            aria-controls={gridId}
+            onClick={() => onFold(!folded)}
+          >
+            {folded ? <ChevronRight size={16} /> : <ChevronDown size={16} />}
+            {words(language).committed}
+          </button>
+        </h2>
+        <span>{count}</span>
+        {unplanned.length > 0 && (
+          <button
+            className="planning-runway"
+            title={zh ? '选中下一个' : 'Select the next one'}
+            onClick={selectNextUnplanned}
+          >
+            {zh
+              ? `${unplanned.length} 项承诺这 7 天还没有安排`
+              : `${unplanned.length} ${unplanned.length === 1 ? 'commitment has' : 'commitments have'} nothing planned in these 7 days`}
+          </button>
+        )}
+      </div>
+      {/* Folded, the filter and the grid stay mounted, so aria-controls always resolves. */}
+      <div
+        className="planning-area-filter"
+        role="tablist"
+        aria-label={zh ? '承诺范围' : 'Commitment area'}
+        hidden={folded}
+      >
+        {areas.map((value) => (
+          <button
+            key={value}
+            role="tab"
+            aria-selected={area === value}
+            // Work and Personal carry the cards' edge colour as a dot: the legend.
+            data-area={value === 'work' || value === 'personal' ? value : undefined}
+            onClick={() => selectArea(value)}
+          >
+            {value === 'all' ? (zh ? '全部' : 'All') : words(language)[value]}
+          </button>
+        ))}
+      </div>
+    </header>
+  );
+}
+
+/** The selected commitment's next steps, and its Add steps input. */
+function StepTray({
+  plan,
+  days,
+  timer,
+  language,
+  busy,
+  pending,
+  run,
+  actions,
+  editTask,
+  completeTask,
+  addingStep,
+  onAddingStep,
+  selected,
+  steps,
+  hintId,
+}: Props & { selected: PlanningTask; steps: readonly PlanningTask[]; hintId: string }) {
+  const text = words(language);
+  const title = displayedTitle(selected.title);
+  return (
+    <section
+      className="planning-step-tray"
+      aria-label={`${text.steps}: ${title}`}
+      style={{ '--area-color': areaColor(selected, plan.tasks) } as CSSProperties}
+    >
+      <header>
+        <div>
+          <span>{text.steps}</span>
+          <strong>{title}</strong>
+        </div>
+        <button
+          aria-label={`${text.details}${language === 'zh' ? '：' : ': '}${title}`}
+          onClick={() => editTask(selected)}
+        >
+          {text.details}
+        </button>
+      </header>
+      {/* Every child has a stage of its own: none is a step here yet. */}
+      {steps.length === 0 && <p className="planning-step-tray-empty">{text.noChildren}</p>}
+      <div className="planning-tray-steps">
+        {steps.map((task, index) => (
+          <TrayStep
+            key={task.id}
+            task={task}
+            tasks={plan.tasks}
+            index={index}
+            position={stepSiblings(task, plan.tasks).indexOf(task)}
+            days={days}
+            timer={timer}
+            language={language}
+            busy={busy}
+            pending={pending?.has(pendingTask(task.id)) ?? false}
+            dragHint={hintId}
+            editTask={editTask}
+            completeTask={completeTask}
+          />
+        ))}
+        {/* Keyed by the commitment: another one's selection closes it and drops the draft. */}
+        <AddStep
+          key={selected.id}
+          outcome={selected}
+          open={addingStep === selected.id}
+          onOpenChange={(open) => onAddingStep(open ? selected.id : undefined)}
+          busy={busy}
+          run={run}
+          actions={actions}
+          tasks={plan.tasks}
+          language={language}
+        />
+      </div>
+    </section>
+  );
+}
+
+/** What a Week drag shows under the pointer: the commitment as in the grid, or the step's card. */
+function WeekDragPreview({
+  data,
+  plan,
+  focusTasks,
+  scheduledIds,
+  language,
+  selectedId,
+}: {
+  data: DragData;
+  plan: PlanState;
+  focusTasks: FocusState['tasks'];
+  scheduledIds: Set<string>;
+  language: Language;
+  selectedId: string | undefined;
+}) {
+  const commitment = data?.task as PlanningTask | undefined;
+  if (data?.lane === 'committed' && commitment)
+    // The commitment as it is in the grid, with its grip: dnd-kit sizes the overlay to it.
+    return (
+      <div className="review-drag-preview" aria-hidden="true" inert>
+        <span className="review-drag-handle">
+          <GripVertical size={14} />
+        </span>
+        <OutcomeCard
+          task={commitment}
+          tasks={plan.tasks}
+          scheduledIds={scheduledIds}
+          language={language}
+          selected={selectedId === commitment.id}
+          onClick={() => {}}
+        />
+      </div>
+    );
+  const id = typeof data?.taskId === 'string' ? data.taskId : '';
+  const task = taskIndex(plan.tasks).get(id);
+  const outcome = task ? outcomeForTask(task, plan.tasks) : undefined;
+  return (
+    <div
+      className="planning-step-overlay"
+      aria-hidden="true"
+      inert
+      style={{ '--area-color': task ? areaColor(task, plan.tasks) : 'var(--plus-area-none)' } as CSSProperties}
+    >
+      <strong>{taskTitle(task?.title ?? focusTasks[id]?.title, language)}</strong>
+      {/* A quick task or a lone commitment is its own outcome: no second line. */}
+      {outcome && outcome.id !== id && <small>{displayedTitle(outcome.title)}</small>}
+    </div>
+  );
+}
+
+/** A card's classes: the base, then each state class that applies. */
+function cardClass(base: string, states: Record<string, boolean>): string {
+  return [
+    base,
+    ...Object.entries(states)
+      .filter(([, on]) => on)
+      .map(([name]) => name),
+  ].join(' ');
 }
 
 /**
@@ -523,23 +582,22 @@ function Commitment({
     disabled: busy || pending,
     data: { task, title, lane: 'committed', position },
   });
-  // A commitment dragged over this one draws the line where it will land: before it moving
-  // earlier, after it moving later.
+  // A commitment dragged over this one draws the line where it will land.
   const { source, target } = useDragOperation();
-  const from = source?.data?.position as number | undefined;
-  const insert =
-    target?.id === `week-outcome:${task.id}` &&
-    source?.id !== target.id &&
-    source?.data?.lane === 'committed' &&
-    from !== undefined
-      ? position < from
-        ? 'before'
-        : 'after'
-      : undefined;
+  const insert = insertSide(
+    position,
+    source?.data?.position as number | undefined,
+    target?.id === `week-outcome:${task.id}` && source?.id !== target.id && source?.data?.lane === 'committed',
+  );
+  const updating = pending ? `, ${words(language).updating}` : '';
   return (
     <div
       ref={ref}
-      className={`planning-commitment ${isDragSource ? 'is-dragging' : ''} ${pending ? 'is-pending' : ''} ${insert ? `is-insert-${insert}` : ''}`}
+      className={cardClass('planning-commitment', {
+        'is-dragging': isDragSource,
+        'is-pending': pending,
+        [`is-insert-${insert}`]: Boolean(insert),
+      })}
       aria-busy={pending || undefined}
     >
       <button
@@ -550,7 +608,7 @@ function Commitment({
         // A waiting handle stays focusable, so a keyboard drop keeps focus on the moved card.
         disabled={busy}
         aria-disabled={pending || undefined}
-        aria-label={`${language === 'zh' ? '移动承诺：' : 'Move commitment: '}${title}${pending ? `, ${words(language).updating}` : ''}`}
+        aria-label={`${language === 'zh' ? '移动承诺：' : 'Move commitment: '}${title}${updating}`}
       >
         <GripVertical size={14} />
       </button>
@@ -571,6 +629,43 @@ function Commitment({
         onComplete={() => completeTask(task)}
       />
     </div>
+  );
+}
+
+/** Why a tray step's handle does not drag: its session runs, or it is already planned this week. */
+function trayHold(language: Language, timing: boolean, plannedOn: string): string | undefined {
+  const zh = language === 'zh';
+  if (timing) return zh ? '先结束当前计时再移动' : 'Stop the current session before moving this step';
+  if (plannedOn)
+    return zh ? `已安排在 ${plannedOn}；在日历里移动它` : `Already planned on ${plannedOn}; move it in the calendar`;
+  return undefined;
+}
+
+/** A tray step's handle name: the step, where it is planned, and whether it waits. */
+function trayHandleLabel(language: Language, title: string, plannedOn: string, pending: boolean): string {
+  const zh = language === 'zh';
+  let label = `${zh ? '拖动步骤' : 'Drag step'}: ${title}`;
+  if (plannedOn) label += zh ? `，已安排在 ${plannedOn}` : `, already planned on ${plannedOn}`;
+  if (pending) label += `, ${words(language).updating}`;
+  return label;
+}
+
+/** A tray step's second line: its estimate (two hours or more in the warning colour) and its days. */
+function TrayStepMeta({ task, language, plannedOn }: { task: PlanningTask; language: Language; plannedOn: string }) {
+  const text = words(language);
+  let estimate: ReactNode = text.unknown;
+  if (task.estimatedMinutes !== undefined)
+    estimate = (
+      <span className={task.estimatedMinutes >= 120 ? 'planning-step-long' : undefined}>
+        {formattedMinutes(task.estimatedMinutes)}
+      </span>
+    );
+  else if (hasPlanningFlag(task, 'quick')) estimate = text.executionQuick;
+  return (
+    <small>
+      {estimate}
+      {plannedOn && (language === 'zh' ? ` · 已排 ${plannedOn}` : ` · Planned ${plannedOn}`)}
+    </small>
   );
 }
 
@@ -633,25 +728,23 @@ function TrayStep({
     disabled: busy || timing || pending || arranged,
     data: { taskId: task.id, title, siblings, position },
   });
-  // A sibling dragged over this step draws the line where it will land: before it moving
-  // earlier, after it moving later.
+  // A sibling dragged over this step draws the line where it will land.
   const { source, target } = useDragOperation();
-  const from = source?.data?.position as number | undefined;
-  const insert =
-    target?.id === `tray:${task.id}` &&
-    source?.id !== target.id &&
-    source?.data?.siblings === siblings &&
-    from !== undefined
-      ? position < from
-        ? 'before'
-        : 'after'
-      : undefined;
-  const text = words(language);
+  const insert = insertSide(
+    position,
+    source?.data?.position as number | undefined,
+    target?.id === `tray:${task.id}` && source?.id !== target.id && source?.data?.siblings === siblings,
+  );
   const plannedOn = scheduled.map((day) => shortDay(day.date, language)).join(', ');
   return (
     <article
       ref={ref}
-      className={`planning-tray-step ${isDragSource ? 'is-dragging' : ''} ${pending ? 'is-pending' : ''} ${insert ? `is-insert-${insert}` : ''}${arranged ? ' is-arranged' : ''}`}
+      className={cardClass('planning-tray-step', {
+        'is-dragging': isDragSource,
+        'is-pending': pending,
+        [`is-insert-${insert}`]: Boolean(insert),
+        'is-arranged': arranged,
+      })}
       data-task-id={task.id}
       aria-busy={pending || undefined}
       style={{ '--area-color': areaColor(task, tasks) } as CSSProperties}
@@ -663,35 +756,14 @@ function TrayStep({
         // A waiting handle stays focusable, so a keyboard reorder keeps focus on the step.
         disabled={busy || timing || arranged}
         aria-disabled={pending || undefined}
-        title={
-          timing
-            ? language === 'zh'
-              ? '先结束当前计时再移动'
-              : 'Stop the current session before moving this step'
-            : arranged
-              ? language === 'zh'
-                ? `已安排在 ${plannedOn}；在日历里移动它`
-                : `Already planned on ${plannedOn}; move it in the calendar`
-              : undefined
-        }
-        aria-label={`${language === 'zh' ? '拖动步骤' : 'Drag step'}: ${title}${arranged ? (language === 'zh' ? `，已安排在 ${plannedOn}` : `, already planned on ${plannedOn}`) : ''}${pending ? `, ${text.updating}` : ''}`}
+        title={trayHold(language, timing, plannedOn)}
+        aria-label={trayHandleLabel(language, title, plannedOn, pending)}
       >
         <GripVertical size={14} />
       </button>
       <button className="planning-step-title" onClick={() => editTask(task)} onPointerEnter={markCut} onFocus={markCut}>
         <FullTitle text={title} />
-        <small>
-          {task.estimatedMinutes !== undefined ? (
-            <span className={task.estimatedMinutes >= 120 ? 'planning-step-long' : undefined}>
-              {formattedMinutes(task.estimatedMinutes)}
-            </span>
-          ) : hasPlanningFlag(task, 'quick') ? (
-            text.executionQuick
-          ) : (
-            text.unknown
-          )}
-          {arranged && (language === 'zh' ? ` · 已排 ${plannedOn}` : ` · Planned ${plannedOn}`)}
-        </small>
+        <TrayStepMeta task={task} language={language} plannedOn={plannedOn} />
       </button>
       {pending && <PendingMark language={language} />}
       <CompleteTaskButton

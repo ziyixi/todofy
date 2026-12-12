@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useCallback, useState } from 'react';
 import { Select } from '@base-ui/react/select';
 import { Check, ChevronDown } from 'lucide-react';
 import { TASK_COLORS } from '../../../shared/colors';
@@ -14,7 +14,12 @@ export function ColorPicker({
   disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const trigger = useRef<HTMLButtonElement>(null);
+  // The popup opens inside the trigger's dialog, if any, so the modal dialog does not make it inert.
+  const [container, setContainer] = useState<HTMLElement>();
+  const trigger = useCallback(
+    (node: HTMLButtonElement | null) => setContainer(node?.closest('dialog') ?? undefined),
+    [],
+  );
   const selected = TASK_COLORS.find((color) => color.hex === value.toLowerCase());
   const custom = value && !selected ? { name: `Custom ${value}`, hex: value } : undefined;
   const colors = custom ? [custom, ...TASK_COLORS] : TASK_COLORS;
@@ -36,7 +41,7 @@ export function ColorPicker({
           <span>{selected?.name || custom?.name || 'Charcoal'}</span>
           <ChevronDown size={15} />
         </Select.Trigger>
-        <Select.Portal container={trigger.current?.closest('dialog') ?? undefined}>
+        <Select.Portal container={container}>
           <Select.Positioner
             positionMethod="fixed"
             align="start"

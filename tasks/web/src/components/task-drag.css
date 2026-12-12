@@ -76,7 +76,7 @@
   border-radius: 7px;
   background: var(--pc-surface);
   color: var(--pc-fg);
-  box-shadow: 0 8px 24px #00000022;
+  box-shadow: 0 8px 24px var(--pc-shade-22);
   font-size: 14px;
   cursor: grabbing;
 }

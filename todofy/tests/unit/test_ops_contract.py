@@ -156,7 +156,7 @@ def test_the_python_codec_gives_the_reference_verdict(name, path):
 
 # Values of every kind a mutation puts in a field: nothing, the wrong types, free text, an address, timestamps with and
 # without an offset, codes, numbers out of range, and the enum-like words of the contract.
-MUTATIONS = (
+MUTATIONS: tuple[object, ...] = (
     *(None, "", "x", "Free text", "owner@example.com", "x\n", 0, 1, -1, 1.5, 21, 99, 100, 599, 600, True, False),
     *("2026-09-29T08:00:00Z", "2026-09-29T08:00:00.000Z", "2026-09-29T08:00:00+01:00"),
     *("6d3b2f0e-4c1a-4b7e-8a52-0c9e7f1d2a31", "https://a.example.com/", "http://a.example.com/"),

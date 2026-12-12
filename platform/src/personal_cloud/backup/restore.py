@@ -19,7 +19,7 @@ from .export import DATABASE, FORMAT, MANIFEST, NAME, BackupError
 
 
 def decode(value: object) -> object:
-    if value is None or isinstance(value, (str, int, float)) and not isinstance(value, bool):
+    if value is None or (isinstance(value, (str, int, float)) and not isinstance(value, bool)):
         return value
     if isinstance(value, dict) and len(value) == 1:
         if isinstance(value.get("blob"), str):

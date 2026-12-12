@@ -10,12 +10,14 @@ import functools
 import json
 import math
 import re
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
+from typing import Any, overload
 
 ROOT = Path(__file__).absolute().parents[2]
 
 
-def workflow_data(path):
+def workflow_data(path: Path) -> dict[str, Any]:
     import yaml
 
     # BaseLoader keeps Actions keys such as `on` and expression values as strings.
@@ -23,25 +25,24 @@ def workflow_data(path):
     return yaml.load(path.read_text(), Loader=yaml.BaseLoader)
 
 
-def jobs(text):
+def jobs(text: str) -> dict[str, str]:
     body = text.split("\njobs:\n", 1)[1]
-    parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", body, flags=re.M)
+    parts = re.split(r"^  ([a-z][a-z0-9-]*):\n", body, flags=re.MULTILINE)
     return dict(zip(parts[1::2], parts[2::2], strict=True))
 
 
-def steps(body):
-    return ["      - " + part for part in re.split(r"^      - ", body, flags=re.M)[1:]]
+def steps(body: str) -> list[str]:
+    return ["      - " + part for part in re.split(r"^      - ", body, flags=re.MULTILINE)[1:]]
 
 
-def select_by_literal_inputs(children, values, action):
+def select_by_literal_inputs(children: list[str], values: dict[str, str], action: str) -> list[str]:
     """Keep or drop the steps a composite selects by literal inputs (`if: inputs.<name> == 'value'`, joined
     with &&), as Actions does for this call. A condition on any other value stays for the caller's guard."""
     term = r"inputs\.([a-z0-9-]+) ([!=]=) '([^']*)'"
     selected = []
     for child in children:
-        condition = re.search(r"^        if: (.+)\n", child, re.M)
-        terms = condition and re.fullmatch(term + r"(?: && " + term + r")*", condition.group(1))
-        if not terms:
+        condition = re.search(r"^        if: (.+)\n", child, re.MULTILINE)
+        if condition is None or not re.fullmatch(term + r"(?: && " + term + r")*", condition.group(1)):
             selected.append(child)
             continue
         comparisons = re.findall(term, condition.group(1))
@@ -57,28 +58,34 @@ def select_by_literal_inputs(children, values, action):
     return selected
 
 
-def expand_actions(block, root=ROOT):
+def _input_substitution(values: dict[str, str], action: str) -> Callable[[re.Match[str]], str]:
+    """re.sub's replacement for an action's input expression: the composite call's value, or an error naming it."""
+
+    def substitute(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key not in values:
+            raise ValueError(f"Unresolved action input: {action} / {key}")
+        return values[key]
+
+    return substitute
+
+
+def expand_actions(block: str, root: Path = ROOT) -> str:
     """Expose action steps at workflow indentation, resolving their explicit inputs."""
     if "    steps:\n" not in block:
         return block
     header, body = block.split("    steps:\n", 1)
     expanded = []
     for step in steps(body):
-        call = re.search(r"^        uses: (\./\.github/actions/[a-z0-9-]+)$", step, re.M)
+        call = re.search(r"^        uses: (\./\.github/actions/[a-z0-9-]+)$", step, re.MULTILINE)
         if not call:
             expanded.append(step)
             continue
         action = (root / call.group(1) / "action.yml").read_text()
-        values = dict(re.findall(r"^          ([a-z0-9-]+): (.+)$", step, re.M))
+        values = dict(re.findall(r"^          ([a-z0-9-]+): (.+)$", step, re.MULTILINE))
         inner = action.split("  steps:\n", 1)[1]
         inner = "\n".join("  " + line if line else line for line in inner.splitlines()) + "\n"
-
-        def substitute(match):
-            key = match.group(1)
-            if key not in values:
-                raise ValueError(f"Unresolved action input: {call.group(1)} / {key}")
-            return values[key]
-
+        substitute = _input_substitution(values, call.group(1))
         inner = re.sub(r"\$\{\{ fromJSON\(inputs\.([a-z0-9-]+)\) \}\}", substitute, inner)
         inner = re.sub(r"\$\{\{ inputs\.([a-z0-9-]+) \}\}", substitute, inner)
         inner = "".join(select_by_literal_inputs(steps(inner), values, call.group(1)))
@@ -86,12 +93,12 @@ def expand_actions(block, root=ROOT):
         if "inputs.required" in inner:
             required = values["required"]
             inner = inner.replace("inputs.required", required.removeprefix("${{ ").removesuffix(" }}"))
-        guard = re.search(r"^        if: (.+)$", step, re.M)
+        guard = re.search(r"^        if: (.+)$", step, re.MULTILINE)
         if guard:
             # The shared installer has no per-step guard; its composite call supplies it.
             guarded = []
             for child in steps(inner):
-                if not re.search(r"^        if:", child, re.M):
+                if not re.search(r"^        if:", child, re.MULTILINE):
                     first, rest = child.split("\n", 1)
                     child = first + "\n        if: " + guard.group(1) + "\n" + rest
                 guarded.append(child)
@@ -102,7 +109,7 @@ def expand_actions(block, root=ROOT):
     return header + "    steps:\n" + "".join(expanded)
 
 
-def release_jobs():
+def release_jobs() -> dict[str, str]:
     """One concrete view per app, for the existing app-specific safety assertions."""
     block = jobs((ROOT / ".github/workflows/worker-release.yml").read_text())["release"]
     header, body = block.split("    steps:\n", 1)
@@ -117,7 +124,9 @@ def release_jobs():
         for step in calls:
             if ".github/actions/release-" in step and step != call:
                 continue
-            target = re.search(r"^        if: (?:always\(\) && )?inputs.app == '([a-z-]+)'(?: && .+)?$", step, re.M)
+            target = re.search(
+                r"^        if: (?:always\(\) && )?inputs.app == '([a-z-]+)'(?: && .+)?$", step, re.MULTILINE
+            )
             if target and target.group(1) != app:
                 continue
             if target:
@@ -129,7 +138,7 @@ def release_jobs():
             r"^      url: .*",
             "      url: ${{ steps.config.outputs.url }}",
             concrete,
-            flags=re.M,
+            flags=re.MULTILINE,
         )
         concrete = concrete.replace(
             "${{ inputs.app == 'website-relay' && 10 || 15 }}",
@@ -139,11 +148,11 @@ def release_jobs():
     return result
 
 
-def effective_ci():
+def effective_ci() -> str:
     source = (ROOT / ".github/workflows/ci.yml").read_text()
     releases = release_jobs()
     for name, caller in jobs(source).items():
-        if re.search(r"^      check_only: true$", caller, re.M):
+        if re.search(r"^      check_only: true$", caller, re.MULTILINE):
             # The shared recipe check runs every recipe user's read-only preflight and deploys nothing, so it has no
             # single app to expand; test_worker_release_workflow checks that check_only stops before any release step.
             continue
@@ -167,6 +176,15 @@ def effective_ci():
 # A context is a flat mapping of dotted names ("github.event.workflow_run.head_sha", "needs.select.outputs.proceed",
 # "inputs.force_home", "vars.X") to values; a value may also be a nested dictionary or list.
 STATUS_FUNCTIONS = ("success", "failure", "always", "cancelled")
+# A value an expression reads or computes: null, a boolean, a number, a string, or a nested list or dictionary from a
+# context or fromJSON. GitHub coerces between them at run time (to_number, to_string, truthy), so the evaluator
+# dispatches on _kind rather than on static types.
+type Value = Any
+# A token is (kind, text); the parser's end-of-input token is (None, None).
+type Token = tuple[str, str]
+# A syntax tree node: a tuple whose first item names its kind (literal, context, property, index, filter, not, binary,
+# call) and whose other items are its operands.
+type Node = tuple[Any, ...]
 _TOKENS = re.compile(
     r"\s*(?:(?P<string>'(?:[^']|'')*')"
     r"|(?P<number>(?:0x[0-9a-fA-F]+|[0-9]+(?:\.[0-9]+)?(?:[eE][+-]?[0-9]+)?)(?![A-Za-z0-9_]))"
@@ -180,12 +198,12 @@ class ExpressionError(ValueError):
     """An expression this evaluator does not read: an Actions gate it would misjudge fails the test instead."""
 
 
-def _tokens(expression):
+def _tokens(expression: str) -> list[Token]:
     tokens, position = [], 0
     expression = expression.strip()
     while position < len(expression):
         match = _TOKENS.match(expression, position)
-        if match is None or match.end() == position:
+        if match is None or match.end() == position or match.lastgroup is None:
             raise ExpressionError("unreadable expression at " + str(position))
         kind = match.lastgroup
         tokens.append((kind, match.group(kind)))
@@ -193,7 +211,7 @@ def _tokens(expression):
     return tokens
 
 
-def _kind(value):
+def _kind(value: Value) -> str:
     if value is None:
         return "null"
     if isinstance(value, bool):
@@ -205,7 +223,7 @@ def _kind(value):
     return "object"
 
 
-def to_number(value):
+def to_number(value: Value) -> float:
     """GitHub's coercion: null 0, booleans 1 and 0, a JSON number string its value ('' is 0), anything else NaN."""
     kind = _kind(value)
     if kind == "null":
@@ -224,7 +242,7 @@ def to_number(value):
     return math.nan
 
 
-def to_string(value):
+def to_string(value: Value) -> str:
     kind = _kind(value)
     if kind == "null":
         return ""
@@ -237,7 +255,7 @@ def to_string(value):
     return "Array" if isinstance(value, list) else "Object"
 
 
-def truthy(value):
+def truthy(value: Value) -> bool:
     """Falsy are false, 0, -0, NaN, '' and null; everything else (the string 'false' included) is truthy."""
     kind = _kind(value)
     if kind == "number":
@@ -247,7 +265,7 @@ def truthy(value):
     return kind == "object" or bool(value)
 
 
-def _compare(left, right):
+def _compare(left: Value, right: Value) -> int | None:
     """-1, 0 or 1, or None when unordered: same kinds compare as such (strings ignoring case), others as numbers."""
     kinds = (_kind(left), _kind(right))
     if kinds == ("string", "string"):
@@ -263,26 +281,30 @@ def _compare(left, right):
     return (left > right) - (left < right)
 
 
-def _equal(left, right):
+def _equal(left: Value, right: Value) -> bool:
     return _compare(left, right) == 0
 
 
 class _Parser:
-    def __init__(self, tokens):
+    def __init__(self, tokens: list[Token]) -> None:
         self.tokens, self.position = tokens, 0
 
-    def peek(self, value=None):
+    @overload
+    def peek(self) -> Token | tuple[None, None]: ...
+    @overload
+    def peek(self, value: str) -> bool: ...
+    def peek(self, value: str | None = None) -> Token | tuple[None, None] | bool:
         token = self.tokens[self.position] if self.position < len(self.tokens) else (None, None)
         return token if value is None else token[1] == value and token[0] == "operator"
 
-    def take(self, value=None):
-        token = self.peek()
-        if token[0] is None or (value is not None and not self.peek(value)):
+    def take(self, value: str | None = None) -> Token:
+        kind, text = self.peek()
+        if kind is None or text is None or (value is not None and not self.peek(value)):
             raise ExpressionError("expected " + str(value))
         self.position += 1
-        return token
+        return kind, text
 
-    def parse(self):
+    def parse(self) -> Node:
         node = self.binary(0)
         if self.position != len(self.tokens):
             raise ExpressionError("unexpected trailing tokens")
@@ -291,7 +313,7 @@ class _Parser:
     # Lowest first: ||, &&, then equality, then ordering; ! binds tighter than all of them.
     LEVELS = (("||",), ("&&",), ("==", "!="), ("<", "<=", ">", ">="))
 
-    def binary(self, level):
+    def binary(self, level: int) -> Node:
         if level == len(self.LEVELS):
             return self.unary()
         node = self.binary(level + 1)
@@ -300,13 +322,13 @@ class _Parser:
             node = ("binary", operator, node, self.binary(level + 1))
         return node
 
-    def unary(self):
+    def unary(self) -> Node:
         if self.peek("!"):
             self.take("!")
             return ("not", self.unary())
         return self.postfix()
 
-    def postfix(self):
+    def postfix(self) -> Node:
         node = self.primary()
         while True:
             if self.peek("."):
@@ -328,7 +350,7 @@ class _Parser:
             else:
                 return node
 
-    def primary(self):
+    def primary(self) -> Node:
         kind, value = self.take()
         if kind == "string":
             return ("literal", value[1:-1].replace("''", "'"))
@@ -358,7 +380,7 @@ class _Parser:
         raise ExpressionError("unexpected token")
 
 
-def _child(value, key):
+def _child(value: Value, key: Value) -> Value:
     if isinstance(value, dict):
         return next((item for name, item in value.items() if str(name).lower() == str(key).lower()), None)
     if isinstance(value, list) and _kind(key) == "number" and not math.isnan(key) and float(key).is_integer():
@@ -367,14 +389,21 @@ def _child(value, key):
 
 
 class _Evaluation:
-    def __init__(self, context, needs, cancelled, strict, chain=None):
+    def __init__(
+        self,
+        context: Mapping[str, Value],
+        needs: Sequence[str] | None,
+        cancelled: bool,
+        strict: bool,
+        chain: Sequence[str] | None = None,
+    ) -> None:
         self.context = context
         self.lowered = {str(name).lower(): name for name in context}
         self.needs, self.cancelled, self.strict = needs, cancelled, strict
         # The jobs whose results success() and failure() read: the direct needs, or the whole needs chain.
         self.chain = needs if chain is None else chain
 
-    def lookup(self, parts, *, required=True):
+    def lookup(self, parts: Sequence[Value], *, required: bool = True) -> Value:
         """A flat dotted key, or the longest flat prefix descended into; null when absent (an error when strict)."""
         for cut in range(len(parts), 0, -1):
             name = self.lowered.get(".".join(str(part) for part in parts[:cut]).lower())
@@ -387,7 +416,7 @@ class _Evaluation:
             raise ExpressionError("unset context value " + ".".join(str(part) for part in parts))
         return None
 
-    def children(self, parts):
+    def children(self, parts: Sequence[Value]) -> list[Value]:
         """What a `*` filter over a context path lists: `needs.*` lists the job's needs."""
         if [str(part).lower() for part in parts] == ["needs"] and self.needs is not None:
             return list(self.needs)
@@ -404,7 +433,7 @@ class _Evaluation:
                 names.append(lowered[len(prefix) :].split(".", 1)[0])
         return names
 
-    def paths(self, node):
+    def paths(self, node: Node) -> list[list[Value]] | None:
         """The context paths a property chain names (several after a `*` filter), or None for any other node."""
         kind = node[0]
         if kind == "context":
@@ -414,14 +443,14 @@ class _Evaluation:
             if parents is None:
                 return None
             if kind == "property":
-                return [path + [node[2]] for path in parents]
+                return [[*path, node[2]] for path in parents]
             if kind == "filter":
-                return [path + [child] for path in parents for child in self.children(path)]
+                return [[*path, child] for path in parents for child in self.children(path)]
             key = self.value(node[2])
-            return [path + [key] for path in parents]
+            return [[*path, key] for path in parents]
         return None
 
-    def value(self, node):
+    def value(self, node: Node) -> Value:
         kind = node[0]
         if kind == "literal":
             return node[1]
@@ -446,14 +475,14 @@ class _Evaluation:
         raise ExpressionError("unknown node")
 
     @staticmethod
-    def filtered(node):
+    def filtered(node: Node) -> bool:
         while node[0] in ("property", "index", "filter"):
             if node[0] == "filter":
                 return True
             node = node[1]
         return False
 
-    def binary(self, node):
+    def binary(self, node: Node) -> Value:
         _, operator, left_node, right_node = node
         left = self.value(left_node)
         if operator == "&&":
@@ -468,12 +497,12 @@ class _Evaluation:
             return order != 0
         return order is not None and {"<": order < 0, "<=": order <= 0, ">": order > 0, ">=": order >= 0}[operator]
 
-    def results(self):
+    def results(self) -> list[Value]:
         if self.chain is None:
             raise ExpressionError("a status function needs the job's needs")
         return [self.lookup(["needs", name, "result"]) for name in self.chain]
 
-    def call(self, name, arguments):
+    def call(self, name: str, arguments: list[Node]) -> Value:
         lowered = name.lower()
         if lowered in STATUS_FUNCTIONS:
             if arguments:
@@ -496,7 +525,7 @@ class _Evaluation:
             return text.startswith(affix) if lowered == "startswith" else text.endswith(affix)
         if lowered == "format" and values:
 
-            def piece(text):
+            def piece(text: str) -> str:
                 if text in ("{{", "}}"):
                     return text[0]
                 if re.fullmatch(r"\{[0-9]+\}", text):
@@ -515,7 +544,7 @@ class _Evaluation:
         raise ExpressionError("unsupported function " + name)
 
 
-def _strip(expression):
+def _strip(expression: str) -> str:
     expression = expression.strip()
     if expression.startswith("${{") and expression.endswith("}}") and expression.count("${{") == 1:
         expression = expression[3:-2]
@@ -524,13 +553,20 @@ def _strip(expression):
     return expression.strip()
 
 
-@functools.lru_cache(maxsize=None)
-def _tree(expression):
+@functools.cache
+def _tree(expression: str) -> Node:
     """An expression's syntax tree (nested tuples), parsed once: truth tables evaluate the same gate many times."""
     return _Parser(_tokens(_strip(expression))).parse()
 
 
-def evaluate(expression, context, *, needs=None, cancelled=False, strict=False):
+def evaluate(
+    expression: str,
+    context: Mapping[str, Value],
+    *,
+    needs: Sequence[str] | None = None,
+    cancelled: bool = False,
+    strict: bool = False,
+) -> Value:
     """The value of an Actions expression (with or without its `${{ }}`) in `context`; `needs` is the job's needs
     list, which `needs.*` and the status functions read, and `cancelled` whether the run was cancelled. With `strict`,
     every context value the expression reads must be set in `context` (None for a null one), so a truth table names
@@ -538,26 +574,26 @@ def evaluate(expression, context, *, needs=None, cancelled=False, strict=False):
     return _Evaluation(context, needs, cancelled, strict).value(_tree(expression))
 
 
-def _calls(expression, names):
+def _calls(expression: str, names: Sequence[str]) -> bool:
     """Whether the expression calls one of `names` (a context value named like one is not a call)."""
     tokens = _tokens(_strip(expression))
     return any(
         kind == "name" and value.lower() in names and following == ("operator", "(")
-        for (kind, value), following in zip(tokens, [*tokens[1:], (None, None)])
+        for (kind, value), following in zip(tokens, [*tokens[1:], (None, None)], strict=True)
     )
 
 
-def uses_status_function(expression):
+def uses_status_function(expression: str) -> bool:
     """Whether the expression calls success(), failure(), always() or cancelled()."""
     return _calls(expression, STATUS_FUNCTIONS)
 
 
-def _direct_needs(job):
+def _direct_needs(job: Mapping[str, Any]) -> list[str]:
     needs = job.get("needs", [])
     return [needs] if isinstance(needs, str) else list(needs)
 
 
-def needs_chain(jobs, job):
+def needs_chain(jobs: Mapping[str, Mapping[str, Any]], job: Mapping[str, Any]) -> list[str]:
     """Every job in `job`'s needs chain: its needs, their needs and so on, each once, nearest first."""
     chain, pending = [], _direct_needs(job)
     while pending:
@@ -568,17 +604,17 @@ def needs_chain(jobs, job):
     return chain
 
 
-def reads_success(job):
+def reads_success(job: Mapping[str, Any]) -> bool:
     """Whether a job's condition reads success(): it calls it, or calls no status function, so GitHub adds it."""
     expression = job.get("if", "success()")
     return not uses_status_function(expression) or _calls(expression, ("success",))
 
 
-def success_gaps(jobs):
+def success_gaps(jobs: Mapping[str, Mapping[str, Any]]) -> list[tuple[str, str, str]]:
     """(job, need, ancestor) for each job that reads success() and has a direct need that does not, above which an
     ancestor has a condition of its own. That ancestor can be skipped while the need still runs; GitHub's success()
     then skips the job too (it reads the whole needs chain), which a reading of the direct needs alone would miss."""
-    gaps = []
+    gaps: list[tuple[str, str, str]] = []
     for name, job in jobs.items():
         if not reads_success(job):
             continue
@@ -589,7 +625,14 @@ def success_gaps(jobs):
     return gaps
 
 
-def job_condition(job, context, *, cancelled=False, strict=False, jobs=None):
+def job_condition(
+    job: Mapping[str, Any],
+    context: Mapping[str, Value],
+    *,
+    cancelled: bool = False,
+    strict: bool = False,
+    jobs: Mapping[str, Mapping[str, Any]] | None = None,
+) -> bool:
     """Whether Actions runs a job: its `if` (none means `success()`), with `success() &&` in front when the
     expression calls no status function, as GitHub applies it. `needs.*` lists the job's direct needs. success() and
     failure() read the direct needs' results or, given the workflow's `jobs`, those of every job in the needs chain

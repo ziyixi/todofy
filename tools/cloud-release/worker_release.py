@@ -13,9 +13,13 @@ codes: never a Worker name, host, var value or Wrangler's JSON, which names the 
 import json
 import re
 import time
+from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 
 from api import ReleaseError
+
+# The caller's command runner: run(arguments, capture=False), standard output when `capture` is set.
+Run = Callable[..., str | None]
 
 SHA = re.compile(r"[0-9a-f]{40}")
 VAR_NAME = re.compile(r"[A-Z][A-Z0-9_]*")
@@ -31,11 +35,17 @@ UNREADABLE = frozenset({"WORKER_DEPLOYMENT_UNREADABLE", "WORKER_VERSION_UNREADAB
 GUARD = ("node", "tools/cf-guard/cf-guard.mjs")
 
 
-def _log(step):
+def _log(step: str) -> None:
     print(json.dumps({"event": "worker_release", "step": step}), flush=True)
 
 
-def deploy_command(wrangler, bundle, config, secrets_file, variables):
+def deploy_command(
+    wrangler: Sequence[str],
+    bundle: str | Path,
+    config: str | Path,
+    secrets_file: str | Path,
+    variables: Mapping[str, str],
+) -> list[str]:
     """The `wrangler deploy` arguments: the built bundle as is, its committed config, the secrets file and each var."""
     if "BUILD_SHA" not in variables or not SHA.fullmatch(variables["BUILD_SHA"]):
         raise ReleaseError("WORKER_BUILD_SHA_INVALID")
@@ -60,7 +70,7 @@ def deploy_command(wrangler, bundle, config, secrets_file, variables):
     ]
 
 
-def _read(run, command, code):
+def _read(run: Run, command: list[str], code: str) -> dict:
     """One read's JSON object; a failed command (the caller's run raises, with a message that may name the account) or
     an answer that is not an object is `code`."""
     try:
@@ -70,7 +80,7 @@ def _read(run, command, code):
     return _json(text, code)
 
 
-def _json(text, code):
+def _json(text: str | None, code: str) -> dict:
     try:
         value = json.loads(text or "")
     except ValueError:
@@ -80,7 +90,7 @@ def _json(text, code):
     return value
 
 
-def served_build(run, wrangler, config):
+def served_build(run: Run, wrangler: Sequence[str], config: str | Path) -> str | None:
     """The BUILD_SHA of the one version production serves at 100 % (None when that version has none)."""
     status = _read(
         run, [*wrangler, "deployments", "status", "--json", "--config", str(config)], "WORKER_DEPLOYMENT_UNREADABLE"
@@ -109,7 +119,15 @@ def served_build(run, wrangler, config):
     return builds[0] if len(builds) == 1 and isinstance(builds[0], str) else None
 
 
-def verify_build(run, wrangler, config, sha, *, waits=READ_BACK_WAITS, sleep=time.sleep):
+def verify_build(
+    run: Run,
+    wrangler: Sequence[str],
+    config: str | Path,
+    sha: str,
+    *,
+    waits: Sequence[float] = READ_BACK_WAITS,
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
     """Production serves one version at 100 %, built from `sha`; a mismatch or a failed read is read again after each
     wait, and the last one's code is the refusal."""
     for wait in (*waits, None):
@@ -127,7 +145,16 @@ def verify_build(run, wrangler, config, sha, *, waits=READ_BACK_WAITS, sleep=tim
         sleep(wait)
 
 
-def release(run, wrangler, *, bundle, config, secrets_file, variables, sleep=time.sleep):
+def release(
+    run: Run,
+    wrangler: Sequence[str],
+    *,
+    bundle: str | Path,
+    config: str | Path,
+    secrets_file: str | Path,
+    variables: Mapping[str, str],
+    sleep: Callable[[float], None] = time.sleep,
+) -> None:
     """Guard the config's hostnames, deploy the bundle, and read back that production runs it."""
     command = deploy_command(wrangler, bundle, config, secrets_file, variables)
     run([*GUARD, "--config", str(config)])

@@ -423,6 +423,13 @@ type List = 'siteOnly' | 'noText';
 
 const LIST_NAMES: Readonly<Record<List, string>> = { siteOnly: '只记网站', noText: '不存正文' };
 
+/** The 网站名单 card while painted: where it draws, the shared settings and the list an addition goes to. */
+interface DenylistView {
+  readonly box: HTMLElement;
+  readonly shared: SettingsBox;
+  list: List;
+}
+
 /**
  * The 网站名单 card's body: the owner's patterns of both lists with ✕, the add field and its list, the built-in lists
  * folded. After an addition the add field keeps the focus.
@@ -433,40 +440,7 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
     siteOnly: settings.siteOnlyPatterns,
     noText: settings.denylistPatterns,
   };
-  const save = async (next: Record<List, readonly string[]>, done: string, keepFocus: boolean) => {
-    const saved = await act(
-      (requestId) =>
-        api.updateSettings({
-          settings: {
-            name: 'settings',
-            denylistPatterns: [...next.noText],
-            siteOnlyPatterns: [...next.siteOnly],
-            etag: shared.current.etag,
-          },
-          updateMask: { paths: ['denylist_patterns', 'site_only_patterns', 'etag'] },
-          requestId,
-        }),
-      done,
-      () => undefined,
-    );
-    let shown = saved;
-    if (shown === null) {
-      // Refused (another tab changed the lists, or the network): the toast said why; show what is stored now.
-      try {
-        shown = await api.getSettings({ name: 'settings' });
-      } catch {
-        return;
-      }
-    }
-    shared.current = shown;
-    paintDenylist(box, shared, keepFocus, list);
-    box
-      .closest('.card')
-      ?.querySelector('.card-head .meta')
-      ?.replaceChildren(`${String(shown.siteOnlyPatterns.length + shown.denylistPatterns.length)} 条`);
-  };
-
-  let list: List = adding;
+  const view: DenylistView = { box, shared, list: adding };
   const field = el('input', {
     type: 'text',
     placeholder: 'example.com 或 example.com/path',
@@ -475,22 +449,7 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
     spellcheck: 'false',
     autocapitalize: 'none',
   });
-  const choice = segmented<List>(
-    '加到',
-    [
-      ['siteOnly', LIST_NAMES.siteOnly],
-      ['noText', LIST_NAMES.noText],
-    ],
-    list,
-    (value) => {
-      list = value;
-      choice
-        .querySelectorAll('button')
-        .forEach((node, index) =>
-          node.setAttribute('aria-pressed', (index === 0) === (value === 'siteOnly') ? 'true' : 'false'),
-        );
-    },
-  );
+  const choice = listChoice(view);
   const add = () => {
     // A pasted address loses its scheme, query, fragment and trailing `/`; the Worker checks the rest of the pattern's
     // rule (INVALID_SETTINGS, whose message the toast shows).
@@ -501,6 +460,7 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
       .replace(/[?#].*$/, '')
       .replace(/\/+$/, '');
     if (value === '') return;
+    const list = view.list;
     if (lists[list].includes(value)) {
       toast(`${value} 已在名单里`);
       return;
@@ -511,31 +471,14 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
       list === 'siteOnly'
         ? { siteOnly: [...lists.siteOnly, value], noText: without('noText') }
         : { siteOnly: without('siteOnly'), noText: [...lists.noText, value] };
-    void save(next, `已添加 ${value}（${LIST_NAMES[list]}）`, true);
+    void saveLists(view, next, `已添加 ${value}（${LIST_NAMES[list]}）`, true);
   };
   field.addEventListener('keydown', (event) => {
     if (event.key !== 'Enter') return;
     event.preventDefault();
     add();
   });
-
-  const rows = (['siteOnly', 'noText'] as const).flatMap((name) =>
-    lists[name].map((pattern) =>
-      el(
-        'li',
-        {},
-        el('span', { class: 'mono' }, pattern),
-        el('span', { class: 'chip muted' }, LIST_NAMES[name]),
-        button(
-          '✕',
-          () =>
-            void save({ ...lists, [name]: lists[name].filter((item) => item !== pattern) }, `已移除 ${pattern}`, false),
-          { class: 'quiet icon', 'aria-label': `移除 ${pattern}` },
-        ),
-      ),
-    ),
-  );
-  const builtin = settings.builtinSiteOnlyPatterns.length + settings.builtinDenylistPatterns.length;
+  const rows = patternRows(view, lists);
   fill(
     box,
     el(
@@ -545,22 +488,114 @@ function paintDenylist(box: HTMLElement, shared: SettingsBox, focusField = false
     ),
     rows.length === 0 ? null : el('ul', { class: 'patterns' }, ...rows),
     el('div', { class: 'actions' }, field, choice, button('添加', add)),
-    disclosure(
-      `内置 ${String(builtin)} 条`,
-      el('h3', {}, '只记网站'),
-      el('p', { class: 'hint' }, '邮件、聊天、银行、控制台：不记标题和路径'),
+    builtinLists(settings),
+  );
+  if (focusField) field.focus();
+}
+
+/** Store both lists, then repaint from what the Worker stored (or, when it refused, from a fresh read). */
+async function saveLists(
+  view: DenylistView,
+  next: Record<List, readonly string[]>,
+  done: string,
+  keepFocus: boolean,
+): Promise<void> {
+  const { box, shared } = view;
+  const saved = await act(
+    (requestId) =>
+      api.updateSettings({
+        settings: {
+          name: 'settings',
+          denylistPatterns: [...next.noText],
+          siteOnlyPatterns: [...next.siteOnly],
+          etag: shared.current.etag,
+        },
+        updateMask: { paths: ['denylist_patterns', 'site_only_patterns', 'etag'] },
+        requestId,
+      }),
+    done,
+    () => undefined,
+  );
+  let shown = saved;
+  if (shown === null) {
+    // Refused (another tab changed the lists, or the network): the toast said why; show what is stored now.
+    try {
+      shown = await api.getSettings({ name: 'settings' });
+    } catch {
+      return;
+    }
+  }
+  shared.current = shown;
+  paintDenylist(box, shared, keepFocus, view.list);
+  box
+    .closest('.card')
+    ?.querySelector('.card-head .meta')
+    ?.replaceChildren(`${String(shown.siteOnlyPatterns.length + shown.denylistPatterns.length)} 条`);
+}
+
+/** The 加到 switch, which picks the list an addition goes to. */
+function listChoice(view: DenylistView): HTMLElement {
+  const choice = segmented<List>(
+    '加到',
+    [
+      ['siteOnly', LIST_NAMES.siteOnly],
+      ['noText', LIST_NAMES.noText],
+    ],
+    view.list,
+    (value) => {
+      view.list = value;
+      choice
+        .querySelectorAll('button')
+        .forEach((node, index) =>
+          node.setAttribute('aria-pressed', (index === 0) === (value === 'siteOnly') ? 'true' : 'false'),
+        );
+    },
+  );
+  return choice;
+}
+
+/** The owner's patterns of both lists, each with its list's name and ✕. */
+function patternRows(view: DenylistView, lists: Record<List, readonly string[]>): HTMLElement[] {
+  return (['siteOnly', 'noText'] as const).flatMap((name) =>
+    lists[name].map((pattern) =>
       el(
-        'ul',
-        { class: 'builtin' },
-        ...settings.builtinSiteOnlyPatterns.map((pattern) => el('li', { class: 'mono' }, pattern)),
-      ),
-      el('h3', {}, '不存正文'),
-      el(
-        'ul',
-        { class: 'builtin' },
-        ...settings.builtinDenylistPatterns.map((pattern) => el('li', { class: 'mono' }, pattern)),
+        'li',
+        {},
+        el('span', { class: 'mono' }, pattern),
+        el('span', { class: 'chip muted' }, LIST_NAMES[name]),
+        button(
+          '✕',
+          () =>
+            void saveLists(
+              view,
+              { ...lists, [name]: lists[name].filter((item) => item !== pattern) },
+              `已移除 ${pattern}`,
+              false,
+            ),
+          { class: 'quiet icon', 'aria-label': `移除 ${pattern}` },
+        ),
       ),
     ),
   );
-  if (focusField) field.focus();
+}
+
+/** The built-in lists, folded. */
+function builtinLists(settings: Settings): HTMLElement {
+  const builtin = settings.builtinSiteOnlyPatterns.length + settings.builtinDenylistPatterns.length;
+  return disclosure(
+    `内置 ${String(builtin)} 条`,
+    el('h3', {}, '只记网站'),
+    el('p', { class: 'hint' }, '邮件、聊天、银行、控制台：不记标题和路径'),
+    el(
+      'ul',
+      { class: 'builtin' },
+      ...settings.builtinSiteOnlyPatterns.map((pattern) => el('li', { class: 'mono' }, pattern)),
+    ),
+    el('h3', {}, '不存正文'),
+    el(
+      'ul',
+      { class: 'builtin' },
+      ...settings.builtinDenylistPatterns.map((pattern) => el('li', { class: 'mono' }, pattern)),
+    ),
+  );
 }

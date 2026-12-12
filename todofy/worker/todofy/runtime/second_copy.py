@@ -234,7 +234,7 @@ async def run(env: Any, store: Any, now: int) -> float:
             job.next_at = now + rules.CONTINUE_MS
         else:
             _log(**rules.end(state, job, outcome, newest, now))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # a failed step is counted and retried, never thrown
         # R2, Storage or the RPC failed (or a bug): the step runs again from this object, its metadata read first.
         job.errors += 1
         job.stat_first = True

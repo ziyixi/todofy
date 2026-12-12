@@ -2,7 +2,7 @@
 import { RpcStatusError } from '@ziyixi/proto/http-client';
 import { toWire } from '@ziyixi/proto/wire-json';
 import { RESTORED } from './events.ts';
-import { WatchEventSchema, WatchEvent_Kind } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
+import { WatchEventSchema, WatchEvent_Kind, type WatchEvent } from '@ziyixi/proto/watch/ui/v1/watch_ui_service_pb';
 import { createWatchClient, type WatchToolEnv } from './watch.ts';
 import type { WorkStorage, WorkStore } from './work-store.ts';
 
@@ -119,6 +119,27 @@ export class WorkWatchSource {
     await this.baseline(expired);
   }
 
+  /** One feed event as a report to each work that links its watch; a kind this build does not know is skipped. */
+  private reportEvent(event: WatchEvent): void {
+    const changed = event.kind === WatchEvent_Kind.EVIDENCE_CHANGED;
+    const summary = changed
+      ? `Watch captured changed page evidence. Before snapshot: ${event.beforeSnapshot || 'unavailable'}. After snapshot: ${event.afterSnapshot || 'unavailable'}. Review it against the work goal.`
+      : HEALTH_SUMMARIES[event.kind];
+    // A kind this build does not know (a newer Watch) is left for a newer build, never guessed.
+    if (summary === undefined) return;
+    const wire = toWire(WatchEventSchema, event);
+    for (const workId of this.work.linkedWorkIds('watch', event.watch))
+      this.work.report({
+        work_id: workId,
+        report_id: `watch:${event.sequence}`,
+        kind: changed ? 'progress' : 'blocked',
+        source: { type: 'watch', ref: event.watch },
+        summary,
+        ...(typeof wire['create_time'] === 'string' ? { observed_at: wire['create_time'] } : {}),
+        evidence_ref: changed ? event.afterSnapshot : '',
+      });
+  }
+
   private async poll(spacing: number): Promise<void> {
     try {
       const previous = this.row();
@@ -139,25 +160,7 @@ export class WorkWatchSource {
         await this.recoverGap(row.state);
         return;
       }
-      for (const event of page.events) {
-        const changed = event.kind === WatchEvent_Kind.EVIDENCE_CHANGED;
-        const summary = changed
-          ? `Watch captured changed page evidence. Before snapshot: ${event.beforeSnapshot || 'unavailable'}. After snapshot: ${event.afterSnapshot || 'unavailable'}. Review it against the work goal.`
-          : HEALTH_SUMMARIES[event.kind];
-        // A kind this build does not know (a newer Watch) is left for a newer build, never guessed.
-        if (summary === undefined) continue;
-        const wire = toWire(WatchEventSchema, event);
-        for (const workId of this.work.linkedWorkIds('watch', event.watch))
-          this.work.report({
-            work_id: workId,
-            report_id: `watch:${event.sequence}`,
-            kind: changed ? 'progress' : 'blocked',
-            source: { type: 'watch', ref: event.watch },
-            summary,
-            ...(typeof wire['create_time'] === 'string' ? { observed_at: wire['create_time'] } : {}),
-            evidence_ref: changed ? event.afterSnapshot : '',
-          });
-      }
+      for (const event of page.events) this.reportEvent(event);
       // Re-reading a page after a restart is safe: each report and its callback share a transaction,
       // and the source sequence is a stable report_id even if this cursor update was interrupted. A full page is
       // followed a second later at the spacing it was read with, so a feed that has not caught up keeps going.

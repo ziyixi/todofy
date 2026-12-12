@@ -280,88 +280,97 @@ export interface PlanUpdate {
   blocked?: boolean;
   singleAction?: boolean;
 }
+/**
+ * A timer command's optional parts. Start takes a pomodoro's `targetSeconds` (none counts up) and an `area`, which
+ * stays on the session's record. `at` (ISO) is when a Pause or Resume takes effect, which Tasks moves into its range:
+ * a Pause between its running segment's start and now, a Resume between `pausedAt` and now. Without it, now.
+ */
+export interface TimerOptions {
+  targetSeconds?: number | undefined;
+  area?: Area | undefined;
+  at?: string | undefined;
+}
 export interface PlusActions {
-  load(weekStart?: string): Promise<PlusData>;
-  readPlan(): Promise<PlanMetadata>;
+  load: (weekStart?: string) => Promise<PlusData>;
+  readPlan: () => Promise<PlanMetadata>;
   /** The weekly review's two facts for the week starting `week` (Tasks' GetWeeklyReview). */
-  readWeeklyReview?(week: string): Promise<WeeklyReviewFacts>;
+  readWeeklyReview?: (week: string) => Promise<WeeklyReviewFacts>;
   /**
    * The week from the actual Sunday date `weekStart` (not its Monday resource ID), through Saturday: its days, with every task they name (done steps,
    * which Plan's list leaves out, among them).
    */
-  loadDays(weekStart: string): Promise<FocusRange>;
+  loadDays: (weekStart: string) => Promise<FocusRange>;
   /** Saves the task's planning state in Tasks. */
-  updateTask(task: PlanningTask, update: PlanUpdate): Promise<PlanningTask>;
+  updateTask: (task: PlanningTask, update: PlanUpdate) => Promise<PlanningTask>;
   /**
    * Saves a Bet's text over the one with `bet.etag`. Rejects with BetNotSaved when Tasks says it
    * changed elsewhere or its week has ended.
    */
-  setWeeklyBet(bet: WeeklyBet, fields?: WeeklyBetField[]): Promise<WeeklyBet>;
+  setWeeklyBet: (bet: WeeklyBet, fields?: WeeklyBetField[]) => Promise<WeeklyBet>;
   /** Appends sub-tasks under `task`; answers their IDs, in the entered order. */
-  createSteps(task: PlanningTask, steps: StepDraft[], requestId: string): Promise<string[]>;
-  updateLead(task: PlanningTask, deadline: string, leadDays: number): Promise<PlanningTask>;
+  createSteps: (task: PlanningTask, steps: StepDraft[], requestId: string) => Promise<string[]>;
+  updateLead: (task: PlanningTask, deadline: string, leadDays: number) => Promise<PlanningTask>;
   /**
    * Completes the task in the host's task store, under its etag. In the same write Tasks marks it
    * done in `focusDay`'s queue (empty: Tasks' today) and settles a related timer session on its own
    * day.
    */
-  completeTask(task: PlanningTask, requestId: string, focusDay: string): Promise<void>;
+  completeTask: (task: PlanningTask, requestId: string, focusDay: string) => Promise<void>;
   /** Deletes in Tasks under Plan's etag; Tasks owns queue, dependency and time-record semantics. */
-  deleteTask(task: PlanningTask, requestId: string): Promise<void>;
+  deleteTask: (task: PlanningTask, requestId: string) => Promise<void>;
   /**
    * Saves the tasks `task` waits for, one write of the waiting task under its etag. `added` names
    * the one this write adds, which Tasks may refuse. Tasks keeps a dependency it already has as it
    * is, so a done one (`restart`) is removed and added again, a second write: a recurring task is
    * then waited for until its next completion.
    */
-  setDependencies(
+  setDependencies: (
     task: PlanningTask,
     prerequisiteIds: readonly string[],
     added?: { id: string; restart: boolean },
-  ): Promise<DependencyResult>;
+  ) => Promise<DependencyResult>;
   /**
    * Adds, removes or moves one step in Tasks' day queues, each one MoveFocusStep against the
    * queues Tasks holds, not the copy on screen.
    */
-  addToDay(taskId: string, date: string): Promise<DayQueue[]>;
-  removeFromDay(taskId: string, date: string): Promise<DayQueue[]>;
-  moveTaskToDay(taskId: string, source: DayQueue | undefined, target: DayQueue, beforeId?: string): Promise<DayQueue[]>;
+  addToDay: (taskId: string, date: string) => Promise<DayQueue[]>;
+  removeFromDay: (taskId: string, date: string) => Promise<DayQueue[]>;
+  moveTaskToDay: (
+    taskId: string,
+    source: DayQueue | undefined,
+    target: DayQueue,
+    beforeId?: string,
+  ) => Promise<DayQueue[]>;
   /**
    * Sets the task's duration in the host's task store under its etag, 0 to clear it. Answers the
    * duration the store saved.
    */
-  updateEstimate(task: PlanningTask, minutes: number): Promise<EstimateResult>;
+  updateEstimate: (task: PlanningTask, minutes: number) => Promise<EstimateResult>;
   /** Tasks' timer, without rereading task lists. */
-  readTimer?(): Promise<TimerSnapshot>;
-  /**
-   * One timer command; Start counts on Tasks' today, and `area` stays on the session's record. `at` (ISO) is when
-   * a Pause or Resume takes effect, which Tasks moves into its range: a Pause between its running segment's start
-   * and now, a Resume between `pausedAt` and now. Without it, now.
-   */
-  timer(
+  readTimer?: () => Promise<TimerSnapshot>;
+  /** One timer command; Start counts on Tasks' today (TimerOptions says what else it may carry). */
+  timer: (
     action: 'start' | 'pause' | 'resume' | 'stop' | 'finish',
     taskId: string,
     focus: FocusState,
-    targetSeconds?: number,
-    area?: Area,
-    at?: string,
-  ): Promise<TimerSnapshot>;
+    options?: TimerOptions,
+  ) => Promise<TimerSnapshot>;
   /** One Focus day, with its records and the tasks they name. */
-  readFocus(day: string): Promise<FocusRange>;
+  readFocus: (day: string) => Promise<FocusRange>;
   /** Adds time by hand, on a day no later than Tasks' today. */
-  addEntry(entry: NewFocusEntry): Promise<SavedEntry>;
+  addEntry: (entry: NewFocusEntry) => Promise<SavedEntry>;
   /** Changes a record's whole minutes, as seconds. */
-  updateEntry(entry: FocusEntry, seconds: number): Promise<SavedEntry>;
-  deleteEntry(entry: FocusEntry): Promise<DeletedEntry>;
+  updateEntry: (entry: FocusEntry, seconds: number) => Promise<SavedEntry>;
+  deleteEntry: (entry: FocusEntry) => Promise<DeletedEntry>;
   /**
    * Puts these tasks in this order, at most 100: `lane`'s order, or none for "". The siblings of
    * `movedId` among them (same project, section and parent) swap their positions into this order,
    * each under the etag Plan holds; Waiting and Parked never change the tasks.
    */
-  reorderTasks(
+  reorderTasks: (
     tasks: readonly PlanningTask[],
     movedId: string,
     lane: LaneId | '',
     requestId: string,
-  ): Promise<ReorderResult>;
+  ) => Promise<ReorderResult>;
 }

@@ -78,6 +78,11 @@
   cursor: pointer;
 }
 
+.pc-switcher-button:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
+}
+
 .pc-switcher-button:hover,
 .pc-switcher-button[aria-expanded='true'],
 details.pc-switcher[open] > .pc-switcher-button {
@@ -95,12 +100,6 @@ summary.pc-switcher-button {
 
 summary.pc-switcher-button::-webkit-details-marker {
   display: none;
-}
-
-.pc-switcher-button:focus-visible,
-.pc-switcher-link:focus-visible {
-  outline: 2px solid var(--pc-focus);
-  outline-offset: 2px;
 }
 
 .pc-switcher-name {
@@ -184,6 +183,11 @@ summary.pc-switcher-button::-webkit-details-marker {
   background: var(--pc-accent-bg);
   color: var(--pc-accent-fg);
   font-weight: 600;
+}
+
+.pc-switcher-link:focus-visible {
+  outline: 2px solid var(--pc-focus);
+  outline-offset: 2px;
 }
 
 .pc-switcher-link .pc-chip {

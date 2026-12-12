@@ -8,9 +8,8 @@ import {
   predictLaneOrder,
   rereadsAfter,
   withNextWeek,
-  withStage,
 } from '../src/plan-updates';
-import type { FocusEntry, Stage } from '../src/model';
+import type { FocusEntry } from '../src/model';
 
 it('merges confirmed queues, tasks, Bets, plan settings and timer without a re-read', async () => {
   const data = await createPrototype().load();

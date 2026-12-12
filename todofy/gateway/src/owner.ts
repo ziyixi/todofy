@@ -65,36 +65,46 @@ async function route(ctx: Context): Promise<Response> {
   try {
     owner = await authenticate(ctx.request, ctx.env);
   } catch (error) {
-    if (!(error instanceof HttpError)) throw error;
-    if (error instanceof AccessRefused) {
-      // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
-      const relogin = accessRelogin(ctx.request, error.refusal, ctx.requestId);
-      if (relogin !== null) return relogin;
-    }
-    return statusResponse(ctx, uiError(ACCESS_REASONS[error.code] ?? 'UNAUTHORIZED'));
+    return refused(ctx, error);
   }
-  if (path.startsWith(TASK_PREFIX)) {
-    if (ctx.request.method !== 'GET' && ctx.request.method !== 'HEAD')
-      return statusResponse(ctx, methodNotAllowed('GET, HEAD'));
-    const id = path.slice(TASK_PREFIX.length);
-    if (!TASK_ID.test(id)) return statusResponse(ctx, uiError('NOT_FOUND'));
-    const tasks = variable(ctx.env, 'TASKS_PUBLIC_URL').replace(/\/+$/, '');
-    if (tasks === '') return statusResponse(ctx, uiError('NOT_CONFIGURED'));
-    return new Response(null, { status: 302, headers: { location: `${tasks}/?task=${id}` } });
-  }
-  if (path === '/api/v1' || path.startsWith(API_PREFIX)) {
-    const result = await api.handle(ctx.request, { env: ctx.env, url: ctx.url, owner }, ctx.requestId);
-    if (result === null) return statusResponse(ctx, uiError('NOT_FOUND'));
-    if (result.error !== undefined) {
-      console.log(
-        JSON.stringify({ request_id: ctx.requestId, status: result.response.status, reason: result.error.reason }),
-      );
-    }
-    return result.response;
-  }
+  if (path.startsWith(TASK_PREFIX)) return taskRedirect(ctx, path.slice(TASK_PREFIX.length));
+  if (path === '/api/v1' || path.startsWith(API_PREFIX)) return apiResponse(ctx, owner);
   if (path === '/api' || path.startsWith('/api/')) return statusResponse(ctx, uiError('NOT_FOUND'));
   // Unknown paths fall back to index.html (not_found_handling = single-page-application).
   return ctx.env.ASSETS.fetch(ctx.request);
+}
+
+/** The answer to a request authentication refused; rethrows anything that is not an HttpError. */
+function refused(ctx: Context, error: unknown): Response {
+  if (!(error instanceof HttpError)) throw error;
+  if (error instanceof AccessRefused) {
+    // A page load Access let through but this check refused: Access logs in again (edge-auth SPEC.md §5.6).
+    const relogin = accessRelogin(ctx.request, error.refusal, ctx.requestId);
+    if (relogin !== null) return relogin;
+  }
+  return statusResponse(ctx, uiError(ACCESS_REASONS[error.code] ?? 'UNAUTHORIZED'));
+}
+
+/** A task link (`/task/<id>`) redirects to the task in Tasks. */
+function taskRedirect(ctx: Context, id: string): Response {
+  if (ctx.request.method !== 'GET' && ctx.request.method !== 'HEAD')
+    return statusResponse(ctx, methodNotAllowed('GET, HEAD'));
+  if (!TASK_ID.test(id)) return statusResponse(ctx, uiError('NOT_FOUND'));
+  const tasks = variable(ctx.env, 'TASKS_PUBLIC_URL').replace(/\/+$/, '');
+  if (tasks === '') return statusResponse(ctx, uiError('NOT_CONFIGURED'));
+  return new Response(null, { status: 302, headers: { location: `${tasks}/?task=${id}` } });
+}
+
+/** An owner API call, its error (if any) logged by request ID, status and reason. */
+async function apiResponse(ctx: Context, owner: string): Promise<Response> {
+  const result = await api.handle(ctx.request, { env: ctx.env, url: ctx.url, owner }, ctx.requestId);
+  if (result === null) return statusResponse(ctx, uiError('NOT_FOUND'));
+  if (result.error !== undefined) {
+    console.log(
+      JSON.stringify({ request_id: ctx.requestId, status: result.response.status, reason: result.error.reason }),
+    );
+  }
+  return result.response;
 }
 
 export async function handleOwner(ctx: Context): Promise<Response> {

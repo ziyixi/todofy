@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createResource } from './seed';
+import { createResource, readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'UTC' });
 
@@ -60,7 +60,7 @@ test('right click Edit opens an inline quick editor that waits for the full task
   });
   await expect(renamed).toBeVisible();
   await expect(renamed.locator('.task-open')).toBeFocused();
-  const saved = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+  const saved = await readTask(request, task.id);
   expect(saved.title).toBe('Synthetic quick edit renamed');
   expect(saved.description).toBe('Synthetic edited description');
   expect(saved.priority).toBe(1);
@@ -114,7 +114,7 @@ test('Escape cancels without writing, Details opens task details, and an expande
   await expect(
     page.locator('.task-row.is-nested').getByText('Synthetic quick edit child renamed', { exact: true }),
   ).toBeVisible();
-  const saved = await (await request.get(`/api/tasks/v1/tasks/${child.id}`)).json();
+  const saved = await readTask(request, child.id);
   expect(saved.title).toBe('Synthetic quick edit child renamed');
   expect(saved.parent_id).toBe(parent.id);
 });

@@ -1,6 +1,6 @@
 import { beginTaskDrag } from './drag';
 import { expect, test, type Page } from '@playwright/test';
-import { createResource, type SeededResource } from './seed';
+import { createResource, type SeededResource, readTask, jsonBody, type WireTaskList } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'UTC' });
 
@@ -47,13 +47,13 @@ test("pasting several lines into a new task's name adds one task per line, and U
   await dialog.getByRole('button', { name: 'Add 3 tasks', exact: true }).click();
   await expect(dialog).toHaveCount(0);
   for (const word of ['one', 'two', 'three']) await expect(row(`Synthetic pasted ${run} ${word}`)).toBeVisible();
-  const found = await (
-    await request.get(`/api/tasks/v1/tasks?view=search&query=${encodeURIComponent(`Synthetic pasted ${run}`)}`)
-  ).json();
+  const found = await jsonBody<WireTaskList>(
+    await request.get(`/api/tasks/v1/tasks?view=search&query=${encodeURIComponent(`Synthetic pasted ${run}`)}`),
+  );
   expect(
     found.tasks
-      .filter((task: { project_id?: string }) => task.project_id === project.id)
-      .map((task: { title: string }) => task.title)
+      .filter((task) => task.project_id === project.id)
+      .map((task) => task.title)
       .toSorted(),
   ).toEqual(['one', 'three', 'two'].map((word) => `Synthetic pasted ${run} ${word}`));
 
@@ -85,7 +85,7 @@ test('bulk Deadline and Duplicate, and dragging a selection onto a sidebar proje
         sort_order: index,
       }),
     );
-  const read = async (id: string) => (await request.get(`/api/tasks/v1/tasks/${id}`)).json();
+  const read = (id: string) => readTask(request, id);
   await page.clock.setFixedTime(new Date('2046-03-05T18:00:00Z'));
   await page.goto(`/#/project/${source.id}`);
   const title = (index: number) => page.getByText(`Synthetic bulk ${run} ${index}`, { exact: true });

@@ -112,8 +112,7 @@ export function segmentRect(
   stacked: Stacked,
   index: number,
   segment: Segment,
-  width: number,
-  height: number,
+  { width, height }: { readonly width: number; readonly height: number },
   fill = 0.64,
 ): Rect {
   const band = width / Math.max(1, stacked.columns.length);

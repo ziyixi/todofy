@@ -1,22 +1,23 @@
 /*
  * The options page in recall's design language (../../docs/design.md §8.2): mailsort's tokens with recall's violet
  * accent, light and dark from the system setting, the 8 px scale, a 10 px radius, hairlines, no shadow. No external
- * font or image.
+ * font or image. The colours are the --pc-recall-options-* tokens in tokens.css (copied from @ziyixi/ui-tokens by the
+ * build and linked first); their night values apply because options.html opts in with data-color-scheme="auto".
  */
 :root {
   color-scheme: light dark;
-  --bg: #f6f6f4;
-  --surface: #ffffff;
-  --sunken: #efefec;
-  --ink: #1d1d1f;
-  --muted: #6e6e73;
-  --line: #e5e5e1;
-  --accent: #56419a;
-  --accent-ink: #ffffff;
-  --accent-soft: #eae5f5;
-  --warn: #9a5b08;
-  --warn-soft: #fbf0df;
-  --danger: #b42318;
+  --bg: var(--pc-recall-options-bg);
+  --surface: var(--pc-recall-options-surface);
+  --sunken: var(--pc-recall-options-sunken);
+  --ink: var(--pc-recall-options-ink);
+  --muted: var(--pc-recall-options-muted);
+  --line: var(--pc-recall-options-line);
+  --accent: var(--pc-recall-options-accent);
+  --accent-ink: var(--pc-recall-options-accent-ink);
+  --accent-soft: var(--pc-recall-options-accent-soft);
+  --warn: var(--pc-recall-options-warn);
+  --warn-soft: var(--pc-recall-options-warn-soft);
+  --danger: var(--pc-recall-options-danger);
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 16px;
@@ -34,23 +35,6 @@
     'Microsoft YaHei',
     sans-serif;
   font-variant-numeric: tabular-nums;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #141416;
-    --surface: #1c1c1f;
-    --sunken: #26262a;
-    --ink: #ececee;
-    --muted: #9b9ba1;
-    --line: #2e2e33;
-    --accent: #b9a8ea;
-    --accent-ink: #1b1433;
-    --accent-soft: #2e2842;
-    --warn: #f0b44c;
-    --warn-soft: #3a2c14;
-    --danger: #f97066;
-  }
 }
 
 * {

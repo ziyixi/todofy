@@ -32,6 +32,95 @@ const MODEL_CONFIG_ERRORS = new Set([
   'codex_http_403',
 ]);
 
+type Batch = NonNullable<ServiceStatus['unreadClassification']>;
+
+/** The selected provider's last error and next batch; with Claude, the legacy budget's when no classifier is reported. */
+function modelFacts(status: ServiceStatus | null) {
+  const provider = classificationProvider(status?.classifier?.provider);
+  const claude = provider === ClassificationProvider.CLAUDE;
+  const modelError = status?.classifier?.lastErrorCode ?? (claude ? (status?.claudeBudget?.lastErrorCode ?? '') : '');
+  const nextBatch = status?.classifier?.nextBatchTime ?? (claude ? status?.claudeBudget?.nextBatchTime : undefined);
+  return { provider, claude, modelError, nextBatch };
+}
+
+type ModelFacts = ReturnType<typeof modelFacts>;
+
+/** A running batch held by the model's budget or configuration. */
+function budgetHold(status: ServiceStatus, { provider, claude, modelError }: ModelFacts): string | null {
+  const budget = status.claudeBudget;
+  if (claude && budget?.providerLimitReached === true) return 'Anthropic 工作区已达到消费上限，等待额度恢复后继续。';
+  if (claude && budget !== undefined && budget.limitUsd > 0 && budget.spentUsd >= budget.limitUsd)
+    return '本月模型预算已用完，等待下个月继续。';
+  if (status.classifier?.configured === false)
+    return `${classificationProviderName(provider)} 尚未配置，等待配置完成后继续。`;
+  if (MODEL_CONFIG_ERRORS.has(modelError)) return `最近一次模型请求：${classifierErrorMessage(provider, modelError)}。`;
+  return null;
+}
+
+/** A running batch held by Gmail's daily writes, missing usage, the last model error or deferred mails. */
+function laterHold(status: ServiceStatus, batch: Batch | undefined, facts: ModelFacts): string | null {
+  const { provider, claude, modelError } = facts;
+  if (status.gmailWriteResumeTime !== undefined)
+    return `已达本应用今日 Gmail 写入上限，等待 ${when(status.gmailWriteResumeTime)}（本地时间）继续。每日额度于 UTC 00:00 重置。`;
+  if (claude && status.claudeBudget === undefined) return 'Claude 用量未提供，请刷新进度或等待服务更新。';
+  if (modelError !== '') return `最近一次模型请求：${classifierErrorMessage(provider, modelError)}。`;
+  if ((batch?.deferredCount ?? 0) > 0) return '部分邮件暂缓，等待下一批或后台继续处理。';
+  return null;
+}
+
+/** Why the batch waits (the first reason that applies), or null. */
+function holdReason(
+  status: ServiceStatus | null,
+  batch: Batch | undefined,
+  running: boolean,
+  facts: ModelFacts,
+): string | null {
+  if (status === null) return '状态读取失败，请刷新进度后再开始。';
+  if (!running) return null;
+  if (status.effectiveMode !== Mode.LIVE) return '等待切到正式模式后继续整理。当前模式保持不变。';
+  if (status.authState !== ServiceStatus_AuthState.OK || !status.writeScope)
+    return '等待 Gmail 写入授权恢复后继续整理。';
+  return budgetHold(status, facts) ?? laterHold(status, batch, facts);
+}
+
+/** The batch's state and counts (only a recheck batch of an older release has unchanged results). */
+function batchLines(batch: Batch | undefined): HTMLElement[] {
+  if (batch === undefined) return [el('p', { class: 'hint' }, '尚未开始整理。')];
+  let state = '后台分批整理中。';
+  if (batch.state === UnreadClassification_State.SCANNING)
+    state = `正在收集本轮邮件，已找到 ${String(batch.totalCount)} 封；总数尚未确定。`;
+  else if (batch.state === UnreadClassification_State.COMPLETED) state = '本轮整理已结束。';
+  return [
+    el('p', { class: 'hint' }, state),
+    el(
+      'p',
+      { class: 'hint' },
+      `总数 ${String(batch.totalCount)} · 待处理 ${String(batch.pendingCount)} · 已改标 ${String(batch.appliedCount)} · ${batch.unchangedCount > 0 ? `重判未变 ${String(batch.unchangedCount)} · ` : ''}跳过 ${String(batch.skippedCount)} · 失败 ${String(batch.failedCount)} · 暂缓 ${String(batch.deferredCount)}`,
+    ),
+  ];
+}
+
+function cardSection(progress: HTMLElement, feedback: HTMLElement, actions: HTMLElement[]): HTMLElement {
+  return el(
+    'section',
+    { class: 'card unread-classification', 'aria-label': '批量分级' },
+    el('h2', {}, '批量分级'),
+    el(
+      'p',
+      { class: 'hint' },
+      '整理当前未读邮件，包括已归档邮件，排除垃圾邮件和回收站；已有 P1–P4 标签的邮件会跳过。P1 留在收件箱，P2–P4 归档；保留邮件、未读状态、星标和其他标签。',
+    ),
+    el(
+      'p',
+      { class: 'hint' },
+      '点击后立即排队，在所选分类引擎的可用额度和 Gmail 写入额度内分批处理；额度受限时等待恢复。跳过表示未进入本次模型判断。已改标只统计 Gmail 已确认的修改。',
+    ),
+    progress,
+    feedback,
+    el('div', { class: 'actions' }, ...actions),
+  );
+}
+
 export function unreadClassificationCard(
   ctx: ViewContext,
   initialStatus: ServiceStatus | null,
@@ -57,63 +146,16 @@ export function unreadClassificationCard(
   const paint = () => {
     cancelRefresh();
     const running = active();
-    const scanning = batch?.state === UnreadClassification_State.SCANNING;
-    const completed = batch?.state === UnreadClassification_State.COMPLETED;
-    const provider = classificationProvider(status?.classifier?.provider);
-    const claude = provider === ClassificationProvider.CLAUDE;
-    const modelError = status?.classifier?.lastErrorCode ?? (claude ? (status?.claudeBudget?.lastErrorCode ?? '') : '');
-    const nextBatch = status?.classifier?.nextBatchTime ?? (claude ? status?.claudeBudget?.nextBatchTime : undefined);
-    const futureBatch = (ms(nextBatch) ?? 0) > ctx.host.now();
-    let hold: string | null = null;
-    if (status === null) hold = '状态读取失败，请刷新进度后再开始。';
-    else if (running && status.effectiveMode !== Mode.LIVE) hold = '等待切到正式模式后继续整理。当前模式保持不变。';
-    else if (running && (status.authState !== ServiceStatus_AuthState.OK || !status.writeScope))
-      hold = '等待 Gmail 写入授权恢复后继续整理。';
-    else if (running && claude && status.claudeBudget?.providerLimitReached === true)
-      hold = 'Anthropic 工作区已达到消费上限，等待额度恢复后继续。';
-    else if (
-      running &&
-      claude &&
-      status.claudeBudget !== undefined &&
-      status.claudeBudget.limitUsd > 0 &&
-      status.claudeBudget.spentUsd >= status.claudeBudget.limitUsd
-    )
-      hold = '本月模型预算已用完，等待下个月继续。';
-    else if (running && status.classifier?.configured === false)
-      hold = `${classificationProviderName(provider)} 尚未配置，等待配置完成后继续。`;
-    else if (running && MODEL_CONFIG_ERRORS.has(modelError))
-      hold = `最近一次模型请求：${classifierErrorMessage(provider, modelError)}。`;
-    else if (running && status.gmailWriteResumeTime !== undefined)
-      hold = `已达本应用今日 Gmail 写入上限，等待 ${when(status.gmailWriteResumeTime)}（本地时间）继续。每日额度于 UTC 00:00 重置。`;
-    else if (running && claude && status.claudeBudget === undefined)
-      hold = 'Claude 用量未提供，请刷新进度或等待服务更新。';
-    else if (running && modelError !== '') hold = `最近一次模型请求：${classifierErrorMessage(provider, modelError)}。`;
-    else if (running && (batch?.deferredCount ?? 0) > 0) hold = '部分邮件暂缓，等待下一批或后台继续处理。';
+    const facts = modelFacts(status);
+    const futureBatch = (ms(facts.nextBatch) ?? 0) > ctx.host.now();
+    const hold = holdReason(status, batch, running, facts);
     fill(
       progress,
-      batch === undefined
-        ? el('p', { class: 'hint' }, '尚未开始整理。')
-        : el(
-            'p',
-            { class: 'hint' },
-            scanning
-              ? `正在收集本轮邮件，已找到 ${String(batch.totalCount)} 封；总数尚未确定。`
-              : completed
-                ? '本轮整理已结束。'
-                : '后台分批整理中。',
-          ),
-      // Only a recheck batch of an older release has unchanged results.
-      batch === undefined
-        ? null
-        : el(
-            'p',
-            { class: 'hint' },
-            `总数 ${String(batch.totalCount)} · 待处理 ${String(batch.pendingCount)} · 已改标 ${String(batch.appliedCount)} · ${batch.unchangedCount > 0 ? `重判未变 ${String(batch.unchangedCount)} · ` : ''}跳过 ${String(batch.skippedCount)} · 失败 ${String(batch.failedCount)} · 暂缓 ${String(batch.deferredCount)}`,
-          ),
+      ...batchLines(batch),
       hold === null ? null : el('p', { class: 'hint warn' }, hold),
       !running || status?.gmailWriteResumeTime !== undefined || !futureBatch
         ? null
-        : el('p', { class: 'hint' }, `下批判断最早在 ${relative(nextBatch, ctx.host.now())}。`),
+        : el('p', { class: 'hint' }, `下批判断最早在 ${relative(facts.nextBatch, ctx.host.now())}。`),
       running ? el('p', { class: 'meta' }, '进度每 30 秒自动更新。') : null,
     );
     start.disabled = busy || running || status === null;
@@ -170,24 +212,7 @@ export function unreadClassificationCard(
     paint();
   };
 
-  const box = el(
-    'section',
-    { class: 'card unread-classification', 'aria-label': '批量分级' },
-    el('h2', {}, '批量分级'),
-    el(
-      'p',
-      { class: 'hint' },
-      '整理当前未读邮件，包括已归档邮件，排除垃圾邮件和回收站；已有 P1–P4 标签的邮件会跳过。P1 留在收件箱，P2–P4 归档；保留邮件、未读状态、星标和其他标签。',
-    ),
-    el(
-      'p',
-      { class: 'hint' },
-      '点击后立即排队，在所选分类引擎的可用额度和 Gmail 写入额度内分批处理；额度受限时等待恢复。跳过表示未进入本次模型判断。已改标只统计 Gmail 已确认的修改。',
-    ),
-    progress,
-    feedback,
-    el('div', { class: 'actions' }, start, refresh),
-  );
+  const box = cardSection(progress, feedback, [start, refresh]);
   const visibilityChanged = () => {
     if (!box.isConnected) leave();
     else if (document.hidden) cancelRefresh();

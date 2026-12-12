@@ -15,7 +15,9 @@
 // code_backup_stale, code_drill_stale and actions_code_backup_failed, and the metric has_drill): 212.1 KiB in CI, over
 // the 212 it had. Raised to 216 KiB on 2026-12-11 for the passkey on Home's relaxations (the proofs of a quota plan,
 // a guard clear, an undo, a close or shelve and another passkey's registration, the passkeys' activity line on 首页 and
-// their descriptors, about 0.9 KiB) and the day's other new signal labels.
+// their descriptors, about 0.9 KiB) and the day's other new signal labels. The lint ceilings' refactors (long components
+// split into named ones, state that follows the route set while rendering instead of in effects, the modal backdrop's
+// role) add under 0.1 KiB and fit under the same 216.
 import { assetsJsSize, uiProblem } from '../../../tools/bundle-size/bundle-size.mjs';
 
 export const JS_BUDGET_GZIP_BYTES = 216 * 1024;

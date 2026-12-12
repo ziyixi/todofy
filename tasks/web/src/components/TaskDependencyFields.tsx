@@ -2,6 +2,97 @@ import { useEffect, useState } from 'react';
 import { Link2, Plus, X } from 'lucide-react';
 import { api, describeError, type Task } from '../api';
 
+/** Focuses a field as it mounts, as autoFocus would, without the attribute. */
+const focusOnMount = (node: HTMLElement | null) => node?.focus();
+
+/** Search results the task can wait for: not itself, nor a task it already waits for. */
+function candidates(tasks: Task[], taskId: string, dependencies: Task['dependencies']) {
+  return tasks.filter((value) => value.id !== taskId && !dependencies.some((edge) => edge.prerequisiteId === value.id));
+}
+
+/** The prerequisite search: Enter takes the first result, Escape or Cancel closes it. */
+function DependencyPicker({
+  query,
+  setQuery,
+  results,
+  saving,
+  close,
+  choose,
+}: {
+  query: string;
+  setQuery: (query: string) => void;
+  results: Task[];
+  saving: boolean;
+  close: () => void;
+  choose: (id: string) => void;
+}) {
+  return (
+    <>
+      <input
+        className="task-dependency-search"
+        aria-label="Search prerequisites"
+        placeholder="Search tasks to wait for…"
+        ref={focusOnMount}
+        value={query}
+        maxLength={200}
+        onChange={(event) => setQuery(event.target.value)}
+        onKeyDown={(event) => {
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            close();
+          }
+          if (event.key === 'Enter') {
+            event.preventDefault();
+            event.stopPropagation();
+            if (results[0]) choose(results[0].id);
+          }
+        }}
+      />
+      <div className="task-dependency-results" role="listbox" aria-label="Prerequisite tasks">
+        {results.map((value) => (
+          <button
+            type="button"
+            role="option"
+            aria-selected={false}
+            key={value.id}
+            disabled={saving}
+            onClick={() => choose(value.id)}
+          >
+            {value.title}
+          </button>
+        ))}
+      </div>
+      {query.trim() && !results.length && <p className="muted child-empty">No matching tasks.</p>}
+      <button type="button" className="text-button" onClick={close}>
+        Cancel
+      </button>
+    </>
+  );
+}
+
+/** The tasks that wait for this one. */
+function Dependents({ task, onOpen }: { task: Task; onOpen: (id: string) => void }) {
+  return (
+    <div className="task-dependents" aria-label="Dependent tasks">
+      <h3>
+        <Link2 size={13} /> Dependents
+      </h3>
+      {task.dependents.length ? (
+        task.dependents.map((dependent) => (
+          <div className="task-dependency-row" key={dependent.taskId}>
+            <button type="button" className="text-button" onClick={() => onOpen(dependent.taskId)}>
+              {dependent.title || 'Referenced task'}
+            </button>
+          </div>
+        ))
+      ) : (
+        <p className="muted child-empty">No tasks depend on this task.</p>
+      )}
+    </div>
+  );
+}
+
 // feature: task.dependencies
 /** What the task waits for, as GetTask answered it; each change is one write of the task's dependencies. */
 export function TaskDependencyFields({
@@ -22,22 +113,17 @@ export function TaskDependencyFields({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const dependencies = task.dependencies;
+  // Results belong to a search: closing the picker or clearing the query drops them.
+  const searching = picking && Boolean(query.trim());
+  if (!searching && results.length) setResults([]);
   useEffect(() => {
-    if (!picking || !query.trim()) {
-      setResults([]);
-      return;
-    }
+    if (!searching) return;
     let active = true;
     const timer = window.setTimeout(() => {
       void api
         .listTasks({ view: 'all', query: query.trim(), pageSize: 20 })
         .then((value) => {
-          if (active)
-            setResults(
-              value.tasks.filter(
-                (value) => value.id !== task.id && !dependencies.some((edge) => edge.prerequisiteId === value.id),
-              ),
-            );
+          if (active) setResults(candidates(value.tasks, task.id, dependencies));
         })
         .catch((reason: unknown) => {
           if (active) setError(describeError(reason));
@@ -47,7 +133,7 @@ export function TaskDependencyFields({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [picking, query, task.id, dependencies]);
+  }, [searching, query, task.id, dependencies]);
   const blocked = dependencies.some((edge) => !edge.done);
   async function change(prerequisiteId: string, waits: boolean) {
     setSaving(true);
@@ -103,47 +189,14 @@ export function TaskDependencyFields({
         </p>
       )}
       {picking ? (
-        <>
-          <input
-            className="task-dependency-search"
-            aria-label="Search prerequisites"
-            placeholder="Search tasks to wait for…"
-            autoFocus
-            value={query}
-            maxLength={200}
-            onChange={(event) => setQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Escape') {
-                event.preventDefault();
-                event.stopPropagation();
-                setPicking(false);
-              }
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                event.stopPropagation();
-                if (results[0]) void change(results[0].id, true);
-              }
-            }}
-          />
-          <div className="task-dependency-results" role="listbox" aria-label="Prerequisite tasks">
-            {results.map((value) => (
-              <button
-                type="button"
-                role="option"
-                aria-selected={false}
-                key={value.id}
-                disabled={saving}
-                onClick={() => void change(value.id, true)}
-              >
-                {value.title}
-              </button>
-            ))}
-          </div>
-          {query.trim() && !results.length && <p className="muted child-empty">No matching tasks.</p>}
-          <button type="button" className="text-button" onClick={() => setPicking(false)}>
-            Cancel
-          </button>
-        </>
+        <DependencyPicker
+          query={query}
+          setQuery={setQuery}
+          results={results}
+          saving={saving}
+          close={() => setPicking(false)}
+          choose={(id) => void change(id, true)}
+        />
       ) : (
         <button
           type="button"
@@ -157,22 +210,7 @@ export function TaskDependencyFields({
           <Plus size={13} /> Add dependency
         </button>
       )}
-      <div className="task-dependents" aria-label="Dependent tasks">
-        <h3>
-          <Link2 size={13} /> Dependents
-        </h3>
-        {task.dependents.length ? (
-          task.dependents.map((dependent) => (
-            <div className="task-dependency-row" key={dependent.taskId}>
-              <button type="button" className="text-button" onClick={() => onOpen(dependent.taskId)}>
-                {dependent.title || 'Referenced task'}
-              </button>
-            </div>
-          ))
-        ) : (
-          <p className="muted child-empty">No tasks depend on this task.</p>
-        )}
-      </div>
+      <Dependents task={task} onOpen={onOpen} />
     </section>
   );
 }

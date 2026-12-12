@@ -11,19 +11,22 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
-ROOT = Path(__file__).absolute().parents[3]
-sys.path[:0] = [str(ROOT / "tools/cloud-bootstrap"), str(ROOT / "infra/scripts"), str(ROOT / "tools/cloud-config")]
+sys.path.insert(0, str(Path(__file__).absolute().parents[3] / "tools/cloud-bootstrap"))
+sys.path.insert(1, str(Path(__file__).absolute().parents[3] / "infra/scripts"))
+sys.path.insert(2, str(Path(__file__).absolute().parents[3] / "tools/cloud-config"))
 import adopt_metadata
+import bootstrap_inventory as inventory
 import cloud_api
+import finalize
 import github_config
 import github_secrets
-import bootstrap_inventory as inventory
-import finalize
 import inventory_pr
 import private_input
 import state_imports
 import tofu_bootstrap
 from private_input import BootstrapError
+
+ROOT = Path(__file__).absolute().parents[3]
 
 ACCOUNT, ZONE = "a" * 32, "b" * 32
 
@@ -339,7 +342,7 @@ class GitHub(unittest.TestCase):
     def test_owner_machine_secrets_never_reach_github(self):
         specs = {"app": {"github_secret": "APP_WORKER_SECRETS", "required": ["KEY"], "optional": []}}
         owner_machine = {"app": ["GRANT_TOKEN"]}
-        maps, missing = github_secrets.worker_secret_values(
+        maps, _missing = github_secrets.worker_secret_values(
             {"worker_secrets": {"app": {"KEY": "existing"}}}, {}, specs, owner_machine=owner_machine
         )
         self.assertEqual(json.loads(maps["APP_WORKER_SECRETS"]), {"KEY": "existing"})
@@ -1029,55 +1032,63 @@ class Finalize(unittest.TestCase):
             return_value=SimpleNamespace(returncode=0, stdout=b'{"ok":true}'),
         ):
             self.assertEqual(finalize.Github().call("repos/x/y"), {"ok": True})
-        with mock.patch.object(
-            finalize.subprocess,
-            "run",
-            return_value=SimpleNamespace(returncode=1, stdout=b""),
+        with (
+            mock.patch.object(
+                finalize.subprocess,
+                "run",
+                return_value=SimpleNamespace(returncode=1, stdout=b""),
+            ),
+            self.assertRaisesRegex(BootstrapError, "GITHUB_DEPLOYMENT_METADATA_UNAVAILABLE"),
         ):
-            with self.assertRaisesRegex(BootstrapError, "GITHUB_DEPLOYMENT_METADATA_UNAVAILABLE"):
-                finalize.Github().call("repos/x/y")
-        with mock.patch.object(
-            finalize.subprocess,
-            "run",
-            return_value=SimpleNamespace(returncode=0, stdout=b"not-json"),
+            finalize.Github().call("repos/x/y")
+        with (
+            mock.patch.object(
+                finalize.subprocess,
+                "run",
+                return_value=SimpleNamespace(returncode=0, stdout=b"not-json"),
+            ),
+            self.assertRaisesRegex(BootstrapError, "GITHUB_DEPLOYMENT_METADATA_INVALID"),
         ):
-            with self.assertRaisesRegex(BootstrapError, "GITHUB_DEPLOYMENT_METADATA_INVALID"):
-                finalize.Github().call("repos/x/y")
+            finalize.Github().call("repos/x/y")
 
         sha = "a" * 40
         expected_ns = {key: f"{idx + 1:032x}" for idx, key in enumerate(sorted(finalize.DO_KEYS.values()))}
         app_keys = list(finalize.DO_KEYS.values())
         fake_configs = [[{"name": "worker-a"}], [{"name": "worker-b"}]]
 
-        with mock.patch.object(
-            finalize.subprocess,
-            "run",
-            return_value=SimpleNamespace(returncode=1, stdout=b"bad"),
+        with (
+            mock.patch.object(
+                finalize.subprocess,
+                "run",
+                return_value=SimpleNamespace(returncode=1, stdout=b"bad"),
+            ),
+            self.assertRaisesRegex(BootstrapError, "BOOTSTRAP_SOURCE_SHA_INVALID"),
         ):
-            with self.assertRaisesRegex(BootstrapError, "BOOTSTRAP_SOURCE_SHA_INVALID"):
-                finalize.namespaces(
-                    {"cloudflare_api_token": "tok"},
-                    {"repository": "owner/repo"},
-                    {},
-                    github=SimpleNamespace(),
-                    cloud=SimpleNamespace(),
-                )
-        with mock.patch.object(
-            finalize.subprocess,
-            "run",
-            side_effect=[
-                SimpleNamespace(returncode=0, stdout=(sha + "\n").encode()),
-                SimpleNamespace(returncode=128, stdout=b""),
-            ],
+            finalize.namespaces(
+                {"cloudflare_api_token": "tok"},
+                {"repository": "owner/repo"},
+                {},
+                github=SimpleNamespace(),
+                cloud=SimpleNamespace(),
+            )
+        with (
+            mock.patch.object(
+                finalize.subprocess,
+                "run",
+                side_effect=[
+                    SimpleNamespace(returncode=0, stdout=(sha + "\n").encode()),
+                    SimpleNamespace(returncode=128, stdout=b""),
+                ],
+            ),
+            self.assertRaisesRegex(BootstrapError, "BOOTSTRAP_SOURCE_TREE_INVALID"),
         ):
-            with self.assertRaisesRegex(BootstrapError, "BOOTSTRAP_SOURCE_TREE_INVALID"):
-                finalize.namespaces(
-                    {"cloudflare_api_token": "tok"},
-                    {"repository": "owner/repo"},
-                    {},
-                    github=SimpleNamespace(),
-                    cloud=SimpleNamespace(),
-                )
+            finalize.namespaces(
+                {"cloudflare_api_token": "tok"},
+                {"repository": "owner/repo"},
+                {},
+                github=SimpleNamespace(),
+                cloud=SimpleNamespace(),
+            )
 
         checked_tree = "c" * 40
         sources = [(sha + "\n").encode(), (checked_tree + "\n").encode()]
@@ -1112,7 +1123,7 @@ class Finalize(unittest.TestCase):
             mock.patch.object(
                 finalize,
                 "observe",
-                side_effect=lambda cloud, cfg, des, res, s, exp, *, tree: {
+                side_effect=lambda cloud, cfg, des, res, s, *, baseline, tree: {
                     "changes": [] if (s, tree) == (sha, checked_tree) else [{"field": "BUILD_TREE"}],
                     "namespaces": (
                         {k: expected_ns[k] for k in app_keys[:1]}
@@ -1152,15 +1163,15 @@ class Finalize(unittest.TestCase):
                 "last_good",
                 side_effect=finalize.ReleaseError("API_ERROR"),
             ),
+            self.assertRaisesRegex(BootstrapError, "FIRST_RELEASE_PROVIDER_METADATA_UNVERIFIED"),
         ):
-            with self.assertRaisesRegex(BootstrapError, "FIRST_RELEASE_PROVIDER_METADATA_UNVERIFIED"):
-                finalize.namespaces(
-                    {"cloudflare_api_token": "tok"},
-                    {"repository": "owner/repo"},
-                    {},
-                    github=SimpleNamespace(),
-                    cloud=SimpleNamespace(),
-                )
+            finalize.namespaces(
+                {"cloudflare_api_token": "tok"},
+                {"repository": "owner/repo"},
+                {},
+                github=SimpleNamespace(),
+                cloud=SimpleNamespace(),
+            )
 
 
 class InventoryPullRequest(unittest.TestCase):
@@ -1170,21 +1181,25 @@ class InventoryPullRequest(unittest.TestCase):
             (repo / "config").mkdir(parents=True)
             (repo / "config/resources.toml").write_text("account_id = 'a'\n")
 
-            with mock.patch.object(
-                inventory_pr.subprocess,
-                "run",
-                side_effect=OSError("spawn failed"),
+            with (
+                mock.patch.object(
+                    inventory_pr.subprocess,
+                    "run",
+                    side_effect=OSError("spawn failed"),
+                ),
+                self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_COMMAND_FAILED"),
             ):
-                with self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_COMMAND_FAILED"):
-                    inventory_pr._run(["git", "status"], repo)
+                inventory_pr._run(["git", "status"], repo)
 
-            with mock.patch.object(
-                inventory_pr.subprocess,
-                "run",
-                return_value=SimpleNamespace(returncode=1, stdout=b""),
+            with (
+                mock.patch.object(
+                    inventory_pr.subprocess,
+                    "run",
+                    return_value=SimpleNamespace(returncode=1, stdout=b""),
+                ),
+                self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_COMMAND_FAILED"),
             ):
-                with self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_COMMAND_FAILED"):
-                    inventory_pr._run(["git", "status"], repo)
+                inventory_pr._run(["git", "status"], repo)
 
             sha = "a" * 40
 
@@ -1212,9 +1227,11 @@ class InventoryPullRequest(unittest.TestCase):
                 self.assertEqual(inventory_pr.create(repo, "owner/cloud"), "")
 
             _, forbidden_runner = make_runner("config/resources.toml\nsecret.txt")
-            with mock.patch.object(inventory_pr, "_run", side_effect=forbidden_runner):
-                with self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_SCOPE_INVALID"):
-                    inventory_pr.create(repo, "owner/cloud")
+            with (
+                mock.patch.object(inventory_pr, "_run", side_effect=forbidden_runner),
+                self.assertRaisesRegex(BootstrapError, "INVENTORY_PR_SCOPE_INVALID"),
+            ):
+                inventory_pr.create(repo, "owner/cloud")
 
             calls, valid_runner = make_runner(
                 "config/resources.toml\ninfra/ids.tf\ndashboard/worker/src/account-inventory.json"

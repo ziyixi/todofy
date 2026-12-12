@@ -401,10 +401,15 @@
   margin-top: 6px;
 }
 
+/* Compact quota rows: amount, estimate and links share the line under the bar. A quota's lines start at its top, so the
+   quotas of one row keep their names, bars and amounts level however tall the row's tallest one is. */
 .quota {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  column-gap: var(--space-3);
+  row-gap: 4px;
   padding: 9px 0;
   border-top: 1px solid var(--line);
 }
@@ -429,10 +434,14 @@
   white-space: nowrap;
 }
 
+/* The amount keeps its line ("300 neurons / 10,000 neurons"): when it and the link do not fit side by side, the link
+   moves under it. */
 .quota-meta {
   display: flex;
+  flex: 1 1 auto;
   flex-direction: column;
   gap: 1px;
+  min-width: 0;
   color: var(--fg-2);
 }
 
@@ -444,10 +453,12 @@
 
 .quota-extra {
   display: flex;
+  flex: 0 1 auto;
   flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: var(--space-3);
+  margin-left: auto;
 }
 
 .breakdown {
@@ -550,6 +561,11 @@
   border-bottom: 1px solid var(--line);
 }
 
+.row-focus th,
+.row-focus td {
+  background: var(--accent-bg);
+}
+
 .workers thead th {
   padding-block: 9px;
   background: var(--surface-2);
@@ -579,11 +595,6 @@
 .num {
   text-align: right !important;
   white-space: nowrap;
-}
-
-.row-focus th,
-.row-focus td {
-  background: var(--accent-bg);
 }
 
 .worker-app {
@@ -1561,32 +1572,9 @@
   }
 }
 
-/* Compact quota rows: amount, estimate and links share the line under the bar. A quota's lines start at its top, so the
-   quotas of one row keep their names, bars and amounts level however tall the row's tallest one is. */
-.quota {
-  flex-direction: row;
-  flex-wrap: wrap;
-  align-content: flex-start;
-  column-gap: var(--space-3);
-  row-gap: 4px;
-}
-
 .quota > .quota-head,
 .quota > .meter {
   flex-basis: 100%;
-}
-
-/* The amount keeps its line ("300 neurons / 10,000 neurons"): when it and the link do not fit side by side, the link
-   moves under it. */
-.quota-meta {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.quota-extra {
-  flex: 0 1 auto;
-  margin-left: auto;
-  gap: var(--space-3);
 }
 
 .quota-extra .more[open] {

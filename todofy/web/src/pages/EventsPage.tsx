@@ -42,7 +42,7 @@ export function EventsPage() {
       {list.isPending ? (
         <Loading />
       ) : list.isError ? (
-        <ErrorPanel error={list.error} onRetry={() => list.refetch()} />
+        <ErrorPanel error={list.error} onRetry={() => void list.refetch()} />
       ) : events.length === 0 ? (
         <EmptyState
           icon={<Inbox size={28} />}
@@ -53,7 +53,7 @@ export function EventsPage() {
           events={events}
           hasMore={list.hasNextPage}
           loadingMore={list.isFetchingNextPage}
-          onMore={() => list.fetchNextPage()}
+          onMore={() => void list.fetchNextPage()}
         />
       )}
     </>

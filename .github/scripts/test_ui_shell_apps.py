@@ -1,10 +1,10 @@
-"""The shared app switcher (packages/ui-shell/src/apps.ts) matches each app's own app.toml (name, icon, accent) and Worker routes."""
+"""The shared app switcher (packages/ui-shell/src/apps.ts) matches each app's own app.toml (name, icon, accent) and
+Worker routes."""
 
-from pathlib import Path
 import re
 import tomllib
 import unittest
-
+from pathlib import Path
 
 ROOT = Path(__file__).absolute().parents[2]
 APPS_TS = ROOT / "packages/ui-shell/src/apps.ts"

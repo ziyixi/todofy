@@ -234,7 +234,7 @@ def _app(metadata: dict) -> str | None:
 def inventory(deployments: object, pods: object, cronjobs: object = None) -> tuple[dict[str, object], list]:
     """Public aliases, apps and counts only; return selected Pods separately for the metrics join. CronJobs that could
     not be read (None) leave the inventory incomplete."""
-    unavailable = {"state": "unavailable", "workloads": [], "jobs": []}
+    unavailable: dict[str, object] = {"state": "unavailable", "workloads": [], "jobs": []}
     deployments, deployment_truncated = _items(deployments)
     pods, pod_truncated = _items(pods, pods=True)
     schedules, schedule_truncated = _items(cronjobs) if cronjobs is not None else ([], True)

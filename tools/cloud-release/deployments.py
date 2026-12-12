@@ -5,19 +5,19 @@ import re
 import tomllib
 from pathlib import Path
 
-from api import ReleaseError, http_status
+from api import Api, Reader, ReleaseError, http_status
 
 ROOT = Path(__file__).resolve().parents[2]
 SHA = re.compile(r"[0-9a-f]{40}")
 
 
-def release_units(root=ROOT):
+def release_units(root: Path = ROOT) -> dict[str, list[str]]:
     """Release unit -> its Wrangler configs, read from the app manifests that tools/service-catalog validates.
 
     An application's Workers release together under its ID, its root config first; a Worker that declares
     `release = "<unit>"` releases on its own.
     """
-    units = {}
+    units: dict[str, list[str]] = {}
     for manifest in sorted(root.glob("*/app.toml")):
         app = tomllib.loads(manifest.read_text())
         for worker in app.get("workers", []):
@@ -29,14 +29,14 @@ def release_units(root=ROOT):
 APPS = set(release_units()) | {"platform", "codex-gateway"}
 
 
-def identity(repository, app, sha=None):
+def identity(repository: str, app: str, sha: str | None = None) -> None:
     if not re.fullmatch(r"[\w.-]+/[\w.-]+", repository) or app not in APPS:
         raise ReleaseError("DEPLOYMENT_IDENTITY_INVALID")
     if sha is not None and not SHA.fullmatch(sha):
         raise ReleaseError("DEPLOYMENT_SOURCE_INVALID")
 
 
-def last_good(api, repository, app):
+def last_good(api: Reader, repository: str, app: str) -> dict:
     identity(repository, app)
     base = "/repos/" + repository + "/deployments"
     records = api.call(base + "?environment=production&task=deploy:" + app + "&per_page=100")
@@ -66,9 +66,11 @@ def last_good(api, repository, app):
     raise ReleaseError("VERIFIED_DEPLOYMENT_MISSING")
 
 
-def _receipt_call(api, path, phase, *, method="GET", body=None):
+def _receipt_call(api: Api, path: str, phase: str, *, method: str = "GET", body: object = None) -> object:
     try:
-        return api.call(path, **({"method": method, "body": body} if method != "GET" else {}))
+        if method == "GET":
+            return api.call(path)
+        return api.call(path, method=method, body=body)
     except ReleaseError as error:
         print(
             json.dumps(
@@ -85,7 +87,7 @@ def _receipt_call(api, path, phase, *, method="GET", body=None):
         raise
 
 
-def receipt(api, repository, app, deployment_id):
+def receipt(api: Api, repository: str, app: str, deployment_id: int | str) -> dict:
     identity(repository, app)
     if not re.fullmatch(r"[1-9][0-9]{0,19}", str(deployment_id)):
         raise ReleaseError("DEPLOYMENT_RECORD_INVALID")
@@ -105,7 +107,7 @@ def receipt(api, repository, app, deployment_id):
     return value
 
 
-def _statuses(api, base):
+def _statuses(api: Api, base: str) -> list[dict]:
     values = _receipt_call(api, base + "/statuses?per_page=10", "readback")
     if not isinstance(values, list) or any(
         not isinstance(value, dict)
@@ -126,23 +128,26 @@ def _statuses(api, base):
     return values[:10]
 
 
-def _succeeded(statuses):
+def _succeeded(statuses: list[dict]) -> bool:
     return bool(statuses) and (
         statuses[0]["state"] == "success"
         or (statuses[0]["state"] == "inactive" and any(item["state"] == "success" for item in statuses[1:]))
     )
 
 
-def record_success(api, repository, app, sha, evidence, run_url, *, resume_id=None):
+def record_success(
+    api: Api, repository: str, app: str, sha: str, *, evidence: dict, run_url: str, resume_id: int | None = None
+) -> int:
     identity(repository, app, sha)
     if not run_url.startswith("https://github.com/" + repository + "/actions/runs/"):
         raise ReleaseError("DEPLOYMENT_RUN_INVALID")
     base = "/repos/" + repository + "/deployments"
     payload = {"format": "personal-cloud-release-v1", **evidence}
     if resume_id is not None:
-        record = receipt(api, repository, app, resume_id)
-        if record["sha"] != sha or record["payload"] != payload:
+        saved = receipt(api, repository, app, resume_id)
+        if saved["sha"] != sha or saved["payload"] != payload:
             raise ReleaseError("DEPLOYMENT_EVIDENCE_MISMATCH")
+        record: object = saved
     else:
         try:
             record = _receipt_call(

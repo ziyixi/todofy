@@ -38,6 +38,23 @@ export function apiError(status: number, reason: string, requestId = 'req-test-1
   };
 }
 
+function isHandlerFunction(handler: Handler): handler is (call: Call) => Reply {
+  return typeof handler === 'function';
+}
+
+/** The URL a fetch call names. */
+function requestHref(input: RequestInfo | URL): string {
+  if (typeof input === 'string') return input;
+  return input instanceof URL ? input.href : input.url;
+}
+
+/** A request's JSON body; the UI sends JSON text or nothing. */
+function jsonBody(body: RequestInit['body']): unknown {
+  if (body === undefined || body === null || body === '') return undefined;
+  if (typeof body !== 'string') throw new Error('the API mock reads JSON text bodies only');
+  return JSON.parse(body) as unknown;
+}
+
 function isReply(value: unknown): value is { status: number; body?: unknown } {
   return typeof value === 'object' && value !== null && 'status' in value && typeof value.status === 'number';
 }
@@ -81,26 +98,27 @@ export function mockApi(handlers: Record<string, Handler>) {
     'GET /api/v1/metricDays': dailyMetrics(),
     ...handlers,
   };
-  const fetchMock = vi.fn(async (input: RequestInfo | URL, init: RequestInit = {}) => {
-    const url = new URL(String(input), 'https://todofy.example.test');
+  function respond(input: RequestInfo | URL, init: RequestInit): Response {
+    const url = new URL(requestHref(input), 'https://todofy.example.test');
     const method = init.method ?? 'GET';
     const headers = Object.fromEntries(new Headers(init.headers).entries());
     const path = decodeURIComponent(url.pathname);
-    const call: Call = {
-      method,
-      path,
-      search: url.search,
-      headers,
-      body: init.body ? JSON.parse(String(init.body)) : undefined,
-    };
+    const call: Call = { method, path, search: url.search, headers, body: jsonBody(init.body) };
     calls.push(call);
     const handler = table[`${method} ${path}`];
     if (handler === undefined) throw new Error(`Unexpected request ${method} ${path}`);
-    const reply = typeof handler === 'function' ? handler(call) : handler;
+    const reply: Reply = isHandlerFunction(handler) ? handler(call) : handler;
     if (reply instanceof Error) throw reply;
     const { status, body } = isReply(reply) ? reply : { status: 200, body: reply };
     return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
-  });
+  }
+  // The executor runs at once, as an async function's body would, and a throw in it rejects the promise.
+  const fetchMock = vi.fn(
+    (input: RequestInfo | URL, init: RequestInit = {}) =>
+      new Promise<Response>((resolve) => {
+        resolve(respond(input, init));
+      }),
+  );
   vi.stubGlobal('fetch', fetchMock);
 
   return { calls, fetchMock };

@@ -1,10 +1,9 @@
 """Run schema lint and API lint with Bazel's pinned tools and descriptor image."""
 
 import argparse
-from pathlib import Path
 import subprocess
 import tempfile
-
+from pathlib import Path
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -35,7 +34,8 @@ if __name__ == "__main__":
                     str(report),
                     "--set-exit-status",
                     *(source for source in args.source if not source.startswith("prototest/")),
-                ]
+                ],
+                check=False,
             )
             if result.returncode:
                 if report.exists():

@@ -29,7 +29,7 @@ import sys
 import time
 import tomllib
 import uuid
-from collections.abc import Callable, Collection, Iterator
+from collections.abc import Callable, Collection, Generator, Iterator
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -485,8 +485,8 @@ class Worker:
 
         try:
             return wait_until(probe, timeout_s, event_id)
-        except TimeoutError:
-            pytest.fail(f"event {event_id} never reached {until}: {last[0]}")
+        except TimeoutError as timeout:
+            raise pytest.fail.Exception(f"event {event_id} never reached {until}: {last[0]}") from timeout
 
     def csrf_headers(self) -> dict[str, str]:
         """What a same-origin browser POST carries."""
@@ -614,7 +614,7 @@ def start_gateway(
     config: str = GATEWAY_CONFIG,
     core: bool = True,
     front: str | None = None,
-) -> Iterator[Worker]:
+) -> Generator[Worker]:
     """The gateway (``config``, the primary) with todofy-core in one process; ``core=False`` starts the gateway
     alone, so every Durable Object call fails. ``front`` is a test-only Worker config started as the primary
     before the gateway (it binds the gateway's entrypoints by the gateway config's name); then ``--var`` reaches

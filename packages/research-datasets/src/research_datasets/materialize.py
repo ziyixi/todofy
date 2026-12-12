@@ -211,6 +211,30 @@ def sec_clock_version(version: Any, recipe: Mapping[str, Any]) -> Any:
     return PublicSecFilings(version) if recipe_sec_clock(recipe) == "public" else version
 
 
+def _check_recipe_groups(groups: dict[Any, Any]) -> None:
+    """Every group config of a recipe is a mapping with a bool enabled and valid windows, and one is enabled."""
+    enabled_any = False
+    for gname, gcfg in groups.items():
+        if not isinstance(gcfg, dict):
+            raise ValueError(  # noqa: TRY004
+                f"RECIPE_INVALID_GROUP_CONFIG: {gname!r} must be a mapping"
+            )
+        if "enabled" in gcfg and not isinstance(gcfg["enabled"], bool):
+            raise ValueError(f"RECIPE_INVALID_GROUP_CONFIG: {gname!r}.enabled must be bool")
+        if "windows" in gcfg:
+            wins = gcfg["windows"]
+            if (
+                not isinstance(wins, list)
+                or not wins
+                or any(isinstance(w, bool) or not isinstance(w, int) or w <= 0 or w > 2520 for w in wins)
+            ):
+                raise ValueError(f"RECIPE_INVALID_WINDOW: {gname!r}.windows must be ints in [1, 2520]")
+        if gcfg.get("enabled", True):
+            enabled_any = True
+    if not enabled_any:
+        raise ValueError("RECIPE_NO_ENABLED_GROUPS: at least one feature group must be enabled")
+
+
 def validate_recipe(
     recipe_yaml: str | Mapping[str, Any] | None,
 ) -> tuple[dict[str, Any], str, str]:
@@ -248,26 +272,7 @@ def validate_recipe(
     if unknown:
         raise ValueError(f"RECIPE_UNKNOWN_FEATURE_GROUP: {', '.join(unknown)}")
 
-    enabled_any = False
-    for gname, gcfg in groups.items():
-        if not isinstance(gcfg, dict):
-            raise ValueError(  # noqa: TRY004
-                f"RECIPE_INVALID_GROUP_CONFIG: {gname!r} must be a mapping"
-            )
-        if "enabled" in gcfg and not isinstance(gcfg["enabled"], bool):
-            raise ValueError(f"RECIPE_INVALID_GROUP_CONFIG: {gname!r}.enabled must be bool")
-        if "windows" in gcfg:
-            wins = gcfg["windows"]
-            if (
-                not isinstance(wins, list)
-                or not wins
-                or any(isinstance(w, bool) or not isinstance(w, int) or w <= 0 or w > 2520 for w in wins)
-            ):
-                raise ValueError(f"RECIPE_INVALID_WINDOW: {gname!r}.windows must be ints in [1, 2520]")
-        if gcfg.get("enabled", True):
-            enabled_any = True
-    if not enabled_any:
-        raise ValueError("RECIPE_NO_ENABLED_GROUPS: at least one feature group must be enabled")
+    _check_recipe_groups(groups)
 
     time_policy = str(parsed.get("time_policy", "public_reconstructed"))
     clocks.policy(time_policy)
@@ -367,7 +372,8 @@ def _read_verified_part(
     if got_order != anchor_order_sha256:
         raise DatasetError(
             "INTEGRITY",
-            f"ANCHOR_ORDER_MISMATCH: {group_name} part anchor_order_sha256 {got_order[:12]} != {anchor_order_sha256[:12]}",
+            f"ANCHOR_ORDER_MISMATCH: {group_name} part anchor_order_sha256 {got_order[:12]} "
+            f"!= {anchor_order_sha256[:12]}",
         )
     if meta.get(b"manifest_sha256", b"").decode("utf-8") != manifest_sha256:
         raise DatasetError("INTEGRITY", f"{group_name} part manifest_sha256 mismatch")
@@ -661,7 +667,7 @@ def _compute_labels(
     *,
     cal: clocks.Calendar,
     horizons: Sequence[int],
-    benchmark: str,
+    benchmark: str | None,
     universe: str,
     time_policy: str,
     max_date: date | None = None,
@@ -775,7 +781,7 @@ def materialize(
     sampling: str | None = None,
     time_policy: str | None = None,
     universe: str = "pit",
-    benchmark: str = "SPY",
+    benchmark: str | None = "SPY",
     deduplicate_issuers: bool = True,
     include_news_events: bool = False,
     include_stores: bool = True,
@@ -954,7 +960,7 @@ def materialize(
 
         _check_cancel()
         _emit("building_stores", "MacroStore", 4, 5)
-        if use_preloaded_macro:
+        if use_preloaded_macro and _preloaded_macro_store is not None:
             mstore = _preloaded_macro_store
         else:
             mstore = build_macro_store(

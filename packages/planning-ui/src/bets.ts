@@ -9,8 +9,11 @@ export const BET_COUNT_FROM = 20;
 
 /** Why Tasks did not save a Bet: it changed elsewhere since it was shown, or its week has ended. */
 export class BetNotSaved extends Error {
-  constructor(readonly reason: 'changed' | 'ended') {
+  readonly reason: 'changed' | 'ended';
+
+  constructor(reason: 'changed' | 'ended') {
     super(reason === 'changed' ? 'This goal was changed elsewhere.' : 'That week has ended.');
+    this.reason = reason;
   }
 }
 /** What a save did: saved, refused as BetNotSaved says, or failed (the error banner says why). */

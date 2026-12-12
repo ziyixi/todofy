@@ -5,9 +5,10 @@ import sys
 import tomllib
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[3]
-sys.path.insert(0, str(ROOT / "tools/cloud-release"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[3] / "tools/cloud-release"))
 from api import Api, ReleaseError
+
+ROOT = Path(__file__).resolve().parents[3]
 
 
 def main():

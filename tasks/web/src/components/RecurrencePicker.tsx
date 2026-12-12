@@ -1,6 +1,59 @@
 import { REPEAT_DAYS, readRepeat, writeRepeat, type RepeatOptions, type RepeatFrequency } from '../recurrence-controls';
 import './recurrence-picker.css';
 
+type Update = (change: Partial<RepeatOptions>) => void;
+
+/** A weekly repeat's days; the last chosen day cannot be cleared. */
+function RepeatDays({ repeat, disabled, update }: { repeat: RepeatOptions; disabled: boolean; update: Update }) {
+  return (
+    <fieldset className="repeat-days">
+      <legend>On</legend>
+      {REPEAT_DAYS.map((day, index) => (
+        <label key={day}>
+          <input
+            type="checkbox"
+            aria-label={['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][index]}
+            checked={repeat.days.includes(day)}
+            disabled={disabled || (repeat.days.length === 1 && repeat.days.includes(day))}
+            onChange={(event) =>
+              update({
+                days: event.target.checked ? [...repeat.days, day] : repeat.days.filter((value) => value !== day),
+              })
+            }
+          />
+          <span>{['M', 'T', 'W', 'T', 'F', 'S', 'S'][index]}</span>
+        </label>
+      ))}
+    </fieldset>
+  );
+}
+
+/** A yearly repeat's month; a day past the month's end moves to its last day. */
+function RepeatMonth({ repeat, disabled, update }: { repeat: RepeatOptions; disabled: boolean; update: Update }) {
+  return (
+    <label>
+      <span>Month</span>
+      <select
+        aria-label="Repeat month"
+        value={repeat.month}
+        disabled={disabled}
+        onChange={(event) =>
+          update({
+            month: Number(event.target.value),
+            monthDay: Math.min(repeat.monthDay, new Date(Date.UTC(2000, Number(event.target.value), 0)).getUTCDate()),
+          })
+        }
+      >
+        {['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map((name, index) => (
+          <option key={name} value={index + 1}>
+            {name}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
 // feature: task.field.recurrence
 export function RecurrencePicker({
   value,
@@ -14,8 +67,7 @@ export function RecurrencePicker({
   onChange: (value: string) => void;
 }) {
   const repeat = readRepeat(value, date);
-  const update = (change: Partial<RepeatOptions>) =>
-    onChange(writeRepeat({ ...repeat, ...change, preserved: undefined }));
+  const update: Update = (change) => onChange(writeRepeat({ ...repeat, ...change, preserved: undefined }));
   const custom = Boolean(repeat.preserved);
   return (
     <div className="repeat-controls">
@@ -66,54 +118,10 @@ export function RecurrencePicker({
             </span>
           </label>
           {!repeat.afterCompletion && repeat.frequency === 'weekly' && (
-            <fieldset className="repeat-days">
-              <legend>On</legend>
-              {REPEAT_DAYS.map((day, index) => (
-                <label key={day}>
-                  <input
-                    type="checkbox"
-                    aria-label={['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'][index]}
-                    checked={repeat.days.includes(day)}
-                    disabled={disabled || (repeat.days.length === 1 && repeat.days.includes(day))}
-                    onChange={(event) =>
-                      update({
-                        days: event.target.checked
-                          ? [...repeat.days, day]
-                          : repeat.days.filter((value) => value !== day),
-                      })
-                    }
-                  />
-                  <span>{['M', 'T', 'W', 'T', 'F', 'S', 'S'][index]}</span>
-                </label>
-              ))}
-            </fieldset>
+            <RepeatDays repeat={repeat} disabled={disabled} update={update} />
           )}
           {!repeat.afterCompletion && repeat.frequency === 'yearly' && (
-            <label>
-              <span>Month</span>
-              <select
-                aria-label="Repeat month"
-                value={repeat.month}
-                disabled={disabled}
-                onChange={(event) =>
-                  update({
-                    month: Number(event.target.value),
-                    monthDay: Math.min(
-                      repeat.monthDay,
-                      new Date(Date.UTC(2000, Number(event.target.value), 0)).getUTCDate(),
-                    ),
-                  })
-                }
-              >
-                {['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].map(
-                  (name, index) => (
-                    <option key={name} value={index + 1}>
-                      {name}
-                    </option>
-                  ),
-                )}
-              </select>
-            </label>
+            <RepeatMonth repeat={repeat} disabled={disabled} update={update} />
           )}
           {!repeat.afterCompletion && ['monthly', 'yearly'].includes(repeat.frequency) && (
             <label>

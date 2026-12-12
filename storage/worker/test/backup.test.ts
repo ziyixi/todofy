@@ -53,6 +53,51 @@ const CRITICAL = 3;
 const WARNING = 2;
 afterEach(closeStores);
 
+/** Each step but the last stored at most STEP_BYTES of rows, plus the row that crossed it. */
+function expectBoundedSteps(bucket: MemoryBucket, steps: readonly Step[]): void {
+  const known = new Set<string>();
+  for (const done of steps.slice(0, -1)) {
+    const parts = (done.state?.job?.tables ?? [])
+      .flatMap((table) => table.parts)
+      .filter((part) => !known.has(part.key));
+    let bytes = 0;
+    let largest = 0;
+    for (const part of parts) {
+      known.add(part.key);
+      for (const line of partLines(bucket, part)) {
+        bytes += line.length + 1;
+        largest = Math.max(largest, line.length + 1);
+      }
+    }
+    expect(bytes).toBeLessThanOrEqual(STEP_BYTES + largest);
+  }
+}
+
+/** No object in the bucket, gzipped or not, holds a synthetic secret or the cursor-signing key. */
+function expectNoSecrets(bucket: MemoryBucket, secret: string): void {
+  for (const object of bucket.objects.values()) {
+    const text = new TextDecoder().decode(object.data[0] === 0x1f ? gunzipSync(object.data) : object.data);
+    for (const value of ['synthetic-private-refresh', 'synthetic-private-verifier', secret])
+      expect(text).not.toContain(value);
+  }
+}
+
+/** The names of the tables a step's job has finished. */
+function doneTables(answer: Step): string[] | undefined {
+  return answer.state?.job?.tables?.filter((table) => table.done).map((table) => table.name);
+}
+
+/** Three steps in a row from `at`, an error retry apart; the last one's answer. */
+async function threeSteps(
+  store: ReturnType<typeof stateStore>,
+  bucket: MemoryBucket,
+  at: number,
+): Promise<Step | undefined> {
+  let last: Step | undefined;
+  for (let index = 0; index < 3; index++) last = await step(store, bucket, at + index * ERROR_RETRY_MS);
+  return last;
+}
+
 describe('values and clock', () => {
   it('runs daily at 06:13 UTC, and not again on the day of an early backup', () => {
     expect(nextRun(SLOT - 1)).toBe(SLOT);
@@ -169,23 +214,7 @@ describe('the daily job', () => {
     ]);
     const steps = [first, ...(await backupJob(store, bucket, first.due))];
     expect(steps.length).toBeGreaterThan(2);
-    // Each step stored at most STEP_BYTES of rows, plus the row that crossed it.
-    const known = new Set<string>();
-    for (const done of steps.slice(0, -1)) {
-      const parts = (done.state?.job?.tables ?? [])
-        .flatMap((table) => table.parts)
-        .filter((part) => !known.has(part.key));
-      let bytes = 0;
-      let largest = 0;
-      for (const part of parts) {
-        known.add(part.key);
-        for (const line of partLines(bucket, part)) {
-          bytes += line.length + 1;
-          largest = Math.max(largest, line.length + 1);
-        }
-      }
-      expect(bytes).toBeLessThanOrEqual(STEP_BYTES + largest);
-    }
+    expectBoundedSteps(bucket, steps);
     const last = steps.at(-1);
     expect(last?.state).toMatchObject({
       status: 'ok',
@@ -216,12 +245,7 @@ describe('the daily job', () => {
     }
     expect(manifest.tables.find((table) => table.name === 'usage_daily')?.parts.length).toBeGreaterThan(1);
     // No secret reaches the bucket: the refresh token, the pending verifier and the cursor-signing key.
-    const secret = store.store.get('cursor_key') as string;
-    for (const object of bucket.objects.values()) {
-      const text = new TextDecoder().decode(object.data[0] === 0x1f ? gunzipSync(object.data) : object.data);
-      for (const value of ['synthetic-private-refresh', 'synthetic-private-verifier', secret])
-        expect(text).not.toContain(value);
-    }
+    expectNoSecrets(bucket, store.store.get('cursor_key') as string);
     expect((await step(store, bucket, SLOT + DAY - 1)).state?.job).toBeNull();
   });
 
@@ -235,11 +259,7 @@ describe('the daily job', () => {
     const failed = await step(store, bucket, SLOT);
     expect(failed.due).toBe(SLOT + ERROR_RETRY_MS);
     expect(failed.state?.job?.errors).toBe(1);
-    expect(failed.state?.job?.tables?.filter((table) => table.done).map((table) => table.name)).toEqual([
-      'cleanup_batches',
-      'cleanup_entries',
-      'op_runs',
-    ]);
+    expect(doneTables(failed)).toEqual(['cleanup_batches', 'cleanup_entries', 'op_runs']);
     const steps = await backupJob(store, bucket, SLOT + ERROR_RETRY_MS);
     expect(steps.at(-1)?.state?.status).toBe('ok');
     const rows = backupRows(bucket, json<Manifest>(bucket, `${PREFIX}${MANIFEST}`));
@@ -249,14 +269,13 @@ describe('the daily job', () => {
     seed(other, 10);
     const broken = new MemoryBucket();
     broken.fail('put', 100);
-    let last: Step | undefined;
-    for (let index = 0; index < 3; index++) last = await step(other, broken, SLOT + index * ERROR_RETRY_MS);
+    let last = await threeSteps(other, broken, SLOT);
     expect(last?.state).toMatchObject({ status: 'failed', error_code: 'storage_error', failed_jobs: 1, job: null });
     expect(last?.due).toBe(SLOT + 2 * ERROR_RETRY_MS + FAILED_RETRY_MS);
     let at = last?.due ?? 0;
     for (let job = 1; job < MAX_FAILED_JOBS; job++) {
       if (job > 1) at = last?.due ?? 0;
-      for (let index = 0; index < 3; index++) last = await step(other, broken, at + index * ERROR_RETRY_MS);
+      last = await threeSteps(other, broken, at);
     }
     expect(last?.state).toMatchObject({ status: 'failed', failed_jobs: MAX_FAILED_JOBS });
     expect(last?.due).toBe(nextRun(at + 2 * ERROR_RETRY_MS));

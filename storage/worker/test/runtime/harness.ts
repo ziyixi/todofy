@@ -60,6 +60,9 @@ interface FinishEntry {
   };
 }
 
+/** A JSON-argument call's fields the fake reads: a path, a listing cursor and a page size. */
+type ListArgument = { path?: string; cursor?: string; limit?: number };
+
 export class FakeDropbox {
   readonly files = new Map<string, File>();
   readonly folders = new Set<string>();
@@ -103,242 +106,273 @@ export class FakeDropbox {
     const url = new URL(request.url);
     if (!['api.dropboxapi.com', 'content.dropboxapi.com'].includes(url.hostname))
       throw new Error('unexpected external host in synthetic test');
-    if (url.pathname === '/oauth2/token') {
-      const form = new URLSearchParams(await request.text());
-      if (form.has('client_secret')) throw new Error('PKCE must not use an app secret');
-      if (form.get('grant_type') === 'authorization_code')
-        return Response.json({
-          refresh_token: 'synthetic-private-refresh',
-          access_token: 'synthetic-private-access',
-          expires_in: 3600,
-        });
-      this.refreshes++;
-      if (form.get('refresh_token') !== 'synthetic-private-refresh') throw new Error('wrong synthetic refresh token');
-      return Response.json({ access_token: 'synthetic-private-access', expires_in: 3600 });
-    }
+    if (url.pathname === '/oauth2/token') return this.token(request);
     if (request.headers.get('authorization') !== 'Bearer synthetic-private-access')
       return new Response(null, { status: 401 });
     if (url.pathname === '/2/auth/token/revoke') return new Response('null');
-    if (url.pathname === '/2/users/get_space_usage') {
-      this.spaceReads++;
-      if (this.space === 'missing_scope')
-        return Response.json(
-          {
-            error_summary: 'missing_scope/..',
-            error: { '.tag': 'missing_scope', required_scope: 'account_info.read' },
-          },
-          { status: 401 },
-        );
-      return Response.json({
-        used: this.space.used,
-        allocation: { '.tag': 'individual', allocated: this.space.allocated },
-      });
-    }
-    if (url.pathname === '/2/files/upload_session/start_batch') {
-      const argument = await request.json<{ num_sessions: number }>();
-      this.calls.push({ path: url.pathname, argument });
-      if (this.batchFault === 'start_rate') return Response.json({}, { status: 429, headers: { 'retry-after': '3' } });
-      const session_ids = Array.from(
-        { length: argument.num_sessions },
-        () => 'synthetic-session-' + String(++this.sessionSequence),
-      );
-      for (const id of session_ids) this.sessions.set(id, { bytes: new Uint8Array(), closed: false });
-      return Response.json({ session_ids });
-    }
-    if (url.pathname === '/2/files/upload_session/append_batch') {
-      const argument = JSON.parse(request.headers.get('dropbox-api-arg') ?? '{}') as {
-        entries: AppendEntry[];
-        content_hash: string;
-      };
-      this.calls.push({ path: url.pathname, argument });
-      if (this.batchFault === 'append_rate') return Response.json({}, { status: 429, headers: { 'retry-after': '3' } });
-      const bytes = new Uint8Array(await request.arrayBuffer());
-      if (
-        HASH(bytes) !== argument.content_hash ||
-        argument.entries.reduce((total, entry) => total + entry.length, 0) !== bytes.byteLength
-      )
-        return Response.json({}, { status: 400 });
-      let offset = 0;
-      const entries = argument.entries.map((entry, index) => {
-        const content = bytes.slice(offset, offset + entry.length);
-        offset += entry.length;
-        if (entry.cursor.offset !== 0 || !entry.close || !this.sessions.has(entry.cursor.session_id))
-          throw new Error('invalid synthetic session append');
-        if (this.batchFault === 'append_partial' && index === 1)
-          return { '.tag': 'failure', failure: { '.tag': 'incorrect_offset', correct_offset: 1 } };
-        this.sessions.set(entry.cursor.session_id, { bytes: content, closed: true });
-        return { '.tag': 'success' };
-      });
-      return Response.json({ entries });
-    }
-    if (url.pathname === '/2/files/upload_session/finish_batch_v2') {
-      const argument = await request.json<{ entries: FinishEntry[] }>();
-      this.calls.push({ path: url.pathname, argument });
-      if (this.batchFault === 'finish_rate') return Response.json({}, { status: 429, headers: { 'retry-after': '3' } });
-      const entries = argument.entries.map((entry, index) => {
-        if (
-          entry.commit.mode['.tag'] !== 'add' ||
-          entry.commit.autorename ||
-          !entry.commit.strict_conflict ||
-          !entry.commit.mute
-        )
-          throw new Error('batch lost create-only commit');
-        if (this.batchFault === 'finish_partial' && index === 1)
-          return { '.tag': 'failure', failure: { '.tag': 'path', path: { '.tag': 'insufficient_space' } } };
-        if (this.batchFault === 'finish_failure' && index === 1)
-          return { '.tag': 'failure', failure: { '.tag': 'path', path: { '.tag': 'no_write_permission' } } };
-        if (this.files.has(entry.commit.path) || this.folders.has(entry.commit.path))
-          return {
-            '.tag': 'failure',
-            failure: {
-              '.tag': 'path',
-              path: { '.tag': 'conflict', conflict: { '.tag': this.files.has(entry.commit.path) ? 'file' : 'folder' } },
-            },
-          };
-        const session = this.sessions.get(entry.cursor.session_id);
-        if (!session?.closed || session.bytes.byteLength !== entry.cursor.offset)
-          throw new Error('invalid synthetic finish cursor');
-        const file = { bytes: session.bytes, revision: 'rev' + String(++this.revision) };
-        this.files.set(entry.commit.path, file);
-        return {
-          ...this.metadata(entry.commit.path, file),
-          '.tag': 'success',
-          ...(this.batchFault === 'finish_metadata' && index === 1 ? { content_hash: 'f'.repeat(64) } : {}),
-        };
-      });
-      if (this.batchFault === 'finish_unknown') throw new Error('synthetic unknown commit outcome');
-      return Response.json({ entries });
-    }
-    if (url.pathname === '/2/files/upload') {
-      const argument = JSON.parse(request.headers.get('dropbox-api-arg') ?? '{}') as {
-        path: string;
-        mode: { '.tag': string; update?: string };
-        strict_conflict: boolean;
-        autorename: boolean;
-        content_hash?: string;
-      };
-      this.calls.push({ path: url.pathname, argument });
-      const existing = this.files.get(argument.path);
-      if (!argument.strict_conflict || argument.autorename) throw new Error('upload lost strict CAS');
-      if (this.uploadFault === 'insufficient_space') {
-        await request.body?.cancel();
-        return Response.json({ error_summary: 'path/insufficient_space/..' }, { status: 409 });
-      }
-      if (
-        (argument.mode['.tag'] === 'add' && existing !== undefined) ||
-        (argument.mode['.tag'] === 'update' && existing?.revision !== argument.mode.update)
-      ) {
-        await request.body?.cancel();
-        return Response.json({ error_summary: 'path/conflict/file/' }, { status: 409 });
-      }
-      const bytes = new Uint8Array(await request.arrayBuffer());
-      if (argument.content_hash !== undefined && HASH(bytes) !== argument.content_hash)
-        return new Response(null, { status: 400 });
-      const file = { bytes, revision: 'rev' + String(++this.revision) };
-      this.files.set(argument.path, file);
-      return Response.json(this.metadata(argument.path, file));
-    }
-    if (url.pathname === '/2/files/download') {
-      const argument = JSON.parse(request.headers.get('dropbox-api-arg') ?? '{}') as { path: string };
-      this.calls.push({ path: url.pathname, argument });
-      const file = this.files.get(argument.path);
-      if (file === undefined) return Response.json({ error_summary: 'path/not_found/' }, { status: 409 });
-      const headers = new Headers({
-        'dropbox-api-result': JSON.stringify(this.metadata(argument.path, file)),
-        'accept-ranges': 'bytes',
-      });
-      const range = request.headers.get('range');
-      if (range !== null) {
-        const match = /^bytes=([0-9]+)-([0-9]*)$/.exec(range);
-        if (match !== null) {
-          const start = Number(match[1]);
-          const end = Math.min(
-            match[2] === '' ? file.bytes.byteLength - 1 : Number(match[2]),
-            file.bytes.byteLength - 1,
-          );
-          if (start >= file.bytes.byteLength || start > end)
-            return new Response(null, {
-              status: 416,
-              headers: { 'content-range': 'bytes */' + String(file.bytes.byteLength) },
-            });
-          headers.set('content-range', `bytes ${String(start)}-${String(end)}/${String(file.bytes.byteLength)}`);
-          headers.set('content-length', String(end - start + 1));
-          return new Response(file.bytes.slice(start, end + 1), { status: 206, headers });
-        }
-      }
-      headers.set('content-length', String(file.bytes.byteLength));
-      return new Response(file.bytes.slice(), { headers });
-    }
-    const argument = await request.json<{ path?: string; cursor?: string; limit?: number }>();
+    if (url.pathname === '/2/users/get_space_usage') return this.spaceUsage();
+    if (url.pathname === '/2/files/upload_session/start_batch') return this.startBatch(request, url);
+    if (url.pathname === '/2/files/upload_session/append_batch') return this.appendBatch(request, url);
+    if (url.pathname === '/2/files/upload_session/finish_batch_v2') return this.finishBatch(request, url);
+    if (url.pathname === '/2/files/upload') return this.upload(request, url);
+    if (url.pathname === '/2/files/download') return this.download(request, url);
+    const argument = await request.json<ListArgument>();
     this.calls.push({ path: url.pathname, argument });
-    if (
-      this.listPages !== null &&
-      (url.pathname === '/2/files/list_folder' || url.pathname === '/2/files/list_folder/continue')
-    ) {
-      const index =
-        url.pathname === '/2/files/list_folder'
-          ? 0
-          : this.listPages.findIndex((page) => page.cursor === argument.cursor) + 1;
-      const page = url.pathname.endsWith('/continue') && index === 0 ? undefined : this.listPages[index];
-      return page === undefined
-        ? Response.json({ error_summary: 'path/not_found/' }, { status: 409 })
-        : Response.json(page);
-    }
-    if (url.pathname === '/2/files/move_v2') {
-      // Create-only at the destination, never autorenamed: the cleanup's moves into and out of a namespace's trash.
-      const move = argument as unknown as { from_path: string; to_path: string; autorename: boolean };
-      if (move.autorename) throw new Error('move lost create-only');
-      const file = this.files.get(move.from_path);
-      if (file === undefined) return Response.json({ error_summary: 'from_lookup/not_found/' }, { status: 409 });
-      if (this.files.has(move.to_path)) return Response.json({ error_summary: 'to/conflict/file/' }, { status: 409 });
-      this.files.delete(move.from_path);
-      this.files.set(move.to_path, file);
-      return Response.json({ metadata: { '.tag': 'file', ...this.metadata(move.to_path, file) } });
-    }
-    if (url.pathname === '/2/files/delete_v2') {
-      const remove = argument as unknown as { path: string; parent_rev?: string };
-      const file = this.files.get(remove.path);
-      if (file === undefined) return Response.json({ error_summary: 'path_lookup/not_found/' }, { status: 409 });
-      if (remove.parent_rev !== file.revision)
-        return Response.json({ error_summary: 'path_write/conflict/file/' }, { status: 409 });
-      this.files.delete(remove.path);
-      return Response.json({ metadata: { '.tag': 'file', ...this.metadata(remove.path, file) } });
-    }
-    if (url.pathname === '/2/files/get_metadata') {
-      if (this.folders.has(argument.path ?? ''))
-        return Response.json({ '.tag': 'folder', path_display: argument.path, name: 'synthetic-folder' });
-      const file = this.files.get(argument.path ?? '');
-      return file === undefined
-        ? Response.json({ error_summary: 'path/not_found/' }, { status: 409 })
-        : Response.json({ '.tag': 'file', ...this.metadata(argument.path ?? '', file) });
-    }
-    if (
-      url.pathname === '/2/files/list_folder' ||
-      (url.pathname === '/2/files/list_folder/continue' && argument.cursor?.startsWith('synthetic-page:') === true)
-    ) {
-      // A continuation carries the offset, limit and folder: synthetic-page:<offset>:<limit>:<path>.
-      const continued = url.pathname.endsWith('/continue')
-        ? /^synthetic-page:([0-9]+):([0-9]+):(.*)$/.exec(argument.cursor ?? '')
-        : null;
-      const offset = Number(continued?.[1] ?? 0),
-        limit = Number(continued?.[2] ?? argument.limit ?? 100),
-        root = continued?.[3] ?? argument.path ?? '';
-      const matching = [...this.files]
-        .filter(([path]) => path.startsWith(root + '/'))
-        .sort(([a], [b]) => a.localeCompare(b));
-      const entries = matching
-        .slice(offset, offset + limit)
-        .map(([path, file]) => ({ '.tag': 'file', ...this.metadata(path, file) }));
-      const more = offset + limit < matching.length;
-      return Response.json({
-        entries,
-        has_more: more,
-        cursor: more
-          ? `synthetic-page:${String(offset + limit)}:${String(limit)}:${root}`
-          : 'synthetic-provider-cursor',
-      });
-    }
+    if (url.pathname === '/2/files/move_v2') return this.move(argument);
+    if (url.pathname === '/2/files/delete_v2') return this.remove(argument);
+    if (url.pathname === '/2/files/get_metadata') return this.getMetadata(argument);
+    if (url.pathname === '/2/files/list_folder' || url.pathname === '/2/files/list_folder/continue')
+      return this.list(url, argument);
     throw new Error('unexpected synthetic Dropbox method');
+  }
+
+  /** A listing: the configured pages when there are some, else the stored files under the folder. */
+  private list(url: URL, argument: ListArgument): Response {
+    if (this.listPages !== null) return this.listPage(this.listPages, url, argument);
+    if (url.pathname === '/2/files/list_folder' || argument.cursor?.startsWith('synthetic-page:') === true)
+      return this.listFolder(url, argument);
+    throw new Error('unexpected synthetic Dropbox method');
+  }
+
+  /** The OAuth token endpoint: PKCE codes and refreshes, never an app secret. */
+  private async token(request: Request): Promise<Response> {
+    const form = new URLSearchParams(await request.text());
+    if (form.has('client_secret')) throw new Error('PKCE must not use an app secret');
+    if (form.get('grant_type') === 'authorization_code')
+      return Response.json({
+        refresh_token: 'synthetic-private-refresh',
+        access_token: 'synthetic-private-access',
+        expires_in: 3600,
+      });
+    this.refreshes++;
+    if (form.get('refresh_token') !== 'synthetic-private-refresh') throw new Error('wrong synthetic refresh token');
+    return Response.json({ access_token: 'synthetic-private-access', expires_in: 3600 });
+  }
+
+  /** The account's space, or a token without its scope. */
+  private spaceUsage(): Response {
+    this.spaceReads++;
+    if (this.space === 'missing_scope')
+      return Response.json(
+        {
+          error_summary: 'missing_scope/..',
+          error: { '.tag': 'missing_scope', required_scope: 'account_info.read' },
+        },
+        { status: 401 },
+      );
+    return Response.json({
+      used: this.space.used,
+      allocation: { '.tag': 'individual', allocated: this.space.allocated },
+    });
+  }
+
+  /** Opens one upload session per object. */
+  private async startBatch(request: Request, url: URL): Promise<Response> {
+    const argument = await request.json<{ num_sessions: number }>();
+    this.calls.push({ path: url.pathname, argument });
+    if (this.batchFault === 'start_rate') return Response.json({}, { status: 429, headers: { 'retry-after': '3' } });
+    const session_ids = Array.from(
+      { length: argument.num_sessions },
+      () => 'synthetic-session-' + String(++this.sessionSequence),
+    );
+    for (const id of session_ids) this.sessions.set(id, { bytes: new Uint8Array(), closed: false });
+    return Response.json({ session_ids });
+  }
+
+  /** Fills and closes each session from the body, checked against the batch's content hash. */
+  private async appendBatch(request: Request, url: URL): Promise<Response> {
+    const argument = JSON.parse(request.headers.get('dropbox-api-arg') ?? '{}') as {
+      entries: AppendEntry[];
+      content_hash: string;
+    };
+    this.calls.push({ path: url.pathname, argument });
+    if (this.batchFault === 'append_rate') return Response.json({}, { status: 429, headers: { 'retry-after': '3' } });
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (
+      HASH(bytes) !== argument.content_hash ||
+      argument.entries.reduce((total, entry) => total + entry.length, 0) !== bytes.byteLength
+    )
+      return Response.json({}, { status: 400 });
+    let offset = 0;
+    const entries = argument.entries.map((entry, index) => {
+      const content = bytes.slice(offset, offset + entry.length);
+      offset += entry.length;
+      if (entry.cursor.offset !== 0 || !entry.close || !this.sessions.has(entry.cursor.session_id))
+        throw new Error('invalid synthetic session append');
+      if (this.batchFault === 'append_partial' && index === 1)
+        return { '.tag': 'failure', failure: { '.tag': 'incorrect_offset', correct_offset: 1 } };
+      this.sessions.set(entry.cursor.session_id, { bytes: content, closed: true });
+      return { '.tag': 'success' };
+    });
+    return Response.json({ entries });
+  }
+
+  /** Commits each closed session create-only, or answers the configured fault. */
+  private async finishBatch(request: Request, url: URL): Promise<Response> {
+    const argument = await request.json<{ entries: FinishEntry[] }>();
+    this.calls.push({ path: url.pathname, argument });
+    if (this.batchFault === 'finish_rate') return Response.json({}, { status: 429, headers: { 'retry-after': '3' } });
+    const entries = argument.entries.map((entry, index) => {
+      if (
+        entry.commit.mode['.tag'] !== 'add' ||
+        entry.commit.autorename ||
+        !entry.commit.strict_conflict ||
+        !entry.commit.mute
+      )
+        throw new Error('batch lost create-only commit');
+      if (this.batchFault === 'finish_partial' && index === 1)
+        return { '.tag': 'failure', failure: { '.tag': 'path', path: { '.tag': 'insufficient_space' } } };
+      if (this.batchFault === 'finish_failure' && index === 1)
+        return { '.tag': 'failure', failure: { '.tag': 'path', path: { '.tag': 'no_write_permission' } } };
+      if (this.files.has(entry.commit.path) || this.folders.has(entry.commit.path))
+        return {
+          '.tag': 'failure',
+          failure: {
+            '.tag': 'path',
+            path: { '.tag': 'conflict', conflict: { '.tag': this.files.has(entry.commit.path) ? 'file' : 'folder' } },
+          },
+        };
+      const session = this.sessions.get(entry.cursor.session_id);
+      if (!session?.closed || session.bytes.byteLength !== entry.cursor.offset)
+        throw new Error('invalid synthetic finish cursor');
+      const file = { bytes: session.bytes, revision: 'rev' + String(++this.revision) };
+      this.files.set(entry.commit.path, file);
+      return {
+        ...this.metadata(entry.commit.path, file),
+        '.tag': 'success',
+        ...(this.batchFault === 'finish_metadata' && index === 1 ? { content_hash: 'f'.repeat(64) } : {}),
+      };
+    });
+    if (this.batchFault === 'finish_unknown') throw new Error('synthetic unknown commit outcome');
+    return Response.json({ entries });
+  }
+
+  /** A single upload, create-only or against a revision. */
+  private async upload(request: Request, url: URL): Promise<Response> {
+    const argument = JSON.parse(request.headers.get('dropbox-api-arg') ?? '{}') as {
+      path: string;
+      mode: { '.tag': string; update?: string };
+      strict_conflict: boolean;
+      autorename: boolean;
+      content_hash?: string;
+    };
+    this.calls.push({ path: url.pathname, argument });
+    const existing = this.files.get(argument.path);
+    if (!argument.strict_conflict || argument.autorename) throw new Error('upload lost strict CAS');
+    if (this.uploadFault === 'insufficient_space') {
+      await request.body?.cancel();
+      return Response.json({ error_summary: 'path/insufficient_space/..' }, { status: 409 });
+    }
+    if (
+      (argument.mode['.tag'] === 'add' && existing !== undefined) ||
+      (argument.mode['.tag'] === 'update' && existing?.revision !== argument.mode.update)
+    ) {
+      await request.body?.cancel();
+      return Response.json({ error_summary: 'path/conflict/file/' }, { status: 409 });
+    }
+    const bytes = new Uint8Array(await request.arrayBuffer());
+    if (argument.content_hash !== undefined && HASH(bytes) !== argument.content_hash)
+      return new Response(null, { status: 400 });
+    const file = { bytes, revision: 'rev' + String(++this.revision) };
+    this.files.set(argument.path, file);
+    return Response.json(this.metadata(argument.path, file));
+  }
+
+  /** A download, whole or one byte range. */
+  private download(request: Request, url: URL): Response {
+    const argument = JSON.parse(request.headers.get('dropbox-api-arg') ?? '{}') as { path: string };
+    this.calls.push({ path: url.pathname, argument });
+    const file = this.files.get(argument.path);
+    if (file === undefined) return Response.json({ error_summary: 'path/not_found/' }, { status: 409 });
+    const headers = new Headers({
+      'dropbox-api-result': JSON.stringify(this.metadata(argument.path, file)),
+      'accept-ranges': 'bytes',
+    });
+    const range = request.headers.get('range');
+    if (range !== null) {
+      const match = /^bytes=([0-9]+)-([0-9]*)$/.exec(range);
+      if (match !== null) {
+        const start = Number(match[1]);
+        const end = Math.min(match[2] === '' ? file.bytes.byteLength - 1 : Number(match[2]), file.bytes.byteLength - 1);
+        if (start >= file.bytes.byteLength || start > end)
+          return new Response(null, {
+            status: 416,
+            headers: { 'content-range': 'bytes */' + String(file.bytes.byteLength) },
+          });
+        headers.set('content-range', `bytes ${String(start)}-${String(end)}/${String(file.bytes.byteLength)}`);
+        headers.set('content-length', String(end - start + 1));
+        return new Response(file.bytes.slice(start, end + 1), { status: 206, headers });
+      }
+    }
+    headers.set('content-length', String(file.bytes.byteLength));
+    return new Response(file.bytes.slice(), { headers });
+  }
+
+  /** The configured listing pages, chained by their cursors. */
+  private listPage(listPages: readonly ProviderPage[], url: URL, argument: ListArgument): Response {
+    const index =
+      url.pathname === '/2/files/list_folder' ? 0 : listPages.findIndex((page) => page.cursor === argument.cursor) + 1;
+    const page = url.pathname.endsWith('/continue') && index === 0 ? undefined : listPages[index];
+    return page === undefined
+      ? Response.json({ error_summary: 'path/not_found/' }, { status: 409 })
+      : Response.json(page);
+  }
+
+  /** A create-only move. */
+  private move(argument: ListArgument): Response {
+    // Create-only at the destination, never autorenamed: the cleanup's moves into and out of a namespace's trash.
+    const move = argument as unknown as { from_path: string; to_path: string; autorename: boolean };
+    if (move.autorename) throw new Error('move lost create-only');
+    const file = this.files.get(move.from_path);
+    if (file === undefined) return Response.json({ error_summary: 'from_lookup/not_found/' }, { status: 409 });
+    if (this.files.has(move.to_path)) return Response.json({ error_summary: 'to/conflict/file/' }, { status: 409 });
+    this.files.delete(move.from_path);
+    this.files.set(move.to_path, file);
+    return Response.json({ metadata: { '.tag': 'file', ...this.metadata(move.to_path, file) } });
+  }
+
+  /** A delete against the revision the caller read. */
+  private remove(argument: ListArgument): Response {
+    const remove = argument as unknown as { path: string; parent_rev?: string };
+    const file = this.files.get(remove.path);
+    if (file === undefined) return Response.json({ error_summary: 'path_lookup/not_found/' }, { status: 409 });
+    if (remove.parent_rev !== file.revision)
+      return Response.json({ error_summary: 'path_write/conflict/file/' }, { status: 409 });
+    this.files.delete(remove.path);
+    return Response.json({ metadata: { '.tag': 'file', ...this.metadata(remove.path, file) } });
+  }
+
+  /** A path's metadata: a folder, a file or not found. */
+  private getMetadata(argument: ListArgument): Response {
+    if (this.folders.has(argument.path ?? ''))
+      return Response.json({ '.tag': 'folder', path_display: argument.path, name: 'synthetic-folder' });
+    const file = this.files.get(argument.path ?? '');
+    return file === undefined
+      ? Response.json({ error_summary: 'path/not_found/' }, { status: 409 })
+      : Response.json({ '.tag': 'file', ...this.metadata(argument.path ?? '', file) });
+  }
+
+  /** A recursive listing of the stored files, paged by offset. */
+  private listFolder(url: URL, argument: ListArgument): Response {
+    // A continuation carries the offset, limit and folder: synthetic-page:<offset>:<limit>:<path>.
+    const continued = url.pathname.endsWith('/continue')
+      ? /^synthetic-page:([0-9]+):([0-9]+):(.*)$/.exec(argument.cursor ?? '')
+      : null;
+    const offset = Number(continued?.[1] ?? 0),
+      limit = Number(continued?.[2] ?? argument.limit ?? 100),
+      root = continued?.[3] ?? argument.path ?? '';
+    const matching = [...this.files]
+      .filter(([path]) => path.startsWith(root + '/'))
+      .sort(([a], [b]) => a.localeCompare(b));
+    const entries = matching
+      .slice(offset, offset + limit)
+      .map(([path, file]) => ({ '.tag': 'file', ...this.metadata(path, file) }));
+    const more = offset + limit < matching.length;
+    return Response.json({
+      entries,
+      has_more: more,
+      cursor: more ? `synthetic-page:${String(offset + limit)}:${String(limit)}:${root}` : 'synthetic-provider-cursor',
+    });
   }
 }
 

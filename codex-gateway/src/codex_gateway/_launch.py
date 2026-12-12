@@ -4,6 +4,7 @@ import os
 import signal
 import subprocess
 import sys
+from types import FrameType
 
 RUNTIME_ENV_KEYS = frozenset({"PATH", "HOME", "USER", "LOGNAME", "TMPDIR", "LANG", "LC_ALL", "CODEX_HOME"})
 
@@ -23,7 +24,7 @@ def main() -> None:
         arguments = arguments[2:]
     os.setsid()
 
-    def terminate_group(_signum, _frame):
+    def terminate_group(_signum: int | None, _frame: FrameType | None) -> None:
         os.killpg(os.getpgrp(), signal.SIGKILL)
 
     signal.signal(signal.SIGTERM, terminate_group)

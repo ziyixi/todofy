@@ -65,11 +65,15 @@ export async function readHomeSnapshot(
   return toWire(ReadHomeResponseSchema, fromWire(ReadHomeResponseSchema, response).message);
 }
 
-export function registerContentTools(server: McpServer, env: ContentToolEnv): void {
-  const mail = createMailClient(env);
-  const tasks = createTasksClient(env);
-  registerRecallTools(server, env);
+/** What the mail tools share: the environment and the Mail and Tasks clients. */
+interface ContentTools {
+  readonly env: ContentToolEnv;
+  readonly mail: ReturnType<typeof createMailClient>;
+  readonly tasks: ReturnType<typeof createTasksClient>;
+}
 
+/** Mail digests: the list, one message, and collecting one into Tasks. */
+function registerMailReads(server: McpServer, { mail, tasks }: ContentTools): void {
   server.registerTool(
     'mail_list',
     {
@@ -163,7 +167,10 @@ export function registerContentTools(server: McpServer, env: ContentToolEnv): vo
         true,
       ),
   );
+}
 
+/** Mail dismissal and the cloud status. */
+function registerMailDismiss(server: McpServer, { env, mail }: ContentTools): void {
   server.registerTool(
     'mail_dismiss',
     {
@@ -196,4 +203,13 @@ export function registerContentTools(server: McpServer, env: ContentToolEnv): vo
     },
     () => answer('HOME', async () => ({ ...(await readHomeSnapshot(env)) })),
   );
+}
+
+export function registerContentTools(server: McpServer, env: ContentToolEnv): void {
+  const mail = createMailClient(env);
+  const tasks = createTasksClient(env);
+  registerRecallTools(server, env);
+  const tools: ContentTools = { env, mail, tasks };
+  registerMailReads(server, tools);
+  registerMailDismiss(server, tools);
 }

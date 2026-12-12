@@ -51,20 +51,34 @@ function active(ctx: Context, run: Run | null): run is Run {
 }
 
 function view(ctx: Context, run: Run | null): DiagnosticStatus {
-  const last = run?.report.steps.at(-1);
+  if (run === null) return IDLE;
+  const last = run.report.steps.at(-1);
   return {
-    state: run === null ? 'idle' : run.sentAt > 0 ? 'sent' : active(ctx, run) ? 'running' : 'stopped',
-    runId: run?.report.run_id ?? '',
-    expiresAt: run?.expiresAt ?? 0,
-    stepCount: run?.report.steps.length ?? 0,
-    tabEvents: run?.report.tab_event_count ?? 0,
-    alarmEvents: run?.report.alarm_event_count ?? 0,
-    sentAt: run?.sentAt ?? 0,
+    state: run.sentAt > 0 ? 'sent' : active(ctx, run) ? 'running' : 'stopped',
+    runId: run.report.run_id,
+    expiresAt: run.expiresAt,
+    stepCount: run.report.steps.length,
+    tabEvents: run.report.tab_event_count ?? 0,
+    alarmEvents: run.report.alarm_event_count ?? 0,
+    sentAt: run.sentAt,
     latestStage: last?.stage ?? '',
     latestState: last?.state ?? '',
-    steps: run?.report.steps ?? [],
+    steps: run.report.steps,
   };
 }
+
+const IDLE: DiagnosticStatus = {
+  state: 'idle',
+  runId: '',
+  expiresAt: 0,
+  stepCount: 0,
+  tabEvents: 0,
+  alarmEvents: 0,
+  sentAt: 0,
+  latestStage: '',
+  latestState: '',
+  steps: [],
+};
 
 export function resultType(value: unknown): NonNullable<CaptureDiagnosticStep['result']> {
   if (value === null) return 'null';
@@ -115,6 +129,15 @@ export async function observe(
   return active(ctx, observed) ? observed.report.run_id : null;
 }
 
+/** What the active tab is to the diagnostic: its test page, an extension page, another page or none. */
+function tabSelection(first: chrome.tabs.Tab | undefined) {
+  const test = first !== undefined && !first.incognito && isDiagnosticPage(first.url);
+  const extensionPage =
+    first?.url?.startsWith('chrome-extension:') === true || first?.url?.startsWith('safari-web-extension:') === true;
+  const selection = test ? 'test_page' : first === undefined ? 'none' : extensionPage ? 'extension_page' : 'other_page';
+  return { test, extensionPage, selection } as const;
+}
+
 export async function observeTabs(
   ctx: Context,
   tabs: readonly chrome.tabs.Tab[],
@@ -128,8 +151,7 @@ export async function observeTabs(
   )
     return;
   const first = tabs[0];
-  const test = first !== undefined && !first.incognito && isDiagnosticPage(first.url);
-  const extensionPage = first?.url?.startsWith('chrome-extension:') || first?.url?.startsWith('safari-web-extension:');
+  const { test, extensionPage, selection } = tabSelection(first);
   const leftTestPage = first?.id !== undefined && first.id === run.tabId && !test;
   if (
     leftTestPage ||
@@ -152,7 +174,7 @@ export async function observeTabs(
       state: 'returned',
       result: 'array',
       count: Math.min(tabs.length, 100),
-      selection: test ? 'test_page' : first === undefined ? 'none' : extensionPage ? 'extension_page' : 'other_page',
+      selection,
     },
     undefined,
     run.report.run_id,

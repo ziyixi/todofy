@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import json
 import os
 import re
@@ -75,7 +76,7 @@ def _open(
     body: bytes | None = None,
     media_type: str = "application/json",
     timeout: float = 120.0,
-):
+) -> http.client.HTTPResponse:
     headers = {
         "Authorization": f"Bearer {write_key}",
         "Accept-Encoding": "identity",
@@ -110,7 +111,7 @@ def _open(
         raise DatasetError("MODEL_UNAVAILABLE", "The model endpoint did not answer.") from None
 
 
-def _json_response(response) -> dict[str, Any]:
+def _json_response(response: http.client.HTTPResponse) -> dict[str, Any]:
     with response:
         raw = response.read(1024 * 1024 + 1)
     try:
@@ -148,7 +149,7 @@ def publish_bound_model(
             raise DatasetError("MODEL_EMPTY", "The model package is empty.")
         with snapshot.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        parts = []
+        parts: list[dict[str, Any]] = []
         with snapshot.open("rb") as stream:
             while data := stream.read(SHARD_BYTES):
                 index = len(parts)

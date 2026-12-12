@@ -388,7 +388,7 @@ test('a manual job stores under manual/, keeps only the newest manual backup, se
     finishedAt: at,
   });
   expect(await runBackup(env(), store, at + 1000)).toBe(next);
-  expect(backupNowRefusal(env(), {}, store.state, 0, at + 1000)).toBe('recent_backup');
+  expect(backupNowRefusal(env(), {}, { state: store.state, startedToday: 0, now: at + 1000 })).toBe('recent_backup');
   expect((await bucket.list({ prefix: 'backups/', delimiter: '/' })).delimitedPrefixes).toEqual(
     daily.delimitedPrefixes,
   );
@@ -499,7 +499,10 @@ test('a daily job is stored before its first step reads D1, so a backup_now mean
   const db = {
     prepare: harness.db.prepare.bind(harness.db),
     batch: (statements: D1PreparedStatement[]) => {
-      seen.push(store.state.job?.prefix ?? null, backupNowRefusal(env(), {}, store.state, 0, at));
+      seen.push(
+        store.state.job?.prefix ?? null,
+        backupNowRefusal(env(), {}, { state: store.state, startedToday: 0, now: at }),
+      );
       return harness.db.batch(statements);
     },
   } as unknown as D1Database;

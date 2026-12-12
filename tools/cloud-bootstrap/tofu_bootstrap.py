@@ -6,12 +6,16 @@ import json
 import os
 import shutil
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 
 import infra_state
 from adopt_metadata import prepare
+from bootstrap_inventory import exported_resources, import_hcl, known_imports
 from bootstrap_state import ensure_bucket, state_exists
 from cloud_api import (
+    Fetch,
+    PageFetch,
     create_state_bucket,
     ensure_workers_subdomain,
     list_page,
@@ -20,7 +24,6 @@ from cloud_api import (
 )
 from fresh_collisions import refuse_conflicts, refuse_hostname_conflicts
 from generate import bootstrap_infra_files
-from bootstrap_inventory import exported_resources, import_hcl, known_imports
 from private_input import BootstrapError
 from state_imports import adopt as import_state
 
@@ -64,7 +67,7 @@ def service_token(value: dict) -> dict[str, str]:
     return {field: str(item) for field, item in token.items()}
 
 
-def output(session, name: str) -> dict:
+def output(session: infra_state.Session, name: str) -> dict:
     result = subprocess.run(
         [session.tofu.binary, "output", "-json", name],
         cwd=session.tofu.directory,
@@ -78,24 +81,17 @@ def output(session, name: str) -> dict:
     try:
         value = json.loads(result.stdout)
         if not isinstance(value, dict):
-            raise ValueError
+            raise TypeError
         return value
     except (TypeError, ValueError):
         raise BootstrapError("BOOTSTRAP_OUTPUT_INVALID") from None
 
 
-def run(
-    private: dict,
-    profile: dict,
-    resources: dict,
-    mode: str,
-    parent: Path,
-    *,
-    fetch=request,
-    page_fetch=list_page,
-    session_factory=infra_state.Session,
-    check_only: bool = False,
-) -> tuple[dict, dict]:
+def checked_input(
+    private: dict, profile: dict, resources: dict, mode: str, fetch: Fetch
+) -> tuple[dict, str, str, list[str]]:
+    """The checked infra values, API token, state passphrase and requested creates, after the target and the legacy
+    objects are verified."""
     try:
         if private.get("infra_values", {}).get("account_id") != resources["account_id"]:
             raise BootstrapError("INFRA_ACCOUNT_MISMATCH")
@@ -119,15 +115,13 @@ def run(
         raise BootstrapError("EXTEND_CREATE_ADDRESSES_REQUIRED")
     if values["account_id"] != resources["account_id"]:
         raise BootstrapError("INFRA_ACCOUNT_MISMATCH")
-    ensure_workers_subdomain(
-        token, values["account_id"], profile["workers_dev_subdomain"], mode == "fresh" and not check_only, fetch
-    )
-    env = {"CLOUDFLARE_API_TOKEN": token, "INFRA_STATE_PASSPHRASE": phrase, "PATH": os.environ.get("PATH", "")}
-    work = infra_state.new_work_dir(parent, env, prefix="cloud-bootstrap-")
-    config = work / "config"
-    config.mkdir(mode=0o700)
-    session_work = work / "session"
-    session_work.mkdir(mode=0o700)
+    return values, token, phrase, creates
+
+
+def write_config(
+    config: Path, private: dict, resources: dict, values: dict, *, mode: str, creates: list[str]
+) -> dict[str, str]:
+    """The Infra configuration with the bootstrap's own files and the imports this mode adopts; returns the imports."""
     for path in infra_state.INFRA.glob("*.tf"):
         if path.name != "imports.tf":
             shutil.copyfile(path, config / path.name)
@@ -141,6 +135,32 @@ def run(
             imports.pop(address, None)
     if imports:
         (config / "imports.tf").write_text(import_hcl(imports))
+    return imports
+
+
+def run(
+    private: dict,
+    profile: dict,
+    resources: dict,
+    mode: str,
+    parent: Path,
+    *,
+    fetch: Fetch = request,
+    page_fetch: PageFetch = list_page,
+    session_factory: Callable[..., infra_state.Session] = infra_state.Session,
+    check_only: bool = False,
+) -> tuple[dict, dict]:
+    values, token, phrase, creates = checked_input(private, profile, resources, mode, fetch)
+    ensure_workers_subdomain(
+        token, values["account_id"], profile["workers_dev_subdomain"], mode == "fresh" and not check_only, fetch
+    )
+    env = {"CLOUDFLARE_API_TOKEN": token, "INFRA_STATE_PASSPHRASE": phrase, "PATH": os.environ.get("PATH", "")}
+    work = infra_state.new_work_dir(parent, env, prefix="cloud-bootstrap-")
+    config = work / "config"
+    config.mkdir(mode=0o700)
+    session_work = work / "session"
+    session_work.mkdir(mode=0o700)
+    imports = write_config(config, private, resources, values, mode=mode, creates=creates)
     session = None
     try:
         session = session_factory(environment="production", values=values, work=session_work, env=env, directory=config)
@@ -215,6 +235,6 @@ def run(
         shutil.rmtree(work)
 
 
-def _create_bucket(token: str, account: str, fetch) -> int:
+def _create_bucket(token: str, account: str, fetch: Fetch) -> int:
     create_state_bucket(token, account, fetch)
     return 0

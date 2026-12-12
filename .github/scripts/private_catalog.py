@@ -28,7 +28,7 @@ SHA = re.compile(r"[0-9a-f]{40}")
 SOURCES = ("gitlink", "released")
 
 
-def git(root, *arguments):
+def git(root: str | Path, *arguments: str) -> str:
     result = subprocess.run(
         ["git", "-C", str(root), *arguments],
         capture_output=True,
@@ -40,7 +40,7 @@ def git(root, *arguments):
     return result.stdout.strip()
 
 
-def revision(root):
+def revision(root: str | Path) -> str:
     entry = git(root, "ls-tree", "HEAD", "private")
     match = re.fullmatch(r"160000 commit ([0-9a-f]{40})\tprivate", entry)
     if match is None:
@@ -48,7 +48,15 @@ def revision(root):
     return match[1]
 
 
-def selected(root, source="gitlink", source_sha="", exact="", *, api=None, repository=None):
+def selected(
+    root: str | Path,
+    source: str = "gitlink",
+    source_sha: str = "",
+    exact: str = "",
+    *,
+    api: private_source.Api | None = None,
+    repository: str | None = None,
+) -> str:
     """The private revision to generate from. A non-empty `source_sha` must be the checked source's HEAD; an `exact`
     revision (a repair's recorded one) wins over `source`."""
     if (
@@ -69,7 +77,7 @@ def selected(root, source="gitlink", source_sha="", exact="", *, api=None, repos
     return private_source.released(api, repository, source_sha)[0]
 
 
-def generate(root, output, expected=None):
+def generate(root: str | Path, output: str | Path, expected: str | None = None) -> None:
     """Run the checked private revision's catalogue entry; that revision must be `expected`, by default the gitlink."""
     root, output = Path(root).resolve(), Path(output).resolve()
     if expected is not None and not SHA.fullmatch(expected):
@@ -95,12 +103,12 @@ def generate(root, output, expected=None):
         if result.returncode or not output.is_file() or (output.stat().st_mode & 0o777) != 0o600:
             raise ValueError(GENERATION_ERROR)
         add_capabilities(root / "private", output)
-    except Exception:
+    except Exception:  # noqa: BLE001  # any failure maps to one code, so no private output leaks
         output.unlink(missing_ok=True)
         raise ValueError(GENERATION_ERROR) from None
 
 
-def add_capabilities(private_root, output):
+def add_capabilities(private_root: Path, output: Path) -> None:
     """Adds the private applications' capability reports to the written catalogue, when it has any (a new 0600 file
     replaces it; nothing is printed)."""
     value = json.loads(output.read_text(encoding="utf-8"))
@@ -120,7 +128,7 @@ def add_capabilities(private_root, output):
         staged.unlink(missing_ok=True)
 
 
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("operation", choices=("revision", "generate"))
     parser.add_argument("--source-root", required=True)
@@ -143,7 +151,7 @@ def main():
         generate(args.source_root, args.output, args.revision or None)
 
 
-def exit_code(error):
+def exit_code(error: BaseException) -> str:
     """The fixed code a failure exits with; anything unexpected is a generation failure."""
     code = str(error)
     if isinstance(error, ValueError) and code in {SOURCE_ERROR, GENERATION_ERROR}:
@@ -156,5 +164,5 @@ def exit_code(error):
 if __name__ == "__main__":
     try:
         main()
-    except Exception as error:
+    except Exception as error:  # noqa: BLE001  # any failure maps to an exit code without private output
         sys.exit(exit_code(error))

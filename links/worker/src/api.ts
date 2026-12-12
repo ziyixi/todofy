@@ -206,12 +206,13 @@ function contentOf(
     return 'BAD_REQUEST';
   const target = checkTarget(take('target') ? link.target : (base?.target ?? ''), mode, host);
   if (target === null) return 'INVALID_TARGET';
-  const expire = take('expire_time')
-    ? link.expireTime === undefined
-      ? null
-      : timestampMs(link.expireTime)
-    : (base?.expire_time ?? null);
-  return { target, path_mode: mode, visibility, description, tags, expire_time: expire };
+  return { target, path_mode: mode, visibility, description, tags, expire_time: expireOf(link, take, base) };
+}
+
+/** The stored expire_time: the link's when the mask takes it, else the base's. */
+function expireOf(link: Link, take: (field: string) => boolean, base: LinkContent | null): LinkContent['expire_time'] {
+  if (!take('expire_time')) return base?.expire_time ?? null;
+  return link.expireTime === undefined ? null : timestampMs(link.expireTime);
 }
 
 function contentOrThrow(content: LinkContent | ValueProblem): LinkContent {

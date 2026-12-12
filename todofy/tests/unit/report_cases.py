@@ -57,7 +57,13 @@ def _summary(text: str, count: int, status: str, model: str = MODEL) -> dict[str
 
 
 def _recommendation(
-    tasks: list[dict[str, Any]], count: int, status: str, top_n: int, counts: dict[str, int] | None, model: str = MODEL
+    tasks: list[dict[str, Any]],
+    count: int,
+    status: str,
+    top_n: int,
+    *,
+    counts: dict[str, int] | None,
+    model: str = MODEL,
 ) -> dict[str, Any]:
     return {"tasks": tasks, "count": count, "status": status, "model": model, "top_n": top_n, "counts": counts}
 
@@ -76,32 +82,32 @@ CASES: list[tuple[str, str, dict[str, Any]]] = [
     (
         "recommendation_ok_three_with_carryover",
         "recommendation",
-        _recommendation(TASKS, 5, "ok", 3, {"new_count": 3, "carryover_count": 2}),
+        _recommendation(TASKS, 5, "ok", 3, counts={"new_count": 3, "carryover_count": 2}),
     ),
     (
         "recommendation_ok_none_worth_it",
         "recommendation",
-        _recommendation([], 4, "ok", 10, {"new_count": 4, "carryover_count": 0}),
+        _recommendation([], 4, "ok", 10, counts={"new_count": 4, "carryover_count": 0}),
     ),
     (
         "recommendation_ok_only_carried",
         "recommendation",
-        _recommendation(TASKS[:1], 4, "ok", 1, {"new_count": 0, "carryover_count": 4}),
+        _recommendation(TASKS[:1], 4, "ok", 1, counts={"new_count": 0, "carryover_count": 4}),
     ),
     (
         "recommendation_ok_ten_at_the_limits",
         "recommendation",
-        _recommendation(AT_THE_LIMITS, 1000, "ok", 10, {"new_count": 970, "carryover_count": 30}),
+        _recommendation(AT_THE_LIMITS, 1000, "ok", 10, counts={"new_count": 970, "carryover_count": 30}),
     ),
     (
         "recommendation_empty_window",
         "recommendation",
-        _recommendation([], 0, "empty_window", 3, {"new_count": 0, "carryover_count": 0}, model=""),
+        _recommendation([], 0, "empty_window", 3, counts={"new_count": 0, "carryover_count": 0}, model=""),
     ),
     (
         "recommendation_model_output_invalid",
         "recommendation",
-        _recommendation([], 7, "model_output_invalid", 5, None),
+        _recommendation([], 7, "model_output_invalid", 5, counts=None),
     ),
     ("recommendation_parsed_unusable", "parsed", _parsed("not json", 7, 5, {"new_count": 5, "carryover_count": 2})),
     (

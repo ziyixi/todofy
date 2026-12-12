@@ -79,7 +79,7 @@ export function planViewPatch(value: unknown): PlanViewPatch | undefined {
   const valid = Object.entries(value).every(
     ([key, field]) => Object.hasOwn(FIELDS, key) && FIELDS[key as keyof PlanViewState](field),
   );
-  return valid ? (value as PlanViewPatch) : undefined;
+  return valid ? value : undefined;
 }
 
 /**

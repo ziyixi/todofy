@@ -25,6 +25,7 @@ from research_datasets import (
     connect,
 )
 from research_datasets.training import (
+    TrainingView,
     load_training_bundle,
     slice_training_view,
 )
@@ -157,6 +158,7 @@ def _build_rich_synthetic_version(
         ps: str | None,
         pe: str,
         form: str,
+        *,
         filed: str,
         val: str,
         seq: int = 1,
@@ -201,8 +203,8 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q",
-            "2024-05-01",
-            "100000000",
+            filed="2024-05-01",
+            val="100000000",
         )
         _add_f(
             cik,
@@ -210,10 +212,10 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q",
-            "2024-05-01",
-            "500000000",
+            filed="2024-05-01",
+            val="500000000",
         )
-        _add_f(cik, "Assets", None, "2024-03-31", "10-Q", "2024-05-01", "1000000000")
+        _add_f(cik, "Assets", None, "2024-03-31", "10-Q", filed="2024-05-01", val="1000000000")
         # Restated Q1 2024 in 10-Q/A on restate_filed (2024-06-12)
         _add_f(
             cik,
@@ -221,8 +223,8 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q/A",
-            restate_filed,
-            "60000000",
+            filed=restate_filed,
+            val="60000000",
             seq=2,
         )
         _add_f(
@@ -231,8 +233,8 @@ def _build_rich_synthetic_version(
             "2024-01-01",
             "2024-03-31",
             "10-Q/A",
-            restate_filed,
-            "450000000",
+            filed=restate_filed,
+            val="450000000",
             seq=2,
         )
 
@@ -359,8 +361,8 @@ def _build_rich_synthetic_version(
             "universe_membership": pd.DataFrame(uni_rows),
         },
     )
-    ver._fri_d = fri_d  # type: ignore[attr-defined]
-    ver._mon_d = mon_d  # type: ignore[attr-defined]
+    ver._fri_d = fri_d
+    ver._mon_d = mon_d
     return ver
 
 
@@ -368,7 +370,7 @@ class SdkV27Tests(unittest.TestCase):
     def test_crypto_7x24_weekend_gap_and_btc_beta_strictly_causal(self) -> None:
         sessions = _nyse_sessions(date(2024, 1, 2), 140)
         ver = _build_rich_synthetic_version(sessions=sessions)
-        fri_d: date = ver._fri_d  # type: ignore[attr-defined]
+        fri_d: date = ver._fri_d
         recipe = {
             "schema_version": 1,
             "name": "crypto-test",
@@ -394,7 +396,7 @@ class SdkV27Tests(unittest.TestCase):
             self.assertAlmostEqual(float(wgap_eth), math.log(2850.0 / 3000.0), places=5)
 
             # Ordinary weekday transition (e.g. Monday -> Tuesday) has weekend_gap == 0.0
-            tue_sig_rows = af["signal_session"] == ver._mon_d  # type: ignore[attr-defined]
+            tue_sig_rows = af["signal_session"] == ver._mon_d
             if tue_sig_rows.any():
                 self.assertAlmostEqual(
                     float(X.loc[tue_sig_rows, "crypto_weekend_gap_btc"].iloc[0]),
@@ -460,6 +462,30 @@ class SdkV27Tests(unittest.TestCase):
             self.assertAlmostEqual(float(X.loc[a2_after, "restate_ni_assets"].iloc[0]), -0.04, places=5)
             self.assertTrue(math.isnan(float(X.loc[a2_after, "restate_rev_assets"].iloc[0])))
             self.assertTrue(math.isnan(float(X.loc[a2_after, "restate_rev_count_4q"].iloc[0])))
+
+    def _assert_static_jax_view(self, train: TrainingView) -> None:
+        """The padded JAX tensors of a training view have static shapes, finite values and no immature targets."""
+        # Static TPU-MXU-aligned JAX tensors (pad_to=128)
+        j = train.to_jax(pad_to=128, horizons=(5, 10, 21, 63), as_jax=False)
+        t_weeks = len(j.signal_sessions)
+        self.assertGreater(t_weeks, 5)
+        self.assertEqual(j.x_tab.shape, (t_weeks, 128, train.X.shape[1]))
+        self.assertEqual(j.ind_id.shape, (t_weeks, 128))
+        self.assertEqual(j.valid_mask.shape, (t_weeks, 128))
+        self.assertEqual(j.y_ret.shape, (t_weeks, 128, 4))
+        self.assertEqual(j.trainable_mask.shape, (t_weeks, 128, 4))
+        self.assertEqual(j.y_risk.shape, (t_weeks, 128, 4))
+        self.assertTrue(np.all(np.isfinite(j.x_tab)))
+        self.assertTrue(np.all(np.isfinite(j.y_ret)))
+        self.assertTrue(np.all(np.isfinite(j.y_risk)))
+        # Last week cannot have trainable 21d/63d targets
+        self.assertFalse(bool(j.trainable_mask[-1, :, 2].any()))
+        self.assertFalse(bool(j.trainable_mask[-1, :, 3].any()))
+
+        # Sequence window batch extraction [B, pad_to, 60, 7]
+        seq_b = j.seq_window_batch([t_weeks - 2, t_weeks - 1], window=60)
+        self.assertEqual(seq_b["x_seq"].shape, (2, 128, 60, 7))
+        self.assertTrue(np.all(np.isfinite(seq_b["x_seq"])))
 
     def test_server_training_bundle_http_prefetch_and_zero_leakage_jax_view(
         self,
@@ -607,7 +633,8 @@ class SdkV27Tests(unittest.TestCase):
                 self.assertFalse(bool(train.y.loc[near_end, "trainable_63d"].any()))
                 self.assertTrue(bool(train.y.loc[near_end, "h21_gauss_rank"].isna().all()))
                 self.assertTrue(bool(train.y.loc[near_end, "h63_gauss_rank"].isna().all()))
-                # Earlier row (e.g. 2024-05-31): h5 exits 2024-06-07 <= 2024-06-14 (mature!), h21 exits > 2024-06-14 (immature!)
+                # Earlier row (e.g. 2024-05-31): h5 exits 2024-06-07 <= 2024-06-14 (mature!), h21 exits > 2024-06-14
+                # (immature!)
                 mid_row = train.anchors["signal_session"] == date(2024, 5, 31)
                 if mid_row.any():
                     self.assertTrue(bool(train.y.loc[mid_row, "trainable_5d"].any()))
@@ -616,29 +643,10 @@ class SdkV27Tests(unittest.TestCase):
                 # Zero NaN/Inf in Tier-2 X
                 self.assertTrue(np.all(np.isfinite(train.X.to_numpy(dtype=np.float32))))
 
-                # Static TPU-MXU-aligned JAX tensors (pad_to=128)
-                j = train.to_jax(pad_to=128, horizons=(5, 10, 21, 63), as_jax=False)
-                t_weeks = len(j.signal_sessions)
-                self.assertGreater(t_weeks, 5)
-                self.assertEqual(j.x_tab.shape, (t_weeks, 128, train.X.shape[1]))
-                self.assertEqual(j.ind_id.shape, (t_weeks, 128))
-                self.assertEqual(j.valid_mask.shape, (t_weeks, 128))
-                self.assertEqual(j.y_ret.shape, (t_weeks, 128, 4))
-                self.assertEqual(j.trainable_mask.shape, (t_weeks, 128, 4))
-                self.assertEqual(j.y_risk.shape, (t_weeks, 128, 4))
-                self.assertTrue(np.all(np.isfinite(j.x_tab)))
-                self.assertTrue(np.all(np.isfinite(j.y_ret)))
-                self.assertTrue(np.all(np.isfinite(j.y_risk)))
-                # Last week cannot have trainable 21d/63d targets
-                self.assertFalse(bool(j.trainable_mask[-1, :, 2].any()))
-                self.assertFalse(bool(j.trainable_mask[-1, :, 3].any()))
+                self._assert_static_jax_view(train)
 
-                # Sequence window batch extraction [B, pad_to, 60, 7]
-                seq_b = j.seq_window_batch([t_weeks - 2, t_weeks - 1], window=60)
-                self.assertEqual(seq_b["x_seq"].shape, (2, 128, 60, 7))
-                self.assertTrue(np.all(np.isfinite(seq_b["x_seq"])))
-
-                # Tier-2 fit_end isolation check: modifying future sparse values > fit_end leaves sparse_scales identical
+                # Tier-2 fit_end isolation check: modifying future sparse values > fit_end leaves sparse_scales
+                # identical
                 loaded = load_training_bundle(ds2, progress=False)
                 v1 = slice_training_view(loaded, as_of=as_of_d, fit_end=fit_end_d, pad_to=128)
                 post_fit = loaded.sig_ordinals > fit_end_d.toordinal()

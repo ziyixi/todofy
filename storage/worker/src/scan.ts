@@ -132,7 +132,11 @@ const zero = (): Totals => ({ objects: 0, bytes: 0, recentObjects: 0, recentByte
  * Adds one page's files by namespace and by the first segment of their keys. Every entry is checked before any is
  * added. An object outside a namespace folder counts only in the scan's totals.
  */
-export function addPage(scan: Scan, entries: unknown): void {
+/** A listing page's files: each one's lower-case path, its size and whether it changed since the scan began. */
+function scannedFiles(
+  entries: unknown,
+  start: number,
+): { readonly path: string; readonly size: number; readonly recent: boolean }[] {
   if (!Array.isArray(entries)) throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
   const files: { readonly path: string; readonly size: number; readonly recent: boolean }[] = [];
   for (const value of entries as unknown[]) {
@@ -149,9 +153,13 @@ export function addPage(scan: Scan, entries: unknown): void {
       throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
     }
     const modified = typeof item.server_modified === 'string' ? Date.parse(item.server_modified) : Number.NaN;
-    files.push({ path: item.path_lower, size: item.size, recent: modified >= scan.start - RECENT_MS });
+    files.push({ path: item.path_lower, size: item.size, recent: modified >= start - RECENT_MS });
   }
-  for (const file of files) {
+  return files;
+}
+
+export function addPage(scan: Scan, entries: unknown): void {
+  for (const file of scannedFiles(entries, scan.start)) {
     scan.objects++;
     scan.bytes += file.size;
     const parts = file.path.startsWith(NAMESPACES_ROOT + '/')
@@ -179,6 +187,30 @@ function retryDelay(error: RpcError): number {
  * continuation, so an interrupted run repeats at most one page. Answers when the next run should start, or null
  * once the scan ended or another replaced it. Never throws: a failure ends the scan with its reason.
  */
+/** The scan's next listing page, with a usable cursor when more follow. */
+async function scanPage(
+  scan: Scan,
+  dropbox: Pick<Dropbox, 'scanPage'>,
+): Promise<{ readonly has_more: boolean; readonly cursor: string; readonly entries: unknown }> {
+  const answer =
+    scan.cursor === ''
+      ? await dropbox.scanPage('files/list_folder', {
+          path: NAMESPACES_ROOT,
+          recursive: true,
+          include_deleted: false,
+          include_non_downloadable_files: false,
+          limit: SCAN_PAGE_LIMIT,
+        })
+      : await dropbox.scanPage('files/list_folder/continue', { cursor: scan.cursor });
+  if (
+    typeof answer.has_more !== 'boolean' ||
+    typeof answer.cursor !== 'string' ||
+    (answer.has_more && answer.cursor === '')
+  )
+    throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
+  return { has_more: answer.has_more, cursor: answer.cursor, entries: answer.entries };
+}
+
 export async function runScan(
   store: Pick<Store, 'get' | 'set'>,
   dropbox: Pick<Dropbox, 'scanPage'>,
@@ -200,24 +232,8 @@ export async function runScan(
     if (scan.pages >= SCAN_MAX_PAGES) return end('failed', 'SCAN_PAGE_LIMIT');
     let next: { readonly more: boolean; readonly cursor: string };
     try {
-      const answer =
-        scan.cursor === ''
-          ? await dropbox.scanPage('files/list_folder', {
-              path: NAMESPACES_ROOT,
-              recursive: true,
-              include_deleted: false,
-              include_non_downloadable_files: false,
-              limit: SCAN_PAGE_LIMIT,
-            })
-          : await dropbox.scanPage('files/list_folder/continue', { cursor: scan.cursor });
+      const answer = await scanPage(scan, dropbox);
       if (storedScan(store)?.id !== scan.id) return null;
-      if (
-        typeof answer.has_more !== 'boolean' ||
-        typeof answer.cursor !== 'string' ||
-        (answer.has_more && answer.cursor === '')
-      ) {
-        throw failure(Code.UNAVAILABLE, 'PROVIDER_RESPONSE_INVALID');
-      }
       addPage(scan, answer.entries);
       next = { more: answer.has_more, cursor: answer.cursor };
     } catch (error) {

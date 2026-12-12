@@ -3,6 +3,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { App } from '../src/App';
 import { createPrototype } from './fixture';
 import type { PlusActions, PlusData, PlusSnapshot, View } from '../src/model';
+import { settle } from './setup';
 
 afterEach(cleanup);
 
@@ -25,9 +26,9 @@ function mount(
   );
 }
 function moveButtons() {
-  return screen.getAllByRole('button', {
+  return screen.getAllByRole<HTMLButtonElement>('button', {
     name: /^Move outcome:/u,
-  }) as HTMLButtonElement[];
+  });
 }
 function scheduled(date: string, id: string) {
   return document.querySelector(
@@ -50,15 +51,15 @@ it('keeps the board usable during a refresh and never shows an older read over a
   const { reads, original } = held(actions);
   fireEvent.click(screen.getByRole('button', { name: 'Refresh' }));
   expect(document.querySelector('.plus-page-header .plus-spin')).toBeTruthy();
-  const remove = screen.getByRole('button', {
+  const remove = screen.getByRole<HTMLButtonElement>('button', {
     name: 'Remove from 2026-10-14: Clear out the old development branch',
-  }) as HTMLButtonElement;
+  });
   expect(remove.disabled).toBe(false);
   fireEvent.click(remove);
   await waitFor(() => expect(scheduled('2026-10-14', 'cleanup')).toBeNull());
   actions.load = original;
   // The read began before the write, so it is discarded and read again.
-  await act(async () => reads[0]!(before));
+  await settle(() => reads[0]!(before));
   await waitFor(() => expect(document.querySelector('.plus-page-header .plus-spin')).toBeNull());
   expect(scheduled('2026-10-14', 'cleanup')).toBeNull();
   expect((await actions.load()).days.find((day) => day.date === '2026-10-14')?.taskIds).toEqual([]);
@@ -123,11 +124,11 @@ it('re-reads on returning to the tab only after a minute and without disabling c
     value: 'visible',
   });
   now.mockReturnValue(1_000_000 + 59_000);
-  await visible();
+  visible();
   expect(load).toHaveBeenCalledOnce();
   now.mockReturnValue(1_000_000 + 60_000);
   const { reads, original } = held(actions);
-  await visible();
+  visible();
   expect(actions.load).toHaveBeenCalledOnce();
   expect(
     (
@@ -143,9 +144,9 @@ it('re-reads on returning to the tab only after a minute and without disabling c
 it('keeps a confirmed completion visible but pending until the re-read shows the result', async () => {
   const actions = createPrototype();
   mount(actions, 'focus');
-  const checkbox = (await screen.findByRole('button', {
+  const checkbox = await screen.findByRole<HTMLButtonElement>('button', {
     name: 'Complete task: Write the introduction',
-  })) as HTMLButtonElement;
+  });
   const { reads, original } = held(actions);
   fireEvent.click(checkbox);
   await waitFor(() => expect(checkbox.disabled).toBe(true));
@@ -154,19 +155,15 @@ it('keeps a confirmed completion visible but pending until the re-read shows the
   expect(block.querySelector('[aria-busy=true]')).toBeTruthy();
   expect(screen.getByRole('img', { name: 'Updating…' })).toBeTruthy();
   expect(
-    (
-      screen.getByRole('button', {
-        name: 'Start: Write the introduction',
-      }) as HTMLButtonElement
-    ).disabled,
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Start: Write the introduction',
+    }).disabled,
   ).toBe(true);
   // Other steps stay usable while the completion is re-read.
   expect(
-    (
-      screen.getByRole('button', {
-        name: 'Complete task: Outline three questions for the check-in',
-      }) as HTMLButtonElement
-    ).disabled,
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Complete task: Outline three questions for the check-in',
+    }).disabled,
   ).toBe(false);
   await act(async () => reads[0]!(await original()));
   await waitFor(() => expect(screen.queryByText('Write the introduction')).toBeNull());
@@ -194,16 +191,14 @@ it('paints remembered data at once on re-entry and re-reads it in the background
   expect(document.querySelector('.plus-page-header .plus-spin')).toBeTruthy();
   // It may predate a completion or midnight, so writes wait for this visit's read.
   expect(moveButtons().every((button) => button.disabled)).toBe(true);
-  expect((screen.getByRole('button', { name: 'Refresh' }) as HTMLButtonElement).disabled).toBe(false);
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Refresh' }).disabled).toBe(false);
   const fresh = await original();
   fresh.plan.tasks = fresh.plan.tasks.map((task) => (task.id === 'cleanup' ? { ...task, stage: 'committed' } : task));
-  await act(async () => reads[0]!(fresh));
+  await settle(() => reads[0]!(fresh));
   expect(committed.getByText('Clear out the old development branch')).toBeTruthy();
   expect(moveButtons().some((button) => button.disabled)).toBe(false);
-  expect(kept).toHaveBeenLastCalledWith({
-    data: fresh,
-    readAt: expect.any(Number),
-  });
+  const readAt: unknown = expect.any(Number);
+  expect(kept).toHaveBeenLastCalledWith({ data: fresh, readAt });
 });
 
 it("keeps a remembered other week but follows the server's current week after a rollover", async () => {
@@ -244,25 +239,23 @@ it('does not complete a task again from a board remembered before its re-read la
     name: 'Complete task: Write the introduction',
   });
   const { reads, original } = held(actions);
-  await act(async () => fireEvent.click(checkbox));
+  await settle(() => fireEvent.click(checkbox));
   expect(complete).toHaveBeenCalledOnce();
   // The owner leaves Plus before the re-read lands, then comes back.
   cleanup();
   mount(actions, 'focus', kept, keep);
-  const again = screen.getByRole('button', {
+  const again = screen.getByRole<HTMLButtonElement>('button', {
     name: 'Complete task: Write the introduction',
-  }) as HTMLButtonElement;
+  });
   expect(again.disabled).toBe(true);
   fireEvent.click(again);
   expect(
-    (
-      screen.getByRole('button', {
-        name: 'Start: Write the introduction',
-      }) as HTMLButtonElement
-    ).disabled,
+    screen.getByRole<HTMLButtonElement>('button', {
+      name: 'Start: Write the introduction',
+    }).disabled,
   ).toBe(true);
   const fresh = await original();
-  for (const read of reads) await act(async () => read(fresh));
+  for (const read of reads) await settle(() => read(fresh));
   await waitFor(() => expect(screen.queryByText('Write the introduction')).toBeNull());
   expect(complete).toHaveBeenCalledOnce();
 });
@@ -271,8 +264,8 @@ it('shows only the error when the first read after re-entry fails, and forgets t
   const actions = createPrototype();
   const data = await actions.load();
   const keep = vi.fn();
-  actions.load = vi.fn(async () => {
-    throw new Error('Connection expired or revoked. Open connection settings.');
+  actions.load = vi.fn(() => {
+    return Promise.reject(new Error('Connection expired or revoked. Open connection settings.'));
   });
   mount(actions, 'plan', { data, readAt: 0 }, keep);
   await screen.findByRole('alert');
@@ -294,8 +287,8 @@ it('never lets an older overlapping read replace a newer one', async () => {
   // Another device commits a task between the two reads; the newer read lands first.
   const newer = await original();
   newer.plan.tasks = newer.plan.tasks.map((task) => (task.id === 'cleanup' ? { ...task, stage: 'committed' } : task));
-  await act(async () => reads[1]!(newer));
-  await act(async () => reads[0]!(before));
+  await settle(() => reads[1]!(newer));
+  await settle(() => reads[0]!(before));
   expect(
     within(screen.getByRole('region', { name: 'Committed' })).getByText('Clear out the old development branch'),
   ).toBeTruthy();

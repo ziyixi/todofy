@@ -2,10 +2,9 @@
 
 import argparse
 import json
-from pathlib import Path
 import subprocess
 import tempfile
-
+from pathlib import Path
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

@@ -11,7 +11,6 @@ import type { IngestItem } from '@ziyixi/proto/recall/ingest/v1/ingest_wire';
 import type { Context } from './context.ts';
 import { deleteVisit, queueItem, type Visit } from './db.ts';
 import { SPANS_MAX, VISIT_MAX_MS, VISIT_MIN_FOCUS_MS, VISIT_UNFOCUSED_MS } from './limits.ts';
-import type { PageInfo } from './page.ts';
 
 export const isoTime = (ms: number): string => new Date(ms).toISOString();
 
@@ -20,14 +19,9 @@ export function focusMs(spans: readonly (readonly [number, number])[]): number {
   return spans.reduce((sum, [start, end]) => sum + end - start, 0);
 }
 
-export function newVisit(
-  id: string,
-  tabId: number,
-  documentId: string,
-  page: PageInfo,
-  title: string,
-  at: number,
-): Visit {
+/** A visit with no focus yet, queued at `at`. */
+export function newVisit(opened: Pick<Visit, 'id' | 'tabId' | 'documentId' | 'page' | 'title'>, at: number): Visit {
+  const { id, tabId, documentId, page, title } = opened;
   return { id, tabId, documentId, page, title, spans: [], revision: 0, changed: false, queuedAt: at };
 }
 

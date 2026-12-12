@@ -1,7 +1,6 @@
 """The native graph selects work; the original production locks and ordering still gate writes."""
 
 import hashlib
-from graphlib import TopologicalSorter
 import json
 import os
 import re
@@ -11,6 +10,7 @@ import sys
 import tempfile
 import time
 import unittest
+from graphlib import TopologicalSorter
 from pathlib import Path
 
 import private_lane
@@ -203,11 +203,11 @@ class BazelCI(unittest.TestCase):
         def collect(where, value):
             if isinstance(value, dict):
                 for key, item in value.items():
-                    collect(where + (key,), item)
+                    collect((*where, key), item)
             elif isinstance(value, list):
                 for item in value:
                     collect(
-                        where + (item.get("name") or item.get("id") or "?",) if isinstance(item, dict) else where, item
+                        (*where, item.get("name") or item.get("id") or "?") if isinstance(item, dict) else where, item
                     )
             elif isinstance(value, str) and re.search(r"\breuse_(scope|run_id)\b", value):
                 readers.add((*where, value))
@@ -422,7 +422,7 @@ class BazelCI(unittest.TestCase):
         result, arguments, _ = self.run_with_stub_python(
             script, {"BASE": base, "REUSE_SCOPE": "none", "RELEASE_APP": "tasks", "RESUME": "false"}
         )
-        self.assertEqual(arguments, plain + ["--app", "tasks"])
+        self.assertEqual(arguments, [*plain, "--app", "tasks"])
         for scope in ("", "FULL", "sha", "full; true"):
             with self.subTest(scope=scope):
                 result, arguments, _ = self.run_with_stub_python(
@@ -542,7 +542,7 @@ class BazelCI(unittest.TestCase):
             names.index("Select affected checks and release targets"),
             names.index("Select independent publications and checked artifact reuse"),
         )
-        baseline, script = self.step_script("Select the cumulative comparison base")
+        _baseline, script = self.step_script("Select the cumulative comparison base")
         for probe in ("", "true", "false"):
             with self.subTest(probe=probe):
                 result, arguments, runner_temp = self.run_with_stub_python(script, {"REPOSITORY_CACHE_PROBE": probe})
@@ -692,7 +692,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
         )
 
     def test_the_fast_lane_plans_full_scope_without_bazel_and_every_other_value_keeps_the_released_plan_step(self):
-        step, script = self.step_script("Select affected checks and release targets")
+        _step, script = self.step_script("Select affected checks and release targets")
         base = "b" * 40
         plain = [
             "tools/bazel/ci/plan.py",
@@ -719,8 +719,8 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(
                     arguments,
-                    plain
-                    + [
+                    [
+                        *plain,
                         "--fast-lane",
                         "--verified-plan",
                         runner_temp + "/verified-plan.json",
@@ -790,7 +790,7 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
             "artifact_run_id",
             "artifact_run_url",
         ):
-            self.assertEqual(outputs[key], "${{ steps.releases.outputs.%s }}" % key)
+            self.assertEqual(outputs[key], f"${{{{ steps.releases.outputs.{key} }}}}")
         for name in ("newsletter-deploy", "platform-image", "codex-gateway-image"):
             with self.subTest(job=name):
                 job = str(self.jobs[name])
@@ -918,7 +918,9 @@ python3 tools/bazel/ci/plan.py --base "$BASE" --output bazel-plan.json \\
                     "PIN_RESULT": result,
                     "PIN_REQUIRED": required,
                 }
-                completed = subprocess.run(["bash", "-e", "-c", step["run"]], env=environment, capture_output=True)
+                completed = subprocess.run(
+                    ["bash", "-e", "-c", step["run"]], env=environment, capture_output=True, check=False
+                )
                 self.assertEqual(completed.returncode, status)
 
     # A stand-in for Bazel. It records its arguments and answers `info output_path` with a directory (bazel-out) in
@@ -2022,7 +2024,8 @@ exec "$SYNTHETIC_GIT" "$@"
 
     def test_private_check_gates_the_compiled_ops_policy_without_keeping_it(self):
         """The pinned private revision's compiled ops policy is checked with Home's parser and registry before the
-        private targets run, from runner-local files that never outlive the step, and skipped for a revision without it."""
+        private targets run, from runner-local files that never outlive the step, and skipped for a revision without
+        it."""
         steps = workflow_data(ROOT / ".github/workflows/private-check.yml")["jobs"]["plan"]["steps"]
         names = [step.get("name") for step in steps]
         step = next(
@@ -2722,8 +2725,10 @@ exec "$SYNTHETIC_GIT" "$@"
         self.assertEqual(
             [line.strip() for line in entry["run"].splitlines() if re.search(r"\bpython(?:3(?:\.[0-9]+)?)?\b", line)],
             [
-                'GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py'
-                ' --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?',
+                (
+                    'GITHUB_SHA="$PRIVATE_PARENT_SHA" python3 private/ci/release.py'
+                    ' --operation "$PRIVATE_RELEASE_OPERATION" > "$log" 2>&1 || status=$?'
+                ),
                 'if ! python3 tools/bazel/ci/private_diagnostics.py "$log" 2>/dev/null; then',
             ],
         )
@@ -2864,7 +2869,8 @@ exec "$SYNTHETIC_GIT" "$@"
     def test_a_changed_shared_recipe_holds_every_worker_but_its_canary_on_the_recipe_check(self):
         """releases.py really releases a changed shared recipe's canary and lists its other users for a check_only
         preflight. The check is post-gate and main-only; the canary, named by its BUILD tag, does not wait for it, every
-        other Worker deploy the recipe releases (Home included) does, and neither the gate nor the private publisher waits for it."""
+        other Worker deploy the recipe releases (Home included) does, and neither the gate nor the private publisher
+        waits for it."""
         canaries = sorted(
             path.parent.name for path in ROOT.glob("*/BUILD.bazel") if '"recipe-canary:worker"' in path.read_text()
         )
@@ -3214,8 +3220,7 @@ class PrivateLaneOnly(unittest.TestCase):
         )
         names = [entry.get("id") for entry in changes["steps"]]
         self.assertLess(names.index("private"), names.index("pending"))
-        for event in CI_EVENTS:
-            name, ref, app, resume = CI_EVENTS[event]
+        for event, (name, ref, app, resume) in CI_EVENTS.items():
             context = {
                 "github.ref": ref,
                 "github.event_name": name,

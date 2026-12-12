@@ -170,7 +170,7 @@ export function demoteStep(store: Store, now: number): boolean {
   for (const page of pages) {
     // Too much text: stop once the budget holds. A large database: the whole batch (the tables take the room).
     if (indexed <= INDEXED_TEXT_BUDGET_BYTES && !largeDatabase) break;
-    writeIndexRow(store, page.rowid, page.title, page.url, '', true);
+    writeIndexRow(store, page.rowid, page, '', true);
     store.run(`UPDATE pages SET text_indexed = 0 WHERE rowid = ?`, page.rowid);
     indexed -= page.text_indexed;
   }

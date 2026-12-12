@@ -228,7 +228,8 @@ class CompositeActions(unittest.TestCase):
 
     def test_standard_worker_releases_pass_literal_differences_that_match_their_configs(self):
         """The release actions that call worker-deploy pass each app's differences as literals: the shared steps
-        substitute them into their scripts, so no secret or runtime value may reach one. Each matches the app's files."""
+        substitute them into their scripts, so no secret or runtime value may reach one. Each matches the app's
+        files."""
         literal = {
             "app",
             "worker",
@@ -319,8 +320,9 @@ class CompositeActions(unittest.TestCase):
         self.assertIn('outs = ["tools/private-catalog.mjs"]', build)
 
     def test_home_checks_the_ops_policy_it_deploys_before_the_deploy(self):
-        """A compiled ops policy Home's parser or registry refuses fails the release: the step runs the bundle the archive
-        carries on the secrets file, after the private registration it checks against is attached and before wrangler."""
+        """A compiled ops policy Home's parser or registry refuses fails the release: the step runs the bundle the
+        archive carries on the secrets file, after the private registration it checks against is attached and before
+        wrangler."""
         recipe = yaml.load(
             "steps:\n" + release_jobs()["dashboard-deploy"].split("    steps:\n", 1)[1], Loader=yaml.BaseLoader
         )["steps"]
@@ -499,7 +501,8 @@ class CompositeActions(unittest.TestCase):
             action.write_text(
                 "runs:\n  using: composite\n  steps:\n"
                 "    - name: On\n      if: inputs.flag == 'true'\n      run: echo on\n"
-                "    - name: Off\n      if: inputs.flag != 'true' && inputs.paths != ''\n      run: echo off ${{ inputs.paths }}\n"
+                "    - name: Off\n      if: inputs.flag != 'true' && inputs.paths != ''\n"
+                "      run: echo off ${{ inputs.paths }}\n"
                 "    - name: Always\n      if: always()\n      run: echo always\n"
             )
             call = (
@@ -561,7 +564,10 @@ class CompositeActions(unittest.TestCase):
             action = root / ".github/actions/example/action.yml"
             action.parent.mkdir(parents=True)
             action.write_text("runs:\n  using: composite\n  steps:\n    - run: echo ${{ inputs.value }}\n")
-            call = "    steps:\n      - name: Example\n        uses: ./.github/actions/example\n        with:\n          value: hello\n"
+            call = (
+                "    steps:\n      - name: Example\n        uses: ./.github/actions/example\n"
+                "        with:\n          value: hello\n"
+            )
             self.assertIn("run: echo hello", expand_actions(call, root))
             action.write_text(action.read_text().replace("echo", "printf"))
             self.assertIn("run: printf hello", expand_actions(call, root))

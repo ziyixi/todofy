@@ -18,6 +18,11 @@ js_library(
     srcs = ["setup.ts"],
 )
 
+js_library(
+    name = "react_helpers_ts",
+    srcs = ["react.ts"],
+)
+
 copied_source_files(
     name = "types_srcs",
     srcs = glob(

@@ -10,7 +10,7 @@ from ziyixi_proto.wire_json import field_rules, format_matches
 DAEMON_ALIASES = ("k3s", "cloudflared", "ssh", "cloudflared_platform")
 
 
-def expected_daemons(values):
+def expected_daemons(values: object) -> tuple[str, ...]:
     if (
         not isinstance(values, (tuple, list))
         or not 2 <= len(values) <= 4
@@ -88,7 +88,7 @@ def workloads(text: str) -> tuple[Workload, ...]:
     return tuple(sorted(result, key=lambda item: item.key))
 
 
-def _unique(pairs):
+def _unique(pairs: list[tuple[str, object]]) -> dict[str, object]:
     value = {}
     for key, item in pairs:
         if key in value:

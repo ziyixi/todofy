@@ -1,7 +1,7 @@
 import { updatePaths } from '@ziyixi/proto/field-mask';
 import { create } from '@ziyixi/proto/protobuf';
 import { EmptySchema } from '@ziyixi/proto/protobuf/wkt';
-import { TaskSchema } from '@ziyixi/proto/tasks/ui/v1/task_pb';
+import { TaskSchema, type Task } from '@ziyixi/proto/tasks/ui/v1/task_pb';
 import type {
   CreateTaskRequest,
   UpdateTaskRequest,
@@ -161,19 +161,12 @@ export async function createTask(db: D1Database, input: CreateTaskRequest, now: 
   if (stored === null) throw new Error('Committed task receipt is missing');
   return result(stored);
 }
-export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: number, zone: string) {
-  const hash = await fingerprint('updateTask', input);
-  const previous = await replay(db, input.requestId, hash);
-  if (previous !== null) return result(previous);
-  if (!input.task) invalid();
-  const today = localDate(now, zone);
-  const id = resourceId(input.task.name, 'tasks');
-  const old = await getTask(db, id);
-  checkEtag(old, input.etag);
-  if (!input.updateMask?.paths.length) invalid('An explicit update_mask is required');
-  const requested = updatePaths(input.updateMask);
-  const paths: readonly string[] = requested === '*' ? taskColumns : requested;
-  const values = taskValues(input.task);
+/**
+ * The stored row with the masked fields written over it. A new parent brings its project (and section) unless the
+ * mask sets them; a new project clears the section and parent the mask leaves alone.
+ */
+async function maskedUpdate(db: D1Database, old: TaskRow, task: Task, paths: readonly string[]): Promise<TaskRow> {
+  const values = taskValues(task);
   const updated = { ...old };
   for (const field of paths) {
     if (field === 'dependencies') continue;
@@ -190,6 +183,22 @@ export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: 
     if (!paths.includes('section_id') && !updated.parent_id) updated.section_id = '';
     if (!paths.includes('parent_id')) updated.parent_id = '';
   }
+  return updated;
+}
+
+export async function updateTask(db: D1Database, input: UpdateTaskRequest, now: number, zone: string) {
+  const hash = await fingerprint('updateTask', input);
+  const previous = await replay(db, input.requestId, hash);
+  if (previous !== null) return result(previous);
+  if (!input.task) invalid();
+  const today = localDate(now, zone);
+  const id = resourceId(input.task.name, 'tasks');
+  const old = await getTask(db, id);
+  checkEtag(old, input.etag);
+  if (!input.updateMask?.paths.length) invalid('An explicit update_mask is required');
+  const requested = updatePaths(input.updateMask);
+  const paths: readonly string[] = requested === '*' ? taskColumns : requested;
+  const updated = await maskedUpdate(db, old, input.task, paths);
   const row = {
     ...plannedRow(old, updated, today, paths.includes('stage')),
     revision: old.revision + 1,

@@ -208,6 +208,23 @@ async function fetchObject(get: PullGet, key: string, bytes: number | null): Pro
   return data;
 }
 
+/** Puts one object unless the bucket holds it already: 'created', 'existing' or the code the pull ends with. */
+async function pullObject(
+  bucket: R2Bucket,
+  entry: SourceObject,
+  read: { readonly get: PullGet; readonly manifestKey: string; readonly manifest: Uint8Array },
+): Promise<string> {
+  const there = await bucket.head(entry.key);
+  if (there !== null) return there.size === entry.bytes ? 'existing' : 'copy_conflict';
+  const data =
+    entry.key === read.manifestKey
+      ? read.manifest
+      : await fetchObject(read.get, entry.target ?? entry.key, entry.bytes);
+  if (typeof data === 'string') return data;
+  await bucket.put(entry.key, data);
+  return 'created';
+}
+
 /** One pulling step: 'more', 'done', or the code the pull ends with. */
 async function pullStep(state: PullState, deps: CopyDeps, get: PullGet, bucket: R2Bucket): Promise<string> {
   const prefix = state.prefix ?? '';
@@ -228,15 +245,10 @@ async function pullStep(state: PullState, deps: CopyDeps, get: PullGet, bucket: 
     if (calls >= OBJECTS_PER_STEP || (calls > 0 && bytes + entry.bytes > STEP_BYTES)) return 'more';
     calls += 1;
     bytes += entry.bytes;
-    const there = await bucket.head(entry.key);
-    if (there !== null && there.size === entry.bytes) state.existing += 1;
-    else if (there !== null) return 'copy_conflict';
-    else {
-      const data = entry.key === manifestKey ? manifest : await fetchObject(get, source, entry.bytes);
-      if (typeof data === 'string') return data;
-      await bucket.put(entry.key, data);
-      state.created += 1;
-    }
+    const outcome = await pullObject(bucket, entry, { get, manifestKey, manifest });
+    if (outcome === 'existing') state.existing += 1;
+    else if (outcome === 'created') state.created += 1;
+    else return outcome;
     state.bytes += entry.bytes;
     state.offset += 1;
   }

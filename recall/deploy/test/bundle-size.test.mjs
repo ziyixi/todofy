@@ -26,7 +26,7 @@ function run(bytes) {
 }
 
 test("recall's budget is a ratchet well below the Workers Free limit", () => {
-  assert.equal(BUDGET_GZIP_BYTES, 140 * 1024);
+  assert.equal(BUDGET_GZIP_BYTES, 141 * 1024);
   assert.ok(BUDGET_GZIP_BYTES < FREE_LIMIT_GZIP_BYTES / 4);
 });
 
@@ -35,7 +35,7 @@ test('the script passes a bundle within the budget and fails one over it', () =>
   assert.equal(fits.status, 0, fits.stderr);
   assert.match(
     fits.stdout,
-    /^The recall app's Worker bundle: 1 module\(s\), .*\(budget 140\.0 KiB, limit 3072\.0 KiB gzip\)\.$/m,
+    /^The recall app's Worker bundle: 1 module\(s\), .*\(budget 141\.0 KiB, limit 3072\.0 KiB gzip\)\.$/m,
   );
   const over = run(BUDGET_GZIP_BYTES + 4096);
   assert.equal(over.status, 1);

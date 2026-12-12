@@ -5,6 +5,7 @@ import json
 import os
 import pathlib
 import re
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
@@ -114,7 +115,7 @@ def create_app(
     executor = model_executor or ModelExecutor()
 
     @asynccontextmanager
-    async def lifespan(_app: FastAPI):
+    async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         try:
             yield
         finally:

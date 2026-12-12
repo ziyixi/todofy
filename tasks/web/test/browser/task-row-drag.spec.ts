@@ -1,6 +1,6 @@
 import { test, expect, type APIRequestContext, type Page } from '@playwright/test';
 import { beginTaskDrag, dragTask } from './drag';
-import { createResource } from './seed';
+import { createResource, readTask } from './seed';
 
 async function fixture(request: APIRequestContext) {
   const project = await createResource(request, 'projects', {
@@ -10,7 +10,7 @@ async function fixture(request: APIRequestContext) {
     project,
     create: (values: Record<string, unknown>) =>
       createResource(request, 'tasks', { project_id: project.id, ...values }),
-    read: async (id: string) => (await request.get(`/api/tasks/v1/tasks/${id}`)).json(),
+    read: (id: string) => readTask(request, id),
   };
 }
 function row(page: Page, id: string) {

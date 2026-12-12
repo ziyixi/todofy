@@ -139,7 +139,7 @@ class PrivateTargetIndexTests(unittest.TestCase):
         for name, selected in selections.items():
             for shard_count in (1, 2, 3, 7, 12):
                 with self.subTest(selection=name, shards=shard_count):
-                    targets = selected[:3] + [""] + selected[3:]
+                    targets = [*selected[:3], "", *selected[3:]]
                     self.assertEqual(self.encode(query, targets), (0, "", ""))
                     document = json.loads(self.index.read_text())
                     self.assertEqual(document["universe_count"], len(SYNTHETIC))

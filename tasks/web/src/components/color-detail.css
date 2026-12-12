@@ -11,7 +11,7 @@
   gap: 9px;
   padding: 8px 10px;
   border: 1px solid var(--pc-border);
-  background: white;
+  background: var(--pc-white);
   font-size: 13px;
   text-align: left;
 }
@@ -25,7 +25,7 @@
   height: 12px;
   border-radius: 50%;
   flex: 0 0 12px;
-  box-shadow: inset 0 0 0 1px #0000000a;
+  box-shadow: inset 0 0 0 1px var(--pc-shade-0a);
 }
 .color-picker-positioner {
   z-index: 30;
@@ -34,10 +34,10 @@
   width: var(--anchor-width);
   min-width: 210px;
   max-width: calc(100vw - 32px);
-  background: white;
+  background: var(--pc-white);
   border: 1px solid var(--line);
   border-radius: 8px;
-  box-shadow: 0 5px 24px #00000022;
+  box-shadow: 0 5px 24px var(--pc-shade-22);
   padding: 4px;
   overflow: hidden;
 }
@@ -105,10 +105,10 @@
   gap: 4px;
 }
 .subtask-meta .subtask-overdue {
-  color: #b04a3c;
+  color: var(--pc-todo-fixed-overdue);
 }
 .subtask-meta .subtask-deadline {
-  color: #916c32;
+  color: var(--pc-todo-fixed-deadline);
 }
 .subtask-row.is-completed .subtask-title {
   color: var(--subtle);

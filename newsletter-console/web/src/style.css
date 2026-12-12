@@ -30,7 +30,7 @@
   --serif: var(--pc-font-read);
   --mono: var(--pc-font-mono);
   /* Mail and chart images are drawn for a white page, so they keep one in both schemes. */
-  --light-content: #fff;
+  --light-content: var(--pc-light-content);
 }
 *,
 *::before,
@@ -107,14 +107,6 @@ a {
   text-decoration-thickness: 1px;
   text-underline-offset: 3px;
 }
-a:focus-visible,
-button:focus-visible,
-summary:focus-visible,
-main:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 4px;
-}
 .muted {
   color: var(--muted);
   font-size: 0.87rem;
@@ -159,6 +151,14 @@ button,
   white-space: nowrap;
   cursor: pointer;
   text-decoration: none;
+}
+a:focus-visible,
+button:focus-visible,
+summary:focus-visible,
+main:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 button:hover,
 .button:hover {
@@ -391,6 +391,27 @@ button:disabled {
   border-bottom: 1px solid var(--line);
   font-size: 0.92rem;
 }
+.month-nav a {
+  text-decoration: none;
+}
+.ref-body a {
+  overflow-wrap: anywhere;
+}
+.crumb a {
+  text-decoration: none;
+}
+.budget.near > span {
+  background: var(--warn-bar);
+  opacity: 1;
+}
+.budget.over > span {
+  background: var(--bad-bar);
+  opacity: 1;
+}
+/* A reason keeps its count on its line; the list breaks between reasons. */
+.funnel-table .drop-item > span {
+  white-space: nowrap;
+}
 .rows li > span:first-child {
   color: var(--fg-2);
 }
@@ -419,9 +440,6 @@ button:disabled {
 .counts dd.has-unknown {
   color: var(--unknown);
 }
-.service .muted + .muted {
-  margin-top: 6px;
-}
 
 /* The day strip */
 .legend {
@@ -433,6 +451,13 @@ button:disabled {
 .legend .mark {
   font-weight: 500;
   color: var(--muted);
+}
+.gantt-label .shape {
+  font-size: 0.8rem;
+  color: var(--tone);
+}
+.failure h2 .shape {
+  margin-right: 8px;
 }
 .legend .mark .shape {
   color: var(--tone);
@@ -649,14 +674,6 @@ tbody tr:last-child th {
   background: var(--accent);
   opacity: 0.7;
 }
-.budget.near > span {
-  background: var(--warn-bar);
-  opacity: 1;
-}
-.budget.over > span {
-  background: var(--bad-bar);
-  opacity: 1;
-}
 .budget.none {
   background: transparent;
 }
@@ -709,6 +726,13 @@ tbody tr:last-child th {
   gap: 8px 16px;
   padding: 11px 0;
   border-bottom: 1px solid var(--line);
+}
+.gantt li {
+  min-height: 34px;
+  border-bottom: 1px solid var(--line);
+}
+.run-list li + li {
+  border-top: 1px solid var(--line);
 }
 .dep-rows li:last-child {
   border-bottom: 0;
@@ -793,17 +817,11 @@ tbody tr:last-child th {
   font-size: 0.9rem;
   white-space: nowrap;
 }
-.month-nav a {
-  text-decoration: none;
-}
 .run-list {
   border: 1px solid var(--border);
   border-radius: var(--pc-radius-l);
   background: var(--surface);
   overflow: hidden;
-}
-.run-list li + li {
-  border-top: 1px solid var(--line);
 }
 .run-row {
   display: grid;
@@ -854,9 +872,6 @@ tbody tr:last-child th {
 .crumb {
   font-size: 0.9rem;
 }
-.crumb a {
-  text-decoration: none;
-}
 .run-head .eyebrow {
   letter-spacing: 0.06em;
   margin-bottom: 4px;
@@ -883,9 +898,6 @@ tbody tr:last-child th {
   font-size: 1.1rem;
   color: var(--tone);
   margin-bottom: 10px;
-}
-.failure h2 .shape {
-  margin-right: 8px;
 }
 .failure-prelude {
   color: var(--fg-2);
@@ -914,10 +926,6 @@ tbody tr:last-child th {
   align-items: center;
   gap: 14px;
 }
-.gantt li {
-  min-height: 34px;
-  border-bottom: 1px solid var(--line);
-}
 .gantt li.item {
   min-height: 28px;
   font-size: 0.85rem;
@@ -928,10 +936,6 @@ tbody tr:last-child th {
   align-items: center;
   gap: 6px;
   min-width: 0;
-}
-.gantt-label .shape {
-  font-size: 0.8rem;
-  color: var(--tone);
 }
 .gantt-name {
   font-weight: 600;
@@ -956,6 +960,9 @@ tbody tr:last-child th {
 .gantt-track {
   position: relative;
   height: 34px;
+}
+.gantt-axis .gantt-track {
+  height: 20px;
 }
 .gantt li.item .gantt-track {
   height: 28px;
@@ -1025,9 +1032,6 @@ tbody tr:last-child th {
   font-size: 0.72rem;
   color: var(--muted);
 }
-.gantt-axis .gantt-track {
-  height: 20px;
-}
 .axis-tick {
   position: absolute;
   top: 3px;
@@ -1092,10 +1096,6 @@ tbody tr:last-child th {
 .funnel-table td.num .cell-sub {
   white-space: normal;
 }
-/* A reason keeps its count on its line; the list breaks between reasons. */
-.funnel-table .drop-item > span {
-  white-space: nowrap;
-}
 .funnel-note {
   margin-top: 10px;
 }
@@ -1149,9 +1149,6 @@ tbody tr:last-child th {
 }
 
 /* Model calls */
-.call-table td:first-child strong {
-  font-weight: 600;
-}
 .call-table td:last-child a {
   display: block;
   white-space: nowrap;
@@ -1214,9 +1211,6 @@ tbody tr:last-child th {
 .issue-card:hover {
   border-color: var(--border-strong);
 }
-.issue-card:hover .issue-title {
-  color: var(--accent);
-}
 .issue-meta {
   display: flex;
   align-items: baseline;
@@ -1231,6 +1225,9 @@ tbody tr:last-child th {
   font-weight: 700;
   line-height: 1.4;
   letter-spacing: 0.01em;
+}
+.issue-card:hover .issue-title {
+  color: var(--accent);
 }
 .issue-intro {
   margin-top: 8px;
@@ -1399,6 +1396,10 @@ tbody tr:last-child th {
   border-radius: var(--pc-radius-m);
   background: var(--light-content);
 }
+.personal-items .reader-text {
+  margin-top: 4px;
+  font-size: 0.98rem;
+}
 .reader-chart figcaption .reader-text {
   margin-top: 12px;
 }
@@ -1453,9 +1454,10 @@ tbody tr:last-child th {
 .personal-items strong {
   font-weight: 650;
 }
-.personal-items .reader-text {
-  margin-top: 4px;
-  font-size: 0.98rem;
+
+/* A model call's name in its table. */
+.call-table td:first-child strong {
+  font-weight: 600;
 }
 .ref-list li {
   display: grid;
@@ -1473,9 +1475,6 @@ tbody tr:last-child th {
 }
 .ref-number {
   color: var(--muted);
-}
-.ref-body a {
-  overflow-wrap: anywhere;
 }
 .ref-meta {
   display: block;
@@ -1507,9 +1506,9 @@ tbody tr:last-child th {
 .rail dd {
   font-size: 0.9rem;
 }
-.rail-note {
+.rail .rail-note {
   margin-top: 4px;
-  font-size: 0.78rem !important;
+  font-size: 0.78rem;
   line-height: 1.6;
   color: var(--muted);
 }
@@ -1864,6 +1863,9 @@ a.exception-title {
 .exception-rows .muted {
   margin-top: 2px;
 }
+.service .muted + .muted {
+  margin-top: 6px;
+}
 /* Row headers keep the rows' hairline, and the last row none, like the cells beside them. */
 .budgets tbody tr:last-child th,
 .node-usage tbody tr:last-child th,
@@ -2078,9 +2080,6 @@ footer {
   .deps.wide .dep-rows {
     grid-template-columns: minmax(0, 1fr);
   }
-  .deps.wide .dep-rows li:nth-last-child(2):nth-child(odd) {
-    border-bottom: 1px solid var(--line);
-  }
   /* The model calls become one card per call, each cell under its column's name. */
   .call-table thead {
     display: none;
@@ -2097,9 +2096,6 @@ footer {
     padding: 14px 0;
     border-bottom: 1px solid var(--line);
   }
-  .call-table tbody tr:last-child {
-    border-bottom: 0;
-  }
   .call-table td {
     display: block;
     padding: 0;
@@ -2113,8 +2109,12 @@ footer {
     color: var(--muted);
     margin-bottom: 1px;
   }
-  .call-table td:first-child {
-    grid-column: 1 / -1;
+  .funnel-table td::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 0.72rem;
+    color: var(--muted);
+    margin-bottom: 1px;
   }
   .call-table td:first-child::before {
     display: none;
@@ -2134,6 +2134,9 @@ footer {
     padding: 14px 0;
     border-bottom: 1px solid var(--line);
   }
+  .call-table tbody tr:last-child {
+    border-bottom: 0;
+  }
   .funnel-table tbody tr:last-child {
     border-bottom: 0;
   }
@@ -2144,12 +2147,8 @@ footer {
     border: 0;
     text-align: left;
   }
-  .funnel-table td::before {
-    content: attr(data-label);
-    display: block;
-    font-size: 0.72rem;
-    color: var(--muted);
-    margin-bottom: 1px;
+  .call-table td:first-child {
+    grid-column: 1 / -1;
   }
   .funnel-table th[scope='row'] {
     grid-column: 1 / -1;
@@ -2190,6 +2189,9 @@ footer {
   .gantt-axis {
     grid-template-columns: 5.4em minmax(0, 1fr) 6.2em;
     gap: 8px;
+  }
+  .deps.wide .dep-rows li:nth-last-child(2):nth-child(odd) {
+    border-bottom: 1px solid var(--line);
   }
   .gantt-time {
     font-size: 0.74rem;

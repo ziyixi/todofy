@@ -91,6 +91,31 @@ function rate(delta: number, seconds: number): number | null {
   return delta >= 0 ? delta / seconds : null;
 }
 
+type Put = (key: string, value: number | null) => void;
+
+/** The CPU's busy and iowait shares since the previous counters of the same CPU count. */
+function cpuRates(now: Counters['cpu'], before: Counters['cpu'], put: Put): void {
+  if (!now || !before || before.count !== now.count) return;
+  const total = now.total - before.total;
+  // The kernel may move an idle CPU's time between idle and iowait, so iowait alone can step back; their sum cannot.
+  const quiet = now.idle + now.iowait - before.idle - before.iowait;
+  if (total > 0 && quiet >= 0 && quiet <= total) {
+    put('cpu_percent', (100 * (total - quiet)) / total);
+    put('cpu_iowait_percent', (100 * Math.min(Math.max(now.iowait - before.iowait, 0), quiet)) / total);
+  }
+}
+
+/** The network's byte rates since the previous counters of the same interface count. */
+function networkRates(now: Counters['network'], before: Counters['network'], seconds: number, put: Put): void {
+  if (!now || !before || before.interfaces !== now.interfaces) return;
+  const receive = rate(now.receive - before.receive, seconds);
+  const transmit = rate(now.transmit - before.transmit, seconds);
+  if (receive !== null && transmit !== null) {
+    put('network_receive_bytes_per_second', receive);
+    put('network_transmit_bytes_per_second', transmit);
+  }
+}
+
 /** One sample from a report and the node's previous counters; a reboot, reset or gap yields no rates. */
 export function derive(
   metrics: NodeMetrics,
@@ -100,7 +125,7 @@ export function derive(
   counters: Counters;
 } {
   const sample: Sample = {};
-  const put = (key: string, value: number | null): void => {
+  const put: Put = (key, value) => {
     if (value !== null && Number.isFinite(value)) sample[key] = round(key, value);
   };
   const { cpu, load, memory, network } = metrics;
@@ -127,23 +152,8 @@ export function derive(
   };
   const seconds = previous?.boot_id === metrics.boot_id ? metrics.uptime_seconds - previous.uptime : 0;
   const before = seconds > 0 && seconds <= MAX_RATE_GAP_SECONDS ? previous?.counters : undefined;
-  if (counters.cpu && before?.cpu && before.cpu.count === counters.cpu.count) {
-    const total = counters.cpu.total - before.cpu.total;
-    // The kernel may move an idle CPU's time between idle and iowait, so iowait alone can step back; their sum cannot.
-    const quiet = counters.cpu.idle + counters.cpu.iowait - before.cpu.idle - before.cpu.iowait;
-    if (total > 0 && quiet >= 0 && quiet <= total) {
-      put('cpu_percent', (100 * (total - quiet)) / total);
-      put('cpu_iowait_percent', (100 * Math.min(Math.max(counters.cpu.iowait - before.cpu.iowait, 0), quiet)) / total);
-    }
-  }
-  if (counters.network && before?.network && before.network.interfaces === counters.network.interfaces) {
-    const receive = rate(counters.network.receive - before.network.receive, seconds);
-    const transmit = rate(counters.network.transmit - before.network.transmit, seconds);
-    if (receive !== null && transmit !== null) {
-      put('network_receive_bytes_per_second', receive);
-      put('network_transmit_bytes_per_second', transmit);
-    }
-  }
+  cpuRates(counters.cpu, before?.cpu, put);
+  networkRates(counters.network, before?.network, seconds, put);
   if (load) {
     put('load_1m', load.one_minute);
     put('load_5m', load.five_minutes);

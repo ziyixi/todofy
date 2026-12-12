@@ -51,7 +51,7 @@ export function SetupPage() {
       {setup.isPending ? (
         <Loading />
       ) : setup.isError ? (
-        <ErrorPanel error={setup.error} onRetry={() => setup.refetch()} />
+        <ErrorPanel error={setup.error} onRetry={() => void setup.refetch()} />
       ) : (
         <div className="stack">
           <ModelSettings />

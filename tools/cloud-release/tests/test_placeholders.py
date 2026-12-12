@@ -1,5 +1,5 @@
-"""Placeholders: a release uploads a stand-in only for each bound Worker the account does not have, exporting exactly the
-entrypoints its bindings name, and never touches a Worker that exists."""
+"""Placeholders: a release uploads a stand-in only for each bound Worker the account does not have, exporting exactly
+the entrypoints its bindings name, and never touches a Worker that exists."""
 
 import json
 import sys
@@ -12,7 +12,7 @@ from api import ReleaseError
 from deployments import release_units
 
 sys.path.insert(0, str(Path(__file__).absolute().parents[2] / "service-catalog"))
-from catalog import REPO, load_catalog  # noqa: E402
+from catalog import REPO, load_catalog
 
 ACCOUNT = "a" * 32
 

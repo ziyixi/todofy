@@ -8,7 +8,7 @@ import infra_state
 from private_input import BootstrapError
 
 
-def addresses(session) -> set[str]:
+def addresses(session: infra_state.Session) -> set[str]:
     try:
         result = subprocess.run(
             [session.tofu.binary, "state", "list"],
@@ -25,7 +25,7 @@ def addresses(session) -> set[str]:
     return set(result.stdout.decode().splitlines())
 
 
-def adopt(session, imports: dict[str, str], existed: bool, env: dict[str, str]) -> list[str]:
+def adopt(session: infra_state.Session, imports: dict[str, str], existed: bool, env: dict[str, str]) -> list[str]:
     existing = addresses(session) if existed else set()
     missing = {address: identifier for address, identifier in imports.items() if address not in existing}
     # The count index is a reviewed state-address move, not another live application to import.

@@ -9,6 +9,14 @@ import {
   tasksToday,
   type SeedTask,
 } from './planning-stub';
+import { readTask, jsonBody, type WireTask, sentBody } from './seed';
+
+/** A completion as the page sends it. */
+interface WireCompletion {
+  request_id: string;
+  etag: string;
+  focus_day: string;
+}
 
 test.afterEach(async ({ page }) => {
   await page.unrouteAll({ behavior: 'wait' });
@@ -41,14 +49,14 @@ test("Plan completes an outcome in real D1, which stops its descendant's running
     queues: { [today]: [child] },
   });
   await startTimer(child);
-  const { etag } = await (await request.get(`/api/tasks/v1/tasks/${parent.id}`)).json();
-  const genericWrites: { requestId: string; etag: string; focusDay: string }[] = [];
+  const { etag } = await readTask(request, parent.id);
+  const genericWrites: { requestId: string | null; etag?: string; focusDay?: string }[] = [];
   let reads = 0;
   page.on('request', (event) => {
     const url = new URL(event.url());
     if (url.pathname === `/api/tasks/v1/${parent.name}`) reads++;
     if (url.pathname !== `/api/tasks/v1/${parent.name}:complete`) return;
-    const body = event.postDataJSON() || {};
+    const body = sentBody<WireCompletion>(event);
     genericWrites.push({
       requestId: body.request_id || url.searchParams.get('request_id'),
       etag: body.etag,
@@ -73,7 +81,7 @@ test("Plan completes an outcome in real D1, which stops its descendant's running
     focusDay: today,
   });
   expect(reads).toBe(0);
-  const saved = await (await request.get(`/api/tasks/v1/tasks/${parent.id}`)).json();
+  const saved = await readTask(request, parent.id);
   expect(saved.completed).toBe(true);
   expect(saved.completed_count).toBe(1);
   expect((await readTimer()).state).toBe('idle');
@@ -142,9 +150,12 @@ test.describe("Plan's cards", () => {
       const bounds = (await committed.boundingBox())!;
       if (width === 1440) {
         // Parked, Quarter, Month and Week keep one row of columns.
-        const columns = await page
-          .locator('.review-lane:not([data-lane="committed"])')
-          .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON()));
+        const columns = await page.locator('.review-lane:not([data-lane="committed"])').evaluateAll((nodes) =>
+          nodes.map((node) => {
+            const { x, y, width } = node.getBoundingClientRect();
+            return { x, y, width };
+          }),
+        );
         expect(columns).toHaveLength(4);
         for (const [index, column] of columns.entries()) {
           expect(column.y).toBeCloseTo(columns[0]!.y, 0);
@@ -224,8 +235,8 @@ test.describe("Plan's cards", () => {
       if (match)
         completions.push({
           id: match[1]!,
-          requestId: event.postDataJSON()?.request_id,
-          focusDay: event.postDataJSON()?.focus_day,
+          requestId: sentBody<WireCompletion>(event).request_id ?? '',
+          focusDay: sentBody<WireCompletion>(event).focus_day ?? '',
         });
     });
     // Wide enough for all seven days side by side.
@@ -280,7 +291,7 @@ test.describe("Plan's cards", () => {
     expect([queue?.task_ids ?? [], queue?.done_task_ids]).toEqual([[], [first.id]]);
     for (const task of [parent, first, second]) {
       const saved = await request.get(`/api/tasks/v1/tasks/${task.id}`);
-      expect((await saved.json()).completed).toBe(true);
+      expect((await jsonBody<WireTask>(saved)).completed).toBe(true);
     }
   });
 
@@ -450,8 +461,8 @@ test.describe("Plan's cards", () => {
     });
     const attempts: { requestId: string; focusDay: string }[] = [];
     await page.route(`**/api/tasks/v1/tasks/${task.id}:complete`, (route) => {
-      const body = route.request().postDataJSON();
-      attempts.push({ requestId: body?.request_id, focusDay: body?.focus_day });
+      const body = sentBody<WireCompletion>(route.request());
+      attempts.push({ requestId: body.request_id ?? '', focusDay: body.focus_day ?? '' });
       return attempts.length === 1
         ? route.fulfill({
             status: 503,
@@ -481,6 +492,6 @@ test.describe("Plan's cards", () => {
     expect(attempts[1]).toEqual(attempts[0]);
     expect(attempts[0]!.requestId).toMatch(/^[0-9a-f-]{36}$/u);
     const saved = await request.get(`/api/tasks/v1/tasks/${task.id}`);
-    expect((await saved.json()).completed).toBe(true);
+    expect((await jsonBody<WireTask>(saved)).completed).toBe(true);
   });
 });

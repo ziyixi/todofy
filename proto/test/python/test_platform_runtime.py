@@ -7,7 +7,8 @@ import unittest
 
 from proto_test_support import PROTO, REPO
 from ziyixi_proto.http_routes import HttpBinding, decode_json_body, decode_request, match_path
-from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb, runtime_service_pb as service
+from ziyixi_proto.platform.runtime.v1 import runtime_pb as pb
+from ziyixi_proto.platform.runtime.v1 import runtime_service_pb as service
 from ziyixi_proto.prototest.v1 import prototest_pb as prototest
 from ziyixi_proto.rpc_status import CODE, HTTP_STATUS, RpcError, status_body
 from ziyixi_proto.wire_json import WireJsonError, from_wire, to_wire
@@ -186,8 +187,8 @@ class HttpMetadata(unittest.TestCase):
             with self.subTest(body=body), self.assertRaises(WireJsonError):
                 decode_request(routes["CreateRelease"], "/api/v1/releases", query, body)
         for bad_query in (
-            query + [("request_id", REQUEST_ID)],
-            query + [("release", "override")],
+            [*query, ("request_id", REQUEST_ID)],
+            [*query, ("release", "override")],
             [("release_id", "not-a-uuid"), ("request_id", REQUEST_ID)],
         ):
             with self.subTest(query=bad_query), self.assertRaises(WireJsonError):
@@ -386,7 +387,7 @@ class RpcStatus(unittest.TestCase):
     def test_google_code_and_http_tables_match_the_shared_typescript_runtime(self):
         source = (PROTO / "ts/rpc-status.ts").read_text()
         for name, expected in (("Code", CODE), ("HTTP_STATUS", HTTP_STATUS)):
-            block = re.search(r"export const " + name + r"[^=]*= \{(.*?)\}", source, re.S).group(1)
+            block = re.search(r"export const " + name + r"[^=]*= \{(.*?)\}", source, re.DOTALL).group(1)
             actual = {key: int(value) for key, value in re.findall(r"(\w+): (\d+)", block)}
             self.assertEqual(actual, expected)
         body = status_body(RpcError("NOT_FOUND", "WORKLOAD_NOT_FOUND", "Configured workload was not found."))

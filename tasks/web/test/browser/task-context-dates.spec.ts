@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { seedTask as createTask } from './seed';
+import { seedTask as createTask, readTask } from './seed';
 
 test.use({ serviceWorkers: 'block', timezoneId: 'UTC' });
 async function openDateMenu(page: Page, title: string, property: 'date' | 'deadline') {
@@ -33,7 +33,7 @@ test('context date input saves calendar dates while Steps stay out of ordinary s
   await date.getByRole('button', { name: 'Apply', exact: true }).click();
   await expect(date).not.toBeVisible();
   await expect(page.getByRole('status').filter({ hasText: 'Date saved. Set a time on a Step' })).toBeVisible();
-  const saved = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+  const saved = await readTask(request, task.id);
   expect(saved.due_date).toBe('2044-04-08');
   expect(saved.due_datetime || '').toBe('');
   expect(saved.due_timezone || '').toBe('');
@@ -42,7 +42,7 @@ test('context date input saves calendar dates while Steps stay out of ordinary s
   await page.getByRole('textbox', { name: 'Search tasks', exact: true }).fill(step.title);
   await expect(page.getByText('No matching tasks', { exact: true })).toBeVisible();
   await expect(page.getByText(step.title, { exact: true })).toHaveCount(0);
-  const retained = await (await request.get(`/api/tasks/v1/tasks/${step.id}`)).json();
+  const retained = await readTask(request, step.id);
   expect(retained.kind).toBe('step');
   expect(retained.parent_id).toBe(task.id);
 });
@@ -65,7 +65,7 @@ test('clearing a deadline through its context menu clears its start-ahead days i
   await deadline.getByRole('button', { name: 'No deadline', exact: true }).click();
   await expect(deadline).not.toBeVisible();
   await expect.poll(() => writes).toEqual([`/api/tasks/v1/tasks/${task.id}`]);
-  const saved = await (await request.get(`/api/tasks/v1/tasks/${task.id}`)).json();
+  const saved = await readTask(request, task.id);
   expect(saved.deadline || '').toBe('');
   expect(saved.lead_days ?? 0).toBe(0);
 });

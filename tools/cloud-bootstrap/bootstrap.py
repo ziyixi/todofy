@@ -10,14 +10,22 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(REPO / "infra/scripts"), str(REPO / "tools/cloud-config")]
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "infra/scripts"))
+sys.path.insert(1, str(Path(__file__).resolve().parents[2] / "tools/cloud-config"))
 
-import infra_state  # noqa: E402
-from cloud_profile import ProfileError, load_profile, load_resources, owner_machine_secrets, worker_secret_specs  # noqa: E402
+import infra_state
+from bootstrap_inventory import write_resources
+from cloud_profile import (
+    ProfileError,
+    load_profile,
+    load_resources,
+    owner_machine_secrets,
+    worker_secret_specs,
+)
+from finalize import namespaces
 from github_config import initialize as initialize_github
-from github_secrets import set_production, worker_secret_values  # noqa: E402
-from bootstrap_inventory import write_resources  # noqa: E402
+from github_secrets import set_production, worker_secret_values
+from inventory_pr import create as inventory_pr
 from private_input import (
     BootstrapError,
     generated_secrets,
@@ -26,10 +34,10 @@ from private_input import (
     update_private,
     vps_credentials,
     write_private,
-)  # noqa: E402
-from tofu_bootstrap import run as cloud_bootstrap  # noqa: E402
-from finalize import namespaces  # noqa: E402
-from inventory_pr import create as inventory_pr
+)
+from tofu_bootstrap import run as cloud_bootstrap
+
+REPO = Path(__file__).resolve().parents[2]
 
 # The GitHub secret each captured service token fills: Home presents the platform operations token and Personal MCP
 # accepts its operations token by client id (<PREFIX>_<NAME>, which github_secrets.worker_secret_values copies into the
@@ -49,7 +57,7 @@ GENERATORS = (
 )
 
 
-def event(status: str, **fields) -> None:
+def event(status: str, **fields: object) -> None:
     print(json.dumps({"event": "cloud_bootstrap", "status": status, **fields}, sort_keys=True))
 
 
@@ -168,7 +176,8 @@ def main(argv: list[str] | None = None) -> int:
         connector = private.get("connector_token", private.get("vps", {}).get("connector_token", ""))
         if not isinstance(connector, str) or not connector:
             raise BootstrapError("CONNECTOR_TOKEN_MISSING_RUN_CLOUD")
-        # A fresh environment starts with one token; the release token can be narrowed later (README "Cloudflare token 权限").
+        # A fresh environment starts with one token; the release token can be narrowed later
+        # (README "Cloudflare token 权限").
         configured.update({"CF_DEPLOY_TOKEN": configured.get("CF_API_TOKEN", "")})
         private["github_secrets"] = configured
         update_private(args.private_file, private, REPO)

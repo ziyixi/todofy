@@ -57,7 +57,7 @@ INFRA_PRIVACY_RULES = {"32-hex account or zone ID": ACCOUNT_ID, "email address":
 
 
 class DocMigrationReferences(unittest.TestCase):
-    def test_every_migration_named_in_markdown_exists(self):
+    def test_every_migration_named_in_markdown_exists(self) -> None:
         files = tracked_files()
         documents = [path for path in files if path.endswith(".md")]
         migrations = [path for path in files if MIGRATION.fullmatch(path)]
@@ -67,7 +67,7 @@ class DocMigrationReferences(unittest.TestCase):
 
 
 class DocDevCommands(unittest.TestCase):
-    def test_every_documented_dev_command_pins_its_origin(self):
+    def test_every_documented_dev_command_pins_its_origin(self) -> None:
         commands = dev_commands(markdown_files())
         # The documented entry point is found (the scan still sees it).
         self.assertEqual(missing(["todofy/docs/dev-notes.md"], [path for path, _ in commands]), [])
@@ -75,7 +75,7 @@ class DocDevCommands(unittest.TestCase):
 
 
 class RollbackNote(unittest.TestCase):
-    def test_the_rollback_note_names_every_legacy_variable_and_ci_reads_none(self):
+    def test_the_rollback_note_names_every_legacy_variable_and_ci_reads_none(self) -> None:
         history = (REPO / "docs/history.md").read_text()
         section = history.split("## Committed-config rollback", 1)[1].split("\n#", 1)[0]
         self.assertEqual(set(re.findall(r"`([A-Z][A-Z0-9_]+)`", section)) & LEGACY_VARIABLES, LEGACY_VARIABLES)
@@ -84,12 +84,12 @@ class RollbackNote(unittest.TestCase):
 
 
 class InfraDocPrivacy(unittest.TestCase):
-    def test_no_account_ids_or_emails_in_infra_docs(self):
+    def test_no_account_ids_or_emails_in_infra_docs(self) -> None:
         documents = [path for path in markdown_files() if path.startswith("infra/")]
         self.assertEqual(missing(["infra/README.md"], documents), [])
         self.assertEqual(findings(documents, INFRA_PRIVACY_RULES), [])
 
-    def test_the_infra_scan_never_prints_what_it_found(self):
+    def test_the_infra_scan_never_prints_what_it_found(self) -> None:
         secret_id, address = "0123456789abcdef" * 2, "someone@example.com"
         texts = {"infra/README.md": f"id {secret_id}\nmail {address}\nfine\n"}
         found = findings(texts, INFRA_PRIVACY_RULES, texts.__getitem__)
@@ -103,14 +103,14 @@ class InfraDocPrivacy(unittest.TestCase):
 
 
 class PrivateName(unittest.TestCase):
-    def test_no_markdown_names_the_private_application(self):
+    def test_no_markdown_names_the_private_application(self) -> None:
         documents = markdown_files()
         # Every kind of document is in scope: the root, handoff notes, docs/, app docs, .github and tools.
         required = ["AGENTS.md", "HANDOFF.md", "README.md", "docs/ci-cd.md", "tools/bazel/ci/README.md"]
-        self.assertEqual(missing(required + ["todofy/docs/dev-notes.md"], documents), [])
+        self.assertEqual(missing([*required, "todofy/docs/dev-notes.md"], documents), [])
         self.assertEqual(findings(documents, PRIVATE_NAME_RULES), [])
 
-    def test_the_scan_finds_the_word_and_a_substring_and_never_prints_them(self):
+    def test_the_scan_finds_the_word_and_a_substring_and_never_prints_them(self) -> None:
         word, inside = PRIVATE_TERM.title(), PRIVATE_TERM.upper() + "ISH"
         texts = {
             "docs/probe.md": f"clean\nthe {word} app\n",
@@ -130,7 +130,7 @@ class PrivateName(unittest.TestCase):
         for message in found:
             self.assertNotRegex(message, PRIVATE_SUBSTRING)
 
-    def test_a_missing_document_is_reported_alone_and_masked(self):
+    def test_a_missing_document_is_reported_alone_and_masked(self) -> None:
         documents = ["AGENTS.md", f"docs/{PRIVATE_TERM}.md", "README.md"]
         reported = missing(["AGENTS.md", f"tools/{PRIVATE_TERM.upper()}/README.md", "docs/gone.md"], documents)
         # Only the missing paths, never the documents that were found, and none spells the private name.

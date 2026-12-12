@@ -4,7 +4,7 @@ on:
   # Monthly on the 3rd at 19:41 UTC (11:41 PST / 12:41 PDT): the scratch off-site restore-check, so the private
   # application's /healthz/backup (stale after 35 days) stays green while each month's check passes. A schedule runs
   # restore-check only; every other operation stays dispatch-only.
-  schedule:
+  schedule: # zizmor: ignore[concurrency-limits] operations reach production through private-release.yml's group
     - cron: '41 19 3 * *'
   workflow_dispatch:
     inputs:
@@ -129,7 +129,7 @@ jobs:
       PRIVATE_RECOVERY_SECRETS: ${{ inputs.operation == 'notes-release' && secrets.PRIVATE_RECOVERY_SECRETS || '' }}
     permissions:
       contents: read
-      checks: read
-      packages: write
-      deployments: write
-      id-token: write
+      checks: read # the private release reads the commit's checks
+      packages: write # publishes the private images
+      deployments: write # records the private release
+      id-token: write # the cluster identity of the protected private publisher

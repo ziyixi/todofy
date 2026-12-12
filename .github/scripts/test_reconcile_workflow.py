@@ -12,11 +12,12 @@ import tomllib
 import unittest
 from pathlib import Path
 
+import private_lane
+from workflow_sources import evaluate, job_condition, workflow_data
+
 REPO = Path(__file__).absolute().parents[2]
 sys.path.insert(0, str(REPO / "tools" / "service-catalog"))
-import private_lane
-from catalog import load_catalog  # noqa: E402
-from workflow_sources import evaluate, job_condition, workflow_data
+from catalog import load_catalog  # noqa: E402  # importable once the line above extends sys.path
 
 WORKFLOW = REPO / ".github/workflows/personal-cloud-reconcile.yml"
 LANE = REPO / ".github/workflows/private-deploy.yml"
@@ -80,8 +81,16 @@ class ReconcileWorkflow(unittest.TestCase):
     def test_scheduled_inventory_compares_live_private_sources_without_naming_them(self):
         block = job(self.text, "inventory")
         # Deployment records and CI runs on main, read with the job token only.
-        self.assertIn(
-            "    permissions:\n      contents: read\n      actions: read\n      deployments: read\n    steps:\n", block
+        # Each permission may carry its explanatory comment.
+        commented = r"(?: #.*)?\n"
+        self.assertRegex(
+            block,
+            r"    permissions:\n      contents: read\n"
+            + r"      actions: read"
+            + commented
+            + r"      deployments: read"
+            + commented
+            + r"    steps:\n",
         )
         step = block.split("      - name: Compare the live private sources with the pinned gitlink\n", 1)[1]
         step = step.split("\n      - ", 1)[0]
@@ -280,7 +289,9 @@ class ReconcileWorkflow(unittest.TestCase):
     def test_worker_repair_reuses_last_good_recipe_and_app_locks(self):
         block = job(self.text, "workers")
         self.assertIn("uses: ./.github/workflows/worker-release.yml", block)
-        self.assertIn("permissions:\n      contents: read\n      actions: read\n      deployments: write", block)
+        self.assertRegex(
+            block, r"permissions:\n      contents: read\n      actions: read(?: #.*)?\n      deployments: write"
+        )
         self.assertIn("repair: true", block)
         self.assertIn("check_only: ${{ needs.context.outputs.operation == 'check' }}", block)
         self.assertIn("expected_main_sha: ${{ needs.context.outputs.source_sha }}", block)
@@ -409,6 +420,7 @@ REPOSITORY = "ziyixi/todofy"
 
 
 def event_context(
+    *,
     event="workflow_run",
     name="Private lane",
     conclusion="success",
@@ -433,9 +445,9 @@ def event_context(
 
 
 class ReconcileFollowsTheLane(unittest.TestCase):
-    """Which events reconcile follows: a Private lane run on main that decided, a successful CI run on main the lane does
-    not follow (a dispatch), the daily run and a dispatch on main; every other event is decided at job level, so its
-    run concludes skipped (Home passes over a skipped run, while a success would clear a real failure)."""
+    """Which events reconcile follows: a Private lane run on main that decided, a successful CI run on main the lane
+    does not follow (a dispatch), the daily run and a dispatch on main; every other event is decided at job level, so
+    its run concludes skipped (Home passes over a skipped run, while a success would clear a real failure)."""
 
     @classmethod
     def setUpClass(cls):
@@ -632,7 +644,7 @@ class ReconcileFollowsTheLane(unittest.TestCase):
         leave Workers to CI's release jobs."""
         workers = self.jobs["workers"]
 
-        def compares(event, name, run_event, enabled="true", operation="check", context="success"):
+        def compares(event, name, run_event, enabled="true", operation="check", *, context="success"):
             values = {
                 "github.event_name": event,
                 "github.event.workflow_run.name": name,

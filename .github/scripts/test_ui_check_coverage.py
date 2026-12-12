@@ -18,8 +18,8 @@ import unittest
 from pathlib import Path
 
 REPO = Path(__file__).absolute().parents[2]
-BUNDLES = re.compile(r"^\s*(?:web_package|vite_bundle)\(", re.M)
-CHECK = re.compile(r"^\s*ui_check\(", re.M)
+BUNDLES = re.compile(r"^\s*(?:web_package|vite_bundle)\(", re.MULTILINE)
+CHECK = re.compile(r"^\s*ui_check\(", re.MULTILINE)
 # The website keeps its own browser tests (website/tests/e2e, with axe); the private checkout has its own rules.
 EXCLUDED = ("website/", "private/")
 

@@ -189,7 +189,9 @@ class ModelExecutor:
     async def _open(self, context: ExecutionContext, home: pathlib.Path) -> None:
         sdk = self.sdk
         if sdk is None:
-            import openai_codex as sdk
+            import openai_codex
+
+            sdk = openai_codex
         context.directory = tempfile.TemporaryDirectory(prefix="model-router-")
         workspace = pathlib.Path(context.directory.name)
         context.client = sdk.AsyncCodex(
@@ -235,7 +237,7 @@ class ModelExecutor:
             if not context.closing:
                 await self._close(context)
             raise
-        except Exception as error:
+        except Exception as error:  # noqa: BLE001  # the SDK raises arbitrary types; execution_error maps them
             if not context.closing:
                 await self._close(context)
             if isinstance(error, TimeoutError):
@@ -259,7 +261,7 @@ class ModelExecutor:
         if context:
             try:
                 await self._close(context)
-            except Exception:
+            except Exception:  # noqa: BLE001  # any cleanup failure answers UNAVAILABLE
                 raise RpcError(
                     "UNAVAILABLE",
                     "MODEL_CLEANUP_PENDING",
@@ -273,7 +275,7 @@ class ModelExecutor:
         if context.client is not None:
             try:
                 await asyncio.wait_for(context.client.close(), timeout=5)
-            except Exception:
+            except Exception:  # noqa: BLE001  # a failed close falls back to killing the process
                 if process is None:
                     raise RuntimeError("SDK cleanup failed") from None
         if process is not None:
@@ -306,6 +308,7 @@ class ModelExecutor:
         self.validate_generate(request)
         budget = timeout_ms(request.timeout_ms)
         standalone = not request.conversation
+        context: ExecutionContext | None
         if standalone:
             context = ExecutionContext(
                 options=CreateConversationRequest(
@@ -327,7 +330,9 @@ class ModelExecutor:
                 raise RpcError("ABORTED", "CONVERSATION_BUSY", "Context has an active operation")
         return await self._generate(request, home, context, budget, standalone)
 
-    async def _generate(self, request, home, context, budget, standalone) -> Generation:
+    async def _generate(
+        self, request: GenerateRequest, home: pathlib.Path, context: ExecutionContext, budget: int, standalone: bool
+    ) -> Generation:
         context.task = asyncio.current_task()
         options = context.options
         events = TurnEvents(context.totals, context.turns == 0, options.web_research)
@@ -344,8 +349,8 @@ class ModelExecutor:
                     turn_options["output_schema"] = json.loads(options.output_schema_json)
                 context.turn = await context.thread.turn(request.input, **turn_options)
                 context.turns += 1
-                await events.collect(context.turn)
-                if len(events.output.encode()) > MAX_GENERATION_OUTPUT_BYTES:
+                output = await events.collect(context.turn)
+                if len(output.encode()) > MAX_GENERATION_OUTPUT_BYTES:
                     error = ModelError(
                         code=13,
                         reason="MODEL_OUTPUT_LIMIT",
@@ -353,7 +358,7 @@ class ModelExecutor:
                     )
                 elif options.output_schema_json:
                     try:
-                        decoded = json.loads(events.output)
+                        decoded = json.loads(output)
                         json.dumps(decoded, allow_nan=False)
                         jsonschema.Draft202012Validator(json.loads(options.output_schema_json)).validate(decoded)
                     except (ValueError, TypeError, jsonschema.ValidationError):
@@ -377,7 +382,7 @@ class ModelExecutor:
                 reason="MODEL_UNSUPPORTED_TOOL",
                 message="Model returned an unsupported tool event",
             )
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001  # the SDK raises arbitrary types; execution_error maps them
             error = execution_error(exc)
         finally:
             context.totals = None if events.usage_invalid else events.latest

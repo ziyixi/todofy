@@ -6,7 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, test } from 'vitest';
-import { create, type DescMessage, type JsonObject } from '@bufbuild/protobuf';
+import { create, type JsonObject } from '@bufbuild/protobuf';
 import { BookService } from '../ts/prototest/v1/prototest_pb.ts';
 import { encodeHttpRequest, HttpEncodeError, urlOf } from '../ts/http-client.ts';
 import { httpBindings } from '../ts/http-rule.ts';
@@ -57,7 +57,7 @@ function recorder() {
       method.localName,
       (request: never) => {
         calls.push({ rpc: method.name, input: toWire(method.input, request) });
-        return Promise.resolve(create(method.output as DescMessage));
+        return Promise.resolve(create(method.output));
       },
     ]),
   ) as unknown as ServiceHandlers<ShapeOf<typeof BookService>, undefined>;

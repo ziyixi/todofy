@@ -15,6 +15,7 @@ import {
 } from '../src/weekly-review';
 import { createPrototype } from './fixture';
 import type { PlanState, PlanningTask } from '../src/model';
+import { settle } from './setup';
 
 const planViewRenders = vi.hoisted(() => ({ count: 0 }));
 vi.mock('@ziyixi/planning-ui/PlanView', async (original) => {
@@ -99,7 +100,8 @@ function counted(tasks: PlanningTask[]) {
   const list = new Proxy(tasks, {
     get(target, key, receiver) {
       if (typeof key === 'string' && /^\d+$/u.test(key)) reads.count++;
-      return Reflect.get(target, key, receiver);
+      const value: unknown = Reflect.get(target, key, receiver);
+      return value;
     },
   });
   return { list, reads };
@@ -152,7 +154,7 @@ it('filters a 2,000-task Plan once per complete snapshot and reuses its visibili
   const { list, reads } = counted(tasks);
   const plan = { tasks: list, dependencies: [], laneOrders };
   const visible = planVisibility(plan);
-  expect(visible.hidden.has(tasks[0]!.id)).toBe(true);
+  expect(visible.hidden.has(tasks[0].id)).toBe(true);
   expect(visible.hidden.has(tasks[1]!.id)).toBe(true);
   expect(reads.count).toBeLessThan(4 * tasks.length);
   reads.count = 0;
@@ -173,7 +175,7 @@ it('ticks a running timer without re-rendering the planning board', async () => 
     name: 'Start: Write the introduction',
   });
   vi.useFakeTimers({ now: Date.parse('2026-10-13T12:00:00Z') });
-  await act(async () => {
+  await settle(() => {
     fireEvent.click(start);
   });
   mounted.rerender(<App {...props} view="plan" />);
@@ -194,7 +196,7 @@ it("ticks a running session's logged time on its Focus card without re-rendering
     name: 'Start: Write the introduction',
   });
   vi.useFakeTimers({ now: Date.parse('2026-10-13T12:00:00Z') });
-  await act(async () => {
+  await settle(() => {
     fireEvent.click(start);
   });
   const logged = screen.getByRole('button', {

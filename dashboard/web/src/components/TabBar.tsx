@@ -67,15 +67,14 @@ export function moreSlot(current: TabId, badges: Readonly<Record<TabId, number>>
  * the keyboard, focus moves into the menu; opened by a tap or a click, it stays on 更多 (no ring on a choice not made).
  */
 export function TabBar({ current, badges }: { current: TabId; badges: Readonly<Record<TabId, number>> }) {
-  const [open, setOpen] = useState(false);
+  // The menu is open for the tab it was opened on, so a choice (or any route change) closes it.
+  const [openOn, setOpenOn] = useState<TabId | null>(null);
+  const open = openOn === current;
   const button = useRef<HTMLButtonElement>(null);
   const menu = useRef<HTMLDivElement>(null);
   const byKeyboard = useRef(false);
   const slot = moreSlot(current, badges);
   const SlotIcon = slot.tab?.icon ?? Ellipsis;
-
-  // A choice (or any route change) closes the menu.
-  useEffect(() => setOpen(false), [current]);
 
   useEffect(() => {
     if (!open) return;
@@ -83,12 +82,12 @@ export function TabBar({ current, badges }: { current: TabId; badges: Readonly<R
     function onKey(event: KeyboardEvent) {
       if (event.key !== 'Escape') return;
       event.preventDefault();
-      setOpen(false);
+      setOpenOn(null);
       button.current?.focus();
     }
     function onPointer(event: PointerEvent) {
       const target = event.target as Node;
-      if (!menu.current?.contains(target) && !button.current?.contains(target)) setOpen(false);
+      if (!menu.current?.contains(target) && !button.current?.contains(target)) setOpenOn(null);
     }
     document.addEventListener('keydown', onKey);
     document.addEventListener('pointerdown', onPointer);
@@ -131,7 +130,7 @@ export function TabBar({ current, badges }: { current: TabId; badges: Readonly<R
         onClick={(event) => {
           // A click from Enter or Space has no pointer behind it (detail 0).
           byKeyboard.current = event.detail === 0;
-          setOpen((value) => !value);
+          setOpenOn((value) => (value === current ? null : current));
         }}
       >
         <span className="tab-icon-wrap">
@@ -154,7 +153,7 @@ export function TabBar({ current, badges }: { current: TabId; badges: Readonly<R
                 key={tab.view}
                 href={routeHash({ view: tab.view })}
                 aria-current={current === tab.view ? 'page' : undefined}
-                onClick={() => setOpen(false)}
+                onClick={() => setOpenOn(null)}
               >
                 <Icon size={18} aria-hidden="true" />
                 {tab.label}

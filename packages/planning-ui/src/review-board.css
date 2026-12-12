@@ -92,10 +92,7 @@
      line (16). Nothing is clipped; the content fits by construction. */
   height: 77px;
   padding: 8px;
-  border: 1px solid var(--plus-line) !important;
-  border-left: 3px solid var(--area-color, var(--plus-area-none)) !important;
   border-radius: 6px;
-  background: var(--plus-bg) !important;
   color: var(--plus-text);
   text-align: left;
   cursor: pointer;
@@ -103,22 +100,30 @@
     border-color 120ms ease,
     background-color 120ms ease;
 }
-/* A card stays lit while the pointer is on its handle or its Start. */
-.planning-outcome-card:hover,
-.review-draggable:hover > .planning-outcome-card,
-.planning-commitment:hover > .planning-outcome-card {
-  background: linear-gradient(var(--plus-hover), var(--plus-hover)), var(--plus-bg) !important;
-}
-.planning-outcome-card.is-selected {
-  border-color: var(--plus-accent) !important;
-  border-left-color: var(--area-color, var(--plus-area-none)) !important;
-  background: var(--plus-selected) !important;
-  --plus-muted: var(--plus-selected-text);
+/* The card's frame and fill name .plus-root too, to rank above the `.plus-root button` reset. */
+.plus-root .planning-outcome-card {
+  border: 1px solid var(--plus-line);
+  border-left: 3px solid var(--area-color, var(--plus-area-none));
+  background: var(--plus-bg);
 }
 .planning-outcome-card:focus-visible,
 .review-drag-handle:focus-visible {
   outline: 2px solid var(--plus-accent);
   outline-offset: 2px;
+}
+/* A card stays lit while the pointer is on its handle or its Start. */
+.plus-root .planning-outcome-card:hover,
+.plus-root .review-draggable:hover > .planning-outcome-card,
+.plus-root .planning-commitment:hover > .planning-outcome-card {
+  background: linear-gradient(var(--plus-hover), var(--plus-hover)), var(--plus-bg);
+}
+.planning-outcome-card.is-selected {
+  --plus-muted: var(--plus-selected-text);
+}
+.plus-root .planning-outcome-card.is-selected {
+  border-color: var(--plus-accent);
+  border-left-color: var(--area-color, var(--plus-area-none));
+  background: var(--plus-selected);
 }
 .planning-priority-mark {
   flex: 0 0 14px;
@@ -293,34 +298,36 @@
   place-items: center;
   background: none;
   border: 0;
-  color: var(--plus-muted) !important;
   cursor: grab;
   touch-action: none;
+}
+.plus-root .review-drag-handle {
+  color: var(--plus-muted);
 }
 /* In Week, over its buttons' pointer cursor. */
 .planning-week .review-drag-handle {
   cursor: grab;
 }
-.planning-week .review-drag-handle:focus-visible {
-  outline-offset: 2px;
-}
 .review-drag-handle:active {
   cursor: grabbing;
+}
+.planning-week .review-drag-handle:focus-visible {
+  outline-offset: 2px;
 }
 .review-drag-handle[aria-disabled='true'] {
   opacity: 0.45;
   cursor: default;
 }
 /*
- * Start, over the end of the title's first line (the card's border and padding, 9px in), where the
- * title fades into the card's own background. As on Todoist's own task rows it shows on hover or
+ * Start, over the end of the title's first line and left of the card's complete button (35px in), where
+ * the title fades into the card's own background. As on Todoist's own task rows it shows on hover or
  * keyboard focus only, so at rest the title has the card's full width; hidden by opacity alone, it
  * stays in the tab order and the accessibility tree. While it cannot be used it stays hidden.
  */
 .plus-root .review-card-action {
   position: absolute;
   top: 9px;
-  right: 9px;
+  right: 35px;
   padding: 0 0 0 14px;
   font-size: 12px;
   line-height: 19.5px;
@@ -332,6 +339,9 @@
 .plus-root .review-card-action:disabled {
   opacity: 0;
 }
+.plus-root .review-card-action:hover {
+  text-decoration: underline;
+}
 .plus-root .review-draggable:hover .review-card-action {
   background:
     linear-gradient(to right, transparent, var(--plus-hover) 12px),
@@ -339,9 +349,6 @@
 }
 .plus-root .review-draggable:is(:hover, :has(:focus-visible)) .review-card-action:enabled {
   opacity: 1;
-}
-.plus-root .review-card-action:hover {
-  text-decoration: underline;
 }
 @media (hover: none) {
   .plus-root .review-card-action:enabled {
@@ -402,7 +409,4 @@
   position: absolute;
   top: 10px;
   right: 9px;
-}
-.plus-root .review-card-action {
-  right: 35px;
 }

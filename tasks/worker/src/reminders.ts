@@ -32,11 +32,20 @@ const CURSOR_KEY = 'reminders.cursor';
 const SUMMARY_KEY = 'reminders.summary_day';
 const NEXT_KEY = 'reminders.next';
 
+/** What each reminder key of the jobs object's storage holds. */
+export interface ReminderStore {
+  [SETTINGS_KEY]: Partial<ReminderValues>;
+  [VAPID_KEY]: VapidKeys;
+  [DEVICES_KEY]: DeviceRecord[];
+  [CURSOR_KEY]: number;
+  [SUMMARY_KEY]: string;
+  [NEXT_KEY]: number;
+}
+/** The jobs object's synchronous storage (ctx.storage.kv), read and written only at the reminder keys. */
 export interface ReminderKv {
-  // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters -- the shape of ctx.storage.kv.get<T>
-  get<T = unknown>(key: string): T | undefined;
-  put(key: string, value: unknown): void;
-  delete(key: string): boolean;
+  get<K extends keyof ReminderStore>(key: K): ReminderStore[K] | undefined;
+  put<K extends keyof ReminderStore>(key: K, value: ReminderStore[K]): void;
+  delete(key: keyof ReminderStore): boolean;
 }
 export interface ReminderValues {
   timed: boolean;
@@ -79,7 +88,7 @@ interface Send {
 }
 
 export function readSettings(kv: ReminderKv): ReminderValues {
-  return { ...DEFAULT_SETTINGS, ...kv.get<Partial<ReminderValues>>(SETTINGS_KEY) };
+  return { ...DEFAULT_SETTINGS, ...kv.get(SETTINGS_KEY) };
 }
 export function writeSettings(kv: ReminderKv, values: ReminderValues): ReminderValues {
   kv.put(SETTINGS_KEY, values);
@@ -88,14 +97,14 @@ export function writeSettings(kv: ReminderKv, values: ReminderValues): ReminderV
 }
 /** The VAPID key pair, made the first time a caller needs it. */
 export async function vapidKeys(kv: ReminderKv): Promise<VapidKeys> {
-  const stored = kv.get<VapidKeys>(VAPID_KEY);
+  const stored = kv.get(VAPID_KEY);
   if (stored) return stored;
   const keys = await newVapidKeys();
   kv.put(VAPID_KEY, keys);
   return keys;
 }
 export function readDevices(kv: ReminderKv): DeviceRecord[] {
-  return kv.get<DeviceRecord[]>(DEVICES_KEY) ?? [];
+  return kv.get(DEVICES_KEY) ?? [];
 }
 function writeDevices(kv: ReminderKv, devices: DeviceRecord[]): void {
   if (devices.length) kv.put(DEVICES_KEY, devices);
@@ -298,7 +307,7 @@ export function summarySend(rows: TodayRow[]): Send | undefined {
 function summaryPlan(kv: ReminderKv, settings: ReminderValues, now: number, zone: string) {
   const today = localDate(now, zone);
   const at = atLocal(today, settings.summaryHour, zone);
-  const done = !settings.dailySummary || kv.get<string>(SUMMARY_KEY) === today;
+  const done = !settings.dailySummary || kv.get(SUMMARY_KEY) === today;
   const reached = now >= at;
   let next = Infinity;
   if (settings.dailySummary) next = done || reached ? atLocal(addDays(today, 1), settings.summaryHour, zone) : at;
@@ -309,12 +318,12 @@ function summaryPlan(kv: ReminderKv, settings: ReminderValues, now: number, zone
 export async function runReminders(env: Env, kv: ReminderKv, now: number): Promise<{ next: number; pushes: number }> {
   const devices = readDevices(kv);
   if (!devices.length) return { next: Infinity, pushes: 0 };
-  const cached = kv.get<number>(NEXT_KEY);
+  const cached = kv.get(NEXT_KEY);
   if (cached !== undefined && cached > now) return { next: cached, pushes: 0 };
   const settings = readSettings(kv);
   const zone = accountZone(env);
   const lead = settings.timedLeadMinutes * MINUTE;
-  const from = Math.max(kv.get<number>(CURSOR_KEY) ?? now, now - LATE_MS);
+  const from = Math.max(kv.get(CURSOR_KEY) ?? now, now - LATE_MS);
   const summary = summaryPlan(kv, settings, now, zone);
   let facts;
   try {

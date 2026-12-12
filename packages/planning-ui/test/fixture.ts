@@ -279,24 +279,24 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
     return structuredClone({ days: range, tasks, today });
   }
   return {
-    async load(week = planningWeekStart(plan.week)) {
+    load(week = planningWeekStart(plan.week)) {
       focus = { ...focus, ...days.find((day) => day.date === focus.date)! };
-      return structuredClone({ plan, focus, days: weekDays(week) });
+      return Promise.resolve(structuredClone({ plan, focus, days: weekDays(week) }));
     },
-    async loadDays(week) {
-      return named(weekDays(week));
+    loadDays(week) {
+      return Promise.resolve(named(weekDays(week)));
     },
-    async readPlan() {
+    readPlan() {
       const metadata: Partial<PlanState> = structuredClone(plan);
       delete metadata.tasks;
       delete metadata.dependencies;
-      return metadata as PlanMetadata;
+      return Promise.resolve(metadata as PlanMetadata);
     },
     // The weekly review's facts: two pending mails and this week's review task.
-    async readWeeklyReview() {
-      return { reviewTaskId: 'weekly-review', mailboxPendingCount: 2 };
+    readWeeklyReview() {
+      return Promise.resolve({ reviewTaskId: 'weekly-review', mailboxPendingCount: 2 });
     },
-    async updateTask(item, { stage, area, active, parked, ...switches }) {
+    updateTask(item, { stage, area, active, parked, ...switches }) {
       // As Tasks saves planning state: the stage is the saved stage, and each switch sets
       // or clears its flag. In progress clears must start and missing lead; setting aside comes
       // last, with no stage and not in progress.
@@ -333,17 +333,17 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
         ...plan,
         tasks: plan.tasks.map((task) => (task.id === item.id ? saved(task) : task)),
       };
-      return structuredClone(plan.tasks.find((task) => task.id === item.id)!);
+      return Promise.resolve(structuredClone(plan.tasks.find((task) => task.id === item.id)!));
     },
-    async setWeeklyBet(next, fields = ['text']) {
+    setWeeklyBet(next, fields = ['text']) {
       // As Tasks answers UpdateWeeklyBet: the saved text is a replay, only this week and the next
       // take a write, and only from the etag shown.
       const saved = weeklyBet(plan.weeklyBets, next.weekStart, next.area);
       const text = fields.includes('text') ? betText(next.text) : saved.text;
       const keyResultId = fields.includes('key_result_id') ? (next.keyResultId ?? '') : saved.keyResultId;
-      if (saved.text === text && saved.keyResultId === keyResultId) return structuredClone(saved);
-      if (![plan.week, addDays(plan.week, 7)].includes(next.weekStart)) throw new BetNotSaved('ended');
-      if (next.etag !== saved.etag) throw new BetNotSaved('changed');
+      if (saved.text === text && saved.keyResultId === keyResultId) return Promise.resolve(structuredClone(saved));
+      if (![plan.week, addDays(plan.week, 7)].includes(next.weekStart)) return Promise.reject(new BetNotSaved('ended'));
+      if (next.etag !== saved.etag) return Promise.reject(new BetNotSaved('changed'));
       const bet = {
         ...saved,
         text,
@@ -352,9 +352,9 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
         etag: String(Number(saved.etag || 0) + 1),
       };
       plan = { ...plan, weeklyBets: withBets(plan.weeklyBets, [bet]) };
-      return structuredClone(bet);
+      return Promise.resolve(structuredClone(bet));
     },
-    async createSteps(item, drafts) {
+    createSteps(item, drafts) {
       // As Todoist appends sub-tasks: after the parent's other children.
       const last = Math.max(
         0,
@@ -370,16 +370,16 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
         }),
       );
       plan = { ...plan, tasks: [...plan.tasks, ...created] };
-      return created.map((step) => step.id);
+      return Promise.resolve(created.map((step) => step.id));
     },
-    async updateLead(item, deadline, leadDays) {
+    updateLead(item, deadline, leadDays) {
       plan = {
         ...plan,
         tasks: plan.tasks.map((task) => (task.id === item.id ? { ...task, deadline, leadDays } : task)),
       };
-      return structuredClone(plan.tasks.find((task) => task.id === item.id)!);
+      return Promise.resolve(structuredClone(plan.tasks.find((task) => task.id === item.id)!));
     },
-    async deleteTask(item) {
+    deleteTask(item) {
       plan = {
         ...plan,
         tasks: plan.tasks.filter((task) => task.id !== item.id),
@@ -390,8 +390,10 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
         taskIds: day.taskIds.filter((id) => id !== item.id),
         completedTaskIds: day.completedTaskIds.filter((id) => id !== item.id),
       }));
+
+      return Promise.resolve();
     },
-    async completeTask(item, _requestId, focusDay) {
+    completeTask(item, _requestId, focusDay) {
       // As Tasks settles a completion: a related session's day, else the given day or today.
       const settled = focus.timer?.taskId === item.id ? focus.timer.day : focusDay || today;
       plan = {
@@ -423,10 +425,12 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
             }
           : day,
       );
+
+      return Promise.resolve();
     },
     // As Tasks keeps the set, by ID: one it has stays as it is, done or not, unless `added`
     // restarts it, and a new one holds (the limits are left out).
-    async setDependencies(item, prerequisiteIds, added) {
+    setDependencies(item, prerequisiteIds, added) {
       const own = plan.dependencies.filter((other) => other.taskId === item.id);
       const saved = prerequisiteIds.map((id) => {
         const kept = own.find((other) => other.prerequisiteId === id);
@@ -438,21 +442,21 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
         ...plan,
         dependencies: [...plan.dependencies.filter((other) => other.taskId !== item.id), ...saved],
       };
-      return structuredClone({ forTask: item.id, dependencies: saved });
+      return Promise.resolve(structuredClone({ forTask: item.id, dependencies: saved }));
     },
-    async addToDay(id, date) {
+    addToDay(id, date) {
       days = days.map((day) =>
         day.date === date && !day.taskIds.includes(id) ? { ...day, taskIds: [...day.taskIds, id] } : day,
       );
-      return structuredClone(days.filter((day) => day.date === date));
+      return Promise.resolve(structuredClone(days.filter((day) => day.date === date)));
     },
-    async removeFromDay(id, date) {
+    removeFromDay(id, date) {
       days = days.map((day) =>
         day.date === date ? { ...day, taskIds: day.taskIds.filter((value) => value !== id) } : day,
       );
-      return structuredClone(days.filter((day) => day.date === date));
+      return Promise.resolve(structuredClone(days.filter((day) => day.date === date)));
     },
-    async moveTaskToDay(id, source, target, beforeId) {
+    moveTaskToDay(id, source, target, beforeId) {
       days = days.map((day) => {
         if (day.date === target.date) {
           const taskIds = day.taskIds.filter((value) => value !== id);
@@ -464,9 +468,11 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
         }
         return source?.date === day.date ? { ...day, taskIds: day.taskIds.filter((value) => value !== id) } : day;
       });
-      return structuredClone(days.filter((day) => day.date === target.date || day.date === source?.date));
+      return Promise.resolve(
+        structuredClone(days.filter((day) => day.date === target.date || day.date === source?.date)),
+      );
     },
-    async updateEstimate(item, minutes) {
+    updateEstimate(item, minutes) {
       // A write of the task: its etag changes.
       const etag = crypto.randomUUID();
       plan = {
@@ -485,9 +491,9 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
         ...focus,
         estimates: { ...focus.estimates, [item.id]: minutes },
       };
-      return { estimate: { taskId: item.id, minutes }, etag };
+      return Promise.resolve({ estimate: { taskId: item.id, minutes }, etag });
     },
-    async timer(action, taskId, _focus, _targetSeconds, area = 'unassigned') {
+    timer(action, taskId, _focus, { area = 'unassigned' } = {}) {
       const seconds = focus.timer
         ? focus.timer.elapsedSeconds +
           (focus.timer.status === 'running' ? Math.floor((Date.now() - Date.parse(focus.timer.startedAt)) / 1000) : 0)
@@ -509,17 +515,17 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
                 etag: crypto.randomUUID(),
               },
       };
-      return { timerEtag: focus.timerEtag, timer: focus.timer };
+      return Promise.resolve({ timerEtag: focus.timerEtag, timer: focus.timer });
     },
-    async readFocus(date) {
+    readFocus(date) {
       let day = days.find((item) => item.date === date);
       if (!day) {
         day = { date, taskIds: [], completedTaskIds: [], entries: [] };
         days = [...days, day];
       }
-      return named([day]);
+      return Promise.resolve(named([day]));
     },
-    async addEntry(entry) {
+    addEntry(entry) {
       const saved: FocusEntry = {
         ...entry,
         id: crypto.randomUUID(),
@@ -527,9 +533,9 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
         etag: '1',
       };
       days = days.map((day) => (day.date === saved.date ? { ...day, entries: [...day.entries, saved] } : day));
-      return structuredClone({ savedEntry: saved });
+      return Promise.resolve(structuredClone({ savedEntry: saved }));
     },
-    async updateEntry(entry, seconds) {
+    updateEntry(entry, seconds) {
       const saved = {
         ...entry,
         seconds,
@@ -539,16 +545,16 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
         ...day,
         entries: day.entries.map((item) => (item.id === entry.id ? saved : item)),
       }));
-      return structuredClone({ savedEntry: saved });
+      return Promise.resolve(structuredClone({ savedEntry: saved }));
     },
-    async deleteEntry(entry) {
+    deleteEntry(entry) {
       days = days.map((day) => ({
         ...day,
         entries: day.entries.filter((item) => item.id !== entry.id),
       }));
-      return { deletedEntry: { id: entry.id, date: entry.date } };
+      return Promise.resolve({ deletedEntry: { id: entry.id, date: entry.date } });
     },
-    async reorderTasks(ordered, movedId, lane) {
+    reorderTasks(ordered, movedId, lane) {
       // As Tasks reorders: the moved task's siblings among these take their existing positions in
       // this order (never in Waiting or Parked), and the lane keeps the order of those still active.
       const listed = ordered.flatMap((item) => plan.tasks.find((task) => task.id === item.id) ?? []);
@@ -572,10 +578,12 @@ export function createPrototype(fullBoard = false, today = '2026-10-13'): PlusAc
       }
       const ids = listed.map((task) => task.id);
       if (lane) plan = withLaneOrder(plan, lane, ids);
-      return structuredClone({
-        reordered: ids.map((id) => plan.tasks.find((task) => task.id === id)!),
-        ...(lane ? { lane: { lane, taskIds: ids } } : {}),
-      });
+      return Promise.resolve(
+        structuredClone({
+          reordered: ids.map((id) => plan.tasks.find((task) => task.id === id)!),
+          ...(lane ? { lane: { lane, taskIds: ids } } : {}),
+        }),
+      );
     },
   };
 }

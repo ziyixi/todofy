@@ -1,5 +1,5 @@
 import { expect, test, type CDPSession, type Locator } from '@playwright/test';
-import { createResource } from './seed';
+import { createResource, readTask } from './seed';
 
 test.use({
   serviceWorkers: 'block',
@@ -54,7 +54,7 @@ test('on a phone a swipe right completes, a swipe left opens Date, a short swipe
   const dated = await createResource(request, 'tasks', {
     title: `Synthetic swipe date ${run}`,
   });
-  const read = async (id: string) => (await request.get(`/api/tasks/v1/tasks/${id}`)).json();
+  const read = (id: string) => readTask(request, id);
   await page.goto('/#/inbox');
   const row = (title: string) => page.locator('.task-row').filter({ has: page.getByText(title, { exact: true }) });
   await expect(row(dated.title)).toBeVisible();

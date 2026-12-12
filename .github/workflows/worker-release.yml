@@ -39,8 +39,8 @@ on:
 
 permissions:
   contents: read
-  actions: read
-  deployments: write
+  actions: read # downloads the checked Worker artifact
+  deployments: write # records the production deployment # zizmor: ignore[excessive-permissions] both jobs record a deployment
 
 env:
   CI: 'true'
@@ -361,8 +361,8 @@ jobs:
     environment: production
     permissions:
       contents: read
-      actions: read
-      deployments: write
+      actions: read # reads the release runs the receipt is checked against
+      deployments: write # records the production deployment
     concurrency:
       group: ${{ inputs.app }}-production
       cancel-in-progress: false

@@ -12,18 +12,22 @@ import datetime as dt
 import importlib.util
 import json
 import os
-from pathlib import Path
 import re
 import shutil
 import stat
 import sys
 import tempfile
 import uuid
+from collections.abc import Iterator, Mapping
+from pathlib import Path
+from typing import IO, Any, NoReturn, Protocol
 
 if "mailhero_backup" in sys.modules:
     legacy = sys.modules["mailhero_backup"]
 else:
     spec = importlib.util.spec_from_file_location("mailhero_backup", Path(__file__).with_name("mailhero_backup.py"))
+    if spec is None or spec.loader is None:
+        raise ImportError("mailhero_backup.py is missing beside native_backup.py")
     legacy = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = legacy
     spec.loader.exec_module(legacy)
@@ -44,32 +48,47 @@ FIXED_PATHS = {
 }
 
 
-def valid_hash(value):
+class Api(Protocol):
+    """The backup API calls a native download makes: the legacy Client, or a synthetic test double."""
+
+    def json(self, action: str, query: Mapping[str, object] | None = None) -> tuple[Any, bytes]: ...
+
+    def download(
+        self, action: str, query: Mapping[str, object], target: IO[bytes], expected_size: int, *, expected_hash: str
+    ) -> object: ...
+
+
+def valid_hash(value: object) -> bool:
     return isinstance(value, str) and HASH.fullmatch(value) is not None
 
 
-def valid_int(value, low, high):
+def valid_int(value: object, low: int, high: int) -> bool:
     return type(value) is int and low <= value <= high
 
 
-def date(value):
+def date(value: object) -> dt.datetime:
     try:
-        result = dt.datetime.fromisoformat(value.replace("Z", "+00:00"))
+        if not isinstance(value, str):
+            # The same error datetime.fromisoformat raises; it is not caught below.
+            raise TypeError("fromisoformat: argument must be str")
+        result = dt.datetime.fromisoformat(value)
         require(result.tzinfo is not None, "native_invalid_timestamp")
         return result
     except (ValueError, AttributeError, OverflowError):
         raise legacy.BackupError("native_invalid_timestamp") from None
 
 
-def strict_json(raw):
-    def pairs(items):
-        result = {}
+def strict_json(raw: bytes) -> Any:
+    """Decoded JSON (each caller checks its shape) that refuses duplicate keys and non-finite numbers."""
+
+    def pairs(items: list[tuple[str, Any]]) -> dict[str, Any]:
+        result: dict[str, Any] = {}
         for key, value in items:
             require(key not in result, "native_duplicate_json_key")
             result[key] = value
         return result
 
-    def invalid_constant(_value):
+    def invalid_constant(_value: str) -> NoReturn:
         raise legacy.BackupError("native_invalid_json")
 
     try:
@@ -78,26 +97,27 @@ def strict_json(raw):
         raise legacy.BackupError("native_invalid_json") from None
 
 
-def safe_path(path):
-    require(
+def safe_path(path: object) -> str:
+    if not (
         isinstance(path, str)
         and (
             path in {*FIXED_PATHS.values(), "manifest.json"}
             or DATABASE_PATH.fullmatch(path)
             or OBJECT_PATH.fullmatch(path)
-        ),
-        "native_invalid_logical_path",
-    )
+        )
+    ):
+        raise legacy.BackupError("native_invalid_logical_path")
     return path
 
 
-def check_marker(marker):
+def check_marker(marker: dict[str, Any]) -> str:
     require(
         isinstance(marker, dict) and marker.get("version") == 2 and marker.get("proof") == "native_readback_verified",
         "native_unverified_marker",
     )
     match = MANIFEST_KEY.fullmatch(marker.get("key", ""))
-    require(match is not None, "native_invalid_manifest_key")
+    if match is None:
+        raise legacy.BackupError("native_invalid_manifest_key")
     try:
         require(str(uuid.UUID(marker.get("backup_id", ""))) == match[2], "native_invalid_backup_identity")
         dt.date.fromisoformat(match[1])
@@ -115,8 +135,10 @@ def check_marker(marker):
     return marker["key"].removesuffix("manifest.json")
 
 
-def pages(client, action, query, field):
-    cursor, seen, count = None, set(), 0
+def pages(client: Api, action: str, query: Mapping[str, object], field: str) -> Iterator[Any]:
+    cursor: str | None = None
+    seen: set[str] = set()
+    count = 0
     while True:
         page, _ = client.json(action, {**query, "cursor": cursor})
         require(page.get("version") == 2 and isinstance(page.get(field), list), "native_invalid_inventory")
@@ -132,8 +154,9 @@ def pages(client, action, query, field):
         seen.add(cursor)
 
 
-def list_backups(client):
-    items, seen = [], set()
+def list_backups(client: Api) -> list[dict[str, Any]]:
+    items: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for marker in pages(client, "/artifacts/list-v2", {}, "items"):
         check_marker(marker)
         require(marker["backup_id"] not in seen and len(items) < 100, "native_duplicate_or_excessive_markers")
@@ -142,18 +165,21 @@ def list_backups(client):
     return items
 
 
-def new_destination(destination):
+def new_destination(destination: str | os.PathLike[str]) -> Path:
     destination = Path(destination).absolute()
     require(not destination.exists() and not destination.is_symlink(), "native_destination_must_be_new")
     legacy.private_directory(destination.parent)
     return destination
 
 
-def download(client, backup_id, destination):
+def download(client: Api, backup_id: str, destination: str | os.PathLike[str]) -> dict[str, object]:
     destination = new_destination(destination)
     candidates = [item for item in list_backups(client) if item["backup_id"] == backup_id]
     require(len(candidates) == 1, "native_verified_backup_not_found")
-    marker, entries, total, seen = candidates[0], [], 0, set()
+    marker = candidates[0]
+    entries: list[dict[str, Any]] = []
+    total = 0
+    seen: set[str] = set()
     prefix = check_marker(marker)
     with tempfile.TemporaryDirectory(dir=destination.parent, prefix=".native-download-") as temporary:
         stage = Path(temporary)
@@ -180,7 +206,7 @@ def download(client, backup_id, destination):
             target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
             with target.open("xb") as stream:
                 target.chmod(0o600)
-                client.download("/artifacts/object", {"key": key}, stream, size, meta["sha256"])
+                client.download("/artifacts/object", {"key": key}, stream, size, expected_hash=meta["sha256"])
             entries.append({"key": key, "path": "snapshot/" + relative, "bytes": size, "sha256": meta["sha256"]})
         require(len(entries) == marker["object_count"] and total == marker["size_bytes"], "native_inventory_incomplete")
         require(
@@ -210,17 +236,17 @@ def download(client, backup_id, destination):
     }
 
 
-def checked_file(path, size, checksum, limit):
+def checked_file(path: Path, size: object, checksum: object, limit: int) -> None:
     require(valid_int(size, 0, limit) and valid_hash(checksum), "native_invalid_file_record")
     info = path.lstat()
     require(stat.S_ISREG(info.st_mode) and info.st_size == size, "native_unsafe_or_incomplete_file")
     require(legacy.file_hash(path) == checksum, "native_file_hash_mismatch")
 
 
-def validate_bundle(bundle, checksum):
+def validate_bundle(bundle: Path, checksum: str) -> tuple[dict[str, Any], dict[str, Any]]:
     require(valid_hash(checksum), "native_independent_receipt_hash_required")
     legacy.private_directory(bundle)
-    actual = set()
+    actual: set[str] = set()
     for path in bundle.rglob("*"):
         require(not path.is_symlink(), "native_unsafe_local_file")
         if path.is_file():
@@ -236,16 +262,18 @@ def validate_bundle(bundle, checksum):
     marker, entries = receipt.get("marker"), receipt.get("objects")
     prefix = check_marker(marker)
     require(isinstance(entries, list) and len(entries) == marker["object_count"], "native_inventory_incomplete")
-    expected, total, by_path = {"receipt.json", "latest-deletions.json"}, 0, {}
+    expected = {"receipt.json", "latest-deletions.json"}
+    total = 0
+    by_path: dict[str, Any] = {}
     for item in entries:
         key = item.get("key")
         require(isinstance(key, str) and key.startswith(prefix), "native_key_outside_snapshot")
         relative = safe_path(key[len(prefix) :])
-        path = "snapshot/" + relative
-        require(item.get("path") == path and path not in expected, "native_invalid_inventory")
-        expected.add(path)
+        logical = "snapshot/" + relative
+        require(item.get("path") == logical and logical not in expected, "native_invalid_inventory")
+        expected.add(logical)
         checked_file(
-            bundle / path,
+            bundle / logical,
             item.get("bytes"),
             item.get("sha256"),
             MANIFEST_BYTES if relative == "manifest.json" else legacy.MAX_OBJECT,
@@ -262,7 +290,9 @@ def validate_bundle(bundle, checksum):
     return marker, by_path
 
 
-def build_bridge(manifest, marker, inventory, snapshot, bridge):
+def build_bridge(
+    manifest: dict[str, Any], marker: dict[str, Any], inventory: dict[str, Any], snapshot: Path, bridge: Path
+) -> None:
     require(
         manifest.get("version") == 2
         and manifest.get("format") == FORMAT
@@ -282,23 +312,25 @@ def build_bridge(manifest, marker, inventory, snapshot, bridge):
     )
     require(
         manifest.get("build_sha") is None
-        or isinstance(manifest.get("build_sha"), str)
-        and re.fullmatch(r"[a-f0-9]{40}", manifest["build_sha"]),
+        or (isinstance(manifest.get("build_sha"), str) and re.fullmatch(r"[a-f0-9]{40}", manifest["build_sha"])),
         "native_invalid_build_identity",
     )
-    files, by_path = manifest.get("files"), {}
-    require(isinstance(files, list) and 4 <= len(files) < MAX_FILES, "native_manifest_file_budget")
+    files = manifest.get("files")
+    by_path: dict[str, Any] = {}
+    if not (isinstance(files, list) and 4 <= len(files) < MAX_FILES):
+        raise legacy.BackupError("native_manifest_file_budget")
     for file in files:
         path = safe_path(file.get("path"))
         kind = file.get("kind")
         require(path not in by_path and path != "manifest.json", "native_duplicate_file")
         require(
             (kind in FIXED_PATHS and path == FIXED_PATHS[kind])
-            or kind == "database"
-            and DATABASE_PATH.fullmatch(path)
-            or kind == "object"
-            and isinstance(file.get("object_key"), str)
-            and path == "objects/" + legacy.digest(file["object_key"].encode()) + ".bin",
+            or (kind == "database" and DATABASE_PATH.fullmatch(path))
+            or (
+                kind == "object"
+                and isinstance(file.get("object_key"), str)
+                and path == "objects/" + legacy.digest(file["object_key"].encode()) + ".bin"
+            ),
             "native_invalid_file_kind_or_path",
         )
         expected = inventory.get(path)
@@ -327,30 +359,31 @@ def build_bridge(manifest, marker, inventory, snapshot, bridge):
         isinstance(source.get("blocks"), list) and isinstance(source.get("objects"), list),
         "native_source_manifest_corrupt",
     )
-    objects, expected = [], {"source-manifest.json", "snapshot-deletions.json"}
+    objects: list[dict[str, Any]] = []
+    expected = {"source-manifest.json", "snapshot-deletions.json"}
     for block in source["blocks"]:
         file = by_path.get(block.get("name"))
-        require(
+        if not (
             file
             and file["kind"] in ("control", "schema", "database")
             and file["path"] not in expected
             and file["bytes"] == block.get("bytes")
-            and file["sha256"] == block.get("sha256"),
-            "native_source_block_mismatch",
-        )
+            and file["sha256"] == block.get("sha256")
+        ):
+            raise legacy.BackupError("native_source_block_mismatch")
         expected.add(file["path"])
     for obj in source["objects"]:
         require(isinstance(obj.get("key"), str), "native_source_object_mismatch")
         path = "objects/" + legacy.digest(obj["key"].encode())
         file = by_path.get(path + ".bin")
-        require(
+        if not (
             file
             and file["kind"] == "object"
             and file["object_key"] == obj["key"]
             and file["bytes"] == obj.get("size")
-            and file["path"] not in expected,
-            "native_source_object_mismatch",
-        )
+            and file["path"] not in expected
+        ):
+            raise legacy.BackupError("native_source_object_mismatch")
         expected.add(file["path"])
         objects.append({**obj, "path": path, "sha256": file["sha256"]})
     require(set(by_path) == expected, "native_untracked_snapshot_file")
@@ -381,7 +414,12 @@ def build_bridge(manifest, marker, inventory, snapshot, bridge):
     )
 
 
-def restore(bundle, receipt_sha256, destination, latest_deletions=None):
+def restore(
+    bundle: str | os.PathLike[str],
+    receipt_sha256: str,
+    destination: str | os.PathLike[str],
+    latest_deletions: str | os.PathLike[str] | None = None,
+) -> dict[str, Any]:
     destination = new_destination(destination)
     bundle = Path(bundle).absolute()
     marker, inventory = validate_bundle(bundle, receipt_sha256)
@@ -415,7 +453,7 @@ def restore(bundle, receipt_sha256, destination, latest_deletions=None):
     return {**result, "native_format_version": 2, "encrypted": False}
 
 
-def main():
+def main() -> int:
     os.umask(0o077)
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -450,7 +488,7 @@ def main():
         return 0
     except legacy.BackupError as error:
         print(json.dumps({"error": str(error)}), file=sys.stderr)
-    except Exception:
+    except Exception:  # noqa: BLE001  # any other failure prints one fixed code
         print('{"error":"native_backup_local_validation_failed"}', file=sys.stderr)
     return 1
 

@@ -131,7 +131,9 @@ class VisibilityTest(unittest.TestCase):
                     'package(default_visibility = ["//mailsort:__subpackages__"])\n'
                     "filegroup(name = 'x', visibility = ['//visibility:public'])\n"
                 ),
-                "packages/backup-kit/BUILD.bazel": 'x(visibility = ["@//visibility:public"])\ny(visibility = ["//visibility:public"])\n',
+                "packages/backup-kit/BUILD.bazel": (
+                    'x(visibility = ["@//visibility:public"])\ny(visibility = ["//visibility:public"])\n'
+                ),
                 "tools/bazel/worker.bzl": 'VISIBLE = ["//visibility:private"]\n',
             }
             for name, text in files.items():
@@ -159,9 +161,8 @@ def main() -> None:
     counts = count_public(build_files())
     if args.write_baseline:
         write_baseline(counts)
-    print(
-        f"//visibility:public in BUILD and .bzl files: {sum(counts.values())} (baseline {sum(read_baseline().values())})"
-    )
+    total, baseline = sum(counts.values()), sum(read_baseline().values())
+    print(f"//visibility:public in BUILD and .bzl files: {total} (baseline {baseline})")
 
 
 if __name__ == "__main__":

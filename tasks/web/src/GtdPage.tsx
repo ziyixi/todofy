@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useState, type Dispatch, type SetStateAction } from 'react';
 import { ChevronLeft, ChevronRight, RefreshCw } from 'lucide-react';
 import type { GtdReport } from '@ziyixi/proto/tasks/ui/v1/gtd_pb';
 import { addDays, planningWeekStart, monthStart } from '@ziyixi/planning-ui/domain';
-import { api, describeError } from './api';
+import { api } from './api';
+import { useLatestRead } from './useLatestRead';
 import { todayDate } from './dates';
 import { GtdOverview, GtdCompletion } from './gtd/GtdCompletion';
 import { GtdTime } from './gtd/GtdTime';
@@ -36,39 +37,20 @@ export default function GtdPage({
   const [anchor, setAnchor] = useState('');
   const [area, setArea] = useState('');
   const [report, setReport] = useState<GtdReport>();
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState('');
-  const generation = useRef(0);
   const today = report?.today || todayDate(new Date(), timeZone || undefined);
   const date = anchor || today;
   const [startDay, endDay] = reportRange(period, date);
   const key = `${startDay}/${endDay}/${area}`;
   const shownKey = report && `${report.startDay}/${report.endDay}/${report.area}`;
-  const changing = loading && shownKey !== key;
-  const read = useCallback(async () => {
-    const current = ++generation.current;
-    setLoading(true);
-    setError('');
-    try {
-      const result = await api.getGtdReport({
-        name: 'gtdReport',
-        startDay,
-        endDay,
-        area,
-      });
-      if (current === generation.current) setReport(result);
-    } catch (reason) {
-      if (current === generation.current) setError(describeError(reason));
-    } finally {
-      if (current === generation.current) setLoading(false);
-    }
-  }, [startDay, endDay, area]);
-  useEffect(() => {
-    void read();
-    return () => {
-      generation.current++;
-    };
-  }, [read, refreshRevision]);
+  const {
+    loading,
+    error,
+    run: read,
+  } = useLatestRead({
+    deps: [startDay, endDay, area, refreshRevision],
+    read: () => api.getGtdReport({ name: 'gtdReport', startDay, endDay, area }),
+    settle: setReport,
+  });
 
   function move(direction: number) {
     setAnchor(period === 'week' ? addDays(date, direction * 7) : monthStart(date, direction));
@@ -105,36 +87,15 @@ export default function GtdPage({
           </a>
         ))}
       </div>
-      <div className="gtd-toolbar">
-        <nav className="gtd-date-nav" aria-label="GTD date range">
-          <button className="icon-button" aria-label={`Previous ${period}`} onClick={() => move(-1)}>
-            <ChevronLeft size={18} />
-          </button>
-          <span>{dateRangeLabel(startDay, endDay, period)}</span>
-          <button className="icon-button" aria-label={`Next ${period}`} onClick={() => move(1)}>
-            <ChevronRight size={18} />
-          </button>
-          {!thisPeriod && (
-            <button className="text-button" onClick={() => setAnchor(today)}>
-              Today
-            </button>
-          )}
-        </nav>
-        <div className="gtd-controls">
-          <div className="gtd-period" role="group" aria-label="GTD period">
-            {(['week', 'month'] as const).map((value) => (
-              <button key={value} aria-pressed={period === value} onClick={() => setPeriod(value)}>
-                {value === 'week' ? 'Week' : 'Month'}
-              </button>
-            ))}
-          </div>
-          <select aria-label="GTD area" value={area} onChange={(event) => setArea(event.target.value)}>
-            <option value="">All areas</option>
-            <option value="work">Work</option>
-            <option value="personal">Personal</option>
-          </select>
-        </div>
-      </div>
+      <GtdToolbar
+        period={period}
+        setPeriod={setPeriod}
+        area={area}
+        setArea={setArea}
+        range={[startDay, endDay]}
+        move={move}
+        today={thisPeriod ? undefined : () => setAnchor(today)}
+      />
       {error && (
         <p className="error-message" role="alert">
           {error}
@@ -149,19 +110,104 @@ export default function GtdPage({
         </p>
       )}
       {report && (shownKey === key || loading) && (
-        <div
-          id="gtd-panel"
-          className={`gtd-panel${changing ? ' is-loading' : ''}`}
-          role="tabpanel"
-          aria-labelledby={`gtd-tab-${tab}`}
-          aria-busy={loading}
-          inert={shownKey !== key || undefined}
-        >
-          {tab === 'overview' && <GtdOverview report={report} period={period} onOpenTask={onOpenTask} />}
-          {tab === 'completion' && <GtdCompletion report={report} period={period} onOpenTask={onOpenTask} />}
-          {tab === 'time' && <GtdTime report={report} period={period} onOpenDay={onOpenDay} onOpenTask={onOpenTask} />}
-        </div>
+        <GtdPanel
+          tab={tab}
+          report={report}
+          period={period}
+          loading={loading}
+          stale={shownKey !== key}
+          onOpenTask={onOpenTask}
+          onOpenDay={onOpenDay}
+        />
       )}
     </section>
+  );
+}
+
+/** The period's dates with Previous, Next and Today, the week or month, and the area. */
+function GtdToolbar({
+  period,
+  setPeriod,
+  area,
+  setArea,
+  range,
+  move,
+  today,
+}: {
+  period: GtdPeriod;
+  setPeriod: Dispatch<SetStateAction<GtdPeriod>>;
+  area: string;
+  setArea: Dispatch<SetStateAction<string>>;
+  range: readonly [string, string];
+  move: (direction: number) => void;
+  /** Back to the period that holds today; absent while it is shown. */
+  today?: () => void;
+}) {
+  return (
+    <div className="gtd-toolbar">
+      <nav className="gtd-date-nav" aria-label="GTD date range">
+        <button className="icon-button" aria-label={`Previous ${period}`} onClick={() => move(-1)}>
+          <ChevronLeft size={18} />
+        </button>
+        <span>{dateRangeLabel(range[0], range[1], period)}</span>
+        <button className="icon-button" aria-label={`Next ${period}`} onClick={() => move(1)}>
+          <ChevronRight size={18} />
+        </button>
+        {today && (
+          <button className="text-button" onClick={today}>
+            Today
+          </button>
+        )}
+      </nav>
+      <div className="gtd-controls">
+        <div className="gtd-period" role="group" aria-label="GTD period">
+          {(['week', 'month'] as const).map((value) => (
+            <button key={value} aria-pressed={period === value} onClick={() => setPeriod(value)}>
+              {value === 'week' ? 'Week' : 'Month'}
+            </button>
+          ))}
+        </div>
+        <select aria-label="GTD area" value={area} onChange={(event) => setArea(event.target.value)}>
+          <option value="">All areas</option>
+          <option value="work">Work</option>
+          <option value="personal">Personal</option>
+        </select>
+      </div>
+    </div>
+  );
+}
+
+/** The tab's view of the report; dimmed and inert while a read for another period or area is on its way. */
+function GtdPanel({
+  tab,
+  report,
+  period,
+  loading,
+  stale,
+  onOpenTask,
+  onOpenDay,
+}: {
+  tab: GtdTab;
+  report: GtdReport;
+  period: GtdPeriod;
+  loading: boolean;
+  /** The report is for another period or area than the one chosen. */
+  stale: boolean;
+  onOpenTask: (id: string) => void;
+  onOpenDay: (day: string) => void;
+}) {
+  return (
+    <div
+      id="gtd-panel"
+      className={`gtd-panel${loading && stale ? ' is-loading' : ''}`}
+      role="tabpanel"
+      aria-labelledby={`gtd-tab-${tab}`}
+      aria-busy={loading}
+      inert={stale || undefined}
+    >
+      {tab === 'overview' && <GtdOverview report={report} period={period} onOpenTask={onOpenTask} />}
+      {tab === 'completion' && <GtdCompletion report={report} period={period} onOpenTask={onOpenTask} />}
+      {tab === 'time' && <GtdTime report={report} period={period} onOpenDay={onOpenDay} onOpenTask={onOpenTask} />}
+    </div>
   );
 }

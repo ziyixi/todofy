@@ -23,7 +23,7 @@ export function RefreshOverview() {
   return (
     <Button
       variant="ghost"
-      onClick={() => client.invalidateQueries({ queryKey: keys.overview })}
+      onClick={() => void client.invalidateQueries({ queryKey: keys.overview })}
       disabled={overview.isFetching}
       aria-label="刷新运行状态"
     >
@@ -88,7 +88,7 @@ function DailyTrends() {
   if (metrics.isError) {
     return (
       <Section title={`近 ${METRICS_DAYS} 天趋势`} aside={aside}>
-        <ErrorPanel error={metrics.error} onRetry={() => metrics.refetch()} />
+        <ErrorPanel error={metrics.error} onRetry={() => void metrics.refetch()} />
       </Section>
     );
   }
@@ -166,6 +166,32 @@ function ModelOrder({ models }: { models: readonly string[] | undefined }) {
   );
 }
 
+/** The model provider's usage today, from the service status. */
+type Gemini = NonNullable<ReturnType<typeof useOverview>['data']>['gemini'];
+
+function ModelUsage({ gemini }: { gemini: Gemini }) {
+  const used = gemini?.usedTokens ?? 0;
+  const reserved = gemini?.reservedTokens ?? 0;
+  const budget = gemini?.tokenBudget ?? 0;
+  return (
+    <Section title="模型用量" aside={<span className="muted small">UTC {gemini?.day}</span>}>
+      <Meter
+        label="今日 token"
+        value={used + reserved}
+        max={budget}
+        detail={`${formatNumber(used)} 已用 + ${formatNumber(reserved)} 预留 / ${formatNumber(budget)}`}
+      />
+      <Facts
+        items={[
+          ['调用次数', formatNumber(gemini?.callCount ?? 0)],
+          ['逐封邮件摘要模型顺序', <ModelOrder key="email" models={gemini?.emailModels} />],
+          ['日报与推荐模型顺序', <ModelOrder key="reports" models={gemini?.models} />],
+        ]}
+      />
+    </Section>
+  );
+}
+
 export function BudgetPage() {
   const overview = useOverview();
   const gemini = overview.data?.gemini;
@@ -177,24 +203,10 @@ export function BudgetPage() {
         {overview.isPending ? (
           <Loading />
         ) : overview.isError ? (
-          <ErrorPanel error={overview.error} onRetry={() => overview.refetch()} />
+          <ErrorPanel error={overview.error} onRetry={() => void overview.refetch()} />
         ) : (
           <>
-            <Section title="模型用量" aside={<span className="muted small">UTC {gemini?.day}</span>}>
-              <Meter
-                label="今日 token"
-                value={(gemini?.usedTokens ?? 0) + (gemini?.reservedTokens ?? 0)}
-                max={gemini?.tokenBudget ?? 0}
-                detail={`${formatNumber(gemini?.usedTokens ?? 0)} 已用 + ${formatNumber(gemini?.reservedTokens ?? 0)} 预留 / ${formatNumber(gemini?.tokenBudget ?? 0)}`}
-              />
-              <Facts
-                items={[
-                  ['调用次数', formatNumber(gemini?.callCount ?? 0)],
-                  ['逐封邮件摘要模型顺序', <ModelOrder key="email" models={gemini?.emailModels} />],
-                  ['日报与推荐模型顺序', <ModelOrder key="reports" models={gemini?.models} />],
-                ]}
-              />
-            </Section>
+            <ModelUsage gemini={gemini} />
             <Section title="后台调度">
               <Facts
                 items={[

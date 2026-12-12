@@ -48,7 +48,7 @@ export async function renderPage(ctx: ViewContext, id: string): Promise<void> {
     fill(
       body,
       head(ctx, page, words, now),
-      await snapshotsCard(ctx, page, documents.documents, documents.nextPageToken, words, now),
+      await snapshotsCard(ctx, page, documents, words, now),
       visitsCard(ctx, page, visits.visits, visits.nextPageToken, now),
     );
     // The first match into sight only when it is below it: one near the top stays where it is, under the title.

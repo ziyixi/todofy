@@ -9,48 +9,66 @@ import {
   when,
 } from '../format.ts';
 
+type Classifier = NonNullable<ServiceStatus['classifier']>;
+
+/** What an older service that reports no classifier says while Claude is selected: its budget's facts and model. */
+function legacyFacts(status: ServiceStatus | null, selected: ClassificationProvider) {
+  if (selected !== ClassificationProvider.CLAUDE || status?.classifier !== undefined) return undefined;
+  const budget = status?.claudeBudget;
+  return {
+    model: budget?.model || status?.decisionModel,
+    effort: budget?.effort,
+    lastErrorCode: budget?.lastErrorCode,
+    nextBatchTime: budget?.nextBatchTime,
+  };
+}
+
+/** The selected provider's facts: its own status when the service reports that provider, else the legacy ones. */
+function classifierFacts(status: ServiceStatus | null, selected: ClassificationProvider) {
+  const current = status?.classifier;
+  const classifier: Classifier | undefined =
+    current !== undefined && classificationProvider(current.provider) === selected ? current : undefined;
+  const legacy = legacyFacts(status, selected);
+  return {
+    classifier,
+    model: classifier?.model || legacy?.model || '模型未提供',
+    effort: classifier?.effort || legacy?.effort || 'effort 未提供',
+    error: classifier?.lastErrorCode ?? legacy?.lastErrorCode ?? '',
+    next: classifier?.nextBatchTime ?? legacy?.nextBatchTime,
+  };
+}
+
+function configuredNote(classifier: Classifier | undefined): HTMLElement {
+  let text = '配置状态未提供，请刷新或等待服务更新。';
+  if (classifier !== undefined) text = classifier.configured ? '已配置' : '尚未配置，下一批无法分类';
+  return el('p', { class: classifier?.configured === false ? 'hint warn' : 'hint' }, text);
+}
+
+function billingNote(selected: ClassificationProvider): HTMLElement | null {
+  if (selected === ClassificationProvider.CODEX)
+    return el('p', { class: 'hint' }, '使用 Codex 订阅额度，不计入 Claude API 月费用。');
+  if (selected === ClassificationProvider.OPENAI || selected === ClassificationProvider.GOOGLE)
+    return el('p', { class: 'hint' }, '按 API 计费，用量和费用见 Model Router。Claude 的本地月上限仅适用于 Claude。');
+  return null;
+}
+
 export function classifierDetails(
   status: ServiceStatus | null,
   now: number,
   selected = classificationProvider(status?.classifier?.provider),
 ): HTMLElement {
-  const current = status?.classifier;
-  const classifier =
-    current !== undefined && classificationProvider(current.provider) === selected ? current : undefined;
-  const legacy = selected === ClassificationProvider.CLAUDE && current === undefined ? status?.claudeBudget : undefined;
-  const model =
-    classifier?.model ||
-    legacy?.model ||
-    (selected === ClassificationProvider.CLAUDE && current === undefined ? status?.decisionModel : undefined) ||
-    '模型未提供';
-  const effort = classifier?.effort || legacy?.effort || 'effort 未提供';
-  const error = classifier?.lastErrorCode ?? legacy?.lastErrorCode ?? '';
-  const next = classifier?.nextBatchTime ?? legacy?.nextBatchTime;
+  const { classifier, model, effort, error, next } = classifierFacts(status, selected);
+  const interval = classifier?.classificationIntervalMinutes ?? 0;
   return el(
     'div',
     {},
     el('p', { class: 'hint' }, `${classificationProviderName(selected)} · ${model} · ${effort}`),
-    el(
-      'p',
-      { class: classifier?.configured === false ? 'hint warn' : 'hint' },
-      classifier === undefined
-        ? '配置状态未提供，请刷新或等待服务更新。'
-        : classifier.configured
-          ? '已配置'
-          : '尚未配置，下一批无法分类',
-    ),
-    selected === ClassificationProvider.CODEX
-      ? el('p', { class: 'hint' }, '使用 Codex 订阅额度，不计入 Claude API 月费用。')
-      : null,
-    selected === ClassificationProvider.OPENAI || selected === ClassificationProvider.GOOGLE
-      ? el('p', { class: 'hint' }, '按 API 计费，用量和费用见 Model Router。Claude 的本地月上限仅适用于 Claude。')
-      : null,
+    configuredNote(classifier),
+    billingNote(selected),
     el(
       'p',
       { class: 'hint' },
-      (classifier?.classificationIntervalMinutes ?? 0) > 0
-        ? `自动分类间隔 ${String(classifier?.classificationIntervalMinutes)} 分钟，可在设置中调整。`
-        : '自动分类间隔尚未提供',
+      interval > 0 ? `自动分类间隔 ${String(interval)} 分钟，可在设置中调整。` : '自动分类间隔尚未提供',
     ),
     el('p', { class: 'hint' }, '范围：最近 48 小时的 Inbox 未分类邮件，不区分已读、未读。'),
     el(

@@ -12,6 +12,7 @@ import re
 import tempfile
 import urllib.parse
 from pathlib import Path
+from typing import Any
 
 from .collector import observe
 from .transport import ObserverError, _request
@@ -54,7 +55,7 @@ def run(env: dict[str, str]) -> None:
         os.chmod(lock.name, 0o600)
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         path = directory / "state.json"
-        state = json.loads(path.read_text()) if path.exists() else {"sequence": 0}
+        state: dict[str, Any] = json.loads(path.read_text()) if path.exists() else {"sequence": 0}
         pending = state.get("pending")
         if pending:
             observed = dt.datetime.fromisoformat(json.loads(pending)["observation_time"])

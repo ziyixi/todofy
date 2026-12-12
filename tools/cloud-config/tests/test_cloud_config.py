@@ -14,6 +14,8 @@ sys.path.insert(0, str(TOOL))
 import cloud_profile  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("cloud_config_generate", TOOL / "generate.py")
+if spec is None or spec.loader is None:
+    raise ImportError("generate.py has no module loader")
 generate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(generate)
 
@@ -623,8 +625,10 @@ SAFETY_BUDGET = "10"
         for name, extra, config in (
             (
                 "reader",
-                'identity_from = "demo"\npersonal_secrets = ["ACCESS_OWNER"]\nmanual_secrets = []\n'
-                "optional_secrets = []\n",
+                (
+                    'identity_from = "demo"\npersonal_secrets = ["ACCESS_OWNER"]\nmanual_secrets = []\n'
+                    "optional_secrets = []\n"
+                ),
                 'main = "src/index.ts"\n',
             ),
             (

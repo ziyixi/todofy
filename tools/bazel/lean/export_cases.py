@@ -27,7 +27,9 @@ def stamp(data: object, source: bytes) -> dict:
         or not isinstance(data.get("contract"), str)
         or not isinstance(data.get("cases"), list)
     ):
-        raise ValueError("the exporter must write an object with a `contract` name and a `cases` list")
+        raise ValueError(  # noqa: TRY004  # main catches ValueError for every malformed export
+            "the exporter must write an object with a `contract` name and a `cases` list"
+        )
     if "statement" in data:
         raise ValueError("the exporter must not write `statement`; this wrapper adds it")
     rest = {key: value for key, value in data.items() if key != "contract"}

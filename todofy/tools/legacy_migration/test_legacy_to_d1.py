@@ -97,7 +97,7 @@ def test_model_table_covers_the_enum_and_derives_names() -> None:
 def test_model_table_matches_the_proto() -> None:
     source = (PROTOS / "proto/todofy/large_language_model.proto").read_text()
     body = source.split("enum Model {", 1)[1].split("}", 1)[0]
-    numbers = {int(number): name for name, number in re.findall(r"^\s*(MODEL_\w+) = (\d+)", body, re.M)}
+    numbers = {int(number): name for name, number in re.findall(r"^\s*(MODEL_\w+) = (\d+)", body, re.MULTILINE)}
     assert numbers == {number: enum_name for number, (enum_name, _) in export_tool.MODELS.items()}
     comments = re.findall(r"//\s*(gemini-[\w.-]+).*\n\s*(MODEL_\w+) =", body)
     assert comments and all(export_tool.MODELS[_number(name)][1] == comment for comment, name in comments)

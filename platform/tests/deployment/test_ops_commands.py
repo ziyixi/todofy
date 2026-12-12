@@ -98,7 +98,9 @@ class Rig(unittest.TestCase):
         self.ops = self.commands()
 
     def commands(self, newsletter=None):
-        clock = lambda: self.now[0]
+        def clock():
+            return self.now[0]
+
         return OpsCommands(
             Ledger(self.store, clock=clock),
             {"home_1": self.key.public_key()},

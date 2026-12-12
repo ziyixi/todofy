@@ -21,7 +21,7 @@ import json
 import re
 from collections.abc import Iterable
 from dataclasses import asdict, dataclass
-from typing import Any
+from typing import Any, TypeGuard
 
 MANIFEST = "manifest.json"
 BACKUP_FORMAT = "todofy-d1-backup-v1"
@@ -130,7 +130,7 @@ def copy_objects(manifest: str, prefix: str) -> list[SourceObject] | str:
     return parts
 
 
-def _count(value: Any) -> bool:
+def _count(value: object) -> TypeGuard[int]:
     return isinstance(value, int) and not isinstance(value, bool) and value >= 0
 
 

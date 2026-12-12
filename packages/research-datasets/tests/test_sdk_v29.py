@@ -13,7 +13,7 @@ import warnings
 from datetime import date, timedelta
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
@@ -267,6 +267,7 @@ def _sector_residual_reference(
     beta: np.ndarray,
     sector: np.ndarray,
     member: np.ndarray,
+    *,
     min_group: int = 5,
 ) -> np.ndarray:
     n_assets, n_sess = ret.shape
@@ -294,6 +295,7 @@ def _residual_vol_reference(
     sr: np.ndarray,
     a: int,
     s: int,
+    *,
     b: float,
     h: int,
     last_idx: int,
@@ -473,6 +475,7 @@ class DailyReturnsPanelTests(unittest.TestCase):
                 assert prices is not None
                 spy = prices.channel("ret_1d")[prices.benchmark_idx, 5:45]
                 np.testing.assert_array_equal(panel.returns[:, 0], spy.astype(np.float64))
+                assert panel.yang_zhang_vol is not None
                 self.assertEqual(panel.yang_zhang_vol.shape, (40, 3))
                 with self.assertRaisesRegex(ValueError, "LEAKAGE_GUARD"):
                     view.daily_returns_panel(as_of=sessions[45])
@@ -794,8 +797,8 @@ class BarraResidualTests(unittest.TestCase):
             data["sectors"],
             data["beta"],
             data["mcap"],
-            data["rvol"],
-            np.ones(len(data["y"]), dtype=bool),
+            rvol63=data["rvol"],
+            population=np.ones(len(data["y"]), dtype=bool),
             **kwargs,
         )
 
@@ -872,8 +875,8 @@ class BarraResidualTests(unittest.TestCase):
             data["sectors"],
             data["beta"],
             None,
-            data["rvol"],
-            np.ones(len(data["y"]), dtype=bool),
+            rvol63=data["rvol"],
+            population=np.ones(len(data["y"]), dtype=bool),
         )
         self.assertEqual(meta_eq["sessions_equal_weight"], meta_eq["sessions_total"])
         self.assertTrue(np.isfinite(no_mcap[first]).all())
@@ -915,10 +918,10 @@ class ResidualVolatilityTests(unittest.TestCase):
             rm,
             None,
             sr,
-            rows_a,
-            rows_s,
-            beta_row,
-            (5, 21, 63),
+            asset_idx=rows_a,
+            session_idx=rows_s,
+            beta_row=beta_row,
+            horizons=(5, 21, 63),
             last_idx=n_sess - 1,
         )
         for h in (5, 21, 63):
@@ -929,9 +932,9 @@ class ResidualVolatilityTests(unittest.TestCase):
                     sr,
                     int(rows_a[i]),
                     int(rows_s[i]),
-                    float(beta_row[i]),
-                    h,
-                    n_sess - 1,
+                    b=float(beta_row[i]),
+                    h=h,
+                    last_idx=n_sess - 1,
                 )
                 for name, value in ref.items():
                     got = found[name][i]
@@ -953,6 +956,12 @@ class ResidualVolatilityTests(unittest.TestCase):
 
 
 class ResidualLabelViewTests(unittest.TestCase):
+    _tmp: ClassVar[tempfile.TemporaryDirectory[str]]
+    version: ClassVar[_SyntheticVersion]
+    sessions: ClassVar[list[date]]
+    ids: ClassVar[list[str]]
+    loaded: ClassVar[_LoadedTrainingBundle]
+
     @classmethod
     def setUpClass(cls) -> None:
         cls._tmp = tempfile.TemporaryDirectory()

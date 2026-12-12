@@ -18,7 +18,9 @@ afterEach(() => {
 it("keeps a Task's direct goal during date edits and omits the direct field when editing a Step", async () => {
   const update = vi
     .spyOn(api, 'updateTask')
-    .mockImplementation(async (request) => create(TaskSchema, { ...request?.task, id: 'synthetic', etag: '2' }));
+    .mockImplementation((request) =>
+      Promise.resolve(create(TaskSchema, { ...request?.task, id: 'synthetic', etag: '2' })),
+    );
   const catalog = vi.spyOn(api, 'getGoalCatalog');
   const route = { page: 'focus' as const, id: '' };
   const { result } = renderHook(() =>
@@ -66,10 +68,12 @@ it('refreshes the current project after a save finishes in the view we left', as
     etag: '2',
   });
   let persisted = false;
-  vi.spyOn(api, 'listTasks').mockImplementation(async (request) =>
-    create(ListTasksResponseSchema, {
-      tasks: request?.projectId === 'studio' ? [studio, ...(persisted ? [moved] : [])] : persisted ? [] : [source],
-    }),
+  vi.spyOn(api, 'listTasks').mockImplementation((request) =>
+    Promise.resolve(
+      create(ListTasksResponseSchema, {
+        tasks: request?.projectId === 'studio' ? [studio, ...(persisted ? [moved] : [])] : persisted ? [] : [source],
+      }),
+    ),
   );
   let finish!: (task: typeof source) => void;
   vi.spyOn(api, 'updateTask').mockImplementation(
@@ -83,7 +87,7 @@ it('refreshes the current project after a save finishes in the view we left', as
       const list = useTaskView(route, '', '', 'sort_order', false);
       return { list, actions: useTaskActions(route, 'sort_order', list) };
     },
-    { initialProps: { page: 'inbox', id: '' } as Route },
+    { initialProps: { page: 'inbox', id: '' } },
   );
   await waitFor(() => expect(result.current.list.tasks).toEqual([source]));
   let saved!: Promise<Task>;
@@ -112,10 +116,10 @@ it('can duplicate again with a refreshed etag after a definite conflict', async 
   });
   if (!status) throw new Error('Synthetic conflict status is invalid');
   let copies = 0;
-  vi.spyOn(api, 'duplicateTask').mockImplementation(async (request) => {
-    if (request?.etag === '1') throw new RpcStatusError(status);
+  vi.spyOn(api, 'duplicateTask').mockImplementation((request) => {
+    if (request?.etag === '1') return Promise.reject(new RpcStatusError(status));
     copies++;
-    return create(TaskSchema, { ...task, id: 'copy' });
+    return Promise.resolve(create(TaskSchema, { ...task, id: 'copy' }));
   });
   vi.spyOn(api, 'listTasks').mockResolvedValue(create(ListTasksResponseSchema));
   const route = { page: 'focus' as const, id: '' };
@@ -138,14 +142,14 @@ it('replays the same duplicate after a lost response even if the source was then
   });
   const receipts = new Set<string>();
   let copies = 0;
-  vi.spyOn(api, 'duplicateTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'duplicateTask').mockImplementation((request) => {
     const id = request?.requestId || '';
     if (!receipts.has(id)) {
       receipts.add(id);
       copies++;
-      throw new TypeError('Synthetic lost response');
+      return Promise.reject(new TypeError('Synthetic lost response'));
     }
-    return create(TaskSchema, { ...task, id: 'copy' });
+    return Promise.resolve(create(TaskSchema, { ...task, id: 'copy' }));
   });
   vi.spyOn(api, 'listTasks').mockResolvedValue(create(ListTasksResponseSchema));
   const route = { page: 'focus' as const, id: '' };
@@ -201,14 +205,14 @@ it('replays an uncertain recurring completion with its original source etag and 
   });
   const receipts = new Set<string>();
   let occurrences = 0;
-  const complete = vi.spyOn(api, 'completeTask').mockImplementation(async (request) => {
+  const complete = vi.spyOn(api, 'completeTask').mockImplementation((request) => {
     const requestId = request?.requestId || '';
     if (!receipts.has(requestId)) {
       receipts.add(requestId);
       occurrences++;
-      throw new TypeError('Synthetic lost completion response');
+      return Promise.reject(new TypeError('Synthetic lost completion response'));
     }
-    return create(TaskSchema, { ...task, etag: '2', completedCount: 1 });
+    return Promise.resolve(create(TaskSchema, { ...task, etag: '2', completedCount: 1 }));
   });
   const route = { page: 'focus' as const, id: '' };
   const { result } = renderHook(() =>
@@ -219,10 +223,11 @@ it('replays an uncertain recurring completion with its original source etag and 
   expect(occurrences).toBe(1);
   expect(complete.mock.calls[1]![0]).toEqual(complete.mock.calls[0]![0]);
   // The task list names no Focus day: Tasks settles its own today's queue in the same write.
+  const anyRequestId: unknown = expect.any(String);
   expect(complete.mock.calls[0]![0]).toEqual({
     name: task.name,
     etag: '1',
-    requestId: expect.any(String),
+    requestId: anyRequestId,
     focusDay: undefined,
   });
   expect(result.current.notice).toBe('Occurrence completed · next date scheduled');
@@ -240,14 +245,14 @@ it('keeps an uncertain batch completion selected and replays it once', async () 
   vi.spyOn(api, 'listTasks').mockResolvedValue(create(ListTasksResponseSchema, { tasks: [task] }));
   const receipts = new Set<string>();
   let occurrences = 0;
-  const close = vi.spyOn(api, 'completeTask').mockImplementation(async (request) => {
+  const close = vi.spyOn(api, 'completeTask').mockImplementation((request) => {
     const requestId = request?.requestId || '';
     if (!receipts.has(requestId)) {
       receipts.add(requestId);
       occurrences++;
-      throw new TypeError('Synthetic lost batch reply');
+      return Promise.reject(new TypeError('Synthetic lost batch reply'));
     }
-    return create(TaskSchema, { ...task, etag: '2', completedCount: 1 });
+    return Promise.resolve(create(TaskSchema, { ...task, etag: '2', completedCount: 1 }));
   });
   const route = { page: 'inbox' as const, id: '' };
   const { result } = renderHook(() =>
@@ -255,13 +260,13 @@ it('keeps an uncertain batch completion selected and replays it once', async () 
   );
   await waitFor(() => expect(result.current.selected.size).toBe(0));
   await waitFor(() => expect(api.listTasks).toHaveBeenCalled());
-  await act(() => result.current.setSelected(new Set([task.id])));
+  act(() => result.current.setSelected(new Set([task.id])));
   await act(() => result.current.batch('complete'));
   expect(result.current.selected.has(task.id)).toBe(true);
   await act(() => result.current.batch('complete'));
   expect(occurrences).toBe(1);
   expect(close.mock.calls[1]![0]).toEqual(close.mock.calls[0]![0]);
-  expect(close.mock.calls[0]![0]!.focusDay).toBeUndefined();
+  expect(close.mock.calls[0]![0].focusDay).toBeUndefined();
   expect(result.current.selected.size).toBe(0);
 });
 
@@ -277,8 +282,8 @@ it('keeps a confirmed completion successful when the task list refresh fails', a
     tasks: [task],
     replace: vi.fn(),
     remove: vi.fn(),
-    refresh: vi.fn(async () => {
-      throw new Error('Synthetic refresh failure');
+    refresh: vi.fn(() => {
+      return Promise.reject(new Error('Synthetic refresh failure'));
     }),
   } as unknown as ReturnType<typeof useTaskView>;
   const { result } = renderHook(() => useTaskActions({ page: 'inbox', id: '' }, 'sort_order', list));
@@ -302,7 +307,7 @@ it('keeps a confirmed batch completion successful when its final refresh fails',
     refresh: vi.fn().mockRejectedValue(new Error('Synthetic refresh failure')),
   } as unknown as ReturnType<typeof useTaskView>;
   const { result } = renderHook(() => useTaskActions({ page: 'inbox', id: '' }, 'sort_order', list));
-  await act(() => result.current.setSelected(new Set([task.id])));
+  act(() => result.current.setSelected(new Set([task.id])));
   await act(() => result.current.batch('complete'));
   expect(result.current.selected.size).toBe(0);
   expect(result.current.notice).toMatch(/^Selected tasks completed.*could not refresh/);
@@ -358,16 +363,16 @@ it('completes a selected parent once for its selected child, naming no Focus day
     etag: '1',
   });
   const completed: string[] = [];
-  const close = vi.spyOn(api, 'completeTask').mockImplementation(async (request) => {
+  const close = vi.spyOn(api, 'completeTask').mockImplementation((request) => {
     completed.push(request?.name || '');
-    return create(TaskSchema, { completed: true });
+    return Promise.resolve(create(TaskSchema, { completed: true }));
   });
   const list = {
     tasks: [parent, child, other],
     refresh: vi.fn().mockResolvedValue(undefined),
   } as unknown as ReturnType<typeof useTaskView>;
   const { result } = renderHook(() => useTaskActions({ page: 'today', id: '' }, 'sort_order', list, '2026-10-17'));
-  await act(() => result.current.setSelected(new Set([parent.id, child.id, other.id])));
+  act(() => result.current.setSelected(new Set([parent.id, child.id, other.id])));
   await act(() => result.current.batch('complete'));
   expect(completed).toEqual([parent.name, other.name]);
   expect(close.mock.calls.map(([body]) => body?.focusDay)).toEqual([undefined, undefined]);
@@ -392,16 +397,16 @@ it('reads a subtask selected in an expanded branch, then moves only its selected
   });
   const read = vi.spyOn(api, 'getTask').mockResolvedValue(child);
   const moved: string[] = [];
-  vi.spyOn(api, 'updateTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'updateTask').mockImplementation((request) => {
     moved.push(request?.task?.name || '');
-    return create(TaskSchema);
+    return Promise.resolve(create(TaskSchema));
   });
   const list = {
     tasks: [parent],
     refresh: vi.fn().mockResolvedValue(undefined),
   } as unknown as ReturnType<typeof useTaskView>;
   const { result } = renderHook(() => useTaskActions({ page: 'today', id: '' }, 'sort_order', list, '2026-10-17'));
-  await act(() => result.current.setSelected(new Set([parent.id, child.id])));
+  act(() => result.current.setSelected(new Set([parent.id, child.id])));
   await act(() => result.current.batch('move', 'synthetic-project'));
   expect(read).toHaveBeenCalledExactlyOnceWith({ name: child.name });
   expect(moved).toEqual([parent.name]);
@@ -437,20 +442,20 @@ it.each(['complete', 'move'] as const)(
     });
     const read = vi.spyOn(api, 'getTask').mockResolvedValue(middle);
     const written: string[] = [];
-    vi.spyOn(api, 'completeTask').mockImplementation(async (request) => {
+    vi.spyOn(api, 'completeTask').mockImplementation((request) => {
       written.push(request?.name || '');
-      return create(TaskSchema, { completed: true });
+      return Promise.resolve(create(TaskSchema, { completed: true }));
     });
-    vi.spyOn(api, 'updateTask').mockImplementation(async (request) => {
+    vi.spyOn(api, 'updateTask').mockImplementation((request) => {
       written.push(request?.task?.name || '');
-      return create(TaskSchema);
+      return Promise.resolve(create(TaskSchema));
     });
     const list = {
       tasks: [grandchild, grandparent],
       refresh: vi.fn().mockResolvedValue(undefined),
     } as unknown as ReturnType<typeof useTaskView>;
     const { result } = renderHook(() => useTaskActions({ page: 'today', id: '' }, 'sort_order', list, '2026-10-17'));
-    await act(() => result.current.setSelected(new Set([grandchild.id, grandparent.id])));
+    act(() => result.current.setSelected(new Set([grandchild.id, grandparent.id])));
     await act(() => result.current.batch(action, 'synthetic-project'));
     expect(read).toHaveBeenCalledExactlyOnceWith({ name: middle.name });
     expect(written).toEqual([grandparent.name]);
@@ -475,24 +480,24 @@ it('bulk priority and label edits write every selected task once and keep the se
     etag: '1',
   });
   const updates: { name: string; paths: string[] }[] = [];
-  vi.spyOn(api, 'updateTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'updateTask').mockImplementation((request) => {
     updates.push({
       name: request?.task?.name || '',
       paths: [...(request?.updateMask?.paths ?? [])],
     });
-    return create(TaskSchema);
+    return Promise.resolve(create(TaskSchema));
   });
   const deleted: string[] = [];
-  vi.spyOn(api, 'deleteTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'deleteTask').mockImplementation((request) => {
     deleted.push(request?.name || '');
-    return {} as never;
+    return Promise.resolve({} as never);
   });
   const list = {
     tasks: [parent, child],
     refresh: vi.fn().mockResolvedValue(undefined),
   } as unknown as ReturnType<typeof useTaskView>;
   const { result } = renderHook(() => useTaskActions({ page: 'inbox', id: '' }, 'sort_order', list, '2026-10-17'));
-  await act(() => result.current.setSelected(new Set([parent.id, child.id])));
+  act(() => result.current.setSelected(new Set([parent.id, child.id])));
   await act(() => result.current.batch('priority', 1));
   expect(updates).toEqual([
     { name: parent.name, paths: ['priority'] },
@@ -521,20 +526,20 @@ it('bulk date reschedules each task and clearing the date clears its repeat', as
     etag: '1',
   });
   const requests: { paths: string[]; dueDate?: string; recurrence?: string }[] = [];
-  vi.spyOn(api, 'updateTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'updateTask').mockImplementation((request) => {
     requests.push({
       paths: [...(request?.updateMask?.paths ?? [])],
       dueDate: request?.task?.dueDate,
       recurrence: request?.task?.recurrence,
     });
-    return create(TaskSchema);
+    return Promise.resolve(create(TaskSchema));
   });
   const list = {
     tasks: [task],
     refresh: vi.fn().mockResolvedValue(undefined),
   } as unknown as ReturnType<typeof useTaskView>;
   const { result } = renderHook(() => useTaskActions({ page: 'inbox', id: '' }, 'sort_order', list, '2026-10-17'));
-  await act(() => result.current.setSelected(new Set([task.id])));
+  act(() => result.current.setSelected(new Set([task.id])));
   await act(() => result.current.batch('date', '2026-10-20', 'UTC'));
   expect(requests).toEqual([
     {
@@ -545,7 +550,7 @@ it('bulk date reschedules each task and clearing the date clears its repeat', as
   ]);
   expect(result.current.notice).toBe('Selected tasks rescheduled');
   expect(result.current.selected.size).toBe(0);
-  await act(() => result.current.setSelected(new Set([task.id])));
+  act(() => result.current.setSelected(new Set([task.id])));
   await act(() => result.current.batch('date', '', 'UTC'));
   expect(requests[1]).toEqual({
     paths: ['due_date', 'due_datetime', 'due_timezone', 'recurrence'],
@@ -637,7 +642,7 @@ it("keeps Plan's completion action across Plan and Focus, and reads Plan again o
   vi.spyOn(api, 'completeTask').mockResolvedValue(create(TaskSchema, { ...task, etag: '2', completed: true }));
   const list = listView();
   const { result, rerender } = renderHook((route: Route) => useTaskActions(route, 'sort_order', list), {
-    initialProps: { page: 'plan', id: '' } as Route,
+    initialProps: { page: 'plan', id: '' },
   });
   const finish = result.current.finishTask;
   rerender({ page: 'focus', id: '' });
@@ -761,22 +766,23 @@ it("a batch's Undo reverses the writes that ran, newest first, also after a fail
     etag: '1',
   });
   const writes: { name: string; etag: string; priority?: number }[] = [];
-  vi.spyOn(api, 'updateTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'updateTask').mockImplementation((request) => {
     const name = request?.task?.name || '';
-    if (name === third.name && request?.task?.priority === 1) throw new Error('Synthetic failed write');
+    if (name === third.name && request?.task?.priority === 1)
+      return Promise.reject(new Error('Synthetic failed write'));
     writes.push({
       name,
       etag: request?.etag || '',
       priority: request?.task?.priority,
     });
-    return create(TaskSchema, { name, etag: '2' });
+    return Promise.resolve(create(TaskSchema, { name, etag: '2' }));
   });
   const list = {
     tasks: [first, second, third],
     refresh: vi.fn().mockResolvedValue(undefined),
   } as unknown as ReturnType<typeof useTaskView>;
   const { result } = renderHook(() => useTaskActions({ page: 'inbox', id: '' }, 'sort_order', list, '2026-10-17'));
-  await act(() => result.current.setSelected(new Set([first.id, second.id, third.id])));
+  act(() => result.current.setSelected(new Set([first.id, second.id, third.id])));
   await act(() => result.current.batch('priority', 1));
   expect(result.current.notice).toMatch(/Could not confirm/);
   expect(result.current.canUndo).toBe(true);
@@ -804,38 +810,40 @@ it('bulk deadline keeps the selection, bulk duplicate copies each topmost task o
     etag: '1',
   });
   const updates: { name: string; deadline?: string; paths: string[] }[] = [];
-  vi.spyOn(api, 'updateTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'updateTask').mockImplementation((request) => {
     updates.push({
       name: request?.task?.name || '',
       deadline: request?.task?.deadline,
       paths: [...(request?.updateMask?.paths ?? [])],
     });
-    return create(TaskSchema, { name: request?.task?.name, etag: '2' });
+    return Promise.resolve(create(TaskSchema, { name: request?.task?.name, etag: '2' }));
   });
-  vi.spyOn(api, 'getTask').mockImplementation(async (request) =>
-    create(TaskSchema, { name: request?.name, etag: '7' }),
+  vi.spyOn(api, 'getTask').mockImplementation((request) =>
+    Promise.resolve(create(TaskSchema, { name: request?.name, etag: '7' })),
   );
   const copies: string[] = [];
-  vi.spyOn(api, 'duplicateTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'duplicateTask').mockImplementation((request) => {
     // The copy is made from a fresh read, at its current etag.
     expect(request?.etag).toBe('7');
     copies.push(request?.name || '');
-    return create(TaskSchema, {
-      name: `${request?.name}-copy`,
-      etag: '1',
-    });
+    return Promise.resolve(
+      create(TaskSchema, {
+        name: `${request?.name}-copy`,
+        etag: '1',
+      }),
+    );
   });
   const deleted: { name: string; etag: string }[] = [];
-  vi.spyOn(api, 'deleteTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'deleteTask').mockImplementation((request) => {
     deleted.push({ name: request?.name || '', etag: request?.etag || '' });
-    return {} as never;
+    return Promise.resolve({} as never);
   });
   const list = {
     tasks: [parent, child],
     refresh: vi.fn().mockResolvedValue(undefined),
   } as unknown as ReturnType<typeof useTaskView>;
   const { result } = renderHook(() => useTaskActions({ page: 'inbox', id: '' }, 'sort_order', list, '2026-10-17'));
-  await act(() => result.current.setSelected(new Set([parent.id, child.id])));
+  act(() => result.current.setSelected(new Set([parent.id, child.id])));
   await act(() => result.current.batch('deadline', '2026-11-02'));
   expect(updates).toEqual([
     { name: parent.name, deadline: '2026-11-02', paths: ['deadline'] },
@@ -855,7 +863,7 @@ it('bulk deadline keeps the selection, bulk duplicate copies each topmost task o
     deadline: '2026-10-30',
   });
   // Duplicating the parent copies its child too, so the child is not copied again.
-  await act(() => result.current.setSelected(new Set([parent.id, child.id])));
+  act(() => result.current.setSelected(new Set([parent.id, child.id])));
   await act(() => result.current.batch('duplicate'));
   expect(copies).toEqual([parent.name]);
   expect(result.current.notice).toBe('Selected tasks duplicated');
@@ -876,13 +884,13 @@ it('a selected row dropped on the sidebar with others selected carries the whole
     etag: '1',
   });
   const updates: { name: string; projectId?: string; labelIds?: string[] }[] = [];
-  vi.spyOn(api, 'updateTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'updateTask').mockImplementation((request) => {
     updates.push({
       name: request?.task?.name || '',
       projectId: request?.task?.projectId,
       labelIds: request?.task?.labelIds,
     });
-    return create(TaskSchema, { name: request?.task?.name, etag: '2' });
+    return Promise.resolve(create(TaskSchema, { name: request?.task?.name, etag: '2' }));
   });
   const read = vi.spyOn(api, 'getTask');
   const list = {
@@ -890,7 +898,7 @@ it('a selected row dropped on the sidebar with others selected carries the whole
     refresh: vi.fn().mockResolvedValue(undefined),
   } as unknown as ReturnType<typeof useTaskView>;
   const { result } = renderHook(() => useTaskActions({ page: 'inbox', id: '' }, 'sort_order', list, '2026-10-17'));
-  await act(() => result.current.setSelected(new Set([first.id, second.id])));
+  act(() => result.current.setSelected(new Set([first.id, second.id])));
   await act(() => result.current.dropOnCategory(first.id, { page: 'label', id: 'synthetic-label' }, 'UTC'));
   expect(updates).toEqual([
     { name: first.name, labelIds: ['synthetic-label'] },
@@ -906,24 +914,26 @@ it('a selected row dropped on the sidebar with others selected carries the whole
 
 it("adds pasted lines as tasks under each line's request ID, and Undo deletes them newest first", async () => {
   const created: { requestId: string; taskId: string; title: string }[] = [];
-  vi.spyOn(api, 'createTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'createTask').mockImplementation((request) => {
     const title = request?.task?.title || '';
-    if (title === 'Synthetic third') throw new Error('Synthetic failed create');
+    if (title === 'Synthetic third') return Promise.reject(new Error('Synthetic failed create'));
     created.push({
       requestId: request?.requestId || '',
       taskId: request?.taskId || '',
       title,
     });
-    return create(TaskSchema, {
-      name: `tasks/${request?.taskId}`,
-      title,
-      etag: '1',
-    });
+    return Promise.resolve(
+      create(TaskSchema, {
+        name: `tasks/${request?.taskId}`,
+        title,
+        etag: '1',
+      }),
+    );
   });
   const deleted: string[] = [];
-  vi.spyOn(api, 'deleteTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'deleteTask').mockImplementation((request) => {
     deleted.push(request?.name || '');
-    return {} as never;
+    return Promise.resolve({} as never);
   });
   const list = {
     tasks: [],
@@ -983,13 +993,13 @@ it('a drop on a board day changes only the date, skips the same day, and carries
     etag: '1',
   });
   const updates: { name: string; paths: string[]; dueDate?: string }[] = [];
-  vi.spyOn(api, 'updateTask').mockImplementation(async (request) => {
+  vi.spyOn(api, 'updateTask').mockImplementation((request) => {
     updates.push({
       name: request?.task?.name || '',
       paths: [...(request?.updateMask?.paths ?? [])],
       dueDate: request?.task?.dueDate,
     });
-    return create(TaskSchema, { name: request?.task?.name, etag: '2' });
+    return Promise.resolve(create(TaskSchema, { name: request?.task?.name, etag: '2' }));
   });
   const list = {
     tasks: [first, second],
@@ -1016,7 +1026,7 @@ it('a drop on a board day changes only the date, skips the same day, and carries
   ]);
   expect(result.current.canUndo).toBe(true);
   updates.length = 0;
-  await act(() => result.current.setSelected(new Set([first.id, second.id])));
+  act(() => result.current.setSelected(new Set([first.id, second.id])));
   await act(async () => {
     await result.current.dropOnDay(second, '2026-10-22', 'UTC');
   });

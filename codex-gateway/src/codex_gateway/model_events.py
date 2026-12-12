@@ -29,9 +29,12 @@ def plain(value: Any) -> Any:
 def counts(value: Any) -> dict[str, int] | None:
     if not isinstance(value, dict):
         return None
-    result = {key: value.get(wire, 0 if key == "cache_write_tokens" else None) for key, wire in COUNTERS.items()}
-    if any(type(item) is not int or item < 0 for item in result.values()):
-        return None
+    result: dict[str, int] = {}
+    for key, wire in COUNTERS.items():
+        item = value.get(wire, 0 if key == "cache_write_tokens" else None)
+        if type(item) is not int or item < 0:
+            return None
+        result[key] = item
     return result
 
 
@@ -98,7 +101,8 @@ class TurnEvents:
                 raise CodexError("Incomplete model turn")
             self.completed = True
 
-    async def collect(self, turn: Any) -> None:
+    async def collect(self, turn: Any) -> str:
+        """Observe the turn's events and return its final answer."""
         async with contextlib.aclosing(turn.stream()) as stream:
             async for event in stream:
                 payload = plain(event.payload)
@@ -107,3 +111,4 @@ class TurnEvents:
                 self.observe(event.method, payload, turn)
         if not self.completed or not isinstance(self.output, str):
             raise CodexError("Missing final model response")
+        return self.output

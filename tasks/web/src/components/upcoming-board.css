@@ -111,12 +111,12 @@
 .board-add:hover {
   color: var(--accent);
 }
+.board-day .task-meta > .task-native-properties {
+  flex-basis: 100%;
+}
 /* In a narrow card the properties and labels each take their own wrapped line instead of sharing one. */
 .board-day .task-meta > .task-native-properties:empty {
   display: none;
-}
-.board-day .task-meta > .task-native-properties {
-  flex-basis: 100%;
 }
 .board-day .task-meta > .task-real-labels {
   max-width: 100%;

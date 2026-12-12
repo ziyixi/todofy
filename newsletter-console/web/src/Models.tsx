@@ -20,6 +20,18 @@ export function labelled(columns: number): (index: number) => boolean {
   return (index) => index === columns - 1 || (index % step === 0 && columns - 1 - index >= step / 2);
 }
 
+/** Whether the usage totals are whole, or a floor because some calls did not report their usage. */
+function usageNote(calls: number, complete: boolean | undefined): string {
+  if (calls === 0) return '没有调用';
+  return complete ? '每次调用都有完整用量' : '有调用的用量未完整记录，这是下限';
+}
+
+/** Whether every call has its start and end time. */
+function timedNote(calls: number, timed: number): string {
+  if (calls === 0) return '没有调用';
+  return timed < calls ? '更早的调用上线前未记录用时' : '每次调用都有开始与结束时间';
+}
+
 function Tiles({
   totals,
   days,
@@ -57,9 +69,7 @@ function Tiles({
       <div>
         <dt>输出 tokens</dt>
         <dd className="value">{count(totals?.output_tokens ?? 0)}</dd>
-        <dd>
-          {calls === 0 ? '没有调用' : totals?.complete ? '每次调用都有完整用量' : '有调用的用量未完整记录，这是下限'}
-        </dd>
+        <dd>{usageNote(calls, totals?.complete)}</dd>
       </div>
       <div>
         <dt>模型</dt>
@@ -80,9 +90,7 @@ function Tiles({
           {count(timed)}
           <span className="unit"> / {count(calls)} 次</span>
         </dd>
-        <dd>
-          {calls === 0 ? '没有调用' : timed < calls ? '更早的调用上线前未记录用时' : '每次调用都有开始与结束时间'}
-        </dd>
+        <dd>{timedNote(calls, timed)}</dd>
       </div>
     </dl>
   );
@@ -135,7 +143,7 @@ function Bars({ stacked }: { stacked: Stacked }) {
             <g key={column.date}>
               <title>{`${issueDate(column.date)}：${column.total ? `${count(column.total)} tokens` : '没有调用'}${column.segments.map((segment) => `\n${segment.model} ${count(segment.value)}`).join('')}`}</title>
               {column.segments.map((segment) => {
-                const rect = segmentRect(stacked, index, segment, WIDTH, HEIGHT);
+                const rect = segmentRect(stacked, index, segment, { width: WIDTH, height: HEIGHT });
                 return (
                   <rect
                     key={segment.model}

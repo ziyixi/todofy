@@ -238,7 +238,7 @@ class Copy:
 def copy(monkeypatch: pytest.MonkeyPatch) -> Iterator[Copy]:
     with stubbed_pyodide(monkeypatch) as stubs:
         response = types.SimpleNamespace(new=lambda data: types.SimpleNamespace(body=Stream(bytes(data))))
-        sys.modules["js"].Response = response
+        vars(sys.modules["js"]).update(Response=response)
         from todofy.runtime import second_copy
 
         yield Copy(second_copy, stubs["clock"])
@@ -263,7 +263,7 @@ def test_copies_the_parts_in_order_then_the_manifest_byte_for_byte_ten_a_step(co
     for key, (data, _etag) in copy.bucket.objects.items():
         assert copy.copies.objects[key] == (data, dropbox_hash(data))
     state = copy.state()
-    assert state is not None and state.job is None and state.failed is None
+    assert state is not None and state.job is None and state.failed is None and state.copied is not None
     assert state.copied == rules.Copied(FIRST, BACKUP_AT * 1000, state.copied.copied_at, 24)
     facts = copy.module.facts(copy.env, copy.store)
     assert facts.status == "ok" and facts.backup_at == BACKUP_AT * 1000
@@ -323,7 +323,7 @@ def test_an_existing_key_with_the_same_bytes_is_copied_a_different_one_is_refuse
     copy.copies.objects[parts[1]["key"]] = (b"x" * 20, dropbox_hash(b"x" * 20))
     copy.drive()
     state = copy.state()
-    assert state is not None and state.copied is None
+    assert state is not None and state.copied is None and state.failed is not None
     assert state.failed == rules.Failed(FIRST, "copy_conflict", state.failed.at, 1, 1)
     assert copy.copies.objects[parts[1]["key"]][0] == b"x" * 20
     assert FIRST + rules.MANIFEST not in copy.copies.objects
@@ -425,7 +425,7 @@ def core(monkeypatch: pytest.MonkeyPatch) -> Iterator[tuple[Any, Copy]]:
     object's SQLite is the Copy's: the alarm loop reads the backup and copy state the Copy writes."""
     with stubbed_pyodide(monkeypatch) as stubs:
         response = types.SimpleNamespace(new=lambda data: types.SimpleNamespace(body=Stream(bytes(data))))
-        sys.modules["js"].Response = response
+        vars(sys.modules["js"]).update(Response=response)
         from todofy.runtime import metrics, op_catalog, second_copy
         from todofy.runtime import ops as runtime_ops
         from todofy.runtime.coordinator import DO_SCHEMA, TodofyCore

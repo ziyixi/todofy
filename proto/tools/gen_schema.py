@@ -25,10 +25,11 @@ and Python's ``re.search`` both need (``$(?!\\n)``: Python's ``$`` also matches 
 the producer's view: an ``open`` allowed list is closed here, as it is for a write; a consumer reads such a field more
 leniently (the codecs' lenient read). One exception, in a consumer's schema only: a union whose discriminator a lenient
 read may meet with a value it does not know (an open enum) has one more branch for any other value, with the fields'
-own rules and no case (recall-archive-v1's change of a newer kind). A format's ``json_schema_format`` is written as ``format`` next to its pattern
-(an annotation the codecs do not check; a validator that asserts formats does). Rules the IDL cannot hold (a clock
-bound, a whole message's size) are in the contract's README, not here. Characters Python does not print (a pattern's
-control characters and Unicode spaces) are written as ``\\u`` escapes, so the committed file shows them.
+own rules and no case (recall-archive-v1's change of a newer kind). A format's ``json_schema_format`` is written as
+``format`` next to its pattern (an annotation the codecs do not check; a validator that asserts formats does). Rules the
+IDL cannot hold (a clock bound, a whole message's size) are in the contract's README, not here. Characters Python does
+not print (a pattern's control characters and Unicode spaces) are written as ``\\u`` escapes, so the committed file
+shows them.
 
 SCHEMAS lists the committed schemas, each with what must be regenerated after it changes (``Target.then``, when a
 generator copies the schema; none does since Todofy's UI takes its types from todofy.ui.v1), which a write that
@@ -74,7 +75,7 @@ class Target:
     open: bool = False
 
 
-SCHEMAS = (
+SCHEMAS: tuple[Target, ...] = (
     Target(
         "storage.objects.v1",
         "../contracts/storage-objects-v1/storage-objects-v1.schema.json",

@@ -24,14 +24,14 @@ from config import (
 )
 
 
-def event(phase, status):
+def event(phase: str, status: str) -> None:
     print(
         json.dumps({"event": "vps_bootstrap", "phase": phase, "status": status}),
         flush=True,
     )
 
 
-def preflight(bundle):
+def preflight(bundle: str | Path) -> str:
     require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_INITIAL_BOOTSTRAP")
     require(
         platform.system() == "Linux" and platform.machine() == "x86_64",
@@ -74,7 +74,7 @@ def preflight(bundle):
     return cloudflared
 
 
-def install(bundle, private_file):
+def install(bundle: str | Path, private_file: str | Path) -> None:
     public = load_bundle(bundle)
     require(os.geteuid() == 0, "ROOT_REQUIRED_FOR_INITIAL_BOOTSTRAP")
     bundle_sha256 = checksum(Path(bundle) / "manifest.json")
@@ -113,7 +113,7 @@ def install(bundle, private_file):
     event("bootstrap", "complete_held")
 
 
-def main():
+def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--bundle", type=Path, required=True)
     parser.add_argument("--credentials", type=Path, required=True)

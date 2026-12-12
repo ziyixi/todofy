@@ -84,6 +84,7 @@ def actionlint_findings(actionlint: str, shellcheck: str | None, root: Path = RE
         cwd=root,
         capture_output=True,
         text=True,
+        check=False,
     )
     if result.returncode not in (0, 1) or not result.stdout.strip():
         raise RuntimeError(f"actionlint failed: {result.stderr.strip() or result.stdout.strip()}")
@@ -97,7 +98,11 @@ def shellcheck_findings(shellcheck: str, root: Path = REPO) -> list[str]:
     found = []
     for where, shell, script in composite_scripts(root):
         result = subprocess.run(
-            [shellcheck, f"--shell={shell}", "--format=json1", "-"], input=script, capture_output=True, text=True
+            [shellcheck, f"--shell={shell}", "--format=json1", "-"],
+            input=script,
+            capture_output=True,
+            text=True,
+            check=False,
         )
         if result.returncode not in (0, 1):
             raise RuntimeError(f"shellcheck failed on {where}: {result.stderr.strip()}")
@@ -107,7 +112,9 @@ def shellcheck_findings(shellcheck: str, root: Path = REPO) -> list[str]:
         ]
     files = [str(path) for path in shell_scripts(root)]
     if files:
-        result = subprocess.run([shellcheck, "--format=json1", *files], cwd=root, capture_output=True, text=True)
+        result = subprocess.run(
+            [shellcheck, "--format=json1", *files], cwd=root, capture_output=True, text=True, check=False
+        )
         if result.returncode not in (0, 1):
             raise RuntimeError(f"shellcheck failed: {result.stderr.strip()}")
         found += [
@@ -133,6 +140,7 @@ def zizmor_findings(zizmor: str, root: Path = REPO) -> Counter[tuple[str, str]]:
         capture_output=True,
         text=True,
         env={**os.environ, "NO_COLOR": "1"},
+        check=False,
     )
     # zizmor exits 10 + the highest severity when it finds something, and 0 when it finds nothing.
     if result.returncode not in (0, 11, 12, 13, 14):

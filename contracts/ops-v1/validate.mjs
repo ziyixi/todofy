@@ -74,11 +74,7 @@ function check(root, schema, value, path, errors) {
     if (!KEYWORDS.has(key) && !ANNOTATIONS.has(key))
       throw new Error(`validate.mjs does not implement the keyword "${key}"`);
   }
-  if (schema.$ref !== undefined) {
-    const match = /^#\/\$defs\/([A-Za-z0-9_]+)$/.exec(schema.$ref);
-    if (!match || !Object.hasOwn(root.$defs ?? {}, match[1])) throw new Error(`unsupported $ref ${schema.$ref}`);
-    check(root, root.$defs[match[1]], value, path, errors);
-  }
+  if (schema.$ref !== undefined) check(root, resolveRef(root, schema.$ref), value, path, errors);
   if (schema.type !== undefined) {
     const types = Array.isArray(schema.type) ? schema.type : [schema.type];
     if (!types.some((type) => hasType(value, type))) {
@@ -90,6 +86,22 @@ function check(root, schema, value, path, errors) {
     errors.push(`${path}: not one of ${JSON.stringify(schema.enum)}`);
   if (schema.const !== undefined && !equal(schema.const, value))
     errors.push(`${path}: must be ${JSON.stringify(schema.const)}`);
+  checkBranches(root, schema, value, path, errors);
+  if (typeof value === 'string') checkString(schema, value, path, errors);
+  if (typeof value === 'number') checkNumber(schema, value, path, errors);
+  if (Array.isArray(value)) checkArray(root, schema, value, path, errors);
+  if (typeOf(value) === 'object') checkObject(root, schema, value, path, errors);
+}
+
+/** The $defs entry a `#/$defs/<name>` reference names. */
+function resolveRef(root, ref) {
+  const match = /^#\/\$defs\/([A-Za-z0-9_]+)$/.exec(ref);
+  if (!match || !Object.hasOwn(root.$defs ?? {}, match[1])) throw new Error(`unsupported $ref ${ref}`);
+  return root.$defs[match[1]];
+}
+
+/** oneOf (exactly one branch matches) and anyOf (at least one does). */
+function checkBranches(root, schema, value, path, errors) {
   for (const [keyword, combine] of [
     ['oneOf', (count) => count === 1],
     ['anyOf', (count) => count >= 1],
@@ -102,43 +114,47 @@ function check(root, schema, value, path, errors) {
     }).length;
     if (!combine(matches)) errors.push(`${path}: ${matches} of ${schema[keyword].length} ${keyword} branches match`);
   }
-  if (typeof value === 'string') {
-    // JSON Schema counts code points, not UTF-16 units.
-    const length = [...value].length;
-    if (schema.minLength !== undefined && length < schema.minLength)
-      errors.push(`${path}: shorter than ${schema.minLength}`);
-    if (schema.maxLength !== undefined && length > schema.maxLength)
-      errors.push(`${path}: longer than ${schema.maxLength}`);
-    if (schema.pattern !== undefined && !regex(schema.pattern).test(value))
-      errors.push(`${path}: does not match ${schema.pattern}`);
-  }
-  if (typeof value === 'number') {
-    if (schema.minimum !== undefined && value < schema.minimum) errors.push(`${path}: below ${schema.minimum}`);
-    if (schema.maximum !== undefined && value > schema.maximum) errors.push(`${path}: above ${schema.maximum}`);
-  }
-  if (Array.isArray(value)) {
-    if (schema.minItems !== undefined && value.length < schema.minItems)
-      errors.push(`${path}: fewer than ${schema.minItems} items`);
-    if (schema.maxItems !== undefined && value.length > schema.maxItems)
-      errors.push(`${path}: more than ${schema.maxItems} items`);
-    if (schema.uniqueItems && value.some((item, i) => value.slice(0, i).some((other) => equal(item, other))))
-      errors.push(`${path}: items are not unique`);
-    if (schema.items !== undefined) value.forEach((item, i) => check(root, schema.items, item, `${path}/${i}`, errors));
-  }
-  if (typeOf(value) === 'object') {
-    const keys = Object.keys(value);
-    if (schema.minProperties !== undefined && keys.length < schema.minProperties)
-      errors.push(`${path}: fewer than ${schema.minProperties} properties`);
-    if (schema.maxProperties !== undefined && keys.length > schema.maxProperties)
-      errors.push(`${path}: more than ${schema.maxProperties} properties`);
-    for (const key of schema.required ?? []) if (!Object.hasOwn(value, key)) errors.push(`${path}: missing ${key}`);
-    for (const key of keys) {
-      if (schema.propertyNames !== undefined) check(root, schema.propertyNames, key, `${path}/${key}(name)`, errors);
-      if (schema.properties && Object.hasOwn(schema.properties, key))
-        check(root, schema.properties[key], value[key], `${path}/${key}`, errors);
-      else if (schema.additionalProperties !== undefined)
-        check(root, schema.additionalProperties, value[key], `${path}/${key}`, errors);
-    }
+}
+
+function checkString(schema, value, path, errors) {
+  // JSON Schema counts code points, not UTF-16 units.
+  const length = [...value].length;
+  if (schema.minLength !== undefined && length < schema.minLength)
+    errors.push(`${path}: shorter than ${schema.minLength}`);
+  if (schema.maxLength !== undefined && length > schema.maxLength)
+    errors.push(`${path}: longer than ${schema.maxLength}`);
+  if (schema.pattern !== undefined && !regex(schema.pattern).test(value))
+    errors.push(`${path}: does not match ${schema.pattern}`);
+}
+
+function checkNumber(schema, value, path, errors) {
+  if (schema.minimum !== undefined && value < schema.minimum) errors.push(`${path}: below ${schema.minimum}`);
+  if (schema.maximum !== undefined && value > schema.maximum) errors.push(`${path}: above ${schema.maximum}`);
+}
+
+function checkArray(root, schema, value, path, errors) {
+  if (schema.minItems !== undefined && value.length < schema.minItems)
+    errors.push(`${path}: fewer than ${schema.minItems} items`);
+  if (schema.maxItems !== undefined && value.length > schema.maxItems)
+    errors.push(`${path}: more than ${schema.maxItems} items`);
+  if (schema.uniqueItems && value.some((item, i) => value.slice(0, i).some((other) => equal(item, other))))
+    errors.push(`${path}: items are not unique`);
+  if (schema.items !== undefined) value.forEach((item, i) => check(root, schema.items, item, `${path}/${i}`, errors));
+}
+
+function checkObject(root, schema, value, path, errors) {
+  const keys = Object.keys(value);
+  if (schema.minProperties !== undefined && keys.length < schema.minProperties)
+    errors.push(`${path}: fewer than ${schema.minProperties} properties`);
+  if (schema.maxProperties !== undefined && keys.length > schema.maxProperties)
+    errors.push(`${path}: more than ${schema.maxProperties} properties`);
+  for (const key of schema.required ?? []) if (!Object.hasOwn(value, key)) errors.push(`${path}: missing ${key}`);
+  for (const key of keys) {
+    if (schema.propertyNames !== undefined) check(root, schema.propertyNames, key, `${path}/${key}(name)`, errors);
+    if (schema.properties && Object.hasOwn(schema.properties, key))
+      check(root, schema.properties[key], value[key], `${path}/${key}`, errors);
+    else if (schema.additionalProperties !== undefined)
+      check(root, schema.additionalProperties, value[key], `${path}/${key}`, errors);
   }
 }
 

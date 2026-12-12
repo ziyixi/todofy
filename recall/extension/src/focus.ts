@@ -70,38 +70,47 @@ async function focusedWindow(ctx: Context): Promise<number> {
   }
 }
 
+/** On mobile, the event's tab or the open span's tab while it is still in front; 'hidden' when neither is. */
+async function mobileCandidate(
+  ctx: Context,
+  state: FocusState,
+  candidateTabId?: number,
+): Promise<TabPage | 'hidden' | null> {
+  let tab: TabPage | null = null;
+  // The event already identifies a tab. Recheck its current foreground state before querying Orion again.
+  if (candidateTabId !== undefined) tab = await tabPage(ctx, candidateTabId);
+  if (tab === null && state.open !== null && state.open.tabId !== candidateTabId)
+    tab = await tabPage(ctx, state.open.tabId);
+  if (tab !== null || (candidateTabId === undefined && state.open === null)) return tab;
+  if (candidateTabId !== undefined)
+    await observe(ctx, { stage: 'focus_target', state: 'returned', result: 'hidden' }, candidateTabId);
+  if (state.open !== null && state.open.tabId !== candidateTabId)
+    await observe(ctx, { stage: 'focus_target', state: 'returned', result: 'hidden' }, state.open.tabId);
+  return 'hidden';
+}
+
+/** The active tab of the span's window (any window on mobile), or null when it cannot be read or is hidden. */
+async function queriedTab(ctx: Context, state: FocusState): Promise<TabPage | null> {
+  let tabs: chrome.tabs.Tab[];
+  try {
+    tabs = await queryTabs(ctx, { active: true, ...(ctx.mobile ? {} : { windowId: state.windowId }) });
+  } catch {
+    return null;
+  }
+  const id = tabs[0]?.id;
+  if (id === undefined) return null;
+  const tab = await tabPage(ctx, id);
+  if (tab === null) await observe(ctx, { stage: 'focus_target', state: 'returned', result: 'hidden' }, id);
+  return tab;
+}
+
 /** The span's target: the focused window's active tab while the owner is active, on a page recall records. */
 async function focusTarget(ctx: Context, state: FocusState, candidateTabId?: number): Promise<Target | null> {
   if (!ctx.mobile && (state.idle !== 'active' || state.windowId === -1)) return null;
-  let tab: TabPage | null = null;
-  if (ctx.mobile) {
-    // The event already identifies a tab. Recheck its current foreground state before querying Orion again.
-    if (candidateTabId !== undefined) tab = await tabPage(ctx, candidateTabId);
-    if (tab === null && state.open !== null && state.open.tabId !== candidateTabId)
-      tab = await tabPage(ctx, state.open.tabId);
-    if (tab === null && (candidateTabId !== undefined || state.open !== null)) {
-      if (candidateTabId !== undefined)
-        await observe(ctx, { stage: 'focus_target', state: 'returned', result: 'hidden' }, candidateTabId);
-      if (state.open !== null && state.open.tabId !== candidateTabId)
-        await observe(ctx, { stage: 'focus_target', state: 'returned', result: 'hidden' }, state.open.tabId);
-      return null;
-    }
-  }
-  if (tab === null) {
-    let tabs: chrome.tabs.Tab[];
-    try {
-      tabs = await queryTabs(ctx, { active: true, ...(ctx.mobile ? {} : { windowId: state.windowId }) });
-    } catch {
-      return null;
-    }
-    const id = tabs[0]?.id;
-    if (id === undefined) return null;
-    tab = await tabPage(ctx, id);
-    if (tab === null) {
-      await observe(ctx, { stage: 'focus_target', state: 'returned', result: 'hidden' }, id);
-      return null;
-    }
-  }
+  const candidate = ctx.mobile ? await mobileCandidate(ctx, state, candidateTabId) : null;
+  if (candidate === 'hidden') return null;
+  const tab = candidate ?? (await queriedTab(ctx, state));
+  if (tab === null) return null;
   const page = await pageOf(tab.url, await currentDenylist(ctx));
   await observe(
     ctx,
@@ -180,7 +189,8 @@ async function openSpan(ctx: Context, { tab, page }: Target, at: number): Promis
     visit = undefined;
   }
   const title = titleOf(page, tab.title);
-  if (visit === undefined) visit = newVisit(ctx.uuid(), tab.tabId, tab.documentId, page, title, at);
+  if (visit === undefined)
+    visit = newVisit({ id: ctx.uuid(), tabId: tab.tabId, documentId: tab.documentId, page, title }, at);
   else retitle(visit, title);
   await saveVisit(ctx.db, visit);
   return { visitId: visit.id, tabId: tab.tabId, documentId: tab.documentId, start: at };

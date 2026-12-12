@@ -7,7 +7,8 @@ import { EVENT_ID, eventSummary, OTHER_EVENT_ID } from '../test/fixtures';
 import { apiError, mockApi, renderApp } from '../test/harness';
 
 /** Another suite app's page in this page's zone (the other repository's name is not written in this source tree). */
-const away = (host: string, path: string) => expect.stringMatching(new RegExp(`^https://${host}\\.localhost${path}$`));
+const away = (host: string, path: string): unknown =>
+  expect.stringMatching(new RegExp(`^https://${host}\\.localhost${path}$`));
 const INBOX_HOST = '[a-z]+-[a-z]+';
 
 describe('shell', () => {
@@ -42,7 +43,7 @@ describe('shell', () => {
     ]);
   });
 
-  it('puts the app switcher in the shared app bar, 运行 over health, budget and settings, and names the browser tab after the page', async () => {
+  it('puts the app switcher in the shared app bar, 运行 over health, budget and settings, and names the browser tab after the page', () => {
     mockApi({});
     renderApp('/budget');
     expect(screen.getByRole('button', { name: '邮件 › 摘要，切换应用' })).toHaveAttribute('aria-expanded', 'false');

@@ -119,30 +119,12 @@ export function FocusLogged(props: Props) {
  * The records popover. It is not modal: Tab moves through it and out of it, and focus leaving it,
  * a click outside or Escape closes it. Nothing pressed inside it starts a card's drag.
  */
-function Records({
-  taskId,
-  title,
-  date,
-  records,
-  area,
-  timezone,
-  language,
-  busy,
-  pending,
-  actions,
-  write,
-  onClose,
-}: Props & {
-  onClose: (refocus: boolean) => void;
-}) {
+function Records(props: Props & { onClose: (refocus: boolean) => void }) {
+  const { title, records, language, onClose } = props;
   const text = words(language);
   const popover = useRef<HTMLDivElement>(null);
-  const addButton = useRef<HTMLButtonElement>(null);
   const heading = useId();
   const [status, setStatus] = useState('');
-  const [adding, setAdding] = useState(false);
-  // An added record closes its row; focus goes back to "Add time".
-  const [added, setAdded] = useState(0);
   // Where the column's edge leaves too little room on the right (a phone), it moves left, before
   // it is drawn, so it never leaves the window or makes the page scroll sideways.
   const [shift, setShift] = useState(0);
@@ -155,11 +137,8 @@ function Records({
   useEffect(() => {
     popover.current?.focus({ preventScroll: true });
   }, []);
-  useEffect(() => {
-    if (added) addButton.current?.focus();
-  }, [added]);
-  const total = records.reduce((sum, entry) => sum + entry.seconds, 0);
   return (
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- A non-modal dialog closes on Escape, as the WAI-ARIA dialog pattern asks.
     <div
       ref={popover}
       className="plus-focus-entries"
@@ -190,69 +169,117 @@ function Records({
         </button>
       </header>
       {records.length > 0 ? (
-        <ul>
-          {records.map((entry) => (
-            <RecordRow
-              key={entry.id}
-              entry={entry}
-              timezone={timezone}
-              language={language}
-              busy={busy}
-              waiting={pending?.has(pendingEntry(entry.id)) ?? false}
-              onSave={(seconds) =>
-                write(pendingEntry(entry.id), () => actions.updateEntry(entry, seconds)).then((saved) => {
-                  if (saved) setStatus(text.saved);
-                  return saved;
-                })
-              }
-              onDelete={() => {
-                // The row leaves once Tasks confirms; focus stays in the popover meanwhile.
-                popover.current?.focus({ preventScroll: true });
-                void write(pendingEntry(entry.id), () => actions.deleteEntry(entry)).then((deleted) => {
-                  if (deleted) setStatus(text.deleted);
-                });
-              }}
-            />
-          ))}
-        </ul>
+        <RecordList
+          {...props}
+          onStatus={setStatus}
+          // The row leaves once Tasks confirms; focus stays in the popover meanwhile.
+          keepFocus={() => popover.current?.focus({ preventScroll: true })}
+        />
       ) : (
         <p className="plus-muted">{text.noRecords}</p>
       )}
-      <footer>
-        <span>
-          {text.total} {formattedMinutes(total / 60)}
-        </span>
-        {adding ? (
-          <AddRecord
-            language={language}
-            busy={busy}
-            waiting={pending?.has(pendingEntry(`new:${taskId}:${date}`)) ?? false}
-            onCancel={() => {
-              setAdding(false);
-              setAdded((count) => count + 1);
-            }}
-            onAdd={(seconds) =>
-              write(pendingEntry(`new:${taskId}:${date}`), () =>
-                actions.addEntry({ taskId, date, seconds, area }),
-              ).then((saved) => {
-                if (!saved) return;
-                setStatus(text.saved);
-                setAdding(false);
-                setAdded((count) => count + 1);
-              })
-            }
-          />
-        ) : (
-          <button ref={addButton} type="button" className="plus-text-button" onClick={() => setAdding(true)}>
-            <Plus size={13} />
-            {text.addTime}
-          </button>
-        )}
-      </footer>
+      <RecordsFooter {...props} onStatus={setStatus} />
       <span className="plus-sr-only" role="status">
         {status}
       </span>
     </div>
+  );
+}
+
+/** The day's records, each with its minutes to change and its delete button. */
+function RecordList({
+  records,
+  timezone,
+  language,
+  busy,
+  pending,
+  actions,
+  write,
+  onStatus,
+  keepFocus,
+}: Props & { onStatus: (status: string) => void; keepFocus: () => void }) {
+  const text = words(language);
+  return (
+    <ul>
+      {records.map((entry) => (
+        <RecordRow
+          key={entry.id}
+          entry={entry}
+          timezone={timezone}
+          language={language}
+          busy={busy}
+          waiting={pending?.has(pendingEntry(entry.id)) ?? false}
+          onSave={(seconds) =>
+            write(pendingEntry(entry.id), () => actions.updateEntry(entry, seconds)).then((saved) => {
+              if (saved) onStatus(text.saved);
+              return saved;
+            })
+          }
+          onDelete={() => {
+            keepFocus();
+            void write(pendingEntry(entry.id), () => actions.deleteEntry(entry)).then((deleted) => {
+              if (deleted) onStatus(text.deleted);
+            });
+          }}
+        />
+      ))}
+    </ul>
+  );
+}
+
+/** The day's total, and Add time with its row. */
+function RecordsFooter({
+  taskId,
+  date,
+  records,
+  area,
+  language,
+  busy,
+  pending,
+  actions,
+  write,
+  onStatus,
+}: Props & { onStatus: (status: string) => void }) {
+  const text = words(language);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const [adding, setAdding] = useState(false);
+  // An added record closes its row; focus goes back to "Add time".
+  const [added, setAdded] = useState(0);
+  useEffect(() => {
+    if (added) addButton.current?.focus();
+  }, [added]);
+  const total = records.reduce((sum, entry) => sum + entry.seconds, 0);
+  const key = pendingEntry(`new:${taskId}:${date}`);
+  return (
+    <footer>
+      <span>
+        {text.total} {formattedMinutes(total / 60)}
+      </span>
+      {adding ? (
+        <AddRecord
+          language={language}
+          busy={busy}
+          waiting={pending?.has(key) ?? false}
+          onCancel={() => {
+            setAdding(false);
+            setAdded((count) => count + 1);
+          }}
+          onAdd={(seconds) => {
+            void write(key, () => actions.addEntry({ taskId, date, seconds, area })).then((saved) => {
+              if (!saved) return;
+              onStatus(text.saved);
+              setAdding(false);
+              setAdded((count) => count + 1);
+            });
+          }}
+        />
+      ) : (
+        <button ref={addButton} type="button" className="plus-text-button" onClick={() => setAdding(true)}>
+          <Plus size={13} />
+          {text.addTime}
+        </button>
+      )}
+    </footer>
   );
 }
 
@@ -295,7 +322,11 @@ function RecordRow({
   const saved = String(entry.seconds / 60);
   const [draft, setDraft] = useState(saved);
   // A confirmed change, here or in another view, replaces the field.
-  useEffect(() => setDraft(saved), [saved]);
+  const [shown, setShown] = useState(saved);
+  if (shown !== saved) {
+    setShown(saved);
+    setDraft(saved);
+  }
   const minutes = Number(draft);
   const valid = validMinutes(minutes);
   const time = entry.source === 'timer' && entry.startedAt ? clockTime(entry.startedAt, timezone, language) : undefined;
@@ -356,6 +387,9 @@ function AddRecord({
 }) {
   const text = words(language);
   const [draft, setDraft] = useState('15');
+  // The row opens from Add time, so its field takes focus.
+  const field = useRef<HTMLInputElement>(null);
+  useEffect(() => field.current?.focus(), []);
   const minutes = Number(draft);
   const valid = validMinutes(minutes);
   const add = () => {
@@ -369,8 +403,8 @@ function AddRecord({
         min={1}
         max={1440}
         step={1}
+        ref={field}
         value={draft}
-        autoFocus
         readOnly={busy || waiting}
         aria-invalid={!valid || undefined}
         aria-label={text.addTime}

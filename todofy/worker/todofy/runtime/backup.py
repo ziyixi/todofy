@@ -249,7 +249,7 @@ async def run(env: Any, store: Any, now: int, *, may_start: bool = True) -> int 
             case _:
                 await _finish(bucket, state, job, now)
         job.errors = 0
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # a failed step is counted and retried, never thrown
         # D1 or R2 failed (or a bug): the step runs again later from the cursors of the parts stored so far.
         job.errors += 1
         retry_ms = ERROR_RETRY_MS
@@ -360,7 +360,7 @@ async def _finish(bucket: Any, state: State, job: Job, now: int) -> None:
     _log(done=job.prefix, rows=state.last_rows, bytes=state.last_bytes)
     try:
         await _apply_retention(bucket, job.prefix)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001  # the next backup retries the cleanup
         # The backup is complete; the next one retries the cleanup.
         _log(retention_error=type(exc).__name__)
 

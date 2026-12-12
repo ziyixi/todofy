@@ -43,7 +43,7 @@ class OpCatalogWire(unittest.TestCase):
                     self.assertEqual(compact(to_wire(read.message)), compact(value))
 
     def test_a_strict_input_read_refuses_what_the_idl_does_not_allow(self) -> None:
-        mutations = {
+        mutations: dict[str, dict[str, object]] = {
             "run id format": {"run_id": "Op_1"},
             "run id short": {"run_id": "op-1"},
             "op free text": {"op": "Retry now"},
