@@ -18,7 +18,7 @@ Their code, APIs and infrastructure live in one repository.
 
 ## Agents and monitoring
 
-- [Personal MCP](personal-mcp/README.md) gives Dots access to Tasks, Mail, Recall and Watch, with work records and event subscriptions for follow-up.
+- [Personal MCP](personal-mcp/README.md) gives Claude (including Duet, the morning brief) and ChatGPT's Dots access to Tasks, Mail, Recall, Watch and notes, with work records for follow-up; Duet also reads and acts on Home's operations items through its operations connections.
 - [Home](dashboard/README.md) shows service health, usage and issues. [Fleet](fleet/README.md) shows VPS workloads, background services and actual release state.
 
 ## How it runs

@@ -77,6 +77,6 @@ Newsletter 和 Todofy 的模型调用都经 Router。读取事件概述可能触
 - **无图路径**：查持久化 StoryResult 的 chart assessment，区分 `not_present` 与 `blocked`；拒绝图表时保留其 findings / issues。正常无图不等于渲染失败，无图 HTML 不留空 `<img>`、CID 或 PNG 附件，不虚构数字填位，也不在读者正文添加未经证实的省略理由。
 - **页脚与体积**：非缓存输入 = 输入 − 缓存输入；缓存输入、非缓存输入、输出互斥相加为总量，不把缓存再次加到总输入。缺少调用用量必须标为部分统计，Todofy/Gemini 未计入也须说明，不换算成订阅额度百分比。记录最终 HTML 的 UTF-8 字节数（不是字符数）；离线八题代表样张采用 90 KiB 的保守回归预算，但这不是所有内容或 Gmail 客户端永不截断的保证。真实 Gmail 收件另检查完整末尾与图像；客户端不可用时标 `NOT TESTED`。
 
-`tests/test_reader_acceptance.py` 将上述组合中的批准 / 拒绝 / 未提供图表三种路径串到离线 writer/reviewer、持久化 publication、renderer 和本地 `.eml`，并验证重复模拟请求不产生第二封文件。测试材料、数值及用量均明确为虚构；它不调用供应商、不制造线上图表、不向真实地址发信，不能替代真实采编或 Gmail 收件验收。
+`tests/test_story_editor.py` 的 `test_degraded_mail_keeps_topic_identity_and_chart_audit` 将上述组合中的批准 / 拒绝 / 未提供图表三种路径串到离线 writer/reviewer、持久化 publication、renderer 和本地 `.eml`，并验证重复模拟请求不产生第二封文件。测试材料、数值及用量均明确为虚构；它不调用供应商、不制造线上图表、不向真实地址发信，不能替代真实采编或 Gmail 收件验收。
 
 验收报告应区分 PASS / FAIL / NOT TESTED，并列出模型调用数、已写入的测试页面、模拟/真实投递数和剩余限制。不得把 mock 成功、模型自审或浏览器截图当成真实调查质量和客户端投递的证明。

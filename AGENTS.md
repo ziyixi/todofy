@@ -1,5 +1,48 @@
 # 协作与仓库规则
 
+## 索引
+
+本文件是所有 agent（Codex、Claude、Antigravity 等）的总入口：先从本节找到要读的文件，再读下文的共同规则。
+Codex 与 Antigravity 直接读 `AGENTS.md`；Claude Code 读同目录的 `CLAUDE.md`，它只导入旁边的 `AGENTS.md`。规则只写在
+`AGENTS.md`：给目录新加 AGENTS.md 时，在旁边放一份同样的 CLAUDE.md，并登记进下面的表 [规则 DOCS]。
+
+| 要做什么 | 先读 |
+| --- | --- |
+| 接手进行中的工作 | [HANDOFF](HANDOFF.md)，再读 [handoff/](handoff/) 里相关的文件 |
+| 找文档、判断事实该写在哪里 | [文档导航](docs/README.md) |
+| 理解服务边界与数据流 | [架构](docs/architecture.md)、[服务目录](docs/service-catalog.md) |
+| 构建、检查与发布 | [Bazel](docs/bazel.md)、[CI/CD](docs/ci-cd.md) |
+| 查机器检查的规则与修法 | [tools/rules/rules.toml](tools/rules/rules.toml) |
+| 依赖与升级 | [依赖管理](docs/dependencies.md)、[依赖升级](docs/dependency-upgrades.md) |
+| 让文档跟上代码 | [文档整理](docs/doc-upkeep.md) |
+| 改接口、合同或鉴权 | [proto](proto/README.md)、[contracts](contracts/README.md)、[edge-auth SPEC](packages/edge-auth/SPEC.md) |
+| 改网页界面 | [组件库](packages/ui-kit/README.md)（展示站 [ui](ui/README.md)） |
+| 云资源、重建与恢复 | [infra](infra/README.md)、[重建](docs/rebuild.md) |
+| 私有子模块 `private/` | [private/AGENTS.md](private/AGENTS.md)、[private/HANDOFF.md](private/HANDOFF.md)：私有应用的规则与交接只在那里 |
+
+各应用目录有 AGENTS.md 就读它，没有就读它的 README；下文“应用入口与补充约束”另列各应用的设计与运行文档。
+
+| 应用 | 先读 | 是什么 |
+| --- | --- | --- |
+| codex-gateway | [README](codex-gateway/README.md) | VPS 上的 Codex 结构化推理服务 |
+| dashboard（Home） | [README](dashboard/README.md) | 个人控制台：巡检、用量、运维事项 |
+| fleet | [AGENTS](fleet/AGENTS.md) | VPS、k3s 与后台服务状态，只读 |
+| links | [AGENTS](links/AGENTS.md) | 短链接与启动器 |
+| mail-hero | [AGENTS](mail-hero/AGENTS.md) | 固定地址收件、归档与 webhook 投递 |
+| mailsort | [AGENTS](mailsort/AGENTS.md) | Gmail 按阅读时效分级与归档 |
+| model-router | [AGENTS](model-router/AGENTS.md) | 模型调用、请求记录与月度预算 |
+| newsletter | [AGENTS](newsletter/AGENTS.md) | 每日简报引擎，VPS 容器 |
+| newsletter-console | [AGENTS](newsletter-console/AGENTS.md) | 每日简报的只读控制台 |
+| personal-mcp | [AGENTS](personal-mcp/AGENTS.md) | Claude 与 ChatGPT 的私人工具、工作记录和运维连接 |
+| platform | [README](platform/README.md) | k3s 发布与运行状态 API |
+| recall | [AGENTS](recall/AGENTS.md) | 浏览时间线、全文搜索与 Dropbox 归档 |
+| storage | [AGENTS](storage/AGENTS.md) | 应用文件与 Dropbox 连接 |
+| tasks | [AGENTS](tasks/AGENTS.md) | 任务与规划，网页端与 Mac 端 |
+| todofy | [README](todofy/README.md)、[开发约束](todofy/docs/dev-notes.md) | 邮件摘要与每日报告 |
+| ui | [README](ui/README.md) | 组件库展示站 |
+| watch | [AGENTS](watch/AGENTS.md) | 网页、订阅与接口的变化收件箱 |
+| website | [README](website/README.md) | 个人网站，内容来自 Notion |
+
 ## 接手与授权
 
 - 先读 [HANDOFF.md](HANDOFF.md)（静态说明）和相关的 `handoff/*.md`，再读目标应用的 README 和 AGENTS。目录入口见 [README](README.md)。
@@ -10,6 +53,8 @@
   或自然运行验收的事项写成 `Branch: none`、`Status: follow-up` 的文件，做完同样归档。CI 拒绝描述已合并或已删除分支的文件
   [规则 HANDOFF]。
   最新已验证发布以 main 的 `CI gate` 和同 SHA reconcile 为准，不写进 HANDOFF；不写 run ID 或 Worker version 账本。
+- 改代码的 PR 同时更新它说到的 README、docs 与 AGENTS；每日的[文档整理](docs/doc-upkeep.md)只补漏，不代替这一步。
+  文档整理在同一次运行里开 PR、`CI gate` 通过后自己合并，记录写在 PR 说明与提交 trailer `Doc-Upkeep:`，不建 handoff 文件。
 - 设计请求只授权设计。读取个人内容、访问私有生产数据、写 VPS、部署、提交和推送须有当前任务的授权；不要扩大范围。
   可恢复的已授权工作自主完成，不重复索取已有授权。
 - 确认需要用户登录或人工处理后，立即说明卡点、最小步骤和继续方式；不要换渠道绕过。

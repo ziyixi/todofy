@@ -11,6 +11,8 @@ only test*.py, so it never loads this module. The cases moved here from the audi
 - PrivateName: test_private_release_workflow's private-name scan (word and substring), on all Markdown. The scan and
   shown() live in private_name_scan.py, which contracts/private-name-v1's cases test.
 - RuleCitations: AGENTS.md cites every rule of tools/rules/rules.toml and only those (test_rules_registry).
+- DocLinks, AgentIndex: rule DOCS (doc_links.py): living Markdown's links, anchors and code fences, and the root
+  AGENTS.md index of every agent's instructions with a CLAUDE.md beside each AGENTS.md.
 
 A privacy finding names its file, line and rule only, never the text that matched, because CI logs are public.
 Every failure message passes its paths (and any document text it shows) through shown(), so a file named after the
@@ -24,6 +26,7 @@ import re
 import unittest
 from collections.abc import Callable, Iterable
 
+from doc_links import CLAUDE_TEXT, agent_index_problems, anchors, fence_problems, link_problems, markdown_problems
 from private_name_scan import PRIVATE_NAME_RULES, PRIVATE_SUBSTRING, PRIVATE_TERM, shown
 from private_name_scan import findings as scan
 from test_doc_references import REPO, stale_references, tracked_files
@@ -142,6 +145,98 @@ class RuleCitations(unittest.TestCase):
         rules = load((REPO / REGISTRY).read_text(encoding="utf-8"))
         problems = citation_problems(rules, (REPO / AGENTS).read_text(encoding="utf-8"))
         self.assertFalse(problems, "\n".join(problems))
+
+
+class DocLinks(unittest.TestCase):
+    """Rule DOCS: fix the link, heading or fence each failure names (tools/rules/rules.toml)."""
+
+    def test_every_living_document_links_to_what_exists(self) -> None:
+        files = tracked_files()
+        self.assertEqual(missing(["AGENTS.md", "docs/README.md"], files), [])
+        problems = markdown_problems(files, read_file)
+        self.assertFalse(problems, "\n".join(problems))
+
+    def test_a_link_must_name_a_file_and_a_heading_it_has(self) -> None:
+        texts = {
+            "docs/a.md": '# Top\n\n## Two words\n\n## Two words\n<a id="kept"></a>\n',
+            "docs/b.md": (
+                "[ok](a.md#two-words-1) [ok](a.md#kept) [ok](../tools/) [ok](#b) [ok](a.md#L3) "
+                "[url](https://example.com/x.md#nope) [private](../private/HANDOFF.md)\n"
+                "# B\n[gone](gone.md) [bad](a.md#three) ![img](pic.png)\n"
+                "```sh\n[inside](skipped.md)\n```\n[out](../../outside.md)\n[ref]: missing.md\n"
+            ),
+        }
+        known = {"docs/a.md", "docs/b.md", "tools", "tools/x.py"}
+        self.assertEqual(
+            link_problems("docs/b.md", texts["docs/b.md"], known.__contains__, texts.__getitem__),
+            [
+                "docs/b.md:3: the link gone.md names no file or directory of the repository",
+                "docs/b.md:3: the link a.md#three names no heading of docs/a.md",
+                "docs/b.md:3: the link pic.png names no file or directory of the repository",
+                "docs/b.md:7: the link ../../outside.md names no file or directory of the repository",
+                "docs/b.md:8: the link missing.md names no file or directory of the repository",
+            ],
+        )
+
+    def test_anchors_follow_github(self) -> None:
+        text = (
+            "# Proto `IDL` and *runtimes*\n## HTTP APIs\n## 生产配置与发布\n## Wire: JSON (v1)\n```\n# not one\n```\n"
+        )
+        self.assertEqual(
+            anchors(text),
+            {"proto-idl-and-runtimes", "http-apis", "生产配置与发布", "wire-json-v1"},
+        )
+
+    def test_a_fence_joined_to_text_or_left_open_is_reported(self) -> None:
+        joined = "settings. ```ts\nconst a = 1;\n```\n\n## Hidden\n\n```python\nx = 1\n```\n"
+        self.assertEqual(
+            fence_problems("proto/README.md", joined),
+            ["proto/README.md:1: a code fence joined to text; start it on its own line"],
+        )
+        self.assertEqual(
+            fence_problems("docs/x.md", "text\n\n````md\n```\nstill code\n"),
+            ["docs/x.md:3: this code fence is never closed"],
+        )
+        self.assertEqual(fence_problems("docs/x.md", "Use `a```b` inline.\n```sh\nls\n```\n"), [])
+
+    def test_a_private_path_is_masked(self) -> None:
+        name = f"docs/{PRIVATE_TERM}.md"
+        found = link_problems(name, "[x](gone.md)\n", set().__contains__, str)
+        self.assertEqual(found, ["docs/***.md:1: the link gone.md names no file or directory of the repository"])
+
+
+class AgentIndex(unittest.TestCase):
+    """Rule DOCS: link the instructions from the root AGENTS.md index; copy CLAUDE.md beside each AGENTS.md."""
+
+    def test_agents_indexes_every_agent_instruction(self) -> None:
+        problems = agent_index_problems(tracked_files(), read_file)
+        self.assertFalse(problems, "\n".join(problems))
+
+    def test_the_index_and_the_claude_imports_are_checked(self) -> None:
+        texts = {
+            "AGENTS.md": "| a | [AGENTS](a/AGENTS.md) |\n| c | [README](c/README.md) |\n",
+            "CLAUDE.md": CLAUDE_TEXT,
+            "a/AGENTS.md": "rules",
+            "a/CLAUDE.md": CLAUDE_TEXT + "Also always do X.\n",
+            "a/app.toml": "",
+            "b/AGENTS.md": "rules",
+            "b/app.toml": "",
+            "c/README.md": "readme",
+            "c/app.toml": "",
+            "d/README.md": "readme",
+            "d/app.toml": "",
+            "e/CLAUDE.md": CLAUDE_TEXT,
+        }
+        self.assertEqual(
+            agent_index_problems(sorted(texts), texts.__getitem__),
+            [
+                "AGENTS.md does not link b/AGENTS.md in its index",
+                "AGENTS.md does not link d/README.md, the instructions of an app without AGENTS.md",
+                "a/CLAUDE.md must only import its AGENTS.md (doc_links.CLAUDE_TEXT); move rules there",
+                "b/AGENTS.md has no CLAUDE.md beside it (copy another CLAUDE.md unchanged)",
+                "e/CLAUDE.md has no AGENTS.md beside it; write the rules in an AGENTS.md",
+            ],
+        )
 
 
 if __name__ == "__main__":
