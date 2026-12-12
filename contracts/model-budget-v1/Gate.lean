@@ -70,10 +70,27 @@ theorem gate_fits (total : Nat) (stops : List Stop) (callers : List Caller) (h :
   · exact hs
   · simp [hs] at h
 
+/-- One whole budget: the base declaration, or a UTC month (`YYYY-MM`) that sets its own total, stops, caps or yield
+levels for that month alone. Each is held to its own total. -/
+structure Config where
+  label : String
+  total : Nat
+  stops : List Stop
+  callers : List Caller
+
+def gateAll (configs : List Config) : Bool := configs.all fun c => gate c.total c.stops c.callers
+
+/-- A passing `gateAll` is `hfit` for every budget it holds: the base one and each month's own. -/
+theorem gateAll_fits (configs : List Config) (h : gateAll configs = true) :
+    ∀ c ∈ configs, sumBounds c.callers ≤ c.total := by
+  intro c hc
+  unfold gateAll at h
+  exact gate_fits c.total c.stops c.callers (List.all_eq_true.mp h c hc)
+
 /-- The findings in plain words, before the gate's theorem says the same: 0 when there are none. -/
-def report (total : Nat) (stops : List Stop) (callers : List Caller) : IO UInt32 := do
-  let found := findings total stops callers
-  for f in found do IO.println s!"{f.rule}: {f.text}"
+def report (configs : List Config) : IO UInt32 := do
+  let found := configs.flatMap fun c => (findings c.total c.stops c.callers).map (c.label, ·)
+  for (label, f) in found do IO.println s!"{label}: {f.rule}: {f.text}"
   return if found.isEmpty then 0 else 1
 
 end Contracts.BudgetGate

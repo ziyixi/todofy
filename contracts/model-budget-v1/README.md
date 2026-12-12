@@ -30,14 +30,17 @@ What it buys:
   from which its spend counts in that UTC month (`budget.ts` `capWindowStart`): the caps took effect on 2026-12-11,
   and spend made before then under no cap does not use up December's caps of Newsletter, Todofy and Mailsort. The
   bounds above then hold for the spend counted from that instant; from the next month on the whole month counts.
+  `months` may give one UTC month (`YYYY-MM`) its own total, provider stops and callers' caps and yield levels
+  (`budget.ts` `callerBudget`, `providerStop`); every other month keeps the base amounts, so an owner's one-month raise
+  ends on its own when the month does.
 - Implementation: `budget.ts` `admit`, used by `engine.ts` for every generation on a limited provider and every private
   batch. `//model-router/worker/test:budget_test` checks it on every case below and that budget.json names exactly the
   callers the Router admits.
 - Gate: `Gate.lean` + `budget_facts.py` + `budget_gate.py`, run as `//model-router:budget_gate_test` (the Router's own
-  check, since shared code names no application): Lean proves by `decide` that the callers' `cap + inflight ×
-  per_call` add up to at most the total, that every caller has a cap and in-flight room, that each provider stop is
-  within the total and that a yield level sits below the Anthropic stop (`gate_fits` turns a passing gate into
-  `bill_within_budget`'s premise).
+  check, since shared code names no application): for the base budget and every month under `months`, each on its
+  own, Lean proves by `decide` that the callers' `cap + inflight × per_call` add up to at most the total, that every caller has a cap and in-flight room, that each provider stop is
+  within the total and that a yield level sits below the Anthropic stop (`gateAll_fits` turns a passing gate into
+  `bill_within_budget`'s premise for each of them).
 
 ## Premises the Router cannot prove here
 

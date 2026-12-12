@@ -4,7 +4,9 @@
  * its cap and fewer than its in-flight limit of its ordinary calls run; a reserved call (a private batch, priced at its
  * most before it is sent) starts only while that estimate plus the reservation stays below the cap. The contract proves
  * each caller then ends the month at or below `cap + inflight × per_call`, and the gate
- * (//model-router:budget_gate_test) proves those bounds add up to at most `total_usd`. Amounts here are micro-dollars.
+ * (//model-router:budget_gate_test) proves those bounds add up to at most `total_usd`. A UTC month named under `months`
+ * (YYYY-MM) replaces the total, provider stops and callers' caps and yield levels it lists for that month alone; the
+ * gate proves its bounds against its own total too. Amounts here are micro-dollars.
  */
 import declared from './budget.json';
 import { PRIVATE_CALLER_APPS } from './catalog.ts';
@@ -32,15 +34,28 @@ interface DeclaredCaller {
   counted_from?: string;
 }
 
+/** One UTC month's own amounts: what it lists replaces the base for that month only. */
+interface DeclaredMonth {
+  total_usd: number;
+  providers?: Partial<Record<SpendProvider, number>>;
+  callers?: Record<string, { cap_usd?: number; yield_anthropic_usd?: number }>;
+}
+
 const MICRO = 1_000_000;
 const micro = (usd: number): number => Math.round(usd * MICRO);
 
-/** Each provider's monthly stop, after which no caller starts a call on it. */
-export const PROVIDER_STOP_MICROUSD: Readonly<Record<SpendProvider, number>> = {
-  anthropic: micro(declared.providers.anthropic),
-  openai: micro(declared.providers.openai),
-  gemini: micro(declared.providers.gemini),
-};
+const MONTHS: Readonly<Record<string, DeclaredMonth>> =
+  (declared as { months?: Record<string, DeclaredMonth> }).months ?? {};
+
+/** The UTC month of `now` as budget.json's `months` names it (YYYY-MM). */
+export function budgetMonth(now: number): string {
+  return new Date(now).toISOString().slice(0, 7);
+}
+
+/** A provider's stop for the UTC month of `now`, after which no caller starts a call on it. */
+export function providerStop(provider: SpendProvider, now: number): number {
+  return micro(MONTHS[budgetMonth(now)]?.providers?.[provider] ?? declared.providers[provider]);
+}
 
 const CALLERS: ReadonlyMap<string, CallerBudget> = new Map(
   Object.entries(declared.callers as Record<string, DeclaredCaller>).map(([app, caller]) => [
@@ -63,17 +78,21 @@ export const ROUTER_CALLERS: readonly string[] = [
 /** Every caller budget.json declares (exactly ROUTER_CALLERS; test/budget.test.ts checks). */
 export const BUDGET_CALLERS: readonly string[] = [...CALLERS.keys()];
 
-/** A caller's budget; a caller budget.json does not name gets nothing, so it never starts a call. */
-export function callerBudget(app: string): CallerBudget {
-  return (
-    CALLERS.get(app) ?? {
-      capMicrousd: 0,
-      inflight: 0,
-      perCallMicrousd: 0,
-      yieldAnthropicMicrousd: null,
-      countedFromMs: null,
-    }
-  );
+/**
+ * A caller's budget for the UTC month of `now` (that month's own cap and yield level when budget.json's `months` lists
+ * them); a caller budget.json does not name gets nothing, so it never starts a call.
+ */
+export function callerBudget(app: string, now: number): CallerBudget {
+  const base = CALLERS.get(app);
+  if (base === undefined)
+    return { capMicrousd: 0, inflight: 0, perCallMicrousd: 0, yieldAnthropicMicrousd: null, countedFromMs: null };
+  const month = MONTHS[budgetMonth(now)]?.callers?.[app];
+  return {
+    ...base,
+    capMicrousd: month?.cap_usd === undefined ? base.capMicrousd : micro(month.cap_usd),
+    yieldAnthropicMicrousd:
+      month?.yield_anthropic_usd === undefined ? base.yieldAnthropicMicrousd : micro(month.yield_anthropic_usd),
+  };
 }
 
 /**
@@ -85,7 +104,7 @@ export function callerBudget(app: string): CallerBudget {
 export function capWindowStart(app: string, now: number): number {
   const date = new Date(now);
   const month = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
-  const from = callerBudget(app).countedFromMs;
+  const from = callerBudget(app, now).countedFromMs;
   return from !== null && from > month ? from : month;
 }
 
@@ -117,8 +136,8 @@ export function admit(
 export type PremiseKind = 'call' | 'batch';
 
 /** A settled ordinary call's bound when its estimate breaks it, else null. */
-export function callOverBound(app: string, costMicrousd: number): number | null {
-  const bound = callerBudget(app).perCallMicrousd;
+export function callOverBound(app: string, costMicrousd: number, now: number): number | null {
+  const bound = callerBudget(app, now).perCallMicrousd;
   return costMicrousd > bound ? bound : null;
 }
 
@@ -143,7 +162,8 @@ export function premiseReport(breaches: readonly PremiseBreach[], now: number): 
   let calls = 0;
   let batches = 0;
   for (const breach of breaches) {
-    if (breach.kind === 'call' && breach.maxMicrousd > callerBudget(breach.app).perCallMicrousd) calls += breach.count;
+    if (breach.kind === 'call' && breach.maxMicrousd > callerBudget(breach.app, now).perCallMicrousd)
+      calls += breach.count;
     if (breach.kind === 'batch' && now - breach.lastMs < BATCH_BREACH_MS) batches += breach.count;
   }
   return { calls, batches };

@@ -12,5 +12,12 @@
     "todofy": { "cap_usd": 4, "inflight": 4, "per_call_usd": 0.1, "counted_from": "2026-12-11T13:21:00Z" },
     "mailsort": { "cap_usd": 3, "inflight": 4, "per_call_usd": 0.05, "counted_from": "2026-12-11T13:21:00Z" },
     "console": { "cap_usd": 2, "inflight": 2, "per_call_usd": 0.5 }
+  },
+  "months": {
+    "2026-12": {
+      "total_usd": 120,
+      "providers": { "anthropic": 115 },
+      "callers": { "private-jobs": { "cap_usd": 60, "yield_anthropic_usd": 95 } }
+    }
   }
 }

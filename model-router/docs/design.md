@@ -71,11 +71,14 @@ owner 的模型预算是每月一个总额，唯一的声明在 `worker/src/budg
   上限）；普通调用在它已有 `inflight` 个调用运行时等待
   （`CALLER_INFLIGHT_LIMIT`，`RESOURCE_EXHAUSTED`，`retry-after` 30 秒）。私有批处理按预留计入估价（见下文），
   不占在途名额，但预留加已记录估价必须放得进上限。
+- `months`：某个 UTC 月（`YYYY-MM`）自己的总额、供应商停止线和调用方的上限与让路线，只在那个月生效，其他月照常用上面
+  的基础额度（`budget.ts` 的 `callerBudget`、`providerStop` 按调用时刻取）。owner 临时给一个月加额度只写这里，月份
+  一过自动回到基础额度，不用再提交一次。
 
 规则与它的保证在 Lean 合同 [model-budget-v1](../../contracts/model-budget-v1/README.md)：按此规则准入，任何调用次序下
 调用方的月度估价都不超过 `cap + inflight × per_call`。`budget.test.ts` 用合同导出的用例检查 `budget.ts` 的 `admit`，并
 核对 `budget.json` 恰好列出 Router 接受的调用方；`//model-router:budget_gate_test` 由 Lean 证明各调用方的上界之和不超过
-`total_usd`（$100），超了检查失败。在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用
+`total_usd`（$100），`months` 里每个月按它自己的额度各证一次，超了检查失败。在途数：经 DO 的调用方数 D1 里未超时的 running 记录，私有调用方数本 isolate 内的调用
 （多个 isolate 可能各自放行，是合同 README 写明的前提）。准入与登记对同一调用方串行，不会两次都按同一个数放行。
 供应商没报用量（或没有价格）的调用按该次请求的预留额度计入供应商和调用方的估价（参数错误、授权和限额拒绝这类没开始
 计费的除外）；读不到本月账本时拒绝新请求（`UNAVAILABLE`，`MODEL_STORAGE_UNAVAILABLE`），私有路由的新 isolate 也不按零
