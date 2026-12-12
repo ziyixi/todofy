@@ -1,7 +1,8 @@
 # Tasks Mac redesign, step 3: Goals, Mail and GTD
 
 Branch: claude/project-thread-pidcuk
-Status: in-progress
+Status: merged
+Archived: 2026-12-12
 Updated: 2026-12-12
 
 ## Done
