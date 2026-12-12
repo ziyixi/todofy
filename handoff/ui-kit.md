@@ -27,7 +27,7 @@ Updated: 2026-12-12
 - `tools/worker-test/owner-surface.mts`: the ops-status tests' shared Access readiness and host checks (Newsletter
   console, `ui`, the app template), so a new app's tests are not a copy of another app's.
 - `web_package` gives each UI bundle its tsconfig and the shared base (Vite read them from wherever another action had
-  left them: a race that failed Mailsort's bundle). Tasks' phone quick-add test dates "today" in the app's time zone.
+  left them: a race that failed Mailsort's bundle).
 
 ## Next
 
@@ -43,5 +43,5 @@ Updated: 2026-12-12
 
 - Local Bazel: `//packages/ui-kit:check`, `//ui/web:check`, `//ui/worker:check`, `//ui/deploy:check`,
   `//ui/web:ui_check` (33 pages × 1440 / 390 / 390 night), `//tools/css:check`, `//.github/scripts:audit_test`,
-  `//tools/service-catalog/...`, `//tools/new-app:all`, `//newsletter-console/worker/...`, all twelve web bundles,
-  `//tasks/web/test:browser_phone_layout_test` pass.
+  `//tools/service-catalog/...`, `//tools/new-app:all`, `//newsletter-console/worker/...` and all twelve web bundles
+  pass.
